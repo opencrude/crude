@@ -196,6 +196,12 @@ type OverlayHost struct {
 	// viewmodel uses it to start reveal animations; the ui layer itself
 	// never animates (presentation policy lives with the caller).
 	onOpen func(id OverlayID, fw *wm.FloatingWindow)
+
+	// contentHandlers and hoverHandlers map overlay IDs to the click and
+	// hover handlers of this host's owner. They outlive open/close cycles and
+	// belong to this host alone: each shell's handlers act on that shell.
+	contentHandlers map[OverlayID]ContentHandler
+	hoverHandlers   map[OverlayID]HoverHandler
 }
 
 // NewOverlayHost creates an overlay host wrapping the given WM.
@@ -271,13 +277,16 @@ func (h *OverlayHost) Close(id OverlayID) {
 			// modes or close related overlays without recursively closing itself.
 			h.stack = append(h.stack[:i], h.stack[i+1:]...)
 			h.wm.RemoveWindow(string(id))
+			settled := h.wm.Focused()
 			if e.OnClose != nil {
 				e.OnClose()
 			}
 			h.popScope(id)
 			// Restore the exact prior focus only when this overlay was the
 			// focused window; otherwise the overlay above it keeps focus.
-			if wasFocused {
+			// When OnClose itself focused a window (it opened the next
+			// request, for example), that window keeps focus.
+			if wasFocused && h.wm.Focused() == settled {
 				h.restoreWindowFocus(e.priorFocus)
 			}
 			return
@@ -394,21 +403,22 @@ type ContentHandler func(host *OverlayHost, fw *wm.FloatingWindow, localX, local
 // HoverHandler handles mouse motion over an overlay's content.
 type HoverHandler func(host *OverlayHost, fw *wm.FloatingWindow, localX, localY int, button tea.MouseButton)
 
-// contentHandlers maps overlay IDs to their click handlers. Stored
-// separately from the stack so handlers persist across open/close.
-var contentHandlers = map[OverlayID]ContentHandler{}
-var hoverHandlers = map[OverlayID]HoverHandler{}
-
 // RegisterContentHandler associates a click handler with an overlay
 // ID. Called once during initialization; the handler is reused for
 // every open/close cycle of that overlay.
 func (h *OverlayHost) RegisterContentHandler(id OverlayID, fn ContentHandler) {
-	contentHandlers[id] = fn
+	if h.contentHandlers == nil {
+		h.contentHandlers = make(map[OverlayID]ContentHandler)
+	}
+	h.contentHandlers[id] = fn
 }
 
 // RegisterHoverHandler associates a hover handler with an overlay ID.
 func (h *OverlayHost) RegisterHoverHandler(id OverlayID, fn HoverHandler) {
-	hoverHandlers[id] = fn
+	if h.hoverHandlers == nil {
+		h.hoverHandlers = make(map[OverlayID]HoverHandler)
+	}
+	h.hoverHandlers[id] = fn
 }
 
 // DispatchContentClick routes a click inside an overlay to its
@@ -422,7 +432,7 @@ func (h *OverlayHost) DispatchContentClick(fw *wm.FloatingWindow, msg tea.MouseC
 	localX := mouse.X - fx
 	localY := mouse.Y - fy
 	id := OverlayID(fw.ID)
-	if fn, ok := contentHandlers[id]; ok {
+	if fn, ok := h.contentHandlers[id]; ok {
 		return fn(h, fw, localX, localY, msg)
 	}
 	return nil
@@ -435,7 +445,7 @@ func (h *OverlayHost) DispatchContentHover(fw *wm.FloatingWindow, screenX, scree
 		return
 	}
 	id := OverlayID(fw.ID)
-	fn, ok := hoverHandlers[id]
+	fn, ok := h.hoverHandlers[id]
 	if !ok {
 		return
 	}
@@ -448,14 +458,20 @@ func (h *OverlayHost) DispatchContentHover(fw *wm.FloatingWindow, screenX, scree
 // HasContentHandler reports whether an overlay ID has a registered
 // content click handler.
 func (h *OverlayHost) HasContentHandler(id OverlayID) bool {
-	_, ok := contentHandlers[id]
+	if h == nil {
+		return false
+	}
+	_, ok := h.contentHandlers[id]
 	return ok
 }
 
 // HasHoverHandler reports whether an overlay ID has a registered
 // hover handler.
 func (h *OverlayHost) HasHoverHandler(id OverlayID) bool {
-	_, ok := hoverHandlers[id]
+	if h == nil {
+		return false
+	}
+	_, ok := h.hoverHandlers[id]
 	return ok
 }
 

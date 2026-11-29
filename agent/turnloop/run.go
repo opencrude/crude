@@ -612,7 +612,7 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model)},
+				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary)},
 			)
 			if watchRuntime {
 				close(watchStop)
@@ -975,6 +975,14 @@ steps:
 
 		if !turnReceived {
 			completion, err = sendStep(ctx, nil)
+		}
+		if ctx.Err() == nil && !completion.hasOutput() && errors.Is(err, provider.ErrRetryWaitInterrupted) {
+			// A human /compact arrived while the request waited to retry after
+			// a provider failure. No attempt is in flight: the next step
+			// compacts first and then sends the request again.
+			clearUnsentRuntimeNotices()
+			l.Info("COMPACT", "retry_wait_interrupted", "step", step)
+			continue
 		}
 		if restartUpload && ctx.Err() == nil && errors.Is(err, context.Canceled) {
 			if !completion.hasOutput() {

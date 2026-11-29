@@ -239,8 +239,8 @@ func TestCapabilityPresenceFollowsEachRedactedProjection(t *testing.T) {
 	}
 	a := &actor{ws: ws}
 	fetch := fetchSettingsForTest(t, a)
-	if fetch.ApplicationConnectionSecretFields["one"] != (coreprotocol.ConnectionSecretPresence{CredentialRef: true}) ||
-		fetch.ConnectionSecretFields["one"] != (coreprotocol.ConnectionSecretPresence{Headers: true}) {
+	if !reflect.DeepEqual(fetch.ApplicationConnectionSecretFields["one"], coreprotocol.ConnectionSecretPresence{CredentialRef: true}) ||
+		!reflect.DeepEqual(fetch.ConnectionSecretFields["one"], coreprotocol.ConnectionSecretPresence{HeaderNames: []string{"X-Test"}}) {
 		t.Fatal("the application and workspace saw the wrong stored fields")
 	}
 	if fetch.Application.Capabilities.Connections["one"].CredentialRef != "" ||
@@ -276,7 +276,7 @@ func TestCapabilityPresenceFollowsEachRedactedProjection(t *testing.T) {
 		if err := coreprotocol.Decode(out.Payload, &result); err != nil {
 			t.Fatal(err)
 		}
-		if result.ConnectionSecretFields["one"] != (coreprotocol.ConnectionSecretPresence{Args: true, SecretRefs: true}) {
+		if !reflect.DeepEqual(result.ConnectionSecretFields["one"], coreprotocol.ConnectionSecretPresence{Args: true, SecretRefNames: []string{"HEADER"}}) {
 			t.Fatalf("%s did not describe the exact snapshot", method)
 		}
 	}

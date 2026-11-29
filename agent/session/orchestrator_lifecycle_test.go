@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"crude/agent/provider"
@@ -128,7 +129,7 @@ func TestOrchestratorBlockResponsesAreRequestCorrelated(t *testing.T) {
 	if !orchestrator.ResolveBlock(response) {
 		t.Fatal("owned block response was rejected")
 	}
-	if got := <-orchestrator.BlockResolveCh; got != response {
+	if got := <-orchestrator.BlockResolveCh; !reflect.DeepEqual(got, response) {
 		t.Fatalf("block response = %#v, want %#v", got, response)
 	}
 	if orchestrator.ResolveBlock(conversation.BlockResponse{Outcome: conversation.BlockAnswered, Value: "allow"}) {
@@ -154,7 +155,7 @@ func TestSessionRoutesBlockingResponseToOwningSubAgent(t *testing.T) {
 	if !s.ResolveBlock("child", response) {
 		t.Fatal("child blocking response was not routed")
 	}
-	if got := <-handle.BlockCh; got != response {
+	if got := <-handle.BlockCh; !reflect.DeepEqual(got, response) {
 		t.Fatalf("child response = %#v, want %#v", got, response)
 	}
 }

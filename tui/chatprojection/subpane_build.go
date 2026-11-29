@@ -12,6 +12,10 @@ import (
 	"crude/workspace"
 )
 
+// ThoughtInterrupted is the Status of a completed thinking pane whose thought
+// was interrupted.
+const ThoughtInterrupted = "interrupted"
+
 // BuildSubPaneHeaderLine builds the title bar ("│ ● agent-name 12s").
 func BuildSubPaneHeaderLine(header workspace.SubPaneHeaderView, width, spinFrame int) SubPaneLine {
 	controls := agentPaneControls(header, width)
@@ -35,11 +39,14 @@ func BuildSubPaneHeaderLine(header workspace.SubPaneHeaderView, width, spinFrame
 			spans = append(spans, RowSpan{Text: dot + title, Role: ui.ColorAccent, Attr: cell.AttrBold})
 		}
 	} else if header.Type == workspace.PaneThinking {
-		duration := rendering.FormatThinkingDuration(header.Elapsed)
-		if duration == "" {
-			duration = "<1s"
+		// The same label as the thought's collapsed row.
+		label, role := "Thought", ui.ColorMuted
+		if header.Status == ThoughtInterrupted {
+			label, role = "Thought interrupted", ui.ColorWarning
+		} else if duration := rendering.FormatThinkingDuration(header.Elapsed); duration != "" {
+			label += " for " + duration
 		}
-		spans = append(spans, RowSpan{Text: "● Thought for " + duration, Role: ui.ColorMuted})
+		spans = append(spans, RowSpan{Text: "● ", Role: role}, RowSpan{Text: label, Role: ui.ColorMuted})
 		spans = append(spans, RowSpan{Text: " ▾", Role: ui.ColorMuted})
 	} else {
 		status, failed := subAgentDisplayStatus(header.Status)

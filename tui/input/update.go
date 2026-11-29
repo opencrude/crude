@@ -41,6 +41,11 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 		return m.handleMouse(mouseMsg)
 	}
 
+	if key, ok := msg.(tea.KeyPressMsg); ok && m.answer {
+		result, event := m.HandleAnswerKey(ui.EventContext{}, key)
+		return m, result.Cmd, event
+	}
+
 	// Shared text-control chords run before every other key layer so a live
 	// selection behaves identically while the slash popup is open (copy, cut,
 	// Esc drops the selection first).
@@ -129,6 +134,42 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 	return m, nil, nil
 }
 
+// HandleAnswerKey runs one key of a question write-in through the composer's
+// layers: the shared clipboard chords, the pending-paste barrier, Attach
+// files, then the deck's Enter and Up, and finally the editor. The result
+// reports whether a layer used the key, so an unused key (Esc without a
+// selection, a global shortcut) still reaches the deck and the shell.
+func (m *Model) HandleAnswerKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventResult, Event) {
+	before := m.input.EditState()
+	defer m.recordDraftEdit(before)
+	used := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if updated, cmd, handled := m.applyClipboardChord(key); handled {
+		*m = updated
+		used.Cmd = cmd
+		return used, nil
+	}
+	if key.String() == "ctrl+o" {
+		return used, AttachFilesEvent{}
+	}
+	if ui.IsNewlineChord(key) {
+		// The composer's own newline path, so every chord breaks the line.
+		used.Cmd = m.input.Update(key, false)
+		return used, nil
+	}
+	switch key.Code {
+	case tea.KeyEnter:
+		if len(m.pendingPastes) > 0 {
+			return used, PastePendingEvent{}
+		}
+		return used, AnswerNextEvent{}
+	case tea.KeyUp:
+		if key.Mod == 0 && m.input.CursorVisualLine() == 0 {
+			return used, AnswerLeaveEvent{}
+		}
+	}
+	return m.input.Handle(ctx, ui.KeyEvent(key)), nil
+}
+
 func (m Model) handlePaste(content string) (Model, tea.Cmd, Event) {
 	content = rendering.SanitizeForTerminal(ui.PastedLineBreaks(content))
 	if content == "" {
@@ -191,6 +232,10 @@ func (m *Model) slashTokenAtCursor() (slashToken, string, bool) {
 }
 
 func (m *Model) syncSlashState() {
+	if m.answer {
+		m.slashActive = false
+		return
+	}
 	token, filter, ok := m.slashTokenAtCursor()
 	if !ok {
 		m.slashActive = false
@@ -350,7 +395,7 @@ func (m *Model) updateSlash(key tea.KeyPressMsg) (tea.Cmd, Event, bool) {
 func (m Model) handleMouse(msg tea.MouseMsg) (Model, tea.Cmd, Event) {
 	// Older console transports encode wheel as MouseClickMsg. Keep that event's
 	// history contract; actual wheel messages over the text body scroll its viewport.
-	if click, ok := msg.(tea.MouseClickMsg); ok {
+	if click, ok := msg.(tea.MouseClickMsg); ok && !m.answer {
 		if click.Button == tea.MouseWheelUp {
 			return m, nil, m.browseHistoryUp()
 		}

@@ -28,6 +28,9 @@ type Settings interface {
 	// AllAccounts returns independent snapshots from the live credential owner.
 	// Settings must read these rather than an app snapshot containing old tokens.
 	AllAccounts() map[string]provider.Account
+	// AccountName is the name people see for an account (setting.AccountName).
+	// It copies no credential, so a frame can ask it.
+	AccountName(accountID string) string
 	// PreparePreferencesSave captures the exact persistence owners before
 	// a command runs. A project switch cannot redirect a late save into its
 	// replacement DB. The returned work performs no live workspace/session

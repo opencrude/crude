@@ -19,33 +19,40 @@ import (
 )
 
 type cursedRenderer struct {
-	w                         io.Writer
-	buf                       bytes.Buffer // updates buffer to be flushed to [w]
-	scr                       *uv.TerminalRenderer
-	cellbuf                   uv.ScreenBuffer
-	directbuf                 uv.ScreenBuffer // producer snapshot, guarded by viewMu
-	surfaceFrame              uint64
-	snapshotToken             uv.SnapshotToken
-	deltaRows                 snapshotRows
-	rowBase                   bool // cellbuf is the base of all accumulated row writes
-	snapshotHold, outputWrite time.Duration
-	flushbuf                  bytes.Buffer // renderer-owned envelope; retain actual frame capacity
-	lastView                  *View
-	env                       []string
-	term                      string // the terminal type $TERM
-	width, height             int
-	mu                        sync.Mutex
-	viewMu                    sync.Mutex // guards view and pendingSize only; see flush
-	pendingSize               *[2]int
-	written                   int // bytes written by the last flush
-	profile                   colorprofile.Profile
-	logger                    uv.Logger
-	view                      View
-	onMouseView               func(MouseMsg) Cmd // last presented handler, guarded by viewMu
-	hardTabs                  bool               // whether to use hard tabs to optimize cursor movements
-	backspace                 bool               // whether to use backspace to optimize cursor movements
-	mapnl                     bool
-	syncdUpdates              bool // whether to use synchronized output mode for updates
+	w                           io.Writer
+	buf                         bytes.Buffer // updates buffer to be flushed to [w]
+	scr                         *uv.TerminalRenderer
+	cellbuf                     uv.ScreenBuffer
+	directbuf                   uv.ScreenBuffer // conversion buffer, owned by the event loop
+	surfaceFrame                uint64
+	snapshotToken               uv.SnapshotToken
+	deltaRows                   snapshotRows
+	rowBase                     bool     // writer's cellbuf has the consumed row generations
+	sourceRows                  []uint64 // producer-owned row generations
+	consumedRows                []uint64 // writer-owned row generations
+	producedView                View     // producer's previous publication
+	frames                      [3]rendererFrame
+	producer, pending, consumer *rendererFrame
+	framePending                bool
+	published                   uint64
+	snapshotHold, outputWrite   time.Duration
+	flushbuf                    bytes.Buffer // renderer-owned envelope; retain actual frame capacity
+	lastView                    *View
+	env                         []string
+	term                        string // the terminal type $TERM
+	width, height               int
+	mu                          sync.Mutex
+	viewMu                      sync.Mutex // mailbox exchange only; never grid conversion or comparison
+	pendingSize                 *[2]int
+	written                     int // bytes written by the last flush
+	profile                     colorprofile.Profile
+	logger                      uv.Logger
+	view                        View
+	onMouseView                 func(MouseMsg) Cmd // last presented handler, guarded by viewMu
+	hardTabs                    bool               // whether to use hard tabs to optimize cursor movements
+	backspace                   bool               // whether to use backspace to optimize cursor movements
+	mapnl                       bool
+	syncdUpdates                bool // whether to use synchronized output mode for updates
 	// Host BiDi mode (host_bidi.go): what the application wants, whether
 	// explicit mode is written, and the terminal's DECRPM report.
 	bidiWanted, bidiApplied, bidiKnown bool
@@ -73,6 +80,17 @@ type cursedRenderer struct {
 	sixelWake                           func()
 }
 
+// rendererFrame is exclusively owned by the producer, the mailbox, or the
+// writer. Exchanging those three slots never waits for the writer to process a
+// grid. Row generations let a reused slot catch up without copying unchanged
+// rows, including when several publications were conflated.
+type rendererFrame struct {
+	buffer   uv.ScreenBuffer
+	rows     []uint64
+	view     View
+	sequence uint64
+}
+
 var _ renderer = &cursedRenderer{}
 
 func newCursedRenderer(w io.Writer, env []string, width, height int) (s *cursedRenderer) {
@@ -82,6 +100,11 @@ func newCursedRenderer(w io.Writer, env []string, width, height int) (s *cursedR
 	s.term = uv.Environ(env).Getenv("TERM")
 	s.kittyTmux = uv.Environ(env).Getenv("TMUX") != ""
 	s.width, s.height = width, height // This needs to happen before [cursedRenderer.reset].
+	s.producer, s.pending, s.consumer = &s.frames[0], &s.frames[1], &s.frames[2]
+	for i := range s.frames {
+		s.frames[i].buffer = uv.NewScreenBuffer(width, height)
+		s.frames[i].rows = make([]uint64, height)
+	}
 	s.cellbuf = uv.NewScreenBuffer(s.width, s.height)
 	// Crude (and modern terminals: Kitty, Ghostty, WezTerm, Contour, foot,
 	// Windows Terminal grapheme mode) measure layout with grapheme clusters.
@@ -664,8 +687,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 
 // render implements renderer.
 func (s *cursedRenderer) render(v View) {
-	s.viewMu.Lock()
-	defer s.viewMu.Unlock()
+	previous := s.producedView
 	if v.Surface != nil {
 		bounds := v.Surface.Bounds()
 		w, h := max(0, bounds.Dx()), max(0, bounds.Dy())
@@ -675,7 +697,7 @@ func (s *cursedRenderer) render(v View) {
 		}
 		sized := s.directbuf.RenderBuffer != nil && s.directbuf.Width() == w && s.directbuf.Height() == h
 		if token.Owner == nil || token.Generation == 0 || token != s.snapshotToken ||
-			!imagePlacementsEqual(v.Images, s.view.Images) || !sized {
+			!imagePlacementsEqual(v.Images, previous.Images) || !sized {
 			if s.directbuf.RenderBuffer == nil {
 				s.directbuf = uv.NewScreenBuffer(w, h)
 			} else if !sized {
@@ -693,26 +715,29 @@ func (s *cursedRenderer) render(v View) {
 			s.deltaRows.snapshotScreen = snapshotScreen{s.directbuf.Buffer}
 			if len(s.deltaRows.rows) != h {
 				s.deltaRows.rows = make([]bool, h)
-				s.rowBase = false
+				s.sourceRows = make([]uint64, h)
 			}
-			if !ok || !sized || len(s.view.sixels) != 0 || token.Owner == nil || token == s.snapshotToken || !delta.DrawSince(&s.deltaRows, s.directbuf.Bounds(), s.snapshotToken) {
-				s.rowBase = false
+			clear(s.deltaRows.rows)
+			full := !ok || !sized || len(previous.sixels) != 0 || token.Owner == nil || token == s.snapshotToken ||
+				!delta.DrawSince(&s.deltaRows, s.directbuf.Bounds(), s.snapshotToken)
+			if full {
 				s.directbuf.Clear()
 				v.Surface.Draw(s.deltaRows.snapshotScreen, s.directbuf.Bounds())
 			}
 			v.sixels = snapshotSixelTiles(s.directbuf.Buffer, v.Images)
-			if len(v.sixels) != 0 {
-				s.rowBase = false
-			}
 			s.surfaceFrame++
+			for y := range s.sourceRows {
+				if full || s.deltaRows.rows[y] || len(v.sixels) != 0 {
+					s.sourceRows[y] = s.surfaceFrame
+				}
+			}
 		} else {
-			v.sixels = s.view.sixels
+			v.sixels = previous.sixels
 		}
 		s.snapshotToken = token
 		v.surfaceFrame = s.surfaceFrame
 	} else {
 		s.snapshotToken = uv.SnapshotToken{}
-		s.rowBase = false
 	}
 	if v.Cursor != nil {
 		cursor := *v.Cursor
@@ -723,23 +748,53 @@ func (s *cursedRenderer) render(v View) {
 		v.ProgressBar = &progress
 	}
 	if len(v.Images) > 0 {
-		if imagePlacementsEqual(v.Images, s.view.Images) {
-			v.Images = s.view.Images
+		if imagePlacementsEqual(v.Images, previous.Images) {
+			v.Images = previous.Images
 		} else {
 			v.Images = append([]ImagePlacement(nil), v.Images...)
 		}
 	}
+	// The producer still owns its conversion buffer and this slot. No consumer
+	// can read either until the short mailbox exchange below.
+	frame := s.producer
+	if v.Surface != nil {
+		w, h := s.directbuf.Width(), s.directbuf.Height()
+		if frame.buffer.RenderBuffer == nil {
+			frame.buffer = uv.NewScreenBuffer(w, h)
+		} else if frame.buffer.Width() != w || frame.buffer.Height() != h {
+			frame.buffer.Resize(w, h)
+			frame.rows = nil
+		}
+		if len(frame.rows) != h {
+			frame.rows = make([]uint64, h)
+		}
+		frame.buffer.Method = ansi.GraphemeWidth
+		for y, generation := range s.sourceRows {
+			if frame.rows[y] != generation {
+				copy(frame.buffer.Lines[y], s.directbuf.Lines[y])
+				frame.rows[y] = generation
+			}
+		}
+	}
+	s.producedView = v
+	frame.view = v
+	s.viewMu.Lock()
+	s.published++
+	frame.sequence = s.published
+	s.producer, s.pending = s.pending, frame
+	s.framePending = true
 	if w := s.sixelWork; w != nil {
 		// These tiles already come from the detached producer surface.
 		// Cancel obsolete work here, while a slow terminal write cannot
 		// hold us back. For string views the writer does extraction.
-		if v.Surface != nil && v.surfaceFrame != s.view.surfaceFrame {
+		if v.Surface != nil && v.surfaceFrame != previous.surfaceFrame {
 			w.publish(v.sixels)
-		} else if v.Surface == nil && (s.view.Surface != nil || v.Content != s.view.Content || !imagePlacementsEqual(v.Images, s.view.Images)) {
+		} else if v.Surface == nil && (previous.Surface != nil || v.Content != previous.Content || !imagePlacementsEqual(v.Images, previous.Images)) {
 			w.publish(nil)
 		}
 	}
 	s.view = v
+	s.viewMu.Unlock()
 }
 
 type snapshotScreen struct{ *uv.Buffer }
@@ -756,7 +811,7 @@ func (s snapshotScreen) SetCellRow(y int, row []uv.Cell) {
 	copy(s.Lines[y], row)
 }
 
-// snapshotRows accumulates changed rows across unconsumed producer generations.
+// snapshotRows records changed rows in one conversion into the producer buffer.
 // CellAt exposes a mutable cell, so reads through that API are conservative.
 type snapshotRows struct {
 	snapshotScreen
@@ -775,25 +830,37 @@ func (d *snapshotRows) SetCellRow(y int, row []uv.Cell) {
 	d.snapshotScreen.SetCellRow(y, row)
 }
 
-// drawFrame consumes a producer snapshot while holding viewMu, never while
-// writing the terminal. render can therefore reuse producer cells immediately
-// and cannot race a flush, even when terminal output is stalled. Full snapshots
-// conflate safely: damage is computed against the last consumed frame.
-func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
+// takeFrame transfers an immutable snapshot to the writer. The previous writer
+// slot becomes mailbox scratch, never the slot the producer is filling.
+func (s *cursedRenderer) takeFrame() (*rendererFrame, *[2]int) {
 	s.viewMu.Lock()
 	held := time.Now()
-	defer func() { s.snapshotHold = time.Since(held); s.viewMu.Unlock() }()
-	view := s.view
-	resized := s.pendingSize != nil
-	if size := s.pendingSize; size != nil {
-		s.pendingSize = nil
+	if s.framePending {
+		s.consumer, s.pending = s.pending, s.consumer
+		s.framePending = false
+	}
+	frame, size := s.consumer, s.pendingSize
+	s.pendingSize = nil
+	s.snapshotHold = time.Since(held)
+	s.viewMu.Unlock()
+	return frame, size
+}
+
+// drawFrame prepares the writer's grid without holding the producer mailbox.
+// A slow resize, comparison, text layout or descheduled writer cannot hold the
+// next UI handoff. Terminal output remains owned by the same single writer.
+func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
+	frame, size := s.takeFrame()
+	view := frame.view
+	resized := size != nil
+	if size != nil {
 		s.applyResize(size[0], size[1])
 	}
 	frameArea := uv.Rect(0, 0, s.width, s.height)
 	var content *uv.StyledString
 	if view.Surface != nil {
 		if !view.AltScreen {
-			frameArea.Max.Y = s.directbuf.Height()
+			frameArea.Max.Y = frame.buffer.Height()
 		}
 	} else {
 		content = uv.NewStyledString(view.Content)
@@ -821,24 +888,28 @@ func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
 		s.cellbuf.Resize(frameArea.Dx(), frameArea.Dy())
 	}
 	if view.Surface != nil {
-		if s.directbuf.Bounds() == s.cellbuf.Bounds() {
+		if frame.buffer.Bounds() == s.cellbuf.Bounds() {
+			if len(s.consumedRows) != len(frame.rows) {
+				s.consumedRows = make([]uint64, len(frame.rows))
+				s.rowBase = false
+			}
 			if s.rowBase && !resized && !s.sixelAny && len(view.Images) == 0 {
-				for y, dirty := range s.deltaRows.rows {
-					if dirty {
-						s.cellbuf.ReplaceRow(y, s.directbuf.Lines[y])
+				for y, generation := range frame.rows {
+					if generation != s.consumedRows[y] {
+						s.cellbuf.ReplaceRow(y, frame.buffer.Lines[y])
 					}
 				}
 			} else {
-				s.cellbuf.Replace(s.directbuf.Buffer)
+				s.cellbuf.Replace(frame.buffer.Buffer)
 			}
-			clear(s.deltaRows.rows)
+			copy(s.consumedRows, frame.rows)
 			s.rowBase = len(view.Images) == 0 && frameArea.Dy() <= s.height
 		} else {
 			s.rowBase = false
 			// Terminal resize can precede the model's new geometry. Never
 			// retain stale cells outside the latest complete source snapshot.
 			s.cellbuf.Clear()
-			s.directbuf.Draw(s.cellbuf, s.cellbuf.Bounds())
+			frame.buffer.Draw(s.cellbuf, s.cellbuf.Bounds())
 			for y := 0; y < s.cellbuf.Height(); y++ {
 				s.cellbuf.TouchLine(0, y, s.cellbuf.Width())
 			}
@@ -857,14 +928,23 @@ func (s *cursedRenderer) drawFrame(closing bool) (View, bool) {
 	if closing {
 		tiles = nil
 	}
-	// Creation, producer handoff, and resize clipping use viewMu, in
-	// frame order. Once drawFrame returns the writer only reads the cache.
+	// Only worker ownership/publication needs the mailbox lock. A producer may
+	// have published while this frame was prepared; never replace its newer
+	// raster request with this consumed frame's clipped tiles.
+	s.viewMu.Lock()
+	held := time.Now()
 	if s.sixelWork == nil && len(tiles) > 0 {
 		s.sixelWork = newSixelWork(s.sixelWake, s.kittyTmux)
 	}
 	if w := s.sixelWork; w != nil {
-		w.publish(tiles)
+		if frame.sequence == s.published {
+			w.publish(tiles)
+		} else {
+			w.publish(s.view.sixels)
+		}
 	}
+	s.snapshotHold += time.Since(held)
+	s.viewMu.Unlock()
 	return view, false
 }
 

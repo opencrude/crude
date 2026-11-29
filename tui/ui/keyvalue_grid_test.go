@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -48,8 +49,12 @@ func TestKeyValueGrid_RoundTripsLineProtocol(t *testing.T) {
 	if got := FormatKeyValueLines(nil); got != "" {
 		t.Fatalf("empty rows formatted=%q", got)
 	}
-	if got := FormatKeyValueLines([]KeyValuePair{{Key: "  ", Value: "dropped"}}); got != "" {
+	if got := FormatKeyValueLines([]KeyValuePair{{Key: "  ", Value: " "}}); got != "" {
 		t.Fatalf("blank row must not serialize: %q", got)
+	}
+	// A value without a name stays visible to validation instead of vanishing.
+	if got := FormatKeyValueLines([]KeyValuePair{{Key: "  ", Value: "orphan"}}); got != ": orphan" {
+		t.Fatalf("nameless value formatted=%q", got)
 	}
 }
 
@@ -162,15 +167,22 @@ func TestKeyValueGrid_PaintsTableLanguage(t *testing.T) {
 	if !strings.Contains(out, "Add header") {
 		t.Fatalf("missing add row:\n%s", out)
 	}
-	// The focused row takes the shared list focus tint, siblings keep the
-	// panel fill, and the header keeps its own raised band.
-	_, focusBG := gridTokens().ListRowColors(StateFocused)
+	// Focus inside a form box is the selection fill plus the form's accent
+	// focus edge on the focused cell, never an accent slab. Other rows keep
+	// the box fill.
+	tokens := gridTokens()
 	rowBG := buf.Get(0, 1).BG
-	if rowBG != focusBG {
-		t.Fatalf("focused row bg=%v want list focus %v", rowBG, focusBG)
+	if rowBG != tokens.Color(ColorSelection) || rowBG == tokens.Color(ColorAccent) {
+		t.Fatalf("focused row bg=%v want the selection fill %v", rowBG, tokens.Color(ColorSelection))
+	}
+	if edge := buf.Get(0, 1); string(edge.Char) != DefaultGlyphsFromTokens(tokens).FocusEdge || edge.FG != tokens.Color(ColorAccent) {
+		t.Fatalf("focused cell edge=%q fg=%v", string(edge.Char), edge.FG)
 	}
 	if got := buf.Get(0, 2).BG; got == rowBG {
 		t.Fatal("add row must not share the focused row tint")
+	}
+	if got := buf.Get(1, 1); got.Attr&cell.AttrBold != 0 {
+		t.Fatal("the focused name must not turn bold")
 	}
 
 	// An inherited table drops the add row and its gutter glyph entirely.
@@ -236,8 +248,13 @@ func TestKeyValueGrid_UnfocusedPaintKeepsNoCaret(t *testing.T) {
 	g.Paint(focused, 0, 0, PaintContext{Theme: theme.DefaultDark(), Focused: true})
 	blurred := surface.NewCellBuffer(40, 4)
 	g.Paint(blurred, 0, 0, PaintContext{Theme: theme.DefaultDark(), Focused: false})
-	if focused.Get(1+0, 1).Char == blurred.Get(1, 1).Char {
-		t.Fatal("focused cell should paint the editor, blurred cell should not")
+	// The caret sits after "X-Tenant" in the open name cell.
+	caret := 1 + len("X-Tenant")
+	if got := focused.Get(caret, 1); got.Attr&cell.AttrReverse == 0 {
+		t.Fatalf("focused cell paints no caret after the text:\n%s", gridText(focused))
+	}
+	if got := blurred.Get(caret, 1); got.Attr&cell.AttrReverse != 0 {
+		t.Fatal("blurred cell kept the caret")
 	}
 	if !strings.Contains(gridText(blurred), "X-Tenant") {
 		t.Fatalf("blurred table still shows the row value:\n%s", gridText(blurred))

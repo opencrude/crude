@@ -11,21 +11,23 @@ import (
 )
 
 // pasteFragment reproduces composer text this shell copied, with its
-// attachments, at the caret of the active composer. Attachments from another
-// session are copied into this session off Update; the same session reuses
-// them. The paste keeps its place in the ordered paste queue and holds Send.
-func (m *App) pasteFragment(event input.PasteFragmentEvent) tea.Cmd {
-	owner, store := m.ActiveSession, m.RefStore()
+// attachments, at the caret of the target composer. Attachments from another
+// session are copied into the target's session off Update; the same session
+// reuses them. The paste keeps its place in the ordered paste queue and holds
+// Send.
+func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEvent) tea.Cmd {
+	store := target.store()
 	attachment := input.PasteAttachmentEvent{ID: event.ID, Epoch: event.Epoch}
-	if owner == nil || store == nil {
-		// No session owns attachments here: the text arrives as typed.
-		m.Input.FinishFragmentPaste(event, event.Fragment.Text, nil)
+	if target.model == nil {
 		return nil
 	}
-	request := pastedTextStoredMsg{
-		session: owner, store: store, agentID: m.AgentView.ActiveID(),
-		generation: m.workspaceSwitchGen.Load(), event: attachment, fragment: &event,
+	if store == nil {
+		// No session owns attachments here: the text arrives as typed.
+		target.model.FinishFragmentPaste(event, event.Fragment.Text, nil)
+		m.composerChanged(target)
+		return nil
 	}
+	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load(), event: attachment, fragment: &event}
 	m.pastedTextRequests = append(m.pastedTextRequests, request)
 	source, _ := event.Fragment.Store.(workspace.SessionReferences)
 	return func() tea.Msg {
@@ -85,21 +87,22 @@ func reproduceReference(source, dst workspace.SessionReferences, ref sessiondb.R
 }
 
 func (m *App) attachPastedFragment(msg pastedTextStoredMsg) {
-	if m.AgentView.ActiveID() != msg.agentID {
-		m.Input.CompletePaste(msg.event)
+	composer := msg.target.model
+	if !m.composerCurrent(msg.target) {
+		composer.CompletePaste(msg.event)
 		m.discardFragmentCopies(msg)
 		return
 	}
 	if msg.err != nil {
-		m.Input.FinishFragmentPaste(*msg.fragment, "", nil)
+		composer.FinishFragmentPaste(*msg.fragment, "", nil)
 		m.Feedback.NotifyError("Could not paste the attachments: " + msg.err.Error() + ". Nothing was pasted; paste again to retry.")
 		return
 	}
-	if !m.Input.FinishFragmentPaste(*msg.fragment, msg.text, msg.refs) {
+	if !composer.FinishFragmentPaste(*msg.fragment, msg.text, msg.refs) {
 		m.discardFragmentCopies(msg)
 		return
 	}
-	m.persistComposerDraftIfChanged()
+	m.composerChanged(msg.target)
 }
 
 // discardFragmentCopies removes attachment copies a stale paste made.

@@ -1,0 +1,91 @@
+package viewmodel
+
+import (
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"crude/types/conversation"
+	"crude/types/reasoning"
+)
+
+// An open model streams a 200 KB Markdown thought, 400 bytes per frame, into
+// a live thinking pane between earlier turns. The capture checks the pane's
+// scrollbar, that a wheel over the transcript scrolls the chat through the
+// pane, and that the shell stays responsive. F5 ends the thought, F6 expands
+// it into its done pane and F9 exits. No provider or session writes occur.
+func TestThinkingPaneVisualAcceptance(t *testing.T) {
+	if os.Getenv("CRUDE_VISUAL_THINKING") != "1" {
+		t.Skip("requires sequential scripts/tuishot.ps1 in a dedicated terminal")
+	}
+	app := newFullTestApp(t)
+	wsOf(app).Logger = stubLogger{}
+	app.width, app.height = 160, 44
+	// The fixture starts after dismissing the unrelated trust question.
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.AddOrchestrator("open")
+	agent := app.ws.AgentMgr().Get("open").State
+	for i := 0; i < 12; i++ {
+		agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: fmt.Sprintf("Question %d about the scroll owner", i), Time: time.Now()})
+		agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking, Content: markdownThinking(3_000), Time: time.Now(),
+			ThinkingDuration: 42 * time.Second, ThinkingDisplay: reasoning.Display{Kind: reasoning.Provisional}})
+		agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: fmt.Sprintf("Answer %d: the pane keeps its own scrollbar.", i), Time: time.Now()})
+	}
+	app.syncAgentMessages("open", false)
+	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "open", Data: conversation.TurnIdentity{Generation: 1, ModelID: "open-model"}})
+	model := &thinkingPaneVisualModel{App: app, text: markdownThinking(200_000)}
+	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
+	app.SetProgram(program)
+	if _, err := program.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type thinkingPaneVisualModel struct {
+	*App
+	text string
+	sent int
+}
+
+type thinkingPaneVisualTick struct{}
+
+func thinkingPaneVisualNext() tea.Cmd {
+	return tea.Tick(16*time.Millisecond, func(time.Time) tea.Msg { return thinkingPaneVisualTick{} })
+}
+
+// Init starts the shell's own frame clock beside the stream, as the product does.
+func (m *thinkingPaneVisualModel) Init() tea.Cmd {
+	return tea.Batch(tickCmd(), thinkingPaneVisualNext())
+}
+
+func (m *thinkingPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case thinkingPaneVisualTick:
+		if m.sent >= len(m.text) {
+			return m, nil
+		}
+		end := min(len(m.text), m.sent+400)
+		m.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "open", Data: reasoning.Delta{Text: m.text[m.sent:end], Kind: reasoning.Provisional}})
+		m.sent = end
+		return m, thinkingPaneVisualNext()
+	case tea.KeyPressMsg:
+		switch msg.Code {
+		case tea.KeyF5:
+			m.sent = len(m.text)
+			m.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: "open", Data: map[string]any{"content": "Done.", "reason": "completed"}})
+			return m, nil
+		case tea.KeyF6:
+			m.App.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl | tea.ModAlt})
+			return m, nil
+		case tea.KeyF9:
+			return m, tea.Quit
+		}
+	}
+	_, cmd := m.App.Update(msg)
+	return m, cmd
+}

@@ -30,6 +30,10 @@ type PastePendingEvent struct{}
 func (PastePendingEvent) event() {}
 
 func (m Model) promotePastedText(content string) bool {
+	if m.answer && m.refStore == nil {
+		// A write-in that cannot store attachments keeps the paste as text.
+		return false
+	}
 	if len(content) >= pasteReferenceThreshold {
 		return true
 	}

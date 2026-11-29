@@ -39,7 +39,7 @@ func TestBackgroundAgentEventsPreserveSelectedTabAndPromptOwner(t *testing.T) {
 	}
 	// A modal can accept a decision for its original owner even though a
 	// backend-less test workspace reports that delivery is no longer active.
-	app.resolveAgentConfirmationChoice(2)
+	app.resolvePromptConfirmation(app.agentPrompt.confirmation, "deny")
 	assertSelectedTab(t, app, app.agentTabTitle("other"))
 	if app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("resolved permission left a modal open")

@@ -8,6 +8,14 @@ Standardized 2026-08-28 after the confirm-prompt redesign. The reference
 implementation is `tui/ui/confirm_frame.go` (confirms) and
 `tui/ui/text_prompt_frame.go` (text prompts).
 
+Agent questions and permission requests use their retained question/confirmation
+screen inside `WindowFrameWidget` with `FrameDialog`. The same screen can move
+into its session deck when the user selects **Inspect agent**. It owns the
+reader, answer drafts and responsive action bar in both placements; do not build
+a second modal copy of its choices or text. **Inspect agent** appears only in
+the floating window (`SetFloating`); in a deck the request already sits with
+its agent, so the decision buttons keep the whole row.
+
 ## Chrome — WindowFrame only
 
 - Transient editor aids are popovers, not confirmation dialogs. They use

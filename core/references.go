@@ -141,7 +141,7 @@ func runReferenceCommand(ctx context.Context, store workspace.SessionReferences,
 			return nil, errors.New("server path is only valid for selected-file references without uploaded bytes")
 		}
 		content := string(req.Data)
-		var imageData []byte
+		var fileData []byte
 		switch req.Kind {
 		case "", sessiondb.KindPastedText, sessiondb.KindPastedTextFile:
 			if !utf8.Valid(req.Data) {
@@ -154,11 +154,14 @@ func runReferenceCommand(ctx context.Context, store workspace.SessionReferences,
 			if err := provider.ValidateImageBytes(req.Mime, req.Data); err != nil {
 				return nil, err
 			}
-			content, imageData = "", req.Data
+			content, fileData = "", req.Data
 		case sessiondb.KindSelectedFile:
-			if req.ServerPath == "" {
-				return nil, errors.New("selected file requires a server path")
+			// A shell names a file on the core's host or uploads the bytes of
+			// a file on its own machine; the session keeps its own copy.
+			if req.ServerPath == "" && len(req.Data) == 0 {
+				return nil, errors.New("selected file requires a server path or its bytes")
 			}
+			content, fileData = "", req.Data
 		case sessiondb.KindCodeSelection:
 			// Data is the captured text of the lines; ServerPath names the file.
 			start, end, ok := sessiondb.Reference{Kind: req.Kind, Title: req.Title}.CodeLines()
@@ -168,7 +171,7 @@ func runReferenceCommand(ctx context.Context, store workspace.SessionReferences,
 		default:
 			return nil, errors.New("reference kind is not supported for creation")
 		}
-		ref, err := store.CreateReference(sessiondb.CreateRequest{Kind: req.Kind, Label: req.Label, Title: req.Title, Mime: req.Mime, Content: content, Data: imageData, FilePath: req.ServerPath, Inline: req.Inline})
+		ref, err := store.CreateReference(sessiondb.CreateRequest{Kind: req.Kind, Label: req.Label, Title: req.Title, Mime: req.Mime, Content: content, Data: fileData, FilePath: req.ServerPath, Inline: req.Inline})
 		return wire(referenceView(ref)), err
 	}
 	ref, ok := store.Reference(in.ID)

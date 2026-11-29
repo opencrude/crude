@@ -5,10 +5,11 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 //go:embed templates.json
@@ -150,7 +151,7 @@ func (template Template) Validate() error {
 	switch template.AuthType {
 	case AuthProtocol, AuthBearer, AuthNone:
 	case AuthCustomHeader:
-		if !validHeaderName(template.AuthHeader) {
+		if !httpguts.ValidHeaderFieldName(template.AuthHeader) {
 			return fmt.Errorf("enter a valid API-key header name")
 		}
 	case AuthChatGPT:
@@ -160,13 +161,14 @@ func (template Template) Validate() error {
 	default:
 		return fmt.Errorf("select a supported authentication type")
 	}
-	for key, value := range template.Headers {
-		if !validHeaderName(key) || strings.ContainsAny(value, "\r\n") {
-			return fmt.Errorf("headers contain an invalid name or value")
-		}
-		if strings.EqualFold(key, "Authorization") || strings.EqualFold(key, "x-api-key") ||
-			(template.AuthType == AuthCustomHeader && strings.EqualFold(key, template.AuthHeader)) {
-			return fmt.Errorf("authentication headers belong in the account credentials, not extra headers")
+	names := make([]string, 0, len(template.Headers))
+	for name := range template.Headers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if problem := headerSendProblem(name, template.Headers[name], template.AuthType, template.AuthHeader); problem != "" {
+			return fmt.Errorf("%s", problem)
 		}
 	}
 	if template.Dialer != nil {
@@ -177,8 +179,79 @@ func (template Template) Validate() error {
 	return nil
 }
 
-func validHeaderName(name string) bool {
-	return strings.TrimSpace(name) == name && http.CanonicalHeaderKey(name) != ""
+// transportHeaders are set by Crude's HTTP client for every request; an extra
+// header with one of these names would corrupt the request.
+var transportHeaders = []string{"Connection", "Content-Length", "Content-Type", "Host", "Transfer-Encoding"}
+
+// ExtraHeaderProblem reports, in one sentence for the user, why an extra
+// request header cannot be sent, or "" when it can. authType and authHeader
+// name the account's own credential header, which an extra header must not
+// replace. Settings validation and Template.Validate share this rule, so the
+// editor never accepts a header that the request would reject.
+func ExtraHeaderProblem(name, value, authType, authHeader string) string {
+	switch {
+	case name == "":
+		return "Enter a name for each header."
+	case httpguts.ValidHeaderFieldName(name) && strings.TrimSpace(value) == "":
+		return fmt.Sprintf("Enter a value for %s.", name)
+	}
+	if problem := headerSendProblem(name, value, authType, authHeader); problem != "" {
+		return problem
+	}
+	for _, reserved := range transportHeaders {
+		if strings.EqualFold(name, reserved) {
+			return fmt.Sprintf("Crude sets %s itself. Remove this header.", reserved)
+		}
+	}
+	return ""
+}
+
+// headerSendProblem is the part of the rule that a saved account must also
+// pass before Crude sends a request: a name or value that HTTP cannot carry,
+// or a credential outside the account's credentials. Stricter editor checks
+// never stop an account that was already saved.
+func headerSendProblem(name, value, authType, authHeader string) string {
+	if problem := HeaderNameProblem(name); problem != "" {
+		return problem
+	}
+	switch {
+	case !httpguts.ValidHeaderFieldValue(value):
+		return fmt.Sprintf("The value of %s contains a character that a header cannot carry.", name)
+	case strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "x-api-key") ||
+		authType == AuthCustomHeader && strings.EqualFold(name, authHeader):
+		return fmt.Sprintf("Put credentials in API key, not in %s.", name)
+	}
+	return ""
+}
+
+// ExtraHeadersProblem checks an ordered header list, as typed, with the same
+// rule as ExtraHeaderProblem, and also finds a name entered twice: request
+// header names ignore case, so only one of them could be sent.
+func ExtraHeadersProblem(names, values []string, authType, authHeader string) string {
+	seen := make(map[string]bool, len(names))
+	for i, name := range names {
+		if problem := ExtraHeaderProblem(name, values[i], authType, authHeader); problem != "" {
+			return problem
+		}
+		if seen[strings.ToLower(name)] {
+			return duplicateHeaderProblem(name)
+		}
+		seen[strings.ToLower(name)] = true
+	}
+	return ""
+}
+
+// HeaderNameProblem reports why name cannot be an HTTP request header name,
+// or "" when it can.
+func HeaderNameProblem(name string) string {
+	if !httpguts.ValidHeaderFieldName(name) {
+		return fmt.Sprintf("%q is not a valid header name. Use letters, digits and hyphens.", name)
+	}
+	return ""
+}
+
+func duplicateHeaderProblem(name string) string {
+	return fmt.Sprintf("%s is in the list twice. Keep one.", name)
 }
 
 func (template Template) Apply(provider *Provider) error {

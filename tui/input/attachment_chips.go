@@ -24,6 +24,10 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 		return nil
 	}
 	x, end := m.theme.Spacing.PadLR, width-m.theme.Spacing.PadLR
+	if m.answer {
+		x, end = 0, width
+	}
+	row := m.separatorRows()
 	start := min(m.attachmentOffset, len(refs)-1)
 	chips := make([]ReferenceChip, 0, min(len(refs), 8))
 	for i := start; i < len(refs); i++ {
@@ -42,7 +46,7 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 			break
 		}
 		chips = append(chips, ReferenceChip{ID: ref.ID, Label: label,
-			Body: ui.Rect{X: x, Y: 1, W: bodyW, H: 1}, Remove: ui.Rect{X: x + bodyW, Y: 1, W: 3, H: 1}})
+			Body: ui.Rect{X: x, Y: row, W: bodyW, H: 1}, Remove: ui.Rect{X: x + bodyW, Y: row, W: 3, H: 1}})
 		x += bodyW + 4
 	}
 	if next := start + len(chips); next < len(refs) || start > 0 {
@@ -50,7 +54,7 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 		if next >= len(refs) {
 			next, label = 0, "First"
 		}
-		chips = append(chips, ReferenceChip{Label: label, Body: ui.Rect{X: max(x, end-6), Y: 1, W: max(0, end-max(x, end-6)), H: 1}, Next: next})
+		chips = append(chips, ReferenceChip{Label: label, Body: ui.Rect{X: max(x, end-6), Y: row, W: max(0, end-max(x, end-6)), H: 1}, Next: next})
 	}
 	return chips
 }

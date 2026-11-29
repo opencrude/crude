@@ -25,6 +25,13 @@ func (g *WheelGesture) Resolve(now time.Time, x, y int, candidate string, explic
 	g.last = now
 	return g.owner, fresh
 }
+
+// Stationary reports a pointer that has not moved since the current owner
+// took the wheel. Content can scroll under a resting pointer; that is not a
+// choice of a new target.
+func (g *WheelGesture) Stationary(x, y int) bool {
+	return g.owner != "" && x-g.x < 2 && g.x-x < 2 && y == g.y
+}
 func (g *WheelGesture) Owner() string         { return g.owner }
 func (g *WheelGesture) Reset()                { *g = WheelGesture{} }
 func (g *WheelGesture) Transfer(owner string) { g.owner = owner }

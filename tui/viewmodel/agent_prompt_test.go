@@ -72,7 +72,7 @@ func TestAgentPromptsQueueInsteadOfOverwriting(t *testing.T) {
 	if app.agentPrompt == nil || app.agentPrompt.request.blockID != "one" || len(app.agentPrompts) != 2 {
 		t.Fatalf("prompt state=%+v pending=%d", app.agentPrompt, len(app.agentPrompts))
 	}
-	app.resolveAgentConfirmationChoice(2)
+	app.resolvePromptConfirmation(app.agentPrompt.confirmation, "deny")
 	if app.agentPrompt == nil || app.agentPrompt.request.blockID != "two" {
 		t.Fatal("resolving first prompt did not reveal the queued prompt")
 	}

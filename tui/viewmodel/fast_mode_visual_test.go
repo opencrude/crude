@@ -72,9 +72,9 @@ func (m *fastModeVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.App.Update(msg)
 	if result, ok := msg.(selectedSessionSettingsResult); ok && result.result.Err == nil {
 		if owner := m.ws.SessionForAgent(m.id); owner != nil && owner.Settings != nil {
-			if owner.Settings.Effective.FastMode == setting.FastModeOn {
+			if owner.Settings.Effective.Speed == (setting.Speed{Tier: "fast"}) {
 				m.on = true
-			} else if m.on && owner.Settings.Effective.FastMode == setting.FastModeOff {
+			} else if m.on && owner.Settings.Effective.Speed == (setting.Speed{}) {
 				m.off = true
 			}
 		}

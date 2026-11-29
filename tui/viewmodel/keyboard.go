@@ -126,7 +126,7 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				case "memory.browse":
 					return m.toggleMemoryBrowser()
 				case "file.attach":
-					m.openFilePicker()
+					m.openFilePicker(m.focusedDraft())
 					return m, nil
 				case "file.close":
 					if m.hostTabActive() {
@@ -806,12 +806,13 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 	// that paste themselves (GNOME Terminal) deliver bracketed PasteMsg instead
 	// and never send this keypress, so the two paths cannot double-insert.
 	if ui.IsPasteChord(msg) {
-		return m, m.beginInputClipboardPaste(clipboardAsyncPasteInputImageFirst)
+		return m, m.beginInputClipboardPaste(m.sessionDraft(), clipboardAsyncPasteInputImageFirst)
 	}
 	switch msg.String() {
 	case "ctrl+alt+e":
 		if ml := m.activeMessageList(); ml != nil {
 			ml.ToggleLastDisclosure()
+			m.presentAgentThoughts(m.AgentView.ActiveID())
 		}
 		return m, nil
 	}
@@ -928,14 +929,8 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		cmds = append(cmds, m.recallPrompt(e))
 	case input.SettingsOpenEvent:
 		m.openSessionSettings()
-	case input.PasteAttachmentEvent:
-		cmds = append(cmds, m.storePastedText(e))
-	case input.PasteFragmentEvent:
-		cmds = append(cmds, m.pasteFragment(e))
-	case input.PastePendingEvent:
-		m.Feedback.NotifyInfo("Pasted text is still being attached; your draft is kept")
-	case input.AttachFilesEvent:
-		m.openFilePicker()
+	case input.PasteAttachmentEvent, input.PasteFragmentEvent, input.PastePendingEvent, input.AttachFilesEvent:
+		cmds = append(cmds, m.handleComposerEvent(m.sessionDraft(), evt.(input.Event))...)
 	}
 	return cmds
 }
@@ -1042,7 +1037,7 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	// Only the chat composer can attach that image; text pastes remain exact,
 	// and an empty paste with no image stays a silent no-op.
 	if msg.Content == "" {
-		return m, m.beginInputClipboardPaste(clipboardAsyncPasteInputImage)
+		return m, m.beginInputClipboardPaste(m.sessionDraft(), clipboardAsyncPasteInputImage)
 	}
 	m.Input.SetReferenceStore(m.RefStore())
 	canType := false
@@ -1073,6 +1068,11 @@ func (m *App) pasteToWindowContent(fw *wm.FloatingWindow, msg tea.PasteMsg) tea.
 	// mouse motion or an arrow key forced a repaint.
 	defer fw.MarkContentDirty()
 	switch c := fw.Content.(type) {
+	case *ui.WindowFrameWidget:
+		// The same path as keys and pointer events, so a paste's resulting
+		// action (an attachment request, a native paste) is never dropped.
+		cmd, _ := m.forwardNativeWindowContent(fw, c, msg)
+		return cmd
 	case interface{ HandleEvent(tea.Msg) tea.Cmd }:
 		return c.HandleEvent(msg)
 	case interface{ Update(tea.Msg) tea.Cmd }:

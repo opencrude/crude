@@ -228,6 +228,18 @@ func (m *App) syncAgentMessages(agentID string, scroll bool) {
 		return
 	}
 	m.subPaneProjections.SyncFromWorkspace(agentID, node.State.Messages, scroll)
+	m.presentAgentThoughts(agentID)
+}
+
+// presentAgentThoughts installs the thinking panes the agent's transcript
+// shows now: its live pane and a pane for each expanded completed thought.
+func (m *App) presentAgentThoughts(agentID string) {
+	node := m.ws.AgentMgr().Get(agentID)
+	proj := m.subPaneProjections.Existing(agentID)
+	if node == nil || node.State == nil || node.State.Messages == nil || proj == nil {
+		return
+	}
+	m.presentExpandedThoughts(node.State, proj.renderer)
 	m.presentThinking(proj.renderer, node.State.Messages)
 }
 

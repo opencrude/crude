@@ -44,8 +44,7 @@ func TestFormKeyValuesFieldCommitsThroughModel(t *testing.T) {
 		t.Fatal("form field retained no grid")
 	}
 
-	// Up/Down reach the grid instead of leaving the field.
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+	// Down moves inside the table first: from the first row to Add header.
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	for _, r := range "X-New" {
@@ -65,7 +64,11 @@ func TestFormKeyValuesFieldCommitsThroughModel(t *testing.T) {
 		t.Fatalf("change notification=%q want headers", changed)
 	}
 
-	// Tab still leaves the table for the next field.
+	// Tab stops on Add header, then leaves the table for the next field.
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if grid.Editing() || grid.FocusedRow() != grid.Count() {
+		t.Fatalf("Tab from the last value must stop on Add header: editing=%v row=%d", grid.Editing(), grid.FocusedRow())
+	}
 	res := host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 	if !res.Handled {
 		t.Fatal("Tab out of the table was not handled")

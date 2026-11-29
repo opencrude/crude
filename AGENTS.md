@@ -134,6 +134,11 @@ sufficient.
 
 ### Performance
 
+- **Never remove, hide, truncate or simplify a feature to make it faster.**
+  Make its cost bounded instead (incremental work, caches, per-frame budgets).
+  The protected features are listed in
+  [performance baselines](docs/reference/performance-baselines.md#features-are-not-a-performance-budget);
+  a change that weakens one is rejected, whatever it measures.
 - Optimize measured work, not frame suppression. Model mutations are never
   dropped, delayed or slowly replayed; presentation coalesces independently and
   commits the latest state within 16 ms.

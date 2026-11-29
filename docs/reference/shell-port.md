@@ -211,6 +211,7 @@ trust or report presence. Neither read changes trust, settings, or the election.
 | `WorkspaceAgentDefaults` | 1 | reads | yes | settings.fetch (derived from overrides) |
 | `SaveAccountChange` | 1 | mutates | yes | settings.account.change |
 | `AllAccounts` | 6 | reads | yes | settings.fetch (accounts are redacted, no credentials) |
+| `AccountName` | 2 | reads | yes | settings.fetch (one label from the replica; copies no account, so a frame may read it) |
 | `PreparePreferencesSave` | 1 | mutates | no: returns closure capturing scope and explicit field edits | settings.application.save / workspace.overrides_save |
 | `ApplyPreferencesSave` | 1 | mutates | yes (data) | settings.application.save (result applied to replica) |
 | `PrepareAccountModels` | 1 | mutates | no: returns closure | settings.account.models |

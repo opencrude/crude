@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -108,8 +109,8 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 			m.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: b.String(), Time: time.Now()})
 		}
 
-	case "/fast":
-		return m.toggleSessionFastTier()
+	case "/fast", "/ultrafast", "/flex":
+		return m.toggleSessionSpeed(strings.TrimPrefix(cmdName, "/"))
 	case "/yolo":
 		if agentID == "" {
 			m.Feedback.NotifyError("No active session")
@@ -183,11 +184,12 @@ func (m *App) presentCompactResult(agentID string, result conversation.CompactRe
 	}
 }
 
-// toggleSessionFastTier switches this session's main agent between the
-// provider's fast tier and its inherited role/account setting. It is a session
-// override like any other: persisted, applied at the next request, and ignored
-// by connections whose protocol has no fast tier.
-func (m *App) toggleSessionFastTier() tea.Cmd {
+// toggleSessionSpeed switches this session's main agent between one
+// processing tier (/fast, /ultrafast, /flex) and its inherited role/account
+// setting. Choosing another tier's command replaces the override. It is a
+// session override like any other: persisted, applied at the next request,
+// and ignored by connections whose protocol has no such tier.
+func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 	owner, runtime := m.ActiveSession, m.ws
 	if owner == nil || runtime == nil || owner.Settings == nil {
 		m.Feedback.NotifyError("No session is selected")
@@ -205,10 +207,10 @@ func (m *App) toggleSessionFastTier() tea.Cmd {
 		key = "root/" + settings.SessionMainAgent
 	}
 	current := overrides[key]
-	enable := current.ServiceTier != "fast"
+	enable := current.ServiceTier != tier
 	current.ServiceTier = ""
 	if enable {
-		current.ServiceTier = "fast"
+		current.ServiceTier = tier
 	}
 	overrides[key] = current
 	settings.SessionOverrides = overrides
@@ -221,18 +223,29 @@ func (m *App) toggleSessionFastTier() tea.Cmd {
 	generation := m.workspaceSwitchGen.Load()
 	return func() tea.Msg {
 		result := operation.Run()
-		label := "Fast off · inherited speed"
-		switch result.Snapshot.Effective.FastMode {
-		case setting.FastModeOn:
-			label = "⚡ Fast on · next request (premium)"
-			if !enable {
-				label = "⚡ Fast still on · inherited speed"
-			}
-		case setting.FastModeUnsupported:
-			label = "⚡ Fast unsupported"
-		case setting.FastModeUnavailable:
-			label = "⚡ Fast unavailable"
-		}
+		label := speedToggleNotice(tier, enable, result.Snapshot.Effective.Speed)
 		return selectedSessionSettingsResult{workspace: runtime, generation: generation, owner: owner, result: result, label: label}
 	}
+}
+
+// speedToggleNotice confirms a speed command from the saved projection, not
+// from the request: an inherited tier can remain in effect after the
+// override is cleared, and a connection can be unable to send the tier.
+func speedToggleNotice(tier string, enabled bool, saved setting.Speed) string {
+	name := ui.SpeedLabel(tier)
+	indicator, _ := speedIndicator(saved)
+	switch {
+	case saved.State != setting.SpeedSupported:
+		return indicator
+	case enabled && tier == "flex":
+		return "Flex on · next request (slower, cheaper)"
+	case enabled:
+		requested, _ := speedIndicator(setting.Speed{Tier: tier})
+		return requested + " on · next request (premium)"
+	case saved.Tier == tier:
+		return indicator + " still on · inherited speed"
+	case saved.Tier != "":
+		return name + " off · inherited " + indicator
+	}
+	return name + " off · inherited speed"
 }

@@ -70,14 +70,57 @@ func TestDeliberatePaneWheelAndBoundaryChainRemainEasy(t *testing.T) {
 	if s.ScrollModel().Offset() >= outer {
 		t.Fatal("boundary transfer re-trapped outer gesture")
 	}
+	// A pause with a resting pointer does not hand the wheel back to the pane
+	// the chat scrolled out of; moving the pointer into it does.
 	*now = now.Add(time.Second)
 	pane.ScrollTo(20)
 	s.ScrollModel().ScrollTo(18)
 	host.MarkLayout()
 	host.Layout()
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
+	if pane.Offset() != 20 || s.ScrollModel().Offset() >= 18 {
+		t.Fatalf("a pause under a resting pointer moved the chat's wheel into the pane: pane=%d chat=%d", pane.Offset(), s.ScrollModel().Offset())
+	}
+	s.ScrollModel().ScrollTo(18)
+	host.MarkLayout()
+	host.Layout()
+	*now = now.Add(40 * time.Millisecond)
+	host.Handle(tea.MouseWheelMsg{X: 5, Y: 4, Button: tea.MouseWheelUp})
 	if pane.Offset() >= 20 {
-		t.Fatal("pause could not restart pane scrolling")
+		t.Fatal("moving the pointer into the pane could not restart pane scrolling")
+	}
+}
+
+// Reading between slow notches is a pause, not a choice of a new target. A
+// long pane that scrolls under the resting pointer never traps the chat: every
+// notch keeps scrolling the chat through it, however long the pauses are.
+func TestRestingPointerNeverEntersAPaneAfterAPause(t *testing.T) {
+	s, host, pane, now := gestureFixture(t)
+	start := s.ScrollModel().Offset()
+	for i := 0; i < 7; i++ {
+		*now = now.Add(2 * time.Second)
+		host.Handle(tea.MouseWheelMsg{X: 5, Y: 2, Button: tea.MouseWheelUp})
+		host.MarkLayout()
+		host.Layout()
+		if pane.Offset() != 20 {
+			t.Fatalf("notch %d after a pause scrolled the pane under the resting pointer: offset=%d", i, pane.Offset())
+		}
+	}
+	if s.ScrollModel().Offset() > start-7 {
+		t.Fatalf("the chat did not keep scrolling through the pane: %d -> %d", start, s.ScrollModel().Offset())
+	}
+	// The pane's own scrollbar under a resting pointer is no exception.
+	gx := s.nestedGutterX()
+	host.Handle(tea.MouseWheelMsg{X: gx, Y: 2, Button: tea.MouseWheelUp})
+	s.ScrollModel().ScrollTo(18)
+	host.MarkLayout()
+	host.Layout()
+	for i := 0; i < 3; i++ {
+		*now = now.Add(2 * time.Second)
+		host.Handle(tea.MouseWheelMsg{X: gx, Y: 2, Button: tea.MouseWheelUp})
+	}
+	if pane.Offset() != 20 {
+		t.Fatalf("a pane scrollbar under the resting pointer took the wheel: offset=%d", pane.Offset())
 	}
 }
 func TestDirectGuttersAndSourceReplacementResetGesture(t *testing.T) {

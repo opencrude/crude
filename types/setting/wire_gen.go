@@ -2034,34 +2034,6 @@ func (z Entry) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z FastMode) MarshalMsg(b []byte) (o []byte, err error) {
-	o = msgp.Require(b, z.Msgsize())
-	o = msgp.AppendString(o, string(z))
-	return
-}
-
-// UnmarshalMsg implements msgp.Unmarshaler
-func (z *FastMode) UnmarshalMsg(bts []byte) (o []byte, err error) {
-	{
-		var zb0001 string
-		zb0001, bts, err = msgp.ReadStringBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err)
-			return
-		}
-		(*z) = FastMode(zb0001)
-	}
-	o = bts
-	return
-}
-
-// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z FastMode) Msgsize() (s int) {
-	s = msgp.StringPrefixSize + len(string(z))
-	return
-}
-
-// MarshalMsg implements msgp.Marshaler
 func (z *LSP) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 27
@@ -3318,7 +3290,10 @@ func (z *Settings) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.ProviderAPIKey)
 	o = msgp.AppendString(o, z.APIStandard)
 	o = msgp.AppendString(o, z.ThinkingEffort)
-	o = msgp.AppendString(o, string(z.FastMode))
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Speed.Tier)
+	o = msgp.AppendString(o, string(z.Speed.State))
 	o = msgp.AppendString(o, z.TurnLogsEnabled)
 	o, err = z.Agents.MarshalMsg(o)
 	if err != nil {
@@ -3424,14 +3399,33 @@ func (z *Settings) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ThinkingEffort")
 		return
 	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Speed")
+		return
+	}
+	if uint64(zb0002)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0002 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0002}
+		return
+	}
+	z.Speed.Tier, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Speed", "Tier")
+		return
+	}
 	{
-		var zb0002 string
-		zb0002, bts, err = msgp.ReadStringBytes(bts)
+		var zb0003 string
+		zb0003, bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
-			err = msgp.WrapError(err, "FastMode")
+			err = msgp.WrapError(err, "Speed", "State")
 			return
 		}
-		z.FastMode = FastMode(zb0002)
+		z.Speed.State = SpeedState(zb0003)
 	}
 	z.TurnLogsEnabled, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -3489,7 +3483,85 @@ func (z *Settings) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Settings) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.APIKey) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.ProviderID) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.ProviderURL) + msgp.StringPrefixSize + len(z.ProviderAPIKey) + msgp.StringPrefixSize + len(z.APIStandard) + msgp.StringPrefixSize + len(z.ThinkingEffort) + msgp.StringPrefixSize + len(string(z.FastMode)) + msgp.StringPrefixSize + len(z.TurnLogsEnabled) + z.Agents.Msgsize() + z.Memory.Msgsize() + z.Capabilities.Msgsize() + z.Safety.Msgsize() + z.LocalHistory.Msgsize() + z.Theme.Msgsize() + z.Editor.Msgsize() + z.LSP.Msgsize() + z.UI.Msgsize()
+	s = 3 + msgp.StringPrefixSize + len(z.APIKey) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.ProviderID) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.ProviderURL) + msgp.StringPrefixSize + len(z.ProviderAPIKey) + msgp.StringPrefixSize + len(z.APIStandard) + msgp.StringPrefixSize + len(z.ThinkingEffort) + 1 + msgp.StringPrefixSize + len(z.Speed.Tier) + msgp.StringPrefixSize + len(string(z.Speed.State)) + msgp.StringPrefixSize + len(z.TurnLogsEnabled) + z.Agents.Msgsize() + z.Memory.Msgsize() + z.Capabilities.Msgsize() + z.Safety.Msgsize() + z.LocalHistory.Msgsize() + z.Theme.Msgsize() + z.Editor.Msgsize() + z.LSP.Msgsize() + z.UI.Msgsize()
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z Speed) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Tier)
+	o = msgp.AppendString(o, string(z.State))
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Speed) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.Tier, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Tier")
+		return
+	}
+	{
+		var zb0002 string
+		zb0002, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "State")
+			return
+		}
+		z.State = SpeedState(zb0002)
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z Speed) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Tier) + msgp.StringPrefixSize + len(string(z.State))
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z SpeedState) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	o = msgp.AppendString(o, string(z))
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *SpeedState) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	{
+		var zb0001 string
+		zb0001, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err)
+			return
+		}
+		(*z) = SpeedState(zb0001)
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z SpeedState) Msgsize() (s int) {
+	s = msgp.StringPrefixSize + len(string(z))
 	return
 }
 

@@ -1,6 +1,9 @@
 package settingspages
 
 import (
+	"slices"
+	"strings"
+
 	"crude/tui/ui"
 	"crude/types/setting"
 )
@@ -33,6 +36,17 @@ func (p *agentParent) modelFor(account string) string {
 }
 
 func (m *Model) agentParent(kind string, form *ui.FormModel) *agentParent {
+	role := "crafter"
+	if kind == parentRole {
+		if field := form.Field("agent-role"); field != nil && field.Value.String() != "" {
+			role = field.Value.String()
+		}
+	}
+	return m.parentFor(kind, role)
+}
+
+// parentFor is the parent of an agent of kind; role is a named agent's role.
+func (m *Model) parentFor(kind, role string) *agentParent {
 	if m.agents == nil || kind == parentNone {
 		return nil
 	}
@@ -42,10 +56,6 @@ func (m *Model) agentParent(kind string, form *ui.FormModel) *agentParent {
 	case parentMain:
 		return &agentParent{name: setting.AgentRoleName("default"), account: main.AccountID, model: main.Model}
 	case parentRole:
-		role := "crafter"
-		if field := form.Field("agent-role"); field != nil && field.Value.String() != "" {
-			role = field.Value.String()
-		}
 		category := m.agents.Categories[role]
 		account, model := setting.InheritRoleModel(category.AccountID, category.Model, main.AccountID, main.Model)
 		return &agentParent{name: setting.AgentRoleName(role), account: account, model: model}
@@ -76,15 +86,130 @@ func (m *Model) parentOf(category int) *agentParent {
 // effectiveConnection is the account and model the edited agent uses: its
 // own choices, else its parent's.
 func (m *Model) effectiveConnection(category int) (string, string) {
-	account, model := m.value(category, fieldConnection), m.value(category, fieldModel)
-	parent := m.parentOf(category)
+	c := resolveAgentConnection(m.value(category, fieldConnection), m.value(category, fieldModel), m.parentOf(category))
+	return c.account, c.model
+}
+
+// agentConnection is the account and model an agent runs on, with the agent
+// each one comes from when the agent inherits it.
+type agentConnection struct {
+	account, model         string
+	accountFrom, modelFrom string
+}
+
+// resolveAgentConnection is the one inheritance rule of the agent editors and
+// of the Agents and Accounts lists.
+func resolveAgentConnection(account, model string, parent *agentParent) agentConnection {
+	c := agentConnection{account: account, model: model}
 	switch {
 	case parent == nil:
-		return account, model
+		return c
 	case parent.sameAccount:
-		return setting.InheritAgentModel(account, model, parent.account, parent.model)
+		c.account, c.model = setting.InheritAgentModel(account, model, parent.account, parent.model)
+	default:
+		c.account, c.model = setting.InheritRoleModel(account, model, parent.account, parent.model)
 	}
-	return setting.InheritRoleModel(account, model, parent.account, parent.model)
+	if account == "" && c.account != "" {
+		c.accountFrom = parent.name
+	}
+	if model == "" && c.model != "" {
+		c.modelFrom = parent.name
+	}
+	return c
+}
+
+// agentEntry is one row of the Agents list: a built-in agent or a named
+// agent, and the connection it runs on.
+type agentEntry struct {
+	id, name, role, description string
+	enabled                     bool
+	conn                        agentConnection
+}
+
+// agentEntries lists every agent with the account and model it runs on. The
+// Agents list shows them; the Accounts list counts which agents use each
+// account. Both read the same entries.
+func (m *Model) agentEntries() []agentEntry {
+	agents := m.agents
+	if agents == nil {
+		return nil
+	}
+	var out []agentEntry
+	add := func(id, name, role, description string, enabled bool, account, model, kind, parentRole string) {
+		out = append(out, agentEntry{id: id, name: name, role: role, description: description, enabled: enabled,
+			conn: resolveAgentConnection(account, model, m.parentFor(kind, parentRole))})
+	}
+	for _, role := range agentRoles {
+		cfg := agents.Categories[role.key]
+		switch role.key {
+		case "default":
+			add("role/default", role.label, "", cfg.Description, cfg.Enabled == nil || *cfg.Enabled, cfg.AccountID, cfg.Model, parentNone, "")
+		case "memory":
+			cfg = m.memoryAgent
+			add("role/memory", role.label, "", cfg.Description, cfg.Enabled == nil || *cfg.Enabled, cfg.AccountID, cfg.Model, parentErrand, "")
+		case "auto-review":
+			auto := m.autoReviewer
+			add("role/auto-review", role.label, "", "Reviews eligible root and child permission requests", auto.Enabled == "on", auto.AccountID, auto.Model, parentErrandSaved, "")
+		default:
+			model := cfg.Model
+			if role.key == setting.ErrandRoleID && cfg.Inherit == setting.AgentInheritMain {
+				model = "" // Errand follows Main Agent's model
+			}
+			add("role/"+role.key, role.label, "", cfg.Description, cfg.Enabled == nil || *cfg.Enabled, cfg.AccountID, model, parentMain, "")
+		}
+	}
+	keys := make([]string, 0, len(agents.AgentProfiles))
+	for key := range agents.AgentProfiles {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		p := agents.AgentProfiles[key]
+		add("profile/"+key, key, setting.AgentRoleName(p.Category), p.Description, p.Enabled == nil || *p.Enabled, p.AccountID, p.Model, parentRole, p.Category)
+	}
+	return out
+}
+
+// accountText names the account an agent runs on, and the agent it follows.
+func (m *Model) accountText(c agentConnection) string {
+	name := setting.AccountName(m.accounts, c.account)
+	if name == "" {
+		return "Not chosen"
+	}
+	if c.accountFrom != "" {
+		name += " · " + c.accountFrom
+	}
+	return name
+}
+
+// modelText names the model an agent runs, and the agent it follows.
+func modelText(c agentConnection) string {
+	if c.model == "" {
+		return "Not chosen"
+	}
+	if c.modelFrom != "" {
+		return c.model + " · " + c.modelFrom
+	}
+	return c.model
+}
+
+// accountUsers names the agents that run on each account.
+func (m *Model) accountUsers() map[string][]string {
+	users := make(map[string][]string)
+	for _, entry := range m.agentEntries() {
+		if entry.enabled && entry.conn.account != "" {
+			users[entry.conn.account] = append(users[entry.conn.account], entry.name)
+		}
+	}
+	return users
+}
+
+// usedByText is the Accounts list's Used by cell.
+func usedByText(names []string) string {
+	if len(names) == 0 {
+		return "No agent"
+	}
+	return strings.Join(names, ", ")
 }
 
 // accountOptions lists the saved accounts. A selected account that was
@@ -122,6 +247,10 @@ func (m *Model) syncConnection(form *ui.FormModel, accountField, modelField stri
 		model.Placeholder = inherited + " · " + parent.name
 	}
 	model.Options = m.parentModelOptions(effective, parent)
+	// Speed follows the same effective account: offer only what it can send.
+	if speed := form.Field(fieldServiceTier); speed != nil && accountField == fieldConnection && len(speed.Options) > 0 {
+		speed.Options = m.speedOptions(speed.Options[0], effective, speed.Value.String())
+	}
 }
 
 // parentModelOptions lists the account's models, after the parent's model
@@ -148,12 +277,4 @@ func (m *Model) syncAgentConnection(category int) {
 func (m *Model) suggestionParent() *agentParent {
 	account, model := m.effectiveConnection(catAgents)
 	return &agentParent{name: setting.ErrandName, account: account, model: model, sameAccount: true}
-}
-
-// parentModelName is the Model column for an agent with no model of its own.
-func parentModelName(parent string) string {
-	if parent == "" {
-		return "Not chosen"
-	}
-	return parent + "'s model"
 }

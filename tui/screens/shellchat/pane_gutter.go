@@ -235,6 +235,13 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, msg tea.MouseWheelMsg) u
 	} else if gx >= 0 && ctx.LocalX >= gx+ui.ScrollbarWidth {
 		explicit = true
 	}
+	if candidate != main && candidate != s.wheelGesture.Owner() && s.wheelGesture.Stationary(ctx.ScreenX, ctx.ScreenY) {
+		// Scrolling moves panes under a resting pointer, also across a pause
+		// to read. Such a pane never takes the wheel from the chat: the chat
+		// keeps scrolling through it. Moving the pointer into a pane (or its
+		// scrollbar) scrolls the pane.
+		candidate, chain, explicit = main, nil, false
+	}
 	now := time.Now()
 	if s.wheelNow != nil {
 		now = s.wheelNow()

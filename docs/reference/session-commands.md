@@ -4,7 +4,7 @@
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
 `/fork`, `/compact`, `/retry`, `/undo`, `/history`, `/sessions`, `/memory`,
-`/skills`, `/mcps`, `/settings`, `/fast`, `/yolo`). A command can be typed
+`/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft: `/` at the start of a word opens the list for the name at
 the caret, and choosing a command (click, Enter or Tab) removes only its name
 and runs it. The rest of the prompt, its attachments, undo history and caret
@@ -40,13 +40,21 @@ shows:
   for an idle `/compact`. This also works when automatic compaction is off or
   deferred. The turn then continues the same work. A `wait` or `agent_wait` in
   progress ends at once, and a slow command continues as a background handle,
-  so the next step comes now rather than after their timeouts. The checkpoint
+  so the next step comes now rather than after their timeouts. A turn that
+  waits to retry after a provider failure is at a step boundary too: a request's
+  own retry wait (`provider.InterruptRetryWait`) and the run's recovery
+  countdown both end at once, the compaction runs, and then the failed request
+  goes out again with the compacted context. The footer then says "Compaction
+  starts now. Then Crude sends the failed request again." The checkpoint
   always covers the complete current context: a checkpoint prepared earlier in
   the background is discarded, never adopted with raw recent history behind it. A repeated `/compact` reports the request
   already accepted. If the turn ends before another step, the request becomes
-  the exclusive operation above and runs before any other turn. If the turn is
-  stopped or fails first, the request settles as a cancelled compaction row; it
-  never disappears.
+  the exclusive operation above and runs before any other turn. This also holds
+  when the turn fails or the user stops it: Stop ends the turn's execution, not
+  the `/compact`, and the compaction after Stop starts no queued input. A second
+  Stop cancels the compaction itself. Only a turn that parks for recovery settles
+  the request as a cancelled compaction row, because the parked checkpoint owns
+  that context; the request never disappears.
 - **Who writes it.** Errand writes every `/compact` checkpoint from the complete
   context, in any agent state and with every Compaction setting, also right
   after a model change. The agent's model is not probed and does not receive the
@@ -60,28 +68,40 @@ shows:
   automatically; run `/compact` in the main agent tab). Each states why and
   that the context was not compacted.
 
-## Fast mode (`/fast`)
+## Speed (`/fast`, `/ultrafast`, `/flex`)
 
-`/fast` toggles a session override for the main agent's next request. A short
-footer notice confirms the save; while fast is configured and supported, the
-composer's guidance row starts with **⚡ Fast** and the focused main-agent
-header appends **fast** to its model. Other sessions and child-agent headers do
-not borrow that indicator. Clearing the override returns to the inherited speed,
-which can itself still be fast; the notice says so rather than claiming it is
-off. **Speed** in the session's agent settings and in the Application/Workspace
-Agents editor provides the same choice for individual roles and named agents.
-Changing a named agent affects later root requests and newly launched delegated
-agents; already launched children retain their launch configuration. A separate
-root-only session override still takes precedence. The root choices use the
-same next-request projection as `/fast`.
+`/fast`, `/ultrafast` and `/flex` each toggle one session override for the
+main agent's next request: Fast (OpenAI Fast mode, formerly Priority
+processing; Anthropic fast mode; Gemini priority), Ultrafast (the fastest
+OpenAI tier, Responses API only) and Flex (the slower, cheaper tier sometimes
+called slow mode). A speed command replaces another speed override, and
+repeating the same command clears it. A short footer notice confirms the save;
+while a tier is configured and supported, the composer's guidance row starts
+with **⚡ Fast**, **⚡ Ultrafast** or **Flex · slower**, and the focused
+main-agent header appends the tier (**fast**, **ultrafast**, **flex**) to its
+model. Other sessions and child-agent headers do not borrow that indicator.
+Clearing the override returns to the inherited speed, which can itself still
+be a faster or slower tier; the notice names it rather than claiming the
+ordinary speed. **Speed** in the session's agent settings and in the
+Application/Workspace Agents editor provides the same choices for individual
+roles and named agents. Changing a named agent affects later root requests and
+newly launched delegated agents; already launched children retain their launch
+configuration. A separate root-only session override still takes precedence.
+The root choices, the account's own tier and the commands use one
+next-request projection (`setting.Speed`) built from the same tier mapping the
+request uses, so a role or account choice of Priority is shown as Fast.
 
 These are requested settings, not proof of the tier the provider actually
-served; fast processing can bill at a premium rate. If the selected connection
-cannot send the fast tier, the footer says
-**⚡ Fast unsupported**, and the model is not labelled fast. The retained
-choice is ignored by that connection until a supporting one is selected. If the
-connection is missing or invalid, the footer says **⚡ Fast unavailable** instead
-of guessing its capabilities.
+served; Fast and Ultrafast can bill at a premium rate. If the selected
+connection cannot send the tier (Ultrafast on Chat Completions, for example),
+the footer says **⚡ Ultrafast unsupported**, and the model is not labelled
+with it. The retained choice is ignored by that connection until a supporting
+one is selected. If the connection is missing or invalid, the footer says
+**⚡ Fast unavailable** (or the chosen tier) instead of guessing its
+capabilities. Providers also limit tiers by model: OpenAI offers Ultrafast only
+on some models and no Flex on GPT-6.2. Crude does not guess per-model support;
+the provider's refusal stops the request with its reason, and the user chooses
+another speed.
 
 ## Plan mode (`/plan`)
 

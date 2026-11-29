@@ -82,7 +82,7 @@ func (m *App) pasteIntoInput() {
 	}
 	m.enqueueClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputText,
-		session:   m.ActiveSession,
+		composer:  m.sessionDraft(),
 	})
 }
 
@@ -92,7 +92,7 @@ func (m *App) pasteClipboardImage() bool {
 	}
 	m.enqueueClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputImageFirst,
-		session:   m.ActiveSession,
+		composer:  m.sessionDraft(),
 	})
 	return true
 }

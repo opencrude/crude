@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/internal/metrics"
 	"crude/types/statuscenter"
 	"crude/workspace"
 	"crude/workspace/document"
@@ -204,5 +205,25 @@ func TestActorMaintenanceCancellationStopsPendingDeadline(t *testing.T) {
 	case <-a.maintenance.timer.C:
 		t.Fatal("stopped lifecycle timer fired")
 	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func TestMaintenanceReportsQueueDelaySeparatelyFromWork(t *testing.T) {
+	a := &actor{ws: &workspace.Workspace{AgentMgr: workspace.NewAgentManager()}}
+	start := time.Now()
+	// A delayed timer carries its deadline, not the time the actor starts.
+	// Use a deliberately old deadline, not a sleep or a machine-speed gate.
+	a.maintain(start.Add(-time.Hour))
+	found := false
+	for _, event := range metrics.EventsSince(start) {
+		if event.Series == "core.maintenance.wait" && event.Micros >= time.Hour.Microseconds() {
+			found = true
+		}
+		if event.Series == "core.actor" && event.Label == "maintenance" && event.Micros >= (time.Hour/2).Microseconds() {
+			t.Fatal("maintenance work was charged the time it waited to start")
+		}
+	}
+	if !found {
+		t.Fatal("the delayed deadline was hidden instead of reported as queue delay")
 	}
 }

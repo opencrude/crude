@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
-	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -1366,10 +1364,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				}
 				break
 			}
-			for _, path := range paths {
-				m.addFileReference(path)
-			}
+			target := m.fileAttachTarget
+			m.fileAttachTarget = composerTarget{}
+			cmds = append(cmds, m.attachFiles(target, paths))
 		}
+	case fileAttachmentsStoredMsg:
+		m.applyFileAttachments(msg)
 	case catalogSearchRows:
 		if m.findInFiles == msg.request.Screen && m.findInFiles.AcceptsSearch(msg.request.Screen, msg.request.Generation) {
 			m.findInFiles.ApplySearchResults(msg.request.Generation, msg.rows, msg.err, 0)
@@ -2217,16 +2217,20 @@ func (m *App) handleTabSwitch() {
 	m.closeFindReplaceForTab(prevEditorPath, "")
 }
 
-func (m *App) openFilePicker() {
+// openFilePicker opens Attach files for one composer. The chosen files
+// attach to that draft, even when another draft gains focus meanwhile.
+func (m *App) openFilePicker(target composerTarget) {
 	root := m.ws.RootPath()
 	if root == "" {
 		root, _ = m.workingDir()
 	}
 	m.openPicker(root, filepickerscreen.ModeFile)
+	m.fileAttachTarget = target
 }
 
 func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
 	m.paneFilePicker = nil
+	m.fileAttachTarget = composerTarget{}
 	if m.FilePicker == nil {
 		m.FilePicker = filepickerscreen.New(m.Theme)
 	}
@@ -2245,31 +2249,6 @@ func pickerEntries(entries []workspace.DirectoryEntry) []filepickerscreen.Entry 
 		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir})
 	}
 	return result
-}
-
-func (m *App) addFileReference(path string) {
-	if m.RefStore() == nil || path == "" {
-		return
-	}
-	mime, isImage := provider.ImageMimeFromExt(filepath.Ext(path))
-	kind := sessiondb.KindSelectedFile
-	if isImage {
-		kind = sessiondb.KindPastedImage
-	} else {
-		mime = "text/plain"
-	}
-	ref, err := m.RefStore().CreateReference(sessiondb.CreateRequest{
-		Kind:     kind,
-		Title:    filepath.Base(path),
-		Mime:     mime,
-		FilePath: path,
-		Inline:   false,
-	})
-	if err != nil {
-		m.Feedback.NotifyError("Failed to add file reference")
-		return
-	}
-	m.Input.InsertReference(ref)
 }
 
 func (m *App) workingDir() (string, error) {

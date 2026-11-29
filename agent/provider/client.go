@@ -68,6 +68,7 @@ type Client struct {
 	sessionID string
 
 	onRetry           func(attempt int, delay time.Duration, err error)
+	retryInterrupt    <-chan struct{}
 	onUploadProgress  func(uploaded, total int64)
 	onRequestEncoded  func(body []byte)
 	onRequestAccepted func()
@@ -125,6 +126,17 @@ func OnRequestAccepted(fn func()) ClientOption {
 // OnRetry registers a callback fired before each retry wait.
 func OnRetry(fn func(attempt int, delay time.Duration, err error)) ClientOption {
 	return func(c *Client) { c.onRetry = fn }
+}
+
+// ErrRetryWaitInterrupted reports that a wait between attempts ended because
+// the caller closed its InterruptRetryWait channel. No attempt was in flight,
+// so the caller can send the request again at once.
+var ErrRetryWaitInterrupted = errors.New("the wait before the next attempt was interrupted")
+
+// InterruptRetryWait ends a wait between attempts when interrupt is closed. An
+// attempt in flight is never interrupted.
+func InterruptRetryWait(interrupt <-chan struct{}) ClientOption {
+	return func(c *Client) { c.retryInterrupt = interrupt }
 }
 
 // WithMaxAttempts overrides the resolved retry-attempt count for one client.
@@ -1051,7 +1063,24 @@ func (c *Client) backoff(ctx context.Context, attempt int, resp *http.Response, 
 	}
 	modelRetries.Inc()
 	metrics.Note(metrics.GroupAgents, "Provider retry", c.proto.Info().ID, cause.Error(), "warn")
-	return waitForRetry(ctx, delay)
+	if c.retryInterrupt == nil {
+		return waitForRetry(ctx, delay)
+	}
+	select {
+	case <-c.retryInterrupt:
+		return ErrRetryWaitInterrupted
+	default:
+	}
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() { waited <- waitForRetry(waitCtx, delay) }()
+	select {
+	case err := <-waited:
+		return err
+	case <-c.retryInterrupt:
+		return ErrRetryWaitInterrupted
+	}
 }
 
 // ExhaustedError reports that every attempt failed.

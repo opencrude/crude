@@ -23,10 +23,16 @@ func AccountName(accounts map[string]provider.Account, id string) string {
 		return ""
 	}
 	account, ok := accounts[id]
-	if !ok {
+	return SavedAccountName(account.Label, ok)
+}
+
+// SavedAccountName is AccountName for one account's label; saved is false
+// when no saved account has the ID.
+func SavedAccountName(label string, saved bool) string {
+	if !saved {
 		return RemovedAccountName
 	}
-	if label := strings.TrimSpace(account.Label); label != "" {
+	if label := strings.TrimSpace(label); label != "" {
 		return label
 	}
 	return "Unnamed account"

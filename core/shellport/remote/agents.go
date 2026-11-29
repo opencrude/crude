@@ -348,15 +348,19 @@ func (w *Workspace) decide(request coreprotocol.DecisionRequest) bool {
 	return true
 }
 
-func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, cancelled bool) bool {
+// ResolveQuestion always reports false: a connected shell resolves questions
+// with ResolveQuestionReceipt, which acknowledges the core's decision.
+func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool {
 	// A synchronous UI method cannot acknowledge a remote effect. Connected
 	// callers use ResolveQuestionReceipt from a command and retain the prompt.
 	return false
 }
 
-func (w *Workspace) ResolveQuestionReceipt(ctx context.Context, agentID, blockID string, answers, questions map[string]string, cancelled bool) (coreprotocol.QuestionControlResult, error) {
+// ResolveQuestionReceipt sends question answers, with each answer's
+// attachments by answer key, and reports the core's decision.
+func (w *Workspace) ResolveQuestionReceipt(ctx context.Context, agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) (coreprotocol.QuestionControlResult, error) {
 	var out coreprotocol.DecisionResult
-	err := w.call(ctx, coreprotocol.Decide, &coreprotocol.DecisionRequest{AgentID: agentID, BlockID: blockID, Answers: answers, Questions: questions, Cancelled: cancelled}, &out)
+	err := w.call(ctx, coreprotocol.Decide, &coreprotocol.DecisionRequest{AgentID: agentID, BlockID: blockID, Answers: answers, Questions: questions, References: references, Cancelled: cancelled}, &out)
 	return coreprotocol.QuestionControlResult{Accepted: out.Accepted, BlockID: blockID}, err
 }
 

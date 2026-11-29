@@ -4,7 +4,6 @@ import (
 	"hash/fnv"
 	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -180,19 +179,7 @@ func (p *Projector) render(r Request) *Document {
 }
 
 func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc rendering.MarkdownDocument) renderedBlock {
-	projection, err := md.RenderParsedMapped(doc)
-	if err != nil {
-		return renderedBlock{}
-	}
-	lines := chatprojection.BridgeSourceRows(projection, tokens, "", true)
-	// A block's own margins are the space between blocks; the document puts
-	// exactly one blank row there, as a whole-document rendering does.
-	for len(lines) > 0 && layoutOnly(lines[0]) {
-		lines = lines[1:]
-	}
-	for len(lines) > 0 && layoutOnly(lines[len(lines)-1]) {
-		lines = lines[:len(lines)-1]
-	}
+	lines := chatprojection.MarkdownBlockRows(md, tokens, doc, "", true)
 	plain := make([]string, len(lines))
 	for i, line := range lines {
 		plain[i] = line.PlainText()
@@ -200,23 +187,11 @@ func renderBlock(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, doc render
 	return renderedBlock{lines: lines, plain: plain}
 }
 
-// layoutOnly reports a row with no text, link, action or background.
-func layoutOnly(line chatprojection.PaintLine) bool {
-	for _, span := range line.Spans {
-		if strings.TrimSpace(span.Text) != "" || span.Link != nil || span.Action != nil || span.BgSet || span.BGSet {
-			return false
-		}
-	}
-	return true
-}
-
 func assemble(parsed rendering.MarkdownBlocks, blocks []renderedBlock, revision uint64, width int) *Document {
 	doc := &Document{Rows: make([]chatprojection.MessageRow, 0, len(blocks)), Blocks: make([]Block, 0, len(blocks)),
 		Lines: parsed.Lines, Revision: revision, Width: width}
 	seen := make(map[uint64]int, len(blocks))
-	// The blank row between blocks is the full-width padding row a whole
-	// document rendering puts there.
-	separator := chatprojection.PaintLine{SourceAware: true, Spans: []chatprojection.RowSpan{{Text: strings.Repeat(" ", width), Role: ui.ColorFg}}}
+	separator := chatprojection.MarkdownBlockSeparator(width)
 	for i, block := range blocks {
 		if len(block.lines) == 0 {
 			continue

@@ -14,6 +14,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 )
 
 const capabilityCatalogID ui.ComponentID = "settings/capabilities"
@@ -960,6 +961,8 @@ func mcpConnectionFields(value captypes.ConnectionConfig) []*ui.FieldState {
 	table := func(id, label, add string, entries map[string]string, description string, captions ...string) *ui.FieldState {
 		field := ui.KeyValuesFieldState(id, label, formatEnvironment(entries), description)
 		field.Placeholder, field.Columns = add, captions
+		// A connected shell receives names only; values stay in the core.
+		field.StoredValue = setting.StoredSecret
 		return field
 	}
 	args := ui.TextFieldState("args", "Arguments", joinShellWords(value.Args), `Quote arguments with spaces; no shell expansion or interpolation.`)
