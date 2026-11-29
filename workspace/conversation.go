@@ -6,6 +6,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/tools"
+	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/recovery"
@@ -1024,6 +1025,18 @@ func (c *Conversation) UpdateToolResult(toolID, internalID, name, result string,
 	} else {
 		message.Content = message.ToolName + " " + message.ToolArgs
 	}
+	c.commitChange(message)
+}
+
+// SetToolReferences locates the retained attachments that a tool result names
+// by label (a question answer's images) in its display text, so the
+// transcript opens them as it opens prompt attachments.
+func (c *Conversation) SetToolReferences(toolID, internalID string, references []attachment.Target) {
+	message := c.findTool(internalID, toolID)
+	if message == nil {
+		return
+	}
+	message.Attachments = attachment.Locate(message.Content, references)
 	c.commitChange(message)
 }
 

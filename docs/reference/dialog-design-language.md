@@ -14,7 +14,16 @@ into its session deck when the user selects **Inspect agent**. It owns the
 reader, answer drafts and responsive action bar in both placements; do not build
 a second modal copy of its choices or text. **Inspect agent** appears only in
 the floating window (`SetFloating`); in a deck the request already sits with
-its agent, so the decision buttons keep the whole row.
+its agent, so the decision buttons keep the whole row. `SetFloating` also
+places the whole screen on the fill of that place (`ui.PlacementSurface`): the
+popup fill of the dialog frame when floating, `ColorBg` in a deck. Every part —
+body, rail, choices, write-in, scrollbar gutters and the action row, including
+parts rebuilt later — paints on that one fill, so the body never shows a
+different color from its frame. The window title names the asking agent by its
+display name only (`Questions: Aoi`), never by its internal agent ID. A change
+made to a request outside its own events (an attachment that finished storing)
+lays its deck or window out again and paints at once
+(`App.agentPromptChanged`), never at the next pointer move.
 
 ## Chrome — WindowFrame only
 

@@ -1152,6 +1152,19 @@ func (r *Renderer) ExportMessageRows(width int) ([]MessageRow, []PaneLineInfo, i
 	return snapshot.Rows, snapshot.PaneLineMap, snapshot.ContentHeight
 }
 
+// Rows returns the rows the renderer holds now, without rendering. An item
+// that has not rendered keeps blank rows at its height, so line numbers match
+// the rows RenderVisible shows. A pane window shows a slice of these rows.
+func (r *Renderer) Rows() []MessageRow {
+	rows := make([]MessageRow, r.vl.ItemCount())
+	for i := range rows {
+		if item := r.vl.Item(i); item != nil {
+			rows[i] = r.messageRow(item)
+		}
+	}
+	return rows
+}
+
 func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	if r.chatAreaHeight <= 0 {
 		return MessageRowsSnapshot{SourceID: r.sourceID}

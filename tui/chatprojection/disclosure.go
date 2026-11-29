@@ -45,6 +45,7 @@ func (r *Renderer) disclosureState(msg *conversation.ChatMessage) DisclosureStat
 //   - completed thinking collapses to a single "Thought" row;
 //   - completed subpane placeholders collapse to the pane summary;
 //   - file changes and the current plan show their full body;
+//   - an answered question shows its answers, long text bounded until opened;
 //   - other settled tools and diagnostics show only their title until expanded.
 func (r *Renderer) defaultDisclosure(msg *conversation.ChatMessage) DisclosureState {
 	switch {

@@ -262,6 +262,25 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 	projection.deckHost.MarkLayout()
 }
 
+// agentPromptChanged presents a change made to a request outside its own
+// events, such as an attachment that finished storing: the chip row can change
+// the write-in height and the choices. Its deck or its floating window lays it
+// out again and paints the new state now, not at the next pointer move.
+func (m *App) agentPromptChanged(state *agentPromptState) {
+	if state.inline && state.projection != nil {
+		state.projection.deckHost.MarkLayout()
+	}
+	if m.agentPrompt == state && m.overlayHost != nil {
+		if fw := m.overlayHost.Window(ui.OverlayAgentPrompt); fw != nil {
+			if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
+				frame.Host().MarkLayout()
+			}
+			fw.MarkContentDirty()
+		}
+	}
+	m.forceFrame()
+}
+
 func (m *App) syncAgentPromptBlocking() {
 	if m.OverlayState != nil {
 		m.OverlayState.SetBlocking(m.agentPrompt != nil || (m.agentPromptInlineEligible(m.AgentView.ActiveID()) && m.sessionDeckBlocking()))
@@ -379,14 +398,13 @@ func (m *App) openAutoReviewSetup(state *agentPromptState) {
 	}
 }
 
+// promptOwnerLabel names the asking agent in the request window title. It is
+// the agent's display name only: the internal agent ID is not user text.
 func (m *App) promptOwnerLabel(agentID string) string {
-	if node := m.ws.AgentMgr().Get(agentID); node != nil && node.IsOrchestrator() && m.isErrandAgent(agentID) {
-		return m.agentLabel(node)
+	if label := m.agentLabel(m.ws.AgentMgr().Get(agentID)); label != "" {
+		return label
 	}
-	if node := m.ws.AgentMgr().Get(agentID); node != nil && node.Label != "" {
-		return node.Label + " (" + agentID + ")"
-	}
-	return agentID
+	return "Agent"
 }
 
 func (m *App) resolvePromptConfirmation(target *confirmation.Screen, choice string) {

@@ -99,8 +99,8 @@ func (m *App) composerChanged(t composerTarget) {
 		m.persistComposerDraftIfChanged()
 		return
 	}
-	if t.prompt.question != nil {
-		t.prompt.question.ComposerChanged(t.model)
+	if t.prompt.question != nil && t.prompt.question.ComposerChanged(t.model) {
+		m.agentPromptChanged(t.prompt)
 	}
 }
 

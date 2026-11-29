@@ -18,6 +18,7 @@ import (
 	"crude/internal/logger"
 	"crude/text/textencoding"
 	"crude/text/unidiff"
+	"crude/types/attachment"
 	"crude/types/toolresult"
 	"crude/workspace/fileio"
 )
@@ -151,6 +152,10 @@ type ToolResult struct {
 	Added        int
 	Removed      int
 	Attachments  []provider.ContentPart
+	// References are the retained attachments that Content names by their
+	// labels, such as the images a person added to a question answer. The
+	// transcript shows each label as an attachment the person can open.
+	References []attachment.Target
 }
 
 func (r ToolResult) String() string {

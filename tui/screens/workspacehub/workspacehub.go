@@ -26,6 +26,10 @@ const (
 // Tabs lists the pages in strip order.
 var Tabs = []Tab{TabOverview, TabTabs, TabSessions, TabHistory, TabStorage}
 
+// DefaultTab is the page shown when the footer or another unqualified entry
+// point opens the Workspace panel.
+const DefaultTab Tab = TabSessions
+
 // Component IDs of the hub, its tab strip and the Errand link.
 const (
 	HubID    ui.ComponentID = "workspace-hub"
@@ -62,9 +66,9 @@ type Hub struct {
 	focused         func() ui.ComponentID
 }
 
-// New builds the hub with its pages; it shows Tabs first.
+// New builds the hub with its pages; it shows Sessions first.
 func New(tokens *ui.TokenSet, pages map[Tab]ui.Component) *Hub {
-	h := &Hub{Base: ui.NewBase(HubID), tokens: tokens, active: TabTabs, pages: pages}
+	h := &Hub{Base: ui.NewBase(HubID), tokens: tokens, active: DefaultTab, pages: pages}
 	h.strip = ui.NewTabs(StripID, tokens)
 	h.strip.SetChrome(ui.TabsShell)
 	h.strip.SetRuleFullBleed(true)

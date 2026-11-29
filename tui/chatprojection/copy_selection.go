@@ -202,7 +202,8 @@ func LocateAnchor(rows []MessageRow, anchor CopyAnchor) (line, col int, ok bool)
 			x := 0
 			for _, span := range native.Spans {
 				r := span.Copy
-				if r.Valid() && r.Text.Block == anchor.Source.Block && r.Text.Value == anchor.Source.Value && anchor.Offset >= r.Start && anchor.Offset <= r.End {
+				if r.Valid() && r.Text.Fragment == anchor.Source.Fragment && r.Text.Block == anchor.Source.Block &&
+					strings.HasPrefix(r.Text.Value, anchor.Source.Value) && anchor.Offset >= r.Start && anchor.Offset <= r.End {
 					col := 0
 					if r.End-r.Start == len(span.Text) {
 						col = rendering.VisibleWidth(span.Text[:anchor.Offset-r.Start])

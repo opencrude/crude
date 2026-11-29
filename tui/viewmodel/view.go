@@ -706,7 +706,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		chain = append(chain, activeAgentID)
 		chain = append(chain, ids...)
 		view.embedded.InvalidatePaneChain(chain)
-	}}
+	}, PaneRows: view.embedded.PaneRows}
 	if screen.HasActiveSelection() {
 		paint.HasSelection = true
 		paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol = screen.SelectionRange()

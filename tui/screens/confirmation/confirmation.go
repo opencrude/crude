@@ -125,13 +125,16 @@ type Screen struct {
 	// floating marks the floating request window. Only there does Inspect
 	// agent apply: in a deck the request already sits with its agent.
 	floating bool
+	// surface is the fill of the form and actions: the shell background in
+	// a session deck, the popup fill in the floating window.
+	surface ui.SemanticColor
 }
 
 func New(th *theme.Theme) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th)}
+	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th), surface: ui.ColorBg}
 	s.Reset(Details{})
 	return s
 }
@@ -171,6 +174,7 @@ func (s *Screen) Reset(details Details) {
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
 	s.actions.SetCancelAction("confirmation.cancel")
 	s.actions.SetWrap(true)
+	s.SetSurfaceBackground(s.surface)
 	for index, choice := range details.Choices() {
 		if choice.ID == ChoiceDeny {
 			s.actions.FocusButton(index)
@@ -197,13 +201,14 @@ func (s *Screen) actionButtons() []ui.ActionBarButton {
 
 // SetFloating tells the screen whether it is shown in the floating request
 // window or in a session deck, so it offers Inspect agent only where it
-// applies. The focused choice is kept.
+// applies and paints on the fill of that place. The focused choice is kept.
 func (s *Screen) SetFloating(floating bool) {
 	if s.floating == floating {
 		return
 	}
 	s.floating = floating
 	s.actions.SetButtons(s.actionButtons()...)
+	s.SetSurfaceBackground(ui.PlacementSurface(floating))
 }
 
 func (s *Screen) Dismiss()                 { s.Reset(Details{}) }
@@ -215,9 +220,15 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.actions.SetTokens(tokens)
 }
 
+// SetSurfaceBackground places the form and actions on one fill; a rebuilt
+// request keeps it.
 func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
+	s.surface = role
 	if s.form != nil {
 		s.form.SetSurfaceBackground(role)
+	}
+	if s.actions != nil {
+		s.actions.SetSurfaceBackground(role)
 	}
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
