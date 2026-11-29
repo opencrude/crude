@@ -199,6 +199,11 @@ EOF
     # Crude RTL draws Arabic, Persian and Hebrew in the window's cells. It
     # ships with each release, so every install refreshes it.
     rtl_fonts_dir="$user_data/fonts/CrudeRTL"
+    # A missing font family makes the terminal fall back or, when the system
+    # has no font at all, leaves the window empty. The configuration names only
+    # the families this install provides.
+    window_nerd_font=0
+    window_rtl_font=0
 
     # decide_window sets install, update or skip before anything is downloaded,
     # so the question never waits behind a long transfer.
@@ -261,11 +266,14 @@ EOF
 
     install_window_fonts() {
         local stamp="$fonts_dir/.crude-font"
+        window_nerd_font=0
         if [[ -f "$fonts_dir/JetBrainsMonoNerdFont-Regular.ttf" && -f "$stamp" ]] &&
            [[ "$(cat "$stamp")" == "$font_version" ]]; then
+            window_nerd_font=1
             return 0
         fi
         if command -v fc-list >/dev/null && fc-list -q ':family=JetBrainsMono NF:style=Regular'; then
+            window_nerd_font=1
             return 0
         fi
         local archive="$window_work/JetBrainsMono-$font_version.tar.xz" sum
@@ -288,46 +296,68 @@ EOF
         if compgen -G "$fonts_dir/*.ttf" >/dev/null; then
             printf '%s\n' "$font_version" > "$stamp"
             if command -v fc-cache >/dev/null; then fc-cache --force >/dev/null 2>&1 || true; fi
+            window_nerd_font=1
         else
             warn 'Font' 'the font for the window is missing. Icons may look wrong'
         fi
     }
 
     install_window_rtl_font() {
+        window_rtl_font=0
         compgen -G "$stage/fonts/CrudeRTL-*.ttf" >/dev/null || return 0
         mkdir -p -- "$rtl_fonts_dir"
         cp -f -- "$stage"/fonts/CrudeRTL-*.ttf "$stage/fonts/LICENSE-DejaVu" "$rtl_fonts_dir"/ 2>/dev/null ||
             { warn 'Font' 'right-to-left text may look wrong'; return 0; }
         if command -v fc-cache >/dev/null; then fc-cache --force >/dev/null 2>&1 || true; fi
+        window_rtl_font=1
     }
 
     write_window_files() {
         local config="$window_work/ghostty.conf"
-        cat > "$config" <<'GHOSTTY' || return 1
-# Written by the Crude installer. Use the desktop theme for the window frame.
-window-theme = system
-window-decoration = server
-font-family = JetBrainsMono NF
-font-family = Crude RTL
-font-codepoint-map = U+0590-U+06FF,U+0750-U+077F,U+0870-U+08FF,U+FB1D-U+FDFF,U+FE70-U+FEFC=Crude RTL
-# Crude sends separate, already joined cells. Do not combine Lam and Alef again.
-font-feature = -rlig
-font-size = 13
-window-width = 120
-window-height = 36
-maximize = true
-window-save-state = never
-confirm-close-surface = false
-resize-overlay = never
-bell-features = no-audio, no-system, no-title, no-border
-shell-integration = none
-# Let Crude handle its keyboard and pointer commands, including Shift+click.
-keybind = clear
-mouse-shift-capture = always
-mouse-scroll-multiplier = discrete:1,precision:1
-# Otherwise the GTK tab bar takes horizontal gestures even for a single tab.
-gtk-horizontal-tab-scroll = false
-GHOSTTY
+        {
+            printf '%s\n' \
+                '# Written by the Crude installer. Use the desktop theme for the window frame.' \
+                'window-theme = system' \
+                'window-decoration = server'
+            # Name a family only when this install provides it. A missing family
+            # falls back to another font, or leaves the window empty when the
+            # system has no usable font at all.
+            if ((window_nerd_font)); then
+                printf '%s\n' 'font-family = JetBrainsMono NF'
+            fi
+            if ((window_rtl_font)); then
+                printf '%s\n' \
+                    'font-family = Crude RTL' \
+                    'font-codepoint-map = U+0590-U+06FF,U+0750-U+077F,U+0870-U+08FF,U+FB1D-U+FDFF,U+FE70-U+FEFC=Crude RTL'
+            fi
+            printf '%s\n' \
+                '# Crude sends separate, already joined cells. Do not combine Lam and Alef again.' \
+                'font-feature = -rlig' \
+                'font-size = 13' \
+                'window-width = 120' \
+                'window-height = 36' \
+                'maximize = true' \
+                'window-save-state = never' \
+                'confirm-close-surface = false' \
+                'resize-overlay = never' \
+                'bell-features = no-audio, no-system, no-title, no-border' \
+                'shell-integration = none' \
+                '# Let Crude handle its keyboard and pointer commands, including Shift+click.' \
+                'keybind = clear' \
+                '# Clearing the terminal keys also removes font zoom. Put the zoom keys back;' \
+                '# Crude uses none of them.' \
+                'keybind = ctrl+equal=increase_font_size:1' \
+                'keybind = ctrl++=increase_font_size:1' \
+                'keybind = ctrl+minus=decrease_font_size:1' \
+                'keybind = ctrl+zero=reset_font_size' \
+                'keybind = ctrl+shift+equal=increase_font_size:1' \
+                'keybind = ctrl+shift+minus=decrease_font_size:1' \
+                'keybind = ctrl+shift+zero=reset_font_size' \
+                'mouse-shift-capture = always' \
+                'mouse-scroll-multiplier = discrete:1,precision:1' \
+                '# Otherwise the GTK tab bar takes horizontal gestures even for a single tab.' \
+                'gtk-horizontal-tab-scroll = false'
+        } > "$config" || return 1
         if ! timeout 10 "$window_prefix/bin/ghostty" +validate-config --config-file="$config" >/dev/null 2>&1; then
             warn 'Window' 'cannot load the window configuration'
             return 1

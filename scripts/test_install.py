@@ -98,7 +98,7 @@ else: sys.stdout.buffer.write(source.read_bytes())
         (self.fixtures / "SHA256SUMS").write_text(f"{digest}  {name}\n")
         return name
 
-    def installed_window(self, config_valid=True):
+    def installed_window(self, config_valid=True, fonts=True):
         """A window install that is already present, so no download is needed."""
         gui = self.window / "bin/ghostty"
         gui.parent.mkdir(parents=True)
@@ -106,6 +106,8 @@ else: sys.stdout.buffer.write(source.read_bytes())
                        f'if [ "$1" = +validate-config ]; then exit {0 if config_valid else 1}; fi\n'
                        'printf "%s\\n" "$@"\n')
         gui.chmod(0o755)
+        if not fonts:
+            return
         fonts = self.home / ".local/share/fonts/JetBrainsMonoNerdFont"
         fonts.mkdir(parents=True)
         (fonts / "JetBrainsMonoNerdFont-Regular.ttf").write_bytes(b"font")
@@ -322,7 +324,12 @@ else: sys.stdout.buffer.write(source.read_bytes())
         for required in ("font-family = JetBrainsMono NF", "font-family = Crude RTL",
                          "U+FE70-U+FEFC=Crude RTL", "font-feature = -rlig",
                          "window-theme = system", "window-decoration = server", "maximize = true", "keybind = clear",
-                         "mouse-shift-capture = always", "gtk-horizontal-tab-scroll = false"):
+                         "mouse-shift-capture = always", "gtk-horizontal-tab-scroll = false",
+                         "keybind = ctrl+equal=increase_font_size:1",
+                         "keybind = ctrl+minus=decrease_font_size:1",
+                         "keybind = ctrl+zero=reset_font_size",
+                         "keybind = ctrl+shift+equal=increase_font_size:1",
+                         "keybind = ctrl+shift+minus=decrease_font_size:1"):
             self.assertIn(required, config, f"the window configuration needs '{required}'")
         desktop = self.desktop.read_text()
         self.assertIn(f'Exec="{launcher}"', desktop)
@@ -333,6 +340,24 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.assertEqual((rtl / "CrudeRTL-Regular.ttf").read_text(), "rtl font fixture",
                          "the window installs Crude RTL from the release for right-to-left scripts")
         self.assertTrue((rtl / "LICENSE-DejaVu").exists(), "Crude RTL keeps its license beside it")
+
+    def test_window_names_only_fonts_it_provides(self):
+        self.archive()
+        self.installed_window(fonts=False)
+        fc_list = self.bin / "fc-list"
+        fc_list.write_text("#!/bin/sh\nexit 1\n")
+        fc_list.chmod(0o755)
+        result = self.run_installer("--gui")
+        self.assertIn("the font for the window is missing", result.stderr)
+        self.assertTrue(self.window_config.is_file(), "a missing font must not stop the window install")
+        config = self.window_config.read_text()
+        self.assertNotIn("font-family", config, "the window must not name a family it does not install")
+        self.assertNotIn("font-codepoint-map", config, "the right-to-left map needs the Crude RTL family")
+        for required in ("keybind = ctrl+minus=decrease_font_size:1",
+                         "keybind = ctrl+equal=increase_font_size:1",
+                         "keybind = ctrl+zero=reset_font_size"):
+            self.assertIn(required, config, "font zoom stays available without the window font")
+        self.assertTrue((self.home / ".local/bin/crude-window").is_file())
 
     def test_window_skips_without_gui_or_when_it_cannot_start(self):
         self.archive()
