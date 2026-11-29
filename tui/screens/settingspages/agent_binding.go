@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"crude/tui/ui"
@@ -204,12 +205,26 @@ func (m *Model) accountUsers() map[string][]string {
 	return users
 }
 
-// usedByText is the Accounts list's Used by cell.
+// usedByText is the full list of agents on an account, matched by the
+// Accounts search.
 func usedByText(names []string) string {
 	if len(names) == 0 {
 		return "No agent"
 	}
 	return strings.Join(names, ", ")
+}
+
+// usedByCell is the Accounts list's Used by cell: how many agents run on the
+// account. The names read in the cell's hover list.
+func usedByCell(names []string) string {
+	switch len(names) {
+	case 0:
+		return "No agent"
+	case 1:
+		return "1 Agent"
+	default:
+		return strconv.Itoa(len(names)) + " Agents"
+	}
 }
 
 // accountOptions lists the saved accounts. A selected account that was
