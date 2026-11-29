@@ -2,6 +2,7 @@ package remote
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 func TestRemoteAccountDraftKeepsStoredSecretsAfterRefresh(t *testing.T) {
 	w := &Workspace{}
 	w.settings = &settingsReplica{w: w}
-	w.settings.install(settingsSnapshot{fetch: coreprotocol.SettingsFetchResult{Accounts: map[string]coreprotocol.AccountView{"work": {ID: "work", Revision: "original", APIKeyPresent: true, HeadersPresent: true}}}})
+	w.settings.install(settingsSnapshot{fetch: coreprotocol.SettingsFetchResult{Accounts: map[string]coreprotocol.AccountView{"work": {ID: "work", Revision: "original", APIKeyPresent: true, HeaderNames: []string{"X-Tenant"}}}}})
 	before := w.AllAccounts()["work"]
 	if before.APIKey != StoredSecret {
 		t.Fatal("redacted account lost its exact preimage")
@@ -22,7 +23,7 @@ func TestRemoteAccountDraftKeepsStoredSecretsAfterRefresh(t *testing.T) {
 	after := provider.CloneAccount(before)
 	after.Label = "changed"
 	value := draft(after, w.settingsBase().Accounts["work"], true)
-	if value.Label != "changed" || !value.APIKey.Keep || !value.Headers.Keep {
+	if value.Label != "changed" || !value.APIKey.Keep || !slices.Equal(value.Headers.KeepKeys, []string{"X-Tenant"}) || value.Headers.Value != nil {
 		t.Fatal("independent refresh changed explicit label or replayed secret", value)
 	}
 	raw, err := json.Marshal(before)
@@ -32,13 +33,13 @@ func TestRemoteAccountDraftKeepsStoredSecretsAfterRefresh(t *testing.T) {
 }
 
 func TestRemoteStoredCredentialsProduceExplicitKeep(t *testing.T) {
-	view := coreprotocol.AccountView{ID: "work", Revision: "exact", APIKeyPresent: true, OAuthPresent: true, HeadersPresent: true, ExtraBodyPresent: true, Connection: provider.Template{ProviderURL: "https://example.test"}}
+	view := coreprotocol.AccountView{ID: "work", Revision: "exact", APIKeyPresent: true, OAuthPresent: true, HeaderNames: []string{"X-Tenant"}, ExtraBodyPresent: true, Connection: provider.Template{ProviderURL: "https://example.test"}}
 	w := &Workspace{}
 	w.settings = &settingsReplica{w: w}
 	w.settings.install(settingsSnapshot{fetch: coreprotocol.SettingsFetchResult{Accounts: map[string]coreprotocol.AccountView{"work": view}}})
 	account := w.AllAccounts()["work"]
 	value := draft(account, view, true)
-	if !value.APIKey.Keep || !value.OAuth.Keep || !value.Headers.Keep || !value.ExtraBody.Keep || !value.Endpoint.Keep {
+	if !value.APIKey.Keep || !value.OAuth.Keep || !slices.Equal(value.Headers.KeepKeys, []string{"X-Tenant"}) || !value.ExtraBody.Keep || !value.Endpoint.Keep {
 		t.Fatal("unmodified redacted credential would be cleared", value)
 	}
 	account.APIKey = "replacement"

@@ -50,7 +50,7 @@ func stateFenceValue(topic, value int, version uint64) coreprotocol.WorkspaceSta
 			Effective:   setting.App{Agents: setting.Agents{ActiveProfile: label}},
 			Accounts: map[string]coreprotocol.AccountView{"account": {
 				ID: "account", Label: label, APIKeyPresent: true, OAuthPresent: true,
-				HeadersPresent: true, ExtraBodyPresent: true,
+				HeaderNames: []string{"X-Tenant"}, ExtraBodyPresent: true,
 			}},
 		}, AgentDefaults: &setting.Agents{ActiveProfile: label, MaxConcurrent: value}}
 	case 2:
@@ -114,11 +114,11 @@ func (a *stateFenceOracle) check(t *testing.T, w *Workspace) {
 	// model and Keep drafts; no fixture needs a real credential value.
 	accounts := w.AllAccounts()
 	account, found := accounts["account"]
-	if len(accounts) != 1 || !found || account.Label != label || account.APIKey != StoredSecret || account.OAuth == nil || account.OAuth.AccessToken != StoredSecret || account.OAuth.RefreshToken != StoredSecret || len(account.Connection.Headers) != 1 || account.Connection.Headers[storedKey] != StoredSecret || len(account.Connection.ExtraBody) != 1 || account.Connection.ExtraBody[storedKey] != StoredSecret {
+	if len(accounts) != 1 || !found || account.Label != label || account.APIKey != StoredSecret || account.OAuth == nil || account.OAuth.AccessToken != StoredSecret || account.OAuth.RefreshToken != StoredSecret || len(account.Connection.Headers) != 1 || account.Connection.Headers["X-Tenant"] != StoredSecret || len(account.Connection.ExtraBody) != 1 || account.Connection.ExtraBody[storedKey] != StoredSecret {
 		t.Fatal("write-only settings markers diverged")
 	}
 	keep := draft(account, w.settings.current.fetch.Accounts["account"], true)
-	if !keep.APIKey.Keep || keep.APIKey.Value != nil || !keep.OAuth.Keep || keep.OAuth.Value != nil || !keep.Headers.Keep || len(keep.Headers.Value) != 0 || !keep.ExtraBody.Keep || keep.ExtraBody.Value != nil {
+	if !keep.APIKey.Keep || keep.APIKey.Value != nil || !keep.OAuth.Keep || keep.OAuth.Value != nil || !reflect.DeepEqual(keep.Headers.KeepKeys, []string{"X-Tenant"}) || len(keep.Headers.Value) != 0 || !keep.ExtraBody.Keep || keep.ExtraBody.Value != nil {
 		t.Fatal("unchanged write-only markers became secret writes")
 	}
 	diagnostics := w.LSPMgr().DiagnosticSnapshot()

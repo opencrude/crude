@@ -100,7 +100,7 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
 			owner := shell.app.ws.SessionForAgent(id)
-			if owner == nil || owner.Settings.Effective.FastMode != setting.FastModeOn {
+			if owner == nil || owner.Settings.Effective.Speed != (setting.Speed{Tier: "fast"}) {
 				return false
 			}
 		}
@@ -120,7 +120,7 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 	shells = append(shells, three)
 	remoteJourneyUntil(t, shells, func() bool {
 		owner := three.app.ws.SessionForAgent(id)
-		return three.app.AgentView.ActiveID() == id && owner != nil && owner.Settings.Effective.FastMode == setting.FastModeOn
+		return three.app.AgentView.ActiveID() == id && owner != nil && owner.Settings.Effective.Speed == (setting.Speed{Tier: "fast"})
 	})
 	three.app.paintShellFrame()
 	if row := rowText(three.app, 0); !strings.Contains(row, "test-model fast") {
@@ -139,7 +139,7 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 	send(one, "/fast")
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
-			if shell.app.ws.SessionForAgent(id).Settings.Effective.FastMode != setting.FastModeOff {
+			if shell.app.ws.SessionForAgent(id).Settings.Effective.Speed != (setting.Speed{}) {
 				return false
 			}
 		}
@@ -169,7 +169,7 @@ func TestFastCommandUnsupportedConnectionIsNotPresentedAsFast(t *testing.T) {
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
 	one.app.paintShellFrame()
-	if got := one.app.ws.SessionForAgent(id).Settings.Effective.FastMode; got != setting.FastModeUnsupported {
+	if got := one.app.ws.SessionForAgent(id).Settings.Effective.Speed; got != (setting.Speed{Tier: "fast", State: setting.SpeedUnsupported}) {
 		t.Fatalf("unsupported selection = %q", got)
 	}
 	header, footer := rowText(one.app, 0), rowText(one.app, one.app.height-1)
@@ -193,7 +193,7 @@ func TestMissingFastConnectionIsNotGuessedUnsupported(t *testing.T) {
 	id := addBackendTestOrchestrator(t, app)
 	app.width, app.height = 120, 32
 	app.switchToAgentView(id)
-	app.ws.SessionForAgent(id).Settings.Effective.FastMode = setting.FastModeUnavailable
+	app.ws.SessionForAgent(id).Settings.Effective.Speed = setting.Speed{Tier: "fast", State: setting.SpeedUnavailable}
 	app.paintShellFrame()
 	header, footer := rowText(app, 0), rowText(app, app.height-1)
 	if strings.Contains(header, "test-model fast") || !strings.Contains(footer, "Fast unavailable") || strings.Contains(footer, "unsupported") {
@@ -229,5 +229,117 @@ func TestFastIndicatorStaysWithItsRootSession(t *testing.T) {
 	app.paintShellFrame()
 	if header, footer := rowText(app, 0), rowText(app, app.height-1); !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") {
 		t.Fatalf("returning to root lost fast: %q / %q", header, footer)
+	}
+}
+
+// /ultrafast and /flex use the same session override as /fast: each command
+// replaces the others, repeating it clears it, and the request carries exactly
+// the tier the header and composer guidance show.
+func TestSpeedCommandsReplaceEachOtherAndReachTheRequest(t *testing.T) {
+	tiers := make(chan string, 4)
+	server := providersim.New(t)
+	server.Respond(func(r providersim.Request) providersim.Turn {
+		var body map[string]any
+		if err := json.Unmarshal(r.Raw, &body); err != nil {
+			t.Error(err)
+			return providersim.Turn{}
+		}
+		tier, _ := body["service_tier"].(string)
+		tiers <- tier
+		return simulatedAnswer("ok")
+	})
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Responses), func(cfg *session.Config) {
+		account := cfg.Accounts["test"]
+		account.Connection.APIStandard = "openai-responses"
+		cfg.Accounts["test"] = account
+	})
+	one := newRemoteJourneyShell(t, runtime, t.TempDir())
+	id := remoteJourneyCreate(t, one)
+	shells := []remoteJourneyShell{one}
+	send := func(text string) {
+		t.Helper()
+		one.app.Input.SetInput(text)
+		one.app.setFocusInput()
+		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatalf("%q produced no command", text)
+		}
+		runAppCommand(t, one.app, cmd)
+	}
+	waitSpeed := func(want setting.Speed) {
+		t.Helper()
+		remoteJourneyUntil(t, shells, func() bool {
+			owner := one.app.ws.SessionForAgent(id)
+			return owner != nil && owner.Settings.Effective.Speed == want
+		})
+	}
+	dismiss := func() {
+		for _, n := range one.app.ws.Status().Notifications(false) {
+			if n.Transient {
+				one.app.ws.Status().Dismiss(n.ID)
+			}
+		}
+	}
+	request := func(text, want string) {
+		t.Helper()
+		send(text)
+		select {
+		case tier := <-tiers:
+			if tier != want {
+				t.Fatalf("%q sent tier %q, want %q", text, tier, want)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatalf("%q was not sent", text)
+		}
+		remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
+	}
+	paint := func() (string, string) {
+		one.app.paintShellFrame()
+		return rowText(one.app, 0), rowText(one.app, one.app.height-1)
+	}
+
+	send("/ultrafast")
+	waitSpeed(setting.Speed{Tier: "ultrafast"})
+	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Ultrafast on") {
+		t.Fatalf("ultrafast is not visible with its notice: %q / %q", header, footer)
+	}
+	dismiss()
+	if header, footer := paint(); !strings.Contains(header, "test-model ultrafast") || !strings.Contains(footer, "⚡") || !strings.Contains(footer, "Ultrafast") {
+		t.Fatalf("ultrafast did not stay in the header and composer guidance: %q / %q", header, footer)
+	}
+	request("ultrafast request", "ultrafast")
+
+	send("/flex")
+	waitSpeed(setting.Speed{Tier: "flex"})
+	if header, footer := paint(); strings.Contains(header, "ultrafast") || !strings.Contains(header, "test-model flex") || !strings.Contains(footer, "Flex on") {
+		t.Fatalf("flex did not replace ultrafast: %q / %q", header, footer)
+	}
+	dismiss()
+	if _, footer := paint(); strings.Contains(footer, "⚡") || !strings.Contains(footer, "Flex · slower") {
+		t.Fatalf("flex guidance claims a fast tier or is missing: %q", footer)
+	}
+	request("flex request", "flex")
+
+	send("/flex")
+	waitSpeed(setting.Speed{})
+	if header, footer := paint(); strings.Contains(header, "test-model flex") || !strings.Contains(footer, "Flex off") {
+		t.Fatalf("repeated /flex did not clear the speed: %q / %q", header, footer)
+	}
+	request("ordinary request", "")
+}
+
+// Chat Completions has no Ultrafast tier. The retained choice must say so and
+// must not label the model as ultrafast.
+func TestUltrafastOnChatCompletionsIsUnsupported(t *testing.T) {
+	one := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "https://example.invalid/v1"), t.TempDir())
+	id := remoteJourneyCreate(t, one)
+	runAppCommand(t, one.app, one.app.executeSlashCommand("/ultrafast"))
+	want := setting.Speed{Tier: "ultrafast", State: setting.SpeedUnsupported}
+	if got := one.app.ws.SessionForAgent(id).Settings.Effective.Speed; got != want {
+		t.Fatalf("speed = %+v, want %+v", got, want)
+	}
+	one.app.paintShellFrame()
+	if header, footer := rowText(one.app, 0), rowText(one.app, one.app.height-1); strings.Contains(header, "ultrafast") || !strings.Contains(footer, "Ultrafast unsupported") {
+		t.Fatalf("unsupported ultrafast misrepresented: %q / %q", header, footer)
 	}
 }

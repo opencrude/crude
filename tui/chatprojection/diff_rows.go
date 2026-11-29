@@ -200,7 +200,7 @@ func buildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool) (
 			}
 			segments := []string{r.Content}
 			if rendering.VisibleWidth(r.Content) > contentWidth {
-				segments = rendering.HardWrap(r.Content, contentWidth)
+				segments = rendering.WrapCode(r.Content, contentWidth)
 			}
 			if !expanded && len(segments) > previewDiffRows-rowsAfter {
 				segments = segments[:previewDiffRows-rowsAfter]
@@ -564,7 +564,7 @@ func buildDiffContentRows(r tools.DiffRow, maxNumWidth, contentWidth int) []Pain
 	if rendering.VisibleWidth(content) <= contentWidth {
 		return []PaintLine{buildOneDiffRow(paddedNum, indicator, content, contentRole, indicatorRole)}
 	}
-	segs := rendering.HardWrap(content, contentWidth)
+	segs := rendering.WrapCode(content, contentWidth)
 	rows := make([]PaintLine, 0, len(segs))
 	for si, seg := range segs {
 		if si == 0 {

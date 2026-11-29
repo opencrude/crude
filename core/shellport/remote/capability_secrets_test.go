@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"slices"
 	"testing"
 
 	"crude/core/coreprotocol"
@@ -20,11 +21,11 @@ func TestCapabilityMarkerUsesItsOwnSnapshotAndLayer(t *testing.T) {
 	w.settings.install(settingsSnapshot{fetch: coreprotocol.SettingsFetchResult{
 		Application: app, Effective: effective,
 		ApplicationConnectionSecretFields: map[string]coreprotocol.ConnectionSecretPresence{"client": {CredentialRef: true}},
-		ConnectionSecretFields:            map[string]coreprotocol.ConnectionSecretPresence{"client": {Headers: true}},
+		ConnectionSecretFields:            map[string]coreprotocol.ConnectionSecretPresence{"client": {HeaderNames: []string{"X-Test"}}},
 	}})
 	draft := w.AppDefaults().Capabilities.Connections["client"]
 	project := w.LoadAppSettings().Capabilities.Connections["client"]
-	if draft.CredentialRef != StoredSecret || len(draft.Headers) != 0 || project.CredentialRef != "" || project.Headers[storedKey] != StoredSecret {
+	if draft.CredentialRef != StoredSecret || len(draft.Headers) != 0 || project.CredentialRef != "" || project.Headers["X-Test"] != StoredSecret {
 		t.Fatal("stored fields crossed layers")
 	}
 	// A new settings publication must not change the meaning of a marker in an
@@ -35,7 +36,7 @@ func TestCapabilityMarkerUsesItsOwnSnapshotAndLayer(t *testing.T) {
 		t.Fatal("an unchanged application draft would replace its endpoint or replay its marker")
 	}
 	updates = connectionSecrets(project, w.capabilityBase(captypes.ScopeWorkspace).Connections["client"])
-	if !updates.Endpoint.Keep || !updates.Headers.Keep || updates.Headers.Value != nil {
+	if !updates.Endpoint.Keep || !slices.Equal(updates.Headers.KeepKeys, []string{"X-Test"}) || updates.Headers.Value != nil {
 		t.Fatal("an unchanged workspace draft would replace its endpoint or replay its marker")
 	}
 	draft.CredentialRef = "secret:NEW"

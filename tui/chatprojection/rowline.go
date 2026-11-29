@@ -94,6 +94,9 @@ type SubPaneLine struct {
 	Native         *PaintLine
 	Text           string
 	FrameSensitive bool
+	// Pending marks a pane whose content still renders within per-frame
+	// budgets: the embedding row renders again on the next frame.
+	Pending bool
 	// PaneInfo is the exact ancestry of this row, including its emitting pane.
 	// Headers/summaries use LineIdx -1 so only ancestors own their wheel input.
 	PaneInfo PaneLineInfo

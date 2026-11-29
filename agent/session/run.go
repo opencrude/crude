@@ -447,6 +447,19 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			s.parkRecovery(recoveryState.checkpoint(status))
 			recoveryParked = true
 		}
+		// A /compact this turn accepted but never reached on an early return
+		// (a stop during settlement, a parked recovery) is not dropped
+		// silently. After a stop it still compacts, like the ordinary end
+		// below; a parked checkpoint owns the context, so it settles as a
+		// cancelled row instead.
+		launchCompaction := func() {}
+		if requested := o.sealCompactionRequests(turnGeneration); requested != "" {
+			if recoveryParked {
+				s.settleDroppedCompaction(o.ID, requested)
+			} else {
+				launchCompaction = s.startTurnEndCompaction(o.ID, requested, false)
+			}
+		}
 		releasePlanTurn()
 		o.endTurn(turnGeneration)
 		if !recoveryParked {
@@ -457,6 +470,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 				emit(event)
 			}
 		}
+		launchCompaction()
 	}()
 	recoverStep := func(kind turnloop.RecoveryFailureKind, operation func() error) bool {
 		for {
@@ -958,6 +972,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return nil
 	}
 	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration) }
+	ag.CompactionWake = o.compactionPending
 	ag.Checkpoint = func(archive, active []provider.ChatMessage) error {
 		recoveryState.snapshot(archive, active)
 		return persistRecoveryBoundary(ctx, supervisor)
@@ -1130,6 +1145,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		evt = eventSource.bind(evt)
 		if evt.AgentID == "" || evt.AgentID == o.ID {
 			goalProgress.observe(evt)
+			o.observeRetryWait(evt.Type)
 		}
 		if evt.Type == "error" && ctx.Err() == nil {
 			turnFinalState = sessiondb.TurnFailed
@@ -1357,15 +1373,13 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		s.msgsMu.Unlock()
 	}
 	// A compaction the turn accepted but did not reach runs now, before any
-	// other turn: it registers while this turn still owns admission. Stop or
-	// failure settles the request visibly instead of dropping it.
+	// other turn: it registers while this turn still owns admission. Stop
+	// ends the turn's execution, not the user's /compact, and a failed turn
+	// keeps its context, so both still compact. After Stop the compaction
+	// does not admit queued input either.
 	launchCompaction := func() {}
 	if requested := o.sealCompactionRequests(turnGeneration); requested != "" {
-		if cancelled || runResult.State == turnloop.SupervisedRunFailed {
-			s.settleDroppedCompaction(o.ID, requested)
-		} else {
-			launchCompaction = s.startTurnEndCompaction(o.ID, requested)
-		}
+		launchCompaction = s.startTurnEndCompaction(o.ID, requested, !cancelled)
 	} else if !cancelled && runResult.State == turnloop.SupervisedRunCompleted && s.isErrandSession() {
 		// The workspace Errand's loop ended: the model gave its answer with no
 		// further tool calls. Compact now so the permanent agent stays small.
@@ -1993,17 +2007,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		result.Enrichment = append(result.Enrichment, message)
 		var connection *provider.Provider
 		for _, part := range message.Content.Parts() {
-			modality := ""
-			switch part.Type {
-			case "image_url":
-				modality = provider.ModalityImage
-			case "document":
-				modality = provider.ModalityPDF
-			case "audio":
-				modality = provider.ModalityAudio
-			case "video":
-				modality = provider.ModalityVideo
-			}
+			modality := mediaPartModality(part)
 			if modality == "" {
 				continue
 			}

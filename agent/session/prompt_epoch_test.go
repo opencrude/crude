@@ -28,6 +28,13 @@ type epochJourney struct {
 
 func newEpochJourney(t *testing.T) *epochJourney {
 	t.Helper()
+	return newEpochJourneyWith(t, nil)
+}
+
+// newEpochJourneyWith lets a test adjust the configuration before the session
+// opens.
+func newEpochJourneyWith(t *testing.T, configure func(*Config)) *epochJourney {
+	t.Helper()
 	j := &epochJourney{calls: make(chan epochCall), sender: newMockEventSender()}
 	stop := make(chan struct{})
 	server := providersim.New(t)
@@ -63,6 +70,9 @@ func newEpochJourney(t *testing.T) *epochJourney {
 	role.Model = "epoch-extractor"
 	profile.Categories[CategoryErrand] = role
 	cfg.Agents.AgentProfiles = map[string]setting.AgentProfile{"builder": {Category: CategoryCrafter, Description: "Build <components>"}}
+	if configure != nil {
+		configure(cfg)
+	}
 	s, err := NewWithSessionDir("prompt-epoch", cfg, t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)

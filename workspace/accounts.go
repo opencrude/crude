@@ -29,6 +29,22 @@ func (w *Workspace) AllAccounts() map[string]provider.Account {
 	return cloneAccounts(w.appDefaults.Accounts)
 }
 
+// AccountName is the name people see for an account; it copies no credential.
+func (w *Workspace) AccountName(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	if w.sessionCfg != nil && w.sessionCfg.AccountManager != nil {
+		label, ok := w.sessionCfg.AccountManager.Label(accountID)
+		return setting.SavedAccountName(label, ok)
+	}
+	accounts := w.appDefaults.Accounts
+	if w.sessionCfg != nil {
+		accounts = w.sessionCfg.Accounts
+	}
+	return setting.AccountName(accounts, accountID)
+}
+
 // SessionConnectionIssue leaves a resumed transcript readable while the
 // UI offers explicit repair of a missing or removed connection.
 func (w *Workspace) SessionConnectionIssue(sessionID string) error {

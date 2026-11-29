@@ -54,7 +54,9 @@ type Renderer struct {
 	nativeCache      map[string][]PaintLine
 	tokens           *ui.TokenSet
 	// Only the active message retains its streamed Markdown body.
-	streamCache    streamBodyCache
+	streamCache streamBodyCache
+	// Only the active thought retains its body between frames (thought_body.go).
+	thought        thoughtBody
 	markdownReflow markdownReflowCache
 	// thinkingBodyOnly is enabled for retained PaneThinking projections. The
 	// parent pane owns lifecycle/disclosure chrome; this renderer supplies only
@@ -110,6 +112,11 @@ type Renderer struct {
 	// so a test that needs the budget to run out supplies a clock that moves.
 	MaterializeClock func() time.Time
 	frameSensitive   map[string]struct{}
+	// pending items render again on every frame until their budgeted work
+	// (a long thought's blocks, a pane's content) is done; pendingAt is the
+	// last frame that rendered one.
+	pending          map[string]struct{}
+	pendingAt        time.Time
 	thinkingPanes    map[string]string
 	thinkingOriginal map[string]conversation.ChatMessage
 }
@@ -339,6 +346,7 @@ func (r *Renderer) SetSize(w, h int) {
 			r.sync.Messages[i].CachedLines = nil
 		}
 		r.streamCache = streamBodyCache{}
+		r.thought = thoughtBody{}
 		r.mdRenderers = nil
 		r.vl.InvalidateHeights()
 		r.vl.InvalidateAll()
@@ -813,6 +821,7 @@ func (r *Renderer) InvalidateCache() {
 func (r *Renderer) InvalidateWidthProfile() {
 	r.compact = nil
 	r.markdownReflow = markdownReflowCache{}
+	r.thought = thoughtBody{}
 	for _, msg := range r.sync.Messages {
 		msg.CachedLines = nil
 		r.vl.InvalidateItem(msg.InternalID)
@@ -1122,6 +1131,7 @@ func (r *Renderer) RenderVisible(width int) ([]string, []PaintLine) {
 	if r.chatAreaHeight <= 0 {
 		return []string{}, nil
 	}
+	r.advancePending()
 	r.prepareRender(width)
 	visible := r.vl.ExtractVisible()
 	native := r.vl.ExtractVisibleNative()
@@ -1146,6 +1156,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	if r.chatAreaHeight <= 0 {
 		return MessageRowsSnapshot{SourceID: r.sourceID}
 	}
+	r.advancePending()
 	scrollbarW := r.ScrollbarWidth()
 	scrollY, viewportH := r.effectiveScrollY(), r.vl.ViewportHeight()
 	if r.revealMessage == "" && !r.materializing && r.exportSnapshot.Generation != 0 && r.exportRevision == r.vl.Revision() && r.exportWidth == width && r.exportScrollbarW == scrollbarW && r.exportScrollY == scrollY && r.exportViewportH == viewportH {
@@ -1530,8 +1541,10 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 		paneLinesInfo := make([]PaneLineInfo, 1, len(paneLines)+1)
 		result = append(result, "")
 		native = append(native, buildPlainBodyLine(""))
+		pending := false
 		for _, sl := range paneLines {
 			frameSensitive = frameSensitive || sl.FrameSensitive
+			pending = pending || sl.Pending
 			paneLinesInfo = append(paneLinesInfo, sl.PaneInfo)
 			var pl PaintLine
 			if sl.Native != nil {
@@ -1549,6 +1562,7 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 		item.Native = native
 		item.PaneLines = paneLinesInfo
 		r.setFrameSensitive(msg.InternalID, frameSensitive)
+		r.setPending(msg.InternalID, pending)
 		return result
 	}
 
@@ -1649,7 +1663,8 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage, suppressHea
 		}
 	case conversation.RoleThinking:
 		if msg.ThinkingDisplay.Kind.HasCompactPreview() {
-			md = r.markdownAtWidth(contentWidth)
+			// Compose at the shared readable minimum; rows wrap to the body.
+			md = r.markdownAtWidth(max(20, contentWidth))
 		}
 	}
 	// Tool result bodies (command output, grep, diffs) cap their height against
@@ -1773,7 +1788,25 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 	if r.streaming && r.isLastMessage(origMsg) && origMsg.Role == conversation.RoleAssistant {
 		ctx.streamBody = &r.streamCache
 	}
+	if origMsg.Role == conversation.RoleThinking {
+		switch {
+		case (origMsg.ThinkingActive || r.thinkingBodyOnly) && r.sync.MsgByID[origMsg.InternalID] == origMsg:
+			// The active thought, or the one thought a pane shows.
+			ctx.thought, ctx.thoughtBudget, ctx.thoughtClock = &r.thought, r.frameBudget(), r.MaterializeClock
+			if r.paneScroll != nil && !r.paneScroll.AutoScroll() {
+				// A pane read from a row, not following the newest text.
+				ctx.thoughtView = thoughtView{fromRow: true, row: r.paneScroll.Offset()}
+			}
+		case r.thought.id == origMsg.InternalID:
+			// The thought ended: its retained rows have no further use.
+			r.thought = thoughtBody{}
+		}
+	}
 	ml := renderMessageContent(*msg, ctx, suppressHeader)
+	// Blocks that still wait render on the next frame; the partial rows are
+	// not a cache entry.
+	thoughtPending := ctx.thought != nil && r.thought.pending()
+	r.setPending(origMsg.InternalID, thoughtPending)
 
 	cursorIdx := -1
 	if ctx.isLastMsg {
@@ -1812,7 +1845,7 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 	// left every message permanently cache-less, so itemList.EnsureHeights
 	// re-rendered the whole session every frame. Role/PendingSteering are identical
 	// on both, so only the write target changes.
-	if r.sync.MsgByID[origMsg.InternalID] == origMsg && !isStreamingCursor &&
+	if r.sync.MsgByID[origMsg.InternalID] == origMsg && !isStreamingCursor && !thoughtPending &&
 		(origMsg.Role != conversation.RoleStatus || origMsg.Recovery != nil) && !origMsg.PendingSteering {
 		origMsg.CachedLines = make([]string, len(ml.lines))
 		copy(origMsg.CachedLines, ml.lines)
@@ -1936,6 +1969,7 @@ func (r *Renderer) RebuildItems() {
 func (r *Renderer) InvalidateAllMessages() {
 	r.compact = nil
 	r.streamCache = streamBodyCache{}
+	r.thought = thoughtBody{}
 	r.lazyWidthReflow = false
 	perf.MarkCacheInvalidation()
 	for i := range r.sync.Messages {
@@ -1991,10 +2025,7 @@ func (r *Renderer) materializeOffscreen(width int) {
 		r.materializing = false
 		return
 	}
-	budget := r.MaterializeBudget
-	if budget <= 0 {
-		budget = DefaultMaterializeBudget
-	}
+	budget := r.frameBudget()
 	// The visible range is never budgeted: render it at the final scroll
 	// position (following the bottom can move it as real heights replace
 	// estimates), settling in a few passes.
@@ -2059,7 +2090,40 @@ func (r *Renderer) SettleHistory() {
 // painted (hidden, minimized) only resumes when it is shown again, so it never
 // holds the frame rate up.
 func (r *Renderer) Materializing() bool {
-	return r != nil && (r.materializing && time.Since(r.materializedAt) < time.Second || len(r.frameSensitive) > 0 && DiffSyntaxBusy())
+	return r != nil && (r.materializing && time.Since(r.materializedAt) < time.Second || len(r.frameSensitive) > 0 && DiffSyntaxBusy() ||
+		len(r.pending) > 0 && time.Since(r.pendingAt) < time.Second)
+}
+
+func (r *Renderer) setPending(id string, pending bool) {
+	if !pending {
+		delete(r.pending, id)
+		return
+	}
+	if r.pending == nil {
+		r.pending = make(map[string]struct{})
+	}
+	r.pending[id] = struct{}{}
+	r.pendingAt = time.Now()
+}
+
+// advancePending lets pending items continue their budgeted work this frame.
+func (r *Renderer) advancePending() {
+	for id := range r.pending {
+		if r.sync.MsgByID[id] == nil {
+			delete(r.pending, id)
+			continue
+		}
+		r.InvalidateItem(id)
+	}
+}
+
+// frameBudget is the time one frame may spend on deferred rendering
+// (MaterializeBudget); a negative budget renders everything at once.
+func (r *Renderer) frameBudget() time.Duration {
+	if r.MaterializeBudget == 0 {
+		return DefaultMaterializeBudget
+	}
+	return r.MaterializeBudget
 }
 
 // messageRenders attributes transcript rendering by message kind so the

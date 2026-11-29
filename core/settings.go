@@ -57,10 +57,10 @@ func publicCapabilities(value captypes.Settings, presence map[string]coreprotoco
 	for id, conn := range value.Connections {
 		if presence != nil {
 			fields := coreprotocol.ConnectionSecretPresence{
-				Args: len(conn.Args) != 0, Environment: len(conn.Environment) != 0, Headers: len(conn.Headers) != 0,
-				SecretRefs: len(conn.SecretRefs) != 0, CredentialRef: conn.CredentialRef != "",
+				Args: len(conn.Args) != 0, EnvironmentNames: coreprotocol.SecretNames(conn.Environment), HeaderNames: coreprotocol.SecretNames(conn.Headers),
+				SecretRefNames: coreprotocol.SecretNames(conn.SecretRefs), CredentialRef: conn.CredentialRef != "",
 			}
-			if fields != (coreprotocol.ConnectionSecretPresence{}) {
+			if fields.Stored() {
 				presence[id] = fields
 			}
 		}
@@ -205,7 +205,7 @@ func publicAccount(value provider.Account) coreprotocol.AccountView {
 	connection := provider.CloneTemplate(value.Connection)
 	connection.Headers, connection.ExtraBody = nil, nil
 	connection.ProviderURL = publicURL(connection.ProviderURL)
-	return coreprotocol.AccountView{ID: value.ID, ProviderID: value.ProviderID, Label: value.Label, Revision: entityRevision(value), Connection: connection, APIKeyPresent: value.APIKey != "", OAuthPresent: value.OAuth != nil, HeadersPresent: len(value.Connection.Headers) != 0, ExtraBodyPresent: len(value.Connection.ExtraBody) != 0}
+	return coreprotocol.AccountView{ID: value.ID, ProviderID: value.ProviderID, Label: value.Label, Revision: entityRevision(value), Connection: connection, APIKeyPresent: value.APIKey != "", OAuthPresent: value.OAuth != nil, HeaderNames: coreprotocol.SecretNames(value.Connection.Headers), ExtraBodyPresent: len(value.Connection.ExtraBody) != 0}
 }
 
 func resolveSecret[T any](update interface{ Update() (bool, *T) }, before T) (T, error) {
@@ -249,7 +249,7 @@ func resolveAccount(draft coreprotocol.AccountDraft, before provider.Account) (p
 	} else {
 		out.OAuth = draft.OAuth.Value
 	}
-	if out.Connection.Headers, err = resolveSecret(draft.Headers, before.Connection.Headers); err != nil {
+	if out.Connection.Headers, err = draft.Headers.Resolve(before.Connection.Headers); err != nil {
 		return out, err
 	}
 	if out.Connection.ExtraBody, err = resolveSecret(draft.ExtraBody, before.Connection.ExtraBody); err != nil {
@@ -284,7 +284,7 @@ func (a *actor) captureSettings() (coreprotocol.SettingsFetchResult, setting.Age
 		out.Accounts[id] = publicAccount(account)
 	}
 	for id, p := range out.ConnectionSecretFields {
-		out.ConnectionSecretsPresent[id] = p.Environment || p.Headers || p.SecretRefs || p.CredentialRef
+		out.ConnectionSecretsPresent[id] = len(p.EnvironmentNames)+len(p.HeaderNames)+len(p.SecretRefNames) != 0 || p.CredentialRef
 	}
 	defaults := setting.CloneApp(setting.App{Agents: a.ws.WorkspaceAgentDefaults()}).Agents
 	return out, defaults

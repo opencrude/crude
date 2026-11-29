@@ -26,6 +26,7 @@ const (
 const (
 	compactionRequestedText = "Compaction will start after the current step."
 	compactionPendingText   = "Compaction is already requested. It will start after the current step."
+	compactionRetryingText  = "Compaction starts now. Then Crude sends the failed request again."
 	compactionRunningText   = "Context compaction is already running."
 	compactionNothingText   = "Nothing to compact yet."
 	compactionClosingText   = "This session is closing. Context was not compacted."
@@ -79,12 +80,12 @@ func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, convers
 	operationID := newCompactionOperationID()
 	// A running turn owns the context; it compacts at its next safe boundary.
 	if id, handed := orchestrator.requestCompaction(operationID); handed {
-		return PreparedCompaction{}, requestedCompactionResult(id, operationID)
+		return PreparedCompaction{}, s.requestedCompactionResult(agentID, id, operationID)
 	}
 	if !s.hasActiveContext() {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionNothingText}
 	}
-	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual)
+	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, true)
 	if !registered {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionRunningText}
 	}
@@ -92,7 +93,7 @@ func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, convers
 	// request to it. Later reservations see the registration and wait.
 	if id, handed := orchestrator.requestCompaction(operationID); handed {
 		s.releaseUnstartedCompaction(operationID)
-		return PreparedCompaction{}, requestedCompactionResult(id, operationID)
+		return PreparedCompaction{}, s.requestedCompactionResult(agentID, id, operationID)
 	}
 	return prepared, conversation.CompactResultMsg{}
 }
@@ -111,16 +112,30 @@ func (s *Session) hasActiveContext() bool {
 	return err != nil || found && len(state.Messages) != 0
 }
 
-func requestedCompactionResult(id, requested string) conversation.CompactResultMsg {
-	if id != requested {
+// requestedCompactionResult reports a request the running turn accepted. A
+// turn that waits to retry after a failure is at a step boundary: the wait
+// ends now (a request's own retry wait ends on the same request through
+// turnloop.Agent.CompactionWake), so the compaction does not wait for a
+// request that may keep failing.
+func (s *Session) requestedCompactionResult(agentID, id, requested string) conversation.CompactResultMsg {
+	s.orchMu.Lock()
+	orchestrator := s.orchestrators[agentID]
+	s.orchMu.Unlock()
+	retrying := s.wakeRecovery(agentID) || orchestrator.waitingToRetry()
+	switch {
+	case id != requested:
 		return conversation.CompactResultMsg{OperationID: id, Desc: compactionPendingText}
+	case retrying:
+		return conversation.CompactResultMsg{OperationID: id, Desc: compactionRetryingText}
 	}
 	return conversation.CompactResultMsg{OperationID: id, Desc: compactionRequestedText}
 }
 
 // registerCompaction reserves the session's one exclusive compaction. From
 // here on new turns and queued input wait for it, and Stop or Close cancels it.
-func (s *Session) registerCompaction(agentID, operationID, trigger string) (PreparedCompaction, bool) {
+// admitQueued admits waiting input after a completed compaction; it is false
+// after Stop, which never starts queued work.
+func (s *Session) registerCompaction(agentID, operationID, trigger string, admitQueued bool) (PreparedCompaction, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.compactionMu.Lock()
 	if atomic.LoadInt32(&s.closing) != 0 || s.compactionCancel != nil {
@@ -142,7 +157,7 @@ func (s *Session) registerCompaction(agentID, operationID, trigger string) (Prep
 	prepared.Started["model_id"] = prepared.ModelID
 	started := prepared.Started
 	prepared.Run = func() conversation.CompactResultMsg {
-		return s.runExclusiveCompaction(ctx, cancel, operationID, agentID, trigger, started)
+		return s.runExclusiveCompaction(ctx, cancel, operationID, agentID, trigger, started, admitQueued)
 	}
 	return prepared, true
 }
@@ -194,6 +209,7 @@ func (s *Session) runExclusiveCompaction(
 	cancel context.CancelFunc,
 	operationID, agentID, trigger string,
 	started map[string]any,
+	admitQueued bool,
 ) conversation.CompactResultMsg {
 	s.compactionMu.Lock()
 	if s.compactionID != operationID || s.compactionCancel == nil || s.compactionStarted {
@@ -219,7 +235,7 @@ func (s *Session) runExclusiveCompaction(
 		}
 		s.compactionWg.Done()
 		// Stop/close preserves queued work without launching another turn.
-		if completed {
+		if completed && admitQueued {
 			go s.AdmitQueuedInputs(agentID)
 		}
 	}()
@@ -258,10 +274,11 @@ func (s *Session) runExclusiveCompaction(
 }
 
 // startTurnEndCompaction runs a request the turn accepted but ended before
-// taking. The caller still owns the turn, so no other turn can start between
-// the turn's end and this registration.
-func (s *Session) startTurnEndCompaction(agentID, operationID string) func() {
-	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual)
+// taking: the turn finished, failed or was stopped. The caller still owns the
+// turn, so no other turn can start between the turn's end and this
+// registration.
+func (s *Session) startTurnEndCompaction(agentID, operationID string, admitQueued bool) func() {
+	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, admitQueued)
 	if !registered {
 		s.settleDroppedCompaction(agentID, operationID)
 		return func() {}
@@ -313,7 +330,7 @@ func (s *Session) startLoopEndCompaction(agentID string) func() {
 	if !s.loopEndCompactionWorthwhile(agentID) {
 		return func() {}
 	}
-	prepared, registered := s.registerCompaction(agentID, newCompactionOperationID(), turnloop.CompactionTriggerLoopEnd)
+	prepared, registered := s.registerCompaction(agentID, newCompactionOperationID(), turnloop.CompactionTriggerLoopEnd, true)
 	if !registered {
 		return func() {}
 	}
@@ -326,8 +343,9 @@ func (s *Session) startLoopEndCompaction(agentID string) func() {
 	}
 }
 
-// settleDroppedCompaction records a requested compaction that will not run
-// because its turn stopped or failed first, so the request never vanishes.
+// settleDroppedCompaction records a requested compaction that cannot run (the
+// session is closing, or the turn parked for recovery), so the request never
+// vanishes.
 func (s *Session) settleDroppedCompaction(agentID, operationID string) {
 	if operationID == "" {
 		return

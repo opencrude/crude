@@ -45,7 +45,19 @@ func TextAreaFieldState(id, label, value, description string) *FieldState {
 func KeyValuesFieldState(id, label, value, description string) *FieldState {
 	f := TextFieldState(id, label, value, description)
 	f.Type = FieldKeyValues
+	f.Validator = KeyValueNamesValidator
 	return f
+}
+
+// KeyValueNamesValidator rejects a value typed without a name, which no
+// keyed list can store. Hosts with stricter rules replace the validator.
+func KeyValueNamesValidator(value FieldValue) []string {
+	for _, row := range ParseKeyValueLines(value.String()) {
+		if row.Key == "" {
+			return []string{"Enter a name for each value."}
+		}
+	}
+	return nil
 }
 
 // CycleFieldState builds a left/right cycle field over a fixed value list.
@@ -190,6 +202,49 @@ func ThinkingFieldState(id, current, description string) *FieldState {
 	f := CycleFieldState(id, "Thinking level", conversation.ThinkingLevels, current, description)
 	f.Placeholder = "Provider default"
 	return f
+}
+
+// SpeedLabel names a role-level processing speed ("fast" → "Fast"). It is
+// the one label authority for Settings, session settings and indicators.
+func SpeedLabel(tier string) string {
+	switch tier {
+	case "standard":
+		return "Standard"
+	case "fast":
+		return "Fast"
+	case "ultrafast":
+		return "Ultrafast"
+	case "flex":
+		return "Flex"
+	case "priority":
+		return "Priority"
+	case "":
+		return ""
+	}
+	return strings.ToUpper(tier[:1]) + tier[1:]
+}
+
+// SpeedOptions builds the shared Speed choices: the inherited option, then the
+// speeds the connection can send. A saved speed outside them stays visible and
+// says what it does, so a choice never changes silently: currentSends names
+// the speed it sends ("Priority (Fast)"), or "" when it is not offered.
+func SpeedOptions(inherit FormOption, choices []string, current, currentSends string) []FormOption {
+	options := make([]FormOption, 0, len(choices)+2)
+	options = append(options, inherit)
+	for _, tier := range choices {
+		options = append(options, FormOption{ID: tier, Label: SpeedLabel(tier)})
+		if tier == current {
+			current = ""
+		}
+	}
+	switch {
+	case current == "":
+	case currentSends != "" && currentSends != current:
+		options = append(options, FormOption{ID: current, Label: SpeedLabel(current) + " (" + SpeedLabel(currentSends) + ")"})
+	default:
+		options = append(options, FormOption{ID: current, Label: SpeedLabel(current) + " (not offered)"})
+	}
+	return options
 }
 
 // ProviderOptions converts provider presets into select options.

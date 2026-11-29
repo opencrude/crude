@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/input"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -21,6 +22,8 @@ const (
 	RailID        ui.ComponentID = "session-question/rail"
 	RailScrollID  ui.ComponentID = "session-question/rail-scroll"
 	RailDividerID ui.ComponentID = "session-question/rail-divider"
+	// InspectAgentAction navigates to this request's agent without answering it.
+	InspectAgentAction = "question.inspect-agent"
 
 	customOptionID = "custom"
 )
@@ -38,6 +41,10 @@ type Item struct {
 type Result struct {
 	Answers   map[string]string
 	Questions map[string]string
+	// References lists, by answer key, the attachments of each answer's
+	// write-in, in draft order. Only a write-in that is part of the answer
+	// carries them.
+	References map[string][]string
 }
 
 type ResultMsg struct {
@@ -57,13 +64,16 @@ type Screen struct {
 	items      []Item
 	answers    []string
 	choices    [][]string
-	custom     []string
 	railLabels []string
 	index      int
+	// composers holds each question's write-in: the shared composer engine,
+	// so drafts, attachments and undo stay with their own question.
+	composers   []*input.Model
+	newComposer ComposerFactory
 
 	railRows    *ui.List
 	options     *answerList
-	input       *answerInput
+	input       *answerComposer
 	actions     *ui.ActionBar
 	railGate    *focusGate
 	optionsGate *focusGate
@@ -71,7 +81,10 @@ type Screen struct {
 	railScroll  *ui.ScrollbarControl
 	divider     *railDivider
 
-	reviewing     bool
+	reviewing bool
+	// floating marks the floating request window. Only there does Inspect
+	// agent apply: in a deck the request already sits with its agent.
+	floating      bool
 	reviewVisited bool
 	paneX         int
 	paneW         int
@@ -97,15 +110,11 @@ func New(th *theme.Theme) *Screen {
 	s.options = newAnswerList(ui.NewID(OptionsID, "rows"), s.tokens)
 	s.options.SetActivateAction("question.option.activate")
 
-	// The write-in follows the chat composer: Enter goes to the next step and
-	// the newline chord breaks the line.
-	field := ui.NewTextArea(InputID, s.tokens, false)
-	field.SetSubmitAction("question.next")
-	// Prompt-area chrome rule (mirrors the session chat composer): the
-	// shared InputColors default is a raised popup fill; decks stay flat.
-	field.SetBackgroundColor(s.tokens.Color(ui.ColorBg))
-	s.input = &answerInput{TextArea: field}
-	s.input.onChange = func(value string) { s.onInputChanged(value) }
+	// The write-in is the chat composer in answer mode: Enter goes to the
+	// next step, the newline chord breaks the line, and attachments, pastes
+	// and chips behave as in the composer.
+	s.input = newAnswerComposer(s)
+	s.newComposer = func() input.Model { return input.NewModel(th).NewAnswerDraft() }
 
 	// Focus cycle: rail ⇄ options ⇄ input ⇄ actions. Esc climbs one level at
 	// a time: the write-in hands back to the rows, the rows hand back to the
@@ -118,6 +127,41 @@ func New(th *theme.Theme) *Screen {
 	s.divider = &railDivider{Base: ui.NewBase(RailDividerID), tokens: s.tokens}
 	s.openCurrent()
 	return s
+}
+
+// SetComposerFactory binds new write-ins to the shell's composer
+// configuration and to the asking session's attachments. Call it before
+// Reset; nil keeps a standalone composer without attachments.
+func (s *Screen) SetComposerFactory(factory ComposerFactory) {
+	if factory != nil {
+		s.newComposer = factory
+	}
+}
+
+// OwnsComposer reports whether composer is one of this request's write-ins.
+func (s *Screen) OwnsComposer(composer *input.Model) bool {
+	for _, owned := range s.composers {
+		if owned == composer {
+			return true
+		}
+	}
+	return false
+}
+
+// ComposerChanged publishes an edit the shell made to a write-in, such as an
+// attachment that finished storing, to that question's answer and rail mark.
+func (s *Screen) ComposerChanged(composer *input.Model) bool {
+	for index, owned := range s.composers {
+		if owned != composer {
+			continue
+		}
+		current := s.index
+		s.index = index
+		s.onInputChanged(owned.Value())
+		s.index = current
+		return true
+	}
+	return false
 }
 
 // Reset replaces the retained request data and returns the parsed question count.
@@ -145,7 +189,16 @@ func (s *Screen) ResetWithError(questionsJSON string) (int, error) {
 	s.items = items
 	s.answers = make([]string, len(items))
 	s.choices = make([][]string, len(items))
-	s.custom = make([]string, len(items))
+	s.composers = make([]*input.Model, len(items))
+	for index, item := range items {
+		composer := s.newComposer()
+		composer.SetTokens(s.tokens)
+		composer.SetPlaceholder("Type your answer")
+		if len(item.Options) > 0 {
+			composer.SetPlaceholder("Type your own answer")
+		}
+		s.composers[index] = &composer
+	}
 	s.index, s.tallest = 0, 0
 	s.reviewing, s.reviewVisited = false, false
 	s.railLabels = make([]string, len(items))
@@ -166,7 +219,7 @@ func (s *Screen) Dismiss() {
 	s.items = nil
 	s.answers = nil
 	s.choices = nil
-	s.custom = nil
+	s.composers = nil
 	s.railLabels = nil
 	s.index = 0
 	s.reviewing, s.reviewVisited = false, false
@@ -183,11 +236,9 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	s.railRows.SetTokens(tokens)
 	s.options.SetTokens(tokens)
-	if s.input != nil {
-		s.input.SetTokens(tokens)
-		// Re-assert the flat deck chrome after the token swap, exactly like
-		// the session chat composer's syncShellChrome does.
-		s.input.SetBackgroundColor(tokens.Color(ui.ColorBg))
+	// The composer re-asserts its flat shell chrome on a token swap.
+	for _, composer := range s.composers {
+		composer.SetTokens(tokens)
 	}
 	s.railScroll.SetTokens(tokens)
 	s.divider.tokens = tokens
@@ -355,7 +406,7 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	}
 	chrome := 2
 	if s.actions != nil {
-		chrome = s.actions.PreferredHeight()
+		chrome = s.actions.PreferredHeightAtWidth(width)
 	}
 	_, _, paneW := s.paneGeometry(width)
 	body := s.options.rowsAt(paneW) + 1
@@ -372,7 +423,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	chrome := 2
 	if s.actions != nil {
-		chrome = s.actions.PreferredHeight()
+		chrome = s.actions.PreferredHeightAtWidth(r.W)
 	}
 	chrome = min(chrome, max(0, r.H))
 	bodyH := max(0, r.H-chrome)
@@ -397,7 +448,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if item, ok := s.currentItem(); ok && len(item.Options) > 0 && !s.reviewing && s.paneW >= 6 {
 		prompt = choiceGlyph(item.Multiple, containsCustom(s.choices[s.index]))
 	}
-	s.input.SetPrompt(prompt)
+	if composer := s.currentComposer(); composer != nil {
+		composer.SetPrompt(prompt)
+	}
 	// Keep reading, editing and actions in disjoint rectangles even on tiny
 	// grids. The write-in is capped independently; it never hides a long choice.
 	s.inputH = 0
@@ -496,8 +549,10 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 			return ui.EventResult{Handled: true}
 		}
 		if text, _ := action.Payload.(string); text != "" {
-			s.input.InsertString(text)
-			s.onInputChanged(s.input.Value())
+			if composer := s.currentComposer(); composer != nil {
+				composer.InsertText(text)
+				s.onInputChanged(composer.Value())
+			}
 		}
 		result := s.focusResult(InputID, true)
 		result.Invalidate |= ui.InvalidateLayout
@@ -534,6 +589,8 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return result
 	case "question.cancel":
 		return s.cancel()
+	case InspectAgentAction:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: InspectAgentAction, Payload: s}}
 	case "actionbar.exit.backward":
 		return s.focusResult(OptionsID, false)
 	case "actionbar.exit.forward":
@@ -604,7 +661,6 @@ func (s *Screen) onInputChanged(value string) {
 	if !ok {
 		return
 	}
-	s.custom[s.index] = value
 	if len(item.Options) > 0 {
 		claims := strings.TrimSpace(value) != ""
 		if hadCustom := containsCustom(s.choices[s.index]); claims != hadCustom {
@@ -627,15 +683,11 @@ func (s *Screen) openCurrent() {
 	if _, ok := s.currentItem(); !ok {
 		s.syncRail()
 		s.options.SetItems(nil)
-		s.input.Clear()
+		s.input.bind(nil)
 		s.actions = ui.NewDockedActionBar(ActionsID, s.tokens)
 		return
 	}
-	s.input.SetValue(s.custom[s.index])
-	s.input.SetPlaceholder("Type your answer")
-	if item, _ := s.currentItem(); len(item.Options) > 0 {
-		s.input.SetPlaceholder("Type your own answer")
-	}
+	s.input.bind(s.currentComposer())
 	s.options.SetItems(nil)
 	s.inputGate.escAction = focusBackwardAction
 	s.inputGate.escPayload = OptionsID
@@ -646,20 +698,46 @@ func (s *Screen) openCurrent() {
 	s.syncOptions()
 	s.options.ResetViewport()
 
-	buttons := make([]ui.ActionBarButton, 0, 3)
-	if s.index > 0 {
-		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true})
-	}
-	label := "Next"
-	if s.index == len(s.items)-1 || s.reviewVisited {
-		label = "Review answers"
-	}
-	buttons = append(buttons,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "next"), Label: label, Action: "question.next", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "question.cancel", Variant: ui.VariantDanger, Enabled: true},
-	)
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
+	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
+	s.actions.SetWrap(true)
 	s.actions.SetHint(s.actionHint())
+}
+
+// actionButtons lists the decisions of the current step or the review.
+// Inspect agent is offered only in the floating request window.
+func (s *Screen) actionButtons() []ui.ActionBarButton {
+	buttons := make([]ui.ActionBarButton, 0, 4)
+	if s.reviewing {
+		buttons = append(buttons,
+			ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true},
+			ui.ActionBarButton{ID: ui.NewID(ActionsID, "submit"), Label: "Submit", Action: "question.submit", Variant: ui.VariantPrimary, Enabled: true})
+	} else {
+		if s.index > 0 {
+			buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true})
+		}
+		label := "Next"
+		if s.index == len(s.items)-1 || s.reviewVisited {
+			label = "Review answers"
+		}
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "next"), Label: label, Action: "question.next", Variant: ui.VariantPrimary, Enabled: true})
+	}
+	if s.floating {
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inspect"), Label: "Inspect agent", Action: InspectAgentAction, Variant: ui.VariantSecondary, Enabled: true})
+	}
+	return append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "question.cancel", Variant: ui.VariantDanger, Enabled: true})
+}
+
+// SetFloating tells the screen whether it is shown in the floating request
+// window or in a session deck, so it offers Inspect agent only where it
+// applies. The answers, focus and draft are kept.
+func (s *Screen) SetFloating(floating bool) {
+	if s.floating == floating {
+		return
+	}
+	s.floating = floating
+	if _, ok := s.currentItem(); ok && s.actions != nil {
+		s.actions.SetButtons(s.actionButtons()...)
+	}
 }
 
 // actionHint is the trailing guidance painted at the far end of the pinned
@@ -670,7 +748,7 @@ func (s *Screen) actionHint() string {
 	case s.reviewing || !ok:
 		return "Tab: actions"
 	case len(item.Options) == 0:
-		return "Enter: next · " + ui.FormatShortcut(ui.NewlineChord) + ": new line"
+		return "Enter: next · " + ui.FormatShortcut(ui.NewlineChord) + ": new line · Ctrl+O: attach"
 	case item.Multiple:
 		return "Space: select · Enter: next"
 	}
@@ -718,12 +796,15 @@ func (s *Screen) syncAnswer() {
 	if !ok || s.index < 0 || s.index >= len(s.answers) {
 		return
 	}
+	draft := ""
+	if composer := s.currentComposer(); composer != nil {
+		draft = composer.Value()
+	}
 	if len(item.Options) == 0 {
-		s.answers[s.index] = strings.TrimSpace(s.input.Value())
+		s.answers[s.index] = strings.TrimSpace(draft)
 		return
 	}
-	custom := strings.TrimSpace(s.input.Value())
-	s.custom[s.index] = s.input.Value()
+	custom := strings.TrimSpace(draft)
 	values := make([]string, 0, len(s.choices[s.index]))
 	for _, id := range s.choices[s.index] {
 		if id == customOptionID {
@@ -777,11 +858,8 @@ func (s *Screen) openReview() ui.EventResult {
 	rows = append(rows, ui.ListItem{ID: "review/trailer", Spacer: true})
 	s.options.SetItems(rows)
 	s.options.ResetViewport()
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "submit"), Label: "Submit", Action: "question.submit", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "question.cancel", Variant: ui.VariantDanger, Enabled: true},
-	)
+	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
+	s.actions.SetWrap(true)
 	s.actions.SetHint(s.actionHint())
 	s.syncRail()
 	result := s.focusResult(OptionsID, true)
@@ -841,12 +919,51 @@ func (s *Screen) entryFocusID() ui.ComponentID {
 func (s *Screen) Result() Result {
 	answers := make(map[string]string, len(s.items))
 	questions := make(map[string]string, len(s.items))
+	var references map[string][]string
 	for index, item := range s.items {
 		key := fmt.Sprintf("%d", index+1)
 		answers[key] = s.answers[index]
 		questions[key] = item.Question
+		if ids := s.answerReferences(index); len(ids) > 0 {
+			if references == nil {
+				references = make(map[string][]string, len(s.items))
+			}
+			references[key] = ids
+		}
 	}
-	return Result{Answers: answers, Questions: questions}
+	return Result{Answers: answers, Questions: questions, References: references}
+}
+
+// answerReferences lists the attachments of a write-in that is part of its
+// answer: always for a free-text question, and only while the write-in is
+// chosen for a question with choices.
+func (s *Screen) answerReferences(index int) []string {
+	if index < 0 || index >= len(s.composers) || s.composers[index] == nil {
+		return nil
+	}
+	if len(s.items[index].Options) > 0 && !containsCustom(s.choices[index]) {
+		return nil
+	}
+	if strings.TrimSpace(s.answers[index]) == "" {
+		return nil
+	}
+	return s.composers[index].ReferencedIDs()
+}
+
+// CurrentComposer is the write-in of the question on screen, or nil during
+// review. Attach files from anywhere in the deck attaches to it.
+func (s *Screen) CurrentComposer() *input.Model {
+	if s.reviewing {
+		return nil
+	}
+	return s.currentComposer()
+}
+
+func (s *Screen) currentComposer() *input.Model {
+	if s.index < 0 || s.index >= len(s.composers) {
+		return nil
+	}
+	return s.composers[s.index]
 }
 
 func (s *Screen) currentItem() (Item, bool) {

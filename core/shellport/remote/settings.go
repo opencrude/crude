@@ -17,13 +17,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// StoredSecret stands in for a credential the core holds but never sends.
-// Forms show it masked; submitting it unchanged means "keep", so a shell can
-// edit an account without ever receiving, or accidentally clearing, a secret.
-const StoredSecret = "\u2063stored\u2063"
+// StoredSecret is the shared stored-secret marker; see setting.StoredSecret.
+const StoredSecret = setting.StoredSecret
 
-// storedKey marks a write-only map (headers, extra body) the core retains.
-const storedKey = "\u2063stored\u2063"
+// storedKey marks the write-only extra request body the core retains. The
+// body is one JSON object, so it is kept or replaced as a whole.
+const storedKey = setting.StoredSecret
 
 // settingsSnapshot is the replicated, redacted settings state.
 type settingsSnapshot struct {
@@ -74,9 +73,8 @@ func (s *settingsReplica) accounts() map[string]provider.Account {
 		if view.OAuthPresent {
 			account.OAuth = &provider.OAuthCredentials{AccessToken: StoredSecret, RefreshToken: StoredSecret}
 		}
-		if view.HeadersPresent {
-			account.Connection.Headers = map[string]string{storedKey: StoredSecret}
-		}
+		// Header names are public; each stored value stays in the core.
+		account.Connection.Headers = setting.StoredEntries(view.HeaderNames)
 		if view.ExtraBodyPresent {
 			account.Connection.ExtraBody = map[string]any{storedKey: StoredSecret}
 		}
@@ -89,6 +87,17 @@ func (w *Workspace) AllAccounts() map[string]provider.Account {
 	w.settingsMu.RLock()
 	defer w.settingsMu.RUnlock()
 	return w.settings.accounts()
+}
+
+// AccountName reads one label from the replica; it copies no account.
+func (w *Workspace) AccountName(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	w.settingsMu.RLock()
+	defer w.settingsMu.RUnlock()
+	view, ok := w.settings.current.fetch.Accounts[accountID]
+	return setting.SavedAccountName(view.Label, ok)
 }
 
 // AppDefaults returns the application settings without the workspace layer.
@@ -192,12 +201,7 @@ func draft(after provider.Account, before coreprotocol.AccountView, exists bool)
 		oauth := *after.OAuth
 		out.OAuth.Value = &oauth
 	}
-	switch {
-	case exists && len(headers) == 1 && headers[storedKey] == StoredSecret:
-		out.Headers.Keep = true
-	case len(headers) != 0:
-		out.Headers.Value = maps.Clone(headers)
-	}
+	out.Headers = mapUpdate(headers)
 	switch {
 	case exists && len(extra) == 1 && extra[storedKey] == StoredSecret:
 		out.ExtraBody.Keep = true

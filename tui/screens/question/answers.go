@@ -10,10 +10,10 @@ import (
 )
 
 // This file owns the dedicated answer controls for the question deck: the
-// stacked option rows, the write-in prompt area that follows them, and the
-// focus gates that give each pane its Tab/Esc policy. Nothing here touches the
-// shared form field types; the deck composes existing shared primitives
-// (VirtualList, TextArea) instead.
+// stacked option rows and the focus gates that give each pane its Tab/Esc
+// policy. The write-in is the shared composer (composer.go). Nothing here
+// touches the shared form field types; the deck composes existing shared
+// primitives instead.
 
 const (
 	// OptionsID is the focusable wrapped question/choice reader and final review.
@@ -125,35 +125,6 @@ func (g *focusGate) TextEditor() ui.TextClipboardTarget {
 }
 
 var _ ui.Component = (*focusGate)(nil)
-
-// answerInput wraps the shared prompt-area (TextArea) with change detection
-// so typing in the write-in editor updates answer state without polling. It
-// has the keys of the session chat composer: Enter goes to the next step, the
-// newline chord breaks the line, and Up on the first line returns to the
-// choices above. It carries no raised form background; the deck paints flat
-// ColorBg everywhere.
-type answerInput struct {
-	*ui.TextArea
-	onChange func(value string)
-}
-
-func (a *answerInput) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if evt.IsKey() && evt.Key.Code == tea.KeyUp && evt.Key.Mod == 0 && a.CursorVisualLine() == 0 {
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: lastChoiceAction}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	}
-	before := a.Value()
-	result := a.TextArea.Handle(ctx, evt)
-	if a.Value() != before {
-		if a.onChange != nil {
-			a.onChange(a.Value())
-		}
-		// Growing/shrinking rows must re-run deck layout, not just repaint.
-		result.Invalidate |= ui.InvalidatePaint | ui.InvalidateLayout
-	}
-	return result
-}
-
-var _ ui.Component = (*answerInput)(nil)
 
 // optionItems builds the stacked answer rows, one per option. The write-in
 // directly below them is the last choice. Choice state rides the icon column

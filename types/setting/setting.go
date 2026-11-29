@@ -167,16 +167,27 @@ func CloneAgentProfiles(source map[string]AgentProfile) map[string]AgentProfile 
 	return out
 }
 
-// FastMode describes the configured next-request tier, not a provider's
-// reported serving tier. Unsupported means the selected protocol cannot send
-// a retained fast choice; unavailable means its connection is missing or invalid.
-type FastMode string
+// Speed describes the main agent's configured next-request processing tier,
+// not the tier a provider reports having served. Tier is the role-level
+// choice ("fast", "priority", "ultrafast" or "flex"); empty is the
+// connection's ordinary speed.
+type Speed struct {
+	Tier  string     `json:"tier,omitempty"`
+	State SpeedState `json:"state,omitempty"`
+}
+
+// SpeedState tells whether the next request can carry Speed.Tier.
+type SpeedState string
 
 const (
-	FastModeOff         FastMode = ""
-	FastModeOn          FastMode = "on"
-	FastModeUnsupported FastMode = "unsupported"
-	FastModeUnavailable FastMode = "unavailable"
+	// SpeedSupported means the selected protocol sends the tier.
+	SpeedSupported SpeedState = ""
+	// SpeedUnsupported means the selected protocol cannot send the tier, so
+	// the retained choice is ignored until a supporting connection is chosen.
+	SpeedUnsupported SpeedState = "unsupported"
+	// SpeedUnavailable means the connection is missing or invalid, so its
+	// capabilities are unknown.
+	SpeedUnavailable SpeedState = "unavailable"
 )
 
 type Settings struct {
@@ -193,7 +204,7 @@ type Settings struct {
 	ProviderAPIKey   string
 	APIStandard      string
 	ThinkingEffort   string
-	FastMode         FastMode `json:"fast_mode,omitempty"`
+	Speed            Speed `json:"speed,omitzero"`
 	TurnLogsEnabled  string
 	Agents           Agents
 	Memory           Memory              `json:"memory,omitempty"`

@@ -12,5 +12,5 @@ type QuestionControl interface {
 // QuestionReceipt is the ordinary human UI acknowledgment path. Its boolean
 // reports the backend decision, never local queue admission.
 type QuestionReceipt interface {
-	ResolveQuestionReceipt(context.Context, string, string, map[string]string, map[string]string, bool) (coreprotocol.QuestionControlResult, error)
+	ResolveQuestionReceipt(ctx context.Context, agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) (coreprotocol.QuestionControlResult, error)
 }

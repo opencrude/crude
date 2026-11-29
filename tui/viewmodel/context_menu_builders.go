@@ -8,7 +8,6 @@ import (
 	"crude/types/setting"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -932,40 +931,13 @@ func (m *App) startAttachmentRename(refID, current string) {
 }
 
 func (m *App) refRangesFor(refID string) []input.RefRange {
-	var out []input.RefRange
-	for _, rr := range m.Input.RefRanges() {
-		if rr.ID == refID {
-			out = append(out, rr)
-		}
-	}
-	return out
+	return m.Input.ReferenceSpans(refID)
 }
 
-// replaceRefSpans swaps every captured chip span for newLabel. Spans are
-// applied highest-Start-first so earlier offsets stay valid as the text
-// shrinks or grows.
+// replaceRefSpans swaps every captured chip span of the session composer for
+// newLabel through the composer's own span editor.
 func (m *App) replaceRefSpans(spans []input.RefRange, newLabel string) {
-	valid := make([]input.RefRange, 0, len(spans))
-	runes := []rune(m.Input.Value())
-	for _, rr := range spans {
-		if rr.Start >= 0 && rr.End <= len(runes) && rr.Start < rr.End {
-			valid = append(valid, rr)
-		}
-	}
-	if len(valid) == 0 {
-		return
-	}
-	sort.Slice(valid, func(i, j int) bool { return valid[i].Start > valid[j].Start })
-	leftmost := valid[len(valid)-1].Start
-	for _, rr := range valid {
-		runes = append(runes[:rr.Start], append([]rune(newLabel), runes[rr.End:]...)...)
-	}
-	m.Input.SetValuePreserveReferences(string(runes))
-	caret := leftmost + len([]rune(newLabel))
-	if caret > len(runes) {
-		caret = len(runes)
-	}
-	m.Input.SetCursorFlat(caret)
+	m.Input.ReplaceReferenceSpans(spans, newLabel)
 }
 
 // buildChatContextMenu creates the menu for right-click in the

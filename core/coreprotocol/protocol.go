@@ -250,7 +250,9 @@ type DecisionRequest struct {
 	Choice    string            `json:"choice,omitempty"`
 	Answers   map[string]string `json:"answers,omitempty"`
 	Questions map[string]string `json:"questions,omitempty"`
-	Cancelled bool              `json:"cancelled,omitempty"`
+	// References lists each answer's attachments by answer key.
+	References map[string][]string `json:"references,omitempty"`
+	Cancelled  bool                `json:"cancelled,omitempty"`
 	// Reject reports a shell validation failure for a question payload; the
 	// model gets actionable feedback and it is never attributed to the user.
 	Reject string `json:"reject,omitempty"`

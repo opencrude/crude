@@ -34,7 +34,7 @@ func (w *Workspace) ApplyOnboarding(settings setting.App) {
 		view.Connection = account.Connection
 		view.APIKeyPresent = account.APIKey != ""
 		view.OAuthPresent = account.OAuth != nil
-		view.HeadersPresent, view.ExtraBodyPresent = len(account.Connection.Headers) != 0, len(account.Connection.ExtraBody) != 0
+		view.HeaderNames, view.ExtraBodyPresent = coreprotocol.SecretNames(account.Connection.Headers), len(account.Connection.ExtraBody) != 0
 		view.Connection.Headers, view.Connection.ExtraBody = nil, nil
 		accounts[id] = view
 	}

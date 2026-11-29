@@ -2,7 +2,6 @@ package settingspages
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -114,36 +113,22 @@ func (m *Model) syncSuggestionConnection() {
 	}
 }
 
-// suggestionTiers lists the speeds that the account's protocol can send; an
-// account whose protocol has no tiers offers only its default.
-func (m *Model) suggestionTiers(accountID string) []string {
+// suggestionTierOffered reports whether the account's protocol can send the
+// speed. Like speedOptions, it does not guess for a missing account or an
+// unknown protocol.
+func (m *Model) suggestionTierOffered(accountID, tier string) bool {
 	account, ok := m.accounts[accountID]
 	if !ok {
-		return nil
+		return true
 	}
-	proto, ok := provider.ProtocolByID(providerStandard(account.ProviderID, account.Connection))
-	if !ok {
-		return nil
-	}
-	return provider.ServiceTierChoicesFor(proto.Info().Options.ServiceTiers)
+	native, known := provider.AccountServiceTiers(account)
+	return !known || provider.ServiceTierOffered(native, tier)
 }
 
-func (m *Model) suggestionTierOffered(accountID, tier string) bool {
-	return slices.Contains(m.suggestionTiers(accountID), tier)
-}
-
-// suggestionTierOptions offers the account default and the protocol's own
-// tiers. A saved tier that the account does not offer stays visible, marked,
-// so the choice is never changed silently.
+// suggestionTierOptions offers the account default and the speeds the
+// account can send, with the same choices as every other Speed control.
 func (m *Model) suggestionTierOptions(accountID, current string) []ui.FormOption {
-	options := []ui.FormOption{{ID: "", Label: "Account default"}}
-	for _, tier := range m.suggestionTiers(accountID) {
-		options = append(options, ui.FormOption{ID: tier, Label: tierLabel(tier)})
-	}
-	if current != "" && !m.suggestionTierOffered(accountID, current) {
-		options = append(options, ui.FormOption{ID: current, Label: tierLabel(current) + " (not offered)"})
-	}
-	return options
+	return m.speedOptions(ui.FormOption{ID: "", Label: "Account default"}, accountID, current)
 }
 
 // suggestionsFromForm reads the Suggestions tab of a draft.

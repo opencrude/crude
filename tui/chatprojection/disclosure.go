@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"strings"
 
 	"crude/tui/tools"
@@ -291,6 +292,34 @@ func (r *Renderer) hasDisclosure(msg *conversation.ChatMessage) bool {
 		return toolSupportsDisclosure(msg.ToolName)
 	}
 	return false
+}
+
+// ExpandedThoughts lists the completed thoughts the user expanded, including
+// those already shown in a pane (PresentThinkingPane), sorted by ID. The shell
+// gives each one a pane: a thought can be hundreds of thousands of tokens long.
+func (r *Renderer) ExpandedThoughts() []string {
+	if r.thinkingBodyOnly {
+		return nil // a thinking pane's own thought is its pane
+	}
+	var ids []string
+	for id, expanded := range r.expanded {
+		if !expanded {
+			continue
+		}
+		thought, presented := r.thinkingOriginal[id]
+		if !presented {
+			msg := r.sync.MsgByID[id]
+			if msg == nil {
+				continue
+			}
+			thought = *msg
+		}
+		if thought.Role == conversation.RoleThinking && !thought.ThinkingActive {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // DisclosureExpanded reports whether a message is currently expanded by an

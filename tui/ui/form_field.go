@@ -81,6 +81,7 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 	if f.Type == FieldKeyValues {
 		ff.grid = NewKeyValueGrid(NewID(id, "grid"), tokens)
 		ff.grid.SetTitle(f.Label, f.Description)
+		ff.grid.SetStoredValue(f.StoredValue)
 		ff.grid.SetValue(f.Value.String())
 		ff.grid.SetReadOnly(f.ReadOnly || f.Disabled)
 		// A key/value field's placeholder names its append row.
@@ -236,6 +237,7 @@ func (ff *FormField) Sync() {
 			ff.grid.SetValue(ff.field.Value.String())
 		}
 		ff.grid.SetTitle(ff.field.Label, ff.field.Description)
+		ff.grid.SetStoredValue(ff.field.StoredValue)
 		ff.grid.SetReadOnly(ff.field.ReadOnly || ff.field.Disabled)
 	}
 	ff.syncSelectItems(ff.selectOpen)
@@ -267,6 +269,52 @@ func (ff *FormField) Blur() {
 	}
 }
 
+// Enter tells a field that keyboard focus arrived from a neighbouring field,
+// forward or backward, by Tab or by an arrow key. A table starts at its
+// first or last stop.
+func (ff *FormField) Enter(forward, tab bool) {
+	if ff.grid != nil {
+		ff.grid.Enter(forward, tab)
+	}
+}
+
+// ownsTab reports whether Tab moves inside the field before it leaves it.
+func (ff *FormField) ownsTab() bool { return ff.grid != nil && !ff.grid.ReadOnly() }
+
+// consumesEscape reports whether Esc first closes something inside the field:
+// a text selection or an open table cell. Otherwise Esc goes back.
+func (ff *FormField) consumesEscape() bool {
+	return ff.hasTextSelection() || ff.grid != nil && ff.grid.Editing()
+}
+
+// HoverAt follows the pointer inside the field at a field-local point.
+func (ff *FormField) HoverAt(x, y int) EventResult {
+	if ff.grid == nil || ff.field.Disabled {
+		return EventResult{}
+	}
+	r := ff.grid.Bounds()
+	return ff.grid.HoverAt(x-r.X, y-r.Y)
+}
+
+// PointerLeft clears pointer state when the pointer leaves the field.
+func (ff *FormField) PointerLeft() {
+	if ff.grid != nil {
+		ff.grid.PointerLeft()
+	}
+}
+
+// scrollsAt reports whether a wheel at a field-local point scrolls content
+// inside the field before the form scrolls.
+func (ff *FormField) scrollsAt(x, y int) bool {
+	if ff.field.Disabled {
+		return false
+	}
+	if ff.area != nil {
+		return ff.area.Bounds().Contains(x, y)
+	}
+	return ff.grid != nil && ff.grid.Bounds().Contains(x, y)
+}
+
 // Children is intentionally empty. FormField retains its input/list controls
 // so the enclosing FormBody owns one form focus scope and action route.
 func (ff *FormField) Children() []Component { return nil }
@@ -277,6 +325,11 @@ func (ff *FormField) CancelPointerCapture() {
 	}
 	if ff.area != nil {
 		ff.area.CancelPointerCapture()
+	}
+	if ff.grid != nil {
+		if editor := ff.grid.ActiveEditor(); editor != nil {
+			editor.CancelPointerCapture()
+		}
 	}
 }
 
@@ -743,6 +796,10 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	case FieldKeyValues:
 		rows = ff.keyValuesHeight()
 		if ff.grid != nil {
+			if ff.grid.ReadOnly() {
+				box = ff.tokensColor(ColorPopupSubtleBg, bg)
+			}
+			ff.grid.SetFill(box)
 			ff.grid.Paint(buf, x, y, ctx)
 		}
 	case FieldSelect, FieldMultiSelect:
@@ -994,6 +1051,7 @@ func (ff *FormField) paintKeyValuesBody(buf *surface.CellBuffer, x, y int, r Rec
 		editorBG = ff.tokensColor(ColorPopupSubtleBg, bg)
 	}
 	FillRect(buf, 0, 0, Rect{X: editorX - 1, Y: y + 1, W: editorW + 2, H: gridH}, cell.BlankCell(editorBG))
+	ff.grid.SetFill(editorBG)
 	// Grid bounds already carry Y=1: pass the field's paint origin unchanged.
 	ff.grid.Paint(buf, x, y, ctx)
 

@@ -11,10 +11,12 @@ import (
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/backgroundjobs"
+	"crude/tui/screens/confirmation"
 	"crude/tui/screens/imageviewer"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/question"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
@@ -385,6 +387,14 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return cmd
 	}
 	switch action.ID {
+	case question.InspectAgentAction, confirmation.InspectAgentAction:
+		m.inspectPromptAgent(m.promptForScreen(action.Payload))
+		return nil
+	case question.ComposerAction:
+		if request, ok := action.Payload.(question.ComposerRequest); ok {
+			return m.questionComposerAction(request)
+		}
+		return nil
 	case chatprojection.ChatWebSearchMethodsActionID:
 		return m.openCapabilitySettings((*settingsui.WorkspaceSettingsSurface).OpenWebSearchMethods)
 	case chatprojection.ChatFileOpenActionID:
@@ -564,6 +574,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		if projection := m.subPaneProjections.Existing(payload.AgentID); projection != nil {
 			projection.renderer.ToggleDisclosure(payload.MessageID)
+			// An expanded thought opens in its pane before the next frame.
+			m.presentAgentThoughts(payload.AgentID)
 		}
 		return nil
 	case ui.ActionSplitResize:

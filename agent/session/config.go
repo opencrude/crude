@@ -641,7 +641,7 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 		ProviderURL:      mainTemplate.ProviderURL,
 		APIStandard:      mainTemplate.APIStandard,
 		ThinkingEffort:   mainCat.ThinkingEffort,
-		FastMode:         configuredFastMode(mainProviderID, mainTemplate, mainCat.ServiceTier, connectionErr),
+		Speed:            configuredSpeed(mainProviderID, mainTemplate, mainCat.ServiceTier, connectionErr),
 		TurnLogsEnabled:  turnLogs,
 		Agents:           agentsSettings,
 		Memory:           cfg.Memory,
@@ -650,38 +650,37 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 	}
 }
 
-// configuredFastMode reflects the next request's role/account configuration.
-// It does not claim the provider actually served a request at that tier.
-func configuredFastMode(providerID string, connection provider.Template, roleTier string, connectionErr error) setting.FastMode {
-	accountFast := connection.Protocol != nil && connection.Protocol.ServiceTier == "fast"
-	if roleTier != "fast" && !accountFast {
-		return setting.FastModeOff
+// configuredSpeed reflects the next request's role/account configuration with
+// the same tier mapping the request uses. It does not claim the provider
+// actually served a request at that tier.
+func configuredSpeed(providerID string, connection provider.Template, roleTier string, connectionErr error) setting.Speed {
+	tier := roleTier
+	if tier == "" && connection.Protocol != nil {
+		tier = provider.RoleServiceTier(connection.Protocol.ServiceTier)
+	}
+	if tier == "" || tier == "standard" {
+		return setting.Speed{}
 	}
 	if connectionErr != nil || connection.Validate() != nil {
-		if roleTier == "fast" || roleTier == "" && accountFast {
-			return setting.FastModeUnavailable
-		}
-		return setting.FastModeOff
+		return setting.Speed{Tier: tier, State: setting.SpeedUnavailable}
 	}
 	p := &provider.Provider{ID: providerID}
 	if p.SetProtocolID(connection.APIStandard) != nil {
-		if roleTier == "fast" {
-			return setting.FastModeUnavailable
-		}
-		return setting.FastModeOff
+		return setting.Speed{Tier: tier, State: setting.SpeedUnavailable}
 	}
-	if roleTier == "fast" && !p.SupportsServiceTier("fast") {
-		return setting.FastModeUnsupported
+	if !p.SupportsServiceTier(tier) {
+		return setting.Speed{Tier: tier, State: setting.SpeedUnsupported}
 	}
 	p.SetProtocolSettings(connection.Protocol)
 	p.SetServiceTier(roleTier)
-	if roleTier == "fast" {
-		return setting.FastModeOn
+	settings := p.ProtocolSettings()
+	if settings == nil {
+		return setting.Speed{}
 	}
-	if settings := p.ProtocolSettings(); settings != nil && settings.ServiceTier == "fast" && p.SupportsServiceTier("fast") {
-		return setting.FastModeOn
+	if sent := provider.RoleServiceTier(settings.ServiceTier); sent != "standard" {
+		return setting.Speed{Tier: sent}
 	}
-	return setting.FastModeOff
+	return setting.Speed{}
 }
 
 // categoryToSettings exposes provider details only as a projection of the

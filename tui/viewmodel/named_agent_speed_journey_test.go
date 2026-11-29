@@ -113,7 +113,7 @@ func TestConnectedNamedAgentSpeedJourney(t *testing.T) {
 		for _, shell := range shells {
 			owner := shell.app.ws.SessionForAgent(id)
 			if owner == nil || owner.Settings.Effective.SessionMainAgent != "profile/reviewer" ||
-				owner.Settings.Effective.FastMode != setting.FastModeOn {
+				owner.Settings.Effective.Speed != (setting.Speed{Tier: "fast"}) {
 				return false
 			}
 		}
@@ -151,7 +151,7 @@ func TestConnectedNamedAgentSpeedJourney(t *testing.T) {
 	save()
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
-			if shell.app.ws.SessionForAgent(id).Settings.Effective.FastMode != setting.FastModeOff {
+			if shell.app.ws.SessionForAgent(id).Settings.Effective.Speed != (setting.Speed{}) {
 				return false
 			}
 		}

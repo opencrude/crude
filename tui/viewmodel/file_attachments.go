@@ -1,0 +1,86 @@
+package viewmodel
+
+import (
+	"path/filepath"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/agent/provider"
+	"crude/agent/sessiondb"
+	"crude/workspace"
+)
+
+// fileAttachmentsStoredMsg returns chosen files, stored as attachments of the
+// target composer's session off Update, in the order they were chosen.
+type fileAttachmentsStoredMsg struct {
+	target     composerTarget
+	store      workspace.SessionReferences
+	generation uint64
+	refs       []sessiondb.Reference
+	failures   []fileAttachmentFailure
+}
+
+type fileAttachmentFailure struct {
+	name string
+	err  error
+}
+
+// attachFiles stores chosen files for the composer that opened Attach files.
+// Reading the file and storing it (an RPC for a connected shell) never runs on
+// Update; the result is dropped when that draft is gone.
+func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
+	store := target.store()
+	if len(paths) == 0 || store == nil || !m.composerLive(target) {
+		return nil
+	}
+	requests := make([]sessiondb.CreateRequest, 0, len(paths))
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		mime, isImage := provider.ImageMimeFromExt(filepath.Ext(path))
+		kind := sessiondb.KindSelectedFile
+		if isImage {
+			kind = sessiondb.KindPastedImage
+		} else {
+			mime = "text/plain"
+		}
+		requests = append(requests, sessiondb.CreateRequest{Kind: kind, Title: filepath.Base(path), Mime: mime, FilePath: path})
+	}
+	result := fileAttachmentsStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load()}
+	return func() tea.Msg {
+		for _, request := range requests {
+			ref, err := store.CreateReference(request)
+			if err != nil {
+				result.failures = append(result.failures, fileAttachmentFailure{name: request.Title, err: err})
+				continue
+			}
+			result.refs = append(result.refs, ref)
+		}
+		return result
+	}
+}
+
+func (m *App) applyFileAttachments(msg fileAttachmentsStoredMsg) {
+	if msg.generation != m.workspaceSwitchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
+		// The draft is gone: remove the copies made for it.
+		store, refs := msg.store, msg.refs
+		m.runDetachedAsyncCmd(func() tea.Msg {
+			for _, ref := range refs {
+				_ = store.DeleteReference(ref.ID)
+			}
+			return nil
+		})
+		return
+	}
+	for _, ref := range msg.refs {
+		msg.target.model.SetReferenceStore(msg.store)
+		msg.target.model.AttachReference(ref)
+	}
+	if len(msg.refs) > 0 {
+		m.composerChanged(msg.target)
+	}
+	for _, failure := range msg.failures {
+		m.Feedback.NotifyError("Could not attach " + failure.name + ": " + failure.err.Error() + ". Choose the file again.")
+	}
+}

@@ -90,7 +90,7 @@ segments are content-sized. Multi-line editors start on their label's row.
 | Many choices | `SelectFieldState` dropdown, or a `‹ value ›` stepper when previewing live (theme) or stepping an ordered scale | `‹      30s (default)      ›` — value centered, arrows on fixed columns |
 | Number | `NumberFieldState` (unit) or `Numeric` | `[ 300      ]  ms` — short box, muted unit |
 | Text | `TextFieldState` | shared wide box |
-| Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | captions on the table's own fill, `+ Add variable` |
+| Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | captions on the table's own fill, `+ Add variable`; the table is one control box (idle, hover and focus fills like every box), the focused row takes the selection fill and the focused cell the accent `▎` edge, never an accent slab |
 | Drill-in | `FieldNav` | a box: `11 of 12 on                 ▸` |
 
 Rules:
@@ -131,6 +131,11 @@ Rules:
   accent ink while on — no glyph.
 - Tables share the list ink: a focused or selected row carries every cell in the
   row's own ink, so secondary columns stay readable on the fill.
+- A name → value table edits like text inputs: a click opens the cell under
+  the pointer with the caret there; Tab and Shift+Tab visit every cell, then
+  Add header, then leave; Enter moves to the next cell; Up/Down move rows and
+  leave the table at its ends; Esc cancels the open cell edit before it goes
+  back; a row left empty disappears; pasted `Name: value` lines become rows.
 - Tab strips: a click selects the page and hands the keyboard to it; the heavy
   focus baseline appears only after deliberate keyboard navigation.
 

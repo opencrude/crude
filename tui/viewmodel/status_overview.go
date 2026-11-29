@@ -179,9 +179,14 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 		if node := m.ws.AgentMgr().Get(agentID); node != nil {
 			usage, _ := m.ws.UsageSummary(node.ID, statuscenter.UsageThisAgent)
 			identity := m.ws.AgentModelIdentity(node.ID)
+			// The account the user chose for this session, before its model:
+			// people run one model on several accounts.
+			if name := m.ws.AccountName(identity.AccountID); name != "" {
+				segments = append(segments, shellheader.Segment{Text: name, Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 4})
+			}
 			if model := firstNonempty(identity.ModelID, m.ModelName); model != "" {
-				if m.fastModeForAgent(node.ID) == setting.FastModeOn {
-					model += " fast"
+				if speed := m.speedForAgent(node.ID); speed.Tier != "" && speed.State == setting.SpeedSupported {
+					model += " " + speed.Tier
 				}
 				segments = append(segments, shellheader.Segment{Text: model, Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 4})
 			}
@@ -219,16 +224,41 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 
 // The main agent owns the configured next-request tier. A child has its own
 // connection and must never borrow the root's indicator.
-func (m *App) fastModeForAgent(agentID string) setting.FastMode {
+func (m *App) speedForAgent(agentID string) setting.Speed {
 	node := m.ws.AgentMgr().Get(agentID)
 	if node == nil || node.Parent != nil {
-		return setting.FastModeOff
+		return setting.Speed{}
 	}
 	owner := m.ws.SessionForAgent(agentID)
 	if owner == nil || owner.Settings == nil {
-		return setting.FastModeOff
+		return setting.Speed{}
 	}
-	return owner.Settings.Effective.FastMode
+	return owner.Settings.Effective.Speed
+}
+
+// speedIndicator is the composer guidance for a configured speed. Faster,
+// premium tiers carry the lightning mark; Flex says that it is slower. A tier
+// the connection cannot send, or whose connection is unknown, says so instead
+// of claiming the speed.
+func speedIndicator(speed setting.Speed) (string, ui.SemanticColor) {
+	if speed.Tier == "" || speed.Tier == "standard" {
+		return "", ui.ColorMuted
+	}
+	name := ui.SpeedLabel(speed.Tier)
+	mark := "⚡ "
+	if speed.Tier == "flex" {
+		mark = ""
+	}
+	switch speed.State {
+	case setting.SpeedUnsupported:
+		return mark + name + " unsupported", ui.ColorWarning
+	case setting.SpeedUnavailable:
+		return mark + name + " unavailable", ui.ColorWarning
+	}
+	if speed.Tier == "flex" {
+		return "Flex · slower", ui.ColorAccent2
+	}
+	return mark + name, ui.ColorAccent2
 }
 
 func agentHeaderUsageSegments(usage statuscenter.UsageSummary, target string) []shellheader.Segment {
@@ -464,13 +494,8 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 			if m.ws.PlanModeForAgent(agentID) {
 				segments = append(segments, shellfooter.Segment{Text: "Plan · next turn", Role: ui.ColorAccent2, Priority: 0})
 			}
-			switch m.fastModeForAgent(agentID) {
-			case setting.FastModeOn:
-				segments = append(segments, shellfooter.Segment{Text: "⚡ Fast", Role: ui.ColorAccent2, Priority: 0})
-			case setting.FastModeUnsupported:
-				segments = append(segments, shellfooter.Segment{Text: "⚡ Fast unsupported", Role: ui.ColorWarning, Priority: 0})
-			case setting.FastModeUnavailable:
-				segments = append(segments, shellfooter.Segment{Text: "⚡ Fast unavailable", Role: ui.ColorWarning, Priority: 0})
+			if text, role := speedIndicator(m.speedForAgent(agentID)); text != "" {
+				segments = append(segments, shellfooter.Segment{Text: text, Role: role, Priority: 0})
 			}
 		}
 		for _, hint := range m.compactContextHelpSegments() {
@@ -873,14 +898,13 @@ func (m *App) agentUsageSections(agentID string) []statusoverview.UsageSection {
 		}
 		if len(summary.Models) > 0 {
 			lines = append(lines, statusoverview.DetailLine{Blank: true}, statusoverview.DetailLine{Value: "Usage by model", Role: ui.ColorAccent2})
-			accounts := m.ws.AllAccounts()
 			for _, model := range summary.Models {
 				identity := firstNonempty(model.ModelID, "Unknown model")
 				if model.ProviderID != "" {
 					identity += " / " + model.ProviderID
 				}
 				if model.AccountID != "" {
-					identity += " / " + setting.AccountName(accounts, model.AccountID)
+					identity += " / " + m.ws.AccountName(model.AccountID)
 				}
 				lines = append(lines, statusoverview.DetailLine{Value: identity, Role: ui.ColorFg}, statusoverview.DetailLine{Value: usageTurns(model.Turns, model.TurnsKnown) + " · " + usageCount(model.Requests, "request") + " · " + formatCost(model.Cost), Role: ui.ColorMuted})
 			}

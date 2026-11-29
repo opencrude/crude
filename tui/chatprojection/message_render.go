@@ -90,6 +90,30 @@ type renderContext struct {
 	planSuperseded bool
 	streamBody     *streamBodyCache
 	markdownReflow *markdownReflowCache
+	// thought is the renderer's retained body of its active thought; nil
+	// renders a completed thought at once (see thoughtBody).
+	thought       *thoughtBody
+	thoughtBudget time.Duration
+	thoughtClock  func() time.Time
+	// thoughtView is where the reader looks in the thought, so waiting
+	// blocks render there first.
+	thoughtView thoughtView
+}
+
+// thoughtRows returns the body rows of a reasoning message: a raw trace
+// wrapped by lines when md is nil, otherwise its Markdown rendered with md.
+func (c renderContext) thoughtRows(msg conversation.ChatMessage, md *rendering.MarkdownRenderer) messageLines {
+	body, budget, clock := c.thought, c.thoughtBudget, c.thoughtClock
+	if body == nil {
+		body, budget = &thoughtBody{}, -1
+	}
+	if clock == nil {
+		clock = time.Now
+	}
+	if md == nil {
+		return body.rawBody(msg.InternalID, thinkingBody(msg.Content), c.contentWidth, msg.ThinkingActive, msg.ThinkingInterrupted)
+	}
+	return body.markdownBody(msg.InternalID, presentPlan(c.markdownContent(msg), true), md, c.tokens, c.contentWidth, budget, clock, c.thoughtView)
 }
 
 func (c renderContext) markdownContent(message conversation.ChatMessage) string {
@@ -409,13 +433,9 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext, supp
 	var ml messageLines
 	ml.frameSensitive = msg.ThinkingActive
 	if ctx.thinkingBodyOnly {
-		wrapped := rendering.WrapText(thinkingBody(msg.Content), ctx.contentWidth)
-		for _, line := range wrapped {
-			pl := buildThinkingBodyLine(line, false, ctx.spinFrame, msg.ThinkingActive, msg.ThinkingInterrupted)
-			ml.lines = append(ml.lines, pl.PlainText())
-			ml.native = append(ml.native, pl)
-		}
-		return ml
+		body := ctx.thoughtRows(msg, nil)
+		body.frameSensitive = msg.ThinkingActive
+		return body
 	}
 	completed := !msg.ThinkingActive && !msg.ThinkingInterrupted
 
@@ -446,12 +466,9 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext, supp
 		if ctx.disclosure != DisclosureExpanded {
 			return ml
 		}
-		wrapped := rendering.WrapText(thinkingBody(msg.Content), ctx.contentWidth)
-		for _, line := range wrapped {
-			pl := buildThinkingBodyLine(line, false, ctx.spinFrame, false, msg.ThinkingInterrupted)
-			ml.lines = append(ml.lines, pl.PlainText())
-			ml.native = append(ml.native, pl)
-		}
+		body := ctx.thoughtRows(msg, nil)
+		ml.lines = append(ml.lines, body.lines...)
+		ml.native = append(ml.native, body.native...)
 		return ml
 	}
 
@@ -480,14 +497,9 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext, supp
 	}}
 	ml.lines = append(ml.lines, header.PlainText())
 	ml.native = append(ml.native, header)
-
-	wrapped := rendering.WrapText(thinkingBody(msg.Content), ctx.contentWidth)
-	for _, line := range wrapped {
-		pl := buildThinkingBodyLine(line, false, ctx.spinFrame, msg.ThinkingActive, msg.ThinkingInterrupted)
-		ml.lines = append(ml.lines, pl.PlainText())
-		ml.native = append(ml.native, pl)
-	}
-
+	body := ctx.thoughtRows(msg, nil)
+	ml.lines = append(ml.lines, body.lines...)
+	ml.native = append(ml.native, body.native...)
 	return ml
 }
 
@@ -523,22 +535,23 @@ func renderThinkingSummary(msg conversation.ChatMessage, ctx renderContext) mess
 		}
 		return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
 	}
-	mapped, markdown := renderMarkdownRows(ctx.markdownContent(msg), md, ctx.tokens, msg.InternalID, false)
-	if !markdown {
-		mapped = buildPlainBodyLines(strings.Split(msg.Content, "\n"))
+	var body messageLines
+	if plainMarkdown(ctx.markdownContent(msg)) {
+		var rows []PaintLine
+		for _, pl := range buildPlainBodyLines(strings.Split(msg.Content, "\n")) {
+			rows = append(rows, wrapPaintLine(pl, ctx.contentWidth)...)
+		}
+		body = bodyProjection(rows)
+	} else {
+		body = ctx.thoughtRows(msg, md)
 	}
-	var rows []PaintLine
-	for _, pl := range mapped {
-		rows = append(rows, wrapPaintLine(pl, ctx.contentWidth)...)
+	if ctx.thinkingBodyOnly {
+		return body
 	}
-	native := rows
-	if !ctx.thinkingBodyOnly {
-		native = append([]PaintLine{header}, rows...)
-	}
-	lines := make([]string, len(native))
-	for i, line := range native {
-		lines[i] = line.PlainText()
-	}
+	native := make([]PaintLine, 0, len(body.native)+1)
+	lines := make([]string, 0, len(body.lines)+1)
+	native = append(append(native, header), body.native...)
+	lines = append(append(lines, header.PlainText()), body.lines...)
 	return messageLines{lines: lines, native: native}
 }
 

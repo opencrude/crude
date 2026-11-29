@@ -552,7 +552,7 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		m.openCurrentTerminalMenu()
 
 	case "file.attach":
-		m.openFilePicker()
+		m.openFilePicker(m.sessionDraft())
 
 	case "file.new":
 		// startNewFileInTree requires a target directory. Prefer the

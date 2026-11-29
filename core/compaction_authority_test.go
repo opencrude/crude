@@ -208,8 +208,9 @@ func TestCoreCompactAcceptedNearTurnEndRunsAfterTheTurn(t *testing.T) {
 	f.awaitIdle()
 }
 
-// Stop settles an accepted request visibly; it never silently disappears.
-func TestCoreStopSettlesAcceptedCompactionRequest(t *testing.T) {
+// Stop ends the turn, not the /compact the user typed during it: the
+// accepted request still compacts, through the real core Stop.
+func TestCoreStopKeepsAcceptedCompactionRequest(t *testing.T) {
 	f := newCompactionAuthorityFixture(t, []string{"read"})
 	callCore(t, f.c, "input", f.wsID, coreprotocol.SubmitInput, coreprotocol.InputRequest{AgentID: f.created.OrchID, Text: "Keep this request."})
 	gate := f.awaitTurnRequest()
@@ -224,10 +225,11 @@ func TestCoreStopSettlesAcceptedCompactionRequest(t *testing.T) {
 	}
 	callCore(t, f.c, "stop", f.wsID, coreprotocol.CancelAgent, coreprotocol.AgentRequest{AgentID: f.created.OrchID, Generation: view.Agents[0].TurnIdentity.Generation})
 	record := f.awaitRecord(result.OperationID)
-	if record.State != sessiondb.CompactionCancelled {
-		t.Fatalf("stopped request record=%+v", record)
+	if record.State != sessiondb.CompactionCompleted {
+		t.Fatalf("Stop dropped the accepted /compact: record=%+v", record)
 	}
-	if got := f.requestKinds(); strings.Contains(got, "extraction") {
-		t.Fatalf("Stop still compacted: requests=%s", got)
+	if got := f.requestKinds(); got != "turn,extraction" {
+		t.Fatalf("provider requests=%s", got)
 	}
+	f.awaitIdle()
 }

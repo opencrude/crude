@@ -57,6 +57,18 @@ type AttachFilesEvent struct{}
 
 func (AttachFilesEvent) event() {}
 
+// AnswerNextEvent is Enter in a question write-in: the deck goes to the next
+// step. The newline chord still breaks the line.
+type AnswerNextEvent struct{}
+
+func (AnswerNextEvent) event() {}
+
+// AnswerLeaveEvent is Up on the first line of a question write-in: the deck
+// returns to the choices above it.
+type AnswerLeaveEvent struct{}
+
+func (AnswerLeaveEvent) event() {}
+
 type CmdInfo struct {
 	Name  string
 	Label string
@@ -82,6 +94,8 @@ var availableCmds = []CmdInfo{
 	{Name: "mcps", Label: "mcps", Desc: "Search and activate or deactivate MCPs", Args: true},
 	{Name: "settings", Label: "settings", Desc: "Open session AI settings (models and multi-agent)"},
 	{Name: "fast", Label: "fast", Desc: "Toggle the provider's fast tier for this session's main agent"},
+	{Name: "ultrafast", Label: "ultrafast", Desc: "Toggle the provider's fastest tier for this session's main agent"},
+	{Name: "flex", Label: "flex", Desc: "Toggle the slower, cheaper flex tier (slow mode) for this session's main agent"},
 	{Name: "yolo", Label: "yolo", Desc: "Disable ALL safety checks (DANGEROUS)"},
 }
 
@@ -158,6 +172,11 @@ type Model struct {
 	copyText  func(string) tea.Cmd
 
 	actionRegistry ActionRegistry
+	// answer makes this the write-in of a question deck: Enter goes to the
+	// next step, Up on the first line returns to the choices, and prompt
+	// history, slash commands and the composer's top rule are absent. Every
+	// editing, paste, attachment and chip behavior stays the composer's own.
+	answer bool
 }
 
 // ActionRegistry is the interface the input model needs to derive
@@ -232,6 +251,38 @@ func (m Model) NewDraft() Model {
 	}
 	return next
 }
+
+// NewAnswerDraft creates a question write-in with this composer's shell
+// configuration: the same editor, attachments, chips, paste promotion and
+// copy memory, without prompt history or commands.
+func (m Model) NewAnswerDraft() Model {
+	next := NewModel(m.theme)
+	next.answer = true
+	next.showHint = false
+	next.SetActionRegistry(m.actionRegistry)
+	if m.clipboard != nil {
+		next.clipboard = m.clipboard
+	}
+	if m.copyText != nil {
+		next.SetClipboardCopy(m.copyText)
+	}
+	if m.refStore != nil {
+		next.SetReferenceStore(m.refStore)
+	}
+	return next
+}
+
+// Answer reports whether this composer is a question write-in.
+func (m Model) Answer() bool { return m.answer }
+
+// SetPlaceholder sets the text shown while the draft is empty.
+func (m *Model) SetPlaceholder(text string) { m.input.SetPlaceholder(text) }
+
+// CursorVisualLine is the caret's visual row in the draft.
+func (m Model) CursorVisualLine() int { return m.input.CursorVisualLine() }
+
+// TextEditor exposes the draft editor to clipboard targets and context menus.
+func (m Model) TextEditor() *ui.TextArea { return m.input }
 
 // SuspendDraft fences asynchronous recall/paste/admission from an earlier
 // activation without discarding the retained editor and its undo/history state.
@@ -435,7 +486,7 @@ func (m Model) InputTextWidth() int {
 // MouseToInputPos maps shellinput-local Y against this row so a mouse hit
 // lands on the same text position the shellinput screen paints.
 func (m Model) textAreaY() int {
-	y := 1 // after separator
+	y := m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -632,7 +683,7 @@ func (m Model) SlashFiltered() []CmdInfo {
 
 // ShellHeight returns separator + chips + textarea + slash rows for width.
 func (m Model) ShellHeight(width int) int {
-	h := 1 // separator
+	h := m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		h++
 	}
@@ -648,7 +699,20 @@ func (m Model) ShellHeight(width int) int {
 const MaxComposerTextRows = 6
 
 func (m Model) inputGeometry(width int) (pad, areaWidth int) {
+	if m.answer {
+		// The deck's pane already supplies the reading inset.
+		return 0, max(0, width)
+	}
 	return ui.ContentInset(width, m.theme.Spacing.PadLR)
+}
+
+// separatorRows is the docked composer's top rule. A question write-in sits
+// inside a deck that draws its own chrome, so it has none.
+func (m Model) separatorRows() int {
+	if m.answer {
+		return 0
+	}
+	return 1
 }
 
 func (m Model) textWidthFor(width int) int {
@@ -681,7 +745,7 @@ func (m *Model) LayoutShell(width, height int) {
 	m.width = width
 	m.SetWidth(width)
 	pad, innerW := m.inputGeometry(width)
-	y := 1 // after separator
+	y := m.separatorRows()
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -708,11 +772,12 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	border := m.tokens.Color(ui.ColorBorder)
 	pad, innerW := m.inputGeometry(width)
 
-	// Separator row
-	sep := strings.Repeat("─", max(0, width))
-	buf.WriteString(ox, oy, sep, border, bg, 0)
+	if m.separatorRows() > 0 {
+		sep := strings.Repeat("─", max(0, width))
+		buf.WriteString(ox, oy, sep, border, bg, 0)
+	}
 
-	y := 1
+	y := m.separatorRows()
 	refs := m.activePromptRefs()
 	if len(refs) > 0 && y < height {
 		m.paintRefChips(buf, ox, oy, width)
@@ -745,7 +810,7 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if m.input != nil && m.input.IsSelecting() && (evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseRelease) {
 		return m.input.Handle(ui.ChildEventContext(ctx, m.input.Bounds()), evt)
 	}
-	if ctx.LocalY == 1 && len(m.activePromptRefs()) > 0 {
+	if ctx.LocalY == m.separatorRows() && len(m.activePromptRefs()) > 0 {
 		if evt.Kind == ui.EventMouseWheel {
 			delta := 1
 			if evt.MouseWheel.Button == tea.MouseWheelUp || evt.MouseWheel.Button == tea.MouseWheelLeft {

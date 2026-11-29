@@ -284,7 +284,7 @@ func TestAsyncClipboardImageResultDoesNotCrossSessions(t *testing.T) {
 
 	request := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputImageFirst,
-		session:   first,
+		composer:  composerTarget{model: &app.Input, session: first},
 	})
 	_, cmd := app.Update(request)
 	if cmd == nil {
@@ -324,7 +324,7 @@ func TestClipboardImagePersistenceRunsOutsideUpdate(t *testing.T) {
 
 	request := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: clipboardAsyncPasteInputImageFirst,
-		session:   active,
+		composer:  composerTarget{model: &app.Input, session: active},
 	})
 	_, readCmd := app.Update(request)
 	readResult := readCmd()

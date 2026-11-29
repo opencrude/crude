@@ -189,7 +189,7 @@ func TestMemoryAgentLivesInAgentCatalog(t *testing.T) {
 	if got.Instructions != "Summarize conservatively" || got.Enabled == nil || *got.Enabled {
 		t.Fatalf("memory edits were not persisted with Memory settings: %+v", got)
 	}
-	if out := bufferPlain(paintAccountSurface(t, s, 130, 26)); !strings.Contains(out, "Memory Agent") || !strings.Contains(out, "disabled") {
+	if out := bufferPlain(paintAccountSurface(t, s, 130, 26)); !strings.Contains(out, "Memory Agent · Off") {
 		t.Fatalf("memory agent state missing from catalog: %s", out)
 	}
 }

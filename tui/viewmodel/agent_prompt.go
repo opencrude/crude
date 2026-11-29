@@ -4,16 +4,15 @@ import (
 	"crude/core/shellport"
 	"crude/types/conversation"
 	"fmt"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/input"
 	"crude/tui/screens/confirmation"
 	"crude/tui/screens/question"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 type agentPromptKind uint8
@@ -42,12 +41,23 @@ type agentPromptRequest struct {
 
 type agentPromptState struct {
 	request         agentPromptRequest
-	choice          int
+	inspected       bool
 	offerAutoReview bool
 	question        *question.Screen
 	confirmation    *confirmation.Screen
 	inline          bool
 	projection      *sessionProjection
+}
+
+// setFloating tells the retained screen where it is shown, so Inspect agent
+// appears only in the floating request window.
+func (s *agentPromptState) setFloating(floating bool) {
+	if s.confirmation != nil {
+		s.confirmation.SetFloating(floating)
+	}
+	if s.question != nil {
+		s.question.SetFloating(floating)
+	}
 }
 
 func (s *agentPromptState) panelID() string {
@@ -74,10 +84,21 @@ func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
 			return
 		}
 	}
-	state := &agentPromptState{request: req, choice: 2}
+	state := &agentPromptState{request: req}
 	_, state.projection = m.sessionProjectionForAgent(req.agentID)
 	if req.kind == agentPromptQuestions {
 		state.question = question.New(m.Theme)
+		// Each write-in is the session composer's engine bound to the asking
+		// session's attachments, which can differ from the active session.
+		var store input.ReferenceStore
+		if owner := m.ws.SessionForAgent(req.agentID); owner != nil && owner.RefStore != nil {
+			store = owner.RefStore
+		}
+		state.question.SetComposerFactory(func() input.Model {
+			draft := m.Input.NewAnswerDraft()
+			draft.SetReferenceStore(store)
+			return draft
+		})
 		count, err := state.question.ResetWithError(req.questionsJSON)
 		if err != nil || count == 0 {
 			detail := "question payload could not be rendered"
@@ -113,7 +134,6 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 		Risk: req.risk, Reason: req.reason, Suggestion: req.suggestion, AutoReview: req.autoReview,
 		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Directory: req.directory,
 	})
-	state.choice = min(state.choice, len(state.confirmation.Details().Choices())-1)
 	return true
 }
 
@@ -134,8 +154,8 @@ func (m *App) agentYoloEnabled(agentID string) bool {
 func (m *App) openNextAgentPrompt() {
 	// Registry order is arrival order. Docked requests stay retained in their
 	// family when the user leaves; only never-docked requests enter the FIFO modal.
-	// Errand works in the background, so its requests always use the modal,
-	// even while its own tab is visible.
+	// Errand starts in a modal, even on its own tab. Only an explicit
+	// Inspect agent action moves that exact request into the ordinary deck.
 	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
 		if m.ws.AgentMgr().Get(state.request.agentID) == nil {
 			m.removeAgentPrompt(state)
@@ -155,7 +175,7 @@ func (m *App) openNextAgentPrompt() {
 				m.agentPrompt = nil
 			}
 		}
-		if !state.inline && state.projection != nil && m.agentPromptInlineEligible(state.request.agentID) {
+		if !state.inline && state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) && m.agentPromptInlineEligible(state.request.agentID) {
 			if m.agentPrompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
 				m.agentPrompt = nil
@@ -163,7 +183,7 @@ func (m *App) openNextAgentPrompt() {
 			m.openInlineAgentPrompt(state)
 		}
 	}
-	if m.agentPrompt == nil && m.overlayHost != nil && !m.overlayHost.IsOpen(ui.OverlayDirtyClose) && !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+	if m.agentPrompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil && !m.overlayHost.IsOpen(ui.OverlayDirtyClose) && !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
 		for _, state := range m.agentPrompts {
 			if state.inline || m.errandPromptWaits(state) {
 				continue
@@ -190,7 +210,7 @@ func (m *App) errandPromptWaits(state *agentPromptState) bool {
 
 func (m *App) agentPromptInlineEligible(agentID string) bool {
 	owner := m.ws.AgentMgr().OrchestratorFor(agentID)
-	if owner == nil || m.Win == nil || workspace.SessionIsErrand(m.ws.SessionsByAgent()[owner.ID]) {
+	if owner == nil || m.Win == nil {
 		return false
 	}
 	for _, group := range m.Win.AllGroupIDs() {
@@ -221,6 +241,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 	if state.question != nil {
 		content, focus, label = state.question, state.question.InitialFocus(), "Questions"
 	}
+	state.setFloating(false)
 	name := state.request.agentID
 	if node := m.ws.AgentMgr().Get(name); node != nil && node.Label != "" {
 		name = node.Label
@@ -257,130 +278,87 @@ func (m *App) promptForScreen(target any) *agentPromptState {
 }
 
 func (m *App) openAgentConfirmationPrompt(state *agentPromptState) {
-	req := state.request
-	operation := req.operation
-	if operation == conversation.PlanInvestigationHostOperation {
-		operation = ""
-	}
-	detail := strings.Join(nonemptyPromptParts(
-		promptPart("Agent", m.promptOwnerLabel(state.request.agentID)),
-		promptPart("Operation", operation), promptPart("Tool", req.tool), promptPart("Target", req.target),
-		promptPart("Folder", req.directory), promptPart("Risk", req.risk), promptPart("Reason", req.reason), promptPart("Suggestion", req.suggestion),
-		promptPart("Auto Review", req.autoReview),
-	), "\n")
-	if req.operation == conversation.PlanInvestigationHostOperation {
-		detail = strings.Join(nonemptyPromptParts(
-			promptPart("Agent", m.promptOwnerLabel(state.request.agentID)),
-			state.confirmation.Details().HostDetails(),
-		), "\n")
-	}
 	severity := ui.ConfirmPromptWarning
-	if req.risk == "destructive" || req.risk == "blocked" {
+	if state.request.risk == "destructive" || state.request.risk == "blocked" {
 		severity = ui.ConfirmPromptDanger
 	}
-	choices := state.confirmation.Details().Choices()
-	buttons := make([]ui.ConfirmButtonSpec, len(choices))
-	for i, choice := range choices {
-		buttons[i] = ui.ConfirmButtonSpec{Label: choice.Label, ActionID: confirmChoiceActionID(choice.ID)}
-	}
-	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Confirmation required", Question: req.question, Detail: detail, Severity: severity,
-		Buttons:      buttons,
-		FocusedIndex: state.choice, Width: 70, DetailMaxLines: 10,
-	})
-	w, h := frame.Measure(80, 40)
-	fw := wm.NewFloatingWindow(string(ui.OverlayAgentPrompt), "", frame, w, h,
-		wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(false), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
-	m.overlayHost.Open(ui.OverlayAgentPrompt, fw, ui.ModalDialogPolicy(), func() {})
-	ui.SetConfirmFocus(frame, state.choice)
+	m.openAgentPromptFrame(state, state.confirmation, "Confirmation", confirmation.ActionsID, severity)
 }
 
 func (m *App) openAgentQuestionPrompt(state *agentPromptState) {
-	screen := state.question
+	m.openAgentPromptFrame(state, state.question, "Questions", state.question.InitialFocus(), ui.ConfirmPromptQuestion)
+}
+
+// Both placements mount the same retained screen. Navigation never rebuilds
+// answers, permission choices or the read position from a second projection.
+func (m *App) openAgentPromptFrame(state *agentPromptState, screen ui.Component, title string, focus ui.ComponentID, severity ui.ConfirmPromptSeverity) {
+	state.setFloating(true)
 	w, h := fitFloatingSize(m.width, m.height, 96, 24, 48, 12)
-	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "agent-question-frame"), ui.FrameWindow, "Questions: "+m.promptOwnerLabel(state.request.agentID), screen, nil, false, w, h)
-	if frame.Host() != nil {
-		frame.Host().Focus(screen.InitialFocus())
+	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "agent-prompt-frame"), ui.FrameDialog, title+": "+m.promptOwnerLabel(state.request.agentID), screen, nil, false, w, h)
+	frame.Frame().SetIcon(severity.Icon())
+	switch severity {
+	case ui.ConfirmPromptDanger:
+		frame.Frame().SetBorderAccent(ui.ColorError)
+	case ui.ConfirmPromptWarning:
+		frame.Frame().SetBorderAccent(ui.ColorWarning)
 	}
-	fw := wm.NewFloatingWindow(string(ui.OverlayAgentPrompt), "Questions", frame, w, h,
+	frame.Host().Focus(focus)
+	fw := wm.NewFloatingWindow(string(ui.OverlayAgentPrompt), title, frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithMinSize(minInt(48, w), minInt(12, h)), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayAgentPrompt, fw, ui.ModalDialogPolicy(), func() {})
 }
 
 func (m *App) handleAgentPromptKey(msg tea.KeyPressMsg) tea.Cmd {
-	state := m.agentPrompt
-	if state == nil {
-		return nil
-	}
-	if state.request.kind == agentPromptQuestions {
-		if fw := m.overlayHost.Window(ui.OverlayAgentPrompt); fw != nil {
-			return m.forwardEventToWindowContent(fw, msg)
-		}
-		return nil
-	}
-	fw := m.overlayHost.Window(ui.OverlayAgentPrompt)
-	if fw == nil {
-		return nil
-	}
-	cw, ok := fw.Content.(*ui.ComponentWidget)
-	if !ok {
-		return nil
-	}
-	count := len(state.confirmation.Details().Choices())
-	switch msg.Code {
-	case tea.KeyLeft, tea.KeyUp:
-		if n := ui.MoveConfirmFocus(cw, -1, count); n >= 0 {
-			state.choice = n
-		}
-	case tea.KeyRight, tea.KeyDown, tea.KeyTab:
-		delta := 1
-		if msg.Code == tea.KeyTab && msg.Mod.Contains(tea.ModShift) {
-			delta = -1
-		}
-		if n := ui.MoveConfirmFocus(cw, delta, count); n >= 0 {
-			state.choice = n
-		}
-	case tea.KeyEnter:
-		m.resolveAgentConfirmationChoice(state.choice)
-	case tea.KeyEsc:
-		m.cancelAgentPrompt()
+	if m.agentPrompt != nil {
+		return m.forwardEventToWindowContent(m.overlayHost.Window(ui.OverlayAgentPrompt), msg)
 	}
 	return nil
 }
 
-func (m *App) resolveAgentConfirmationChoice(choice int) {
-	state := m.agentPrompt
-	if state == nil || state.inline {
+// inspectPromptAgent is navigation, not an answer or permission decision. Keep
+// the exact request alive and move its existing screen into its family's deck.
+func (m *App) inspectPromptAgent(state *agentPromptState) {
+	if state == nil || m.ws.AgentMgr().Get(state.request.agentID) == nil || state.projection == nil {
 		return
 	}
-	choices := state.confirmation.Details().Choices()
-	choiceName := confirmation.ChoiceDeny
-	if choice >= 0 && choice < len(choices) {
-		choiceName = choices[choice].ID
+	state.inspected = true
+	if m.agentPrompt == state {
+		m.agentPrompt = nil
+		m.overlayHost.Close(ui.OverlayAgentPrompt)
 	}
-	if choiceName == confirmation.ChoiceAutoReview {
-		m.openAutoReviewSetup(state)
-		return
+	m.restoreAgent(state.request.agentID)
+	if !state.inline {
+		m.openInlineAgentPrompt(state)
 	}
-	m.resolveAgentPromptConfirmation(state.request, choiceName)
-	m.finishAgentPrompt()
+	// Preserve unrelated windows and their drafts. If one would obscure the
+	// destination, raise the agent's normal tab in its own foreground pane.
+	if m.Win != nil && m.windowManager != nil {
+		if m.Win.IsFloating(m.Win.ActiveGroup()) {
+			m.syncPaneWindows()
+			m.windowManager.FocusWindow(string(paneWindowID(m.Win.ActiveGroup())))
+		} else {
+			for _, fw := range m.windowManager.Windows() {
+				if fw.Visible() && fw.Focusable() {
+					if tab := m.Win.ActiveTab(); tab != nil {
+						m.openTabInWindow(tab.ID)
+					}
+					break
+				}
+			}
+		}
+	}
+	m.syncAgentPromptBlocking()
+	m.forceFrame()
 }
 
-// confirmChoiceActionID maps a confirmation choice to the modal confirm frame's
-// action vocabulary so its button variants read like the docked screen.
-func confirmChoiceActionID(choiceID string) string {
-	switch choiceID {
-	case confirmation.ChoiceAllow, conversation.PlanInvestigationHostAllow:
-		return ui.ConfirmActionYes
-	case confirmation.ChoiceAlways:
-		return ui.ConfirmActionSave
-	case confirmation.ChoiceAutoReview:
-		return ui.ConfirmActionAuto
-	default:
-		return ui.ConfirmActionNo
+func (m *App) inspectedPromptVisible() bool {
+	for _, state := range m.agentPrompts {
+		if state.inspected && state.inline && m.agentPromptInlineEligible(state.request.agentID) {
+			return true
+		}
 	}
+	return false
 }
 
 // openAutoReviewSetup opens the Auto Review Agent settings so the user can turn
@@ -462,26 +440,11 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 		return
 	}
 	req := state.request
-	if !m.ws.ResolveQuestion(req.agentID, req.blockID, result.Answers, result.Questions, cancelled) {
+	if !m.ws.ResolveQuestion(req.agentID, req.blockID, result.Answers, result.Questions, result.References, cancelled) {
 		if m.Feedback != nil {
 			m.Feedback.NotifyError("Question response was not sent: the request is no longer active")
 		}
 		return
-	}
-	m.removeAgentPrompt(state)
-	m.openNextAgentPrompt()
-}
-
-func (m *App) cancelAgentPrompt() {
-	state := m.agentPrompt
-	if state == nil {
-		return
-	}
-	if state.request.kind == agentPromptQuestions {
-		m.resolveAgentQuestion(state.question, question.Result{}, true)
-		return
-	} else {
-		m.cancelAgentTurn(state.request.agentID)
 	}
 	m.removeAgentPrompt(state)
 	m.openNextAgentPrompt()
@@ -538,21 +501,4 @@ func (m *App) closeAgentPromptTab(id string) {
 		}
 		return
 	}
-}
-
-func promptPart(label, value string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s: %s", label, value)
-}
-
-func nonemptyPromptParts(parts ...string) []string {
-	out := parts[:0]
-	for _, part := range parts {
-		if part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
 }

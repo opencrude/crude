@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
@@ -395,16 +395,23 @@ func connectionSecrets(conn, before captypes.ConnectionConfig) coreprotocol.Conn
 
 var storedArgs = []string{StoredSecret}
 
-func storedMap() map[string]string { return map[string]string{storedKey: StoredSecret} }
-
+// mapUpdate converts an edited stored map into a write-only update: an entry
+// that still holds the stored marker keeps its stored value under its name,
+// any other entry replaces or adds a value, and a missing name removes it.
 func mapUpdate(value map[string]string) coreprotocol.SecretMap {
-	if len(value) == 1 && value[storedKey] == StoredSecret {
-		return coreprotocol.SecretMap{Keep: true}
+	var update coreprotocol.SecretMap
+	for key, entry := range value {
+		if entry == StoredSecret {
+			update.KeepKeys = append(update.KeepKeys, key)
+			continue
+		}
+		if update.Value == nil {
+			update.Value = make(map[string]string, len(value))
+		}
+		update.Value[key] = entry
 	}
-	if len(value) == 0 {
-		return coreprotocol.SecretMap{}
-	}
-	return coreprotocol.SecretMap{Value: maps.Clone(value)}
+	slices.Sort(update.KeepKeys)
+	return update
 }
 
 // markStoredConnections installs write-only markers on a detached projection.
@@ -417,14 +424,14 @@ func markStoredConnections(caps captypes.Settings, presence map[string]coreproto
 		if p.Args {
 			conn.Args = slices.Clone(storedArgs)
 		}
-		if p.Environment {
-			conn.Environment = storedMap()
+		if len(p.EnvironmentNames) != 0 {
+			conn.Environment = setting.StoredEntries(p.EnvironmentNames)
 		}
-		if p.Headers {
-			conn.Headers = storedMap()
+		if len(p.HeaderNames) != 0 {
+			conn.Headers = setting.StoredEntries(p.HeaderNames)
 		}
-		if p.SecretRefs {
-			conn.SecretRefs = storedMap()
+		if len(p.SecretRefNames) != 0 {
+			conn.SecretRefs = setting.StoredEntries(p.SecretRefNames)
 		}
 		if p.CredentialRef {
 			conn.CredentialRef = StoredSecret

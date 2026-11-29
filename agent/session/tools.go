@@ -51,6 +51,7 @@ func (s *Session) newAgent(p *provider.Provider, multiAgent bool, modalities []s
 	a.Policy = safety.DefaultPolicy()
 
 	a.ToolFn = s.buildToolFn(multiAgent, p, slices.Clone(modalities))
+	a.AnswerAttachments = s.answerAttachments
 	s.bindAgentPermissionPolicy(a)
 	return a
 }

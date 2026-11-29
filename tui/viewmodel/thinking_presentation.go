@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+
 	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/types/conversation"
@@ -9,6 +11,13 @@ import (
 
 // Exact owners fence shell-only geometry decisions across session/node replacement.
 // The pane borrows canonical Messages; it never owns a second semantic store.
+//
+// A thought shows in a pane while it is active and has outgrown the inline
+// form (the live pane, at most one per agent), and when the user expands a
+// completed thought (a done pane). A done pane keeps a thought of any length
+// in a bounded, scrollable body that renders within per-frame budgets, in a
+// live and in a reopened session alike; collapsing it returns the one-line
+// row.
 type thinkingPresentationKey struct {
 	session *workspace.Session
 	agent   *workspace.AgentState
@@ -24,7 +33,7 @@ func (m *App) thinkingPaneID(agent *workspace.AgentState) string {
 	}
 	key := m.thinkingKey(agent)
 	for owner, pane := range m.thinkingPresentations {
-		if owner.session == key.session && owner.agent == agent {
+		if owner.session == key.session && owner.agent == agent && !pane.Done {
 			return pane.ID
 		}
 	}
@@ -79,23 +88,38 @@ func (m *App) thinkingOwnerWidth(id string) int {
 	_, width := ui.ContentInset(max(0, m.width-m.frameRightCol()-sidebar), m.Theme.Spacing.PadLR)
 	return width
 }
+
+// dropThinkingPresentation ends the agent's live pane. Expanded done panes
+// stay until the user collapses them.
 func (m *App) dropThinkingPresentation(agent *workspace.AgentState) {
 	if agent == nil {
 		return
 	}
 	for key, pane := range m.thinkingPresentations {
-		if key.agent == agent {
-			delete(m.thinkingPresentations, key)
-			m.subPaneProjections.Remove(pane.ID)
-			m.restoreThinkingRows(m.subPaneProjections, pane.ID)
+		if key.agent == agent && !pane.Done {
+			m.dropThinkingPane(key)
 		}
 	}
+}
+
+func (m *App) dropThinkingPane(key thinkingPresentationKey) {
+	pane := m.thinkingPresentations[key]
+	if pane == nil {
+		return
+	}
+	delete(m.thinkingPresentations, key)
+	m.subPaneProjections.Remove(pane.ID)
+	m.restoreThinkingRows(m.subPaneProjections, pane.ID)
 }
 
 // clearThinkingPresentationOwner releases shell state for an exact removed
 // agent. Workspace switches can instead discard the entire local registry.
 func (m *App) clearThinkingPresentationOwner(agent *workspace.AgentState) {
-	m.dropThinkingPresentation(agent)
+	for key := range m.thinkingPresentations {
+		if key.agent == agent {
+			m.dropThinkingPane(key)
+		}
+	}
 	delete(m.subPaneProjections.thinkingWidths, agent)
 	delete(m.subPaneProjections.thinkingRoots, agent)
 }
@@ -130,8 +154,8 @@ func (m *App) reconcileThinkingPresentation(agent *workspace.AgentState, width i
 		return
 	}
 	thought, active := agent.Messages.ActiveThinking()
-	for key := range m.thinkingPresentations {
-		if key.agent == agent && (!active || key.thought != thought.InternalID || key.session != m.ws.SessionForAgent(agent.ID)) {
+	for key, pane := range m.thinkingPresentations {
+		if key.agent == agent && !pane.Done && (!active || key.thought != thought.InternalID || key.session != m.ws.SessionForAgent(agent.ID)) {
 			m.dropThinkingPresentation(agent)
 			break
 		}
@@ -181,13 +205,60 @@ func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *workspace.
 		if local != pane {
 			continue
 		}
-		thought, active := key.agent.Messages.ActiveThinking()
-		if active && thought.InternalID == key.thought {
-			p := reg.Get(pane.ID, workspace.PaneThinking)
-			p.localThinking = true
-			p.renderer.SyncMessages([]conversation.ChatMessage{chatMessageFromCanonical(thought)}, key.agent.Messages.Version(), key.agent.Messages.SourceGeneration())
+		p := reg.Get(pane.ID, workspace.PaneThinking)
+		p.localThinking = true
+		source := key.agent.Messages
+		if len(p.renderer.Messages()) > 0 && p.renderer.SourceVersion() == source.Version() && p.renderer.SourceGeneration() == source.SourceGeneration() {
+			return true // no change since the last frame
+		}
+		var thought conversation.Message
+		found := false
+		if pane.Done {
+			thought, found = source.Message(key.thought)
+		} else if active, ok := source.ActiveThinking(); ok && active.InternalID == key.thought {
+			thought, found = active, true
+		}
+		if found {
+			p.renderer.SyncMessages([]conversation.ChatMessage{chatMessageFromCanonical(thought)}, source.Version(), source.SourceGeneration())
 		}
 		return true
 	}
 	return false
+}
+
+// presentExpandedThoughts gives each completed thought that the user expanded
+// in the agent's transcript a done pane, and ends the panes of thoughts the
+// user collapsed. The renderer's disclosure state is the one authority.
+func (m *App) presentExpandedThoughts(agent *workspace.AgentState, renderer *chatprojection.Renderer) {
+	if agent == nil || agent.Messages == nil || renderer == nil {
+		return
+	}
+	expanded := renderer.ExpandedThoughts()
+	session := m.ws.SessionForAgent(agent.ID)
+	for key, pane := range m.thinkingPresentations {
+		if key.agent == agent && pane.Done && (key.session != session || !slices.Contains(expanded, key.thought)) {
+			m.dropThinkingPane(key)
+		}
+	}
+	for _, id := range expanded {
+		key := thinkingPresentationKey{session: session, agent: agent, thought: id}
+		if m.thinkingPresentations[key] != nil {
+			continue
+		}
+		thought, ok := agent.Messages.Message(id)
+		if !ok || thought.Role != conversation.RoleThinking || thought.ThinkingActive {
+			continue
+		}
+		pane := &workspace.SubPane{ID: m.nextThinkingPaneID(agent.ID), Type: workspace.PaneThinking, Title: "Thought", Messages: agent.Messages,
+			Done: true, StartTime: thought.Time, EndTime: thought.Time.Add(thought.ThinkingDuration)}
+		if thought.ThinkingInterrupted {
+			pane.Status = chatprojection.ThoughtInterrupted
+		}
+		if m.thinkingPresentations == nil {
+			m.thinkingPresentations = make(map[thinkingPresentationKey]*workspace.SubPane)
+		}
+		// The transcript that embeds the pane creates its projection when it
+		// first paints it.
+		m.thinkingPresentations[key] = pane
+	}
 }

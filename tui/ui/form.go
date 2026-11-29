@@ -509,15 +509,12 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 				return f.handleField(index, f.fieldContext(ctx, field), evt)
 			}
 		}
-		// A reader under the pointer gets the first chance to scroll. If it
-		// reaches its boundary, the containing form may scroll instead.
+		// A reader or table under the pointer gets the first chance to
+		// scroll. If it reaches its boundary, the containing form may scroll
+		// instead.
 		for index, field := range f.fields {
-			area := field.Area()
-			if area == nil || field.FieldState().Disabled {
-				continue
-			}
 			local := f.fieldContext(ctx, field)
-			if !area.Bounds().Contains(local.LocalX, local.LocalY) {
+			if !field.scrollsAt(local.LocalX, local.LocalY) {
 				continue
 			}
 			if result := f.handleField(index, local, evt); result.Handled {
@@ -552,11 +549,20 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 				break
 			}
 		}
+		result := EventResult{Handled: hovered >= 0}
 		if hovered != f.hovered {
+			if f.hovered >= 0 && f.hovered < len(f.fields) {
+				f.fields[f.hovered].PointerLeft()
+			}
 			f.hovered = hovered
-			return EventResult{Handled: hovered >= 0, Invalidate: InvalidatePaint}
+			result.Invalidate = InvalidatePaint
 		}
-		return EventResult{Handled: hovered >= 0}
+		if hovered >= 0 {
+			// Rows inside a field (a table) follow the pointer, too.
+			local := f.fieldContext(ctx, f.fields[hovered])
+			result.Invalidate |= f.fields[hovered].HoverAt(local.LocalX, local.LocalY).Invalidate
+		}
+		return result
 	}
 	if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
 		// An open dropdown swallows clicks outside its panel: cancel it
@@ -570,7 +576,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 				field.closeSelect()
 				return EventResult{Handled: true, Invalidate: InvalidatePaint | InvalidateLayout}
 			}
-			f.focused = index
+			f.focusIndex(index)
 			return f.handleField(index, f.fieldContext(ctx, field), evt)
 		}
 		for index, field := range f.fields {
@@ -578,7 +584,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 				if field.FieldState().skipFocus() {
 					return EventResult{Handled: true}
 				}
-				f.focused = index
+				f.focusIndex(index)
 				result := f.handleField(index, f.fieldContext(ctx, field), evt)
 				if result.Handled && fieldPointerSelecting(field) {
 					f.pointerField = index
@@ -595,9 +601,10 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{Handled: true, Action: &Action{ID: action}}
 		}
 		if key.Code == tea.KeyEsc && !field.SelectOpen() {
-			// Escape first clears a text selection. Without a selection it
-			// always navigates back, so a focused text field never swallows it.
-			if field.hasTextSelection() {
+			// Escape first clears a text selection or closes an open table
+			// cell. Otherwise it always navigates back, so a focused text
+			// field never swallows it.
+			if field.consumesEscape() {
 				if result := f.handleField(f.focused, f.fieldContext(ctx, field), evt); result.Handled {
 					return result
 				}
@@ -605,16 +612,30 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{Handled: true, Action: &Action{ID: "form.cancel"}, Invalidate: InvalidateFocus | InvalidatePaint}
 		}
 		if key.Code == tea.KeyTab && !field.SelectOpen() {
+			// A table moves through its cells first and leaves after its
+			// last stop.
+			if field.ownsTab() {
+				if result := f.handleField(f.focused, f.fieldContext(ctx, field), evt); result.Handled {
+					return result
+				}
+			}
 			if key.Mod.Contains(tea.ModShift) {
-				return f.moveFocus(-1, true)
+				return f.moveFocus(-1, true, true)
 			}
-			return f.moveFocus(1, true)
+			return f.moveFocus(1, true, true)
 		}
-		if (key.Code == tea.KeyUp || key.Code == tea.KeyDown) && !field.SelectOpen() && !field.MultiLine() {
-			if key.Code == tea.KeyUp {
-				return f.moveFocus(-1, f.arrowExits)
+		if (key.Code == tea.KeyUp || key.Code == tea.KeyDown) && !field.SelectOpen() {
+			// A multi-line editor or table moves inside itself first and
+			// leaves at its ends.
+			if field.MultiLine() {
+				if result := f.handleField(f.focused, f.fieldContext(ctx, field), evt); result.Handled {
+					return result
+				}
 			}
-			return f.moveFocus(1, f.arrowExits)
+			if key.Code == tea.KeyUp {
+				return f.moveFocus(-1, f.arrowExits, false)
+			}
+			return f.moveFocus(1, f.arrowExits, false)
 		}
 		if (key.Code == tea.KeyPgUp || key.Code == tea.KeyPgDown) && !field.SelectOpen() && !field.MultiLine() && f.scroll != nil {
 			delta := f.scroll.Viewport() - 1
@@ -694,7 +715,7 @@ func (f *Form) handleField(index int, ctx EventContext, evt Event) EventResult {
 		case ActionTextPaste:
 			result.Action.Payload = ClipboardPasteTarget(&formPasteTarget{form: f, index: index})
 		case "form.next":
-			return f.moveFocus(1, f.arrowExits)
+			return f.moveFocus(1, f.arrowExits, false)
 		}
 	}
 	return result
@@ -743,16 +764,15 @@ func (f *Form) fieldContext(ctx EventContext, field *FormField) EventContext {
 	return ctx
 }
 
-func (f *Form) moveFocus(delta int, exit bool) EventResult {
+// moveFocus moves keyboard focus to the next focusable field in direction
+// delta. tab reports focus traversal by Tab rather than an arrow key; the
+// entered field uses it to choose where its own focus starts.
+func (f *Form) moveFocus(delta int, exit, tab bool) EventResult {
 	for next := f.focused + delta; next >= 0 && next < len(f.fields); next += delta {
 		field := f.fields[next].FieldState()
 		if !field.skipFocus() {
-			// The outgoing field drops any open cell editor: an unfocused
-			// field must never keep a caret or hold unabsorbed text.
-			if f.focused >= 0 && f.focused < len(f.fields) {
-				f.fields[f.focused].Blur()
-			}
-			f.focused = next
+			f.focusIndex(next)
+			f.fields[next].Enter(delta > 0, tab)
 			f.ensureFocusedVisible()
 			return EventResult{Handled: true, Invalidate: InvalidatePaint | InvalidateLayout}
 		}
@@ -766,10 +786,23 @@ func (f *Form) moveFocus(delta int, exit bool) EventResult {
 	return EventResult{Handled: true, Action: &Action{ID: "form.exit.forward"}, Invalidate: InvalidateFocus | InvalidatePaint}
 }
 
+// focusIndex is the one place keyboard focus changes field. The outgoing
+// field drops any open cell editor: an unfocused field must never keep a
+// caret or hold unabsorbed text.
+func (f *Form) focusIndex(index int) {
+	if index == f.focused {
+		return
+	}
+	if f.focused >= 0 && f.focused < len(f.fields) {
+		f.fields[f.focused].Blur()
+	}
+	f.focused = index
+}
+
 func (f *Form) FocusFirst() {
 	for index, field := range f.fields {
 		if !field.FieldState().skipFocus() {
-			f.focused = index
+			f.focusIndex(index)
 			return
 		}
 	}
@@ -781,7 +814,7 @@ func (f *Form) FocusFirst() {
 func (f *Form) FocusField(id string) bool {
 	for index, field := range f.fields {
 		if field.FieldState().ID == id && !field.FieldState().skipFocus() {
-			f.focused = index
+			f.focusIndex(index)
 			f.ensureFocusedVisible()
 			return true
 		}
@@ -791,7 +824,7 @@ func (f *Form) FocusField(id string) bool {
 func (f *Form) FocusLast() {
 	for index := len(f.fields) - 1; index >= 0; index-- {
 		if !f.fields[index].FieldState().skipFocus() {
-			f.focused = index
+			f.focusIndex(index)
 			return
 		}
 	}

@@ -135,9 +135,23 @@ setting that still names a missing account (a workspace override, a session
 choice) shows **Removed account**, never the ID, and cannot select it again.
 
 Additional request headers use a native **key/value table**
-(`ui.KeyValuesFieldState`): Name/Value captions, Add header, row removal, and normal
+(`ui.KeyValuesFieldState`): Header/Value captions, Add header, row removal, and normal
 editing/navigation. There is no inherited read-only header view. Secret fields
 stay masked and refuse clipboard commands.
+
+Header names are public and header values are write-only. The core sends a
+connected shell each stored header's name (`AccountView.HeaderNames`), never
+its value; the table shows the value masked like a stored API key. An
+untouched masked row keeps its stored value by name (`SecretMap.KeepKeys`),
+typed text replaces it, a removed row removes it, and renaming the row asks
+for the value again. A kept name that the core no longer stores fails closed.
+MCP connection environment, headers and secret references use the same
+per-name rule. One validation rule (`provider.ExtraHeadersProblem`) names
+each problem before Save: a missing name or value, a name or value that HTTP
+cannot carry, a credential header (put credentials in API key), a header that
+Crude sets itself, or a name entered twice. Saved accounts are checked only
+for what a request cannot send, so a stricter editor rule never stops an
+existing account.
 
 Accounts and Agents catalogs share full-width search, single-line results, and
 bottom-anchored actions; narrow screens stack actions below results. The retained
@@ -1233,8 +1247,17 @@ Zero disables automatic compaction and overflow recovery; `/compact` uses the
 same transaction.
 
 Each agent's **Speed**, beside Account, Model and Thinking, chooses its processing
-tier: the inherited connection/role, Standard, Fast, Priority, Flex or Ultrafast
-(`service_tier`). OpenAI sends the tier as `service_tier` (Ultrafast only on the
+tier: the inherited connection/role, Standard, Fast, Ultrafast or Flex
+(`service_tier`). Every Speed control (Application/Workspace Agents, the Auto
+Review Agent, Errand suggestions and session agent settings) shows only the
+speeds that the effective account's protocol can send, and updates when the
+account changes; an unknown account shows every speed. Priority is the earlier
+name of Fast (OpenAI renamed Priority processing to Fast mode) and is not
+offered beside it; a saved Priority stays valid, sends wherever Fast does and
+shows as **Priority (Fast)**. A saved speed that the account cannot send stays
+visible as **(not offered)**, so a choice never changes silently. An account's
+own **Service tier** list uses the same names: OpenAI's `priority` and `fast`
+show once as Fast, and Flex says it is slower and cheaper. OpenAI sends the tier as `service_tier` (Ultrafast only on the
 Responses API); Anthropic sends Standard as `service_tier: standard_only` and Fast
 as fast mode (`speed: "fast"`), and reports the served speed for pricing. Both
 Gemini protocols send `standard`, `flex` or `priority` (Fast is `priority`) and
@@ -1249,14 +1272,15 @@ has its own independent account and speed in the application/workspace Agents
 editor. The tier applies only
 where the connection's protocol offers it and is otherwise ignored, so a choice
 never breaks a backend without tiers. Children use their named profile's tier
-when set, otherwise their role's. `/fast`
-toggles the fast tier for the session's main agent as an ordinary explicit
+when set, otherwise their role's. `/fast`, `/ultrafast` and `/flex`
+toggle that tier for the session's main agent as an ordinary explicit
 session override. The focused main-agent header and composer guidance indicate
-the configured next-request fast tier, including inherited account/role choices;
-unsupported connections are labelled as such rather than presented as fast.
+the configured next-request tier, including inherited account/role choices;
+unsupported connections are labelled as such rather than presented at that
+speed. Priority is shown as Fast because both names send the same speed.
 The provider may still serve a different tier. Requests served at a premium tier
 report their cost as unknown rather than at the standard rate. See
-[session commands](session-commands.md#fast-mode-fast) and
+[session commands](session-commands.md#speed-fast-ultrafast-flex) and
 [adaptive context handling](adaptive-context.md).
 Leftover width is distributed as space after the label and before
 inherited text (not filler periods). `·` is a column separator only.

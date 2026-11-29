@@ -56,6 +56,52 @@ func (m *Model) AttachReference(ref sessiondb.Reference) {
 	m.draftRevision++
 }
 
+// ReferenceSpans returns every draft span of one attachment.
+func (m Model) ReferenceSpans(id string) []RefRange {
+	var out []RefRange
+	for _, rr := range m.RefRanges() {
+		if rr.ID == id {
+			out = append(out, rr)
+		}
+	}
+	return out
+}
+
+// ReplaceReferenceSpans swaps every captured chip span for label ("" removes
+// the attachment). Spans apply highest-Start-first so earlier offsets stay
+// valid as the text shrinks or grows; the caret follows the leftmost span.
+func (m *Model) ReplaceReferenceSpans(spans []RefRange, label string) {
+	runes := []rune(m.input.Value())
+	valid := make([]RefRange, 0, len(spans))
+	for _, rr := range spans {
+		if rr.Start >= 0 && rr.End <= len(runes) && rr.Start < rr.End {
+			valid = append(valid, rr)
+		}
+	}
+	if len(valid) == 0 {
+		return
+	}
+	sort.Slice(valid, func(i, j int) bool { return valid[i].Start > valid[j].Start })
+	leftmost := valid[len(valid)-1].Start
+	for _, rr := range valid {
+		runes = append(runes[:rr.Start], append([]rune(label), runes[rr.End:]...)...)
+	}
+	m.SetValuePreserveReferences(string(runes))
+	m.SetCursorFlat(min(leftmost+len([]rune(label)), len(runes)))
+}
+
+// RemoveReference deletes an attachment's chips from the draft.
+func (m *Model) RemoveReference(id string) {
+	m.ReplaceReferenceSpans(m.ReferenceSpans(id), "")
+}
+
+// InsertText types text at the caret as one edit.
+func (m *Model) InsertText(text string) {
+	before := m.input.EditState()
+	m.input.InsertString(text)
+	m.recordDraftEdit(before)
+}
+
 // RefRanges projects the same chip positions used to paint and edit the draft.
 func (m Model) RefRanges() []RefRange {
 	if m.input == nil {

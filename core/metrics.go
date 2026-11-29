@@ -22,6 +22,8 @@ var (
 		Warn: 10_000, Crit: 50_000})
 	coreActorWork = metrics.NewTable(metrics.Meta{Name: "core.actor.work", SaveLabels: true, Group: metrics.GroupCore, Title: "Actor time by work",
 		Help: "Workspace actor time per kind of work (request method, agent event, service event, tick).", Warn: 10_000, Crit: 50_000})
+	coreMaintenanceWait = metrics.NewLatency(metrics.Meta{Name: "core.maintenance.wait", Group: metrics.GroupCore, Title: "Maintenance start delay",
+		Help: "Time from a maintenance deadline until its workspace actor starts. Other actor work or scheduling can delay it.", Warn: 10_000, Crit: 50_000})
 	_ = metrics.NewGauge(metrics.Meta{Name: "core.queue", Group: metrics.GroupCore, Title: "Actor backlog", Unit: "items",
 		Help: "Aggregate requests, agent events and service events waiting across retained workspace actors. A growing backlog means actors cannot keep up.",
 		Warn: 64, Crit: 512}, sampleActorQueues)

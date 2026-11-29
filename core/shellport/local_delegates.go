@@ -131,6 +131,8 @@ func (l *local) AllAccounts() map[string]provider.Account {
 	return l.ws.AllAccounts()
 }
 
+func (l *local) AccountName(accountID string) string { return l.ws.AccountName(accountID) }
+
 func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit) func() workspace.PreferencesSaveResult {
 	return l.ws.PreparePreferencesSave(scope, edits)
 }
@@ -266,8 +268,8 @@ func (l *local) SteerAgent(agentID string, input provider.UserInput) bool {
 	return l.ws.SteerAgent(agentID, input)
 }
 
-func (l *local) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, cancelled bool) bool {
-	return l.ws.ResolveQuestion(agentID, blockID, answers, questions, cancelled)
+func (l *local) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool {
+	return l.ws.ResolveQuestion(agentID, blockID, answers, questions, references, cancelled)
 }
 
 func (l *local) RejectQuestion(agentID, blockID, detail string) bool {

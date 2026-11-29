@@ -140,3 +140,32 @@ func TestBuildBandedDiffRowsNormalizesSourceTabsAfterGutter(t *testing.T) {
 		}
 	}
 }
+
+// A written file that contains Markdown fences (a README, a test fixture)
+// shows every written line in its card: an inner fence is a diff line, not
+// the end of the diff. Long lines wrap after a word, not inside it.
+func TestBuildBandedDiffRowsShowsWritesWithFences(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("Written 5 lines to README.md\n\n```diff\n--- a/README.md\n+++ b/README.md\n@@ -0,0 +1,5 @@\n")
+	body.WriteString("+# Usage\n+```bash\n+crude --performance-report\n+```\n")
+	body.WriteString("+The last line explains what the report contains and where Crude saves it.\n```\n")
+	rows := chatprojection.BuildBandedDiffRows(body.String(), 40, 50, true)
+	var plain strings.Builder
+	for _, row := range rows {
+		plain.WriteString(row.PlainText())
+		plain.WriteString("\n")
+	}
+	for _, want := range []string{"# Usage", "crude --performance-report", "The last line", "saves it."} {
+		if !strings.Contains(plain.String(), want) {
+			t.Fatalf("the write card lost %q:\n%s", want, plain.String())
+		}
+	}
+	for _, word := range []string{"explains", "contains", "report"} {
+		for _, row := range rows {
+			text := row.PlainText()
+			if strings.HasSuffix(strings.TrimRight(text, " "), word[:3]) && !strings.Contains(text, word) {
+				t.Fatalf("a wrapped row splits %q:\n%s", word, plain.String())
+			}
+		}
+	}
+}

@@ -2255,7 +2255,10 @@ func (s *settingsAccountTable) Measure(ctx ui.LayoutContext, cs ui.Constraints) 
 func (s *settingsAccountTable) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	columns := 2
-	if r.W >= 54 {
+	switch {
+	case r.W >= 80:
+		columns = 4
+	case r.W >= 54:
 		columns = 3
 	}
 	if columns != s.columns {
@@ -2303,13 +2306,11 @@ func (s *settingsAccountTable) syncRows() {
 	if s.owner == nil || s.owner.model == nil {
 		return
 	}
-	var cols []ui.TableColumn
-	switch s.columns {
-	case 3:
-		cols = []ui.TableColumn{{ID: "connection", Label: "Connection", Track: ui.FractionGridTrack(2)}, {ID: "name", Label: "Account", Track: ui.FractionGridTrack(2)}, {ID: "status", Label: "Credentials", Track: ui.FractionGridTrack(3)}}
-	default:
-		cols = []ui.TableColumn{{ID: "name", Label: "Account", Track: ui.FractionGridTrack(3)}, {ID: "connection", Label: "Connection", Track: ui.FractionGridTrack(2)}}
-	}
+	// The account's name leads: it is what agents and the header show. Narrow
+	// tables keep, in order, the connection, the agents on the account and the
+	// credentials state.
+	cols := []ui.TableColumn{{ID: "name", Label: "Account", Track: ui.FractionGridTrack(3)}, {ID: "connection", Label: "Connection", Track: ui.FractionGridTrack(2)},
+		{ID: "used", Label: "Used by", Track: ui.FractionGridTrack(3)}, {ID: "status", Label: "Credentials", Track: ui.FractionGridTrack(2)}}[:s.columns]
 	if len(s.table.Columns()) != len(cols) {
 		s.table.SetColumns(cols)
 	}
@@ -2317,12 +2318,10 @@ func (s *settingsAccountTable) syncRows() {
 	rows := make([]ui.TableRow, 0, len(base))
 	for _, row := range base {
 		cells := row.Cells
-		if len(cells) != 3 {
-			cells = []ui.TableCell{{Text: "Account row unavailable"}, {Text: "Reopen settings"}, {Text: ""}}
+		if len(cells) != 4 {
+			cells = []ui.TableCell{{Text: "Account row unavailable"}, {Text: "Reopen settings"}, {}, {}}
 		}
-		if s.columns == 2 {
-			cells = []ui.TableCell{cells[1], cells[0]}
-		}
+		cells = cells[:s.columns]
 		rows = append(rows, ui.TableRow{ID: row.ID, Cells: cells})
 	}
 	old := s.table.Rows()

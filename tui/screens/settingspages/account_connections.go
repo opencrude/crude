@@ -61,7 +61,15 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	auth := ui.SelectFieldState(accountFieldAuthType, "Authentication", connection.AuthType, authTypeOptions(), "Credential transport for this account.")
 	headers := ui.KeyValuesFieldState(accountFieldHeaders, "Extra headers", formatHeaders(connection.Headers), "Sent with every request made through this account.")
 	headers.Placeholder, headers.Columns = "Add header", []string{"Header", "Value"}
-	headers.Validator = headerMapValidator
+	// A connected shell receives header names only; values stay in the core.
+	headers.StoredValue = setting.StoredSecret
+	headers.Validator = func(value ui.FieldValue) []string {
+		authType, authHeader := connection.AuthType, connection.AuthHeader
+		if m.fieldAt(catAccounts, accountFieldAuthType) != nil {
+			authType, authHeader = m.value(catAccounts, accountFieldAuthType), strings.TrimSpace(m.value(catAccounts, accountFieldAuthHeader))
+		}
+		return headerProblems(value.String(), authType, authHeader)
+	}
 	fields := []*ui.FieldState{ui.SeparatorFieldState("account-identity", "Account")}
 	if edit.isNew {
 		fields = append(fields, ui.SelectFieldState(accountFieldSeed, "Start from", edit.seedID, m.presetOptions(), "Copy an embedded preset into this independent account."))
@@ -150,7 +158,7 @@ func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, pref
 		if settings != nil {
 			current = settings.ServiceTier
 		}
-		add(ui.SelectFieldState(fieldProtocolTier, "Service tier", current, serviceTierOptions(options.ServiceTiers), "Processing tier for requests."))
+		add(ui.SelectFieldState(fieldProtocolTier, "Service tier", current, serviceTierOptions(options.ServiceTiers, current), "Processing tier for requests."))
 	}
 	return fields
 }
@@ -222,26 +230,28 @@ func parseHeaderLines(value string) map[string]string {
 	}
 	return headers
 }
-func headerMapValidator(value ui.FieldValue) []string {
-	text := strings.TrimSpace(value.String())
-	if text == "" {
-		return nil
+
+// headerProblems checks the typed header table with the same rule the
+// request uses, so Save never stores a header that cannot be sent.
+func headerProblems(text, authType, authHeader string) []string {
+	rows := ui.ParseKeyValueLines(text)
+	names, values := make([]string, len(rows)), make([]string, len(rows))
+	for i, row := range rows {
+		names[i], values[i] = row.Key, row.Value
 	}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		name, v, ok := strings.Cut(line, ":")
-		if !ok || strings.TrimSpace(name) == "" || strings.TrimSpace(v) == "" {
-			return []string{"Use one non-empty Name: value header per line."}
-		}
+	if problem := provider.ExtraHeadersProblem(names, values, authType, authHeader); problem != "" {
+		return []string{problem}
 	}
 	return nil
 }
+
 func requiredHeaderNameValidator(value ui.FieldValue) []string {
-	if strings.TrimSpace(value.String()) == "" {
+	name := strings.TrimSpace(value.String())
+	if name == "" {
 		return []string{"Enter the credential header name."}
+	}
+	if problem := provider.HeaderNameProblem(name); problem != "" {
+		return []string{problem}
 	}
 	return nil
 }

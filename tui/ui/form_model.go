@@ -186,6 +186,10 @@ type FieldState struct {
 	// Numeric marks a single-line number without a unit (temperature): it
 	// gets the same short box as unit fields.
 	Numeric bool
+	// StoredValue, for FieldKeyValues, is the marker that stands for a value
+	// the core keeps and never sends. Such a value paints masked, an empty
+	// edit keeps it, and typed text replaces it.
+	StoredValue string
 	// Width is the preferred spacious control box width in cells; 0 uses the
 	// shared reading measure. Dialog forms use it so a short choice (an
 	// encoding) reads as a compact dropdown, not a pane-wide slab. A select

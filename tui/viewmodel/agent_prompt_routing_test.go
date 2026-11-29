@@ -321,7 +321,7 @@ func TestBackgroundModalQueueMigratesLosslesslyToViewedFamily(t *testing.T) {
 	if app.agentPrompt != first || len(app.agentPrompts) != 3 || first.request.agentID != "child-a" {
 		t.Fatal("concurrent background requests overwrote the active FIFO modal")
 	}
-	app.resolveAgentConfirmationChoice(2)
+	app.resolvePromptConfirmation(app.agentPrompt.confirmation, confirmation.ChoiceDeny)
 	if len(app.agentPrompts) != 2 || app.agentPrompt.request.agentID != "child-b" {
 		t.Fatal("resolving a modal did not advance to the next exact owner")
 	}

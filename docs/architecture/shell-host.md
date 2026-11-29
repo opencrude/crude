@@ -24,6 +24,14 @@ with z-ordering.
    Bubble Tea, which snapshots before the next Update and uses UV changed-row
    replacement/diff for terminal output. The App does not build full-frame ANSI.
 
+Bubble Tea owns one producer conversion buffer and three reusable transfer slots:
+the producer, latest publication and consumer each own one. Only their exchange
+holds the mailbox lock. The writer compares cells, handles resize and formats text
+outside it, so those operations cannot block the next UI handoff. Row generations
+copy only changed rows into a reused slot and retain all changes across conflated
+publications. This adds three screen-sized buffers, not one allocation per frame.
+Cells, cursor, image placements and callbacks stay bound to the same publication.
+
 ## Cell types
 
 - `Cell.Char` — the rune

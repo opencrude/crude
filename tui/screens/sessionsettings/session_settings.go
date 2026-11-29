@@ -691,15 +691,19 @@ func (s *Screen) openRole(role string) {
 	if key == "default" && s.effective.SessionMainAgent != "" {
 		key = "root/" + s.effective.SessionMainAgent
 	}
-	options := []ui.FormOption{{ID: "", Label: "Inherit"}}
+	inherit := ui.FormOption{ID: "", Label: "Inherit"}
 	if s.overrides[key].ServiceTier == "" && cfg.ServiceTier != "" {
-		options[0].Label = "Inherit (" + strings.ToUpper(cfg.ServiceTier[:1]) + cfg.ServiceTier[1:] + ")"
+		inherit.Label = "Inherit (" + ui.SpeedLabel(cfg.ServiceTier) + ")"
 	}
-	for _, tier := range provider.ServiceTierChoices() {
-		options = append(options, ui.FormOption{ID: tier, Label: strings.ToUpper(tier[:1]) + tier[1:]})
+	// The same speed choices as Settings: only what this role's account can send.
+	native, known := []string(nil), false
+	if account, ok := s.accounts[cfg.AccountID]; ok {
+		native, known = provider.AccountServiceTiers(account)
 	}
-	speed := ui.SegmentedFieldState(fieldServiceTier, "Speed", options, s.overrides[key].ServiceTier,
-		"Fast, Priority and Ultrafast may cost more. Other connections ignore the choice.")
+	current := s.overrides[key].ServiceTier
+	choices, sends := provider.SpeedChoices(native, known, current)
+	speed := ui.SegmentedFieldState(fieldServiceTier, "Speed", ui.SpeedOptions(inherit, choices, current, sends), current,
+		"Fast and Ultrafast may cost more. Flex is slower and cheaper.")
 	if speed.Value.String() == "" {
 		speed.Inherited = true
 		speed.InheritedFrom = "workspace"

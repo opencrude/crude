@@ -15,6 +15,12 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
   recovery paths. Crude writes the panic and stack before terminal cleanup;
   the framework keeps its normal restoration and error result
   ([crash reports](../../docs/reference/crash-reports.md)).
+- `cursed_renderer.go`: a three-slot, latest-frame mailbox gives the event loop
+  and terminal writer exclusive cell snapshots. Conversion, resize, layout and
+  comparison run outside the mailbox lock. Per-row generations preserve deltas
+  across skipped presentations without per-frame allocation. Image resources
+  travel with their exact frame; an older consumer cannot replace a newer raster
+  request. The existing single writer still owns terminal output and teardown.
 
 ## Update
 

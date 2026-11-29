@@ -26,9 +26,11 @@ finished**. It can wake for a background command or a message without another
 agent running. A named target retains its identity and agent-specific title.
 
 One continuous wheel gesture keeps its starting scroll owner even as streaming
-or scrolling moves nested content under a stationary pointer. Direct pane-body
-scrolling remains available without a modifier or a tiny-only hit target: move
-deliberately into that pane or pause for the shared 500 ms gesture boundary.
+or scrolling moves nested content under a stationary pointer. A resting pointer
+never moves the wheel into a pane, also after a pause to read: a long thinking
+pane that scrolls under it never traps the chat, which keeps scrolling through
+it (`WheelGesture.Stationary`). Direct pane-body scrolling remains available
+without a modifier or a tiny-only hit target: move the pointer into that pane.
 The nested gutter remains directly scrollable/draggable. When a pane reaches
 its limit, only the unconsumed rows chain through its exact enclosing panes to
 the main transcript; the gesture then stays with that ancestor instead of
@@ -174,8 +176,14 @@ body without changing its transcript identity or position. When thinking ends,
 the body returns to that slot and the temporary pane/projection is released.
 Completed thoughts therefore join adjacent activity regardless of whether they
 were short inline blocks or long promoted panes. Interrupted thoughts retain
-their readable body as a boundary. Expanded completed thoughts use the normal
-transcript scroll and tree disclosure, not a second retained pane.
+their readable body as a boundary. Expanding a completed thought opens it in a
+done pane ("Thought for 2m 31s ▾"): a bounded body with its own scrollbar, so a
+thought of hundreds of thousands of tokens never becomes thousands of
+transcript rows. It opens at its beginning and renders within per-frame
+budgets, the visible rows first, in a live and in a reopened session alike.
+Collapsing it returns the one-line row and releases the pane. An open model's
+active thought streams into its pane block by block: a frame renders only the
+new text, never the whole thought.
 Assistant progress messages are real communication boundaries. Empty provider
 envelopes neither occupy a row nor split a group.
 
@@ -860,7 +868,9 @@ existing aggregate totals.
 - The YOLO warning belongs only to the displayed agent's owning session. Editor
   and terminal contexts do not borrow the last agent's warning. Descendant tabs
   use the same owning-session policy; background updates do not change this scope.
-- Agent header is muted telemetry only: model, `↑` latest reported input tokens
+- Agent header is muted telemetry only: the name of the account the session
+  runs on (`setting.AccountName`, read without copying credentials, so a
+  removed account says so), model, `↑` latest reported input tokens
   over that request's runtime context capacity/occupancy, `↓` cumulative agent
   output, reported cache-hit rate, and known estimated cost. It never
   changes `↑` into upload bytes or adds lifecycle/status text. Session uptime

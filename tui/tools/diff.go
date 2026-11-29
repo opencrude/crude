@@ -54,10 +54,12 @@ var hunkRe = regexp.MustCompile(`^@@ \-(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 func parseUnifiedDiff(raw string) []diffFile {
 	text := raw
 
-	// Strip markdown diff fences
+	// Strip markdown diff fences. The closing fence is a line of its own:
+	// every diff line starts with its marker, so backticks inside a changed
+	// line (a Markdown fence in written code) never end the diff.
 	if idx := strings.Index(text, "```diff\n"); idx >= 0 {
 		text = text[idx+len("```diff\n"):]
-		if end := strings.Index(text, "```"); end >= 0 {
+		if end := closingFence(text); end >= 0 {
 			text = text[:end]
 		}
 	}
@@ -513,6 +515,22 @@ func IsDiffContent(content string) bool {
 		}
 	}
 	return (hasMinus && hasPlus) || hasHunk
+}
+
+// closingFence returns the offset of the first line that is only a Markdown
+// fence, or -1.
+func closingFence(text string) int {
+	for start := 0; start < len(text); {
+		line, rest, found := strings.Cut(text[start:], "\n")
+		if strings.TrimRight(line, " \t\r") == "```" {
+			return start
+		}
+		if !found {
+			break
+		}
+		start = len(text) - len(rest)
+	}
+	return -1
 }
 
 // IsPatchCardTool reports whether a success body belongs to a file writer whose

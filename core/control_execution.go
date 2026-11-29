@@ -149,41 +149,48 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 	if agent {
 		trusted = worktree.Owner{AgentID: in.Caller.AgentID, RunID: in.Caller.RunID}
 	}
-	if !discovery {
+	// Artifact reads can wait for review, Git or disk and full evidence can
+	// contain hundreds of megabytes. Admission captures owners only; resolve
+	// artifact identity and ancestry on the existing joined control worker.
+	authorize := func(ctx context.Context) *control.Fault {
+		if discovery {
+			return nil
+		}
 		var actual worktree.Owner
 		if in.CommandID == "execution.undo" || in.CommandID == "execution.recover" {
 			status, err := service.Integration(id)
 			if err != nil {
-				return controlFailure(in, control.Unavailable, err.Error())
+				return &control.Fault{Code: control.Unavailable, Message: err.Error()}
 			}
 			actual = status.Plan.Owner
 		} else {
-			c, err := service.Inspect(id)
+			c, err := service.InspectSummary(id)
 			if err != nil {
-				return controlFailure(in, control.Unavailable, err.Error())
+				return &control.Fault{Code: control.Unavailable, Message: err.Error()}
 			}
 			if c.LogicalRoot != a.ws.RootPath {
-				return controlFailure(in, control.Denied, "execution belongs to another logical workspace")
+				return &control.Fault{Code: control.Denied, Message: "execution belongs to another logical workspace"}
 			}
 			if c.Investigation != nil {
 				switch {
 				case in.CommandID == "execution.apply":
-					return controlFailure(in, control.Denied, worktree.ErrInvestigationIntegration.Error())
+					return &control.Fault{Code: control.Denied, Message: worktree.ErrInvestigationIntegration.Error()}
 				case in.CommandID == "execution.review" && !sourceReview:
-					return controlFailure(in, control.Invalid, "Review this Plan investigation with discard=true. It cannot be applied.")
+					return &control.Fault{Code: control.Invalid, Message: "Review this Plan investigation with discard=true. It cannot be applied."}
 				case in.CommandID == "execution.cleanup" && (!cleanup.Discard || cleanup.Digest == ""):
-					return controlFailure(in, control.Invalid, "Review this Plan investigation for discard, then use its discard digest to remove it.")
+					return &control.Fault{Code: control.Invalid, Message: "Review this Plan investigation for discard, then use its discard digest to remove it."}
 				}
 			}
 			actual = c.Owner
 		}
-		if err := a.controlExecutionOwner(context.Background(), in, actual); err != nil {
-			return controlFailure(in, control.Denied, err.Error())
+		if err := a.controlExecutionOwner(ctx, in, actual); err != nil {
+			return &control.Fault{Code: control.Denied, Message: err.Error()}
 		}
 		if in.CommandID == "execution.apply" && plan.Owner != actual {
-			return controlFailure(in, control.Invalid, "plan owner differs from authoritative execution owner")
+			return &control.Fault{Code: control.Invalid, Message: "plan owner differs from authoritative execution owner"}
 		}
 		trusted = actual // external callers manage the inspected owner under gateway approval.
+		return nil
 	}
 	var once sync.Once
 	var result control.Result
@@ -198,11 +205,13 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				result.Fault = &control.Fault{Code: control.Unavailable, Message: ctx.Err().Error()}
 				return
 			}
-			if !discovery {
-				if err := a.controlExecutionOwner(ctx, in, trusted); err != nil {
-					result.State, result.Fault = control.Failed, &control.Fault{Code: control.Denied, Message: err.Error()}
-					return
-				}
+			if fault := authorize(ctx); fault != nil {
+				result.State, result.Fault = control.Failed, fault
+				return
+			}
+			if ctx.Err() != nil {
+				result.State, result.Fault = control.Failed, &control.Fault{Code: control.Unavailable, Message: ctx.Err().Error()}
+				return
 			}
 			var output any
 			var err error
@@ -217,8 +226,8 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				}
 			case "execution.inspect":
 				var c worktree.Context
-				c, err = service.Inspect(id)
-				output = compactExecution(c)
+				c, err = service.InspectSummary(id)
+				output = c
 			case "execution.reconcile":
 				output, err = reconcileExecution(ctx, service.Service, id, retention)
 			case "execution.settle":

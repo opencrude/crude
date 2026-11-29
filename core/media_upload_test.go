@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"crude/agent/sessiondb"
@@ -161,5 +162,28 @@ func TestReferenceUploadCreatesCodeSelectionWithItsFile(t *testing.T) {
 	other.Kind = sessiondb.KindPastedText
 	if _, err = run(coreprotocol.ReferenceUploadBegin, coreprotocol.ReferenceUploadCommand{SessionID: "s", Purpose: coreprotocol.ReferenceUploadCreate, Size: int64(len(data)), Digest: contentDigest(data), Create: &other}); err == nil {
 		t.Fatal("pasted text may not name a server file")
+	}
+}
+
+// A connected shell attaches a file from its own machine by uploading the
+// file's bytes; the session stores its own copy with the file's extension.
+// Before this, the core refused every uploaded selected file.
+func TestReferenceCreateStoresAnUploadedSelectedFile(t *testing.T) {
+	s := workspace.NewReferenceStore("s", t.TempDir(), nil)
+	data := []byte("ATTACHED_FILE_MARKER\n")
+	create := &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindSelectedFile, Title: "notes.txt", Mime: "text/plain", Data: data}
+	value, err := runReferenceCommand(context.Background(), s, coreprotocol.ReferenceCreate, coreprotocol.ReferenceCommand{SessionID: "s", Create: create})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := value.(*coreprotocol.ReferenceView).Reference
+	stored, err := os.ReadFile(ref.FilePath)
+	if err != nil || string(stored) != string(data) || filepath.Ext(ref.FilePath) != ".txt" || ref.Kind != sessiondb.KindSelectedFile || ref.Content != "" {
+		t.Fatalf("uploaded selected file = %+v (%q, %v)", ref, stored, err)
+	}
+	empty := *create
+	empty.Data = nil
+	if _, err := runReferenceCommand(context.Background(), s, coreprotocol.ReferenceCreate, coreprotocol.ReferenceCommand{SessionID: "s", Create: &empty}); err == nil {
+		t.Fatal("a selected file without a path or bytes was accepted")
 	}
 }

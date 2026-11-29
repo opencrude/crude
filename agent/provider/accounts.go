@@ -65,6 +65,17 @@ func (m *AccountManager) Snapshot() map[string]Account {
 	return out
 }
 
+// Label returns an account's label without copying its credentials.
+func (m *AccountManager) Label(id string) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	slot, ok := m.accounts[id]
+	if !ok {
+		return "", false
+	}
+	return slot.account.Label, true
+}
+
 func (m *AccountManager) Account(id string) (Account, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

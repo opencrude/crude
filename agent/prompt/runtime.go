@@ -79,6 +79,12 @@ func UnavailableAttachment(id, label, reason string) string {
 		XMLText(reason) + "\nThe system excluded only this faulty attachment from model input. The original message and stored evidence are preserved. Continue the task using the remaining evidence; do not claim to have inspected this attachment. If its contents are essential, explain that specific limitation rather than retrying the same broken capture.</unavailable_attachment>"
 }
 
+// QuestionAnswerAttachments introduces the attachments that the user added to
+// one answer of a question tool result.
+func QuestionAnswerAttachments(answer int) string {
+	return fmt.Sprintf("Attachments that the user added to A%d:", answer)
+}
+
 func ActivePlan(stateJSON string) string {
 	return "<active_plan format=\"json\">\n" + stateJSON + "\n</active_plan>\nSaved session state for planning tools; compare with the latest human request. Update at milestones; omit obsolete steps, replace=true for a superseding goal, and close honestly before the final answer."
 }

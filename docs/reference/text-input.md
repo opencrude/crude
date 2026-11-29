@@ -316,6 +316,28 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   newline editing remain available. Question write-ins use the composer keys:
   Enter goes to the next step (the review after the last question) and the
   newline chord breaks the line; nothing bypasses the explicit Submit.
+- A question write-in **is** the composer: each question owns an
+  `input.Model` made by `NewAnswerDraft` (answer mode), so editing, undo,
+  chips, large-paste promotion, copied fragments with attachments, Ctrl+V
+  image-first paste, empty-paste image capture and Attach files have one
+  implementation. Answer mode only changes the deck keys (Enter → next step,
+  Up on the first line → choices) and removes prompt history, slash commands
+  and the top rule. The shell's attachment handlers take a `composerTarget`
+  (the session composer or one question answer) instead of `App.Input`; each
+  asynchronous result carries its target and draft epoch and is dropped when
+  that question is resolved, replaced or the session changes. Write-ins store
+  attachments in the **asking** agent's session, which can differ from the
+  active one (a floating Errand request). Attach files (Ctrl+O) from anywhere
+  in a focused question attaches to the question on screen. A chip of a
+  background session's request opens after Inspect agent. Submit sends each
+  answer's reference IDs (`question.Result.References` →
+  `ResolveQuestion`/`Decide`/`QuestionControlRequest.References` →
+  `conversation.BlockResponse.HumanReferences`); the run resolves them with the
+  prompt-attachment reader into the question tool result, after the answer
+  text, and the asking model's media policy admits each media part. An
+  attachment that cannot be read or sent becomes an `<unavailable_attachment>`
+  note in place; it never fails the run. Cancel and options-only answers send
+  no attachments.
 - Submitted-input receipts also fence draft/editor state, owner epoch, generation
   and workspace. Cursor, selection, scroll, references and undo/edit ABA changes
   protect a newer draft from consumption. Stop preserves accepted input in chat

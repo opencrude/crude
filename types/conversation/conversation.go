@@ -139,7 +139,10 @@ type BlockResponse struct {
 	Value     string
 	// HumanAnswers is populated only by the human question resolver. It
 	// preserves multiline values without parsing model-facing display text.
-	HumanAnswers    [4]string
+	HumanAnswers [4]string
+	// HumanReferences lists, per answer, the attachments the person added to
+	// that answer's write-in. The run resolves them into the tool result.
+	HumanReferences [4][]string
 	Detail          string
 	AttributionKind string
 	AttributionID   string

@@ -73,6 +73,57 @@ func TestOverlayHost_CloseIsReentrantSafe(t *testing.T) {
 	}
 }
 
+// A window that a closing overlay opens from OnClose, such as the next waiting
+// request after Settings closes, keeps keyboard focus. Without that window,
+// focus still returns to the window that had it before the overlay opened.
+func TestOverlayHost_CloseKeepsFocusOfWindowOpenedByOnClose(t *testing.T) {
+	host, mgr := newTestOverlayHost(t)
+	settings := newStubWindow(string(OverlayWorkspaceSettings), 10, 3, wm.WithFocusable(true))
+	openPrompt := true
+	host.Open(OverlayWorkspaceSettings, settings, ModalDialogPolicy(), func() {
+		if openPrompt {
+			host.Open(OverlayAgentPrompt, newStubWindow(string(OverlayAgentPrompt), 10, 3, wm.WithFocusable(true)), ModalDialogPolicy(), nil)
+		}
+	})
+	host.Close(OverlayWorkspaceSettings)
+	if focused := mgr.Focused(); focused == nil || focused.ID != string(OverlayAgentPrompt) {
+		t.Fatalf("the window opened on close lost focus to %v", focused)
+	}
+
+	host.Close(OverlayAgentPrompt)
+	openPrompt = false
+	host.Open(OverlayWorkspaceSettings, settings, ModalDialogPolicy(), func() {})
+	host.Close(OverlayWorkspaceSettings)
+	if focused := mgr.Focused(); focused != nil {
+		t.Fatalf("closing restored focus to %q, want the shell", focused.ID)
+	}
+}
+
+// Handlers belong to their own host. A second shell (or a test's second App)
+// that registers the same overlay must never take clicks meant for the first.
+func TestOverlayHost_HandlersBelongToTheirHost(t *testing.T) {
+	first, _ := newTestOverlayHost(t)
+	second, _ := newTestOverlayHost(t)
+	var got []string
+	first.RegisterContentHandler(OverlayAgentPrompt, func(*OverlayHost, *wm.FloatingWindow, int, int, tea.Msg) tea.Cmd {
+		got = append(got, "first")
+		return nil
+	})
+	second.RegisterContentHandler(OverlayAgentPrompt, func(*OverlayHost, *wm.FloatingWindow, int, int, tea.Msg) tea.Cmd {
+		got = append(got, "second")
+		return nil
+	})
+	fw := newStubWindow(string(OverlayAgentPrompt), 10, 3, wm.WithFocusable(true))
+	first.DispatchContentClick(fw, tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
+	second.DispatchContentClick(fw, tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
+	if len(got) != 2 || got[0] != "first" || got[1] != "second" {
+		t.Fatalf("clicks reached %v, want each host's own handler", got)
+	}
+	if third, _ := newTestOverlayHost(t); third.HasContentHandler(OverlayAgentPrompt) {
+		t.Fatal("a new host inherited another host's handler")
+	}
+}
+
 func TestOverlayHost_OpenReplacesExisting(t *testing.T) {
 	host, _ := newTestOverlayHost(t)
 	calls := 0

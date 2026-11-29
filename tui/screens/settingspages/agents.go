@@ -3,7 +3,6 @@ package settingspages
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -137,51 +136,30 @@ func (c *agentCatalog) syncModel() {
 	}
 }
 
+// refreshRows lists every agent with the account and model it runs on: the
+// question people ask the Agents list. A choice an agent inherits names the
+// agent it follows; a named agent shows its role.
 func (c *agentCatalog) refreshRows() {
 	if c.model == nil {
 		return
 	}
 	var rows []ui.TableRow
 	query := strings.ToLower(c.filter.Value())
-	add := func(id, name, role, model, parent, description string, enabled bool) {
-		if model == "" {
-			model = parentModelName(parent)
+	for _, entry := range c.model.agentEntries() {
+		name := entry.name
+		if entry.role != "" {
+			name += " · " + entry.role
 		}
-		if query != "" && !strings.Contains(strings.ToLower(name+" "+role+" "+model+" "+description), query) {
-			return
-		}
-		if !enabled {
-			role += " (disabled)"
-		}
-		rows = append(rows, ui.TableRow{ID: id, Cells: []ui.TableCell{{Text: name}, {Text: role, Role: ui.ColorMuted}, {Text: model, Role: ui.ColorMuted}}})
-	}
-	settings := c.model.AppSettings().Agents
-	for _, role := range agentRoles {
-		cfg := settings.Categories[role.key]
-		if role.key == "memory" {
-			cfg = c.model.memoryAgent
-		} else if role.key == "auto-review" {
-			auto := c.model.autoReviewer
-			add("role/auto-review", role.label, "Built-in", auto.Model, setting.ErrandName, "Reviews eligible root and child permission requests", auto.Enabled == "on")
+		account, model := c.model.accountText(entry.conn), modelText(entry.conn)
+		if query != "" && !strings.Contains(strings.ToLower(name+" "+account+" "+model+" "+entry.description), query) {
 			continue
 		}
-		parent := setting.AgentRoleName("default")
-		switch role.key {
-		case "default":
-			parent = ""
-		case "memory":
-			parent = setting.ErrandName
+		nameRole := ui.ColorFg
+		if !entry.enabled {
+			name += " · Off"
+			nameRole = ui.ColorMuted
 		}
-		add("role/"+role.key, role.label, "Built-in", cfg.Model, parent, cfg.Description, cfg.Enabled == nil || *cfg.Enabled)
-	}
-	keys := make([]string, 0, len(settings.AgentProfiles))
-	for key := range settings.AgentProfiles {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		p := settings.AgentProfiles[key]
-		add("profile/"+key, key, setting.AgentRoleName(p.Category), p.Model, setting.AgentRoleName(p.Category), p.Description, p.Enabled == nil || *p.Enabled)
+		rows = append(rows, ui.TableRow{ID: entry.id, Cells: []ui.TableCell{{Text: name, Role: nameRole}, {Text: account, Role: ui.ColorMuted}, {Text: model, Role: ui.ColorMuted}}})
 	}
 	c.table.SetRows(rows)
 	c.rebuildBar()
@@ -761,7 +739,7 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.form.Layout(ctx, ui.Rect{})
 		c.formScroll.Layout(ctx, ui.Rect{})
 		c.filter.Layout(ctx, ui.Rect{Y: 0, W: w, H: 1})
-		c.table.SetColumns([]ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(2)}, {ID: "role", Label: "Role", Track: ui.FractionGridTrack(2)}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(3)}})
+		c.table.SetColumns([]ui.TableColumn{{ID: "name", Label: "Agent", Track: ui.FractionGridTrack(2)}, {ID: "account", Label: "Account", Track: ui.FractionGridTrack(2)}, {ID: "model", Label: "Model", Track: ui.FractionGridTrack(3)}})
 		firstAction := h - 1
 		if c.stackActions {
 			firstAction--

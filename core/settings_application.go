@@ -288,13 +288,13 @@ func resolveConnectionSecrets(in *coreprotocol.CapabilityActionRequest, before c
 	if value.Args, err = resolveSecret(updates.Args, old.Args); err != nil {
 		return err
 	}
-	if value.Environment, err = resolveSecret(updates.Environment, old.Environment); err != nil {
+	if value.Environment, err = updates.Environment.Resolve(old.Environment); err != nil {
 		return err
 	}
-	if value.Headers, err = resolveSecret(updates.Headers, old.Headers); err != nil {
+	if value.Headers, err = updates.Headers.Resolve(old.Headers); err != nil {
 		return err
 	}
-	if value.SecretRefs, err = resolveSecret(updates.SecretRefs, old.SecretRefs); err != nil {
+	if value.SecretRefs, err = updates.SecretRefs.Resolve(old.SecretRefs); err != nil {
 		return err
 	}
 	if value.CredentialRef, err = resolveSecret(updates.CredentialRef, old.CredentialRef); err != nil {

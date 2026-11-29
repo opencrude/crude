@@ -173,20 +173,22 @@ type App struct {
 	sessionLifecycleAfterErrand func() tea.Cmd
 	// sessionRequestedAt is when the user asked for the session that is still
 	// opening; sessionWaitNoticed is the request already told to wait.
-	sessionRequestedAt         time.Time
-	sessionWaitNoticed         uint64
-	composerDraftErr           error
-	composerDraftOwners        map[*workspace.Session]*composerDraftOwner
-	composerDraftWrites        sync.WaitGroup
-	composerDraftStopping      atomic.Bool
-	pendingInputAdmissions     map[*session.InputAdmissionIntent]struct{}
-	referenceOverlay           *referenceOverlayState
-	attachmentOpen             *attachmentOpenState
-	terminalImages             terminalImageState
-	pixelMotion                pixelMotionState
-	imageResidency             imageResidency
-	imagePlacements            []tea.ImagePlacement
-	pastedTextRequests         []pastedTextStoredMsg
+	sessionRequestedAt     time.Time
+	sessionWaitNoticed     uint64
+	composerDraftErr       error
+	composerDraftOwners    map[*workspace.Session]*composerDraftOwner
+	composerDraftWrites    sync.WaitGroup
+	composerDraftStopping  atomic.Bool
+	pendingInputAdmissions map[*session.InputAdmissionIntent]struct{}
+	referenceOverlay       *referenceOverlayState
+	attachmentOpen         *attachmentOpenState
+	terminalImages         terminalImageState
+	pixelMotion            pixelMotionState
+	imageResidency         imageResidency
+	imagePlacements        []tea.ImagePlacement
+	pastedTextRequests     []pastedTextStoredMsg
+	// fileAttachTarget is the draft that opened Attach files.
+	fileAttachTarget           composerTarget
 	DirtyPromptPath            string
 	DirtyPromptChoice          int
 	operationIssue             *operationIssueOwner
@@ -1341,13 +1343,6 @@ func (m *App) registerOverlayHandlers() {
 		}
 	})
 	oh.RegisterContentHandler(ui.OverlayAgentPrompt, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
-		if m.agentPrompt != nil && m.agentPrompt.request.kind == agentPromptConfirmation {
-			choice := confirmFrameButtonAt(fw, localX, localY)
-			if choice >= 0 {
-				m.resolveAgentConfirmationChoice(choice)
-			}
-			return nil
-		}
 		return m.forwardEventToWindowContent(fw, msg)
 	})
 

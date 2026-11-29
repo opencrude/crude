@@ -952,14 +952,8 @@ func (a *actor) run() {
 			a.publishLSPIfChanged()
 		case now := <-a.attention.ready:
 			a.evaluateAttention(now)
-		case now := <-a.maintenance.ready:
-			a.maintenance.ready = nil
-			a.drainDocumentReleases()
-			if reduced := a.ws.AdvanceAgentState(now); reduced.Accepted {
-				a.reduced(reduced)
-			}
-			a.refreshMaintenance()
-			observeActorStep(now, "maintenance", nil)
+		case due := <-a.maintenance.ready:
+			a.maintain(due)
 		case <-a.topic.ready:
 			_ = a.flushTopic()
 		case command := <-a.commands:
@@ -981,6 +975,18 @@ func (a *actor) run() {
 type actorMaintenance struct {
 	timer *time.Timer
 	ready <-chan time.Time
+}
+
+func (a *actor) maintain(due time.Time) {
+	start := time.Now()
+	coreMaintenanceWait.Observe(start.Sub(due))
+	a.maintenance.ready = nil
+	a.drainDocumentReleases()
+	if reduced := a.ws.AdvanceAgentState(start); reduced.Accepted {
+		a.reduced(reduced)
+	}
+	a.refreshMaintenance()
+	observeActorStep(start, "maintenance", nil)
 }
 
 func (m *actorMaintenance) stop() {
@@ -1451,7 +1457,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 			}
 			accepted = a.ws.ResolveConfirmation(input.AgentID, input.BlockID, input.Choice)
 		} else {
-			accepted = a.ws.ResolveQuestion(input.AgentID, input.BlockID, input.Answers, input.Questions, input.Cancelled)
+			accepted = a.ws.ResolveQuestion(input.AgentID, input.BlockID, input.Answers, input.Questions, input.References, input.Cancelled)
 		}
 		if accepted {
 			a.changed([]string{input.AgentID})

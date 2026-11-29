@@ -11,9 +11,8 @@ import (
 )
 
 type pastedTextStoredMsg struct {
-	session    *workspace.Session
+	target     composerTarget
 	store      workspace.SessionReferences
-	agentID    string
 	generation uint64
 	event      input.PasteAttachmentEvent
 	ref        sessiondb.Reference
@@ -27,10 +26,14 @@ type pastedTextStoredMsg struct {
 	created  []string
 }
 
-func (m *App) storePastedText(event input.PasteAttachmentEvent) tea.Cmd {
-	owner, store := m.ActiveSession, m.RefStore()
-	if owner == nil || store == nil {
-		m.Input.CompletePaste(event)
+// storePastedText stores a large paste of either composer as an attachment of
+// that composer's session, off Update, and inserts its chip when it is ready.
+func (m *App) storePastedText(target composerTarget, event input.PasteAttachmentEvent) tea.Cmd {
+	store := target.store()
+	if target.model == nil || store == nil {
+		if target.model != nil {
+			target.model.CompletePaste(event)
+		}
 		m.Feedback.NotifyError("Open an agent session before attaching pasted text")
 		return nil
 	}
@@ -38,10 +41,7 @@ func (m *App) storePastedText(event input.PasteAttachmentEvent) tea.Cmd {
 	if !inline {
 		kind = sessiondb.KindPastedTextFile
 	}
-	result := pastedTextStoredMsg{
-		session: owner, store: store, agentID: m.AgentView.ActiveID(),
-		generation: m.workspaceSwitchGen.Load(), event: event,
-	}
+	result := pastedTextStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load(), event: event}
 	m.pastedTextRequests = append(m.pastedTextRequests, result)
 	m.Feedback.NotifyInfo("Attaching pasted text…")
 	return func() tea.Msg {
@@ -56,7 +56,8 @@ func (m *App) storePastedText(event input.PasteAttachmentEvent) tea.Cmd {
 
 func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 	for index, request := range m.pastedTextRequests {
-		if request.session == msg.session && request.event.ID == msg.event.ID && request.event.Epoch == msg.event.Epoch {
+		if request.target.model == msg.target.model && request.target.session == msg.target.session &&
+			request.event.ID == msg.event.ID && request.event.Epoch == msg.event.Epoch {
 			m.pastedTextRequests[index] = msg
 			break
 		}
@@ -65,8 +66,8 @@ func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 	// order while allowing typing; discard invalidated draft owners immediately.
 	for len(m.pastedTextRequests) > 0 {
 		request := m.pastedTextRequests[0]
-		sameOwner := request.generation == m.workspaceSwitchGen.Load() && request.session == m.ActiveSession && request.store == m.RefStore()
-		current := sameOwner && request.agentID == m.AgentView.ActiveID() && m.Input.PasteCurrent(request.event)
+		sameOwner := request.generation == m.workspaceSwitchGen.Load() && m.composerLive(request.target) && request.store == request.target.store()
+		current := sameOwner && m.composerCurrent(request.target) && request.target.model.PasteCurrent(request.event)
 		if current && !request.done {
 			break
 		}
@@ -79,7 +80,7 @@ func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 			// Root/child tabs may share the same draft, but another session's
 			// first paste can reuse the numeric event ID/epoch. Never settle it.
 			if sameOwner {
-				m.Input.CompletePaste(request.event)
+				request.target.model.CompletePaste(request.event)
 			}
 			m.discardFragmentCopies(request)
 			continue
@@ -89,7 +90,7 @@ func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 }
 
 func (m *App) attachPastedText(msg pastedTextStoredMsg) {
-	if msg.generation != m.workspaceSwitchGen.Load() || m.ActiveSession != msg.session || m.RefStore() != msg.store {
+	if msg.generation != m.workspaceSwitchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
 		m.discardFragmentCopies(msg)
 		return
 	}
@@ -97,17 +98,17 @@ func (m *App) attachPastedText(msg pastedTextStoredMsg) {
 		m.attachPastedFragment(msg)
 		return
 	}
-	if !m.Input.CompletePaste(msg.event) {
+	if !msg.target.model.CompletePaste(msg.event) {
 		return
 	}
-	if m.AgentView.ActiveID() != msg.agentID {
+	if !m.composerCurrent(msg.target) {
 		return
 	}
 	if msg.err != nil {
 		m.Feedback.NotifyError("Could not attach pasted text: " + msg.err.Error() + ". The draft was kept; paste again to retry.")
 		return
 	}
-	m.Input.InsertReference(msg.ref)
-	m.persistComposerDraftIfChanged()
+	msg.target.model.InsertReference(msg.ref)
+	m.composerChanged(msg.target)
 	m.Feedback.NotifyInfo("Pasted text attached. Open the attachment to read it.")
 }

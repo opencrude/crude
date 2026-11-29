@@ -36,12 +36,13 @@ const (
 )
 
 type clipboardAsyncRequestMsg struct {
-	operation           clipboardAsyncOperation
-	generation          uint64
-	result              <-chan clipboardAsyncResultMsg
-	text                string
-	editor              *editor.Editor
-	session             *workspace.Session
+	operation  clipboardAsyncOperation
+	generation uint64
+	result     <-chan clipboardAsyncResultMsg
+	text       string
+	editor     *editor.Editor
+	// composer is the draft an input paste completes into.
+	composer            composerTarget
 	inputEpoch          uint64
 	overlayEpoch        uint64
 	workspaceGeneration uint64
@@ -83,7 +84,7 @@ type clipboardAsyncJob struct {
 }
 
 type clipboardAsyncImageStoredMsg struct {
-	session    *workspace.Session
+	target     composerTarget
 	store      workspace.SessionReferences
 	ref        sessiondb.Reference
 	imageBytes int
@@ -209,8 +210,8 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 
 func (m *App) prepareClipboardAsyncRequest(request clipboardAsyncRequestMsg) clipboardAsyncRequestMsg {
 	request.workspaceGeneration = m.workspaceSwitchGen.Load()
-	if request.session != nil {
-		request.inputEpoch = m.Input.DraftEpoch()
+	if request.composer.model != nil {
+		request.inputEpoch = request.composer.model.DraftEpoch()
 	}
 	if request.overlay != nil && request.overlay.ID == string(ui.OverlayTextOverlay) {
 		if screen := m.sessionTextOverlay(); screen != nil {
@@ -437,10 +438,12 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		}
 		request.nativePaste.PasteText(result.content)
 	case clipboardAsyncPasteInputText, clipboardAsyncPasteInputImageFirst, clipboardAsyncPasteInputImage:
-		// The chat input is a shared projection of ActiveSession. If the
-		// session changed while the OS clipboard call was in flight, there is
-		// no safe inactive draft to mutate, so discard the stale result.
-		if m.ActiveSession != request.session || m.Input.DraftEpoch() != request.inputEpoch || request.workspaceGeneration != m.workspaceSwitchGen.Load() {
+		// The session composer is a shared projection of ActiveSession and a
+		// write-in belongs to its retained question. If that owner changed
+		// while the OS clipboard call was in flight, there is no safe draft to
+		// mutate, so discard the stale result.
+		target := request.composer
+		if !m.composerLive(target) || target.model.DraftEpoch() != request.inputEpoch || request.workspaceGeneration != m.workspaceSwitchGen.Load() {
 			return nil
 		}
 		if result.operationErr != nil {
@@ -450,24 +453,20 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		if request.operation == clipboardAsyncPasteInputImage && !result.image {
 			return nil
 		}
-		if request.session != nil && request.session.RefStore != nil {
-			m.Input.SetReferenceStore(request.session.RefStore)
+		if store := target.store(); store != nil {
+			target.model.SetReferenceStore(store)
 		} else {
-			m.Input.SetReferenceStore(nil)
+			target.model.SetReferenceStore(nil)
 		}
 		if result.image {
-			return m.persistClipboardAsyncImageCmd(request.session, result)
+			return m.persistClipboardAsyncImageCmd(target, result)
 		}
-		blocking := m.OverlayState != nil && m.OverlayState.IsBlocking()
-		updated, command, event := m.Input.Update(
-			tea.PasteMsg{Content: result.content},
-			!blocking,
-			blocking,
-		)
-		m.Input = updated
-		m.persistComposerDraftIfChanged()
+		thinking, blocking := m.composerFlags(target)
+		updated, command, event := target.model.Update(tea.PasteMsg{Content: result.content}, thinking, blocking)
+		*target.model = updated
+		m.composerChanged(target)
 		if event != nil {
-			return tea.Batch(append([]tea.Cmd{command}, m.handleInputEvent(event)...)...)
+			return tea.Batch(append([]tea.Cmd{command}, m.handleComposerEvent(target, event)...)...)
 		}
 		if m.Feedback != nil && command == nil {
 			m.Feedback.NotifyInfo("Pasted " + strconv.Itoa(len(result.content)) + " chars into input")
@@ -477,13 +476,14 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 	return nil
 }
 
-func (m *App) beginInputClipboardPaste(operation clipboardAsyncOperation) tea.Cmd {
-	if m.ActiveSession == nil {
+// beginInputClipboardPaste reads the system clipboard for one composer.
+func (m *App) beginInputClipboardPaste(target composerTarget, operation clipboardAsyncOperation) tea.Cmd {
+	if target.model == nil || target.session == nil {
 		return nil
 	}
 	request := m.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{
 		operation: operation,
-		session:   m.ActiveSession,
+		composer:  target,
 	})
 	return m.clipboardAsyncCommand(request)
 }
@@ -557,14 +557,14 @@ func pasteTargetOf(component ui.Component, target ui.ClipboardPasteTarget) bool 
 }
 
 func (m *App) persistClipboardAsyncImageCmd(
-	session *workspace.Session,
+	target composerTarget,
 	result clipboardAsyncResultMsg,
 ) tea.Cmd {
-	if session == nil || session.RefStore == nil {
+	store := target.store()
+	if store == nil || target.model == nil {
 		return nil
 	}
-	store := session.RefStore
-	inputEpoch, generation := m.Input.DraftEpoch(), m.workspaceSwitchGen.Load()
+	inputEpoch, generation := target.model.DraftEpoch(), m.workspaceSwitchGen.Load()
 	return func() tea.Msg {
 		ref, err := store.CreateReference(sessiondb.CreateRequest{
 			Kind:  sessiondb.KindPastedImage,
@@ -573,7 +573,7 @@ func (m *App) persistClipboardAsyncImageCmd(
 			Data:  result.imageData,
 		})
 		return clipboardAsyncImageStoredMsg{
-			session:    session,
+			target:     target,
 			store:      store,
 			ref:        ref,
 			imageBytes: result.imageBytes,
@@ -585,21 +585,20 @@ func (m *App) persistClipboardAsyncImageCmd(
 }
 
 func (m *App) applyClipboardAsyncImageStored(result clipboardAsyncImageStoredMsg) {
-	if result.session == nil || result.store == nil ||
-		m.ActiveSession != result.session ||
-		result.session.RefStore != result.store {
+	target := result.target
+	if result.store == nil || !m.composerLive(target) || target.store() != result.store {
 		return
 	}
-	if result.inputEpoch != m.Input.DraftEpoch() || result.generation != m.workspaceSwitchGen.Load() {
+	if result.inputEpoch != target.model.DraftEpoch() || result.generation != m.workspaceSwitchGen.Load() {
 		return
 	}
 	if result.err != nil {
 		m.setClipboardAsyncError("image paste failed: " + result.err.Error())
 		return
 	}
-	m.Input.SetReferenceStore(result.store)
-	m.Input.InsertReference(result.ref)
-	m.persistComposerDraftIfChanged()
+	target.model.SetReferenceStore(result.store)
+	target.model.InsertReference(result.ref)
+	m.composerChanged(target)
 	if m.Feedback != nil {
 		kilobytes := (result.imageBytes + 1023) / 1024
 		m.Feedback.NotifyInfo("Attached clipboard image (" + strconv.Itoa(kilobytes) + " KB)")

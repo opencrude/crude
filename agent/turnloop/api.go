@@ -130,6 +130,9 @@ type completionRequestOptions struct {
 	maxAttempts     int
 	inputTokens     int
 	compaction      bool
+	// retryInterrupt ends a wait between attempts (never an attempt in
+	// flight); the request then returns provider.ErrRetryWaitInterrupted.
+	retryInterrupt <-chan struct{}
 }
 
 func (a *Agent) completeStreamWithOptions(
@@ -204,7 +207,7 @@ func (a *Agent) completeStreamWithOptions(
 	if requestOptions.maxAttempts > 0 {
 		maxAttempts = requestOptions.maxAttempts
 	}
-	client, err := a.newClient(onRetry, onRequestAccepted, onRequestProgress, func(body []byte) { requestBody = body }, maxAttempts)
+	client, err := a.newClient(onRetry, onRequestAccepted, onRequestProgress, func(body []byte) { requestBody = body }, maxAttempts, requestOptions.retryInterrupt)
 	if err != nil {
 		return completionResult{}, err
 	}
@@ -281,6 +284,7 @@ func (a *Agent) newClient(
 	onRequestProgress func(uploaded, total int64),
 	onRequestEncoded func(body []byte),
 	maxAttempts int,
+	retryInterrupt <-chan struct{},
 ) (*provider.Client, error) {
 	opts := []provider.ClientOption{
 		provider.OnRetry(func(attempt int, delay time.Duration, err error) {
@@ -306,6 +310,9 @@ func (a *Agent) newClient(
 	}
 	if maxAttempts > 0 {
 		opts = append(opts, provider.WithMaxAttempts(maxAttempts))
+	}
+	if retryInterrupt != nil {
+		opts = append(opts, provider.InterruptRetryWait(retryInterrupt))
 	}
 	return a.Provider.Client(opts...)
 }
@@ -654,4 +661,14 @@ func (a *Agent) emitError(emit func(AgentEvent), err error) {
 	}
 	a.logger.Error("LLM", "emit_error", "original", err.Error(), "display", display)
 	emit(AgentEvent{Type: "error", Data: display})
+}
+
+// compactionWake ends this request's retry waits when a human compaction
+// arrives. A threshold request (boundary) carries the checkpoint instruction
+// itself, so it is never restarted.
+func (a *Agent) compactionWake(boundary provider.ClientOption) <-chan struct{} {
+	if boundary != nil || a.CompactionWake == nil {
+		return nil
+	}
+	return a.CompactionWake()
 }
