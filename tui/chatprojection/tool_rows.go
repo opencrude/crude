@@ -76,7 +76,10 @@ func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, fram
 	}
 	header := buildProjectToolTitleLine(titleMessage, phase, frame, paths)
 	var suffix []RowSpan
-	if toolSupportsDisclosure(msg.ToolName) && (msg.Content != "" || msg.ToolCommand != "" || msg.ToolInput != "") {
+	// An answered question shows its answers either way: it offers to open
+	// only when its preview leaves out text.
+	if toolSupportsDisclosure(msg.ToolName) && (msg.Content != "" || msg.ToolCommand != "" || msg.ToolInput != "") &&
+		(!isAnsweredQuestion(msg) || answeredQuestionHasMore(msg, width)) {
 		glyph := " ▸"
 		if disclosure == DisclosureExpanded {
 			glyph = " ▾"
@@ -254,6 +257,11 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 		out.lines = append(out.lines, line.PlainText())
 		out.native = append(out.native, line)
 	}
+	// An answered question reads as the questions and the person's answers,
+	// open or not; a closed row bounds long text.
+	if isAnsweredQuestion(msg) && out.appendQuestionAnswers(msg, innerW, !expanded) {
+		return out
+	}
 	if !expanded && msg.ToolStatus != conversation.ToolStatusCalling && msg.ToolStatus != conversation.ToolStatusStreaming {
 		return out
 	}
@@ -344,6 +352,11 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 	}
 
 	return out
+}
+
+// isAnsweredQuestion reports a question the person answered.
+func isAnsweredQuestion(msg conversation.ChatMessage) bool {
+	return msg.ToolName == "question" && msg.ToolStatus == conversation.ToolStatusSuccess
 }
 
 func toolSupportsDisclosure(toolName string) bool {

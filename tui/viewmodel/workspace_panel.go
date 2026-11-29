@@ -7,6 +7,7 @@ import (
 	"crude/tui/screens/problems"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -83,6 +84,10 @@ func (m *App) syncStatusPanel(id string, view statusoverview.ViewID) {
 func (m *App) toggleWorkspacePanel(panelID string) {
 	if m.termDock == nil {
 		return
+	}
+	if panelID == termdock.PanelWorkspace && m.hub != nil {
+		m.hub.SetActive(workspacehub.DefaultTab)
+		m.forceFrame()
 	}
 	if m.revealPlacedPanel(panelID) {
 		m.preparePlacedPanel(panelID)

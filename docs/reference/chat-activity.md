@@ -47,14 +47,47 @@ Captured selection and scrollbar drags remain Host-owned and independent of whee
 transactions. Window routing follows exact z-order hit owners without stealing
 focus or crossing modal boundaries.
 
+A captured text drag temporarily holds stream following in its containing chat
+and panes; new tokens still arrive and render. Release or capture cancellation
+restores following in each view the drag did not scroll; a view that the wheel
+or an edge drag moved stays where it went. A drag that starts in a thinking
+pane selects that pane's own rows (`PaintParams.PaneRows`), not the window the
+chat shows: the wheel scrolls the pane under the drag, a pointer above or below
+the pane scrolls it one row per tick, the pressed text stays selected when it
+leaves the window, the drag ends at the text under the pointer, and copy reads
+the pane's rows, also those outside the window. Selection endpoints survive an
+append to their unchanged source prefix, but not a rewrite or source
+replacement. Independently rendered thought blocks retain their
+source-fragment identity, so identical paragraphs cannot steal each other's
+selection after reflow. Raw thought rows map back to their trace bytes, so copy
+never takes the thinking rail and keeps the blank lines between paragraphs.
+
 ## Classification
 
 | Treatment | Tools |
 | --- | --- |
 | Aggregate after success | `exec_command`, `write_stdin`, `execute_command`, `async_execute_command`, `check_async_command`, `read_async_output`, `read_file`, `list_directory`, `glob_files`, `grep_files`, `web_search`, `web_fetch`, `arxiv_search`, `recall_memory`, `search_history`, `wait`, `agent_list`, `agent_inspect`, `agent_wait`, `board_read`, `artifact_read`, `crude_commands`, known read-only `crude_control` commands |
 | Separate rows (expanded by default) | `apply_patch`, `edit_file`, `write_file`, `update_plan`, `get_plan` |
+| Separate rows (answers always shown; long text bounded until expanded) | answered `question` |
 | Separate rows (message open, details closed) | `agent_send`, `agent_respond`, `publish_report` |
-| Separate rows (settled results closed) | `delete_file`, `move_file`, `copy_file`, `agent_start`, `agent_control`, `kill_async_command`, `remember`, `update_memory`, `forget_memory`, `question`, `reply` |
+| Separate rows (settled results closed) | `delete_file`, `move_file`, `copy_file`, `agent_start`, `agent_control`, `kill_async_command`, `remember`, `update_memory`, `forget_memory`, cancelled or failed `question`, `reply` |
+
+A `question` is never an activity-tree leaf, live or hydrated, in the main
+transcript and in compact agent panes alike. Its answered row always shows the
+exchange in the transcript's own vocabulary, with no color or border of its
+own (`question_rows.go`): the tool rail continues on every row as in any open
+tool body, each question is `ColorMuted`, and the person's answer branches from
+it with the activity tree's `└─` connector (`ColorMuted`) in `ColorFg`, wrapped
+rows aligned under the answer text. One rail row separates pairs; an
+unanswered question reads *No answer*. Labels that the result names as
+attachments (`ChatMessage.Attachments`) are the prompt's chips: they wrap as
+one word and open the exact reference. Questions and answers can be long: a
+closed row shows at most three rows of each question and six of each answer,
+ends a cut block with an ellipsis and adds *Expand for full text*; the title
+offers the disclosure only when text is cut, and the open row shows all of it.
+The rows derive from the canonical result text at layout and never change it;
+a result that is not the `Q1:`/`A1:` answer list (an answer supplied by an
+agent) keeps the ordinary rows. Durations read in compact units (`3m 54s`).
 
 A message that an agent sends to other agents reads like a message it receives.
 After a successful `agent_send`, `agent_respond` or `publish_report`, the row

@@ -29,9 +29,35 @@ type textSelection struct {
 	pressAction             *ui.Action
 	anchorSource, endSource chatprojection.CopyAnchor
 	sourceAnchored          bool
+	// Temporarily suspend stream following, not source updates, in the exact
+	// viewports containing the pressed text. Capture end restores it in each
+	// view the drag did not scroll; a scrolled view stays where it went.
+	follow []heldView
+	// pane is the thinking pane the drag began in, or "". Its lines are then
+	// rows of that pane, which shows only a window of them: the selection
+	// keeps its text when the window scrolls, and stays in the pane.
+	pane      string
+	selMouseX int
+	paneEdge  int // -1 or 1 while the pointer is above or below the pane
+}
+
+// heldView is a viewport whose stream following a drag holds, and the
+// offset it had then.
+type heldView struct {
+	scroll *ui.ScrollModel
+	offset int
 }
 
 func (ts *textSelection) Clear() {
+	for _, held := range ts.follow {
+		if held.scroll.Offset() == held.offset {
+			held.scroll.SetAutoScroll(true)
+		}
+	}
+	// Keep the capacity: a press must not allocate (BenchmarkDenseFileLinkHit).
+	clear(ts.follow)
+	ts.follow = ts.follow[:0]
+	ts.pane, ts.selMouseX, ts.paneEdge = "", 0, 0
 	ts.selecting = false
 	ts.selAutoScroll = false
 	ts.selAnchorLine = 0
@@ -185,6 +211,7 @@ func (s *Screen) handleSelectionClick(ctx ui.EventContext, msg tea.MouseClickMsg
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	padLR := s.layout.padLR
+	s.selection.Clear()
 	s.selection.selecting = true
 	s.selection.selAnchorLine = lineIdx
 	hit := s.logicalColumn(lineIdx, rendering.Max(0, ctx.LocalX-padLR))
@@ -192,20 +219,191 @@ func (s *Screen) handleSelectionClick(ctx ui.EventContext, msg tea.MouseClickMsg
 	s.selection.selAnchorCol, s.selection.pressedWidth = start, end-start
 	s.selection.selEndLine = lineIdx
 	s.selection.selEndCol = s.selection.selAnchorCol
-	s.selection.selMouseY = ctx.LocalY
+	s.selection.selMouseX, s.selection.selMouseY = ctx.LocalX, ctx.LocalY
 	s.selection.selAutoScroll = false
 	s.selection.dragged = msg.Mod != 0
 	s.selection.sourceID = s.rowsSourceID
 	s.selection.pressAction = s.inlineActionAt(lineIdx, s.selection.selAnchorCol)
+	if pane, line, ok := s.paneLineAt(ctx.LocalY); ok {
+		// A pane row shows the same spans as the pane's own row: only the
+		// line changes to the pane's coordinates.
+		s.selection.pane = pane
+		s.selection.selAnchorLine, s.selection.selEndLine = line, line
+	}
 	if s.selection.pressAction == nil {
 		s.captureSelectionSource()
 	}
+	s.holdSelectionView(ctx.LocalY)
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+}
+
+// paneLineAt maps a viewport row to the row of a thinking pane it shows. Only
+// a pane embedded directly in this chat is a selection scope.
+func (s *Screen) paneLineAt(localY int) (string, int, bool) {
+	if s.paneRows == nil {
+		return "", 0, false
+	}
+	info, ok := s.viewportPaneInfo(localY)
+	if !ok || info.LineIdx < 0 || len(info.Ancestors) > 0 {
+		return "", 0, false
+	}
+	if _, ok := s.paneRows(info.PaneID); !ok {
+		return "", 0, false
+	}
+	return info.PaneID, s.paneOffset(info.PaneID) + info.LineIdx, true
+}
+
+// paneOffset is the first pane row the pane's window shows.
+func (s *Screen) paneOffset(paneID string) int {
+	if st, ok := s.paintState.compose.PaneGutters[paneID]; ok && st.Scroll != nil {
+		return st.Scroll.Offset()
+	}
+	return 0
+}
+
+// paneWindow returns the viewport rows that show rows of the pane.
+func (s *Screen) paneWindow(paneID string) (first, last int, ok bool) {
+	first = -1
+	for y := range s.list.Scroll().Viewport() {
+		info, ok := s.viewportPaneInfo(y)
+		if !ok || info.PaneID != paneID || info.LineIdx < 0 || len(info.Ancestors) > 0 {
+			continue
+		}
+		if first < 0 {
+			first = y
+		}
+		last = y
+	}
+	return first, last, first >= 0
+}
+
+// selectionRows returns the rows the selection's lines index and their
+// starts: the chat's rows, or every row of the pane the drag began in.
+func (s *Screen) selectionRows() ([]chatprojection.MessageRow, []int, bool) {
+	if s.selection.pane == "" {
+		return s.rows, s.paintState.globalStart, true
+	}
+	if s.paneRows == nil {
+		return nil, nil, false
+	}
+	rows, ok := s.paneRows(s.selection.pane)
+	if !ok {
+		return nil, nil, false
+	}
+	starts := make([]int, len(rows))
+	global := 0
+	for i, row := range rows {
+		starts[i] = global
+		global += max(1, len(row.Lines))
+	}
+	return rows, starts, true
+}
+
+func (s *Screen) selectedText() string {
+	rows, _, ok := s.selectionRows()
+	if !ok {
+		return ""
+	}
+	return s.selection.SelectedText(rows)
+}
+
+// showsPane reports whether a row of this chat embeds the pane.
+func (s *Screen) showsPane(paneID string) (int, bool) {
+	for i := range s.rows {
+		if s.rows[i].SubPaneID == paneID {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// reflowSelection keeps the selection on its text after the rows change.
+func (s *Screen) reflowSelection() {
+	if s.selection.pane == "" {
+		s.selection.reflow(s.rows)
+		return
+	}
+	rows, _, ok := s.selectionRows()
+	if _, shown := s.showsPane(s.selection.pane); !ok || !shown {
+		s.selection.Clear()
+		return
+	}
+	s.selection.reflow(rows)
+}
+
+// paintSelection publishes the painted rows of the selection. A selection in
+// a pane paints the part its window shows now.
+func (s *Screen) paintSelection(paint PaintParams) {
+	st := &s.paintState
+	if s.selection.pane == "" || !s.selection.HasActive() {
+		st.hasSel = paint.HasSelection || s.selection.HasActive()
+		st.selSL, st.selSC, st.selEL, st.selEC = paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol
+		if st.hasSel && !paint.HasSelection {
+			st.selSL, st.selSC, st.selEL, st.selEC = s.selection.Range()
+		}
+		return
+	}
+	st.hasSel = false
+	index, ok := s.showsPane(s.selection.pane)
+	if !ok || index >= len(st.globalStart) {
+		return
+	}
+	a, ac, b, bc := s.selection.Range()
+	offset, start := s.paneOffset(s.selection.pane), st.globalStart[index]
+	for y := range s.rows[index].Lines {
+		global := start + y
+		if global >= len(st.paneLineMap) {
+			break
+		}
+		info := st.paneLineMap[global]
+		if info.PaneID != s.selection.pane || info.LineIdx < 0 || len(info.Ancestors) > 0 {
+			continue
+		}
+		line := offset + info.LineIdx
+		if line < a || line > b {
+			continue
+		}
+		if !st.hasSel {
+			st.hasSel, st.selSL, st.selSC = true, global, 0
+			if line == a {
+				st.selSC = ac
+			}
+		}
+		st.selEL, st.selEC = global, 1<<30
+		if line == b {
+			st.selEC = bc
+		}
+	}
+}
+
+func (s *Screen) holdSelectionView(localY int) {
+	hold := func(scroll *ui.ScrollModel) {
+		if scroll != nil && scroll.AutoScroll() {
+			s.selection.follow = append(s.selection.follow, heldView{scroll: scroll, offset: scroll.Offset()})
+			scroll.SetAutoScroll(false)
+		}
+	}
+	hold(s.list.Scroll())
+	if info, ok := s.viewportPaneInfo(localY); ok {
+		for _, target := range info.Ancestors {
+			hold(s.paintState.compose.PaneGutters[target.PaneID].Scroll)
+		}
+		hold(s.paintState.compose.PaneGutters[info.PaneID].Scroll)
+	}
 }
 
 func (s *Screen) handleSelectionMotion(ctx ui.EventContext, msg tea.MouseMotionMsg) ui.EventResult {
 	if !s.selection.selecting {
 		return ui.EventResult{}
+	}
+	if s.selection.pane != "" {
+		s.selection.selMouseX, s.selection.selMouseY = ctx.LocalX, ctx.LocalY
+		s.extendPaneSelection()
+		if !s.selection.selAutoScroll && s.selection.paneEdge != 0 {
+			s.selection.selAutoScroll = true
+			return ui.EventResult{Handled: true, Cmd: selectionTickCmd(), Invalidate: ui.InvalidatePaint}
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	scroll := s.list.Scroll()
 	viewportH := scroll.Viewport()
@@ -254,7 +452,10 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 		return ui.EventResult{}
 	}
 	lineIdx, ok := s.mouseToGlobalLine(ctx.LocalY)
-	if ok {
+	if s.selection.pane != "" {
+		s.selection.selMouseX, s.selection.selMouseY = ctx.LocalX, ctx.LocalY
+		s.extendPaneSelection()
+	} else if ok {
 		s.selection.selEndLine = lineIdx
 		s.selection.selEndCol = s.selection.headColumn(lineIdx, s.logicalColumn(lineIdx, rendering.Max(0, ctx.LocalX-s.layout.padLR)))
 	}
@@ -276,7 +477,7 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 			toggleMsgID = s.disclosureRowAt(lineIdx)
 		}
 	}
-	text := s.selection.SelectedText(s.rows)
+	text := s.selectedText()
 
 	s.selection.Clear()
 	if inlineAction != nil {
@@ -353,9 +554,83 @@ func (s *Screen) disclosureRowAt(globalLine int) string {
 	return ""
 }
 
+// extendPaneSelection ends a pane drag at the pane row under the pointer. A
+// pointer above or below the pane's window ends it at the window's first or
+// last row and sets paneEdge, so the tick scrolls the pane toward it.
+func (s *Screen) extendPaneSelection() {
+	ts := &s.selection
+	first, last, ok := s.paneWindow(ts.pane)
+	if !ok {
+		ts.paneEdge = 0
+		return
+	}
+	y, col := ts.selMouseY, rendering.Max(0, ts.selMouseX-s.layout.padLR)
+	ts.paneEdge = 0
+	switch {
+	case y < first:
+		y, col, ts.paneEdge = first, 0, -1
+	case y > last:
+		y, col, ts.paneEdge = last, 1<<30, 1
+	}
+	_, line, ok := s.paneLineAt(y)
+	if !ok {
+		return
+	}
+	if ts.paneEdge == 0 {
+		if global, ok := s.mouseToGlobalLine(y); ok {
+			col = ts.headColumn(line, s.logicalColumn(global, col))
+		}
+	}
+	if ts.paneEdge != 0 || line != ts.selAnchorLine || col != ts.selAnchorCol {
+		ts.dragged = true
+	}
+	ts.selEndLine, ts.selEndCol = line, col
+	s.captureSelectionSource()
+}
+
+// paneSelectionTick scrolls the pane of a drag one row toward the pointer
+// above or below it. At the pane's end, the chat scrolls when the pointer is
+// outside the chat, so a pane cut off by the chat edge comes into view.
+func (s *Screen) paneSelectionTick() ui.EventResult {
+	ts := &s.selection
+	moved := false
+	if st, ok := s.paneGutterState(ts.pane); ok && ts.paneEdge != 0 {
+		before := st.Scroll.Offset()
+		st.Scroll.ScrollBy(ts.paneEdge)
+		if moved = st.Scroll.Offset() != before; moved {
+			s.syncPaneScrollAfterUser(ts.pane)
+		}
+	}
+	scroll := s.list.Scroll()
+	if !moved && (ts.selMouseY < 0 || ts.selMouseY >= scroll.Viewport()) {
+		before := scroll.Offset()
+		if ts.selMouseY < 0 {
+			scroll.ScrollBy(-1)
+		} else {
+			scroll.ScrollBy(1)
+		}
+		scroll.SetAutoScroll(false)
+		moved = scroll.Offset() != before
+	}
+	s.extendPaneSelection()
+	res := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if moved {
+		res.Invalidate |= ui.InvalidateLayout
+	}
+	if ts.paneEdge != 0 || ts.selMouseY < 0 || ts.selMouseY >= scroll.Viewport() {
+		res.Cmd = selectionTickCmd()
+		return res
+	}
+	ts.selAutoScroll = false
+	return res
+}
+
 func (s *Screen) handleSelectionTick() ui.EventResult {
 	if !s.selection.selecting || !s.selection.selAutoScroll {
 		return ui.EventResult{}
+	}
+	if s.selection.pane != "" {
+		return s.paneSelectionTick()
 	}
 	scroll := s.list.Scroll()
 	viewportH := scroll.Viewport()
@@ -397,13 +672,13 @@ func selectionTickCmd() tea.Cmd {
 // Pointer input addresses two rows, not the whole transcript. The projection's
 // retained row starts are also used by painting and bidi hit testing.
 func (s *Screen) captureSelectionSource() {
+	rows, starts, _ := s.selectionRows()
 	anchor := func(line, col int) (chatprojection.CopyAnchor, bool) {
-		starts := s.paintState.globalStart
 		index := sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
-		if index < 0 || index >= len(s.rows) {
+		if index < 0 || index >= len(rows) {
 			return chatprojection.CopyAnchor{}, false
 		}
-		return chatprojection.AnchorAt(s.rows[index:index+1], line-starts[index], col)
+		return chatprojection.AnchorAt(rows[index:index+1], line-starts[index], col)
 	}
 	ts := &s.selection
 	a, aok := anchor(ts.selAnchorLine, ts.selAnchorCol)

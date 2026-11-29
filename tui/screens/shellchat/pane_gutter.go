@@ -75,12 +75,14 @@ func (s *Screen) paneTrackLocalY(paneID string, viewportY int) (localY int, trac
 	return localY, trackH, true
 }
 
+// viewportPaneInfo is the pane row a viewport row shows. Pointer input reads
+// one row of the retained map; it never builds the whole viewport's map.
 func (s *Screen) viewportPaneInfo(localY int) (chatprojection.PaneLineInfo, bool) {
-	mapRows := s.ViewportPaneLineMap()
-	if localY < 0 || localY >= len(mapRows) {
+	global, ok := s.mouseToGlobalLine(localY)
+	if !ok || global >= len(s.paintState.paneLineMap) {
 		return chatprojection.PaneLineInfo{}, false
 	}
-	info := mapRows[localY]
+	info := s.paintState.paneLineMap[global]
 	if info.PaneID == "" {
 		return chatprojection.PaneLineInfo{}, false
 	}

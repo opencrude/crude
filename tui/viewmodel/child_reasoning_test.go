@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -144,6 +145,10 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 						t.Fatal("child changed parent's presentation")
 					}
 					projection := app.subPaneProjections.ForOwner(owner).Get(paneID, workspace.PaneThinking).renderer
+					// Finish pending Markdown work with a deterministic budget clock.
+					// Otherwise a loaded machine can leave a block for the next export,
+					// and its completion is mistaken for animation-triggered reflow.
+					projection.MaterializeClock = func() time.Time { return time.Unix(0, 0) }
 					generation := projection.ExportMessageRowsSnapshot(width).Generation
 					for frame := 0; frame < 1200; frame += 400 {
 						projection.SetSpinFrame(frame)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -225,6 +226,9 @@ func (a *Agent) publishToolResult(tc provider.ToolCall, result execResult, emit 
 	}
 	if result.toolError {
 		data["error"] = "true"
+	}
+	if len(result.result.References) > 0 {
+		data["references"] = slices.Clone(result.result.References)
 	}
 	emit(AgentEvent{Type: "tool_result", Data: data})
 	return result
@@ -1096,6 +1100,9 @@ func (a *Agent) withAnswerAttachments(ctx context.Context, result tools.ToolResu
 	for i, ids := range response.HumanReferences {
 		if len(ids) == 0 {
 			continue
+		}
+		if a.AnswerReferences != nil {
+			result.References = append(result.References, a.AnswerReferences(ids)...)
 		}
 		if parts == nil {
 			parts = []provider.ContentPart{{Type: "text", Text: result.Content}}

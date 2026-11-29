@@ -266,6 +266,100 @@ func TestRawThoughtWrapsOnlyTheStreamingLine(t *testing.T) {
 	}
 }
 
+// Copy from a raw trace reads the trace: no thinking rail, the blank lines
+// between paragraphs, and the spacing that a long line's wrap paints as one
+// space. This holds for every streamed prefix, kept rows and the tail alike.
+func TestRawThoughtCopyReadsTheTrace(t *testing.T) {
+	trace := "First paragraph holds evidence.\n\n" +
+		"A long line  with  doubled spacing that wraps across the pane width more than once, " +
+		"so its rows map back to the trace.\n   \n\n" +
+		"Last paragraph keeps streaming"
+	for end := 1; end <= len(trace); end += 5 {
+		text := thinkingBody(trace[:min(end, len(trace))])
+		var body thoughtBody
+		ml := body.rawBody("thought", text, 24, true, false)
+		rows := []MessageRow{{ID: "thought", Lines: ml.lines, Native: ml.native}}
+		// Trailing blank lines have no text to select, and a wrapped line
+		// paints no trailing spaces; everything else is the trace byte for
+		// byte.
+		lines := strings.Split(text, "\n")
+		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		if last := len(lines) - 1; last >= 0 && rendering.VisibleWidth(lines[last]) > 24 {
+			lines[last] = strings.TrimRight(lines[last], " ")
+		}
+		want := strings.Join(lines, "\n")
+		if got := CopySelection(rows, 0, 0, len(ml.lines)-1, 1<<30); got != want {
+			t.Fatalf("copy after %d bytes = %q, want %q", end, got, want)
+		}
+	}
+	var body thoughtBody
+	for end := 1; end <= len(trace); end += 7 {
+		body.rawBody("thought", thinkingBody(trace[:min(end, len(trace))]), 24, true, false)
+	}
+	ml := body.rawBody("thought", trace, 24, true, false)
+	rows := []MessageRow{{ID: "thought", Lines: ml.lines, Native: ml.native}}
+	from, to := -1, -1
+	for i, line := range ml.lines {
+		if strings.Contains(line, "evidence.") {
+			from = i
+		}
+		if strings.Contains(line, "Last paragraph") {
+			to = i
+		}
+	}
+	column := func(line, text string) int { return rendering.VisibleWidth(line[:strings.Index(line, text)]) }
+	got := CopySelection(rows, from, column(ml.lines[from], "evidence"), to, column(ml.lines[to], "Last")+len("Last"))
+	want := trace[strings.Index(trace, "evidence") : strings.Index(trace, "Last")+len("Last")]
+	if got != want {
+		t.Fatalf("streamed copy = %q, want %q", got, want)
+	}
+	if strings.Contains(got, "│") {
+		t.Fatal("copy took the thinking rail")
+	}
+}
+
+// Independently rendered blocks must not reuse the identity of an earlier,
+// identical paragraph. Appending to the selected paragraph preserves its
+// endpoints; replacing its text does not.
+func TestThoughtCopyAnchorsKeepTheirFragmentAcrossReflowAndAppend(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := ui.NewTokenSet(th)
+	const paragraph = "Repeated evidence with selectable tokens."
+	source := paragraph + "\n\n" + paragraph
+	var body thoughtBody
+	render := func(text string, width int) []MessageRow {
+		ml := body.markdownBody("thought", text, rendering.MakeMdRenderer(width, th), tokens, width, -1, time.Now, thoughtView{})
+		return []MessageRow{{ID: "thought", Lines: ml.lines, Native: ml.native}}
+	}
+	rows := render(source, 80)
+	line := -1
+	for i, text := range rows[0].Lines {
+		if strings.Contains(text, paragraph) {
+			line = i // select the second occurrence
+		}
+	}
+	anchor, ok := AnchorAt(rows, line, len("Repeated evidence with "))
+	if !ok || anchor.Source.Fragment == 0 {
+		t.Fatal("second paragraph has no distinct copy identity")
+	}
+	for _, width := range []int{40, 100} {
+		next := render(source+" More evidence.", width)
+		y, x, ok := LocateAnchor(next, anchor)
+		if !ok {
+			t.Fatal("append or reflow lost an unchanged selected prefix")
+		}
+		got, ok := AnchorAt(next, y, x)
+		if !ok || got.Source.Fragment != anchor.Source.Fragment || got.Offset != anchor.Offset {
+			t.Fatalf("anchor moved to another paragraph: %+v", got)
+		}
+	}
+	if _, _, ok := LocateAnchor(render(paragraph+"\n\nChanged evidence.", 80), anchor); ok {
+		t.Fatal("changed source retained the old selection")
+	}
+}
+
 // A frame that changes no source renders nothing: the active thought's rows
 // are the same rows, not a copy rendered again.
 func TestActiveThoughtDoesNotRenderAgainOnFrames(t *testing.T) {

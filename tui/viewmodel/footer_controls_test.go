@@ -8,6 +8,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
@@ -158,4 +159,45 @@ func TestBoardMovedFromAgentsSidebarToFooter(t *testing.T) {
 	if command != nil || app.termDock.IsOpen() {
 		t.Fatal("active footer Board control did not hide the panel")
 	}
+}
+
+// Clicking the bottom-row Workspace control opens the Sessions page, even
+// when the retained hub last showed another page. It still toggles closed and
+// reopens on the same default.
+func TestFooterWorkspaceOpensSessionsByDefault(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 160, 36
+	app.AddOrchestrator("root")
+	app.hub.SetActive(workspacehub.TabStorage)
+
+	open := func() {
+		t.Helper()
+		_, cmd := app.Update(shellfooter.ActionMsg{Action: "workspace"})
+		runAppCommand(t, app, cmd)
+		if !app.panelShown(termdock.PanelWorkspace) {
+			t.Fatal("Workspace footer control did not open the panel")
+		}
+		if got := app.hub.Active(); got != workspacehub.TabSessions {
+			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabSessions)
+		}
+	}
+	open()
+	app.paintShellFrame()
+	found := false
+	for y := range app.height {
+		if strings.Contains(rowText(app, y), "No previous sessions yet") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("Workspace did not paint the Sessions page")
+	}
+	app.hub.SetActive(workspacehub.TabStorage)
+	_, cmd := app.Update(shellfooter.ActionMsg{Action: "workspace"})
+	runAppCommand(t, app, cmd)
+	if app.panelShown(termdock.PanelWorkspace) {
+		t.Fatal("a second Workspace click did not close the panel")
+	}
+	open()
 }

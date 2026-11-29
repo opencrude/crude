@@ -13,6 +13,9 @@ import (
 // A paragraph and its inline code share one text; a code block has its own text.
 // It retains source content only, not generated controls, screen cells or padding.
 type CopyText struct {
+	// Fragment is the source byte offset of an independently rendered fragment.
+	// Block is local to that fragment. Whole-document renderings use zero.
+	Fragment  int
 	Block     int
 	Separator string
 	Value     string

@@ -31,6 +31,10 @@ type PaintParams struct {
 	SelEndCol         int
 	OnPaneScroll      func(string)
 	OnPaneScrollChain func([]string)
+	// PaneRows returns every row of a thinking pane shown in this chat. Its
+	// window shows a slice of them; a drag that starts in the pane selects
+	// and copies the pane's rows, also those its window scrolled away.
+	PaneRows func(paneID string) ([]chatprojection.MessageRow, bool)
 }
 
 type messagePaintState struct {
@@ -63,6 +67,7 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	s.rows = rows
 	s.onPaneScroll = paint.OnPaneScroll
 	s.onPaneScrollChain = paint.OnPaneScrollChain
+	s.paneRows = paint.PaneRows
 	s.layout.padLR = paint.Compose.PadLR
 	s.layout.mainSBVisible = paint.Compose.MainSBVisible
 	sourceChanged := s.rowsSourceID != paint.SourceID
@@ -72,28 +77,20 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	}
 	sameRows := !sourceChanged && paint.Generation != 0 && s.rowsGeneration == paint.Generation
 	if !sourceChanged && !sameRows {
-		s.selection.reflow(rows)
+		s.reflowSelection()
 	}
 	starts := s.paintState.globalStart
 	if sameRows {
-		hasSel := paint.HasSelection || s.selection.HasActive()
-		selSL, selSC, selEL, selEC := paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol
-		if hasSel && !paint.HasSelection && s.selection.HasActive() {
-			selSL, selSC, selEL, selEC = s.selection.Range()
-		}
-		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts, hasSel: hasSel, selSL: selSL, selSC: selSC, selEL: selEL, selEC: selEC}
+		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
+		s.paintSelection(paint)
 		return false
 	}
 	// The delta describes changes from exactly BaseGeneration. A screen that
 	// installed another export (it was hidden, or a frame exported twice)
 	// missed height changes and rebuilds below; offsets are integer work.
 	if !sourceChanged && paint.Generation != 0 && s.rowsGeneration != 0 && s.rowsGeneration == paint.BaseGeneration && !paint.StructureChanged && oldLen == len(rows) {
-		hasSel := paint.HasSelection || s.selection.HasActive()
-		selSL, selSC, selEL, selEC := paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol
-		if hasSel && !paint.HasSelection && s.selection.HasActive() {
-			selSL, selSC, selEL, selEC = s.selection.Range()
-		}
-		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts, hasSel: hasSel, selSL: selSL, selSC: selSC, selEL: selEL, selEC: selEC}
+		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
+		s.paintSelection(paint)
 		for _, i := range paint.ChangedIndices {
 			if i < 0 || i >= len(rows) {
 				continue
@@ -136,21 +133,8 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 		}
 		global += h
 	}
-	hasSel := paint.HasSelection || s.selection.HasActive()
-	selSL, selSC, selEL, selEC := paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol
-	if hasSel && !paint.HasSelection && s.selection.HasActive() {
-		selSL, selSC, selEL, selEC = s.selection.Range()
-	}
-	s.paintState = messagePaintState{
-		compose:     paint.Compose,
-		paneLineMap: paint.PaneLineMap,
-		globalStart: starts,
-		hasSel:      hasSel,
-		selSL:       selSL,
-		selSC:       selSC,
-		selEL:       selEL,
-		selEC:       selEC,
-	}
+	s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
+	s.paintSelection(paint)
 	s.list.SetItems(items)
 	s.rowsSourceID = paint.SourceID
 	s.rowsGeneration = paint.Generation

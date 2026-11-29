@@ -859,8 +859,9 @@ workspace database, so its cost grows with the number of saved workspaces.
   promotes the visible surface to an ordinary main tab (split, moved and closed
   like a file; closing returns it to the dock) and **⇱** opens it in a pane
   window; **⌄** hides the dock. The footer pill reveals the surface wherever it
-  is placed instead of opening a second copy. A surface is mounted in exactly
-  one place.
+  is placed instead of opening a second copy. The Workspace pill opens the
+  Sessions page unless an action names another page. A surface is mounted in
+  exactly one place.
 
 ## Navigation history
 

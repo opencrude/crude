@@ -5,6 +5,7 @@ import (
 
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 )
 
 func TestWorkspacePanelRowClickRoutesThroughRootHost(t *testing.T) {
@@ -12,6 +13,7 @@ func TestWorkspacePanelRowClickRoutesThroughRootHost(t *testing.T) {
 	app.width, app.height = 120, 30
 	app.AddOrchestrator("root")
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	app.hub.SetActive(workspacehub.TabTabs)
 	app.paintShellFrame()
 
 	if app.hostOf(statusoverview.ListID) != app.rootHost {
