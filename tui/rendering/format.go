@@ -84,12 +84,8 @@ func FormatDuration(d time.Duration) string {
 	if secs < 1.0 {
 		return fmt.Sprintf("%.1fs", secs)
 	}
-	if secs < 60 {
-		return fmt.Sprintf("%ds", int(secs))
-	}
-	mins := int(secs) / 60
-	remainingSecs := int(secs) % 60
-	return fmt.Sprintf("%dmin %dseconds", mins, remainingSecs)
+	// Longer calls use the same compact units as thinking: "3m 54s".
+	return FormatThinkingDuration(d)
 }
 
 // FormatThinkingDuration renders a compact human duration for thinking

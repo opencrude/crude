@@ -9,6 +9,7 @@ import (
 
 	"crude/internal/providersim"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/types/statuscenter"
 )
 
@@ -84,6 +85,7 @@ func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
 	})
 	assertHeader(viewer.app, "last cache not available", "0.0%")
 	viewer.app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	viewer.app.hub.SetActive(workspacehub.TabTabs)
 	viewer.app.setTermDockHeight(29)
 	viewer.app.paintShellFrame()
 	if !expandHubTabsRow(viewer.app, "agent:"+id) {

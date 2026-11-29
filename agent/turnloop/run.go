@@ -20,6 +20,7 @@ import (
 	"crude/agent/tools"
 	"crude/internal/retry"
 	"crude/types/accounting"
+	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/toolresult"
@@ -1638,6 +1639,7 @@ func toolResultMessage(result execResult, count int) provider.ChatMessage {
 	message := provider.ChatMessage{Role: "tool", ToolCallID: result.id, Content: content,
 		ToolError: result.toolError, ToolOutcome: &result.result.Outcome}
 	message.DisplayContent = result.result.Content
+	message.Attachments = attachment.Locate(result.result.Content, result.result.References)
 	if result.index == count-1 {
 		message.CacheControl = &provider.CacheControl{Type: "ephemeral"}
 	}

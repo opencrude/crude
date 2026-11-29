@@ -564,6 +564,23 @@ attachment identity with a cold reopen. Neither fixture uses an external model.
 
 ### Streaming separator and thinking pane acceptance
 
+`TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,
+`answers`, `thinking`, `thinking-raw`, `tabs` or `sessions` with a compiled
+viewmodel test binary. Run sequential `scripts/tuishot.ps1` captures at 160×40
+and 80×24, with `CRUDE_FOLLOWUP_PROOF` set to a new result path and
+`CRUDE_CAPTURE_EVIDENCE` to `<result>.ready`. F4 observes the last presented
+frame without calling View and writes the exact line `READY phase=N` (the
+`await:` marker) and a `GRID` line with the received grid and the drag cells.
+F2 simulates an outside question-answer update. The answers mode includes a
+long question and answer, shown bounded until opened. In both thinking modes,
+first observe the grid, then capture again with `drag:` from the reported
+`from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
+tokens**): the fixture appends text during the native held motion and checks
+that the copy is the thought text between them, with its blank line and no
+rail. In sessions mode, click the footer Workspace pill. F9 exits; require
+`failures=[]` and clean exit independently of the screenshots. These local
+fixtures use no hosted model and do not open synthetic attachments.
+
 `TestStreamSeparatorVisualAcceptance` (`CRUDE_VISUAL_STREAM=1`) replays the
 event shape of a provider that streams late `\n` deltas between parallel tool
 calls, over a long transcript. Precompile the viewmodel test binary and run it

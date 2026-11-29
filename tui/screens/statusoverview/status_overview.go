@@ -99,19 +99,23 @@ type statusRow struct {
 
 type Surface struct {
 	ui.Base
-	tokens          *ui.TokenSet
-	views           *ui.Tabs
-	search          *searchControl
-	list            *listControl
-	utilityActions  *ui.ActionBar
-	primaryActions  *ui.ActionBar
-	listScroll      *ui.ScrollbarControl
-	focus           func(ui.ComponentID)
-	projection      Projection
-	activeView      ViewID
-	query           string
-	items           map[string]Item
-	expanded        map[string]bool
+	tokens         *ui.TokenSet
+	views          *ui.Tabs
+	search         *searchControl
+	list           *listControl
+	utilityActions *ui.ActionBar
+	primaryActions *ui.ActionBar
+	listScroll     *ui.ScrollbarControl
+	focus          func(ui.ComponentID)
+	projection     Projection
+	activeView     ViewID
+	query          string
+	items          map[string]Item
+	expanded       map[string]bool
+	// revealID is the row whose details were just opened. The next layout,
+	// which knows the list height, scrolls its details into view with the
+	// row itself kept on screen.
+	revealID        string
 	listWidth       int
 	docked          bool
 	stats           bool
@@ -293,11 +297,38 @@ func (s *Surface) Reveal(id string) bool {
 		}
 		if s.items[id].ActivateAction == "" {
 			s.expanded[id] = true
+			s.revealID = id
 		}
 		s.syncItems(true)
 		return true
 	}
 	return false
+}
+
+// revealDetails scrolls the row revealID and its details into view: the
+// last detail row first, then the row itself, so a row near the bottom never
+// opens with its details below the viewport, and the row stays visible when
+// the details are taller than the list.
+func (s *Surface) revealDetails() {
+	scroll := s.list.list.Scroll()
+	if s.revealID == "" || scroll.Viewport() <= 0 {
+		return
+	}
+	first, last := -1, -1
+	for index, row := range s.list.list.Items() {
+		if payload, ok := row.Payload.(statusRow); ok && payload.ItemID == s.revealID {
+			if first < 0 {
+				first = index
+			}
+			last = index
+		}
+	}
+	s.revealID = ""
+	if first < 0 {
+		return
+	}
+	scroll.EnsureVisible(last)
+	scroll.EnsureVisible(first)
 }
 
 func (s *Surface) Selected() (Item, bool) {
@@ -501,6 +532,9 @@ func (s *Surface) toggleSelected(expandOnly, collapseOnly bool) (bool, tea.Cmd) 
 	default:
 		s.expanded[item.ID] = !wasExpanded
 	}
+	if !wasExpanded {
+		s.revealID = item.ID
+	}
 	s.syncItems(true)
 	if !wasExpanded {
 		return true, s.selectedReadCmd()
@@ -567,6 +601,7 @@ func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.syncItems(true)
 	}
 	s.list.Layout(ctx, ui.Rect{X: innerX, Y: topY + listOffset, W: listW, H: listH})
+	s.revealDetails()
 	if showScroll && innerW > 2 {
 		s.listScroll.Layout(ctx, ui.Rect{X: innerX + innerW - 2, Y: topY + listOffset, W: 2, H: listH})
 	} else {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"crude/agent/tools"
+	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/toolresult"
 )
@@ -286,6 +287,9 @@ func (a *AgentState) handleToolResult(evt AgentEvent, target *Conversation, effe
 			message.ToolOutcome = outcome
 		}
 		target.UpdateToolResult(toolID, internalID, name, result, isError, int(estTokens), int(linesAdded), int(linesRemoved))
+		if references, _ := data["references"].([]attachment.Target); len(references) > 0 {
+			target.SetToolReferences(toolID, internalID, references)
+		}
 		if duration, present := data["tool_dur_ms"]; present {
 			if message := target.findTool(internalID, toolID); message != nil {
 				message.ToolDuration = time.Duration(toInt(duration)) * time.Millisecond

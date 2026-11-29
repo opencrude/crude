@@ -84,7 +84,10 @@ type Screen struct {
 	reviewing bool
 	// floating marks the floating request window. Only there does Inspect
 	// agent apply: in a deck the request already sits with its agent.
-	floating      bool
+	floating bool
+	// surface is the fill every part of the request paints on: the shell
+	// background in a session deck, the popup fill in the floating window.
+	surface       ui.SemanticColor
 	reviewVisited bool
 	paneX         int
 	paneW         int
@@ -100,12 +103,12 @@ func New(th *theme.Theme) *Screen {
 		th = theme.DefaultDark()
 	}
 	s := &Screen{
-		Base:   ui.NewBase(ScreenID),
-		tokens: ui.NewTokenSet(th),
+		Base:    ui.NewBase(ScreenID),
+		tokens:  ui.NewTokenSet(th),
+		surface: ui.ColorBg,
 	}
 	s.railRows = ui.NewList(ui.NewID(RailID, "rows"), s.tokens)
 	s.railRows.SetActivateAction("question.rail.select")
-	s.railRows.SetDefaultRowBackground(ui.ColorBg)
 
 	s.options = newAnswerList(ui.NewID(OptionsID, "rows"), s.tokens)
 	s.options.SetActivateAction("question.option.activate")
@@ -126,7 +129,26 @@ func New(th *theme.Theme) *Screen {
 	s.railScroll = ui.NewScrollbarControl(RailScrollID, s.railRows.Scroll(), s.tokens)
 	s.divider = &railDivider{Base: ui.NewBase(RailDividerID), tokens: s.tokens}
 	s.openCurrent()
+	s.SetSurfaceBackground(s.surface)
 	return s
+}
+
+// SetSurfaceBackground places the whole request on one fill: ui.ColorBg in
+// a session deck, ui.ColorPopupBg in the floating window, so the body, rail,
+// choices, write-in and actions match the frame around them. Parts rebuilt
+// later (actions, write-ins) take the same fill.
+func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
+	s.surface = role
+	s.railRows.SetDefaultRowBackground(role)
+	s.railScroll.SetSurfaceBackground(role)
+	s.options.SetSurfaceBackground(role)
+	s.divider.surface = role
+	if s.actions != nil {
+		s.actions.SetSurfaceBackground(role)
+	}
+	for _, composer := range s.composers {
+		composer.SetSurfaceBackground(role)
+	}
 }
 
 // SetComposerFactory binds new write-ins to the shell's composer
@@ -159,6 +181,15 @@ func (s *Screen) ComposerChanged(composer *input.Model) bool {
 		s.index = index
 		s.onInputChanged(owned.Value())
 		s.index = current
+		if index != current || s.reviewing {
+			// The change rebuilt another question's rows; show the current
+			// step again.
+			if s.reviewing {
+				s.openReview()
+			} else {
+				s.syncOptions()
+			}
+		}
 		return true
 	}
 	return false
@@ -193,6 +224,7 @@ func (s *Screen) ResetWithError(questionsJSON string) (int, error) {
 	for index, item := range items {
 		composer := s.newComposer()
 		composer.SetTokens(s.tokens)
+		composer.SetSurfaceBackground(s.surface)
 		composer.SetPlaceholder("Type your answer")
 		if len(item.Options) > 0 {
 			composer.SetPlaceholder("Type your own answer")
@@ -483,7 +515,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	}
 	bg := cell.NoColor
 	if s.tokens != nil {
-		bg = s.tokens.Color(ui.ColorBg)
+		bg = s.tokens.Color(s.surface)
 	}
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 }
@@ -684,7 +716,7 @@ func (s *Screen) openCurrent() {
 		s.syncRail()
 		s.options.SetItems(nil)
 		s.input.bind(nil)
-		s.actions = ui.NewDockedActionBar(ActionsID, s.tokens)
+		s.actions = s.newActions()
 		return
 	}
 	s.input.bind(s.currentComposer())
@@ -698,9 +730,17 @@ func (s *Screen) openCurrent() {
 	s.syncOptions()
 	s.options.ResetViewport()
 
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
-	s.actions.SetWrap(true)
-	s.actions.SetHint(s.actionHint())
+	s.actions = s.newActions(s.actionButtons()...)
+}
+
+// newActions builds the pinned actions row of the current step on the
+// request's surface.
+func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
+	actions := ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
+	actions.SetSurfaceBackground(s.surface)
+	actions.SetWrap(true)
+	actions.SetHint(s.actionHint())
+	return actions
 }
 
 // actionButtons lists the decisions of the current step or the review.
@@ -729,7 +769,8 @@ func (s *Screen) actionButtons() []ui.ActionBarButton {
 
 // SetFloating tells the screen whether it is shown in the floating request
 // window or in a session deck, so it offers Inspect agent only where it
-// applies. The answers, focus and draft are kept.
+// applies and paints on the fill of that place. The answers, focus and draft
+// are kept.
 func (s *Screen) SetFloating(floating bool) {
 	if s.floating == floating {
 		return
@@ -738,6 +779,7 @@ func (s *Screen) SetFloating(floating bool) {
 	if _, ok := s.currentItem(); ok && s.actions != nil {
 		s.actions.SetButtons(s.actionButtons()...)
 	}
+	s.SetSurfaceBackground(ui.PlacementSurface(floating))
 }
 
 // actionHint is the trailing guidance painted at the far end of the pinned
@@ -858,9 +900,7 @@ func (s *Screen) openReview() ui.EventResult {
 	rows = append(rows, ui.ListItem{ID: "review/trailer", Spacer: true})
 	s.options.SetItems(rows)
 	s.options.ResetViewport()
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
-	s.actions.SetWrap(true)
-	s.actions.SetHint(s.actionHint())
+	s.actions = s.newActions(s.actionButtons()...)
 	s.syncRail()
 	result := s.focusResult(OptionsID, true)
 	result.Invalidate |= ui.InvalidateLayout
@@ -1024,7 +1064,8 @@ func withoutCustom(values []string) []string {
 // railDivider paints the vertical rule between the question rail and the reader.
 type railDivider struct {
 	ui.Base
-	tokens *ui.TokenSet
+	tokens  *ui.TokenSet
+	surface ui.SemanticColor
 }
 
 func (d *railDivider) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -1040,7 +1081,7 @@ func (d *railDivider) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 	}
 	fg, bg := cell.NoColor, cell.NoColor
 	if d.tokens != nil {
-		fg, bg = d.tokens.Color(ui.ColorPopupDivider), d.tokens.Color(ui.ColorBg)
+		fg, bg = d.tokens.Color(ui.ColorPopupDivider), d.tokens.Color(d.surface)
 	}
 	x := originX + r.X
 	glyph := ui.FirstRune(ui.DefaultGlyphsFromTokens(d.tokens).BorderV, '│')

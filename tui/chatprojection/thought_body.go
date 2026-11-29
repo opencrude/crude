@@ -3,6 +3,7 @@ package chatprojection
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"crude/tui/rendering"
 	"crude/tui/ui"
@@ -50,9 +51,12 @@ type thoughtBody struct {
 	parsedEnd int
 	waiting   int // final blocks whose rows are not this width's rendering
 
-	// Raw: the wrapped rows of the complete lines before lineEnd.
+	// Raw: the wrapped rows of the complete lines before lineEnd, and the end
+	// of the last complete line with text (textEnd, valid when hasText).
 	lineEnd  int
 	lineRows messageLines
+	textEnd  int
+	hasText  bool
 }
 
 // thoughtBlock is one top-level block at source[start:end].
@@ -233,6 +237,13 @@ func (blk *thoughtBlock) render(source string, md *rendering.MarkdownRenderer, t
 			rows.lines = append(rows.lines, separator.PlainText())
 		}
 		for _, row := range MarkdownBlockRows(md, tokens, doc, "", false) {
+			// Every independently parsed block starts its local copy numbering
+			// at zero. Keep repeated paragraphs distinct through stream/reflow.
+			for _, span := range row.Spans {
+				if span.Copy.Valid() {
+					span.Copy.Text.Fragment = blk.start
+				}
+			}
 			for _, wrapped := range wrapPaintLine(row, width) {
 				rows.native = append(rows.native, wrapped)
 				rows.lines = append(rows.lines, wrapped.PlainText())
@@ -277,10 +288,9 @@ func (b *thoughtBody) assemble(source string, width int) {
 // (rendering.WrapText splits at each line break), so complete lines keep
 // their rows and only the line that is still streaming wraps again.
 func (b *thoughtBody) rawBody(id, body string, width int, active, interrupted bool) messageLines {
-	row := func(line string) PaintLine { return buildThinkingBodyLine(line, false, 0, active, interrupted) }
 	if width <= 0 {
 		// WrapText keeps the whole text as one row at no width.
-		pl := row(body)
+		pl := buildThinkingBodyLine(body, false, 0, active, interrupted)
 		return messageLines{lines: []string{pl.PlainText()}, native: []PaintLine{pl}}
 	}
 	if b.markdown || b.id != id || b.width != width || !strings.HasPrefix(body, b.source[:b.lineEnd]) {
@@ -292,22 +302,121 @@ func (b *thoughtBody) rawBody(id, body string, width int, active, interrupted bo
 	if end := strings.LastIndexByte(body, '\n') + 1; end > b.lineEnd {
 		// Kept rows copy their text: a slice of body would keep this whole
 		// revision of the trace alive for as long as the thought streams.
-		for _, line := range rendering.WrapText(strings.Clone(body[b.lineEnd:end-1]), width) {
-			pl := row(line)
-			b.lineRows.native = append(b.lineRows.native, pl)
-			b.lineRows.lines = append(b.lineRows.lines, pl.PlainText())
-		}
+		b.textEnd, b.hasText = appendRawThoughtRows(&b.lineRows, strings.Clone(body[b.lineEnd:end-1]), b.lineEnd, body, b.textEnd, b.hasText, width)
 		b.lineEnd = end
 	}
-	tail := rendering.WrapText(body[b.lineEnd:], width)
-	out := messageLines{native: make([]PaintLine, 0, len(b.lineRows.native)+len(tail)), lines: make([]string, 0, len(b.lineRows.lines)+len(tail))}
-	out.native = append(out.native, b.lineRows.native...)
-	out.lines = append(out.lines, b.lineRows.lines...)
-	for _, line := range tail {
-		pl := row(line)
-		out.native = append(out.native, pl)
-		out.lines = append(out.lines, pl.PlainText())
-	}
+	var tail messageLines
+	appendRawThoughtRows(&tail, body[b.lineEnd:], b.lineEnd, body, b.textEnd, b.hasText, width)
+	out := messageLines{native: make([]PaintLine, 0, len(b.lineRows.native)+len(tail.native)), lines: make([]string, 0, len(b.lineRows.lines)+len(tail.lines))}
+	out.native = append(append(out.native, b.lineRows.native...), tail.native...)
+	out.lines = append(append(out.lines, b.lineRows.lines...), tail.lines...)
 	b.body, b.source, b.valid = out, body, true
 	return out
+}
+
+// appendRawThoughtRows wraps the lines of text, which starts at byte base of
+// trace, exactly as rendering.WrapText does, and maps every row back to its
+// bytes in the trace. Copy then reads the trace itself, never the rail, and
+// keeps the blank lines between two selected lines. Each line with text is
+// one copy source; its separator is the exact trace text since the previous
+// line with text (textEnd, when hasText). It returns the new textEnd.
+func appendRawThoughtRows(ml *messageLines, text string, base int, trace string, textEnd int, hasText bool, width int) (int, bool) {
+	at := base
+	for line := range strings.SplitSeq(text, "\n") {
+		start := at
+		at += len(line) + 1
+		if strings.TrimSpace(line) == "" {
+			blank := ""
+			if rendering.VisibleWidth(line) <= width {
+				blank = line
+			}
+			ml.appendRawThoughtRow([]RowSpan{{Text: blank}})
+			continue
+		}
+		source := &rendering.CopyText{Value: line, Fragment: start}
+		if hasText {
+			source.Separator = rawSeparator(trace[textEnd:start])
+		}
+		textEnd, hasText = start+len(line), true
+		if rendering.VisibleWidth(line) <= width {
+			ml.appendRawThoughtRow([]RowSpan{{Text: line, Copy: rendering.CopyRange{Text: source, End: len(line)}}})
+			continue
+		}
+		// WrapText joins the words of a long line with single spaces.
+		words := rawWords(line)
+		first, rowWidth := 0, rendering.VisibleWidth(line[words[0][0]:words[0][1]])
+		flush := func(last int) {
+			from, to := words[first][0], words[last][1]
+			single := true
+			for i := first; i < last && single; i++ {
+				single = words[i+1][0] == words[i][1]+1 && line[words[i][1]] == ' '
+			}
+			if single {
+				ml.appendRawThoughtRow([]RowSpan{{Text: line[from:to], Copy: rendering.CopyRange{Text: source, Start: from, End: to}}})
+				return
+			}
+			// Collapsed spacing is painted, not copied: the words keep their
+			// sources and copy restores the spacing between them.
+			spans := make([]RowSpan, 0, 2*(last-first)+1)
+			for i := first; i <= last; i++ {
+				if i > first {
+					spans = append(spans, RowSpan{Text: " "})
+				}
+				spans = append(spans, RowSpan{Text: line[words[i][0]:words[i][1]], Copy: rendering.CopyRange{Text: source, Start: words[i][0], End: words[i][1]}})
+			}
+			ml.appendRawThoughtRow(spans)
+		}
+		for i := 1; i < len(words); i++ {
+			wordWidth := rendering.VisibleWidth(line[words[i][0]:words[i][1]])
+			if rowWidth+1+wordWidth <= width {
+				rowWidth += 1 + wordWidth
+				continue
+			}
+			flush(i - 1)
+			first, rowWidth = i, wordWidth
+		}
+		flush(len(words) - 1)
+	}
+	return textEnd, hasText
+}
+
+// rawWords returns the byte bounds of the words strings.Fields finds in line.
+func rawWords(line string) [][2]int {
+	var words [][2]int
+	start := -1
+	for i, r := range line {
+		if unicode.IsSpace(r) {
+			if start >= 0 {
+				words = append(words, [2]int{start, i})
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		words = append(words, [2]int{start, len(line)})
+	}
+	return words
+}
+
+// rawSeparator returns the trace text between two lines with text without
+// keeping the trace alive; it is nearly always one or two line breaks.
+func rawSeparator(between string) string {
+	switch between {
+	case "\n":
+		return "\n"
+	case "\n\n":
+		return "\n\n"
+	}
+	return strings.Clone(between)
+}
+
+// appendRawThoughtRow adds one row of a raw trace behind the thinking rail.
+// Only the spans with a source are copied.
+func (ml *messageLines) appendRawThoughtRow(text []RowSpan) {
+	row := thinkingBodyRow(text, false, 0, false, false)
+	row.SourceAware = true
+	ml.native = append(ml.native, row)
+	ml.lines = append(ml.lines, row.PlainText())
 }

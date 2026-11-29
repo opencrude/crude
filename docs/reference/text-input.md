@@ -337,7 +337,12 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   text, and the asking model's media policy admits each media part. An
   attachment that cannot be read or sent becomes an `<unavailable_attachment>`
   note in place; it never fails the run. Cancel and options-only answers send
-  no attachments.
+  no attachments. The run also names those references by label
+  (`tools.ToolResult.References`): the live `tool_result` event and the
+  persisted result row carry them as `attachment.Target` spans of the answer
+  text, so the transcript shows each label as a chip that opens the exact
+  reference, live and after reopening, as a prompt chip does. Results stored
+  before this change have no spans; their labels stay plain text.
 - Submitted-input receipts also fence draft/editor state, owner epoch, generation
   and workspace. Cursor, selection, scroll, references and undo/edit ABA changes
   protect a newer draft from consumption. Stop preserves accepted input in chat

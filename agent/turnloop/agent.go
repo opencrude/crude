@@ -12,6 +12,7 @@ import (
 	"crude/agent/safety"
 	"crude/agent/tools"
 	"crude/internal/logger"
+	"crude/types/attachment"
 	"crude/types/command"
 	"crude/types/control"
 	"crude/types/conversation"
@@ -170,7 +171,11 @@ type Agent struct {
 	// AnswerAttachments resolves the attachments a person added to a question
 	// answer into tool-result parts this agent's model can take. Nil leaves
 	// only the answer text and a note.
-	AnswerAttachments  func(ctx context.Context, referenceIDs []string, policy *tools.MediaReadPolicy) []provider.ContentPart
+	AnswerAttachments func(ctx context.Context, referenceIDs []string, policy *tools.MediaReadPolicy) []provider.ContentPart
+	// AnswerReferences names the retained attachments of a question answer
+	// by their labels, so the transcript can open them. Nil keeps the labels
+	// as plain text.
+	AnswerReferences   func(referenceIDs []string) []attachment.Target
 	ToolResultAccepted func(string, string, []provider.ChatMessage)
 	// RankActionMemories prepares optional context after a completed tool round.
 	// The session revalidates the selection only if steering did not supersede it.

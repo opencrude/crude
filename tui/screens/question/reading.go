@@ -17,12 +17,14 @@ import (
 // only when their source or width changes, never during paint.
 type answerList struct {
 	*ui.VirtualList
-	bar    *ui.ScrollbarControl
-	items  []ui.ListItem
-	width  int
-	dirty  bool
-	reset  bool
-	offset int
+	bar *ui.ScrollbarControl
+	// surface is the fill of rows that are not selected or hovered.
+	surface ui.SemanticColor
+	items   []ui.ListItem
+	width   int
+	dirty   bool
+	reset   bool
+	offset  int
 }
 
 type wrappedAnswer struct {
@@ -36,11 +38,17 @@ func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {
 	list := ui.NewVirtualList(id, tokens)
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
-	list.SetRowPainter(paintAnswerRow)
-	a := &answerList{VirtualList: list, width: -1, dirty: true}
+	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, dirty: true}
+	list.SetRowPainter(a.paintRow)
 	a.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens)
 	a.bar.SetPointerTargetSize(1)
 	return a
+}
+
+// SetSurfaceBackground selects the fill of idle rows and the scrollbar gutter.
+func (a *answerList) SetSurfaceBackground(role ui.SemanticColor) {
+	a.surface = role
+	a.bar.SetSurfaceBackground(role)
 }
 
 func (a *answerList) SetTokens(tokens *ui.TokenSet) {
@@ -61,6 +69,13 @@ func (a *answerList) SetItems(items []ui.ListItem) {
 	}
 	a.items = items
 	a.dirty = true
+	if a.width > 0 {
+		// The list has a width: wrap now, so the rows are complete even when
+		// the change arrives between layouts (an attachment that finished
+		// storing). Rows installed without their lines paint blank.
+		a.reflow(a.width)
+		return
+	}
 	// Install the small source collection before geometry exists. Selection
 	// intents must not force a whole long question to wrap at one column.
 	projected := make([]ui.VirtItem, len(items))
@@ -260,12 +275,12 @@ func (a *answerList) revealSelectionStart() {
 	}
 }
 
-func paintAnswerRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
 	row, ok := item.Payload.(wrappedAnswer)
 	if !ok || tokens == nil || width <= 0 {
 		return
 	}
-	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(ui.ColorBg)
+	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(a.surface)
 	if row.source.Selectable() && state != ui.StateDefault && state != ui.StateDisabled && (row.source.Detail == "" || localRow < row.labelRows) {
 		fg, bg = tokens.ListRowColors(state)
 	}

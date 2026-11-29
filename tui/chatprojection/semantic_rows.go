@@ -246,7 +246,14 @@ func referenceRangeContains(ranges []referenceTextRange, offset int) bool {
 }
 
 func buildThinkingBodyLine(line string, firstLine bool, spinFrame int, active, interrupted bool) PaintLine {
-	spans := []RowSpan{{Text: "│ ", Role: ui.ColorBorder}}
+	return thinkingBodyRow([]RowSpan{{Text: line}}, firstLine, spinFrame, active, interrupted)
+}
+
+// thinkingBodyRow paints text spans in thought ink behind the thinking rail.
+// The spans keep their copy sources.
+func thinkingBodyRow(text []RowSpan, firstLine bool, spinFrame int, active, interrupted bool) PaintLine {
+	spans := make([]RowSpan, 1, 2+len(text))
+	spans[0] = RowSpan{Text: "│ ", Role: ui.ColorBorder}
 	if firstLine {
 		dot := "● "
 		dotRole := ui.ColorMuted
@@ -261,7 +268,10 @@ func buildThinkingBodyLine(line string, firstLine bool, spinFrame int, active, i
 	} else {
 		spans = append(spans, RowSpan{Text: "  ", Role: ui.ColorBorder})
 	}
-	spans = append(spans, RowSpan{Text: line, Role: ui.ColorMuted, Attr: cell.AttrItalic})
+	for _, span := range text {
+		span.Role, span.Attr = ui.ColorMuted, cell.AttrItalic
+		spans = append(spans, span)
+	}
 	return PaintLine{Spans: spans}
 }
 

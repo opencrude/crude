@@ -134,8 +134,11 @@ func cmdsToItems(cmds []CmdInfo) []ui.ListItem {
 }
 
 type Model struct {
-	theme                 *theme.Theme
-	tokens                *ui.TokenSet
+	theme  *theme.Theme
+	tokens *ui.TokenSet
+	// surface is the fill role the composer sits on: the shell background
+	// in the chat column and session decks, the popup fill in a dialog.
+	surface               ui.SemanticColor
 	input                 *ui.TextArea
 	history               []prompthistory.Entry
 	histIdx               int
@@ -218,7 +221,6 @@ func NewModel(t *theme.Theme) Model {
 	tokens := ui.NewTokenSet(t)
 	slashList := ui.NewList("input/slash", tokens)
 	slashList.SetActivateAction("slash.select")
-	slashList.SetDefaultRowBackground(ui.ColorBg)
 	slashList.SetItems(cmdsToItems(availableCmds))
 
 	m := Model{
@@ -229,6 +231,7 @@ func NewModel(t *theme.Theme) Model {
 		histIdx:   -1,
 		showHint:  true,
 		clipboard: NewPromptClipboard(),
+		surface:   ui.ColorBg,
 	}
 	m.syncShellChrome()
 	return m
@@ -301,19 +304,28 @@ func (m *Model) SetTokens(ts *ui.TokenSet) {
 	}
 	if m.slashList != nil {
 		m.slashList.SetTokens(ts)
-		m.slashList.SetDefaultRowBackground(ui.ColorBg)
 	}
 	m.syncShellChrome()
 }
 
-// syncShellChrome keeps the docked chat composer on the shell surface color.
-// InputColors defaults to popup fill, which is correct for dialogs but paints
-// a raised box under the agents prompt.
+// SetSurfaceBackground places the composer on a surface: ui.ColorBg in the
+// chat column and session decks, ui.ColorPopupBg inside a dialog window.
+func (m *Model) SetSurfaceBackground(role ui.SemanticColor) {
+	m.surface = role
+	m.syncShellChrome()
+}
+
+// syncShellChrome keeps the editor and slash list on the composer's surface
+// color. InputColors defaults to popup fill, which would paint a raised box
+// under the agents prompt.
 func (m *Model) syncShellChrome() {
+	if m.slashList != nil {
+		m.slashList.SetDefaultRowBackground(m.surface)
+	}
 	if m.input == nil || m.tokens == nil {
 		return
 	}
-	m.input.SetBackgroundColor(m.tokens.Color(ui.ColorBg))
+	m.input.SetBackgroundColor(m.tokens.Color(m.surface))
 }
 
 // SetTheme replaces the theme used for spacing and colors.
@@ -768,7 +780,7 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	if buf == nil || width < 1 || height < 1 {
 		return
 	}
-	bg := m.tokens.Color(ui.ColorBg)
+	bg := m.tokens.Color(m.surface)
 	border := m.tokens.Color(ui.ColorBorder)
 	pad, innerW := m.inputGeometry(width)
 

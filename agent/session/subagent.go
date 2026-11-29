@@ -652,6 +652,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	a.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(spec.ModelModalities)}
 	// Attachments of a child's question answer live in the root session.
 	a.AnswerAttachments = r.session.answerAttachments
+	a.AnswerReferences = r.session.answerReferences
 	a.WorkDir = r.session.WorkDir()
 	a.GuidancePaths = append([]string(nil), spec.FileOwnership...)
 	r.session.bindContinuity(a, subDB, subSessionID)

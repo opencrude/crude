@@ -52,6 +52,7 @@ type Screen struct {
 	rowsGeneration    uint64
 	onPaneScroll      func(string)
 	onPaneScrollChain func([]string)
+	paneRows          func(string) ([]chatprojection.MessageRow, bool)
 	rows              []chatprojection.MessageRow
 	layout            chatLayout
 	paintState        messagePaintState
@@ -231,13 +232,18 @@ func (s *Screen) IsScrollbarDragging() bool {
 	return s.scrollbar != nil && s.scrollbar.IsDragging()
 }
 
-// SelectionRange returns normalized global line/col bounds.
+// SelectionRange returns normalized global line/col bounds of the painted
+// selection. A selection in a pane paints only the rows its window shows.
 func (s *Screen) SelectionRange() (startLine, startCol, endLine, endCol int) {
+	if s.selection.pane != "" {
+		st := s.paintState
+		return st.selSL, st.selSC, st.selEL, st.selEC
+	}
 	return s.selection.Range()
 }
 
 // SelectedText returns text inside the current selection while dragging.
-func (s *Screen) SelectedText() string { return s.selection.SelectedText(s.rows) }
+func (s *Screen) SelectedText() string { return s.selectedText() }
 
 // ViewportPaneLineMap maps viewport row → subpane line for inline-pane wheel routing.
 func (s *Screen) ViewportPaneLineMap() []chatprojection.PaneLineInfo {
@@ -443,7 +449,14 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 
 	if evt.Kind == ui.EventMouseWheel {
-		return s.handleNestedWheel(ctx, evt.MouseWheel)
+		res := s.handleNestedWheel(ctx, evt.MouseWheel)
+		if s.selection.selecting {
+			// The wheel moved other text under the held pointer: the drag
+			// now ends there, as it does after a pointer motion.
+			follow := s.handleSelectionMotion(ctx, tea.MouseMotionMsg{})
+			res.Cmd = tea.Batch(res.Cmd, follow.Cmd)
+		}
+		return res
 	}
 
 	if s.handleScrollInput(evt) {

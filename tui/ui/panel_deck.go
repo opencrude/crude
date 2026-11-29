@@ -457,6 +457,16 @@ func applyRuleBleed(c Component, offsetX, width int) {
 	}
 }
 
+// PlacementSurface is the fill role of content that can sit in a session
+// deck or in a floating dialog: the chat surface when docked, the popup fill
+// of the dialog frame when floating.
+func PlacementSurface(floating bool) SemanticColor {
+	if floating {
+		return ColorPopupBg
+	}
+	return ColorBg
+}
+
 // applyDockedSurface paints session-owned deck content on the chat surface
 // so settings, questions, confirmations, YOLO, and jobs do not sit on a
 // raised popup fill. Screens that hide Form from Children must still use

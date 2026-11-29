@@ -191,6 +191,11 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 		} else if snapshot.ToolOutcome.State == "" {
 			snapshot.Content = message.Content.String()
 		}
+		if len(message.Attachments) > 0 {
+			// Attachments the result names (a question answer's images) are
+			// located in its display text; they open from the transcript.
+			snapshot.Attachments = slices.Clone(message.Attachments)
+		}
 		snapshot.ToolOutcome = toolresult.Outcome{}
 		if message.ToolOutcome != nil {
 			snapshot.ToolOutcome = *message.ToolOutcome

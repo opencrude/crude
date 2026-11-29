@@ -128,6 +128,16 @@ func (reg *subPaneProjectionRegistry) Get(paneID string, paneType workspace.Pane
 	return p
 }
 
+// PaneRows returns every row a thinking pane holds; its window in the chat
+// shows a slice of them. Other panes have no rows of their own to select.
+func (reg *subPaneProjectionRegistry) PaneRows(paneID string) ([]chatprojection.MessageRow, bool) {
+	p, ok := reg.projections[paneID]
+	if !ok || p.paneType != workspace.PaneThinking {
+		return nil, false
+	}
+	return p.renderer.Rows(), true
+}
+
 // Existing returns the projection only if it already exists.
 func (reg *subPaneProjectionRegistry) Existing(paneID string) *subPaneProjection {
 	return reg.projections[paneID]

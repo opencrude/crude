@@ -1,0 +1,81 @@
+package viewmodel
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/ui"
+)
+
+// The floating request names its agent without the internal agent ID, and
+// an attachment that finishes storing after the window was painted reaches
+// the screen at once: the window is marked for a new render and laid out
+// again, instead of waiting for the pointer to move.
+func TestFloatingQuestionTitleAndOutsideChangesRepaint(t *testing.T) {
+	app := newPromptFamilyApp(t)
+	wsOf(app).Logger = stubLogger{}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 40})
+	app.switchToAgentView("beta")
+	app.enqueueAgentQuestions(agentPromptRequest{agentID: "child-a", blockID: "q", kind: agentPromptQuestions,
+		questionsJSON: `[{"header":"Features","question":"Which features would you like to see?","options":["Agents","Editor"],"multiple":true}]`})
+	state := app.agentPrompt
+	if state == nil || state.question == nil || state.inline {
+		t.Fatal("setup: the request did not open in the floating window")
+	}
+	fw := app.overlayHost.Window(ui.OverlayAgentPrompt)
+	frame, ok := fw.Content.(*ui.WindowFrameWidget)
+	if !ok {
+		t.Fatal("setup: the request window has no frame")
+	}
+	if title := frame.Frame().Title(); title != "Questions: child-a" {
+		t.Fatalf("window title = %q, want the agent name without its ID", title)
+	}
+	questionDockPaint(app)
+	if fw.IsContentDirty() {
+		t.Fatal("setup: the painted window is still waiting for a render")
+	}
+
+	composer := state.question.CurrentComposer()
+	composer.InsertText("[Pasted IMG2]")
+	app.composerChanged(app.answerComposer(state, composer))
+	if !fw.IsContentDirty() {
+		t.Fatal("an outside change to the request left the window's last render on screen")
+	}
+	for _, want := range []string{"Which features would you like to see?", "Agents", "Editor", "[Pasted IMG2]"} {
+		if _, _, ok := presentedTextAt(app, want); !ok {
+			t.Fatalf("%q is not on screen after the change", want)
+		}
+	}
+	if _, _, ok := presentedTextAt(app, "(child-a)"); ok {
+		t.Fatal("the window still shows the agent ID")
+	}
+	if !strings.Contains(state.question.Result().Answers["1"], "[Pasted IMG2]") {
+		t.Fatalf("the answer did not take the change: %+v", state.question.Result().Answers)
+	}
+}
+
+// The header's tab count opens the Workspace Tabs page in a new window on an
+// agent at the bottom of a long list. The agent and its details are on
+// screen; the reveal does not leave them below the list.
+func TestHeaderTabCountShowsTheRevealedAgentDetails(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).Logger = stubLogger{}
+	app.width, app.height = 140, 30
+	for index := range 30 {
+		app.AddOrchestrator(fmt.Sprintf("agent-%02d", index))
+	}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 140, Height: 30})
+	runAppCommand(t, app, app.openWorkspaceTabs("agent:agent-29"))
+	if !app.hubTabs.IsExpanded("agent:agent-29") {
+		t.Fatal("setup: the header did not open the agent's details")
+	}
+	label := app.agentLabel(app.ws.AgentMgr().Get("agent-29"))
+	for _, want := range []string{label, "Activity"} {
+		if _, _, ok := presentedTextAt(app, want); !ok {
+			t.Fatalf("%q is not on screen after the header opened agent-29", want)
+		}
+	}
+}
