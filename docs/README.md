@@ -3,9 +3,8 @@
 > Status: Current — this index describes the documentation set as it exists
 > today; the acceptance gate enforces it.
 
-This directory is the complete documentation set for Crude — a three-layer IDE
-(`app/` → `workspace/` → `tui/`) with a native TUI component system, embedded
-terminals, and a provider/agent layer.
+This directory documents Crude's application, retained core, workspace services
+and TUI, including its agent runtime, editor and embedded terminals.
 
 Canonical startup instructions live in the root [`AGENTS.md`](../AGENTS.md).
 It holds only cross-cutting rules and a topic map; detailed contracts live here.
@@ -177,6 +176,9 @@ documents to read before changing each area.
 - [Agent experience roadmap](plans/agent-experience-roadmap.md) — vision and
   ordered roadmap for survivable, economical, frictionless agent work: working-set
   budgets, background compaction, lazy tool families, search providers, fast mode.
+- [Compaction and model handoffs](plans/compaction-and-model-handoffs.md) — proposed
+  one-pass closure of native/manual compaction, safe model changes, cache economics,
+  immutable request accounting, continuation and cross-layer acceptance.
 - [Agentic control, MCP capabilities, and worktree execution](plans/agentic-control-and-capabilities.md)
   — remaining integrated and native-platform acceptance.
 - [Core protocol v2](plans/core-protocol-v2.md) — implemented refactor with measured
@@ -198,10 +200,9 @@ documents to read before changing each area.
   Save File, IDE-wide encoding, meaningful preferences and semantic controls,
   with terminal-sized interaction and recovery acceptance.
 - [Code-intelligence setup](plans/code-intelligence-setup.md): how Crude
-  finds, asks for, installs and accounts for code-intelligence tools,
-  separate from workspace trust. Blocked by the rejected setup-page design,
-  unusable controls/dismissal and missing package-manager installation paths;
-  earlier setup-page acceptance is withdrawn.
+  tasks Errand and accounts for code-intelligence tools, separate from workspace
+  trust. Remaining work covers installation/platform acceptance and managed-store
+  package methods, not replacement of the working setup screen.
 - [Human-workflow IDE acceptance](plans/ide-workflow-acceptance.md):
   proposed: actual TUI developer tasks, auditable feature checkpoints,
   independent VM devices, same-core pair/trio editing and local-first promotion
@@ -280,7 +281,10 @@ docs-check`). A docs change that breaks them fails the build.
    a sub-index) in the same change.
 6. **Keep only actionable plans.** Once implementation lands and current
    architecture/reference documents describe the result, delete the obsolete
-   execution plan instead of retaining duplicate archaeological truth.
+   execution plan instead of retaining duplicate archaeological truth. Plans
+   contain current decisions, remaining work and exit checks, not completed
+   checkpoint diaries. Remove superseded acknowledgements and stale blockers;
+   Git retains the history. Do not move that material into an archive section.
 7. **JSON manifests belong in `reference/`.** Enforcement artifacts consumed
    by scripts (e.g. `bypass-manifest.json`) are reference material, not
    narrative docs.

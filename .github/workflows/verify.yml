@@ -26,12 +26,13 @@ jobs:
       - name: Workflow and installer checks
         run: |
           actionlint
-          bash -n install.sh
+          bash -n install.sh scripts/docs_check.sh scripts/tuishot.sh
           sh -n site/linux.sh
-          shellcheck -x install.sh site/linux.sh scripts/bootstrap_libghostty.sh
+          shellcheck -x install.sh site/linux.sh scripts/bootstrap_libghostty.sh scripts/docs_check.sh scripts/tuishot.sh
           python scripts/test_install.py -v
           python -m unittest discover -s scripts -p test_release.py -v
           python -m unittest discover -s scripts -p test_go_test.py -v
+          python -m unittest discover -s scripts -p test_tuishot.py -v
           python -m unittest discover -s scripts -p protocol_fuzz_test.py -v
       - name: Lint (full repo)
         run: . scripts/libghostty_env.sh && golangci-lint run ./...

@@ -27,9 +27,7 @@
   <a href="https://opencrude.github.io/">Website</a>
 </p>
 
-<p align="center">
-  <a href="assets/crude-demo.mp4"><img src="assets/crude-demo.png" width="860" alt="Watch the Crude demo (2:17). Install Crude from a Linux terminal, pick an account and model, let two agents build a rate limiter, edit by hand, let Errand set up a language server, check cost per model and read Arabic, Persian and Hebrew."></a>
-</p>
+https://github.com/user-attachments/assets/2580511a-15e8-4625-96df-bd6d5df7a7e7
 
 > [!WARNING]
 > **Crude is beta software.** Crude and its agents change files and run commands with your user permissions. Crude is not a security sandbox. Commit your work, keep backups and review what agents do.
