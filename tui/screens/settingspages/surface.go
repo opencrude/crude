@@ -137,7 +137,7 @@ func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
 	s.categories.list.SetActivateAction("settings.category.open")
 	s.categories.list.SetSelectionMarker(false)
 	s.categories.list.SetRowPainter(s.paintRailRow)
-	s.accounts = &settingsAccountTable{Base: ui.NewBase(WorkspaceSettingsAccountsID), table: ui.NewTable(WorkspaceSettingsAccountsID, tokens), owner: s}
+	s.accounts = &settingsAccountTable{Base: ui.NewBase(WorkspaceSettingsAccountsID), table: ui.NewTable(WorkspaceSettingsAccountsID, tokens), owner: s, tokens: tokens}
 	s.accounts.table.SetActivateAction("settings.account.edit")
 	s.accounts.table.SetShowHeader(true)
 	s.accounts.table.SetColumnGap(2)
@@ -2247,6 +2247,8 @@ type settingsAccountTable struct {
 	table   *ui.Table
 	owner   *WorkspaceSettingsSurface
 	columns int
+	tokens  *ui.TokenSet
+	hover   *accountAgentHover
 }
 
 func (s *settingsAccountTable) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -2254,6 +2256,9 @@ func (s *settingsAccountTable) Measure(ctx ui.LayoutContext, cs ui.Constraints) 
 }
 func (s *settingsAccountTable) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	// A resize reflows the rows, so an anchored list would point at the old
+	// geometry. The pointer opens it again on the next move.
+	s.hover = nil
 	columns := 2
 	switch {
 	case r.W >= 80:
@@ -2269,13 +2274,33 @@ func (s *settingsAccountTable) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 func (s *settingsAccountTable) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	s.table.Paint(buf, ox+s.Bounds().X, oy+s.Bounds().Y, ctx)
+	// The host hovers one component at a time. When the pointer leaves the
+	// table, no other event reaches it, so retire the list here.
+	if s.hover != nil && !ctx.Hovered {
+		s.hover = nil
+	}
+	s.paintAgentHover(buf, ox+s.Bounds().X, oy+s.Bounds().Y)
 }
 func (s *settingsAccountTable) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if s.owner != nil && s.owner.model != nil && (s.owner.model.accountBusy || s.owner.model.Saving()) {
 		return ui.EventResult{Handled: true}
 	}
+	// A wheel over the open list scrolls its names, not the accounts.
+	if evt.Kind == ui.EventMouseWheel && s.hover != nil && s.agentHoverRect().Contains(ctx.LocalX, ctx.LocalY) {
+		switch evt.MouseWheel.Button {
+		case tea.MouseWheelUp:
+			s.hover.scroll.ScrollBy(-1)
+		case tea.MouseWheelDown:
+			s.hover.scroll.ScrollBy(1)
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
+	hoverChanged := s.syncAgentHover(ctx, evt)
 	previous := s.owner.model.accountID
 	result := s.table.Handle(ctx, evt)
+	if hoverChanged {
+		result.Invalidate |= ui.InvalidatePaint
+	}
 	if s.owner == nil || s.owner.model == nil {
 		return result
 	}
@@ -2301,7 +2326,13 @@ func (s *settingsAccountTable) Handle(ctx ui.EventContext, evt ui.Event) ui.Even
 	return result
 }
 func (s *settingsAccountTable) Semantics() ui.Semantics       { return s.table.Semantics() }
-func (s *settingsAccountTable) SetTokens(tokens *ui.TokenSet) { s.table.SetTokens(tokens) }
+func (s *settingsAccountTable) SetTokens(tokens *ui.TokenSet) {
+	s.table.SetTokens(tokens)
+	s.tokens = tokens
+	if s.hover != nil {
+		s.hover.bar.SetTokens(tokens)
+	}
+}
 func (s *settingsAccountTable) syncRows() {
 	if s.owner == nil || s.owner.model == nil {
 		return
@@ -2322,7 +2353,7 @@ func (s *settingsAccountTable) syncRows() {
 			cells = []ui.TableCell{{Text: "Account row unavailable"}, {Text: "Reopen settings"}, {}, {}}
 		}
 		cells = cells[:s.columns]
-		rows = append(rows, ui.TableRow{ID: row.ID, Cells: cells})
+		rows = append(rows, ui.TableRow{ID: row.ID, Cells: cells, Payload: row.Payload})
 	}
 	old := s.table.Rows()
 	changed := len(old) != len(rows)
@@ -2338,10 +2369,17 @@ func (s *settingsAccountTable) syncRows() {
 					break
 				}
 			}
+			// The Used by cell states a count, so the names behind it change
+			// only in the row's payload.
+			if names, ok := old[i].Payload.([]string); ok && !changed {
+				current, _ := rows[i].Payload.([]string)
+				changed = !slices.Equal(names, current)
+			}
 		}
 	}
 	if changed {
 		s.table.SetRows(rows)
+		s.hover = nil
 	}
 	for index, row := range rows {
 		if row.ID == s.owner.model.accountID {
@@ -2350,6 +2388,125 @@ func (s *settingsAccountTable) syncRows() {
 			}
 			break
 		}
+	}
+}
+
+// accountAgentHover is the open agent list behind one Used by cell. It holds
+// reading state only: the names, the cell it hangs from and the scroll.
+type accountAgentHover struct {
+	row    string
+	names  []string
+	cell   ui.Rect
+	scroll *ui.ScrollModel
+	bar    *ui.ScrollbarControl
+}
+
+// syncAgentHover opens the list for the Used by cell under the pointer and
+// closes it when the pointer leaves both the cell and the open list.
+func (s *settingsAccountTable) syncAgentHover(ctx ui.EventContext, evt ui.Event) bool {
+	switch evt.Kind {
+	case ui.EventMouseMotion:
+		row, col, ok := s.table.CellAt(ctx.LocalX, ctx.LocalY)
+		if ok && s.table.Columns()[col].ID == "used" {
+			r := s.table.Rows()[row]
+			if names, _ := r.Payload.([]string); len(names) > 0 {
+				if s.hover != nil && s.hover.row == r.ID {
+					return false
+				}
+				if cellRect, visible := s.table.CellBounds(row, col); visible {
+					s.openAgentHover(r.ID, names, cellRect)
+					return true
+				}
+			}
+		}
+		if s.hover != nil {
+			if s.agentHoverRect().Contains(ctx.LocalX, ctx.LocalY) {
+				return false
+			}
+			s.hover = nil
+			return true
+		}
+	case ui.EventMouseClick, ui.EventKey:
+		if s.hover != nil {
+			s.hover = nil
+			return true
+		}
+	}
+	return false
+}
+
+func (s *settingsAccountTable) openAgentHover(row string, names []string, cellRect ui.Rect) {
+	scroll := ui.NewScrollModel()
+	scroll.SetContent(len(names))
+	bar := ui.NewScrollbarControl(ui.NewID(s.ID(), "agents/scroll"), scroll, s.tokens)
+	bar.SetSurfaceBackground(ui.ColorPopupBg)
+	s.hover = &accountAgentHover{row: row, names: append([]string(nil), names...), cell: cellRect, scroll: scroll, bar: bar}
+}
+
+// agentHoverRect places the list beside its cell and keeps part of the table
+// visible. It stays inside the table so the pointer keeps reaching the table
+// while the list is open.
+func (s *settingsAccountTable) agentHoverRect() ui.Rect {
+	h := s.hover
+	b := s.Bounds()
+	if h == nil || b.W < 12 || b.H < 6 {
+		return ui.Rect{}
+	}
+	inner := 0
+	for _, name := range h.names {
+		inner = max(inner, rendering.VisibleWidth(name))
+	}
+	w := min(max(12, inner+ui.TooltipChrome+ui.ScrollbarWidth), b.W)
+	visible := min(len(h.names), max(3, b.H-4))
+	hgt := visible + 2
+	y := h.cell.Y + 1
+	if y+hgt > b.H {
+		y = h.cell.Y - hgt
+	}
+	y = min(max(0, y), max(0, b.H-hgt))
+	x := min(max(0, h.cell.X), max(0, b.W-w))
+	h.scroll.SetViewport(visible)
+	return ui.Rect{X: x, Y: y, W: w, H: hgt}
+}
+
+// paintAgentHover draws the open list over the rows: the shared popover frame,
+// one agent name per row, and a scrollbar when the names do not fit.
+func (s *settingsAccountTable) paintAgentHover(buf *surface.CellBuffer, ox, oy int) {
+	h, r := s.hover, s.agentHoverRect()
+	if h == nil || s.tokens == nil || r.W < 8 || r.H < 3 {
+		return
+	}
+	frame := ui.NewWindowFrame(ui.NewID(s.ID(), "agents"), ui.FramePopover, s.tokens)
+	frame.SetTitle("Agents")
+	// The list is a reading surface: it closes by leaving it, not with a
+	// close control.
+	frame.SetClosable(false)
+	frame.Layout(ui.LayoutContext{}, r)
+	frame.Paint(buf, ox, oy, ui.PaintContext{})
+	inner := frame.ContentBounds()
+	// ContentBounds is frame-local; the frame itself sits at the popover's
+	// rectangle inside this table.
+	inner.X += r.X
+	inner.Y += r.Y
+	if inner.W < 2 || inner.H < 1 {
+		return
+	}
+	barW := 0
+	if h.scroll.Content() > inner.H {
+		barW = min(ui.ScrollbarWidth, inner.W-1)
+	}
+	textW := max(1, inner.W-barW)
+	fg, bg := s.tokens.Color(ui.ColorFg), s.tokens.Color(ui.ColorPopupBg)
+	for i := 0; i < inner.H; i++ {
+		idx := h.scroll.Offset() + i
+		if idx >= len(h.names) {
+			break
+		}
+		buf.WriteString(ox+inner.X, oy+inner.Y+i, rendering.TruncateVisual(h.names[idx], textW, "…"), fg, bg, 0)
+	}
+	if barW > 0 {
+		h.bar.Layout(ui.LayoutContext{}, ui.Rect{X: inner.X + inner.W - barW, Y: inner.Y, W: barW, H: inner.H})
+		h.bar.Paint(buf, ox, oy, ui.PaintContext{})
 	}
 }
 

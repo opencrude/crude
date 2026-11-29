@@ -1,11 +1,16 @@
 package settingspages
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/provider"
+	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/setting"
 )
 
@@ -85,9 +90,9 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 	}
 	got := tableText(t, rows)
 	for _, want := range []string{
-		"Example account | custom | Main Agent, Researcher, Errand, Memory Agent, reviewer | API key configured",
+		"Example account | custom | 5 Agents | API key configured",
 		"Idle account | Spare | No agent | No credentials",
-		"Other account | ollama-cloud | Crafter | API key configured",
+		"Other account | ollama-cloud | 1 Agent | API key configured",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing row %q:\n%s", want, got)
@@ -110,5 +115,71 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 	}
 	if painted := bufferPlain(paintAccountSurface(t, s, 140, 24)); !strings.Contains(painted, "Used by") {
 		t.Fatalf("the wide list has no Used by column:\n%s", painted)
+	}
+}
+
+// The Used by column states the agent count as a link and opens the names in
+// a vertical list on hover, with a scrollbar when the list is long.
+func TestAccountsUsedByCountOpensTheAgentNamesOnHover(t *testing.T) {
+	app := agentBindingFixture()
+	for i := 0; i < 20; i++ {
+		app.Agents.AgentProfiles[fmt.Sprintf("agent-%02d", i)] = setting.AgentProfile{Category: "researcher"}
+	}
+	th := theme.DefaultDark()
+	m := New(th, app, nil)
+	s := NewSurface(th, m)
+	s.ShowAccounts()
+	host := ui.NewHost(th, s)
+	host.Resize(130, 30)
+	host.Layout()
+
+	used, row := -1, -1
+	for i, col := range s.accounts.table.Columns() {
+		if col.ID == "used" {
+			used = i
+		}
+	}
+	for i, r := range s.accounts.table.Rows() {
+		if r.ID == "example-account" {
+			row = i
+			want := fmt.Sprintf("%d Agents", len(m.accountUsers()["example-account"]))
+			if got := r.Cells[used].Text; got != want {
+				t.Fatalf("Used by cell=%q want %q", got, want)
+			}
+			if len(r.Cells[used].Text) > 12 || strings.Contains(r.Cells[used].Text, ",") {
+				t.Fatalf("the cell still lists the agent names: %q", r.Cells[used].Text)
+			}
+		}
+	}
+	if used < 0 || row < 0 {
+		t.Fatalf("used column=%d account row=%d", used, row)
+	}
+	cell, ok := s.accounts.table.CellBounds(row, used)
+	if !ok {
+		t.Fatal("the account's Used by cell is not visible")
+	}
+	bounds := s.accounts.Bounds()
+	x, y := bounds.X+cell.X+1, bounds.Y+cell.Y
+	host.Handle(tea.MouseMotionMsg{X: x, Y: y})
+	buf := surface.NewCellBuffer(130, 30)
+	host.Paint(buf)
+	plain := bufferPlain(buf)
+	for _, name := range []string{"Main Agent", "Researcher", "agent-00"} {
+		if !strings.Contains(plain, name) {
+			t.Fatalf("the hover list does not show %q:\n%s", name, plain)
+		}
+	}
+	if strings.Contains(plain, "agent-19") {
+		t.Fatalf("a long list shows every name without scrolling:\n%s", plain)
+	}
+	// The wheel over the open list scrolls its names, not the accounts.
+	for i := 0; i < 12; i++ {
+		host.Handle(tea.MouseWheelMsg{X: x, Y: y + 2, Button: tea.MouseWheelDown})
+	}
+	buf = surface.NewCellBuffer(130, 30)
+	host.Paint(buf)
+	plain = bufferPlain(buf)
+	if strings.Contains(plain, "Main Agent") || !strings.Contains(plain, "reviewer") {
+		t.Fatalf("the hover list did not scroll to its last names:\n%s", plain)
 	}
 }
