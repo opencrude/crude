@@ -2325,7 +2325,7 @@ func (s *settingsAccountTable) Handle(ctx ui.EventContext, evt ui.Event) ui.Even
 	}
 	return result
 }
-func (s *settingsAccountTable) Semantics() ui.Semantics       { return s.table.Semantics() }
+func (s *settingsAccountTable) Semantics() ui.Semantics { return s.table.Semantics() }
 func (s *settingsAccountTable) SetTokens(tokens *ui.TokenSet) {
 	s.table.SetTokens(tokens)
 	s.tokens = tokens
