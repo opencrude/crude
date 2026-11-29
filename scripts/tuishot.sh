@@ -115,7 +115,10 @@ mkdir -p "$WORK" "$OUTDIR"
 : > "$LOG"
 
 IMPORT="${IMPORT_BIN:-$(command -v import || true)}"
-[ -n "$IMPORT" ] && [ -x "$IMPORT" ] || { echo 'ERROR: ImageMagick import not found; set IMPORT_BIN' >&2; exit 1; }
+if [[ -z "$IMPORT" || ! -x "$IMPORT" ]]; then
+  echo 'ERROR: ImageMagick import not found; set IMPORT_BIN' >&2
+  exit 1
+fi
 export DISPLAY="${DISPLAY:-:0}"
 
 if [ -n "${CRUDE_BIN:-}" ]; then
@@ -287,7 +290,9 @@ eval "$GEOMETRY"
 : > "$GO"
 for _ in $(seq 1 200); do [ -s "$GRID" ] && break; sleep 0.05; done
 if read -r GRID_ROWS GRID_COLS < "$GRID" 2>/dev/null && [ "${GRID_COLS:-0}" -gt 0 ] && [ "${GRID_ROWS:-0}" -gt 0 ]; then
-  [ "$GRID_COLS" = "$COLS" ] && [ "$GRID_ROWS" = "$ROWS" ] || echo "note: terminal grid is ${GRID_COLS}x${GRID_ROWS}, requested ${COLS}x${ROWS}"
+  if [[ "$GRID_COLS" != "$COLS" || "$GRID_ROWS" != "$ROWS" ]]; then
+    echo "note: terminal grid is ${GRID_COLS}x${GRID_ROWS}, requested ${COLS}x${ROWS}"
+  fi
   COLS=$GRID_COLS
   ROWS=$GRID_ROWS
 else
@@ -297,7 +302,10 @@ fi
 CW=$((WIDTH / COLS))
 CH=$((HEIGHT / ROWS))
 echo "win=$WIN_ID geom=${WIDTH}x${HEIGHT}+${X}+${Y} cell=${CW}x${CH} grid=${COLS}x${ROWS}"
-[ "$CW" -gt 0 ] && [ "$CH" -gt 0 ] || { echo "ERROR: bad cell size"; exit 1; }
+if [[ "$CW" -le 0 || "$CH" -le 0 ]]; then
+  echo "ERROR: bad cell size"
+  exit 1
+fi
 
 # Use client-relative pixels for pointer input, exactly like the screenshot.
 # Reparenting window managers can include the decoration offset twice in
@@ -326,7 +334,7 @@ shot() {
   xdotool windowraise "$WIN_ID" 2>/dev/null
   local p
   p="$(printf '%s/%02d-%s.png' "$OUTDIR" "$N" "${1:-shot}")"
-  if $IMPORT -window "$WIN_ID" "$p" 2>/dev/null; then echo "saved $p"; else echo "SHOT FAILED $p" >&2; exit 1; fi
+  if "$IMPORT" -window "$WIN_ID" "$p" 2>/dev/null; then echo "saved $p"; else echo "SHOT FAILED $p" >&2; exit 1; fi
 }
 slug() { printf '%s' "$1" | tr -c 'a-zA-Z0-9' '_' | cut -c1-22; }
 # GTK/VTE intentionally ignores XSendEvent key injection. Activate and fence the
@@ -355,7 +363,10 @@ await_exit() {
 # Wait for its explicit ready marker instead of guessing at async receipt timing.
 await_evidence() {
   local marker="$1" evidence="${CRUDE_CAPTURE_EVIDENCE:-}"
-  [ -n "$evidence" ] && [ -n "$marker" ] || { echo 'ERROR: await requires CRUDE_CAPTURE_EVIDENCE and a marker' >&2; exit 1; }
+  if [[ -z "$evidence" || -z "$marker" ]]; then
+    echo 'ERROR: await requires CRUDE_CAPTURE_EVIDENCE and a marker' >&2
+    exit 1
+  fi
   for _ in $(seq 1 600); do
     assert_running
     if [ -f "$evidence" ] && grep -Fqx -- "$marker" "$evidence"; then
@@ -390,7 +401,10 @@ for step in "$@"; do
       ;;
     record:*)
       duration="${step#record:}"
-      [[ "$duration" =~ ^[0-9]+$ ]] && [ "$duration" -ge 1 ] && [ "$duration" -le 30 ] || { echo 'ERROR: record duration must be 1–30 seconds' >&2; exit 1; }
+      if [[ ! "$duration" =~ ^[0-9]+$ ]] || [ "$duration" -lt 1 ] || [ "$duration" -gt 30 ]; then
+        echo 'ERROR: record duration must be 1–30 seconds' >&2
+        exit 1
+      fi
       ffmpeg="${FFMPEG_BIN:-ffmpeg}"
       command -v "$ffmpeg" >/dev/null || { echo 'ERROR: ffmpeg is required for exact-window video' >&2; exit 1; }
       video="$OUTDIR/native-window.mkv"

@@ -658,11 +658,13 @@ particular request paths; they are not a total billing guarantee.
 
 - For portable compaction, the selected writer extracts four sections (intent,
   work, state, continuation) from one immutable source without tool calls.
-  Start with one request. Use one per section if needed. Fitting sources preserve message order but are not guaranteed cache hits; oversized
-  histories or individual tool inputs/results use complete chronological,
-  origin-attributed text fragments read in chained parts within the writer's
-  [limits](#layered-policy), never oldest-history deletion. Each fragment repeats its source role/origin
-  and tool-result identity instead of sending orphan protocol calls.
+  Start with one request. Use one per section if needed. Fitting sources preserve
+  message order but are not guaranteed cache hits. Oversized histories or tool
+  inputs/results are read as complete, origin-attributed parts within the writer's
+  [limits](#layered-policy). Their shared notes merge in source order; missing
+  sections reuse those notes rather than rereading completed parts. Each fragment
+  retains source offsets, role/origin and tool identity, never orphan protocol calls
+  or oldest-history deletion.
   The retained boundary records the actual model and real chunk progress.
   Context windows are connection-scoped when explicitly configured; ordinary
   pressure reserves normal output and includes runtime notices before admission.

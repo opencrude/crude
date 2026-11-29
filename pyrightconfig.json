@@ -1,5 +1,6 @@
 {
   "include": ["scripts"],
+  "exclude": ["scripts/demo-video/testdata"],
   "pythonVersion": "3.11",
   "pythonPlatform": "Linux"
 }

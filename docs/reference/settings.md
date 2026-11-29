@@ -1436,57 +1436,36 @@ Agents can read the same inventory through the semantic read-only
 
 ### Project tool setup
 
-> Setup remains blocked ([setup blockers](../plans/code-intelligence-setup.md#blocking-failures-and-rejected-design)).
-> Only GitHub release files can be installed today. The replacement review has
-> focused Linux evidence; native Windows and the complete journey remain open.
+Setup is separate from analysis Trust and the Language Tools inventory. Trust
+permits project execution, not downloads. After trusted discovery, the native
+**Set up code intelligence** review shows the project's tool candidates and their
+source, version, program and available metadata. Every uniquely identified tool
+is selectable, including tools without a direct catalog download. The details
+explain when Errand must use a package manager or research another source.
 
-Setup is separate from both analysis Trust and the inventory page. Trust permits
-project execution, not downloads; approval to download never trusts a folder.
-After trusted, complete discovery, the first native **Set up code intelligence**
-review groups the current known-source candidates. It shows exact versions,
-sources, programs, licenses and whether size/checksum information is
-known. Installable candidates have check rows. Unavailable candidates show their
-reason in a complete reader, not an inert switch. An unavailable-only result
-does not open an automatic review. The user can deselect tools. **Not now** records the refusal; closing
-without submitting does not manufacture a decision. Later needs give a quiet
-notice instead of interrupting editing: one lasting entry in **Notices**, with a
-**Set up tools** action, for each set of missing tools. The footer's Notices
-count shows it until the user reads it. The entry is keyed by the tools, not by
-the review token, which changes with every project change such as each file
-edit; a read or dismissed entry does not come back for the same tools.
-**Project Languages → Set up tools**
-opens a fresh explicit review, including still-missing tools refused or failed
-earlier. This is a new human decision, not replay of the old approval.
+**Set up with Errand** sends the selected tools as a task to the retained workspace
+Errand. The screen does not install them. Errand uses its normal tools and the
+session's permission mode; questions and confirmations use the existing modal
+prompt. A task acknowledgement is not a claim that installation succeeded.
+Its installation and LSP configuration are checked through the same workspace
+language-server path as other changes. Tools installed outside the managed store
+remain external inventory.
 
-`ProjectToolSetupOwner` retains at most 16 five-minute previews, bound to the exact
-native shell owner, workspace database, root identity, assembly, settings and
-catalog and exact saved decision history. The history preimage is rechecked
-inside the settings transaction as well as before it, so another shell's newer
-choice invalidates an old preview. Decision consumes a preview once before
-effects and records selected and rejected candidates as audit evidence.
-Saved decisions suppress repeated automatic offers;
-an installed matching tool is not offered again. Neither a saved approval nor a
-review hash recreates live install authority after cancellation or restart.
-Native decision routes reject generic JSON/control callers. Generic settings,
-agents and permission reviewers cannot mint this consent.
+**Not now** records a refusal. X and Escape close without making a decision and
+preserve editing and drafts. The native owner records the answered review so it
+is not repeatedly offered. Later missing-tool sets produce one lasting Notices
+entry with **Set up tools**, keyed by the tool identities rather than a changing
+review token. Reading or dismissing it does not cause another offer after each
+edit. Explicit setup from Language Tools requests a fresh review for the exact
+project or selected tool; stale owners and changed settings invalidate it.
 
-The joined worker rechecks current authority before download, staged evaluation,
-publication and usage. A new artifact runs its standard initialize/initialized
-protocol check at an independent inert root before publication, not against
-project source. Its exact process must successfully join `Stop` before the
-artifact can publish. Failed staged checks do not resolve; uncertain teardown
-retains the staged bytes and process reservation for inspection. Matching existing
-artifacts are checked before this setup uses them. This is protocol health only,
-not semantic feature or project-coverage evidence.
-
-Publication uses expensive off-lock preflight and a short in-memory admission
-gate under the store lock. Usage has its own current/cancellation gate. Successful
-admitted use refreshes assembly; activation still needs Trust and normal process
-admission. Individual results distinguish not attempted, installed, protocol
-failure and unverified teardown. Offline, rejected and unsupported candidates
-leave editing usable. Updates, broader sources and semantic evaluation remain
-work in the [setup plan](../plans/code-intelligence-setup.md), not implied by this
-thin path.
+The separate direct managed-install API retains owner-bound, consumed native
+previews, staged protocol evaluation, joined process teardown, transactional
+publication and usage checks. Neither its saved audit record nor a review hash
+recreates authority. The setup screen does not pass its selected list to that
+installer. See [tool store](tool-store.md) for that API's rules and
+[remaining setup work](../plans/code-intelligence-setup.md) for package-manager,
+runtime and native-platform acceptance gaps.
 
 ### Workspace prediction consent
 
