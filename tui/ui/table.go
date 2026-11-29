@@ -451,6 +451,44 @@ func (t *Table) rowAt(localY int) int {
 	return idx
 }
 
+// CellAt returns the row and column under a parent-local point. The row is
+// reported even in the gaps between columns; ok is false when no column holds
+// the point or the point is outside the rows.
+func (t *Table) CellAt(localX, localY int) (row, col int, ok bool) {
+	row = t.rowAt(localY)
+	if row < 0 {
+		return -1, -1, false
+	}
+	for c := range t.cols {
+		if t.widths[c] < 1 {
+			continue
+		}
+		if localX >= t.colX[c] && localX < t.colX[c]+t.widths[c] {
+			return row, c, true
+		}
+	}
+	return row, -1, false
+}
+
+// CellBounds returns one visible cell's rectangle in table-local coordinates,
+// whose origin is the table's own top-left corner. It reports false when the
+// row is scrolled out of view, the column is empty, or the row or column does
+// not exist.
+func (t *Table) CellBounds(row, col int) (Rect, bool) {
+	if row < 0 || row >= len(t.rows) || col < 0 || col >= len(t.cols) || t.widths[col] < 1 {
+		return Rect{}, false
+	}
+	top := row - t.scroll.Offset()
+	if top < 0 || top >= t.scroll.Viewport() {
+		return Rect{}, false
+	}
+	y := top
+	if t.showHeader {
+		y++
+	}
+	return Rect{X: t.colX[col], Y: y, W: t.widths[col], H: 1}, true
+}
+
 func (t *Table) color(role SemanticColor) cell.Color {
 	if t.tokens == nil {
 		return cell.NoColor
