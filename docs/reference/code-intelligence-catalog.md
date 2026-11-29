@@ -2,8 +2,7 @@
 
 > Status: Current reference. The product reads the catalog for language
 > detection, server launch, roots, status text, Settings, comment toggling,
-> formatting and syntax grammars (slice 5 of the
-> [thin assembly path](../plans/autonomous-code-intelligence.md#current-checkpoint)).
+> formatting and syntax grammars.
 
 The catalog is the one owner of knowledge about languages, language servers and
 installable tools. Product Go code asks the catalog. It does not name a

@@ -69,7 +69,7 @@ code_doc_refs="$(grep -rhE 'docs/[A-Za-z0-9_./-]+\.(md|json)' \
   --include='*.go' --include='*.sh' --include='*.yml' --include='*.yaml' \
   --include='*.mod' . \
   --exclude-dir=.git --exclude-dir=third_party --exclude-dir=docs \
-  --exclude-dir=.commandcode 2>/dev/null \
+  --exclude-dir=.commandcode --exclude-dir=node_modules 2>/dev/null \
   | sed -E 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]"`)>]+##g' \
   | grep -oE 'docs/[A-Za-z0-9_./-]+\.(md|json)' | sort -u || true)"
 if [[ -n "$code_doc_refs" ]]; then
@@ -103,6 +103,8 @@ fi
 # 6) Stale references: moved/renamed legacy doc names must stay gone
 # (docs/README.md is excluded: it quotes forbidden names as rules/examples)
 # ---------------------------------------------------------------------------
+# Backticks below match Markdown code spans; they must not run as shell commands.
+# shellcheck disable=SC2016
 stale_patterns=(
   'docs/tui/[A-Z]'
   'docs/TERMINAL_WIDTH\.md'
@@ -144,6 +146,9 @@ fi
 # ---------------------------------------------------------------------------
 tops="$(git ls-files | cut -d/ -f1 | sort -u | grep -v '\.' | paste -sd'|')"
 missing_paths=0
+# Literal Markdown backticks, not shell command substitutions.
+# shellcheck disable=SC2016
+code_span_pattern='`[A-Za-z0-9_./*-]+`'
 while IFS= read -r doc; do
   while IFS=: read -r line span; do
     path="${span//\`/}"
@@ -156,11 +161,15 @@ while IFS= read -r doc; do
     fi
     fail_msg "$doc:$line cites missing path: $path"
     missing_paths=1
-  done < <(grep -noE '`[A-Za-z0-9_./*-]+`' "$doc" || true)
+  done < <(grep -noE "$code_span_pattern" "$doc" || true)
 done < <(echo AGENTS.md; find docs -type f -name '*.md' | sort)
 # Cited test and benchmark names (`TestFoo`, `pkg/TestFoo`) must exist.
 known_tests="$(grep -rhoE 'func (Test|Benchmark)[A-Za-z0-9_]+' --include='*_test.go' \
-  --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.commandcode . | sed 's/^func //' | sort -u)"
+  --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.commandcode \
+  --exclude-dir=node_modules . | sed 's/^func //' | sort -u)"
+# Literal Markdown backticks, not shell command substitutions.
+# shellcheck disable=SC2016
+test_span_pattern='`[A-Za-z0-9_./]*(Test|Benchmark)[A-Z][A-Za-z0-9_]*`'
 while IFS=: read -r doc line span; do
   name="${span//\`/}"
   name="${name##*/}"
@@ -169,7 +178,7 @@ while IFS=: read -r doc line span; do
     fail_msg "$doc:$line cites missing test: $name"
     missing_paths=1
   fi
-done < <(grep -rnoE '`[A-Za-z0-9_./]*(Test|Benchmark)[A-Z][A-Za-z0-9_]*`' AGENTS.md docs --include='*.md' || true)
+done < <(grep -rnoE "$test_span_pattern" AGENTS.md docs --include='*.md' || true)
 if [[ $missing_paths -eq 0 ]]; then
   echo "OK: cited code paths and tests exist"
 fi

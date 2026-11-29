@@ -1,6 +1,6 @@
 # Tool store
 
-> Status: Current reference. The `toolstore` package owns acquired code-intelligence tools. Native project setup connects reviewed acquisition, staged protocol checks and assembly refresh. This is a thin path, not completion of the [autonomous code-intelligence plan](../plans/autonomous-code-intelligence.md#current-checkpoint).
+> Status: Current reference — managed tool files, acquisition, evaluation and removal.
 
 ## Ownership
 
@@ -33,7 +33,13 @@ Detach, cancellation, Trust revocation and changed project, catalog or settings
 fence later effects. Generic control and settings calls cannot grant installation.
 See [native project setup](settings.md#project-tool-setup).
 
-The reviewed-install worker validates current authority before download and
+The setup screen sends work to workspace Errand; it does not call this worker
+with the selected tools. An installation made outside the store remains external
+inventory, not a managed artifact merely because Errand ran its command.
+The catalog's direct downloader supports GitHub release assets; broader managed
+package methods remain in the [setup plan](../plans/code-intelligence-setup.md).
+
+The direct reviewed-install worker validates current authority before download and
 after return. The setup owner supplies staged evaluation, publication preflight,
 the short publication gate and separately admitted usage accounting. A published
 artifact is not permission for later execution; assembly and each server launch

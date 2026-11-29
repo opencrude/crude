@@ -53,13 +53,13 @@ about how an IDE works.
   as a first step.
 - Work only on the written current checkpoint. If the task needs another
   direction, change the plan first and tell the user.
-- Record each new user decision in the plan's Decisions table.
+- Keep the plan's Decisions section current; remove superseded decisions.
 - Tool acquisition decisions live in
   [code-intelligence setup](docs/plans/code-intelligence-setup.md). Trust is a
   separate, finished flow.
-- **Setup is blocked.** Its review and Settings pages were rejected on
-  2026-11-03. Read that plan's blocking failures and checkpoints before any
-  setup, tool-store or Settings work; earlier captures do not accept them.
+- **Setup uses workspace Errand.** The setup plan separates remaining acceptance
+  and managed-store gaps from the working agent-driven path. These gaps do not
+  block unrelated Settings or agent work.
 
 ## Engineering standard
 

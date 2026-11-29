@@ -32,7 +32,8 @@ func BuildSubAgentStatus(mgr *SubAgentManager) string {
 		if e.ElapsedSeconds > 0 {
 			line += fmt.Sprintf(" (%ds, %d steps)", e.ElapsedSeconds, e.StepsUsed)
 		}
-		sb.WriteString(line + "\n")
+		sb.WriteString(line)
+		sb.WriteByte('\n')
 	}
 	return strings.TrimSpace(sb.String())
 }
@@ -68,13 +69,15 @@ func BuildAsyncCommandStatus(mgr *fileio.AsyncCommandManager) string {
 			fmt.Fprintf(&sb, "  %s [%s]: %s (PID %d, %s)", marker, c.Handle, c.Status, c.PID, dur)
 		}
 		if c.Status == fileio.AsyncFailed && c.Error != "" {
-			sb.WriteString(" — " + c.Error)
+			sb.WriteString(" — ")
+			sb.WriteString(c.Error)
 		}
-		sb.WriteString("\n")
+		sb.WriteByte('\n')
 		if tail := mgr.OutputTail(c.Handle, 250); tail != "" {
-			lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
-			for _, line := range lines {
-				sb.WriteString("    | " + line + "\n")
+			for line := range strings.SplitSeq(strings.TrimRight(tail, "\n"), "\n") {
+				sb.WriteString("    | ")
+				sb.WriteString(line)
+				sb.WriteByte('\n')
 			}
 		}
 	}

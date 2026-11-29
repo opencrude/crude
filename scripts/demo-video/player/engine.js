@@ -59,7 +59,7 @@ function drawBox(ctx, ch, x, y, cw, chh, color, s) {
   ctx.fillStyle = color; ctx.strokeStyle = color;
   const r = ROUND[ch];
   if (r) {
-    const [u, , d, l] = r;
+    const [u, , , l] = r;
     const rad = Math.min(cw, chh) * 0.5;
     ctx.lineWidth = light; ctx.beginPath();
     const vy = u ? y : y + chh, hx = l ? x : x + cw;

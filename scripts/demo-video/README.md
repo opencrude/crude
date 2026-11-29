@@ -23,6 +23,11 @@ on Windows.
 | `dump.mjs`, `find.mjs`, `scan.mjs`, `cells.mjs` | Inspect casts: print a screen, find text positions, list when text is on screen, print one row's cells. |
 | `testdata/` | The demo project `orbit`, and the files committed to it later in the video, including the chart and the script that plots it. |
 
+The projects under `testdata/` are recording fixtures, not Crude's Python tools.
+The repository's Pyright check excludes them. To regenerate the plot, use the
+`uv run` command in `testdata/orbit-archive/plot_load.py`; its plotting packages
+are not required to build Crude or replay the video.
+
 ## Render the video
 
 Needs Node.js 22.12+, Chrome or Edge, ffmpeg and JetBrainsMono Nerd Font
@@ -47,6 +52,10 @@ The full render takes about three minutes. The last step keeps the film near
 16 MB; the time-lapses change most of the screen on every frame. Review the
 result before replacing `assets/crude-demo.mp4` and `assets/crude-demo.png`
 with the new film and `out/cover.png`.
+
+The README embeds a GitHub media attachment URL on its own line. Upload a new
+attachment when replacing the film; a repository MP4 link or HTML `<video>` does
+not produce GitHub's inline player.
 
 `node player/render.mjs --list` prints the shot list with film times,
 `--stills 12.5,40 --dir out` renders single frames for review and
