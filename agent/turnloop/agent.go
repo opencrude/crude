@@ -167,7 +167,11 @@ type Agent struct {
 	RuntimeNoticesAccepted func()
 	ToolFn                 func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error)
 	ToolMetadata           func(string) (tools.ToolMetadata, bool)
-	ToolResultAccepted     func(string, string, []provider.ChatMessage)
+	// AnswerAttachments resolves the attachments a person added to a question
+	// answer into tool-result parts this agent's model can take. Nil leaves
+	// only the answer text and a note.
+	AnswerAttachments  func(ctx context.Context, referenceIDs []string, policy *tools.MediaReadPolicy) []provider.ContentPart
+	ToolResultAccepted func(string, string, []provider.ChatMessage)
 	// RankActionMemories prepares optional context after a completed tool round.
 	// The session revalidates the selection only if steering did not supersede it.
 	RankActionMemories func(context.Context, int, []provider.ChatMessage, []provider.ChatMessage) (func() (string, error), error)
@@ -179,6 +183,10 @@ type Agent struct {
 	// run is active (its request ID, or ""). The run then compacts before its
 	// next model request, even when automatic compaction is off.
 	CompactionRequest func() string
+	// CompactionWake is closed while a human compaction request waits for
+	// the run. A request that waits to retry after a provider failure ends
+	// that wait on it: the run compacts now and then sends the request again.
+	CompactionWake func() <-chan struct{}
 	// CheckpointBasePrompt snapshots the current root contract for a candidate checkpoint.
 	CheckpointBasePrompt func() string
 	CommitCompaction     func(CompactionCommit) error

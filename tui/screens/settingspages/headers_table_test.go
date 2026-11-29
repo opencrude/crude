@@ -184,3 +184,45 @@ func TestSettingsHeaderTablePaintsInPane(t *testing.T) {
 		t.Fatalf("editor still documents the raw line syntax:\n%s", painted)
 	}
 }
+
+// A connected shell receives stored header names only. The table paints each
+// stored value masked like the stored API key, never the marker, and a new
+// value typed into the masked cell replaces it.
+func TestSettingsHeaderTableMasksStoredValues(t *testing.T) {
+	app := headersFixture()
+	account := app.Accounts["home"]
+	account.APIKey = setting.StoredSecret
+	account.Connection.Headers = setting.StoredEntries([]string{"X-Tenant"})
+	app.Accounts["home"] = account
+	m := New(theme.DefaultDark(), app, nil)
+	m.SelectCategory(catAccounts)
+	m.selectAccount("home")
+	if err := m.beginAccountEdit(false, ""); err != nil {
+		t.Fatal(err)
+	}
+	h := newEditorHarness(t, m, 120, 46)
+	buf := newTestBuffer(120, 46)
+	h.host.Paint(buf)
+	painted := bufferPlain(buf)
+	if !strings.Contains(painted, "X-Tenant") || !strings.Contains(painted, "••••••••") || strings.Contains(painted, setting.StoredSecret) {
+		t.Fatalf("stored header is not painted masked:\n%s", painted)
+	}
+	grid := h.grid(accountFieldHeaders)
+	h.surface.FocusForm()
+	h.surface.form.FocusField(accountFieldHeaders)
+	h.press(tea.KeyPressMsg{Code: tea.KeyRight})
+	for _, r := range "acme" {
+		h.press(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	h.press(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := grid.Value(); got != "X-Tenant: acme" {
+		t.Fatalf("typing over a stored value = %q", got)
+	}
+	change, err := m.accountEditChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := change.After.Connection.Headers; len(got) != 1 || got["X-Tenant"] != "acme" {
+		t.Fatalf("saved headers = %v", got)
+	}
+}

@@ -16,7 +16,7 @@ func (g *focusGate) ControlActions() []control.Descriptor {
 	for i := range out {
 		out[i].Effect = control.Write
 	}
-	if _, ok := g.child.(*answerInput); ok {
+	if _, ok := g.child.(*answerComposer); ok {
 		out = append(out, control.Descriptor{ID: "activate", Scope: control.Shell, Effect: control.Write, Input: control.Schema{ID: "ui.control.operation", Revision: 1, Document: json.RawMessage(`{"type":"object"}`)}, Output: control.Schema{ID: "ui.control.result", Revision: 1, Document: json.RawMessage(`{"type":"object"}`)}, Requires: control.Requirements{OpenEpoch: true, Revision: true}, Availability: control.Availability{Available: true}})
 	}
 	if _, ok := g.child.(*ui.List); ok {
@@ -31,11 +31,21 @@ func (g *focusGate) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (
 	}
 	return p.HandleControl(ctx, op)
 }
-func (a *answerInput) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+func (a *answerComposer) ControlActions() []control.Descriptor {
+	if a.model == nil {
+		return nil
+	}
+	return a.model.TextEditor().ControlActions()
+}
+
+func (a *answerComposer) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	if a.model == nil {
+		return ui.EventResult{}, &control.Fault{Code: control.Unavailable, Message: "question answer unavailable"}
+	}
 	before := a.Value()
-	res, err := a.TextArea.HandleControl(ctx, op)
-	if err == nil && before != a.Value() && a.onChange != nil {
-		a.onChange(a.Value())
+	res, err := a.model.TextEditor().HandleControl(ctx, op)
+	if err == nil && before != a.Value() {
+		a.screen.onInputChanged(a.Value())
 		res.Action = nil
 		res.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 	}

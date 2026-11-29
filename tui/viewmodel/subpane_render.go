@@ -451,7 +451,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	if reg.embedded && !p.localThinking {
 		reg.SyncFromWorkspace(paneID, sp.Messages, false)
 	}
-	view := workspace.SubPaneView{Header: workspace.SubPaneHeaderView{Title: sp.Title, Type: sp.Type, Elapsed: sp.Elapsed(), Thinking: true}}
+	view := workspace.SubPaneView{Header: workspace.SubPaneHeaderView{Title: sp.Title, Type: sp.Type, Elapsed: sp.Elapsed(), Done: sp.Done, Status: sp.Status, Thinking: !sp.Done}}
 	if !p.localThinking {
 		view = sp.View()
 	}
@@ -509,6 +509,9 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 
 	headerLine := chatprojection.BuildSubPaneHeaderLine(view.Header, width, spinFrame)
 	headerLine.PaneInfo = chatprojection.PaneLineInfo{PaneID: paneID, LineIdx: -1}
+	// A long thought renders within per-frame budgets; until it is done the
+	// embedding row asks for this pane again on every frame.
+	headerLine.Pending = p.renderer.Materializing()
 	lines := make([]chatprojection.SubPaneLine, 0, 1+visibleH)
 	lines = append(lines, headerLine)
 	for i := 0; i < visibleH; i++ {
@@ -591,7 +594,13 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 				chatprojection.NativeLine(chatprojection.PaintLine{Spans: []chatprojection.RowSpan{{Text: "● unknown pane", Role: ui.ColorMuted}}}),
 			}
 		}
+		fresh := !reg.Has(paneID)
 		p := reg.Get(paneID, sp.Type)
+		if fresh && sp.Type == workspace.PaneThinking && sp.Done {
+			// A finished thought opens at its beginning: it is read, not
+			// followed as it grows.
+			p.scroll.SetAutoScroll(false)
+		}
 		if !m.syncLocalThinking(reg, sp) {
 			reg.SyncFromWorkspace(paneID, sp.Messages, false)
 			m.presentThinking(p.renderer, sp.Messages)

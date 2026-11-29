@@ -636,8 +636,9 @@ func (w *Workspace) ResolveConfirmation(agentID, blockID, choice string) bool {
 
 // ResolveQuestion sends formatted question answers to the owning orchestrator.
 // The human may skip any question, so an unanswered entry is reported as such
-// rather than failing the whole response.
-func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, cancelled bool) bool {
+// rather than failing the whole response. references lists each answer's
+// attachments by answer key; the run turns them into tool-result content.
+func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool {
 	if cancelled {
 		return w.resolveAgentBlock(agentID, conversation.BlockResponse{
 			RequestID: blockID,
@@ -656,7 +657,20 @@ func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions 
 	for i := range reply.HumanAnswers {
 		reply.HumanAnswers[i] = answers[strconv.Itoa(i+1)]
 	}
+	reply.HumanReferences = answerReferences(references)
 	return w.resolveAgentBlock(agentID, reply)
+}
+
+// answerReferences copies the attachment identities of the first four
+// answers, in answer order; questions are limited to four.
+func answerReferences(references map[string][]string) [4][]string {
+	var out [4][]string
+	for i := range out {
+		if ids := references[strconv.Itoa(i+1)]; len(ids) > 0 {
+			out[i] = slices.Clone(ids)
+		}
+	}
+	return out
 }
 
 // formatQuestionAnswers renders the model-visible question result. Questions

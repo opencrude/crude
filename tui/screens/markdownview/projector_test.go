@@ -37,7 +37,7 @@ const fixture = "# Title\n\nSome *emphasis*, **strong**, ~~gone~~ and `code` wit
 func spans(rows []chatprojection.PaintLine) string {
 	var b strings.Builder
 	for _, row := range rows {
-		if layoutOnly(row) {
+		if chatprojection.LayoutOnlyRow(row) {
 			continue
 		}
 		for _, span := range row.Spans {
@@ -107,12 +107,12 @@ func TestBlockRenderingEqualsWholeDocument(t *testing.T) {
 			for b, row := range doc.Rows {
 				lines := row.Native
 				if b > 0 {
-					if !layoutOnly(lines[0]) {
+					if !chatprojection.LayoutOnlyRow(lines[0]) {
 						t.Fatalf("document %d: block %d has no separator row", i, b)
 					}
 					lines = lines[1:]
 				}
-				if len(lines) == 0 || layoutOnly(lines[0]) || layoutOnly(lines[len(lines)-1]) {
+				if len(lines) == 0 || chatprojection.LayoutOnlyRow(lines[0]) || chatprojection.LayoutOnlyRow(lines[len(lines)-1]) {
 					t.Fatalf("document %d: block %d starts or ends with blank rows", i, b)
 				}
 			}

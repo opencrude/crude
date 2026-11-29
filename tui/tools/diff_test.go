@@ -320,3 +320,17 @@ func TestTrimDiffContextAlwaysKeepsChangesAndAdjacentContext(t *testing.T) {
 		}
 	}
 }
+
+// A written file can contain Markdown fences. They are diff lines, not the
+// end of the diff: the card shows every line after them.
+func TestParseUnifiedDiffKeepsFencesInsideChangedLines(t *testing.T) {
+	raw := "Written 4 lines to probe_test.go\n\n```diff\n--- a/probe_test.go\n+++ b/probe_test.go\n@@ -0,0 +1,4 @@\n" +
+		"+fmt.Fprintf(&b, \"```go\\n%d\\n```\\n\", i)\n+```\n+ ```\n+after the fences\n```\n"
+	files := parseUnifiedDiff(raw)
+	if len(files) != 1 || files[0].AddCount != 4 {
+		t.Fatalf("the diff stopped at a fence inside a changed line: %+v", files)
+	}
+	if last := files[0].Hunks[0].Lines[3]; !strings.Contains(last.Content, "after the fences") {
+		t.Fatalf("last line = %q", last.Content)
+	}
+}

@@ -705,22 +705,25 @@ func cloneAccounts(src map[string]provider.Account) map[string]provider.Account 
 	return out
 }
 
+// accountRows lists the saved accounts by name, each with its connection,
+// the agents that run on it and its credentials. Cells: account, connection,
+// used by, credentials (see settingsAccountTable).
 func (m *Model) accountRows() []ui.TableRow {
+	users := m.accountUsers()
+	query := strings.ToLower(strings.TrimSpace(m.accountQuery))
 	ids := make([]string, 0, len(m.accounts))
 	for id := range m.accounts {
 		a := m.accounts[id]
-		query := strings.ToLower(strings.TrimSpace(m.accountQuery))
-		if query != "" && !strings.Contains(strings.ToLower(accountConnectionLabel(a)+" "+a.Label+" "+a.Connection.ProviderURL+" "+a.Connection.APIStandard), query) {
+		if query != "" && !strings.Contains(strings.ToLower(setting.AccountName(m.accounts, id)+" "+accountConnectionLabel(a)+" "+a.Connection.ProviderURL+" "+a.Connection.APIStandard+" "+usedByText(users[id])), query) {
 			continue
 		}
 		ids = append(ids, id)
 	}
 	slices.SortFunc(ids, func(a, b string) int {
-		left, right := m.accounts[a], m.accounts[b]
-		if c := strings.Compare(accountConnectionLabel(left), accountConnectionLabel(right)); c != 0 {
+		if c := strings.Compare(strings.ToLower(setting.AccountName(m.accounts, a)), strings.ToLower(setting.AccountName(m.accounts, b))); c != 0 {
 			return c
 		}
-		if c := strings.Compare(left.Label, right.Label); c != 0 {
+		if c := strings.Compare(accountConnectionLabel(m.accounts[a]), accountConnectionLabel(m.accounts[b])); c != 0 {
 			return c
 		}
 		return strings.Compare(a, b)
@@ -737,8 +740,12 @@ func (m *Model) accountRows() []ui.TableRow {
 		case a.APIKey != "":
 			status = "API key configured"
 		}
+		usedBy, usedRole := usedByText(users[id]), ui.ColorMuted
+		if len(users[id]) > 0 {
+			usedRole = ui.ColorFg
+		}
 		rows = append(rows, ui.TableRow{ID: id, Cells: []ui.TableCell{
-			{Text: accountConnectionLabel(a)}, {Text: a.Label}, {Text: status},
+			{Text: setting.AccountName(m.accounts, id)}, {Text: accountConnectionLabel(a), Role: ui.ColorMuted}, {Text: usedBy, Role: usedRole}, {Text: status, Role: ui.ColorMuted},
 		}})
 	}
 	return rows
@@ -989,26 +996,39 @@ const (
 	fieldTopP                = "model-top-p"
 )
 
-// serviceTierOptions turns the protocol's declared tiers into select options.
-// The first tier is the wire default and carries the empty ID (inherit).
-func serviceTierOptions(tiers []string) []ui.FormOption {
+// serviceTierOptions turns the protocol's declared tiers into select options
+// with the same speed names as every Speed control. The first tier is the wire
+// default and carries the empty ID (inherit). Two native names of one speed
+// (OpenAI "priority" and "fast") show once, as Fast; a saved other name stays
+// visible so the choice never changes silently.
+func serviceTierOptions(tiers []string, current string) []ui.FormOption {
 	options := make([]ui.FormOption, 0, len(tiers))
 	for i, tier := range tiers {
-		id := tier
 		if i == 0 {
-			id = ""
+			options = append(options, ui.FormOption{ID: "", Label: tierLabel(tier) + " (default)"})
+			continue
 		}
+		role := provider.RoleServiceTier(tier)
 		label := tierLabel(tier)
-		if i == 0 {
-			label += " (default)"
+		if role != "" {
+			label = ui.SpeedLabel(role)
+			if preferred := provider.NativeServiceTier(tiers, role); preferred != tier {
+				if tier != current {
+					continue
+				}
+				label += " (" + tier + ")"
+			}
 		}
-		options = append(options, ui.FormOption{ID: id, Label: label})
+		if role == "flex" {
+			label += " (slower, cheaper)"
+		}
+		options = append(options, ui.FormOption{ID: tier, Label: label})
 	}
 	return options
 }
 
-// tierLabel humanizes a tier identifier ("flex" → "Flex", "standard_only" →
-// "Standard only").
+// tierLabel humanizes a tier identifier without a speed name ("auto" →
+// "Auto").
 func tierLabel(tier string) string {
 	words := strings.Split(strings.ReplaceAll(tier, "-", "_"), "_")
 	for i, word := range words {
@@ -1313,7 +1333,7 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 		ui.SelectFieldState(fieldConnection, "Account", cfg.AccountID, m.accountOptions(cfg.AccountID), "The account this agent connects through."),
 		ui.ModelFieldState(fieldModel, "Model", cfg.Model, ui.ModelOptions(m.models[accountModelKey(providerID, cfg.AccountID)]), "Models offered by this account. Enter fetches the list."),
 		thinkingSegments(cfg.ThinkingEffort),
-		serviceTierSegments(cfg.ServiceTier),
+		m.serviceTierSegments(cfg.AccountID, cfg.ServiceTier),
 	}
 	fields = append(fields, modelSection...)
 	fields = append(fields, m.capabilityFields(cfg)...)
@@ -1347,19 +1367,27 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 	return formModel(fields...)
 }
 
-// thinkingSegments shows every reasoning level at once; Default leaves the
-// choice to the provider.
 // serviceTierSegments picks the role's processing tier. Account keeps the
-// connection's own setting; a tier the provider does not offer is ignored.
-func serviceTierSegments(current string) *ui.FieldState {
-	options := []ui.FormOption{{ID: "", Label: "Account"}}
-	for _, tier := range provider.ServiceTierChoices() {
-		options = append(options, ui.FormOption{ID: tier, Label: strings.ToUpper(tier[:1]) + tier[1:]})
-	}
-	return ui.SegmentedFieldState(fieldServiceTier, "Speed", options, current,
-		"Fast, Priority and Ultrafast cost more. Flex is slower and cheaper.")
+// connection's own setting. syncConnection narrows the choices to the speeds
+// of the effective account whenever the account changes.
+func (m *Model) serviceTierSegments(accountID, current string) *ui.FieldState {
+	return ui.SegmentedFieldState(fieldServiceTier, "Speed", m.speedOptions(ui.FormOption{ID: "", Label: "Account"}, accountID, current), current,
+		"Fast and Ultrafast cost more. Flex is slower and cheaper.")
 }
 
+// speedOptions offers the speeds that the account's protocol can send. An
+// unknown or missing account offers every speed rather than guessing.
+func (m *Model) speedOptions(inherit ui.FormOption, accountID, current string) []ui.FormOption {
+	native, known := []string(nil), false
+	if account, ok := m.accounts[accountID]; ok {
+		native, known = provider.AccountServiceTiers(account)
+	}
+	choices, sends := provider.SpeedChoices(native, known, current)
+	return ui.SpeedOptions(inherit, choices, current, sends)
+}
+
+// thinkingSegments shows every reasoning level at once; Default leaves the
+// choice to the provider.
 func thinkingSegments(current string) *ui.FieldState {
 	options := []ui.FormOption{{ID: "", Label: "Default"}}
 	for _, level := range conversation.ThinkingLevels {
@@ -1580,7 +1608,7 @@ func (m *Model) buildAutoReviewerForm() *ui.FormModel {
 		ui.SelectFieldState(fieldConnection, "Account", auto.AccountID, m.accountOptions(auto.AccountID), "Errand's account, or a separate account for reviews."),
 		ui.ModelFieldState(fieldModel, "Model", auto.Model, nil, "Errand's model, or a decision or chat model on the chosen account."),
 		modelTypeField(fieldReviewModelType, auto.ModelType),
-		serviceTierSegments(auto.ServiceTier),
+		m.serviceTierSegments(auto.AccountID, auto.ServiceTier),
 		purpose, instructions,
 	}
 	fields = append(fields, m.autoReviewPolicyFields(auto)...)

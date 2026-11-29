@@ -94,13 +94,14 @@ func testToolMediaCheckpoint(t *testing.T, native, child bool) {
 	a := turnloop.NewAgent(provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat)), "checkpoint-media", s.logger)
 	a.FilteredTools = append(append([]tools.ToolDef(nil), tools.AgentTools...), tools.ParallelTool())
 	a.ContextArchive, a.FrozenPrefix = state.Messages, state.Messages
-	release := make(chan struct{})
+	release, slowStarted := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	releaseSlow := func() { releaseOnce.Do(func() { close(release) }) }
 	defer releaseSlow()
 	a.ToolFn = func(ctx context.Context, _ string, params map[string]any) (tools.ToolResult, error) {
 		effects.Add(1)
 		if params["path"] == "slow" {
+			close(slowStarted)
 			select {
 			case <-release:
 			case <-ctx.Done():
@@ -164,10 +165,15 @@ func testToolMediaCheckpoint(t *testing.T, native, child bool) {
 		case <-time.After(time.Second):
 		}
 	}()
-	select {
-	case <-fastSaved:
-	case <-ctx.Done():
-		t.Fatalf("media sibling did not checkpoint: %v", a.RunFailure())
+	// Both siblings have run their effect: the slow one is in flight and the
+	// fast media result is durable. Their start order is not part of the
+	// contract, so wait for both before reading the checkpoint.
+	for _, ready := range []<-chan struct{}{fastSaved, slowStarted} {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			t.Fatalf("media sibling did not checkpoint while the slow sibling ran: %v", a.RunFailure())
+		}
 	}
 	checkpoint, found, err := sessiondb.LoadRecoveryCheckpoint(db, owner, owner)
 	if err != nil || !found {

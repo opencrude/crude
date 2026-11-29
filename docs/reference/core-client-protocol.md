@@ -1057,7 +1057,12 @@ Keeping an OAuth client secret reference requires the same issuer and client ID
 at the core; changing either requires an explicit replacement or clear.
 Secret updates are write-only with explicit keep/replace/clear semantics; no raw
 API keys, OAuth tokens, proxy passwords, credential headers or secret-bearing
-extra bodies belong in read models or documentation examples. Client-local
+extra bodies belong in read models or documentation examples. Keyed secret maps
+(account extra headers; connection environment, headers and secret references)
+publish their names only (`AccountView.HeaderNames`,
+`ConnectionSecretPresence.*Names`). A `SecretMap` update keeps single stored
+entries by name (`KeepKeys`) beside replaced or added entries (`Value`); a kept
+name that is no longer stored fails the change instead of guessing a value. Client-local
 desktop/clipboard effects require explicit interaction, not a core-side action
 on every connected desktop. Desktop notifications are shown only by the one
 shell that the `state.presence` election names, never by the core.

@@ -142,6 +142,16 @@ func (s *ReferenceStore) CreateReference(req sessiondb.CreateRequest) (sessiondb
 		ref.FilePath = path
 	}
 
+	if ref.Kind == sessiondb.KindSelectedFile && ref.FilePath == "" && len(req.Data) > 0 {
+		// An uploaded file from a shell on another machine: the session keeps
+		// its own copy with the file's extension, so text and media read alike.
+		path, err := s.writeReferenceFile(ref.Label, req.Data, filepath.Ext(ref.Title))
+		if err != nil {
+			return sessiondb.Reference{}, err
+		}
+		ref.FilePath = path
+	}
+
 	if s.db != nil {
 		if err := sessiondb.InsertPromptReference(s.db, ref); err != nil {
 			return sessiondb.Reference{}, err

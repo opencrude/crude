@@ -303,6 +303,12 @@ source/destination preimages and applying it. This bootstrap does not raise valu
 bounds, accept full-plan fallback input or prove that detailed review/content and
 inventory pagination are available; those remain separate follow-up work.
 
+Execution admission captures service/session owners without reading artifact
+contents or waiting on the artifact lock. The existing joined control worker
+checks the exact artifact and caller ancestry before effects. `execution.inspect`
+reads compact metadata, including for a removed checkout; only explicit evidence
+reads validate its archived contents. A metadata read never copies the baseline.
+
 Inspection nodes are flat, owner-redacted semantic records with role, accessible
 name, lifetime/revision, state, available actions and optional terminal-cell bounds.
 They are not screenshots or arbitrary reflected Go objects. Cursors bind current

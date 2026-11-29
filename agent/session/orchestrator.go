@@ -37,7 +37,10 @@ type Orchestrator struct {
 	// compactionWake is closed while compactionRequest is pending, so the
 	// turn's blocking waits end and the next step boundary compacts.
 	compactionWake chan struct{}
-	inputCh        chan turnRequest
+	// retryWaiting is set while the turn's request waits to retry after a
+	// provider failure: from its "retry" event to the next event.
+	retryWaiting atomic.Bool
+	inputCh      chan turnRequest
 }
 
 type turnRequest struct {
@@ -78,6 +81,7 @@ func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collab
 	o.turnCancel, o.turnCancelling = cancel, false
 	o.turnSealed = false
 	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.retryWaiting.Store(false)
 	return turnRequest{input: input, ctx: ctx, generation: o.turnGeneration, deliveries: append([]collaboration.PendingDelivery(nil), deliveries...), recovery: recovery}, true
 }
 
@@ -115,6 +119,7 @@ func (o *Orchestrator) submitRecovery(checkpoint sessiondb.RecoveryCheckpoint) b
 	o.turnCancelling = false
 	o.turnSealed = false
 	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.retryWaiting.Store(false)
 	copy := checkpoint
 	request := turnRequest{
 		input: cloneUserInput(checkpoint.PendingInput), ctx: ctx,
@@ -192,6 +197,7 @@ func (o *Orchestrator) endTurn(generation uint64) []string {
 	o.turnCancelling = false
 	o.turnSealed = false
 	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.retryWaiting.Store(false)
 	o.RunID = ""
 	o.RunVersion = 0
 	o.turnMu.Unlock()
@@ -281,6 +287,18 @@ func (o *Orchestrator) requestCompaction(operationID string) (string, bool) {
 		close(o.compactionWakeLocked())
 	}
 	return o.compactionRequest, true
+}
+
+// observeRetryWait follows the turn's events: a request that failed and
+// waits to retry emits "retry"; its next attempt, or any other progress,
+// emits another event first.
+func (o *Orchestrator) observeRetryWait(eventType string) {
+	o.retryWaiting.Store(eventType == "retry")
+}
+
+// waitingToRetry reports whether the turn's request waits to retry.
+func (o *Orchestrator) waitingToRetry() bool {
+	return o != nil && o.retryWaiting.Load()
 }
 
 // compactionPending is closed while the current turn holds a human compaction

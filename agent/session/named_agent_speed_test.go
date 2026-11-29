@@ -24,7 +24,7 @@ func TestNamedAgentSpeedFollowsProfileAndSessionOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertTier := func(s *Session, want string, wantFast setting.FastMode) {
+	assertTier := func(s *Session, want string, wantFast setting.Speed) {
 		t.Helper()
 		current := s.RuntimeProfile().EffectiveConfig("root")
 		root := current.ActiveDefaultCategory()
@@ -35,7 +35,7 @@ func TestNamedAgentSpeedFollowsProfileAndSessionOverrides(t *testing.T) {
 		if got := p.ProtocolSettings().ServiceTier; got != want {
 			t.Fatalf("selected root request tier = %q, want %q", got, want)
 		}
-		if got := s.SettingsSnapshot().FastMode; got != wantFast {
+		if got := s.SettingsSnapshot().Speed; got != wantFast {
 			t.Fatalf("fast indicator = %q, want %q", got, wantFast)
 		}
 		runner := &SubAgentRunner{effectiveCfg: current}
@@ -61,14 +61,14 @@ func TestNamedAgentSpeedFollowsProfileAndSessionOverrides(t *testing.T) {
 	if err := s.HandleSettingsSave(settings); err != nil {
 		t.Fatal(err)
 	}
-	assertTier(s, "fast", setting.FastModeOn)
+	assertTier(s, "fast", setting.Speed{Tier: "fast"})
 
 	settings = s.SettingsSnapshot()
 	settings.SessionOverrides["profile/reviewer"] = setting.Category{ServiceTier: "standard"}
 	if err := s.HandleSettingsSave(settings); err != nil {
 		t.Fatal(err)
 	}
-	assertTier(s, "default", setting.FastModeOff)
+	assertTier(s, "default", setting.Speed{})
 	if cfg.Agents.AgentProfiles["reviewer"].ServiceTier != "fast" {
 		t.Fatal("session edit mutated the workspace profile")
 	}
@@ -81,21 +81,21 @@ func TestNamedAgentSpeedFollowsProfileAndSessionOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resumed.Close()
-	assertTier(resumed, "default", setting.FastModeOff)
+	assertTier(resumed, "default", setting.Speed{})
 
 	settings = resumed.SettingsSnapshot()
 	delete(settings.SessionOverrides, "profile/reviewer")
 	if err := resumed.HandleSettingsSave(settings); err != nil {
 		t.Fatal(err)
 	}
-	assertTier(resumed, "fast", setting.FastModeOn)
+	assertTier(resumed, "fast", setting.Speed{Tier: "fast"})
 
 	settings = resumed.SettingsSnapshot()
 	settings.SessionOverrides["profile/reviewer"] = setting.Category{AccountID: "missing"}
 	if err := resumed.HandleSettingsSave(settings); err == nil {
 		t.Fatal("named-agent edit accepted an unavailable account")
 	}
-	assertTier(resumed, "fast", setting.FastModeOn)
+	assertTier(resumed, "fast", setting.Speed{Tier: "fast"})
 }
 
 func TestInheritedRoleSessionSpeedCanBeOverridden(t *testing.T) {
@@ -149,9 +149,9 @@ func TestSelectedRootInheritsRoleSpeedOverride(t *testing.T) {
 				t.Fatal(err)
 			}
 			if root.Model != main.Model || provider.ProtocolSettings().ServiceTier != "fast" ||
-				s.SettingsSnapshot().FastMode != setting.FastModeOn {
+				s.SettingsSnapshot().Speed != (setting.Speed{Tier: "fast"}) {
 				t.Fatalf("selected %s lost its role's tier: root=%+v tier=%q status=%q",
-					selected, root, provider.ProtocolSettings().ServiceTier, s.SettingsSnapshot().FastMode)
+					selected, root, provider.ProtocolSettings().ServiceTier, s.SettingsSnapshot().Speed)
 			}
 		})
 	}

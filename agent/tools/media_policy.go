@@ -65,15 +65,8 @@ func (p *MediaReadPolicy) AdmitBytes(name, declared string, data []byte) (provid
 	default:
 		return provider.ContentPart{}, fmt.Errorf("unsupported media MIME %q", actual)
 	}
-	supported := slices.Contains(p.Modalities, modality)
-	if p.Modalities == nil {
-		supported, _ = provider.ModalityCapability(p.Model, modality)
-	}
-	if !supported {
-		return provider.ContentPart{}, fmt.Errorf("%s input is disabled for model %q", modality, p.Model)
-	}
-	if !provider.ProtocolSupportsMedia(p.Standard, modality, actual) {
-		return provider.ContentPart{}, fmt.Errorf("protocol %q cannot carry %s MIME %q", p.Standard, modality, actual)
+	if err := p.Admits(modality, actual); err != nil {
+		return provider.ContentPart{}, err
 	}
 	part := provider.ContentPart{Type: mediaPartType(modality), MimeType: actual, Filename: baseNameOf(name)}
 	if modality == provider.ModalityImage {
@@ -82,6 +75,26 @@ func (p *MediaReadPolicy) AdmitBytes(name, declared string, data []byte) (provid
 		part.Data = bytes.Clone(data)
 	}
 	return part, nil
+}
+
+// Admits reports whether the active model and wire take media of this
+// modality and MIME type. read_file, MCP media and question attachments share
+// this one rule.
+func (p *MediaReadPolicy) Admits(modality, mime string) error {
+	if p == nil {
+		return fmt.Errorf("media input is disabled: no active model policy")
+	}
+	supported := slices.Contains(p.Modalities, modality)
+	if p.Modalities == nil {
+		supported, _ = provider.ModalityCapability(p.Model, modality)
+	}
+	if !supported {
+		return fmt.Errorf("%s input is disabled for model %q", modality, p.Model)
+	}
+	if !provider.ProtocolSupportsMedia(p.Standard, modality, mime) {
+		return fmt.Errorf("protocol %q cannot carry %s MIME %q", p.Standard, modality, mime)
+	}
+	return nil
 }
 
 // MediaReadPolicy carries the model capability snapshot read_file needs to

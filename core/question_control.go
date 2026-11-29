@@ -55,7 +55,7 @@ func (c *Connection) QuestionControlMethod(ctx context.Context, request coreprot
 			ready <- fault(request, "cancelled", ctx.Err().Error())
 			return
 		}
-		accepted := a.ws.ResolveQuestionControl(original.Caller, input.SessionID, input.AgentID, input.BlockID, input.Answers, input.Questions, input.Cancelled)
+		accepted := a.ws.ResolveQuestionControl(original.Caller, input.SessionID, input.AgentID, input.BlockID, input.Answers, input.Questions, input.References, input.Cancelled)
 		if accepted {
 			a.changed([]string{input.AgentID})
 		}

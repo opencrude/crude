@@ -10,6 +10,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/control"
 	"crude/types/conversation"
 )
 
@@ -20,6 +21,8 @@ const (
 	ScreenID  ui.ComponentID = "session-confirmation"
 	FormID    ui.ComponentID = "session-confirmation/form"
 	ActionsID ui.ComponentID = "session-confirmation/actions"
+	// InspectAgentAction navigates without deciding a permission request.
+	InspectAgentAction = "confirmation.inspect-agent"
 )
 
 type Details struct {
@@ -119,6 +122,9 @@ type Screen struct {
 	details Details
 	form    *ui.Form
 	actions *ui.ActionBar
+	// floating marks the floating request window. Only there does Inspect
+	// agent apply: in a deck the request already sits with its agent.
+	floating bool
 }
 
 func New(th *theme.Theme) *Screen {
@@ -157,21 +163,47 @@ func (s *Screen) Reset(details Details) {
 		}
 		s.form = ui.NewDockedForm(FormID, model, "Confirmation required", details.Question, s.tokens)
 	}
-	var buttons []ui.ActionBarButton
-	for _, choice := range details.Choices() {
-		action := choiceActionPrefix + choice.ID
-		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, choice.ID), Label: choice.Label,
-			Action: action, Shortcut: choice.Shortcut, Variant: choice.Variant, Enabled: true})
-		if hostConsent {
-			s.form.SetChordAction(choice.Shortcut, action)
+	if hostConsent {
+		for _, choice := range details.Choices() {
+			s.form.SetChordAction(choice.Shortcut, choiceActionPrefix+choice.ID)
 		}
 	}
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
+	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
 	s.actions.SetCancelAction("confirmation.cancel")
-	if hostConsent {
-		s.actions.SetWrap(true)
-		s.actions.FocusLast()
+	s.actions.SetWrap(true)
+	for index, choice := range details.Choices() {
+		if choice.ID == ChoiceDeny {
+			s.actions.FocusButton(index)
+			break
+		}
 	}
+}
+
+// actionButtons lists the request's choices. Inspect agent is offered only in
+// the floating request window.
+func (s *Screen) actionButtons() []ui.ActionBarButton {
+	choices := s.details.Choices()
+	buttons := make([]ui.ActionBarButton, 0, len(choices)+1)
+	for _, choice := range choices {
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, choice.ID), Label: choice.Label,
+			Action: choiceActionPrefix + choice.ID, Shortcut: choice.Shortcut, Variant: choice.Variant, Enabled: true})
+	}
+	if s.floating {
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inspect"), Label: "Inspect agent",
+			Action: InspectAgentAction, Variant: ui.VariantSecondary, Enabled: true})
+	}
+	return buttons
+}
+
+// SetFloating tells the screen whether it is shown in the floating request
+// window or in a session deck, so it offers Inspect agent only where it
+// applies. The focused choice is kept.
+func (s *Screen) SetFloating(floating bool) {
+	if s.floating == floating {
+		return
+	}
+	s.floating = floating
+	s.actions.SetButtons(s.actionButtons()...)
 }
 
 func (s *Screen) Dismiss()                 { s.Reset(Details{}) }
@@ -232,6 +264,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	return ui.EventResult{}
 }
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	if action.ID == InspectAgentAction {
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: InspectAgentAction, Payload: s}}
+	}
 	if action.ID == "confirmation.cancel" || action.ID == "form.cancel" {
 		return s.cancel()
 	}
@@ -277,6 +312,15 @@ func (s *Screen) cancel() ui.EventResult {
 }
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleDialog, Label: "Tool confirmation"}
+}
+
+// ControlMetadata keeps permission decisions human-owned. Inspect is local
+// navigation only and cannot acquire the authority of the decision beside it.
+func (s *Screen) ControlMetadata(_ ui.ComponentID, action string) (control.Effect, bool, error) {
+	if action == InspectAgentAction {
+		return control.Write, false, nil
+	}
+	return control.Authority, true, nil
 }
 func riskLabel(risk string) string {
 	if risk == "blocked" {

@@ -1,6 +1,11 @@
 package coreprotocol
 
 import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
 	"crude/agent/provider"
 	captypes "crude/types/capability"
 	"crude/types/jsondoc"
@@ -74,11 +79,47 @@ type SecretStrings struct {
 	// Value replaces the list when it has entries; empty means clear.
 	Value []string `json:"value,omitempty"`
 }
+
+// SecretMap updates a write-only map whose names are public and whose values
+// the core never sends. Keep retains the whole stored map. Otherwise the
+// result holds the stored entries named in KeepKeys plus every entry in Value,
+// so a shell can keep, replace, add and remove single entries without
+// receiving a stored value. An empty update clears the map.
 type SecretMap struct {
-	Keep bool `json:"keep"`
-	// Value replaces the map when it has entries; empty means clear.
-	Value map[string]string `json:"value,omitempty"`
+	Keep     bool              `json:"keep"`
+	KeepKeys []string          `json:"keep_keys,omitempty"`
+	Value    map[string]string `json:"value,omitempty"`
 }
+
+// Resolve applies the update to the stored map. A kept name that is no longer
+// stored fails closed: its value was never sent, so it cannot be restored.
+func (u SecretMap) Resolve(stored map[string]string) (map[string]string, error) {
+	if u.Keep {
+		if len(u.KeepKeys) != 0 || len(u.Value) != 0 {
+			return nil, errors.New("keep and replacement are mutually exclusive")
+		}
+		return maps.Clone(stored), nil
+	}
+	out := make(map[string]string, len(u.KeepKeys)+len(u.Value))
+	for _, key := range u.KeepKeys {
+		value, ok := stored[key]
+		if !ok {
+			return nil, fmt.Errorf("%s is no longer stored. Enter its value again", key)
+		}
+		out[key] = value
+	}
+	for key, value := range u.Value {
+		if _, kept := out[key]; kept {
+			return nil, fmt.Errorf("%s cannot be kept and replaced at once", key)
+		}
+		out[key] = value
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 type SecretOAuth struct {
 	Keep  bool                       `json:"keep"`
 	Value *provider.OAuthCredentials `json:"value,omitempty"`
@@ -96,25 +137,20 @@ func (u SecretStrings) Update() (bool, *[]string) {
 	}
 	return u.Keep, &u.Value
 }
-func (u SecretMap) Update() (bool, *map[string]string) {
-	if len(u.Value) == 0 {
-		return u.Keep, nil
-	}
-	return u.Keep, &u.Value
-}
 func (u SecretOAuth) Update() (bool, *provider.OAuthCredentials) { return u.Keep, u.Value }
 func (u SecretObject) Update() (bool, *jsondoc.Object)           { return u.Keep, u.Value }
 
 type AccountView struct {
-	ID               string            `json:"id"`
-	ProviderID       string            `json:"provider_id"`
-	Label            string            `json:"label"`
-	Revision         string            `json:"revision"`
-	Connection       provider.Template `json:"connection"`
-	APIKeyPresent    bool              `json:"api_key_present"`
-	OAuthPresent     bool              `json:"oauth_present"`
-	HeadersPresent   bool              `json:"headers_present"`
-	ExtraBodyPresent bool              `json:"extra_body_present"`
+	ID            string            `json:"id"`
+	ProviderID    string            `json:"provider_id"`
+	Label         string            `json:"label"`
+	Revision      string            `json:"revision"`
+	Connection    provider.Template `json:"connection"`
+	APIKeyPresent bool              `json:"api_key_present"`
+	OAuthPresent  bool              `json:"oauth_present"`
+	// HeaderNames lists the stored extra headers; their values stay in the core.
+	HeaderNames      []string `json:"header_names,omitempty"`
+	ExtraBodyPresent bool     `json:"extra_body_present"`
 }
 type AccountDraft struct {
 	ID         string            `json:"id"`
@@ -163,14 +199,30 @@ type SettingsFetchResult struct {
 	AgentShells    []setting.TerminalShell `json:"agent_shells,omitempty"`
 }
 
-// ConnectionSecretPresence flags each redacted connection field.
+// ConnectionSecretPresence describes each redacted connection field: whether
+// it is stored, and for keyed maps the stored names, whose values stay in the
+// core.
 type ConnectionSecretPresence struct {
-	Args          bool `json:"args,omitempty"`
-	Environment   bool `json:"environment,omitempty"`
-	Headers       bool `json:"headers,omitempty"`
-	SecretRefs    bool `json:"secret_refs,omitempty"`
-	CredentialRef bool `json:"credential_ref,omitempty"`
+	Args             bool     `json:"args,omitempty"`
+	EnvironmentNames []string `json:"environment_names,omitempty"`
+	HeaderNames      []string `json:"header_names,omitempty"`
+	SecretRefNames   []string `json:"secret_ref_names,omitempty"`
+	CredentialRef    bool     `json:"credential_ref,omitempty"`
 }
+
+// Stored reports whether any field of the connection holds a stored secret.
+func (p ConnectionSecretPresence) Stored() bool {
+	return p.Args || p.CredentialRef || len(p.EnvironmentNames)+len(p.HeaderNames)+len(p.SecretRefNames) != 0
+}
+
+// SecretNames lists the names of a stored map in a stable order.
+func SecretNames[V any](stored map[string]V) []string {
+	if len(stored) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(stored))
+}
+
 type CapabilityActionRequest struct {
 	Action            captypes.Action         `json:"action"`
 	ConnectionSecrets ConnectionSecretUpdates `json:"connection_secrets"`

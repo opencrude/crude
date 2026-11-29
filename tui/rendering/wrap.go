@@ -138,6 +138,41 @@ func HardWrap(s string, maxWidth int) []string {
 	return result
 }
 
+// WrapCode splits code into rows of at most maxWidth columns. A row breaks
+// after its last space that fits, and inside a token only when the token is
+// wider than the row. Every byte stays in exactly one row (the space ends its
+// row), so copying the rows gives back the line.
+func WrapCode(s string, maxWidth int) []string {
+	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+		return []string{s}
+	}
+	var result []string
+	start, width := 0, 0
+	breakAt, breakWidth := -1, 0 // after the row's last space, and the width before it
+	var state byte
+	for pos := 0; pos < len(s); {
+		cluster, cw, _, next := ansi.DecodeSequence(s[pos:], state, nil)
+		if width+cw > maxWidth && width > 0 {
+			if breakAt > start {
+				result = append(result, s[start:breakAt])
+				start, width = breakAt, width-breakWidth
+			} else {
+				result = append(result, s[start:pos])
+				start, width = pos, 0
+			}
+			breakAt = -1
+			continue // measure this cluster again on the new row
+		}
+		pos += len(cluster)
+		width += cw
+		state = next
+		if cluster == " " {
+			breakAt, breakWidth = pos, width
+		}
+	}
+	return append(result, s[start:])
+}
+
 // ExpandTabs expands horizontal tabs to spaces at fixed tab stops while
 // measuring intervening text through the canonical grapheme-width path.
 func ExpandTabs(s string, tabWidth int) string {

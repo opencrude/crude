@@ -7,7 +7,7 @@ import (
 
 // ResolveQuestionControl runs under the workspace actor after caller admission.
 // The exact retained prompt prevents question input from approving permissions.
-func (w *Workspace) ResolveQuestionControl(caller control.Caller, sessionID, agentID, blockID string, answers, questions map[string]string, cancelled bool) bool {
+func (w *Workspace) ResolveQuestionControl(caller control.Caller, sessionID, agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool {
 	prompt, ok := w.agentPrompts[agentID]
 	owner := w.SessionForAgent(agentID)
 	if !ok || !prompt.IsQuestion || prompt.BlockID != blockID || owner == nil || owner.SessionID != sessionID {
@@ -26,6 +26,7 @@ func (w *Workspace) ResolveQuestionControl(caller control.Caller, sessionID, age
 			return false
 		}
 		reply.Value = text
+		reply.HumanReferences = answerReferences(references)
 	}
 	return w.resolveAgentBlock(agentID, reply)
 }

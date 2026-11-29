@@ -37,6 +37,86 @@ workload. Tighten the allocation ceilings when all three have headroom. Use
 actual reference hardware for latency and dropped-frame claims; GOMAXPROCS=2
 on a faster processor is a useful contention test, not T470 certification.
 
+## Features are not a performance budget
+
+This rule binds every agent and every change. Never make Crude faster by
+removing, hiding, truncating, flattening or delaying a feature the user sees.
+Make the feature's cost bounded instead: render only what changed, keep
+derived rows in caches with explicit generations, spread backlog work over
+frames within a budget, and render what the user looks at first. If a feature
+cannot be made fast enough, stop and ask the user; never ship a weaker
+feature as a performance fix.
+
+These features were weakened before "for performance" and must stay whole:
+
+- **Active thinking panes.** A long thought streams into its own pane with its
+  own scrollbar. The pane and the chat scroll at the same time, and a wheel
+  gesture over the chat never gets trapped in a pane
+  (`WheelGesture.Stationary`). The pane renders Markdown (headings, lists,
+  tables, code), never plain text as a shortcut. Dropping pane scrolling to
+  avoid chat resize cost was a regression.
+- **Expanded thoughts.** A finished thought of any length opens in its done
+  pane with a scrollbar, fully rendered, the visible rows first.
+- **Write and edit cards.** A written or edited file shows its whole diff in
+  the chat card when expanded, with its syntax colors. Never cut the card to a
+  summary line, and never stop at Markdown fences inside the written text.
+- **Long transcripts.** Thousands of rows, panes and sessions stay readable and
+  switchable; hydrated rows paint exactly as live rows.
+
+Each of these has regression tests (`tui/viewmodel/thinking_scale_test.go`,
+`tui/chatprojection/thought_body_test.go`,
+`tui/chatprojection/diff_oldline_test.go`, `tui/tools/diff_test.go`). A change
+that makes one fail is wrong even if a benchmark improves. Do not edit those
+tests to pass a weaker feature.
+
+## Core admission and frame handoff under load (2026-11-29)
+
+Saved Windows evidence showed 0.6–1.5 s `request control` actor steps during
+execution inspection/review, and a separate 107 ms UI frame handoff waiting on
+the renderer's snapshot mutex (writer held it for 117 ms). These are distinct
+owners, not evidence that a small color conversion or every Git call is slow.
+
+Execution admission copied the complete baseline through JSON just to check its
+owner. A metadata inspection copied it again before discarding the contents.
+`BenchmarkExecutionControlAdmission` uses a real persisted 16 MiB artifact:
+three native Windows/i7-9850H, Go 1.27.4, `GOMAXPROCS=2`, three-operation runs
+measured 53–59 ms and 39–47 MB allocated per admission. Admission now captures
+owners only; the joined control worker reads the existing compact summary and
+checks ancestry before effects. The same runs measured 12–26 µs and 1,944 B.
+Complete metadata reads fell from 104–105 ms / 78–86 MB to 19–29 µs / 3.7–4.1 KB.
+These are local stages, not terminal or end-to-end input latency.
+
+The renderer now exchanges three exclusively owned snapshots through a short
+mailbox lock. Conversion, resize, text layout and cell comparison do not hold
+that lock. Row generations retain all changes across conflated presentations.
+`TestFrameMailboxKeepsBusyConsumerIndependent` holds the consumer's actual
+snapshot while 100 newer frames arrive, requires its cells to stay unchanged,
+and then requires the newest frame to reach the writer. Concurrent resize,
+conflation, image lifetimes and zero-allocation warm frames have separate tests.
+
+This separation costs three retained screen-sized buffers and another changed-row
+copy. Three 200 ms samples of the existing 200×60 benchmarks measured a complete
+unversioned handoff at 136–139 µs before and 174–180 µs after; one changed-row
+handoff plus consumption at 1.93–1.94 µs before and 2.43–2.45 µs after. Both warm
+paths still allocate zero bytes and objects. The added copy buys independent
+producer/consumer lifetimes; these timings are not a claimed throughput speedup
+or proof that all live stalls have disappeared. No ceiling was raised.
+
+The actor's maintenance timer also used its scheduled deadline as the start of
+work, charging a preceding blocked request to maintenance a second time.
+`core.maintenance.wait` now retains that delay separately, with the same warning
+and critical thresholds as actor work. Lifecycle advancement uses the actual
+start time. The regression supplies a one-hour-old deadline without sleeping
+and requires the delay to remain visible, not to become actor execution time.
+
+The screenshot's older 551 ms frame coincided with a 101 ms process-wide GC pause
+after a long system sleep; it has no sampled stack. On a copied 2,117-row session,
+the existing connected archive journey measured 38.7 ms at open and 33.9 ms at
+resize, and individually rendered rows were all below 10 ms. Thus large-Markdown
+benchmarks do not establish that incident's cause. Native Git status on the
+10,330-file checkout measured 49–61 ms and warm snapshots 52–53 ms with the
+installed Git settings; the historical 4.2 s outlier remains unattributed.
+
 ## Opening dense sessions and the Workspace panel (2026-11-28)
 
 The dashboard showed "UI froze 1× (worst 48ms) — longest in frame paint after

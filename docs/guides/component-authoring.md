@@ -176,7 +176,7 @@ overlayHost.Open(ui.OverlaySessionPicker, fw, ui.ModalDialogPolicy(), onClose)
 | `KeepRoute` | Stay open, route to editor |
 | `Ignore` | True modal — suppress click |
 
-Register per-overlay handlers with `OverlayHost.RegisterContentHandler`.
+Register per-overlay handlers with `OverlayHost.RegisterContentHandler`. Handlers belong to that host, so a handler acts only on the shell that registered it.
 
 ### Rules
 

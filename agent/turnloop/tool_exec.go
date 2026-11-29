@@ -359,6 +359,9 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		}
 		emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
 		result, resultError := questionBlockResult(resp)
+		if !resultError {
+			result = a.withAnswerAttachments(ctx, result, resp)
+		}
 
 		return execResult{id: tc.ID, name: "question", result: result, toolError: resultError}
 	}
@@ -1083,6 +1086,32 @@ func questionBlockResult(response conversation.BlockResponse) (tools.ToolResult,
 	default:
 		return tools.ToolResult{Content: "Question request failed because its completion outcome was invalid."}, true
 	}
+}
+
+// withAnswerAttachments places each answer's attachments after the answer
+// text, so the model reads every image, file or pasted text as the person's
+// answer. Content stays the text evidence for display and search.
+func (a *Agent) withAnswerAttachments(ctx context.Context, result tools.ToolResult, response conversation.BlockResponse) tools.ToolResult {
+	var parts []provider.ContentPart
+	for i, ids := range response.HumanReferences {
+		if len(ids) == 0 {
+			continue
+		}
+		if parts == nil {
+			parts = []provider.ContentPart{{Type: "text", Text: result.Content}}
+		}
+		parts = append(parts, provider.ContentPart{Type: "text", Text: prompt.QuestionAnswerAttachments(i + 1)})
+		if a.AnswerAttachments == nil {
+			label := fmt.Sprintf("A%d attachments", i+1)
+			parts = append(parts, provider.ContentPart{Type: "text", Text: prompt.UnavailableAttachment(strings.Join(ids, ","), label, "This agent cannot read attachments.")})
+			continue
+		}
+		parts = append(parts, a.AnswerAttachments(ctx, ids, a.MediaReadPolicy)...)
+	}
+	if parts != nil {
+		result.ContentParts = parts
+	}
+	return result
 }
 
 // approvalRisk maps the owner-resolved effect of an exact authorization phase

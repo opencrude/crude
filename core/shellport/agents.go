@@ -99,8 +99,9 @@ type Agents interface {
 	// SteerAgent publishes genuine human steering to one exact active run. Durable
 	// delivery, epoch fencing and context admission are owned by Collaboration.
 	SteerAgent(agentID string, input provider.UserInput) bool
-	// ResolveQuestion sends formatted question answers to the owning orchestrator.
-	ResolveQuestion(agentID, blockID string, answers, questions map[string]string, cancelled bool) bool
+	// ResolveQuestion sends formatted question answers, with each answer's
+	// attachments by answer key, to the owning orchestrator.
+	ResolveQuestion(agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool
 	// RejectQuestion reports a frontend validation failure without attributing it
 	// to the user. The model receives actionable feedback and can retry the tool.
 	RejectQuestion(agentID, blockID, detail string) bool

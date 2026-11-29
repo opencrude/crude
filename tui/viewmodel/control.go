@@ -1359,7 +1359,7 @@ func (m *App) prepareQuestionReply(target *question.Screen, result question.Resu
 		if session == nil {
 			return nil, errors.New("question session unavailable")
 		}
-		input := coreprotocol.QuestionControlRequest{ControlRequestID: controlID, SessionID: session.SessionID, AgentID: req.agentID, BlockID: req.blockID, Answers: result.Answers, Questions: result.Questions, Cancelled: cancelled}
+		input := coreprotocol.QuestionControlRequest{ControlRequestID: controlID, SessionID: session.SessionID, AgentID: req.agentID, BlockID: req.blockID, Answers: result.Answers, Questions: result.Questions, References: result.References, Cancelled: cancelled}
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -1374,7 +1374,7 @@ func (m *App) prepareQuestionReply(target *question.Screen, result question.Resu
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		receipt, err := port.ResolveQuestionReceipt(ctx, req.agentID, req.blockID, result.Answers, result.Questions, cancelled)
+		receipt, err := port.ResolveQuestionReceipt(ctx, req.agentID, req.blockID, result.Answers, result.Questions, result.References, cancelled)
 		return questionReplyMsg{target: target, workspace: owner, generation: generation, agentID: req.agentID, blockID: req.blockID, receipt: receipt, err: err}
 	}, nil
 }
