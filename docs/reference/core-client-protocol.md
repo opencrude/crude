@@ -1013,7 +1013,10 @@ sample alone authorizes shutdown. A refusal unwinds every reservation in reverse
 order; it closes/removes no actor and changes no owner record or accepted work.
 The reason names the workspace/session/resource and next action. Accepted leases
 stay held through resource joins; the lifetime lock stays held through final data
-flush. Force is available only as an explicit user override, never handover.
+flush. After the helper confirms Stop, handover waits for the lifetime lock
+before checking that the owner record is gone. It cannot mistake deletion in
+progress for an owner replacement. Force is available only as an explicit
+user override, never handover.
 Same-cohort native-image variants attach directly.
 
 An explicitly admitted [checkpointed restart](core-restart.md) is a separate
