@@ -147,12 +147,9 @@ func TestCompactAdaptsAfterProviderRejectsEstimatedCapacity(t *testing.T) {
 }
 
 func TestRunRecoversOverflowOnlyThroughReducedCheckpoint(t *testing.T) {
-	var requests []provider.ChatRequest
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
-		body := canonicalChatRequest(t, r)
-		requests = append(requests, body)
 		if calls.Add(1) == 1 {
 			return providersim.HTTPError(providersim.ContextOverflow)
 		}
@@ -169,11 +166,13 @@ func TestRunRecoversOverflowOnlyThroughReducedCheckpoint(t *testing.T) {
 	history := compactionTestHistory(provider.NewTextMessage("user", "Never delete parser.go"))
 	var events []AgentEvent
 	archive := agent.Run(context.Background(), history, "system", func(event AgentEvent) { events = append(events, event) }, nil, "", nil)
-	if calls.Load() != 6 || archive[len(archive)-1].ContentString() != "recovered" || !hasEvent(events, "context_compacted") || hasEvent(events, "error") {
-		t.Fatalf("overflow recovery calls=%d events=%+v", calls.Load(), events)
+	requests := server.Requests()
+	if calls.Load() != 6 || len(requests) != 6 || archive[len(archive)-1].ContentString() != "recovered" || !hasEvent(events, "context_compacted") || hasEvent(events, "error") {
+		t.Fatalf("overflow recovery calls=%d requests=%d events=%+v", calls.Load(), len(requests), events)
 	}
-	last := requests[len(requests)-1]
-	if estimateCanonicalRequest(last.Messages, last.Tools, last.Model) >= estimateCanonicalRequest(requests[0].Messages, requests[0].Tools, last.Model) {
+	first := canonicalChatRequest(t, requests[0])
+	last := canonicalChatRequest(t, requests[len(requests)-1])
+	if estimateCanonicalRequest(last.Messages, last.Tools, last.Model) >= estimateCanonicalRequest(first.Messages, first.Tools, last.Model) {
 		t.Fatal("overflow retried without a smaller request")
 	}
 	if !strings.Contains(last.Messages[1].ContentString(), "context_checkpoint") || archive[1].ContentString() != history[0].ContentString() {

@@ -22,7 +22,12 @@ func (s *fixtureUpdateService) Status() coreprotocol.UpdateStatus {
 	defer s.mu.Unlock()
 	return s.status
 }
-func (s *fixtureUpdateService) Check()   { s.mu.Lock(); s.checks++; s.mu.Unlock() }
+func (s *fixtureUpdateService) Check() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checks++
+	return uint64(s.checks)
+}
 func (s *fixtureUpdateService) Install() { s.mu.Lock(); s.installs++; s.mu.Unlock() }
 func updateTestRuntime(t *testing.T) (*Runtime, *fixtureUpdateService) {
 	t.Helper()

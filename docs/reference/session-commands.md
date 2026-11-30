@@ -32,7 +32,9 @@ shows:
   its boundary row appears in every shell. It then waits on the context-aware
   turn gate (`agent/session/turn_gate.go`, a `semaphore.Weighted` like workspace
   storage) for the finishing turn to release the context, discards any
-  background preparation, and compacts the complete settled context. Stop cancels the wait or the extraction; queued input stays
+  background preparation, and compacts the complete settled context. Stop
+  cancels that operation, not an interrupted turn waiting for Retry. The
+  interrupted turn stays available after compaction stops. Queued input stays
   queued.
 - **A turn is running.** The turn accepts the request and the footer says
   "Compaction will start after the current step." The run compacts before its

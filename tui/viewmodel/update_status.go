@@ -29,9 +29,14 @@ type updateUIState struct {
 	handled string
 	// noticed is the restart whose blocker this window already showed.
 	noticed string
-	// checking is set by a check the user asked for, so its result is told.
-	checking      bool
-	checkSequence uint64
+	// A manual check is tied to its request and originating workspace.
+	checking        bool
+	checkID         uint64
+	checkAction     uint64
+	checkOwner      shellport.Workspace
+	checkOwnerGen   uint64
+	checkEpoch      string
+	checkPriorEpoch string
 	// program and session are what the application reopens after exit.
 	program string
 	session string
@@ -40,11 +45,12 @@ type updateUIState struct {
 
 // updateActionMsg is the core's answer to an update request.
 type updateActionMsg struct {
-	owner      shellport.Workspace
-	generation uint64
-	method     string
-	status     coreprotocol.UpdateStatus
-	err        error
+	owner       shellport.Workspace
+	generation  uint64
+	method      string
+	checkAction uint64
+	status      coreprotocol.UpdateStatus
+	err         error
 }
 
 // updateRestartRecheckMsg retries an update restart that waited for this
@@ -70,8 +76,9 @@ func (m *App) updateStatus() (coreprotocol.UpdateStatus, bool) {
 
 // updateView is how one update state reads in this shell.
 type updateView struct {
-	// Row is the Updates line of the Connection popover.
-	Row string
+	// Row is optional update detail. Hint is the noninteractive footer label.
+	Row  string
+	Hint string
 	// Button and Action are the popover's update button; "" hides it.
 	Button  string
 	Action  string
@@ -97,7 +104,7 @@ func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
 	}
 	switch s.State {
 	case coreprotocol.UpdateDevelopment:
-		return updateView{Row: "Development build. Updates come from your source checkout."}
+		return updateView{Hint: "Dev build"}
 	case coreprotocol.UpdateReady:
 		row := s.Latest + " is installed. Restart Crude to use it."
 		if s.Message != "" {
@@ -155,7 +162,8 @@ func (m *App) runUpdateAction(method string) tea.Cmd {
 	if !ok || method == "" {
 		return nil
 	}
-	if status, observed := updates.UpdateStatus(); observed && status.State == coreprotocol.UpdateDevelopment {
+	status, observed := updates.UpdateStatus()
+	if observed && status.State == coreprotocol.UpdateDevelopment {
 		return nil
 	}
 	if method == coreprotocol.UpdateRestartMethod {
@@ -166,29 +174,54 @@ func (m *App) runUpdateAction(method string) tea.Cmd {
 			return nil
 		}
 	}
+	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	var checkAction uint64
 	if method == coreprotocol.UpdateCheckMethod {
-		m.updateUI.checking = true
-		status, _ := m.updateStatus()
-		m.updateUI.checkSequence = status.CheckSequence
+		m.updateUI.checkAction++
+		checkAction = m.updateUI.checkAction
+		m.updateUI.checking, m.updateUI.checkID = true, 0
+		m.updateUI.checkOwner, m.updateUI.checkOwnerGen = owner, generation
+		m.updateUI.checkEpoch, m.updateUI.checkPriorEpoch = "", status.CheckEpoch
 	}
 	m.shellLog("INFO", "UPDATE", "request", "method", method)
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		status, err := updates.UpdateAction(ctx, method)
-		return updateActionMsg{owner: owner, generation: generation, method: method, status: status, err: err}
+		return updateActionMsg{owner: owner, generation: generation, method: method, checkAction: checkAction, status: status, err: err}
 	})
+}
+
+func (m *App) clearUpdateCheck() {
+	m.updateUI.checking, m.updateUI.checkID, m.updateUI.checkOwner = false, 0, nil
+	m.updateUI.checkEpoch, m.updateUI.checkPriorEpoch = "", ""
 }
 
 func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
 	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
 		return nil
 	}
+	if msg.method == coreprotocol.UpdateCheckMethod && (!m.updateUI.checking || msg.checkAction != m.updateUI.checkAction) {
+		return nil
+	}
 	if msg.err != nil {
-		m.updateUI.checking = false
+		if msg.method == coreprotocol.UpdateCheckMethod {
+			m.clearUpdateCheck()
+		}
 		m.shellLog("WARN", "UPDATE", "request_failed", "method", msg.method, "error", msg.err.Error())
 		if m.Feedback != nil {
 			m.Feedback.NotifyError("The update request failed: " + msg.err.Error())
 		}
+		return nil
+	}
+	if msg.method == coreprotocol.UpdateCheckMethod {
+		if msg.status.CheckRequest == 0 || msg.status.CheckEpoch == "" {
+			m.clearUpdateCheck()
+			if m.Feedback != nil {
+				m.Feedback.NotifyError("Crude could not start the update check. Try again.")
+			}
+			return nil
+		}
+		m.updateUI.checkID, m.updateUI.checkEpoch = msg.status.CheckRequest, msg.status.CheckEpoch
+		return m.syncUpdate()
 	}
 	return nil
 }
@@ -196,12 +229,25 @@ func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
 // syncUpdate follows the core's update status: it tells the result of a
 // check the user asked for, and closes this window for an update restart.
 func (m *App) syncUpdate() tea.Cmd {
+	if m.updateUI.checking && (m.updateUI.checkOwner != m.ws || m.updateUI.checkOwnerGen != m.workspaceSwitchGen.Load()) {
+		m.clearUpdateCheck()
+	}
 	status, ok := m.updateStatus()
 	if !ok {
 		return nil
 	}
-	if m.updateUI.checking && !status.Checking && status.CheckSequence > m.updateUI.checkSequence {
-		m.updateUI.checking = false
+	if m.updateUI.checking && m.updateUI.checkID != 0 && status.CheckEpoch != "" && status.CheckEpoch != m.updateUI.checkEpoch {
+		// The action may reach a new core before its replica replaces the old
+		// one. Ignore that known old replica; any other owner is a restart.
+		if status.CheckEpoch != m.updateUI.checkPriorEpoch || m.updateUI.checkPriorEpoch == m.updateUI.checkEpoch {
+			m.clearUpdateCheck()
+			if m.Feedback != nil {
+				m.Feedback.NotifyError("Crude restarted before the update check finished. Check again.")
+			}
+		}
+	}
+	if m.updateUI.checking && m.updateUI.checkID != 0 && status.CheckEpoch == m.updateUI.checkEpoch && !status.Checking && status.CheckSequence >= m.updateUI.checkID {
+		m.clearUpdateCheck()
 		if m.Feedback != nil {
 			if status.CheckError != "" {
 				m.Feedback.NotifyError(status.CheckError)

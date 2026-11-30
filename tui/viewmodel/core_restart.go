@@ -97,9 +97,12 @@ func (m *App) coreRestartAvailability() control.Availability {
 // saves/history, rather than assuming Modified is the complete I/O barrier.
 // The reason is shown to the user after "Crude cannot restart yet:".
 func (m *App) coreRestartBlocked() string {
+	if m.sessionDecisionPending() {
+		return "a question or decision is waiting for your answer"
+	}
 	if m.asyncIOStopped.Load() || m.workspaceAttachPending || m.workspaceSwitchIntent != nil ||
-		m.sessionDecisionPending() || (m.windowManager != nil && m.windowManager.Focused() != nil) {
-		return "a dialog, a question or a workspace change is open in this window"
+		(m.windowManager != nil && m.windowManager.Focused() != nil) {
+		return "a dialog or a workspace change is open in this window"
 	}
 	if m.Input.HasPendingPastes() {
 		return "a paste is still loading"

@@ -3,6 +3,9 @@
 # catalog also knows, for a purpose that is not code intelligence.
 agent/session/investigation_evidence.go	.md	The session exports a verified Markdown evidence record, not a language mapping.
 app/core_restart.go	.json	Crude's own restart record file.
+app/diagnostics_report.go	.log	Crude's own diagnostic and crash report files, not language detection.
+internal/crashlog/abandoned.go	.log	Crude's own crash report files, not language detection.
+internal/logger/process.go	.log	Crude's own process log retention, not language detection.
 types/setting/language_servers.go	.cmd	Native Windows command-wrapper suffix matching, not project language recognition.
 types/setting/language_servers.go	.bat	Native Windows command-wrapper suffix matching, not project language recognition.
 core/control_execution_resources.go	.gitattributes	Git LFS tracking writes this Git-defined repository file; enforce execution claims, not language detection.

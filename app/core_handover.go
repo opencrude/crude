@@ -18,6 +18,7 @@ import (
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
+	"crude/workspace/fileio"
 
 	"github.com/gofrs/flock"
 )
@@ -192,6 +193,15 @@ func publishCorePrivateFile(path string, data []byte) error {
 	return os.Link(f.Name(), path)
 }
 
+func openCoreOwner(path string) (*os.File, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return fileio.OpenRootRegular(context.Background(), root, filepath.Base(path))
+}
+
 func readCoreOwner(home string) (coreOwner, error) {
 	var owner coreOwner
 	path := coreOwnerPath(home)
@@ -205,7 +215,7 @@ func readCoreOwner(home string) (coreOwner, error) {
 	if err != nil {
 		return owner, err
 	}
-	f, err := os.Open(path)
+	f, err := openCoreOwner(path)
 	if err != nil {
 		return owner, err
 	}
@@ -222,6 +232,13 @@ func readCoreOwner(home string) (coreOwner, error) {
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return owner, errors.New("invalid endpoint owner record")
+	}
+	after, err := os.Lstat(path)
+	if err != nil {
+		return owner, err
+	}
+	if !after.Mode().IsRegular() || !os.SameFile(opened, after) {
+		return owner, errors.New("endpoint owner changed while reading")
 	}
 	if !digestToken(owner.Generation) || !digestToken(owner.Digest) || owner.Cohort == "" || owner.Schema == "" || !filepath.IsAbs(owner.Executable) {
 		return owner, errors.New("incomplete endpoint owner record")
