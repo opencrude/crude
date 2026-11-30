@@ -317,9 +317,15 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.installed_window()
         self.run_installer("--gui")
         launcher = self.home / ".local/bin/crude-window"
-        argv = subprocess.check_output([str(launcher), "--ignore-me"], env=self.env, text=True)
-        self.assertEqual(argv.splitlines(), ["--config-default-files=false", f"--config-file={self.window_config}",
-                                             "--gtk-single-instance=false", f"--class={WINDOW_ID}", "-e", str(self.dest)])
+        subprocess.check_call([str(launcher), "--ignore-me"], env=self.env)
+        # The window's own messages go to Crude's log folder, not to a lost
+        # standard error. The terminal gets a private font cache; Crude keeps
+        # the user's cache setting.
+        log = (self.home / ".crude/logs/window.log").read_text()
+        argv = [line for line in log.splitlines() if not line.endswith(" window start")]
+        self.assertEqual(argv, ["--config-default-files=false", f"--config-file={self.window_config}",
+                                "--gtk-single-instance=false", f"--class={WINDOW_ID}", "-e",
+                                "env", "-u", "XDG_CACHE_HOME", "CRUDE_LAUNCHER=window", str(self.dest)])
         config = self.window_config.read_text()
         for required in ("font-family = JetBrainsMono NF", "font-family = Crude RTL",
                          "U+FE70-U+FEFC=Crude RTL", "font-feature = -rlig",
@@ -340,6 +346,54 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.assertEqual((rtl / "CrudeRTL-Regular.ttf").read_text(), "rtl font fixture",
                          "the window installs Crude RTL from the release for right-to-left scripts")
         self.assertTrue((rtl / "LICENSE-DejaVu").exists(), "Crude RTL keeps its license beside it")
+
+    def test_window_retries_a_stale_font_cache_and_logs_a_failure(self):
+        """A stale shared font cache closed the Linux window at once (FontconfigNoMatch).
+
+        The launcher gives the window's terminal its own cache, builds it again
+        once after that error, and keeps the terminal's messages in window.log.
+        """
+        self.archive(rtl_font=True)
+        self.installed_window()
+        self.run_installer("--gui")
+        gui = self.window / "bin/ghostty"
+        cache = self.window_root / "cache"
+        gui.write_text("#!/bin/sh\n"
+                       'if [ -e "$XDG_CACHE_HOME/fontconfig/stale" ]; then\n'
+                       '  echo "warning(gtk_ghostty_surface): failed to initialize surface err=error.FontconfigNoMatch" >&2\n'
+                       "  exit 0\nfi\n"
+                       'echo "cache=$XDG_CACHE_HOME"\n')
+        (cache / "fontconfig").mkdir(parents=True, exist_ok=True)
+        (cache / "fontconfig/stale").write_text("stale")
+        launcher = self.home / ".local/bin/crude-window"
+        subprocess.check_call([str(launcher)], env=self.env)
+        log = (self.home / ".crude/logs/window.log").read_text()
+        self.assertEqual(log.count(" window start"), 2, "one retry after the font error")
+        self.assertIn("FontconfigNoMatch", log, "the first failure stays in the log")
+        self.assertIn(f"cache={cache}", log, "the window terminal uses its private cache")
+        self.assertFalse((cache / "fontconfig").exists(), "the stale cache is built again")
+        self.assertNotIn("window failed", log, "the retry opened the window")
+
+        gui.write_text("#!/bin/sh\necho 'warning(gtk_ghostty_surface): failed to initialize surface err=error.SurfaceError' >&2\n")
+        failed = subprocess.run([str(launcher)], env=self.env, capture_output=True)
+        self.assertEqual(failed.returncode, 1, "a window with no surface must not report a successful start")
+        log = (self.home / ".crude/logs/window.log").read_text()
+        self.assertIn("window failed", log, "a window that does not open leaves its reason in the log")
+
+    def test_window_uses_its_own_font_when_font_discovery_fails(self):
+        self.archive(rtl_font=True)
+        self.installed_window()
+        gui = self.window / "bin/ghostty"
+        gui.write_text("#!/bin/sh\n"
+                       'if [ "$1" = +list-fonts ]; then echo "error: FontconfigNoMatch" >&2; exit 1; fi\n'
+                       'printf "%s\\n" "$@"\n')
+        result = self.run_installer("--gui")
+        self.assertIn("the window cannot read the installed fonts", result.stderr)
+        self.assertIn("FontconfigNoMatch", (self.home / ".crude/logs/window.log").read_text())
+        config = self.window_config.read_text()
+        self.assertNotIn("font-family", config, "a family the terminal cannot find would close the window")
+        self.assertNotIn("font-codepoint-map", config)
+        self.assertTrue((self.home / ".local/bin/crude-window").is_file(), "the window still installs")
 
     def test_window_names_only_fonts_it_provides(self):
         self.archive()
@@ -409,6 +463,33 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.assertEqual(user_wezterm.read_text(), "Do not change my terminal")
         self.run_installer()
         self.assertNotIn(WINDOW_IMAGE, self.log.read_text(), "reuse the installed pin")
+
+    def test_updates_keep_no_old_notices_or_window_terminals(self):
+        self.archive()
+        self.installed_window()
+        old_terminal = self.window_root / "ghostty-1.3.0"
+        (old_terminal / "bin").mkdir(parents=True)
+        self.run_installer("--gui")
+        self.assertFalse(old_terminal.exists(), "an unused older window terminal is removed")
+        self.assertTrue(self.window.is_dir(), "the pinned terminal stays")
+        self.archive(version="v0.2.0")
+        self.env["LATEST"] = "v0.2.0"
+        self.run_installer()
+        notices = sorted(p.name for p in (self.dest.parent / ".crude-licenses").iterdir())
+        self.assertEqual(len(notices), 1, notices)
+        self.assertTrue(notices[0].startswith("v0.2.0-"), notices)
+
+    def test_release_files_from_a_folder_need_no_download(self):
+        """Crude's automatic update downloads and checks the files itself."""
+        self.archive(version="v0.3.0")
+        self.env["NETWORK_FAIL"] = "1"
+        self.run_installer("--no-gui", "--version", "v0.3.0", "--from", str(self.fixtures))
+        self.assertIn("v0.3.0", subprocess.check_output([str(self.dest)], env=self.env, text=True))
+        self.assertFalse(self.log.exists() and self.log.read_text().strip(), "no download was attempted")
+        missing = self.run_installer("--no-gui", "--version", "v0.4.0", "--from", str(self.fixtures), success=False)
+        self.assertIn("has no crude_v0.4.0_linux_amd64.tar.gz", missing.stderr)
+        no_version = self.run_installer("--no-gui", "--from", str(self.fixtures), success=False)
+        self.assertIn("--from needs --version", no_version.stderr)
 
     def test_failed_migration_keeps_the_old_window(self):
         self.archive()

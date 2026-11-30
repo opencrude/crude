@@ -3,6 +3,7 @@ package crashlog_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -88,6 +89,10 @@ func TestCrashProcessHelper(t *testing.T) {
 	switch failure {
 	case "normal":
 		return
+	case "hang":
+		// A process that is stopped from outside while it runs.
+		time.Sleep(time.Minute)
+		return
 	case "main":
 		panic("CRASH_SENTINEL main")
 	case "worker":
@@ -123,3 +128,64 @@ func (m crashModel) Init() tea.Cmd {
 }
 func (m crashModel) Update(tea.Msg) (tea.Model, tea.Cmd) { panic("CRASH_SENTINEL update") }
 func (crashModel) View() tea.View                        { return tea.NewView("") }
+
+// A process stopped without a clean exit (a closed window, a forced stop)
+// leaves only the header of its crash file. The next start turns that into
+// a log line instead of a file that proves nothing. A running process and a
+// real crash keep their files; a reused process number is not the process.
+func TestPruneAbandonedKeepsRunningProcessesAndCrashes(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, buildinfo.DataDir(), "crashes")
+	helper := func(failure string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCrashProcessHelper$")
+		cmd.Env = append(os.Environ(), buildinfo.HomeEnv+"="+home, "CRUDE_CRASH_TEST="+failure, "CRUDE_CRASH_ROLE=tui")
+		cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+		return cmd
+	}
+	if err := helper("main").Run(); err == nil {
+		t.Fatal("the crashing helper exited cleanly")
+	}
+	live := helper("hang")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = live.Process.Kill(); _ = live.Wait() }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+		if len(files) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the running helper did not write its crash file", files)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	reused := runtime.GOOS == "linux" || runtime.GOOS == "windows"
+	if reused {
+		header := fmt.Sprintf("Crude tui crash report\nStarted: %s\nPID: %d\nVersion: v0.0.1\n\n",
+			time.Now().Add(-time.Hour).Format(time.RFC3339Nano), live.Process.Pid)
+		if err := os.WriteFile(filepath.Join(dir, "tui-reused.log"), []byte(header), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed := crashlog.PruneAbandoned(home)
+	if reused && (len(removed) != 1 || removed[0].Version != "v0.0.1") || !reused && len(removed) != 0 {
+		t.Fatalf("only the file of a reused process number may go while the helper runs: %+v", removed)
+	}
+	if err := live.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = live.Wait()
+	removed = crashlog.PruneAbandoned(home)
+	if len(removed) != 1 || removed[0].PID != live.Process.Pid || removed[0].Role != "tui" || removed[0].Started.IsZero() {
+		t.Fatalf("the stopped process was not reported once: %+v", removed)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	if len(files) != 1 {
+		t.Fatal("expected only the real crash report to stay", files)
+	}
+	if data, _ := os.ReadFile(files[0]); !strings.Contains(string(data), "CRASH_SENTINEL") {
+		t.Fatal("the crash report with crash text was removed")
+	}
+}

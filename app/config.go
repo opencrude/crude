@@ -34,6 +34,7 @@ type FileConfig struct {
 	Terminal        *setting.Terminal           `json:"terminal,omitempty"`
 	Capabilities    *captypes.Settings          `json:"capabilities,omitempty"`
 	Network         *network.Settings           `json:"network,omitempty"`
+	Updates         *setting.Updates            `json:"updates,omitempty"`
 }
 
 // IsTurnLogsEnabled reports whether full request/response dumps are written
@@ -55,8 +56,11 @@ func ConfigPath() string {
 	if err != nil {
 		return "crude_config.json"
 	}
-	return filepath.Join(home, buildinfo.DataDir(), "config.json")
+	return configPathIn(home)
 }
+
+// configPathIn is the application config file of the profile at home.
+func configPathIn(home string) string { return filepath.Join(DataDir(home), "config.json") }
 
 func loadFileConfigFrom(path string) (FileConfig, error) {
 	data, err := os.ReadFile(path)
@@ -300,6 +304,9 @@ func FileConfigToAppSettings(fc FileConfig) setting.App {
 	if fc.Terminal != nil {
 		s.Terminal = setting.CloneTerminal(*fc.Terminal)
 	}
+	if fc.Updates != nil {
+		s.Updates = *fc.Updates
+	}
 	setting.ApplyAppDefaults(&s)
 	return setting.CloneApp(s)
 }
@@ -326,6 +333,10 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	fc.Network = &networkSettings
 	capabilities := captypes.Clone(s.Capabilities)
 	fc.Capabilities = &capabilities
+	if s.Updates != (setting.Updates{}) || fc.Updates != nil {
+		updates := s.Updates
+		fc.Updates = &updates
+	}
 	if s.Accounts != nil {
 		fc.Accounts = cloneAccounts(s.Accounts)
 	}

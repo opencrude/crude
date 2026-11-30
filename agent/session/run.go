@@ -157,6 +157,7 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 		restart := func() (restart bool) {
 			defer func() {
 				if recovered := recover(); recovered != nil {
+					logger.RecoveredPanic("agent input service", recovered)
 					restart = true
 					l.Error("SESSION", "input_service_panic", "orchestrator_id", o.ID, "error", fmt.Sprintf("%v", recovered))
 				}
@@ -429,6 +430,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return supervisor.Park(failure)
 		}
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("agent turn", recovered)
 			panicErr := fmt.Errorf("session turn panic: %v", recovered)
 			l.Error("SESSION", "turn_panic", "agent_id", o.ID, "error", panicErr.Error())
 			turnFinalState = sessiondb.TurnInterrupted

@@ -49,6 +49,8 @@ Usage: bash install.sh [options]
   --install-dir DIR     Install the program somewhere else (default ~/.local/bin).
   --no-path             Do not add the install folder to your PATH.
   --repository OWNER/REPO
+  --from DIR            Use the release files in DIR. Needs --version.
+                        Crude's automatic update uses it after it checked them.
   --help                Show this text.
 
 The GUI version opens Crude in its own window, with its own terminal and font.
@@ -57,16 +59,17 @@ Press Ctrl+C at any time to stop.
 EOF
     }
 
-    version='' repository='opencrude/crude' install_dir="${CRUDE_INSTALL_DIR:-$HOME/.local/bin}"
+    version='' repository='opencrude/crude' install_dir="${CRUDE_INSTALL_DIR:-$HOME/.local/bin}" from=''
     add_path=1 accept=0 gui='' stop=''
     while (($#)); do
         case "$1" in
-            --version|--install-dir|--repository)
+            --version|--install-dir|--repository|--from)
                 (($# >= 2)) || die "$1 needs a value. Run --help to see the options."
                 case "$1" in
                     --version) version=$2 ;;
                     --install-dir) install_dir=$2 ;;
                     --repository) repository=$2 ;;
+                    --from) from=$2 ;;
                 esac
                 shift 2 ;;
             --yes|-y) accept=1; shift ;;
@@ -92,6 +95,10 @@ EOF
         return 0
     }
     [[ -z "$version" ]] || valid_version "$version" || die 'the version must look like vMAJOR.MINOR.PATCH, with an optional -prerelease'
+    if [[ -n "$from" ]]; then
+        [[ -n "$version" ]] || die '--from needs --version'
+        [[ "$from" == /* && -d "$from" ]] || die '--from needs an absolute path to a folder'
+    fi
     [[ "$(uname -s)" == Linux ]] || die 'this installer runs on Linux only. On Windows use install.ps1. Crude has no macOS release yet.'
     [[ "$(uname -m)" == x86_64 ]] || die 'Crude has no release for this processor. Only Linux x86-64 is available.'
     # Name every missing tool at once so one install line fixes them all.
@@ -193,6 +200,9 @@ EOF
     window_prefix="$window_root/ghostty-$ghostty_version"
     window_config="$window_root/ghostty.conf"
     window_launcher="$install_dir/crude-window"
+    # The window's terminal has its own font library. It keeps its font cache
+    # here, apart from the system cache that another font library writes.
+    window_cache="$window_root/cache"
     window_id='io.github.opencrude.Crude'
     window_work=''
     fonts_dir="$user_data/fonts/JetBrainsMonoNerdFont"
@@ -312,8 +322,32 @@ EOF
         window_rtl_font=1
     }
 
+    # window_fonts_usable asks the window's own terminal, with its own cache,
+    # to list fonts. When its font discovery fails, naming a family would close
+    # the window at once (FontconfigNoMatch), so the window then uses its
+    # built-in font.
+    window_fonts_usable() {
+        ((window_nerd_font || window_rtl_font)) || return 0
+        local logs="${CRUDE_HOME:-$HOME}/.crude/logs" font_log
+        (umask 077; mkdir -p -- "$logs") || return 1
+        font_log="$logs/window.log"
+        if [[ -f $font_log ]] && (($(wc -c < "$font_log") > 1048576)); then mv -f -- "$font_log" "$font_log.1"; fi
+        (umask 077; touch -- "$font_log") || return 1
+        mkdir -p -- "$window_cache" || return 1
+        if XDG_CACHE_HOME="$window_cache" timeout 60 "$window_prefix/bin/ghostty" +list-fonts >/dev/null 2>>"$font_log"; then
+            return 0
+        fi
+        # A stale cache is the usual cause. Build it again once.
+        rm -rf -- "$window_cache/fontconfig"
+        XDG_CACHE_HOME="$window_cache" timeout 60 "$window_prefix/bin/ghostty" +list-fonts >/dev/null 2>>"$font_log" && return 0
+        window_nerd_font=0 window_rtl_font=0
+        warn 'Font' 'the window cannot read the installed fonts. It uses its own font'
+        return 0
+    }
+
     write_window_files() {
         local config="$window_work/ghostty.conf"
+        window_fonts_usable || return 1
         {
             printf '%s\n' \
                 '# Written by the Crude installer. Use the desktop theme for the window frame.' \
@@ -364,13 +398,54 @@ EOF
         fi
         # Quote paths as literal Bash arguments; -e runs Crude directly.
         {
-            printf '#!/usr/bin/env bash\n# Open Crude in its own window.\n'
+            printf '#!/usr/bin/env bash\n# Open Crude in its own window. Written by the Crude installer.\n'
             # Use the private resources even when launched from another Ghostty.
             printf 'export GHOSTTY_RESOURCES_DIR=%q\n' "$window_prefix/share/ghostty"
-            # The bundled loader starts directly. AppRun also writes a shared
-            # /tmp link, which two installs could point at different trees.
-            printf 'exec %q --config-default-files=false --config-file=%q --gtk-single-instance=false --class=%q -e %q\n' \
-                "$window_prefix/bin/ghostty" "$window_config" "$window_id" "$install_dir/crude"
+            printf 'ghostty=%q config=%q class=%q crude=%q cache=%q\n' \
+                "$window_prefix/bin/ghostty" "$window_config" "$window_id" "$install_dir/crude" "$window_cache"
+            cat <<'LAUNCH'
+umask 077
+# Crude keeps the user's cache folder. Only the window's terminal uses its
+# own cache: its font library differs from the system one, and a cache that
+# the other library wrote can hide every font, so the window would close.
+if [[ -v XDG_CACHE_HOME ]]; then
+    crude_env=(env "XDG_CACHE_HOME=$XDG_CACHE_HOME" CRUDE_LAUNCHER=window)
+else
+    crude_env=(env -u XDG_CACHE_HOME CRUDE_LAUNCHER=window)
+fi
+export XDG_CACHE_HOME=$cache
+# The terminal's messages go to Crude's log folder, so a window that does
+# not open still leaves a reason. Keep this run and the previous one.
+logs="${CRUDE_HOME:-$HOME}/.crude/logs"
+log="$logs/window.log"
+mkdir -p -- "$logs" "$cache" || log=/dev/null
+if [[ -f $log ]] && (($(wc -c < "$log") > 1048576)); then mv -f -- "$log" "$log.1"; fi
+start=$SECONDS
+open_window() {
+    mark=0
+    [[ ! -f $log ]] || mark=$(wc -c < "$log")
+    printf '%s window start\n' "$(date -Iseconds)" >> "$log"
+    "$ghostty" --config-default-files=false --config-file="$config" --gtk-single-instance=false \
+        --class="$class" -e "${crude_env[@]}" "$crude" >> "$log" 2>&1
+}
+this_run() { tail -c +"$((mark + 1))" -- "$log" 2>/dev/null; }
+open_window
+status=$?
+# A window that closes at once with a font error gets one fresh font cache.
+if ((SECONDS - start < 15)) && this_run | grep -q FontconfigNoMatch; then
+    rm -rf -- "$cache/fontconfig"
+    open_window
+    status=$?
+fi
+if ((SECONDS - start < 15)) && { ((status != 0)) || this_run | grep -q 'failed to initialize surface'; }; then
+    printf '%s window failed status=%d\n' "$(date -Iseconds)" "$status" >> "$log"
+    if command -v notify-send > /dev/null; then
+        notify-send -a Crude 'Crude could not open its window' "Read the reason in $log" || true
+    fi
+    exit 1
+fi
+exit "$status"
+LAUNCH
         } > "$stage/crude-window" || return 1
         chmod 755 -- "$stage/crude-window" || return 1
 
@@ -402,6 +477,28 @@ EOF
             mv -fT -- "$desktop_file" "$desktop/$window_id.desktop" || return 1
     }
 
+    # in_use reports whether a running process runs a program inside DIR.
+    in_use() {
+        local dir path target
+        dir=$(readlink -f -- "$1" 2>/dev/null) || dir=$1
+        for path in /proc/[0-9]*/exe; do
+            target=$(readlink -- "$path" 2>/dev/null) || continue
+            [[ "${target% (deleted)}" == "$dir/"* ]] && return 0
+        done
+        return 1
+    }
+
+    # retire_old_terminals removes the window terminals of earlier pins that
+    # no window runs. A running one stays until the next update.
+    retire_old_terminals() {
+        local old
+        for old in "$window_root"/ghostty-[0-9]*; do
+            [[ -d "$old" && ! -L "$old" && "$old" != "$window_prefix" ]] || continue
+            in_use "$old" || rm -rf -- "$old" || return 1
+        done
+        return 0
+    }
+
     retire_wezterm() {
         local legacy_menu="$HOME/.local/share/applications/crude.desktop" old live=0
         # Only touch the entries and files written by the old Crude installer.
@@ -431,6 +528,7 @@ EOF
         install_window_rtl_font
         write_window_files || return 1
         retire_wezterm || warn 'Window' 'cannot remove the old window files. Run this installer again'
+        retire_old_terminals || warn 'Window' 'cannot remove an old window terminal. Run this installer again'
         if command -v update-desktop-database >/dev/null; then
             update-desktop-database "$user_data/applications" >/dev/null 2>&1 || true
         fi
@@ -474,9 +572,14 @@ EOF
     trap 'exit 143' TERM
     work=$(mktemp -d "${TMPDIR:-/tmp}/crude-install.XXXXXXXX")
 
-    download --output "$work/$asset" "$base/$asset" ||
-        die "cannot download $asset. This release may not support this platform"
-    download --output "$work/SHA256SUMS" "$base/SHA256SUMS" || die 'cannot download the release checksums'
+    if [[ -n "$from" ]]; then
+        cp -- "$from/$asset" "$work/$asset" || die "the folder $from has no $asset"
+        cp -- "$from/SHA256SUMS" "$work/SHA256SUMS" || die "the folder $from has no SHA256SUMS"
+    else
+        download --output "$work/$asset" "$base/$asset" ||
+            die "cannot download $asset. This release may not support this platform"
+        download --output "$work/SHA256SUMS" "$base/SHA256SUMS" || die 'cannot download the release checksums'
+    fi
     local expected actual
     expected=$(awk -v name="$asset" '$2 == name { print $1; count++ } END { if (count != 1) exit 1 }' "$work/SHA256SUMS") ||
         die 'the checksum file does not list this archive exactly once'
@@ -540,6 +643,12 @@ EOF
         mkdir -p -- "$install_dir/.crude-licenses"
         mv -T -- "$stage/notices" "$notices"
     fi
+    # Keep only the notices of the installed version.
+    local kept
+    for kept in "$install_dir/.crude-licenses"/v*; do
+        [[ -d "$kept" && ! -L "$kept" && "$kept" != "$notices" ]] || continue
+        rm -rf -- "$kept" || true
+    done
     mv -fT -- "$stage/crude" "$install_dir/crude"
     ok 'Program' "$install_dir/crude"
     if ((add_path)); then

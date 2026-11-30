@@ -37,6 +37,7 @@ type ActionBar struct {
 	tokens        *TokenSet
 	gap           int
 	alignEnd      bool
+	leadingCount  int // first buttons stay left; the rest stay right
 	focused       int
 	hovered       int
 	cancelAction  string
@@ -166,6 +167,11 @@ func (ab *ActionBar) SetCancelAction(action string) { ab.cancelAction = action }
 
 // SetAlignEnd right-aligns buttons (default). False packs them from the left.
 func (ab *ActionBar) SetAlignEnd(v bool) { ab.alignEnd = v }
+
+// SetLeadingCount keeps the first count buttons at the start of a
+// right-aligned row. Both groups still share the bar's focus, width budget
+// and hit testing. A narrow row reduces the gap and labels, not its actions.
+func (ab *ActionBar) SetLeadingCount(count int) { ab.leadingCount = max(0, count) }
 
 // SetShowRule paints a divider on the first row and places buttons below it.
 func (ab *ActionBar) SetShowRule(v bool) { ab.showRule = v }
@@ -392,10 +398,13 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 		y := ab.PreferredHeight() - 1
 		for _, row := range rows {
 			x := 0
-			if ab.alignEnd {
+			if ab.alignEnd && row.start >= ab.leadingCount {
 				x = r.W - row.width
 			}
 			for i := row.start; i < row.end; i++ {
+				if ab.alignEnd && i == ab.leadingCount && i > row.start {
+					x += max(0, r.W-row.width)
+				}
 				b := &ab.buttons[i]
 				label := b.label
 				if rendering.VisibleWidth(label)+4 > r.W {
@@ -469,7 +478,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 		}
 	}
 	x := 0
-	if ab.alignEnd {
+	if ab.alignEnd && ab.leadingCount == 0 {
 		x = max(0, r.W-totalW)
 	}
 	y := 0
@@ -479,6 +488,9 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 	ab.buttonsStart = x
 	ab.buttonsEnd = x
 	for i := range ab.buttons {
+		if ab.alignEnd && ab.leadingCount > 0 && i == ab.leadingCount {
+			x += max(0, r.W-totalW)
+		}
 		ab.buttons[i].button.Layout(ctx, Rect{X: x, Y: min(y, r.H), W: widths[i], H: min(1, max(0, r.H-y))})
 		x += widths[i] + gap
 		ab.buttonsEnd = x - gap

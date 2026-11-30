@@ -41,7 +41,9 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
   above the footer rule (`WorkspaceSettingsSurface.paintHelp`): the hovered
   field's description, otherwise the focused field's, or its validation errors
   in error ink. One row, ending with `…` when longer; it takes no body rows and
-  nothing moves when it changes.
+  nothing moves when it changes. While Save locks the fields, this row shows
+  what the save waits for; a narrow footer keeps the short Waiting state.
+  Completion restores ordinary field help.
   Write one useful sentence that fits an ordinary 80-column content pane;
   retain behavior and important constraints without turning help into a
   paragraph. Narrow panes elide at their actual width.
@@ -54,7 +56,9 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
   well as paint, including clean → dirty → clean without a resize. At constrained
   widths dirty status uses **● Unsaved** before eliding; the page reset caption
   shortens to **Reset** before crowding out readable dirty/save-error status
-  beside Save. Its confirmation still names the exact page and reset effect.
+  beside Save. Gaps between footer button groups shrink next, so the smallest
+  native window keeps Unsaved readable. One cell still separates status text
+  from the buttons. Its confirmation still names the exact page and reset effect.
 - **Decision buttons live in the footer**, and `[ Close ]` is always the
   rightmost one, on every page; closing with unsaved work opens the discard
   decision. Preference pages show `[ Save ]` (enabled only when dirty) before
@@ -72,6 +76,12 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 - **Navigation** has one path, `openCategory`, shared by rail clicks and search
   Enter: a clean editor closes, a dirty one asks first and the navigation resumes
   after the decision. Hover and wheel over the rail never navigate.
+
+General groups update policy with layout, attachment opening and text direction;
+Appearance remains the theme and palette page. Updates is a section, not another
+one-field rail page. Workspace scope shows the update row as read-only
+Application only. The native form owns its focus, scrolling and dirty marker;
+there is no parallel update form or save path.
 
 ## Controls
 

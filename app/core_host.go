@@ -24,6 +24,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/internal/logger"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
 	"crude/workspace"
@@ -44,16 +45,13 @@ type CoreOptions struct {
 // DataDir is the per-user data directory that owns the core endpoint.
 func DataDir(home string) string { return filepath.Join(home, buildinfo.DataDir()) }
 
-// CoreLogPath is where a detached core writes its diagnostics.
-func CoreLogPath(home string) string { return filepath.Join(DataDir(home), "core.log") }
-
 // errCoreOwned reports that another live core already serves this data directory.
 var errCoreOwned = errors.New("another core already serves this data directory")
 
 // RunCore serves the private local endpoint until shutdown. It is the single
 // owner of application configuration, accounts, catalogs, prompt history and
 // every retained workspace for this user; shells are clients of it.
-func RunCore(opts CoreOptions) error {
+func RunCore(opts CoreOptions) (result error) {
 	if err := initializeCoreSignals(); err != nil {
 		return err
 	}
@@ -70,11 +68,6 @@ func RunCore(opts CoreOptions) error {
 	metrics.Start("core")
 	// The core owns Crude's data; the Performance surface reads its disk usage.
 	metrics.SetDiskSource(workspace.NewDataUsage(dataDir).Usage)
-	lg, err := openCoreLogger(CoreLogPath(opts.Home))
-	if err != nil {
-		return err
-	}
-	defer lg.Close()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -83,6 +76,17 @@ func RunCore(opts CoreOptions) error {
 		return err
 	}
 	defer func() { _ = lifetime.Close() }()
+	// Only the lifetime owner may rotate the core log. A second --core
+	// invocation must not move the file still used by the running core.
+	lg, err := openCoreLog(opts.Home)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		logProcessEnd(lg, result)
+		_ = lg.Close()
+	}()
+
 	listener, err := listenCore(ctx, dataDir)
 	if err != nil {
 		if errors.Is(err, errCoreOwned) {
@@ -167,6 +171,9 @@ func RunCore(opts CoreOptions) error {
 	if err := runtime.SetPromptHistory(prompts, prompthistory.DefaultPath()); err != nil {
 		lg.Warn("CORE", "history_install_failed", "error", err.Error())
 	}
+	runtime.SetLogger(lg)
+	updates := newUpdater(opts.Home, coreProgram(opts.Home), lg, application.updateMode, runtime.UpdateChanged)
+	runtime.SetUpdateService(updates)
 	runtime.RetainDataUpdate(updated)
 	runtime.SetLifetimePolicy(opts.Server, opts.Grace, cancel)
 	runtime.SetBuildID(BuildID())
@@ -229,7 +236,16 @@ func RunCore(opts CoreOptions) error {
 					lg.Warn("CORE", "defaults_publish_failed", "error", err.Error())
 				}
 			}
+			updates.SettingsChanged()
 		}
+	}()
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		// Old core images and update backups go first, so the updater
+		// never adds to them.
+		pruneUpdateLeftovers(opts.Home, lg)
+		updates.run(ctx)
 	}()
 	if catalog != nil {
 		background.Add(1)
@@ -277,7 +293,7 @@ func RunCore(opts CoreOptions) error {
 // before the core opens any of them. While an update runs, shells that connect
 // see its progress; while the core only checks its data, they wait in the
 // endpoint's queue. The endpoint stays the same for the sessions that follow.
-func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *coreLogger) (coreprotocol.DataUpdate, error) {
+func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, error) {
 	server := core.NewDataUpdateServer(owner)
 	serving, stopServing := context.WithCancel(ctx)
 	served := make(chan error, 1)
@@ -296,7 +312,13 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 		theme = fc.Theme.Preset
 	}
 	runner := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: server, theme: theme, grace: grace, freeSpace: diskFreeSpace, show: show,
-		log: func(level, msg string, pairs ...any) { lg.write(level, "UPDATE", msg, pairs...) }}
+		log: func(level, msg string, pairs ...any) {
+			if level == "INFO" {
+				lg.Info("UPDATE", msg, pairs...)
+			} else {
+				lg.Warn("UPDATE", msg, pairs...)
+			}
+		}}
 	updated, err := runner.run(updating)
 	stopUpdating()
 	stopServing()
@@ -307,7 +329,7 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 // superviseIdleCore stops a non-server core only after zero clients and zero
 // active work have persisted for the whole grace period. Draining refuses new
 // connections atomically, so a racing attach can never reach a closing core.
-func superviseIdleCore(ctx context.Context, runtime *core.Runtime, grace time.Duration, stop func(), lg *coreLogger) {
+func superviseIdleCore(ctx context.Context, runtime *core.Runtime, grace time.Duration, stop func(), lg *logger.ProcessLog) {
 	interval := min(time.Second, max(grace/4, 10*time.Millisecond))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -471,6 +493,11 @@ func spawnCore(home string) error {
 	if err := os.MkdirAll(DataDir(home), 0o700); err != nil {
 		return err
 	}
+	// No core runs here: the caller proved its absence. The new core's own
+	// output, from before its log opens, goes to the same file.
+	if err := prepareCoreLog(home); err != nil {
+		return err
+	}
 	logFile, err := os.OpenFile(CoreLogPath(home), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -482,6 +509,10 @@ func spawnCore(home string) error {
 	}
 	cmd := exec.Command(image, "--core")
 	cmd.Env = coreProfileEnv(home, "")
+	// The core runs from its image; it updates the program that started it.
+	if program, err := os.Executable(); err == nil {
+		cmd.Env = append(cmd.Env, programEnv+"="+program)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, logFile, logFile
 	cmd.Dir = home
 	cmd.SysProcAttr = detachedProcAttr()
@@ -636,35 +667,3 @@ func (a *App) newWorkspace(root string, lg workspace.Logger) (*workspace.Workspa
 	a.configureWorkspace(ws)
 	return ws, nil
 }
-
-// coreLogger is the core process's diagnostic log; shells never write it.
-type coreLogger struct {
-	mu   sync.Mutex
-	file *os.File
-}
-
-func openCoreLogger(path string) (*coreLogger, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	return &coreLogger{file: file}, nil
-}
-
-func (l *coreLogger) write(level, tag, msg string, pairs ...any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	line := fmt.Sprintf("%s %s [%s] %s", time.Now().Format("2006-01-02T15:04:05.000"), level, tag, msg)
-	for i := 0; i+1 < len(pairs); i += 2 {
-		line += fmt.Sprintf(" %v=%v", pairs[i], pairs[i+1])
-	}
-	_, _ = fmt.Fprintln(l.file, line)
-}
-
-func (l *coreLogger) Info(tag, msg string, pairs ...any)  { l.write("INFO", tag, msg, pairs...) }
-func (l *coreLogger) Warn(tag, msg string, pairs ...any)  { l.write("WARN", tag, msg, pairs...) }
-func (l *coreLogger) Error(tag, msg string, pairs ...any) { l.write("ERROR", tag, msg, pairs...) }
-func (l *coreLogger) Debug(tag, msg string, pairs ...any) {}
-func (l *coreLogger) Close() error                        { return l.file.Close() }
-
-var _ workspace.Logger = (*coreLogger)(nil)

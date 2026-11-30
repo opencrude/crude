@@ -57,7 +57,7 @@ func TestUnsavedWorkDrivesSaveFooterAndRailMarker(t *testing.T) {
 }
 
 func TestUnsavedFooterTracksNativeEditsWithoutResize(t *testing.T) {
-	for _, width := range []int{140, 80, 72} {
+	for _, width := range []int{140, 80, 72, 66} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			model := New(theme.DefaultDark(), setting.App{}, nil)
 			model.SelectCategory(catEditor)

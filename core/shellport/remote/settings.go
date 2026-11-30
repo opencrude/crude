@@ -8,9 +8,13 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 
 	"crude/agent/provider"
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/types/setting"
 	"crude/workspace"
 
@@ -233,16 +237,40 @@ func (w *Workspace) SaveAccountChange(change setting.AccountChange) error {
 }
 
 // PreparePreferencesSave returns a function that saves preference edits at the given scope.
-func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit) func() workspace.PreferencesSaveResult {
+func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, saveID ...uint64) func() workspace.PreferencesSaveResult {
 	base := w.settingsBase()
 	application := base.Application
+	var identity uint64
+	if len(saveID) > 0 {
+		identity = saveID[0]
+	}
 	return func() workspace.PreferencesSaveResult {
 		ctx, cancel := context.WithTimeout(w.ctx, callTimeout)
 		defer cancel()
 		result := workspace.PreferencesSaveResult{Scope: scope, AppSettings: application}
+		// A save that waits behind another settings operation says so, and
+		// one that never starts is withdrawn with a definite answer.
+		var waitingMu sync.Mutex
+		waiting := ""
+		progress := func(text string) {
+			waitingMu.Lock()
+			waiting = text
+			waitingMu.Unlock()
+			w.send(shellport.PreferencesSaveProgressMsg{Owner: w, SaveID: identity, Text: text})
+		}
+		save := func(method string, in coreprotocol.Value, out coreprotocol.Target) error {
+			client, id := w.conn()
+			if client == nil {
+				return errDisconnected
+			}
+			err := client.CallMutationWithProgress(ctx, id, method, in, out, progress)
+			waitingMu.Lock()
+			defer waitingMu.Unlock()
+			return preferencesSaveError(err, waiting)
+		}
 		if scope == setting.ScopeWorkspace {
 			var out coreprotocol.WorkspacePreferencesResult
-			if err := w.call(ctx, coreprotocol.WorkspaceOverridesSet, &coreprotocol.WorkspacePreferencesRequest{Edits: edits}, &out); err != nil {
+			if err := save(coreprotocol.WorkspaceOverridesSet, &coreprotocol.WorkspacePreferencesRequest{Edits: edits}, &out); err != nil {
 				result.Err = err
 				return result
 			}
@@ -263,7 +291,7 @@ func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.
 				}
 			}
 		}
-		err := w.call(ctx, coreprotocol.ApplicationPreferencesSave, &coreprotocol.ApplicationPreferencesRequest{Edits: edits, ProxyURL: proxy}, &out)
+		err := save(coreprotocol.ApplicationPreferencesSave, &coreprotocol.ApplicationPreferencesRequest{Edits: edits, ProxyURL: proxy}, &out)
 		if err != nil {
 			result.Err = err
 			return result
@@ -275,6 +303,21 @@ func (w *Workspace) PreparePreferencesSave(scope setting.Scope, edits []setting.
 		}
 		return result
 	}
+}
+
+// preferencesSaveError preserves a known final result. Failure to join an
+// admitted save is not evidence that it did not write; its identity stays in
+// the detailed error and the core's settings topic remains authoritative.
+func preferencesSaveError(err error, waiting string) error {
+	var uncertain *coreclient.UncertainError
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) && !errors.As(err, &uncertain) {
+		return err
+	}
+	reason := "The core did not answer in " + callTimeout.String()
+	if waiting != "" {
+		reason = strings.TrimSuffix(waiting, ".")
+	}
+	return fmt.Errorf("%s. The save can still complete. Your changes are kept. Check the saved values before you retry: %w", reason, err)
 }
 
 // ApplyPreferencesSave does not install an unsequenced command result over a

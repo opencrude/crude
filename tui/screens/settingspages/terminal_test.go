@@ -67,11 +67,11 @@ func TestTerminalShellChoicesNameAutoAndKeepUnknownSelection(t *testing.T) {
 	}
 }
 
-func TestTerminalPageFollowsInterfaceInIDEGroup(t *testing.T) {
+func TestTerminalPageFollowsGeneralInIDEGroup(t *testing.T) {
 	model := New(theme.DefaultDark(), setting.App{}, nil)
 	visible := model.visibleCategoryIndices()
 	ui, terminal := slices.Index(visible, catUI), slices.Index(visible, catTerminal)
 	if ui < 0 || terminal != ui+1 || model.categories[catTerminal].Group != "IDE" {
-		t.Fatalf("Terminal page position %d after Interface %d in %v", terminal, ui, visible)
+		t.Fatalf("Terminal page position %d after General %d in %v", terminal, ui, visible)
 	}
 }

@@ -256,6 +256,7 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 	c.commandBytes += len(request.Payload)
 	c.commandMu.Unlock()
 	// Carrier replacement abandons only the waiter, not the admitted operation.
+	finished := c.runtime.watchCommand(request, cmd.admitted)
 	pending := c.Dispatch(c.ctx, request)
 	close(cmd.enqueued)
 	notify()
@@ -265,6 +266,7 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 		case <-c.done:
 			cmd.response = fault(request, "outcome_uncertain", "session ended; inspect the receipt before retrying")
 		}
+		finished(cmd.response)
 		cmd.completed = time.Now()
 		c.commandMu.Lock()
 		close(cmd.done)
