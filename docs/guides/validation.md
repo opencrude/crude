@@ -44,7 +44,7 @@ make test-race-tui                    # exhaustive repository race suite
 ```
 
 CI and the Make targets share `python scripts/test_go.py` (normal) and
-`python scripts/test_go.py --race`. They run every package, with app, core, session, workspace and
+`python scripts/test_go.py --race`. They run every package, with app, core, session, turnloop, workspace and
 viewmodel exhaustively grouped by discovered top-level test/example/fuzz name,
 each exactly once, with at most 200 cases per group. The multi-megabyte upload
 recovery stress case has its own group. Each normal group keeps the 180-second
@@ -65,7 +65,10 @@ packaging. The v0.8.14 rerun passed both suites but exhausted the combined job
 limit during fuzzing. Per-group limits, benchmark ceilings and fuzz budgets
 are unchanged.
 
-The core, app and workspace suites also use these exact-coverage groups.
+The core, app, turnloop and workspace suites also use these exact-coverage groups.
+On native Windows the ungrouped turnloop suite passed in 150 seconds alone,
+but reached the 180-second package deadline under concurrent validation just
+after it started the parallel protocol recovery cases.
 On Windows with Go 1.27.4, core exhausted the shared 180-second timer while
 a startup fixture had run for only 17 seconds. Core now uses the same exhaustive
 groups without extending any case deadline. A later 413-case viewmodel group
