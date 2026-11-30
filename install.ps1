@@ -872,11 +872,18 @@ function Add-CrudeFontResource([string] $Path) {
         if (-not ('CrudeFontNative' -as [type])) {
             Add-Type -Name CrudeFontNative -Namespace '' -MemberDefinition @'
 [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string file);
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern bool RemoveFontResourceW(string file);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr window, uint message, System.UIntPtr wParam, System.IntPtr lParam, uint flags, uint timeout, out System.UIntPtr result);
 '@
         }
         return [CrudeFontNative]::AddFontResourceW($Path) -gt 0
     } catch { return $false }
+}
+
+function Remove-CrudeFontResource([string] $Path) {
+    try {
+        if ('CrudeFontNative' -as [type]) { [void] [CrudeFontNative]::RemoveFontResourceW($Path) }
+    } catch { }
 }
 
 function Publish-CrudeFontChange {
@@ -996,33 +1003,92 @@ function Remove-CrudeWindowLegacy($Paths) {
     }
 }
 
+function Test-CrudeRtlFontPath($Paths, [string] $Stem, [string] $Path) {
+    # Only upgrade registrations belonging to a path Crude has used for this
+    # exact face. A user-selected copy in any other folder stays unchanged.
+    if ($Path -ieq (Join-Path $Paths.Root "rtl-fonts\$Stem.ttf")) { return $true }
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    return ($parent -ieq $Paths.UserFontFolder -and
+        [IO.Path]::GetFileName($Path) -match ('^' + [Regex]::Escape($Stem) + '(-[a-f0-9]{12})?\.ttf$'))
+}
+
 function Install-CrudeRtlFont($Paths, [string] $Payload) {
-    # Crude RTL draws Arabic, Persian and Hebrew in the cells. Windows loads a
-    # per-user font only from the user font folder, so the faces are copied
-    # there and each one is registered by its family name. A face kept inside
-    # Crude's own folder is never loaded, however it is registered.
-    # Returns whether Windows can draw the family.
+    # Windows can keep a loaded font file open across an update. Stage new
+    # bytes at a new path, then switch the stable per-face registrations. Old
+    # files stay readable for applications still using them.
     $source = Join-Path $Payload 'fonts'
-    $faces = @(Get-ChildItem -LiteralPath $source -Filter 'CrudeRTL-*.ttf' -File -ErrorAction SilentlyContinue)
-    if (-not $faces.Count) { return $false }
     $fonts = $Paths.UserFontFolder
-    [void] [IO.Directory]::CreateDirectory($fonts)
-    $license = Join-Path $source 'LICENSE-DejaVu'
-    if ([IO.File]::Exists($license)) {
-        try { Copy-Item -LiteralPath $license -Destination (Join-Path $fonts 'CrudeRTL-LICENSE-DejaVu.txt') -Force } catch { }
-    }
-    $installed = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($face in $faces) {
-        $target = Join-Path $fonts $face.Name
-        if (-not ([IO.File]::Exists($target) -and (Get-CrudeHash $target) -ceq (Get-CrudeHash $face.FullName))) {
-            # A running terminal can hold the previous copy open. That copy
-            # still draws the same scripts; the next update replaces it.
-            try { Copy-Item -LiteralPath $face.FullName -Destination $target -Force } catch { continue }
+    $faces = @(foreach ($style in @('Regular', 'Bold')) {
+        $stem = "CrudeRTL-$style"
+        $file = Join-Path $source "$stem.ttf"
+        if ([IO.File]::Exists($file)) {
+            @{ Stem = $stem; Source = $file; Name = "$stem (TrueType)"; Alias = "Crude RTL $style (TrueType)" }
         }
-        $installed.Add($face.Name)
+    })
+    if (-not $faces.Count) { return $false }
+    $key = $null
+    $changes = [ordered] @{}
+    $applied = New-Object 'System.Collections.Generic.List[string]'
+    try {
+        [void] [IO.Directory]::CreateDirectory($fonts)
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:CrudeFontKey)
+        if (-not $key) { return $false }
+        foreach ($face in $faces) {
+            $hash = Get-CrudeHash $face.Source
+            $face.Path = Join-Path $fonts "$($face.Stem)-$($hash.Substring(0, 12)).ttf"
+            Assert-CrudeNotReparsePoint $face.Path
+            $previous = $key.GetValue($face.Name)
+            $alias = $key.GetValue($face.Alias)
+            if ($null -ne $previous -and -not (Test-CrudeRtlFontPath $Paths $face.Stem $previous)) { return $false }
+            if ($previous -ine $face.Path) {
+                $changes[$face.Name] = @{ Before = $previous; After = $face.Path }
+            }
+            if ($alias -and (Test-CrudeRtlFontPath $Paths $face.Stem $alias)) {
+                $changes[$face.Alias] = @{ Before = $alias; After = $null }
+            }
+            if (-not [IO.File]::Exists($face.Path)) {
+                $pending = "$($face.Path).$([Guid]::NewGuid().ToString('N')).tmp"
+                try {
+                    [IO.File]::Copy($face.Source, $pending)
+                    if ((Get-CrudeHash $pending) -cne $hash) { return $false }
+                    [IO.File]::Move($pending, $face.Path)
+                } finally { [IO.File]::Delete($pending) }
+            }
+            if ((Get-CrudeHash $face.Path) -cne $hash) { return $false }
+        }
+        foreach ($notice in @('LICENSE-DejaVu', 'LICENSE-Vazir-Code')) {
+            $license = Join-Path $source $notice
+            if ([IO.File]::Exists($license)) {
+                Copy-Item -LiteralPath $license -Destination (Join-Path $fonts "CrudeRTL-$notice.txt") -Force -ErrorAction Stop
+            }
+        }
+        foreach ($name in $changes.Keys) {
+            $change = $changes[$name]
+            if ($key.GetValue($name) -cne $change.Before) { throw 'Font registration changed during install.' }
+            if ($null -eq $change.After) { $key.DeleteValue($name) }
+            else { $key.SetValue($name, $change.After, [Microsoft.Win32.RegistryValueKind]::String) }
+            $applied.Add($name)
+        }
+    } catch {
+        foreach ($name in $applied) {
+            $change = $changes[$name]
+            if ($key.GetValue($name) -cne $change.After) { continue }
+            if ($null -eq $change.Before) { $key.DeleteValue($name, $false) }
+            else { $key.SetValue($name, $change.Before, [Microsoft.Win32.RegistryValueKind]::String) }
+        }
+        return $false
+    } finally { if ($key) { $key.Dispose() } }
+    if ($changes.Count -or -not (Get-CrudeFontFamily @($Paths.RtlFamily)).Name) {
+        $loaded = $false
+        foreach ($face in $faces) { $loaded = (Add-CrudeFontResource $face.Path) -or $loaded }
+        if ($loaded) {
+            $pathsInUse = @($faces | ForEach-Object { $_.Path })
+            foreach ($change in $changes.Values) {
+                if ($change.Before -and $change.Before -notin $pathsInUse) { Remove-CrudeFontResource $change.Before }
+            }
+            Publish-CrudeFontChange
+        }
     }
-    if (-not $installed.Count) { return $false }
-    try { [void] (Add-CrudeFontRegistration $fonts $installed.ToArray()) } catch { return $false }
     return [bool] (Get-CrudeFontFamily @($Paths.RtlFamily)).Name
 }
 

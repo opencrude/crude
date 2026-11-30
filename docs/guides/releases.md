@@ -139,7 +139,8 @@ installed.
 - The faces are copied into the user font folder,
   `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, and registered there for this
   user. Windows loads a per-user font only from that folder: a face kept in a
-  folder of ours is never loaded, however it is registered.
+  folder of ours is never loaded, however it is registered. An update registers
+  new font files without overwriting the files open terminals already use.
 - Only the faces Crude ships are registered. Another font of the user in that
   folder keeps its own entries.
 - The profile names `Crude RTL` only after Windows reports the family, so a
@@ -235,11 +236,9 @@ already installed.
   `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`; the installer
   also announces a new font, so a running Windows Terminal can use it.
 - Each release carries Crude RTL in `fonts/`, the right-to-left fallback font
-  ([bidi](../reference/bidi.md#fonts)). The window installs that copy on every
-  run, into `%LOCALAPPDATA%\Crude\window\rtl-fonts` (registered for the user)
-  or `~/.local/share/fonts/CrudeRTL`, and names it after JetBrains Mono in the
-  window's font list. A file that a running terminal holds open is replaced by
-  the next update.
+  ([bidi](../reference/bidi.md#fonts)). The Windows installer registers it in
+  `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. The Linux window installs it into
+  `~/.local/share/fonts/CrudeRTL`. The window names it after JetBrains Mono.
 - A window folder that holds a terminal, a configuration or font values the
   installer does not use loses them, together with a menu entry that opens them.
   Nothing outside Crude's own folder is removed.

@@ -29,7 +29,7 @@ class ReleaseTests(unittest.TestCase):
         (self.stage / "licenses/dependency").mkdir(parents=True)
         (self.stage / "licenses/dependency/LICENSE").write_text("fixture", encoding="utf-8")
         (self.stage / "fonts").mkdir()
-        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu"):
+        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"):
             (self.stage / "fonts" / name).write_text(name, encoding="utf-8")
         release.copy_embedded_notices(self.stage)
         self.args = argparse.Namespace(directory=self.output, version="v0.1.0")
@@ -56,7 +56,8 @@ class ReleaseTests(unittest.TestCase):
             for icon in ("crude-icon.png", "crude-icon.svg", "crude-icon.ico"):
                 self.assertIn(icon, names)
             # The window installers register the right-to-left font.
-            for font in ("fonts/CrudeRTL-Regular.ttf", "fonts/CrudeRTL-Bold.ttf", "fonts/LICENSE-DejaVu"):
+            for font in ("fonts/CrudeRTL-Regular.ttf", "fonts/CrudeRTL-Bold.ttf",
+                         "fonts/LICENSE-DejaVu", "fonts/LICENSE-Vazir-Code"):
                 self.assertIn(font, names)
             notice = archive.extractfile("licenses/SYNTAX-QUERIES-NOTICE")
             assert notice is not None
@@ -71,6 +72,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotIn("crude", names)
             self.assertIn("licenses/dependency/LICENSE", names)
             self.assertIn("fonts/CrudeRTL-Regular.ttf", names)
+            self.assertEqual(archive.read("fonts/LICENSE-Vazir-Code"), b"LICENSE-Vazir-Code")
             self.assertEqual(archive.read("licenses/SYNTAX-QUERIES-NOTICE"),
                              (release.ROOT / "insight/syntax/queries/NOTICE").read_bytes())
             self.assertEqual(archive.read("licenses/CODEX-NOTICE"),
@@ -115,8 +117,14 @@ class ReleaseTests(unittest.TestCase):
 
     def test_checked_in_font_is_complete(self):
         # The release copies these files; scripts/build_rtl_font.py writes them.
-        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu"):
+        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"):
             self.assertTrue((release.ROOT / "assets/fonts" / name).is_file(), name)
+
+    def test_missing_rtl_font_license_fails_closed(self):
+        (self.stage / "fonts" / "LICENSE-Vazir-Code").unlink()
+        for target in release.TARGETS:
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "LICENSE-Vazir-Code"):
+                release.package(self.stage, self.output, "v0.1.0", target)
 
     def test_missing_embedded_notices_fail_closed(self):
         for name in ("SYNTAX-QUERIES-NOTICE", "CODEX-NOTICE"):

@@ -75,4 +75,7 @@ LICENSE-* text eol=lf
 GO-LICENSE text eol=lf
 NOTICE text eol=lf
 
+# Preserve the pinned upstream license, including its trailing spaces.
+assets/fonts/LICENSE-Vazir-Code -text whitespace=-blank-at-eol
+
 third_party/libghostty-vt/GHOSTTY_PIN text eol=lf

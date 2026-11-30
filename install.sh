@@ -316,7 +316,11 @@ EOF
         window_rtl_font=0
         compgen -G "$stage/fonts/CrudeRTL-*.ttf" >/dev/null || return 0
         mkdir -p -- "$rtl_fonts_dir"
-        cp -f -- "$stage"/fonts/CrudeRTL-*.ttf "$stage/fonts/LICENSE-DejaVu" "$rtl_fonts_dir"/ 2>/dev/null ||
+        local -a font_files=("$stage"/fonts/CrudeRTL-*.ttf "$stage/fonts/LICENSE-DejaVu")
+        if [[ -f "$stage/fonts/LICENSE-Vazir-Code" ]]; then
+            font_files+=("$stage/fonts/LICENSE-Vazir-Code")
+        fi
+        cp -f -- "${font_files[@]}" "$rtl_fonts_dir"/ 2>/dev/null ||
             { warn 'Font' 'right-to-left text may look wrong'; return 0; }
         if command -v fc-cache >/dev/null; then fc-cache --force >/dev/null 2>&1 || true; fi
         window_rtl_font=1
