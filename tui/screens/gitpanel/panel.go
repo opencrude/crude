@@ -40,13 +40,15 @@ const (
 )
 
 const (
-	ActionRefresh  = "gitpanel.refresh"
-	ActionStage    = "gitpanel.stage"   // payload []workspace.GitChange
-	ActionUnstage  = "gitpanel.unstage" // payload []workspace.GitChange
-	ActionDiscard  = "gitpanel.discard" // payload workspace.GitChange
-	ActionOpenFile = "gitpanel.open-file"
-	ActionReview   = "gitpanel.review" // payload string change key; "" = all
-	ActionCommit   = "gitpanel.commit" // payload CommitRequest
+	// ActionRepositories opens the repository picker.
+	ActionRepositories = "gitpanel.repositories"
+	ActionRefresh      = "gitpanel.refresh"
+	ActionStage        = "gitpanel.stage"   // payload []workspace.GitChange
+	ActionUnstage      = "gitpanel.unstage" // payload []workspace.GitChange
+	ActionDiscard      = "gitpanel.discard" // payload workspace.GitChange
+	ActionOpenFile     = "gitpanel.open-file"
+	ActionReview       = "gitpanel.review" // payload string change key; "" = all
+	ActionCommit       = "gitpanel.commit" // payload CommitRequest
 	// ActionGenerate asks Errand to draft the message (payload GenerateRequest);
 	// ActionStopGenerate cancels a running draft.
 	ActionGenerate     = "gitpanel.generate"
@@ -104,6 +106,7 @@ type Panel struct {
 	commit          *ui.Button
 	commitLabel     string
 	reviewAll       *ui.Button
+	repositories    *ui.Button
 	generate        *ui.Button
 	edit            *ui.Button
 	fetch, pull     *ui.Button
@@ -164,6 +167,7 @@ func New(th *theme.Theme) *Panel {
 	panel.commit = ui.NewButton(CommitID, "Commit", ActionCommit)
 	panel.commit.SetVariant(ui.VariantPrimary)
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
+	panel.repositories = ui.NewButton("gitpanel/repositories", "Repositories", ActionRepositories)
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
 	panel.generate.SetVariant(ui.VariantSecondary)
@@ -252,7 +256,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.repositories, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -268,9 +272,9 @@ func (panel *Panel) statusButtons() []*ui.Button {
 		}
 		return []*ui.Button{panel.complete, panel.abort}
 	case panel.snapshot.RepositoryRoot != "" && len(panel.snapshot.Remotes) > 0:
-		return []*ui.Button{panel.fetch, panel.pull, panel.push}
+		return []*ui.Button{panel.repositories, panel.fetch, panel.pull, panel.push}
 	}
-	return nil
+	return []*ui.Button{panel.repositories}
 }
 
 // SetRemoteBusy labels a running fetch, pull, push or merge; empty clears it.
@@ -735,6 +739,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.list, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
+	hide(panel.repositories)
 	panel.tabs.SetRuleBleed(0, width)
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
@@ -969,6 +974,8 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	switch evt.Key.String() {
+	case "alt+r":
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRepositories}}
 	case "ctrl+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh}}
 	case "[", "]":
@@ -1035,6 +1042,9 @@ func (panel *Panel) cycleFocus(direction int) {
 		order = append(order, BranchesID)
 	}
 	order = append(order, TabsID)
+	if !panel.repositories.Bounds().Empty() {
+		order = append(order, panel.repositories.ID())
+	}
 	current := panel.focusedIndex(order)
 	next := (current + direction + len(order)) % len(order)
 	panel.focusID(order[next])

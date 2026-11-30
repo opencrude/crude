@@ -421,6 +421,9 @@ type App struct {
 	treeWatcherStarts    sync.WaitGroup
 	launcherLoadGen      atomic.Uint64 // generation of the in-flight async launcher load
 	gitRefreshGen        atomic.Uint64
+	gitRepository        string
+	gitRepositoryService shellport.GitService
+	gitRepositoryGen     uint64
 	editorGitGen         atomic.Uint64
 	editorGitStale       atomic.Bool
 	editorGitEditAt      time.Time // most recent text change awaiting projection refresh

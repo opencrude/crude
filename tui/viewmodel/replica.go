@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"slices"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -58,6 +59,10 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		switch change := follow.(type) {
 		case shellport.GitSnapshotChangedMsg:
 			if change.Owner != m.ws || m.gitPanel == nil {
+				continue
+			}
+			if m.gitRepository != "" {
+				m.requestGitSnapshot(time.Now())
 				continue
 			}
 			m.gitPanel.SetStatusStale(change.Stale)

@@ -326,6 +326,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
 | Open / focus / hide | Footer **Git** pill, `Ctrl+Alt+G`, header Git identity menu | Opening focuses the change list; repeating with focus inside hides the dock |
+| Select a repository | **Repositories**, `Alt+R` in the Git panel | Scans the workspace for Git worktrees. Open the picker again to find newly added repositories. The selected repository owns panel operations; an in-flight operation cannot be retargeted. |
 | Move / preview | Up/Down, PgUp/PgDn, Home/End, click | Selection drives the live hunk preview; double-click or Enter opens the full review at that file |
 | Stage / unstage | Space, row `+` / `−`, section **Stage all** / **Unstage all**, `a` / `-` | Unsaved editor bytes are refused; after staging the cursor stays in place |
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |
@@ -335,7 +336,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Commit | **Commit** button, commit chord (Ctrl+Enter, or Alt+Enter where Ctrl+Enter is not delivered) in the message, `c` focuses the message | Commits the shown staged set via Git (hooks/signing apply); nothing staged → "Commit all N" stages exactly the listed paths; a different staged set or a conflict fails closed |
 | History / Branches | Tabs, `1` `2` `3` | History previews a commit read-only, Enter opens it in the main area; a branch row's menu offers Switch (after confirmation) and Merge into current |
 | Full commit message | **Edit…** beside the message | Dialog with the whole message, Save / Commit / Cancel and the repository's commit conventions |
-| Fetch / Pull / Push | Status-row buttons (**Fetch**, **Pull ↓n**, **Push ↑n**, **Publish** without upstream); **Stop** while running | Pull merges (`--no-rebase`); Push is never forced. Authentication is never prompted on the terminal; failures name the cause |
+| Fetch / Pull / Push | Status-row buttons (**Fetch**, **Pull ↓n**, **Push ↑n**, **Publish** without upstream); **Stop** while running | For an explicitly selected repository, choose a remote for Fetch, a remote branch and merge strategy for Pull, or review the destination before Push. The default Pull merges (`--no-rebase`); Push is never forced. Authentication is never prompted on the terminal. |
 | Merge conflicts | Status row **Resolve n**, **Abort**, **Complete** during a merge | Resolve opens the merge resolver: per conflict choose ours, theirs or both, preview, Save. Each save takes a Local History snapshot; Complete is enabled only when no conflicts remain |
 | Collapse a side | Divider ◂ ▸ controls, `[` / `]` | Temporarily closes Changes or History; the same control restores it |
 | Refresh | Ctrl+R | Explicit refresh shows "refreshing…"; watcher reconciliation stays silent |

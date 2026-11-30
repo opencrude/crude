@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"crude/text/textdiff"
 	"crude/text/textencoding"
 	"crude/workspace/fileio"
-	"crude/workspace/localhistory"
 
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 )
@@ -121,7 +119,12 @@ func (s *GitService) UnstageHunk(ctx context.Context, comparison GitComparison, 
 // DiscardGitHunk reverts one hunk of a tracked working-tree file on disk after
 // capturing a mandatory Local History snapshot. Any newer change aborts.
 func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison GitComparison, hunk GitHunkRange) (string, error) {
-	if w.LocalHistory == nil || w.Git == nil || comparison.Fingerprint == "" {
+	return w.DiscardGitHunkFor(ctx, w.Git, comparison, hunk)
+}
+
+// DiscardGitHunkFor reverts a reviewed hunk in the selected worktree.
+func (w *Workspace) DiscardGitHunkFor(ctx context.Context, service *GitService, comparison GitComparison, hunk GitHunkRange) (string, error) {
+	if w.LocalHistory == nil || service == nil || comparison.Fingerprint == "" {
 		return "", errors.New("discard requires the repository and the Local History recovery store")
 	}
 	if comparison.Area != GitAreaWorking || comparison.Historical || !comparison.BeforePresent || !comparison.AfterPresent || comparison.OriginalPath != "" || comparison.Binary {
@@ -136,7 +139,6 @@ func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison GitComparison
 		return "", err
 	}
 	defer unlock()
-	service := w.Git
 	if err := service.lock(ctx); err != nil {
 		return "", err
 	}
@@ -163,12 +165,9 @@ func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison GitComparison
 	if err := verify(); err != nil {
 		return "", err
 	}
-	safety, err := w.LocalHistory.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "safety", Label: "Before Git hunk discard: " + comparison.Path, IncludePaths: []string{comparison.Path}, DisableGitIgnore: true, MaxFileSize: gitComparisonLimit})
+	safety, err := captureGitRecovery(ctx, w.LocalHistory, comparison.AbsolutePath, "Before Git hunk discard: "+comparison.Path)
 	if err != nil {
 		return "", err
-	}
-	if entry, exists := safety.Entries[filepath.ToSlash(comparison.Path)]; !exists || entry.Type != localhistory.EntryFile {
-		return "", errors.New("mandatory recovery did not capture the file; discard aborted")
 	}
 	info, err := os.Stat(comparison.AbsolutePath)
 	if err != nil {
