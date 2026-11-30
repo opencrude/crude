@@ -19,6 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")
 TARGETS = {"linux": "tar.gz", "windows": "zip"}
+RTL_FONT_FILES = ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf",
+                  "LICENSE-DejaVu", "LICENSE-Vazir-Code")
 EMBEDDED_NOTICES = {
     "SYNTAX-QUERIES-NOTICE": "insight/syntax/queries/NOTICE",
     "CODEX-NOTICE": "agent/codexio/NOTICE",
@@ -66,6 +68,9 @@ def package(stage, output, version, target):
                stage / "fonts"]
     if not all(path.exists() for path in entries):
         raise ValueError("release is missing its binary, icon, font or redistribution notices")
+    for font_file in RTL_FONT_FILES:
+        if not (stage / "fonts" / font_file).is_file():
+            raise ValueError(f"release is missing fonts/{font_file}")
     for notice in EMBEDDED_NOTICES:
         if not (stage / "licenses" / notice).is_file():
             raise ValueError(f"release is missing licenses/{notice}")
@@ -133,7 +138,7 @@ def build(args):
         # Crude RTL draws right-to-left scripts in the terminal window; the
         # installers register it (scripts/build_rtl_font.py builds it).
         (stage / "fonts").mkdir()
-        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu"):
+        for name in RTL_FONT_FILES:
             shutil.copyfile(ROOT / "assets/fonts" / name, stage / "fonts" / name)
         # Dependency tool is version-pinned by CI; it fails on missing notices
         # rather than silently shipping an incomplete Go dependency bundle.

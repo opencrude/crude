@@ -84,6 +84,7 @@ else: sys.stdout.buffer.write(source.read_bytes())
             if rtl_font:
                 members["fonts/CrudeRTL-Regular.ttf"] = "rtl font fixture"
                 members["fonts/LICENSE-DejaVu"] = "DejaVu license fixture"
+                members["fonts/LICENSE-Vazir-Code"] = "Vazir Code license fixture"
             for path, text in members.items():
                 data = text.encode()
                 member = tarfile.TarInfo(path)
@@ -346,6 +347,7 @@ else: sys.stdout.buffer.write(source.read_bytes())
         self.assertEqual((rtl / "CrudeRTL-Regular.ttf").read_text(), "rtl font fixture",
                          "the window installs Crude RTL from the release for right-to-left scripts")
         self.assertTrue((rtl / "LICENSE-DejaVu").exists(), "Crude RTL keeps its license beside it")
+        self.assertEqual((rtl / "LICENSE-Vazir-Code").read_text(), "Vazir Code license fixture")
 
     def test_window_retries_a_stale_font_cache_and_logs_a_failure(self):
         """A stale shared font cache closed the Linux window at once (FontconfigNoMatch).
