@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/core/coreprotocol"
 	"crude/tui/screens/gitpanel"
 	"crude/types/conversation"
 	"crude/types/insight"
@@ -522,6 +523,12 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.openLocalHistory()
 	case "notifications.test":
 		m.testDesktopNotification()
+	case "update.check":
+		return m.runUpdateAction(coreprotocol.UpdateCheckMethod)
+	case "update.restart":
+		return m.runUpdateAction(coreprotocol.UpdateRestartMethod)
+	case "diagnostics.report":
+		return m.saveDiagnosticsReport()
 	case "history.snapshot":
 		return m.captureHistoryCmd()
 

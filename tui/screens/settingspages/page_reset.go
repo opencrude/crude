@@ -42,7 +42,11 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		}
 		return pageOwnership{include: include, exclude: [][]string{{"lsp", "languages"}}}, true
 	case catUI:
-		return pageOwnership{include: [][]string{{"ui"}}, exclude: [][]string{{"ui", "desktop_notifications"}}}, true
+		include := [][]string{{"ui"}}
+		if scope == setting.ScopeApplication {
+			include = append(include, []string{"updates"})
+		}
+		return pageOwnership{include: include, exclude: [][]string{{"ui", "desktop_notifications"}}}, true
 	case catNotifications:
 		return pageOwnership{include: [][]string{{"ui", "desktop_notifications"}}}, true
 	case catMemory:

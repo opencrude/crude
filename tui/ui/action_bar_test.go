@@ -331,3 +331,34 @@ func bleedWithBufEdge(buf *surface.CellBuffer) int {
 	}
 	return width
 }
+
+func TestActionBarLeadingGroupSharesBoundsAndFocus(t *testing.T) {
+	bar := NewActionBar("actions", NewTokenSet(theme.DefaultDark()),
+		ActionBarButton{Label: "Restart to update", Action: "update", Enabled: true},
+		ActionBarButton{Label: "Connections", Action: "connections", Enabled: true},
+		ActionBarButton{Label: "Close", Action: "close", Enabled: true})
+	bar.SetLeadingCount(1)
+	bar.SetShowRule(true)
+	host := NewHost(theme.DefaultDark(), bar)
+	for width := 12; width <= 90; width++ {
+		host.Resize(width, 2)
+		host.Layout()
+		end := 0
+		for _, action := range []string{"update", "connections", "close"} {
+			r, ok := bar.ButtonBounds(action)
+			if !ok || r.Empty() || r.X < end || r.X+r.W > width {
+				t.Fatalf("width %d: %s overlaps or escapes: %+v", width, action, r)
+			}
+			end = r.X + r.W
+			res := host.Handle(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+			if res.Action == nil || res.Action.ID != action {
+				t.Fatalf("width %d cannot click %s", width, action)
+			}
+			host.Handle(tea.MouseReleaseMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+		}
+		first, _ := bar.ButtonBounds("update")
+		if first.X != 0 || end != width {
+			t.Fatalf("width %d: buttons do not use both ends: %+v end=%d", width, first, end)
+		}
+	}
+}

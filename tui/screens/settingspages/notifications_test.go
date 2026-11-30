@@ -101,15 +101,15 @@ func TestNotificationsAwayRejectsOutOfRange(t *testing.T) {
 	}
 }
 
-func TestNotificationsAndInterfaceShareUIWithoutOverlap(t *testing.T) {
+func TestNotificationsAndGeneralShareUIWithoutOverlap(t *testing.T) {
 	iface, _ := pageOwnershipFor(catUI, setting.ScopeWorkspace)
 	notifications, _ := pageOwnershipFor(catNotifications, setting.ScopeWorkspace)
 	enabled := []string{"ui", "desktop_notifications", "enabled"}
 	if iface.owns(enabled) || !notifications.owns(enabled) {
-		t.Fatal("Reset on Interface must not reset notifications, and Notifications must own them")
+		t.Fatal("Reset on General must not reset notifications, and Notifications must own them")
 	}
 	if !iface.owns([]string{"ui", "attachment_open"}) || notifications.owns([]string{"ui", "attachment_open"}) {
-		t.Fatal("Interface choices belong to Interface only")
+		t.Fatal("General choices belong to General only")
 	}
 	notified, other := uiOverrideKeys(json.RawMessage(`{"desktop_notifications":{"sound":false}}`))
 	if !notified || other {

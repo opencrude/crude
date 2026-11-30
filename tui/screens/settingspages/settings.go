@@ -195,6 +195,7 @@ type Model struct {
 	accountID       string // account being browsed, never an active connection
 	saving          bool
 	saveError       string
+	saveProgress    string // what a running save waits for, from the core
 	saveDisabled    map[*ui.FieldState]bool
 	authGeneration  map[string]uint64
 	authErrors      map[string]string
@@ -332,7 +333,6 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	appearance := current.Theme
 	editor := current.Editor
 	lsp := current.LSP
-	uiSettings := current.UI
 	if len(presets) == 0 {
 		for _, preset := range provider.PresetList() {
 			presets = append(presets, setting.ProviderPreset{
@@ -415,34 +415,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.BoolFieldState("format-on-save", "Format on manual save", editor.FormatOnSave, "Format explicit saves only. Automatic saves always preserve the exact text you typed."),
 		)},
 		{Name: "Code Intelligence", Group: "IDE", Description: "Completions, navigation and diagnostics from language servers, and how much they may use.", Form: m.buildLSPForm(lsp)},
-		{Name: "Interface", Group: "IDE", Description: "File tree, sidebar, icons, diagnostics, attachment opening, and right-to-left text.", Form: formModel(
-			ui.SeparatorFieldState("workspace-chrome", "Layout"),
-			ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Shortcuts for the focused area, shown at the top of the window. Full Help (F1) is always available."),
-			ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
-			ui.SeparatorFieldState("attachments", "Attachments"),
-			ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
-				{ID: setting.AttachmentOpenSystem, Label: "System app"},
-				{ID: setting.AttachmentOpenFileManager, Label: "File manager"},
-				{ID: setting.AttachmentOpenCrude, Label: "Crude"},
-			}, uiSettings.AttachmentOpenOrDefault(), "Crude uses terminal graphics when supported; otherwise a low-resolution preview."),
-			ui.SeparatorFieldState("right-to-left-text", "Right-to-left text"),
-			ui.SegmentedFieldState("right-to-left", "Arrange", []ui.FormOption{
-				{ID: setting.RightToLeftAuto, Label: "Automatic"},
-				{ID: setting.RightToLeftArrange, Label: "Join letters"},
-				{ID: setting.RightToLeftUnjoined, Label: "Separate letters"},
-				{ID: setting.RightToLeftTerminal, Label: "Terminal"},
-			}, uiSettings.RightToLeftOrDefault(), "Crude puts Arabic, Persian and Hebrew text in reading order. Automatic lets Konsole do this itself. Use Separate letters if your font shows boxes. Use Terminal only if your terminal puts this text in order itself."),
-			ui.SegmentedFieldState("caret-movement", "Arrow keys", []ui.FormOption{
-				{ID: setting.CaretMovementVisual, Label: "Move on screen"},
-				{ID: setting.CaretMovementLogical, Label: "Follow text order"},
-			}, uiSettings.CaretMovementOrDefault(), "In right-to-left text, Left and Right move the caret to the next cell on that side, or to the next character in the text."),
-			ui.SeparatorFieldState("workspace-tree", "File tree"),
-			ui.BoolFieldState("show-hidden", "Hidden files", uiSettings.ShowHiddenFilesOrDefault(), "Include dotfiles in the workspace tree."),
-			ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIcons, "Show file-type icons beside names."),
-			ui.BoolFieldState("nerd-font", "Nerd Font icons", uiSettings.UseNerdFont, "Use extended icon glyphs. Turn on only if your terminal font is a Nerd Font."),
-			ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatus, "Mark changed files in the tree."),
-			ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnostics, "Mark files that have language diagnostics."),
-		)},
+		{Name: "General", Group: "IDE", Description: "Updates, layout, file opening, and text direction.", Form: m.buildGeneralForm(current.UI, current.Updates)},
 		{Name: "Local History", Group: "IDE", Description: "Automatic project snapshots, retention, and safe restore policy.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
 	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Built-in roles and reusable named agents.", Form: formModel()})
@@ -537,6 +510,7 @@ func (m *Model) FinishSave(err error) {
 	}
 	m.saveDisabled = nil
 	m.saving = false
+	m.saveProgress = ""
 	if err != nil {
 		var fault *coreprotocol.Fault
 		if errors.As(err, &fault) {
@@ -558,6 +532,22 @@ func (m *Model) FinishSave(err error) {
 
 func (m *Model) Saving() bool {
 	return m != nil && m.saving
+}
+
+// SetSaveProgress shows what the running save waits for. It is ignored when
+// no save runs.
+func (m *Model) SetSaveProgress(text string) {
+	if m != nil && m.saving {
+		m.saveProgress = text
+	}
+}
+
+// SaveProgress is what the running save waits for, or empty.
+func (m *Model) SaveProgress() string {
+	if m == nil || !m.saving {
+		return ""
+	}
+	return m.saveProgress
 }
 
 func (m *Model) SaveError() string {
@@ -2303,6 +2293,7 @@ func (m *Model) SetScope(scope setting.Scope) {
 	}
 	m.syncAnalysisScope()
 	m.syncPredictionScope()
+	m.syncUpdatesScope()
 }
 
 // Overrides returns the workspace overrides that the draft would save.
@@ -2321,7 +2312,7 @@ func (m *Model) Edits() []setting.Edit {
 	edits := setting.Edits(m.collectedBase, m.AppSettings())
 	filtered := edits[:0]
 	for _, edit := range edits {
-		if len(edit.Path) == 0 || edit.Path[0] == "accounts" || (edit.Path[0] == "analysis" || edit.Path[0] == "prediction") && m.Scope() != setting.ScopeWorkspace || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") {
+		if len(edit.Path) == 0 || edit.Path[0] == "accounts" || (edit.Path[0] == "analysis" || edit.Path[0] == "prediction") && m.Scope() != setting.ScopeWorkspace || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") || edit.Path[0] == "updates" && m.Scope() != setting.ScopeApplication {
 			continue
 		}
 		leaf := edit.Path[len(edit.Path)-1]
@@ -2578,6 +2569,7 @@ func (m *Model) visibleCategoryIndices() []int {
 			mainField = query != "" && m.categoryMatches(catMain, category, query)
 			index, category = catAgents, m.categories[catAgents]
 		}
+		// Accounts belong to the application, never a workspace.
 		if index == catAccounts && m.Scope() != setting.ScopeApplication {
 			continue
 		}
@@ -2651,7 +2643,7 @@ func railPosition(index int) int {
 	case catLanguageServers:
 		return catLSP*4 + 1
 	case catTerminal:
-		// Terminal follows Interface, the other window-chrome page.
+		// Terminal follows General, the other window-behavior page.
 		return catUI*4 + 1
 	case catNotifications:
 		return catUI*4 + 2
@@ -2710,6 +2702,7 @@ func (m *Model) AppSettings() setting.App {
 	settings.Prediction = m.collectPrediction()
 	m.collectUI(&settings.UI)
 	m.collectTerminal(&settings.Terminal)
+	m.collectUpdates(&settings.Updates)
 	settings.Capabilities = capability.Clone(m.capabilities)
 	settings.Capabilities.Acquisition = m.acquisitionFromForm()
 	return settings

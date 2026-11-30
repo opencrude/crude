@@ -40,6 +40,14 @@ func (c *Client) callCancellable(ctx context.Context, workspaceID, method string
 	return err
 }
 
+// CallMutationWithProgress keeps an effectful request's original final result
+// across cancellation. Unlike a read, a completed save must not be reported as
+// cancelled. Cleanup cancels the exact admitted job and joins its result; an
+// unfinished cleanup returns UncertainError, never proof that nothing changed.
+func (c *Client) CallMutationWithProgress(ctx context.Context, workspaceID, method string, in coreprotocol.Value, out coreprotocol.Target, progress func(string)) error {
+	return c.callJoinedJob(ctx, workspaceID, method, in, out, cancelledCallCleanupTimeout, progress)
+}
+
 // callJoinedJob asks the core to stop the admitted job on cancellation. It
 // returns the original job's result, even when completion races with Stop.
 func (c *Client) callJoinedJob(ctx context.Context, workspaceID, method string, in coreprotocol.Value, out coreprotocol.Target, cleanupTimeout time.Duration, progress func(string)) error {

@@ -51,6 +51,11 @@ authentication, release signing or native-platform acceptance. Local `BuildID` /
 
 ## Install and update
 
+Installer-managed releases also update themselves quietly. Application Settings →
+General → Updates controls automatic installation, Ask first or Off. Source builds never
+check for releases. Installation does not force a restart; the Connection popover
+and footer offer the next step. See [release updates](../reference/updates.md).
+
 Download install.sh or install.ps1 from a **published release**, review it, then
 run it. No compiler, source checkout or elevation is required. Run the same
 command again to update. The latest release is used unless you name a version;

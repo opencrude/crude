@@ -305,8 +305,8 @@ pointer, cursor blink and clipped glyphs at the boundary are not text pixels.
 
 | Setting | Values | Owner |
 |---|---|---|
-| Interface → Right-to-left text → Arrange | Automatic (default), Join letters, Separate letters, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
-| Interface → Right-to-left text → Arrow keys | Move on screen (default), Follow text order | `ui.caret_movement` |
+| General → Right-to-left text → Arrange | Automatic (default), Join letters, Separate letters, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
+| General → Right-to-left text → Arrow keys | Move on screen (default), Follow text order | `ui.caret_movement` |
 | Editor → Line direction | By line (default), Left to right | `editor.text_direction` (`by_line`, `ltr`) |
 | Terminal → Right-to-left text | Shell output (default), All output, As written | `terminal.right_to_left` |
 

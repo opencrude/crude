@@ -296,6 +296,9 @@ type App struct {
 	// Network is application-owned: trust, proxy credentials and client
 	// identities must never be promoted by a project's settings overlay.
 	Network network.Settings `json:"network,omitempty"`
+	// Updates is application-owned: a workspace cannot change how Crude
+	// updates itself.
+	Updates Updates `json:"updates,omitempty"`
 }
 
 type CommandSeverityRule struct {

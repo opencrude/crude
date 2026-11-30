@@ -2,6 +2,7 @@ package diffview
 
 import (
 	"context"
+	"crude/internal/logger"
 	"crude/text/textdiff"
 	"crude/tui/rendering"
 	"crude/tui/ui"
@@ -145,6 +146,7 @@ func prepare(ctx context.Context, c Comparison, changes []textdiff.Hunk) (p Prep
 	defer release()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("comparison preparation", recovered)
 			p, err = Prepared{}, fmt.Errorf("comparison preparation failed: %v", recovered)
 		}
 	}()

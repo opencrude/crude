@@ -396,8 +396,11 @@ func settingsMutation(method string) bool {
 // Passive capability observations alone bypass the settings lane. Editable
 // settings reads still capture after prior writers publish their committed
 // preimages. OAuth/connect may last minutes; a home-state read cannot wait there.
+// A model list captures its account on the actor and then waits on the
+// provider's network. Holding the lane for that wait blocked every settings
+// save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
-	if method == coreprotocol.CapabilityRuntime || method == coreprotocol.CapabilitySnapshot {
+	if method == coreprotocol.CapabilityRuntime || method == coreprotocol.CapabilitySnapshot || method == coreprotocol.AccountModels {
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet
