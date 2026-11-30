@@ -69,6 +69,22 @@ Each of these has regression tests (`tui/viewmodel/thinking_scale_test.go`,
 that makes one fail is wrong even if a benchmark improves. Do not edit those
 tests to pass a weaker feature.
 
+## Hidden update projection on idle ticks (2026-11-30)
+
+The update change made `BenchmarkTickHiddenNotices` allocate 576 B and 14
+objects per refresh tick, above its existing 560 B ceiling. An allocation
+profile attributed 208 B per tick to copying update status into a pointer while
+checking connection animation. Tick cadence and the header need transport
+health, not update details. The connection reader now samples update status only
+when it builds its visible projection; the footer still reads the same current
+status independently. `TestUpdateStatusIsReadOnlyWhenItsPopoverNeedsIt` first
+reproduced the unwanted reads and also checks the open reader follows an update.
+
+On Windows amd64, Go 1.27.4, i7-9850H and `GOMAXPROCS=2`, three post-fix runs
+measured 368 B and 13 objects per tick (1.221–1.230 µs). The failing pre-fix gate
+measured 576 B and 14 objects (1.394 µs). The ceiling was not changed. These are
+local tick measurements, not end-to-end presentation or network latency.
+
 ## Core admission and frame handoff under load (2026-11-29)
 
 Saved Windows evidence showed 0.6–1.5 s `request control` actor steps during

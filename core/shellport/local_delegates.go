@@ -253,7 +253,7 @@ func (l *local) SyncAgentStatusInventory() {
 }
 
 func (l *local) CancelAgent(agentID string) {
-	l.ws.CancelAgent(agentID)
+	l.ws.CancelAgentWork(agentID)
 }
 
 func (l *local) CloseAgent(agentID string) {

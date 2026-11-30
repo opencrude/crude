@@ -662,7 +662,7 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		blocks[node.ID] = node.State.PendingBlockID
 	}
 	var ids []string
-	prompts := make(map[string]workspace.AgentSnapshot)
+	snapshots := make(map[string]workspace.AgentSnapshot)
 	if u.Snapshot != nil {
 		if len(u.Changes.Agents)+len(u.Changes.Removed)+len(u.Conversations) != 0 || u.Sessions != nil {
 			return applied, fmt.Errorf("snapshot mixed with incremental state")
@@ -675,7 +675,7 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		w.initialized = true
 		for _, a := range u.Snapshot.Agents {
 			ids = append(ids, a.ID)
-			prompts[a.ID] = a
+			snapshots[a.ID] = a
 		}
 		applied.SessionsChanged = true
 		applied.Follow = append(applied.Follow, shellport.ClientFilesChangedMsg{Owner: w, Changes: []coreprotocol.FileChange{{Resync: true}}})
@@ -689,11 +689,11 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 			return applied, err
 		}
 		for _, delta := range u.Changes.Agents {
-			prompts[delta.State.ID] = delta.State
+			snapshots[delta.State.ID] = delta.State
 		}
 		applied.SessionsChanged = u.Sessions != nil
 	}
-	w.stops.reconcile(w.view.AgentMgr)
+	w.stops.reconcile(w.view.AgentMgr, snapshots)
 	// Effects and follow-up invalidations are emitted only after successful commit.
 	applied.Notices = u.Notices
 	applied.Reductions = u.Reductions
@@ -711,7 +711,7 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 	}
 	for _, id := range ids {
 		if node := w.view.AgentMgr.Get(id); node != nil {
-			if prompt := prompts[id].Prompt; prompt != nil && (applied.Initial || prompt.BlockID != blocks[id]) {
+			if prompt := snapshots[id].Prompt; prompt != nil && (applied.Initial || prompt.BlockID != blocks[id]) {
 				applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: workspace.AgentEffects{Prompt: prompt}})
 			}
 		}

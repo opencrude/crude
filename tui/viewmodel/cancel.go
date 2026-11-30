@@ -45,8 +45,7 @@ func (m *App) cancelAgentTurn(agentID string) bool {
 		return false
 	}
 	state := m.ws.AgentMgr().Get(agentID).State
-	if m.canRetryAgentRecovery(agentID) {
-		status := state.RecoveryStatus()
+	if status, ok := state.ActionableRecovery(); ok {
 		if cancel := m.ws.PrepareCancelAgentRecovery(agentID, status.ID, status.Generation); cancel != nil {
 			m.ws.BeginAgentCancellation(agentID)
 			m.dropThinkingPresentation(state)

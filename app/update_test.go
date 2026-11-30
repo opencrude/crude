@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core"
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
 	"crude/internal/logger"
@@ -84,9 +87,9 @@ func newTestUpdater(t *testing.T, api, mode string) *testUpdater {
 	}
 	t.Cleanup(func() { _ = lg.Close() })
 	tu := &testUpdater{mode: mode}
-	tu.updater = &updater{home: home, program: filepath.Join(home, "bin", "crude"), log: lg, api: api, requests: make(chan string, 4),
+	tu.updater = &updater{home: home, program: filepath.Join(home, "bin", "crude"), log: lg, api: api, requestsWake: make(chan struct{}, 1),
 		readMode: func() string { tu.mu.Lock(); defer tu.mu.Unlock(); return tu.mode }}
-	tu.status = coreprotocol.UpdateStatus{Mode: mode}
+	tu.status = coreprotocol.UpdateStatus{Mode: mode, CheckEpoch: "test-core"}
 	tu.installRelease = func(_ context.Context, release updateRelease, stage string) error {
 		entries, _ := os.ReadDir(stage)
 		tu.mu.Lock()
@@ -99,7 +102,7 @@ func newTestUpdater(t *testing.T, api, mode string) *testUpdater {
 		tu.version = release.Tag
 		return nil
 	}
-	tu.updater.installed = func(context.Context) string { tu.mu.Lock(); defer tu.mu.Unlock(); return tu.version }
+	tu.installed = func(context.Context) string { tu.mu.Lock(); defer tu.mu.Unlock(); return tu.version }
 	return tu
 }
 
@@ -126,7 +129,7 @@ func TestUpdaterInstallsANewerReleaseAndLeavesNoFiles(t *testing.T) {
 	requireReleasePlatform(t)
 	server := newReleaseServer(t, "v99.1.0")
 	u := newTestUpdater(t, server.URL, setting.UpdatesAutomatic)
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	status := u.Status()
 	if status.State != coreprotocol.UpdateReady || status.Latest != "v99.1.0" || status.CheckedAt.IsZero() || u.installCount() != 1 {
 		t.Fatalf("status after an automatic check: %+v, installs %d", status, u.installCount())
@@ -136,7 +139,7 @@ func TestUpdaterInstallsANewerReleaseAndLeavesNoFiles(t *testing.T) {
 		t.Fatalf("the installer saw %v, want %v", u.staged, sortedCopy(want))
 	}
 	u.assertNoStage(t)
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	if u.installCount() != 1 || u.Status().State != coreprotocol.UpdateReady {
 		t.Fatal("an installed release was installed again")
 	}
@@ -160,7 +163,7 @@ func TestUpdaterAsksFirstAndFollowsAModeChange(t *testing.T) {
 	requireReleasePlatform(t)
 	server := newReleaseServer(t, "v99.2.0")
 	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	if status := u.Status(); status.State != coreprotocol.UpdateAvailable || status.Latest != "v99.2.0" || u.installCount() != 0 {
 		t.Fatalf("ask first installed or did not show the release: %+v", status)
 	}
@@ -188,7 +191,7 @@ func TestUpdaterRefusesAnArchiveThatDoesNotMatchItsChecksum(t *testing.T) {
 	server := newReleaseServer(t, "v99.3.0")
 	server.files[updateArchiveName("v99.3.0")] = []byte("changed in transit")
 	u := newTestUpdater(t, server.URL, setting.UpdatesAutomatic)
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	status := u.Status()
 	if status.State != coreprotocol.UpdateFailed || !strings.Contains(status.Message, "does not match SHA256SUMS") || u.installCount() != 0 {
 		t.Fatalf("a damaged archive was not refused: %+v", status)
@@ -203,11 +206,11 @@ func TestUpdaterReportsOnlyAManualCheckFailure(t *testing.T) {
 	server := newReleaseServer(t, "v99.4.0")
 	server.failAPI = true
 	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	if status := u.Status(); status.State != coreprotocol.UpdateCurrent || status.Message != "" {
 		t.Fatalf("a scheduled check failure was shown: %+v", status)
 	}
-	u.check(context.Background(), true)
+	u.check(context.Background(), true, 0)
 	if status := u.Status(); status.State != coreprotocol.UpdateFailed || !strings.Contains(status.Message, "403") {
 		t.Fatalf("a manual check failure was not shown: %+v", status)
 	}
@@ -220,7 +223,7 @@ func TestUpdaterSeesAReleaseThatIsAlreadyInstalled(t *testing.T) {
 	server := newReleaseServer(t, "v99.5.0")
 	u := newTestUpdater(t, server.URL, setting.UpdatesAutomatic)
 	u.version = "v99.5.0"
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	if status := u.Status(); status.State != coreprotocol.UpdateReady || u.installCount() != 0 {
 		t.Fatalf("status = %+v, installs %d", status, u.installCount())
 	}
@@ -233,7 +236,7 @@ func TestUpdaterLeavesAnUnmanagedProgramAlone(t *testing.T) {
 	server := newReleaseServer(t, "v99.6.0")
 	u := newTestUpdater(t, server.URL, setting.UpdatesAutomatic)
 	u.unmanaged = updateUnmanagedReason(filepath.Join(t.TempDir(), "crude"))
-	u.check(context.Background(), false)
+	u.check(context.Background(), false, 0)
 	u.install(context.Background())
 	status := u.Status()
 	if status.State != coreprotocol.UpdateUnmanaged || !strings.HasPrefix(status.Message, "v99.6.0 is available.") || u.installCount() != 0 {
@@ -336,10 +339,10 @@ func TestDevelopmentBuildNeverChecksForReleaseUpdates(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
 	defer server.Close()
-	u := newUpdater(home, filepath.Join(home, "crude"), log, func() string { return setting.UpdatesAutomatic }, nil)
+	u := newUpdater(home, filepath.Join(home, "crude"), "test-owner", log, func() string { return setting.UpdatesAutomatic }, nil)
 	u.api = server.URL
-	u.check(context.Background(), false)
-	u.check(context.Background(), true)
+	u.check(context.Background(), false, 0)
+	u.check(context.Background(), true, 0)
 	u.install(context.Background())
 	if requests != 0 || u.Status().State != coreprotocol.UpdateDevelopment {
 		t.Fatalf("development build used release updates: requests=%d status=%+v", requests, u.Status())
@@ -388,16 +391,297 @@ func TestCoreImageReuseDoesNotChangeItsModificationGeneration(t *testing.T) {
 	}
 }
 
-// A busy request queue can coalesce a settings notification. Decisions still
-// read the saved mode, not the older copy retained for status rendering.
-func TestUpdaterDecisionUsesSavedModeEvenWhenTheQueueIsFull(t *testing.T) {
+// Decisions read the saved mode, not the older copy retained for status
+// rendering, even when other work is pending.
+func TestUpdaterDecisionUsesSavedModeWhenRequestsArePending(t *testing.T) {
 	u := newTestUpdater(t, "http://unused.invalid", setting.UpdatesAutomatic)
-	for range cap(u.requests) {
-		u.requests <- "check"
+	for range 8 {
+		u.Check()
 	}
 	u.setMode(setting.UpdatesOff)
 	u.SettingsChanged()
 	if got := u.updater.mode(); got != setting.UpdatesOff {
 		t.Fatalf("update decision used stale mode %q after Off was saved", got)
+	}
+}
+
+// updateActionClient takes the same framed core request path as a local shell.
+func updateActionClient(t *testing.T, u *testUpdater) *coreclient.Client {
+	t.Helper()
+	r := remoteHostRuntime(t)
+	u.changed = r.UpdateChanged
+	r.SetUpdateService(u.updater)
+	server, wire := net.Pipe()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = core.ServeConnection(ctx, r, server) }()
+	client, err := coreclient.Dial(ctx, coreclient.SingleCarrier(wire), "update-request-test")
+	if err != nil {
+		cancel()
+		_ = wire.Close()
+		<-done
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Close()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the update request carrier did not close")
+		}
+	})
+	if !client.LocalHost() {
+		t.Fatal("the fixture did not establish local update authority")
+	}
+	return client
+}
+
+func requestUpdateAction(t *testing.T, client *coreclient.Client, method string) coreprotocol.UpdateStatus {
+	t.Helper()
+	var status coreprotocol.UpdateStatus
+	if err := client.Call(t.Context(), "", method, &coreprotocol.Empty{}, &status); err != nil {
+		t.Fatal(err)
+	}
+	return status
+}
+
+// Pause the actual worker in a settings read so later actions arrive while it
+// cannot drain requests. Cleanup releases and joins it even when a test fails.
+func pauseUpdaterOnSettings(t *testing.T, u *testUpdater) (func(), func()) {
+	t.Helper()
+	entered, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var first, released sync.Once
+	readMode := u.readMode
+	u.readMode = func() string {
+		first.Do(func() { close(entered); <-resume })
+		return readMode()
+	}
+	release := func() { released.Do(func() { close(resume) }) }
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { defer close(done); u.run(ctx) }()
+	stop := func() { release(); cancel(); <-done }
+	t.Cleanup(stop)
+	u.SettingsChanged()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the updater did not begin the settings change")
+	}
+	return release, stop
+}
+
+func waitForUpdater(t *testing.T, u *testUpdater, ready func(coreprotocol.UpdateStatus) bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status := u.Status()
+		if ready(status) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the update action did not finish: %+v", status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A burst of saved settings while the worker is busy must not make a manual
+// check disappear: the shell waits for its completed-check sequence.
+func TestUpdaterProcessesManualCheckAfterSettingsBurst(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.7.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
+	client := updateActionClient(t, u)
+	release, _ := pauseUpdaterOnSettings(t, u)
+	u.setMode(setting.UpdatesOff)
+	for range 8 {
+		u.SettingsChanged()
+	}
+	requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	release()
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool { return s.CheckSequence > 0 })
+	if s := u.Status(); s.State != coreprotocol.UpdateAvailable || s.Latest != "v99.7.0" || s.Mode != setting.UpdatesOff || u.installCount() != 0 {
+		t.Fatalf("manual check after a settings burst: %+v, installs %d", s, u.installCount())
+	}
+}
+
+// A user may still explicitly install with automatic updates off. A burst of
+// other requests must not acknowledge the click and silently discard it.
+func TestUpdaterProcessesManualInstallAfterSettingsBurst(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.8.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
+	u.check(context.Background(), false, 0)
+	if s := u.Status(); s.State != coreprotocol.UpdateAvailable {
+		t.Fatalf("no release was offered: %+v", s)
+	}
+	client := updateActionClient(t, u)
+	release, stop := pauseUpdaterOnSettings(t, u)
+	u.setMode(setting.UpdatesOff)
+	for range 8 {
+		u.SettingsChanged()
+	}
+	requestUpdateAction(t, client, coreprotocol.UpdateInstallMethod)
+	release()
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool { return s.State == coreprotocol.UpdateReady })
+	if s := u.Status(); s.Mode != setting.UpdatesOff || s.Latest != "v99.8.0" || u.installCount() != 1 {
+		t.Fatalf("manual install after a settings burst: %+v, installs %d", s, u.installCount())
+	}
+	stop()
+	u.assertNoStage(t)
+}
+
+// Distinct requests from concurrent windows retain one pending action each;
+// duplicate requests do not make the worker repeat downloads indefinitely.
+func TestUpdaterCoalescesConcurrentRequestsWithoutLosingKinds(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.9.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
+	u.check(context.Background(), false, 0)
+	release, stop := pauseUpdaterOnSettings(t, u)
+	u.setMode(setting.UpdatesOff)
+	var requests sync.WaitGroup
+	for i := range 90 {
+		requests.Add(1)
+		go func() {
+			defer requests.Done()
+			switch i % 3 {
+			case 0:
+				u.Check()
+			case 1:
+				u.Install()
+			case 2:
+				u.SettingsChanged()
+			}
+		}()
+	}
+	requests.Wait()
+	release()
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool {
+		return s.CheckSequence == 1 && s.State == coreprotocol.UpdateReady && s.Mode == setting.UpdatesOff
+	})
+	stop()
+	if s := u.Status(); s.CheckSequence != 1 || u.installCount() != 1 {
+		t.Fatalf("concurrent actions were repeated or lost: %+v, installs %d", s, u.installCount())
+	}
+	u.assertNoStage(t)
+}
+
+// A check queued before an install must finish first, so the install sees the
+// release it is meant to install. Later duplicates do not displace either.
+func TestUpdaterPreservesOrderOfDistinctPendingActions(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.10.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesNotify)
+	client := updateActionClient(t, u)
+	release, stop := pauseUpdaterOnSettings(t, u)
+	u.setMode(setting.UpdatesOff)
+	requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	requestUpdateAction(t, client, coreprotocol.UpdateInstallMethod)
+	for range 16 {
+		u.Check()
+		u.Install()
+		u.SettingsChanged()
+	}
+	release()
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool {
+		return s.CheckSequence == 1 && s.State == coreprotocol.UpdateReady
+	})
+	stop()
+	if s := u.Status(); s.CheckSequence != 1 || s.Mode != setting.UpdatesOff || u.installCount() != 1 {
+		t.Fatalf("pending actions did not run once in order: %+v, installs %d", s, u.installCount())
+	}
+	u.assertNoStage(t)
+}
+
+// Requests admitted while a check is pending share its ID. A later check gets
+// a new ID, so a shell cannot confuse the two completions.
+func TestUpdaterCoreCheckRequestsIdentifyTheirCompletion(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.11.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesOff)
+	client := updateActionClient(t, u)
+	release, stop := pauseUpdaterOnSettings(t, u)
+	first := requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	duplicate := requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	if first.CheckRequest == 0 || duplicate.CheckRequest != first.CheckRequest || first.CheckSequence >= first.CheckRequest {
+		t.Fatalf("pending check identities: first=%+v duplicate=%+v", first, duplicate)
+	}
+	release()
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool { return s.CheckSequence == first.CheckRequest })
+	second := requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	if second.CheckRequest <= first.CheckRequest {
+		t.Fatalf("later check did not receive a new identity: %+v", second)
+	}
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool { return s.CheckSequence == second.CheckRequest })
+	stop()
+}
+
+// A check requested while another check is in flight has its own completion;
+// the first result cannot satisfy the later shell's request.
+func TestUpdaterSeparatesAnInFlightCheckFromTheNextRequest(t *testing.T) {
+	requireReleasePlatform(t)
+	server := newReleaseServer(t, "v99.12.0")
+	u := newTestUpdater(t, server.URL, setting.UpdatesOff)
+	client := updateActionClient(t, u)
+	entered := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	gates := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	var released [2]sync.Once
+	unblock := func(i int) { released[i].Do(func() { close(gates[i]) }) }
+	installed := u.installed
+	calls := 0 // The updater's one worker owns this counter.
+	u.installed = func(ctx context.Context) string {
+		index := calls
+		calls++
+		if index < len(gates) {
+			close(entered[index])
+			select {
+			case <-gates[index]:
+			case <-ctx.Done():
+				return ""
+			}
+		}
+		return installed(ctx)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); u.run(ctx) }()
+	t.Cleanup(func() { unblock(0); unblock(1); cancel(); <-done })
+	first := requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	select {
+	case <-entered[0]:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first check did not start")
+	}
+	second := requestUpdateAction(t, client, coreprotocol.UpdateCheckMethod)
+	if first.CheckRequest == 0 || second.CheckRequest <= first.CheckRequest {
+		t.Fatalf("in-flight checks shared an identity: %+v then %+v", first, second)
+	}
+	unblock(0)
+	select {
+	case <-entered[1]:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second check did not start")
+	}
+	if s := u.Status(); s.CheckSequence != first.CheckRequest || !s.Checking {
+		t.Fatalf("the first completion satisfied the second request: %+v", s)
+	}
+	unblock(1)
+	waitForUpdater(t, u, func(s coreprotocol.UpdateStatus) bool { return s.CheckSequence == second.CheckRequest && !s.Checking })
+}
+
+func TestUpdaterCheckEpochFollowsTheCoreOwner(t *testing.T) {
+	mode := func() string { return setting.UpdatesOff }
+	first := newUpdater("", "", "core-owner-a", nil, mode, nil)
+	same := newUpdater("", "", "core-owner-a", nil, mode, nil)
+	next := newUpdater("", "", "core-owner-b", nil, mode, nil)
+	missing := newUpdater("", "", "", nil, mode, nil)
+	epoch := first.Status().CheckEpoch
+	if epoch == "" || epoch == "core-owner-a" || epoch != same.Status().CheckEpoch || epoch == next.Status().CheckEpoch {
+		t.Fatal("the public check identity did not follow the core owner")
+	}
+	if missing.Check() != 0 {
+		t.Fatal("a check without a core identity was accepted")
 	}
 }

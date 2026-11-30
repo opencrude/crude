@@ -90,6 +90,31 @@ func TestTrackedWriteRejectsChangeAfterWALCommit(t *testing.T) {
 	}
 }
 
+func TestTrackedCreatePreservesFileCreatedAfterReceipt(t *testing.T) {
+	editor := newMutationEditor(t, "mutation-create-race")
+	target := filepath.Join(t.TempDir(), "new.txt")
+	completed, committed := false, true
+	err := editor.WriteTracked(target, "agent", func(receipt MutationReceipt) (MutationComplete, error) {
+		if len(receipt.Paths) != 1 || receipt.Paths[0].Before.Kind != MutationAbsent {
+			t.Fatalf("create receipt = %+v", receipt)
+		}
+		if err := os.WriteFile(target, []byte("later work"), 0o600); err != nil {
+			return nil, err
+		}
+		return func(_ string, didCommit bool) error {
+			completed, committed = true, didCommit
+			return nil
+		}, nil
+	})
+	if err == nil || !completed || committed {
+		t.Fatalf("create result = %v, completed=%v committed=%v", err, completed, committed)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil || string(data) != "later work" {
+		t.Fatalf("later file = %q, %v", data, err)
+	}
+}
+
 func TestMoveAndCopyReceiptsPreserveDestinationPreimages(t *testing.T) {
 	editor := newMutationEditor(t, "mutation-move-copy")
 	root := t.TempDir()

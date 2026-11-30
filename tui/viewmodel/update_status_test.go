@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -20,9 +21,10 @@ import (
 // window lifecycle are the real shell.
 type updateTestWorkspace struct {
 	*connectionHealthWorkspace
-	mu      sync.Mutex
-	update  coreprotocol.UpdateStatus
-	actions []string
+	mu           sync.Mutex
+	update       coreprotocol.UpdateStatus
+	actions      []string
+	checkRequest uint64
 }
 
 func (w *updateTestWorkspace) UpdateStatus() (coreprotocol.UpdateStatus, bool) { return w.update, true }
@@ -31,11 +33,31 @@ func (w *updateTestWorkspace) UpdateAction(_ context.Context, method string) (co
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.actions = append(w.actions, method)
-	return w.update, nil
+	status := w.update
+	if method == coreprotocol.UpdateCheckMethod {
+		w.checkRequest = max(w.checkRequest+1, status.CheckSequence+1)
+		status.CheckRequest = w.checkRequest
+	}
+	return status, nil
+}
+
+// updateReadCounter verifies that unrelated clock work does not fetch a
+// hidden update projection, while the real popover still follows changes.
+type updateReadCounter struct {
+	*updateTestWorkspace
+	reads int
+}
+
+func (w *updateReadCounter) UpdateStatus() (coreprotocol.UpdateStatus, bool) {
+	w.reads++
+	return w.updateTestWorkspace.UpdateStatus()
 }
 
 func newUpdateApp(t *testing.T, status coreprotocol.UpdateStatus) (*App, *updateTestWorkspace) {
 	t.Helper()
+	if status.CheckEpoch == "" {
+		status.CheckEpoch = "test-core"
+	}
 	app, health := newConnectionHealthApp(t)
 	w := &updateTestWorkspace{connectionHealthWorkspace: health, update: status}
 	app.ws = w
@@ -51,6 +73,34 @@ func paintedShell(app *App) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+func TestDevelopmentBuildUsesConnectionActionRow(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateDevelopment})
+	app.openConnectionHover(shellheader.ConnectionAction)
+	for _, width := range []int{120, 45, 28} {
+		app.width = width
+		app.syncConnectionHover()
+		text := connectionPopoverText(app)
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, "Dev build") && (!strings.Contains(line, "Connections") || !strings.Contains(line, "Close")) {
+				t.Fatalf("development label is not on the action row at width %d:\n%s", width, text)
+			}
+		}
+		if strings.Contains(text, "Updates:") || strings.Contains(text, "source checkout") || strings.Contains(text, "Check for updates") {
+			t.Fatalf("development build shows update prose or action at width %d:\n%s", width, text)
+		}
+		if width >= 45 && !strings.Contains(text, "Dev build") {
+			t.Fatalf("missing development label at width %d:\n%s", width, text)
+		}
+	}
+	app.width = 120
+	w.update.State = coreprotocol.UpdateReady
+	w.update.Latest = "v1.1.0"
+	app.syncConnectionHover()
+	if text := connectionPopoverText(app); strings.Contains(text, "Dev build") || !strings.Contains(text, "Restart to update") {
+		t.Fatalf("updated core retained the development label or lost its action:\n%s", text)
+	}
 }
 
 func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
@@ -77,7 +127,7 @@ func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			app, _ := newUpdateApp(t, c.status)
-			p := app.connectionHealth().projection()
+			p := app.connectionProjection()
 			if !strings.Contains(p.Detail, c.row) || p.UpdateLabel != c.button || p.UpdateEnabled == c.buttonDisabled {
 				t.Fatalf("popover: detail %q, button %q enabled %v", p.Detail, p.UpdateLabel, p.UpdateEnabled)
 			}
@@ -136,7 +186,11 @@ func TestManualUpdateCheckTellsItsResult(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Check for Updates did nothing")
 	}
-	cmd()
+	result, ok := cmd().(updateActionMsg)
+	if !ok {
+		t.Fatal("the check returned no action result")
+	}
+	app.applyUpdateAction(result)
 	// Old state can be published between request admission and its check.
 	beforeCheck := len(app.ws.Status().Notifications(true))
 	app.syncUpdate()
@@ -252,5 +306,158 @@ func TestDevelopmentBuildHasNoUpdateNagOrAction(t *testing.T) {
 	app.syncUpdate()
 	if len(w.actions) != 0 || len(app.ws.Status().Notifications(true)) != before {
 		t.Fatal("a development build nagged about releases")
+	}
+}
+
+func TestUpdateStatusIsReadOnlyWhenItsPopoverNeedsIt(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateAvailable, Mode: "notify", Latest: "v1.1.0"})
+	counted := &updateReadCounter{updateTestWorkspace: w}
+	app.ws = counted
+	for range 5 {
+		_ = app.wantsFastTick()
+	}
+	if counted.reads != 0 {
+		t.Fatalf("hidden update status was read %d times to decide tick cadence", counted.reads)
+	}
+	app.openConnectionHover(shellheader.ConnectionAction)
+	if counted.reads == 0 || !strings.Contains(connectionPopoverText(app), "Install v1.1.0") {
+		t.Fatal("the connection popover did not read and show the available update")
+	}
+	w.update.State = coreprotocol.UpdateReady
+	app.syncConnectionHover()
+	if !strings.Contains(connectionPopoverText(app), "Restart to update") {
+		t.Fatal("the open popover did not follow the installed update")
+	}
+}
+
+// A completion from a check already in flight cannot answer a later click,
+// even if it reaches the shell before the new request is acknowledged.
+func TestManualUpdateCheckIgnoresEarlierCompletion(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off", Checking: true, CheckSequence: 5})
+	before := len(app.ws.Status().Notifications(true))
+	cmd := app.executePaletteCommand("update.check")
+	if cmd == nil {
+		t.Fatal("the manual check was not sent")
+	}
+	w.update.Checking = false
+	w.update.CheckSequence = 6
+	w.update.CheckError = "The earlier check failed"
+	app.syncUpdate()
+	if len(app.ws.Status().Notifications(true)) != before {
+		t.Fatal("an earlier check was reported as the new request")
+	}
+	msg, ok := cmd().(updateActionMsg)
+	if !ok {
+		t.Fatal("the check returned no action result")
+	}
+	app.applyUpdateAction(msg)
+	w.update.Checking = true
+	app.syncUpdate()
+	w.update.Checking = false
+	w.update.CheckSequence = 7
+	w.update.CheckError = ""
+	app.syncUpdate()
+	if notice := newestNotice(t, app); notice.Summary != "Crude v1.0.0 is up to date." {
+		t.Fatalf("the requested check did not report its own result: %q", notice.Summary)
+	}
+}
+
+func TestManualUpdateCheckIgnoresAnOlderActionReply(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off"})
+	before := len(app.ws.Status().Notifications(true))
+	first := app.executePaletteCommand("update.check")().(updateActionMsg)
+	second := app.executePaletteCommand("update.check")().(updateActionMsg)
+	app.applyUpdateAction(second)
+	first.err = errors.New("old request failed")
+	app.applyUpdateAction(first)
+	w.update.CheckSequence = first.status.CheckRequest
+	app.syncUpdate()
+	if len(app.ws.Status().Notifications(true)) != before || !app.updateUI.checking {
+		t.Fatal("an older action reply or completion replaced the new check")
+	}
+	w.update.CheckSequence = second.status.CheckRequest
+	app.syncUpdate()
+	if notice := newestNotice(t, app); notice.Summary != "Crude v1.0.0 is up to date." {
+		t.Fatalf("new check result = %q", notice.Summary)
+	}
+}
+
+func TestManualUpdateCheckReportsCompletionBeforeActionReply(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off"})
+	before := len(app.ws.Status().Notifications(true))
+	result := app.executePaletteCommand("update.check")().(updateActionMsg)
+	w.update.CheckSequence = result.status.CheckRequest
+	app.syncUpdate()
+	if len(app.ws.Status().Notifications(true)) != before {
+		t.Fatal("reported a check before its action was acknowledged")
+	}
+	app.applyUpdateAction(result)
+	if notice := newestNotice(t, app); notice.Summary != "Crude v1.0.0 is up to date." {
+		t.Fatalf("completed check result = %q", notice.Summary)
+	}
+}
+
+func TestManualUpdateCheckDoesNotCrossAWorkspaceGeneration(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off"})
+	result := app.executePaletteCommand("update.check")().(updateActionMsg)
+	app.applyUpdateAction(result)
+	before := len(app.ws.Status().Notifications(true))
+	app.workspaceSwitchGen.Add(1)
+	w.update.CheckSequence = result.status.CheckRequest
+	app.syncUpdate()
+	app.applyUpdateAction(result)
+	if app.updateUI.checking || app.updateUI.checkOwner != nil || len(app.ws.Status().Notifications(true)) != before {
+		t.Fatal("a check from an earlier workspace generation was reported")
+	}
+}
+
+func TestUnrelatedUpdateFailureDoesNotCancelManualCheck(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off"})
+	result := app.executePaletteCommand("update.check")().(updateActionMsg)
+	app.applyUpdateAction(result)
+	app.applyUpdateAction(updateActionMsg{owner: app.ws, generation: app.workspaceSwitchGen.Load(), method: coreprotocol.UpdateInstallMethod, err: errors.New("install request failed")})
+	if !app.updateUI.checking {
+		t.Fatal("an unrelated failure cancelled the manual check")
+	}
+	w.update.CheckSequence = result.status.CheckRequest
+	app.syncUpdate()
+	if notice := newestNotice(t, app); notice.Summary != "Crude v1.0.0 is up to date." {
+		t.Fatalf("manual check result = %q", notice.Summary)
+	}
+}
+
+// A new core may reuse a check number. Its completion is not the result of
+// an earlier core's request, even if the workspace object survives reconnect.
+func TestManualUpdateCheckDoesNotUseAnotherCoreResult(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off", CheckEpoch: "old-core"})
+	result := app.executePaletteCommand("update.check")().(updateActionMsg)
+	app.applyUpdateAction(result)
+	w.update.CheckEpoch = "new-core"
+	w.update.CheckSequence = result.status.CheckRequest
+	app.syncUpdate()
+	if notice := newestNotice(t, app); notice.Summary != "Crude restarted before the update check finished. Check again." {
+		t.Fatalf("a different core supplied the check result: %q", notice.Summary)
+	}
+	if app.updateUI.checking {
+		t.Fatal("the old core's check is still pending")
+	}
+}
+
+// A response may come from a newly connected core before the old replica has
+// been replaced. Wait for its replica rather than reporting a false failure.
+func TestManualUpdateCheckWaitsForTheAcknowledgedCoreReplica(t *testing.T) {
+	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off", CheckEpoch: "old-core"})
+	before := len(app.ws.Status().Notifications(true))
+	result := app.executePaletteCommand("update.check")().(updateActionMsg)
+	result.status.CheckEpoch = "new-core"
+	app.applyUpdateAction(result)
+	if len(app.ws.Status().Notifications(true)) != before || !app.updateUI.checking {
+		t.Fatal("an old replica failed the new core's check")
+	}
+	w.update.CheckEpoch = "new-core"
+	w.update.CheckSequence = result.status.CheckRequest
+	app.syncUpdate()
+	if notice := newestNotice(t, app); notice.Summary != "Crude v1.0.0 is up to date." {
+		t.Fatalf("new core check result = %q", notice.Summary)
 	}
 }

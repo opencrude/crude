@@ -178,12 +178,17 @@ func (l *ProcessLog) log(level, tag, msg string, pairs ...any) {
 	l.send(logLine{text: FormatEntry(time.Now(), level, tag, msg, pairs...)})
 }
 
-// Info, Warn and Error queue one line. Debug lines are not written: process
-// logs keep what explains a failure, not a trace.
-func (l *ProcessLog) Info(tag, msg string, pairs ...any)  { l.log("INFO", tag, msg, pairs...) }
-func (l *ProcessLog) Warn(tag, msg string, pairs ...any)  { l.log("WARN", tag, msg, pairs...) }
+// Info queues an informational line without waiting for disk I/O.
+func (l *ProcessLog) Info(tag, msg string, pairs ...any) { l.log("INFO", tag, msg, pairs...) }
+
+// Warn queues a warning line without waiting for disk I/O.
+func (l *ProcessLog) Warn(tag, msg string, pairs ...any) { l.log("WARN", tag, msg, pairs...) }
+
+// Error queues an error line without waiting for disk I/O.
 func (l *ProcessLog) Error(tag, msg string, pairs ...any) { l.log("ERR!", tag, msg, pairs...) }
-func (l *ProcessLog) Debug(string, string, ...any)        {}
+
+// Debug discards debug lines; process logs retain failure evidence, not a trace.
+func (l *ProcessLog) Debug(string, string, ...any) {}
 
 // Write queues raw text, such as a goroutine dump. It ends with a newline.
 func (l *ProcessLog) Write(p []byte) (int, error) {

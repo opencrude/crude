@@ -106,6 +106,12 @@ func TestCoreStopAndHandoverAfterTerminalCommandCompletes(t *testing.T) {
 					}
 					if method == "handover" {
 						if err := handoverCore(ctx, home); err != nil {
+							// Preserve bounded evidence before the isolated core is cleaned up.
+							log, readErr := os.ReadFile(CoreLogPath(home))
+							if len(log) > 16<<10 {
+								log = log[len(log)-(16<<10):]
+							}
+							t.Logf("core log before cleanup (read error %v):\n%s", readErr, log)
 							t.Fatal("completed command left idle shell blocking handover:", err)
 						}
 					} else {

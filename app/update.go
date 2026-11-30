@@ -59,6 +59,20 @@ type updateRelease struct {
 	Assets    map[string]string // name to download URL
 }
 
+// updateRequestKind identifies one kind of work the updater can perform.
+type updateRequestKind uint8
+
+const (
+	updateCheck updateRequestKind = iota
+	updateInstall
+	updateSettings
+)
+
+type updateRequest struct {
+	kind    updateRequestKind
+	checkID uint64
+}
+
 type updater struct {
 	home    string
 	program string
@@ -76,17 +90,22 @@ type updater struct {
 	// unmanaged explains why this core does not install updates.
 	unmanaged string
 
-	requests chan string
-	mu       sync.Mutex
-	status   coreprotocol.UpdateStatus
-	release  *updateRelease
+	// Pending kinds are ordered by first request. Repeated requests of one
+	// kind coalesce, but never displace a different user action.
+	requestsMu   sync.Mutex
+	requests     []updateRequest
+	requestsWake chan struct{}
+	checkIssued  uint64
+	mu           sync.Mutex
+	status       coreprotocol.UpdateStatus
+	release      *updateRelease
 }
 
-func newUpdater(home, program string, log *logger.ProcessLog, readMode func() string, changed func()) *updater {
+func newUpdater(home, program, coreGeneration string, log *logger.ProcessLog, readMode func() string, changed func()) *updater {
 	u := &updater{home: home, program: program, log: log, readMode: readMode, changed: changed,
-		api: "https://api.github.com", requests: make(chan string, 4)}
+		api: "https://api.github.com", requestsWake: make(chan struct{}, 1)}
 	u.installRelease, u.installed = u.runInstaller, u.installedVersion
-	u.status = coreprotocol.UpdateStatus{Current: buildinfo.Version, Program: program, Mode: readMode()}
+	u.status = coreprotocol.UpdateStatus{Current: buildinfo.Version, Program: program, Mode: readMode(), CheckEpoch: updateCheckEpoch(coreGeneration)}
 	u.unmanaged = updateUnmanagedReason(program)
 	if buildinfo.Development() {
 		u.status.State = coreprotocol.UpdateDevelopment
@@ -94,6 +113,16 @@ func newUpdater(home, program string, log *logger.ProcessLog, readMode func() st
 		u.status.State, u.status.Message = coreprotocol.UpdateUnmanaged, u.unmanaged
 	}
 	return u
+}
+
+// updateCheckEpoch exposes a domain-separated fingerprint, not the private
+// core owner token. It changes when a new core owns the update worker.
+func updateCheckEpoch(coreGeneration string) string {
+	if coreGeneration == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("crude-update-check-v1\x00" + coreGeneration))
+	return hex.EncodeToString(sum[:16])
 }
 
 // updateUnmanagedReason says why Crude must not replace program, or "".
@@ -152,17 +181,59 @@ func (u *updater) mode() string {
 }
 
 // Check implements core.UpdateService.
-func (u *updater) Check() { u.request("check") }
+func (u *updater) Check() uint64 {
+	if u.Status().CheckEpoch == "" {
+		return 0
+	}
+	return u.request(updateCheck)
+}
 
 // Install implements core.UpdateService.
-func (u *updater) Install() { u.request("install") }
+func (u *updater) Install() { u.request(updateInstall) }
 
 // SettingsChanged lets a new update mode take effect at once.
-func (u *updater) SettingsChanged() { u.request("settings") }
+func (u *updater) SettingsChanged() { u.request(updateSettings) }
 
-func (u *updater) request(kind string) {
+// request retains one pending request of each kind. Its bounded wake signal
+// carries no work itself, so a busy worker cannot silently lose an action.
+func (u *updater) request(kind updateRequestKind) uint64 {
+	u.requestsMu.Lock()
+	defer u.requestsMu.Unlock()
+	for _, pending := range u.requests {
+		if pending.kind == kind {
+			return pending.checkID
+		}
+	}
+	request := updateRequest{kind: kind}
+	if kind == updateCheck {
+		u.checkIssued++
+		request.checkID = u.checkIssued
+	}
+	u.requests = append(u.requests, request)
+	u.wakeRequests()
+	return request.checkID
+}
+
+// nextRequest preserves the order of distinct actions. Re-arm the signal
+// while holding the same lock so remaining work cannot miss its wakeup.
+func (u *updater) nextRequest() (updateRequest, bool) {
+	u.requestsMu.Lock()
+	defer u.requestsMu.Unlock()
+	if len(u.requests) == 0 {
+		return updateRequest{}, false
+	}
+	kind := u.requests[0]
+	copy(u.requests, u.requests[1:])
+	u.requests = u.requests[:len(u.requests)-1]
+	if len(u.requests) > 0 {
+		u.wakeRequests()
+	}
+	return kind, true
+}
+
+func (u *updater) wakeRequests() {
 	select {
-	case u.requests <- kind:
+	case u.requestsWake <- struct{}{}:
 	default:
 	}
 }
@@ -197,16 +268,20 @@ func (u *updater) run(ctx context.Context) {
 			return
 		case <-timer.C:
 			if u.unmanaged == "" && u.mode() != setting.UpdatesOff {
-				u.check(ctx, false)
+				u.check(ctx, false, 0)
 			}
 			timer.Reset(updateEvery)
-		case kind := <-u.requests:
-			switch kind {
-			case "check":
-				u.check(ctx, true)
-			case "install":
+		case <-u.requestsWake:
+			kind, ok := u.nextRequest()
+			if !ok {
+				continue
+			}
+			switch kind.kind {
+			case updateCheck:
+				u.check(ctx, true, kind.checkID)
+			case updateInstall:
 				u.install(ctx)
-			case "settings":
+			case updateSettings:
 				mode := u.readMode()
 				u.set(func(s *coreprotocol.UpdateStatus) { s.Mode = mode })
 				if mode == setting.UpdatesAutomatic && u.Status().State == coreprotocol.UpdateAvailable {
@@ -219,13 +294,21 @@ func (u *updater) run(ctx context.Context) {
 
 // check looks for a newer release. A manual check shows its progress and
 // its failure; a scheduled one only logs a failure and tries again later.
-func (u *updater) check(ctx context.Context, manual bool) {
+func (u *updater) check(ctx context.Context, manual bool, checkID uint64) {
 	if u.Status().State == coreprotocol.UpdateDevelopment {
+		if checkID != 0 {
+			u.set(func(s *coreprotocol.UpdateStatus) { s.CheckSequence = checkID })
+		}
 		return
 	}
 	before := u.Status()
 	u.set(func(s *coreprotocol.UpdateStatus) { s.Checking, s.CheckError = true, "" })
-	defer u.set(func(s *coreprotocol.UpdateStatus) { s.Checking = false; s.CheckSequence++ })
+	defer u.set(func(s *coreprotocol.UpdateStatus) {
+		s.Checking = false
+		if checkID != 0 {
+			s.CheckSequence = checkID
+		}
+	})
 	if manual {
 		u.set(func(s *coreprotocol.UpdateStatus) {
 			if s.State != coreprotocol.UpdateReady && s.State != coreprotocol.UpdateUnmanaged {
