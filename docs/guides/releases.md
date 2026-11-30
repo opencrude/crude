@@ -143,9 +143,9 @@ installed.
   new font files without overwriting the files open terminals already use.
 - Only the faces Crude ships are registered. Another font of the user in that
   folder keeps its own entries.
-- The profile names `Crude RTL` only after Windows reports the family, so a
-  terminal never asks for a face that is not there. A failure prints one short
-  notice and the program install still completes.
+- The profile names `Crude RTL` when Windows loads the packaged faces or lists
+  the installed family. The family list can lag a successful load. A failure
+  prints one short notice and the program install still completes.
 
 The Nerd Font for patched icons is separate: it is added only when the machine
 cannot already draw the family. The installer verifies the four JetBrainsMono

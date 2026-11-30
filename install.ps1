@@ -1012,11 +1012,11 @@ function Test-CrudeRtlFontPath($Paths, [string] $Stem, [string] $Path) {
         [IO.Path]::GetFileName($Path) -match ('^' + [Regex]::Escape($Stem) + '(-[a-f0-9]{12})?\.ttf$'))
 }
 
-function Install-CrudeRtlFont($Paths, [string] $Payload) {
+function Install-CrudeRtlFont($Paths, [string] $InstallDir) {
     # Windows can keep a loaded font file open across an update. Stage new
     # bytes at a new path, then switch the stable per-face registrations. Old
     # files stay readable for applications still using them.
-    $source = Join-Path $Payload 'fonts'
+    $source = Join-Path $InstallDir 'fonts'
     $fonts = $Paths.UserFontFolder
     $faces = @(foreach ($style in @('Regular', 'Bold')) {
         $stem = "CrudeRTL-$style"
@@ -1078,18 +1078,20 @@ function Install-CrudeRtlFont($Paths, [string] $Payload) {
         }
         return $false
     } finally { if ($key) { $key.Dispose() } }
-    if ($changes.Count -or -not (Get-CrudeFontFamily @($Paths.RtlFamily)).Name) {
-        $loaded = $false
-        foreach ($face in $faces) { $loaded = (Add-CrudeFontResource $face.Path) -or $loaded }
-        if ($loaded) {
-            $pathsInUse = @($faces | ForEach-Object { $_.Path })
-            foreach ($change in $changes.Values) {
-                if ($change.Before -and $change.Before -notin $pathsInUse) { Remove-CrudeFontResource $change.Before }
-            }
-            Publish-CrudeFontChange
-        }
+    if (-not $changes.Count -and (Get-CrudeFontFamily @($Paths.RtlFamily)).Name) { return $true }
+    $loaded = 0
+    foreach ($face in $faces) {
+        if (Add-CrudeFontResource $face.Path) { $loaded++ }
     }
-    return [bool] (Get-CrudeFontFamily @($Paths.RtlFamily)).Name
+    # The installed-family list can still contain the pre-install snapshot.
+    # The native result for each verified face is authoritative on this path.
+    if ($loaded -ne $faces.Count) { return $false }
+    $pathsInUse = @($faces | ForEach-Object { $_.Path })
+    foreach ($change in $changes.Values) {
+        if ($change.Before -and $change.Before -notin $pathsInUse) { Remove-CrudeFontResource $change.Before }
+    }
+    Publish-CrudeFontChange
+    return $true
 }
 
 function Write-CrudeWindowProfile($Paths, [string] $InstallDir, [bool] $RtlFont = $false) {
@@ -1153,7 +1155,7 @@ function Write-CrudeWindowLink($Paths, [string] $Terminal, [string] $InstallDir)
     }
 }
 
-function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan) {
+function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan, [bool] $RtlFont = $false) {
     $paths = Get-CrudeWindowPaths
     if ($Plan -ne 'install') {
         if ([IO.File]::Exists($paths.Link)) {
@@ -1179,8 +1181,8 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
         $iconSource = Join-Path $Payload 'crude-icon.ico'
         if ([IO.File]::Exists($iconSource)) { Copy-Item -LiteralPath $iconSource -Destination $paths.Icon -Force }
         Install-CrudeWindowFonts $paths $WorkDir
-        $rtlFont = [bool] (Get-CrudeFontFamily @($paths.RtlFamily)).Name
-        Write-CrudeWindowProfile $paths $InstallDir $rtlFont
+        $rtlAvailable = $RtlFont -or [bool] (Get-CrudeFontFamily @($paths.RtlFamily)).Name
+        Write-CrudeWindowProfile $paths $InstallDir $rtlAvailable
         Write-CrudeWindowLink $paths $terminal $InstallDir
         Write-CrudeStep (Mark 'check') 'Window' 'Crude is in the Start menu and in Windows Terminal'
         if (Get-Process -Name 'WindowsTerminal' -ErrorAction SilentlyContinue) {
@@ -1289,12 +1291,15 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
             Write-Host '              Crude uses it the next time it starts.'
         }
         $windowPaths = Get-CrudeWindowPaths
-        if (Install-CrudeRtlFont $windowPaths $payload) {
+        # Set-CrudeFiles moves new and replaced assets out of the unpacked
+        # directory. Read the published copies on first install and on repeat.
+        $rtlFont = Install-CrudeRtlFont $windowPaths $InstallDir
+        if ($rtlFont) {
             Write-CrudeStep (Mark 'check') 'Font' 'Crude RTL is installed for right-to-left text'
         } else {
             Write-CrudeStep (Mark 'warn') 'Font' 'Crude RTL did not load. Right-to-left text may look wrong.'
         }
-        Install-CrudeWindow -InstallDir $InstallDir -Payload $payload -WorkDir $work -Plan $windowPlan
+        Install-CrudeWindow -InstallDir $InstallDir -Payload $InstallDir -WorkDir $work -Plan $windowPlan -RtlFont $rtlFont
         Write-Host ''
         Write-Host "Crude $($release.Tag) is ready."
         if ($NoPath) {
