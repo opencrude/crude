@@ -141,7 +141,7 @@ function With-Fixture($Fixture, [scriptblock] $Action) {
         GitDownloadsFail = $false; GitTransientFailures = 0; GitExpandFails = $false; GitUnpackCalls = 0
         PrimaryDownloadsFail = $false; ApiDownloadsFail = $false
         FontPresent = $true; FontRegistrations = 0
-        RegisteredFolder = $null; RegisteredNames = @(); FontRtlPresent = $false
+        RegisteredFolder = $null; RegisteredNames = @(); FontRtlPresent = $false; FontRtlLoads = $false
         Terminal = $null
     }
     $install = Join-Path $Fixture.Directory 'install with spaces'
@@ -241,7 +241,9 @@ function With-Fixture($Fixture, [scriptblock] $Action) {
         $fixtureState.RegisteredNames = @($Names)
         return 1
     }
-    function Add-CrudeFontResource([string] $Path) { return $false }
+    function Add-CrudeFontResource([string] $Path) {
+        return ([IO.Path]::GetFileName($Path) -like 'CrudeRTL-*.ttf' -and ($fixtureState.FontRtlLoads -or $fixtureState.FontRtlPresent))
+    }
     function Get-CrudeUserPath { return $fixtureState.UserPath }
     function Get-CrudeUserPathKind { return [Microsoft.Win32.RegistryValueKind]::ExpandString }
     function Set-CrudeUserPath([AllowNull()] [string] $Value, [Microsoft.Win32.RegistryValueKind] $Kind) {
@@ -272,9 +274,16 @@ function Test-RealRelease([string] $Directory, [string] $Tag) {
     [IO.File]::Copy((Join-Path $directory $fixture.Asset), $fixture.Archive, $true)
     [IO.File]::Copy((Join-Path $directory 'SHA256SUMS'), (Join-Path $fixture.Directory 'SHA256SUMS'), $true)
     $install = Join-Path $fixture.Directory 'real release install'
-    # Keep real package and native EXE checks. Isolate font registration and do
-    # not load the temporary font files into the desktop, which can lock them.
-    function Add-CrudeFontResource([string] $Path) { return $false }
+    # Exercise the native load for the actual packaged faces. Track only this
+    # fixture's references, and do not broadcast a desktop font change for it.
+    $loadedFonts = New-Object 'System.Collections.Generic.List[string]'
+    $loadFont = ${function:Add-CrudeFontResource}
+    function Add-CrudeFontResource([string] $Path) {
+        if (-not (& $loadFont $Path)) { return $false }
+        $loadedFonts.Add($Path)
+        return $true
+    }
+    function Publish-CrudeFontChange { }
     function Invoke-CrudeDownloadAttempt([Uri] $Uri, [string] $Destination, [long] $MaximumBytes, [int] $TimeoutSeconds = 120) {
         $url = $Uri.AbsoluteUri
         switch -CaseSensitive ($url) {
@@ -286,6 +295,12 @@ function Test-RealRelease([string] $Directory, [string] $Tag) {
         $source = Join-Path $fixture.Directory $name
         Assert-True ((Get-Item -LiteralPath $source).Length -le $MaximumBytes) 'Release fixture must respect download limits'
         [IO.File]::Copy($source, $Destination, $true)
+    }
+    $fontSteps = New-Object 'System.Collections.Generic.List[string]'
+    $writeStep = ${function:Write-CrudeStep}
+    function Write-CrudeStep([string] $Mark, [string] $Name, [string] $Detail) {
+        if ($Name -eq 'Font') { $fontSteps.Add($Detail) }
+        & $writeStep $Mark $Name $Detail
     }
     $oldUser = Get-CrudeUserPath
     $oldMachine = [Environment]::GetEnvironmentVariable('Path', [EnvironmentVariableTarget]::Machine)
@@ -302,6 +317,7 @@ function Test-RealRelease([string] $Directory, [string] $Tag) {
         $marker = Join-Path $env:CRUDE_HOME '.crude/preserved.txt'
         [IO.File]::WriteAllText($marker, 'application data must survive install/update')
         Install-Crude -Yes -NoGui -Version $Tag -InstallDir $install -NoPath
+        Assert-True ($fontSteps.Count -eq 1 -and $fontSteps[0] -eq 'Crude RTL is installed for right-to-left text') 'The first install must confirm font activation without a repeat'
         $binary = Join-Path $install 'crude.exe'
         $version = Get-CrudeCandidateVersion $binary
         Assert-True ($version -cmatch ('\Acrude ' + [Regex]::Escape($Tag) + ' \([a-f0-9]{40}; [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z; windows/amd64\)\r?\n?\z')) 'Installed real release must report the requested version and native platform'
@@ -330,6 +346,7 @@ function Test-RealRelease([string] $Directory, [string] $Tag) {
         } finally { $registered.Dispose() }
         Assert-NoStaging $install
     } finally {
+        foreach ($font in $loadedFonts) { Remove-CrudeFontResource $font }
         $env:CRUDE_HOME = $oldCrudeHome
         $env:LOCALAPPDATA = $oldLocalAppData
         $script:CrudeFontKey = $oldFontKey
@@ -598,29 +615,24 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
     }
 
     Test-Case 'the window adds one Windows Terminal profile and one menu entry' {
-        With-Fixture (New-Fixture) {
+        With-Fixture (New-Fixture -ExtraEntries @(@{ Name = 'crude-icon.ico'; Value = 'icon' })) {
             $savedLocalAppData = $env:LOCALAPPDATA
             $savedAppData = $env:APPDATA
             $env:LOCALAPPDATA = Join-Path $fixtureState.Fixture.Directory 'window profile'
             $env:APPDATA = Join-Path $fixtureState.Fixture.Directory 'window appdata'
             try {
-                $payload = Join-Path $fixtureState.Fixture.Directory 'payload'
-                [void] [IO.Directory]::CreateDirectory($payload)
-                [IO.File]::WriteAllText((Join-Path $payload 'crude-icon.ico'), 'icon')
-                [void] [IO.Directory]::CreateDirectory((Join-Path $payload 'fonts'))
-                [IO.File]::WriteAllText((Join-Path $payload 'fonts/CrudeRTL-Regular.ttf'), 'rtl font')
-                [IO.File]::WriteAllText((Join-Path $payload 'fonts/LICENSE-DejaVu'), 'DejaVu license')
-                [IO.File]::WriteAllText((Join-Path $payload 'fonts/LICENSE-Vazir-Code'), 'Vazir Code license')
-                $fixtureState.FontRtlPresent = $true
+                # Windows can load a face before its family list is refreshed.
+                $fixtureState.FontRtlLoads = $true
                 $paths = Get-CrudeWindowPaths
-                [void] (Install-CrudeRtlFont $paths $payload)
+                Install-Crude -Yes -Gui -InstallDir $install -NoPath
                 $userFonts = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
                 $registry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($script:CrudeFontKey)
+                Assert-True ($null -ne $registry) 'A first GUI install must register a font'
                 try { $registered = $registry.GetValue('CrudeRTL-Regular (TrueType)') } finally { $registry.Dispose() }
                 Assert-Equal ([IO.Path]::GetDirectoryName($registered)) $userFonts 'Crude RTL must be registered where Windows loads it'
-                Assert-Equal ([IO.File]::ReadAllText($registered)) 'rtl font' 'The registration must select the complete packaged face'
+                Assert-Equal ([IO.File]::ReadAllText($registered)) "rtl font $($fixtureState.Fixture.Tag)" 'The registration must select the complete packaged face'
                 Assert-Equal ([IO.File]::ReadAllText((Join-Path $userFonts 'CrudeRTL-LICENSE-Vazir-Code.txt'))) 'Vazir Code license' 'Crude RTL must install the Vazir Code license alongside the faces'
-                Install-CrudeWindow -InstallDir $install -Payload $payload -WorkDir $fixtureState.Fixture.Directory -Plan 'install'
+                Assert-Equal ([IO.File]::ReadAllText($paths.Icon)) 'icon' 'A first GUI install must use the published package icon'
 
                 Assert-True ([IO.File]::Exists($paths.Fragment)) 'The window must add a Windows Terminal profile'
                 $profile = @(([IO.File]::ReadAllText($paths.Fragment) | ConvertFrom-Json).profiles)[0]
@@ -635,7 +647,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
                 Assert-Equal $shortcut.TargetPath $fixtureState.Terminal 'The Start menu must open Windows Terminal'
                 Assert-Equal $shortcut.Arguments ('-w -1 new-tab -p "Crude" --maximized -- "' + (Join-Path $install 'crude.exe') + '"') 'The Start menu must open one maximized Crude window, even before the profile is read'
                 Assert-Equal $shortcut.IconLocation ((Join-Path $env:LOCALAPPDATA 'Crude/crude.ico') + ',0') 'The Start menu entry must use the Crude icon'
-                Assert-Equal $fixtureState.Attempts 0 'A window that runs in Windows Terminal downloads no terminal'
+                Assert-Equal $fixtureState.Attempts 3 'A window that runs in Windows Terminal downloads only release metadata, checksum and archive'
             } finally {
                 $env:LOCALAPPDATA = $savedLocalAppData
                 $env:APPDATA = $savedAppData
