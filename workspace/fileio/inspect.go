@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -57,7 +56,7 @@ func (p *FilePreview) ReadableText() string {
 // InspectFile bounds decoded text, not UTF-16 code units or raw-byte offsets.
 // A bounded stream handles partial characters without corrupting the preview.
 func InspectFile(path string, maxTextBytes int64, hexHeadBytes int) (*FilePreview, error) {
-	f, err := os.Open(path)
+	f, err := OpenReadSharedDelete(path)
 	if err != nil {
 		return nil, err
 	}

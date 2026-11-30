@@ -133,8 +133,7 @@ func TestSlogHandlerWritesLibraryWarningsOnly(t *testing.T) {
 }
 
 //go:noinline
-func failInsideRecoveredOperation() {
-	var values map[string]int
+func failInsideRecoveredOperation(values map[string]int) {
 	values["panic"] = 1
 }
 
@@ -154,7 +153,7 @@ func TestRecoveredPanicWritesTheStackOfThePanic(t *testing.T) {
 				RecoveredPanic("test operation", recovered)
 			}
 		}()
-		failInsideRecoveredOperation()
+		failInsideRecoveredOperation(nil) // inject the runtime failure at the call site
 	}()
 	text := readProcessLog(t, l)
 	for _, want := range []string{`ERR! [PANIC] recovered where="test operation" value="assignment to entry in nil map"`, "failInsideRecoveredOperation", "process_test.go"} {

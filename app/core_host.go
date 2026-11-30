@@ -172,7 +172,7 @@ func RunCore(opts CoreOptions) (result error) {
 		lg.Warn("CORE", "history_install_failed", "error", err.Error())
 	}
 	runtime.SetLogger(lg)
-	updates := newUpdater(opts.Home, coreProgram(opts.Home), lg, application.updateMode, runtime.UpdateChanged)
+	updates := newUpdater(opts.Home, coreProgram(opts.Home), owner.Generation, lg, application.updateMode, runtime.UpdateChanged)
 	runtime.SetUpdateService(updates)
 	runtime.RetainDataUpdate(updated)
 	runtime.SetLifetimePolicy(opts.Server, opts.Grace, cancel)

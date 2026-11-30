@@ -9,11 +9,12 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/fileio"
 	"github.com/conductor-oss/markitdown"
+	"github.com/gabriel-vasile/mimetype"
 )
 
 // Meta holds information about a converted document.
@@ -57,18 +58,34 @@ func isNoTextResult(md string) bool {
 // ConvertFile converts a binary document on disk to Markdown.
 // It returns the markdown text and metadata about the conversion.
 func ConvertFile(path string) (string, *Meta, error) {
-	fi, err := os.Stat(path)
+	f, err := fileio.OpenReadSharedDelete(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("docconv: open %s: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+
+	fi, err := f.Stat()
 	if err != nil {
 		return "", nil, fmt.Errorf("docconv: stat %s: %w", path, err)
 	}
-
+	ext := strings.ToLower(filepath.Ext(path))
+	// Give MarkItDown the content type and the filename hint without reopening
+	// the path. Its converters already match supported extensions themselves.
+	mimeType := "application/octet-stream"
+	if detected, err := mimetype.DetectReader(f); err == nil {
+		mimeType = detected.String()
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", nil, fmt.Errorf("docconv: seek %s: %w", path, err)
+	}
 	m := markitdown.New()
-	result, err := m.ConvertFile(path)
+	result, err := m.ConvertReader(f, markitdown.StreamInfo{
+		Extension: ext, Filename: filepath.Base(path), LocalPath: path, MIMEType: mimeType,
+	})
 	if err != nil {
 		return "", nil, fmt.Errorf("docconv: convert %s: %w", path, err)
 	}
 
-	ext := strings.ToLower(filepath.Ext(path))
 	meta := &Meta{
 		Format:   binaryFormats[ext],
 		FileSize: fi.Size(),

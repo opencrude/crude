@@ -1497,10 +1497,10 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 			// Stop applies only to live work; a parked recovery is stopped by
 			// its own incident method. A Stop that arrives after the turn ended,
 			// or repeats one in progress, changes nothing.
-			if !node.State.HasCancellableWork() || !a.ws.BeginAgentCancellation(input.AgentID) {
+			if !node.State.HasCancellableWork() || !a.ws.CancelAgentWork(input.AgentID) {
 				return response(request, coreprotocol.DecisionResult{})
 			}
-			a.ws.CancelAgent(input.AgentID)
+			a.ws.BeginAgentCancellation(input.AgentID)
 		}
 		a.changed([]string{input.AgentID})
 		return response(request, coreprotocol.DecisionResult{Accepted: true})

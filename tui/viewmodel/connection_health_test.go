@@ -132,10 +132,13 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.AgentView.ActiveID() != agent || app.Win.ActiveGroup() != group {
 		t.Fatal("hover stole focus or changed the active view")
 	}
-	for _, label := range []string{"Connection to core", "Connected to core", "Development", "QUIC", "38 ms", "Connections", "Close"} {
+	for _, label := range []string{"Connection to core", "Connected to core", "Development", "QUIC", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
 		if text := connectionPopoverText(app); !strings.Contains(text, label) {
 			t.Fatalf("detail omitted %q: %s", label, text)
 		}
+	}
+	if text := connectionPopoverText(app); strings.Contains(text, "communicating normally") {
+		t.Fatalf("normal connection repeats its tag as prose: %s", text)
 	}
 	fw := app.overlayHost.Window(ui.OverlayConnectionHealth)
 	x, y := fw.Position()
@@ -145,12 +148,12 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	}
 	w.status.RTT = 520 * time.Millisecond
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "Core link is slow") || !strings.Contains(text, "520 ms") || !strings.Contains(text, "model provider") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "Core link is slow") || !strings.Contains(text, "Round trip   [Degraded] 520 ms") || strings.Contains(text, "[Normal]") {
 		t.Fatalf("open details did not follow slow link: %s", text)
 	}
 	w.status.State = "reconnecting"
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "Reconnecting to core") || !strings.Contains(text, "last observation") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "Reconnecting to core") || !strings.Contains(text, "[Reconnecting] 520 ms · last sample") {
 		t.Fatalf("reconnecting details dishonest: %s", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
@@ -174,7 +177,7 @@ func TestConnectionDetailsShowDistinctNativeBuilds(t *testing.T) {
 	}
 	w.status.State = "reconnecting"
 	app.syncConnectionHover()
-	if detail := app.connectionHealth().projection().Detail; !strings.Contains(detail, "Core build   v0.8.0-rc.1 / fedcba9876543210 · last connection") {
+	if detail := app.connectionProjection().Detail; !strings.Contains(detail, "Core build   v0.8.0-rc.1 / fedcba9876543210 · last connection") {
 		t.Fatalf("the last core build was not labelled as such:\n%s", detail)
 	}
 	w.status.CoreVersion, w.status.CoreBuildID = "", ""
@@ -291,7 +294,7 @@ func TestConnectionHealthRoundTripIsMeasuredNotInvented(t *testing.T) {
 		{38 * time.Millisecond, "38 ms"},
 	} {
 		w.status.RTT = tc.rtt
-		p := app.connectionHealth().projection()
+		p := app.connectionProjection()
 		if !strings.Contains(p.Detail, tc.want) || strings.Contains(p.Detail, " 0 ms") {
 			t.Fatalf("RTT %s misrepresented: %s", tc.rtt, p.Detail)
 		}

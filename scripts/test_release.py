@@ -152,6 +152,7 @@ class ReleaseTests(unittest.TestCase):
             "tui.yml": {"workflow_dispatch"},
             "release.yml": {"workflow_dispatch"},
             "native-preflight.yml": {"workflow_dispatch"},
+            "mcp-conformance.yml": {"workflow_dispatch"},
             "public-install-smoke.yml": {"workflow_dispatch"},
             "verify.yml": {"workflow_call"},
         }

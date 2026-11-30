@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
 	"crude/tui/screens/decision"
 	"crude/tui/screens/problems"
@@ -383,8 +384,24 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 			}
 			// Non-modal for the human is not permission for automation: a
 			// core restart cannot slip past the unanswered decision.
-			if reason := app.coreRestartBlocked(); !strings.Contains(reason, "blocking decision") {
-				t.Fatalf("core restart ignored a pending session decision: %q", reason)
+			const reason = "a question or decision is waiting for your answer"
+			if got := app.coreRestartBlocked(); got != reason {
+				t.Fatalf("core restart did not explain the unanswered decision: %q", got)
+			}
+			// The update path uses the same blocker and must not send a
+			// restart request or consume the unanswered decision either.
+			original := app.ws
+			updates := &updateTestWorkspace{connectionHealthWorkspace: &connectionHealthWorkspace{Workspace: original}, update: coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0"}}
+			app.ws = updates
+			t.Cleanup(func() { app.ws = original })
+			if cmd := app.runUpdateAction(coreprotocol.UpdateRestartMethod); cmd != nil || len(updates.actions) != 0 {
+				t.Fatal("update restart passed an unanswered decision")
+			}
+			if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: "+reason+"." {
+				t.Fatalf("update restart did not explain the decision: %q", notice.Summary)
+			}
+			if panel := projection.deck.Active(); panel == nil || panel.ID != sessionDecisionPanelID || projection.decisionAgentID == "" {
+				t.Fatal("update restart consumed the unanswered decision")
 			}
 		})
 	}

@@ -25,22 +25,12 @@ func TestAutomaticCompactionKeepsCurrentGuidanceAndBasePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	stages := len(rootprompt.CompactionStages())
-	requests := 0
-	var final providersim.Request
 	server := providersim.New(t)
-	server.Respond(func(r providersim.Request) providersim.Turn {
-		requests++
-		switch {
-		case requests == 1:
-
-			return providersim.CallTools(providersim.ToolCall{ID: "mutate", Name: "write_file", Arguments: `{"path":"AGENTS.md","content":"current-rule"}`})
-		case requests <= 1+stages:
-			return providersim.Text(fmt.Sprintf("- stage: %d", requests-1))
-		default:
-			final = r
-			return providersim.Text("done")
-		}
-	})
+	turns := []providersim.Turn{providersim.CallTools(providersim.ToolCall{ID: "mutate", Name: "write_file", Arguments: `{"path":"AGENTS.md","content":"current-rule"}`})}
+	for stage := 1; stage <= stages; stage++ {
+		turns = append(turns, providersim.Text(fmt.Sprintf("- stage: %d", stage)))
+	}
+	server.Script(append(turns, providersim.Text("done"))...)
 	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
 	p.Model = "compaction-guidance-model"
 	provider.SetModelContext(p.Model, 1_000_000)
@@ -52,9 +42,11 @@ func TestAutomaticCompactionKeepsCurrentGuidanceAndBasePrompt(t *testing.T) {
 	}
 	base := "<base_system>keep-me</base_system>"
 	a.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "Change guidance")}, base, nil, nil, "", nil)
-	if requests != stages+2 || len(final.System) == 0 {
-		t.Fatalf("requests=%d want one task request, %d stages and one continuation", requests, stages)
+	requests := server.Requests()
+	if len(requests) != stages+2 || len(requests[len(requests)-1].System) == 0 {
+		t.Fatalf("requests=%d want one task request, %d stages and one continuation", len(requests), stages)
 	}
+	final := requests[len(requests)-1]
 	system := simulatedText(final.System)
 	if final.System[0].Role != "system" || !strings.Contains(system, "keep-me") {
 		t.Fatalf("continuation lost the base system prompt: %q", system)

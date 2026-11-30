@@ -90,6 +90,12 @@ func TestCrashProcessHelper(t *testing.T) {
 	case "normal":
 		return
 	case "hang":
+		// Signal only after Start has written and synced the report header.
+		if ready := os.Getenv("CRUDE_CRASH_READY"); ready != "" {
+			if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// A process that is stopped from outside while it runs.
 		time.Sleep(time.Minute)
 		return
@@ -146,18 +152,22 @@ func TestPruneAbandonedKeepsRunningProcessesAndCrashes(t *testing.T) {
 		t.Fatal("the crashing helper exited cleanly")
 	}
 	live := helper("hang")
+	ready := filepath.Join(home, "ready")
+	live.Env = append(live.Env, "CRUDE_CRASH_READY="+ready)
 	if err := live.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = live.Process.Kill(); _ = live.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
-		if len(files) == 2 {
+		// File creation precedes writing its header. Waiting only for the
+		// filename can kill the helper before Start completes.
+		if _, err := os.Stat(ready); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the running helper did not write its crash file", files)
+			files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+			t.Fatal("the running helper did not finish its crash header", files)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -179,7 +189,12 @@ func TestPruneAbandonedKeepsRunningProcessesAndCrashes(t *testing.T) {
 	_ = live.Wait()
 	removed = crashlog.PruneAbandoned(home)
 	if len(removed) != 1 || removed[0].PID != live.Process.Pid || removed[0].Role != "tui" || removed[0].Started.IsZero() {
-		t.Fatalf("the stopped process was not reported once: %+v", removed)
+		files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+		for _, path := range files {
+			data, err := os.ReadFile(path)
+			t.Logf("remaining report %s: %d bytes, read error %v", filepath.Base(path), len(data), err)
+		}
+		t.Fatalf("the stopped process was not reported once: %+v; still running: %v", removed, crashlog.ProcessRunning(live.Process.Pid))
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	if len(files) != 1 {
@@ -187,5 +202,28 @@ func TestPruneAbandonedKeepsRunningProcessesAndCrashes(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(files[0]); !strings.Contains(string(data), "CRASH_SENTINEL") {
 		t.Fatal("the crash report with crash text was removed")
+	}
+}
+
+// A process may be killed between creating a report and writing the header.
+// Without a complete identity the cleanup cannot prove ownership and must
+// preserve the file instead of guessing whether it contains crash evidence.
+func TestPruneAbandonedRetainsIncompleteReports(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, buildinfo.DataDir(), "crashes")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"tui-empty.log": "", "core-partial.log": "Crude core crash report\nStarted: "} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if removed := crashlog.PruneAbandoned(home); len(removed) != 0 {
+		t.Fatalf("removed incomplete evidence: %+v", removed)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.log"))
+	if err != nil || len(files) != 2 {
+		t.Fatalf("incomplete evidence did not remain: %v, %v", files, err)
 	}
 }

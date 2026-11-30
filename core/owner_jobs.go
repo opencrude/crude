@@ -43,6 +43,9 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run := ws.PrepareAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
 		if request.Method == coreprotocol.AgentRecoverCancel {
+			if node := ws.AgentMgr.Get(in.AgentID); node != nil && node.State.ActiveCompaction.OperationID != "" {
+				return done(coreprotocol.BoolResult{Error: "Stop the compaction first."})
+			}
 			run = ws.PrepareCancelAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
 		}
 		if run == nil {

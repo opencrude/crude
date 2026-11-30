@@ -100,9 +100,11 @@ review the archive before sharing it. Report naming is collision-resistant.
 
 At startup, header-only crash files whose processes are demonstrably gone become
 one process-log line each and are removed. This is abrupt-exit evidence, not a
-crash diagnosis. Actual crash text, live processes and unknown process ownership
-are retained. Process-number reuse is checked against creation time where the
-platform supplies it.
+crash diagnosis. Actual crash text, incomplete headers, live processes and
+unknown process ownership are retained. Process-number reuse is checked against
+creation time where the platform supplies it. The cleanup regression waits for
+the recorder's completed header, not merely its filename, before stopping the
+fixture process.
 
 The Linux launcher gives Ghostty a private fontconfig cache, not the user's shared
 cache. Crude retains the user's XDG cache environment and installed Persian/RTL

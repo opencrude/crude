@@ -35,7 +35,11 @@ func CommittedWarning(message string) error {
 // directory. Callers own staging, permissions, mutation leases and preconditions;
 // this primitive owns platform-specific replacement and directory durability.
 func CommitAtomicFile(from, to string) error {
-	if err := replaceFile(from, to); err != nil {
+	return commitAtomicFile(from, to, nil)
+}
+
+func commitAtomicFile(from, to string, recheck func() error) error {
+	if err := replaceFile(from, to, recheck); err != nil {
 		return fmt.Errorf("atomic write: replace %s: %w", to, err)
 	}
 	if err := syncParentDirectory(filepath.Dir(to)); err != nil {
@@ -46,9 +50,9 @@ func CommitAtomicFile(from, to string) error {
 
 const maxTrackedMutationBytes int64 = 256 << 20
 
-// WriteAtomicChecked replaces path with data after precommit succeeds. It is
-// the shared low-level commit primitive for workspace mutation services; policy
-// and precondition ownership stay with the caller.
+// WriteAtomicChecked replaces path with data after precommit succeeds. The
+// precondition must be side-effect free: Windows may check it again after a
+// refused move. Policy and precondition ownership stay with the caller.
 func WriteAtomicChecked(path string, data []byte, perm os.FileMode, precommit func() error) error {
 	return replaceAtomic(path, data, perm, nil, precommit, false, false)
 }
@@ -57,10 +61,6 @@ func WriteAtomicChecked(path string, data []byte, perm os.FileMode, precommit fu
 // created by another writer after the precondition check.
 func WriteAtomicNewChecked(path string, data []byte, perm os.FileMode, precommit func() error) error {
 	return replaceAtomic(path, data, perm, nil, precommit, false, true)
-}
-
-func writeAtomicChecked(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error) error {
-	return replaceAtomic(path, data, perm, lg, precommit, true, false)
 }
 
 func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error, createParents, newOnly bool) error {
@@ -104,9 +104,9 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 		return fmt.Errorf("atomic write: write data: %w", err)
 	}
 
-	// Windows has only a read-only attribute, and a replacement keeps the
-	// target's own. A new file has no target, so it gets the requested mode:
-	// a caller that asks for a read-only record must not receive a writable one.
+	// Windows rejects replacement of a read-only target. A new file has no
+	// target, so it gets the requested mode: a caller that asks for a read-only
+	// record must not receive a writable one.
 	if runtime.GOOS != "windows" || newOnly {
 		if err := tmp.Chmod(perm); err != nil {
 			return fmt.Errorf("atomic write: chmod: %w", err)
@@ -125,10 +125,12 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 		}
 	}
 
-	commit := CommitAtomicFile
+	commit := func(from, to string) error {
+		return commitAtomicFile(from, to, precommit)
+	}
 	if newOnly {
 		commit = func(from, to string) error {
-			if err := moveDirectoryNoReplace(from, to); err != nil {
+			if err := moveFileNoReplace(from, to); err != nil {
 				return fmt.Errorf("atomic write: create %s: %w", to, err)
 			}
 			if err := syncParentDirectory(filepath.Dir(to)); err != nil {
@@ -162,7 +164,7 @@ func readFile(absPath string) ([]byte, os.FileInfo, error) {
 	if fi.Size() > maxTrackedMutationBytes {
 		return nil, nil, fmt.Errorf("read file: %s exceeds the %d MiB tracked-mutation limit", absPath, maxTrackedMutationBytes>>20)
 	}
-	data, err := os.ReadFile(absPath)
+	data, err := ReadFileSharedDelete(absPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read file: read: %w", err)
 	}

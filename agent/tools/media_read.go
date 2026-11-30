@@ -3,6 +3,8 @@ package tools
 import (
 	"fmt"
 	"os"
+
+	"crude/workspace/fileio"
 )
 
 // readMediaBounded reads a media file, refusing when it exceeds maxBytes.
@@ -20,7 +22,7 @@ func readMediaBounded(path string, maxBytes int64) ([]byte, error) {
 	if info.Size() > maxBytes {
 		return nil, fmt.Errorf("file too large: %s (%d bytes, max %d)", path, info.Size(), maxBytes)
 	}
-	return os.ReadFile(path)
+	return fileio.ReadFileSharedDelete(path)
 }
 
 func fileSizeOf(path string) int64 {

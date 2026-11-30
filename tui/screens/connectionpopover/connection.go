@@ -29,6 +29,8 @@ type Projection struct {
 	UpdateLabel   string
 	UpdateAction  string
 	UpdateEnabled bool
+	// UpdateHint is shown opposite the actions when no update button is needed.
+	UpdateHint string
 }
 
 type ActionMsg struct {
@@ -87,6 +89,7 @@ func (s *Screen) SetProjection(p Projection) bool {
 		s.actions.SetLeadingCount(leading)
 	}
 	s.projection = p
+	s.actions.SetHint(p.UpdateHint)
 	s.summary.SetText(p.Summary)
 	if s.tokens != nil {
 		s.summary.SetStyle(s.tokens.Color(p.Role), cell.NoColor, cell.AttrBold)

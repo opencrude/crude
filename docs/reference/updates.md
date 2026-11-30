@@ -35,12 +35,20 @@ buttons are used. Narrow frames retain all actions inside their bounds.
 The bottom-left footer shows an available release when installation needs a
 choice, an installed update ready for restart, or an actionable installation
 failure. Ordinary checks and downloads do not take over the footer. The palette
-also provides Check for Updates and Restart to Update. A completed-check sequence
-prevents a new check from reporting the old status as its result.
+also provides Check for Updates and Restart to Update. Each manual check receives
+a core-issued completion ID; a shell waits for that ID and ignores older replies
+and checks from another workspace. A public fingerprint of the core owner fences
+these IDs across reconnects; a replaced core asks the user to check again. A
+response that reaches the new core before its replica waits for that replica.
+Transport
+health and tick cadence do not read update state; the visible popover and footer
+read the core's current status through the existing projection.
 
 **Development builds are separate.** The existing buildinfo development identity
-is authoritative. These builds make no release-service requests, install nothing,
-and show no update badge, prompt or action. Update policy is useful for installed
+is authoritative. These builds make no release-service requests and install
+nothing. The connection popover has a quiet **Dev build** label to the left of
+Connections and Close, if it fits. There is no update prompt, action, or shell
+footer badge. Update policy is useful for installed
 releases, not as a request to replace a source checkout. Errand never checks for
 or announces Crude releases; the application owns that work.
 
@@ -52,6 +60,11 @@ method. Automatic checks are restricted to installer-managed releases.
 
 `app/update.go` owns release discovery, streaming downloads, checksum validation,
 installer invocation and cleanup. One core worker serializes check/install work.
+It coalesces repeated pending requests of the same kind without dropping a manual
+check, install or settings change when another kind is busy. Distinct pending
+kinds keep their first-request order; the wake signal carries no work itself.
+Duplicate pending manual checks share a completion ID; a later check in flight
+gets a new ID. Scheduled checks do not complete a manual request.
 `core/update.go` owns restart coordination and publishes immutable status through
 each workspace's existing status topic. Shells only render that status and send
 choices off Update. Settings mode is read again after a network check, so switching
@@ -121,7 +134,9 @@ for the separate checkpointed agent-driven handover contract.
 Updater tests cover installation, checksum refusal, failures, already-installed
 versions, application persistence, source-build silence and cleanup. Core and
 shell regressions cover waiting/withdrawal, host authority, lifetime join, native
-button hit/focus geometry, footer state and stale check/save progress. Installer
+button hit/focus geometry, footer state and stale check/save progress. Framed
+core requests exercise manual checks and installs after settings bursts; concurrent
+requests also verify bounded coalescing and distinct-action order. Installer
 fixtures run real archive, transaction and file operations on Linux and Windows.
 They do not constitute an actual remote tester's machine or a published release
 rollout. Full repository, race and performance sweeps remain separate gates.

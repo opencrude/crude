@@ -679,7 +679,10 @@ func writeMutationFileChecked(path string, data []byte, mode os.FileMode, lg *lo
 			return validateMutationState(path, before)
 		}
 	}
-	if err := writeAtomicChecked(path, data, mode.Perm(), lg, precommit); err != nil {
+	// A path recorded as absent must remain a create, even if another writer
+	// creates it after the last precondition check.
+	newOnly := before.Kind == MutationAbsent
+	if err := replaceAtomic(path, data, mode.Perm(), lg, precommit, true, newOnly); err != nil {
 		return err
 	}
 	// writeAtomic deliberately uses permission bits for its temporary file;
@@ -688,7 +691,7 @@ func writeMutationFileChecked(path string, data []byte, mode os.FileMode, lg *lo
 	special := mode & (os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 	if special != 0 {
 		if err := os.Chmod(path, mode.Perm()|special); err != nil {
-			return fmt.Errorf("set mutation mode: %w", err)
+			return committedWriteError{err: fmt.Errorf("set mutation mode: %w", err)}
 		}
 	}
 	return nil

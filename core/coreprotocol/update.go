@@ -61,12 +61,16 @@ type UpdateStatus struct {
 	Program   string    `json:"program,omitempty"`
 	Message   string    `json:"message,omitempty"`
 	CheckedAt time.Time `json:"checked_at,omitempty"`
-	// CheckSequence advances after each complete check, including failures.
-	// A shell never reports old state as the result of a newly requested check.
+	// CheckEpoch is a public fingerprint of the core owning these check numbers.
+	CheckEpoch string `json:"check_epoch,omitempty"`
+	// CheckSequence is the latest completed manual check, including failures.
 	CheckSequence uint64 `json:"check_sequence,omitempty"`
-	Checking      bool   `json:"checking,omitempty"`
-	CheckError    string `json:"check_error,omitempty"`
-	Restart       string `json:"restart,omitempty"`
+	// CheckRequest identifies the submitted check in its action response only.
+	// Replicated status leaves it zero; duplicate pending checks share an ID.
+	CheckRequest uint64 `json:"check_request,omitempty"`
+	Checking     bool   `json:"checking,omitempty"`
+	CheckError   string `json:"check_error,omitempty"`
+	Restart      string `json:"restart,omitempty"`
 	// RestartID identifies one restart, so a window acts on it once.
 	RestartID string `json:"restart_id,omitempty"`
 	// Waiting says what a requested restart waits for.

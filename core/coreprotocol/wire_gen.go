@@ -22240,8 +22240,8 @@ func (z *UntitledComparisonReply) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UpdateStatus) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 15
+	o = append(o, 0x9f)
 	o = msgp.AppendString(o, z.State)
 	o = msgp.AppendString(o, z.Mode)
 	o = msgp.AppendString(o, z.Current)
@@ -22249,7 +22249,9 @@ func (z *UpdateStatus) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Program)
 	o = msgp.AppendString(o, z.Message)
 	o = msgp.AppendTime(o, z.CheckedAt)
+	o = msgp.AppendString(o, z.CheckEpoch)
 	o = msgp.AppendUint64(o, z.CheckSequence)
+	o = msgp.AppendUint64(o, z.CheckRequest)
 	o = msgp.AppendBool(o, z.Checking)
 	o = msgp.AppendString(o, z.CheckError)
 	o = msgp.AppendString(o, z.Restart)
@@ -22270,8 +22272,8 @@ func (z *UpdateStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 15 {
+		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
 		return
 	}
 	z.State, bts, err = msgp.ReadStringBytes(bts)
@@ -22309,9 +22311,19 @@ func (z *UpdateStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "CheckedAt")
 		return
 	}
+	z.CheckEpoch, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CheckEpoch")
+		return
+	}
 	z.CheckSequence, bts, err = msgp.ReadUint64Bytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "CheckSequence")
+		return
+	}
+	z.CheckRequest, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CheckRequest")
 		return
 	}
 	z.Checking, bts, err = msgp.ReadBoolBytes(bts)
@@ -22345,7 +22357,7 @@ func (z *UpdateStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *UpdateStatus) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.State) + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.Current) + msgp.StringPrefixSize + len(z.Latest) + msgp.StringPrefixSize + len(z.Program) + msgp.StringPrefixSize + len(z.Message) + msgp.TimeSize + msgp.Uint64Size + msgp.BoolSize + msgp.StringPrefixSize + len(z.CheckError) + msgp.StringPrefixSize + len(z.Restart) + msgp.StringPrefixSize + len(z.RestartID) + msgp.StringPrefixSize + len(z.Waiting)
+	s = 1 + msgp.StringPrefixSize + len(z.State) + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.Current) + msgp.StringPrefixSize + len(z.Latest) + msgp.StringPrefixSize + len(z.Program) + msgp.StringPrefixSize + len(z.Message) + msgp.TimeSize + msgp.StringPrefixSize + len(z.CheckEpoch) + msgp.Uint64Size + msgp.Uint64Size + msgp.BoolSize + msgp.StringPrefixSize + len(z.CheckError) + msgp.StringPrefixSize + len(z.Restart) + msgp.StringPrefixSize + len(z.RestartID) + msgp.StringPrefixSize + len(z.Waiting)
 	return
 }
 

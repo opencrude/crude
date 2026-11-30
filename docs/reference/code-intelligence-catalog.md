@@ -179,8 +179,9 @@ particular, an unambiguous-looking name may have another meaning, and a bare
 `tools/namesgate/allow.txt` lists reviewed exceptions, one name in one file
 per line, each with its reason. The linked native grammar bindings in
 `insight/syntax/registry.go` are explicitly excepted; the exception does not exempt the
-package or other names. Other exceptions include Crude's own `.json` records,
-safety and privacy rules, and the path heuristic in `jsonrepair`. An exception
+package or other names. Other exceptions include Crude's own `.json` records
+and `.log` diagnostic files, safety and privacy rules, and the path heuristic in
+`jsonrepair`. An exception
 that no longer matches fails the gate. The path-and-name scope covers every
 occurrence of that name in the file, so additions in an excepted file still
 need review.

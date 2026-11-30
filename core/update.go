@@ -17,9 +17,10 @@ import (
 // into an installed version, and publishes the status to every workspace.
 type UpdateService interface {
 	Status() coreprotocol.UpdateStatus
-	// Check and Install start their work and return at once. The service
-	// calls Runtime.UpdateChanged when its status changes.
-	Check()
+	// Check and Install start their work and return at once. Check returns
+	// its completion ID, or zero when it cannot start. The service calls
+	// UpdateChanged on status changes.
+	Check() uint64
 	Install()
 }
 
@@ -137,9 +138,10 @@ func (r *Runtime) updateMethod(caller *Connection, request coreprotocol.Request)
 			return fault(request, "forbidden", "Only a Crude window on the core's computer can install updates or restart Crude.")
 		}
 	}
+	var checkRequest uint64
 	switch request.Method {
 	case coreprotocol.UpdateCheckMethod:
-		service.Check()
+		checkRequest = service.Check()
 	case coreprotocol.UpdateInstallMethod:
 		service.Install()
 	case coreprotocol.UpdateRestartMethod:
@@ -147,7 +149,9 @@ func (r *Runtime) updateMethod(caller *Connection, request coreprotocol.Request)
 	case coreprotocol.UpdateRestartCancelMethod:
 		r.cancelUpdateRestart()
 	}
-	return response(request, *r.updateStatus())
+	status := *r.updateStatus()
+	status.CheckRequest = checkRequest
+	return response(request, status)
 }
 
 func (r *Runtime) updateLog(level, msg string, pairs ...any) {
