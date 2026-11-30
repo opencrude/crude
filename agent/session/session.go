@@ -249,6 +249,7 @@ type Session struct {
 	beforeTurn           func(context.Context, string) error
 	historyMutation      func(context.Context, HistoryMutation) error
 	workingSet           func(string) *insight.WorkingSetEvidence
+	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
 }

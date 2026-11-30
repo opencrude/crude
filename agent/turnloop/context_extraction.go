@@ -862,6 +862,12 @@ func (x *compactionExtractor) mergeGroups(notes []extractionNote, directive stri
 	stage := rootprompt.CompactionNotesStage()
 	room := x.limits.admissible() - x.estimate(x.fork(x.ctx, stage, 0).mergeMessages(nil, directive, 0))
 	if room < 2*minimumExtractionPart {
+		if refused := x.limits.endProbe(); refused != nil {
+			// As when planning parts: smaller attempts after a refusal
+			// without a cause reached the size of the instructions, so size
+			// is not the cause. Return that refusal with the limits restored.
+			return nil, refused
+		}
 		return nil, extractionFailure("the compaction model has no room to merge the notes of the history")
 	}
 	ctx, cancel := context.WithCancel(x.ctx)

@@ -207,9 +207,12 @@ type asyncCmdState struct {
 	interactionLease chan struct{}
 	outputCursor     int
 	readCursor       int
-	tree             *ownedCommandTree
-	settleOnce       sync.Once
-	processSettled   bool
+	// noticeBytes is the output the owner already received in full with its
+	// settle notice. It is not a read cursor; read_async_output never moves it.
+	noticeBytes    int
+	tree           *ownedCommandTree
+	settleOnce     sync.Once
+	processSettled bool
 }
 
 func (st *asyncCmdState) killGroup() {

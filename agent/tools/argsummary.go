@@ -290,6 +290,42 @@ func SummarizeArgs(tool, argsStr string) string {
 	return truncateLabel(argsStr, 60)
 }
 
+// FileOperands returns the paths a file tool call changes or reads, as its
+// exact arguments name them. Shell commands and every other tool return none:
+// their file effects are opaque. A failed call changed nothing; callers check
+// the result before they rely on the paths.
+func FileOperands(tool, argsStr string) (changed, read []string) {
+	switch tool {
+	case "read_file":
+		if path := ExtractArg(argsStr, "path"); path != "" {
+			read = []string{path}
+		}
+	case "write_file", "edit_file", "delete_file":
+		if path := ExtractArg(argsStr, "path"); path != "" {
+			changed = []string{path}
+		}
+	case "move_file":
+		for _, key := range []string{"source", "destination"} {
+			if path := ExtractArg(argsStr, key); path != "" {
+				changed = append(changed, path)
+			}
+		}
+	case "copy_file":
+		if path := ExtractArg(argsStr, "destination"); path != "" {
+			changed = []string{path}
+		}
+	case "apply_patch":
+		input := argsStr
+		if structuredArguments(argsStr) {
+			input = ExtractArg(argsStr, "input")
+		}
+		if patch, err := codexio.Parse(input); err == nil {
+			changed = patchOperandPaths(patch)
+		}
+	}
+	return changed, read
+}
+
 // Patch titles describe the submitted operands, not filesystem-normalized
 // paths. The summarizer can run on a shell with a different OS from the core.
 func patchOperandPaths(patch *codexio.Patch) []string {

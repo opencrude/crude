@@ -160,10 +160,19 @@ func TestSessionAdaptiveCompactionInstallsCheckpointAndResumesPassively(t *testi
 			if !bytes.Equal(adaptiveMessageBytes(t, session.msgs), original) || !bytes.Equal(adaptiveMessageBytes(t, history), original) {
 				t.Fatal("compaction changed the original full message archive")
 			}
-			if session.contextGeneration != 8 || session.contextReason != "manual_compaction" || len(session.activeContext) != 4 {
+			// The tool fixture's call is in the owner-built work record; the
+			// assistant fixture made no call and has none.
+			installed := session.activeContext
+			if fixture.role == "tool" {
+				if len(installed) != 5 || installed[1].WorkRecord == nil || !strings.Contains(installed[1].ContentString(), "read_file: parser.go -> success") {
+					t.Fatalf("work record not installed: %+v", installed)
+				}
+				installed = append(installed[:1:1], installed[2:]...)
+			}
+			if session.contextGeneration != 8 || session.contextReason != "manual_compaction" || len(installed) != 4 {
 				t.Fatalf("checkpoint not installed: generation=%d reason=%q messages=%d", session.contextGeneration, session.contextReason, len(session.activeContext))
 			}
-			checkpoint := session.activeContext[0]
+			checkpoint := installed[0]
 			var document struct {
 				XMLName      xml.Name `xml:"context_checkpoint"`
 				Version      string   `xml:"version,attr"`
@@ -186,7 +195,7 @@ func TestSessionAdaptiveCompactionInstallsCheckpointAndResumesPassively(t *testi
 			}
 			// The assistant fixture answered the first request before the
 			// correction arrived: it is binding history, not a pending turn.
-			retained := session.activeContext[1:3]
+			retained := installed[1:3]
 			if fixture.role == "assistant" {
 				if !strings.HasPrefix(retained[0].ContentString(), "<answered_human_requests>") || !strings.Contains(retained[0].ContentString(), history[0].ContentString()) ||
 					!bytes.Equal(adaptiveMessageBytes(t, retained[1:]), adaptiveMessageBytes(t, history[len(history)-1:])) {
@@ -195,7 +204,7 @@ func TestSessionAdaptiveCompactionInstallsCheckpointAndResumesPassively(t *testi
 			} else if !bytes.Equal(adaptiveMessageBytes(t, retained), adaptiveMessageBytes(t, []provider.ChatMessage{history[0], history[len(history)-1]})) {
 				t.Fatal("genuine human request and final correction were not retained verbatim")
 			}
-			if session.activeContext[3].EffectiveOrigin() != provider.OriginRuntimeContext {
+			if installed[3].EffectiveOrigin() != provider.OriginRuntimeContext {
 				t.Fatal("runtime handoff is not last")
 			}
 			var archived []byte
