@@ -27,11 +27,12 @@ sections below describe how.
 3. **The continuation keeps its contract.** Every request after a checkpoint
    carries the current system prompt and all tool definitions. Only the
    history is replaced.
-4. **The user's own words survive.** The checkpoint keeps earlier human
-   prompts verbatim, newest first, up to the retention budget (by default the
-   size of the checkpoint; the agent setting allows 1,000 to 200,000 tokens).
-   The prompt and steering of the turn in progress come first and stay pending.
-   Prompts that were already answered stay verbatim in one marked
+4. **The user's own words survive.** The prompt and steering of the turn in
+   progress stay verbatim and pending whenever they fit the continuation, even
+   when they are larger than the checkpoint. Earlier, answered prompts are kept
+   verbatim, newest first, up to the retention budget (**Keep older input**: by
+   default the size of the checkpoint; the agent setting allows 1,000 to
+   200,000 tokens). Prompts that were already answered stay verbatim in one marked
    `<answered_human_requests>` block, so their requirements still bind but are
    not answered again. Each later checkpoint selects from that block and newer
    human input. It does not need the model to quote older requirements. A child
@@ -41,7 +42,10 @@ sections below describe how.
 5. **No raw history behind a checkpoint.** A checkpoint written by Errand or by
    the serving model replaces the old history. Crude does not attach earlier
    raw messages or tool output behind it: that costs money, and the checkpoint
-   already carries the state.
+   already carries the state. Beside every checkpoint, from every writer, Crude
+   puts a small [work record](#work-record-and-exact-recall) that it builds
+   itself from the tool calls, their results and the repository. Exact earlier
+   detail stays readable on demand from the agent's transcript.
 6. **Manual compaction is authoritative.** A compact order from the user or the
    main agent runs at the next loop boundary, also while the agent is running.
    Running work never makes Crude refuse it, and the user always sees the
@@ -225,7 +229,7 @@ without provider, tool or child replay.
    | Output parameter rejection (`max_tokens`, `max_completion_tokens`, `max_output_tokens`, `maxOutputTokens`, `max_new_tokens`, `num_predict`) naming the sent value | Output ceiling = the stated bound less one (a range can be exclusive), or half the sent value |
    | HTTP 413 from a provider or a proxy, `request_too_large`, a stated payload size | Body limit = nine tenths of a stated byte limit, or two-thirds of the rejected request's size |
    | HTTP 429 "Request too large ... tokens per min" | A per-request token limit, handled as a stated window; waiting never helps |
-   | 400 or 422 without a parameter, credential, permission, model, policy or quota code | Halve the input and the output allowance until a request is accepted; when even a request below 4,096 estimated tokens is refused, restore the limits and stop with the provider's refusal |
+   | 400 or 422 without a parameter, credential, permission, model, policy or quota code | Halve the input and the output allowance until a request is accepted; when even a request below 4,096 estimated tokens is refused, or the limit no longer leaves room for the request's own instructions (when planning parts or merging notes), restore the limits and stop with the provider's refusal |
    | The same large request timed out twice (408, 504, 524, deadline, interrupted stream) | Halve the input |
 
    **Concurrent requests.** Model requests share admission by configured
@@ -734,10 +738,12 @@ particular request paths; they are not a total billing guarantee.
   selection, child identities/statuses, and command-owner snapshots. Extraction
   may describe those facts but never owns them. Refresh the handoff after all
   extraction stages because commands and children may settle during compaction.
-- Give the pending turn first use of the verbatim retention budget. If durable
-  state says the turn is running, keep its original prompt and steering in
-  order, even across an interim answer. A completed turn has nothing pending.
-  Without durable state, use human input after the last final answer.
+- The pending turn keeps its input verbatim within the whole continuation
+  space; the retention budget bounds answered input only. If durable state says
+  the turn is running, keep its original prompt and steering in order, even
+  across an interim answer. A completed turn has nothing pending. Without
+  durable state, use human input after the last final answer. Input that cannot
+  fit at all is left to the checkpoint text and the archive.
 - Keep answered requests in one context-only `<answered_human_requests>` block.
   Save their original text and source IDs with that block in the active
   context. At the next checkpoint, select from these requests and more recent
@@ -753,16 +759,85 @@ particular request paths; they are not a total billing guarantee.
   context ([guidance epochs](prompt-architecture.md#guidance-epochs)).
 - Async continuity uses exact owner data: handle, command, cwd, PID, start time,
   running/terminal status, terminal exit only when known, total output bytes,
-  and the last observed byte cursor. Taking a continuity snapshot must not read
-  output, advance a cursor, signal a process, restart a command, or treat a
-  running command as exit zero. Compaction preserves and observes existing
-  handles; it never relaunches work to rediscover state.
+  the last observed byte cursor, and `settle_notice_output_bytes`: the output
+  the owner already received in full with the settle notice. That output is not
+  unread, although no `read_async_output` call moved the cursor; only a durably
+  published notice of the exact run (handle, PID and start) counts. Taking a
+  continuity snapshot must not read output, advance a cursor, signal a process,
+  restart a command, or treat a running command as exit zero. Compaction
+  preserves and observes existing handles; it never relaunches work to
+  rediscover state.
 - New-format resume is passive: restore exact per-agent active context and turn
   state, mark interrupted work, issue zero provider calls, and restart zero
   children. Existing development sessions have no compatibility path.
 - Root checkpoints preserve human intent and child-result ownership; child
   checkpoints preserve assignment, policy, file ownership, evidence, and the
   `publish_report` obligation. Compaction requests never enter memory extraction.
+
+### Work record and exact recall
+
+A summary loses detail, whoever writes it. On an opaque native route (the
+Responses `/compact` operation, including gateways that serve other models
+through it) the model continues from the provider's own summary, which Crude
+cannot shape or read; Crude's four-section directive only shapes the portable
+read-back. Agents then reported that the handoff was not detailed enough,
+re-ran `git status` and tests, re-read files, and took an earlier model's name
+for an agent's. Two owner facts close that gap for every writer and route:
+
+- **Work record.** `finishCheckpoint` builds one context-only `<work_record>`
+  message, after the checkpoint and answered history, from the exact source
+  (`agent/turnloop/work_record.go`): replies by model in order, the
+  capabilities it activated (connected servers keep their tools; a skill's
+  instructions must be read again), the repository's uncommitted changes, the
+  files the agent changed and read with file tools, and its latest tool calls
+  with their recorded outcome (`exit 1`, `error`, `success`, `running`). Only a
+  successful call counts as a change, a read or an activation; a started
+  background job is not finished. A call's result is paired within its own
+  reply, so a reused provider call ID cannot borrow another result. A call in
+  a parallel batch counts by its own result; when a stored context no longer
+  holds it, the call is listed as `unknown` and claims nothing. Operand labels come from `tools.SummarizeArgs`,
+  first line only, with secrets redacted. The structured copy on the message
+  (`ChatMessage.WorkRecord`) is extended exactly at the next checkpoint, so
+  work from before the first checkpoint survives every later one. The record
+  takes at most the checkpoint's own size or a fiftieth of the continuation,
+  whichever is larger, never the space a pending input or an answered request
+  needs, and never so much that the checkpoint would not reduce the context.
+  Within it the latest calls take at most a quarter; older entries are counted,
+  not listed. No model call is made to build it.
+- **Repository state.** The workspace Git owner reads the uncommitted state
+  of the agent's checkout once per checkpoint (`GitService.workingTreeBrief`,
+  `--no-optional-locks`, at most three seconds including the wait for the
+  repository lane). It covers edits by shell scripts and editors that no file
+  tool recorded. An isolated run reads its own checkout, never the logical
+  workspace's; paths are relative to the agent's working directory when inside
+  it. A directory outside any repository gets no line, and a failed read (no
+  Git program, a busy or broken repository) says the state is unknown instead
+  of looking clean. An ordinary turn never reads the repository.
+- **Exact recall.** The compacted handoff tells the agent that its transcript
+  keeps every earlier message, tool call and result exactly, and to read a
+  missing detail with `crude_control` command `history.transcript` rather than
+  guess, repeat finished work, or ask the human. The command matches text in
+  any case, newest first, shows the text around the match, pages older matches
+  with `source.next_scan` and reads the rest of one message by `message_id` and
+  `text_offset`. An agent reads only its own transcript; reasoning is never
+  returned. Plan mode, which refuses `crude_control`, keeps `search_history`.
+- The summarizer is told that the runtime keeps human input, the plan, live
+  state and this record beside its checkpoint, so it neither reports those
+  facts as missing nor copies long lists of them, and spends its space on
+  findings, exact results, decisions, failed approaches and the next step.
+
+Compared with the first-party agents: Claude Code reloads guidance, memory,
+the plan, a fresh Git status snapshot and skill bodies, reminds the model of
+running background work, and re-reads up to five recently read or edited files.
+Codex keeps recent user messages verbatim beside its summary, and Antigravity
+adds deterministic snapshots of recent requests, attachments, live tasks and
+artifacts. Crude keeps the same owner facts (guidance in the system prompt,
+memory recall per turn, the plan, live commands and children, verbatim human
+input, Git state). It lists recently read files instead of re-attaching their
+contents: an attached file is paid again, as cached input, on every later
+request until the next checkpoint, while a re-read is paid once and only when
+needed. Skills are listed for activation again for the same reason. The exact
+transcript replaces Claude Code's pointer to its transcript file.
 
 ## Memory jobs and shutdown
 

@@ -23,6 +23,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	if in.CommandID == "history.prompts" {
 		return a.preparePromptHistory(in, owner)
 	}
+	if in.CommandID == "history.transcript" {
+		return a.prepareTranscriptHistory(in, owner)
+	}
 	if in.CommandID == "lsp.restart" {
 		return a.prepareControlLSP(in, owner)
 	}

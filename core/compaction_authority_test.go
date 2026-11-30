@@ -212,7 +212,9 @@ func TestCoreCompactAcceptedNearTurnEndRunsAfterTheTurn(t *testing.T) {
 // accepted request still compacts, through the real core Stop.
 func TestCoreStopKeepsAcceptedCompactionRequest(t *testing.T) {
 	f := newCompactionAuthorityFixture(t, []string{"read"})
-	callCore(t, f.c, "input", f.wsID, coreprotocol.SubmitInput, coreprotocol.InputRequest{AgentID: f.created.OrchID, Text: "Keep this request."})
+	// Like the other fixtures, the request carries enough source that a
+	// checkpoint fits after the system prompt and tools.
+	callCore(t, f.c, "input", f.wsID, coreprotocol.SubmitInput, coreprotocol.InputRequest{AgentID: f.created.OrchID, Text: "Keep this request.\n" + strings.Repeat("retained source ", 4_000)})
 	gate := f.awaitTurnRequest()
 	defer gate.Release()
 	result := f.compact("compact-before-stop")

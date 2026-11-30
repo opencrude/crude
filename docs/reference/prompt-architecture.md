@@ -526,8 +526,13 @@ unavailable, the current standalone path uses message-order evidence. An answere
 request must not be appended as new-looking human input after the checkpoint;
 it is carried verbatim in one code-authored, context-only
 `<answered_human_requests>` history block so its requirements stay binding
-without being re-answered. Pending input is retained within the recent-input
-budget; a child's latest assignment may use all available continuation space.
+without being re-answered. A root's pending input may use all available
+continuation space, and the recent-input budget bounds answered input; a
+child's latest assignment may use all available continuation space. A
+code-authored `<work_record>` beside the checkpoint carries the models, the
+repository's uncommitted changes, the changed and read files and the latest
+calls; the compacted handoff names `history.transcript` for exact earlier
+detail ([work record and exact recall](adaptive-context.md#work-record-and-exact-recall)).
 In-run compaction rebuilds the continuation system message from the current
 guidance render. The original transcript remains unchanged.
 

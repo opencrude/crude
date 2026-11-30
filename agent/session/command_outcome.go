@@ -19,7 +19,7 @@ func (s *Session) observeCommandOutcomes(manager *fileio.AsyncCommandManager, ag
 	if manager == nil || agentID == "" {
 		return
 	}
-	manager.SetSettleObserver(func(info fileio.AsyncCmdInfo) { s.publishCommandOutcome(agentID, info) })
+	manager.SetSettleObserver(func(info fileio.AsyncCmdInfo) { s.publishCommandOutcome(manager, agentID, info) })
 }
 
 // publishCommandOutcome delivers one settled background command through the
@@ -27,7 +27,7 @@ func (s *Session) observeCommandOutcomes(manager *fileio.AsyncCommandManager, ag
 // boundary and an idle agent is woken by it. An explicit kill is not reported;
 // whoever stopped the command already knows, and a human Terminate must not
 // restart autonomous work. Completion, failure and timeout are reported.
-func (s *Session) publishCommandOutcome(agentID string, info fileio.AsyncCmdInfo) {
+func (s *Session) publishCommandOutcome(manager *fileio.AsyncCommandManager, agentID string, info fileio.AsyncCmdInfo) {
 	if info.Status == fileio.AsyncRunning || info.Status == fileio.AsyncKilled && !info.TimedOut && !info.Uncertain {
 		return
 	}
@@ -38,7 +38,7 @@ func (s *Session) publishCommandOutcome(agentID string, info fileio.AsyncCmdInfo
 	if store == nil {
 		return
 	}
-	body := commandOutcomeBody(info)
+	body, complete := commandOutcomeBody(info)
 	sender := "Background command " + info.Handle
 	if info.TaskID != "" {
 		sender = "Background job " + info.Handle
@@ -61,6 +61,11 @@ func (s *Session) publishCommandOutcome(agentID string, info fileio.AsyncCmdInfo
 	if err != nil && s.logger != nil && !errors.Is(err, collaboration.ErrNotFound) {
 		s.logger.Warn("ASYNC", "command_outcome_publish_failed", "agent_id", agentID, "handle", info.Handle, "error", err.Error())
 	}
+	// The owner reads this output in the notice, so its continuity must not
+	// call it unread. Only a durably published notice counts.
+	if err == nil && complete && manager != nil {
+		manager.NoteSettleNoticeOutput(info.Handle, info.PID, info.StartedAt, info.OutputBytes)
+	}
 }
 
 // commandOutcomeInlineBytes bounds a delivery body that carries the complete
@@ -71,8 +76,9 @@ const commandOutcomeInlineBytes = 16 << 10
 // commandOutcomeBody is what the owning agent reads. Short complete output
 // (a test summary, "DONE") is included, as a synchronous result would show
 // it, so the agent need not spend a turn on read_async_output. Longer or
-// partial output keeps the status and the exact read cursor.
-func commandOutcomeBody(info fileio.AsyncCmdInfo) string {
+// partial output keeps the status and the exact read cursor. complete reports
+// whether the body carries the whole output.
+func commandOutcomeBody(info fileio.AsyncCmdInfo) (body string, complete bool) {
 	prefix := fmt.Sprintf("Background command %q settled.\n", info.Handle)
 	if info.TaskID != "" {
 		// An activation is in-process work, not a shell command: name it.
@@ -82,8 +88,8 @@ func commandOutcomeBody(info fileio.AsyncCmdInfo) string {
 		result := *settled
 		result.Retrieval = ""
 		if body := prefix + tools.CommandResultContent(result); len(body) <= commandOutcomeInlineBytes {
-			return body
+			return body, true
 		}
 	}
-	return prefix + FormatCommandStatus(info)
+	return prefix + FormatCommandStatus(info), false
 }
