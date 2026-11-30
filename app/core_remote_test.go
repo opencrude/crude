@@ -6,7 +6,6 @@ import (
 	"net"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -82,20 +81,19 @@ func remoteHostStatus(t *testing.T, client *coreclient.Client) {
 
 func TestCoreRemoteDisabledProfilesIgnoreOccupiedRequestedPorts(t *testing.T) {
 	s := network.DefaultSettings()
-	// An existing core or unrelated service may own the default ports. Neither
-	// case should make a new disabled private profile need remote-access repair.
-	tcp, err := net.Listen("tcp", s.RemoteTLSAddress)
-	if err == nil {
-		defer func() { _ = tcp.Close() }()
-	} else if !errors.Is(err, syscall.EADDRINUSE) {
+	// Own both occupied ports for the whole test instead of assuming Windows
+	// allows this process to bind the defaults or another listener owns them.
+	tcp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	udp, err := net.ListenPacket("udp", s.RemoteQUICAddress)
-	if err == nil {
-		defer func() { _ = udp.Close() }()
-	} else if !errors.Is(err, syscall.EADDRINUSE) {
+	defer func() { _ = tcp.Close() }()
+	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = udp.Close() }()
+	s.RemoteTLSAddress, s.RemoteQUICAddress = tcp.Addr().String(), udp.LocalAddr().String()
 	first, _ := remoteHostFixture(t, s)
 	second, _ := remoteHostFixture(t, s)
 	for _, h := range []*coreRemote{first, second} {
@@ -106,10 +104,13 @@ func TestCoreRemoteDisabledProfilesIgnoreOccupiedRequestedPorts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, address := range []string{boot.QUICAddress, boot.TLSAddress} {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil || host != "127.0.0.1" || port == "0" || port == "" || port == "7340" {
-				t.Fatalf("disabled profile advertised non-private endpoint %q: %v", address, err)
+		for _, endpoint := range []struct{ advertised, occupied string }{
+			{boot.QUICAddress, s.RemoteQUICAddress},
+			{boot.TLSAddress, s.RemoteTLSAddress},
+		} {
+			host, port, err := net.SplitHostPort(endpoint.advertised)
+			if err != nil || host != "127.0.0.1" || port == "0" || port == "" || endpoint.advertised == endpoint.occupied {
+				t.Fatalf("disabled profile advertised non-private endpoint %q: %v", endpoint.advertised, err)
 			}
 		}
 		view, err := h.access.View(t.Context())
