@@ -348,25 +348,13 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner) error {
 		}
 		return &CoreHandoverError{cause}
 	}
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		current, err := readCoreOwner(home)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return &CoreHandoverError{err}
-		}
-		if current.Generation != owner.Generation {
-			return &CoreHandoverError{errors.New("endpoint owner changed during handover")}
-		}
-		select {
-		case <-ctx.Done():
-			return &CoreHandoverError{ctx.Err()}
-		case <-ticker.C:
-		}
+	// A zero exit is an accepted stop, not proof the owner has finished
+	// shutting down. Join its lifetime before inspecting the owner record:
+	// on Windows a shared reader can overlap the record's deletion.
+	if err := settleRestartLifetime(ctx, home); err != nil {
+		return &CoreHandoverError{err}
 	}
+	return nil
 }
 
 // os/exec serializes writes when Stdout and Stderr are the same comparable
