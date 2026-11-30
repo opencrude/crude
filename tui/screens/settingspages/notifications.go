@@ -81,7 +81,7 @@ func (m *Model) collectDesktopNotifications(cfg *setting.DesktopNotifications) {
 	cfg.AwayMinutes = parseOpt(m.value(catNotifications, fieldNotifyAway), setting.DesktopNotificationAwayDefault)
 }
 
-// uiOverrideKeys reports which ui keys a workspace stores; Interface and
+// uiOverrideKeys reports which ui keys a workspace stores; General and
 // Notifications share the stored ui section.
 func uiOverrideKeys(raw json.RawMessage) (notifications, other bool) {
 	var keys map[string]json.RawMessage

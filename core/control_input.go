@@ -4,6 +4,7 @@ import (
 	"context"
 	"crude/agent/provider"
 	"crude/core/coreprotocol"
+	"crude/internal/logger"
 	"crude/types/control"
 	"fmt"
 	"strings"
@@ -122,6 +123,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 		go func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
+					logger.RecoveredPanic("control input", recovered)
 					a.jobs <- actorJobResult{command: actorCommand{result: ready}, admitted: true, apply: func() coreprotocol.Response {
 						// Leave the durable domain intent pending/uncertain. A
 						// panic is not evidence of no effect or permission to replay.

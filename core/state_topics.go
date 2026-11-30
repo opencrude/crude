@@ -123,6 +123,7 @@ func (a *actor) queueState(topic string) {
 		if status := a.ws.Status; status != nil {
 			value = coreprotocol.StatusSnapshot{Version: status.Version(), Agents: status.Agents(), Issues: status.Issues(), Notifications: status.Notifications(true)}
 		}
+		value.Update = a.runtime.updateStatus()
 		run = func(context.Context) coreprotocol.WorkspaceState { return coreprotocol.WorkspaceState{Status: &value} }
 	case coreprotocol.TopicSettings:
 		value, defaults := a.captureSettings()

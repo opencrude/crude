@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
@@ -31,6 +32,8 @@ type connectionHealth struct {
 	tuiVersion string
 	tuiStarted time.Time
 	now        time.Time
+	// update is the core's update status; nil when it has no updater.
+	update *coreprotocol.UpdateStatus
 }
 
 func (m *App) connectionHealth() connectionHealth {
@@ -40,6 +43,9 @@ func (m *App) connectionHealth() connectionHealth {
 	}
 	if link, ok := m.ws.(shellport.BackendLink); ok {
 		h.status = link.BackendStatus()
+	}
+	if status, ok := m.updateStatus(); ok {
+		h.update = &status
 	}
 	switch h.status.Carrier {
 	case "ssh", "tcp", "quic":
@@ -155,6 +161,15 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	p.Detail = fmt.Sprintf("Connection   %s\nState        %s\nTransport    %s\nRound trip   %s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s\n\n%s", h.name, state, carrier, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime, guidance)
 	if h.status.Notice != "" {
 		p.Detail += "\n\n" + h.status.Notice
+	}
+	if h.update != nil {
+		view := describeUpdate(*h.update, h.now)
+		p.Detail += "\n\nUpdates: " + view.Row
+		p.UpdateLabel, p.UpdateAction, p.UpdateEnabled = view.Button, view.Action, view.Enabled
+		if view.Action == "" {
+			// A step in progress shows its name on a disabled button.
+			p.UpdateAction = "update.busy"
+		}
 	}
 	return p
 }
@@ -296,11 +311,20 @@ func (m *App) handleConnectionHealthAction(msg connectionpopover.ActionMsg) tea.
 	if h := m.connectionHover; h == nil || msg.Screen != h.body || h.owner != m.ws || h.generation != m.workspaceSwitchGen.Load() {
 		return nil
 	}
-	m.clearConnectionHover()
-	if msg.Action == "connections" {
+	switch msg.Action {
+	case "connections":
+		m.clearConnectionHover()
 		return m.OpenRemotes()
+	case "close":
+		m.clearConnectionHover()
+		return nil
+	case coreprotocol.UpdateRestartMethod:
+		// Close this reader before checking the window's real blockers.
+		m.clearConnectionHover()
+		return m.runUpdateAction(msg.Action)
 	}
-	return nil
+	// An update step keeps the popover open, so its progress stays in view.
+	return m.runUpdateAction(msg.Action)
 }
 
 // formatUptime keeps the two largest units: "45s", "12m 4s", "3h 20m", "2d 5h".

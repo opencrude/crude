@@ -745,6 +745,9 @@ var defaultActions = []*ActionDef{
 		Category:    "File",
 	},
 	{ID: "notifications.test", Label: "Test Desktop Notification", Description: "show a sample desktop notification now to check the system settings", Category: "View"},
+	{ID: "update.check", Label: "Check for Updates", Description: "look for a newer Crude release now", Category: "App"},
+	{ID: "update.restart", Label: "Restart to Update", Description: "restart Crude into the installed update when agents finish", Category: "App"},
+	{ID: "diagnostics.report", Label: "Save Diagnostics Report", Description: "save one zip of logs, crash reports and state to send with a bug report", Category: "App"},
 	{ID: "history.snapshot", Label: "Snapshot Workspace", Description: "capture the current workspace state now", Icon: "●", Category: "File"},
 	{
 		ID:          "app.toggleTheme",

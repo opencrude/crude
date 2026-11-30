@@ -17,6 +17,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/safety"
 	"crude/agent/tools"
+	"crude/internal/logger"
 	"crude/internal/metrics"
 	"crude/types/command"
 	"crude/types/conversation"
@@ -188,6 +189,7 @@ func (a *Agent) executeOneToolCall(
 	started := time.Now()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("tool "+tc.Function.Name, recovered)
 			message := fmt.Sprintf("Error: tool %q panicked: %v", tc.Function.Name, recovered)
 			a.logger.Error("TOOL", "panic", "name", tc.Function.Name, "error", recovered)
 			result = execResult{id: tc.ID, name: tc.Function.Name, toolError: true,

@@ -93,3 +93,129 @@ func TestConnectionPopoverActionsAndLiveRefresh(t *testing.T) {
 		}
 	}
 }
+
+func paintedRows(host *ui.Host, w, h int) []string {
+	buf := surface.NewCellBuffer(w, h)
+	host.Paint(buf)
+	rows := make([]string, h)
+	for y := range h {
+		var row strings.Builder
+		for x := range w {
+			if c := buf.Get(x, y); c.Width > 0 && c.Char != 0 {
+				row.WriteRune(c.Char)
+			}
+		}
+		rows[y] = row.String()
+	}
+	return rows
+}
+
+// The update button sits at the bottom left, on the row of the other
+// buttons. Tab reaches it between the reader and the other buttons, Enter
+// runs its step, and a step in progress shows its name but runs nothing.
+func TestConnectionPopoverUpdateButton(t *testing.T) {
+	th := theme.DefaultDark()
+	p := Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Updates: v9.9.9 is installed. Restart Crude to use it.",
+		UpdateLabel: "Restart to update", UpdateAction: "core.update.restart", UpdateEnabled: true}
+	s := New(th, p)
+	host := ui.NewHost(th, s)
+	host.Resize(60, 12)
+	host.Layout()
+	rows := paintedRows(host, 60, 12)
+	found := false
+	for _, row := range rows {
+		update, connections := strings.Index(row, "Restart to update"), strings.Index(row, "Connections")
+		if update >= 0 && connections > update {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the update button is not left of Connections on one row:\n%s", strings.Join(rows, "\n"))
+	}
+	host.Focus(DetailID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != ActionsID || s.actions.FocusedAction() != "core.update.restart" {
+		t.Fatalf("Tab from the reader went to %q, not the update button", host.Focused())
+	}
+	res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if res.Cmd == nil {
+		t.Fatal("Enter on the update button did nothing")
+	}
+	if msg, ok := res.Cmd().(ActionMsg); !ok || msg.Action != "core.update.restart" || msg.Screen != s {
+		t.Fatalf("Enter sent %+v", msg)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != ActionsID || s.actions.FocusedAction() != "connections" {
+		t.Fatalf("Tab from the update button went to %q", host.Focused())
+	}
+
+	s.SetProjection(Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Updates: Downloading v9.9.9…",
+		UpdateLabel: "Downloading…", UpdateAction: "update.busy"})
+	host.MarkLayout()
+	host.Layout()
+	if res := s.HandleAction(ui.EventContext{}, ui.Action{ID: "update.busy"}); res.Cmd != nil {
+		t.Fatal("a step in progress ran an action")
+	}
+	if !strings.Contains(strings.Join(paintedRows(host, 60, 12), "\n"), "Downloading…") {
+		t.Fatal("the step in progress is not shown on the button")
+	}
+
+	s.SetProjection(Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Ready"})
+	host.MarkLayout()
+	host.Layout()
+	host.Focus(DetailID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != ActionsID {
+		t.Fatalf("a hidden update button kept the focus: %q", host.Focused())
+	}
+	if rows := strings.Join(paintedRows(host, 60, 12), "\n"); strings.Contains(rows, "Downloading") {
+		t.Fatalf("a hidden update button is still painted:\n%s", rows)
+	}
+}
+
+// Every action remains inside the frame and reachable while constrained.
+// Replacing the update state preserves focus and a theme change recolors it.
+func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
+	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
+		p := Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Update ready. Restart to use v9.9.9.",
+			UpdateLabel: "Restart to update", UpdateAction: "core.update.restart", UpdateEnabled: true}
+		s := New(th, p)
+		host := ui.NewHost(th, s)
+		for _, width := range []int{52, 30, 20, 52} {
+			host.Resize(width, 10)
+			host.Layout()
+			for _, action := range []string{"core.update.restart", "connections", "close"} {
+				r, ok := s.actions.ButtonBounds(action)
+				if !ok || r.Empty() || r.X < 0 || r.X+r.W > width {
+					t.Fatalf("width %d lost action %s: %+v", width, action, r)
+				}
+				result := host.Handle(tea.MouseClickMsg{X: r.X, Y: s.actions.Bounds().Y + r.Y, Button: tea.MouseLeft})
+				if result.Cmd == nil || result.Cmd().(ActionMsg).Action != action {
+					t.Fatalf("width %d cannot click %s", width, action)
+				}
+				host.Handle(tea.MouseReleaseMsg{X: r.X, Y: s.actions.Bounds().Y + r.Y, Button: tea.MouseLeft})
+			}
+		}
+		host.Focus(DetailID)
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+		p.UpdateLabel, p.UpdateAction = "Install v9.9.9", "core.update.install"
+		s.SetProjection(p)
+		host.MarkLayout()
+		host.Layout()
+		if s.actions.FocusedAction() != p.UpdateAction {
+			t.Fatal("replacing the update state moved focus to another action")
+		}
+		host.SetTheme(theme.DefaultLight())
+		buf := surface.NewCellBuffer(52, 10)
+		host.Paint(buf)
+		r, _ := s.actions.ButtonBounds(p.UpdateAction)
+		// An unfocused primary button uses the new accent on the popup fill.
+		host.Focus(DetailID)
+		host.Paint(buf)
+		tokens := ui.NewTokenSet(theme.DefaultLight())
+		c := buf.Get(r.X, s.actions.Bounds().Y+r.Y)
+		if !c.FG.Equal(tokens.Color(ui.ColorAccent)) || !c.BG.Equal(tokens.Color(ui.ColorPopupBg)) {
+			t.Fatal("the update button kept the previous theme")
+		}
+	}
+}

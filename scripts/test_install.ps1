@@ -336,7 +336,7 @@ try {
         $ast = [Management.Automation.Language.Parser]::ParseFile($installer, [ref] $null, [ref] $parseErrors)
         Assert-Equal @($parseErrors).Count 0 'PowerShell source must parse'
         $names = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-        Assert-Equal ($names -join ',') 'Version,Repository,InstallDir,NoPath,Yes,Gui,NoGui,Stop,NoStop' 'No HTTP or checksum bypass parameters are exposed'
+        Assert-Equal ($names -join ',') 'Version,Repository,InstallDir,NoPath,Yes,Gui,NoGui,Stop,NoStop,From' 'No HTTP or checksum bypass parameters are exposed; -From still checks SHA256SUMS'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path (Split-Path $installer -Parent) 'install.bat'))) 'The installer is one script; no batch wrapper is shipped'
     }
 
@@ -402,6 +402,21 @@ try {
         Assert-True ($output -match 'stopped: Crude installation failed: ') "A failed piped installation must report its error: $output"
         Assert-True ($output -match 'window still open') "A failed piped installation must not close the PowerShell window: $output"
         Assert-True (-not [IO.Directory]::Exists($destination)) 'A rejected version must not create state'
+    }
+
+    Test-Case 'release files from a folder need no download and keep the checksum' {
+        With-Fixture (New-Fixture) {
+            $fixture = $fixtureState.Fixture
+            $fixtureState.DownloadsFail = $true
+            Install-Crude -Yes -NoGui -InstallDir $install -NoPath -Version $fixture.Tag -From $fixture.Directory
+            Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'The folder release must install'
+            Assert-Equal $fixtureState.Attempts 0 'A folder release must not download'
+            Assert-NoStaging $install
+            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath -From $fixture.Directory } '-From needs -Version'
+            [IO.File]::WriteAllText((Join-Path $fixture.Directory 'SHA256SUMS'), ('0' * 64) + "  $($fixture.Asset)`n")
+            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath -Version $fixture.Tag -From $fixture.Directory } 'checksum|SHA-256|does not match'
+            Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'A bad checksum changes nothing'
+        }
     }
 
     Test-Case 'noninteractive installation and update never require -Yes' {
@@ -1132,6 +1147,41 @@ class VersionFixture {
                 . ([scriptblock]::Create($probe.Extent.Text))
                 Install-Crude -Yes -NoGui -Version v1.2.3 -InstallDir $install -NoPath
                 Assert-Equal (Get-CrudeCandidateVersion (Join-Path $install 'crude.exe')) $fixture.VersionOutput.Replace("`n", "`r`n") 'Installed native binary must report the verified version'
+            }
+        }
+
+        Test-Case 'native update beside a running Crude leaves no folder that blocks the next update' {
+            With-Fixture (New-Fixture) {
+                # Windows lets an update rename a running program but not delete
+                # it. The old program stays in the finished update's folder until
+                # that Crude closes; the next update must not call it unfinished.
+                $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+                Assert-True ([IO.File]::Exists($compiler)) 'Windows .NET Framework C# fixture compiler must be available'
+                $source = Join-Path $fixtureState.Fixture.Directory 'Running.cs'
+                $runningExe = Join-Path $fixtureState.Fixture.Directory 'Running.exe'
+                [IO.File]::WriteAllText($source, 'class Running { static void Main() { System.Threading.Thread.Sleep(60000); } }')
+                & $compiler /nologo /target:exe "/out:$runningExe" $source
+                Assert-Equal $LASTEXITCODE 0 'Running fixture must compile'
+                Install-Crude -Yes -NoGui -InstallDir $install -NoPath
+                [IO.File]::Copy($runningExe, (Join-Path $install 'crude.exe'), $true)
+                $process = Start-Process -FilePath (Join-Path $install 'crude.exe') -PassThru -WindowStyle Hidden
+                try {
+                    $fixtureState.Fixture = New-Fixture -Tag v2.3.4
+                    Install-Crude -Yes -NoGui -NoStop -InstallDir $install -NoPath
+                    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v2.3.4' 'The update must replace the running program'
+                    foreach ($left in @([IO.Directory]::GetDirectories($install, '.crude-install-*'))) {
+                        Assert-True ([IO.File]::Exists((Join-Path $left 'finished'))) 'A finished update folder carries its mark'
+                    }
+                    $fixtureState.Fixture = New-Fixture -Tag v3.4.5
+                    Install-Crude -Yes -NoGui -NoStop -InstallDir $install -NoPath
+                    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v3.4.5' 'The next update must not wait for the old program'
+                } finally {
+                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    $process.WaitForExit(10000) | Out-Null
+                }
+                $fixtureState.Fixture = New-Fixture -Tag v4.5.6
+                Install-Crude -Yes -NoGui -InstallDir $install -NoPath
+                Assert-NoStaging $install
             }
         }
 

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"crude/internal/logger"
 	"crude/text/textdiff"
 	"crude/tui/screens/diffview"
 	"crude/workspace"
@@ -123,6 +124,7 @@ func PrepareChangesContext(ctx context.Context, items []workspace.GitChangeCompa
 	defer release()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("git diff preparation", recovered)
 			files, err = nil, fmt.Errorf("git diff preparation failed: %v", recovered)
 		}
 	}()
@@ -175,6 +177,7 @@ func PrepareComparisonsContext(ctx context.Context, comparisons []workspace.GitC
 	defer release()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("commit diff preparation", recovered)
 			files, err = nil, fmt.Errorf("commit diff preparation failed: %v", recovered)
 		}
 	}()

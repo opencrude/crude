@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"crude/internal/buildinfo"
 )
@@ -123,7 +124,7 @@ func (l *Logger) write(level, tag, msg string, pairs ...any) {
 	if l.closed {
 		return
 	}
-	l.w.WriteString(formatEntry(level, tag, msg, pairs...))
+	l.w.WriteString(FormatEntry(time.Now(), level, tag, msg, pairs...))
 }
 
 // Info logs an informational entry with tag and key=value pairs.
@@ -161,7 +162,7 @@ func (l *Logger) Close() error {
 	}
 	l.closed = true
 	duration := time.Since(l.start).Truncate(time.Millisecond)
-	l.w.WriteString(formatEntry("INFO", "SESSION", "end", "duration", duration.String()))
+	l.w.WriteString(FormatEntry(time.Now(), "INFO", "SESSION", "end", "duration", duration.String()))
 	l.w.Flush()
 	if l.turn != nil {
 		l.turn.Close()
@@ -183,10 +184,12 @@ func (l *Logger) Remove() error {
 	return os.RemoveAll(l.dir)
 }
 
-// Format: "15:04:05.000 LEVEL [TAG] msg key=value key=value\n"
-func formatEntry(level, tag, msg string, pairs ...any) string {
+// FormatEntry is the one line format of every Crude log:
+// "2006-01-02T15:04:05.000-07:00 LEVEL [TAG] msg key=value key=value\n".
+// The date and offset make a line from another machine or another day exact.
+func FormatEntry(at time.Time, level, tag, msg string, pairs ...any) string {
 	var sb strings.Builder
-	sb.WriteString(time.Now().Format("15:04:05.000"))
+	sb.WriteString(at.Format("2006-01-02T15:04:05.000Z07:00"))
 	sb.WriteByte(' ')
 	sb.WriteString(level)
 	sb.WriteString(" [")
@@ -230,7 +233,7 @@ func quoteIfNeeded(s string) string {
 	}
 	needsQuote := false
 	for _, r := range s {
-		if r <= 32 || r == '"' || r == '\\' || r == '=' || r == '[' || r == ']' {
+		if r <= 32 || r == '"' || r == '\\' || r == '=' || r == '[' || r == ']' || !unicode.IsPrint(r) {
 			needsQuote = true
 			break
 		}
@@ -253,10 +256,10 @@ func quoteIfNeeded(s string) string {
 		case '\t':
 			sb.WriteString(`\t`)
 		default:
-			if r >= 32 && r < 127 {
+			if r >= 32 && unicode.IsPrint(r) {
 				sb.WriteRune(r)
 			} else {
-				fmt.Fprintf(&sb, `\x%02x`, r)
+				fmt.Fprintf(&sb, `\u%04x`, r)
 			}
 		}
 	}
