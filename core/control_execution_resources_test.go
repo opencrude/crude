@@ -300,7 +300,7 @@ func TestControlDomainExactCheckoutAndNativeClaims(t *testing.T) {
 	if compared.Comparison.RepositoryRoot != c.Root {
 		t.Fatal("Git review used logical root", compared)
 	}
-	if out := call("git.stage_reviewed", c.ID, coreprotocol.GitStageReviewedRequest(compared)); out.Fault != nil {
+	if out := call("git.stage_reviewed", c.ID, coreprotocol.GitStageReviewedRequest{Comparison: compared.Comparison}); out.Fault != nil {
 		t.Fatal(out.Fault)
 	}
 	logicalGit, err := a.ws.Git.Snapshot(ctx)

@@ -265,6 +265,8 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	m.gitSnapshotBurstAt = time.Time{}
 	m.gitSnapshotAt = time.Time{}
 	m.gitReadsInFlight = 0
+	m.gitRepository, m.gitRepositoryService = "", nil
+	m.gitRepositoryGen++
 	m.gitReadsBoundary = m.gitRefreshGen.Load()
 	m.requestGitSnapshot(time.Now())
 	m.runDetachedAsyncCmd(m.capabilitySnapshotCmd())

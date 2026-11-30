@@ -1009,6 +1009,16 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.applySourceControlResult(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case gitRepositoriesMsg:
+		m.applyGitRepositories(msg)
+	case gitRepositorySelectedMsg:
+		cmds = append(cmds, m.applyGitRepositorySelection(msg))
+	case gitPushRemotesMsg:
+		m.applyGitPushRemotes(msg)
+	case gitPushPreviewMsg:
+		m.applyGitPushPreview(msg)
+	case gitBranchComparisonMsg:
+		m.applyGitBranchComparison(msg)
 	case editorGitAnnotationMsg:
 		m.applyEditorGitAnnotation(msg)
 	case clipboardAsyncRequestMsg:

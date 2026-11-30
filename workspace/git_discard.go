@@ -18,7 +18,12 @@ type GitDiscardPreview struct {
 
 // PreviewGitDiscard previews the recovery point for one tracked working-tree change.
 func (w *Workspace) PreviewGitDiscard(ctx context.Context, change GitChange) (GitDiscardPreview, error) {
-	return PreviewGitDiscardAt(ctx, w.Git, w.LocalHistory, change)
+	return w.PreviewGitDiscardFor(ctx, w.Git, change)
+}
+
+// PreviewGitDiscardFor previews a change in the selected worktree.
+func (w *Workspace) PreviewGitDiscardFor(ctx context.Context, git *GitService, change GitChange) (GitDiscardPreview, error) {
+	return PreviewGitDiscardAt(ctx, git, w.LocalHistory, change)
 }
 
 func PreviewGitDiscardAt(ctx context.Context, git *GitService, store *localhistory.Store, change GitChange) (GitDiscardPreview, error) {
@@ -40,7 +45,12 @@ func PreviewGitDiscardAt(ctx context.Context, git *GitService, store *localhisto
 
 // DiscardGitReviewed discards a reviewed change and returns its safety snapshot id.
 func (w *Workspace) DiscardGitReviewed(ctx context.Context, preview GitDiscardPreview) (string, error) {
-	return DiscardGitReviewedAt(ctx, w.Git, w.LocalHistory, w.LiveDocuments, preview)
+	return w.DiscardGitReviewedFor(ctx, w.Git, preview)
+}
+
+// DiscardGitReviewedFor applies a reviewed discard in the selected worktree.
+func (w *Workspace) DiscardGitReviewedFor(ctx context.Context, git *GitService, preview GitDiscardPreview) (string, error) {
+	return DiscardGitReviewedAt(ctx, git, w.LocalHistory, w.LiveDocuments, preview)
 }
 
 func DiscardGitReviewedAt(ctx context.Context, git *GitService, store *localhistory.Store, documents *DocumentService, preview GitDiscardPreview) (string, error) {
@@ -101,12 +111,9 @@ func discardGitReviewedDisk(ctx context.Context, service *GitService, store *loc
 	if err := verify(); err != nil {
 		return "", err
 	}
-	safety, err := store.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "safety", Label: "Before Git discard: " + comparison.Path, IncludePaths: []string{comparison.Path}, DisableGitIgnore: true, MaxFileSize: gitComparisonLimit})
+	safety, err := captureGitRecovery(ctx, store, comparison.AbsolutePath, "Before Git discard: "+comparison.Path)
 	if err != nil {
 		return "", err
-	}
-	if entry, exists := safety.Entries[filepath.ToSlash(comparison.Path)]; !exists || entry.Type != localhistory.EntryFile {
-		return "", errors.New("mandatory recovery did not capture the reviewed file; discard aborted")
 	}
 	mode := os.FileMode(0644)
 	if filemode.FileMode(comparison.BeforeMode) == filemode.Executable {
@@ -116,4 +123,23 @@ func discardGitReviewedDisk(ctx context.Context, service *GitService, store *loc
 		return safety.ID, err
 	}
 	return safety.ID, nil
+}
+
+func captureGitRecovery(ctx context.Context, store *localhistory.Store, absolutePath, label string) (localhistory.Manifest, error) {
+	rel, err := filepath.Rel(store.WorkspaceRoot(), absolutePath)
+	if err != nil {
+		return localhistory.Manifest{}, err
+	}
+	path := filepath.ToSlash(rel)
+	if _, err := integrationPath(store.WorkspaceRoot(), path); err != nil {
+		return localhistory.Manifest{}, err
+	}
+	safety, err := store.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "safety", Label: label, IncludePaths: []string{path}, DisableGitIgnore: true, MaxFileSize: gitComparisonLimit})
+	if err != nil {
+		return localhistory.Manifest{}, err
+	}
+	if entry, exists := safety.Entries[path]; !exists || entry.Type != localhistory.EntryFile {
+		return localhistory.Manifest{}, errors.New("mandatory recovery did not capture the reviewed file")
+	}
+	return safety, nil
 }

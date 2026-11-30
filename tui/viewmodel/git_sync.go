@@ -44,7 +44,7 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 	}
 	m.cancelGitChangesPreparation()
 	m.ws.EnsureGit()
-	service, logger := m.ws.Git(), m.ws.Logger()
+	service, logger := m.gitPanelService(), m.ws.Logger()
 	if service == nil {
 		return nil
 	}
@@ -200,14 +200,23 @@ func gitRemoteFailureText(label string, err error) (summary, detail string) {
 func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
 	case gitpanel.ActionFetch:
+		if m.gitRepository != "" {
+			return m.openGitSyncRemotes("Fetch"), true
+		}
 		return m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
 			return workspace.GitSyncResult{}, service.Fetch(ctx)
 		}), true
 	case gitpanel.ActionPull:
+		if m.gitRepository != "" {
+			return m.openGitSyncRemotes("Pull"), true
+		}
 		return m.runGitRemote("Pull", "Pulled from "+m.gitPanel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
 			return service.Pull(ctx)
 		}), true
 	case gitpanel.ActionPush:
+		if m.gitRepository != "" {
+			return m.openGitSyncRemotes("Push"), true
+		}
 		return m.runGitRemote("Push", "Pushed "+m.gitPanel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
 			return workspace.GitSyncResult{}, service.Push(ctx)
 		}), true
@@ -242,6 +251,11 @@ func (m *App) openGitBranchMenu(branch workspace.GitBranchSummary) {
 		{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
 	}
 	if snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
+		if _, ok := m.gitPanelService().(shellport.GitHistory); ok {
+			items = append(items, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() {
+				m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
+			}})
+		}
 		items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch, Action: func() {
 			m.startSourceControlMutation(m.runGitRemote("Merge", "Merged "+branch.Name+" into "+snapshot.Branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
 				current, err := service.Snapshot(ctx)
@@ -449,7 +463,7 @@ func (m *App) markGitMergeDirty() {
 
 func (m *App) loadGitConflict(dialog *gitMergeDialog, path string) tea.Cmd {
 	m.ws.EnsureGit()
-	service := m.ws.Git()
+	service := m.gitPanelService()
 	if service == nil {
 		return nil
 	}
@@ -510,11 +524,17 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 		}
 		dialog.resolver.SetBusy("Saving " + decision.Path)
 		m.markGitMergeDirty()
-		owner, service := m.ws, m.ws.Git()
+		owner, service := m.ws, m.gitPanelService()
+		root := m.gitRepository
 		return func() tea.Msg {
 			ctx, cancel := m.sourceControlContext()
 			defer cancel()
-			_, err := owner.ResolveGitConflict(ctx, decision.Path, decision.Fingerprint, decision.Choices)
+			var err error
+			if root != "" {
+				_, err = owner.(shellport.GitRepositorySafety).ResolveGitConflictAt(ctx, root, decision.Path, decision.Fingerprint, decision.Choices)
+			} else {
+				_, err = owner.ResolveGitConflict(ctx, decision.Path, decision.Fingerprint, decision.Choices)
+			}
 			var snapshot workspace.GitSnapshot
 			if err == nil {
 				snapshot, err = service.Snapshot(ctx)
