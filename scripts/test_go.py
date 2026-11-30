@@ -10,6 +10,7 @@ LARGE_PACKAGES = {
     "crude/app": "./app",
     "crude/core": "./core",
     "crude/agent/session": "./agent/session",
+    "crude/agent/turnloop": "./agent/turnloop",
     "crude/tui/viewmodel": "./tui/viewmodel",
     "crude/workspace": "./workspace",
 }
