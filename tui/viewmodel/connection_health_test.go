@@ -289,13 +289,15 @@ func TestConnectionHealthRoundTripIsMeasuredNotInvented(t *testing.T) {
 		rtt  time.Duration
 		want string
 	}{
-		{0, "Not measured yet"},
-		{200 * time.Microsecond, "<1 ms"},
-		{38 * time.Millisecond, "38 ms"},
+		{0, "[No sample]"},
+		{200 * time.Microsecond, "[Normal] <1 ms"},
+		{38 * time.Millisecond, "[Normal] 38 ms"},
+		{80 * time.Millisecond, "[Elevated] 80 ms"},
+		{250 * time.Millisecond, "[Degraded] 250 ms"},
 	} {
 		w.status.RTT = tc.rtt
 		p := app.connectionProjection()
-		if !strings.Contains(p.Detail, tc.want) || strings.Contains(p.Detail, " 0 ms") {
+		if !strings.Contains(p.Detail, "Round trip   "+tc.want+"\n") || strings.Contains(p.Detail, " 0 ms") {
 			t.Fatalf("RTT %s misrepresented: %s", tc.rtt, p.Detail)
 		}
 	}
