@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/workspace"
 )
@@ -39,7 +40,13 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 		return nil
 	}
 	m.cancelGitChangesPreparation()
-	writer, err := m.ws.PrepareCommitMessageWriter()
+	var writer shellport.CommitMessageWriter
+	var err error
+	if m.gitRepository != "" {
+		writer, err = m.ws.(shellport.GitRepositorySafety).PrepareCommitMessageWriterAt(m.gitRepository)
+	} else {
+		writer, err = m.ws.PrepareCommitMessageWriter()
+	}
 	if err != nil {
 		m.gitPanel.SetError(err)
 		return nil
@@ -50,7 +57,7 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 	m.gitCommitWriteCancel = cancel
 	m.gitPanel.BeginWriting()
 	bus := m.eventBus
-	git := m.ws.Git()
+	git := m.gitPanelService()
 	return func() tea.Msg {
 		defer cancel()
 		message, err := writer.Write(ctx, request.StageAll, func(token string) {

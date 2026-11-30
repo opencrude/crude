@@ -1,0 +1,187 @@
+package viewmodel
+
+import (
+	"context"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/core/shellport"
+	"crude/tui/ui"
+	"crude/workspace"
+)
+
+type gitPushRemotesMsg struct {
+	operation string
+	owner     uint64
+	snapshot  workspace.GitSnapshot
+	remotes   []workspace.GitRemote
+	err       error
+}
+
+type gitPushPreviewMsg struct {
+	owner   uint64
+	root    string
+	preview workspace.GitPushPreview
+	err     error
+}
+
+func (m *App) openGitSyncRemotes(operation string) tea.Cmd {
+	service, ok := m.gitPanelService().(shellport.GitRemoteSelection)
+	if !ok {
+		return nil
+	}
+	owner, snapshot := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot()
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+		defer cancel()
+		remotes, err := service.Remotes(ctx)
+		return gitPushRemotesMsg{operation: operation, owner: owner, snapshot: snapshot, remotes: remotes, err: err}
+	})
+}
+
+func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
+	if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || m.gitPanel.Snapshot().Head != msg.snapshot.Head || m.gitPanel.Snapshot().Branch != msg.snapshot.Branch {
+		return
+	}
+	if msg.err != nil {
+		m.gitPanel.SetError(msg.err)
+		return
+	}
+	if msg.operation == "Pull" {
+		m.openGitPullBranches(msg)
+		return
+	}
+	if msg.operation == "Fetch" {
+		m.openGitFetchRemotes(msg)
+		return
+	}
+	items := []ui.ContextMenuItem{}
+	for _, remote := range msg.remotes {
+		branch := msg.snapshot.Branch
+		if tracked, ok := strings.CutPrefix(msg.snapshot.Upstream, remote.Name+"/"); ok {
+			branch = tracked
+		}
+		items = append(items, ui.ContextMenuItem{Label: remote.Name + "/" + branch, Detail: remote.PushURL, Action: func() {
+			if m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) && m.gitPanel.Snapshot().Branch == msg.snapshot.Branch {
+				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, branch, msg.snapshot.Upstream == ""))
+			}
+		}})
+	}
+	m.openGitPushMenu("Push to", items)
+}
+
+func (m *App) openGitFetchRemotes(msg gitPushRemotesMsg) {
+	fetch := func(remote string) {
+		if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
+			return
+		}
+		m.runDetachedAsyncCmd(m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+			if remote == "" {
+				return workspace.GitSyncResult{}, service.Fetch(ctx)
+			}
+			return workspace.GitSyncResult{}, service.(shellport.GitRemoteSelection).FetchRemote(ctx, remote)
+		}))
+	}
+	items := []ui.ContextMenuItem{{Label: "All remotes in this repository", Action: func() { fetch("") }}}
+	for _, remote := range msg.remotes {
+		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: remote.FetchURL, Action: func() { fetch(remote.Name) }})
+	}
+	m.openGitPushMenu("Fetch from", items)
+}
+
+func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
+	var sections []ui.ContextMenuSection
+	for _, remote := range msg.remotes {
+		prefix := remote.Name + "/"
+		var branches []ui.ContextMenuItem
+		for _, ref := range msg.snapshot.Branches {
+			branch, ok := strings.CutPrefix(ref.Name, prefix)
+			if !ref.Remote || !ok || branch == "HEAD" {
+				continue
+			}
+			branches = append(branches, ui.ContextMenuItem{Label: branch, Action: func() {
+				if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
+					return
+				}
+				var items []ui.ContextMenuItem
+				for _, strategy := range []struct {
+					label string
+					value workspace.GitPullStrategy
+				}{{"Merge", workspace.GitPullMerge}, {"Rebase", workspace.GitPullRebase}, {"Fast-forward only", workspace.GitPullFastForward}} {
+					items = append(items, ui.ContextMenuItem{Label: strategy.label, Action: func() {
+						if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
+							return
+						}
+						m.runDetachedAsyncCmd(m.runGitRemote("Pull", "Pulled from "+prefix+branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+							current, err := service.Snapshot(ctx)
+							if err != nil {
+								return workspace.GitSyncResult{}, err
+							}
+							if current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
+								return workspace.GitSyncResult{}, workspace.ErrGitReviewStale
+							}
+							return service.(shellport.GitRemoteSelection).PullRemote(ctx, remote.Name, branch, strategy.value)
+						}))
+					}})
+				}
+				m.openGitPushMenu("Pull from "+prefix+branch, items)
+			}})
+		}
+		if len(branches) > 0 {
+			sections = append(sections, ui.ContextMenuSection{SectionLabel: remote.Name, Items: branches})
+		}
+	}
+	if len(sections) == 0 {
+		m.openGitPushMenu("Pull from", []ui.ContextMenuItem{{Label: "No remote branches found. Fetch and try again.", Disabled: true}})
+		return
+	}
+	sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}, sections...)
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{Title: "Pull from", Sections: sections})
+}
+
+func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cmd {
+	service, ok := m.gitPanelService().(shellport.GitRemoteSelection)
+	if !ok {
+		return nil
+	}
+	owner, root := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot().RepositoryRoot
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+		defer cancel()
+		preview, err := service.PreviewPush(ctx, remote, branch, setUpstream)
+		return gitPushPreviewMsg{owner: owner, root: root, preview: preview, err: err}
+	})
+}
+
+func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
+	if !m.gitPushCurrent(msg.owner, msg.root) {
+		return
+	}
+	if msg.err != nil {
+		m.gitPanel.SetError(msg.err)
+		return
+	}
+	preview := msg.preview
+	label := "Push " + preview.LocalBranch + " to " + preview.Remote + "/" + preview.Branch
+	items := []ui.ContextMenuItem{{Label: preview.PushURL, Detail: preview.Head, Disabled: true}, {Label: label, Action: func() {
+		if !m.gitPushCurrent(msg.owner, msg.root) {
+			return
+		}
+		m.runDetachedAsyncCmd(m.runGitRemote("Push", "Pushed "+preview.LocalBranch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+			return workspace.GitSyncResult{}, service.(shellport.GitRemoteSelection).PushReviewed(ctx, preview)
+		}))
+	}}}
+	m.openGitPushMenu("Review Push", items)
+}
+
+func (m *App) gitPushCurrent(owner uint64, root string) bool {
+	return owner == m.workspaceSwitchGen.Load() && m.gitPanel != nil && root == m.gitPanel.Snapshot().RepositoryRoot && root != ""
+}
+
+func (m *App) openGitPushMenu(title string, items []ui.ContextMenuItem) {
+	items = append([]ui.ContextMenuItem{{Label: "Cancel"}}, items...)
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
+		Title: title, Sections: []ui.ContextMenuSection{{Items: items}},
+	})
+}

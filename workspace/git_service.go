@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,8 +83,10 @@ type GitSnapshot struct {
 // GitService owns repository reads and mutations for one workspace. The TUI
 // displays snapshots and emits intents; it never shells out to Git itself.
 type GitService struct {
-	root string
-	gate chan struct{}
+	root      string
+	exact     bool
+	worktrees sync.Map // canonical worktree root to *GitService
+	gate      chan struct{}
 	// sourceID is stable for this service; sequence is protected by gate.
 	sourceID string
 	sequence uint64
@@ -207,6 +210,10 @@ func (s *GitService) open() (*git.Repository, string, error) {
 	repoRoot := filepath.Clean(wt.Filesystem.Root())
 	if abs, absErr := filepath.Abs(repoRoot); absErr == nil {
 		repoRoot = abs
+	}
+	if s.exact && repoRoot != root {
+		closeGitRepository(repo)
+		return nil, "", git.ErrRepositoryNotExists
 	}
 	return repo, repoRoot, nil
 }
