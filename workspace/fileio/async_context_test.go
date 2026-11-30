@@ -72,3 +72,24 @@ func TestAsyncOutputReadsAreBoundedAndPageByRawByteCursor(t *testing.T) {
 		t.Fatalf("observed cursor=%d want %d", state.readCursor, next)
 	}
 }
+
+// Output the owner received in full with the settle notice is not unread,
+// even though no read_async_output call moved the cursor. A later command
+// under the same handle is never marked by an older notice.
+func TestSettleNoticeOutputIsReportedWithoutMovingTheCursor(t *testing.T) {
+	manager := NewAsyncCommandManager()
+	started := time.Unix(200, 0)
+	state := &asyncCmdState{output: *bytes.NewBufferString("DONE\n"),
+		info: AsyncCmdInfo{Handle: "tests", Command: "go test ./...", PID: 7, Status: AsyncCompleted, StartedAt: started}}
+	manager.commands["tests"] = state
+	manager.NoteSettleNoticeOutput("tests", 8, started, 5)
+	manager.NoteSettleNoticeOutput("tests", 7, started.Add(time.Second), 5)
+	if got := manager.ContextSnapshot()[0]; got.NoticeOutputBytes != 0 {
+		t.Fatalf("a notice of another run marked this one: %+v", got)
+	}
+	manager.NoteSettleNoticeOutput("tests", 7, started, 99)
+	got := manager.ContextSnapshot()[0]
+	if got.NoticeOutputBytes != 5 || got.ReadCursor == nil || *got.ReadCursor != 0 || state.readCursor != 0 {
+		t.Fatalf("snapshot = %+v", got)
+	}
+}

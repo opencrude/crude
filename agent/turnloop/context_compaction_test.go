@@ -109,7 +109,10 @@ func TestCompactionSettingsMapUnsetToAdaptiveAndZeroToOff(t *testing.T) {
 	}
 }
 
-func TestConfiguredRetentionBudgetAppliesToPendingAndAnsweredInput(t *testing.T) {
+// boundedRecentUserContext keeps the newest input within its budget. A root
+// checkpoint gives it the whole continuation space for the turn in progress
+// and the configured budget for older input only.
+func TestConfiguredRetentionBudgetKeepsNewestInputFirst(t *testing.T) {
 	newHuman := func(label string) provider.ChatMessage {
 		return provider.NewTextMessage("user", label+strings.Repeat(" detail", 600))
 	}

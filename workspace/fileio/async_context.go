@@ -21,6 +21,9 @@ type AsyncCommandContext struct {
 	NativeSessionID int               `json:"native_session_id,omitempty"`
 	ReadCursor      *int              `json:"read_cursor_byte,omitempty"`
 	OutputBytes     int               `json:"output_bytes"`
+	// NoticeOutputBytes is the output the owner received with the settle
+	// notice. Output it received there is not unread, whatever the cursor says.
+	NoticeOutputBytes int `json:"settle_notice_output_bytes,omitempty"`
 }
 
 // ContextSnapshot observes the existing command owner without reading output,
@@ -54,6 +57,7 @@ func (m *AsyncCommandManager) ContextSnapshot() []AsyncCommandContext {
 		state.mu.Unlock()
 		state.outputMu.Lock()
 		entry.OutputBytes = state.output.Len()
+		entry.NoticeOutputBytes = state.noticeBytes
 		if interactive {
 			entry.NativeSessionID, _ = strconv.Atoi(strings.TrimPrefix(info.Handle, "auto-"))
 			cursor := state.outputCursor
@@ -66,4 +70,25 @@ func (m *AsyncCommandManager) ContextSnapshot() []AsyncCommandContext {
 		result = append(result, entry)
 	}
 	return result
+}
+
+// NoteSettleNoticeOutput records that the settle notice of the exact command
+// run (handle, PID and start) carried its first bytes of output to the owner.
+// A later command under a reused handle is never marked.
+func (m *AsyncCommandManager) NoteSettleNoticeOutput(handle string, pid int, startedAt time.Time, bytes int) {
+	m.mu.Lock()
+	state, ok := m.commands[handle]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	state.mu.Lock()
+	same := state.info.PID == pid && state.info.StartedAt.Equal(startedAt)
+	state.mu.Unlock()
+	if !same {
+		return
+	}
+	state.outputMu.Lock()
+	state.noticeBytes = max(state.noticeBytes, min(bytes, state.output.Len()))
+	state.outputMu.Unlock()
 }

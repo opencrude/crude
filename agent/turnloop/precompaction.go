@@ -537,7 +537,7 @@ func (a *Agent) compactorFor(useMain bool, window, targetTokens int) *Agent {
 		compactor = NewAgent(a.Provider, a.Model, a.logger)
 		compactor.AgentID, compactor.TurnGeneration, compactor.Depth, compactor.ParentID = a.AgentID, a.TurnGeneration, a.Depth, a.ParentID
 		compactor.WorkDir, compactor.AsyncMgr, compactor.SubAgentMgr = a.WorkDir, a.AsyncMgr, a.SubAgentMgr
-		compactor.ContinuationContext, compactor.LatestHumanTurnState = a.ContinuationContext, a.LatestHumanTurnState
+		compactor.ContinuationContext, compactor.LatestHumanTurnState, compactor.WorkingTree = a.ContinuationContext, a.LatestHumanTurnState, a.WorkingTree
 		compactor.guidance, compactor.MaxRetries, compactor.FilteredTools = a.guidance.checkpointEpoch(), a.MaxRetries, a.FilteredTools
 		compactor.testHTTPClient, compactor.compactionRetryDelay = a.testHTTPClient, a.compactionRetryDelay
 		compactor.CompactionTargetModel, compactor.CompactionTargetWindow = a.Model, window

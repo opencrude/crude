@@ -20,7 +20,24 @@ func (s *Session) SetWorkingSet(read func(string) *insight.WorkingSetEvidence) {
 	s.workingSet = read
 }
 
+// SetWorkingTree binds the repository owner. Only a checkpoint reads it, once
+// when it is written; an ordinary turn never waits for a repository read.
+func (s *Session) SetWorkingTree(read func(context.Context, string) *insight.WorkingTreeEvidence) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workingTree = read
+}
+
 func (s *Session) bindContinuity(live *turnloop.Agent, db *sql.DB, sessionID string) {
+	live.WorkingTree = func(ctx context.Context) *insight.WorkingTreeEvidence {
+		s.mu.Lock()
+		read := s.workingTree
+		s.mu.Unlock()
+		if read == nil {
+			return nil
+		}
+		return read(ctx, live.WorkDir)
+	}
 	live.LatestHumanTurnState = func(ctx context.Context) (string, bool, error) {
 		_, human, err := sessiondb.LatestTurnStates(ctx, db, sessionID)
 		if err != nil || human == nil {

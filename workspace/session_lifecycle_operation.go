@@ -31,6 +31,7 @@ type SessionLifecycleOperation struct {
 	executions                                   *ExecutionService
 	lsp                                          *LSPManager
 	documents                                    *DocumentService
+	git                                          *GitService
 	claims                                       *turnloop.FileOwnership
 	sender                                       session.EventSender
 	history                                      *LocalHistoryService
@@ -153,7 +154,7 @@ func (w *Workspace) prepareSessionLifecycle(id string, cfg *session.Config, home
 	captured.AccountManager = cfg.AccountManager
 	op := &SessionLifecycleOperation{root: w.RootPath, directory: w.WorkspaceDir, home: home,
 		sessionID: id, instanceID: w.instanceID, cfg: &captured, logger: w.Logger,
-		database: w.WorkspaceDB, collaboration: w.Collaboration, capabilities: w.Capabilities, executions: w.Executions, lsp: w.LSPMgr, documents: w.LiveDocuments,
+		database: w.WorkspaceDB, collaboration: w.Collaboration, capabilities: w.Capabilities, executions: w.Executions, lsp: w.LSPMgr, documents: w.LiveDocuments, git: w.Git,
 		claims: w.FileOwnership, sender: w.sender, history: w.HistoryService,
 		historyErr: w.localHistoryErr, historyEnabled: w.EffectiveAppSettings().LocalHistory.EnabledValue(),
 		existing: w.SessionsByID[id], start: start}
@@ -287,6 +288,9 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		if op.documents != nil {
 			backend.SetWorkingSet(op.documents.workingSetBrief)
+		}
+		if op.git != nil {
+			backend.SetWorkingTree(op.git.workingTreeBrief)
 		}
 		if op.lsp != nil {
 			backend.SetCodeIntelligence(op.lsp)

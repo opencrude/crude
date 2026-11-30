@@ -16,6 +16,7 @@ import (
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/internal/retry"
+	"crude/types/insight"
 )
 
 const (
@@ -146,6 +147,7 @@ func (a *Agent) contextCompactor(targetWindow int) *Agent {
 	compactor.AsyncMgr = a.AsyncMgr
 	compactor.SubAgentMgr = a.SubAgentMgr
 	compactor.ContinuationContext = a.ContinuationContext
+	compactor.WorkingTree = a.WorkingTree
 	compactor.LatestHumanTurnState = a.LatestHumanTurnState
 	compactor.guidance = a.guidance.checkpointEpoch()
 	compactor.GuidanceCacheLoad = a.GuidanceCacheLoad
@@ -651,7 +653,7 @@ func (a *Agent) servingWriter(main *provider.Provider, model string, source, out
 	w := NewAgent(main, model, a.logger)
 	w.AgentID, w.TurnGeneration, w.Depth, w.ParentID = a.AgentID, a.TurnGeneration, a.Depth, a.ParentID
 	w.WorkDir, w.AsyncMgr, w.SubAgentMgr = a.WorkDir, a.AsyncMgr, a.SubAgentMgr
-	w.ContinuationContext, w.LatestHumanTurnState = a.ContinuationContext, a.LatestHumanTurnState
+	w.ContinuationContext, w.LatestHumanTurnState, w.WorkingTree = a.ContinuationContext, a.LatestHumanTurnState, a.WorkingTree
 	w.guidance, w.GuidanceCacheLoad, w.GuidanceCacheStore = a.guidance, a.GuidanceCacheLoad, a.GuidanceCacheStore
 	w.reportPublished, w.MaxRetries, w.FilteredTools, w.Ctx = a.reportPublished, a.MaxRetries, a.FilteredTools, a.Ctx
 	w.testHTTPClient, w.compactionRetryDelay = a.testHTTPClient, a.compactionRetryDelay
@@ -748,16 +750,39 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 	}
 	compacted := []provider.ChatMessage{checkpointMsg}
 	// The turn in progress keeps its own request and steering verbatim first:
-	// they are what the agent is still doing.
-	recentUsers := boundedRecentUserContext(source[pendingFrom:], role, retentionBudget, available, targetModel)
+	// they are what the agent is still doing. The retention budget bounds
+	// older, answered input only; the active request may use all the space.
+	pendingBudget := retentionBudget
+	if role == "root" {
+		pendingBudget = available
+	}
+	recentUsers := boundedRecentUserContext(source[pendingFrom:], role, pendingBudget, available, targetModel)
 	used := 0
 	for _, message := range recentUsers {
 		used += provider.EstimateMessageTokens(message, targetModel)
 	}
 	if role == "root" {
-		if history, ok := boundedAnsweredHistory(source, pendingFrom, retentionBudget-used, available-used, targetModel); ok {
+		if history, ok := boundedAnsweredHistory(source, pendingFrom, retentionBudget, available-used, targetModel); ok {
 			compacted = append(compacted, history)
+			used += provider.EstimateMessageTokens(history, targetModel)
 		}
+	}
+	// The work record is the part of the handoff no summary can lose. It takes
+	// at most the checkpoint's own size or a fiftieth of the continuation,
+	// whichever is larger, so it is useful beside a short summary and never
+	// dominates a long one.
+	record := buildWorkRecord(msgs[1:], a.WorkDir)
+	var tree *insight.WorkingTreeEvidence
+	if a.WorkingTree != nil {
+		tree = a.WorkingTree(ctx)
+	}
+	workBudget := min(available-used, max(provider.EstimateMessageTokens(checkpointMsg, targetModel), continuationLimit/50))
+	if result.SourceTokens > 0 {
+		without := estimateCanonicalRequest(slices.Concat(msgs[:1], compacted, recentUsers, []provider.ChatMessage{continuity}), tools, targetModel)
+		workBudget = min(workBudget, result.SourceTokens-without-1)
+	}
+	if fitted, view, ok := fitWorkRecord(record, tree, workBudget, targetModel); ok {
+		compacted = append(compacted, workRecordMessage(fitted, view))
 	}
 	compacted = append(compacted, recentUsers...)
 	compacted = append(compacted, continuity)

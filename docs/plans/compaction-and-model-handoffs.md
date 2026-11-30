@@ -1,6 +1,7 @@
 # Compaction and Model Handoffs
 
-> Status: IN PROGRESS — design only, 2026-11-29. Implementation has not started.
+> Status: IN PROGRESS — 2026-11-30. §4's owner-built continuation facts landed
+> (see [Landed](#landed)); the rest of this plan is design only.
 
 ## Outcome and scope
 
@@ -17,6 +18,25 @@ and [settings](../reference/settings.md) describe shipped behavior until changed
 The scope includes every consumer of the affected state, not unrelated editor,
 language-server, terminal or sandbox rewrites. No claim of identical model
 reasoning, guaranteed provider cache hits or permanently bug-free software.
+
+## Landed
+
+These §4 items are shipped and described in
+[work record and exact recall](../reference/adaptive-context.md#work-record-and-exact-recall):
+
+- Pending human input is reserved verbatim before answered history; **Keep older
+  input** bounds older input only. Before, a running turn whose prompt and
+  steering were each larger than the checkpoint kept none of them verbatim.
+- Both native and portable continuations carry a code-authored work record:
+  models in order, activated capabilities, the repository's uncommitted
+  changes, changed and read files, and the latest calls with outcomes. It is extended exactly across repeated
+  checkpoints and costs no model call.
+- The handoff names `history.transcript`, which reads the agent's own exact
+  earlier messages, calls and results instead of a guess or a repeated run.
+- Command output delivered with a settle notice is reported in continuity, so a
+  checkpoint no longer calls it unread.
+- The extraction rule tells every writer, including the native read-back, what
+  the runtime keeps beside the checkpoint.
 
 ## 1. Keep the existing authorities
 

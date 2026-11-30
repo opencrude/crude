@@ -124,3 +124,20 @@ type WorkingDocument struct {
 	Revision uint64 `json:"revision"`
 	Dirty    bool   `json:"dirty,omitempty"`
 }
+
+// WorkingTreeEvidence is the repository's uncommitted state, read from the
+// workspace's Git owner. Available is false when the read failed; it does not
+// mean the tree is clean. A workspace without a repository has no evidence.
+type WorkingTreeEvidence struct {
+	Available bool                `json:"available"`
+	Branch    string              `json:"branch,omitempty"`
+	Changes   []WorkingTreeChange `json:"changes,omitempty"`
+}
+
+// WorkingTreeChange is one repository-relative path and its state, such as
+// "modified" or "staged added". A path with staged and unstaged edits appears
+// once for each.
+type WorkingTreeChange struct {
+	Path  string `json:"path"`
+	State string `json:"state"`
+}

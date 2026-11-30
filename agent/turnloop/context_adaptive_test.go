@@ -436,3 +436,33 @@ func BenchmarkExtractionCursorOversizedToolResult(benchmark *testing.B) {
 		}
 	}
 }
+
+// Smaller attempts after a refusal without a cause can narrow the input below
+// the merge instructions themselves. The merge then ends the attempts and
+// returns the refusal with the limits restored, as part planning does, so
+// the caller can extract another way; it used to fail the whole compaction.
+func TestMergeEndsSmallerAttemptsThatReachTheInstructionSize(t *testing.T) {
+	connection := provider.FromPreset("openai-chat", "key", "http://127.0.0.1:1/v1")
+	connection.Model = "merge-probe-floor"
+	connection.SetContextWindow(200_000)
+	agent := newTestAgent(t, connection, connection.Model)
+	limits := agent.extractionLimits()
+	refusal := errors.New("refused without a cause")
+	before := limits.admissible()
+	limits.mu.Lock()
+	limits.probe, limits.probeErr = &[2]int{limits.input, limits.output}, refusal
+	limits.input = 300
+	limits.mu.Unlock()
+	extractor := compactionExtractor{
+		agent: agent, ctx: t.Context(), emit: func(AgentEvent) {}, requestID: "merge-probe", role: "root",
+		stage: compactionStagesForTest[0], system: provider.NewTextMessage("system", "system"),
+		common: provider.NewTextMessage("user", strings.Repeat("instructions ", 400)), limits: limits, outputBudget: 2000,
+	}
+	notes := []extractionNote{{first: 1, last: 2, text: "- a"}, {first: 3, last: 4, text: "- b"}}
+	if _, err := extractor.mergeGroups(notes, "merge"); !errors.Is(err, refusal) {
+		t.Fatalf("merge below the instruction size returned %v, want the original refusal", err)
+	}
+	if limits.probing() || limits.admissible() != before || !errors.Is(limits.stoppedBy(), refusal) {
+		t.Fatalf("limits were not restored: probing=%v admissible=%d want %d", limits.probing(), limits.admissible(), before)
+	}
+}

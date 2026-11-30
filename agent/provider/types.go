@@ -365,8 +365,47 @@ type AnsweredRequest struct {
 	Text     string `json:"text"`
 }
 
+// WorkRecord is what the agent's own history proves, kept beside a checkpoint
+// summary: who wrote the history, what the agent changed and read, and what
+// it did last. Crude builds it from tool calls and results, never from model
+// text. It is local context metadata, not a provider protocol item.
+type WorkRecord struct {
+	// Models lists each run of replies by one model, oldest first.
+	Models []WorkModel `json:"models,omitempty"`
+	// Activated, Changed and Read are newest first. Activated names the
+	// capabilities (skills and MCP servers) a successful call activated.
+	Activated []string   `json:"activated,omitempty"`
+	Changed   []WorkFile `json:"changed,omitempty"`
+	Read      []string   `json:"read,omitempty"`
+	// Actions are the latest tool calls, oldest first.
+	Actions []WorkAction `json:"actions,omitempty"`
+	// Omitted counts entries the record no longer lists.
+	Omitted int `json:"omitted,omitempty"`
+}
+
+// WorkModel is a run of consecutive replies by one model.
+type WorkModel struct {
+	Model   string `json:"model"`
+	Replies int    `json:"replies"`
+}
+
+// WorkFile is one path a file tool changed, with the operations that did it.
+type WorkFile struct {
+	Path       string   `json:"path"`
+	Operations []string `json:"operations"`
+	Count      int      `json:"count"`
+}
+
+// WorkAction is one tool call: its operand label and its recorded outcome.
+type WorkAction struct {
+	Tool    string `json:"tool"`
+	Operand string `json:"operand,omitempty"`
+	Outcome string `json:"outcome"`
+}
+
 type ChatMessage struct {
 	AnsweredRequests  []AnsweredRequest   `json:"answered_requests,omitempty"`
+	WorkRecord        *WorkRecord         `json:"work_record,omitempty"`
 	nativeReplay      bool                // Set only on a checked outgoing projection; never persisted.
 	InternalID        string              `json:"internal_id,omitempty"`
 	DisplayContent    string              `json:"display_content,omitempty"`

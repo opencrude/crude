@@ -470,3 +470,14 @@ establish every automatic-compaction threshold or every provider failure mode.
 inputs and steering newest first. Follow `next` within a page and then
 `source.next_scan` for older inputs. Use the returned prompt ID for full text.
 It does not read hidden context or attribute a steering message to a model.
+
+### Reading your own exact earlier work
+
+`history.transcript` reads the calling agent's exact messages, tool calls and
+tool results, including those a context checkpoint replaced. `query` matches
+text in any case, newest first; each record shows the text around its first
+match. Follow `source.next_scan` for older matches, and send `message_id` with
+`next_text_offset` as `text_offset` for the rest of one message. An agent reads
+only its own transcript: another agent's `agent_id` is denied, because a
+transcript holds provider context, not public work (use `agent_inspect`).
+Callers that are not agents give `agent_id`. Reasoning is never returned.

@@ -16,6 +16,7 @@ import (
 	"crude/types/command"
 	"crude/types/control"
 	"crude/types/conversation"
+	"crude/types/insight"
 	"crude/types/reasoning"
 	"crude/workspace/fileio"
 )
@@ -199,8 +200,11 @@ type Agent struct {
 	// CheckpointTools stores unfinished wrapper evidence separately from immutable
 	// accepted messages. A later completed result must not rewrite that evidence
 	// as though it were an already-committed protocol message.
-	CheckpointTools      func(archive, active, inFlight []provider.ChatMessage) error
-	ContinuationContext  func(context.Context) (rootprompt.SessionContinuityData, error)
+	CheckpointTools     func(archive, active, inFlight []provider.ChatMessage) error
+	ContinuationContext func(context.Context) (rootprompt.SessionContinuityData, error)
+	// WorkingTree reads the repository owner's uncommitted state. A checkpoint
+	// calls it once; nil or a nil result means this checkout has no evidence.
+	WorkingTree          func(context.Context) *insight.WorkingTreeEvidence
 	LatestHumanTurnState func(context.Context) (string, bool, error)
 	GuidanceCacheLoad    func(string) (string, bool)
 	GuidanceCacheStore   func(string, string)
