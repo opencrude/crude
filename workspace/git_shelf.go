@@ -77,7 +77,7 @@ func PreviewGitUnshelfAt(ctx context.Context, service *GitService, store *localh
 
 func reviewGitShelf(ctx context.Context, service *GitService, store *localhistory.Store, id string, paths []string) (GitShelfPreview, error) {
 	if store == nil || service == nil {
-		return GitShelfPreview{}, errors.New("Shelves need Local History. Check Workspace settings")
+		return GitShelfPreview{}, errors.New("shelves need Local History. Check Workspace settings")
 	}
 	if err := service.lock(ctx); err != nil {
 		return GitShelfPreview{}, err
@@ -106,7 +106,7 @@ func (p gitShelfPlan) preview(id string) GitShelfPreview {
 func CreateGitShelfAt(ctx context.Context, service *GitService, store *localhistory.Store, docs *DocumentService, name string, view GitShelfPreview) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 128 || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || view.ID != "" {
-		return "", errors.New("Enter a shelf name of at most 128 bytes")
+		return "", errors.New("enter a shelf name of at most 128 bytes")
 	}
 	return mutateGitShelf(ctx, service, store, docs, name, view)
 }
@@ -174,7 +174,7 @@ func planGitShelf(ctx context.Context, service *GitService, store *localhistory.
 	}
 	p.root = root
 	if gitSamePath(root, store.Root()) {
-		return p, summary, errors.New("Shelves need a separate Local History folder")
+		return p, summary, errors.New("shelves need a separate Local History folder")
 	}
 	if id != "" {
 		summary, saved, err = readGitShelf(gitShelfFolder(store, root), id, true)
@@ -242,7 +242,7 @@ func planGitShelf(ctx context.Context, service *GitService, store *localhistory.
 		}
 		// Atomic replacement retains ordinary permissions, not special mode bits.
 		if mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || (mode.Perm()&0100 != 0) != (strings.HasPrefix(entry, "100755 ")) {
-			return fail(fmt.Errorf("Shelves cannot change file modes: %q", key))
+			return fail(fmt.Errorf("shelves cannot change file modes: %q", key))
 		}
 		f := gitShelfFile{Key: key, Index: entry, Mode: uint32(fileio.MutationFileMode(mode)), Base: base, Working: disk}
 		if preimages[i].Mode != f.Mode || !bytes.Equal(preimages[i].Data, disk) {
@@ -257,12 +257,12 @@ func planGitShelf(ctx context.Context, service *GitService, store *localhistory.
 				return fail(fmt.Errorf("Select only files with Git working changes: %q", key))
 			}
 			if bytes.Equal(base, disk) {
-				return fail(fmt.Errorf("This file has no working changes: %q", key))
+				return fail(fmt.Errorf("this file has no working changes: %q", key))
 			}
 		} else {
 			old := saved[i]
 			if old.Key != key || old.Mode != f.Mode || !bytes.Equal(old.Base, base) || !bytes.Equal(old.Base, disk) {
-				return fail(fmt.Errorf("The file no longer matches the shelf base: %q. Save or move its working changes first", key))
+				return fail(fmt.Errorf("the file no longer matches the shelf base: %q. Save or move its working changes first", key))
 			}
 			f.Working = old.Working
 		}
@@ -290,7 +290,7 @@ func shelfIndex(ctx context.Context, root, key string) (string, error) {
 	attrs, path, tab := strings.Cut(row, "\t")
 	parts := strings.Split(attrs, " ")
 	if !ok || tail != "" || !tab || path != key || len(parts) != 3 || (parts[0] != "100644" && parts[0] != "100755") || parts[2] != "0" {
-		return "", fmt.Errorf("Shelves need an existing tracked regular file without conflicts: %q", key)
+		return "", fmt.Errorf("shelves need an existing tracked regular file without conflicts: %q", key)
 	}
 	return row, nil
 }
@@ -445,14 +445,14 @@ func saveGitShelf(dir string, summary GitShelfSummary, files []gitShelfFile) err
 		return err
 	}
 	if len(list) >= gitShelfLimit {
-		return errors.New("This repository already has 100 shelves. Create a Git patch instead")
+		return errors.New("this repository already has 100 shelves. Create a Git patch instead")
 	}
 	body, err := json.Marshal(files)
 	if err != nil {
 		return err
 	}
 	if len(body) > gitShelfBodyLimit {
-		return errors.New("The shelf exceeds the storage limit")
+		return errors.New("the shelf exceeds the storage limit")
 	}
 	hash := sha256.Sum256(body)
 	header, err := json.Marshal(gitShelfRecord{Summary: summary, Digest: hex.EncodeToString(hash[:])})
@@ -474,7 +474,7 @@ func readGitShelf(dir, id string, body bool) (GitShelfSummary, []gitShelfFile, e
 	path := filepath.Join(dir, id)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return summary, nil, errors.New("The saved shelf is missing or unreadable")
+		return summary, nil, errors.New("the saved shelf is missing or unreadable")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -489,7 +489,7 @@ func readGitShelf(dir, id string, body bool) (GitShelfSummary, []gitShelfFile, e
 	header, err := reader.ReadSlice('\n')
 	var record gitShelfRecord
 	if err != nil || json.Unmarshal(header, &record) != nil || record.Summary.ID != id || record.Summary.FileCount < 1 || record.Summary.FileCount > gitPatchMaxFiles {
-		return summary, nil, errors.New("The saved shelf cannot be read")
+		return summary, nil, errors.New("the saved shelf cannot be read")
 	}
 	summary = record.Summary
 	if !body {
@@ -502,7 +502,7 @@ func readGitShelf(dir, id string, body bool) (GitShelfSummary, []gitShelfFile, e
 	var files []gitShelfFile
 	hash := sha256.Sum256(raw)
 	if len(raw) > gitShelfBodyLimit || hex.EncodeToString(hash[:]) != record.Digest || json.Unmarshal(raw, &files) != nil || len(files) != summary.FileCount {
-		return summary, nil, errors.New("The saved shelf cannot be read")
+		return summary, nil, errors.New("the saved shelf cannot be read")
 	}
 	return summary, files, nil
 }
@@ -510,7 +510,7 @@ func readGitShelf(dir, id string, body bool) (GitShelfSummary, []gitShelfFile, e
 // ListGitShelvesAt lists saved shelves for one selected repository.
 func ListGitShelvesAt(ctx context.Context, service *GitService, store *localhistory.Store) ([]GitShelfSummary, error) {
 	if service == nil || store == nil {
-		return nil, errors.New("Shelves need Local History. Check Workspace settings")
+		return nil, errors.New("shelves need Local History. Check Workspace settings")
 	}
 	if err := service.lock(ctx); err != nil {
 		return nil, err
@@ -537,7 +537,7 @@ func listGitShelves(dir string) ([]GitShelfSummary, error) {
 		return nil, err
 	}
 	if len(names) >= gitShelfLimit*2 {
-		return nil, errors.New("The shelf folder has too many entries")
+		return nil, errors.New("the shelf folder has too many entries")
 	}
 	var shelves []GitShelfSummary
 	for _, name := range names {

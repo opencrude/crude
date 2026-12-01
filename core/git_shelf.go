@@ -16,10 +16,10 @@ func gitShelfServiceReply(request coreprotocol.Request, ws *workspace.Workspace,
 	store, documents := ws.LocalHistory, ws.LiveDocuments
 	resolve := func(ctx context.Context, root string) (*workspace.GitService, error) {
 		if root == "" {
-			return nil, errors.New("Select a Git repository first")
+			return nil, errors.New("select a Git repository first")
 		}
 		if store == nil || documents == nil {
-			return nil, errors.New("Shelves need Local History. Check Workspace settings")
+			return nil, errors.New("shelves need Local History. Check Workspace settings")
 		}
 		return resolveGitRepository(ctx, git, root, true)
 	}

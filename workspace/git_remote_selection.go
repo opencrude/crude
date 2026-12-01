@@ -58,7 +58,7 @@ func validGitRemoteName(name string) bool {
 func gitRemoteBranchRef(branch string) (plumbing.ReferenceName, error) {
 	ref := plumbing.NewBranchReferenceName(branch)
 	if branch == "HEAD" || strings.ContainsFunc(branch, unicode.IsControl) || ref.Validate() != nil {
-		return "", errors.New("Enter a valid branch name")
+		return "", errors.New("enter a valid branch name")
 	}
 	return ref, nil
 }
@@ -114,14 +114,14 @@ func gitRemoteNamesAt(ctx context.Context, root string) ([]string, error) {
 
 func requireGitRemote(ctx context.Context, root, name string) error {
 	if !validGitRemoteName(name) {
-		return errors.New("Choose a valid remote name")
+		return errors.New("choose a valid remote name")
 	}
 	names, err := gitRemoteNamesAt(ctx, root)
 	if err != nil {
 		return err
 	}
 	if !containsString(names, name) {
-		return errors.New("This Git remote is not configured. Choose a remote from this repository")
+		return errors.New("this Git remote is not configured. Choose a remote from this repository")
 	}
 	return nil
 }
@@ -173,12 +173,12 @@ func (s *GitService) RemoveRemote(ctx context.Context, name string) error {
 
 func (s *GitService) changeGitRemote(ctx context.Context, action, name, remoteURL string) error {
 	if !validGitRemoteName(name) {
-		return errors.New("Enter a valid remote name")
+		return errors.New("enter a valid remote name")
 	}
 	args := []string{"remote", action, "--", name}
 	if action != "remove" {
 		if strings.TrimSpace(remoteURL) == "" || strings.TrimSpace(remoteURL) != remoteURL || strings.ContainsFunc(remoteURL, unicode.IsControl) {
-			return errors.New("Enter a valid remote URL or path")
+			return errors.New("enter a valid remote URL or path")
 		}
 		args = append(args, remoteURL)
 	}
@@ -215,7 +215,7 @@ func (s *GitService) selectedGitRemoteRoot(ctx context.Context, remote string) (
 	// group can fetch other remotes or recursively invoke itself.
 	cmd := exec.CommandContext(ctx, "git", append(gitplatform.Args(), "-C", root, "config", "--get-all", "remotes."+remote)...)
 	if err := cmd.Run(); err == nil {
-		return "", errors.New("This name also identifies a Git remote group. Choose a remote with a unique name")
+		return "", errors.New("this name also identifies a Git remote group. Choose a remote with a unique name")
 	} else if ctx.Err() != nil {
 		return "", ctx.Err()
 	} else if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
@@ -259,7 +259,7 @@ func (s *GitService) PullRemote(ctx context.Context, remote, branch string, stra
 	case GitPullFastForward:
 		args = append(args, "--no-rebase", "--ff-only", "--no-squash", "--commit")
 	default:
-		return GitSyncResult{}, errors.New("Choose how to integrate the remote branch")
+		return GitSyncResult{}, errors.New("choose how to integrate the remote branch")
 	}
 	if err := s.lockRemote(ctx, "pull"); err != nil {
 		return GitSyncResult{}, err
@@ -306,7 +306,7 @@ func (s *GitService) previewGitPush(ctx context.Context, remote, branch string, 
 	defer closeGitRepository(repo)
 	head, err := repo.Head()
 	if err != nil || !head.Name().IsBranch() {
-		return GitPushPreview{}, "", errors.New("Check out a branch with commits before you push")
+		return GitPushPreview{}, "", errors.New("check out a branch with commits before you push")
 	}
 	if err := requireGitRemote(ctx, root, remote); err != nil {
 		return GitPushPreview{}, "", err
@@ -316,7 +316,7 @@ func (s *GitService) previewGitPush(ctx context.Context, remote, branch string, 
 		return GitPushPreview{}, "", err
 	}
 	if pushURL == "" || strings.ContainsFunc(pushURL, unicode.IsControl) {
-		return GitPushPreview{}, "", errors.New("This remote does not have one usable push URL. Choose another remote")
+		return GitPushPreview{}, "", errors.New("this remote does not have one usable push URL. Choose another remote")
 	}
 	preview := GitPushPreview{
 		Remote: remote, Branch: branch, LocalBranch: head.Name().Short(), Head: head.Hash().String(),

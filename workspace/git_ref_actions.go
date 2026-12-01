@@ -47,13 +47,13 @@ type GitStashCreateOptions struct {
 }
 
 // ErrGitStashSelectionStale means the stash list no longer matches the selection.
-var ErrGitStashSelectionStale = errors.New("The stash list changed. Refresh it and select the stash again")
+var ErrGitStashSelectionStale = errors.New("the stash list changed. Refresh it and select the stash again")
 
 // CreateBranch creates a local branch without switching to it or setting an
 // upstream. An empty startPoint uses HEAD.
 func (s *GitService) CreateBranch(ctx context.Context, name, startPoint string) error {
 	if !validGitRefActionName("refs/heads/", name) {
-		return errors.New("Enter a valid branch name")
+		return errors.New("enter a valid branch name")
 	}
 	if err := s.lock(ctx); err != nil {
 		return err
@@ -78,7 +78,7 @@ func (s *GitService) CreateBranch(ctx context.Context, name, startPoint string) 
 // not replace an existing branch.
 func (s *GitService) RenameBranch(ctx context.Context, oldName, newName string) error {
 	if !validGitRefActionName("refs/heads/", oldName) || !validGitRefActionName("refs/heads/", newName) {
-		return errors.New("Enter a valid branch name")
+		return errors.New("enter a valid branch name")
 	}
 	return s.changeGitBranch(ctx, "--move", oldName, newName)
 }
@@ -124,7 +124,7 @@ func (s *GitService) Tags(ctx context.Context) ([]GitTag, error) {
 	for line := range strings.SplitSeq(strings.TrimSuffix(string(out), "\n"), "\n") {
 		fields := strings.Split(line, "\x00")
 		if len(fields) != 3 || fields[0] == "" || !gitLogHash(fields[1]) || (fields[2] != "" && !gitLogHash(fields[2])) {
-			return nil, errors.New("Git returned an invalid tag list")
+			return nil, errors.New("the Git returned an invalid tag list")
 		}
 		target := fields[2]
 		if target == "" {
@@ -139,7 +139,7 @@ func (s *GitService) Tags(ctx context.Context) ([]GitTag, error) {
 // message creates an annotated tag; an empty message creates a lightweight tag.
 func (s *GitService) CreateTag(ctx context.Context, name, target, message string) error {
 	if !validGitRefActionName("refs/tags/", name) {
-		return errors.New("Enter a valid tag name")
+		return errors.New("enter a valid tag name")
 	}
 	if err := s.lock(ctx); err != nil {
 		return err
@@ -158,7 +158,7 @@ func (s *GitService) CreateTag(ctx context.Context, name, target, message string
 	}
 	hash := strings.TrimSpace(string(out))
 	if !gitLogHash(hash) {
-		return errors.New("Git did not return a tag target")
+		return errors.New("the Git did not return a tag target")
 	}
 	args := []string{"tag", "--no-sign"}
 	if message != "" {
@@ -213,7 +213,7 @@ func readGitStashes(ctx context.Context, root string) ([]GitStash, error) {
 	fields := strings.Split(data, "\x00")
 	const fieldCount = 5
 	if !ok || len(fields)%fieldCount != 0 {
-		return nil, errors.New("Git returned an invalid stash list")
+		return nil, errors.New("the Git returned an invalid stash list")
 	}
 	digest := sha256.New()
 	digest.Write([]byte(root))
@@ -223,7 +223,7 @@ func readGitStashes(ctx context.Context, root string) ([]GitStash, error) {
 	stashes := make([]GitStash, 0, len(fields)/fieldCount)
 	for i := 0; i < len(fields); i += fieldCount {
 		if !strings.HasPrefix(fields[i], "refs/stash@{") || !gitLogHash(fields[i+1]) {
-			return nil, errors.New("Git returned an invalid stash list")
+			return nil, errors.New("the Git returned an invalid stash list")
 		}
 		stashes = append(stashes, GitStash{Selector: gitStashSelector(i / fieldCount), Hash: fields[i+1], Subject: fields[i+4], Token: token})
 	}

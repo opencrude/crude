@@ -204,7 +204,7 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 			return msg
 		}
 		if snapshot.RepositoryRoot != msg.root {
-			msg.err = errors.New("This Git repository is no longer available")
+			msg.err = errors.New("this Git repository is no longer available")
 			return msg
 		}
 		msg.branch = snapshot.Branch

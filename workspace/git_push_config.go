@@ -37,10 +37,10 @@ type GitTagPushPreview struct {
 }
 
 // ErrGitPushURLPreviewStale means the push URL edit no longer matches its preview.
-var ErrGitPushURLPreviewStale = errors.New("The push URL was not saved. Review the latest remote settings, then try again")
+var ErrGitPushURLPreviewStale = errors.New("the push URL was not saved. Review the latest remote settings, then try again")
 
 // ErrGitTagPushPreviewStale means the selected tag or push destination changed.
-var ErrGitTagPushPreviewStale = errors.New("The tag was not pushed. Review the latest tag and remote, then try again")
+var ErrGitTagPushPreviewStale = errors.New("the tag was not pushed. Review the latest tag and remote, then try again")
 
 // PreviewPushURL reads the selected remote and previews an independent push URL.
 // It does not write Git configuration or contact the remote.
@@ -58,17 +58,17 @@ func (s *GitService) PreviewPushURL(ctx context.Context, remote, pushURL string)
 
 func (s *GitService) previewPushURLAt(ctx context.Context, root, remote, pushURL string) (GitPushURLPreview, error) {
 	if !gitUsableRemoteURL(pushURL) {
-		return GitPushURLPreview{}, errors.New("Enter a valid push URL or path")
+		return GitPushURLPreview{}, errors.New("enter a valid push URL or path")
 	}
 	if strings.Contains(pushURL, "://") {
 		u, err := url.Parse(pushURL)
 		if err != nil {
-			return GitPushURLPreview{}, errors.New("Enter a valid push URL or path")
+			return GitPushURLPreview{}, errors.New("enter a valid push URL or path")
 		}
 		if u.User != nil {
 			_, password := u.User.Password()
 			if password || strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https") {
-				return GitPushURLPreview{}, errors.New("Enter a push URL without credentials. Use a Git credential helper or SSH key instead")
+				return GitPushURLPreview{}, errors.New("enter a push URL without credentials. Use a Git credential helper or SSH key instead")
 			}
 		}
 	}
@@ -85,10 +85,10 @@ func (s *GitService) previewPushURLAt(ctx context.Context, root, remote, pushURL
 		return GitPushURLPreview{}, err
 	}
 	if strings.Count(local, "\x00") > 1 || strings.Count(all, "\x00") > 1 {
-		return GitPushURLPreview{}, errors.New("This remote has multiple push URLs. Edit its Git configuration directly")
+		return GitPushURLPreview{}, errors.New("this remote has multiple push URLs. Edit its Git configuration directly")
 	}
 	if all != local {
-		return GitPushURLPreview{}, errors.New("This push URL is set outside the repository. Edit its Git configuration directly")
+		return GitPushURLPreview{}, errors.New("this push URL is set outside the repository. Edit its Git configuration directly")
 	}
 	fetch, err := gitSingleRemoteURL(ctx, root, remote, false)
 	if err != nil {
@@ -107,11 +107,11 @@ func (s *GitService) previewPushURLAt(ctx context.Context, root, remote, pushURL
 		if ctx.Err() != nil {
 			return GitPushURLPreview{}, ctx.Err()
 		}
-		return GitPushURLPreview{}, errors.New("Could not check the new push URL. Review the URL and Git configuration")
+		return GitPushURLPreview{}, errors.New("could not check the new push URL. Review the URL and Git configuration")
 	}
 	effective := strings.TrimSuffix(string(out), "\n")
 	if !gitUsableRemoteURL(effective) {
-		return GitPushURLPreview{}, errors.New("The new push URL does not resolve to one usable destination. Enter another URL or path")
+		return GitPushURLPreview{}, errors.New("the new push URL does not resolve to one usable destination. Enter another URL or path")
 	}
 	preview := GitPushURLPreview{
 		Remote: remote, FetchURL: gitVisibleRemoteURL(fetch), OldPushURL: gitVisibleRemoteURL(old),
@@ -145,7 +145,7 @@ func (s *GitService) SetPushURLReviewed(ctx context.Context, preview GitPushURLP
 	}
 	_, err = gitStdout(ctx, root, nil, "config", "--local", "--no-includes", "--", "remote."+preview.Remote+".pushurl", preview.NewPushURL)
 	if err != nil && ctx.Err() == nil {
-		return errors.New("Could not save the push URL. Check the repository's Git configuration, then try again")
+		return errors.New("could not save the push URL. Check the repository's Git configuration, then try again")
 	}
 	return err
 }
@@ -167,7 +167,7 @@ func gitPushURLConfig(ctx context.Context, root, key string, scopes ...string) (
 		return "", nil
 	}
 	if err != nil || stdout.overflow {
-		return "", errors.New("Could not read the remote's Git configuration. Check it, then try again")
+		return "", errors.New("could not read the remote's Git configuration. Check it, then try again")
 	}
 	return stdout.String(), nil
 }
@@ -187,11 +187,11 @@ func gitSingleRemoteURL(ctx context.Context, root, remote string, push bool) (st
 	}
 	raw := strings.TrimSuffix(string(out), "\n")
 	if err != nil || !gitUsableRemoteURL(raw) {
-		return "", errors.New("This remote does not have one usable URL. Choose another remote or check its Git configuration")
+		return "", errors.New("this remote does not have one usable URL. Choose another remote or check its Git configuration")
 	}
 	if strings.Contains(raw, "://") {
 		if _, err := url.Parse(raw); err != nil {
-			return "", errors.New("This remote has an invalid URL. Check its Git configuration")
+			return "", errors.New("this remote has an invalid URL. Check its Git configuration")
 		}
 	}
 	return raw, nil
@@ -230,7 +230,7 @@ func (s *GitService) previewTagPush(ctx context.Context, remote, tag string) (Gi
 			return GitTagPushPreview{}, "", ctx.Err()
 		}
 		if err != nil || strings.TrimSpace(string(value)) != "false" {
-			return GitTagPushPreview{}, "", errors.New("This remote mirrors all refs. Choose a different remote to push one tag")
+			return GitTagPushPreview{}, "", errors.New("this remote mirrors all refs. Choose a different remote to push one tag")
 		}
 	}
 	pushURL, err := gitSingleRemoteURL(ctx, root, remote, true)
@@ -244,7 +244,7 @@ func (s *GitService) previewTagPush(ctx context.Context, remote, tag string) (Gi
 	}
 	hash := strings.TrimSuffix(string(out), "\n")
 	if err != nil || !gitLogHash(hash) {
-		return GitTagPushPreview{}, "", errors.New("This local tag is not available. Refresh the tag list and select a tag")
+		return GitTagPushPreview{}, "", errors.New("this local tag is not available. Refresh the tag list and select a tag")
 	}
 	preview := GitTagPushPreview{Remote: remote, Tag: tag, Hash: hash, PushURL: gitVisibleRemoteURL(pushURL)}
 	preview.Token = gitReviewDigest(s.sourceID, "tag-push", root, remote, pushURL, ref, hash)
