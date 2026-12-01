@@ -182,6 +182,7 @@ type GitInspectCommitResult struct {
 	Evidence workspace.GitCommitEvidence `json:"evidence"`
 }
 
+// GitRemoteRequest selects the worktree for a Git remote operation.
 type GitRemoteRequest struct {
 	RepositoryRoot string `json:"repository,omitempty"`
 }
