@@ -97,7 +97,7 @@ func (m *App) gitRepositoriesMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
 			path := filepath.FromSlash(value)
 			if !filepath.IsLocal(path) {
-				return errors.New("Enter a path inside the workspace")
+				return errors.New("enter a path inside the workspace")
 			}
 			m.runDetachedAsyncCmd(m.selectGitRepository(filepath.Join(m.ws.RootPath(), path)))
 			return nil
@@ -212,17 +212,17 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		return nil
 	}
 	if msg.snapshot.RepositoryRoot == "" {
-		m.gitPanel.SetError(errors.New("No worktree found at this path"))
+		m.gitPanel.SetError(errors.New("no worktree found at this path"))
 		return nil
 	}
 	msg.root = msg.snapshot.RepositoryRoot
 	if m.gitPanel.Writing() || m.GitDiscardPending != nil || m.gitMerge != nil || (m.overlayHost != nil && m.overlayHost.IsOpen(gitMessageEditorOverlay)) {
-		m.gitPanel.SetError(errors.New("Finish the current Git action before switching repositories"))
+		m.gitPanel.SetError(errors.New("finish the current Git action before switching repositories"))
 		return nil
 	}
 	if msg.root != m.gitPanel.Snapshot().RepositoryRoot {
 		if m.gitPanel.Message() != "" {
-			m.gitPanel.SetError(errors.New("Commit message is not empty. Save or clear it before switching repositories"))
+			m.gitPanel.SetError(errors.New("commit message is not empty. Save or clear it before switching repositories"))
 			return nil
 		}
 		m.gitPanel.SetPrepared(nil)

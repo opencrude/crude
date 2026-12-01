@@ -53,7 +53,7 @@ func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
 		}
 		history, ok := service.(shellport.GitHistory)
 		if !ok {
-			return errors.New("Commit message history is unavailable")
+			return errors.New("commit message history is unavailable")
 		}
 		page, err := history.Log(ctx, workspace.GitLogQuery{Limit: 30})
 		for _, entry := range page.Entries {
@@ -74,13 +74,13 @@ func (m *App) reviewCommitAndPush(target gitRefTarget) tea.Cmd {
 	}
 	snapshot := m.gitPanel.Snapshot()
 	if snapshot.Operation != "" || strings.HasPrefix(snapshot.Branch, "detached@") || snapshot.Branch == "No commits" {
-		m.reportGitRefError(errors.New("Finish the current operation and switch to a branch with commits first"))
+		m.reportGitRefError(errors.New("finish the current operation and switch to a branch with commits first"))
 		return nil
 	}
 	return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
 		owned, ok := service.(shellport.GitReviewedCommit)
 		if !ok {
-			return errors.New("Reviewed commit is unavailable")
+			return errors.New("reviewed commit is unavailable")
 		}
 		review, err := owned.ReviewCommit(ctx)
 		if err != nil {
@@ -131,7 +131,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 	}
 	if msg.selectedMessage != "" {
 		if m.gitPanel.Message() != msg.initialDraft {
-			m.reportGitRefError(errors.New("The commit draft changed. Select the message again"))
+			m.reportGitRefError(errors.New("the commit draft changed. Select the message again"))
 			return
 		}
 		m.openGitMessageEditor(strings.TrimRight(msg.selectedMessage, "\n"))
@@ -153,7 +153,7 @@ func (m *App) commitThenReviewPush(msg gitCommitWorkflowMsg) tea.Cmd {
 		return nil
 	}
 	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" || m.gitPanel.Writing() {
-		m.reportGitRefError(errors.New("Finish the current Git action and try again"))
+		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return nil
 	}
 	m.gitPanel.SetBusy("Committing")
@@ -164,7 +164,7 @@ func (m *App) commitThenReviewPush(msg gitCommitWorkflowMsg) tea.Cmd {
 		}
 		owned, ok := service.(shellport.GitReviewedCommit)
 		if !ok {
-			return errors.New("Reviewed commit is unavailable")
+			return errors.New("reviewed commit is unavailable")
 		}
 		return owned.CommitReviewed(ctx, msg.request.Paths, msg.request.Message, msg.review.Fingerprint)
 	})

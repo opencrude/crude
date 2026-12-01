@@ -69,7 +69,7 @@ func (w *Workspace) gitWorktreeAction(ctx context.Context, git *GitService, sele
 	changesFolder := selection.Action == GitWorktreeMove || selection.Action == GitWorktreeRemove
 	if changesFolder {
 		if docs == nil {
-			return empty, errors.New("The editor state is unavailable. Reopen the workspace and try again")
+			return empty, errors.New("the editor state is unavailable. Reopen the workspace and try again")
 		}
 		// Use the document -> file mutation -> Git lock order, also used by patch apply.
 		docs.mu.Lock()
@@ -126,7 +126,7 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 		return plan, errors.New("Select a worktree action")
 	}
 	if (in.Action == GitWorktreeMove) != (in.Destination != "") {
-		return plan, errors.New("Enter a new folder path for Move worktree only")
+		return plan, errors.New("enter a new folder path for Move worktree only")
 	}
 	root, err := git.gitNativeRoot(ctx)
 	if err != nil {
@@ -152,18 +152,18 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 	}
 	row := plan.review.Worktree
 	if row.Locked != (in.Action == GitWorktreeUnlock) {
-		return plan, errors.New("The worktree lock changed. Open Worktrees and review the action again")
+		return plan, errors.New("the worktree lock changed. Open Worktrees and review the action again")
 	}
 	if row.Prunable != (in.Action == GitWorktreePrune) {
 		return plan, errors.New("Review a missing worktree to remove its stale registration")
 	}
 	if (in.Action == GitWorktreePrune || in.Action == GitWorktreeRemove) && (row.Detached || row.Branch == "" || row.Head == "") {
-		return plan, errors.New("This worktree has no confirmed branch. Keep a branch for its commits before removing it")
+		return plan, errors.New("this worktree has no confirmed branch. Keep a branch for its commits before removing it")
 	}
 	if in.Action == GitWorktreePrune || in.Action == GitWorktreeRemove {
 		head, err := gitNative(ctx, root, nil, nil, "rev-parse", "--verify", "refs/heads/"+row.Branch+"^{commit}")
 		if err != nil || strings.TrimSpace(string(head)) != row.Head {
-			return plan, errors.New("Git cannot confirm the worktree branch. Keep its commits before removing it")
+			return plan, errors.New("the Git cannot confirm the worktree branch. Keep its commits before removing it")
 		}
 	}
 	sourceInfo, err := w.gitWorktreeFolder(in.Path, in.Action == GitWorktreePrune)
@@ -175,17 +175,17 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 	}
 	for _, other := range rows {
 		if other.Path != in.Path && gitPathContains(in.Path, other.Path) {
-			return plan, errors.New("This folder contains another registered worktree")
+			return plan, errors.New("this folder contains another registered worktree")
 		}
 	}
 	if in.Action == GitWorktreeMove {
 		rel := filepath.FromSlash(in.Destination)
 		if !filepath.IsLocal(rel) || filepath.Clean(rel) != rel || filepath.ToSlash(rel) != in.Destination {
-			return plan, errors.New("Enter a path relative to the workspace")
+			return plan, errors.New("enter a path relative to the workspace")
 		}
 		dest := filepath.Join(w.RootPath, rel)
 		if gitPathContains(in.Path, dest) {
-			return plan, errors.New("Choose a folder outside the current worktree")
+			return plan, errors.New("choose a folder outside the current worktree")
 		}
 		if _, err := w.gitWorktreeFolder(dest, true); err != nil {
 			return plan, err
@@ -195,7 +195,7 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 		}
 		for _, other := range rows {
 			if gitPathContains(dest, other.Path) {
-				return plan, errors.New("Choose a path that does not contain a registered worktree")
+				return plan, errors.New("choose a path that does not contain a registered worktree")
 			}
 		}
 		plan.review.Destination = dest
@@ -207,7 +207,7 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 	plan.common = filepath.FromSlash(strings.TrimSuffix(string(common), "\n"))
 	canonical, err := filepath.EvalSymlinks(filepath.Join(plan.common, "worktrees"))
 	if err != nil || !gitSamePath(canonical, filepath.Join(plan.common, "worktrees")) || gitPathContains(in.Path, plan.common) {
-		return plan, errors.New("Git worktree registration is unavailable or uses a symbolic link")
+		return plan, errors.New("the Git worktree registration is unavailable or uses a symbolic link")
 	}
 	admin, info, metadata, err := gitWorktreeMetadata(ctx, plan.common, in.Path, sourceInfo == nil)
 	if err != nil {
@@ -217,7 +217,7 @@ func (w *Workspace) inspectGitWorktreeAction(ctx context.Context, git *GitServic
 	if sourceInfo != nil {
 		actual, err := gitNative(ctx, in.Path, nil, nil, "rev-parse", "--show-toplevel")
 		if err != nil || !gitSamePath(filepath.FromSlash(strings.TrimSuffix(string(actual), "\n")), in.Path) {
-			return plan, errors.New("Git cannot confirm the folder for this checkout")
+			return plan, errors.New("the Git cannot confirm the folder for this checkout")
 		}
 	}
 	if in.Action == GitWorktreeRemove {
@@ -254,34 +254,34 @@ func gitPathContains(root, path string) bool {
 // workspace; external worktrees and retained Crude execution stores are read-only.
 func (w *Workspace) gitWorktreeFolder(path string, absent bool) (os.FileInfo, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !gitPathContains(w.RootPath, path) || gitSamePath(w.RootPath, path) {
-		return nil, errors.New("Choose a linked worktree folder inside the workspace")
+		return nil, errors.New("choose a linked worktree folder inside the workspace")
 	}
 	rel, _ := filepath.Rel(w.RootPath, path)
 	if !utf8.ValidString(rel) || strings.ContainsAny(filepath.ToSlash(rel), `\:`) || strings.IndexFunc(rel, unicode.IsControl) >= 0 {
-		return nil, errors.New("Choose a folder path without unsupported characters")
+		return nil, errors.New("choose a folder path without unsupported characters")
 	}
 	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if strings.EqualFold(part, ".git") || strings.EqualFold(part, buildinfo.DataDir()) {
-			return nil, errors.New("Choose a path outside Git and Crude data folders")
+			return nil, errors.New("choose a path outside Git and Crude data folders")
 		}
 	}
 	if w.WorkspaceDir != "" && (gitPathContains(w.WorkspaceDir, path) || gitPathContains(path, w.WorkspaceDir)) {
-		return nil, errors.New("Crude manages this folder. Use the managed execution actions instead")
+		return nil, errors.New("this action is unavailable because Crude manages this folder. Use the managed execution actions instead")
 	}
 	parent := filepath.Dir(path)
 	resolved, err := filepath.EvalSymlinks(parent)
 	if err != nil || !gitSamePath(parent, resolved) {
-		return nil, errors.New("Choose a path in an existing folder without symbolic links")
+		return nil, errors.New("choose a path in an existing folder without symbolic links")
 	}
 	info, err := os.Lstat(path)
 	if absent {
 		if !errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("The folder must not exist")
+			return nil, errors.New("the folder must not exist")
 		}
 		return nil, nil
 	}
 	if err != nil || !info.IsDir() {
-		return nil, errors.New("The worktree folder is missing or uses a symbolic link")
+		return nil, errors.New("the worktree folder is missing or uses a symbolic link")
 	}
 	return info, nil
 }
@@ -322,7 +322,7 @@ func gitWorktreeMetadata(ctx context.Context, common, checkout string, missing b
 			path := filepath.FromSlash(strings.TrimRight(string(data), "\r\n"))
 			if filepath.IsAbs(path) && gitSamePath(path, filepath.Join(checkout, ".git")) {
 				if match != "" {
-					return "", nil, nil, errors.New("Git has more than one registration for this folder")
+					return "", nil, nil, errors.New("the Git has more than one registration for this folder")
 				}
 				match, pointer = name, data
 			}
@@ -332,11 +332,11 @@ func gitWorktreeMetadata(ctx context.Context, common, checkout string, missing b
 		}
 	}
 	if match == "" {
-		return "", nil, nil, errors.New("Git cannot confirm this worktree registration")
+		return "", nil, nil, errors.New("the Git cannot confirm this worktree registration")
 	}
 	info, err := root.Lstat(match)
 	if err != nil || !info.IsDir() {
-		return "", nil, nil, errors.New("The worktree registration changed. Review it again")
+		return "", nil, nil, errors.New("the worktree registration changed. Review it again")
 	}
 	if !missing {
 		working, err := os.OpenRoot(checkout)
@@ -348,7 +348,7 @@ func gitWorktreeMetadata(ctx context.Context, common, checkout string, missing b
 		ref, ok := strings.CutPrefix(strings.TrimRight(string(data), "\r\n"), "gitdir: ")
 		admin := filepath.FromSlash(ref)
 		if err != nil || !ok || !filepath.IsAbs(admin) || !gitSamePath(admin, filepath.Join(common, match)) {
-			return "", nil, nil, errors.New("The folder does not point back to this Git worktree registration")
+			return "", nil, nil, errors.New("the folder does not point back to this Git worktree registration")
 		}
 	}
 	head, err := readGitWorktreeMetadata(ctx, root, filepath.Join(match, "HEAD"))
@@ -389,7 +389,7 @@ func checkGitWorktreeClean(ctx context.Context, root, checkout, admin string) ([
 			return nil, err
 		}
 		if len(drivers) > 0 {
-			return nil, errors.New("This repository uses Git filters. Crude cannot verify a clean removal without running them")
+			return nil, errors.New("this repository uses Git filters. Crude cannot verify a clean removal without running them")
 		}
 	}
 	config := []string{"core.ignoreStat=false", "core.untrackedCache=false", "status.showUntrackedFiles=all"}
@@ -399,7 +399,7 @@ func checkGitWorktreeClean(ctx context.Context, root, checkout, admin string) ([
 	}
 	for entry := range strings.SplitSeq(string(tracked), "\x00") {
 		if entry != "" && !strings.HasPrefix(entry, "H ") {
-			return nil, errors.New("Git does not check all tracked files. Use a standard checkout before removing it")
+			return nil, errors.New("the Git does not check all tracked files. Use a standard checkout before removing it")
 		}
 	}
 	status, err := gitNative(ctx, checkout, nil, config, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
@@ -407,7 +407,7 @@ func checkGitWorktreeClean(ctx context.Context, root, checkout, admin string) ([
 		return nil, err
 	}
 	if len(status) != 0 {
-		return nil, errors.New("The worktree has changed, untracked, or ignored files. Keep those files before removing it")
+		return nil, errors.New("the worktree has changed, untracked, or ignored files. Keep those files before removing it")
 	}
 	return config, nil
 }
@@ -442,7 +442,7 @@ func (p gitWorktreePlan) apply(ctx context.Context, in GitWorktreeSelection) err
 			return nil
 		}
 	}
-	return errors.New("Could not confirm the worktree action. Check Worktrees before trying again")
+	return errors.New("could not confirm the worktree action. Check Worktrees before trying again")
 }
 
 func (p gitWorktreePlan) prune(checkout string) error {

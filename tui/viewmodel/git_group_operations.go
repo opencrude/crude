@@ -156,7 +156,7 @@ func loadGitGroupSnapshot(ctx context.Context, port shellport.GitRepositories, r
 	}
 	snapshot, err := service.Snapshot(ctx)
 	if err == nil && snapshot.RepositoryRoot != root {
-		err = errors.New("The repository moved. Open Git repositories and try again")
+		err = errors.New("the repository moved. Open Git repositories and try again")
 	}
 	return service, snapshot, err
 }
@@ -187,7 +187,7 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 		return
 	}
 	if pushReview && !gitGroupSameCheckout(row.snapshot, snapshot) {
-		row.err = errors.New("The current branch or commit changed. Start the push review again")
+		row.err = errors.New("the current branch or commit changed. Start the push review again")
 		return
 	}
 	row.snapshot = snapshot
@@ -200,7 +200,7 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 			}
 		}
 		if row.err == nil && target.kind == gitGroupCheckout && len(gitGroupLocalBranches(snapshot)) == 0 {
-			row.err = errors.New("Create a local branch before checking out branches")
+			row.err = errors.New("create a local branch before checking out branches")
 		}
 		return
 	}
@@ -211,12 +211,12 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 	}
 	if !pushReview {
 		if snapshot.Head == "" || !slices.Contains(gitGroupLocalBranches(snapshot), snapshot.Branch) {
-			row.err = errors.New("Check out a branch with commits before you push")
+			row.err = errors.New("check out a branch with commits before you push")
 			return
 		}
 		row.remotes, row.err = remotes.Remotes(ctx)
 		if row.err == nil && len(row.remotes) == 0 {
-			row.err = errors.New("Add a remote before pushing")
+			row.err = errors.New("add a remote before pushing")
 		}
 		return
 	}
@@ -228,7 +228,7 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 
 func gitGroupClean(snapshot workspace.GitSnapshot) error {
 	if snapshot.Operation != "" || len(snapshot.Changes) != 0 {
-		return errors.New("Finish Git operations. Then commit or stash changes")
+		return errors.New("finish Git operations. Then commit or stash changes")
 	}
 	return nil
 }
@@ -368,11 +368,11 @@ func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, 
 			}
 			m.openTextPrompt(ui.TextPromptGeneric, "Push "+row.label, "Destination branch on "+remote.Name, initial, func(value string) error {
 				if !m.gitGroupCurrent(target) {
-					return errors.New("The repository selection changed. Start the push review again")
+					return errors.New("the repository selection changed. Start the push review again")
 				}
 				branch := strings.TrimSpace(value)
 				if branch == "" {
-					return errors.New("Enter a destination branch")
+					return errors.New("enter a destination branch")
 				}
 				next := slices.Clone(rows)
 				next[index].remote, next[index].branch = remote.Name, branch
@@ -469,7 +469,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 		return nil
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 || m.GitDiscardPending != nil || m.gitMerge != nil || m.overlayHost.IsOpen(gitMessageEditorOverlay) {
-		m.reportGitRefError(errors.New("Finish the current Git action and try again"))
+		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return nil
 	}
 	if target.kind != gitGroupPush && m.EditorState != nil {
@@ -508,7 +508,7 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 		return nil, err
 	}
 	if !gitGroupSameCheckout(row.snapshot, snapshot) {
-		return nil, errors.New("The current branch or commit changed. Review repositories again")
+		return nil, errors.New("the current branch or commit changed. Review repositories again")
 	}
 	if target.kind == gitGroupPush {
 		return service, nil // PushReviewed revalidates the immutable destination and commit.
@@ -517,12 +517,12 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 		return nil, err
 	}
 	if target.kind == gitGroupCheckout && !slices.Contains(gitGroupLocalBranches(snapshot), row.branch) {
-		return nil, errors.New("The selected local branch no longer exists")
+		return nil, errors.New("the selected local branch no longer exists")
 	}
 	if target.kind == gitGroupUpdate {
 		remote, branch := gitGroupUpstream(snapshot)
 		if remote == "" || remote != row.remote || branch != row.branch {
-			return nil, errors.New("The upstream branch changed. Review repositories again")
+			return nil, errors.New("the upstream branch changed. Review repositories again")
 		}
 	}
 	return service, nil
@@ -571,11 +571,11 @@ func applyGitGroupRow(ctx context.Context, kind gitGroupKind, service shellport.
 	case gitGroupUpdate:
 		remotes, ok := service.(shellport.GitRemoteSelection)
 		if !ok {
-			return "Not run", errors.New("Fast-forward update is unavailable")
+			return "Not run", errors.New("fast-forward update is unavailable")
 		}
 		result, err := remotes.PullRemote(ctx, row.remote, row.branch, workspace.GitPullFastForward)
 		if err == nil && len(result.Conflicts) != 0 {
-			err = errors.New("Resolve Git conflicts before continuing")
+			err = errors.New("resolve Git conflicts before continuing")
 		}
 		return "Updated", err
 	case gitGroupPush:
@@ -585,14 +585,14 @@ func applyGitGroupRow(ctx context.Context, kind gitGroupKind, service shellport.
 		}
 		return "Pushed to " + row.preview.Remote + "/" + row.preview.Branch, remotes.PushReviewed(ctx, row.preview)
 	}
-	return "Not run", errors.New("This Git action is unavailable")
+	return "Not run", errors.New("this Git action is unavailable")
 }
 
 func settleGitGroupRow(state string, err error) (string, error) {
 	var uncertain *coreclient.UncertainError
 	if errors.As(err, &uncertain) {
 		if !uncertain.ResultKnown {
-			return "Outcome unknown", errors.New("Check the repository before you try again")
+			return "Outcome unknown", errors.New("check the repository before you try again")
 		}
 		switch fault := uncertain.ResultFault; {
 		case fault == nil:
@@ -618,7 +618,7 @@ func settleGitGroupRow(state string, err error) (string, error) {
 func gitGroupSummaryError(outcomes []gitGroupOutcome, stopped error) error {
 	for _, row := range outcomes {
 		if row.err != nil && !errors.Is(row.err, context.Canceled) {
-			return errors.New("See Git results for each repository")
+			return errors.New("see Git results for each repository")
 		}
 		if row.state == "Stopped" {
 			return context.Canceled

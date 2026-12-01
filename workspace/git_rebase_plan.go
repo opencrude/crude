@@ -51,7 +51,7 @@ type GitRebasePlan struct {
 }
 
 // ErrGitRebasePlanStale means the selected history or reviewed plan changed.
-var ErrGitRebasePlanStale = errors.New("The branch or rebase plan changed. Open History and review the plan again")
+var ErrGitRebasePlanStale = errors.New("the branch or rebase plan changed. Open History and review the plan again")
 
 const (
 	gitRebasePlanLimit  = 64
@@ -80,7 +80,7 @@ func (s *GitService) previewRebasePlan(ctx context.Context, selection GitRebaseS
 		return fail(errors.New("Select an earlier commit. The plan includes only the commits after it"))
 	}
 	if len(steps) > gitRebasePlanLimit {
-		return fail(errors.New("This plan has too many commits. Select a newer base commit"))
+		return fail(errors.New("this plan has too many commits. Select a newer base commit"))
 	}
 	repo, root, err := s.open()
 	if err != nil {
@@ -151,7 +151,7 @@ func checkGitRebaseConfig(ctx context.Context, root string) error {
 		return err
 	}
 	if len(out) != 0 {
-		return errors.New("This repository uses a Git filter or custom merge driver. Use Git in the terminal to rebase")
+		return errors.New("this repository uses a Git filter or custom merge driver. Use Git in the terminal to rebase")
 	}
 	out, err = gitRebaseNative(ctx, root, nil, "rev-parse", "--path-format=absolute", "--git-path", "info/grafts")
 	if err != nil {
@@ -161,7 +161,7 @@ func checkGitRebaseConfig(ctx context.Context, root string) error {
 		if err != nil {
 			return err
 		}
-		return errors.New("This repository changes commit parents with Git grafts. Use Git in the terminal to rebase")
+		return errors.New("this repository changes commit parents with Git grafts. Use Git in the terminal to rebase")
 	}
 	return nil
 }
@@ -172,7 +172,7 @@ func checkGitRebaseClean(ctx context.Context, root string) error {
 		return err
 	}
 	if len(out) != 0 {
-		return errors.New("Rebase needs clean working files, including untracked and ignored files. Move or save them first")
+		return errors.New("rebase needs clean working files, including untracked and ignored files. Move or save them first")
 	}
 	out, err = gitRebaseNative(ctx, root, nil, "ls-files", "-v", "-z")
 	if err != nil {
@@ -180,7 +180,7 @@ func checkGitRebaseClean(ctx context.Context, root string) error {
 	}
 	for entry := range strings.SplitSeq(string(out), "\x00") {
 		if len(entry) > 0 && (entry[0] == 'S' || entry[0] >= 'a' && entry[0] <= 'z') {
-			return errors.New("This repository has tracked files Git skips. Use Git in the terminal to rebase")
+			return errors.New("this repository has tracked files Git skips. Use Git in the terminal to rebase")
 		}
 	}
 	return nil
@@ -194,23 +194,23 @@ func gitRebaseRows(ctx context.Context, root string, selection GitRebaseSelectio
 	}
 	fields := strings.Split(string(out), "\x00")
 	if len(fields) < 4 || (len(fields)-1)%3 != 0 || fields[len(fields)-1] != "" {
-		return nil, errors.New("Could not read the commits after the selected base. Select a base on the current branch")
+		return nil, errors.New("could not read the commits after the selected base. Select a base on the current branch")
 	}
 	if len(fields) > 3*gitRebasePlanLimit+1 {
-		return nil, errors.New("This plan has more than 64 commits. Select a newer base commit")
+		return nil, errors.New("this plan has more than 64 commits. Select a newer base commit")
 	}
 	want := selection.Head
 	var rows []GitRebaseRow
 	for i := 0; i+2 < len(fields); i += 3 {
 		if fields[i] != want || !gitLogHash(fields[i+1]) {
-			return nil, errors.New("Rebase needs a straight line of commits with no merges. Select a newer base commit")
+			return nil, errors.New("rebase needs a straight line of commits with no merges. Select a newer base commit")
 		}
 		subject := []rune(fields[i+2])
 		rows = append(rows, GitRebaseRow{Step: GitRebaseStep{Commit: want}, Subject: string(subject[:min(len(subject), 240)])})
 		want = fields[i+1]
 	}
 	if want != selection.Base {
-		return nil, errors.New("The selected base is not on the current branch. Select a base on this branch")
+		return nil, errors.New("the selected base is not on the current branch. Select a base on this branch")
 	}
 	slices.Reverse(rows)
 	return rows, nil
@@ -310,7 +310,7 @@ func (s *GitService) ApplyRebasePlan(ctx context.Context, selection GitRebaseSel
 		return GitSyncResult{}, ErrGitRebasePlanStale
 	}
 	if !plan.Changed {
-		return GitSyncResult{}, errors.New("Move or drop a commit before starting the rebase")
+		return GitSyncResult{}, errors.New("move or drop a commit before starting the rebase")
 	}
 	return applyGitRebaseNative(ctx, plan, original)
 }
@@ -363,7 +363,7 @@ func readGitRebaseFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 64<<10 {
-		return nil, errors.New("Could not read the rebase plan. Use Abort or check Git in the terminal")
+		return nil, errors.New("could not read the rebase plan. Use Abort or check Git in the terminal")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -419,14 +419,14 @@ func (s *GitService) recoverRebasePlan(ctx context.Context, abort bool) (bool, e
 		return true, err
 	}
 	if !sameGitRebaseSteps(marker, done, todo) {
-		return true, errors.New("The rebase instructions changed. Abort the rebase or check it in the terminal")
+		return true, errors.New("the rebase instructions changed. Abort the rebase or check it in the terminal")
 	}
 	out, err := gitRebaseNative(ctx, root, nil, "diff", "--no-ext-diff", "--name-only", "--diff-filter=U", "-z", "--")
 	if err != nil {
 		return true, err
 	}
 	if len(out) > 0 {
-		return true, errors.New("Resolve and stage all conflicts before you continue the rebase")
+		return true, errors.New("resolve and stage all conflicts before you continue the rebase")
 	}
 	err = runGitRebase(ctx, root, nil, "rebase", "--continue")
 	return true, err
