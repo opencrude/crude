@@ -18,7 +18,7 @@ func gitLineHistoryServiceReply(request coreprotocol.Request, git *workspace.Git
 			return coreprotocol.GitLineHistoryResult{}, err
 		}
 		if owner == "" || in.RepositoryRoot != owner {
-			return coreprotocol.GitLineHistoryResult{}, errors.New("The file belongs to a different Git repository.")
+			return coreprotocol.GitLineHistoryResult{}, errors.New("The file belongs to a different Git repository")
 		}
 		service, err := resolveGitRepository(ctx, git, owner, canSelect)
 		if err != nil {

@@ -73,7 +73,7 @@ func resolveExplorerGit(ctx context.Context, repos shellport.GitFileRepository, 
 	}
 	scope, ok := gitPathScope(root, path)
 	if !ok {
-		return "", "", errors.New("No Git repository contains this path.")
+		return "", "", errors.New("No Git repository contains this path")
 	}
 	return root, scope, nil
 }
@@ -110,7 +110,7 @@ func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, ch
 		if err == nil && write == nil {
 			msg.service, msg.err = port.ResolveGitRepository(root)
 			if msg.err == nil && msg.service == nil {
-				msg.err = errors.New("Git repository is unavailable.")
+				msg.err = errors.New("Git repository is unavailable")
 			}
 		}
 		if err == nil && write != nil && root == expectedRoot {

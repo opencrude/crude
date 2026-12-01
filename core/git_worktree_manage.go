@@ -16,7 +16,7 @@ func gitWorktreeManageServiceReply(request coreprotocol.Request, ws *workspace.W
 	}
 	resolve := func(ctx context.Context, selected string) (*workspace.GitService, error) {
 		if selected == "" {
-			return nil, errors.New("Select a Git repository first.")
+			return nil, errors.New("Select a Git repository first")
 		}
 		return resolveGitRepository(ctx, git, selected, true)
 	}

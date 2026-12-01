@@ -32,7 +32,7 @@ type GitLineHistoryPage struct {
 
 // ErrGitLineHistoryChanged means the file cannot be mapped to the commit without
 // guessing whether a selected line was changed, added, or moved.
-var ErrGitLineHistoryChanged = errors.New("The file differs from the commit. Select lines in an unchanged file.")
+var ErrGitLineHistoryChanged = errors.New("The file differs from the commit. Select lines in an unchanged file")
 
 // GitLineHistoryDigest hashes canonical UTF-8 while ignoring CRLF versus LF.
 func GitLineHistoryDigest(text string) string {
@@ -46,7 +46,7 @@ func (s *GitService) LineHistory(ctx context.Context, query GitLineHistoryQuery)
 	if digest, err := hex.DecodeString(query.Digest); err != nil || len(digest) != sha256.Size ||
 		query.First < 1 || query.Last < query.First || query.Offset < 0 || !filepath.IsAbs(query.Path) ||
 		(query.Head == "" && query.Offset != 0) || (query.Head != "" && !gitLogHash(query.Head)) {
-		return GitLineHistoryPage{}, errors.New("Select a valid range of saved lines.")
+		return GitLineHistoryPage{}, errors.New("Select a valid range of saved lines")
 	}
 	if err := s.lock(ctx); err != nil {
 		return GitLineHistoryPage{}, err
@@ -62,7 +62,7 @@ func (s *GitService) LineHistory(ctx context.Context, query GitLineHistoryQuery)
 		return GitLineHistoryPage{}, err
 	}
 	if owner != root {
-		return GitLineHistoryPage{}, errors.New("The file belongs to a different Git repository.")
+		return GitLineHistoryPage{}, errors.New("The file belongs to a different Git repository")
 	}
 	rel, err := gitReviewPath(root, "", query.Path)
 	if err != nil {
@@ -72,7 +72,7 @@ func (s *GitService) LineHistory(ctx context.Context, query GitLineHistoryQuery)
 	if head == "" {
 		reference, err := repo.Head()
 		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			return GitLineHistoryPage{}, errors.New("Commit this file before you open line history.")
+			return GitLineHistoryPage{}, errors.New("Commit this file before you open line history")
 		}
 		if err != nil {
 			return GitLineHistoryPage{}, err
@@ -94,7 +94,7 @@ func (s *GitService) LineHistory(ctx context.Context, query GitLineHistoryQuery)
 	}
 	if !file.present || file.metadataOnly || (file.mode != filemode.Regular && file.mode != filemode.Executable && file.mode != filemode.Deprecated) ||
 		!utf8.ValidString(file.text) || strings.ContainsRune(file.text, '\x00') {
-		return GitLineHistoryPage{}, errors.New("Line history requires a committed text file.")
+		return GitLineHistoryPage{}, errors.New("Line history requires a committed text file")
 	}
 	// Git traces the LF line numbers of the original blob, not a smudged or
 	// text-converted view. Check the same full text and actual blob line count.

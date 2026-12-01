@@ -33,12 +33,12 @@ func (m *App) promptGitPushURL(owner uint64, root, remote string) {
 		}
 		value = strings.TrimSpace(value)
 		if value == "" {
-			return errors.New("Enter a push URL or path.")
+			return errors.New("Enter a push URL or path")
 		}
 		m.runDetachedAsyncCmd(m.readGitPushConfig(target, func(ctx context.Context, service shellport.GitService, msg *gitPushConfigMsg) error {
 			config, ok := service.(shellport.GitPushConfig)
 			if !ok {
-				return errors.New("Push URL editing is unavailable.")
+				return errors.New("Push URL editing is unavailable")
 			}
 			preview, err := config.PreviewPushURL(ctx, remote, value)
 			msg.url = &preview
@@ -69,7 +69,7 @@ func (m *App) readGitTagRemotes(target gitRefTarget, tag workspace.GitTag) tea.C
 	return m.readGitPushConfig(target, func(ctx context.Context, service shellport.GitService, msg *gitPushConfigMsg) error {
 		remotes, ok := service.(shellport.GitRemoteSelection)
 		if !ok {
-			return errors.New("Tag push is unavailable.")
+			return errors.New("Tag push is unavailable")
 		}
 		msg.tag = tag
 		var err error
@@ -103,7 +103,7 @@ func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
 					}
 					config, ok := service.(shellport.GitPushConfig)
 					if !ok {
-						return errors.New("Push URL editing is unavailable.")
+						return errors.New("Push URL editing is unavailable")
 					}
 					return config.SetPushURLReviewed(ctx, preview)
 				}))
@@ -127,7 +127,7 @@ func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
 					}
 					config, ok := service.(shellport.GitPushConfig)
 					if !ok {
-						return workspace.GitSyncResult{}, errors.New("Tag push is unavailable.")
+						return workspace.GitSyncResult{}, errors.New("Tag push is unavailable")
 					}
 					return workspace.GitSyncResult{}, config.PushTagReviewed(ctx, preview)
 				}))
@@ -141,7 +141,7 @@ func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
 			m.runDetachedAsyncCmd(m.readGitPushConfig(msg.target, func(ctx context.Context, service shellport.GitService, out *gitPushConfigMsg) error {
 				config, ok := service.(shellport.GitPushConfig)
 				if !ok {
-					return errors.New("Tag push is unavailable.")
+					return errors.New("Tag push is unavailable")
 				}
 				preview, err := config.PreviewTagPush(ctx, remote.Name, msg.tag.Name)
 				if err == nil && preview.Hash != msg.tag.Hash {

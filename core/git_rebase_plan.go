@@ -11,7 +11,7 @@ import (
 func gitRebasePlanServiceReply(request coreprotocol.Request, git *workspace.GitService, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
 	resolve := func(ctx context.Context, root string) (*workspace.GitService, error) {
 		if root == "" {
-			return nil, errors.New("Select a Git repository before starting an interactive rebase.")
+			return nil, errors.New("Select a Git repository before starting an interactive rebase")
 		}
 		return resolveGitRepository(ctx, git, root, canSelect)
 	}

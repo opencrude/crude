@@ -14,7 +14,7 @@ import (
 	"crude/workspace"
 )
 
-var errGitCheckoutAuthority = errors.New("Git commands for an agent use its assigned checkout")
+var errGitCheckoutAuthority = errors.New("agent Git commands for an agent use its assigned checkout")
 
 // serviceCall is a typed adapter, not a dynamic dispatcher. Preparation and decoding
 // happen on the actor; the captured operation alone runs on its joined worker.
