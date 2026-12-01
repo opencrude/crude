@@ -166,7 +166,7 @@ type App struct {
 	workspaceAttachCancel       context.CancelFunc
 	workspaceAttachPending      bool
 	workspaceSwitchIntent       *remoteWorkspaceSwitchIntent
-	workspaceOpenPrompt         *workspaceOpenPrompt
+	preferencePrompt            *preferencePrompt
 	workspaceSwitchPreparations map[*remoteWorkspacePreparation]struct{}
 	sessionLifecycleSequence    uint64
 	sessionLifecyclePending     bool
@@ -1341,20 +1341,20 @@ func (m *App) registerOverlayHandlers() {
 	oh.RegisterContentHandler(ui.OverlayDirtyClose, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		return m.clickDirtyPrompt(localX, localY)
 	})
-	oh.RegisterContentHandler(ui.OverlayWorkspaceSwitch, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
+	oh.RegisterContentHandler(ui.OverlayPreferenceConfirm, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		if choice := confirmFrameButtonAt(fw, localX, localY); choice >= 0 {
-			if choice == workspaceSwitchOption {
-				m.toggleWorkspaceSwitchOption()
+			if choice == preferenceOption {
+				m.togglePreferenceOption()
 				if cw, ok := fw.Content.(*ui.ComponentWidget); ok {
-					ui.SetConfirmFocus(cw, workspaceSwitchOption)
+					ui.SetConfirmFocus(cw, preferenceOption)
 				}
 				return nil
 			}
-			return m.resolveWorkspaceOpenPrompt(choice == 0)
+			return m.resolvePreferencePrompt(choice == 0)
 		}
 		return nil
 	})
-	oh.RegisterHoverHandler(ui.OverlayWorkspaceSwitch, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, button tea.MouseButton) {
+	oh.RegisterHoverHandler(ui.OverlayPreferenceConfirm, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, button tea.MouseButton) {
 		if cw, ok := fw.Content.(*ui.ComponentWidget); ok {
 			ui.SetConfirmHover(cw, confirmFrameButtonAt(fw, localX, localY))
 		}

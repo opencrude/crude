@@ -4150,9 +4150,10 @@ func (z *Theme) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 15
-	o = append(o, 0x9f)
+	// array header, size 16
+	o = append(o, 0xdc, 0x0, 0x10)
 	o = msgp.AppendBool(o, z.SkipWorkspaceSwitchConfirmation)
+	o = msgp.AppendBool(o, z.SkipLFSTrackConfirmation)
 	o = msgp.AppendInt(o, z.SidebarWidth)
 	if z.ShowHiddenFiles == nil {
 		o = msgp.AppendNil(o)
@@ -4190,13 +4191,18 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 15 {
-		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
+	if zb0001 != 16 {
+		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
 		return
 	}
 	z.SkipWorkspaceSwitchConfirmation, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "SkipWorkspaceSwitchConfirmation")
+		return
+	}
+	z.SkipLFSTrackConfirmation, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SkipLFSTrackConfirmation")
 		return
 	}
 	z.SidebarWidth, bts, err = msgp.ReadIntBytes(bts)
@@ -4286,7 +4292,7 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *UI) Msgsize() (s int) {
-	s = 1 + msgp.BoolSize + msgp.IntSize
+	s = 3 + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
 	if z.ShowHiddenFiles == nil {
 		s += msgp.NilSize
 	} else {

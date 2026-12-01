@@ -139,10 +139,8 @@ func runForeground(program string, args, env []string) (int, error) {
 // reopenUpdated opens the installed program after this window closed for an
 // update restart.
 func reopenUpdated(program, session string, destination CLIFlags) error {
-	if isFallbackShell() {
-		// The newer program that opened this shell opens the window again.
-		return &relaunchExit{code: fallbackRelaunchExit}
-	}
+	// Even a fallback shell must pass its current workspace and session. Its
+	// parent only knows the original launch arguments, not later navigation.
 	fmt.Fprintln(os.Stderr, "Crude is restarting to update…")
 	code, err := runForeground(program, relaunchArgs(os.Args[1:], session, destination), shellEnv(updateRestartEnv+"=1"))
 	if err != nil {

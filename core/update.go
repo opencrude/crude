@@ -46,6 +46,12 @@ type updateRuntime struct {
 	wg     sync.WaitGroup
 }
 
+func (u *updateRuntime) relaunching() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.phase == coreprotocol.UpdateRestartNow
+}
+
 // SetUpdateService installs the updater of this core.
 func (r *Runtime) SetUpdateService(service UpdateService) {
 	r.update.mu.Lock()

@@ -18,6 +18,8 @@ import (
 	"crude/workspace/localhistory"
 )
 
+var errSessionDatabaseMissing = errors.New("session database unavailable")
+
 // SessionLifecycleOperation captures resources on the serialized workspace owner.
 // Run only touches the captured backend/services, never workspace collections.
 // Apply installs the completed backend and its cold transcript on that owner.
@@ -248,6 +250,8 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 				}
 			} else if op.createIfMissing && errors.Is(statErr, os.ErrNotExist) {
 				create = true
+			} else if errors.Is(statErr, os.ErrNotExist) {
+				err = fmt.Errorf("%w: %w", errSessionDatabaseMissing, statErr)
 			} else {
 				err = fmt.Errorf("session database unavailable: %w", statErr)
 			}
@@ -402,7 +406,7 @@ func (w *Workspace) installSessionLifecycle(result SessionLifecycleResult) {
 
 func (w *Workspace) ApplyAgentSession(result SessionLifecycleResult) *NewSessionResult {
 	if result.Err != nil {
-		return &NewSessionResult{Error: result.Err.Error(), NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired)}
+		return &NewSessionResult{Error: result.Err.Error(), Missing: errors.Is(result.Err, errSessionDatabaseMissing), NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired)}
 	}
 	if result.owner == nil || result.cold && w.SessionsByID[result.owner.SessionID] != nil && w.SessionsByID[result.owner.SessionID] != result.owner {
 		return &NewSessionResult{Error: "Session owner changed"}

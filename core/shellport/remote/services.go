@@ -104,6 +104,13 @@ func (w *Workspace) Repositories(ctx context.Context) ([]string, error) {
 	return out.Roots, err
 }
 
+// FileLFS reads the effective filter and exact worktree on the connected host.
+func (w *Workspace) FileLFS(ctx context.Context, path string) (string, bool, error) {
+	var out coreprotocol.GitRepositoryForPathResult
+	err := w.callCancellable(ctx, coreprotocol.GitRepositoryForPath, &coreprotocol.GitRepositoryForPathRequest{Path: path, CheckLFS: true}, &out)
+	return out.Root, out.Tracked, err
+}
+
 // GitRepositoryForPath reads exact path ownership on the core host.
 func (w *Workspace) GitRepositoryForPath(ctx context.Context, path string) (string, error) {
 	var out coreprotocol.GitRepositoryForPathResult

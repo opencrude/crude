@@ -136,3 +136,32 @@ func TestGitOutputBoundCannotBeBypassedByIOCopy(t *testing.T) {
 		t.Fatalf("unbounded or undrained Git output: bytes=%d stored=%d overflow=%v err=%v", n, out.Len(), out.overflow, err)
 	}
 }
+
+func TestGitLFSPartialSelectionKeepsExistingRules(t *testing.T) {
+	root, git := lineEndingRepository(t, "false", "")
+	service := NewGitService(root)
+	rule := "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+	attributes := filepath.Join(root, ".gitattributes")
+	if err := os.WriteFile(attributes, []byte(rule), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"covered.bin", "uncovered.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.LFS(t.Context(), "track", "covered.bin"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(attributes)
+	if err != nil || string(original) != rule {
+		t.Fatalf("already tracked path changed the rule: %q, %v", original, err)
+	}
+	if err := service.LFS(t.Context(), "track", "covered.bin", "uncovered.txt"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(attributes)
+	if err != nil || strings.Contains(string(after), "covered.bin") || !strings.Contains(git("check-attr", "filter", "--", "uncovered.txt"), "filter: lfs") {
+		t.Fatalf("mixed selection: %q, %v", after, err)
+	}
+}

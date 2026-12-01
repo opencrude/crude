@@ -9,6 +9,7 @@ import (
 
 const (
 	fieldUpdatesMode            = "updates-mode"
+	fieldLFSConfirm             = "lfs-track-confirm"
 	fieldWorkspaceSwitchConfirm = "workspace-switch-confirm"
 )
 
@@ -23,6 +24,7 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
 		ui.SeparatorFieldState("workspace-navigation", "Workspace"),
 		m.workspaceSwitchField(uiSettings),
+		m.lfsConfirmField(uiSettings),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
@@ -47,6 +49,14 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatus, "Mark changed files in the tree."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnostics, "Mark files that have language diagnostics."),
 	)
+}
+
+func (m *Model) lfsConfirmField(current setting.UI) *ui.FieldState {
+	const label = "Confirm Git LFS tracking"
+	if m.Scope() != setting.ScopeApplication {
+		return &ui.FieldState{ID: fieldLFSConfirm, Label: label, Type: ui.FieldText, ReadOnly: true, Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+	}
+	return ui.BoolFieldState(fieldLFSConfirm, label, !current.SkipLFSTrackConfirmation, "Ask before adding a file to Git LFS.")
 }
 
 func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
@@ -95,12 +105,16 @@ func (m *Model) syncUpdatesScope() {
 	if confirm := m.fieldAt(catUI, fieldWorkspaceSwitchConfirm); confirm != nil {
 		*confirm = *m.workspaceSwitchField(m.layerBase.UI)
 	}
+	if lf := m.fieldAt(catUI, fieldLFSConfirm); lf != nil {
+		*lf = *m.lfsConfirmField(m.layerBase.UI)
+	}
 	var updates setting.Updates
 	m.collectUpdates(&updates)
 	m.collectedBase.Updates = updates
 	var baseline setting.App
 	if json.Unmarshal(m.preferencesBase, &baseline) == nil {
 		baseline.Updates = updates
+		baseline.UI.SkipLFSTrackConfirmation = m.layerBase.UI.SkipLFSTrackConfirmation
 		baseline.UI.SkipWorkspaceSwitchConfirmation = m.layerBase.UI.SkipWorkspaceSwitchConfirmation
 		m.preferencesBase, _ = json.Marshal(baseline)
 	}

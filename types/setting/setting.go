@@ -858,6 +858,7 @@ func (s DesktopNotifications) Active() bool {
 type UI struct {
 	// SkipWorkspaceSwitchConfirmation skips navigation consent only.
 	SkipWorkspaceSwitchConfirmation bool  `json:"skip_workspace_switch_confirmation,omitempty"`
+	SkipLFSTrackConfirmation        bool  `json:"skip_lfs_track_confirmation,omitempty"`
 	SidebarWidth                    int   `json:"sidebar_width,omitempty"`
 	ShowHiddenFiles                 *bool `json:"show_hidden_files,omitempty"`
 	ShowIcons                       bool  `json:"show_icons,omitempty"`

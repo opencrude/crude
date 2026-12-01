@@ -20,6 +20,8 @@ const (
 	sectionConflicts section = iota
 	sectionStaged
 	sectionChanges
+	sectionUntracked
+	sectionCount
 )
 
 type entry struct {
@@ -41,6 +43,8 @@ type changeList struct {
 	ui.Base
 	owner    *Panel
 	entries  []entry
+	groups   [sectionCount][]workspace.GitChange
+	folded   [sectionCount]bool
 	selected int
 	scroll   *ui.ScrollModel
 	bar      *ui.ScrollbarControl
@@ -63,30 +67,44 @@ func (list *changeList) setTokens(tokens *ui.TokenSet) { list.bar.SetTokens(toke
 // setChanges rebuilds the rows, keeping the selected change by identity.
 func (list *changeList) setChanges(changes []workspace.GitChange) {
 	selectedKey, previous := list.selectedKey(), list.selected
-	groups := [3][]workspace.GitChange{}
+	selectedHeader := sectionCount
+	if previous >= 0 && previous < len(list.entries) && list.entries[previous].header {
+		selectedHeader = list.entries[previous].section
+	}
+	var groups [sectionCount][]workspace.GitChange
 	for _, change := range changes {
 		switch change.Area {
 		case workspace.GitAreaConflict:
 			groups[sectionConflicts] = append(groups[sectionConflicts], change)
+		case workspace.GitAreaUntracked:
+			groups[sectionUntracked] = append(groups[sectionUntracked], change)
 		case workspace.GitAreaStaged:
 			groups[sectionStaged] = append(groups[sectionStaged], change)
 		default:
 			groups[sectionChanges] = append(groups[sectionChanges], change)
 		}
 	}
+	list.groups = groups
+	list.rebuild(selectedKey, selectedHeader, previous)
+}
+
+func (list *changeList) rebuild(selectedKey string, selectedHeader section, previous int) {
 	list.entries = list.entries[:0]
-	for index, group := range groups {
+	for index, group := range list.groups {
 		if len(group) == 0 {
 			continue
 		}
 		list.entries = append(list.entries, entry{header: true, section: section(index), count: len(group)})
+		if list.folded[index] {
+			continue
+		}
 		for _, change := range group {
 			list.entries = append(list.entries, entry{section: section(index), change: change})
 		}
 	}
 	list.selected = -1
 	for index, item := range list.entries {
-		if !item.header && gitdiff.ChangeKey(item.change) == selectedKey {
+		if (item.header && item.section == selectedHeader) || (!item.header && gitdiff.ChangeKey(item.change) == selectedKey) {
 			list.selected = index
 			break
 		}
@@ -101,6 +119,9 @@ func (list *changeList) setChanges(changes []workspace.GitChange) {
 	}
 	if list.selected < 0 {
 		list.selected = list.next(-1, 1)
+	}
+	if list.selected < 0 && len(list.entries) > 0 {
+		list.selected = 0
 	}
 	list.scroll.SetContent(len(list.entries))
 	list.scroll.Clamp()
@@ -121,6 +142,18 @@ func (list *changeList) selectedChange() (workspace.GitChange, bool) {
 }
 
 func (list *changeList) selectKey(key string) bool {
+	for i, folded := range list.folded {
+		if folded {
+			for _, change := range list.groups[i] {
+				if gitdiff.ChangeKey(change) == key {
+					list.folded[i] = false
+					list.rebuild(key, sectionCount, -1)
+					list.scroll.EnsureVisible(list.selected)
+					return true
+				}
+			}
+		}
+	}
 	for index, item := range list.entries {
 		if !item.header && gitdiff.ChangeKey(item.change) == key {
 			list.selected = index
@@ -141,13 +174,7 @@ func (list *changeList) next(from, direction int) int {
 }
 
 func (list *changeList) sectionChanges(target section) []workspace.GitChange {
-	var out []workspace.GitChange
-	for _, item := range list.entries {
-		if !item.header && item.section == target {
-			out = append(out, item.change)
-		}
-	}
-	return out
+	return append([]workspace.GitChange(nil), list.groups[target]...)
 }
 
 func (list *changeList) Children() []ui.Component {
@@ -177,7 +204,7 @@ func (list *changeList) actionsFor(index int) []rowAction {
 		switch item.section {
 		case sectionStaged:
 			actions = append(actions, rowAction{id: ActionUnstage, glyph: "Unstage all"})
-		case sectionChanges:
+		case sectionChanges, sectionUntracked:
 			actions = append(actions, rowAction{id: ActionStage, glyph: "Stage all"})
 		}
 	} else {
@@ -192,10 +219,16 @@ func (list *changeList) actionsFor(index int) []rowAction {
 			actions = append(actions, rowAction{id: ActionStage, glyph: "✓"})
 		}
 	}
-	x := list.rowWidth()
+	x := list.rowWidth() - 1 // Leave a gap even when the list has no scrollbar.
+	if !list.bar.Bounds().Empty() {
+		x = list.bar.PointerHitBounds(list.bar.Bounds()).X - 1
+	}
 	for position := len(actions) - 1; position >= 0; position-- {
 		w := rendering.VisibleWidth(buttonText(actions[position].glyph))
 		x -= w
+		if x < 3 {
+			return actions[position+1:]
+		}
 		actions[position].x, actions[position].w = x, w
 		x-- // one column between buttons
 	}
@@ -271,8 +304,12 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		limit = actions[0].x - 1
 	}
 	if item.header {
-		label := [...]string{"Merge Conflicts", "Staged", "Changes"}[item.section]
-		text := fmt.Sprintf("%s  %d", label, item.count)
+		label := [...]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}[item.section]
+		chevron := tokens.Glyphs().TreeExpanded
+		if list.folded[item.section] {
+			chevron = tokens.Glyphs().TreeCollapsed
+		}
+		text := fmt.Sprintf("%s %s  %d", chevron, label, item.count)
 		buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, limit-1), "…"), muted, fill, cell.AttrBold)
 	} else {
 		code := item.change.Code
@@ -302,13 +339,13 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 			actionInk = muted
 		}
 		if hovered && list.hoverX >= action.x && list.hoverX < action.x+action.w {
-			actionFill = tokens.Color(ui.ColorAccent)
-			if action.id == ActionDiscard {
-				actionFill = tokens.Color(ui.ColorError)
-			}
-			actionInk = cell.ContrastColor(actionFill)
+			actionInk, actionFill = tokens.ButtonColors(ui.StateHovered)
 		} else if index == list.selected && focused {
-			actionInk = ink
+			if !item.header && action.id != ActionDiscard {
+				actionInk, actionFill = tokens.ButtonColors(ui.StateFocused)
+			} else {
+				actionInk = ink
+			}
 		}
 		buf.WriteString(x+action.x, y, buttonText(action.glyph), actionInk, actionFill, cell.AttrBold)
 	}
@@ -352,7 +389,7 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 			return paint
 		}
 		if list.entries[index].header {
-			return paint
+			return list.toggleSection(index)
 		}
 		now := time.Now()
 		double := index == list.lastRow && now.Sub(list.lastAt) <= 400*time.Millisecond
@@ -384,8 +421,8 @@ func (list *changeList) intent(id string, index int) *ui.Action {
 }
 
 func (list *changeList) move(direction int) bool {
-	next := list.next(list.selected, direction)
-	if next < 0 {
+	next := list.selected + direction
+	if next < 0 || next >= len(list.entries) {
 		return false
 	}
 	list.selected = next
@@ -396,9 +433,36 @@ func (list *changeList) move(direction int) bool {
 	return true
 }
 
+func (list *changeList) toggleSection(index int) ui.EventResult {
+	target := list.entries[index].section
+	list.folded[target] = !list.folded[target]
+	list.rebuild("", target, index)
+	list.scroll.EnsureVisible(list.selected)
+	list.lastRow = -1
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: actionSelect}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+}
+
 func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	selectAction := &ui.Action{ID: actionSelect}
+	if list.selected >= 0 && list.selected < len(list.entries) {
+		item := list.entries[list.selected]
+		switch key.String() {
+		case "left":
+			if !item.header || !list.folded[item.section] {
+				return list.toggleSection(list.selected)
+			}
+			return paint
+		case "right":
+			if item.header && list.folded[item.section] {
+				return list.toggleSection(list.selected)
+			}
+		case "enter", "space":
+			if item.header {
+				return list.toggleSection(list.selected)
+			}
+		}
+	}
 	switch key.String() {
 	case "up", "k":
 		if list.move(-1) {
@@ -448,7 +512,7 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 			paint.Action = list.intent(ActionDiscard, list.selected)
 		}
 	case "a", "+":
-		if changes := list.sectionChanges(sectionChanges); len(changes) > 0 {
+		if changes := append(list.sectionChanges(sectionChanges), list.groups[sectionUntracked]...); len(changes) > 0 {
 			paint.Action = &ui.Action{ID: ActionStage, Payload: changes}
 		}
 	case "-":
@@ -469,11 +533,5 @@ func (list *changeList) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space stages or unstages, Enter opens the review, O opens the file, D discards"}
 }
 
-// buttonText brackets an inline action so it reads as a button: glyph
-// actions stay compact ("[+]"), worded actions use the full "[ Label ]".
-func buttonText(label string) string {
-	if rendering.VisibleWidth(label) == 1 {
-		return "[" + label + "]"
-	}
-	return "[ " + label + " ]"
-}
+// buttonText gives the label and its padding one painted and clickable target.
+func buttonText(label string) string { return "[ " + label + " ]" }

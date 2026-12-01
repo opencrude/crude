@@ -340,6 +340,8 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Shelves and changelists | **Repositories** menu | Shelve selected tracked modifications with Local History. Restore only over the original base; restore keeps the shelf. Changelists are private to the current shell session and never change the index. |
 | Worktrees and patches | **Repositories** menu | List, create, move, lock or unlock linked worktrees; remove clean checkouts and prune individual missing registrations. Applying a patch to existing files requires Local History. |
 | Move / preview | Up/Down, PgUp/PgDn, Home/End, click | Selection drives the live hunk preview; double-click or Enter opens the full review at that file |
+| Fold changes | Click a section header, or focus it and press Enter or Space. Left folds; Right expands. | Conflicts, staged changes, working changes and untracked files have separate sections. Folding hides rows without changing the index or the scope of Stage all. |
+| Track a file with Git LFS | Explorer → **Track file with Git LFS** | Offered for a file in the selected repository only if Git attributes do not already track it. Confirm before changing `.gitattributes`. Cancel keeps both the file and the preference unchanged. |
 | Stage / unstage | Space, row `+` / `−`, section **Stage all** / **Unstage all**, `a` / `-` | Unsaved editor bytes are refused; after staging the cursor stays in place |
 | Stage selected diff lines | Select lines in one unified hunk, then press `+` | Only the selected lines change in the index. Commit records them without saving the other edits. |
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |

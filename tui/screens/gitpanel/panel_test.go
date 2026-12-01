@@ -2,6 +2,7 @@ package gitpanel
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -302,5 +303,83 @@ func TestNonRepositoryPreviewDoesNotClaimCleanOrPending(t *testing.T) {
 	_, text := mount(t, panel, 140, 20)
 	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "Working tree clean") || !strings.Contains(text, "not a Git repository") {
 		t.Fatalf("non-repository state:\n%s", text)
+	}
+}
+
+func TestUntrackedSectionFoldsWithoutChangingStageScope(t *testing.T) {
+	p := New(theme.DefaultDark())
+	fresh := working("new.txt")
+	fresh.Area, fresh.Code = workspace.GitAreaUntracked, "U"
+	p.SetSnapshot(snapshot(working("existing.txt"), fresh))
+	host, text := mount(t, p, 70, 22)
+	rows := strings.Split(text, "\n")
+	row, col := -1, -1
+	for y, line := range rows {
+		if x := strings.Index(line, "Untracked"); x >= 0 {
+			row = y
+			col = len([]rune(line[:x]))
+			break
+		}
+	}
+	if row < 0 {
+		t.Fatalf("missing Untracked group:\n%s", text)
+	}
+	host.Handle(tea.MouseClickMsg{X: col, Y: row, Button: tea.MouseLeft})
+	text = repaint(host, 70, 22)
+	if strings.Contains(text, "new.txt") || !strings.Contains(text, "existing.txt") {
+		t.Fatal(text)
+	}
+	p.SetSnapshot(snapshot(working("existing.txt"), working("also.txt"), fresh))
+	if strings.Contains(repaint(host, 70, 22), "new.txt") {
+		t.Fatal("refresh unfolded group")
+	}
+	host.Focus(ListID)
+	stage := host.Handle(key('a', "a"))
+	if stage.Action == nil || len(stage.Action.Payload.([]workspace.GitChange)) != 3 {
+		t.Fatal("folding changed Stage all")
+	}
+	host.Handle(key(tea.KeyEnter, ""))
+	if !strings.Contains(repaint(host, 70, 22), "new.txt") {
+		t.Fatal("keyboard did not reopen section")
+	}
+}
+
+func TestStageButtonOwnsWholePaintedTargetBesideScrollbar(t *testing.T) {
+	p := New(theme.DefaultDark())
+	files := make([]workspace.GitChange, 40)
+	for i := range files {
+		files[i] = working(fmt.Sprintf("file-%02d", i))
+	}
+	p.SetSnapshot(snapshot(files...))
+	h, _ := mount(t, p, 70, 20)
+	h.Focus(ListID)
+	text := repaint(h, 70, 20)
+	rect, _ := h.ScreenRect(ListID)
+	row := rect.Y + 1
+	line := strings.Split(text, "\n")[row]
+	prefix, _, ok := strings.Cut(line, "+")
+	if !ok {
+		t.Fatal(line)
+	}
+	plus := len([]rune(prefix))
+	bar, _ := h.ScreenRect(p.list.bar.ID())
+	if bar.X-plus < 4 {
+		t.Fatalf("+ at %d, scrollbar at %d", plus, bar.X)
+	}
+	h.Handle(tea.MouseMotionMsg{X: plus, Y: row})
+	buf := surface.NewCellBuffer(70, 20)
+	h.Paint(buf)
+	if buf.Get(plus, row).BG == buf.Get(rect.X+2, row).BG {
+		t.Fatal("stage button blends into the selected row")
+	}
+	for x := plus - 2; x <= plus+2; x++ {
+		r := h.Handle(tea.MouseClickMsg{X: x, Y: row, Button: tea.MouseLeft})
+		h.Handle(tea.MouseReleaseMsg{X: x, Y: row, Button: tea.MouseLeft})
+		if r.Action == nil || r.Action.ID != ActionStage || r.Action.Payload.([]workspace.GitChange)[0].Path != "file-00" {
+			t.Fatalf("stage cell %d: %+v", x, r.Action)
+		}
+	}
+	if h.HitTest(bar.X, row) != p.list.bar.ID() {
+		t.Fatal("stage stole the scrollbar")
 	}
 }

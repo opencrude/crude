@@ -41,18 +41,18 @@ func TestConnectedWorkspacePickerCreatesFolderOutsideCurrentProject(t *testing.T
 	if info, err := os.Stat(want); err != nil || !info.IsDir() {
 		t.Fatalf("core did not create the external folder: %v %v", info, err)
 	}
-	if app.ws != old || app.workspaceOpenPrompt != nil || app.FilePicker.Current() != want {
+	if app.ws != old || app.preferencePrompt != nil || app.FilePicker.Current() != want {
 		t.Fatalf("creation switched workspace or missed new folder: current=%q", app.FilePicker.Current())
 	}
 	if paint := app.View().RenderContent(); !strings.Contains(paint, "Open Workspace") {
 		t.Fatal("created folder is not presented for opening")
 	}
 	run(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
-	if app.ws != old || app.workspaceOpenPrompt == nil || app.workspaceOpenPrompt.root != want {
+	if app.ws != old || app.preferencePrompt == nil || app.preferencePrompt.root != want {
 		t.Fatal("opening created folder bypassed the exact-destination consent")
 	}
 	run(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.ws != old || app.workspaceOpenPrompt != nil {
+	if app.ws != old || app.preferencePrompt != nil {
 		t.Fatal("cancelling consent changed workspace")
 	}
 }
