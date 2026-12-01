@@ -103,6 +103,7 @@ func (m *App) applyGitRepositories(msg gitRepositoriesMsg) {
 	items = append(items, m.gitWorktreeMenuItems()...)
 	if len(msg.roots) > 1 {
 		items = append(items, ui.ContextMenuItem{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }})
+		items = append(items, ui.ContextMenuItem{Label: "Update all repositories…", Action: func() { m.confirmGitBatch(msg, true) }})
 	}
 	if m.gitPanel.Snapshot().RepositoryRoot != "" {
 		items = append(items, ui.ContextMenuItem{Label: "Browse pull and merge requests…", Action: func() {
