@@ -696,7 +696,14 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		}
 		st.Sections = append(st.Sections, m.textClipboardMenuSection(hit))
 	}
-	return m, m.openContextMenuState(mouse, st)
+	open := m.openContextMenuState(mouse, st)
+	if region == regionSidebar && m.activityView == activityFiles && st != nil && st == m.LastContextMenu {
+		path := m.pathUnderMouse(mouse)
+		if path != "" && !m.Tree.Model.IsDir(path) {
+			return m, tea.Batch(open, m.readLFSMenu(st, path))
+		}
+	}
+	return m, open
 }
 
 // textClipboardMenu builds the popup for a text control that has no

@@ -40,6 +40,10 @@ on by default. Check **Do not ask again** in the switch dialog, then select
 **Open workspace** to turn it off. Cancel does not change it. Unsaved-work,
 draft and trust checks still apply.
 
+**General → Workspace → Confirm Git LFS tracking** works independently. It is on
+by default. **Do not ask again** takes effect only after **Track file**. Turn the
+confirmation back on here at any time.
+
 On a project switch, the target workspace database is opened before the old
 shell attachment is detached; peer work in that project is retained. Its effective theme is then applied before target-owned
 editors, tree, and session projections are constructed, so no frame is built

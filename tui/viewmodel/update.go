@@ -258,7 +258,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if projectToolsHandled {
 		return m, projectToolsCmd
 	}
-	if handled, cmd := m.handleWorkspaceOpenPromptInput(msg); handled {
+	if handled, cmd := m.handlePreferencePromptInput(msg); handled {
 		return m, cmd
 	}
 	if handled, cmd := m.handleEditorRecoveryBrowserMessage(msg); handled {
@@ -1035,6 +1035,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.applySourceControlResult(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case gitLFSMenuMsg:
+		m.applyLFSMenu(msg)
 	case gitRepositoriesMsg:
 		m.applyGitRepositories(msg)
 	case gitRepositoryRefreshMsg:
@@ -1456,8 +1458,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyPreferencesSaved(msg)
 	case shellport.PreferencesSaveProgressMsg:
 		m.applyPreferencesSaveProgress(msg)
-	case workspaceSwitchPreferenceMsg:
-		cmds = append(cmds, m.applyWorkspaceSwitchPreference(msg))
+	case confirmationPreferenceMsg:
+		cmds = append(cmds, m.applyConfirmationPreference(msg))
 	case settingsShortcutResultMsg:
 		m.applySettingsShortcut(msg)
 	case recoveryRetryResultMsg:

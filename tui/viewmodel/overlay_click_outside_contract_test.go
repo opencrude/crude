@@ -55,7 +55,7 @@ var overlayOutsideContractMatrix = []overlayOutsideFixture{
 	{id: ui.OverlayDiagHover, policy: ui.PopoverPolicy(true), wantClose: true},
 
 	{id: ui.OverlayDirtyClose, policy: ui.ModalDialogPolicy(), wantSuppress: true},
-	{id: ui.OverlayWorkspaceSwitch, policy: ui.ModalDialogPolicy(), wantSuppress: true},
+	{id: ui.OverlayPreferenceConfirm, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: projectReplaceOverlay, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayOperationIssue, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayAISetup, policy: ui.ModalDialogPolicy(), wantSuppress: true},
@@ -246,7 +246,7 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlayReplaceInFiles:    ui.OutsideKeepAndRoute,
 		ui.OverlayDiagHover:         ui.OutsideCloseAndRoute,
 		ui.OverlayDirtyClose:        ui.OutsideIgnoreAndConsume,
-		ui.OverlayWorkspaceSwitch:   ui.OutsideIgnoreAndConsume,
+		ui.OverlayPreferenceConfirm: ui.OutsideIgnoreAndConsume,
 		projectReplaceOverlay:       ui.OutsideIgnoreAndConsume,
 		ui.OverlayOperationIssue:    ui.OutsideIgnoreAndConsume,
 		ui.OverlayAISetup:           ui.OutsideIgnoreAndConsume,

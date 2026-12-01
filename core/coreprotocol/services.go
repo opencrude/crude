@@ -78,12 +78,14 @@ const GitRepositoryForPath = "git.repository_for_path"
 
 // GitRepositoryForPathRequest identifies the path on the core host.
 type GitRepositoryForPathRequest struct {
-	Path string `json:"path"`
+	CheckLFS bool   `json:"check_lfs,omitempty"`
+	Path     string `json:"path"`
 }
 
 // GitRepositoryForPathResult holds the exact owning worktree root.
 type GitRepositoryForPathResult struct {
-	Root string `json:"root"`
+	Tracked bool   `json:"tracked,omitempty"`
+	Root    string `json:"root"`
 }
 
 type GitSnapshotRequest struct {

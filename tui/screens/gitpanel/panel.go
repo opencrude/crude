@@ -364,6 +364,9 @@ func (panel *Panel) SetStatusStale(stale bool) {
 }
 
 func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
+	if panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot {
+		panel.list.folded = [sectionCount]bool{}
+	}
 	changed := !panel.haveSnapshot || !workspace.SameGitSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
 	panel.loading = false

@@ -13,6 +13,20 @@ import (
 	"crude/workspace/fileio"
 )
 
+// FileLFS resolves the owning worktree and the effective filter for an Explorer file.
+func (s *GitService) FileLFS(ctx context.Context, path string) (string, bool, error) {
+	root, err := s.RepositoryForPath(ctx, path)
+	if err != nil {
+		return "", false, err
+	}
+	rel, err := gitReviewPath(root, "", path)
+	if err != nil {
+		return "", false, err
+	}
+	attrs, err := gitLFSPaths(ctx, root, []string{rel})
+	return root, attrs[rel], err
+}
+
 // LFS delegates storage, filters, hooks and transfers to installed Git LFS.
 // It never migrates existing history or installs application-wide Git settings.
 func (s *GitService) LFS(ctx context.Context, operation string, paths ...string) error {
@@ -69,12 +83,26 @@ func (s *GitService) LFS(ctx context.Context, operation string, paths ...string)
 		} else if err == nil && !info.Mode().IsRegular() {
 			return errors.New(".gitattributes is not a regular file; Git LFS tracking was not changed")
 		}
+		var literal []string
 		for _, path := range paths {
 			rel, err := gitReviewPath(root, path, "")
 			if err != nil {
 				return err
 			}
-			args = append(args, rel)
+			literal = append(literal, rel)
+		}
+		attrs, err := gitLFSPaths(ctx, root, literal)
+		if err != nil {
+			return err
+		}
+		initial := len(args)
+		for _, rel := range literal {
+			if !attrs[rel] {
+				args = append(args, rel)
+			}
+		}
+		if len(args) == initial {
+			return nil
 		}
 	}
 	return s.run(ctx, args...)
@@ -117,7 +145,13 @@ func gitLFSPaths(ctx context.Context, root string, paths []string) (map[string]b
 		return nil, err
 	}
 	fields := strings.Split(string(out), "\x00")
+	if len(fields) != len(paths)*3+1 || fields[len(fields)-1] != "" {
+		return nil, errors.New("could not read Git file attributes")
+	}
 	for i := 0; i+2 < len(fields); i += 3 {
+		if fields[i] != paths[i/3] || fields[i+1] != "filter" {
+			return nil, errors.New("Git returned attributes for another path")
+		}
 		result[fields[i]] = fields[i+2] == "lfs"
 	}
 	return result, nil

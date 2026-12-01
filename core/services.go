@@ -150,6 +150,10 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		})
 	case coreprotocol.GitRepositoryForPath:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRepositoryForPathRequest) (coreprotocol.GitRepositoryForPathResult, error) {
+			if in.CheckLFS {
+				owner, tracked, err := git.FileLFS(ctx, in.Path)
+				return coreprotocol.GitRepositoryForPathResult{Root: owner, Tracked: tracked}, err
+			}
 			owner, err := git.RepositoryForPath(ctx, in.Path)
 			return coreprotocol.GitRepositoryForPathResult{Root: owner}, err
 		})

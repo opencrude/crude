@@ -46,6 +46,7 @@ func (w *Workspace) lifecycle(method string, payload coreprotocol.Value) *worksp
 		var fault *coreprotocol.Fault
 		if errors.As(err, &fault) {
 			result.Error = fault.Message
+			result.Missing = fault.Code == "session_missing"
 			result.NeedsAccount = fault.Code == "account_required"
 			result.NeedsModel = fault.Code == "model_required"
 			result.Busy = fault.Code == "busy" || fault.Code == "restore_busy"

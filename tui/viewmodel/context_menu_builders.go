@@ -1143,5 +1143,6 @@ func (m *App) handleSearchableMenuInput(msg tea.Msg) tea.Cmd {
 
 func (m *App) showContextMenuAt(x, y int) {
 	msg := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}
-	_, _ = m.dispatchMouseRightClick(msg)
+	_, cmd := m.dispatchMouseRightClick(msg)
+	m.runDetachedAsyncCmd(cmd)
 }

@@ -12450,8 +12450,9 @@ func (z *GitRepositoriesResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z GitRepositoryForPathRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendBool(o, z.CheckLFS)
 	o = msgp.AppendString(o, z.Path)
 	return
 }
@@ -12468,8 +12469,13 @@ func (z *GitRepositoryForPathRequest) UnmarshalMsg(bts []byte) (o []byte, err er
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.CheckLFS, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CheckLFS")
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -12483,15 +12489,16 @@ func (z *GitRepositoryForPathRequest) UnmarshalMsg(bts []byte) (o []byte, err er
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z GitRepositoryForPathRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path)
+	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.Path)
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z GitRepositoryForPathResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendBool(o, z.Tracked)
 	o = msgp.AppendString(o, z.Root)
 	return
 }
@@ -12508,8 +12515,13 @@ func (z *GitRepositoryForPathResult) UnmarshalMsg(bts []byte) (o []byte, err err
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.Tracked, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Tracked")
 		return
 	}
 	z.Root, bts, err = msgp.ReadStringBytes(bts)
@@ -12523,7 +12535,7 @@ func (z *GitRepositoryForPathResult) UnmarshalMsg(bts []byte) (o []byte, err err
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z GitRepositoryForPathResult) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Root)
+	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.Root)
 	return
 }
 

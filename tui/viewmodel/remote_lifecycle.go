@@ -202,6 +202,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	}
 	if msg.result == nil || msg.result.Error != "" {
 		m.workspaceResumeID = ""
+		if msg.result != nil && msg.result.Missing && msg.sessionID != "" && !msg.forked && msg.plan == nil {
+			m.Feedback.NotifyErrorDetail("The saved session was not found. Choose another session or start a new one.", msg.result.Error)
+			return nil
+		}
 		if msg.forked {
 			detail := "Core returned no session result."
 			if msg.result != nil {

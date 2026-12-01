@@ -31,7 +31,7 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd) }
 	run(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	run(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
-	if app.workspaceOpenPrompt == nil || app.workspaceOpenPrompt.root != target || app.workspaceAttachPending || app.ws != old {
+	if app.preferencePrompt == nil || app.preferencePrompt.root != target || app.workspaceAttachPending || app.ws != old {
 		t.Fatal("single click did not request the exact destination safely")
 	}
 	if paint := app.View().RenderContent(); !strings.Contains(paint, "Switch workspace") || !strings.Contains(paint, "Open workspace") {
@@ -41,11 +41,11 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	run(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 	run(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
 	run(tea.PasteMsg{Content: "must not enter composer"})
-	if app.workspaceOpenPrompt == nil || app.Input.Value() != "" {
+	if app.preferencePrompt == nil || app.Input.Value() != "" {
 		t.Fatal("modal leaked input")
 	}
 	run(tea.KeyPressMsg{Code: tea.KeyEnter}) // safe default Cancel
-	if app.workspaceOpenPrompt != nil || app.ws != old {
+	if app.preferencePrompt != nil || app.ws != old {
 		t.Fatal("Enter did not keep workspace")
 	}
 	// Enter opens the selected resource after cancellation without a second
@@ -54,16 +54,16 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	app.paintShellFrame()
 	app.rootHost.Focus(activitylist.ListID)
 	run(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.workspaceOpenPrompt == nil || app.workspaceOpenPrompt.root != target {
+	if app.preferencePrompt == nil || app.preferencePrompt.root != target {
 		t.Fatal("Enter did not request the selected workspace")
 	}
 	run(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.workspaceOpenPrompt != nil || app.ws != old {
+	if app.preferencePrompt != nil || app.ws != old {
 		t.Fatal("Esc did not cancel")
 	}
 	app.launcherOpenFolder(target)
 	// A real painted button click follows exactly the same decision owner.
-	fw := app.overlayHost.Window(ui.OverlayWorkspaceSwitch)
+	fw := app.overlayHost.Window(ui.OverlayPreferenceConfirm)
 	cw := fw.Content.(*ui.ComponentWidget)
 	w, h := fw.Size()
 	cw.Host().Resize(w, h)
@@ -90,16 +90,16 @@ func TestWorkspaceConsentFencesStaleAndCurrentTargets(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
 	app.launcherOpenFolder(app.ws.RootPath())
-	if app.workspaceOpenPrompt != nil {
+	if app.preferencePrompt != nil {
 		t.Fatal("current workspace prompted")
 	}
 	old := app.ws
 	app.launcherOpenFolder(t.TempDir())
-	if app.workspaceOpenPrompt == nil {
+	if app.preferencePrompt == nil {
 		t.Fatal("missing prompt")
 	}
 	app.workspaceSwitchGen.Add(1)
-	if cmd := app.resolveWorkspaceOpenPrompt(true); cmd != nil || app.ws != old || app.workspaceOpenPrompt != nil {
+	if cmd := app.resolvePreferencePrompt(true); cmd != nil || app.ws != old || app.preferencePrompt != nil {
 		t.Fatal("stale approval applied")
 	}
 }
@@ -113,7 +113,7 @@ func TestWorkspaceConsentRestoresFocusAfterRenderedKeys(t *testing.T) {
 	app.paintShellFrame()
 	app.launcherOpenFolder(t.TempDir())
 	app.View() // product repaint between every physical input
-	fw := app.overlayHost.Window(ui.OverlayWorkspaceSwitch)
+	fw := app.overlayHost.Window(ui.OverlayPreferenceConfirm)
 	cw := fw.Content.(*ui.ComponentWidget)
 	if cw.Host().Focused() != ui.ConfirmButtonID(1) {
 		t.Fatal("not Cancel focused")
@@ -143,7 +143,7 @@ func TestWorkspaceConsentCancelInvalidatesDeferredFrame(t *testing.T) {
 	app.View()
 	app.frameGate.deferred, app.frameGate.due = true, false
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.workspaceOpenPrompt != nil || app.shouldDeferFrame() {
+	if app.preferencePrompt != nil || app.shouldDeferFrame() {
 		t.Fatal("cancel left confirmation painted by frame gate")
 	}
 }
@@ -202,10 +202,10 @@ func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
 			case "session-resume":
 				app.launcherResumeSession("exact-session", &sessiondb.SessionMeta{ProjectPath: target})
 			}
-			if p := app.workspaceOpenPrompt; p == nil || p.root != target || app.workspaceAttachPending {
+			if p := app.preferencePrompt; p == nil || p.root != target || app.workspaceAttachPending {
 				t.Fatalf("%s bypassed/retargeted consent: %+v", entry, p)
 			}
-			if entry == "session-resume" && app.workspaceOpenPrompt.resumeID != "exact-session" {
+			if entry == "session-resume" && app.preferencePrompt.resumeID != "exact-session" {
 				t.Fatal("resume intent lost")
 			}
 		})
@@ -230,7 +230,7 @@ func TestWorkspaceSwitchCheckboxSavesOnlyOnApproval(t *testing.T) {
 	}
 	press(tea.KeyTab)
 	press(tea.KeySpace)
-	if !app.workspaceOpenPrompt.option.Checked() {
+	if !app.preferencePrompt.option.Checked() {
 		t.Fatal("keyboard did not select the option")
 	}
 	press(tea.KeyEsc)
@@ -249,7 +249,7 @@ func TestWorkspaceSwitchCheckboxSavesOnlyOnApproval(t *testing.T) {
 	}
 	second := t.TempDir()
 	runAppCommand(t, app, app.launcherOpenFolder(second))
-	if app.workspaceOpenPrompt != nil || app.ws.RootPath() != second {
+	if app.preferencePrompt != nil || app.ws.RootPath() != second {
 		t.Fatal("saved choice did not skip the next navigation confirmation")
 	}
 }
