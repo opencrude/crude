@@ -15,7 +15,7 @@ import (
 	"crude/types/setting"
 )
 
-func TestAttachmentOpenInterfaceFieldChoicesAndSearch(t *testing.T) {
+func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 	for _, choice := range []string{"", "system", "file-manager", "crude", "unknown"} {
 		t.Run(choice, func(t *testing.T) {
 			m := New(theme.DefaultDark(), setting.App{UI: setting.UI{AttachmentOpen: choice}}, nil)
@@ -47,7 +47,7 @@ func TestAttachmentOpenInterfaceFieldChoicesAndSearch(t *testing.T) {
 	for _, query := range []string{"attachments", "attachment-open", "low-resolution"} {
 		m.SetSearchQuery(query)
 		if !slices.Contains(m.visibleCategoryIndices(), catUI) {
-			t.Fatalf("Interface not discoverable by %q", query)
+			t.Fatalf("General not discoverable by %q", query)
 		}
 	}
 }
@@ -71,7 +71,7 @@ func TestAttachmentOpenSparseFormEditsPreserveSiblings(t *testing.T) {
 			want := current.UI
 			want.AttachmentOpen = "system"
 			if got := m.AppSettings().UI; !reflect.DeepEqual(got, want) {
-				t.Fatalf("collector changed untouched Interface values: %+v, want %+v", got, want)
+				t.Fatalf("collector changed untouched General values: %+v, want %+v", got, want)
 			}
 			if scope == setting.ScopeWorkspace {
 				got := m.Overrides()
@@ -87,7 +87,7 @@ func TestHiddenFilePreferenceDefaultsAndExplicitOff(t *testing.T) {
 	app := setting.App{}
 	m := New(theme.DefaultDark(), app, nil)
 	if field := m.categories[catUI].Form.Field("show-hidden"); field == nil || field.Value.String() != "on" {
-		t.Fatal("the Interface page did not show the default On value")
+		t.Fatal("the General page did not show the default On value")
 	}
 	if edits := m.Edits(); len(edits) != 0 {
 		t.Fatalf("opening Settings made a default explicit: %+v", edits)
@@ -158,7 +158,7 @@ func TestAttachmentOpenNativeControlAndPaint(t *testing.T) {
 	}
 }
 
-func TestAttachmentOpenInterfaceResetPreservesOtherDrafts(t *testing.T) {
+func TestAttachmentOpenGeneralResetPreservesOtherDrafts(t *testing.T) {
 	app := setting.App{UI: setting.UI{AttachmentOpen: "file-manager"}}
 	setting.ApplyAppDefaults(&app)
 	stored := setting.WorkspaceOverrides{UI: json.RawMessage(`{"attachment_open":"crude","sidebar_width":45}`), Editor: json.RawMessage(`{"tab_size":8}`)}
@@ -168,7 +168,7 @@ func TestAttachmentOpenInterfaceResetPreservesOtherDrafts(t *testing.T) {
 	m.SetValueForTest(catEditor, "tab-size", "2")
 	edits, ok := m.PageResetEdits()
 	if !ok {
-		t.Fatal("Interface reset unavailable")
+		t.Fatal("General reset unavailable")
 	}
 	if err := setting.ApplyEdits(&stored, edits); err != nil {
 		t.Fatal(err)
@@ -178,6 +178,6 @@ func TestAttachmentOpenInterfaceResetPreservesOtherDrafts(t *testing.T) {
 		t.Fatal("reset did not restore application choice and preserve unrelated draft")
 	}
 	if got := next.Overrides(); len(got.UI) != 0 || string(got.Editor) != `{"tab_size":2}` {
-		t.Fatalf("reset saved stale Interface draft or lost Editor: %+v", got)
+		t.Fatalf("reset saved stale General draft or lost Editor: %+v", got)
 	}
 }

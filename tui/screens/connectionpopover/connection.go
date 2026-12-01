@@ -16,10 +16,21 @@ const ScreenID ui.ComponentID = "connection-health/body"
 const DetailID ui.ComponentID = "connection-health/detail"
 const ActionsID ui.ComponentID = "connection-health/actions"
 
+// UpdateID is the update button at the bottom left. It checks for, installs
+// or restarts into a Crude update, as the core's update state allows.
+const UpdateID ui.ComponentID = "connection-health/update"
+
 type Projection struct {
 	Summary string
 	Role    ui.SemanticColor
 	Detail  string
+	// UpdateLabel names the update button; empty hides it. UpdateAction is
+	// the coreprotocol update method that the button runs.
+	UpdateLabel   string
+	UpdateAction  string
+	UpdateEnabled bool
+	// UpdateHint is shown opposite the actions when no update button is needed.
+	UpdateHint string
 }
 
 type ActionMsg struct {
@@ -40,7 +51,7 @@ func New(th *theme.Theme, p Projection) *Screen {
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID)}
 	s.summary = ui.NewLabel("connection-health/summary", "", th)
-	s.detail = &detailArea{TextArea: ui.NewTextArea(DetailID, tokens, true)}
+	s.detail = &detailArea{TextArea: ui.NewTextArea(DetailID, tokens, true), owner: s}
 	s.detail.SetReadOnly(true)
 	s.actions = ui.NewActionBar(ActionsID, tokens,
 		ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
@@ -64,7 +75,21 @@ func (s *Screen) SetProjection(p Projection) bool {
 	if s.projection == p {
 		return false
 	}
+	if p.UpdateLabel != s.projection.UpdateLabel || p.UpdateAction != s.projection.UpdateAction || p.UpdateEnabled != s.projection.UpdateEnabled {
+		buttons := make([]ui.ActionBarButton, 0, 3)
+		leading := 0
+		if p.UpdateLabel != "" {
+			buttons = append(buttons, ui.ActionBarButton{ID: UpdateID, Label: p.UpdateLabel, Action: p.UpdateAction, Enabled: p.UpdateEnabled, Variant: ui.VariantPrimary})
+			leading = 1
+		}
+		buttons = append(buttons,
+			ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
+			ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary})
+		s.actions.SetButtons(buttons...)
+		s.actions.SetLeadingCount(leading)
+	}
 	s.projection = p
+	s.actions.SetHint(p.UpdateHint)
 	s.summary.SetText(p.Summary)
 	if s.tokens != nil {
 		s.summary.SetStyle(s.tokens.Color(p.Role), cell.NoColor, cell.AttrBold)
@@ -100,13 +125,22 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Layout(ctx, ui.Rect{Y: bodyH, W: r.W, H: barH})
 }
 
+func (s *Screen) focusActions(backward bool) ui.EventResult {
+	if backward {
+		s.actions.FocusLast()
+	} else {
+		s.actions.FocusFirst()
+	}
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}}
+}
+
 func (s *Screen) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() {
 		if e.Key.Code == tea.KeyEsc {
 			return s.HandleAction(ctx, ui.Action{ID: "close"})
 		}
 		if e.Key.Code == tea.KeyTab {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}}
+			return s.focusActions(e.Key.Mod.Contains(tea.ModShift))
 		}
 		return s.actions.Handle(ctx, e)
 	}
@@ -117,17 +151,26 @@ func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 	switch a.ID {
 	case "close", "connections":
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: a.ID} }}
+	case s.projection.UpdateAction:
+		if a.ID == "" || !s.projection.UpdateEnabled {
+			return ui.EventResult{Handled: true}
+		}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: a.ID} }}
 	case "actionbar.exit.backward", "actionbar.exit.forward":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: DetailID}}
 	}
 	return ui.EventResult{}
 }
 
-type detailArea struct{ *ui.TextArea }
+type detailArea struct {
+	*ui.TextArea
+	owner *Screen
+}
 
+// Tab from the reader enters the same action bar as pointer input.
 func (d *detailArea) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
-	if e.IsKey() && e.Key.Code == tea.KeyTab {
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}}
+	if e.IsKey() && e.Key.Code == tea.KeyTab && d.owner != nil {
+		return d.owner.focusActions(e.Key.Mod.Contains(tea.ModShift))
 	}
 	return d.TextArea.Handle(ctx, e)
 }

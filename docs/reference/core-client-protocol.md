@@ -961,7 +961,11 @@ private corewire/owner.json record: random owner generation, exact staged helper
 and full image digest, schema and source cohort. An exclusive `lifetime.lock` is
 held through runtime shutdown, including the listener-close/data-flush interval.
 The lock file is private before publication. Concurrent starters acquire the
-same inode without replacing it or changing its ownership.
+same inode without replacing it or changing its ownership. On Windows, owner
+readers use the shared root-regular opener with delete sharing, so an observation
+cannot prevent the stopping core from retiring its own record. Reads reject links,
+validate the opened file's identity and private access, and recheck its path after
+reading. Long profile paths use the same root handling as other safe file reads.
 Autostart requires positive endpoint absence and exclusive lifetime proof before
 reclaiming a crash-left record; failed admission, permission errors and incomplete
 probes never mean absence.
@@ -1009,7 +1013,10 @@ sample alone authorizes shutdown. A refusal unwinds every reservation in reverse
 order; it closes/removes no actor and changes no owner record or accepted work.
 The reason names the workspace/session/resource and next action. Accepted leases
 stay held through resource joins; the lifetime lock stays held through final data
-flush. Force is available only as an explicit user override, never handover.
+flush. After the helper confirms Stop, handover waits for the lifetime lock
+before checking that the owner record is gone. It cannot mistake deletion in
+progress for an owner replacement. Force is available only as an explicit
+user override, never handover.
 Same-cohort native-image variants attach directly.
 
 An explicitly admitted [checkpointed restart](core-restart.md) is a separate

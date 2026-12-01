@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"crude/internal/logger"
 	"crude/types/command"
 )
 
@@ -66,7 +67,8 @@ func (m *AsyncCommandManager) StartTask(parent context.Context, key, label, cwd 
 	go func() {
 		var err error
 		defer func() {
-			if recover() != nil {
+			if recovered := recover(); recovered != nil {
+				logger.RecoveredPanic("background file operation", recovered)
 				err = errors.New("background operation stopped unexpectedly; inspect its state before retrying")
 			}
 			cause := ctx.Err()

@@ -267,6 +267,7 @@ most often broken there.
 | Network, timeouts, TLS | [network](docs/reference/network.md) | Proxy failure never falls back to direct |
 | Core/shell protocol, shared documents | [core client protocol](docs/reference/core-client-protocol.md), [shell port](docs/reference/shell-port.md) | Shells are detached mirrors, never a second authority |
 | Async I/O, workspace switch, shutdown | [async lifecycle](docs/reference/async-lifecycle.md) | Owner + generation on every async result |
+| Release updates and installation | [release updates](docs/reference/updates.md) | Development builds never check; installation never forces a restart |
 | Process crashes and fatal logs | [crash reports](docs/reference/crash-reports.md) | Write before cleanup; keep runtime fatal capture and TUI recovery connected |
 | Settings model and persistence | [settings](docs/reference/settings.md) | Only explicit choices are stored; absent fields inherit live |
 | Settings pages | [settings design](docs/reference/settings-design.md) | One page anatomy and control dialect |

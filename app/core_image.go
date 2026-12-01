@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"crude/internal/buildinfo"
 )
@@ -44,6 +45,11 @@ func stageCoreImage(home, exe, digest string) (string, error) {
 	}
 	target := filepath.Join(dir, coreImagePrefix+digest[:16]+filepath.Ext(exe))
 	if err := verifyCoreImage(target, digest); err == nil {
+		// Record use without changing the immutable image's modification
+		// generation, which concurrent digest verification validates.
+		if info, err := os.Stat(target); err == nil {
+			_ = os.Chtimes(target, time.Now(), info.ModTime())
+		}
 		return target, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err

@@ -19,6 +19,12 @@ func detachedProcAttr() *syscall.SysProcAttr {
 	}
 }
 
+// hiddenProcAttr runs a helper, such as the update installer, without a
+// console window of its own.
+func hiddenProcAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW, HideWindow: true}
+}
+
 // CREATE_NEW_PROCESS_GROUP starts with Ctrl+C ignored. Clear that inherited
 // policy before launching any native console children on their own ConPTY.
 func initializeCoreSignals() error {

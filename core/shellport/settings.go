@@ -34,8 +34,8 @@ type Settings interface {
 	// PreparePreferencesSave captures the exact persistence owners before
 	// a command runs. A project switch cannot redirect a late save into its
 	// replacement DB. The returned work performs no live workspace/session
-	// mutation.
-	PreparePreferencesSave(scope setting.Scope, edits []setting.Edit) func() workspace.PreferencesSaveResult
+	// mutation. The optional save ID binds progress to the initiating form.
+	PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, saveID ...uint64) func() workspace.PreferencesSaveResult
 	// ApplyPreferencesSave publishes a successful command snapshot, with no file
 	// or database reads. The frontend rejects stale workspace/overlay generations
 	// first.

@@ -33,6 +33,7 @@ import (
 	"crude/agent/tools"
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
+	"crude/internal/logger"
 	recoverytypes "crude/types/recovery"
 	"crude/types/toolresult"
 	"crude/workspace/fileio"
@@ -1395,6 +1396,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		r.FileOwnership().Release(handle.Spec.ID)
 
 		if rec := recover(); rec != nil {
+			logger.RecoveredPanic("child agent", rec)
 			stack := debug.Stack()
 			r.session.logger.Error("SUBAGENT", "crash", "agent_id", handle.Spec.ID, "error", fmt.Sprintf("%v", rec))
 			r.session.beginRecoveryParking(string(handle.Spec.ID), supervisor.IncidentID(), supervisor.CheckpointStatus().Generation)

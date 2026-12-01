@@ -380,6 +380,10 @@ func (c *StatusCenter) SetIssue(issue statuscenter.IssueSnapshot) {
 	c.issues[issue.ID] = issue
 	c.bumpVersionLocked()
 	c.mu.Unlock()
+	if issue.ResolvedAt.IsZero() && issue.Severity >= statuscenter.SeverityWarning && c.logger != nil {
+		pairs := append([]any{"id", issue.ID}, noticeLogPairs(issue.Severity, "", issue.Owner, issue.Summary, issue.Detail)...)
+		logAtSeverity(c.logger, issue.Severity, "ISSUE", "open", pairs...)
+	}
 }
 
 func (c *StatusCenter) ResolveIssue(id string) {
@@ -388,13 +392,17 @@ func (c *StatusCenter) ResolveIssue(id string) {
 	}
 	c.mu.Lock()
 	issue, ok := c.issues[id]
-	if ok && issue.ResolvedAt.IsZero() {
+	resolved := ok && issue.ResolvedAt.IsZero()
+	if resolved {
 		issue.ResolvedAt = time.Now()
 		issue.UpdatedAt = issue.ResolvedAt
 		c.issues[id] = issue
 		c.bumpVersionLocked()
 	}
 	c.mu.Unlock()
+	if resolved && issue.Severity >= statuscenter.SeverityWarning && c.logger != nil {
+		c.logger.Info("ISSUE", "resolved", "id", id)
+	}
 }
 
 // Issues returns the issues, the open ones first.
@@ -458,6 +466,7 @@ func (c *StatusCenter) notify(n statuscenter.NotificationRecord, once bool) stri
 				updated := *old
 				c.bumpVersionLocked()
 				c.mu.Unlock()
+				LogNotice(c.logger, updated)
 				c.enqueue(statusPersistRequest{kind: persistNotice, notice: updated})
 				return updated.ID
 			}
@@ -476,6 +485,7 @@ func (c *StatusCenter) notify(n statuscenter.NotificationRecord, once bool) stri
 	c.pruneLocked(now)
 	c.reindexLocked()
 	c.mu.Unlock()
+	LogNotice(c.logger, n)
 	c.enqueue(statusPersistRequest{kind: persistNotice, notice: n})
 	return n.ID
 }
@@ -757,4 +767,59 @@ func (c *StatusCenter) persistNotice(n statuscenter.NotificationRecord) error {
 		n.UpdatedAt.UnixNano(), resolved, n.Occurrences, n.Read, n.Dismissed,
 		n.Transient, string(actions))
 	return err
+}
+
+// noticeLogDetailLimit bounds the detail text of one logged notice.
+const noticeLogDetailLimit = 4 << 10
+
+// LogNotice writes a warning or an error that the user sees to log, so the
+// log shows what the user saw and when. A repeated notice is written at its
+// 1st, 2nd, 4th, 8th... occurrence. Information is not written.
+func LogNotice(log Logger, n statuscenter.NotificationRecord) {
+	if log == nil || n.Severity < statuscenter.SeverityWarning || n.Occurrences&(n.Occurrences-1) != 0 {
+		return
+	}
+	pairs := noticeLogPairs(n.Severity, n.Source, n.Owner, n.Summary, n.Detail)
+	if n.Occurrences > 1 {
+		pairs = append(pairs, "occurrences", n.Occurrences)
+	}
+	logAtSeverity(log, n.Severity, "NOTICE", "shown", pairs...)
+}
+
+func noticeLogPairs(severity statuscenter.Severity, source string, owner statuscenter.ResourceRef, summary, detail string) []any {
+	pairs := []any{"severity", severityLogName(severity)}
+	if source != "" {
+		pairs = append(pairs, "source", source)
+	}
+	if owner.Kind != "" {
+		pairs = append(pairs, "owner", string(owner.Kind)+":"+owner.ID)
+	}
+	pairs = append(pairs, "summary", summary)
+	if detail = strings.TrimSpace(detail); detail != "" && detail != summary {
+		if len(detail) > noticeLogDetailLimit {
+			detail = strings.ToValidUTF8(detail[:noticeLogDetailLimit], "") + "…"
+		}
+		pairs = append(pairs, "detail", detail)
+	}
+	return pairs
+}
+
+func logAtSeverity(log Logger, severity statuscenter.Severity, tag, msg string, pairs ...any) {
+	if severity >= statuscenter.SeverityError {
+		log.Error(tag, msg, pairs...)
+		return
+	}
+	log.Warn(tag, msg, pairs...)
+}
+
+func severityLogName(severity statuscenter.Severity) string {
+	switch {
+	case severity >= statuscenter.SeverityCritical:
+		return "critical"
+	case severity >= statuscenter.SeverityError:
+		return "error"
+	case severity >= statuscenter.SeverityWarning:
+		return "warning"
+	}
+	return "info"
 }

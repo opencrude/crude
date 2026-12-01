@@ -62,10 +62,11 @@ connection details.
 
 Hover/click opens the shared native **Connection to core** popover, also reachable
 through the palette's **Connection Details**. It shows current connection name,
-state, carrier, observed round trip and plain-language guidance, plus safe
-transport notices and **Connections** / **Close** actions. Sub-millisecond samples
-read `<1 ms`; unknown RTT is **Not measured yet**, never fabricated zero latency.
-A retained sample after loss is labelled **last observation**. This is link
+state, carrier, observed round trip, transport notices and **Connections** /
+**Close** actions. The round-trip row uses the same thresholds as the signal
+icon: **Normal**, **Elevated**, and **Degraded**. Without a sample it shows
+**No sample**, not zero latency. Sub-millisecond samples read `<1 ms`.
+A retained sample after loss is labelled **last sample**. This is link
 responsiveness, not provider health, throughput, packet-loss detection or proof
 that every replica update is applied. Carrier heartbeat/resume remains the only
 transport-health owner; the UI adds no probe or retry loop. The Workspace adapter

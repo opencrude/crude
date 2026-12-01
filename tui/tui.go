@@ -2,6 +2,7 @@ package tui
 
 import (
 	"container/list"
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,9 @@ type TUI struct {
 	doneCh                 chan struct{}
 	stopOnce               sync.Once
 	coreRestartOperationID string // published by doneCh only after successful teardown
+	// updateProgram and updateSession reopen the window after an update
+	// restart; published by doneCh only after successful teardown.
+	updateProgram, updateSession, updateRoot string
 
 	// OnQuit is called when the TUI program exits.
 	OnQuit func()
@@ -275,6 +279,17 @@ func WithCoreRestart(host shellport.CoreRestartHost) StartOption {
 	return func(a *viewmodel.App) error { return a.ConfigureCoreRestart(host) }
 }
 
+// WithUpdateRelaunch lets the window reopen the installed program when the
+// core restarts into an update. Only a window on the core's computer can.
+func WithUpdateRelaunch(enabled bool) StartOption {
+	return func(a *viewmodel.App) error { a.ConfigureUpdateRelaunch(enabled); return nil }
+}
+
+// WithDiagnosticsReport installs the command that saves a diagnostics report.
+func WithDiagnosticsReport(save func(context.Context) (string, error)) StartOption {
+	return func(a *viewmodel.App) error { a.ConfigureDiagnosticsReport(save); return nil }
+}
+
 // WithDesktopNotifications binds the process's desktop notifier. The caller
 // closes it after Wait; closing withdraws every notification it showed.
 func WithDesktopNotifications(notifier viewmodel.DesktopNotifier) StartOption {
@@ -352,6 +367,7 @@ func Start(ws shellport.Workspace, presets []setting.ProviderPreset, prompts *pr
 				lg.Warn("TUI", "detach_failed", "error", err.Error())
 			} else if runErr == nil {
 				t.coreRestartOperationID = t.app.CoreRestartOperationID()
+				t.updateProgram, t.updateSession, t.updateRoot, _ = t.app.UpdateRelaunch()
 			}
 		}
 		if t.OnQuit != nil {
@@ -380,6 +396,20 @@ func (t *TUI) Stop() {
 
 func (t *TUI) Wait() {
 	<-t.doneCh
+}
+
+// UpdateRelaunch is the installed program and session to open after the
+// window closed for an update restart. It is set only after Wait's teardown.
+func (t *TUI) UpdateRelaunch() (program, session, root string, ok bool) {
+	if t == nil || t.doneCh == nil {
+		return "", "", "", false
+	}
+	select {
+	case <-t.doneCh:
+		return t.updateProgram, t.updateSession, t.updateRoot, t.updateProgram != ""
+	default:
+	}
+	return "", "", "", false
 }
 
 // CoreRestartOperationID is available only after Wait's draft flush and detach

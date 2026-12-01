@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/internal/logger"
 )
 
 // SourceGeometryReadyMsg changes only geometry of its exact immutable source.
@@ -63,6 +65,7 @@ func (source SourceLines) ReflowCommand(ctx context.Context) tea.Cmd {
 		msg := SourceGeometryReadyMsg{owner: owner, generation: generation}
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				logger.RecoveredPanic("comparison layout", recovered)
 				msg.err = fmt.Errorf("comparison geometry failed: %v", recovered)
 			}
 			result = msg

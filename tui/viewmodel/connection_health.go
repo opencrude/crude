@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
@@ -93,20 +94,28 @@ func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 
 func (h connectionHealth) projection() connectionpopover.Projection {
 	p := connectionpopover.Projection{Summary: "Connected to core", Role: ui.ColorSuccess}
-	guidance := "Your shell and core are communicating normally."
+	tag, guidance := "Normal", ""
+	if h.status.RTT <= 0 {
+		tag = "No sample"
+	} else if h.status.RTT >= fastCoreRoundTrip {
+		tag = "Elevated"
+	}
 	switch h.brand {
 	case shellheader.ConnectionConnecting:
 		p.Summary, p.Role = "Connecting to core", ui.ColorAccent
-		guidance = "Establishing a connection to the core. The current workspace stays open until the destination is ready."
+		tag = "Connecting"
+		guidance = "The current workspace stays open until the new connection is ready."
 	case shellheader.ConnectionReconnecting:
 		p.Summary, p.Role = "Reconnecting to core", ui.ColorWarning
-		guidance = "The link was interrupted. Crude is reconnecting automatically; displayed state may be out of date. Accepted core work is not cancelled by a lost link."
+		tag = "Reconnecting"
+		guidance = "State can be out of date. Core work continues."
 	case shellheader.ConnectionSlow:
 		p.Summary, p.Role = "Core link is slow", ui.ColorWarning
-		guidance = "Round-trip time is at least 250 ms. Input and live updates may feel delayed. This measures the shell-to-core link, not the model provider."
+		tag = "Degraded"
 	case shellheader.ConnectionOffline:
 		p.Summary, p.Role = "Core is unavailable", ui.ColorError
-		guidance = "The shell cannot reach its core. Displayed state may be out of date. Open Connections to inspect or choose a connection."
+		tag = "Offline"
+		guidance = "Open Connections to inspect or choose a connection."
 	}
 	state := h.status.State
 	if state == "" {
@@ -123,15 +132,15 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	case "quic":
 		carrier = "QUIC · TLS 1.3"
 	}
-	rtt := "Not measured yet"
+	rtt := ""
 	if h.status.RTT > 0 {
 		if h.status.RTT < time.Millisecond {
-			rtt = "<1 ms"
+			rtt = " <1 ms"
 		} else {
-			rtt = fmt.Sprintf("%d ms", h.status.RTT.Milliseconds())
+			rtt = fmt.Sprintf(" %d ms", h.status.RTT.Milliseconds())
 		}
 		if h.status.State != "connected" {
-			rtt += " · last observation"
+			rtt += " · last sample"
 		}
 	}
 	coreBuild := formatConnectionBuild(h.status.CoreVersion, h.status.CoreBuildID)
@@ -152,9 +161,32 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 		tuiUptime = formatUptime(h.now.Sub(h.tuiStarted))
 	}
 	tuiBuild := firstNonempty(formatConnectionBuild(h.tuiVersion, h.tuiBuildID), "Not available")
-	p.Detail = fmt.Sprintf("Connection   %s\nState        %s\nTransport    %s\nRound trip   %s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s\n\n%s", h.name, state, carrier, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime, guidance)
+	p.Detail = fmt.Sprintf("Connection   %s\nState        %s\nTransport    %s\nRound trip   [%s]%s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s", h.name, state, carrier, tag, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime)
+	if guidance != "" {
+		p.Detail += "\n\n" + guidance
+	}
 	if h.status.Notice != "" {
 		p.Detail += "\n\n" + h.status.Notice
+	}
+	return p
+}
+
+// connectionProjection reads update state only for the visible connection
+// reader. Header and tick-cadence consumers need only transport health.
+func (m *App) connectionProjection() connectionpopover.Projection {
+	health := m.connectionHealth()
+	p := health.projection()
+	if status, ok := m.updateStatus(); ok {
+		view := describeUpdate(status, health.now)
+		if view.Row != "" {
+			p.Detail += "\n\nUpdates: " + view.Row
+		}
+		p.UpdateHint = view.Hint
+		p.UpdateLabel, p.UpdateAction, p.UpdateEnabled = view.Button, view.Action, view.Enabled
+		if view.Button != "" && view.Action == "" {
+			// A step in progress shows its name on a disabled button.
+			p.UpdateAction = "update.busy"
+		}
 	}
 	return p
 }
@@ -246,7 +278,7 @@ func (m *App) openConnectionHover(action string) {
 	if anchor.Empty() || m.width < 24 || m.height-anchor.Y < 9 {
 		return
 	}
-	body := connectionpopover.New(m.Theme, m.connectionHealth().projection())
+	body := connectionpopover.New(m.Theme, m.connectionProjection())
 	size := body.PreferredSize(m.width-2, m.height-anchor.Y-1)
 	widget := ui.NewWindowFrameWidget(m.Theme, "connection-health/frame", ui.FramePopover, "Connection to core", body, nil, false, size.W, size.H)
 	// A passive hover has no text caret. An explicit reader click or palette
@@ -278,7 +310,7 @@ func (m *App) syncConnectionHover() {
 	if h.widget.Host().HasPointerCapture() {
 		return
 	}
-	changed := h.body.SetProjection(m.connectionHealth().projection())
+	changed := h.body.SetProjection(m.connectionProjection())
 	if !changed && h.anchor == anchor && h.width == m.width && h.height == m.height {
 		return
 	}
@@ -296,11 +328,20 @@ func (m *App) handleConnectionHealthAction(msg connectionpopover.ActionMsg) tea.
 	if h := m.connectionHover; h == nil || msg.Screen != h.body || h.owner != m.ws || h.generation != m.workspaceSwitchGen.Load() {
 		return nil
 	}
-	m.clearConnectionHover()
-	if msg.Action == "connections" {
+	switch msg.Action {
+	case "connections":
+		m.clearConnectionHover()
 		return m.OpenRemotes()
+	case "close":
+		m.clearConnectionHover()
+		return nil
+	case coreprotocol.UpdateRestartMethod:
+		// Close this reader before checking the window's real blockers.
+		m.clearConnectionHover()
+		return m.runUpdateAction(msg.Action)
 	}
-	return nil
+	// An update step keeps the popover open, so its progress stays in view.
+	return m.runUpdateAction(msg.Action)
 }
 
 // formatUptime keeps the two largest units: "45s", "12m 4s", "3h 20m", "2d 5h".

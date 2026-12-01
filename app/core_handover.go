@@ -18,6 +18,7 @@ import (
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
+	"crude/workspace/fileio"
 
 	"github.com/gofrs/flock"
 )
@@ -192,6 +193,15 @@ func publishCorePrivateFile(path string, data []byte) error {
 	return os.Link(f.Name(), path)
 }
 
+func openCoreOwner(path string) (*os.File, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return fileio.OpenRootRegular(context.Background(), root, filepath.Base(path))
+}
+
 func readCoreOwner(home string) (coreOwner, error) {
 	var owner coreOwner
 	path := coreOwnerPath(home)
@@ -205,7 +215,7 @@ func readCoreOwner(home string) (coreOwner, error) {
 	if err != nil {
 		return owner, err
 	}
-	f, err := os.Open(path)
+	f, err := openCoreOwner(path)
 	if err != nil {
 		return owner, err
 	}
@@ -222,6 +232,13 @@ func readCoreOwner(home string) (coreOwner, error) {
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return owner, errors.New("invalid endpoint owner record")
+	}
+	after, err := os.Lstat(path)
+	if err != nil {
+		return owner, err
+	}
+	if !after.Mode().IsRegular() || !os.SameFile(opened, after) {
+		return owner, errors.New("endpoint owner changed while reading")
 	}
 	if !digestToken(owner.Generation) || !digestToken(owner.Digest) || owner.Cohort == "" || owner.Schema == "" || !filepath.IsAbs(owner.Executable) {
 		return owner, errors.New("incomplete endpoint owner record")
@@ -331,25 +348,13 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner) error {
 		}
 		return &CoreHandoverError{cause}
 	}
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		current, err := readCoreOwner(home)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return &CoreHandoverError{err}
-		}
-		if current.Generation != owner.Generation {
-			return &CoreHandoverError{errors.New("endpoint owner changed during handover")}
-		}
-		select {
-		case <-ctx.Done():
-			return &CoreHandoverError{ctx.Err()}
-		case <-ticker.C:
-		}
+	// A zero exit is an accepted stop, not proof the owner has finished
+	// shutting down. Join its lifetime before inspecting the owner record:
+	// on Windows a shared reader can overlap the record's deletion.
+	if err := settleRestartLifetime(ctx, home); err != nil {
+		return &CoreHandoverError{err}
 	}
+	return nil
 }
 
 // os/exec serializes writes when Stdout and Stderr are the same comparable

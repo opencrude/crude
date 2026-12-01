@@ -20,7 +20,7 @@ func seedDevelopmentProfile(home, releaseHome string) error {
 	if _, err := os.Lstat(dataDir); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(DataDir(releaseHome), "config.json"))
+	data, err := os.ReadFile(configPathIn(releaseHome))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

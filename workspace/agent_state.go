@@ -277,22 +277,25 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			a.Running = false
 			a.Thinking = false
 			a.Streaming = false
+			a.Cancelling = false
 			effects.setThinking(false, false, false)
 		}
-		a.Cancelling = false
 		a.ActiveCompaction = TurnStatus{}
 		effects.setStatus("Context compacted")
 
 	case "context_compaction_cancelled":
 		status := parseCompactionStatus("compaction_cancelled", evt.Data)
 		target.UpdateTurnStatus(status)
-		a.Running = false
-		a.Thinking = false
-		a.Streaming = false
-		a.Cancelling = false
-		a.ActiveCompaction = TurnStatus{}
-		effects.setStatus("Context compaction cancelled")
-		effects.setThinking(false, false, false)
+		// Cancelling a turn-owned checkpoint settles its row, not the turn
+		// that is still stopping. Its own terminal event releases that fence.
+		if isSessionCompactionTrigger(status.Trigger) {
+			a.Running, a.Thinking, a.Streaming, a.Cancelling = false, false, false, false
+			effects.setThinking(false, false, false)
+		}
+		if a.ActiveCompaction.OperationID == status.OperationID {
+			a.ActiveCompaction = TurnStatus{}
+			effects.setStatus("Context compaction cancelled")
+		}
 
 	case "context_compaction_failed":
 		status := parseCompactionStatus("compaction_failed", evt.Data)
@@ -302,7 +305,6 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 				// The run keeps its full context and continues; the boundary row
 				// records why, and nothing stays active or needs attention.
 				a.ActiveCompaction = TurnStatus{}
-				a.Cancelling = false
 				effects.setStatus("Compaction deferred")
 				break
 			}
@@ -311,12 +313,12 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			a.Running = false
 			a.Thinking = false
 			a.Streaming = false
+			a.Cancelling = false
 			effects.setThinking(false, false, false)
 			a.ActiveCompaction = TurnStatus{}
 		} else {
 			a.ActiveCompaction = status
 		}
-		a.Cancelling = false
 		effects.setStatus("Compaction failed")
 
 	case "phase":

@@ -582,6 +582,18 @@ with their published input and output token limits. Usage includes thought
 tokens in output. Crude shows Gemini cache reads when the connection reports
 them. A missing count does not mean that no tokens came from cache.
 
+### Updates
+
+Application Settings → **General → Updates** offers Automatically, Ask first and
+Off beside the existing layout, attachment and text-direction preferences. There
+is no separate Updates page. The choice is application-owned and sparse;
+Workspace Settings shows a read-only Application only row. General uses the
+existing Save/Close, dirty-state, page reset and semantic field contracts. Its
+application Reset covers both interface preferences and update policy, but not
+Notifications; a workspace Reset cannot change application update policy.
+Development builds never check for releases or show update prompts. See
+[release updates](updates.md) for installation, restart and retention ownership.
+
 ### Network
 
 Application Settings has a dedicated **Network** group ordered last in the rail
@@ -1140,7 +1152,7 @@ one Git-style pattern per line.
 
 Terminal is an application/workspace IDE category with field-level live
 inheritance (`TerminalSettings`, override key `terminal`), placed after
-Interface. It holds the shell (Auto, a shell detected on the core's machine, or
+General. It holds the shell (Auto, a shell detected on the core's machine, or
 Custom with a command), shell-style arguments, Login shell (Auto, On, Off),
 extra environment variables, Open new terminals (Docked/Floating) and Scrollback
 (1,000–10,000 lines, 10,000 default). Environment values may use VS Code's
@@ -1177,7 +1189,7 @@ edge marks a section with workspace choices; the existing subtitle explains
 workspace values into the Application form, changes geometry or opens a prompt.
 The unsaved `●` takes precedence. Workspace scope does not repeat the marker.
 
-**Interface → Attachments → Open attachments in** is an application/workspace
+**General → Attachments → Open attachments in** is an application/workspace
 preference (`ui.attachment_open`). **System app** (`system`, default) opens the
 OS-associated viewer/editor, **File manager** (`file-manager`) reveals the file,
 and **Crude** (`crude`) opens editable composer text in an editor tab. Images
@@ -1198,7 +1210,7 @@ switches for **Questions and approvals**, **Stopped runs** and **Finished
 work**, **Sound**, and **Away after** (1 to 60 minutes, default 5). Every switch
 is On unless stored Off. Notifications reach only an away user through the one
 shell that the core elects; see [desktop notifications](desktop-notifications.md).
-Interface and Notifications share the stored `ui` section; each page's Reset
+General and Notifications share the stored `ui` section; each page's Reset
 removes only its own keys.
 
 Session settings stay on the per-session Panel Deck (`/settings`). Titles are breadcrumbs: `Session Settings · Main Agent · Model`

@@ -133,7 +133,7 @@ func (l *local) AllAccounts() map[string]provider.Account {
 
 func (l *local) AccountName(accountID string) string { return l.ws.AccountName(accountID) }
 
-func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit) func() workspace.PreferencesSaveResult {
+func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, _ ...uint64) func() workspace.PreferencesSaveResult {
 	return l.ws.PreparePreferencesSave(scope, edits)
 }
 
@@ -253,7 +253,7 @@ func (l *local) SyncAgentStatusInventory() {
 }
 
 func (l *local) CancelAgent(agentID string) {
-	l.ws.CancelAgent(agentID)
+	l.ws.CancelAgentWork(agentID)
 }
 
 func (l *local) CloseAgent(agentID string) {

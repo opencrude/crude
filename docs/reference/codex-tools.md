@@ -60,6 +60,16 @@ protected. Existing symlink/hardlink and tracked-size policies still apply;
 remote environment IDs require an actual configured environment rather than
 being silently redirected to the local filesystem.
 
+On Windows, a completed `read_file` has closed its handle. Text, media,
+document conversion, preview and grep readers allow delete sharing while they
+are open. An overlapping compatible reader can keep reading the old file while
+an atomic patch publishes the new one; a reader that denies delete sharing or
+a read-only or inaccessible target still prevents the patch. A new path uses
+no-replace publication even if another writer creates it after the last
+precondition check. Local History receipts and editor disk reconciliation keep
+their ordinary conflict and undo rules for both workspace and authorized
+external paths.
+
 Patch results retain the upstream success summary and add real multi-file diffs
 for the transcript. Partial failures display both the error and committed diffs.
 No-op successes remain ordinary visible results, not fabricated diff cards.

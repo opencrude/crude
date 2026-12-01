@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/internal/buildinfo"
 	"crude/internal/retry"
 	"crude/types/conversation"
 	"crude/workspace"
@@ -153,7 +154,7 @@ func (r *Runtime) Status(ctx context.Context) (coreprotocol.CoreStatus, error) {
 	status.Executable, _ = os.Executable()
 	r.lifetime.mu.Lock()
 	status.Server, status.GraceSeconds, status.StartedAt = r.lifetime.server, r.lifetime.grace.Seconds(), r.lifetime.started
-	status.BuildID = r.lifetime.buildID
+	status.BuildID, status.Version = r.lifetime.buildID, buildinfo.Version
 	if !r.lifetime.idleFrom.IsZero() {
 		status.IdleForSeconds = time.Since(r.lifetime.idleFrom).Seconds()
 	}
@@ -198,7 +199,7 @@ func (r *Runtime) Idle(ctx context.Context, grace time.Duration) (bool, error) {
 	status, err := r.Status(ctx)
 	r.lifetime.mu.Lock()
 	defer r.lifetime.mu.Unlock()
-	if err != nil || status.Clients > 0 || status.Opening > 0 || len(BusyWorkspaces(status)) > 0 {
+	if err != nil || status.Clients > 0 || status.Opening > 0 || len(BusyWorkspaces(status)) > 0 || r.updateBusy() {
 		r.lifetime.idleFrom = time.Time{}
 		return false, err
 	}
