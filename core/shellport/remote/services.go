@@ -104,6 +104,23 @@ func (w *Workspace) Repositories(ctx context.Context) ([]string, error) {
 	return out.Roots, err
 }
 
+// GitRepositoryForPath reads exact path ownership on the core host.
+func (w *Workspace) GitRepositoryForPath(ctx context.Context, path string) (string, error) {
+	var out coreprotocol.GitRepositoryForPathResult
+	err := w.callCancellable(ctx, coreprotocol.GitRepositoryForPath, &coreprotocol.GitRepositoryForPathRequest{Path: path}, &out)
+	return out.Root, err
+}
+
+func (g gitService) ReviewCommit(ctx context.Context) (workspace.GitCommitReview, error) {
+	var out coreprotocol.GitReviewCommitResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitReviewCommit, &coreprotocol.GitReviewCommitRequest{RepositoryRoot: g.root}, &out)
+	return out.Review, err
+}
+
+func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error {
+	return g.w.callCancellable(ctx, coreprotocol.GitCommitReviewed, &coreprotocol.GitCommitReviewedRequest{RepositoryRoot: g.root, Expected: expected, Message: message, Fingerprint: fingerprint}, &coreprotocol.Empty{})
+}
+
 // GitRepository returns a facade that carries the explicit worktree on every request.
 func (w *Workspace) GitRepository(root string) shellport.GitService {
 	return gitService{w: w, root: root}

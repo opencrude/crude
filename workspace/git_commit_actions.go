@@ -1,0 +1,217 @@
+package workspace
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"crude/workspace/fileio"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/storage/filesystem"
+)
+
+// GitCommitAction identifies a native Git action on an exact commit.
+type GitCommitAction string
+
+const (
+	// GitCommitCherryPick copies a commit's changes onto the current branch.
+	GitCommitCherryPick GitCommitAction = "cherry-pick"
+	// GitCommitRevert creates a commit that reverses the selected commit.
+	GitCommitRevert GitCommitAction = "revert"
+	// GitCommitAmend replaces the current branch's latest commit.
+	GitCommitAmend GitCommitAction = "amend"
+)
+
+// GitCommitSelection identifies the source commit and destination observed in the shell.
+type GitCommitSelection struct {
+	Action GitCommitAction `json:"action"`
+	Commit string          `json:"commit"`
+	Head   string          `json:"head"`
+	Branch string          `json:"branch"`
+}
+
+// GitCommitActionPreview describes the exact reviewed worktree and index preimage.
+type GitCommitActionPreview struct {
+	RepositoryRoot string `json:"repository_root"`
+	Token          string `json:"token"`
+	Message        string `json:"message"`
+	Staged         int    `json:"staged"`
+}
+
+// ErrGitCommitActionStale means the commit, destination or reviewed index changed.
+var ErrGitCommitActionStale = errors.New("The commit or staged changes changed. Open History and review the action again.")
+
+// PreviewCommitAction checks whether a selected Git action can start and captures
+// its preimage without altering commits, the worktree or the index.
+func (s *GitService) PreviewCommitAction(ctx context.Context, selection GitCommitSelection) (GitCommitActionPreview, error) {
+	if err := s.lock(ctx); err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	defer s.unlock()
+	return s.previewCommitAction(ctx, selection)
+}
+
+func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommitSelection) (GitCommitActionPreview, error) {
+	switch selection.Action {
+	case GitCommitCherryPick, GitCommitRevert, GitCommitAmend:
+	default:
+		return GitCommitActionPreview{}, errors.New("Select a commit action.")
+	}
+	if !gitLogHash(selection.Commit) || !gitLogHash(selection.Head) || !validGitRefActionName("refs/heads/", selection.Branch) {
+		return GitCommitActionPreview{}, errors.New("Select a local branch and a commit in History.")
+	}
+	repo, root, err := s.open()
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	defer closeGitRepository(repo)
+	if err := checkCommitOperation(repo); err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	var status GitSnapshot
+	out, err := gitStdout(ctx, root, nil, "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	files, err := parseGitStatusZ(out, &status)
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	if status.Head != selection.Head || status.Branch != selection.Branch {
+		return GitCommitActionPreview{}, ErrGitCommitActionStale
+	}
+	// Porcelain uses a display sentinel for a detached HEAD; a real branch may
+	// have that same name. Require the exact symbolic branch as well.
+	branch, err := gitStdout(ctx, root, nil, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil || strings.TrimSpace(string(branch)) != "refs/heads/"+selection.Branch {
+		return GitCommitActionPreview{}, ErrGitCommitActionStale
+	}
+	commit, err := gitLogResolve(ctx, root, selection.Commit)
+	if err != nil || commit != selection.Commit {
+		return GitCommitActionPreview{}, ErrGitCommitActionStale
+	}
+	if selection.Action == GitCommitAmend {
+		return previewGitAmend(ctx, root, selection, files)
+	}
+	if len(files) != 0 {
+		return GitCommitActionPreview{}, errors.New("This action needs clean working files and no staged changes. Commit or stash your changes, then try again.")
+	}
+	parents, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--format=%P", commit, "--")
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	if len(strings.Fields(string(parents))) > 1 {
+		return GitCommitActionPreview{}, errors.New("This action needs a mainline parent for a merge commit. Use Git in the terminal to select it.")
+	}
+	return GitCommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, nil)}, nil
+}
+
+func checkCommitOperation(repo *git.Repository) error {
+	store, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return errors.New("Could not check for a Git operation. Refresh Git and try again.")
+	}
+	// Use the worktree's own Git directory, not the shared common directory.
+	for _, marker := range []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_START"} {
+		_, err := os.Lstat(filepath.Join(store.Filesystem().Root(), marker))
+		if err == nil {
+			return errors.New("A Git operation is in progress. Finish or abort it first.")
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("could not check for a Git operation: %w", err)
+		}
+	}
+	return nil
+}
+
+func previewGitAmend(ctx context.Context, root string, selection GitCommitSelection, files git.Status) (GitCommitActionPreview, error) {
+	if selection.Commit != selection.Head {
+		return GitCommitActionPreview{}, errors.New("Select the latest commit on this branch to amend it.")
+	}
+	changes := GitSnapshot{Changes: projectGitChanges(root, files)}
+	if len(changes.ConflictedPaths()) != 0 {
+		return GitCommitActionPreview{}, errors.New("Resolve all conflicts before you amend a commit.")
+	}
+	// An intent-to-add entry can have the same object ID as a genuinely staged
+	// empty file. Capture the effective committed delta, not raw index entries.
+	index, err := gitStdout(ctx, root, nil, "diff", "--cached", "--raw", "--no-renames", "--abbrev=64", "--no-ext-diff", "--ignore-submodules=none", "--ita-invisible-in-index", "-z", selection.Head, "--")
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	message, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%B", selection.Commit, "--")
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	if len(message) > gitAmendMessageLimit {
+		return GitCommitActionPreview{}, errors.New("The commit message is too long to edit here. Use Git in the terminal.")
+	}
+	return GitCommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, index),
+		Message: strings.TrimSuffix(string(message), "\n"), Staged: len(changes.StagedPaths())}, nil
+}
+
+const gitAmendMessageLimit = 8 << 10
+
+func gitCommitActionToken(root string, selection GitCommitSelection, index []byte) string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00", root, selection.Action, selection.Commit, selection.Head, selection.Branch)
+	_, _ = h.Write(index)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// ApplyCommitAction rechecks the exact preview before starting native Git. Git
+// retains a stopped cherry-pick or revert for the normal Continue/Abort actions.
+// The leases serialize Crude writers; external Git processes do not take them.
+func (s *GitService) ApplyCommitAction(ctx context.Context, selection GitCommitSelection, token, message string) (GitSyncResult, error) {
+	if token == "" {
+		return GitSyncResult{}, ErrGitCommitActionStale
+	}
+	message = strings.TrimSpace(message)
+	if selection.Action == GitCommitAmend {
+		if message == "" || len(message) > gitAmendMessageLimit || strings.ContainsRune(message, 0) {
+			return GitSyncResult{}, errors.New("Enter a valid commit message of at most 8 KiB.")
+		}
+	} else if message != "" {
+		return GitSyncResult{}, errors.New("Git writes the message for this commit action.")
+	}
+	if err := s.lockRemote(ctx, string(selection.Action)); err != nil {
+		return GitSyncResult{}, err
+	}
+	defer s.unlockRemote()
+	unlock, err := fileio.LockMutationContext(ctx)
+	if err != nil {
+		return GitSyncResult{}, err
+	}
+	defer unlock()
+	if err := s.lock(ctx); err != nil {
+		return GitSyncResult{}, err
+	}
+	defer s.unlock()
+	preview, err := s.previewCommitAction(ctx, selection)
+	if err != nil {
+		return GitSyncResult{}, err
+	}
+	if preview.Token != token {
+		return GitSyncResult{}, ErrGitCommitActionStale
+	}
+	if selection.Action == GitCommitAmend {
+		_, err := execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, "commit", "--amend", "--cleanup=verbatim", "--message="+message, "--")
+		return GitSyncResult{}, err
+	}
+	_, err = execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, string(selection.Action), "--no-edit", "--", selection.Commit)
+	if err == nil || ctx.Err() != nil {
+		return GitSyncResult{}, err
+	}
+	// An unsuccessful Git exit is not necessarily a conflict. Only expose
+	// Continue/Abort as conflict recovery when this exact action is in progress.
+	if operation, readErr := s.operation(ctx); readErr == nil && operation == string(selection.Action) {
+		if conflicts, readErr := s.conflictedPaths(ctx); readErr == nil && len(conflicts) != 0 {
+			return GitSyncResult{Conflicts: conflicts}, nil
+		}
+	}
+	return GitSyncResult{}, err
+}

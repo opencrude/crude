@@ -39,7 +39,8 @@ type sourceControlResultMsg struct {
 	notice   string
 	// commit is the request a successful commit completes, so the panel
 	// clears only the draft that was actually committed.
-	commit *gitpanel.CommitRequest
+	commit          *gitpanel.CommitRequest
+	pushAfterCommit bool
 	// Mutation outcome is independent of its following status read. A newer
 	// refresh may supersede evidence, never whether an accepted action worked.
 	mutation  bool
@@ -191,6 +192,9 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 		m.Feedback.NotifyInfo(msg.notice)
 	}
 	cmds := []tea.Cmd{m.prepareGitChangesIfVisible()}
+	if msg.pushAfterCommit && msg.gen == m.gitRefreshGen.Load() && msg.snapshot.RepositoryRoot == m.gitPanel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.gitPanel.Snapshot().Head {
+		cmds = append(cmds, m.openGitSyncRemotes("Push"))
+	}
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}
@@ -459,7 +463,7 @@ func (m *App) prepareGitChanges() tea.Cmd {
 	m.gitPrepareInFlight = true
 	m.gitPanel.BeginPreparation()
 	for _, view := range m.gitReviews {
-		if view.commit == "" {
+		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetLoading(true)
 		}
 	}
@@ -507,7 +511,7 @@ func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
 func (m *App) setGitChangesError(err error) {
 	m.gitPanel.SetPreparationError(err)
 	for _, view := range m.gitReviews {
-		if view.commit == "" {
+		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetError(err)
 		}
 	}
@@ -664,6 +668,12 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		if stage {
 			verb = "Staged a hunk of "
 		}
+		if intent.SelectedLines {
+			verb = "Unstaged selected lines in "
+			if stage {
+				verb = "Staged selected lines in "
+			}
+		}
 		return m.sourceControlMutation(verb+filepath.Base(intent.Change.Path), nil, func(ctx context.Context, service shellport.GitService) error {
 			if stage {
 				return service.StageHunk(ctx, comparison, hunk)
@@ -743,6 +753,9 @@ func (m *App) inspectGitCommitInto(commit workspace.GitCommitSummary, view *gitR
 func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) tea.Cmd {
 	m.ws.EnsureGit()
 	owner, service := m.workspaceSwitchGen.Load(), m.gitPanelService()
+	if view := m.gitReviews[tab]; view != nil && view.service != nil {
+		service = view.service
+	}
 	widthGen := m.comparisonWidthGen
 	if m.gitEvidenceCancel == nil {
 		m.gitEvidenceCancel = make(map[window.TabID]context.CancelFunc)

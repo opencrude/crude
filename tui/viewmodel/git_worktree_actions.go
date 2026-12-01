@@ -133,7 +133,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 			return nil
 		})
 	}}}
-	for _, tree := range msg.worktrees {
+	for index, tree := range msg.worktrees {
 		label := tree.Branch
 		switch {
 		case tree.Bare:
@@ -149,7 +149,11 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 		if tree.Prunable {
 			label += " (missing)"
 		}
-		items = append(items, ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(tree.Path), Disabled: true})
+		if index == 0 {
+			items = append(items, ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(tree.Path), Disabled: true})
+			continue
+		}
+		items = append(items, m.gitWorktreeManageRow(msg.target, tree, label))
 	}
 	if len(msg.worktrees) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No registered worktrees", Disabled: true})

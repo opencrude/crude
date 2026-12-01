@@ -64,6 +64,9 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	comparisonReflow := m.comparisonReflow || m.comparisonReflowCancel != nil
 	m.cancelLocalDiffs()
 	m.cancelGitPreparation()
+	m.cancelExplorerGitReview()
+	m.cancelGitLineHistory()
+	m.cancelGitRepositoryRefresh()
 	m.cancelGitLog()
 	m.cancelComparisonGeometry()
 	m.cancelComparisonSearch()

@@ -11,6 +11,61 @@ import (
 
 const gitDiscoveryDepth = 4
 
+// RepositoryForPath resolves the exact owner of an existing workspace path,
+// including a worktree root selected as a directory. It does not scan siblings.
+func (s *GitService) RepositoryForPath(ctx context.Context, path string) (string, error) {
+	if s == nil || !filepath.IsAbs(path) {
+		return "", errors.New("select an absolute path in the workspace")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	path = filepath.Clean(path)
+	if rel, err := filepath.Rel(s.root, path); err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("the path is outside this workspace")
+	}
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	dir := path
+	if info == nil || !info.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	if rel, err := filepath.Rel(s.root, dir); err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("the path is outside this workspace")
+	}
+	root, err := filepath.EvalSymlinks(s.root)
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(root, canonical); err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("the path is outside this workspace")
+	}
+	for dir := canonical; ; dir = filepath.Dir(dir) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		_, err := os.Lstat(filepath.Join(dir, ".git"))
+		if err == nil {
+			if !gitWorktreeRoot(dir) {
+				return "", errors.New("the Git worktree at this path is unavailable")
+			}
+			return dir, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if dir == root {
+			return s.repositoryRoot()
+		}
+	}
+}
+
 // RepositoryForFile finds the deepest worktree that owns a workspace file.
 // It resolves only the file's directory chain, not the repository inventory.
 func (s *GitService) RepositoryForFile(path string) (*GitService, error) {

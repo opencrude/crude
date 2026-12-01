@@ -102,6 +102,10 @@ func (l *local) Repositories(ctx context.Context) ([]string, error) {
 	return workspace.FindGitRepositories(ctx, l.ws.RootPath)
 }
 
+func (l *local) GitRepositoryForPath(ctx context.Context, path string) (string, error) {
+	return l.ws.Git.RepositoryForPath(ctx, path)
+}
+
 func (l *local) ResolveGitRepository(root string) (GitService, error) {
 	if root == "" {
 		return l.Git(), nil

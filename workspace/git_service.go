@@ -302,12 +302,23 @@ func (s *GitService) Checkout(ctx context.Context, branch string) error {
 		return err
 	}
 	defer s.unlockRemote()
-	if strings.Contains(branch, "/") {
-		if err := s.mutate(ctx, "switch", "-c", shortRemoteBranch(branch), "--track", branch); err == nil {
-			return nil
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	root, err := s.repositoryRoot()
+	if err != nil {
+		return err
+	}
+	if _, err := gitStdout(ctx, root, nil, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		return s.run(ctx, "switch", "--no-guess", "--", branch)
+	}
+	if strings.Contains(branch, "/") && !strings.HasPrefix(branch, "-") {
+		if _, err := gitStdout(ctx, root, nil, "show-ref", "--verify", "--quiet", "refs/remotes/"+branch); err == nil {
+			return s.run(ctx, "switch", "-c", shortRemoteBranch(branch), "--track", "--", "refs/remotes/"+branch)
 		}
 	}
-	return s.mutate(ctx, "switch", branch)
+	return s.run(ctx, "switch", "--", branch)
 }
 
 // shortRemoteBranch strips the remote prefix ("origin/foo" -> "foo"). A

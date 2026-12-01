@@ -105,6 +105,7 @@ func TestGitRefMenuJourney(t *testing.T) {
 	submit("v1")
 	open("Manage local tags…", true)
 	choose("v1")
+	choose("Delete local tag…")
 	submit("v1")
 	open("Manage local tags…", true)
 	if item := findGitRefMenuItem(t, app, "No local tags"); !item.Disabled {

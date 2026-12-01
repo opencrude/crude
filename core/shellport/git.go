@@ -13,6 +13,12 @@ type GitRepositories interface {
 	ResolveGitRepository(root string) (GitService, error)
 }
 
+// GitReviewedCommit checks the staged content and HEAD before committing.
+type GitReviewedCommit interface {
+	ReviewCommit(context.Context) (workspace.GitCommitReview, error)
+	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error
+}
+
 // GitRepositorySafety applies the existing recovery and drafting contracts to
 // an explicit worktree without changing the workspace default.
 type GitRepositorySafety interface {

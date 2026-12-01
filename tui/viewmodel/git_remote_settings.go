@@ -38,6 +38,7 @@ func (m *App) openGitRemoteSettings(msg gitPushRemotesMsg) {
 				{Label: "Fetch URL", Detail: remote.FetchURL, Disabled: true},
 				{Label: "Push URL", Detail: remote.PushURL, Disabled: true},
 				{Label: "Edit fetch URL…", Action: func() { m.promptGitRemoteURL(msg.owner, root, remote.Name, false) }},
+				{Label: "Edit push URL…", Action: func() { m.promptGitPushURL(msg.owner, root, remote.Name) }},
 				{Label: "Remove remote…", Action: func() { m.promptGitRemoteRemoval(msg.owner, root, remote) }},
 			})
 		}})

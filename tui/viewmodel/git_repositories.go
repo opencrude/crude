@@ -34,12 +34,10 @@ func (m *App) gitPanelService() shellport.GitService {
 }
 
 func (m *App) gitPanelOwnsChanges(changes []workspace.GitChange) bool {
-	if m.gitRepository == "" {
-		return true
-	}
+	root := m.gitPanel.Snapshot().RepositoryRoot
 	for _, change := range changes {
 		path := filepath.FromSlash(change.Path)
-		if !filepath.IsLocal(path) || change.AbsolutePath != filepath.Join(m.gitRepository, path) || path == "." {
+		if root == "" || !filepath.IsLocal(path) || change.AbsolutePath != filepath.Join(root, path) || path == "." {
 			if m.Feedback != nil {
 				m.Feedback.NotifyError("Select the repository for this change and try again.")
 			}
@@ -72,6 +70,12 @@ func (m *App) applyGitRepositories(msg gitRepositoriesMsg) {
 		m.gitPanel.SetError(msg.err)
 		return
 	}
+	menu := m.gitRepositoriesMenu(msg)
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, menu)
+	m.trackGitRepositoryInventory(menu, msg)
+}
+
+func (m *App) gitRepositoriesMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 	items := make([]ui.ContextMenuItem, 0, len(msg.roots)+1)
 	for _, root := range msg.roots {
 		label, err := filepath.Rel(m.ws.RootPath(), root)
@@ -103,16 +107,73 @@ func (m *App) applyGitRepositories(msg gitRepositoriesMsg) {
 	items = append(items, m.gitWorktreeMenuItems()...)
 	if len(msg.roots) > 1 {
 		items = append(items, ui.ContextMenuItem{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }})
-		items = append(items, ui.ContextMenuItem{Label: "Update all repositories…", Action: func() { m.confirmGitBatch(msg, true) }})
+		items = append(items, m.gitGroupMenuItems(msg)...)
 	}
-	if m.gitPanel.Snapshot().RepositoryRoot != "" {
+	if root := m.gitPanel.Snapshot().RepositoryRoot; root != "" {
+		items = append(items, m.gitCommitWorkflowMenuItems(msg.owner, root)...)
+		var selected []workspace.GitChange
+		if change, ok := m.gitPanel.SelectedChange(); ok {
+			selected = append(selected, change)
+		}
+		items = append(items, m.gitChangelistItems(selected)...)
+		if _, ok := m.ws.(shellport.GitShelf); ok {
+			items = append(items,
+				ui.ContextMenuItem{Label: "Shelve changes…", Action: func() {
+					if m.gitPushCurrent(msg.owner, root) {
+						m.chooseGitShelfFiles()
+					}
+				}},
+				ui.ContextMenuItem{Label: "Shelves…", Action: func() {
+					if m.gitPushCurrent(msg.owner, root) {
+						m.openGitShelves()
+					}
+				}},
+			)
+		}
 		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
 			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
 		}})
+		items = append(items, ui.ContextMenuItem{Label: "Open Git console", Detail: root, Action: func() {
+			if msg.sequence == m.gitRepositoryGen && m.gitPushCurrent(msg.owner, root) {
+				m.runDetachedAsyncCmd(m.openGitConsole(root))
+			}
+		}})
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Cancel"})
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
+	return &ui.ContextMenuState{
 		Title: "Git repositories", Sections: []ui.ContextMenuSection{{Items: items}},
+	}
+}
+
+func (m *App) syncGitChangelistFilter() {
+	if m.gitPanel != nil {
+		m.gitPanel.SetChangeFilter(m.filterGitChangelist)
+	}
+}
+
+func (m *App) openGitConsole(root string) tea.Cmd {
+	port, ok := m.ws.(shellport.GitRepositories)
+	if !ok {
+		return nil
+	}
+	return m.openTerminalAt(root, "Git: "+filepath.Base(root), func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+		defer cancel()
+		service, err := port.ResolveGitRepository(root)
+		if err != nil {
+			return err
+		}
+		if service == nil {
+			return workspace.ErrGitReviewStale
+		}
+		snapshot, err := service.Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		if snapshot.RepositoryRoot != root {
+			return workspace.ErrGitReviewStale
+		}
+		return ctx.Err()
 	})
 }
 
@@ -164,16 +225,13 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 			m.gitPanel.SetError(errors.New("Commit message is not empty. Save or clear it before switching repositories."))
 			return nil
 		}
-		for id, view := range m.gitReviews {
-			if view.commit == "" {
-				m.removeGitReview(id, false)
-			}
-		}
 		m.gitPanel.SetPrepared(nil)
 		m.gitPanel.SetRemoteError("")
 	}
-	m.cancelGitPreparation()
+	m.cancelGitChangesPreparation()
+	m.cancelGitLogPreview()
 	m.gitRepository, m.gitRepositoryService = msg.root, msg.service
 	m.presentGitSnapshot(msg.snapshot)
+	m.syncGitReviewWriteAccess()
 	return m.prepareGitChangesIfVisible()
 }

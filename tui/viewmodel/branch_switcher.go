@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"sort"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -72,25 +71,21 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 // re-checkouts it.
 func (m *App) branchMenuItems(branches []workspace.GitBranchSummary, current string) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
-	names := make([]string, 0, len(branches))
-	for _, branch := range branches {
+	root := m.gitPanel.Snapshot().RepositoryRoot
+	items := make([]ui.ContextMenuItem, 0, len(branches))
+	for _, branch := range m.gitBranchFavorites.order(root, branches) {
 		if branch.Name == "" || seen[branch.Name] {
 			continue
 		}
 		seen[branch.Name] = true
-		names = append(names, branch.Name)
-	}
-	sort.Strings(names)
-	items := make([]ui.ContextMenuItem, 0, len(names))
-	for _, name := range names {
-		name := name
+		name := branch.Name
 		detail := ""
 		disabled := name == current
 		if disabled {
 			detail = "current"
 		}
 		items = append(items, ui.ContextMenuItem{
-			Label: name, Detail: detail, Disabled: disabled,
+			Label: name, Detail: m.gitBranchFavorites.detail(root, branch, detail), Disabled: disabled,
 			Action: func() {
 				m.startSourceControlMutation(m.sourceControlMutation(
 					"Switched to "+name, nil,

@@ -232,6 +232,26 @@ func TestGitCommitStagedUsesExactStagedSetAndInspectsEvidence(t *testing.T) {
 	}
 }
 
+func TestGitCommitReviewedRejectsChangedIndexAtSamePath(t *testing.T) {
+	_, wt, service, root := reviewRepository(t, true)
+	path := "nested/feature.txt"
+	reviewWrite(t, root, path, "reviewed\n")
+	if _, err := wt.Add(path); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.ReviewCommit(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewWrite(t, root, path, "changed\n")
+	if _, err := wt.Add(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CommitReviewed(t.Context(), []string{path}, "reviewed", preview.Fingerprint); !errors.Is(err, ErrGitReviewStale) {
+		t.Fatalf("same paths with new content: %v", err)
+	}
+}
+
 // A staged rename is one row in the panel; committing what the panel showed
 // must succeed rather than fail as stale.
 func TestGitCommitStagedAcceptsTheRenameThePanelShows(t *testing.T) {

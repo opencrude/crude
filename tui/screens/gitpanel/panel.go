@@ -46,6 +46,8 @@ const (
 	ActionLogEnter = "gitpanel.log-enter"
 	// ActionLogFilters opens the history filters.
 	ActionLogFilters = "gitpanel.log-filters"
+	// ActionLogCommitActions opens the menu for the selected history entry.
+	ActionLogCommitActions = "gitpanel.log-commit-actions"
 	// ActionLogMore reads another page of history.
 	ActionLogMore  = "gitpanel.log-more"
 	ActionRefresh  = "gitpanel.refresh"
@@ -103,64 +105,66 @@ const wideWidth = 96
 // Panel is the Git dock destination.
 type Panel struct {
 	ui.Base
-	th              *theme.Theme
-	tokens          *ui.TokenSet
-	tabs            *ui.Tabs
-	list            *changeList
-	message         *ui.TextArea
-	messageBox      *messageBox
-	commit          *ui.Button
-	commitLabel     string
-	reviewAll       *ui.Button
-	repositories    *ui.Button
-	logFilters      *ui.Button
-	logMore         *ui.Button
-	generate        *ui.Button
-	edit            *ui.Button
-	fetch, pull     *ui.Button
-	push, stop      *ui.Button
-	resolve, abort  *ui.Button
-	complete        *ui.Button
-	remoteBusy      string
-	writingRule     *ui.ProgressRule
-	writing         bool
-	draftBackup     string
-	split           *ui.SplitModel
-	splitter        *ui.SplitDivider
-	preview         *gitdiff.Document
-	history         *ui.List
-	historyBox      *selectList
-	historyBar      *ui.ScrollbarControl
-	commitDoc       *gitdiff.Document
-	branches        *ui.List
-	branchesBox     *selectList
-	focus           func(ui.ComponentID) bool
-	focusedID       func() ui.ComponentID
-	mode            Mode
-	snapshot        workspace.GitSnapshot
-	haveSnapshot    bool
-	logEntries      []workspace.GitLogEntry
-	logLabel        string
-	logLoading      bool
-	logHasMore      bool
-	logError        error
-	files           map[string]gitdiff.File
-	ordered         []gitdiff.File
-	preparedOnce    bool
-	preparing       bool
-	prepareError    string
-	evidence        workspace.GitCommitEvidence
-	evidenceLoading string
-	loading         bool
-	busy            string
-	errText         string
-	remoteErr       string
-	statusStale     bool
-	dockHeaderInset int
-	wide            bool
-	statusRow       ui.Rect
-	staleRow        ui.Rect
-	divider         int
+	th               *theme.Theme
+	tokens           *ui.TokenSet
+	tabs             *ui.Tabs
+	list             *changeList
+	changeFilter     func(workspace.GitSnapshot) workspace.GitSnapshot
+	message          *ui.TextArea
+	messageBox       *messageBox
+	commit           *ui.Button
+	commitLabel      string
+	reviewAll        *ui.Button
+	repositories     *ui.Button
+	logFilters       *ui.Button
+	logCommitActions *ui.Button
+	logMore          *ui.Button
+	generate         *ui.Button
+	edit             *ui.Button
+	fetch, pull      *ui.Button
+	push, stop       *ui.Button
+	resolve, abort   *ui.Button
+	complete         *ui.Button
+	remoteBusy       string
+	writingRule      *ui.ProgressRule
+	writing          bool
+	draftBackup      string
+	split            *ui.SplitModel
+	splitter         *ui.SplitDivider
+	preview          *gitdiff.Document
+	history          *ui.List
+	historyBox       *selectList
+	historyBar       *ui.ScrollbarControl
+	commitDoc        *gitdiff.Document
+	branches         *ui.List
+	branchesBox      *selectList
+	focus            func(ui.ComponentID) bool
+	focusedID        func() ui.ComponentID
+	mode             Mode
+	snapshot         workspace.GitSnapshot
+	haveSnapshot     bool
+	logEntries       []workspace.GitLogEntry
+	logLabel         string
+	logLoading       bool
+	logHasMore       bool
+	logError         error
+	files            map[string]gitdiff.File
+	ordered          []gitdiff.File
+	preparedOnce     bool
+	preparing        bool
+	prepareError     string
+	evidence         workspace.GitCommitEvidence
+	evidenceLoading  string
+	loading          bool
+	busy             string
+	errText          string
+	remoteErr        string
+	statusStale      bool
+	dockHeaderInset  int
+	wide             bool
+	statusRow        ui.Rect
+	staleRow         ui.Rect
+	divider          int
 }
 
 func New(th *theme.Theme) *Panel {
@@ -182,6 +186,7 @@ func New(th *theme.Theme) *Panel {
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
 	panel.repositories = ui.NewButton("gitpanel/repositories", "Repositories", ActionRepositories)
 	panel.logFilters = ui.NewButton("gitpanel/log-filters", "Filters", ActionLogFilters)
+	panel.logCommitActions = ui.NewButton("gitpanel/log-commit-actions", "Commit actions", ActionLogCommitActions)
 	panel.logMore = ui.NewButton("gitpanel/log-more", "More commits", ActionLogMore)
 	panel.logMore.SetDisabled(true)
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
@@ -272,7 +277,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.repositories, panel.logFilters, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.repositories, panel.logFilters, panel.logCommitActions, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -369,6 +374,21 @@ func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
 	} else {
 		panel.syncCommit()
 	}
+}
+
+// SetChangeFilter changes only the displayed rows, not commit or status scope.
+func (panel *Panel) SetChangeFilter(filter func(workspace.GitSnapshot) workspace.GitSnapshot) {
+	panel.changeFilter = filter
+	panel.syncChanges()
+	panel.syncPreview()
+}
+
+func (panel *Panel) syncChanges() {
+	visible := panel.snapshot
+	if panel.changeFilter != nil {
+		visible = panel.changeFilter(visible)
+	}
+	panel.list.setChanges(visible.Changes)
 }
 
 func (panel *Panel) SetLoading(loading bool) {
@@ -512,7 +532,7 @@ func (panel *Panel) sync() {
 		{ID: string(ModeHistory), Label: "History"},
 		{ID: string(ModeBranches), Label: "Branches"},
 	}, string(panel.mode))
-	panel.list.setChanges(panel.snapshot.Changes)
+	panel.syncChanges()
 	panel.syncHistory()
 	panel.syncBranches()
 	panel.syncCommit()
@@ -763,7 +783,7 @@ func (panel *Panel) Children() []ui.Component {
 			add(panel.splitter, panel.preview)
 		}
 	case ModeHistory:
-		add(panel.logFilters, panel.logMore, panel.historyBox, panel.historyBar)
+		add(panel.logFilters, panel.logCommitActions, panel.logMore, panel.historyBox, panel.historyBar)
 		if panel.wide {
 			add(panel.splitter, panel.commitDoc)
 		}
@@ -786,7 +806,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.list, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
-	hide(panel.repositories, panel.logFilters, panel.logMore)
+	hide(panel.repositories, panel.logFilters, panel.logCommitActions, panel.logMore)
 	panel.tabs.SetRuleBleed(0, width)
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
@@ -877,7 +897,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	case ModeHistory:
 		if height-y >= 2 && leftW >= 12 {
 			x := 1
-			for _, button := range []*ui.Button{panel.logFilters, panel.logMore} {
+			for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
 				w := button.Measure(ctx, ui.Loose(leftW-2, 1)).W
 				if x+w > leftW-1 {
 					break
@@ -1033,6 +1053,10 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	switch evt.Key.String() {
+	case "alt+a":
+		if panel.mode == ModeHistory {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogCommitActions}}
+		}
 	case "alt+f":
 		if panel.mode == ModeHistory {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogFilters}}
@@ -1097,7 +1121,7 @@ func (panel *Panel) cycleFocus(direction int) {
 		}
 	case ModeHistory:
 		order = append(order, HistoryID)
-		for _, button := range []*ui.Button{panel.logFilters, panel.logMore} {
+		for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
 			if !button.Bounds().Empty() {
 				order = append(order, button.ID())
 			}
