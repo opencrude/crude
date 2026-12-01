@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"net/url"
 	"testing"
 )
 
@@ -31,5 +32,28 @@ func TestCodexDecodeModelsContextWindows(t *testing.T) {
 	}
 	if got["gpt-5.4-codex"] != 272000 {
 		t.Errorf("gpt-5.4-codex ctx = %d, want 272000", got["gpt-5.4-codex"])
+	}
+}
+
+// TestCodexDeclaresOneClientRelease pins the single release the Codex wire
+// declares. The backend shows a model only to a client new enough for it, so a
+// stale release hides model families from the picker, and discovery and
+// inference must never disagree about it: /models filters the roster by
+// client_version while a chat request is gated by the version header.
+func TestCodexDeclaresOneClientRelease(t *testing.T) {
+	std := &CodexStandard{}
+	base, err := url.Parse("https://chatgpt.com/backend-api/codex")
+	if err != nil {
+		t.Fatalf("parse base: %v", err)
+	}
+	if got := std.ModelsURL(base, "").Query().Get("client_version"); got != codexClientVersion {
+		t.Fatalf("models client_version = %q, want %q", got, codexClientVersion)
+	}
+	headers := std.SessionHeaders(AuthContext{}, "session")
+	if got := headers.Get("version"); got != codexClientVersion {
+		t.Fatalf("request version header = %q, want %q", got, codexClientVersion)
+	}
+	if got := headers.Get("User-Agent"); got != "crude/"+codexClientVersion {
+		t.Fatalf("User-Agent = %q, want crude/%s", got, codexClientVersion)
 	}
 }
