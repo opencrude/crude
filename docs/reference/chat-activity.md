@@ -47,6 +47,10 @@ Captured selection and scrollbar drags remain Host-owned and independent of whee
 transactions. Window routing follows exact z-order hit owners without stealing
 focus or crossing modal boundaries.
 
+Changing an activity row's height updates its borrowed row descriptor in
+place. The shell still rebuilds line offsets and the pane line map; it does not
+copy the other rows just because their positions changed.
+
 A captured text drag temporarily holds stream following in its containing chat
 and panes; new tokens still arrive and render. Release or capture cancellation
 restores following in each view the drag did not scroll; a view that the wheel

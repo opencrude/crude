@@ -219,10 +219,10 @@ func (list *changeList) actionsFor(index int) []rowAction {
 			actions = append(actions, rowAction{id: ActionStage, glyph: "✓"})
 		}
 	}
-	x := list.rowWidth() - 1 // Leave a gap even when the list has no scrollbar.
-	if !list.bar.Bounds().Empty() {
-		x = list.bar.PointerHitBounds(list.bar.Bounds()).X - 1
-	}
+	// Reserve the same trailing cells with or without overflow, so folding a
+	// section or changing the viewport height does not move row actions.
+	track := ui.Rect{X: list.Bounds().W - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
+	x := list.bar.PointerHitBounds(track).X - 1
 	for position := len(actions) - 1; position >= 0; position-- {
 		w := rendering.VisibleWidth(buttonText(actions[position].glyph))
 		x -= w

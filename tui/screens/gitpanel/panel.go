@@ -99,8 +99,10 @@ type CommitRequest struct {
 	Changes  []workspace.GitChange
 }
 
-// wideWidth is the narrowest panel that shows the list and preview side by side.
-const wideWidth = 96
+const (
+	defaultListWidth = 64
+	minPreviewWidth  = 32
+)
 
 // Panel is the Git dock destination.
 type Panel struct {
@@ -113,7 +115,6 @@ type Panel struct {
 	message          *ui.TextArea
 	messageBox       *messageBox
 	commit           *ui.Button
-	commitLabel      string
 	reviewAll        *ui.Button
 	repositories     *ui.Button
 	logFilters       *ui.Button
@@ -209,8 +210,8 @@ func New(th *theme.Theme) *Panel {
 	}
 	panel.writingRule = ui.NewProgressRule(WritingID, tokens)
 	panel.split = ui.NewSplitModel(ui.Horizontal)
-	panel.split.SetMinSizes(34, 30)
-	panel.split.SetFraction(0.36)
+	panel.split.SetMinSizes(34, minPreviewWidth)
+	panel.split.SetFirstSize(defaultListWidth)
 	panel.split.SetCollapsible(true)
 	panel.splitter = ui.NewSplitDivider(DividerID, panel.split)
 	panel.splitter.SetColorRole(ui.ColorBorder)
@@ -623,7 +624,6 @@ func (panel *Panel) syncCommit() {
 		label = fmt.Sprintf("✓ Commit all %d", changes)
 	}
 	panel.commit.SetLabel(label)
-	panel.commitLabel = label
 	panel.commit.SetDisabled(!panel.canCommit())
 	if panel.writing {
 		panel.generate.SetLabel("Stop")
@@ -636,11 +636,6 @@ func (panel *Panel) syncCommit() {
 	}
 	panel.edit.SetDisabled(panel.writing || panel.busy != "")
 	panel.syncStatusButtons()
-	placeholder := "Commit message"
-	if staged == 0 && changes > 0 {
-		placeholder = "Message · nothing staged, so Commit stages all"
-	}
-	panel.message.SetPlaceholder(placeholder)
 }
 
 func (panel *Panel) syncStatusButtons() {
@@ -808,8 +803,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			component.Layout(ctx, ui.Rect{})
 		}
 	}
-	hide(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.list, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
+	hide(panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
 	hide(panel.repositories, panel.logFilters, panel.logCommitActions, panel.logMore)
+	if panel.mode != ModeChanges {
+		hide(panel.messageBox, panel.list)
+	}
 	panel.tabs.SetRuleBleed(0, width)
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
@@ -820,24 +818,26 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		top++
 		bodyH--
 	}
-	panel.wide = width >= wideWidth && bodyH >= 4
+	// Give the list the same working width whether or not a diff fits beside
+	// it. The preview takes spare columns; crossing its visibility threshold
+	// must not push the file actions back and forth across the dock.
+	listWidth := panel.split.FirstSize()
+	panel.wide = panel.mode != ModeBranches && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
 	leftW := width
+	if panel.mode != ModeBranches {
+		leftW = min(width, listWidth)
+	}
+	right := ui.Rect{}
 	panel.divider = -1
-	if panel.wide && panel.mode != ModeBranches {
-		first, gap, _ := panel.split.Resolve(width)
-		switch panel.split.Collapsed() {
-		case ui.SplitFirst:
-			leftW = 0
-		case ui.SplitSecond:
-			leftW = width - gap
-		default:
-			leftW = max(34, min(first, width-30))
-		}
+	if panel.wide {
+		panel.split.SetMaxFirst(width - panel.split.DividerSize() - minPreviewWidth)
+		first, gap, second := panel.split.Resolve(width)
+		leftW = first
+		right = ui.Rect{X: first + gap, Y: top, W: second, H: bodyH}
 		panel.divider = leftW
 		panel.splitter.SetCurrentFirst(leftW)
 		panel.splitter.Layout(ctx, ui.Rect{X: leftW, Y: top, W: gap, H: bodyH})
 	}
-	right := ui.Rect{X: leftW + 1, Y: top, W: max(0, width-leftW-1), H: bodyH}
 	// Row one of the body is the repository status line in every mode.
 	panel.statusRow = ui.Rect{X: 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
 	if panel.statusRow.H > 0 {
@@ -845,10 +845,14 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		// keeps at least a short branch name, so a narrow panel drops buttons
 		// from the left of the group first.
 		end := panel.statusRow.X + panel.statusRow.W
+		minText := 12
+		if panel.remoteErr != "" {
+			minText = max(minText, rendering.VisibleWidth("✕ "+firstStatusSentence(panel.remoteErr)))
+		}
 		buttons := panel.statusButtons()
 		for i := len(buttons) - 1; i >= 0; i-- {
 			w := buttons[i].Measure(ctx, ui.Loose(30, 1)).W
-			if end-w < panel.statusRow.X+16 {
+			if end-w-1 < panel.statusRow.X+minText {
 				break
 			}
 			end -= w
@@ -861,24 +865,21 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	switch panel.mode {
 	case ModeChanges:
 		inner := ui.Rect{X: 1, W: max(0, leftW-2)}
-		messageH := 1
-		switch {
-		case bodyH >= 16:
-			messageH = 3
-		case bodyH >= 11:
-			messageH = 2
-		}
-		if bodyH < 6 {
-			messageH = 0
-		}
-		if messageH > 0 {
-			textH := messageH
-			if panel.writing && messageH >= 2 {
-				textH-- // indeterminate ink motion under the draft while Errand writes
-				panel.writingRule.Layout(ctx, ui.Rect{X: inner.X, Y: y + textH, W: inner.W, H: 1})
+		if bodyH >= 6 && inner.W > 0 {
+			// Leave room for the status, actions and at least three list
+			// rows. Grow the editor for actual text, not for unused space.
+			room := bodyH - 5
+			ruleH := 0
+			if panel.writing && room > 1 {
+				ruleH = 1
 			}
+			textH := panel.message.Measure(ctx, ui.Loose(inner.W, min(3, room-ruleH))).H
 			panel.messageBox.Layout(ctx, ui.Rect{X: inner.X, Y: y, W: inner.W, H: textH})
-			y += messageH
+			y += textH
+			if ruleH != 0 {
+				panel.writingRule.Layout(ctx, ui.Rect{X: inner.X, Y: y, W: inner.W, H: ruleH})
+				y += ruleH
+			}
 			x := inner.X
 			for _, button := range []*ui.Button{panel.commit, panel.generate, panel.edit, panel.reviewAll} {
 				if button == panel.reviewAll && len(panel.snapshot.Changes) == 0 {
@@ -892,6 +893,8 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				x += w + 1
 			}
 			y++
+		} else {
+			hide(panel.messageBox)
 		}
 		panel.list.Layout(ctx, ui.Rect{X: 0, Y: y, W: leftW, H: max(0, height-y)})
 		if panel.wide {
@@ -984,8 +987,8 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		// A cut sentence reads as broken text: show the whole failure when
 		// it fits, else its first sentence. The notification has the rest.
 		text := "✕ " + panel.remoteErr
-		if first, _, ok := strings.Cut(panel.remoteErr, ". "); ok && rendering.VisibleWidth(text) > end-col {
-			text = "✕ " + first + "."
+		if rendering.VisibleWidth(text) > end-col {
+			text = "✕ " + firstStatusSentence(panel.remoteErr)
 		}
 		write(text, ui.ColorError, 0)
 		return
@@ -1033,6 +1036,13 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	case panel.snapshot.Upstream != "":
 		optional("  → "+panel.snapshot.Upstream, ui.ColorMuted)
 	}
+}
+
+func firstStatusSentence(text string) string {
+	if first, _, ok := strings.Cut(text, ". "); ok {
+		return first + "."
+	}
+	return text
 }
 
 func (panel *Panel) paintCommitHeader(buf *surface.CellBuffer, x, y, width int) {

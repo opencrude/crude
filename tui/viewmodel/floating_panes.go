@@ -93,6 +93,9 @@ func (m *App) paneWindowTitle(group window.GroupID) string {
 	if title == "" {
 		title = tab.Title
 	}
+	if tab.LabelDetail != "" {
+		title += " · " + tab.LabelDetail
+	}
 	if n := len(m.Win.GroupTabs(group)); n > 1 {
 		title += " +" + strconv.Itoa(n-1)
 	}

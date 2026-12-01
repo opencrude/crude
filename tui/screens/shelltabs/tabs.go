@@ -33,6 +33,7 @@ const RailInset = 1
 type TabProjection struct {
 	ID        string
 	Label     string
+	Detail    string
 	Closable  bool
 	Attention bool
 	Icon      string
@@ -127,7 +128,7 @@ func (s *Screen) projectTab(tab window.Tab) TabProjection {
 	if label == "" {
 		label = tab.Title
 	}
-	item := TabProjection{ID: TabIDString(tab.ID), Label: label, Closable: tab.Closable, Attention: tabAttention(tab)}
+	item := TabProjection{ID: TabIDString(tab.ID), Label: label, Detail: tab.LabelDetail, Closable: tab.Closable, Attention: tabAttention(tab)}
 	if s.icon != nil {
 		item.Icon, item.IconColor = s.icon(tab)
 	}
@@ -153,6 +154,7 @@ func (s *Screen) SetProjection(items []TabProjection, activeID string, hoverInde
 		tabItems[i] = ui.TabItem{
 			ID:        item.ID,
 			Label:     item.Label,
+			Detail:    item.Detail,
 			Closable:  item.Closable,
 			Attention: item.Attention,
 			Icon:      item.Icon,
