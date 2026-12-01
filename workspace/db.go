@@ -324,14 +324,21 @@ func (wdb *DB) UpdateSessionCost(sessionID string, totalCost float64) error {
 // ListSessions returns available sessions registered in this workspace, most
 // recent first. Rows marked db_missing are excluded (see MarkSessionDBMissing).
 func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
-	rows, err := wdb.DB.Query(`
-		SELECT session_id, project_dir, project_name, model, provider,
-		       created_at, closed_at, message_count, turn_count,
-		       first_prompt, last_prompt, (SELECT name FROM workspace_agent_names n WHERE n.session_id = workspace_sessions.session_id)
-		FROM workspace_sessions
-		WHERE db_missing = 0
-		  AND session_id != COALESCE((SELECT value FROM workspace_metadata WHERE key = ?), '')
-		ORDER BY created_at DESC
+	return wdb.listSessions(context.Background())
+}
+
+func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error) {
+	rows, err := wdb.DB.QueryContext(ctx, `
+		SELECT s.session_id, s.project_dir, s.project_name, s.model, s.provider,
+		       s.created_at, s.closed_at, s.message_count, s.turn_count,
+		       s.first_prompt, s.last_prompt, n.name,
+		       COALESCE(h.title, ''), COALESCE(h.summary, ''), COALESCE(h.outcome, '')
+		FROM workspace_sessions s
+		LEFT JOIN workspace_agent_names n ON n.session_id = s.session_id
+		LEFT JOIN memory_session_summaries h ON h.session_id = s.session_id
+		WHERE s.db_missing = 0
+		  AND s.session_id != COALESCE((SELECT value FROM workspace_metadata WHERE key = ?), '')
+		ORDER BY s.created_at DESC, s.session_id
 	`, workspaceErrandSessionKey)
 	if err != nil {
 		return nil, err
@@ -345,6 +352,7 @@ func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
 			&m.ID, &m.ProjectPath, &m.ProjectName, &m.Model, &m.Provider,
 			&m.CreatedAt, &m.ClosedAt, &m.MessageCount, &m.TurnCount,
 			&m.FirstPrompt, &m.LastPrompt, &m.AgentName,
+			&m.HistoryTitle, &m.HistorySummary, &m.HistoryOutcome,
 		); err != nil {
 			return nil, err
 		}

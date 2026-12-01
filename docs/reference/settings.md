@@ -35,6 +35,11 @@ An application config may contain an inert value for this field; it is never
 published as application or inherited workspace authority. Unrelated application
 saves retain that data without accepting a new or changed value.
 
+**General → Workspace → Confirm switches** is an application preference. It is
+on by default. Check **Do not ask again** in the switch dialog, then select
+**Open workspace** to turn it off. Cancel does not change it. Unsaved-work,
+draft and trust checks still apply.
+
 On a project switch, the target workspace database is opened before the old
 shell attachment is detached; peer work in that project is retained. Its effective theme is then applied before target-owned
 editors, tree, and session projections are constructed, so no frame is built
@@ -929,8 +934,9 @@ changes do not trigger a review.
 
 A decision model gets one choice question (allow, deny or ask) with the same
 fixed policy and restrictions. It approves only when it chooses allow with at
-least 90% probability; a less certain allow asks the user, and its reason shows
-the probability. Thinking effort, response format and token budgets apply only
+least the configured **Min. confidence** (80% by default in its Review tab).
+A less certain allow follows **When unsure** and shows the measured probability.
+Thinking effort, response format and token budgets apply only
 to chat models; timeout and retries apply to both.
 
 A strict `allow` response grants only this call. A model `deny` asks the human by

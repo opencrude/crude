@@ -9,6 +9,7 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
+	"crude/types/setting"
 	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
@@ -208,5 +209,47 @@ func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
 				t.Fatal("resume intent lost")
 			}
 		})
+	}
+}
+
+func TestWorkspaceSwitchCheckboxSavesOnlyOnApproval(t *testing.T) {
+	owner := &onboardingJourneyOwner{settings: setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}}}
+	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(ws *workspace.Workspace) {
+		cfg, _ := owner.ReadStartupSettings(t.Context())
+		ws.SetAppDefaults(cfg)
+		ws.OnAppPreferencesCommit = owner.preferences
+	})
+	shell := newRemoteJourneyShell(t, rt, t.TempDir())
+	app := shell.app
+	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	target := t.TempDir()
+	press := func(key rune) { _, cmd := app.Update(tea.KeyPressMsg{Code: key}); runAppCommand(t, app, cmd) }
+	app.launcherOpenFolder(target)
+	if text := app.View().RenderContent(); !strings.Contains(text, "Do not ask again") {
+		t.Fatal("workspace dialog did not paint its checkbox")
+	}
+	press(tea.KeyTab)
+	press(tea.KeySpace)
+	if !app.workspaceOpenPrompt.option.Checked() {
+		t.Fatal("keyboard did not select the option")
+	}
+	press(tea.KeyEsc)
+	cfg, _ := owner.ReadStartupSettings(t.Context())
+	if cfg.UI.SkipWorkspaceSwitchConfirmation || app.ws.RootPath() == target {
+		t.Fatal("cancel saved an opt-out or switched")
+	}
+	app.launcherOpenFolder(target)
+	press(tea.KeyTab)
+	press(tea.KeySpace)
+	press(tea.KeyTab) // Open workspace
+	press(tea.KeyEnter)
+	cfg, _ = owner.ReadStartupSettings(t.Context())
+	if !cfg.UI.SkipWorkspaceSwitchConfirmation || app.ws.RootPath() != target {
+		t.Fatal("checked approval failed to save and switch")
+	}
+	second := t.TempDir()
+	runAppCommand(t, app, app.launcherOpenFolder(second))
+	if app.workspaceOpenPrompt != nil || app.ws.RootPath() != second {
+		t.Fatal("saved choice did not skip the next navigation confirmation")
 	}
 }

@@ -161,9 +161,13 @@ func (m *App) refreshActivityList() {
 	case activityAgents:
 		m.activityList.SetHeading("Agents")
 		m.activityList.SetIcon(activitybar.ViewAgents.Icon(nerd))
-		items := m.agentSidebarItems()
-		m.activityList.SetBadge(sidebarCountBadge(items))
-		m.activityList.SetItems(items)
+		sections := m.agentSections()
+		m.activityList.SetBadge(sidebarCountBadge(sections[0].Items))
+		// The projection owns its damage, as the header does: a row, count or
+		// section that changes repaints the panel in the same frame.
+		if m.activityList.SetSections(sections) && m.rootHost != nil {
+			m.rootHost.MarkComponentPaint(m.activityList.ID())
+		}
 	case activitySkills, activityMCP:
 		m.activityList.SetHeading(m.activityView.Label())
 		m.activityList.SetIcon(m.activityView.Icon(nerd))
@@ -177,6 +181,10 @@ func (m *App) refreshActivityList() {
 	}
 }
 
+func (m *App) searchingAgents() bool {
+	return m.activityView == activityAgents && m.activityList != nil && m.activityList.Filtering()
+}
+
 func (m *App) agentSidebarItems() []ui.ListItem {
 	items := []ui.ListItem{{
 		ID:      sidebarItemNewAgent,
@@ -188,6 +196,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		return items
 	}
 	roots := m.ws.AgentMgr().Orchestrators()
+	searching := m.searchingAgents()
 	var appendTree func(*workspace.AgentNode, int, bool)
 	appendTree = func(n *workspace.AgentNode, depth int, last bool) {
 		if n == nil {
@@ -202,59 +211,47 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			}
 		}
 		detail := ""
-		icon := "◇"
+		icon, tone := "◇", ui.ColorAccent
 		if n.IsOrchestrator() {
 			icon = "◆"
 		}
+		minimized := m.AgentView.IsMinimized(n)
 		switch {
 		case n.IsActive():
-			detail = "running"
-			icon = "●"
+			detail, icon, tone = "running", "●", ui.ColorSuccess
 		case n.IsCompleted():
 			icon = "✓"
+		case minimized:
+			icon, tone = "▪", ui.ColorMuted
 		}
-		// Minimized agents stay listed here: this panel is how they come
-		// back, so the row has to say the tab is gone, not that the agent is.
-		if m.AgentView.IsHidden(n.ID) {
-			switch {
-			case n.IsCompleted():
-				icon = "✓"
-				if detail != "" {
-					detail += " · minimized"
-				}
-			case detail == "":
-				detail = "minimized"
-				icon = "▪"
-			default:
-				detail += " · minimized"
-				icon = "▪"
-			}
+		if minimized && detail == "" {
+			detail = "minimized"
 		}
-		foldable := len(n.Children) > 0
+		foldable := len(n.Children) > 0 && !searching
 		folded := foldable && m.agentFolded[n.ID]
+		tooltip := label
 		if folded {
-			// A folded row still says what it hides: the number of
-			// agents below it and whether any of them is working.
-			hidden, working := agentSubtreeSummary(n)
-			if working && detail == "" {
-				detail = "running"
+			// Reserve running status before the count. A child still working
+			// always has a marker, even when its branch is closed.
+			count, working := agentSubtreeSummary(n)
+			if working {
+				detail, icon, tone = "running", "●", ui.ColorSuccess
 			}
-			if detail == "running" || detail == "" {
-				detail = strings.TrimSpace(detail + fmt.Sprintf(" +%d", hidden))
-			} else {
-				detail += fmt.Sprintf(" +%d", hidden)
+			tooltip += "\n" + countNoun(count, "subagent")
+			if detail == "" {
+				detail = fmt.Sprintf("+%d", count)
 			}
+		}
+		if detail == "running" {
+			tooltip += "\nRunning"
+		}
+		if minimized {
+			tooltip += "\nTab minimized"
 		}
 		items = append(items, ui.ListItem{
-			ID:       "agent:" + n.ID,
-			Label:    label,
-			Detail:   detail,
-			Icon:     icon,
-			Depth:    depth,
-			TreeLast: last,
-			Foldable: foldable,
-			Folded:   folded,
-			Active:   n.ID == m.AgentView.ActiveID(),
+			ID: "agent:" + n.ID, Label: label, Detail: detail, Icon: icon, IconTone: tone,
+			Tooltip: tooltip, Depth: depth, TreeLast: last, Foldable: foldable, Folded: folded,
+			Active: n.ID == m.AgentView.ActiveID(),
 		})
 		if folded {
 			return
@@ -290,8 +287,12 @@ func agentSubtreeSummary(n *workspace.AgentNode) (count int, working bool) {
 // toggleAgentFold hides or shows the subtree below an agent row. The fold
 // belongs to the shell, keyed by agent ID, so it survives list rebuilds.
 func (m *App) toggleAgentFold(itemID string) {
-	id := strings.TrimPrefix(itemID, "agent:")
-	if id == itemID || id == "" {
+	if strings.HasPrefix(itemID, sidebarItemPreviousPrefix) || strings.HasPrefix(itemID, sidebarItemSavedChildPrefix) {
+		m.toggleSavedFamily(itemID)
+		return
+	}
+	id, ok := strings.CutPrefix(itemID, "agent:")
+	if !ok || id == "" {
 		return
 	}
 	if m.agentFolded == nil {
@@ -342,6 +343,12 @@ func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
 	case strings.HasPrefix(item.ID, "agent:"):
 		m.restoreAgent(strings.TrimPrefix(item.ID, "agent:"))
 		return nil
+	case m.activityView == activityAgents && strings.HasPrefix(item.ID, sidebarItemSavedChildPrefix):
+		if target, ok := item.Payload.(previousChildTarget); ok {
+			return m.openPreviousAgent(target.rootSession)
+		}
+	case m.activityView == activityAgents && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix):
+		return m.openPreviousAgent(strings.TrimPrefix(item.ID, sidebarItemPreviousPrefix))
 	}
 	return nil
 }
@@ -534,6 +541,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case activitylist.ActionToggleFold:
 		if item, ok := action.Payload.(ui.ListItem); ok && item.Foldable {
 			m.toggleAgentFold(item.ID)
+		}
+		return nil
+	case activitylist.ActionToggleSection:
+		if id, ok := action.Payload.(string); ok && m.activityView == activityAgents {
+			m.toggleAgentSection(id)
 		}
 		return nil
 	case chatprojection.ChatAgentOpenActionID:

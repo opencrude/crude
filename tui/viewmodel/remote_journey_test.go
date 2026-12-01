@@ -292,6 +292,63 @@ func TestRemoteAppJourneySharedStreamPrivateDraftsAndDetach(t *testing.T) {
 	}
 }
 
+func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	server := providersim.New(t, providersim.WithChatGateway("test-model", providersim.DeepSeek))
+	gate := providersim.NewGate()
+	const tail = "Last evidence from the live response"
+	trace := strings.Repeat("**Reading evidence** `file.go` and بررسی the result.\n\n", 48) + tail
+	server.Script(providersim.Text("Settled after opening").WithReasoning(trace, "", "").WithGateAfter(2, gate))
+	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
+	root := t.TempDir()
+	owner := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, owner)
+	defer gate.Release()
+	owner.app.Input.SetInput("Inspect the reasoning presentation")
+	owner.app.setFocusInput()
+	_, cmd := owner.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, owner.app, cmd)
+	remoteJourneyUntil(t, []remoteJourneyShell{owner}, func() bool {
+		state := owner.app.ws.AgentMgr().Get(id).State
+		thought, active := state.Messages.ActiveThinking()
+		return active && strings.Contains(thought.Content, tail)
+	})
+
+	// The attach receipt already carries the agent. Do not drain subscriber
+	// messages before the user opens it: this is the order that lost gutters.
+	reader := newRemoteJourneyShell(t, runtime, root)
+	app := reader.app
+	if app.ws.AgentMgr().Get(id) == nil || app.subPaneProjections.Existing(id) != nil {
+		t.Fatal("warm attach must expose inventory before installing its conversation projection")
+	}
+	app.restoreAgent(id)
+	if app.activeAgentTabID() != id || app.subPaneProjections.Existing(id) != nil {
+		t.Fatal("the reader did not open the agent before the first publication")
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{reader}, func() bool {
+		app.paintShellFrame()
+		return strings.Contains(chatAreaText(app), tail)
+	})
+	paneID := app.thinkingPaneID(app.ws.AgentMgr().Get(id).State)
+	if paneID == "" {
+		t.Fatal("the live thought is not in a pane")
+	}
+	main := app.chatScreen.ScrollModel()
+	trackX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 2
+	if main.MaxOffset() > 0 {
+		trackX--
+	}
+	for y, row := range app.chatScreen.ViewportPaneLineMap() {
+		if row.PaneID == paneID && row.LineIdx >= 0 {
+			c := app.mainSurf.Buffer().Get(trackX, app.chatRect.Y+y).Char
+			if c == '┃' || c == '█' {
+				return
+			}
+		}
+	}
+	t.Fatal("the live thought is painted, but its scrollbar thumb is missing after warm attach")
+}
+
 func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")

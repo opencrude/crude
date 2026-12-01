@@ -180,24 +180,29 @@ func (m *App) clickContextMenu(localX, localY int) tea.Cmd {
 	cw.Host().Resize(ww, hh)
 	cw.Host().Layout()
 	res := cw.Host().Handle(tea.MouseClickMsg{X: localX, Y: localY, Button: tea.MouseLeft})
-	if res.Action == nil || res.Action.ID != ui.ContextMenuActivate {
-		return nil
+	if res.Invalidate != 0 {
+		fw.MarkContentDirty()
 	}
-	item, ok := res.Action.Payload.(ui.ListItem)
-	if !ok || item.Disabled {
-		return nil
+	m.activateContextMenuRow(res.Action)
+	return res.Cmd
+}
+
+func (m *App) activateContextMenuRow(action *ui.Action) {
+	if action == nil || action.ID != ui.ContextMenuActivate || m.LastContextMenu == nil {
+		return
+	}
+	item, ok := action.Payload.(ui.ListItem)
+	if !ok || !item.Selectable() {
+		return
 	}
 	p, ok := item.Payload.(ui.ContextMenuPayload)
-	if !ok {
-		return nil
+	if !ok || p.FlatIdx < 0 {
+		return
 	}
 	st := m.LastContextMenu
-	if p.FlatIdx >= 0 {
-		st.Cursor = p.FlatIdx
-	}
+	st.Cursor = p.FlatIdx
 	m.closeContextMenu()
 	st.Activate()
-	return nil
 }
 
 func (m *App) hoverContextMenu(localX, localY int) {
@@ -219,6 +224,15 @@ func (m *App) hoverContextMenu(localX, localY int) {
 	ww, hh := fw.Size()
 	cw.Host().Resize(ww, hh)
 	cw.Host().Layout()
+	if st.SearchPlaceholder != "" {
+		host := cw.Host()
+		oldHover := host.Hovered()
+		result := host.Handle(tea.MouseMotionMsg{X: localX, Y: localY})
+		if result.Invalidate != 0 || oldHover != host.Hovered() {
+			fw.MarkContentDirty()
+		}
+		return
+	}
 	list := ui.ContextMenuList(cw)
 	if list == nil {
 		return

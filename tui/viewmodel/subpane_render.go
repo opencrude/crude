@@ -48,12 +48,10 @@ type subPaneProjectionRegistry struct {
 	projections map[string]*subPaneProjection
 	theme       *theme.Theme
 	// owners retain independent inline presentation; root projections remain main renderers.
-	owners         map[string]*subPaneProjectionRegistry
-	embedded       bool
-	username       string
-	projectRoot    string
-	thinkingWidths map[*workspace.AgentState]int
-	thinkingRoots  map[*workspace.AgentState]bool
+	owners      map[string]*subPaneProjectionRegistry
+	embedded    bool
+	username    string
+	projectRoot string
 }
 
 func newSubPaneProjectionRegistry(th *theme.Theme) *subPaneProjectionRegistry {
@@ -225,36 +223,6 @@ func (reg *subPaneProjectionRegistry) AnyMaterializing() bool {
 	return false
 }
 
-// HasAnyScrollbarVisible reports whether any non-Done pane has a visible
-// scrollbar (the prior PaneManager.HasAnyScrollbarVisible behavior).
-func (reg *subPaneProjectionRegistry) HasAnyScrollbarVisible(done map[string]bool) bool {
-	for id, p := range reg.projections {
-		if done[id] {
-			continue
-		}
-		if p.paneType == workspace.PaneAgent {
-			if p.scroll.MaxOffset() > 0 {
-				return true
-			}
-			continue
-		}
-		if p.renderer.PaneScrollMaxOffset() > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// ScrollbarNestingLevel mirrors the prior PaneManager.ScrollbarNestingLevel.
-// `done` is the workspace's per-pane Done map so the registry does not
-// reach back into SubPane state.
-func (reg *subPaneProjectionRegistry) ScrollbarNestingLevel(done map[string]bool) int {
-	if reg.HasAnyScrollbarVisible(done) {
-		return 1
-	}
-	return 0
-}
-
 // InvalidateSubPane forwards to the owning projection's MessageList.
 func (reg *subPaneProjectionRegistry) InvalidateSubPane(parentPaneID, subPaneID string) {
 	for _, child := range reg.owners {
@@ -321,14 +289,6 @@ func (reg *subPaneProjectionRegistry) SyncFromWorkspace(paneID string, conversat
 	}
 }
 
-// ActiveThinkingLineCount forwards to the projection's MessageList.
-func (reg *subPaneProjectionRegistry) ActiveThinkingLineCount(paneID string, contentWidth int) int {
-	if p, ok := reg.projections[paneID]; ok {
-		return p.renderer.ActiveThinkingLineCount(contentWidth)
-	}
-	return 0
-}
-
 // SetStreaming forwards to the projection's MessageList.
 func (reg *subPaneProjectionRegistry) SetStreaming(paneID string, v bool) {
 	for _, child := range reg.owners {
@@ -362,17 +322,11 @@ func (reg *subPaneProjectionRegistry) PaneGutterState(paneID string, sp *workspa
 	if !ok || sp == nil || (sp.Done && !p.expanded) {
 		return shellchat.PaneGutterState{}
 	}
-	if sp.Type == workspace.PaneAgent {
-		return shellchat.PaneGutterState{
-			Scroll:  p.scroll,
-			TrackH:  p.scroll.Viewport(),
-			Visible: p.scroll.MaxOffset() > 0,
-		}
-	}
 	return shellchat.PaneGutterState{
-		Scroll:  p.scroll,
-		TrackH:  p.scroll.Viewport(),
-		Visible: p.renderer.PaneScrollMaxOffset() > 0,
+		Scroll: p.scroll, TrackH: p.scroll.Viewport(),
+		// Thinking always keeps its track. Only overflow enables scrolling;
+		// a fitting thought neither moves nor captures the chat's wheel.
+		Visible: p.scroll.Viewport() > 0 && (sp.Type == workspace.PaneThinking || p.scroll.MaxOffset() > 0),
 	}
 }
 
@@ -382,27 +336,6 @@ func (reg *subPaneProjectionRegistry) ScrollModel(paneID string) *ui.ScrollModel
 		return p.scroll
 	}
 	return nil
-}
-
-// ScrollbarWidth returns the scrollbar column width for the pane.
-func (reg *subPaneProjectionRegistry) ScrollbarWidth(paneID string, sp *workspace.SubPane) int {
-	p, ok := reg.projections[paneID]
-	if !ok {
-		return 0
-	}
-	if sp.Done && !p.expanded {
-		return 0
-	}
-	if sp.Type == workspace.PaneAgent {
-		if p.scroll.MaxOffset() > 0 {
-			return ui.ScrollbarWidth
-		}
-		return 0
-	}
-	if p.renderer.PaneScrollMaxOffset() > 0 {
-		return ui.ScrollbarWidth
-	}
-	return 0
 }
 
 // ScrollbarLineCount returns the content height used by the scrollbar.
@@ -568,7 +501,7 @@ func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *work
 	clear(p.compactToolLines)
 	toolLines := p.compactToolLines[:0]
 	if contentH == 0 {
-		thinking := p.renderer.ActiveThinkingLineCount(width) > 0
+		_, thinking := sp.Messages.ActiveThinking()
 		toolLines = append(toolLines, chatprojection.BuildCompactWorkingLine(thinking, width))
 	} else {
 		toolLines = rows.AppendVisible(toolLines, p.scroll.Offset(), visibleH, spinFrame)
@@ -586,14 +519,6 @@ func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *work
 	return lines
 }
 
-// renderSubPaneContentForApp is the SubPaneContentFn signature expected
-// by MessageList.SetSubPaneContentFn. It is set on each projection's
-// MessageList so the parent's render path still calls back into the
-// registry.
-func (m *App) renderSubPaneContentForApp(paneID string, width, maxH, spinFrame int, expanded bool) []chatprojection.SubPaneLine {
-	return m.subPaneContentForRegistry(m.subPaneProjections)(paneID, width, maxH, spinFrame, expanded)
-}
-
 // subPaneContentForRegistry keeps nested rendering in the embedding main view.
 func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatprojection.SubPaneContentFn {
 	return func(paneID string, width, maxH, spinFrame int, expanded bool) []chatprojection.SubPaneLine {
@@ -606,6 +531,9 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 		}
 		fresh := !reg.Has(paneID)
 		p := reg.Get(paneID, sp.Type)
+		if sp.Type == workspace.PaneThinking && m.thinkingRenderAsync {
+			p.renderer.SetThoughtExecutor(m.tryRenderThought)
+		}
 		if fresh && sp.Type == workspace.PaneThinking && sp.Done {
 			// A finished thought opens at its beginning: it is read, not
 			// followed as it grows.

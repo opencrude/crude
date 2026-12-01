@@ -45,8 +45,8 @@ func TestSlashPointerActivatesRenderedSuggestion(t *testing.T) {
 		name, query, label string
 		scroll             bool
 	}{
-		{"different row", "/", "sessions", false},
-		{"filtered row", "/se", "sessions", false},
+		{"different row", "/", "history", false},
+		{"filtered row", "/hi", "history", false},
 		{"filtered loop", "/lo", "loop", false},
 		{"scrolled row", "/", "skills", true},
 	} {
@@ -106,10 +106,10 @@ func TestSlashPointerIgnoresOtherButtonsAndBlankSpace(t *testing.T) {
 		button      tea.MouseButton
 		point       string
 	}{
-		{"right click", "/se", tea.MouseRight, "sessions"},
-		{"middle click", "/se", tea.MouseMiddle, "sessions"},
-		{"left padding", "/se", tea.MouseLeft, "padding"},
-		{"separator", "/se", tea.MouseLeft, "separator"},
+		{"right click", "/hi", tea.MouseRight, "suggestion"},
+		{"middle click", "/hi", tea.MouseMiddle, "suggestion"},
+		{"left padding", "/hi", tea.MouseLeft, "padding"},
+		{"separator", "/hi", tea.MouseLeft, "separator"},
 		{"blank row", "/fork", tea.MouseLeft, "blank"},
 		{"no matches", "/zzzz-no-match", tea.MouseLeft, "empty"},
 	} {
@@ -118,9 +118,9 @@ func TestSlashPointerIgnoresOtherButtonsAndBlankSpace(t *testing.T) {
 			model.SetSelection(1, 2)
 			value, cursor, selected := model.Value(), model.CursorFlat(), model.SelectedText()
 			refs, revision := model.SnapshotReferenceIDs(), model.DraftRevision()
-			x, y, found := slashLabelPoint(buf, "sessions")
+			x, y, found := slashLabelPoint(buf, "history")
 			switch test.point {
-			case "sessions":
+			case "suggestion":
 				if !found {
 					t.Fatal("suggestion to right/middle click was not rendered")
 				}

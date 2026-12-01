@@ -71,3 +71,26 @@ func TestFuzzyPhraseTermsMatchInsideTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestListQuerySearchesIdentityFieldsWithoutWeakProseHits(t *testing.T) {
+	for _, tc := range []struct {
+		query, name, title, prose string
+		want                      bool
+	}{
+		{"yagmur   supoprt", "Yagmur", "Multi-repository Git support", "", true},
+		{"supporrt yagmur", "Yagmur", "Multi-repository Git support", "", true},
+		{"multirepository", "Yagmur", "Multi-repository Git support", "", true},
+		{"workspace regstry", "", `C:\src\Workspace Registry`, "", true},
+		{"über", "ÜBER", "", "", true},
+		{"review link", "Review API", "", "Checked a broken link", true},
+		{"needle", "Review API", "", "nobody is ever expected to deliver a lovely example", false},
+		{"aad", "Ada", "Review API", "", true},
+		{"afa", "Ada", "Review API", "", false},
+		{"42", "Project 41", "location-41", "", false},
+		{"support alpha", "Yagmur", "Multi-repository Git support", "", false},
+	} {
+		if got := CompileListQuery(tc.query).MatchWithProse(tc.prose, tc.name, tc.title); got != tc.want {
+			t.Errorf("query %q on %q, %q, %q: match=%t, want %t", tc.query, tc.name, tc.title, tc.prose, got, tc.want)
+		}
+	}
+}

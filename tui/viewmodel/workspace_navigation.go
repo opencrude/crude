@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -27,6 +29,7 @@ func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
 		m.workspaceListError = launcher.LoadErrorText(msg.Err)
 	} else {
 		m.workspaceInfos = append([]workspace.Info(nil), msg.Infos...)
+		m.refreshWorkspaceSwitcher()
 	}
 	if m.launcherScreen != nil && msg.Screen == m.launcherScreen {
 		m.launcherScreen.FinishLoad(msg.Cwd, msg.Infos, msg.Err)
@@ -124,15 +127,22 @@ func (m *App) workspaceNavigationActions() ui.ContextMenuSection {
 	}}
 }
 
-// openWorkspacePathSwitcher is the header workspace-root dropdown: the same
-// recent-workspace catalog the sidebar lists, plus its navigation context-menu
-// commands. It anchors under the header like the branch picker, so
-// the three identity segments behave alike.
+// openWorkspacePathSwitcher keeps the workspace header's existing dropdown
+// and opens it with the filter focused.
 func (m *App) openWorkspacePathSwitcher() tea.Cmd {
+	st := &ui.ContextMenuState{Title: "Workspaces", SearchPlaceholder: "Search workspaces", Sections: []ui.ContextMenuSection{
+		{SectionLabel: "Recent", Searchable: true, Items: m.workspaceSwitcherItems()},
+		m.workspaceNavigationActions(),
+	}}
+	cmd := m.openHeaderPopup(st)
+	m.workspaceActivity.switcher = st
+	m.fitWorkspaceSwitcher()
+	return cmd
+}
+
+func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
 	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	valid := func() bool { return m.ws == owner && generation == m.workspaceSwitchGen.Load() }
 	items := make([]ui.ContextMenuItem, 0, len(m.workspaceInfos))
-	rowIDs := make([]string, 0, len(m.workspaceInfos))
 	for _, info := range m.workspaceInfos {
 		path := info.ProjectDir
 		if path == "" {
@@ -144,26 +154,61 @@ func (m *App) openWorkspacePathSwitcher() tea.Cmd {
 			detail = "current"
 		}
 		items = append(items, ui.ContextMenuItem{
-			Label: workspace.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
+			ID: path, Label: workspace.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
+			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaceActivity.counts[info.ID]),
 			Action: func() {
-				if valid() {
+				if m.ws == owner && m.workspaceSwitchGen.Load() == generation {
 					m.runDetachedAsyncCmd(m.launcherOpenFolder(path))
 				}
 			},
 		})
-		rowIDs = append(rowIDs, info.ID)
 	}
 	if len(items) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No recent workspaces", Disabled: true})
 	}
-	st := &ui.ContextMenuState{Title: "Workspaces", Sections: []ui.ContextMenuSection{
-		{SectionLabel: "Recent", Items: items},
-		m.workspaceNavigationActions(),
-	}}
-	cmd := m.openHeaderPopup(st)
-	m.workspaceActivity.switcher, m.workspaceActivity.switcherRows = st, rowIDs
-	m.refreshWorkspaceSwitcherBadges()
-	return cmd
+	return items
+}
+
+func (m *App) refreshWorkspaceSwitcher() bool {
+	if !m.workspaceSwitcherVisible() {
+		return false
+	}
+	st := m.workspaceActivity.switcher
+	items := m.workspaceSwitcherItems()
+	if slices.EqualFunc(st.Sections[0].Items, items, func(a, b ui.ContextMenuItem) bool {
+		return a.ID == b.ID && a.Label == b.Label && a.Detail == b.Detail && a.Disabled == b.Disabled && a.Trailing == b.Trailing
+	}) {
+		return false
+	}
+	st.Sections[0].Items = items
+	st.Build()
+	fw := m.overlayHost.Window(ui.OverlayContextMenu)
+	if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
+		ui.RefreshSearchableContextMenu(frame)
+	}
+	m.fitWorkspaceSwitcher()
+	return true
+}
+
+// fitWorkspaceSwitcher uses the body between the header and footer. The
+// searchable menu decides how much of that body it needs.
+func (m *App) fitWorkspaceSwitcher() {
+	if !m.workspaceSwitcherVisible() {
+		return
+	}
+	fw := m.overlayHost.Window(ui.OverlayContextMenu)
+	frame, ok := fw.Content.(*ui.ComponentWidget)
+	if !ok {
+		return
+	}
+	x, y := m.headerPopupAnchor()
+	preferredWidth, _ := frame.Measure(m.width, m.height)
+	available := m.height - m.chromeBottomRows() - y
+	w, h := m.contextMenuSize(preferredWidth, ui.SearchableContextMenuHeight(frame, available))
+	if oldW, oldH := fw.Size(); w != oldW || h != oldH {
+		fw.SetSize(w, h)
+	}
+	fw.SetPosition(m.clampShellPopupPosition(x, y, w, h))
 }
 
 func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
@@ -188,7 +233,7 @@ func (m *App) resetWorkspaceNavigation() {
 	}
 	m.cancelWorkspaceActivity()
 	s := &m.workspaceActivity
-	s.switcher, s.switcherRows = nil, nil
+	s.switcher = nil
 	m.bindWorkspaceCatalogOwner()
 	m.installWorkspaceActivity(nil)
 	if m.activityView == activityWorkspaces {

@@ -10,7 +10,7 @@ import (
 // identities prevent a replacement with the same ID inheriting old tab choices.
 // It owns no lifecycle, execution, conversation or status state.
 //
-// Root agents are shown unless minimized. Sub-agents start minimized: they
+// Root agents are shown unless minimized. Sub-agents start without a tab: they
 // appear in their parent's transcript and the Agents list, and own a tab only
 // after someone opens them.
 type AgentViewState struct {
@@ -174,6 +174,19 @@ func (v *AgentViewState) IsHidden(id string) bool {
 	}
 	return false
 }
+
+// IsMinimized reports an explicit tab or family choice, not a child that
+// never had a tab or was closed automatically when it finished.
+func (v *AgentViewState) IsMinimized(node *workspace.AgentNode) bool {
+	for current := node; current != nil; current = current.Parent {
+		choice := v.choice(current)
+		if choice == minimizeAgentFamily || current == node && choice == minimizeAgentTab {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *AgentViewState) SetHidden(id string, hidden bool) {
 	if v == nil || v.inventory == nil {
 		return

@@ -102,7 +102,10 @@ func (a *actor) startStateTopics() {
 					if !ok {
 						return
 					}
-					if a.inspect(a.ctx, func() { a.queueState(coreprotocol.TopicBoard) }) != nil {
+					if a.inspect(a.ctx, func() {
+						a.queueState(coreprotocol.TopicBoard)
+						a.queueState(coreprotocol.TopicRegistry)
+					}) != nil {
 						return
 					}
 				}
@@ -145,10 +148,13 @@ func (a *actor) queueState(topic string) {
 			return coreprotocol.WorkspaceState{Terminals: &infos}
 		}
 	case coreprotocol.TopicRegistry:
-		root, db, logger := a.ws.RootPath, a.ws.WorkspaceDB, a.ws.Logger
-		run = func(context.Context) coreprotocol.WorkspaceState {
-			reader := &workspace.Workspace{RootPath: root, WorkspaceDB: db, Logger: logger}
-			value := coreprotocol.SessionRegistry(reader.ListSessions())
+		read := a.ws.SessionRegistryReader()
+		run = func(ctx context.Context) coreprotocol.WorkspaceState {
+			metas, err := read(ctx)
+			if err != nil {
+				return stateFailure("session_registry_failed", err)
+			}
+			value := coreprotocol.SessionRegistry(metas)
 			return coreprotocol.WorkspaceState{Registry: &value}
 		}
 	case coreprotocol.TopicGit:

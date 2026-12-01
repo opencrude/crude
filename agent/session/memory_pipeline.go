@@ -507,10 +507,13 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 	}
 	s.logger.Info("MEMORY", "extract_done",
 		"session", sessionID, "through_turn", window.ThroughTurn, "saved", len(saved), "reinforced", strings.Join(reinforced, ","))
-	if notify && len(saved) > 0 && s.sender != nil {
+	if !notify {
+		savedTitles = nil
+	}
+	if (batch.Summary != nil || len(savedTitles) > 0) && s.sender != nil {
 		s.sender.SendAgentEvent("memory_saved", map[string]any{
-			"count":  len(saved),
-			"titles": savedTitles,
+			"count": len(savedTitles), "titles": savedTitles,
+			"summary_changed": batch.Summary != nil,
 		})
 	}
 	return window.ThroughTurn < turns[len(turns)-1].Turn || len(turns) == extractWindowMaxTurns

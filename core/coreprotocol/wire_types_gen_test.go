@@ -73,6 +73,7 @@ var wireTypes = []any{
 	new(p4.NullInt64),
 	new(p4.NullString),
 	new(p4.Reference),
+	new(p4.SavedSubagent),
 	new(p4.SessionMeta),
 	new(p5.AccountChangeRequest),
 	new(p5.AccountDraft),

@@ -76,7 +76,7 @@ type thoughtView struct {
 	row     int
 }
 
-// thoughtParseChunk is the most source one frame parses (about 3 ms).
+// thoughtParseChunk is the initial source window for incremental parsing.
 const thoughtParseChunk = 32 << 10
 
 // pending reports source or final blocks that still wait for this width's
@@ -109,7 +109,10 @@ func (b *thoughtBody) markdownBody(id, source string, md *rendering.MarkdownRend
 		return b.body
 	}
 	if !b.valid || source != b.source || b.parsedEnd < len(source) {
-		chunk := thoughtParseChunk
+		// A large open Markdown block can span the initial parse window. Grow
+		// that window until a block boundary frees its prefix; retrying the
+		// same cut would otherwise never expose the rest of the thought.
+		chunk := max(thoughtParseChunk, 2*(b.parsedEnd-b.finalEnd))
 		if budget < 0 {
 			chunk = len(source)
 		}

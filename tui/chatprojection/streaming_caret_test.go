@@ -84,6 +84,7 @@ func TestStreamingCaretFollowsTheLastStreamedText(t *testing.T) {
 // last thought instead of sitting on an empty row below it.
 func TestStreamingCaretFollowsTheLastThought(t *testing.T) {
 	r := chatprojection.NewRenderer(theme.DefaultDark())
+	r.SetThinkingBodyOnly(true)
 	r.SetSize(80, 40)
 	r.SetChatAreaBounds(0, 40)
 	r.SetStreaming(true)

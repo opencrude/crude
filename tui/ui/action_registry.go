@@ -277,15 +277,15 @@ var defaultActions = []*ActionDef{
 		Category:    "Session",
 	},
 	{
-		ID:          "app.sessions",
-		Label:       "Sessions",
-		Description: "browse and resume past sessions",
+		ID:          "agents.previous",
+		Label:       "Previous Agents",
+		Description: "show and reopen earlier agents",
 		Icon:        "⊟",
 		Category:    "Session",
-		// Ctrl+Alt+S: free of collisions with palette (Ctrl+Alt+P), find
-		// (Ctrl+Alt+F), sidebar (Ctrl+B), composer (Alt+C), save (Ctrl+S
-		// editor-only), and quit (Ctrl+Q). Available while tabs are open because
-		// the launcher is unreachable then.
+		// Opens the Agents view on Previous agents. Ctrl+Alt+S: free of
+		// collisions with palette (Ctrl+Alt+P), find (Ctrl+Alt+F), sidebar
+		// (Ctrl+B), composer (Alt+C), save (Ctrl+S editor-only), and quit
+		// (Ctrl+Q).
 		Bindings: []KeyBinding{
 			{Key: "ctrl+alt+s"},
 			{Key: "ctrl+alt+S"},

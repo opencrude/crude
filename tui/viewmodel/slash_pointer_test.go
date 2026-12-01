@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/prompthistory"
 	"crude/tui/ui"
 
 	"github.com/charmbracelet/x/ansi"
@@ -74,13 +75,14 @@ func TestSlashPointerThroughAppActivatesExactRenderedCommand(t *testing.T) {
 		scroll                      bool
 		overlay                     ui.OverlayID
 	}{
-		{"different suggestion", "/", "sessions", "No sessions yet", 112, 40, false, ui.OverlaySessionPicker},
-		{"filtered suggestion", "/se", "sessions", "No sessions yet", 112, 40, false, ui.OverlaySessionPicker},
+		{"different suggestion", "/", "history", "Prompt History", 112, 40, false, ui.OverlayPromptHistory},
+		{"filtered suggestion", "/hi", "history", "Prompt History", 112, 40, false, ui.OverlayPromptHistory},
 		{"scrolled suggestion", "/", "skills", "Skills", 112, 40, true, ui.OverlayCapabilityPicker},
 		{"constrained composer", "/skills", "skills", "Skills", 64, 20, false, ui.OverlayCapabilityPicker},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app := setupChatInputApp(t, test.width, test.height, test.width > 80)
+			app.SetPromptHistory(prompthistory.New())
 			logger := &slashPointerLogger{}
 			wsOf(app).Logger = logger
 			for _, r := range test.query {
@@ -132,22 +134,23 @@ func TestSlashAppKeyboardPointerParity(t *testing.T) {
 	for _, path := range []string{"keyboard", "pointer"} {
 		t.Run(path, func(t *testing.T) {
 			app := setupChatInputApp(t, 100, 32, false)
+			app.SetPromptHistory(prompthistory.New())
 			logger := &slashPointerLogger{}
 			wsOf(app).Logger = logger
-			app.Input.SetInput("/sessions")
+			app.Input.SetInput("/history")
 			app.Input.SetSelection(1, 3)
 			app.paintShellFrame()
 			if path == "keyboard" {
 				slashAppEvent(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
 			} else {
-				x, y, found := renderedSlashPoint(t, app, "sessions")
+				x, y, found := renderedSlashPoint(t, app, "history")
 				if !found {
-					t.Fatal("sessions suggestion was not rendered")
+					t.Fatal("history suggestion was not rendered")
 				}
 				slashAppEvent(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			}
-			if !slices.Equal(logger.commands, []string{"/sessions"}) || !app.overlayHost.IsOpen(ui.OverlaySessionPicker) {
-				t.Fatalf("%s did not execute /sessions once: %v", path, logger.commands)
+			if !slices.Equal(logger.commands, []string{"/history"}) || !app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
+				t.Fatalf("%s did not execute /history once: %v", path, logger.commands)
 			}
 			if app.Input.Value() != "" || app.Input.SlashActive() || app.Input.InputSelecting() || app.Input.CursorFlat() != 0 {
 				t.Fatalf("%s retained the consumed slash draft", path)
@@ -190,14 +193,15 @@ func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
 	for _, point := range []string{"right click", "separator", "padding"} {
 		t.Run(point, func(t *testing.T) {
 			app := setupChatInputApp(t, 112, 40, true)
+			app.SetPromptHistory(prompthistory.New())
 			logger := &slashPointerLogger{}
 			wsOf(app).Logger = logger
-			app.Input.SetInput("/se")
+			app.Input.SetInput("/hi")
 			app.Input.SetSelection(1, 2)
 			app.paintShellFrame()
-			x, y, found := renderedSlashPoint(t, app, "sessions")
+			x, y, found := renderedSlashPoint(t, app, "history")
 			if !found {
-				t.Fatal("sessions suggestion was not rendered")
+				t.Fatal("history suggestion was not rendered")
 			}
 			button := tea.MouseLeft
 			r, _ := app.rootHost.ScreenRect(app.inputScreen.ID())
@@ -212,7 +216,7 @@ func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
 			value, cursor, selection, revision := app.Input.Value(), app.Input.CursorFlat(), app.Input.SelectedText(), app.Input.DraftRevision()
 			slashAppEvent(t, app, tea.MouseClickMsg{X: x, Y: y, Button: button})
 			slashAppEvent(t, app, tea.MouseReleaseMsg{X: x, Y: y, Button: button})
-			if len(logger.commands) != 0 || app.overlayHost.IsOpen(ui.OverlaySessionPicker) {
+			if len(logger.commands) != 0 || app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 				t.Fatal("nonactivation executed a slash command")
 			}
 			if app.Input.Value() != value || app.Input.CursorFlat() != cursor || app.Input.SelectedText() != selection || app.Input.DraftRevision() != revision || !app.Input.SlashActive() {

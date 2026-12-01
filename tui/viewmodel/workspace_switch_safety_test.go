@@ -420,14 +420,20 @@ func TestConnectedWorkspaceSwitchSaveReceiptBeforePublication(t *testing.T) {
 	seal := switchEditorSeal(ed)
 	deadline := time.NewTimer(8 * time.Second)
 	defer deadline.Stop()
-	for published := false; !published; {
+	published := false
+	observe := func(msg tea.Msg) {
+		if topic, ok := msg.(shellport.LiveDocumentsChangedMsg); ok && topic.DocumentID == ed.DocumentState().DocumentID && topic.Update.Savepoint && string(topic.Update.State.Saved) == "Sbase" {
+			published = true
+		}
+	}
+	for !published {
 		select {
 		case msg := <-shell.fifo:
-			if topic, ok := msg.(shellport.LiveDocumentsChangedMsg); ok && topic.DocumentID == ed.DocumentState().DocumentID && topic.Update.Savepoint && string(topic.Update.State.Saved) == "Sbase" {
-				published = true
-			}
+			observe(msg)
 			_, cmd := app.Update(msg)
-			runAppCommand(t, app, cmd)
+			// A follow-up command can pump the very publication this test
+			// awaits. Observe that path as well, before it applies the row.
+			runAppCommand(t, app, cmd, observe)
 		case <-deadline.C:
 			t.Fatal("real saved document publication did not arrive")
 		}

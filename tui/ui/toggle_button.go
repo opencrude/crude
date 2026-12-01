@@ -18,6 +18,7 @@ type ToggleButton struct {
 	disabled     bool
 	switchChrome bool
 	chip         bool
+	checkbox     bool
 	tokens       *TokenSet
 }
 
@@ -25,6 +26,9 @@ type ToggleButton struct {
 // selection fill and accent ink while on, never a bracketed button, so a
 // filter state never reads as a command.
 func (b *ToggleButton) SetChip(enabled bool) { b.chip = enabled }
+
+// SetCheckboxChrome shows a check box before the toggle label.
+func (b *ToggleButton) SetCheckboxChrome(enabled bool) { b.checkbox = enabled }
 
 // NewToggleButton creates a compact checkable action control.
 func NewToggleButton(id ComponentID, label, actionID string, tokens *TokenSet) *ToggleButton {
@@ -56,6 +60,9 @@ func (b *ToggleButton) Measure(_ LayoutContext, cs Constraints) Size {
 	w := rendering.VisibleWidth(b.label)
 	if b.chip {
 		w += 2
+	}
+	if b.checkbox {
+		w += 4 // [ ] plus a separating space
 	}
 	return cs.ClampSize(Size{W: w, H: 1})
 }
@@ -92,7 +99,15 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	if b.switchChrome && b.checked {
 		attr = cell.AttrBold
 	}
-	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(b.label, r.W, ""), fg, bg, attr)
+	label := b.label
+	if b.checkbox {
+		mark := "[ ] "
+		if b.checked {
+			mark = "[x] "
+		}
+		label = mark + label
+	}
+	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(label, r.W, ""), fg, bg, attr)
 }
 
 func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {

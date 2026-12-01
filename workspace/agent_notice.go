@@ -32,6 +32,9 @@ type AgentNotice struct {
 	// Count and Titles describe memories saved from the session.
 	Count  int      `json:"count,omitempty"`
 	Titles []string `json:"titles,omitempty"`
+	// SummaryChanged refreshes the saved-session registry even if the curator
+	// did not save a separate memory to notify the user about.
+	SummaryChanged bool `json:"summary_changed,omitempty"`
 	// Commands is the owner's complete background-command snapshot.
 	Commands []fileio.AsyncCmdInfo `json:"commands,omitempty"`
 }
@@ -48,6 +51,7 @@ func NoticeFromEvent(evt AgentEvent) (AgentNotice, bool) {
 		data, _ := evt.Data.(map[string]any)
 		notice.Count, _ = data["count"].(int)
 		notice.Titles, _ = data["titles"].([]string)
+		notice.SummaryChanged, _ = data["summary_changed"].(bool)
 	case NoticeAsyncCommandStatus:
 		commands, ok := evt.Data.([]fileio.AsyncCmdInfo)
 		if !ok {

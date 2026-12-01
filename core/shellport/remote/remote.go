@@ -765,6 +765,7 @@ func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied
 			w.registryMu.Lock()
 			w.registry = *s.Registry
 			w.registryMu.Unlock()
+			applied.RegistryChanged = true
 			valid = true
 		}
 	case coreprotocol.TopicSettings:

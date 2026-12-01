@@ -62,8 +62,9 @@ connection details.
 
 Hover/click opens the shared native **Connection to core** popover, also reachable
 through the palette's **Connection Details**. It shows current connection name,
-state, carrier, observed round trip, transport notices and **Connections** /
-**Close** actions. The round-trip row uses the same thresholds as the signal
+a color-coded **State** value, carrier, observed round trip, transport notices
+and **Connections** / **Close** actions. The state appears once in the
+read-only details, not as a second heading. The round-trip row uses the same thresholds as the signal
 icon: **Normal**, **Elevated**, and **Degraded**. Without a sample it shows
 **No sample**, not zero latency. Sub-millisecond samples read `<1 ms`.
 A retained sample after loss is labelled **last sample**. This is link

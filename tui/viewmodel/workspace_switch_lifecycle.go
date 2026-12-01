@@ -160,7 +160,6 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	}
 	m.AgentView = NewAgentViewState(m.ws.AgentMgr())
 	m.thinkingPresentations = nil
-	m.thinkingLatch = nil
 	m.resetImageResidency()
 	m.closeMarkdownViews()
 	m.mainPanes = nil
@@ -458,7 +457,6 @@ func (m *App) closeWorkspaceBoundOverlays() {
 	m.pendingTabClose = nil
 	m.diagnosticDetail = nil
 	m.diagnosticHover = nil
-	m.sessionPicker = nil
 	m.memoryBrowser = nil
 	m.LSPPopup = NewLSPPopupState()
 	m.OverlayState = NewOverlayState()

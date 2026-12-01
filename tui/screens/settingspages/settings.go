@@ -280,6 +280,7 @@ const (
 	fieldSafetyNotify         = "safety-notify-dangerous"
 	fieldAutoPermission       = "auto-permission-enabled"
 	fieldAutoPermModel        = "auto-permission-model"
+	fieldAutoPermConfidence   = "auto-permission-confidence"
 	fieldAutoPermDenyMode     = "auto-permission-deny-mode"
 	fieldAutoPermUnresolved   = "auto-permission-unresolved-mode"
 	fieldAutoPermThinking     = "auto-permission-thinking-effort"
@@ -1631,6 +1632,9 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	ceiling := autoPermissionIntField(fieldAutoPermRetryCeiling, "Retry ceiling", auto.MaxRetryOutputTokens, 16, 8192,
 		"Hard output cap per attempt, including reasoning before the verdict.")
 	ceiling.Unit = "tokens"
+	confidence := autoPermissionIntField(fieldAutoPermConfidence, "Min. confidence", auto.MinAllowConfidence, 1, 100,
+		"Decision model approval floor. Below it, Crude uses When unsure.")
+	confidence.Unit, confidence.Numeric = "%", true
 	unresolved := ui.SegmentedFieldState(fieldAutoPermUnresolved, "When unsure", askDeny, auto.UnresolvedMode,
 		"Ask me pauses. Deny rejects uncertainty or exhausted review without approving.")
 	timeout := autoPermissionIntField(fieldAutoPermTimeout, "Timeout per attempt", auto.TimeoutSeconds, 1, 120,
@@ -1644,6 +1648,7 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	input.Unit = "bytes"
 	return []*ui.FieldState{
 		ui.SeparatorFieldState("auto-permission-section-outcomes", "Review outcomes"),
+		confidence,
 		ui.SegmentedFieldState(fieldAutoPermDenyMode, "When it denies", askDeny, auto.DenyMode,
 			"Ask you or reject a denied call. Never creates a permanent grant."),
 		unresolved,
@@ -1677,6 +1682,7 @@ func autoPermissionFromForm(current setting.AutoPermission, form *ui.FormModel) 
 		}
 		return fallback
 	}
+	auto.MinAllowConfidence = parseOpt(value(fieldAutoPermConfidence, strconv.Itoa(auto.MinAllowConfidence)), auto.MinAllowConfidence)
 	auto.DenyMode = value(fieldAutoPermDenyMode, auto.DenyMode)
 	auto.UnresolvedMode = value(fieldAutoPermUnresolved, auto.UnresolvedMode)
 	auto.ThinkingEffort = value(fieldAutoPermThinking, auto.ThinkingEffort)
@@ -1696,7 +1702,7 @@ func validateAutoReviewPolicyForm(form *ui.FormModel) {
 	if form == nil {
 		return
 	}
-	for _, id := range []string{fieldAutoPermFormat, fieldAutoPermTimeout, fieldAutoPermOutputTokens, fieldAutoPermRetries, fieldAutoPermRetryCeiling, fieldAutoPermInputBytes} {
+	for _, id := range []string{fieldAutoPermConfidence, fieldAutoPermFormat, fieldAutoPermTimeout, fieldAutoPermOutputTokens, fieldAutoPermRetries, fieldAutoPermRetryCeiling, fieldAutoPermInputBytes} {
 		if field := form.Field(id); field != nil {
 			field.Validate()
 		}
@@ -3047,6 +3053,9 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
 	cfg.RightToLeft = explicitChoice(m.value(catUI, "right-to-left"), setting.RightToLeftAuto)
 	cfg.CaretMovement = explicitChoice(m.value(catUI, "caret-movement"), setting.CaretMovementVisual)
+	if m.Scope() == setting.ScopeApplication {
+		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"
+	}
 	m.collectDesktopNotifications(&cfg.DesktopNotifications)
 }
 

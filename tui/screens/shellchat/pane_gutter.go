@@ -228,7 +228,7 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, msg tea.MouseWheelMsg) u
 			chain = append(chain, info.PaneID)
 		}
 		for i := len(chain) - 1; i >= 0; i-- {
-			if _, visible := s.paneGutterState(chain[i]); visible {
+			if gutter, visible := s.paneGutterState(chain[i]); visible && gutter.Scroll.MaxOffset() > 0 {
 				candidate = "pane/" + chain[i]
 				explicit = s.isNestedGutterHit(ctx.LocalX)
 				break

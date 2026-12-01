@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -226,6 +227,146 @@ func TestHeaderWorkspacePathClickOpensWorkspaceSwitcher(t *testing.T) {
 		t.Fatalf("workspace switcher must disable the current root only: %+v", got)
 	}
 	app.overlayHost.Close(ui.OverlayContextMenu)
+}
+
+func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
+	app := newFullTestApp(t)
+	app.registerOverlayHandlers()
+	wsOf(app).Logger = stubLogger{}
+	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	root := filepath.Join("D:/", "catalog-root")
+	wsOf(app).RootPath = root
+	app.workspaceInfos = []workspace.Info{{ID: "current", ProjectDir: root, ProjectName: "Current project"}}
+	for i := 1; i <= 42; i++ {
+		app.workspaceInfos = append(app.workspaceInfos, workspace.Info{
+			ID: fmt.Sprint(i), ProjectName: fmt.Sprintf("Project %02d", i),
+			ProjectDir: filepath.Join("D:/workspace-history", "hidden-directory-identifier", fmt.Sprintf("location-%02d", i)),
+		})
+	}
+	openFromHeader := func() ui.Rect {
+		t.Helper()
+		app.paintShellFrame()
+		header, ok := app.rootHost.ScreenRect(shellheader.ScreenID)
+		path := app.headerScreen.ActionBounds("workspace-path")
+		if !ok || path.Empty() || !strings.Contains(rowText(app, header.Y), "catalog-root") {
+			t.Fatalf("workspace path is not on the header: %q", rowText(app, header.Y))
+		}
+		x := header.X + path.X + path.W/2
+		_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: header.Y, Button: tea.MouseLeft})
+		runAppCommand(t, app, cmd)
+		_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: header.Y, Button: tea.MouseLeft})
+		runAppCommand(t, app, cmd)
+		return header
+	}
+	header := openFromHeader()
+	paintPopup := func() string {
+		t.Helper()
+		app.forceFrame()
+		_ = app.View()
+		fw := app.overlayHost.Window(ui.OverlayContextMenu)
+		if fw == nil || fw.Surface() == nil || len(fw.Surface().Children()) != 1 {
+			t.Fatal("the workspace switcher did not paint")
+		}
+		return bufferPlain(fw.Surface().Children()[0].Buffer())
+	}
+	paint := paintPopup()
+	if !strings.Contains(paint, "Search workspaces") || !strings.Contains(paint, "Project 01") || strings.Contains(paint, "Project 42") {
+		t.Fatalf("popup must start with search and the first page: %s", paint)
+	}
+	fw := app.overlayHost.Window(ui.OverlayContextMenu)
+	frame := fw.Content.(*ui.ComponentWidget)
+	bar, ok := frame.Host().ScreenRect(ui.ContextMenuScrollbarID)
+	if !ok || bar.Empty() {
+		t.Fatal("an overflowing popup must mount a visible scrollbar")
+	}
+	x, y := fw.Position()
+	_, initialHeight := fw.Size()
+	// The menu must leave real shell space below it, not just its bottom
+	// border. The two workspace commands stay visible on the first page.
+	if y+initialHeight >= app.height-app.chromeBottomRows() || initialHeight > 16 ||
+		!strings.Contains(paint, "New workspace") || !strings.Contains(paint, "Refresh recent workspaces") {
+		t.Fatalf("menu obscures the bottom of the shell or its commands: bounds y=%d height=%d\n%s", y, initialHeight, paint)
+	}
+	if y != header.Y+header.H {
+		t.Fatalf("context menu is not anchored under the header: y=%d, header=%+v", y, header)
+	}
+	_, cmd := app.Update(tea.MouseWheelMsg{X: x + bar.X - 2, Y: y + bar.Y + 1, Button: tea.MouseWheelDown})
+	runAppCommand(t, app, cmd)
+	list := ui.ContextMenuList(frame)
+	if list.Scroll().Offset() == 0 {
+		t.Fatal("wheel did not scroll the recents")
+	}
+	thumb, _ := list.Scroll().ThumbBounds(bar.H)
+	_, cmd = app.Update(tea.MouseClickMsg{X: x + bar.X, Y: y + bar.Y + thumb, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	if id, _, captured := frame.Host().CapturedPointer(); !captured || id != ui.ContextMenuScrollbarID {
+		t.Fatalf("the scroll thumb did not take pointer capture: id=%q, offset=%d, bar=%+v", id, list.Scroll().Offset(), bar)
+	}
+	w, _ := fw.Size()
+	// Leave the popup horizontally, but keep the motion inside the terminal's
+	// actual grid. The thumb must retain capture to the end of its track.
+	dragX, dragY := x+w+1, y+bar.Y+bar.H-1
+	_, cmd = app.Update(tea.MouseMotionMsg{X: dragX, Y: dragY, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: dragX, Y: dragY, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	paint = paintPopup()
+	if list.Scroll().Offset() != list.Scroll().MaxOffset() || !strings.Contains(paint, "Project 42") {
+		t.Fatalf("drag did not reveal the end: offset=%d, max=%d\n%s", list.Scroll().Offset(), list.Scroll().MaxOffset(), paint)
+	}
+	_, cmd = app.Update(tea.PasteMsg{Content: "hidden-directory-idenitfier  location-42"})
+	runAppCommand(t, app, cmd)
+	paint = paintPopup()
+	_, filteredHeight := fw.Size()
+	if filteredHeight >= initialHeight || !strings.Contains(paint, "Project 42") || strings.Contains(paint, "Project 01") || !strings.Contains(paint, "New workspace") {
+		t.Fatalf("search did not filter the recents by full path or lost the actions: %s", paint)
+	}
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, cmd)
+	if !strings.Contains(paintPopup(), "Search workspaces") {
+		t.Fatal("first Escape must clear search, not close the popup")
+	}
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, cmd)
+	if app.overlayHost.IsOpen(ui.OverlayContextMenu) {
+		t.Fatal("second Escape must close the popup")
+	}
+	openFromHeader()
+	_, cmd = app.Update(tea.MouseClickMsg{X: app.width - 1, Y: app.height / 2, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: app.width - 1, Y: app.height / 2, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	if app.overlayHost.IsOpen(ui.OverlayContextMenu) {
+		t.Fatal("an outside click must dismiss the context menu")
+	}
+	openFromHeader()
+	_, cmd = app.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	runAppCommand(t, app, cmd)
+	paint = paintPopup()
+	short := app.overlayHost.Window(ui.OverlayContextMenu)
+	_, top := short.Position()
+	_, height := short.Size()
+	if top+height > app.height-app.chromeBottomRows() || !strings.Contains(paint, "Refresh recent workspaces") {
+		t.Fatalf("resizing lost the footer or the menu commands: y=%d height=%d\n%s", top, height, paint)
+	}
+	_, cmd = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.PasteMsg{Content: "nonexistent"})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.workspaceOpenPrompt != nil {
+		t.Fatal("Enter with no matches activated a workspace command")
+	}
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.PasteMsg{Content: "location 42"})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if p := app.workspaceOpenPrompt; p == nil || p.root != app.workspaceInfos[42].ProjectDir {
+		t.Fatalf("Enter did not preview the exact filtered workspace: %+v", p)
+	}
 }
 
 // The change count opens the Git dock panel as its own movable window; the

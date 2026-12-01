@@ -315,7 +315,14 @@ func (m *App) presentAgentNotice(notice workspace.AgentNotice) tea.Cmd {
 	case workspace.NoticeAttachmentExcluded, workspace.NoticeResponseContinuationUnavailable:
 		return nil
 	case workspace.NoticeMemorySaved:
-		return m.refreshMemoryBrowser()
+		if notice.SummaryChanged {
+			if _, remote := m.ws.(shellport.Replica); !remote {
+				m.workspaceSessions.stale = true
+			}
+		}
+		if notice.Count > 0 {
+			return m.refreshMemoryBrowser()
+		}
 	case workspace.NoticeAsyncCommandStatus:
 		m.updateSessionBackgroundJobs(notice.AgentID, notice.Commands, time.Now())
 		m.syncAgentWindowTabs()
@@ -333,18 +340,12 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		// Delivery settlement changes only existing evidence. It is not an
 		// inventory/navigation event and must never activate or hydrate a draft.
 		for _, id := range change.ChangedAgents {
-			if node := m.ws.AgentMgr().Get(id); node != nil && node.State != nil {
-				m.reconcileThinkingPresentation(node.State, m.thinkingOwnerWidth(id))
-			}
 			m.syncAgentMessages(id, false)
 		}
 		return nil
 	}
 	for _, id := range change.ChangedAgents {
 		m.ensureAgentProjection(id)
-		if node := m.ws.AgentMgr().Get(id); node != nil && node.State != nil {
-			m.reconcileThinkingPresentation(node.State, m.thinkingOwnerWidth(id))
-		}
 		m.syncAgentMessages(id, change.Effects.Done != nil || change.Effects.Error != nil)
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
@@ -394,19 +395,6 @@ func (m *App) applyAgentEffects(agentID string, effects workspace.AgentEffects) 
 	if effects.DismissPrompt {
 		m.dismissAgentPromptBlock(agentID, effects.DismissBlockID)
 	}
-}
-
-// ThinkingOverflowInnerW is the focused chat width, for shell geometry callers.
-func (m *App) ThinkingOverflowInnerW() int { return m.thinkingOwnerWidth(m.AgentView.ActiveID()) }
-
-func (m *App) thinkingOverflowLatched() bool { return m.thinkingLatch[m.ActiveSession] }
-func (m *App) clearThinkingOverflowLatch(session *workspace.Session) {
-	delete(m.thinkingLatch, session)
-}
-
-func (m *App) promoteThinkingToPane(agent *workspace.AgentState) {
-	m.installThinkingPresentation(agent)
-	m.syncAgentMessages(agent.ID, false)
 }
 
 func (m *App) nextThinkingPaneID(agentID string) string {

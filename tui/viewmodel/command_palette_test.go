@@ -400,9 +400,9 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 	}
 	want := []string{
 		"agent.newSession",
+		"agents.previous",
 		"app.copyLastAssistant",
 		"app.quit",
-		"app.sessions",
 		"app.toggleTheme",
 		"board.browse",
 		"composer.toggle",

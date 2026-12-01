@@ -223,7 +223,7 @@ func TestActivityProjectionSingleRunningCallAndFailureBoundary(t *testing.T) {
 	}
 }
 
-func TestActivityProjectionActiveThinkingAndEditWriteKeepOriginalRows(t *testing.T) {
+func TestActivityProjectionLiveThinkingDoesNotEnterTranscript(t *testing.T) {
 	r := newActivityRenderer()
 	r.SyncMessages([]conversation.ChatMessage{
 		{InternalID: "thinking", Role: conversation.RoleThinking, ThinkingActive: true, Content: "reasoning"},
@@ -231,8 +231,7 @@ func TestActivityProjectionActiveThinkingAndEditWriteKeepOriginalRows(t *testing
 		{InternalID: "write", Role: conversation.RoleTool, ToolName: "write_file", ToolArgs: "y.go", Content: "Written 1 lines", ToolStatus: "success"},
 	}, 1, 0)
 	rows, _, _ := r.ExportMessageRows(100)
-	if len(rows) != 3 || rows[0].ID != "thinking" || rows[1].ID != "edit" || rows[2].ID != "write" ||
-		!strings.Contains(strings.Join(rows[0].Lines, "\n"), "reasoning") || strings.Contains(strings.Join(rows[0].Lines, "\n"), "Thought") {
+	if len(rows) != 2 || rows[0].ID != "edit" || rows[1].ID != "write" {
 		t.Fatalf("activity grouping changed protected projections: %+v", rows)
 	}
 }

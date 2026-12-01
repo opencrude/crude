@@ -52,6 +52,7 @@ type MessageRow struct {
 	Lines                []string
 	Native               []PaintLine
 	SubPaneID            string
+	EmbeddedPanes        []string // panes opened inside this activity group
 	ContextBoundary      bool
 	ContextBoundaryStart int
 	// Toggle distinguishes real disclosure rows from ToggleLine's zero value.
