@@ -113,19 +113,19 @@ func TestSettingsSearchFiltersGroupedNavigation(t *testing.T) {
 	cw := ui.NewComponentWidget(th, surfaceRoot, 80, 24)
 	surfaceRoot.SetFocusHandler(cw.Focus)
 	surfaceRoot.FocusSearch()
-	for _, r := range "interface" {
+	for _, r := range "general" {
 		cw.Host().Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	if !m.searchActive || m.SelectedCategory() != catUI {
-		t.Fatalf("search active=%v selected=%d, want interface", m.searchActive, m.SelectedCategory())
+		t.Fatalf("search active=%v selected=%d, want General", m.searchActive, m.SelectedCategory())
 	}
-	if items := m.CategoryItems(); len(items) != 2 || items[1].Label != "Interface" {
-		t.Fatalf("filtered category items = %#v, want only Interface", items)
+	if items := m.CategoryItems(); len(items) != 2 || items[1].Label != "General" {
+		t.Fatalf("filtered category items = %#v, want only General", items)
 	}
 
 	surf := surface.NewSurface("settings-search-test", 80, 24, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th})
-	if !bufferContains(surf.Buffer(), "Interface") || bufferContains(surf.Buffer(), "Accounts") {
+	if !bufferContains(surf.Buffer(), "General") || bufferContains(surf.Buffer(), "Accounts") {
 		t.Fatal("filtered settings categories were not rendered")
 	}
 }

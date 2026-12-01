@@ -106,6 +106,12 @@ func TestCoreStopAndHandoverAfterTerminalCommandCompletes(t *testing.T) {
 					}
 					if method == "handover" {
 						if err := handoverCore(ctx, home); err != nil {
+							// Preserve bounded evidence before the isolated core is cleaned up.
+							log, readErr := os.ReadFile(CoreLogPath(home))
+							if len(log) > 16<<10 {
+								log = log[len(log)-(16<<10):]
+							}
+							t.Logf("core log before cleanup (read error %v):\n%s", readErr, log)
 							t.Fatal("completed command left idle shell blocking handover:", err)
 						}
 					} else {
@@ -118,10 +124,15 @@ func TestCoreStopAndHandoverAfterTerminalCommandCompletes(t *testing.T) {
 						if out, err := stop.CombinedOutput(); err != nil {
 							t.Fatalf("idle shell required --force: %s: %v", out, err)
 						}
+						if err := settleRestartLifetime(ctx, home); err != nil {
+							t.Fatal("accepted stop did not release its lifetime:", err)
+						}
 					}
-					if err := settleRestartLifetime(ctx, home); err != nil {
-						t.Fatal("accepted stop did not release its lifetime:", err)
+					lock, err := lockCoreLifetime(home)
+					if err != nil {
+						t.Fatal("finished handover did not release the lifetime:", err)
 					}
+					defer func() { _ = lock.Close() }()
 					if _, err := readCoreOwner(home); !errors.Is(err, os.ErrNotExist) {
 						t.Fatalf("stopped owner remains: %v", err)
 					}

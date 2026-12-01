@@ -542,12 +542,26 @@ func (s *Session) HandleCompact() conversation.CompactResultMsg {
 }
 
 func (s *Session) CancelCompaction(agentID string) bool {
+	return s.cancelCompaction(agentID, "")
+}
+
+// CancelCompactionOperation stops precisely the exclusive operation the user
+// saw. The previous turn or another registration is never the target.
+func (s *Session) CancelCompactionOperation(agentID, operationID string) bool {
+	if agentID == "" || operationID == "" {
+		return false
+	}
+	return s.cancelCompaction(agentID, operationID)
+}
+
+func (s *Session) cancelCompaction(agentID, operationID string) bool {
 	if s == nil {
 		return false
 	}
 	s.compactionMu.Lock()
 	defer s.compactionMu.Unlock()
-	if s.compactionCancel == nil || (agentID != "" && s.compactionAgent != agentID) {
+	if s.compactionCancel == nil || (agentID != "" && s.compactionAgent != agentID) ||
+		(operationID != "" && s.compactionID != operationID) {
 		return false
 	}
 	s.compactionCancel()

@@ -20,11 +20,11 @@ func (m *App) canRetryAgentRecovery(agentID string) bool {
 		return false
 	}
 	node := m.ws.AgentMgr().Get(agentID)
-	if node == nil || node.State == nil || node.State.Cancelling || node.State.Completed {
+	if node == nil {
 		return false
 	}
-	status := node.State.RecoveryStatus()
-	return status.CanRetry()
+	_, ok := node.State.ActionableRecovery()
+	return ok
 }
 
 func (m *App) retryAgentRecovery(agentID string) tea.Cmd {

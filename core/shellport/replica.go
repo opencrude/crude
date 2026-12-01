@@ -10,6 +10,14 @@ import (
 // settings; it carries no credentials or persistence authority.
 type SettingsChangedMsg struct{}
 
+// PreferencesSaveProgressMsg says what a running settings save waits for,
+// such as another settings operation that still holds the settings lane.
+type PreferencesSaveProgressMsg struct {
+	Owner  Workspace
+	SaveID uint64
+	Text   string
+}
+
 // GitSnapshotChangedMsg publishes an installed Git topic to shell projections.
 // Its attachment token prevents a queued old workspace from changing the UI.
 type GitSnapshotChangedMsg struct {

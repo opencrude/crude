@@ -58,6 +58,9 @@ const (
 	// CoreMetricsMethod takes a metrics.Query and returns the core process's
 	// metrics.Snapshot for the Performance surface.
 	CoreMetricsMethod = "core.metrics"
+	// CoreGoroutinesMethod returns the core's goroutine stacks for a
+	// diagnostics report. It reads only; work continues while it runs.
+	CoreGoroutinesMethod = "core.goroutines"
 )
 
 type WorkspaceStatus struct {
@@ -77,8 +80,16 @@ func (w WorkspaceStatus) Busy() bool {
 	return w.ObservationError != "" || w.Active.Any() || w.Operations > 0
 }
 
+// CoreGoroutines is the core's goroutine dump, grouped by identical stack.
+type CoreGoroutines struct {
+	Dump string `json:"dump"`
+}
+
 type CoreStatus struct {
 	PID int `json:"pid"`
+	// Version is the release version of the core's executable; "dev" for a
+	// development build.
+	Version string `json:"version,omitempty"`
 	// BuildID identifies the core's executable; shells from another build
 	// replace an idle core rather than speaking a mismatched protocol.
 	BuildID string `json:"build_id,omitempty"`

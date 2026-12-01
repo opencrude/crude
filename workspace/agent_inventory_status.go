@@ -36,7 +36,7 @@ func (w *Workspace) SyncAgentStatusInventory() {
 		question := blocked && (prompt.IsQuestion || status.Phase == statuscenter.AgentQuestion)
 		approval := blocked && !question && !w.YoloForAgent(node.ID)
 		status.NeedsAction = question || approval
-		incident := state.RecoveryStatus()
+		incident, actionable := state.ActionableRecovery()
 		switch {
 		case state.Cancelling:
 			status = StoppingStatus(status)
@@ -44,11 +44,11 @@ func (w *Workspace) SyncAgentStatusInventory() {
 			status.Phase, status.Detail = statuscenter.AgentQuestion, "Needs answer"
 		case approval:
 			status.Phase, status.Detail = statuscenter.AgentApproval, "Needs approval"
-		case incident.State == recovery.NeedsAttention:
+		case actionable && incident.State == recovery.NeedsAttention:
 			status.Phase, status.Detail, status.NeedsAction = statuscenter.AgentNeedsAttention, incident.Summary, true
-		case incident.State == recovery.Interrupted:
+		case actionable && incident.State == recovery.Interrupted:
 			status.Phase, status.Detail, status.NeedsAction = statuscenter.AgentInterrupted, incident.Summary, true
-		case incident.State == recovery.Recovering && incident.CanRetry():
+		case actionable && incident.State == recovery.Recovering:
 			status.Phase, status.Detail, status.RetryAt = statuscenter.AgentRecovering, incident.Summary, incident.RetryAt
 		case state.Completed:
 			status.Phase, status.Detail = agentTerminalPhase(state.Status)

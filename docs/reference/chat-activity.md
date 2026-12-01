@@ -1138,7 +1138,7 @@ the composer chip and the preview title. Drags (including moving away and back),
 modified selection clicks,
 foreign-session references and replaced transcript sources cannot activate a
 link. A no-drag release follows the same **Open attachments in** preference as
-composer clicks, Space/Enter and prompt-history attachments (Settings → Interface
+composer clicks, Space/Enter and prompt-history attachments (Settings → General
 → Attachments). **System app** is the default and opens the OS-associated image
 viewer/editor; **File manager** reveals the attachment; **Crude** opens the native
 editor tab for an editable pasted-text chip and the read-only viewer for

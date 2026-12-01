@@ -8,6 +8,8 @@ Installs or updates the Windows x64 release of Crude. No elevation is needed.
 .\install.ps1 -Yes -Gui
 .NOTES
 Only public GitHub releases are supported. No Go, Zig, or source checkout is needed.
+-From DIR uses the release files in DIR and needs -Version. Crude's automatic
+update uses it after it downloaded and checked those files.
 -Gui adds a window that opens Crude, with its own terminal and font. The same
 command updates Crude and the window together.
 Dot-sourcing defines the installer functions without starting an installation.
@@ -22,7 +24,8 @@ param(
     [switch] $Gui,
     [switch] $NoGui,
     [switch] $Stop,
-    [switch] $NoStop
+    [switch] $NoStop,
+    [string] $From
 )
 
 function Mark([string] $Name) {
@@ -215,7 +218,21 @@ function Get-CrudeRelease([string] $Repository, [string] $Version, [string] $Wor
     return [pscustomobject] @{ Tag = $tag; AssetName = $assetName; BaseUrl = $baseUrl; AssetUrls = $assetUrls }
 }
 
+function Get-CrudeLocalRelease([string] $Version, [string] $From) {
+    # The caller already downloaded and checked these files. The checksum in
+    # the folder still decides what is accepted.
+    if (-not $Version) { throw '-From needs -Version.' }
+    if (-not [IO.Path]::IsPathRooted($From) -or -not [IO.Directory]::Exists($From)) { throw '-From needs the full path of a folder.' }
+    return [pscustomobject] @{ Tag = $Version; AssetName = "crude_${Version}_windows_amd64.zip"; From = $From }
+}
+
 function Get-CrudeReleaseFile($Release, [string] $Name, [string] $Destination, [long] $MaximumBytes) {
+    if ($Release.From) {
+        $source = Join-Path $Release.From $Name
+        if (-not [IO.File]::Exists($source)) { throw "The folder '$($Release.From)' has no '$Name'." }
+        [IO.File]::Copy($source, $Destination, $true)
+        return
+    }
     # Resolving the release already proved that api.github.com answers, and the
     # published download path can fail on a network that carries every other
     # GitHub request. So try the API asset first and keep the published path as
@@ -855,11 +872,18 @@ function Add-CrudeFontResource([string] $Path) {
         if (-not ('CrudeFontNative' -as [type])) {
             Add-Type -Name CrudeFontNative -Namespace '' -MemberDefinition @'
 [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string file);
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern bool RemoveFontResourceW(string file);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr window, uint message, System.UIntPtr wParam, System.IntPtr lParam, uint flags, uint timeout, out System.UIntPtr result);
 '@
         }
         return [CrudeFontNative]::AddFontResourceW($Path) -gt 0
     } catch { return $false }
+}
+
+function Remove-CrudeFontResource([string] $Path) {
+    try {
+        if ('CrudeFontNative' -as [type]) { [void] [CrudeFontNative]::RemoveFontResourceW($Path) }
+    } catch { }
 }
 
 function Publish-CrudeFontChange {
@@ -979,34 +1003,95 @@ function Remove-CrudeWindowLegacy($Paths) {
     }
 }
 
-function Install-CrudeRtlFont($Paths, [string] $Payload) {
-    # Crude RTL draws Arabic, Persian and Hebrew in the cells. Windows loads a
-    # per-user font only from the user font folder, so the faces are copied
-    # there and each one is registered by its family name. A face kept inside
-    # Crude's own folder is never loaded, however it is registered.
-    # Returns whether Windows can draw the family.
-    $source = Join-Path $Payload 'fonts'
-    $faces = @(Get-ChildItem -LiteralPath $source -Filter 'CrudeRTL-*.ttf' -File -ErrorAction SilentlyContinue)
-    if (-not $faces.Count) { return $false }
+function Test-CrudeRtlFontPath($Paths, [string] $Stem, [string] $Path) {
+    # Only upgrade registrations belonging to a path Crude has used for this
+    # exact face. A user-selected copy in any other folder stays unchanged.
+    if ($Path -ieq (Join-Path $Paths.Root "rtl-fonts\$Stem.ttf")) { return $true }
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    return ($parent -ieq $Paths.UserFontFolder -and
+        [IO.Path]::GetFileName($Path) -match ('^' + [Regex]::Escape($Stem) + '(-[a-f0-9]{12})?\.ttf$'))
+}
+
+function Install-CrudeRtlFont($Paths, [string] $InstallDir) {
+    # Windows can keep a loaded font file open across an update. Stage new
+    # bytes at a new path, then switch the stable per-face registrations. Old
+    # files stay readable for applications still using them.
+    $source = Join-Path $InstallDir 'fonts'
     $fonts = $Paths.UserFontFolder
-    [void] [IO.Directory]::CreateDirectory($fonts)
-    $license = Join-Path $source 'LICENSE-DejaVu'
-    if ([IO.File]::Exists($license)) {
-        try { Copy-Item -LiteralPath $license -Destination (Join-Path $fonts 'CrudeRTL-LICENSE-DejaVu.txt') -Force } catch { }
-    }
-    $installed = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($face in $faces) {
-        $target = Join-Path $fonts $face.Name
-        if (-not ([IO.File]::Exists($target) -and (Get-CrudeHash $target) -ceq (Get-CrudeHash $face.FullName))) {
-            # A running terminal can hold the previous copy open. That copy
-            # still draws the same scripts; the next update replaces it.
-            try { Copy-Item -LiteralPath $face.FullName -Destination $target -Force } catch { continue }
+    $faces = @(foreach ($style in @('Regular', 'Bold')) {
+        $stem = "CrudeRTL-$style"
+        $file = Join-Path $source "$stem.ttf"
+        if ([IO.File]::Exists($file)) {
+            @{ Stem = $stem; Source = $file; Name = "$stem (TrueType)"; Alias = "Crude RTL $style (TrueType)" }
         }
-        $installed.Add($face.Name)
+    })
+    if (-not $faces.Count) { return $false }
+    $key = $null
+    $changes = [ordered] @{}
+    $applied = New-Object 'System.Collections.Generic.List[string]'
+    try {
+        [void] [IO.Directory]::CreateDirectory($fonts)
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:CrudeFontKey)
+        if (-not $key) { return $false }
+        foreach ($face in $faces) {
+            $hash = Get-CrudeHash $face.Source
+            $face.Path = Join-Path $fonts "$($face.Stem)-$($hash.Substring(0, 12)).ttf"
+            Assert-CrudeNotReparsePoint $face.Path
+            $previous = $key.GetValue($face.Name)
+            $alias = $key.GetValue($face.Alias)
+            if ($null -ne $previous -and -not (Test-CrudeRtlFontPath $Paths $face.Stem $previous)) { return $false }
+            if ($previous -ine $face.Path) {
+                $changes[$face.Name] = @{ Before = $previous; After = $face.Path }
+            }
+            if ($alias -and (Test-CrudeRtlFontPath $Paths $face.Stem $alias)) {
+                $changes[$face.Alias] = @{ Before = $alias; After = $null }
+            }
+            if (-not [IO.File]::Exists($face.Path)) {
+                $pending = "$($face.Path).$([Guid]::NewGuid().ToString('N')).tmp"
+                try {
+                    [IO.File]::Copy($face.Source, $pending)
+                    if ((Get-CrudeHash $pending) -cne $hash) { return $false }
+                    [IO.File]::Move($pending, $face.Path)
+                } finally { [IO.File]::Delete($pending) }
+            }
+            if ((Get-CrudeHash $face.Path) -cne $hash) { return $false }
+        }
+        foreach ($notice in @('LICENSE-DejaVu', 'LICENSE-Vazir-Code')) {
+            $license = Join-Path $source $notice
+            if ([IO.File]::Exists($license)) {
+                Copy-Item -LiteralPath $license -Destination (Join-Path $fonts "CrudeRTL-$notice.txt") -Force -ErrorAction Stop
+            }
+        }
+        foreach ($name in $changes.Keys) {
+            $change = $changes[$name]
+            if ($key.GetValue($name) -cne $change.Before) { throw 'Font registration changed during install.' }
+            if ($null -eq $change.After) { $key.DeleteValue($name) }
+            else { $key.SetValue($name, $change.After, [Microsoft.Win32.RegistryValueKind]::String) }
+            $applied.Add($name)
+        }
+    } catch {
+        foreach ($name in $applied) {
+            $change = $changes[$name]
+            if ($key.GetValue($name) -cne $change.After) { continue }
+            if ($null -eq $change.Before) { $key.DeleteValue($name, $false) }
+            else { $key.SetValue($name, $change.Before, [Microsoft.Win32.RegistryValueKind]::String) }
+        }
+        return $false
+    } finally { if ($key) { $key.Dispose() } }
+    if (-not $changes.Count -and (Get-CrudeFontFamily @($Paths.RtlFamily)).Name) { return $true }
+    $loaded = 0
+    foreach ($face in $faces) {
+        if (Add-CrudeFontResource $face.Path) { $loaded++ }
     }
-    if (-not $installed.Count) { return $false }
-    try { [void] (Add-CrudeFontRegistration $fonts $installed.ToArray()) } catch { return $false }
-    return [bool] (Get-CrudeFontFamily @($Paths.RtlFamily)).Name
+    # The installed-family list can still contain the pre-install snapshot.
+    # The native result for each verified face is authoritative on this path.
+    if ($loaded -ne $faces.Count) { return $false }
+    $pathsInUse = @($faces | ForEach-Object { $_.Path })
+    foreach ($change in $changes.Values) {
+        if ($change.Before -and $change.Before -notin $pathsInUse) { Remove-CrudeFontResource $change.Before }
+    }
+    Publish-CrudeFontChange
+    return $true
 }
 
 function Write-CrudeWindowProfile($Paths, [string] $InstallDir, [bool] $RtlFont = $false) {
@@ -1070,7 +1155,7 @@ function Write-CrudeWindowLink($Paths, [string] $Terminal, [string] $InstallDir)
     }
 }
 
-function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan) {
+function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $WorkDir, [string] $Plan, [bool] $RtlFont = $false) {
     $paths = Get-CrudeWindowPaths
     if ($Plan -ne 'install') {
         if ([IO.File]::Exists($paths.Link)) {
@@ -1096,8 +1181,8 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
         $iconSource = Join-Path $Payload 'crude-icon.ico'
         if ([IO.File]::Exists($iconSource)) { Copy-Item -LiteralPath $iconSource -Destination $paths.Icon -Force }
         Install-CrudeWindowFonts $paths $WorkDir
-        $rtlFont = [bool] (Get-CrudeFontFamily @($paths.RtlFamily)).Name
-        Write-CrudeWindowProfile $paths $InstallDir $rtlFont
+        $rtlAvailable = $RtlFont -or [bool] (Get-CrudeFontFamily @($paths.RtlFamily)).Name
+        Write-CrudeWindowProfile $paths $InstallDir $rtlAvailable
         Write-CrudeWindowLink $paths $terminal $InstallDir
         Write-CrudeStep (Mark 'check') 'Window' 'Crude is in the Start menu and in Windows Terminal'
         if (Get-Process -Name 'WindowsTerminal' -ErrorAction SilentlyContinue) {
@@ -1109,8 +1194,23 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
     }
 }
 
+function Remove-CrudeFinishedWork([string] $Directory) {
+    # Delete what Windows releases. The 'finished' mark goes last, so a folder
+    # that still holds the old program of a running Crude keeps it.
+    foreach ($file in @([IO.Directory]::GetFiles($Directory, '*', [IO.SearchOption]::AllDirectories))) {
+        if ([IO.Path]::GetFileName($file) -ceq 'finished' -and [IO.Path]::GetDirectoryName($file) -eq $Directory) { continue }
+        try { [IO.File]::Delete($file) } catch { }
+    }
+    foreach ($folder in @([IO.Directory]::GetDirectories($Directory, '*', [IO.SearchOption]::AllDirectories) | Sort-Object Length -Descending)) {
+        try { [IO.Directory]::Delete($folder) } catch { }
+    }
+    if (@([IO.Directory]::GetFileSystemEntries($Directory)).Count -le 1) {
+        try { [IO.Directory]::Delete($Directory, $true) } catch { }
+    }
+}
+
 function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crude', [string] $InstallDir,
-    [switch] $NoPath, [switch] $Yes, [switch] $Gui, [switch] $NoGui, [switch] $Stop, [switch] $NoStop) {
+    [switch] $NoPath, [switch] $Yes, [switch] $Gui, [switch] $NoGui, [switch] $Stop, [switch] $NoStop, [string] $From) {
     $ErrorActionPreference = 'Stop'
     Assert-CrudePlatform
     Confirm-CrudeWarning -Accepted:$Yes
@@ -1138,12 +1238,19 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     $oldTls = [Net.ServicePointManager]::SecurityProtocol
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $unfinished = @([IO.Directory]::GetDirectories($InstallDir, '.crude-install-*'))
+        # A finished update can leave its folder while Windows still runs the old
+        # program from it. Such a folder holds the 'finished' mark: remove what
+        # Windows releases now. Any other folder is an unfinished update.
+        foreach ($finished in @([IO.Directory]::GetDirectories($InstallDir, '.crude-install-*'))) {
+            if ([IO.File]::Exists((Join-Path $finished 'finished'))) { Remove-CrudeFinishedWork $finished }
+        }
+        $unfinished = @([IO.Directory]::GetDirectories($InstallDir, '.crude-install-*') |
+            Where-Object { -not [IO.File]::Exists((Join-Path $_ 'finished')) })
         if ($unfinished.Count) { throw "An interrupted installation needs inspection before retrying. Preserve and inspect its transaction.json and backups in '$($unfinished -join "', '")'; restore affected files or remove verified unused staging directories manually. Nothing was changed." }
         [void] [IO.Directory]::CreateDirectory($work)
         # State the version first, then ask the two questions, so a question
         # never waits behind a large download.
-        $release = Get-CrudeRelease $Repository $Version $work
+        if ($From) { $release = Get-CrudeLocalRelease $Version $From } else { $release = Get-CrudeRelease $Repository $Version $work }
         Write-Host "Version $($release.Tag) $(Mark 'dot') windows/amd64"
         # Stop this program, and any terminal program a window in Crude's folder
         # runs, before the update replaces them.
@@ -1184,12 +1291,15 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
             Write-Host '              Crude uses it the next time it starts.'
         }
         $windowPaths = Get-CrudeWindowPaths
-        if (Install-CrudeRtlFont $windowPaths $payload) {
+        # Set-CrudeFiles moves new and replaced assets out of the unpacked
+        # directory. Read the published copies on first install and on repeat.
+        $rtlFont = Install-CrudeRtlFont $windowPaths $InstallDir
+        if ($rtlFont) {
             Write-CrudeStep (Mark 'check') 'Font' 'Crude RTL is installed for right-to-left text'
         } else {
             Write-CrudeStep (Mark 'warn') 'Font' 'Crude RTL did not load. Right-to-left text may look wrong.'
         }
-        Install-CrudeWindow -InstallDir $InstallDir -Payload $payload -WorkDir $work -Plan $windowPlan
+        Install-CrudeWindow -InstallDir $InstallDir -Payload $InstallDir -WorkDir $work -Plan $windowPlan -RtlFont $rtlFont
         Write-Host ''
         Write-Host "Crude $($release.Tag) is ready."
         if ($NoPath) {
@@ -1199,6 +1309,10 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
             Write-Host 'Next: open a new terminal window, then run: crude'
         }
         Write-Host 'Run this installer again to update. Your sessions and settings were not changed.'
+        # The update is complete. A folder that Windows cannot delete yet,
+        # because it holds the old program of a running Crude, keeps this mark;
+        # the next run removes it and never treats it as unfinished.
+        [IO.File]::WriteAllText((Join-Path $work 'finished'), $release.Tag)
         $cleanupWork = $true
     } catch {
         $failure = $_.Exception.Message
@@ -1214,7 +1328,12 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     } finally {
         [Net.ServicePointManager]::SecurityProtocol = $oldTls
         if ($cleanupWork -and -not $retainWork -and [IO.Directory]::Exists($work)) {
-            try { [IO.Directory]::Delete($work, $true) } catch { Write-Warning "Could not remove installer staging directory '$work': $($_.Exception.Message)" }
+            if ([IO.File]::Exists((Join-Path $work 'finished'))) {
+                # The old program of a running Crude stays until that Crude closes.
+                Remove-CrudeFinishedWork $work
+            } else {
+                try { [IO.Directory]::Delete($work, $true) } catch { Write-Warning "Could not remove installer staging directory '$work': $($_.Exception.Message)" }
+            }
         }
         # Keep the empty lock file: deleting it after closing would race a new owner.
         $lock.Dispose()
@@ -1223,7 +1342,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
 
 if ($MyInvocation.InvocationName -ne '.') {
     try {
-        Install-Crude -Version $Version -Repository $Repository -InstallDir $InstallDir -NoPath:$NoPath -Yes:$Yes -Gui:$Gui -NoGui:$NoGui -Stop:$Stop -NoStop:$NoStop
+        Install-Crude -Version $Version -Repository $Repository -InstallDir $InstallDir -NoPath:$NoPath -Yes:$Yes -Gui:$Gui -NoGui:$NoGui -Stop:$Stop -NoStop:$NoStop -From $From
     } catch {
         $failure = "Crude installation failed: $($_.Exception.Message)"
         # A piped run (irm ... | iex) has no script file of its own. There,

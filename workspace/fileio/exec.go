@@ -329,7 +329,7 @@ func (l *LocalExec) GrepFiles(pattern, baseDir string, recursive, includeHidden 
 			return nil
 		}
 
-		f, err := os.Open(path)
+		f, err := OpenReadSharedDelete(path)
 		if err != nil {
 			return nil
 		}

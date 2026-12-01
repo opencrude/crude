@@ -17,6 +17,8 @@ type StatusSnapshot struct {
 	Agents        []statuscenter.AgentStatusSnapshot `json:"agents"`
 	Issues        []statuscenter.IssueSnapshot       `json:"issues"`
 	Notifications []statuscenter.NotificationRecord  `json:"notifications"`
+	// Update is the core's update status; nil when the core has no updater.
+	Update *UpdateStatus `json:"update,omitempty"`
 }
 
 // Status mutation operations.

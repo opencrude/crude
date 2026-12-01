@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -51,13 +52,19 @@ type CLIFlags struct {
 	Workspace            string
 	Path                 string
 	handoverEntry        coreprotocol.EntryIntent // from the verified private manifest only
-	extraPaths           bool
-	MCP                  bool
-	MCPEffects           string
-	MCPShell             string
-	MCPShellEpoch        uint64
+	// olderCoreRestarting makes startup wait for an older core that stops
+	// for an update restart, instead of opening a fallback shell.
+	olderCoreRestarting bool
+	extraPaths          bool
+	MCP                 bool
+	MCPEffects          string
+	MCPShell            string
+	MCPShellEpoch       uint64
 	// PerformanceReport saves a report from the saved performance history.
 	PerformanceReport bool
+	// DiagnosticsReport saves one zip of logs, crash reports and the running
+	// core's state for a bug report.
+	DiagnosticsReport bool
 }
 
 // ParseFlags parses os.Args flags into CLIFlags.
@@ -93,6 +100,7 @@ func ParseFlags() CLIFlags {
 	mcpShellFlag := flag.String("mcp-shell", "", "With --mcp: exact registered target shell client ID (never inferred)")
 	mcpShellEpochFlag := flag.Uint64("mcp-shell-epoch", 0, "With --mcp-shell: exact registered shell epoch")
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
+	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
 	flag.Parse()
 
 	return CLIFlags{
@@ -129,6 +137,7 @@ func ParseFlags() CLIFlags {
 		MCPShell:             *mcpShellFlag,
 		MCPShellEpoch:        *mcpShellEpochFlag,
 		PerformanceReport:    *performanceReportFlag,
+		DiagnosticsReport:    *diagnosticsReportFlag,
 	}
 }
 
@@ -324,6 +333,21 @@ func Main() int {
 		fmt.Println(path)
 		return 0
 	}
+	if flags.DiagnosticsReport {
+		home, err := buildinfo.Home()
+		path := ""
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			path, err = WriteDiagnosticsReport(ctx, home, nil)
+			cancel()
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "crude: could not save the diagnostics report: %v\n", err)
+			return 1
+		}
+		fmt.Println(path)
+		return 0
+	}
 	if err := validateCoreRestartInvocation(flags); err != nil {
 		fmt.Fprintf(os.Stderr, "crude: %v\n", err)
 		return 1
@@ -394,6 +418,10 @@ func Main() int {
 		clientProfile: flags.ClientProfile, invocation: flags}
 
 	if err := application.Run(); err != nil {
+		var exit *relaunchExit
+		if errors.As(err, &exit) {
+			return exit.ExitCode()
+		}
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}
@@ -405,7 +433,7 @@ func crashReportRole(flags CLIFlags) string {
 		return "core"
 	}
 	if flags.CoreStatus || flags.CoreStop || flags.CoreStdio || flags.CoreHandoverIdentity ||
-		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.PerformanceReport {
+		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.PerformanceReport || flags.DiagnosticsReport {
 		return ""
 	}
 	return "tui"

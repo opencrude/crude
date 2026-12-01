@@ -102,7 +102,7 @@ func TestPreferenceCollectorsWriteOnlyEditedLeafAcrossPages(t *testing.T) {
 		}{
 			{"Appearance", catAppearance, "preset", "light", "theme.preset"},
 			{"Editor", catEditor, "tab-size", "8", "editor.tab_size"},
-			{"Interface", catUI, "sidebar-width", "45", "ui.sidebar_width"},
+			{"General", catUI, "sidebar-width", "45", "ui.sidebar_width"},
 			{"Code Intelligence", catLSP, "enabled", "off", "lsp.enabled"},
 			{"Memory", catMemory, "recall-limit", "14", "memory.recall_limit"},
 			{"Local History", catHistory, fieldHistoryBudget, "512", "local_history.storage_budget_mb"},

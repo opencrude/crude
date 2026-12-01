@@ -13,6 +13,7 @@ import (
 
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
+	"crude/internal/logger"
 	"crude/internal/retry"
 	"crude/types/conversation"
 	recoverytypes "crude/types/recovery"
@@ -782,7 +783,11 @@ func (a *Agent) RunSupervised(
 			emit(event)
 		}
 		func() {
-			defer func() { panicked = recover() }()
+			defer func() {
+				if panicked = recover(); panicked != nil {
+					logger.RecoveredPanic("agent run", panicked)
+				}
+			}()
 			archive = a.Run(ctx, active, systemPrompt, attemptEmit, blockResolveCh, sessionID, runtimeCh)
 		}()
 		if latest := a.ActiveContext(); latest != nil {

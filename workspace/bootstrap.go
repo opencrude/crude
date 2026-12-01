@@ -423,11 +423,33 @@ func (w *Workspace) CancelAgent(agentID string) {
 	if w == nil || agentID == "" {
 		return
 	}
-	// The backend generation is authoritative for execution, including the
-	// prepared-before-collaboration window. Stop it first; collaboration records
-	// the attributed control when a run already exists.
 	if frontend := w.SessionsByAgent[agentID]; frontend != nil && frontend.backend != nil {
 		frontend.backend.CancelCompaction(agentID)
+	}
+	w.cancelAgentTurn(agentID)
+}
+
+// CancelAgentWork routes a Stop from the current workspace state. An exclusive
+// session compaction is independent of the model turn. Turn-owned compaction
+// stops with the turn, and an accepted request waiting for that turn may follow it.
+func (w *Workspace) CancelAgentWork(agentID string) bool {
+	node := w.AgentMgr.Get(agentID)
+	if node == nil || node.State == nil {
+		return false
+	}
+	active := node.State.ActiveCompaction
+	if active.OperationID != "" && isSessionCompactionTrigger(active.Trigger) {
+		owner := w.SessionsByAgent[agentID]
+		return owner != nil && owner.backend != nil && owner.backend.CancelCompactionOperation(agentID, active.OperationID)
+	}
+	w.cancelAgentTurn(agentID)
+	return true
+}
+
+func (w *Workspace) cancelAgentTurn(agentID string) {
+	// Stop the backend first, including its prepared-before-collaboration
+	// window; collaboration records the attributed control for an owned run.
+	if frontend := w.SessionsByAgent[agentID]; frontend != nil && frontend.backend != nil {
 		frontend.backend.CancelOrchestrator(agentID)
 	}
 	if w.Collaboration == nil {

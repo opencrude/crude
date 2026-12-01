@@ -19,7 +19,7 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 	view.Status.Ref.Kind, view.Status.Ref.ID = statuscenter.ResourceAgent, agentID
 	if node.State != nil {
 		view.Recovery = node.State.RecoveryStatus()
-		if !node.State.Cancelling && view.Recovery.CanRetry() {
+		if _, ok := node.State.ActionableRecovery(); ok {
 			view.Status.Phase, view.Status.NeedsAction = recoveryPhase(view.Recovery)
 			view.Status.Detail, view.Status.RetryAt = view.Recovery.Summary, view.Recovery.RetryAt
 		}

@@ -238,3 +238,27 @@ func TestManualCompactionAfterTerminalTurnKeepsIndependentLifecycle(t *testing.T
 		})
 	}
 }
+
+func TestTurnOwnedCompactionResultDoesNotReleaseStop(t *testing.T) {
+	for _, trigger := range []string{"requested", "threshold", "background"} {
+		t.Run(trigger, func(t *testing.T) {
+			w := newIngressWorkspace(t)
+			w.ApplyAgentEvent(ingressEnvelope("root", "session", "turn_started", 1, conversation.TurnIdentity{Generation: 1, ModelID: "model"}))
+			data := map[string]any{"request_id": "turn-checkpoint", "trigger": trigger}
+			w.ApplyAgentEvent(ingressEnvelope("root", "session", "context_compaction_started", 2, data))
+			if !w.BeginAgentCancellation("root") {
+				t.Fatal("Stop could not target the turn during compaction")
+			}
+			w.ApplyAgentEvent(ingressEnvelope("root", "session", "context_compaction_cancelled", 3, data))
+			w.ApplyAgentEvent(ingressEnvelope("root", "session", "phase", 4, map[string]any{"name": "waiting_provider"}))
+			a := w.AgentActivity("root")
+			if a.Active || a.Status.Phase != statuscenter.AgentCancelling || a.CompactionPhase != "" {
+				t.Fatalf("the checkpoint result released Stop before the turn settled: %+v", a)
+			}
+			w.ApplyAgentEvent(ingressEnvelope("root", "session", "done", 5, map[string]any{"reason": "cancelled"}))
+			if a := w.AgentActivity("root"); a.Active || a.Status.Phase != statuscenter.AgentCancelled {
+				t.Fatalf("the terminal turn did not release Stop: %+v", a)
+			}
+		})
+	}
+}

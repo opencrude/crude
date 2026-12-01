@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -203,5 +204,57 @@ func TestStatusCenterExactEvidenceIsRecordedOnce(t *testing.T) {
 	if len(got) != 1 || !got[0].Read || !got[0].Dismissed || got[0].ResolvedAt.IsZero() ||
 		!got[0].UpdatedAt.Equal(updated) || center.Version() != version {
 		t.Fatalf("exact evidence replay reset user state: %+v version=%d", got, center.Version())
+	}
+}
+
+type noticeLogLines struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *noticeLogLines) add(level, tag, msg string, pairs ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, strings.TrimSpace(level+" ["+tag+"] "+msg+" "+fmt.Sprintln(pairs...)))
+}
+func (l *noticeLogLines) Debug(tag, msg string, pairs ...any) { l.add("DEBUG", tag, msg, pairs...) }
+func (l *noticeLogLines) Info(tag, msg string, pairs ...any)  { l.add("INFO", tag, msg, pairs...) }
+func (l *noticeLogLines) Warn(tag, msg string, pairs ...any)  { l.add("WARN", tag, msg, pairs...) }
+func (l *noticeLogLines) Error(tag, msg string, pairs ...any) { l.add("ERROR", tag, msg, pairs...) }
+func (l *noticeLogLines) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+// Every warning and error the user sees is in the log with its owner and
+// detail, so a report shows what the user saw. Information stays out, and
+// a repeating notice does not flood the log.
+func TestStatusCenterLogsWhatTheUserSees(t *testing.T) {
+	log := &noticeLogLines{}
+	center := NewStatusCenter(nil, log)
+	defer center.Close()
+	owner := statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: "/work"}
+	center.Notify(statuscenter.NotificationRecord{Owner: owner, Severity: statuscenter.SeverityInfo, Source: "feedback", Summary: "Copied", Transient: true})
+	for range 5 {
+		center.Notify(statuscenter.NotificationRecord{DedupKey: "save", Owner: owner, Severity: statuscenter.SeverityError, Source: "operation",
+			Summary: "Could not save the settings", Detail: "account change still running"})
+	}
+	center.SetIssue(statuscenter.IssueSnapshot{ID: "lsp:gopls", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceLSP, ID: "gopls"},
+		Severity: statuscenter.SeverityWarning, Summary: "Go language server stopped"})
+	center.SetIssue(statuscenter.IssueSnapshot{ID: "lsp:gopls", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceLSP, ID: "gopls"},
+		Severity: statuscenter.SeverityWarning, Summary: "Go language server stopped"})
+	center.ResolveIssue("lsp:gopls")
+	center.ResolveIssue("lsp:gopls")
+	got := log.text()
+	want := strings.Join([]string{
+		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running",
+		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running occurrences 2",
+		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running occurrences 4",
+		"WARN [ISSUE] open id lsp:gopls severity warning owner lsp:gopls summary Go language server stopped",
+		"INFO [ISSUE] resolved id lsp:gopls",
+	}, "\n")
+	if got != want {
+		t.Fatalf("logged lines:\n%s\nwant:\n%s", got, want)
 	}
 }

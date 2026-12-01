@@ -12,9 +12,19 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
 - Atomic publication has one shared low-level owner: `fileio.CommitAtomicFile`.
   Local History stages and syncs its own files, then delegates replacement and
   platform durability. Unix keeps rename plus parent-directory fsync; Windows
-  uses write-through replacement, never `Sync` on a read-only directory handle
-  or a delete-then-rename fallback. Real permission/write/commit errors propagate
-  and still abort tracked turns before provider or tool execution.
+  first uses write-through `MoveFileEx`. If an unchanged existing target is
+  open with delete sharing, Windows can instead use handle-scoped POSIX
+  replacement from a write-through stage. That path requires a regular stage
+  and target in the same directory, unchanged file identities and change times,
+  and matching attributes, owner, group, DACL, integrity label, resource
+  attributes and scope. Checked writes repeat their precondition before this
+  replacement.
+  It does not bypass read-only files, a handle that denies delete sharing, or
+  unsupported filesystems. Windows has no portable directory fsync here; a
+  successful call does not prove power-loss durability on every filesystem and
+  storage device. Neither path uses a delete-then-rename fallback. Real
+  permission/write/commit errors propagate and still abort tracked turns before
+  provider or tool execution.
 - Startup recovery reads only manifests/plans missing from the SQLite index.
   Snapshot identity and its path index commit atomically; never replay all
   historical paths on open. LoadManifest/LoadPlan still verify immutable data on

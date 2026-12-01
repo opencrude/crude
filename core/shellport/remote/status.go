@@ -12,6 +12,7 @@ import (
 	"crude/core/shellport"
 	"crude/internal/metrics"
 	"crude/types/statuscenter"
+	"crude/workspace"
 )
 
 // statusSnapshot is the replicated part of the workspace status center.
@@ -48,7 +49,14 @@ func (s *statusReplica) fetch(ctx context.Context) (statusSnapshot, error) {
 // the shell must re-read status.
 func (s *statusReplica) install(snapshot statusSnapshot) bool {
 	if snapshot.Version <= s.core.Version && s.version != 0 {
-		return false
+		// The update status is core-wide and has no status-center version:
+		// a publication that changes only it is still newer.
+		if updateEqual(snapshot.Update, s.core.Update) {
+			return false
+		}
+		s.core.Update = snapshot.Update
+		s.version++
+		return true
 	}
 	s.core = snapshot
 	s.version++
@@ -164,6 +172,10 @@ func (s *statusReplica) Notify(n statuscenter.NotificationRecord) string {
 		}
 		n.CreatedAt, n.UpdatedAt = now, now
 		s.transient = append(s.transient, n)
+		// Only this shell shows a short notice, so only its log records it.
+		if s.w != nil {
+			workspace.LogNotice(s.w.logger, n)
+		}
 		if len(s.transient) > maxTransientNotices {
 			s.transient = slices.Delete(s.transient, 0, len(s.transient)-maxTransientNotices)
 		}

@@ -85,6 +85,12 @@ func shellDialer(home string, flags CLIFlags) remote.Dialer {
 	if flags.CoreHandover != "" {
 		return newCoreRestartDialer(home, flags.CoreHandover)
 	}
+	if flags.SSHHost == "" && isFallbackShell() {
+		// A fallback shell only joins the core it was opened for.
+		return func(ctx context.Context, clientID string) (*coreclient.Client, error) {
+			return dialCore(ctx, DataDir(home), clientID)
+		}
+	}
 	if flags.SSHHost == "" {
 		// The shell shows a data update itself, so it does not wait for one.
 		return func(ctx context.Context, clientID string) (*coreclient.Client, error) {
@@ -194,19 +200,50 @@ func (p *shellDraftProfile) Close() error {
 type coreRestartExit struct {
 	host *coreRestartHost
 	id   string
+	// updateProgram and updateSession reopen this window after an update
+	// restart.
+	updateProgram, updateSession, updateRoot, updateProfile string
 }
 
 func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) error {
-	var next coreRestartExit
-	if err := runConnectedShellAttachment(home, root, resumeID, profile, flags, &next); err != nil {
-		return err
+	// A window that an update restart opened waits for the older core.
+	if os.Getenv(updateRestartEnv) != "" {
+		flags.olderCoreRestarting = true
+		_ = os.Unsetenv(updateRestartEnv)
 	}
-	if next.host == nil || next.id == "" {
-		return nil
+	for attempt := 0; ; attempt++ {
+		var next coreRestartExit
+		err := runConnectedShellAttachment(home, root, resumeID, profile, flags, &next)
+		var busy *olderCoreBusy
+		if errors.As(err, &busy) && attempt < 3 {
+			code, runErr := runFallbackShell(busy)
+			if runErr != nil {
+				return runErr
+			}
+			if code == fallbackRelaunchExit {
+				// The older core restarted for an update: open this version.
+				flags.olderCoreRestarting = true
+				continue
+			}
+			if code != 0 {
+				return &relaunchExit{code: code}
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if next.updateProgram != "" {
+			flags.Workspace, flags.ClientProfile = next.updateRoot, next.updateProfile
+			return reopenUpdated(next.updateProgram, next.updateSession, flags)
+		}
+		if next.host == nil || next.id == "" {
+			return nil
+		}
+		// The attachment function has returned through all close/flush barriers.
+		// This foreground application process survives the core it is replacing.
+		return next.host.RunReady(context.Background(), next.id)
 	}
-	// The attachment function has returned through all close/flush barriers.
-	// This foreground application process survives the core it is replacing.
-	return next.host.RunReady(context.Background(), next.id)
 }
 
 func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLIFlags, next *coreRestartExit) (result error) {
@@ -225,16 +262,44 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		return fmt.Errorf("open private composer profile: %w", err)
 	}
 	defer func() { result = errors.Join(result, drafts.Close()) }()
-	lg := &appLogger{}
+	lg, err := openShellLog(home)
+	if err != nil {
+		return fmt.Errorf("open the shell log in %s: %w", LogDir(home), err)
+	}
+	defer func() {
+		logProcessEnd(lg, result)
+		_ = lg.Close()
+	}()
 	ctx := context.Background()
 	namespace := draftNamespace(flags, "")
 	dial := shellDialer(home, flags)
 	var navigation *remote.StartupClient
 	updateShown := false
+	var olderSince time.Time
 	for {
 		connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
 		navigation, err = remote.ConnectStartup(connectCtx, remote.Options{Root: root, Logger: lg, Dial: dial, Namespace: namespace, ClientID: shellClientID(drafts.attachment.ClientID, namespace)})
 		connectCancel()
+		if refused := (*coreHandoverRefusal)(nil); flags.SSHHost == "" && errors.As(err, &refused) {
+			// An older core did not stop. Wait while it closes; else open it.
+			if olderSince.IsZero() {
+				olderSince = time.Now()
+				lg.Info("UPDATE", "older_core_refused_stop", "reason", refused.Error(), "restarting", flags.olderCoreRestarting)
+			}
+			wait := olderCoreWaitFor(refused.Error(), flags.olderCoreRestarting)
+			if time.Since(olderSince) < wait {
+				if time.Since(olderSince) < time.Second {
+					fmt.Fprintln(os.Stderr, "Waiting for the running Crude to close…")
+				}
+				time.Sleep(time.Second)
+				continue
+			}
+			if owner, ownerErr := readCoreOwner(home); ownerErr == nil && !isFallbackShell() {
+				lg.Info("UPDATE", "fallback_shell", "image", owner.Executable)
+				return &olderCoreBusy{image: owner.Executable, cause: err}
+			}
+			break
+		}
 		if !coreclient.IsCoreUpdating(err) {
 			break
 		}
@@ -337,6 +402,12 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	options := []tui.StartOption{
 		tui.WithWorkspaceEntry(selection.FilePath, selection.FileMissing), tui.WithComposerDrafts(drafts.store, drafts.attachment, ws.DraftWorkspaceID()), tui.WithRemoteManager(manager, backend),
 		tui.WithDesktopNotifications(notifier),
+		// Only a window on the core's computer can reopen its program.
+		tui.WithUpdateRelaunch(flags.SSHHost == ""),
+		tui.WithDiagnosticsReport(func(ctx context.Context) (string, error) {
+			status := ws.BackendStatus()
+			return WriteDiagnosticsReport(ctx, home, &DiagnosticsShell{Log: lg, Attachment: firstNonEmpty(status.Carrier, "an unknown"), CoreVersion: status.CoreVersion})
+		}),
 	}
 	var restart *coreRestartHost
 	if flags.SSHHost == "" {
@@ -377,6 +448,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	terminal.Wait() // Includes the draft flush barrier before profile release.
 	if id := terminal.CoreRestartOperationID(); id != "" {
 		next.host, next.id = restart, id
+	}
+	if program, session, currentRoot, ok := terminal.UpdateRelaunch(); ok {
+		next.updateProgram, next.updateSession, next.updateRoot, next.updateProfile = program, session, currentRoot, profile
 	}
 	return nil
 }

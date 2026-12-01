@@ -1,6 +1,6 @@
 # Process crash reports
 
-> Status: Current — synchronous process-local reports for the TUI and core.
+> Status: Current — process logs, portable diagnostics and synchronous crash evidence.
 
 ## Location and contents
 
@@ -13,7 +13,7 @@ writes on the core host; the TUI writes on the client host.
 Files are named `tui-<UTC time>-<PID>-<nonce>.log` and
 `core-<UTC time>-<PID>-<nonce>.log`. They use exclusive creation and mode 0600
 in a mode-0700 directory. Concurrent shells do not overwrite reports.
-Headers record process role, start time, PID, native build hash, source cohort
+Headers record process role, start time, PID, release version, native build hash, source cohort
 and Go/OS/architecture. Arguments, environment, credentials, session text and
 editor contents are not collected. A panic's own message and stack can still
 contain sensitive information; review a report before sharing it.
@@ -60,3 +60,56 @@ its own process. Native Windows/macOS execution needs separate platform evidence
 `app.TestCoreFatalCrashReportAtCLIEntry` additionally starts a disposable core
 through the production CLI and verifies a real SIGQUIT report on Unix.
 It targets that exact child process, never the user's attached core.
+
+## Process logs and portable reports
+
+The profile's logs folder is the common entry point: core.log, per-process shell
+logs, Linux window.log and installer update.log. A legacy core.log moves there
+before its next core starts. Only the core lifetime owner can rotate it; a refused
+second core cannot rename an active core's log. Process headers identify release,
+native build, source cohort, platform, terminal and launcher. Lines include date,
+time and timezone, and preserve readable non-ASCII text.
+
+Process logging uses a bounded queue, never disk I/O on Update. Queue loss is
+counted. Logs rotate with one previous segment and continue recording, rather than
+stopping forever at a run cap. Shell pruning keeps the ten newest inactive logs
+for up to fourteen days and never unlinks another live shell's evidence. Library
+slog warnings use the same file instead of printing over the TUI. Warning/error
+notices and issues record their owner and detail; identical repeated notices are
+sampled at powers of two. Recovered panics retain their original stack in the
+process log without stopping recoverable agent/tool work.
+
+A retained core command that exceeds fifteen seconds records its method and a
+bounded goroutine dump. Dumps are rate-limited to one per ten minutes. The watch
+belongs to the command, not its carrier, and records final completion even after
+reconnection. A tester need not kill the process with SIGQUIT to diagnose a hang.
+Settings saves additionally log start, queue holder, elapsed outcome and failure.
+Queued cancellation is exact; joined mutation results never confuse a cancellation
+acknowledgement with proof that nothing was written. Failed saves retain the draft,
+and save progress/results invalidate the owning Host and floating-window cache.
+
+**Save Diagnostics Report** in the palette, or **crude --diagnostics-report**, saves
+one private zip under the profile's reports folder. It gathers bounded tails of
+process logs, recent crash reports, the three most recently active session logs,
+a redacted settings snapshot, saved performance data and live goroutines when the
+core answers. It never starts a core, uploads a report, or includes conversation
+databases, full request dumps or project files. Missing core evidence is stated.
+Credential fields, arbitrary executable inputs and URL queries are removed from
+the settings snapshot. Logs, errors and crash text can still contain private data:
+review the archive before sharing it. Report naming is collision-resistant.
+
+At startup, header-only crash files whose processes are demonstrably gone become
+one process-log line each and are removed. This is abrupt-exit evidence, not a
+crash diagnosis. Actual crash text, incomplete headers, live processes and
+unknown process ownership are retained. Process-number reuse is checked against
+creation time where the platform supplies it. The cleanup regression waits for
+the recorder's completed header, not merely its filename, before stopping the
+fixture process.
+
+The Linux launcher gives Ghostty a private fontconfig cache, not the user's shared
+cache. Crude retains the user's XDG cache environment and installed Persian/RTL
+fonts. Font enumeration failures and failed terminal surfaces go to window.log;
+a FontconfigNoMatch at startup gets one cache rebuild and retry. A surface failure
+that exits zero is still reported as a failed window start. If discovery cannot
+recover, the installer does not name an unresolvable font family. This works around
+the upstream font enumerator failure; it does not modify the user's font cache.

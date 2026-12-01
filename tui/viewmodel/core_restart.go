@@ -95,20 +95,24 @@ func (m *App) coreRestartAvailability() control.Availability {
 // coreRestartBlocked never saves, discards, stops a run or resolves a decision.
 // It observes the existing owners, including byte-clean editors with pending
 // saves/history, rather than assuming Modified is the complete I/O barrier.
+// The reason is shown to the user after "Crude cannot restart yet:".
 func (m *App) coreRestartBlocked() string {
+	if m.sessionDecisionPending() {
+		return "a question or decision is waiting for your answer"
+	}
 	if m.asyncIOStopped.Load() || m.workspaceAttachPending || m.workspaceSwitchIntent != nil ||
-		m.sessionDecisionPending() || (m.windowManager != nil && m.windowManager.Focused() != nil) {
-		return "a workspace transition, modal or blocking decision owns this shell"
+		(m.windowManager != nil && m.windowManager.Focused() != nil) {
+		return "a dialog or a workspace change is open in this window"
 	}
 	if m.Input.HasPendingPastes() {
-		return "a paste is still being attached"
+		return "a paste is still loading"
 	}
 	if m.sessionLifecyclePending || len(m.pendingInputAdmissions) > 0 || len(m.pendingFirstInputs) > 0 || len(m.pastedTextRequests) > 0 {
-		return "session input or attachment I/O is still in progress"
+		return "a message or an attachment is still being sent"
 	}
 	for _, draft := range m.composerDraftOwners {
 		if draft.loading || (draft.input != nil && draft.input.HasPendingPastes()) {
-			return "a retained composer draft or paste is still loading"
+			return "a draft is still loading"
 		}
 	}
 	for _, tab := range m.EditorState.Tabs {
@@ -117,25 +121,25 @@ func (m *App) coreRestartBlocked() string {
 		}
 		ed := tab.Editor
 		if ed.Modified() {
-			return "save all modified editors before restarting"
+			return "a file has changes that are not saved"
 		}
 		if pending, err := m.workspaceSwitchEditorPending(ed); pending || err != nil {
-			return "an editor save, format, edit or history operation is unsettled"
+			return "a file is still being saved or changed"
 		}
 		if live := m.liveEditors[ed.Primary()]; live != nil && live.format {
-			return "an editor format is unsettled"
+			return "a file is still being formatted"
 		}
 	}
 	if m.shellControlPending > 0 || m.terminalBusy || m.projectReplace != nil ||
 		m.gitRemoteCancel != nil || m.gitCommitWriteCancel != nil || m.viewMemorySaving {
-		return "an owned shell operation is still in progress"
+		return "a terminal, Git or search operation in this window is still running"
 	}
 	if state := m.asyncIO.Load(); state != nil {
 		state.mu.Lock()
 		busy := len(state.clientIOJobs) > 0 || state.lastClipboard != state.nextClipboard
 		state.mu.Unlock()
 		if busy {
-			return "owned asynchronous I/O is still in progress"
+			return "a background operation in this window is still running"
 		}
 	}
 	return ""

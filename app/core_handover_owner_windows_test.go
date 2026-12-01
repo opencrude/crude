@@ -1,10 +1,16 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"crude/core"
 	"crude/internal/testsymlink"
 	"crude/types/setting"
 
@@ -138,5 +144,57 @@ func TestStartupOwnerWindowsDeniedDirectorySave(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(ConfigPath()); err != nil || string(raw) != `{}` {
 		t.Fatalf("denied save changed config: %q, %v", raw, err)
+	}
+}
+
+// A concurrent Crude owner-record reader must not prevent an accepted stop
+// from retiring the exact owner and completing a real version handover.
+func TestCoreHandoverCompletesWhileOwnerRecordIsRead(t *testing.T) {
+	home := coreTestHome(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	client, err := ConnectCore(ctx, home, core.NewClientID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := openCoreOwner(coreOwnerPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	if err := handoverCore(ctx, home); err != nil {
+		t.Fatalf("an owner-record reader blocked the handover: %v", err)
+	}
+	if _, err := readCoreOwner(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the stopped owner remained: %v", err)
+	}
+	if err := settleRestartLifetime(ctx, home); err != nil {
+		t.Fatalf("the core lifetime did not settle: %v", err)
+	}
+}
+
+func TestCoreOwnerReaderSupportsLongProfilePaths(t *testing.T) {
+	dir := t.TempDir()
+	for range 5 {
+		dir = filepath.Join(dir, strings.Repeat("d", 55))
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "owner.json")
+	if err := os.WriteFile(path, []byte("owner"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := openCoreOwner(path)
+	if err != nil {
+		t.Fatalf("open a long profile path: %v", err)
+	}
+	defer func() { _ = reader.Close() }()
+	data, err := io.ReadAll(reader)
+	if err != nil || string(data) != "owner" {
+		t.Fatalf("read a long profile path: %q, %v", data, err)
 	}
 }

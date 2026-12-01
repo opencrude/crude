@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"crude/internal/logger"
 	"crude/text/textsearch"
 )
 
@@ -89,6 +90,7 @@ func (s *SearchProjection) Reset(query string, lines iter.Seq[SearchLine]) {
 		defer cancel()
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				logger.RecoveredPanic("comparison search", recovered)
 				job.err = fmt.Errorf("comparison search failed: %v", recovered)
 			}
 		}()

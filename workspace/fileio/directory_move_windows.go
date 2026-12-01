@@ -3,11 +3,19 @@ package fileio
 import "golang.org/x/sys/windows"
 
 func moveDirectoryNoReplace(from, to string) error {
-	source, err := windows.UTF16PtrFromString(from)
+	sourcePath, err := windowsFullPath(from)
 	if err != nil {
 		return err
 	}
-	target, err := windows.UTF16PtrFromString(to)
+	targetPath, err := windowsFullPath(to)
+	if err != nil {
+		return err
+	}
+	source, err := windows.UTF16PtrFromString(sourcePath)
+	if err != nil {
+		return err
+	}
+	target, err := windows.UTF16PtrFromString(targetPath)
 	if err != nil {
 		return err
 	}

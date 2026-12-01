@@ -261,7 +261,11 @@ func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
 	if len(second.Messages) <= len(first.Messages) || !reflect.DeepEqual(first.Messages, second.Messages[:len(first.Messages)]) || !bytes.Equal(first.Tools, second.Tools) {
 		t.Fatal("passive Settings save changed the provider prefix")
 	}
-	data, err := os.ReadFile(filepath.Join(sess.logger.SessionDir(), "session.log"))
+	// The session logger batches writes. Join the completed session before
+	// reading its file instead of assuming a turn event flushed the buffer.
+	logPath := filepath.Join(sess.logger.SessionDir(), "session.log")
+	sess.Close()
+	data, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}

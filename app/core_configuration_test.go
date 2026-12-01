@@ -93,3 +93,24 @@ func TestPreparedCapabilityCommitAcceptsUnchangedDurableSettings(t *testing.T) {
 		t.Fatal("theme save erased source edit")
 	}
 }
+
+func TestUpdatePreferenceSurvivesSaveReopenAndUnrelatedEdits(t *testing.T) {
+	restore := setTestHome(t, t.TempDir())
+	defer restore()
+	application, err := New(Opts{FC: DefaultFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"notify", "off"} {
+		edit := setting.Edit{Path: []string{"updates", "mode"}, After: json.RawMessage(`"` + mode + `"`)}
+		if _, err := application.commitCorePreferences([]setting.Edit{edit}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := application.commitCorePreferences([]setting.Edit{{Path: []string{"editor", "tab_size"}, After: json.RawMessage(`6`)}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := FileConfigToAppSettings(LoadFileConfig()).Updates.ModeOrDefault(); got != mode {
+			t.Fatalf("reopened update mode %q, want %q", got, mode)
+		}
+	}
+}

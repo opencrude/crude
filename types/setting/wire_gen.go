@@ -627,8 +627,8 @@ func (z *Agents) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *App) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 15
-	o = append(o, 0x9f)
+	// array header, size 16
+	o = append(o, 0xdc, 0x0, 0x10)
 	// array header, size 2
 	o = append(o, 0x92)
 	o = msgp.AppendBool(o, z.Onboarding.IntroductionCompleted)
@@ -708,6 +708,9 @@ func (z *App) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Network")
 		return
 	}
+	// array header, size 1
+	o = append(o, 0x91)
+	o = msgp.AppendString(o, z.Updates.Mode)
 	return
 }
 
@@ -723,8 +726,8 @@ func (z *App) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 15 {
-		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
+	if zb0001 != 16 {
+		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
 		return
 	}
 	var zb0002 uint32
@@ -895,20 +898,39 @@ func (z *App) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Network")
 		return
 	}
+	var zb0008 uint32
+	zb0008, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Updates")
+		return
+	}
+	if uint64(zb0008)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0008 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0008}
+		return
+	}
+	z.Updates.Mode, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Updates", "Mode")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *App) Msgsize() (s int) {
-	s = 1 + 1 + msgp.BoolSize + msgp.BoolSize + z.Theme.Msgsize() + z.Editor.Msgsize() + z.LSP.Msgsize() + 1 + msgp.StringPrefixSize + len(string(z.Analysis.Trust)) + 1 + msgp.StringPrefixSize + len(string(z.Prediction.Mode)) + msgp.Int64Size + z.UI.Msgsize() + msgp.MapHeaderSize
+	s = 3 + 1 + msgp.BoolSize + msgp.BoolSize + z.Theme.Msgsize() + z.Editor.Msgsize() + z.LSP.Msgsize() + 1 + msgp.StringPrefixSize + len(string(z.Analysis.Trust)) + 1 + msgp.StringPrefixSize + len(string(z.Prediction.Mode)) + msgp.Int64Size + z.UI.Msgsize() + msgp.MapHeaderSize
 	if z.Accounts != nil {
 		for za0001, za0002 := range z.Accounts {
 			_ = za0002
 			s += msgp.StringPrefixSize + len(za0001) + za0002.Msgsize()
 		}
 	}
-	s += z.Agents.Msgsize() + z.Memory.Msgsize() + z.Capabilities.Msgsize() + z.Safety.Msgsize() + z.LocalHistory.Msgsize() + z.Terminal.Msgsize() + z.Network.Msgsize()
+	s += z.Agents.Msgsize() + z.Memory.Msgsize() + z.Capabilities.Msgsize() + z.Safety.Msgsize() + z.LocalHistory.Msgsize() + z.Terminal.Msgsize() + z.Network.Msgsize() + 1 + msgp.StringPrefixSize + len(z.Updates.Mode)
 	return
 }
 
@@ -4259,6 +4281,46 @@ func (z *UI) Msgsize() (s int) {
 		s += msgp.BoolSize
 	}
 	s += msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ContextHelp) + msgp.StringPrefixSize + len(z.AttachmentOpen) + z.DesktopNotifications.Msgsize() + msgp.StringPrefixSize + len(z.RightToLeft) + msgp.StringPrefixSize + len(z.CaretMovement)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z Updates) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 1
+	o = append(o, 0x91)
+	o = msgp.AppendString(o, z.Mode)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Updates) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	z.Mode, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Mode")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z Updates) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Mode)
 	return
 }
 

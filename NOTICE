@@ -24,6 +24,8 @@ joining tables and state machine as ported by go-text (MIT,
 third_party/typesetting/arabic/LICENSE.harfbuzz). Local changes are described in
 third_party/typesetting/CRUDE.md.
 Crude RTL (assets/fonts/CrudeRTL-*.ttf) is built by scripts/build_rtl_font.py
-from DejaVu Sans Mono and DejaVu Sans 2.37. Bitstream Vera and Arev portions
-retain their license in assets/fonts/LICENSE-DejaVu; DejaVu changes are in the
-public domain. The font is renamed as that license requires.
+from DejaVu Sans Mono and DejaVu Sans 2.37 and Vazir Code Hack Without Latin
+1.1.2. Bitstream Vera and Arev portions retain their licenses in
+assets/fonts/LICENSE-DejaVu and assets/fonts/LICENSE-Vazir-Code. DejaVu
+changes and Saber Rastikerdar's Vazir Code changes are in the public domain.
+The font is renamed as the licenses require.

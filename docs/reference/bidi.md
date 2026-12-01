@@ -244,18 +244,23 @@ and wide letters are squeezed. A font with ligatures on presentation forms
 visual pair lam-initial, alef-final of "ال" into the ligature "لا".
 
 **Crude RTL** (`assets/fonts/CrudeRTL-Regular.ttf`, `CrudeRTL-Bold.ttf`) is
-the right-to-left fallback for Crude's window. It takes the Arabic glyphs of
-DejaVu Sans Mono 2.37 unchanged (0.6 em cells, like JetBrains Mono, with joins
-that reach the cell edges), adds the Hebrew letters and points and the rarer
-Arabic letters from DejaVu Sans fitted to the same cell, and has no glyph
-substitution. It covers 225 of the 242 presentation forms Crude emits; the
-rest (some Urdu, Sindhi and Kirghiz letters) come from the terminal's own
-fallback. `scripts/build_rtl_font.py` builds it from the pinned, checksummed
-DejaVu archive; the license is `assets/fonts/LICENSE-DejaVu`.
+the right-to-left fallback for Crude's window. Vazir Code Hack Without Latin
+1.1.2 supplies the common Persian and Arabic alphabet, its joined forms,
+and both digit sets, so whole words use one design. Arabic Kaf, Yeh and
+Arabic-Indic digits stay distinct from their Persian counterparts. Both
+weights use the same cell advance as JetBrains Mono (0.6 em). Joined strokes
+overlap their neighbors at the baseline; nonjoining strokes stay inside
+their cells. DejaVu still supplies the extended Arabic glyphs and marks,
+the Hebrew letters and points, and mark positioning. Crude RTL has no Latin
+glyphs or glyph substitution. Presentation forms not in the font (including some
+Urdu, Sindhi and Kirghiz letters) come from the terminal's fallback.
+`scripts/build_rtl_font.py` builds both faces from pinned and checksummed
+archives. The upstream licenses are `assets/fonts/LICENSE-DejaVu` and
+`assets/fonts/LICENSE-Vazir-Code`.
 
 | Window | How Crude RTL is used |
 |---|---|
-| Windows (`install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window; the Crude profile names `JetBrainsMono NF, Crude RTL` once Windows reports the family (Windows Terminal font fallback) |
+| Windows (`install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window. An update registers a new file instead of overwriting a face an open terminal is using. The Crude profile names `JetBrainsMono NF, Crude RTL` when Windows loads the faces or lists the family. |
 | Linux (`install.sh --gui`) | Copied to `~/.local/share/fonts/CrudeRTL`; the private Ghostty profile maps Arabic and Hebrew code points to it before the normal fallback |
 | Another terminal | Install the font from the release's `fonts/` folder and add it as the fallback after your font |
 
@@ -305,8 +310,8 @@ pointer, cursor blink and clipped glyphs at the boundary are not text pixels.
 
 | Setting | Values | Owner |
 |---|---|---|
-| Interface → Right-to-left text → Arrange | Automatic (default), Join letters, Separate letters, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
-| Interface → Right-to-left text → Arrow keys | Move on screen (default), Follow text order | `ui.caret_movement` |
+| General → Right-to-left text → Arrange | Automatic (default), Join letters, Separate letters, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
+| General → Right-to-left text → Arrow keys | Move on screen (default), Follow text order | `ui.caret_movement` |
 | Editor → Line direction | By line (default), Left to right | `editor.text_direction` (`by_line`, `ltr`) |
 | Terminal → Right-to-left text | Shell output (default), All output, As written | `terminal.right_to_left` |
 
@@ -354,6 +359,7 @@ go test ./tui/compositor
 go test ./tui/viewmodel -run 'RightToLeft|HostBidi|Konsole'
 cd third_party/bubbletea && go test -run HostBidi .
 uv run scripts/build_rtl_font.py   # rebuilds assets/fonts from the pinned sources
+uv run scripts/test_rtl_font.py    # checks coverage, grid advance, and joins in both weights
 ```
 
 Native acceptance uses `scripts/tuishot.ps1 -WtProfile <profile>` with a

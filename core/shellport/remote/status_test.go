@@ -2,6 +2,7 @@ package remote
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,4 +64,28 @@ func TestStatusReplicaRejectsOlderSnapshotWithoutLosingNotices(t *testing.T) {
 	if !s.install(statusSnapshot{Version: 1, Notifications: []statuscenter.NotificationRecord{{ID: "recovered", Summary: "Cold recovered notice"}}}) || s.Notifications(false)[0].ID != "recovered" {
 		t.Fatal("reconnected core could not publish its new version domain")
 	}
+}
+
+type replicaLog struct{ lines []string }
+
+func (l *replicaLog) Debug(string, string, ...any) {}
+func (l *replicaLog) Info(string, string, ...any)  {}
+func (l *replicaLog) Warn(tag, msg string, pairs ...any) {
+	l.lines = append(l.lines, "WARN "+tag+" "+msg+" "+fmt.Sprint(pairs...))
+}
+func (l *replicaLog) Error(tag, msg string, pairs ...any) {
+	l.lines = append(l.lines, "ERROR "+tag+" "+msg+" "+fmt.Sprint(pairs...))
+}
+
+// A short notice exists only in the shell that shows it, so the shell's own
+// log records a warning or an error among them; the core never sees it.
+func TestShortNoticeWarningsGoToTheShellLog(t *testing.T) {
+	log := &replicaLog{}
+	s := newStatusReplica(&Workspace{logger: log})
+	s.Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityInfo, Summary: "Copied", Transient: true})
+	s.Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityWarning, Source: "agent", Summary: "Agent stopped", Transient: true})
+	if len(log.lines) != 1 || !strings.Contains(log.lines[0], "WARN NOTICE shown") || !strings.Contains(log.lines[0], "Agent stopped") {
+		t.Fatalf("shell log lines: %q", log.lines)
+	}
+	newStatusReplica(nil).Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityError, Summary: "no shell", Transient: true})
 }
