@@ -326,13 +326,21 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
 | Open / focus / hide | Footer **Git** pill, `Ctrl+Alt+G`, header Git identity menu | Opening focuses the change list; repeating with focus inside hides the dock |
-| Select a repository | **Repositories**, `Alt+R` in the Git panel | Scans the workspace for Git worktrees. Open the picker again to find newly added repositories. The selected repository owns panel operations; an in-flight operation cannot be retargeted. |
-| Manage repository | **Repositories** menu | Add, edit or remove remotes; manage local branches, tags and stashes. Commands apply to the current repository. |
-| Update all repositories | **Repositories** menu | Fast-forward clean branches from their upstream. Stop at the first failure. Earlier updates remain. |
+| Select a repository | **Repositories**, `Alt+R` in the Git panel | The open picker refreshes as worktrees appear or move. For a worktree outside the automatic scan, use **Open repository path**. The selected repository owns panel operations; an in-flight operation cannot be retargeted. |
+| Manage repository | **Repositories** menu | Edit fetch and push URLs separately; manage local branches, tags and stashes. Review the destination before pushing a tag. Commands apply to the current repository. |
+| Git console | **Open Git console** in **Repositories** | Opens the standard terminal at the selected worktree. Does not run a Git command. |
+| Update, switch or push multiple repositories | **Repositories** menu | Select the repositories and review each target. Updates fast-forward clean branches from their upstream; Push never forces or merges. Results are reported per repository. |
+| Commit message history / Commit and Push | **Repositories** menu | Reuse a recent message or review and commit staged changes. Push requires a separate destination confirmation. |
+| Optional checks before commit | **Repositories** menu | See retained diagnostics for staged paths or run an explicit test command in the selected worktree. Checks do not certify index contents, commit or push. |
 | Filter history | **Filters**, `Alt+F`; **More commits**, `Alt+N` | Search commits in the current repository by message, author, path, date or ref. |
-| Worktrees and patches | **Repositories** menu | List linked worktrees, create a worktree inside the workspace, or export staged or working changes to a patch. Applying a patch to existing files requires Local History. |
+| Commit actions | **Commit actions**, `Alt+A` in History | Review cherry-pick, revert, amend or a linear interactive rebase. Rebase can reorder or drop commits after the selected base. Use the existing Continue and Abort controls if it stops. |
+| Line history | Select saved lines, then **Show line history** in the editor context menu | The file must match its committed version. Open each result in the file's own repository. |
+| Favorite branches | **Manage branches** in **Repositories** | Mark local branches as favorites for this client and repository. Favorites appear first in branch menus. |
+| Shelves and changelists | **Repositories** menu | Shelve selected tracked modifications with Local History. Restore only over the original base; restore keeps the shelf. Changelists are private to the current shell session and never change the index. |
+| Worktrees and patches | **Repositories** menu | List, create, move, lock or unlock linked worktrees; remove clean checkouts and prune individual missing registrations. Applying a patch to existing files requires Local History. |
 | Move / preview | Up/Down, PgUp/PgDn, Home/End, click | Selection drives the live hunk preview; double-click or Enter opens the full review at that file |
 | Stage / unstage | Space, row `+` / `−`, section **Stage all** / **Unstage all**, `a` / `-` | Unsaved editor bytes are refused; after staging the cursor stays in place |
+| Stage selected diff lines | Select lines in one unified hunk, then press `+` | Only the selected lines change in the index. Commit records them without saving the other edits. |
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |
 | Open file | `o` | Opens at the first changed line |
 | Generate message | `[ Generate ]` beside Commit; `[ Stop ]` or Esc in the message while writing | Errand (the narrow-task model role) drafts from exactly what Commit would record; text streams into the message under an animated progress rule; Stop, failure or timeout restore the previous draft. Commit is disabled while writing |

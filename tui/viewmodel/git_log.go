@@ -207,6 +207,8 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	case gitpanel.ActionLogFilters:
 		return m.openGitLogFilters(), true
+	case gitpanel.ActionLogCommitActions:
+		return m.openGitCommitActions(), true
 	case gitpanel.ActionLogMore:
 		return m.readGitLog(true), true
 	}

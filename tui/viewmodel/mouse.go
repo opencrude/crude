@@ -772,6 +772,7 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	)
 	fw.SetPosition(x, y)
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
+		m.gitRepositoryMenuClosed(st)
 		m.LastContextMenu = nil
 	})
 	m.LastContextMenu = st

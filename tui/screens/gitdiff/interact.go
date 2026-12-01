@@ -33,6 +33,62 @@ type selection struct {
 
 // ---- hunks ----------------------------------------------------------------
 
+// selectedHunkIntent uses the immutable diff rows as line coordinates. A
+// selection must stay within one hunk; it never falls back to the whole hunk.
+func (document *Document) selectedHunkIntent() *ui.Action {
+	if !document.selection.active || document.selection.side != sideUnified {
+		return nil
+	}
+	start, end := document.ordered()
+	if start.row < 0 || end.row >= document.rows.Len() || start == end {
+		return nil
+	}
+	if end.row > start.row && end.column == 0 {
+		end.row--
+	}
+	first := document.rows.At(start.row)
+	if first.kind != rowLine || first.inGap {
+		return nil
+	}
+	file := &document.files[first.file]
+	op := OpStageHunk
+	if file.Change.Area == workspace.GitAreaStaged {
+		op = OpUnstageHunk
+	}
+	if !document.hunkAllowed(first.file, op) {
+		return nil
+	}
+	block := file.blocks[first.block]
+	old, next := block.oldStart, block.newStart
+	for i := start.row - 1; i >= 0; i-- {
+		r := document.rows.At(i)
+		if r.kind != rowLine || r.file != first.file || r.block != first.block || r.inGap {
+			break
+		}
+		old, next = max(old, r.old), max(next, r.new)
+	}
+	selected := workspace.GitHunkRange{OldStart: old, OldEnd: old, NewStart: next, NewEnd: next}
+	changed := false
+	for i := start.row; i <= end.row; i++ {
+		r := document.rows.At(i)
+		if r.kind != rowLine || r.file != first.file || r.block != first.block || r.inGap {
+			return nil
+		}
+		selected.OldEnd, selected.NewEnd = max(selected.OldEnd, r.old), max(selected.NewEnd, r.new)
+		changed = changed || r.lk != lineContext
+	}
+	if !changed {
+		return nil
+	}
+	action := document.intent(op, first.file, 0)
+	if action != nil {
+		intent := action.Payload.(FileIntent)
+		intent.Hunk, intent.SelectedLines = selected, true
+		action.Payload = intent
+	}
+	return action
+}
+
 func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 	file := &document.files[fileIndex]
 	if document.readOnly || file.Historical || file.Comparison.Fingerprint == "" || file.Comparison.OriginalPath != "" || file.Comparison.Binary {
