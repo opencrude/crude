@@ -105,6 +105,14 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	}
 	board := ws.Collaboration
 	switch request.Method {
+	case coreprotocol.GitHostingResolve, coreprotocol.GitHostingList, coreprotocol.GitHostingView:
+		return gitHostingServiceReply(request, git, canSelectGit)
+	case coreprotocol.GitListWorktrees, coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitCheckPatch, coreprotocol.GitApplyPatch:
+		return gitWorktreeActionsServiceReply(request, ws, git, canSelectGit)
+	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,
+		coreprotocol.GitTags, coreprotocol.GitCreateTag, coreprotocol.GitDeleteTag,
+		coreprotocol.GitStashes, coreprotocol.GitCreateStash, coreprotocol.GitApplyStash, coreprotocol.GitDropStash:
+		return gitRefActionsServiceReply(request, git, canSelectGit)
 	case coreprotocol.GitRemotes, coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPreviewPush, coreprotocol.GitPushReviewed,
 		coreprotocol.GitLog, coreprotocol.GitCompareBranches:
@@ -169,6 +177,12 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
 			if err != nil {
 				return coreprotocol.GitAnnotateFileResult{}, err
+			}
+			if canSelectGit && in.RepositoryRoot == "" {
+				git, err = git.RepositoryForFile(in.Path)
+				if err != nil {
+					return coreprotocol.GitAnnotateFileResult{}, err
+				}
 			}
 			value, err := git.AnnotateFile(ctx, in.Path, in.Content)
 			return coreprotocol.GitAnnotateFileResult{Annotation: value}, err
@@ -470,6 +484,11 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 
 func serviceMutation(method string) bool {
 	switch method {
+	case coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitApplyPatch:
+		return true
+	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,
+		coreprotocol.GitCreateTag, coreprotocol.GitDeleteTag, coreprotocol.GitCreateStash, coreprotocol.GitApplyStash, coreprotocol.GitDropStash:
+		return true
 	case coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed:
 		return true
