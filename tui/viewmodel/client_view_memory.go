@@ -22,16 +22,17 @@ import (
 // session storage, so each shell keeps its own choices while several shells
 // share one workspace. Inventory and canonical state stay with the workspace.
 type viewMemory struct {
-	Version            int        `json:"version"`
-	Layout             ToolLayout `json:"layout"`
-	MinimizedAgents    []string   `json:"minimized_agents,omitempty"`
-	OpenedAgents       []string   `json:"opened_agents,omitempty"`
-	MinimizedAgentTabs []string   `json:"minimized_agent_tabs,omitempty"`
-	SelectedAgent      string     `json:"selected_agent,omitempty"`
-	FoldedAgents       []string   `json:"folded_agents,omitempty"`
-	ShowHiddenFiles    *bool      `json:"show_hidden_files,omitempty"`
-	SidebarHidden      bool       `json:"sidebar_hidden,omitempty"`
-	Activity           string     `json:"activity,omitempty"`
+	Version            int                 `json:"version"`
+	Layout             ToolLayout          `json:"layout"`
+	MinimizedAgents    []string            `json:"minimized_agents,omitempty"`
+	OpenedAgents       []string            `json:"opened_agents,omitempty"`
+	MinimizedAgentTabs []string            `json:"minimized_agent_tabs,omitempty"`
+	SelectedAgent      string              `json:"selected_agent,omitempty"`
+	FoldedAgents       []string            `json:"folded_agents,omitempty"`
+	ShowHiddenFiles    *bool               `json:"show_hidden_files,omitempty"`
+	SidebarHidden      bool                `json:"sidebar_hidden,omitempty"`
+	Activity           string              `json:"activity,omitempty"`
+	GitBranchFavorites map[string][]string `json:"git_branch_favorites,omitempty"`
 	// Panes is the editor work this client had open in each docked pane,
 	// in visual left-to-right, top-to-bottom order. PaneLayout restores the
 	// split tree that held them.
@@ -176,17 +177,19 @@ func (s *viewMemoryStore) save(version uint64, raw []byte) error {
 // changed this update. Comparing them once per Update is the single save
 // trigger for every choice below; no mutation site tracks versions itself.
 type viewMemoryMarks struct {
-	agents     uint64
-	selected   string
-	folds      uint64
-	showHidden int8
-	sidebar    bool
-	activity   activitybar.View
-	panes      uint64
+	agents             uint64
+	selected           string
+	folds              uint64
+	showHidden         int8
+	sidebar            bool
+	activity           activitybar.View
+	panes              uint64
+	gitBranchFavorites uint64
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
 	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agentFoldRevision, activity: m.activityView, panes: m.paneMemoryMark()}
+	marks.gitBranchFavorites = m.gitBranchFavorites.revision
 	if m.treeHiddenChoice != nil {
 		marks.showHidden = 1
 		if *m.treeHiddenChoice {
@@ -203,6 +206,7 @@ func (m *App) viewMemoryMarks() viewMemoryMarks {
 // view. It runs before inventory arrives, so agents adopt their choice the
 // first time they appear instead of flashing open and closing again.
 func (m *App) installViewMemory(memory viewMemory) {
+	m.gitBranchFavorites.install(memory.GitBranchFavorites)
 	layout := memory.Layout
 	if layout.Rail == nil {
 		layout.Rail = DefaultToolLayout().Rail
@@ -305,6 +309,7 @@ func (m *App) captureViewMemory() viewMemory {
 	layout.PanelHeights, layout.Views = maps.Clone(m.workspacePanelHeights), maps.Clone(layout.Views)
 	layout.Rail = slices.Clone(layout.Rail)
 	memory := viewMemory{Version: viewMemoryFormat, Layout: layout, Activity: m.activityView.ID()}
+	memory.GitBranchFavorites = m.gitBranchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
 	memory.SelectedAgent = m.AgentView.ActiveID()
 	if memory.SelectedAgent == "" {

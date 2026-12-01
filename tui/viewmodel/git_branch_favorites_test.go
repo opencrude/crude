@@ -1,0 +1,66 @@
+package viewmodel
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/workspace"
+)
+
+func TestGitBranchFavoritesViewMemoryIsPrivateToExactWorktree(t *testing.T) {
+	app := newFullTestApp(t)
+	outer := t.TempDir()
+	nested := filepath.Join(outer, "nested")
+	branch := workspace.GitBranchSummary{Name: "work"}
+	remote := workspace.GitBranchSummary{Name: "work", Remote: true}
+	other := workspace.GitBranchSummary{Name: "main", Current: true}
+	branches := []workspace.GitBranchSummary{other, remote, branch}
+	before := app.viewMemoryMarks()
+	app.gitBranchFavorites.set(nested, branch.Name, true)
+	if app.viewMemoryMarks() == before {
+		t.Fatal("setting a favorite did not mark view memory dirty")
+	}
+	saved := app.captureViewMemory()
+	app.gitBranchFavorites.set(nested, branch.Name, false)
+	app.installViewMemory(saved)
+	favorites := &app.gitBranchFavorites
+	if !slices.Equal(favorites.order(nested, branches), []workspace.GitBranchSummary{branch, other, remote}) ||
+		!slices.Equal(favorites.order(outer, branches), branches) || favorites.has(nested, remote) {
+		t.Fatalf("restored favorite was not limited to local branch in %q: %+v", nested, favorites.capture())
+	}
+	if !slices.Equal(branches, []workspace.GitBranchSummary{other, remote, branch}) {
+		t.Fatal("favorites reordered the repository's published snapshot")
+	}
+	app.installViewMemory(viewMemory{})
+	if favorites.has(nested, branch) {
+		t.Fatal("the next view memory inherited a favorite")
+	}
+}
+
+func TestEditorLineHistoryRefusesDirtyAndChangedSelection(t *testing.T) {
+	app, _ := newInputContractEditorApp(t, "main.go")
+	ed := app.EditorState.Editor
+	if _, ok := contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history"); ok {
+		t.Fatal("line history appeared without a selection")
+	}
+	ed.SetSelection(0, 0, 0, 7)
+	item, ok := contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history")
+	if !ok || item.Disabled || item.Action == nil {
+		t.Fatalf("saved selection line history item = %+v, found %t", item, ok)
+	}
+	ed.SetSelection(0, 0, 0, 4)
+	before := app.gitLineHistory.sequence
+	item.Action()
+	if app.gitLineHistory.sequence != before || app.gitLineHistory.cancel != nil {
+		t.Fatal("a stale selection started a Git read")
+	}
+	ed.ApplyFormatted("changed\n")
+	ed.SetSelection(0, 0, 0, 4)
+	item, ok = contextMenuItem(app.buildEditorContextMenu(tea.Mouse{}), "Show line history")
+	if !ok || !item.Disabled || item.Action != nil || item.Detail != "Save the file first" {
+		t.Fatalf("dirty selection line history item = %+v, found %t", item, ok)
+	}
+}

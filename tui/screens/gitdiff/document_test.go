@@ -340,6 +340,26 @@ func TestHunkKeysTargetTheCurrentHunkRange(t *testing.T) {
 	}
 }
 
+func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
+	doc := twoHunkDocument(t, workspace.GitAreaWorking)
+	paint(doc, 80, 40)
+	first := rowOf(t, doc, "ten")
+	doc.selection = selection{anchor: point{row: first}, end: point{row: first, column: 3}, side: sideUnified, active: true}
+	key := ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: '+', Text: "+"}}
+	result := doc.Handle(ui.EventContext{}, key)
+	if result.Action == nil {
+		t.Fatal("selected diff line did not produce an action")
+	}
+	intent := result.Action.Payload.(FileIntent)
+	if !intent.SelectedLines || intent.Op != OpStageHunk || intent.Hunk != (workspace.GitHunkRange{OldStart: 10, OldEnd: 10, NewStart: 9, NewEnd: 10}) {
+		t.Fatalf("stage selection intent = %+v", intent)
+	}
+	doc.selection.end = point{row: rowOf(t, doc, "forty"), column: 5}
+	if result := doc.Handle(ui.EventContext{}, key); result.Action != nil {
+		t.Fatal("a selection across two hunks staged changes")
+	}
+}
+
 func TestUnchangedRereadKeepsSelection(t *testing.T) {
 	document := twoHunkDocument(t, workspace.GitAreaWorking)
 	document.selectCurrentFile()

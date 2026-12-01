@@ -1,0 +1,335 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"crude/internal/gitplatform"
+
+	"github.com/go-git/go-git/v5/plumbing"
+)
+
+// GitLogQuery selects a page of commits. Ref defaults to HEAD. AllRefs walks
+// all refs instead of one ref. Author and Message match literal text without
+// regard to case. Path is a literal repository-relative file or directory;
+// Git's full-history path walk can retain merge commits.
+// Since and Until filter Git's committer date; a zero value leaves a bound open.
+type GitLogQuery struct {
+	Ref           string
+	AllRefs       bool
+	Author        string
+	Message       string
+	Path          string
+	Since         time.Time
+	Until         time.Time
+	FirstParent   bool
+	Limit, Offset int
+}
+
+// GitLogEntry identifies a commit, its parents in Git's parent order, and
+// refs that point to it. A filtered page may not contain all its parents.
+type GitLogEntry struct {
+	GitCommitSummary
+	Parents []string
+	Refs    []string
+}
+
+// GitLogPage is one topologically ordered page; HasMore indicates another page.
+type GitLogPage struct {
+	RepositoryRoot string
+	Entries        []GitLogEntry
+	HasMore        bool
+}
+
+// Log reads a page of Git history. A zero limit selects 50 entries. The
+// largest page contains 500 entries. An unborn HEAD returns an empty page.
+func (s *GitService) Log(ctx context.Context, query GitLogQuery) (GitLogPage, error) {
+	limit, err := gitLogLimit(query.Limit)
+	if err != nil {
+		return GitLogPage{}, err
+	}
+	if query.Offset < 0 || (query.Ref != "" && query.AllRefs) ||
+		(!query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until)) {
+		return GitLogPage{}, errors.New("invalid Git log query")
+	}
+	if err := s.lock(ctx); err != nil {
+		return GitLogPage{}, err
+	}
+	defer s.unlock()
+	repo, root, err := s.open()
+	if err != nil {
+		return GitLogPage{}, err
+	}
+	defer closeGitRepository(repo)
+	page := GitLogPage{RepositoryRoot: root}
+	args := []string{"--skip=" + strconv.Itoa(query.Offset), "--fixed-strings", "--regexp-ignore-case"}
+	if query.Author != "" {
+		args = append(args, "--author="+query.Author)
+	}
+	if query.Message != "" {
+		args = append(args, "--grep="+query.Message)
+	}
+	if !query.Since.IsZero() {
+		args = append(args, "--since-as-filter="+query.Since.Format(time.RFC3339))
+	}
+	if !query.Until.IsZero() {
+		args = append(args, "--until="+query.Until.Format(time.RFC3339))
+	}
+	if query.FirstParent {
+		args = append(args, "--first-parent")
+	}
+	if query.Path != "" {
+		if _, err := gitReviewPath(root, query.Path, ""); err != nil {
+			return GitLogPage{}, err
+		}
+		args = append(args, "--full-history")
+	}
+	if query.AllRefs {
+		args = append(args, "--all")
+	} else {
+		ref := query.Ref
+		if ref == "" || ref == "HEAD" {
+			ref = "HEAD"
+			if _, err := repo.Head(); errors.Is(err, plumbing.ErrReferenceNotFound) {
+				return page, ctx.Err()
+			} else if err != nil {
+				return GitLogPage{}, err
+			}
+		}
+		hash, err := gitLogResolve(ctx, root, ref)
+		if err != nil {
+			return GitLogPage{}, err
+		}
+		args = append(args, hash)
+	}
+	args = append(args, "--")
+	if query.Path != "" {
+		args = append(args, filepath.ToSlash(query.Path))
+	}
+	page.Entries, page.HasMore, err = gitLogRead(ctx, root, limit, args...)
+	return page, err
+}
+
+func gitLogLimit(limit int) (int, error) {
+	if limit == 0 {
+		return 50, nil
+	}
+	if limit < 0 || limit > 500 {
+		return 0, errors.New("select a Git log page size between 1 and 500")
+	}
+	return limit, nil
+}
+
+func gitLogResolve(ctx context.Context, root, ref string) (string, error) {
+	out, err := gitStdout(ctx, root, nil, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	hash := strings.TrimSpace(string(out))
+	if !gitLogHash(hash) {
+		return "", errors.New("could not read a commit hash from Git")
+	}
+	return hash, nil
+}
+
+func gitLogHash(hash string) bool {
+	if len(hash) != 40 && len(hash) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(hash)
+	return err == nil
+}
+
+func gitLogRead(ctx context.Context, root string, limit int, options ...string) ([]GitLogEntry, bool, error) {
+	args := []string{"--literal-pathspecs", "log", "--topo-order", "--no-patch", "--no-notes", "--no-follow",
+		"--no-show-signature", "--no-color", "--no-use-mailmap", "--encoding=UTF-8", "--decorate=full", "--clear-decorations",
+		"--max-count=" + strconv.Itoa(limit+1), "-z", "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D"}
+	out, err := gitStdout(ctx, root, nil, append(args, options...)...)
+	if err != nil || len(out) == 0 {
+		return nil, false, err
+	}
+	const width = 6
+	fields := strings.SplitN(string(out), "\x00", (limit+1)*width+2)
+	if len(fields)%width != 1 || len(fields) > (limit+1)*width+1 || fields[len(fields)-1] != "" {
+		return nil, false, errors.New("could not read complete log entries from Git")
+	}
+	count := (len(fields) - 1) / width
+	entries := make([]GitLogEntry, 0, min(count, limit))
+	for i := 0; i < min(count, limit); i++ {
+		fields := fields[i*width : (i+1)*width]
+		when, err := time.Parse(time.RFC3339, fields[3])
+		if err != nil || !gitLogHash(fields[0]) {
+			return nil, false, errors.New("could not read a log entry from Git")
+		}
+		entries = append(entries, GitLogEntry{
+			GitCommitSummary: GitCommitSummary{Hash: fields[0], ShortHash: shortGitHash(fields[0]), Author: fields[2], When: when, Subject: fields[4]},
+			Parents:          strings.Fields(fields[1]), Refs: gitLogRefs(fields[5]),
+		})
+	}
+	return entries, count > limit, ctx.Err()
+}
+
+func gitLogRefs(decorations string) []string {
+	var refs []string
+	for _, name := range strings.Split(decorations, ", ") {
+		if name == "" {
+			continue
+		}
+		if head, target, ok := strings.Cut(name, " -> "); ok {
+			refs = append(refs, head)
+			name = target
+		}
+		refs = append(refs, strings.TrimPrefix(name, "tag: "))
+	}
+	return refs
+}
+
+// GitBranchCompareQuery selects the base and target tips. Base is required;
+// Target defaults to HEAD. Limit bounds each side's commit list as in Log.
+type GitBranchCompareQuery struct {
+	Base, Target string
+	Limit        int
+}
+
+// GitBranchChange describes a path in the direct diff from base to target.
+// A rename also includes its path at the base tip.
+type GitBranchChange struct {
+	Path, OriginalPath string
+	Code               string
+}
+
+// GitBranchComparison compares committed tips only. Ahead counts commits only
+// on Target; Behind counts commits only on Base. MergeBases is empty for
+// unrelated histories and can contain several commits for a criss-cross merge.
+type GitBranchComparison struct {
+	RepositoryRoot             string
+	Base, Target               string
+	BaseHash, TargetHash       string
+	Ahead, Behind              int
+	MergeBases                 []string
+	BaseCommits, TargetCommits []GitLogEntry
+	Changes                    []GitBranchChange
+}
+
+// CompareBranches reads both tips, their divergence, and the direct diff of
+// their trees. It does not switch branches or read staged or working changes.
+func (s *GitService) CompareBranches(ctx context.Context, query GitBranchCompareQuery) (GitBranchComparison, error) {
+	limit, err := gitLogLimit(query.Limit)
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	if query.Base == "" {
+		return GitBranchComparison{}, errors.New("select a base branch to compare")
+	}
+	if query.Target == "" {
+		query.Target = "HEAD"
+	}
+	if err := s.lock(ctx); err != nil {
+		return GitBranchComparison{}, err
+	}
+	defer s.unlock()
+	repo, root, err := s.open()
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	closeGitRepository(repo)
+	base, err := gitLogResolve(ctx, root, query.Base)
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	target, err := gitLogResolve(ctx, root, query.Target)
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	result := GitBranchComparison{RepositoryRoot: root, Base: query.Base, Target: query.Target, BaseHash: base, TargetHash: target}
+	out, err := gitStdout(ctx, root, nil, "rev-list", "--left-right", "--count", base+"..."+target, "--")
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	if n, err := fmt.Sscan(string(out), &result.Behind, &result.Ahead); err != nil || n != 2 {
+		return GitBranchComparison{}, errors.New("could not read branch counts from Git")
+	}
+	result.MergeBases, err = gitLogMergeBases(ctx, root, base, target)
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	if result.Behind > 0 {
+		result.BaseCommits, _, err = gitLogRead(ctx, root, limit, target+".."+base, "--")
+		if err != nil {
+			return GitBranchComparison{}, err
+		}
+	}
+	if result.Ahead > 0 {
+		result.TargetCommits, _, err = gitLogRead(ctx, root, limit, base+".."+target, "--")
+		if err != nil {
+			return GitBranchComparison{}, err
+		}
+	}
+	out, err = gitStdout(ctx, root, nil, "diff", "--name-status", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--no-color", "--ignore-submodules=none", base, target, "--")
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	result.Changes, err = gitLogChanges(out)
+	if err != nil {
+		return GitBranchComparison{}, err
+	}
+	return result, ctx.Err()
+}
+
+func gitLogMergeBases(ctx context.Context, root, base, target string) ([]string, error) {
+	args := []string{"merge-base", "--all", base, target}
+	defer observeGit(args, time.Now())
+	cmd := exec.CommandContext(ctx, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
+	cmd.WaitDelay = time.Second
+	stdout, stderr := gitBoundedOutput{limit: int(gitComparisonLimit)}, gitBoundedOutput{limit: 1 << 20}
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && stderr.Len() == 0 {
+		return nil, nil // Git uses status 1 when there is no common ancestor.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find Git merge base: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if stdout.overflow {
+		return nil, errors.New("merge base output exceeds the Git review limit")
+	}
+	return strings.Fields(stdout.String()), nil
+}
+
+func gitLogChanges(out []byte) ([]GitBranchChange, error) {
+	var changes []GitBranchChange
+	for len(out) > 0 {
+		status, rest, ok := bytes.Cut(out, []byte{0})
+		if !ok || len(status) == 0 {
+			return nil, errors.New("could not read a branch change from Git")
+		}
+		first, rest, ok := bytes.Cut(rest, []byte{0})
+		if !ok || len(first) == 0 {
+			return nil, errors.New("could not read the branch change path from Git")
+		}
+		change := GitBranchChange{Code: string(status[:1]), Path: string(first)}
+		if change.Code == "R" || change.Code == "C" {
+			var next []byte
+			next, rest, ok = bytes.Cut(rest, []byte{0})
+			if !ok || len(next) == 0 {
+				return nil, errors.New("could not read the destination path from Git")
+			}
+			change.OriginalPath, change.Path = change.Path, string(next)
+		}
+		changes = append(changes, change)
+		out = rest
+	}
+	return changes, nil
+}

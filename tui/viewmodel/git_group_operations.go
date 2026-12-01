@@ -1,0 +1,653 @@
+package viewmodel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/core/coreclient"
+	"crude/core/shellport"
+	"crude/tui/rendering"
+	"crude/tui/ui"
+	"crude/types/statuscenter"
+	"crude/workspace"
+)
+
+type gitGroupKind string
+
+const (
+	gitGroupUpdate   gitGroupKind = "Update"
+	gitGroupCheckout gitGroupKind = "Check out"
+	gitGroupPush     gitGroupKind = "Push"
+
+	gitGroupConfirmOverlay ui.OverlayID = "git-group-confirm"
+)
+
+type gitGroupTarget struct {
+	owner, generation, repositoryGen uint64
+	kind                             gitGroupKind
+	port                             shellport.GitRepositories
+}
+
+type gitGroupRow struct {
+	root, label    string
+	snapshot       workspace.GitSnapshot
+	remotes        []workspace.GitRemote
+	remote, branch string
+	preview        workspace.GitPushPreview
+	err            error
+}
+
+type gitGroupPlanMsg struct {
+	target     gitGroupTarget
+	waiting    *ui.ContextMenuState
+	rows       []gitGroupRow
+	pushReview bool
+}
+
+type gitGroupOutcome struct {
+	label, state string
+	err          error
+}
+
+type gitGroupResultMsg struct {
+	remote   sourceControlResultMsg
+	outcomes []gitGroupOutcome
+}
+
+func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
+	port, ok := m.ws.(shellport.GitRepositories)
+	if !ok || len(msg.roots) < 2 {
+		return nil
+	}
+	items := make([]ui.ContextMenuItem, 0, 3)
+	for _, option := range []struct {
+		kind  gitGroupKind
+		label string
+	}{{gitGroupUpdate, "Update repositories…"}, {gitGroupCheckout, "Check out branches…"}, {gitGroupPush, "Push repositories…"}} {
+		items = append(items, ui.ContextMenuItem{Label: option.label, Action: func() {
+			if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil {
+				return
+			}
+			m.gitGroupGen++
+			target := gitGroupTarget{owner: msg.owner, generation: m.gitGroupGen, repositoryGen: msg.sequence, kind: option.kind, port: port}
+			m.openGitGroupSelection(target, slices.Clone(msg.roots), nil, 0)
+		}})
+	}
+	return items
+}
+
+func (m *App) gitGroupCurrent(target gitGroupTarget) bool {
+	return target.owner == m.workspaceSwitchGen.Load() && target.generation == m.gitGroupGen &&
+		target.repositoryGen == m.gitRepositoryGen && m.gitPanel != nil && m.overlayHost != nil
+}
+
+func (m *App) openGitGroupMenu(title string, sections []ui.ContextMenuSection, cursor int) *ui.ContextMenuState {
+	menu := &ui.ContextMenuState{Title: title, Sections: sections, Cursor: cursor}
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, menu)
+	return menu
+}
+
+func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string, selected []string, cursor int) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	continueLabel := "Select at least one repository"
+	switch len(selected) {
+	case 0:
+	case 1:
+		continueLabel = "Continue with 1 repository…"
+	default:
+		continueLabel = fmt.Sprintf("Continue with %d repositories…", len(selected))
+	}
+	controls := []ui.ContextMenuItem{{Label: "Cancel"}, {Label: continueLabel, Disabled: len(selected) == 0, Action: func() {
+		rows := make([]gitGroupRow, 0, len(selected))
+		for _, root := range roots {
+			if slices.Contains(selected, root) {
+				rows = append(rows, gitGroupRow{root: root, label: m.gitGroupRootLabel(root)})
+			}
+		}
+		m.loadGitGroup(target, rows, false)
+	}}}
+	items := make([]ui.ContextMenuItem, 0, len(roots))
+	for i, root := range roots {
+		marked := slices.Contains(selected, root)
+		mark := "[ ] "
+		if marked {
+			mark = "[x] "
+		}
+		items = append(items, ui.ContextMenuItem{Label: mark + m.gitGroupRootLabel(root), Action: func() {
+			next := slices.Clone(selected)
+			if marked {
+				at := slices.Index(next, root)
+				next = slices.Delete(next, at, at+1)
+			} else {
+				next = append(next, root)
+			}
+			row := i + 1
+			if len(next) != 0 {
+				row++
+			}
+			m.openGitGroupSelection(target, roots, next, row)
+		}})
+	}
+	m.openGitGroupMenu("Select repositories", []ui.ContextMenuSection{{SectionLabel: string(target.kind) + ": select repositories", Items: controls}, {Items: items}}, cursor)
+}
+
+func (m *App) gitGroupRootLabel(root string) string {
+	if rel, err := filepath.Rel(m.ws.RootPath(), root); err == nil && filepath.IsLocal(rel) && rel != "." {
+		return gitRefStashSubject(rel)
+	}
+	return gitRefStashSubject(root)
+}
+
+func loadGitGroupSnapshot(ctx context.Context, port shellport.GitRepositories, root string) (shellport.GitService, workspace.GitSnapshot, error) {
+	service, err := port.ResolveGitRepository(root)
+	if err != nil {
+		return nil, workspace.GitSnapshot{}, err
+	}
+	if service == nil {
+		return nil, workspace.GitSnapshot{}, errors.New("Git repository is unavailable")
+	}
+	snapshot, err := service.Snapshot(ctx)
+	if err == nil && snapshot.RepositoryRoot != root {
+		err = errors.New("the repository moved. Open Git repositories and try again")
+	}
+	return service, snapshot, err
+}
+
+func (m *App) loadGitGroup(target gitGroupTarget, rows []gitGroupRow, pushReview bool) {
+	if !m.gitGroupCurrent(target) || len(rows) == 0 {
+		return
+	}
+	waiting := m.openGitGroupMenu("Read Git repositories", []ui.ContextMenuSection{{SectionLabel: "Reading selected repositories…", Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}, 0)
+	rows = slices.Clone(rows)
+	m.runDetachedAsyncCmd(m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+		defer cancel()
+		for i := range rows {
+			readGitGroupRow(ctx, target, &rows[i], pushReview)
+		}
+		return gitGroupPlanMsg{target: target, waiting: waiting, rows: rows, pushReview: pushReview}
+	}))
+}
+
+func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRow, pushReview bool) {
+	if row.err = ctx.Err(); row.err != nil {
+		return
+	}
+	service, snapshot, err := loadGitGroupSnapshot(ctx, target.port, row.root)
+	if err != nil {
+		row.err = err
+		return
+	}
+	if pushReview && !gitGroupSameCheckout(row.snapshot, snapshot) {
+		row.err = errors.New("the current branch or commit changed. Start the push review again")
+		return
+	}
+	row.snapshot = snapshot
+	if target.kind != gitGroupPush {
+		row.err = gitGroupClean(snapshot)
+		if row.err == nil && target.kind == gitGroupUpdate {
+			row.remote, row.branch = gitGroupUpstream(snapshot)
+			if _, ok := service.(shellport.GitRemoteSelection); !ok || row.remote == "" {
+				row.err = errors.New("Set a remote upstream branch before updating")
+			}
+		}
+		if row.err == nil && target.kind == gitGroupCheckout && len(gitGroupLocalBranches(snapshot)) == 0 {
+			row.err = errors.New("create a local branch before checking out branches")
+		}
+		return
+	}
+	remotes, ok := service.(shellport.GitRemoteSelection)
+	if !ok {
+		row.err = errors.New("Push is unavailable for this repository")
+		return
+	}
+	if !pushReview {
+		if snapshot.Head == "" || !slices.Contains(gitGroupLocalBranches(snapshot), snapshot.Branch) {
+			row.err = errors.New("check out a branch with commits before you push")
+			return
+		}
+		row.remotes, row.err = remotes.Remotes(ctx)
+		if row.err == nil && len(row.remotes) == 0 {
+			row.err = errors.New("add a remote before pushing")
+		}
+		return
+	}
+	row.preview, row.err = remotes.PreviewPush(ctx, row.remote, row.branch, false)
+	if row.err == nil && (row.preview.Head != snapshot.Head || row.preview.LocalBranch != snapshot.Branch || row.preview.Remote != row.remote || row.preview.Branch != row.branch || row.preview.SetUpstream || row.preview.Token == "") {
+		row.err = workspace.ErrGitPushPreviewStale
+	}
+}
+
+func gitGroupClean(snapshot workspace.GitSnapshot) error {
+	if snapshot.Operation != "" || len(snapshot.Changes) != 0 {
+		return errors.New("finish Git operations. Then commit or stash changes")
+	}
+	return nil
+}
+
+func gitGroupSameCheckout(before, current workspace.GitSnapshot) bool {
+	return before.SourceID == current.SourceID && before.Head == current.Head && before.Branch == current.Branch
+}
+
+func gitGroupUpstream(snapshot workspace.GitSnapshot) (remote, branch string) {
+	if !slices.Contains(gitGroupLocalBranches(snapshot), snapshot.Branch) {
+		return "", ""
+	}
+	for _, name := range snapshot.Remotes {
+		if ref, ok := strings.CutPrefix(snapshot.Upstream, name+"/"); ok && ref != "" && len(name) > len(remote) {
+			remote, branch = name, ref
+		}
+	}
+	return remote, branch
+}
+
+func gitGroupLocalBranches(snapshot workspace.GitSnapshot) []string {
+	var names []string
+	for _, b := range snapshot.Branches {
+		if !b.Remote && b.Name != "" {
+			names = append(names, b.Name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+func gitGroupSharedBranches(rows []gitGroupRow) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	shared := gitGroupLocalBranches(rows[0].snapshot)
+	for _, row := range rows[1:] {
+		names := gitGroupLocalBranches(row.snapshot)
+		shared = slices.DeleteFunc(shared, func(branch string) bool { return !slices.Contains(names, branch) })
+	}
+	return shared
+}
+
+func (m *App) applyGitGroupPlan(msg gitGroupPlanMsg) {
+	if !m.gitGroupCurrent(msg.target) || m.LastContextMenu != msg.waiting || m.overlayHost.Top() == nil || m.overlayHost.Top().ID != ui.OverlayContextMenu {
+		return
+	}
+	for _, row := range msg.rows {
+		if row.err != nil {
+			m.openGitGroupReview(msg.target, msg.rows)
+			return
+		}
+	}
+	switch {
+	case msg.target.kind == gitGroupCheckout:
+		m.openGitGroupCheckoutMode(msg.target, msg.rows)
+	case msg.target.kind == gitGroupPush && !msg.pushReview:
+		m.openGitGroupPushRemote(msg.target, msg.rows, 0)
+	default:
+		m.openGitGroupReview(msg.target, msg.rows)
+	}
+}
+
+func (m *App) openGitGroupCheckoutMode(target gitGroupTarget, rows []gitGroupRow) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	shared := gitGroupSharedBranches(rows)
+	items := []ui.ContextMenuItem{{Label: "Cancel"}, {Label: "Choose a branch for each repository…", Action: func() {
+		m.openGitGroupCheckoutBranches(target, rows, 0, nil)
+	}}}
+	if len(shared) == 0 {
+		items = append(items, ui.ContextMenuItem{Label: "No local branch exists in every selected repository", Disabled: true})
+	} else {
+		items = append(items, ui.ContextMenuItem{Label: "Choose the same branch for all…", Action: func() {
+			m.openGitGroupCheckoutBranches(target, rows, 0, shared)
+		}})
+	}
+	m.openGitGroupMenu("Choose branches", []ui.ContextMenuSection{{SectionLabel: "Choose local branches", Items: items}}, 0)
+}
+
+func (m *App) openGitGroupCheckoutBranches(target gitGroupTarget, rows []gitGroupRow, index int, shared []string) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	if index == len(rows) {
+		m.openGitGroupReview(target, rows)
+		return
+	}
+	row := rows[index]
+	branches, label := shared, row.label
+	if shared == nil {
+		branches = gitGroupLocalBranches(row.snapshot)
+	} else {
+		label = "All selected repositories"
+	}
+	items := []ui.ContextMenuItem{{Label: "Cancel"}}
+	for _, branch := range branches {
+		detail := ""
+		if shared == nil && branch == row.snapshot.Branch {
+			detail = "Current branch"
+		}
+		items = append(items, ui.ContextMenuItem{Label: branch, Detail: detail, Action: func() {
+			next := slices.Clone(rows)
+			if shared != nil {
+				for i := range next {
+					next[i].branch = branch
+				}
+				m.openGitGroupReview(target, next)
+				return
+			}
+			next[index].branch = branch
+			m.openGitGroupCheckoutBranches(target, next, index+1, nil)
+		}})
+	}
+	m.openGitGroupMenu("Choose branch", []ui.ContextMenuSection{{SectionLabel: label, Items: items}}, 0)
+}
+
+func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, index int) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	if index == len(rows) {
+		m.loadGitGroup(target, rows, true)
+		return
+	}
+	row := rows[index]
+	items := []ui.ContextMenuItem{{Label: "Cancel"}}
+	for _, remote := range row.remotes {
+		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: gitRefStashSubject(remote.PushURL), Action: func() {
+			if !m.gitGroupCurrent(target) {
+				return
+			}
+			initial := row.snapshot.Branch
+			if name, upstream := gitGroupUpstream(row.snapshot); name == remote.Name {
+				initial = upstream
+			}
+			m.openTextPrompt(ui.TextPromptGeneric, "Push "+row.label, "Destination branch on "+remote.Name, initial, func(value string) error {
+				if !m.gitGroupCurrent(target) {
+					return errors.New("the repository selection changed. Start the push review again")
+				}
+				branch := strings.TrimSpace(value)
+				if branch == "" {
+					return errors.New("enter a destination branch")
+				}
+				next := slices.Clone(rows)
+				next[index].remote, next[index].branch = remote.Name, branch
+				m.openGitGroupPushRemote(target, next, index+1)
+				return nil
+			})
+		}})
+	}
+	m.openGitGroupMenu("Choose push remote", []ui.ContextMenuSection{{SectionLabel: row.label, Items: items}}, 0)
+}
+
+func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	sections := []ui.ContextMenuSection{{SectionLabel: "Review " + strings.ToLower(string(target.kind)), Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}
+	ready := true
+	for _, row := range rows {
+		var lines []string
+		switch {
+		case row.err != nil:
+			ready = false
+			lines = []string{row.err.Error()}
+		case target.kind == gitGroupUpdate:
+			lines = []string{row.snapshot.Branch + " from " + row.remote + "/" + row.branch, "Fast-forward only"}
+		case target.kind == gitGroupCheckout && row.branch != "":
+			lines = []string{"Current branch: " + row.snapshot.Branch, "Check out: " + row.branch}
+		case target.kind == gitGroupPush && row.preview.Token != "":
+			preview := row.preview
+			lines = []string{"Local branch: " + preview.LocalBranch, "Commit: " + preview.Head, "Destination: " + preview.Remote + "/" + preview.Branch, "Push URL: " + preview.PushURL}
+		default:
+			ready = false
+			lines = []string{"Not ready to run"}
+		}
+		sections = append(sections, m.gitGroupTextSection(row.label, lines...))
+	}
+	if ready {
+		sections = append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: string(target.kind) + " selected repositories…", Action: func() {
+			m.confirmGitGroup(target, rows)
+		}}}})
+	}
+	m.openGitGroupMenu("Review "+string(target.kind), sections, 0)
+}
+
+func (m *App) gitGroupTextSection(label string, lines ...string) ui.ContextMenuSection {
+	// The native menu scrolls. Wrap longer evidence instead of hiding an
+	// exact branch, commit or destination URL at the popup's edge.
+	width := max(12, min(60, m.width-m.frameInsets().Left-m.frameInsets().Right)-8)
+	section := ui.ContextMenuSection{}
+	for _, line := range append([]string{label}, lines...) {
+		for _, chunk := range rendering.HardWrap(gitRefStashSubject(line), width) {
+			section.Items = append(section.Items, ui.ContextMenuItem{Label: chunk, Disabled: true})
+		}
+	}
+	return section
+}
+
+func (m *App) confirmGitGroup(target gitGroupTarget, rows []gitGroupRow) {
+	if !m.gitGroupCurrent(target) || len(rows) == 0 {
+		return
+	}
+	label := string(target.kind)
+	detail := "Stop on the first failure. Earlier changes stay in place."
+	if target.kind == gitGroupPush {
+		detail = "Push each reviewed commit without force. Do not change upstream branches. Successful pushes stay in place."
+	}
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
+		Title: label + " repositories", Question: gitGroupQuestion(label, len(rows)), Detail: detail,
+		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
+		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
+	})
+	m.gitGroupConfirm = func(index int) tea.Cmd {
+		if index < 0 {
+			return nil
+		}
+		m.overlayHost.Close(gitGroupConfirmOverlay)
+		if index == 0 {
+			return m.runGitGroup(target, rows)
+		}
+		return nil
+	}
+	m.openConfirmModal(gitGroupConfirmOverlay, frame, m.gitGroupConfirm, func() { m.gitGroupConfirm = nil })
+}
+
+func gitGroupQuestion(label string, count int) string {
+	if count == 1 {
+		return label + " the selected repository?"
+	}
+	return fmt.Sprintf("%s %d selected repositories?", label, count)
+}
+
+func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
+	if !m.gitGroupCurrent(target) {
+		return nil
+	}
+	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 || m.GitDiscardPending != nil || m.gitMerge != nil || m.overlayHost.IsOpen(gitMessageEditorOverlay) {
+		m.reportGitRefError(errors.New("finish the current Git action and try again"))
+		return nil
+	}
+	if target.kind != gitGroupPush && m.EditorState != nil {
+		for _, tab := range m.EditorState.Tabs {
+			if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
+				m.reportGitRefError(errors.New("Save open files before changing branches or updating repositories"))
+				return nil
+			}
+		}
+	}
+	// Consume the reviewed intent. Repeated clicks cannot reuse the same plan.
+	m.gitGroupGen++
+	rows = slices.Clone(rows)
+	outcomes := make([]gitGroupOutcome, len(rows))
+	for i, row := range rows {
+		outcomes[i] = gitGroupOutcome{label: row.label, state: "Not run"}
+	}
+	run := m.runGitRemote(string(target.kind), "", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		return workspace.GitSyncResult{}, executeGitGroup(ctx, target, rows, outcomes)
+	})
+	if run == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := run().(sourceControlResultMsg)
+		return gitGroupResultMsg{remote: msg, outcomes: outcomes}
+	}
+}
+
+func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGroupRow) (shellport.GitService, error) {
+	if row.err != nil {
+		return nil, row.err
+	}
+	service, snapshot, err := loadGitGroupSnapshot(ctx, target.port, row.root)
+	if err != nil {
+		return nil, err
+	}
+	if !gitGroupSameCheckout(row.snapshot, snapshot) {
+		return nil, errors.New("the current branch or commit changed. Review repositories again")
+	}
+	if target.kind == gitGroupPush {
+		return service, nil // PushReviewed revalidates the immutable destination and commit.
+	}
+	if err := gitGroupClean(snapshot); err != nil {
+		return nil, err
+	}
+	if target.kind == gitGroupCheckout && !slices.Contains(gitGroupLocalBranches(snapshot), row.branch) {
+		return nil, errors.New("the selected local branch no longer exists")
+	}
+	if target.kind == gitGroupUpdate {
+		remote, branch := gitGroupUpstream(snapshot)
+		if remote == "" || remote != row.remote || branch != row.branch {
+			return nil, errors.New("the upstream branch changed. Review repositories again")
+		}
+	}
+	return service, nil
+}
+
+func executeGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroupRow, outcomes []gitGroupOutcome) error {
+	// Check every worktree before editing the first. Recheck each worktree at
+	// use because other clients can edit it while an earlier operation runs.
+	if target.kind != gitGroupPush {
+		for i, row := range rows {
+			if _, err := validateGitGroupRow(ctx, target, row); err != nil {
+				outcomes[i].err = err
+				return gitGroupSummaryError(outcomes, err)
+			}
+		}
+	}
+	for i, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return gitGroupSummaryError(outcomes, err)
+		}
+		service, err := validateGitGroupRow(ctx, target, row)
+		if err != nil {
+			outcomes[i].err = err
+			if target.kind != gitGroupPush || ctx.Err() != nil {
+				return gitGroupSummaryError(outcomes, err)
+			}
+			continue
+		}
+		state, err := applyGitGroupRow(ctx, target.kind, service, row)
+		state, err = settleGitGroupRow(state, err)
+		outcomes[i].state, outcomes[i].err = state, err
+		if state == "Stopped" || (err != nil && (target.kind != gitGroupPush || state == "Outcome unknown" || ctx.Err() != nil)) {
+			return gitGroupSummaryError(outcomes, err)
+		}
+	}
+	return gitGroupSummaryError(outcomes, nil)
+}
+
+func applyGitGroupRow(ctx context.Context, kind gitGroupKind, service shellport.GitService, row gitGroupRow) (string, error) {
+	switch kind {
+	case gitGroupCheckout:
+		if row.branch == row.snapshot.Branch {
+			return "Already on " + row.branch, nil
+		}
+		return "Checked out " + row.branch, service.Checkout(ctx, row.branch)
+	case gitGroupUpdate:
+		remotes, ok := service.(shellport.GitRemoteSelection)
+		if !ok {
+			return "Not run", errors.New("fast-forward update is unavailable")
+		}
+		result, err := remotes.PullRemote(ctx, row.remote, row.branch, workspace.GitPullFastForward)
+		if err == nil && len(result.Conflicts) != 0 {
+			err = errors.New("resolve Git conflicts before continuing")
+		}
+		return "Updated", err
+	case gitGroupPush:
+		remotes, ok := service.(shellport.GitRemoteSelection)
+		if !ok || row.preview.Token == "" {
+			return "Not run", errors.New("Push is unavailable. Review the push again")
+		}
+		return "Pushed to " + row.preview.Remote + "/" + row.preview.Branch, remotes.PushReviewed(ctx, row.preview)
+	}
+	return "Not run", errors.New("this Git action is unavailable")
+}
+
+func settleGitGroupRow(state string, err error) (string, error) {
+	var uncertain *coreclient.UncertainError
+	if errors.As(err, &uncertain) {
+		if !uncertain.ResultKnown {
+			return "Outcome unknown", errors.New("check the repository before you try again")
+		}
+		switch fault := uncertain.ResultFault; {
+		case fault == nil:
+			err = nil
+		case fault.Code == "cancelled":
+			err = context.Canceled
+		default:
+			err = fault
+		}
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "Stopped", nil
+	case errors.Is(err, workspace.ErrGitPushPreviewStale):
+		return "Not run", err
+	case err != nil && state != "Not run":
+		return "Failed", err
+	default:
+		return state, err
+	}
+}
+
+func gitGroupSummaryError(outcomes []gitGroupOutcome, stopped error) error {
+	for _, row := range outcomes {
+		if row.err != nil && !errors.Is(row.err, context.Canceled) {
+			return errors.New("see Git results for each repository")
+		}
+		if row.state == "Stopped" {
+			return context.Canceled
+		}
+	}
+	return stopped
+}
+
+func (m *App) applyGitGroupResult(msg gitGroupResultMsg) tea.Cmd {
+	if msg.remote.workspaceGen != m.workspaceSwitchGen.Load() || msg.remote.remoteSeq != m.gitRemoteSeq || m.gitPanel == nil {
+		return nil
+	}
+	cmd := m.applySourceControlResult(msg.remote)
+	sections := []ui.ContextMenuSection{{SectionLabel: msg.remote.remoteLabel + " results", Items: []ui.ContextMenuItem{{Label: "Close"}}}}
+	var detail []string
+	for _, row := range msg.outcomes {
+		lines := []string{row.state}
+		if row.err != nil && !errors.Is(row.err, context.Canceled) {
+			lines = append(lines, row.err.Error())
+		}
+		detail = append(detail, row.label+": "+strings.Join(lines, "\n"))
+		sections = append(sections, m.gitGroupTextSection(row.label, lines...))
+	}
+	// Retain the report even when another dialog owns focus at completion.
+	summary := msg.remote.remoteLabel + " results"
+	m.ws.Status().Notify(statuscenter.NotificationRecord{Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()},
+		Severity: statuscenter.SeverityInfo, Source: "git", Summary: summary, Detail: strings.Join(detail, "\n\n")})
+	if m.overlayHost != nil && m.overlayHost.Top() == nil {
+		m.openGitGroupMenu(summary, sections, 0)
+	}
+	return cmd
+}

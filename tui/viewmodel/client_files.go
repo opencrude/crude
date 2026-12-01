@@ -113,6 +113,12 @@ func (m *App) beginClientFileTreeLoad() tea.Cmd {
 // never authorizes disk reads, tree watchers or local Git subprocesses.
 func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 	for _, change := range changes {
+		if change.Resync || change.Removed || filepath.Base(change.Path) == ".git" {
+			m.requestGitRepositoryRefresh(time.Now())
+			break
+		}
+	}
+	for _, change := range changes {
 		if change.Resync || indentation.ProjectFile(change.Path) {
 			m.invalidateEditorConfiguration()
 			break

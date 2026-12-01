@@ -100,6 +100,18 @@ func (s GitSnapshot) StagedPaths() []string {
 // with ErrGitReviewStale when the staged path set differs from expected, the
 // set the user was shown; nothing is committed in that case.
 func (s *GitService) CommitStaged(ctx context.Context, expected []string, message string) error {
+	return s.commitStaged(ctx, expected, message, "")
+}
+
+// CommitReviewed records only the previously reviewed Git index and HEAD.
+func (s *GitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error {
+	if fingerprint == "" {
+		return ErrGitReviewStale
+	}
+	return s.commitStaged(ctx, expected, message, fingerprint)
+}
+
+func (s *GitService) commitStaged(ctx context.Context, expected []string, message, fingerprint string) error {
 	if s == nil {
 		return errors.New("git service is unavailable")
 	}
@@ -119,6 +131,16 @@ func (s *GitService) CommitStaged(ctx context.Context, expected []string, messag
 		return err
 	}
 	defer s.unlock()
+	if fingerprint != "" {
+		state, err := s.readReviewState(ctx)
+		if err != nil {
+			return err
+		}
+		state.close()
+		if state.fingerprint != fingerprint {
+			return ErrGitReviewStale
+		}
+	}
 	repo, root, err := s.open()
 	if err != nil {
 		return err

@@ -28,6 +28,12 @@ type CommitMessageWriter struct {
 	git       *GitService
 }
 
+// ForRepository binds this writer's reads to the selected worktree.
+func (writer CommitMessageWriter) ForRepository(service *GitService) CommitMessageWriter {
+	writer.git = service
+	return writer
+}
+
 // PrepareCommitMessageWriter resolves the Errand model now and fails when no
 // usable model is configured, so the UI can say why before starting.
 func (w *Workspace) PrepareCommitMessageWriter() (CommitMessageWriter, error) {

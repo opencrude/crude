@@ -108,6 +108,75 @@ func (l *local) EnsureGit() GitService {
 	return l.ws.Git
 }
 
+func (l *local) Repositories(ctx context.Context) ([]string, error) {
+	return workspace.FindGitRepositories(ctx, l.ws.RootPath)
+}
+
+func (l *local) GitRepositoryForPath(ctx context.Context, path string) (string, error) {
+	return l.ws.Git.RepositoryForPath(ctx, path)
+}
+
+func (l *local) ResolveGitRepository(root string) (GitService, error) {
+	if root == "" {
+		return l.Git(), nil
+	}
+	return l.ws.Git.Repository(root)
+}
+
+func (l *local) PreviewGitDiscardAt(ctx context.Context, root string, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+	git, err := l.ws.Git.Repository(root)
+	if err != nil {
+		return workspace.GitDiscardPreview{}, err
+	}
+	return l.ws.PreviewGitDiscardFor(ctx, git, change)
+}
+
+func (l *local) DiscardGitReviewedAt(ctx context.Context, root string, preview workspace.GitDiscardPreview) (string, error) {
+	git, err := l.ws.Git.Repository(root)
+	if err != nil {
+		return "", err
+	}
+	return l.ws.DiscardGitReviewedFor(ctx, git, preview)
+}
+
+func (l *local) DiscardGitHunkAt(ctx context.Context, root string, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+	git, err := l.ws.Git.Repository(root)
+	if err != nil {
+		return "", err
+	}
+	return l.ws.DiscardGitHunkFor(ctx, git, comparison, hunk)
+}
+
+func (l *local) ResolveGitConflictAt(ctx context.Context, root, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+	git, err := l.ws.Git.Repository(root)
+	if err != nil {
+		return "", err
+	}
+	return l.ws.ResolveGitConflictFor(ctx, git, path, fingerprint, choices)
+}
+
+func (l *local) PrepareCommitMessageWriterAt(root string) (CommitMessageWriter, error) {
+	writer, err := l.ws.PrepareCommitMessageWriter()
+	if err != nil {
+		return nil, err
+	}
+	return localRepositoryWriter{writer: writer, owner: l.ws.Git, root: root}, nil
+}
+
+type localRepositoryWriter struct {
+	writer workspace.CommitMessageWriter
+	owner  *workspace.GitService
+	root   string
+}
+
+func (w localRepositoryWriter) Write(ctx context.Context, stageAll bool, emit func(string)) (string, error) {
+	git, err := w.owner.Repository(w.root)
+	if err != nil {
+		return "", err
+	}
+	return w.writer.ForRepository(git).Write(ctx, stageAll, emit)
+}
+
 func (l *local) LocalHistory() LocalHistoryStore {
 	if l.ws.LocalHistory == nil {
 		return nil

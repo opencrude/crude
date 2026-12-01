@@ -73,7 +73,7 @@ func (m *App) startGitSnapshotRead() tea.Cmd {
 	m.gitSnapshotEventAt = time.Time{}
 	m.gitSnapshotBurstAt = time.Time{}
 	m.ws.EnsureGit()
-	service := m.ws.Git()
+	service := m.gitPanelService()
 	gen := m.gitRefreshGen.Add(1)
 	m.gitReadsInFlight++
 	return func() tea.Msg {
