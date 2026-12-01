@@ -88,6 +88,8 @@ type ConfirmFrameSpec struct {
 	Buttons      []ConfirmButtonSpec
 	FocusedIndex int
 	Width        int
+	// Option is a dialog-owned checkbox above the buttons, if present.
+	Option *ToggleButton
 	// DetailMaxLines caps wrapped detail lines; overflow collapses to a
 	// "…" tail. 0 means no cap.
 	DetailMaxLines int
@@ -152,6 +154,12 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	}
 	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/sp2", " ", ColorFg, 0))
 
+	if spec.Option != nil {
+		spec.Option.SetTokens(tokens)
+		option := NewStack(NewID(RootID, "confirm/option-row"), Horizontal, 0, spec.Option)
+		bodyChildren = append(bodyChildren, option, dialogLabel(th, "confirm/option-gap", " ", ColorFg, 0))
+	}
+
 	// Buttons size to their labels; variants come from action semantics
 	// (destructive = danger, affirmative = primary, neutral = secondary).
 	var btns []Component
@@ -165,7 +173,11 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	bodyChildren = append(bodyChildren, btnRow)
 
 	// Standard hint: navigation is uniform across every dialog in the app.
-	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/hint", "←→ switch · enter confirm · esc cancel", ColorMuted, cell.AttrItalic))
+	hint := "←→ switch · enter confirm · esc cancel"
+	if spec.Option != nil {
+		hint = "Tab move · Space toggle · Enter confirm · Esc cancel"
+	}
+	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic))
 
 	body := NewStack(NewID(RootID, "confirm/body"), Vertical, 0, bodyChildren...)
 
@@ -173,6 +185,9 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	contentH := 1 + 1 + 1 + 1 // q + spacer + buttons + hint
 	if len(detailLines) > 0 {
 		contentH += 1 + len(detailLines) // spacer before detail + detail rows
+	}
+	if spec.Option != nil {
+		contentH += 2
 	}
 	h := contentH + 2 // frame chrome: title row + borders
 	if h < 6 {

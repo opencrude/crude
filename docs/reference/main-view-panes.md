@@ -441,8 +441,9 @@ ownership are all retained. A stray click must never destroy work in flight.
   the Agents rail badge. The footer remains a quiet system-level utility rail;
   provider waits and tool-specific lifecycle detail live in the active header
   and chat timeline.
-- Restoring: the Agents panel lists minimized agents with a `minimized`
-  detail; activating a row calls `restoreAgent`. `switchToAgentView` unhides
+- Restoring: the Agents panel marks tabs the user minimized. A running marker
+  takes priority over that label; hover shows the tab state. Activating a row
+  calls `restoreAgent`. `switchToAgentView` unhides
   on its own so every path back works.
 - The workspace Errand is permanent. Each attachment ensures exactly one after
   startup settles and a quiet period without user work; it arrives minimized
@@ -551,7 +552,7 @@ reads or changes them, so concurrent users do not disturb each other.
 
 ## New agents surface a tab immediately
 
-Sub-agents start **minimized**: a child never opens a tab on its own. Its pane
+Sub-agents start without a tab: a child never opens a tab on its own. Its pane
 in the parent transcript carries explicit right-aligned **⧉ tab** (main tab) and
 **⇱ window** (pane window) controls on its header, live and on the collapsed
 summary after it finishes (`agentPaneControls`; dropped only when the row is too
@@ -746,6 +747,14 @@ catalog and retained activity. Catalog order follows successful workspace access
 not background changes. Paths beneath the core host's home show `~`; the full
 path still supplies search, navigation, copy and the row's hover detail. The
 attached workspace keeps its own fill in the rail, independent of focus.
+The header switcher keeps the Recent list and Workspaces commands in the same
+popup. Search stays above the Recent list, and workspace commands stay below
+it while Recent scrolls. The menu leaves room for the shell footer and does
+not grow to fill the shell body. At very short heights all rows can scroll
+so no command is lost. A short result list reduces
+the height without moving the search field. The name and full-path match is
+shared with Home and the rail, including extra spaces and common typos.
+Catalog and badge refresh retain the query and scroll position.
 
 Positive counts sit at the right of the workspace name. They report agents with
 active work, open terminal sessions (including idle shells), and shared
@@ -860,7 +869,7 @@ workspace database, so its cost grows with the number of saved workspaces.
   like a file; closing returns it to the dock) and **⇱** opens it in a pane
   window; **⌄** hides the dock. The footer pill reveals the surface wherever it
   is placed instead of opening a second copy. The Workspace pill opens the
-  Sessions page unless an action names another page. A surface is mounted in
+  Overview page unless an action names another page. A surface is mounted in
   exactly one place.
 
 ## Navigation history

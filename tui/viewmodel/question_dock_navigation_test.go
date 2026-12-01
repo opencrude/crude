@@ -221,7 +221,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	if !app.sidebarHostVisible() || app.activityView != activityAgents {
 		t.Fatal("Agents sidebar shortcut was swallowed by the pending question")
 	}
-	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, "minimized")
+	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Get("agent")))
 	// Resource rows use explicit double activation rather than a command-row click.
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if app.AgentView.IsHidden("agent") || app.activeAgentTabID() != "agent" || app.sessionDeckRect.Empty() {

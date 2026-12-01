@@ -133,21 +133,13 @@ func TestCancelledAssistantRemainsReadable(t *testing.T) {
 	}
 }
 
-func TestInterruptedThinkingRemainsReadable(t *testing.T) {
+func TestInterruptedThinkingOffersDisclosureWithoutInlineBody(t *testing.T) {
 	rows := exportForLayout(t, []conversation.ChatMessage{
 		{InternalID: "th1", Role: conversation.RoleThinking, Content: "I should edit the file now", ThinkingInterrupted: true},
 	})
-	bodyFound := false
-	for _, line := range rows[0].Native {
-		if strings.Contains(line.PlainText(), "edit the file now") {
-			if hasStrike(line) {
-				t.Fatalf("interrupted thinking body crossed out")
-			}
-			bodyFound = true
-		}
-	}
-	if !bodyFound {
-		t.Fatalf("thinking body not rendered: %#v", rows[0].Lines)
+	text := strings.Join(rows[0].Lines, "\n")
+	if len(rows) != 1 || !strings.Contains(text, "Thought interrupted") || strings.Contains(text, "edit the file now") {
+		t.Fatalf("interrupted thinking did not collapse to a disclosure: %q", text)
 	}
 }
 

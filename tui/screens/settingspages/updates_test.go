@@ -233,3 +233,25 @@ func TestGeneralUpdateNativeInputPaintAndDirtyState(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceSwitchConfirmationIsOneApplicationChoice(t *testing.T) {
+	app := setting.App{}
+	m := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})
+	m.SelectCategory(catUI)
+	if m.ValueForTest(catUI, fieldWorkspaceSwitchConfirm) != "on" || len(m.Edits()) != 0 {
+		t.Fatal("confirmation must be on by default without saving any edit")
+	}
+	m.SetValueForTest(catUI, fieldWorkspaceSwitchConfirm, "off")
+	edits := m.Edits()
+	if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui.skip_workspace_switch_confirmation" || string(edits[0].After) != "true" {
+		t.Fatalf("General saved unrelated fields: %+v", edits)
+	}
+	if err := setting.ApplyEdits(&app, edits); err != nil {
+		t.Fatal(err)
+	}
+	m = NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})
+	m.SetValueForTest(catUI, fieldWorkspaceSwitchConfirm, "on")
+	if err := setting.ApplyEdits(&app, m.Edits()); err != nil || app.UI.SkipWorkspaceSwitchConfirmation {
+		t.Fatal("turning confirmation back on did not clear the opt-out", err)
+	}
+}

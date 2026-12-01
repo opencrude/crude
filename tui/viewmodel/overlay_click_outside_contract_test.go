@@ -64,7 +64,6 @@ var overlayOutsideContractMatrix = []overlayOutsideFixture{
 	{id: ui.OverlayFilePicker, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayWorkspaceSettings, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 	{id: ui.OverlayCapabilityPicker, policy: ui.ModalDialogPolicy(), wantSuppress: true},
-	{id: ui.OverlaySessionPicker, policy: ui.ModalDialogPolicy(), wantSuppress: true},
 }
 
 func openOverlayFixture(t *testing.T, app *App, fx overlayOutsideFixture) {
@@ -220,8 +219,8 @@ func TestOverlayClickOutsideInsidePopupDoesNotClose(t *testing.T) {
 
 // TestOverlayOutsideContractMatrixCount guards the static overlay policy table.
 func TestOverlayOutsideContractMatrixCount(t *testing.T) {
-	if got := len(overlayOutsideContractMatrix); got != 28 {
-		t.Fatalf("overlayOutsideContractMatrix len=%d want 28", got)
+	if got := len(overlayOutsideContractMatrix); got != 27 {
+		t.Fatalf("overlayOutsideContractMatrix len=%d want 27", got)
 	}
 }
 
@@ -256,10 +255,9 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlayFilePicker:        ui.OutsideIgnoreAndConsume,
 		ui.OverlayWorkspaceSettings: ui.OutsideIgnoreAndConsume,
 		ui.OverlayCapabilityPicker:  ui.OutsideIgnoreAndConsume,
-		ui.OverlaySessionPicker:     ui.OutsideIgnoreAndConsume,
 	}
-	if len(expected) != 28 {
-		t.Fatalf("expected opener registry len=%d want 28", len(expected))
+	if len(expected) != 27 {
+		t.Fatalf("expected opener registry len=%d want 27", len(expected))
 	}
 	for _, fx := range overlayOutsideContractMatrix {
 		want, ok := expected[fx.id]

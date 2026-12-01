@@ -64,9 +64,6 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 		m.openSessionSettings()
 	case "/history":
 		cmds = append(cmds, m.openPromptHistory())
-	case "/sessions":
-		m.ws.Logger().Info("INPUT", "slash", "command", "sessions")
-		m.openSessionPicker()
 	case "/memory":
 		m.ws.Logger().Info("INPUT", "slash", "command", "memory")
 		_, cmd := m.toggleMemoryBrowser()

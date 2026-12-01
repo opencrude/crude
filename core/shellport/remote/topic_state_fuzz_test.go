@@ -231,6 +231,9 @@ func FuzzRemoteStateTopicFences(f *testing.F) {
 				t.Fatal("publication acknowledged before UI application")
 			}
 			result := w.ApplyReplicaChanges(shellport.ReplicaChangesMsg{Owner: w, Batch: b})
+			if result.RegistryChanged != (i == 4 && b.state.Fault == nil) {
+				t.Fatalf("%s publication reported RegistryChanged=%v", b.topic, result.RegistryChanged)
+			}
 			select {
 			case err := <-b.done:
 				if err != nil {
@@ -286,7 +289,7 @@ func FuzzRemoteStateTopicFences(f *testing.F) {
 			if !reflect.DeepEqual(before, stateFenceProjection(t, w)) || b.owner != nil && b.owner.applied != oldApplied {
 				t.Fatal("rejected publication partially installed state or marked token applied")
 			}
-			if len(out.Notices)+len(out.Reductions)+len(out.Attached) != 0 || out.SessionsChanged || out.Initial || errors.Is(want, context.Canceled) && len(out.Follow) != 0 {
+			if len(out.Notices)+len(out.Reductions)+len(out.Attached) != 0 || out.SessionsChanged || out.RegistryChanged || out.Initial || errors.Is(want, context.Canceled) && len(out.Follow) != 0 {
 				t.Fatal("rejected publication emitted successful effects")
 			}
 			oracle.check(t, w)

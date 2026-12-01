@@ -28,7 +28,7 @@ var Tabs = []Tab{TabOverview, TabTabs, TabSessions, TabHistory, TabStorage}
 
 // DefaultTab is the page shown when the footer or another unqualified entry
 // point opens the Workspace panel.
-const DefaultTab Tab = TabSessions
+const DefaultTab Tab = TabOverview
 
 // Component IDs of the hub, its tab strip and the Errand link.
 const (

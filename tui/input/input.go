@@ -87,7 +87,6 @@ var availableCmds = []CmdInfo{
 	{Name: "retry", Label: "retry", Desc: "Continue this agent's pending recovery without replaying completed work"},
 	{Name: "undo", Label: "undo", Desc: "Revert this agent's files; retain conversation history"},
 	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
-	{Name: "sessions", Label: "sessions", Desc: "Browse and resume past sessions"},
 	{Name: "loop", Label: "loop", Desc: "Schedule and manage recurring session prompts in the core", Args: true},
 	{Name: "memory", Label: "memory", Desc: "Browse durable workspace memory"},
 	{Name: "skills", Label: "skills", Desc: "Search and activate or deactivate skills", Args: true},

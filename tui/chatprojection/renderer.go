@@ -57,6 +57,7 @@ type Renderer struct {
 	streamCache streamBodyCache
 	// Only the active thought retains its body between frames (thought_body.go).
 	thought        thoughtBody
+	thoughtWork    *thoughtWork
 	markdownReflow markdownReflowCache
 	// thinkingBodyOnly is enabled for retained PaneThinking projections. The
 	// parent pane owns lifecycle/disclosure chrome; this renderer supplies only
@@ -270,8 +271,7 @@ func (r *Renderer) SetPaneScrollbarWidth(w int) bool {
 	r.paneScrollbarW = w
 	for _, msg := range r.sync.Messages {
 		if msg.SubPaneID != "" {
-			r.invalidateMessageCache(msg)
-			r.vl.InvalidateItem(msg.InternalID)
+			r.invalidatePaneRow(msg)
 		}
 	}
 	return true
@@ -771,18 +771,6 @@ func (r *Renderer) RemoveActiveThinking() string {
 	return content
 }
 
-// ActiveThinkingLineCount reports the wrapped rows of the active reasoning
-// block's current semantic block, the same measurement promotion uses.
-func (r *Renderer) ActiveThinkingLineCount(contentWidth int) int {
-	for _, msg := range r.sync.Messages {
-		if msg.Role == conversation.RoleThinking && msg.ThinkingActive {
-			block := InlineThinkingBlock(msg.Content, msg.ThinkingDisplay.Start)
-			return len(rendering.WrapText(block, max(1, contentWidth)))
-		}
-	}
-	return 0
-}
-
 func (r *Renderer) InvalidateCache() {
 	perf.MarkCacheInvalidation()
 	for _, msg := range r.sync.Messages {
@@ -961,7 +949,8 @@ func (r *Renderer) PresentThinkingPane(id, paneID string) {
 		r.thinkingOriginal[id] = *message
 	}
 	r.thinkingPanes[id] = paneID
-	*message = conversation.ChatMessage{InternalID: id, Role: conversation.RoleTool, Content: "Thinking", SubPaneID: paneID, Time: message.Time}
+	message.SubPaneID = paneID
+	message.CachedLines = nil
 	r.sync.BumpVersion()
 	r.syncActivityItems([]string{id})
 }
@@ -1098,8 +1087,8 @@ func (r *Renderer) InvalidateItem(id string) {
 	}
 	if msg != nil {
 		msg.CachedLines = nil
-		r.vl.InvalidateItem(id)
 	}
+	r.vl.InvalidateItem(id)
 }
 
 func (r *Renderer) Update(_ tea.Msg) (*Renderer, tea.Cmd) {
@@ -1310,10 +1299,12 @@ func (r *Renderer) messageRow(item *renderItem) MessageRow {
 	toggleLine := -1
 	toggleAny := false
 	var leafToggles map[int]string
+	var embeddedPanes []string
 	if group, ok := item.Data.(*activityGroup); ok {
 		toggleLine = 0
 		toggleAny = r.expanded[group.id]
 		leafToggles = group.leafRows
+		embeddedPanes = group.paneIDs
 	} else if msg, ok := item.Data.(*conversation.ChatMessage); ok && msg != nil {
 		subPaneID = msg.SubPaneID
 		executionID = msg.ExecutionID
@@ -1354,6 +1345,7 @@ func (r *Renderer) messageRow(item *renderItem) MessageRow {
 		Lines:                lines,
 		Native:               native,
 		SubPaneID:            subPaneID,
+		EmbeddedPanes:        embeddedPanes,
 		ContextBoundary:      contextBoundary,
 		ContextBoundaryStart: contextBoundaryStart,
 		Toggle:               toggleLine >= 0,
@@ -1511,27 +1503,12 @@ func (r *Renderer) ScrollbarWidth() int {
 	return w
 }
 
-// PaneScrollMaxOffset reports whether the thinking-pane scroll model overflows.
-func (r *Renderer) PaneScrollMaxOffset() int {
-	if r.paneScroll != nil {
-		return r.paneScroll.MaxOffset()
-	}
-	r.vl.BuildIndex()
-	if r.vl.MaxScroll() > 0 {
-		return r.vl.MaxScroll()
-	}
-	return 0
-}
-
 func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	r.renderSeq++
 	item.Version = r.renderSeq
 	item.PaneLines = nil
 	if group, ok := item.Data.(*activityGroup); ok {
-		lines, native := r.renderActivity(group)
-		item.Native = native
-		r.setFrameSensitive(group.id, group.active)
-		return lines
+		return r.renderActivity(item, group, width)
 	}
 	msg, ok := item.Data.(*conversation.ChatMessage)
 	if !ok {
@@ -1540,14 +1517,7 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	}
 
 	if msg.SubPaneID != "" && r.subPaneContentFn != nil {
-		perf.MarkPaneRendered()
-		maxH := r.chatAreaHeight / 3
-		if maxH < 5 {
-			maxH = 5
-		}
-		paneWidth := max(0, width-ui.ScrollbarFootprint(r.ScrollbarWidth()+r.paneScrollbarW))
-		expanded := r.disclosureState(msg) == DisclosureExpanded
-		paneLines := r.subPaneContentFn(msg.SubPaneID, paneWidth, maxH, r.spinFrame, expanded)
+		paneLines := r.renderPaneLines(msg, width)
 		frameSensitive := false
 		result := make([]string, 0, len(paneLines)+1)
 		native := make([]PaintLine, 0, len(paneLines)+1)
@@ -1559,17 +1529,8 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 			frameSensitive = frameSensitive || sl.FrameSensitive
 			pending = pending || sl.Pending
 			paneLinesInfo = append(paneLinesInfo, sl.PaneInfo)
-			var pl PaintLine
-			if sl.Native != nil {
-				result = append(result, sl.PlainText())
-				pl = *sl.Native
-			} else {
-				// SubPaneLine with only Text: bridge to native so no row ever
-				// takes the ANSI paint path. Plain text becomes a ColorFg span.
-				pl = BridgeAnsiLine(sl.Text, r.Tokens())
-				result = append(result, pl.PlainText())
-			}
-			pl.PaneBackground = true
+			pl := r.nativePaneLine(sl)
+			result = append(result, pl.PlainText())
 			native = append(native, pl)
 		}
 		item.Native = native
@@ -1626,6 +1587,24 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	return lines
 }
 
+func (r *Renderer) renderPaneLines(msg *conversation.ChatMessage, width int) []SubPaneLine {
+	perf.MarkPaneRendered()
+	maxH := max(5, r.chatAreaHeight/3)
+	paneWidth := max(0, width-ui.ScrollbarFootprint(r.ScrollbarWidth()+r.paneScrollbarW))
+	return r.subPaneContentFn(msg.SubPaneID, paneWidth, maxH, r.spinFrame, r.disclosureState(msg) == DisclosureExpanded)
+}
+
+func (r *Renderer) nativePaneLine(line SubPaneLine) PaintLine {
+	if line.Native != nil {
+		paint := *line.Native
+		paint.PaneBackground = true
+		return paint
+	}
+	paint := BridgeAnsiLine(line.Text, r.Tokens())
+	paint.PaneBackground = true
+	return paint
+}
+
 func (r *Renderer) isStreamingCursor(msg *conversation.ChatMessage) bool {
 	if !r.isLastMessage(msg) {
 		return false
@@ -1650,12 +1629,12 @@ func (r *Renderer) availableMessageWidths() (contentWidth, innerW int) {
 		padLR = 0
 	}
 	_, bodyW := ui.ContentInset(r.width, padLR)
-	innerW = max(0, bodyW-ui.ScrollbarFootprint(r.ScrollbarWidth()))
 	if r.thinkingBodyOnly {
 		// The parent pane owns chrome. Reserve only the body gutter so text
 		// reaches one column before its own scrollbar footprint.
-		return max(0, innerW-toolBodyGutterWidth), innerW
+		return max(0, bodyW-toolBodyGutterWidth), bodyW
 	}
+	innerW = max(0, bodyW-ui.ScrollbarFootprint(r.ScrollbarWidth()))
 	contentWidth = max(0, innerW-messageBodyChromeWidth)
 	return contentWidth, innerW
 }
@@ -1675,7 +1654,7 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage, suppressHea
 			md = r.markdownAtWidth(contentWidth)
 		}
 	case conversation.RoleThinking:
-		if msg.ThinkingDisplay.Kind.HasCompactPreview() {
+		if r.thinkingBodyOnly && r.thoughtWork == nil && msg.ThinkingDisplay.Kind.HasCompactPreview() {
 			// Compose at the shared readable minimum; rows wrap to the body.
 			md = r.markdownAtWidth(max(20, contentWidth))
 		}
@@ -1781,8 +1760,11 @@ func (r *Renderer) derivePlanSupersession() {
 func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string, []PaintLine) {
 	defer observeRender(msg, time.Now())
 	origMsg := msg
+	asyncThought := r.thinkingBodyOnly && r.thoughtWork != nil && msg.Role == conversation.RoleThinking && msg.ThinkingDisplay.Kind.HasCompactPreview()
 	sanitized := *msg
-	sanitized.Content = rendering.SanitizeForTerminal(msg.Content)
+	if !asyncThought {
+		sanitized.Content = rendering.SanitizeForTerminal(msg.Content)
+	}
 	sanitized.ProviderID = rendering.SanitizeForTerminal(msg.ProviderID)
 	sanitized.ModelID = rendering.SanitizeForTerminal(msg.ModelID)
 	sanitized.ToolArgs = rendering.SanitizeForTerminal(msg.ToolArgs)
@@ -1803,7 +1785,7 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 	}
 	if origMsg.Role == conversation.RoleThinking {
 		switch {
-		case (origMsg.ThinkingActive || r.thinkingBodyOnly) && r.sync.MsgByID[origMsg.InternalID] == origMsg:
+		case r.thinkingBodyOnly && r.sync.MsgByID[origMsg.InternalID] == origMsg:
 			// The active thought, or the one thought a pane shows.
 			ctx.thought, ctx.thoughtBudget, ctx.thoughtClock = &r.thought, r.frameBudget(), r.MaterializeClock
 			if r.paneScroll != nil && !r.paneScroll.AutoScroll() {
@@ -1815,10 +1797,19 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 			r.thought = thoughtBody{}
 		}
 	}
-	ml := renderMessageContent(*msg, ctx, suppressHeader)
 	// Blocks that still wait render on the next frame; the partial rows are
 	// not a cache entry.
-	thoughtPending := ctx.thought != nil && r.thought.pending()
+	var ml messageLines
+	var thoughtPending bool
+	if asyncThought {
+		ml, thoughtPending = r.thoughtWork.rows(thoughtRequest{
+			id: msg.InternalID, source: msg.Content, generation: r.SourceGeneration(), width: ctx.contentWidth,
+			theme: r.theme, active: msg.ThinkingActive, interrupted: msg.ThinkingInterrupted, view: ctx.thoughtView,
+		}, r.frameBudget())
+	} else {
+		ml = renderMessageContent(*msg, ctx, suppressHeader)
+		thoughtPending = ctx.thought != nil && r.thought.pending()
+	}
 	r.setPending(origMsg.InternalID, thoughtPending)
 
 	cursorIdx := -1
@@ -1826,7 +1817,7 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 		switch {
 		case msg.Role == conversation.RoleAssistant && r.streaming:
 			cursorIdx = len(ml.lines) - 1
-		case msg.Role == conversation.RoleThinking && msg.ThinkingActive && (ctx.thinkingBodyOnly || !msg.ThinkingDisplay.Kind.HasCompactPreview()):
+		case msg.Role == conversation.RoleThinking && msg.ThinkingActive && ctx.thinkingBodyOnly && (!asyncThought || r.thoughtWork.visible != nil):
 			cursorIdx = len(ml.lines) - 1
 		}
 	}
@@ -2000,11 +1991,19 @@ func (r *Renderer) InvalidateAllMessages() {
 func (r *Renderer) InvalidateSubPane(paneID string) {
 	for _, msg := range r.sync.Messages {
 		if msg.SubPaneID == paneID {
-			msg.CachedLines = nil
-			r.vl.InvalidateItem(msg.InternalID)
+			r.invalidatePaneRow(msg)
 			return
 		}
 	}
+}
+
+func (r *Renderer) invalidatePaneRow(msg *conversation.ChatMessage) {
+	r.invalidateMessageCache(msg)
+	id := msg.InternalID
+	if parent := r.activityParents[id]; parent != "" {
+		id = parent
+	}
+	r.vl.InvalidateItem(id)
 }
 
 func (r *Renderer) HasVisiblePaneScrollbar() bool {
@@ -2122,7 +2121,7 @@ func (r *Renderer) setPending(id string, pending bool) {
 // advancePending lets pending items continue their budgeted work this frame.
 func (r *Renderer) advancePending() {
 	for id := range r.pending {
-		if r.sync.MsgByID[id] == nil {
+		if _, present := r.vl.byID[id]; !present {
 			delete(r.pending, id)
 			continue
 		}

@@ -344,219 +344,61 @@ func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, sup
 	return ml
 }
 
-// Inline thinking promotion constants. Promotion is decided only from what the
-// UI can observe: how many wrapped rows the reasoning block occupies and how fast
-// those rows arrive. No provider field, declared reasoning kind or reasoning
-// token count participates, because none of them reliably describe the block.
-const (
-	// inlineThinkingBodyRows is the inline body budget in wrapped rows. Past it
-	// the inline transcript form is no longer a readable live one-liner.
-	inlineThinkingBodyRows = 5
-	// inlineThinkingBurstRowsPerSecond is the arrival rate that separates a model
-	// emitting a thinking burst from a condensed gateway dripping occasional
-	// summary headers. Real reasoning streams measure ~15 rows/s; a gateway
-	// emitting a header every few seconds measures ~0.3 rows/s.
-	inlineThinkingBurstRowsPerSecond = 2.0
-)
-
-// InlineThinkingBlock returns the reasoning text the inline transcript form is
-// currently showing: content from the latest semantic block boundary. Promotion
-// and the row measurement shared with the renderer both use it, so they cannot
-// disagree about what the reader sees.
-//
-// A gateway that sends one unlabelled field records no block boundary, so Start
-// stays zero and this is the whole trace; a decoder that does tag semantic blocks
-// (the OpenAI Responses and OpenRouter contracts) lets each block be measured on
-// its own.
-func InlineThinkingBlock(content string, start int) string {
-	if start < 0 {
-		start = 0
-	}
-	if start > len(content) {
-		start = len(content)
-	}
-	return content[start:]
-}
-
-// ThinkingOverflowsInline reports whether an active reasoning block has outgrown
-// the inline transcript form. It is the one promotion rule for the main chat and
-// for every sub-agent, and it is decided purely at the UI level.
-//
-// A block must both read as long (its current semantic block is past
-// inlineThinkingBodyRows wrapped rows) and have arrived fast (at or above
-// inlineThinkingBurstRowsPerSecond over the time that block took to arrive).
-// Neither half alone is enough:
-//
-//   - Length alone eventually ejects every condensed gateway, because its many
-//     short summary headers also add up over a long turn.
-//   - Rate alone opens a pane for a couple of rows the inline form already
-//     renders comfortably.
-//
-// No provider field name, declared reasoning kind or reported reasoning-token
-// count participates: none of them reliably describe the block. Content with no
-// measurable elapsed time (a synchronous or already-inflated delta) counts as
-// a burst, since it was never observed trickling in.
-func ThinkingOverflowsInline(content string, start int, started time.Time, contentWidth int) bool {
-	block := InlineThinkingBlock(content, start)
-	if strings.TrimSpace(block) == "" {
+// ThinkingExceedsPreview reports whether the latest semantic block outgrows
+// the existing five-row preview budget. Width determines where prose wraps;
+// neither provider speed nor prior thoughts change the routing decision.
+func ThinkingExceedsPreview(content string, start, innerW int) bool {
+	block := strings.TrimSpace(content[min(max(0, start), len(content)):])
+	if block == "" {
 		return false
 	}
-	rows := float64(len(rendering.WrapText(block, max(1, contentWidth))))
-	if rows <= inlineThinkingBodyRows {
-		return false
+	const previewRows = 5
+	width, rows := max(1, innerW-messageBodyChromeWidth), 0
+	for line := range strings.SplitSeq(block, "\n") {
+		rows += len(rendering.WrapText(line, width))
+		if rows > previewRows {
+			return true
+		}
 	}
-	if started.IsZero() {
-		return true
-	}
-	span := time.Since(started)
-	if span <= 0 {
-		return true
-	}
-	return rows/span.Seconds() >= inlineThinkingBurstRowsPerSecond
-}
-
-// ThinkingOverflowWidth is the inline reasoning body width for a chat inner
-// width. The promoter and the renderer both derive from this one helper, so the
-// width the decision is made at is the width the body is painted at.
-func ThinkingOverflowWidth(innerW int) int {
-	return max(1, innerW-messageBodyChromeWidth)
+	return false
 }
 
 // thinkingBody drops trailing line breaks. They painted as empty body rows,
 // which left the live caret on a blank row below the last thought.
 func thinkingBody(content string) string { return strings.TrimRight(content, "\r\n") }
 
-func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext, suppressHeader bool) messageLines {
-	if msg.ThinkingDisplay.Kind.HasCompactPreview() {
-		return renderThinkingSummary(msg, ctx)
-	}
-	var ml messageLines
-	ml.frameSensitive = msg.ThinkingActive
+func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) messageLines {
 	if ctx.thinkingBodyOnly {
-		body := ctx.thoughtRows(msg, nil)
-		body.frameSensitive = msg.ThinkingActive
+		var md *rendering.MarkdownRenderer
+		if msg.ThinkingDisplay.Kind.HasCompactPreview() && !plainMarkdown(ctx.markdownContent(msg)) {
+			md = ctx.mdRenderer
+			if md == nil {
+				md = rendering.MakeMdRenderer(max(20, ctx.contentWidth), ctx.th)
+			}
+		}
+		body := ctx.thoughtRows(msg, md)
+		body.frameSensitive = msg.ThinkingActive && !msg.ThinkingDisplay.Kind.HasCompactPreview()
 		return body
 	}
-	completed := !msg.ThinkingActive && !msg.ThinkingInterrupted
-
-	if completed {
-		// Completed thinking always renders its own summary row; that row is
-		// the disclosure affordance (▸ collapsed, ▾ expanded). The body shows
-		// only when expanded.
-		label := "Thought"
-		role := ui.ColorMuted
-		if msg.ThinkingInterrupted {
-			label = "Thought interrupted"
-			role = ui.ColorWarning
-		} else if msg.ThinkingDuration > 0 {
-			label = "Thought for " + rendering.FormatThinkingDuration(msg.ThinkingDuration)
-		}
-		chevron := " ▸"
-		if ctx.disclosure == DisclosureExpanded {
-			chevron = " ▾"
-		}
-		header := PaintLine{Spans: []RowSpan{
-			{Text: "│ ", Role: ui.ColorMuted},
-			{Text: "● ", Role: role},
-			{Text: label, Role: ui.ColorMuted},
-			{Text: chevron, Role: ui.ColorMuted},
-		}}
-		ml.lines = append(ml.lines, header.PlainText())
-		ml.native = append(ml.native, header)
-		if ctx.disclosure != DisclosureExpanded {
-			return ml
-		}
-		body := ctx.thoughtRows(msg, nil)
-		ml.lines = append(ml.lines, body.lines...)
-		ml.native = append(ml.native, body.native...)
-		return ml
+	if msg.ThinkingActive {
+		return messageLines{} // the strip or a shell-local pane owns live thinking
 	}
-
-	label := "Thinking"
-	dot := ui.ActivityDot(ctx.spinFrame) + " "
-	role := ui.ColorAccent
+	label, role := "Thought", ui.ColorMuted
 	if msg.ThinkingInterrupted {
-		label = "Thought interrupted"
-		dot = "● "
-		role = ui.ColorWarning
-	} else if !msg.Time.IsZero() {
-		elapsed := time.Since(msg.Time)
-		if elapsed < 0 {
-			elapsed = 0
-		}
-		duration := rendering.FormatThinkingDuration(elapsed)
-		if duration == "" {
-			duration = "<1s"
-		}
-		label += " " + duration
+		label, role = "Thought interrupted", ui.ColorWarning
+	} else if msg.ThinkingDuration > 0 {
+		label += " for " + rendering.FormatThinkingDuration(msg.ThinkingDuration)
 	}
 	header := PaintLine{Spans: []RowSpan{
 		{Text: "│ ", Role: ui.ColorMuted},
-		{Text: dot, Role: role},
-		{Text: label, Role: ui.ColorAccent, Attr: cell.AttrBold},
+		{Text: "● ", Role: role},
+		{Text: label + " ▸", Role: ui.ColorMuted},
 	}}
-	ml.lines = append(ml.lines, header.PlainText())
-	ml.native = append(ml.native, header)
-	body := ctx.thoughtRows(msg, nil)
-	ml.lines = append(ml.lines, body.lines...)
-	ml.native = append(ml.native, body.native...)
-	return ml
-}
-
-func renderThinkingSummary(msg conversation.ChatMessage, ctx renderContext) messageLines {
-	label, chevron := "Thought", " ▸ "
-	if msg.ThinkingActive {
-		label = "Thinking"
-	} else if msg.ThinkingInterrupted {
-		label = "Thought interrupted"
-	}
-	if ctx.disclosure == DisclosureExpanded {
-		chevron = " ▾ "
-	}
-	header := PaintLine{Spans: []RowSpan{{Text: label + chevron, Role: ui.ColorMuted}}}
-	if msg.ThinkingActive && ctx.disclosure != DisclosureExpanded && !ctx.thinkingBodyOnly {
-		// The live preview belongs to the fixed strip. Keep one transcript
-		// disclosure affordance, not a duplicate animated copy of the thought.
-		header.Spans[0].Text = strings.TrimRight(header.Spans[0].Text, " ")
-		return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
-	}
-	md := ctx.mdRenderer
-	if md == nil {
-		// Unlike block chat, compact summaries always need Markdown parsing.
-		// Compose at the shared readable minimum, then bound native spans below.
-		md = rendering.MakeMdRenderer(20, ctx.th)
-	}
-	if ctx.disclosure != DisclosureExpanded && !ctx.thinkingBodyOnly {
-		preview := ThinkingPreviewLine(msg.Content, msg.ThinkingDisplay, md, ctx.tokens)
-		header.Spans = append(header.Spans, preview.Spans...)
-		if header.VisibleWidth() > ctx.contentWidth {
-			header = TruncatePaintLine(header, max(0, ctx.contentWidth-1))
-			header.Spans = append(header.Spans, RowSpan{Text: "…", Role: ui.ColorMuted})
-		}
-		return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
-	}
-	var body messageLines
-	if plainMarkdown(ctx.markdownContent(msg)) {
-		var rows []PaintLine
-		for _, pl := range buildPlainBodyLines(strings.Split(msg.Content, "\n")) {
-			rows = append(rows, wrapPaintLine(pl, ctx.contentWidth)...)
-		}
-		body = bodyProjection(rows)
-	} else {
-		body = ctx.thoughtRows(msg, md)
-	}
-	if ctx.thinkingBodyOnly {
-		return body
-	}
-	native := make([]PaintLine, 0, len(body.native)+1)
-	lines := make([]string, 0, len(body.lines)+1)
-	native = append(append(native, header), body.native...)
-	lines = append(append(lines, header.PlainText()), body.lines...)
-	return messageLines{lines: lines, native: native}
+	return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
 }
 
 // ThinkingPreviewLine paints the latest semantic block/paragraph of live
-// reasoning. It is shared by compact summary rows and the fixed activity strip;
+// reasoning for the fixed activity strip;
 // the complete canonical body is never truncated by this presentation.
 func ThinkingPreviewLine(content string, display reasoning.Display, md *rendering.MarkdownRenderer, tokens *ui.TokenSet) PaintLine {
 	body := thinkingPreviewBody(content, display)
@@ -969,7 +811,7 @@ func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppr
 	case conversation.RoleAssistant:
 		ml = renderAssistantMessage(msg, ctx, suppressHeader)
 	case conversation.RoleThinking:
-		ml = renderThinkingMessage(msg, ctx, suppressHeader)
+		ml = renderThinkingMessage(msg, ctx)
 	case conversation.RoleTool:
 		if ctx.planSuperseded && ctx.disclosure != DisclosureExpanded {
 			msg.Content = ""

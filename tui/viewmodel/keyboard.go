@@ -120,8 +120,8 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m.toggleReplaceInFiles()
 				case "composer.toggle":
 					return m.toggleComposer()
-				case "app.sessions":
-					m.openSessionPicker()
+				case actionShowPreviousAgents:
+					m.showPreviousAgents()
 					return m, nil
 				case "memory.browse":
 					return m.toggleMemoryBrowser()
@@ -227,6 +227,9 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// Don't bypass the mounted native control in the shell's close ladder.
 			if focused := m.windowManager.Focused(); focused == topWin {
 				switch topWin.ID {
+				case string(ui.OverlayContextMenu):
+					// A search field clears its text before the menu closes.
+					return m, m.handleContextMenuKey(msg)
 				case string(ui.OverlayFindReplace):
 					return m, m.handleFindReplaceKey(msg)
 				case findInFilesWindowID, replaceInFilesWindowID:
@@ -950,6 +953,10 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 // even when their focused control declines the paste; only FocusInput
 // (or no explicit owner) reaches the chat input.
 func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if fw := m.focusedPopup(); fw != nil && fw.ID == string(ui.OverlayContextMenu) &&
+		m.LastContextMenu != nil && m.LastContextMenu.SearchPlaceholder != "" {
+		return m, m.handleSearchableMenuInput(msg)
+	}
 	var cmds []tea.Cmd
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {
 		host := m.hostFor(screen.ID())

@@ -9,6 +9,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
+	"crude/workspace"
 )
 
 // steppingClock advances by step at every reading, so a materialization
@@ -78,6 +79,10 @@ func TestRenderDeclaredFrameDependenciesAnimateWithoutStaticInvalidation(t *test
 	messages := []conversation.ChatMessage{{InternalID: "static", Role: conversation.RoleAssistant, Content: "static"}, {InternalID: "status", Role: conversation.RoleStatus, LifecyclePhase: "preparing"}, {InternalID: "thinking", Role: conversation.RoleThinking, Content: "thinking", ThinkingActive: true}, {InternalID: "tool", Role: conversation.RoleTool, ToolName: "read_file", ToolStatus: "streaming", ToolPreviewPhase: conversation.ToolPreviewStreaming}, {InternalID: "btw", Role: conversation.RoleUser, Content: "later", PendingSteering: true}}
 	r.SetSpinFrame(0)
 	r.SyncMessages(messages, 1, 0)
+	r.SetSubPaneContentFn(func(_ string, width, _ int, frame int, _ bool) []SubPaneLine {
+		return []SubPaneLine{BuildSubPaneHeaderLine(workspace.SubPaneHeaderView{Type: workspace.PaneThinking, Title: "Thinking"}, width, frame)}
+	})
+	r.PresentThinkingPane("thinking", "live-thought")
 	first := r.ExportMessageRowsSnapshot(76)
 	r.SetSpinFrame(ui.ActivityBlinkPhaseMillis)
 	second := r.ExportMessageRowsSnapshot(76)

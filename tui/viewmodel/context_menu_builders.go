@@ -323,18 +323,13 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 		})
 	case activitybar.ViewAgents:
 		activeNode := m.AgentView.ActiveNode()
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "Agents",
-			Items: []ui.ContextMenuItem{
-				{Label: "New session", Action: func() { m.startSourceControlMutation(m.launcherNewSession()) }},
-				{Label: "Manage sessions", Action: m.openSessionPicker},
-				{Label: "Stop current run", Disabled: activeNode == nil || !m.canCancelAgent(activeNode.ID), Action: func() {
-					if node := m.AgentView.ActiveNode(); node != nil {
-						m.cancelAgentTurn(node.ID)
-					}
-				}},
-			},
-		})
+		actions := m.agentViewActions()
+		actions.Items = append(actions.Items, ui.ContextMenuItem{Label: "Stop current run", Disabled: activeNode == nil || !m.canCancelAgent(activeNode.ID), Action: func() {
+			if node := m.AgentView.ActiveNode(); node != nil {
+				m.cancelAgentTurn(node.ID)
+			}
+		}})
+		st.Sections = append(st.Sections, actions)
 	case activitybar.ViewWorkspaces:
 		st.Sections = append(st.Sections, m.workspaceNavigationActions())
 	case activitybar.ViewRemotes:
@@ -442,6 +437,12 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 
 func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	item, hit := m.activityItemAtMouse(mouse)
+	if target, ok := item.Payload.(previousChildTarget); hit && ok {
+		return m.previousChildMenu(item, target)
+	}
+	if hit && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix) {
+		return m.previousAgentMenu(item)
+	}
 	agentID := ""
 	if hit && strings.HasPrefix(item.ID, "agent:") {
 		agentID = strings.TrimPrefix(item.ID, "agent:")
@@ -494,13 +495,7 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 			}
 		}
 	}
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
-		SectionLabel: "Sessions",
-		Items: []ui.ContextMenuItem{
-			{Label: "New session", Action: func() { m.startSourceControlMutation(m.launcherNewSession()) }},
-			{Label: "Manage sessions", Action: m.openSessionPicker},
-		},
-	})
+	st.Sections = append(st.Sections, m.agentViewActions())
 	return st
 }
 
@@ -1049,6 +1044,9 @@ func (m *App) handleContextMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.closeContextMenu()
 		return nil
 	}
+	if st.SearchPlaceholder != "" {
+		return m.handleSearchableMenuInput(msg)
+	}
 	switch msg.Code {
 	case tea.KeyEsc:
 		m.closeContextMenu()
@@ -1072,6 +1070,71 @@ func (m *App) handleContextMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// handleSearchableMenuInput keeps typing with the native filter and sends
+// browse/activate keys to the native list, even while the filter has focus.
+func (m *App) handleSearchableMenuInput(msg tea.Msg) tea.Cmd {
+	fw := m.overlayHost.Window(ui.OverlayContextMenu)
+	if fw == nil {
+		return nil
+	}
+	frame, ok := fw.Content.(*ui.ComponentWidget)
+	if !ok || frame.Host() == nil {
+		return nil
+	}
+	host := frame.Host()
+	w, h := fw.Size()
+	host.Resize(w, h)
+	beforeFocus := host.Focused()
+	var result ui.EventResult
+	switch input := msg.(type) {
+	case tea.KeyPressMsg:
+		switch input.Code {
+		case tea.KeyEsc:
+			result = host.Deliver(ui.ContextMenuFilterID, msg)
+			if !result.Handled {
+				m.closeContextMenu()
+				return nil
+			}
+			host.Focus(ui.ContextMenuFilterID)
+		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyEnter:
+			result = host.Deliver(ui.ContextMenuListID, msg)
+		case tea.KeyTab:
+			if host.Focused() == ui.ContextMenuFilterID {
+				host.Focus(ui.ContextMenuListID)
+			} else {
+				host.Focus(ui.ContextMenuFilterID)
+			}
+		case tea.KeyHome, tea.KeyEnd:
+			result = host.Handle(msg)
+		default:
+			if input.Text != "" {
+				host.Focus(ui.ContextMenuFilterID)
+			}
+			result = host.Handle(msg)
+		}
+	case tea.PasteMsg:
+		host.Focus(ui.ContextMenuFilterID)
+		result = host.Handle(msg)
+	}
+	if result.Invalidate&ui.InvalidateLayout != 0 {
+		m.fitWorkspaceSwitcher()
+	}
+	if result.Invalidate != 0 || beforeFocus != host.Focused() {
+		fw.MarkContentDirty()
+	}
+	if result.Action != nil && result.Action.ID == ui.ActionTextPaste {
+		target, _ := result.Action.Payload.(ui.ClipboardPasteTarget)
+		deliver := nativePasteDelivery(target, func(pasted ui.EventResult) tea.Cmd {
+			m.fitWorkspaceSwitcher()
+			fw.MarkContentDirty()
+			return pasted.Cmd
+		}, host)
+		return tea.Batch(result.Cmd, m.beginNativeClipboardPaste(target, fw, deliver))
+	}
+	m.activateContextMenuRow(result.Action)
+	return result.Cmd
 }
 
 func (m *App) showContextMenuAt(x, y int) {

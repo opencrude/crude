@@ -1,0 +1,104 @@
+package chatprojection
+
+import (
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"crude/tui/rendering"
+	"crude/tui/theme"
+	"crude/tui/ui"
+)
+
+// A borrowed thought result is immutable: thoughtBody assembles a new row
+// slice for each revision and never changes the rows of an assembled result.
+// Only the work lane touches the Markdown renderer and its block cache.
+type thoughtWork struct {
+	submit   func(func()) bool
+	busy     bool
+	visible  *thoughtResult
+	result   atomic.Pointer[thoughtResult]
+	body     thoughtBody
+	geometry thoughtRequest
+}
+
+type thoughtRequest struct {
+	id                  string
+	source              string
+	generation          uint64
+	width               int
+	theme               *theme.Theme
+	active, interrupted bool
+	view                thoughtView
+}
+
+func (r thoughtRequest) sameSource(other thoughtRequest) bool {
+	return r.id == other.id && r.generation == other.generation && r.active == other.active && r.interrupted == other.interrupted
+}
+
+func (r thoughtRequest) sameGeometry(other thoughtRequest) bool {
+	return r.sameSource(other) && r.width == other.width && r.theme == other.theme
+}
+
+type thoughtResult struct {
+	request thoughtRequest
+	rows    messageLines
+	more    bool
+}
+
+// SetThoughtExecutor supplies the shell-owned work lane. A standalone
+// projection without a shell computes the same rows synchronously.
+func (r *Renderer) SetThoughtExecutor(submit func(func()) bool) {
+	if (submit == nil) == (r.thoughtWork == nil) {
+		return
+	}
+	r.thoughtWork = nil
+	if submit != nil {
+		r.thoughtWork = &thoughtWork{submit: submit}
+	}
+	r.InvalidateAllMessages()
+}
+
+// rows never waits. It adopts a result from the same source and geometry,
+// then asks for the latest input. An append can display the prior prefix;
+// a replaced source or width cannot install an earlier result.
+func (w *thoughtWork) rows(req thoughtRequest, budget time.Duration) (messageLines, bool) {
+	if result := w.result.Swap(nil); result != nil {
+		w.busy = false
+		if req.sameGeometry(result.request) && strings.HasPrefix(req.source, result.request.source) {
+			w.visible = result
+		}
+	}
+	if w.visible != nil && (!req.sameSource(w.visible.request) || !strings.HasPrefix(req.source, w.visible.request.source)) {
+		w.visible = nil
+	}
+	if current := w.visible; current != nil && req.sameGeometry(current.request) && current.request.source == req.source && !current.more {
+		return current.rows, false
+	}
+	if !w.busy {
+		w.busy = w.submit(func() { w.render(req, budget) })
+	}
+	if w.visible != nil {
+		return w.visible.rows, true
+	}
+	return bodyProjection([]PaintLine{{Spans: []RowSpan{{Text: "Preparing thought…", Role: ui.ColorMuted}}}}), true
+}
+
+func (w *thoughtWork) render(req thoughtRequest, budget time.Duration) {
+	if w.geometry.id != req.id || w.geometry.generation != req.generation {
+		w.body = thoughtBody{}
+	}
+	source := rendering.SanitizeForTerminal(req.source)
+	var rows messageLines
+	if plainMarkdown(source) {
+		rows = w.body.rawBody(req.id, thinkingBody(source), req.width, req.active, req.interrupted)
+	} else {
+		md := w.body.md
+		if md == nil || w.geometry.theme != req.theme || w.geometry.width != req.width {
+			md = rendering.MakeMdRenderer(max(20, req.width), req.theme)
+		}
+		rows = w.body.markdownBody(req.id, presentPlan(source, true), md, ui.NewTokenSet(req.theme), req.width, budget, time.Now, req.view)
+	}
+	w.geometry = req
+	w.result.Store(&thoughtResult{request: req, rows: rows, more: w.body.pending()})
+}

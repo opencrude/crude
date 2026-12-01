@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
@@ -70,6 +72,55 @@ func TestThinkingPaneShowsScrollbarOnFirstFrame(t *testing.T) {
 		t.Fatal("thinking pane scrollbar not painted on the first frame")
 	}
 }
+
+func TestThinkingPanePaintsOwnGutterBeforeAndAfterOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		age      time.Duration
+		rows     int
+		overflow bool
+	}{
+		{"already open but fits", 0, 7, false},
+		{"slow stream in a wide terminal", 30 * time.Second, 28, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newFullTestApp(t)
+			app.width, app.height = 160, 44
+			app.AddOrchestrator("owner")
+			fillAgentChat(app, "owner", 18, "history")
+			agent := app.ws.AgentMgr().Get("owner").State
+			if tc.age != 0 {
+				// Replay the timestamp of the first delta without sleeping.
+				agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking,
+					ThinkingActive: true, Time: time.Now().Add(-tc.age), Content: "First thought\n",
+					ThinkingDisplay: reasoning.Display{Kind: reasoning.Raw}})
+			}
+			app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "owner", Data: reasoning.Delta{Text: thinkingLines(tc.rows), Kind: reasoning.Raw}})
+			paneID := app.thinkingPaneID(agent)
+			if paneID == "" {
+				t.Fatal("raw thinking has no pane")
+			}
+			app.paintShellFrame()
+			gutter := app.subPaneProjections.ForOwner("owner").PaneGutterState(paneID, app.Get(paneID))
+			if !gutter.Visible || gutter.Scroll == nil || (gutter.Scroll.MaxOffset() > 0) != tc.overflow {
+				t.Fatalf("expected a visible pane gutter (overflow=%v): %+v", tc.overflow, gutter)
+			}
+			mainX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 1
+			for y, row := range app.chatScreen.ViewportPaneLineMap() {
+				if row.PaneID != paneID || row.LineIdx < 0 {
+					continue
+				}
+				buf := app.mainSurf.Buffer()
+				if scrollbarRune(buf.Get(mainX-2, app.chatRect.Y+y).Char) && scrollbarRune(buf.Get(mainX, app.chatRect.Y+y).Char) {
+					return
+				}
+			}
+			t.Fatal("pane and chat scrollbars were not painted side by side")
+		})
+	}
+}
+
+func scrollbarRune(ch rune) bool { return ch == '│' || ch == '┃' || ch == '█' }
 
 func TestRepeatedThinkingBlocksEachKeepTheirScrollbar(t *testing.T) {
 	app := newFullTestApp(t)
@@ -358,5 +409,74 @@ func TestThinkingPaneDemotesWhenTurnEndsDirectly(t *testing.T) {
 	thought := agent.Messages.Messages()[0]
 	if thought.Role != conversation.RoleThinking || thought.ThinkingActive || thought.Content != thinkingLines(8) {
 		t.Fatalf("direct completion lost thought: %+v", thought)
+	}
+}
+
+// A restored shell can expose attached inventory before its first replica
+// publication creates the chat projection. Opening the existing tab in that
+// interval must not make pane text and the gutter use different owners.
+func TestThinkingScrollbarSurvivesInventoryBeforeProjection(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		name := "projection first"
+		if early {
+			name = "tab first"
+		}
+		t.Run(name, func(t *testing.T) {
+			app := newFullTestApp(t)
+			wsOf(app).Logger = stubLogger{}
+			app.width, app.height = 160, 44
+			const id = "restored"
+			if early {
+				app.ws.RegisterAgentRoot(id) // inventory from the attachment snapshot
+				app.restoreAgent(id)         // open the existing agent from the sidebar
+				if app.mainPanes.agentViews[id] == nil || app.subPaneProjections.Existing(id) != nil {
+					t.Fatal("expected a retained chat tab before the first conversation publication")
+				}
+			}
+			app.AddOrchestrator(id) // attachment publication installs the conversation projection
+			fillAgentChat(app, id, 40, "earlier history")
+			const tail = "Final Markdown evidence"
+			app.handleAgentEvent(AgentEventMsg{AgentID: id, Type: "thinking", Data: reasoning.Delta{
+				Kind: reasoning.Summary,
+				Text: strings.Repeat("**Investigating** mixed direction: بررسی → `reference`.\n\n", 36) + "**" + tail + "**",
+			}})
+			app.paintShellFrame()
+			if !strings.Contains(chatAreaText(app), tail) {
+				t.Fatal("the streamed Markdown pane body is not painted")
+			}
+			paneID := app.thinkingPaneID(app.ws.AgentMgr().Get(id).State)
+			main := app.chatScreen.ScrollModel()
+			if main.MaxOffset() <= 0 {
+				t.Fatal("expected scrolling history as well as a scrolling thought")
+			}
+			mainX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 1
+			paneX, body := mainX-2, -1
+			thumb := false
+			for y, row := range app.chatScreen.ViewportPaneLineMap() {
+				if row.PaneID != paneID || row.LineIdx < 0 {
+					continue
+				}
+				body = app.chatRect.Y + y
+				buf := app.mainSurf.Buffer()
+				c := buf.Get(paneX, body).Char
+				if !scrollbarRune(c) || !scrollbarRune(buf.Get(mainX, body).Char) {
+					t.Fatalf("thinking body rendered but its own scrollbar was missing: pane=%q chat=%q", c, buf.Get(mainX, body).Char)
+				}
+				thumb = thumb || c == '┃' || c == '█'
+			}
+			if body < 0 || !thumb {
+				t.Fatal("the open, overflowing thought has no visible thumb")
+			}
+			before := main.Offset()
+			app.Update(tea.MouseWheelMsg{X: paneX, Y: body, Button: tea.MouseWheelUp})
+			app.paintShellFrame()
+			if main.Offset() != before || strings.Contains(chatAreaText(app), tail) {
+				t.Fatal("wheel on the thinking scrollbar did not scroll the thought alone")
+			}
+			app.Update(tea.MouseWheelMsg{X: mainX, Y: body, Button: tea.MouseWheelUp})
+			if main.Offset() >= before {
+				t.Fatal("the chat scrollbar was not independently scrollable")
+			}
+		})
 	}
 }

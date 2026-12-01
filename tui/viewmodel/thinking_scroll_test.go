@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/chatprojection"
+	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 )
@@ -180,11 +182,12 @@ func TestThinkingScrolledWindowStable(t *testing.T) {
 	dumpChatRows(app, t)
 }
 
-func TestCompletedExpandedThoughtScrollsWithTranscript(t *testing.T) {
+func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 80
 	app.height = 24
 	setupReproAgent(t, app, "done-scroll")
+	fillAgentChat(app, "done-scroll", 12, "earlier exchange")
 	node := app.ws.AgentMgr().Get("done-scroll")
 	state := node.State
 
@@ -219,7 +222,7 @@ func TestCompletedExpandedThoughtScrollsWithTranscript(t *testing.T) {
 	if ml == nil {
 		t.Fatal("active message list missing")
 	}
-	ml.ToggleDisclosure(thoughtID)
+	app.handleHostAction(&ui.Action{ID: chatprojection.ChatToggleActionID, Payload: chatprojection.ChatTogglePayload{AgentID: state.ID, MessageID: thoughtID}})
 	rows, _, _ := ml.ExportMessageRows(80)
 	for i := 0; i+1 < len(rows); i++ {
 		if rows[i].ID != thoughtID {
@@ -240,6 +243,19 @@ func TestCompletedExpandedThoughtScrollsWithTranscript(t *testing.T) {
 	}
 	scroll.StickToBottom()
 	before := scroll.Offset()
+	outer := app.subPaneProjections.ForOwner(state.ID)
+	var pane *ui.ScrollModel
+	paneY := -1
+	for y, info := range app.chatScreen.ViewportPaneLineMap() {
+		if info.LineIdx >= 0 && info.PaneID != "" {
+			pane, paneY = outer.ScrollModel(info.PaneID), y
+			break
+		}
+	}
+	if pane == nil || pane.MaxOffset() == 0 {
+		t.Fatal("expanded thought has no independent scroll model")
+	}
+	paneBefore := pane.Offset()
 	visibleText := func() string {
 		buf := app.mainSurf.Buffer()
 		var text strings.Builder
@@ -256,11 +272,11 @@ func TestCompletedExpandedThoughtScrollsWithTranscript(t *testing.T) {
 	}
 	beforeText := visibleText()
 	_, _ = app.dispatchMouseWheel(tea.MouseWheelMsg{
-		X: app.chatRect.X + app.Theme.Spacing.PadLR + 8,
-		Y: app.chatRect.Y + 2, Button: tea.MouseWheelUp,
+		X: app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 3,
+		Y: app.chatRect.Y + paneY, Button: tea.MouseWheelDown,
 	})
-	if scroll.Offset() >= before {
-		t.Fatalf("completed thought wheel did not scroll: %d -> %d", before, scroll.Offset())
+	if scroll.Offset() != before || pane.Offset() <= paneBefore {
+		t.Fatalf("completed thought moved the wrong scroll owner: chat %d -> %d, pane %d -> %d", before, scroll.Offset(), paneBefore, pane.Offset())
 	}
 	app.paintShellFrame()
 	if afterText := visibleText(); afterText == beforeText {

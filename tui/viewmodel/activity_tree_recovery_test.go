@@ -96,10 +96,16 @@ func TestPromotedThoughtsJoinActivityAcrossRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			recovered := chatprojection.NewRenderer(app.Theme)
+			other := newFullTestApp(t)
+			other.width, other.height = width, 40
+			other.AddOrchestrator(state.ID)
+			for _, message := range workspace.ConvertMessagesForDisplay(loaded) {
+				other.ws.AgentMgr().Get(state.ID).State.Messages.AppendMessage(message)
+			}
+			other.syncAgentMessages(state.ID, false)
+			recovered := other.activeMessageList()
 			recovered.SetSize(width, 40)
 			recovered.SetChatAreaBounds(0, 30)
-			recovered.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(loaded)), 1, 0)
 			// Keep geometry identical after the full shell changed the live viewport.
 			renderer.SetSize(width, 40)
 			renderer.SetChatAreaBounds(0, 30)
@@ -123,10 +129,11 @@ func TestPromotedThoughtsJoinActivityAcrossRequests(t *testing.T) {
 					if len(left[0].LeafToggles) != 16 {
 						t.Fatalf("expansion lost thoughts or tools: %v", left[0].LeafToggles)
 					}
-					renderer.ToggleDisclosure(thoughts[0])
-					recovered.ToggleDisclosure(thoughts[0])
-				} else if !strings.Contains(strings.Join(left[0].Lines, "\n"), strings.Repeat("x", 30)) {
-					t.Fatal("expanded thought lost its body")
+					action := &ui.Action{ID: chatprojection.ChatToggleActionID, Payload: chatprojection.ChatTogglePayload{AgentID: state.ID, MessageID: thoughts[0]}}
+					app.handleHostAction(action)
+					other.handleHostAction(action)
+				} else if len(left[0].EmbeddedPanes) != 1 || len(right[0].EmbeddedPanes) != 1 || !strings.Contains(strings.Join(left[0].Lines, "\n"), strings.Repeat("x", 30)) {
+					t.Fatal("activity expansion lost its thinking pane or its body")
 				}
 			}
 		})

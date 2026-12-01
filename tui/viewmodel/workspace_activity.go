@@ -28,7 +28,6 @@ type workspaceActivityState struct {
 	catalogOwner shellport.Workspace
 	rows         workspaceRowsCache
 	switcher     *ui.ContextMenuState
-	switcherRows []string
 }
 
 type workspaceActivityResultMsg struct {
@@ -123,41 +122,10 @@ func (m *App) installWorkspaceActivity(counts map[string]workspace.Activity) {
 		m.rootHost.MarkComponentPaint(m.activityList.ID())
 		changed = true
 	}
-	if m.refreshWorkspaceSwitcherBadges() {
+	if m.refreshWorkspaceSwitcher() {
 		changed = true
 	}
 	if changed {
 		m.presentImmediateFrame()
 	}
-}
-
-func (m *App) refreshWorkspaceSwitcherBadges() bool {
-	if !m.workspaceSwitcherVisible() {
-		return false
-	}
-	fw := m.overlayHost.Window(ui.OverlayContextMenu)
-	if fw == nil {
-		return false
-	}
-	frame, ok := fw.Content.(*ui.ComponentWidget)
-	if !ok {
-		return false
-	}
-	list := ui.ContextMenuList(frame)
-	if list == nil {
-		return false
-	}
-	s := &m.workspaceActivity
-	changed := false
-	for i, item := range list.Items() {
-		p, ok := item.Payload.(ui.ContextMenuPayload)
-		if ok && p.SectionIdx == 0 && p.ItemIdx < len(s.switcherRows) {
-			badges := launcher.WorkspaceBadges(s.counts[s.switcherRows[p.ItemIdx]])
-			changed = list.SetRowBadges(i, badges) || changed
-		}
-	}
-	if changed {
-		fw.MarkContentDirty()
-	}
-	return changed
 }

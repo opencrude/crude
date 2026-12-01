@@ -34,7 +34,6 @@ const (
 	themeConsumerComparisons        themeConsumerID = "comparisonScreens"
 	themeConsumerFindInFiles        themeConsumerID = "findInFiles"
 	themeConsumerFilePicker         themeConsumerID = "FilePicker"
-	themeConsumerSessionPicker      themeConsumerID = "sessionPicker"
 	themeConsumerOpenOverlays       themeConsumerID = "openOverlays"
 )
 
@@ -390,15 +389,6 @@ func (m *App) themeConsumers() []themeConsumer {
 			apply: func(th *theme.Theme) {
 				if m.FilePicker != nil {
 					m.FilePicker.SetTokens(ui.NewTokenSet(th))
-				}
-			},
-			read: func() *theme.Theme { return m.Theme },
-		},
-		{
-			id: themeConsumerSessionPicker,
-			apply: func(th *theme.Theme) {
-				if m.sessionPicker != nil {
-					m.sessionPicker.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme { return m.Theme },

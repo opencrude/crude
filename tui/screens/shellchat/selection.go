@@ -1,6 +1,7 @@
 package shellchat
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -310,7 +311,7 @@ func (s *Screen) selectedText() string {
 // showsPane reports whether a row of this chat embeds the pane.
 func (s *Screen) showsPane(paneID string) (int, bool) {
 	for i := range s.rows {
-		if s.rows[i].SubPaneID == paneID {
+		if s.rows[i].SubPaneID == paneID || slices.Contains(s.rows[i].EmbeddedPanes, paneID) {
 			return i, true
 		}
 	}

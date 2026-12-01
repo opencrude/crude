@@ -192,20 +192,21 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 	}
 }
 
-// A new hub shows Sessions, so an entry point that does not name a page
-// opens the user's previous sessions first.
-func TestNewHubShowsSessionsByDefault(t *testing.T) {
+// A new hub shows Overview, so an entry point that does not name a page
+// opens the workspace summary first.
+func TestNewHubShowsOverviewByDefault(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	hub := New(tokens, map[Tab]ui.Component{
+		TabOverview: ui.NewButton("overview-page", "Overview page", "noop"),
 		TabTabs:     ui.NewButton("tabs-page", "Tabs page", "noop"),
 		TabSessions: ui.NewButton("sessions-page", "Sessions page", "noop"),
 	})
-	if got := hub.Active(); got != TabSessions {
-		t.Fatalf("new hub shows %q, want %q", got, TabSessions)
+	if got := hub.Active(); got != TabOverview {
+		t.Fatalf("new hub shows %q, want %q", got, TabOverview)
 	}
 	screen := paint(t, hub, 100, 12)
-	if !strings.Contains(screen, "Sessions page") || strings.Contains(screen, "Tabs page") {
-		t.Fatalf("new hub does not paint the Sessions page:\n%s", screen)
+	if !strings.Contains(screen, "Overview page") || strings.Contains(screen, "Sessions page") || strings.Contains(screen, "Tabs page") {
+		t.Fatalf("new hub does not paint the Overview page:\n%s", screen)
 	}
 }
 

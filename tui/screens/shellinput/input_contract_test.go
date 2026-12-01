@@ -35,11 +35,11 @@ func TestShellInputKeyboardContractTable(t *testing.T) {
 		},
 		{
 			name:            "enter_selects_slash_command",
-			input:           "/sessions",
+			input:           "/memory",
 			key:             tea.KeyPressMsg{Code: tea.KeyEnter},
 			wantSlashActive: false,
 			wantEvent:       "slash",
-			wantCommand:     "/sessions",
+			wantCommand:     "/memory",
 		},
 		{
 			name:            "tab_completes_slash_command",

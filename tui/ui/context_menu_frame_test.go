@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
 	"crude/tui/surface"
@@ -339,5 +342,54 @@ func TestBuildContextMenuFrame_TightHeight(t *testing.T) {
 	expected := ContextMenuPopupHeight(st)
 	if h != expected {
 		t.Fatalf("frame height = %d, want %d (content + 2 chrome)", h, expected)
+	}
+}
+
+func TestSearchableContextMenuKeepsCommandsAtBottom(t *testing.T) {
+	recent := ContextMenuSection{SectionLabel: "Recent", Searchable: true}
+	for i := 1; i <= 30; i++ {
+		recent.Items = append(recent.Items, ContextMenuItem{Label: fmt.Sprintf("Project %02d", i)})
+	}
+	st := &ContextMenuState{SearchPlaceholder: "Search workspaces", Sections: []ContextMenuSection{
+		recent, {SectionLabel: "Workspaces", Items: []ContextMenuItem{{Label: "New workspace"}, {Label: "Refresh recent workspaces"}}},
+	}}
+	th := theme.DefaultDark()
+	cw := BuildContextMenuFrame(th, st)
+	surf := surface.NewSurface("ctx", 48, 12, cell.TransparentBlank())
+	render := func() { cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true}) }
+	render()
+	list := ContextMenuList(cw)
+	for _, atBottom := range []bool{false, true} {
+		if atBottom {
+			list.Scroll().ScrollTo(list.Scroll().MaxOffset())
+			cw.Host().MarkPaint()
+			render()
+		}
+		if !rowContains(surf, 9, "New workspace") || !rowContains(surf, 10, "Refresh recent workspaces") {
+			t.Fatalf("commands are not at the bottom (scrolled=%t): %q / %q", atBottom, plainRow(surf, 9), plainRow(surf, 10))
+		}
+	}
+	bar, _ := cw.Host().ScreenRect(ContextMenuScrollbarID)
+	if bar.Empty() || bar.Y+bar.H > 8 || !rowContains(surf, bar.Y+bar.H-1, "Project 30") {
+		t.Fatalf("last workspace or list-only scrollbar is missing: bar=%+v", bar)
+	}
+	list.Scroll().ScrollTo(0)
+	cw.Host().Deliver(ContextMenuListID, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if item, _ := list.Selected(); item.Label != "Refresh recent workspaces" || list.Scroll().Offset() != 0 {
+		t.Fatalf("selecting a pinned command moved the recents: %v offset=%d", item, list.Scroll().Offset())
+	}
+	result := cw.Host().Handle(tea.MouseClickMsg{X: 5, Y: 9, Button: tea.MouseLeft})
+	if result.Action == nil || result.Action.Payload.(ListItem).Label != "New workspace" {
+		t.Fatalf("painted command did not receive the click: %+v", result)
+	}
+
+	// At very short heights, the same list scrolls everything rather than
+	// clipping a command or giving the catalog no rows.
+	surf.Resize(48, 7)
+	render()
+	cw.Host().Deliver(ContextMenuListID, tea.KeyPressMsg{Code: tea.KeyEnd})
+	render()
+	if !rowContains(surf, 5, "Refresh recent workspaces") || list.Scroll().Offset() == 0 {
+		t.Fatalf("short menu lost its final command: %q", plainRow(surf, 5))
 	}
 }

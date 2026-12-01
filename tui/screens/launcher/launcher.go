@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"crude/text/textsearch"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/workspace"
@@ -281,11 +282,10 @@ func (s *Screen) RemoveWorkspace(id string) {
 	}
 }
 func (s *Screen) rebuildItems() {
-	query := strings.ToLower(strings.TrimSpace(s.Query()))
+	query := textsearch.CompileListQuery(s.Query())
 	s.filtered = nil
 	for i, w := range s.workspaces {
-		if query == "" || strings.Contains(strings.ToLower(w.Name), query) ||
-			strings.Contains(strings.ToLower(w.Path), query) || strings.Contains(strings.ToLower(w.DisplayPath), query) {
+		if query.Match(w.Name, w.Path, w.DisplayPath) {
 			s.filtered = append(s.filtered, i)
 		}
 	}

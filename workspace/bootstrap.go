@@ -789,6 +789,33 @@ func (w *Workspace) AgentUsage(agentID string) (statuscenter.UsageSummary, bool)
 
 // ── Session List / Delete (workspace-scoped)
 
+// SessionRegistryReader captures the durable owners of the sidebar registry.
+// A worker can read it without touching live agents or opening session DBs.
+func (w *Workspace) SessionRegistryReader() func(context.Context) ([]sessiondb.SessionMeta, error) {
+	db, board := w.WorkspaceDB, w.Collaboration
+	return func(ctx context.Context) ([]sessiondb.SessionMeta, error) {
+		if db == nil {
+			return nil, nil
+		}
+		metas, err := db.listSessions(ctx)
+		if err != nil || len(metas) == 0 || board == nil {
+			return metas, err
+		}
+		children, err := board.SessionChildren(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range metas {
+			for _, child := range children[metas[i].ID] {
+				metas[i].HistoryChildren = append(metas[i].HistoryChildren, sessiondb.SavedSubagent{
+					ID: child.ID, ParentID: child.ParentID, Name: child.Name, CreatedAt: child.CreatedAt, RunState: string(child.RunState),
+				})
+			}
+		}
+		return metas, nil
+	}
+}
+
 // ListSessions returns session metadata for this workspace only.
 func (w *Workspace) ListSessions() []sessiondb.SessionMeta {
 	if w.WorkspaceDB == nil {
@@ -839,6 +866,7 @@ func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.Session
 	}
 	totalCost, _ := sessiondb.LoadCumulativeCost(db)
 	m.RoundCount, _ = sessiondb.CountAssistantRounds(db)
+	m.HistoryTitle, m.HistorySummary, m.HistoryOutcome = r.HistoryTitle, r.HistorySummary, r.HistoryOutcome
 	// Preserve the model/provider from the registry if the DB is empty.
 	if m.Model == "" {
 		m.Model = r.Model

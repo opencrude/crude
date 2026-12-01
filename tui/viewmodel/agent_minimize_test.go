@@ -69,7 +69,7 @@ func TestMinimizedAgentRestoresFromAgentsPanel(t *testing.T) {
 		t.Fatalf("Agents panel must list the minimized agent: %#v", items)
 	}
 	row := findSidebarAgent(t, app, "orch-1")
-	if !strings.Contains(row.Detail, "minimized") {
+	if !strings.Contains(row.Tooltip, "Tab minimized") {
 		t.Fatalf("row should show it is minimized: %#v", row)
 	}
 

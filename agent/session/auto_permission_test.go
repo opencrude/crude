@@ -331,11 +331,14 @@ func TestAutoReviewSettingsChangeWakesWaitingRequests(t *testing.T) {
 func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, want string
+		floor             int
 	}{
-		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.97,"deny":0.01,"ask":0.02}}}}`, "allow"},
-		{"unsure allow asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"deny":0.1,"ask":0.3}}}}`, "ask"},
-		{"deny is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"deny","probabilities":{"allow":0.01,"deny":0.98,"ask":0.01}}}}`, "ask"},
-		{"service failure asks", "", "ask"},
+		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"deny":0.1,"ask":0.1}}}}`, "allow", 0},
+		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"deny":0.1,"ask":0.1}}}}`, "ask", 85},
+		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"deny":0.101,"ask":0.1}}}}`, "ask", 0},
+		{"unsure allow asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"deny":0.1,"ask":0.3}}}}`, "ask", 0},
+		{"deny is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"deny","probabilities":{"allow":0.01,"deny":0.98,"ask":0.01}}}}`, "ask", 0},
+		{"service failure asks", "", "ask", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var chats atomic.Int32
@@ -371,6 +374,7 @@ func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 			s.cfg.Accounts[acc.ID] = acc
 			s.cfg.Safety.AutoPermission.AccountID = acc.ID
 			s.cfg.Safety.AutoPermission.Model = "judge"
+			s.cfg.Safety.AutoPermission.MinAllowConfidence = tc.floor
 			s.cfg.Safety.AutoPermission.MaxAttempts = 1
 			s.cfg.Safety.AutoPermission.DenyMode = "ask"
 			got := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}},

@@ -274,7 +274,7 @@ func TestV2ResetRepaintsMountedAppAndFilteredThinking(t *testing.T) {
 		}
 	}
 	resetThinking("FIRST THOUGHT SOURCE")
-	app.installThinkingPresentation(state)
+	app.syncAgentMessages(state.ID, false)
 	pane := app.Get(app.thinkingPaneID(state))
 	app.syncLocalThinking(app.subPaneProjections, pane)
 	resetThinking("SECOND THOUGHT SOURCE")

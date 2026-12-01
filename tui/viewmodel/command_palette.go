@@ -509,8 +509,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "lsp.problems":
 		m.toggleWorkspacePanel(termdock.PanelProblems)
 
-	case "app.sessions":
-		m.openSessionPicker()
+	case string(actionShowPreviousAgents):
+		m.showPreviousAgents()
 
 	case "memory.browse":
 		_, command := m.toggleMemoryBrowser()

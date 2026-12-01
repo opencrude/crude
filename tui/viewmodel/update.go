@@ -37,7 +37,6 @@ import (
 	"crude/tui/screens/operationissue"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
-	"crude/tui/screens/sessionpicker"
 	"crude/tui/screens/sessionsettings"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellchat"
@@ -606,6 +605,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.windowManager != nil {
 			m.windowManager.ConstrainModals(msg.Width, msg.Height)
+			m.fitWorkspaceSwitcher()
 		}
 		if initialSize && m.ActiveSession != nil {
 			if err := m.ActiveSessionConnectionIssue(); err != nil {
@@ -883,18 +883,6 @@ func (m *App) handleTick(msg TickMsg) (tea.Model, tea.Cmd) {
 			fw.MarkContentDirty()
 		}
 	}
-	// Sessions browser: spin the working-session icon and refresh runtime
-	// details while any listed session runs a turn. Stopped sessions keep
-	// static icons and never trigger repaints.
-	if m.sessionPicker != nil && m.sessionPicker.NeedsAnimation() {
-		m.sessionPicker.SetSpinFrame(spinFrame)
-		m.sessionPicker.SetLiveInfo(m.sessionLiveInfos(m.sessionPicker.Sessions()))
-		if m.overlayHost != nil {
-			if fw := m.overlayHost.Window(ui.OverlaySessionPicker); fw != nil {
-				fw.MarkContentDirty()
-			}
-		}
-	}
 	m.ws.AdvanceAgentState(now)
 	for _, n := range m.ws.AgentMgr().AllNodes() {
 		if n.State != nil {
@@ -1158,16 +1146,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.applyProjectReplace(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-	case sessionpicker.SelectMsg:
-		if m.sessionPicker != nil && msg.Target == m.sessionPicker {
-			if cmd := m.handleSessionPickerSelect(msg.Session); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		}
-	case sessionpicker.CancelMsg:
-		if m.sessionPicker != nil && msg.Target == m.sessionPicker {
-			m.closeSessionPicker()
-		}
 	case memorybrowser.SearchMsg:
 		cmds = append(cmds, m.handleMemoryBrowserSearch(msg))
 	case memoryBrowserSearchResultMsg:
@@ -1405,6 +1383,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyPreferencesSaved(msg)
 	case shellport.PreferencesSaveProgressMsg:
 		m.applyPreferencesSaveProgress(msg)
+	case workspaceSwitchPreferenceMsg:
+		cmds = append(cmds, m.applyWorkspaceSwitchPreference(msg))
 	case settingsShortcutResultMsg:
 		m.applySettingsShortcut(msg)
 	case recoveryRetryResultMsg:
@@ -1745,7 +1725,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				m.LastSettings = current
 			}
 			m.closeProjectionPanel(projection, sessionSettingsPanelID)
-			m.clearThinkingOverflowLatch(session)
 			m.Feedback.NotifyInfo("settings saved")
 		}
 	case sessionsettings.CancelMsg:

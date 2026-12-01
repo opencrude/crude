@@ -12,25 +12,28 @@ import (
 
 // ListItem is a row in a List.
 type ListItem struct {
-	ID         string
-	Label      string
-	Detail     string
-	Subtitle   string // optional secondary text below the label in resource lists
-	SearchText string // optional unabridged search text, never painted
-	Tooltip    string // optional full resource label or detail for hover
-	Trailing   RowBadges
-	Icon       string
-	Disabled   bool // not activatable; skipped by keyboard nav
-	Header     bool // section label; not selectable
-	Separator  bool // divider row; not selectable
-	Spacer     bool // empty gap row; not selectable
-	Command    bool // button-like row: activates on a single click, not a double
-	Active     bool // resource currently open; independent of the browsing cursor
-	Depth      int  // optional hierarchy depth for feature-specific row painters
-	TreeLast   bool // final sibling at Depth (feature-specific tree connector)
-	Foldable   bool // row owns a subtree the owner can hide (feature-specific row painters)
-	Folded     bool // the owned subtree is currently hidden
-	Payload    any  // optional feature data (e.g. menu section/item index)
+	ID          string
+	Label       string
+	LabelSuffix string // optional quiet continuation on the same row in resource lists
+	Detail      string
+	Subtitle    string // optional secondary text below the label in resource lists
+	SearchText  string // optional unabridged search text, never painted
+	Tooltip     string // optional full resource label or detail for hover
+	Trailing    RowBadges
+	Icon        string
+	IconTone    SemanticColor // optional icon color in feature-owned row painters
+	Disabled    bool          // not activatable; skipped by keyboard nav
+	Header      bool          // section label; not selectable
+	Separator   bool          // divider row; not selectable
+	Spacer      bool          // empty gap row; not selectable
+	Command     bool          // button-like row: activates on a single click, not a double
+	Active      bool          // resource currently open; independent of the browsing cursor
+	Depth       int           // optional hierarchy depth for feature-specific row painters
+	TreeLast    bool          // final sibling at Depth (feature-specific tree connector)
+	Foldable    bool          // row owns a subtree the owner can hide (feature-specific row painters)
+	Folded      bool          // the owned subtree is currently hidden
+	Prose       bool          // text is prose: the subtitle keeps its start; search matches words
+	Payload     any           // optional feature data (e.g. menu section/item index)
 }
 
 // RowBadges are a small group of whole, non-interactive badges. Their order is
@@ -70,20 +73,21 @@ type ListRowPainter func(buf *surface.CellBuffer, x, y, width int, item ListItem
 // List is a uniform-height selectable list with shared Selection + Scroll models.
 type List struct {
 	Base
-	items           []ListItem
-	sel             *SelectionModel
-	scroll          *ScrollModel
-	tokens          *TokenSet
-	activate        string // action ID on Enter/click
-	hoverIdx        int
-	followPointer   bool
-	noTextSelection bool
-	rowPainter      ListRowPainter
-	defaultBgRole   SemanticColor
-	defaultBgSet    bool
-	contentWidth    int
-	widthGeneration uint64
-	measured        bool
+	items            []ListItem
+	sel              *SelectionModel
+	scroll           *ScrollModel
+	pinnedBottomRows int // trailing rows stay visible when the viewport can fit them
+	tokens           *TokenSet
+	activate         string // action ID on Enter/click
+	hoverIdx         int
+	followPointer    bool
+	noTextSelection  bool
+	rowPainter       ListRowPainter
+	defaultBgRole    SemanticColor
+	defaultBgSet     bool
+	contentWidth     int
+	widthGeneration  uint64
+	measured         bool
 }
 
 // NewList creates a list (clamp navigation, not wrap).
@@ -130,16 +134,13 @@ func (l *List) SetSelectionMarker(_ bool) {}
 
 // SetItems replaces items and selects the first selectable row if needed.
 func (l *List) SetItems(items []ListItem) {
-	l.measured = false
-	l.items = items
-	l.sel.SetCount(len(items))
-	l.scroll.SetContent(len(items))
+	l.replaceItems(items)
 	if n := l.firstSelectable(); n >= 0 {
 		l.sel.SetIndex(n)
 	} else {
 		l.sel.ClearSelection()
 	}
-	l.scroll.EnsureVisible(l.sel.Index())
+	l.ensureVisible(l.sel.Index())
 }
 
 // SetItemsStable replaces items while preserving the user's view: the
@@ -151,16 +152,13 @@ func (l *List) SetItems(items []ListItem) {
 // previous selection no longer exists (filtering, removal), behavior falls
 // back to SetItems semantics.
 func (l *List) SetItemsStable(items []ListItem) {
-	l.measured = false
 	prevID := ""
 	if cur, ok := l.Selected(); ok && cur.Selectable() {
 		prevID = cur.ID
 	}
 	prevOffset := l.scroll.Offset()
 
-	l.items = items
-	l.sel.SetCount(len(items))
-	l.scroll.SetContent(len(items))
+	l.replaceItems(items)
 
 	if prevID != "" {
 		for i := range l.items {
@@ -176,7 +174,20 @@ func (l *List) SetItemsStable(items []ListItem) {
 	} else {
 		l.sel.ClearSelection()
 	}
-	l.scroll.EnsureVisible(l.sel.Index())
+	l.ensureVisible(l.sel.Index())
+}
+
+// replaceItems updates the contents without changing a caller's viewport.
+// A list with fixed rows fits them in its next layout.
+func (l *List) replaceItems(items []ListItem) {
+	l.measured = false
+	l.items = items
+	l.sel.SetCount(len(items))
+	if l.pinnedBottomRows > 0 {
+		l.syncScrollGeometry()
+	} else {
+		l.scroll.SetContent(len(items))
+	}
 }
 
 // firstSelectable returns the first selectable index, or -1.
@@ -234,7 +245,7 @@ func (l *List) SelectIndex(idx int) bool {
 		return false
 	}
 	l.sel.SetIndex(idx)
-	l.scroll.EnsureVisible(idx)
+	l.ensureVisible(idx)
 	return true
 }
 
@@ -331,7 +342,49 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 
 func (l *List) Layout(_ LayoutContext, r Rect) {
 	l.SetBounds(r)
-	l.scroll.SetViewport(r.H)
+	if l.pinnedBottomRows > 0 {
+		l.syncScrollGeometry()
+	} else {
+		l.scroll.SetViewport(r.H)
+	}
+}
+
+func (l *List) scrollableHeight(height int) int {
+	// Keep room for a scrollable resource, not just its section label. In
+	// a very short list the same rows all scroll, so no command is clipped.
+	if l.pinnedBottomRows > 0 && height >= l.pinnedBottomRows+2 {
+		return height - l.pinnedBottomRows
+	}
+	return height
+}
+
+func (l *List) syncScrollGeometry() {
+	height := l.Bounds().H
+	viewport := l.scrollableHeight(height)
+	SyncScrollModel(l.scroll, len(l.items)-(height-viewport), viewport, l.scroll.Offset())
+}
+
+func (l *List) ensureVisible(index int) {
+	if index < l.scroll.Content() {
+		l.scroll.EnsureVisible(index)
+	}
+}
+
+// indexAtRow is the single paint and hit map for both list regions.
+func (l *List) indexAtRow(row int) int {
+	if row < 0 || row >= l.Bounds().H {
+		return -1
+	}
+	if viewport := l.scroll.Viewport(); row >= viewport {
+		if l.pinnedBottomRows == 0 {
+			return -1
+		}
+		return l.scroll.Content() + row - viewport
+	}
+	if index := l.scroll.Offset() + row; index < l.scroll.Content() {
+		return index
+	}
+	return -1
 }
 
 func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
@@ -339,13 +392,11 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	if r.Empty() {
 		return
 	}
-	off := l.scroll.Offset()
-	vh := l.scroll.Viewport()
-	for row := 0; row < vh; row++ {
-		idx := off + row
+	for row := range r.H {
+		idx := l.indexAtRow(row)
 		y := originY + r.Y + row
 		x := originX + r.X
-		if idx >= len(l.items) {
+		if idx < 0 || idx >= len(l.items) {
 			// clear remaining
 			if l.tokens != nil {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(l.rowBg()))
@@ -449,14 +500,14 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 			next := l.moveToSelectable(l.sel.Index(), -1)
 			if next >= 0 {
 				l.sel.SetIndex(next)
-				l.scroll.EnsureVisible(next)
+				l.ensureVisible(next)
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyDown:
 			next := l.moveToSelectable(l.sel.Index(), 1)
 			if next >= 0 {
 				l.sel.SetIndex(next)
-				l.scroll.EnsureVisible(next)
+				l.ensureVisible(next)
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyPgUp:
@@ -467,7 +518,7 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 					l.sel.SetIndex(n)
 				}
 			}
-			l.scroll.EnsureVisible(l.sel.Index())
+			l.ensureVisible(l.sel.Index())
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyPgDown:
 			l.sel.PageDown(l.scroll.Viewport())
@@ -476,19 +527,19 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 					l.sel.SetIndex(n)
 				}
 			}
-			l.scroll.EnsureVisible(l.sel.Index())
+			l.ensureVisible(l.sel.Index())
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyHome:
 			if n := l.firstSelectable(); n >= 0 {
 				l.sel.SetIndex(n)
-				l.scroll.EnsureVisible(n)
+				l.ensureVisible(n)
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyEnd:
 			for i := len(l.items) - 1; i >= 0; i-- {
 				if l.items[i].Selectable() {
 					l.sel.SetIndex(i)
-					l.scroll.EnsureVisible(i)
+					l.ensureVisible(i)
 					break
 				}
 			}
@@ -505,7 +556,7 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 			}
 		}
 	case EventMouseMotion:
-		idx := l.scroll.Offset() + ctx.LocalY
+		idx := l.indexAtRow(ctx.LocalY)
 		if idx < 0 || idx >= len(l.items) {
 			if l.hoverIdx != -1 {
 				l.hoverIdx = -1
@@ -526,14 +577,14 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return EventResult{}
 		}
-		idx := l.scroll.Offset() + ctx.LocalY
+		idx := l.indexAtRow(ctx.LocalY)
 		if idx >= 0 && idx < len(l.items) {
 			item := l.items[idx]
 			if !item.Selectable() {
 				return EventResult{Handled: true}
 			}
 			l.sel.SetIndex(idx)
-			l.scroll.EnsureVisible(idx)
+			l.ensureVisible(idx)
 			return EventResult{
 				Handled:    true,
 				Action:     &Action{ID: l.activate, Payload: item},

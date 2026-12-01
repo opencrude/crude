@@ -1,13 +1,14 @@
 package activitylist
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/text/textsearch"
 	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -26,14 +27,23 @@ const (
 	// ActionToggleFold carries the foldable ListItem whose subtree the user
 	// asked to hide or show. The owner of the items decides and re-publishes.
 	ActionToggleFold = "sidebar.toggle-fold"
+	// ActionToggleSection carries the ID of the accordion Section whose
+	// header the user clicked or toggled with Enter, Space, Left or Right.
+	// The owner decides and re-publishes with SetSections.
+	ActionToggleSection = "sidebar.toggle-section"
 )
 
-// foldMarkerWidth is the chevron plus its trailing space. foldMarkerX is the
-// row-local cell where the chevron starts for a given depth, matching the
-// three-cell tree connectors painted before it.
+// treePrefixWidth reserves the icon before clipping deep tree connectors.
+func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
+	return min(3*item.Depth, max(0, width-4-iconWidth))
+}
+
 const foldMarkerWidth = 2
 
-func foldMarkerX(depth int) int { return 1 + 3*depth }
+func foldMarkerX(item ui.ListItem, width, iconWidth int) (int, bool) {
+	prefix := treePrefixWidth(item, width, iconWidth)
+	return 1 + prefix, item.Foldable && width-2-prefix > foldMarkerWidth+iconWidth+2
+}
 
 // doubleClickWindow matches the picker screens' click-arming interval.
 const doubleClickWindow = 500 * time.Millisecond
@@ -45,20 +55,20 @@ const listTop = panelchrome.HeaderRows + 1
 const emptyStateText = "No items"
 
 // Screen is the shared sidebar body for Workspaces, Agents, Skills, and MCP.
+// Plain views publish one list with SetItems; Agents publishes collapsible
+// sections with SetSections. One search field filters every section.
 type Screen struct {
 	ui.Base
-	th         *theme.Theme
-	tokens     *ui.TokenSet
-	filter     *activityFilterField
-	list       *sidebarList
-	scrollbar  *ui.ScrollbarControl
-	split      *ui.SplitModel
-	divider    *ui.SplitDivider
-	progress   *ui.ProgressRule
-	heading    string
-	icon       string
-	badge      string
-	sourceData []ui.ListItem
+	th       *theme.Theme
+	tokens   *ui.TokenSet
+	filter   *activityFilterField
+	list     *sidebarList
+	split    *ui.SplitModel
+	divider  *ui.SplitDivider
+	progress *ui.ProgressRule
+	heading  string
+	icon     string
+	badge    string
 }
 
 func New(th *theme.Theme) *Screen {
@@ -83,7 +93,6 @@ func New(th *theme.Theme) *Screen {
 	s.list = newSidebarList(tokens)
 	s.progress = ui.NewProgressRule(ProgressID, tokens)
 	s.progress.SetSurfaceBackground(ui.ColorBg)
-	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, s.list.inner.Scroll(), tokens)
 	s.split = ui.NewSplitModel(ui.Horizontal)
 	s.split.SetMinSizes(12, 0)
 	s.divider = ui.NewSplitDivider(DividerID, s.split)
@@ -152,70 +161,130 @@ type ViewState struct {
 	Offset            int
 }
 
-// ViewState returns the filter, selection and scroll offset of the view.
+// ViewState returns the filter, selection and scroll offset of the view. The
+// offset is the first section's; the selection is the keyboard cursor's row.
 func (s *Screen) ViewState() ViewState {
 	state := ViewState{Filter: s.filter.Value(), Offset: s.list.inner.Scroll().Offset()}
-	if selected, ok := s.list.inner.Selected(); ok {
+	if selected, ok := s.list.active().list.Selected(); ok && !s.list.onHeader {
 		state.Selection = selected.ID
 	}
 	return state
 }
 
-// RestoreViewState applies a saved filter, selection and scroll offset.
+// RestoreViewState applies a saved filter, selection and scroll offset. The
+// selection may be in any section.
 func (s *Screen) RestoreViewState(state ViewState) {
-	s.list.lastClickID, s.list.lastClickAt, s.list.hoverID = "", time.Time{}, ""
+	s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
 	s.filter.field.SetValue(state.Filter)
 	s.applyFilter()
-	for index, item := range s.list.inner.Items() {
-		if item.ID == state.Selection {
-			s.list.inner.SelectIndex(index)
-			break
+	s.list.cursor, s.list.onHeader = 0, false
+	for number, sec := range s.list.sections {
+		for index, item := range sec.list.Items() {
+			if item.ID == state.Selection && state.Selection != "" {
+				sec.list.SelectIndex(index)
+				s.list.cursor = number
+			}
 		}
 	}
+	s.list.settleCursor()
 	s.list.inner.Scroll().ScrollTo(state.Offset)
+}
+
+// RevealSection puts the keyboard cursor on the first row of the section
+// with id, or on its header when it shows no rows. The owner expands the
+// section first; the caller moves keyboard focus to the list.
+func (s *Screen) RevealSection(id string) bool {
+	for index, sec := range s.list.sections {
+		if sec.id == id && sec.titled() {
+			sec.open = s.list.isOpen(sec)
+			s.list.enter(index, false)
+			sec.list.Scroll().ScrollTo(0)
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Screen) headerTitle() panelchrome.Title {
 	return panelchrome.Title{Icon: s.icon, Badge: s.badge}
 }
 
-// SetItems replaces the unfiltered source data. The shell calls this every
-// frame, so identical content is a no-op and selection/scroll survive paint.
-func (s *Screen) SetItems(items []ui.ListItem) {
+// SetItems shows one plain list and replaces its unfiltered source data. The
+// shell calls this every frame, so identical content is a no-op and
+// selection/scroll survive paint. It reports whether the panel looks
+// different, so the owner can mark the panel's paint damage.
+func (s *Screen) SetItems(items []ui.ListItem) bool {
 	if s.list == nil {
-		return
+		return false
 	}
-	if itemsEquivalent(s.sourceData, items) {
-		return
+	shape := s.list.usePlain()
+	if s.list.sections[0].setSource(items) || shape {
+		s.applyFilter()
+		return true
 	}
-	// Retain a source snapshot; filtered resource rows carry their own values.
-	s.sourceData = append([]ui.ListItem(nil), items...)
-	s.applyFilter()
+	return false
+}
+
+// SetSections shows collapsible sections in order. Like SetItems it runs
+// every frame: unchanged sections are a no-op, and each section keeps its
+// selection and scroll by ID. It reports whether the panel looks different.
+func (s *Screen) SetSections(sections []Section) bool {
+	if s.list == nil {
+		return false
+	}
+	shape, changed := s.list.useSections(sections)
+	for index, spec := range sections {
+		shape = s.list.sections[index].setSource(spec.Items) || shape
+	}
+	if shape {
+		s.applyFilter()
+	}
+	return shape || changed
 }
 
 func (s *Screen) applyFilter() {
-	query := ""
-	if s.filter != nil {
-		query = strings.TrimSpace(strings.ToLower(s.filter.Value()))
-	}
-	items := s.sourceData
-	if query != "" {
-		items = make([]ui.ListItem, 0, len(s.sourceData))
-		for _, item := range s.sourceData {
-			if !item.Selectable() {
-				continue
-			}
-			if fuzzyContains(item.Label, query) || fuzzyContains(item.Detail, query) || fuzzyContains(item.Subtitle, query) ||
-				(item.SearchText != "" && fuzzyContains(item.SearchText, query)) {
-				items = append(items, item)
-			}
+	query := textsearch.CompileListQuery(s.Query())
+	if filtering := !query.Empty(); filtering != s.list.filtering {
+		// Each search starts with every section open.
+		s.list.filtering = filtering
+		for _, sec := range s.list.sections {
+			sec.closedInSearch = false
 		}
 	}
-	s.applyVisibleItems(items)
+	for _, sec := range s.list.sections {
+		items := sec.source
+		if !query.Empty() {
+			items = matchingRows(sec.source, query)
+		}
+		sec.count = 0
+		for _, item := range items {
+			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0) {
+				sec.count++
+			}
+		}
+		applyVisibleItems(sec.list, items)
+	}
+	s.list.settleCursor()
 }
 
-func (s *Screen) applyVisibleItems(items []ui.ListItem) {
-	inner := s.list.inner
+// matchingRows keeps ancestors of matching tree rows so the search result
+// still identifies their parents. Reverse traversal sees descendants first.
+func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(source))
+	needDepth := -1
+	for i := len(source) - 1; i >= 0; i-- {
+		item := source[i]
+		needed := needDepth >= 0 && item.Depth < needDepth
+		if item.Selectable() && (needed || matches(item, query)) {
+			items = append(items, item)
+			needDepth = item.Depth
+		}
+	}
+	slices.Reverse(items)
+	return items
+}
+
+func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem) {
 	prevID := ""
 	if it, ok := inner.Selected(); ok && !it.Disabled {
 		prevID = it.ID
@@ -250,7 +319,7 @@ func itemsEquivalent(a, b []ui.ListItem) bool {
 		if x.Payload != nil || y.Payload != nil {
 			return false
 		}
-		if x.ID != y.ID || x.Label != y.Label || x.Detail != y.Detail || x.Subtitle != y.Subtitle || x.Icon != y.Icon {
+		if x.ID != y.ID || x.Label != y.Label || x.LabelSuffix != y.LabelSuffix || x.Detail != y.Detail || x.Subtitle != y.Subtitle || x.Icon != y.Icon || x.IconTone != y.IconTone {
 			return false
 		}
 		if x.Trailing != y.Trailing || x.SearchText != y.SearchText || x.Tooltip != y.Tooltip {
@@ -268,24 +337,20 @@ func itemsEquivalent(a, b []ui.ListItem) bool {
 		if x.Depth != y.Depth || x.TreeLast != y.TreeLast || x.Foldable != y.Foldable || x.Folded != y.Folded {
 			return false
 		}
+		if x.Prose != y.Prose {
+			return false
+		}
 	}
 	return true
 }
 
-func fuzzyContains(value, query string) bool {
-	value = strings.ToLower(value)
-	query = strings.ToLower(query)
-	if strings.Contains(value, query) {
-		return true
+// matches searches names, titles and paths with the shared list query. A
+// long summary is prose and cannot create weak fuzzy hits.
+func matches(item ui.ListItem, query textsearch.ListQuery) bool {
+	if item.Prose {
+		return query.MatchWithProse(item.SearchText, item.Label, item.LabelSuffix, item.Subtitle)
 	}
-	queryRunes := []rune(query)
-	qi := 0
-	for _, r := range value {
-		if qi < len(queryRunes) && r == queryRunes[qi] {
-			qi++
-		}
-	}
-	return qi == len(queryRunes)
+	return query.Match(item.Label, item.Detail, item.Subtitle, item.SearchText)
 }
 
 func (s *Screen) SetSplitMaxFirst(n int) {
@@ -313,9 +378,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	if s.list != nil {
 		s.list.SetTokens(tokens)
 	}
-	if s.scrollbar != nil {
-		s.scrollbar.SetTokens(tokens)
-	}
 	if s.divider != nil {
 		s.divider.SetTokens(tokens)
 	}
@@ -333,15 +395,15 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 }
 
 func (s *Screen) Children() []ui.Component {
-	out := make([]ui.Component, 0, 5)
+	out := make([]ui.Component, 0, 6)
 	if s.filter != nil {
 		out = append(out, s.filter)
 	}
 	if s.list != nil {
 		out = append(out, s.list)
-	}
-	if s.scrollbar != nil {
-		out = append(out, s.scrollbar)
+		for _, sec := range s.list.sections {
+			out = append(out, sec.scrollbar)
+		}
 	}
 	if s.divider != nil {
 		out = append(out, s.divider)
@@ -384,11 +446,17 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
 	if s.list != nil {
+		s.list.loading = s.progress.NeedsFrame()
 		s.list.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: listY, W: s.listWidth(r), H: listH})
-	}
-	if s.scrollbar != nil && contentW >= 1 {
-		barW := min(ui.ScrollbarWidth+1, contentW)
-		s.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{X: contentW - barW, Y: listY, W: barW, H: listH})
+		// Each open body has its own scrollbar beside it.
+		for _, sec := range s.list.sections {
+			if !sec.open || sec.bodyH <= 0 || contentW < 1 {
+				sec.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{})
+				continue
+			}
+			barW := min(ui.ScrollbarWidth+1, contentW)
+			sec.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
+		}
 	}
 	if s.divider != nil && r.W > 0 {
 		if s.split != nil && !s.split.Dragging() {
@@ -405,23 +473,16 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		return
 	}
 	bg := cell.NoColor
-	muted := cell.NoColor
 	if s.tokens != nil {
 		bg = s.tokens.Color(ui.ColorBg)
-		muted = s.tokens.Color(ui.ColorMuted)
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	body := ui.Rect{X: r.X, Y: r.Y, W: s.listWidth(r), H: r.H}
 	panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
-	if s.list != nil && len(s.list.inner.Items()) == 0 && !s.progress.NeedsFrame() && r.H > listTop {
-		text := emptyStateText
-		if s.filter != nil && strings.TrimSpace(s.filter.Value()) != "" {
-			text = "No matches"
-		}
-		text = rendering.TruncateLine(text, max(1, s.listWidth(r)-1))
-		buf.WriteString(ox+r.X+1, oy+r.Y+s.listTopRow(r), text, muted, bg, 0)
-	}
 }
+
+// Filtering reports whether the current query filters the panel's rows.
+func (s *Screen) Filtering() bool { return s.list.filtering }
 
 // Query returns the current panel filter.
 func (s *Screen) Query() string {
@@ -432,16 +493,12 @@ func (s *Screen) Query() string {
 }
 
 // ItemAtLocalY resolves a panel-local row to its visible list item. Chrome,
-// scrollbar, and empty rows return false.
+// section headers, scrollbar, and empty rows return false.
 func (s *Screen) ItemAtLocalY(localY int) (ui.ListItem, bool) {
 	if s == nil || s.list == nil {
 		return ui.ListItem{}, false
 	}
-	row := localY - s.listTopRow(s.Bounds())
-	if row < 0 || row >= s.list.inner.Scroll().Viewport() {
-		return ui.ListItem{}, false
-	}
-	item, ok := s.list.inner.ItemAtViewportRow(row)
+	_, item, ok := s.list.rowAt(localY - s.listTopRow(s.Bounds()))
 	if !ok || item.Disabled {
 		return ui.ListItem{}, false
 	}
@@ -449,12 +506,25 @@ func (s *Screen) ItemAtLocalY(localY int) (ui.ListItem, bool) {
 	return value, ok
 }
 
-// SelectedItem returns the currently selected visible item.
-func (s *Screen) SelectedItem() (ui.ListItem, bool) {
+// SectionAtLocalY resolves a panel-local row to the section whose header it
+// is, if any.
+func (s *Screen) SectionAtLocalY(localY int) (string, bool) {
 	if s == nil || s.list == nil {
+		return "", false
+	}
+	index, header := s.list.hitAt(localY - s.listTopRow(s.Bounds()))
+	if index < 0 || !header {
+		return "", false
+	}
+	return s.list.sections[index].id, true
+}
+
+// SelectedItem returns the item under the keyboard cursor.
+func (s *Screen) SelectedItem() (ui.ListItem, bool) {
+	if s == nil || s.list == nil || s.list.onHeader {
 		return ui.ListItem{}, false
 	}
-	item, ok := s.list.inner.Selected()
+	item, ok := s.list.active().list.Selected()
 	if !ok {
 		return ui.ListItem{}, false
 	}
@@ -486,318 +556,6 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.heading}
 }
-
-// sidebarList wraps ui.VirtualList with sidebar policy: file-tree row styling,
-// picker or navigation activation, hover
-// tracking gated on host hover, and a viewport that survives the shell's
-// per-frame relayout (no EnsureVisible re-anchoring in Layout).
-type sidebarList struct {
-	ui.Base
-	inner           *ui.VirtualList
-	activateOnClick bool
-	hoverID         string
-	hoverY          int
-	lastClickID     string
-	lastClickAt     time.Time
-}
-
-func newSidebarList(tokens *ui.TokenSet) *sidebarList {
-	inner := ui.NewVirtualList(ListID+"/inner", tokens)
-	inner.SetActivateAction(ActionActivate)
-	inner.SetSelectionAnchorsScroll(false)
-	inner.SetOpaqueRowFill(false)
-	l := &sidebarList{
-		Base:  ui.NewBase(ListID),
-		inner: inner,
-	}
-	inner.SetRowPainter(l.paintRow)
-	return l
-}
-
-func (l *sidebarList) SetTokens(ts *ui.TokenSet) { l.inner.SetTokens(ts) }
-
-func (l *sidebarList) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
-}
-
-// Only keyboard movement reveals selection. Per-frame Layout and wheel
-// browsing preserve the row-based viewport, including a clipped path row.
-func (l *sidebarList) Layout(_ ui.LayoutContext, r ui.Rect) {
-	l.SetBounds(r)
-	l.inner.Layout(ui.LayoutContext{}, ui.Rect{W: r.W, H: r.H})
-}
-
-func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	r := l.Bounds()
-	if r.Empty() || buf == nil {
-		return
-	}
-	l.inner.Paint(buf, ox+r.X, oy+r.Y, ctx)
-}
-
-func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
-	item := row.Payload.(ui.ListItem)
-	if item.Spacer {
-		return
-	}
-	if item.Separator {
-		line := strings.Repeat(string(ui.FirstRune(tokens.Glyphs().BorderH, '─')), max(0, w))
-		buf.WriteString(x, y, line, tokens.Color(ui.ColorBorder), cell.NoColor, 0)
-		return
-	}
-	if item.Header {
-		label := rendering.TruncateLine(item.Label, max(1, w-2))
-		buf.WriteString(x+1, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
-		return
-	}
-	state := ui.StateDefault
-	switch {
-	case item.Disabled:
-		state = ui.StateDisabled
-	case cursor == ui.StateFocused:
-		state = ui.StateFocused
-	case item.Active:
-		state = ui.StateSelected
-	case item.ID == l.hoverID && ctx.Hovered:
-		state = ui.StateHovered
-	}
-	fg, bg, attr := panelchrome.RowColors(tokens, state)
-	// Commands remain recognizable as controls after focus/hover moves to a
-	// resource or the main pane. They are not a selected-resource highlight.
-	if item.Command && state != ui.StateFocused && state != ui.StateHovered {
-		bg = tokens.Color(ui.ColorSubPaneBg)
-	}
-	if !bg.IsDefault() {
-		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(bg))
-	}
-	if localRow > 0 {
-		path := rendering.TruncateMiddleVisual(item.Subtitle, max(0, w-2), "…")
-		buf.WriteString(x+1, y, path, tokens.Color(ui.ColorMuted), bg, 0)
-		return
-	}
-	cx := x + 1
-	remain := w - 2
-	if item.Depth > 0 && remain > 2 {
-		var branch strings.Builder
-		for depth := 1; depth < item.Depth; depth++ {
-			branch.WriteString("│  ")
-		}
-		if item.TreeLast {
-			branch.WriteString("└─ ")
-		} else {
-			branch.WriteString("├─ ")
-		}
-		prefix := rendering.TruncateVisual(branch.String(), remain, "")
-		buf.WriteString(cx, y, prefix, tokens.TreeIndentFg(), bg, 0)
-		pw := rendering.VisibleWidth(prefix)
-		cx += pw
-		remain -= pw
-	}
-	if item.Foldable && remain > foldMarkerWidth+2 {
-		glyph := tokens.Glyphs().TreeExpanded
-		if item.Folded {
-			glyph = tokens.Glyphs().TreeCollapsed
-		}
-		buf.WriteString(cx, y, glyph+" ", tokens.Color(ui.ColorMuted), bg, 0)
-		cx += foldMarkerWidth
-		remain -= foldMarkerWidth
-	}
-	if item.Icon != "" && remain > 2 {
-		iconFG := tokens.Color(ui.ColorAccent)
-		if item.Disabled {
-			iconFG = fg
-		}
-		icon := item.Icon + " "
-		buf.WriteString(cx, y, icon, iconFG, bg, 0)
-		iw := rendering.VisibleWidth(icon)
-		cx += iw
-		remain -= iw
-	}
-	const minResourceLabel = 5
-	badges, badgeW := item.Trailing.Fit(remain - minResourceLabel - ui.TableMinGap)
-	if badgeW > 0 {
-		buf.WriteString(x+w-1-badgeW, y, badges, tokens.Color(ui.ColorMuted), bg, 0)
-		remain -= badgeW + ui.TableMinGap
-	}
-	detail := item.Detail
-	detailW := 0
-	if detail != "" {
-		detailW = rendering.VisibleWidth(detail)
-		if detailW+2 > remain || badgeW > 0 && detailW+ui.TableMinGap+minResourceLabel > remain {
-			detail, detailW = "", 0
-		}
-	}
-	labelBudget := remain
-	if detailW > 0 {
-		labelBudget = remain - detailW - ui.TableMinGap
-	}
-	label := rendering.TruncateVisual(item.Label, max(1, labelBudget), "…")
-	buf.WriteString(cx, y, label, fg, bg, attr)
-	if detailW > 0 {
-		buf.WriteString(cx+remain-detailW, y, detail, detailColor(item, tokens), bg, 0)
-	}
-}
-
-// detailColor maps well-known status details to semantic colors: git status
-// letters use the file tree's git palette so the Git view matches tree
-// badges; agent/terminal lifecycle states use success/error.
-func detailColor(item ui.ListItem, tokens *ui.TokenSet) cell.Color {
-	if strings.HasPrefix(item.ID, "git:") {
-		switch item.Detail {
-		case "A":
-			return tokens.TreeGitAdded()
-		case "D", "!":
-			return tokens.TreeGitDeleted()
-		case "U":
-			return tokens.TreeGitUntracked()
-		case "M", "R":
-			return tokens.TreeGitModified()
-		}
-	}
-	switch item.Detail {
-	case "running":
-		return tokens.Color(ui.ColorSuccess)
-	case "exited":
-		return tokens.Color(ui.ColorError)
-	}
-	return tokens.Color(ui.ColorMuted)
-}
-
-func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	switch evt.Kind {
-	case ui.EventMouseMotion:
-		l.hoverY = ctx.LocalY
-		id := l.hoverAt(ctx.LocalY)
-		if id != l.hoverID {
-			l.hoverID = id
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	case ui.EventMouseWheel:
-		res := l.inner.Handle(ctx, evt)
-		l.inner.Scroll().SetAutoScroll(false)
-		l.hoverID = l.hoverAt(ctx.LocalY)
-		return res
-	case ui.EventMouseClick:
-		if evt.MouseClick.Button != tea.MouseLeft {
-			return ui.EventResult{}
-		}
-		// The chevron is a control of its own: one click folds, never
-		// selects or opens the resource behind the row.
-		if row, ok := l.inner.ItemAtViewportRow(ctx.LocalY); ok {
-			if item, ok := row.Payload.(ui.ListItem); ok && item.Foldable && !item.Disabled {
-				if x := foldMarkerX(item.Depth); ctx.LocalX >= x && ctx.LocalX < x+foldMarkerWidth {
-					return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: &ui.Action{ID: ActionToggleFold, Payload: item}}
-				}
-			}
-		}
-		res := l.inner.Handle(ctx, evt)
-		if !l.activateOnClick && res.Action != nil && res.Action.ID == ActionActivate && !activateIsCommand(res.Action) {
-			// Resource rows (agents, terminals, changed files) arm on the
-			// first click and open on the second, matching the pickers.
-			// Command rows are buttons and must fire immediately.
-			id := activateID(res.Action)
-			now := time.Now()
-			if id == "" || l.lastClickID != id || now.Sub(l.lastClickAt) > doubleClickWindow {
-				l.lastClickID, l.lastClickAt = id, now
-				res.Action = nil
-			} else {
-				l.lastClickID, l.lastClickAt = "", time.Time{}
-			}
-		}
-		return sidebarAction(res)
-	case ui.EventKey:
-		// Page movement is in terminal rows, not resource indices: a two-row
-		// resource must not cause a page key to jump twice as far.
-		if evt.Key.Code == tea.KeyPgUp || evt.Key.Code == tea.KeyPgDown {
-			direction := 1
-			if evt.Key.Code == tea.KeyPgUp {
-				direction = -1
-			}
-			row := l.inner.ItemStartRow(l.inner.SelectedIndex()) + direction*l.inner.Scroll().Viewport()
-			row = max(0, min(row, l.inner.Scroll().Content()-1))
-			index := l.inner.ItemIndexAtRow(row)
-			for index >= 0 && index < len(l.inner.Items()) && !l.inner.SelectIndex(index) {
-				index += direction
-			}
-			l.inner.EnsureSelectedVisible()
-			l.inner.Scroll().SetAutoScroll(false)
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		}
-		// Left folds and Right unfolds the selected subtree owner, as in the
-		// file tree. Rows that cannot fold leave the keys to the list.
-		if evt.Key.Code == tea.KeyLeft || evt.Key.Code == tea.KeyRight {
-			if row, ok := l.inner.Selected(); ok {
-				if item, ok := row.Payload.(ui.ListItem); ok && item.Foldable && !item.Disabled && item.Folded == (evt.Key.Code == tea.KeyRight) {
-					return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: &ui.Action{ID: ActionToggleFold, Payload: item}}
-				}
-			}
-		}
-		res := l.inner.Handle(ctx, evt)
-		if res.Handled {
-			l.inner.Scroll().SetAutoScroll(false)
-			l.inner.EnsureSelectedVisible()
-		}
-		return sidebarAction(res)
-	}
-	return l.inner.Handle(ctx, evt)
-}
-
-// Only activation carries resource data. Native resize/scroll actions retain
-// their original typed payloads all the way to their owning shell handler.
-func sidebarAction(result ui.EventResult) ui.EventResult {
-	if result.Action != nil && result.Action.ID == ActionActivate {
-		result.Action.Payload = result.Action.Payload.(ui.VirtItem).Payload.(ui.ListItem)
-	}
-	return result
-}
-
-func activateID(a *ui.Action) string {
-	row, ok := a.Payload.(ui.VirtItem)
-	if !ok {
-		return ""
-	}
-	item, ok := row.Payload.(ui.ListItem)
-	if !ok {
-		return ""
-	}
-	return item.ID
-}
-
-func activateIsCommand(a *ui.Action) bool {
-	row, ok := a.Payload.(ui.VirtItem)
-	if !ok {
-		return false
-	}
-	item, ok := row.Payload.(ui.ListItem)
-	return ok && item.Command
-}
-
-func (l *sidebarList) hoverAt(localY int) string {
-	item, ok := l.inner.ItemAtViewportRow(localY)
-	if !ok || item.Disabled {
-		return ""
-	}
-	return item.ID
-}
-
-func (l *sidebarList) Tooltip() (string, ui.Rect, bool) {
-	r := l.Bounds()
-	if l.hoverID == "" || l.hoverY < 0 || l.hoverY >= r.H {
-		return "", ui.Rect{}, false
-	}
-	row, ok := l.inner.ItemAtViewportRow(l.hoverY)
-	if !ok || row.ID != l.hoverID || row.Disabled {
-		return "", ui.Rect{}, false
-	}
-	item := row.Payload.(ui.ListItem)
-	firstY := l.inner.ItemStartRow(l.inner.ItemIndexAtRow(l.inner.Scroll().Offset()+l.hoverY)) - l.inner.Scroll().Offset()
-	lastY := min(r.H, firstY+row.Height)
-	firstY = max(firstY, 0)
-	return item.Tooltip, ui.Rect{Y: firstY, W: r.W, H: lastY - firstY}, item.Tooltip != ""
-}
-
-func (l *sidebarList) Semantics() ui.Semantics { return l.inner.Semantics() }
 
 func max(a, b int) int {
 	if a > b {

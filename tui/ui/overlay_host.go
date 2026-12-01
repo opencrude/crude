@@ -48,7 +48,6 @@ const (
 	OverlayTooltip           OverlayID = "tooltip"
 	OverlayPlanHover         OverlayID = "plan-hover"
 	OverlayConnectionHealth  OverlayID = "connection-health"
-	OverlaySessionPicker     OverlayID = "session-picker"
 	OverlayTerminalPrefix    OverlayID = "terminal/"
 )
 

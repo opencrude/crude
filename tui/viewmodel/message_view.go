@@ -232,15 +232,14 @@ func (m *App) syncAgentMessages(agentID string, scroll bool) {
 }
 
 // presentAgentThoughts installs the thinking panes the agent's transcript
-// shows now: its live pane and a pane for each expanded completed thought.
+// shows now, based on the canonical kind and the renderer's disclosure state.
 func (m *App) presentAgentThoughts(agentID string) {
 	node := m.ws.AgentMgr().Get(agentID)
 	proj := m.subPaneProjections.Existing(agentID)
 	if node == nil || node.State == nil || node.State.Messages == nil || proj == nil {
 		return
 	}
-	m.presentExpandedThoughts(node.State, proj.renderer)
-	m.presentThinking(proj.renderer, node.State.Messages)
+	m.reconcileThinkingPresentation(node.State, proj.renderer)
 }
 
 func (m *App) syncPaneMessages(paneID string, scroll bool) {

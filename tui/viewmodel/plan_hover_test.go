@@ -143,7 +143,7 @@ func TestPlanHoverRetiresOnCompletionUnmountAndModal(t *testing.T) {
 				app.syncAgentWindowTabs()
 				paintHoverFixture(app, plans)
 			case "modal":
-				app.openSessionPicker()
+				app.toggleCommandPalette()
 				app.syncPlanHover()
 			case "leave":
 				app.dispatchMouseMotion(tea.MouseMotionMsg{X: 0, Y: 0})

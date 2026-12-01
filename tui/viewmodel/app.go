@@ -32,7 +32,6 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/problems"
-	"crude/tui/screens/sessionpicker"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelleditor"
@@ -301,6 +300,12 @@ type App struct {
 	subPaneProjections *subPaneProjectionRegistry
 	sessionProjections *sessionProjectionRegistry
 
+	// The Agents view's open sections for this attachment, its section specs
+	// published every frame, and the cached Previous agents rows.
+	agentAccordion    agentSectionState
+	agentSectionSpecs [2]activitylist.Section
+	previousAgents    previousAgentRows
+
 	// App-scoped fields (not on workspace.Workspace)
 	headerScreen          *shellheader.Screen
 	footerScreen          *shellfooter.Screen
@@ -343,22 +348,20 @@ type App struct {
 	inputScreen           *shellinput.Screen
 	chatScreen            *shellchat.Screen
 	thinkingPaneSequence  uint64
+	thinkingRenderAsync   bool
+	thinkingRenderBusy    atomic.Bool
 	thinkingPresentations map[thinkingPresentationKey]*workspace.SubPane
-	// thinkingLatch records sessions that have already promoted a reasoning
-	// block. Once latched, every later thinking block in that session opens in
-	// its own pane instead of restarting inline. A settings change clears it.
-	thinkingLatch        map[*workspace.Session]bool
-	editorScreen         *shelleditor.Screen
-	launcherScreen       *launcher.Screen
-	onboarding           onboardingState
-	projectTools         projectToolsState
-	workspaceInfos       []workspace.Info
-	workspaceActivity    workspaceActivityState
-	workspaceListLoading bool
-	workspaceListError   string
-	workspaceListCancel  context.CancelFunc
-	historyScreen        *historyscreen.Screen
-	historyOperation     *historyOperation
+	editorScreen          *shelleditor.Screen
+	launcherScreen        *launcher.Screen
+	onboarding            onboardingState
+	projectTools          projectToolsState
+	workspaceInfos        []workspace.Info
+	workspaceActivity     workspaceActivityState
+	workspaceListLoading  bool
+	workspaceListError    string
+	workspaceListCancel   context.CancelFunc
+	historyScreen         *historyscreen.Screen
+	historyOperation      *historyOperation
 	// The Workspace panel and its pages; hubReads fences their reads.
 	hub                    *workspacehub.Hub
 	hubTabs                *statusoverview.Surface
@@ -370,7 +373,6 @@ type App struct {
 	hubCleanup             *hubCleanupPrompt
 	historySafety          *historySafetyView
 	historySafetyOperation *historySafetyOperation
-	sessionPicker          *sessionpicker.Screen
 	commandPaletteModel    *commandPaletteModel
 	findInFiles            *findinfiles.Screen
 	findInFilesRequest     uint64
@@ -744,6 +746,7 @@ func (m *App) SetReferences(refs []sessiondb.Reference) {
 }
 
 func (m *App) SetProgram(p *tea.Program) {
+	m.thinkingRenderAsync = p != nil
 	if m.eventBus != nil {
 		if p == nil {
 			m.eventBus.SetSink(nil)
@@ -1320,6 +1323,13 @@ func (m *App) registerOverlayHandlers() {
 	})
 	oh.RegisterContentHandler(ui.OverlayWorkspaceSwitch, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		if choice := confirmFrameButtonAt(fw, localX, localY); choice >= 0 {
+			if choice == workspaceSwitchOption {
+				m.toggleWorkspaceSwitchOption()
+				if cw, ok := fw.Content.(*ui.ComponentWidget); ok {
+					ui.SetConfirmFocus(cw, workspaceSwitchOption)
+				}
+				return nil
+			}
 			return m.resolveWorkspaceOpenPrompt(choice == 0)
 		}
 		return nil
@@ -1362,9 +1372,6 @@ func (m *App) registerOverlayHandlers() {
 	})
 
 	oh.RegisterContentHandler(ui.OverlayFilePicker, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
-		return m.forwardEventToWindowContent(fw, msg)
-	})
-	oh.RegisterContentHandler(ui.OverlaySessionPicker, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		return m.forwardEventToWindowContent(fw, msg)
 	})
 	oh.RegisterContentHandler(ui.OverlayComposer, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {

@@ -3,16 +3,21 @@ package ui
 import (
 	"fmt"
 	"strings"
+
+	"crude/tui/rendering"
 )
 
 // ContextMenuItem is one entry in a context menu. Disabled items
 // appear in the list (dim italic) but cannot be activated; the
 // user can still navigate to them to see the label.
 type ContextMenuItem struct {
-	Label    string
-	Detail   string // optional right-aligned hint (e.g. "Ctrl+F")
-	Disabled bool
-	Action   func()
+	ID         string // stable identity when labels can repeat or change
+	SearchText string // unabridged text, such as a path
+	Trailing   RowBadges
+	Label      string
+	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
+	Disabled   bool
+	Action     func()
 }
 
 // ContextMenuSection groups related items separated by a thin
@@ -20,6 +25,7 @@ type ContextMenuItem struct {
 // emits the divider.
 type ContextMenuSection struct {
 	SectionLabel string
+	Searchable   bool // filter only resource rows; leave commands available
 	Items        []ContextMenuItem
 }
 
@@ -27,10 +33,11 @@ type ContextMenuSection struct {
 // flattened list of selectable items. The App owns this and feeds
 // it to the renderer on each frame.
 type ContextMenuState struct {
-	Title     string // popup window title (e.g. "Editor")
-	Sections  []ContextMenuSection
-	Cursor    int // index into FlatItems
-	FlatItems []flatItem
+	Title             string // popup window title (e.g. "Editor")
+	SearchPlaceholder string // empty for an ordinary menu
+	Sections          []ContextMenuSection
+	Cursor            int // index into FlatItems
+	FlatItems         []flatItem
 }
 
 type flatItem struct {
@@ -99,11 +106,11 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 	maxLabel, maxDetail = 0, 0
 	for _, sec := range s.Sections {
 		for _, item := range sec.Items {
-			if lw := len(item.Label); lw > maxLabel {
+			if lw := rendering.VisibleWidth(item.Label); lw > maxLabel {
 				maxLabel = lw
 			}
 			if item.Detail != "" {
-				if dw := len(item.Detail); dw > maxDetail {
+				if dw := rendering.VisibleWidth(item.Detail); dw > maxDetail {
 					maxDetail = dw
 				}
 			}
@@ -115,8 +122,8 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 	}
 	contentW = 1 + maxLabel + 2 + maxDetail + 1
 	for _, sec := range s.Sections {
-		if sec.SectionLabel != "" && len(sec.SectionLabel)+2 > contentW {
-			contentW = len(sec.SectionLabel) + 2
+		if sec.SectionLabel != "" {
+			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+2)
 		}
 	}
 	return
@@ -149,10 +156,15 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 		}
 		h += len(sec.Items)
 	}
-	if h == 0 {
-		h = 1
+	return contextMenuHeight(h, st.SearchPlaceholder != "")
+}
+
+func contextMenuHeight(rows int, searchable bool) int {
+	h := max(1, rows) + 2 // top and bottom border
+	if searchable {
+		h += 2 // filter field and spacing above the list
 	}
-	return h + 2 // just the chrome (top + bottom border)
+	return h
 }
 
 // QuickMenu builds a non-sectioned menu. Useful for simple yes/no

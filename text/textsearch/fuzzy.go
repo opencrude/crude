@@ -17,6 +17,8 @@ var fuzzySlabs = sync.Pool{New: func() any {
 	return &fuzzyScratch{slab: util.MakeSlab(16<<10, 2<<10)}
 }}
 
+func initFuzzy() { algo.Init("default") }
+
 type fuzzyScratch struct {
 	slab *util.Slab
 	text []byte
@@ -83,7 +85,7 @@ func matchFuzzy(value string, terms []string, patterns [][]rune, caseSensitive b
 	if strings.ContainsRune(value, 0) {
 		return nil, 0, false
 	}
-	fuzzyInit.Do(func() { algo.Init("default") })
+	fuzzyInit.Do(initFuzzy)
 	scratch := fuzzySlabs.Get().(*fuzzyScratch)
 	defer fuzzySlabs.Put(scratch)
 	for i := range count {

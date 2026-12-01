@@ -28,6 +28,20 @@ type SessionMeta struct {
 	AgentCategory   sql.NullString
 	AgentName       sql.NullString
 	Depth           int
+	// Saved history fields are projected by the workspace registry, not the
+	// per-session database. Summary above is the per-session summary field.
+	HistoryTitle    string
+	HistorySummary  string
+	HistoryOutcome  string
+	HistoryChildren []SavedSubagent
+}
+
+// SavedSubagent is the registry's lightweight child identity, not a separate
+// resumable session. ParentID is empty for a direct child of the saved root.
+type SavedSubagent struct {
+	ID, ParentID, Name string
+	CreatedAt          int64
+	RunState           string
 }
 
 func CountAssistantRounds(db *sql.DB) (int, error) {

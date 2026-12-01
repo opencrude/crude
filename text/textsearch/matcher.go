@@ -1,5 +1,3 @@
-// Package textsearch owns source-byte matching and replacement expansion for
-// document and project search. It has no renderer or persistence authority.
 package textsearch
 
 import (

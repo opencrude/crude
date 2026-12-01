@@ -13,7 +13,7 @@ import (
 func TestConnectionPopoverNativeLayoutThemeAndReading(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		for _, size := range []ui.Size{{W: 58, H: 18}, {W: 30, H: 14}, {W: 22, H: 8}} {
-			p := Projection{Summary: "Core link is slow", Role: ui.ColorWarning, Detail: "Connection   Development\nTransport    QUIC\nRound trip   520 ms\n\n" + strings.Repeat("Readable complete evidence. ", 20) + "final observation"}
+			p := Projection{Connection: "Development", State: "Slow", StateRole: ui.ColorWarning, Detail: "Transport    QUIC\nRound trip   520 ms\n\n" + strings.Repeat("Readable complete evidence. ", 20) + "final observation"}
 			s := New(th, p)
 			widget := ui.NewWindowFrameWidget(th, "test/frame", ui.FramePopover, "Connection to core", s, nil, false, size.W, size.H)
 			host := widget.Host()
@@ -21,9 +21,10 @@ func TestConnectionPopoverNativeLayoutThemeAndReading(t *testing.T) {
 			host.Layout()
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
-			if !buf.Get(3, 1).FG.Equal(ui.NewTokenSet(th).Color(ui.ColorWarning)) {
-				t.Fatal("summary omitted semantic theme ink")
+			if buf.Get(3, 1).Char != 'C' {
+				t.Fatal("details do not start directly below the title")
 			}
+			wantDetail := "Connection   Development\nState        Slow\n" + p.Detail
 			for _, c := range s.Children() {
 				b := c.(interface{ Bounds() ui.Rect }).Bounds()
 				if b.X < 0 || b.Y < 0 || b.X+b.W > s.Bounds().W || b.Y+b.H > s.Bounds().H {
@@ -41,7 +42,7 @@ func TestConnectionPopoverNativeLayoutThemeAndReading(t *testing.T) {
 				host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown})
 			}
 			host.Paint(buf)
-			if s.detail.ScrollOffset() == 0 || s.detail.Value() != p.Detail {
+			if s.detail.ScrollOffset() == 0 || s.detail.Value() != wantDetail {
 				t.Fatal("long detail is not scrollable/complete")
 			}
 			var text strings.Builder
@@ -65,7 +66,7 @@ func TestConnectionPopoverNativeLayoutThemeAndReading(t *testing.T) {
 				t.Fatal("actions cannot return to the reader")
 			}
 			host.Handle(tea.KeyPressMsg{Code: 'x', Text: "x"})
-			if s.detail.Value() != p.Detail {
+			if s.detail.Value() != wantDetail {
 				t.Fatal("reading changed the evidence")
 			}
 		}
@@ -73,7 +74,7 @@ func TestConnectionPopoverNativeLayoutThemeAndReading(t *testing.T) {
 }
 
 func TestConnectionPopoverActionsAndLiveRefresh(t *testing.T) {
-	s := New(theme.DefaultDark(), Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Ready"})
+	s := New(theme.DefaultDark(), Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Ready"})
 	host := ui.NewHost(theme.DefaultDark(), s)
 	host.Resize(50, 12)
 	host.Layout()
@@ -81,7 +82,7 @@ func TestConnectionPopoverActionsAndLiveRefresh(t *testing.T) {
 	if s.SetProjection(s.projection) {
 		t.Fatal("unchanged projection invalidates reading")
 	}
-	s.SetProjection(Projection{Summary: "Unavailable", Role: ui.ColorError, Detail: "The core link was interrupted."})
+	s.SetProjection(Projection{Connection: "Local", State: "Unavailable", StateRole: ui.ColorError, Detail: "The core link was interrupted."})
 	if s.detail.CursorFlat() != 0 {
 		t.Fatal("refresh moved the reading cursor")
 	}
@@ -115,7 +116,7 @@ func paintedRows(host *ui.Host, w, h int) []string {
 // runs its step, and a step in progress shows its name but runs nothing.
 func TestConnectionPopoverUpdateButton(t *testing.T) {
 	th := theme.DefaultDark()
-	p := Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Updates: v9.9.9 is installed. Restart Crude to use it.",
+	p := Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Updates: v9.9.9 is installed. Restart Crude to use it.",
 		UpdateLabel: "Restart to update", UpdateAction: "core.update.restart", UpdateEnabled: true}
 	s := New(th, p)
 	host := ui.NewHost(th, s)
@@ -149,7 +150,7 @@ func TestConnectionPopoverUpdateButton(t *testing.T) {
 		t.Fatalf("Tab from the update button went to %q", host.Focused())
 	}
 
-	s.SetProjection(Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Updates: Downloading v9.9.9…",
+	s.SetProjection(Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Updates: Downloading v9.9.9…",
 		UpdateLabel: "Downloading…", UpdateAction: "update.busy"})
 	host.MarkLayout()
 	host.Layout()
@@ -160,7 +161,7 @@ func TestConnectionPopoverUpdateButton(t *testing.T) {
 		t.Fatal("the step in progress is not shown on the button")
 	}
 
-	s.SetProjection(Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Ready"})
+	s.SetProjection(Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Ready"})
 	host.MarkLayout()
 	host.Layout()
 	host.Focus(DetailID)
@@ -177,7 +178,7 @@ func TestConnectionPopoverUpdateButton(t *testing.T) {
 // Replacing the update state preserves focus and a theme change recolors it.
 func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
-		p := Projection{Summary: "Connected", Role: ui.ColorSuccess, Detail: "Update ready. Restart to use v9.9.9.",
+		p := Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Update ready. Restart to use v9.9.9.",
 			UpdateLabel: "Restart to update", UpdateAction: "core.update.restart", UpdateEnabled: true}
 		s := New(th, p)
 		host := ui.NewHost(th, s)
@@ -216,6 +217,38 @@ func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
 		c := buf.Get(r.X, s.actions.Bounds().Y+r.Y)
 		if !c.FG.Equal(tokens.Color(ui.ColorAccent)) || !c.BG.Equal(tokens.Color(ui.ColorPopupBg)) {
 			t.Fatal("the update button kept the previous theme")
+		}
+	}
+}
+
+func TestConnectionPopoverColorsOnlyTheLiveStateValue(t *testing.T) {
+	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
+		p := Projection{Connection: "Développement", Detail: "Transport    QUIC"}
+		s := New(th, p)
+		host := ui.NewHost(th, s)
+		host.Resize(50, 12)
+		tokens := ui.NewTokenSet(th)
+		for _, tc := range []struct {
+			state string
+			role  ui.SemanticColor
+		}{
+			{"Connected", ui.ColorSuccess}, {"Slow", ui.ColorWarning}, {"Connecting", ui.ColorAccent},
+			{"Reconnecting", ui.ColorWarning}, {"Unavailable", ui.ColorError}, {"Connected", ui.ColorSuccess},
+		} {
+			p.State, p.StateRole = tc.state, tc.role
+			s.SetProjection(p)
+			host.MarkPaint()
+			buf := surface.NewCellBuffer(50, 12)
+			host.Paint(buf)
+			for i, r := range tc.state {
+				c := buf.Get(13+i, 1)
+				if c.Char != r || !c.FG.Equal(tokens.Color(tc.role)) {
+					t.Fatalf("%q is not painted with its live state color at column %d: %+v", tc.state, 13+i, c)
+				}
+			}
+			if buf.Get(0, 0).FG.Equal(tokens.Color(tc.role)) || buf.Get(0, 1).FG.Equal(tokens.Color(tc.role)) || buf.Get(0, 2).FG.Equal(tokens.Color(tc.role)) {
+				t.Fatalf("%q colored other details", tc.state)
+			}
 		}
 	}
 }

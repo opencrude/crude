@@ -192,22 +192,22 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 	}
 
 	if status.Phase == statuscenter.AgentThinking && source.Thinking != "" && source.ThinkingDisplay.Kind.HasCompactPreview() {
-		if s.md == nil {
-			s.md = rendering.MakeMdRenderer(max(20, width), th)
-		}
-		preview := ThinkingPreviewLine(source.Thinking, source.ThinkingDisplay, s.md, tokens)
-		label := "Reasoning ▸ · "
+		label := "Reasoning"
 		if source.ThinkingDisplay.Kind == reasoning.Provisional {
-			label = "Thinking ▸ · "
+			label = "Thinking"
 		}
-		if source.ThinkingExpanded {
-			label = strings.Replace(label, "▸", "▾", 1)
-		}
-		line := PaintLine{Spans: []RowSpan{{Text: label, Role: ui.ColorActivityText}}}
-		for _, span := range preview.Spans {
-			span.Role = ui.ColorActivityText // Keep Markdown emphasis with the strip's supporting ink.
-			span.FGSet = false
-			line.Spans = append(line.Spans, span)
+		line := PaintLine{Spans: []RowSpan{{Text: label + " ▾", Role: ui.ColorActivityText}}}
+		if !source.ThinkingExpanded {
+			if s.md == nil {
+				s.md = rendering.MakeMdRenderer(max(20, width), th)
+			}
+			line.Spans[0].Text = label + " ▸ · "
+			preview := ThinkingPreviewLine(source.Thinking, source.ThinkingDisplay, s.md, tokens)
+			for _, span := range preview.Spans {
+				span.Role = ui.ColorActivityText // Keep Markdown emphasis with the strip's supporting ink.
+				span.FGSet = false
+				line.Spans = append(line.Spans, span)
+			}
 		}
 		s.add(line)
 	} else if source.Active && livePlan(source.Plan) {

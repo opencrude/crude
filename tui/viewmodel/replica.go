@@ -76,6 +76,9 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	if m.ActiveSession != nil && m.ws.SessionsByID()[m.ActiveSession.SessionID] != m.ActiveSession {
 		m.ActiveSession = nil
 	}
+	if applied.RegistryChanged {
+		m.workspaceSessions.stale = true
+	}
 	m.syncAgentWindowTabs()
 	m.refreshActivityList()
 	m.drainLSPDiagnostics()

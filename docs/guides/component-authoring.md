@@ -12,7 +12,7 @@ system. See also [`control-usage.md`](../reference/control-usage.md),
 | Pattern | When to use | Examples |
 |---------|-------------|----------|
 | **Host paint screen** | Persistent docked chrome in the main layout | `shellheader`, `shelltabs`, `shellinput`, `shelltree`, `activitybar`, `activitylist`, `shellchat`, `termdock` |
-| **OverlayHost + WindowFrame** | Floating dialogs and pickers | `sessionpicker`, `help`, `composer`, `findinfiles`, command palette, application/workspace settings, **floating terminals** |
+| **OverlayHost + WindowFrame** | Floating dialogs and pickers | `filepicker`, `help`, `composer`, `findinfiles`, command palette, application/workspace settings, **floating terminals** |
 | **PanelDeck** | Session-owned panels between messages and input; shell `ColorBg`, not popup fill | session settings, questions, tool confirm, YOLO, background jobs |
 
 ---
@@ -150,7 +150,7 @@ self-drawn.
 
 ```go
 // Body screen (Host-ready component tree)
-screen := sessionpicker.New(th)
+screen := filepicker.New(th)
 widget := ui.NewComponentWidget(th, screen, preferW, preferH)
 
 frame := ui.NewWindowFrame("myoverlay/frame", ui.FrameWindow, tokens)
@@ -158,14 +158,14 @@ frame.SetTitle("Title")
 frame.SetContent(screen) // or wrap screen in a Stack
 
 // viewmodel opens via OverlayHost
-overlayHost.Open(ui.OverlaySessionPicker, fw, ui.ModalDialogPolicy(), onClose)
+overlayHost.Open(ui.OverlayFilePicker, fw, ui.ModalDialogPolicy(), onClose)
 ```
 
-### Reference: sessionpicker
+### Reference: filepicker
 
-- `sessionpicker.Screen` is the body: sectioned `ui.List`, `ScrollbarControl`, empty/hints labels.
-- `Children()` switches between empty-state and list-state component sets.
-- Esc on screen root emits `CancelMsg`; Enter on list emits `sessionpicker.resume` action.
+- `filepicker.Screen` is the body: filter field, breadcrumb, `ui.Tree`, `ScrollbarControl` and an action bar.
+- `Children()` lists every control in paint order; the save form paints last so its open dropdown covers the rows above it.
+- Esc emits `CancelMsg`; confirming emits `SelectMsg`. Both carry the intent epoch the shell checks before it acts.
 - `ComponentWidget` bridges Host paint into `FloatingWindow.contentSurf`.
 
 ### Click-outside policies

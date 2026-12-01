@@ -1155,6 +1155,9 @@ func (a *actor) reduced(reduction workspace.AgentReduction) {
 
 func (a *actor) notice(notice workspace.AgentNotice) {
 	a.ws.ApplyAgentNotice(notice)
+	if notice.Type == workspace.NoticeMemorySaved && notice.SummaryChanged {
+		a.queueState(coreprotocol.TopicRegistry)
+	}
 	if notice.Type == workspace.NoticeAsyncCommandStatus && len(notice.Commands) > 0 && !slices.ContainsFunc(notice.Commands, func(info fileio.AsyncCmdInfo) bool { return info.Status == fileio.AsyncRunning }) {
 		a.enqueuePlanInvestigationCleanup(notice.AgentID)
 	}
@@ -1783,13 +1786,15 @@ func (a *actor) startJob(command actorCommand) bool {
 			}
 		}
 	} else {
-		// Listing touches only the captured registry and filesystem. The workspace
-		// root and persistence lifetime stay fixed until all workers have joined.
-		root, db, logger := a.ws.RootPath, a.ws.WorkspaceDB, a.ws.Logger
+		read := a.ws.SessionRegistryReader()
 		run = func() func() coreprotocol.Response {
-			reader := &workspace.Workspace{RootPath: root, WorkspaceDB: db, Logger: logger}
-			out := reader.ListSessions()
-			return func() coreprotocol.Response { return response(request, coreprotocol.SessionRegistry(out)) }
+			out, err := read(a.ctx)
+			return func() coreprotocol.Response {
+				if err != nil {
+					return fault(request, "session_registry_failed", err.Error())
+				}
+				return response(request, coreprotocol.SessionRegistry(out))
+			}
 		}
 	}
 	a.inFlight++

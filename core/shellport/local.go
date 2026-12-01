@@ -1,8 +1,10 @@
 package shellport
 
 import (
+	"context"
 	"time"
 
+	"crude/agent/sessiondb"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -58,7 +60,16 @@ func (l *local) WorkspaceDB() WorkspaceStore {
 	if l.ws.WorkspaceDB == nil {
 		return nil
 	}
-	return l.ws.WorkspaceDB
+	return localWorkspaceStore{DB: l.ws.WorkspaceDB, ws: l.ws}
+}
+
+type localWorkspaceStore struct {
+	*workspace.DB
+	ws *workspace.Workspace
+}
+
+func (s localWorkspaceStore) ListSessions() ([]sessiondb.SessionMeta, error) {
+	return s.ws.SessionRegistryReader()(context.Background())
 }
 
 func (l *local) Documents() DocumentService {

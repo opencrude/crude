@@ -41,8 +41,7 @@ func (r *Renderer) disclosureState(msg *conversation.ChatMessage) DisclosureStat
 }
 
 // defaultDisclosure derives the untoggled mode from message semantics:
-//   - active/interrupted thinking always shows its stream;
-//   - completed thinking collapses to a single "Thought" row;
+//   - thinking outside its pane has a collapsed disclosure state;
 //   - completed subpane placeholders collapse to the pane summary;
 //   - file changes and the current plan show their full body;
 //   - an answered question shows its answers, long text bounded until opened;
@@ -58,12 +57,6 @@ func (r *Renderer) defaultDisclosure(msg *conversation.ChatMessage) DisclosureSt
 	case msg.Role == conversation.RoleThinking:
 		if r.thinkingBodyOnly {
 			return DisclosureExpanded // the enclosing pane owns disclosure
-		}
-		if msg.ThinkingDisplay.Kind.HasCompactPreview() {
-			return DisclosureCollapsed
-		}
-		if msg.ThinkingActive || msg.ThinkingInterrupted {
-			return DisclosureExpanded
 		}
 		return DisclosureCollapsed
 	case msg.SubPaneID != "":
@@ -128,16 +121,19 @@ func (r *Renderer) ToggleDisclosure(msgID string) {
 	if msg == nil {
 		return
 	}
-	r.expanded[msgID] = r.disclosureState(msg) != DisclosureExpanded
+	thought, presented := r.thinkingOriginal[msgID]
+	if presented && thought.ThinkingActive && !thought.ThinkingDisplay.Kind.HasCompactPreview() {
+		return // raw thinking stays in its pane until the thought ends
+	}
+	// An automatically opened compact preview is already visible even when
+	// there has not been an explicit disclosure choice for it yet.
+	open := r.disclosureState(msg) == DisclosureExpanded || presented && thought.ThinkingActive
+	r.expanded[msgID] = !open
 	if r.compact != nil {
 		r.compact.invalidate(r.compact.byID[msgID])
 	}
 	msg.CachedLines = nil
 	r.InvalidateItem(msgID)
-	if msg.Role == conversation.RoleThinking && msg.ThinkingActive && msg.ThinkingDisplay.Kind.HasCompactPreview() {
-		r.syncActivityItems([]string{msgID}) // the hidden item enters/leaves the list
-		return
-	}
 	if parent := r.activityParents[msgID]; parent != "" {
 		if index, ok := r.vl.byID[parent]; ok {
 			if group, ok := r.vl.Item(index).Data.(*activityGroup); ok {
@@ -246,7 +242,11 @@ func (r *Renderer) pruneExpanded() {
 func (r *Renderer) ToggleLastDisclosure() {
 	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
 		msg := r.sync.Messages[i]
-		if msg.Role == conversation.RoleThinking && msg.ThinkingActive && msg.ThinkingDisplay.Kind.HasCompactPreview() {
+		thought := msg
+		if original, ok := r.thinkingOriginal[msg.InternalID]; ok {
+			thought = &original
+		}
+		if thought.Role == conversation.RoleThinking && thought.ThinkingActive && thought.ThinkingDisplay.Kind.HasCompactPreview() {
 			r.ToggleDisclosure(msg.InternalID)
 			return
 		}
@@ -272,6 +272,9 @@ func (r *Renderer) hasDisclosure(msg *conversation.ChatMessage) bool {
 	if msg == nil {
 		return false
 	}
+	if thought, ok := r.thinkingOriginal[msg.InternalID]; ok {
+		return !thought.ThinkingActive || thought.ThinkingDisplay.Kind.HasCompactPreview()
+	}
 	switch {
 	case isCommandOutcome(msg):
 		return true
@@ -282,7 +285,7 @@ func (r *Renderer) hasDisclosure(msg *conversation.ChatMessage) bool {
 	case settledCompaction(*msg):
 		return msg.Content != "" || msg.LifecycleBeforeTokens > 0
 	case msg.Role == conversation.RoleThinking:
-		return msg.Content != "" && (msg.ThinkingDisplay.Kind.HasCompactPreview() || !msg.ThinkingActive && !msg.ThinkingInterrupted)
+		return msg.Content != "" && (!msg.ThinkingActive || msg.ThinkingDisplay.Kind.HasCompactPreview())
 	case msg.SubPaneID != "":
 		return true
 	case msg.Role == conversation.RoleTool && activityCommand(msg):
@@ -321,6 +324,12 @@ func (r *Renderer) ExpandedThoughts() []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// DisclosureChoice returns the user's explicit choice, if any.
+func (r *Renderer) DisclosureChoice(msgID string) (expanded, chosen bool) {
+	expanded, chosen = r.expanded[msgID]
+	return
 }
 
 // DisclosureExpanded reports whether a message is currently expanded by an

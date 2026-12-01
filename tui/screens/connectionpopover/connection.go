@@ -2,11 +2,10 @@
 package connectionpopover
 
 import (
-	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -21,9 +20,10 @@ const ActionsID ui.ComponentID = "connection-health/actions"
 const UpdateID ui.ComponentID = "connection-health/update"
 
 type Projection struct {
-	Summary string
-	Role    ui.SemanticColor
-	Detail  string
+	Connection string
+	State      string
+	StateRole  ui.SemanticColor
+	Detail     string // transport, timings, builds and guidance after State
 	// UpdateLabel names the update button; empty hides it. UpdateAction is
 	// the coreprotocol update method that the button runs.
 	UpdateLabel   string
@@ -41,8 +41,6 @@ type ActionMsg struct {
 type Screen struct {
 	ui.Base
 	projection Projection
-	tokens     *ui.TokenSet
-	summary    *ui.Label
 	detail     *detailArea
 	actions    *ui.ActionBar
 }
@@ -50,7 +48,6 @@ type Screen struct {
 func New(th *theme.Theme, p Projection) *Screen {
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID)}
-	s.summary = ui.NewLabel("connection-health/summary", "", th)
 	s.detail = &detailArea{TextArea: ui.NewTextArea(DetailID, tokens, true), owner: s}
 	s.detail.SetReadOnly(true)
 	s.actions = ui.NewActionBar(ActionsID, tokens,
@@ -65,8 +62,6 @@ func New(th *theme.Theme, p Projection) *Screen {
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
-	s.tokens = tokens
-	s.summary.SetStyle(tokens.Color(s.projection.Role), cell.NoColor, cell.AttrBold)
 	s.detail.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
 }
@@ -88,40 +83,52 @@ func (s *Screen) SetProjection(p Projection) bool {
 		s.actions.SetButtons(buttons...)
 		s.actions.SetLeadingCount(leading)
 	}
-	s.projection = p
 	s.actions.SetHint(p.UpdateHint)
-	s.summary.SetText(p.Summary)
-	if s.tokens != nil {
-		s.summary.SetStyle(s.tokens.Color(p.Role), cell.NoColor, cell.AttrBold)
+	s.setDetail(p)
+	s.projection = p
+	return true
+}
+
+// setDetail keeps the status in the same readable, copyable text as the
+// other facts. Only the State value has semantic ink.
+func (s *Screen) setDetail(p Projection) {
+	old := s.projection
+	if p.Connection == old.Connection && p.State == old.State && p.StateRole == old.StateRole && p.Detail == old.Detail {
+		return
 	}
-	if s.detail.Value() != p.Detail {
+	prefix := "Connection   " + p.Connection + "\nState        "
+	text := prefix + p.State + "\n" + p.Detail
+	if s.detail.Value() != text {
 		cursor, scroll := s.detail.CursorFlat(), s.detail.ScrollOffset()
-		s.detail.SetValue(p.Detail)
+		s.detail.SetValue(text)
 		s.detail.SetCursorFlat(cursor)
 		s.detail.SetScrollOffset(scroll)
 	}
-	return true
+	start, count := utf8.RuneCountInString(prefix), utf8.RuneCountInString(p.State)
+	colors := make(map[int]ui.SemanticColor, count)
+	for i := range count {
+		colors[start+i] = p.StateRole
+	}
+	s.detail.SetRuneColors(colors)
 }
 
 // PreferredSize includes the shared frame's six horizontal chrome columns and
 // two border rows. Long evidence stays in the native scrollable reader.
 func (s *Screen) PreferredSize(maxW, maxH int) ui.Size {
 	w := max(0, min(maxW, 58))
-	rows := len(rendering.WrapText(s.projection.Detail, max(1, w-6)))
-	return ui.Size{W: w, H: max(0, min(maxH, rows+7))}
+	rows := len(rendering.WrapText(s.detail.Value(), max(1, w-6)))
+	return ui.Size{W: w, H: max(0, min(maxH, rows+5))}
 }
 
 func (s *Screen) Children() []ui.Component {
-	return []ui.Component{s.summary, s.detail, s.actions}
+	return []ui.Component{s.detail, s.actions}
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	barH := min(r.H, s.actions.Measure(ctx, ui.Constraints{MaxW: r.W, MaxH: r.H}).H)
 	bodyH := max(0, r.H-barH)
-	s.summary.Layout(ctx, ui.Rect{W: r.W, H: min(1, bodyH)})
-	y := min(2, bodyH)
-	s.detail.Layout(ctx, ui.Rect{Y: y, W: r.W, H: max(0, bodyH-y-1)})
+	s.detail.Layout(ctx, ui.Rect{W: r.W, H: max(0, bodyH-1)})
 	s.actions.Layout(ctx, ui.Rect{Y: bodyH, W: r.W, H: barH})
 }
 
@@ -176,5 +183,5 @@ func (d *detailArea) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 }
 
 func (s *Screen) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Connection to core", Description: strings.TrimSpace(s.projection.Summary)}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Connection to core", Description: s.projection.State}
 }

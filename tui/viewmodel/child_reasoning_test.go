@@ -9,7 +9,6 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
-	"crude/tui/chatprojection"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
@@ -183,26 +182,13 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 						t.Fatal(err)
 					}
 					views := workspace.ConvertMessagesForDisplay(stored)
-					resumed := chatprojection.NewRenderer(app.Theme)
-					resumed.SetSize(width, 40)
-					resumed.SetChatAreaBounds(0, 30)
-					resumed.SyncMessages(ChatMessagesFromViews(views), 1, 0)
-					resumed.ToggleDisclosure(thought.InternalID)
-					rows := resumed.ExportMessageRowsSnapshot(width).Rows
-					visible := ""
-					for _, row := range rows {
-						visible += strings.Join(row.Lines, "\n")
-					}
-					if !strings.Contains(visible, "MORE-EVIDENCE") || views[0].ThinkingDisplay.Kind != reasoning.Summary {
-						t.Fatalf("resume/disclosure lost the full classified trace: kind=%q rows=%d text=%q", views[0].ThinkingDisplay.Kind, len(rows), visible)
+					if len(views) != 1 || views[0].Content != trace || views[0].ThinkingDisplay.Kind != reasoning.Summary {
+						t.Fatal("resume lost the full classified trace")
 					}
 					app.handleAgentEvent(AgentEventMsg{AgentID: owner, Type: "turn_started", Data: conversation.TurnIdentity{Generation: 2, ProviderID: "another-wire", AccountID: "new-account", ModelID: "new-model"}})
 					app.handleAgentEvent(AgentEventMsg{AgentID: owner, Type: "thinking", Data: reasoning.Delta{Text: "Short next block", Kind: reasoning.Summary, BlockID: "new-block"}})
-					// The session stays latched after it promoted one block, so a
-					// later short thought opens in its own pane instead of restarting
-					// inline. Only a settings change clears that choice.
-					if app.thinkingPaneID(state) == "" {
-						t.Fatal("session latch did not carry into the next turn")
+					if app.thinkingPaneID(state) != "" {
+						t.Fatal("short new summary inherited a previous thought's pane")
 					}
 				})
 			}

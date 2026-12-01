@@ -937,13 +937,14 @@ func (z *App) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *AutoPermission) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 17
-	o = append(o, 0xdc, 0x0, 0x11)
+	// array header, size 18
+	o = append(o, 0xdc, 0x0, 0x12)
 	o = msgp.AppendString(o, z.Enabled)
 	o = msgp.AppendString(o, z.AccountID)
 	o = msgp.AppendString(o, z.Provider)
 	o = msgp.AppendString(o, z.Model)
 	o = msgp.AppendString(o, z.ModelType)
+	o = msgp.AppendInt(o, z.MinAllowConfidence)
 	o = msgp.AppendString(o, z.DenyMode)
 	o = msgp.AppendString(o, z.UnresolvedMode)
 	o = msgp.AppendString(o, z.Instructions)
@@ -971,8 +972,8 @@ func (z *AutoPermission) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 17 {
-		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
+	if zb0001 != 18 {
+		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
 		return
 	}
 	z.Enabled, bts, err = msgp.ReadStringBytes(bts)
@@ -998,6 +999,11 @@ func (z *AutoPermission) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.ModelType, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ModelType")
+		return
+	}
+	z.MinAllowConfidence, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "MinAllowConfidence")
 		return
 	}
 	z.DenyMode, bts, err = msgp.ReadStringBytes(bts)
@@ -1066,7 +1072,7 @@ func (z *AutoPermission) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *AutoPermission) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.Enabled) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.ModelType) + msgp.StringPrefixSize + len(z.DenyMode) + msgp.StringPrefixSize + len(z.UnresolvedMode) + msgp.StringPrefixSize + len(z.Instructions) + msgp.StringPrefixSize + len(z.ThinkingEffort) + msgp.StringPrefixSize + len(z.ServiceTier) + msgp.StringPrefixSize + len(z.ResponseFormat) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.RetryTokenGrowth) + msgp.IntSize + msgp.IntSize
+	s = 3 + msgp.StringPrefixSize + len(z.Enabled) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.ModelType) + msgp.IntSize + msgp.StringPrefixSize + len(z.DenyMode) + msgp.StringPrefixSize + len(z.UnresolvedMode) + msgp.StringPrefixSize + len(z.Instructions) + msgp.StringPrefixSize + len(z.ThinkingEffort) + msgp.StringPrefixSize + len(z.ServiceTier) + msgp.StringPrefixSize + len(z.ResponseFormat) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.RetryTokenGrowth) + msgp.IntSize + msgp.IntSize
 	return
 }
 
@@ -4144,8 +4150,9 @@ func (z *Theme) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 14
-	o = append(o, 0x9e)
+	// array header, size 15
+	o = append(o, 0x9f)
+	o = msgp.AppendBool(o, z.SkipWorkspaceSwitchConfirmation)
 	o = msgp.AppendInt(o, z.SidebarWidth)
 	if z.ShowHiddenFiles == nil {
 		o = msgp.AppendNil(o)
@@ -4183,8 +4190,13 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 14 {
-		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
+	if zb0001 != 15 {
+		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
+		return
+	}
+	z.SkipWorkspaceSwitchConfirmation, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SkipWorkspaceSwitchConfirmation")
 		return
 	}
 	z.SidebarWidth, bts, err = msgp.ReadIntBytes(bts)
@@ -4274,7 +4286,7 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *UI) Msgsize() (s int) {
-	s = 1 + msgp.IntSize
+	s = 1 + msgp.BoolSize + msgp.IntSize
 	if z.ShowHiddenFiles == nil {
 		s += msgp.NilSize
 	} else {

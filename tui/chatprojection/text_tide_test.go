@@ -14,6 +14,7 @@ import (
 
 func TestSummaryMarkdownFollowsThemeAndInvalidatesCachedPalette(t *testing.T) {
 	r := NewRenderer(theme.DefaultDark())
+	r.SetThinkingBodyOnly(true)
 	r.SetSize(100, 30)
 	r.SetChatAreaBounds(0, 20)
 	r.SyncMessages([]conversation.ChatMessage{{InternalID: "summary", Role: conversation.RoleThinking, Content: "**Sample** has Markdown emphasis", ThinkingDisplay: reasoning.Display{Kind: reasoning.Summary}}}, 1, 0)
@@ -27,7 +28,11 @@ func TestSummaryMarkdownFollowsThemeAndInvalidatesCachedPalette(t *testing.T) {
 		if strings.Contains(row.PlainText(), "…") {
 			t.Fatalf("Markdown padding created false overflow: %q", row.PlainText())
 		}
-		x := rendering.VisibleWidth(row.PlainText()[:strings.Index(row.PlainText(), "Sample")])
+		at := strings.Index(row.PlainText(), "Sample")
+		if at < 0 {
+			t.Fatalf("thinking pane lost its Markdown: %q", row.PlainText())
+		}
+		x := rendering.VisibleWidth(row.PlainText()[:at])
 		buf := surface.NewCellBuffer(100, 1)
 		PaintLineAt(buf, 0, 0, 100, row, r.Tokens(), 0, 0, false)
 		ink := buf.Get(x, 0).FG

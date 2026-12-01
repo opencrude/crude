@@ -146,7 +146,8 @@ only through `TokenSet` semantic roles — never raw theme hex.
 - Workspace navigation uses the same question-severity confirm, with the exact
   destination and **Open workspace / Cancel**, Cancel focused. It owns consent
   only: no destination attachment starts until approval; dirty-file and draft
-  checks follow. Its owner/generation fences reject late decisions, and direct
+  checks follow. **Do not ask again** uses the shared checkbox, and saves the
+  application preference only on **Open workspace**, not on Cancel. Its owner/generation fences reject late decisions, and direct
   input invalidates both the dialog surface and the shell presentation gate.
   Project replacement uses a scrollable, read-only exact diff review in the
   same modal frame, **Apply replacements / Cancel**, Cancel focused. Outside

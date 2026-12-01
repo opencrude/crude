@@ -68,10 +68,10 @@ func TestSlashCommandInsidePromptKeepsAttachments(t *testing.T) {
 	model.SetInput("review " + ref.Label + " ")
 	model.UseReferenceIDs([]string{ref.ID})
 	model.input.SetCursorFlat(len([]rune(model.Value())))
-	model = typeInto(t, model, "/sess")
+	model = typeInto(t, model, "/memo")
 	model.LayoutShell(72, model.ShellHeight(72))
 	updated, _, event := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, false, false)
-	if slash, ok := event.(SlashCommandEvent); !ok || slash.Command != "/sessions" || len(slash.ReferenceIDs) != 0 {
+	if slash, ok := event.(SlashCommandEvent); !ok || slash.Command != "/memory" || len(slash.ReferenceIDs) != 0 {
 		t.Fatalf("event=%#v", event)
 	}
 	if updated.Value() != "review "+ref.Label || len(updated.ReferencedIDs()) != 1 || updated.ReferencedIDs()[0] != ref.ID {

@@ -102,9 +102,6 @@ func TestPreviousSessionsResumeDirectlyInsideWorkspace(t *testing.T) {
 				t.Fatalf("unexpected navigation: %#v", msg)
 			}
 			_, _ = app.Update(msg)
-			if app.overlayHost.Window(ui.OverlaySessionPicker) != nil || app.sessionPicker != nil {
-				t.Fatal("resuming inline must not open the session picker")
-			}
 			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" || app.termDock.IsOpen() {
 				t.Fatal("inline resume did not activate the saved session and return to chat")
 			}

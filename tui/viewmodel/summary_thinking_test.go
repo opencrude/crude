@@ -58,12 +58,18 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 					t.Fatal("summary animation re-rendered Markdown")
 				}
 			}
-			renderer.ToggleLastDisclosure()
-			expanded := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows
-			if len(expanded) != 1 || !strings.Contains(strings.Join(expanded[0].Lines, "\n"), "First approach") || len(expanded[0].Lines) < 10 {
-				t.Fatal("expansion lost earlier reasoning")
+			app.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl | tea.ModAlt})
+			paneID := app.thinkingPaneID(state)
+			if paneID == "" {
+				t.Fatal("keyboard disclosure did not open a thinking pane")
 			}
-			renderer.ToggleLastDisclosure()
+			projection := app.subPaneProjections.ForOwner("summary")
+			projection.Get(paneID, workspace.PaneThinking).scroll.SetAutoScroll(false)
+			first := app.subPaneContentForRegistry(projection)(paneID, width-10, 10, 0, true)
+			if !subPanePlainContains(first, "First approach") || projection.ScrollModel(paneID).MaxOffset() == 0 {
+				t.Fatal("expansion lost earlier reasoning or did not scroll")
+			}
+			app.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl | tea.ModAlt})
 			if collapsed := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows; len(collapsed) != 0 {
 				t.Fatalf("keyboard collapse left an orphan header: %+v", collapsed)
 			}
@@ -132,7 +138,7 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 	if !renderer.DisclosureExpanded(id) || len(rows) != 1 || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Inspecting first") {
 		t.Fatalf("strip click did not expose full train: %+v", rows)
 	}
-	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking ▾") {
+	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking ▾") || strings.Contains(line, "Checking second") {
 		t.Fatalf("strip did not acknowledge disclosure: %q", line)
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})

@@ -22,6 +22,7 @@ type activityGroup struct {
 	messages       []*conversation.ChatMessage
 	active         bool
 	leafRows       map[int]string
+	paneIDs        []string
 	label          string
 	visible        []*conversation.ChatMessage
 	paneBackground bool
@@ -53,8 +54,8 @@ func (r *Renderer) activityInvisible(msg *conversation.ChatMessage) bool {
 	if msg.ToolName == "multi_tool_use.parallel" && msg.ToolStatus == conversation.ToolStatusStreaming && msg.Content == "" {
 		return true // the empty argument-streaming envelope belongs to the fixed strip
 	}
-	if msg.Role == conversation.RoleThinking && msg.ThinkingActive && msg.ThinkingDisplay.Kind.HasCompactPreview() && r.disclosureState(msg) == DisclosureCollapsed {
-		return true // the live compact preview already lives in the fixed strip
+	if msg.Role == conversation.RoleThinking && msg.ThinkingActive && msg.SubPaneID == "" && !r.thinkingBodyOnly {
+		return true // the live body belongs to a pane or the fixed strip
 	}
 	if msg.Role == conversation.RoleStatus && msg.LifecycleOperationID == "" {
 		switch msg.LifecyclePhase {
@@ -66,13 +67,13 @@ func (r *Renderer) activityInvisible(msg *conversation.ChatMessage) bool {
 }
 
 func activityEligible(msg *conversation.ChatMessage) bool {
-	if msg == nil || msg.SubPaneID != "" {
+	if msg == nil {
 		return false
 	}
 	if msg.Role == conversation.RoleThinking {
 		return !msg.ThinkingActive && !msg.ThinkingInterrupted && msg.Content != ""
 	}
-	if msg.Role != conversation.RoleTool || msg.Incomplete || msg.ToolOutcome.Unsuccessful() {
+	if msg.SubPaneID != "" || msg.Role != conversation.RoleTool || msg.Incomplete || msg.ToolOutcome.Unsuccessful() {
 		return false
 	}
 	if msg.PermTag != "" && msg.PermTag != "auto" {
@@ -586,6 +587,7 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 		}
 		if old, ok := item.Data.(*activityGroup); ok {
 			group.leafRows = old.leafRows
+			group.paneIDs = old.paneIDs
 			if old.active != group.active || len(old.messages) != len(group.messages) || len(old.visible) != len(group.visible) {
 				item.Dirty = true
 			} else {
@@ -746,7 +748,7 @@ func (r *Renderer) updateActivityVisibility(group *activityGroup) {
 	}
 }
 
-func (r *Renderer) renderActivity(group *activityGroup) ([]string, []PaintLine) {
+func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width int) []string {
 	_, innerW := r.availableMessageWidths()
 	label := group.label
 	marker := "● "
@@ -771,13 +773,39 @@ func (r *Renderer) renderActivity(group *activityGroup) ([]string, []PaintLine) 
 	group.leafRows = make(map[int]string)
 	// Membership is source/disclosure-derived, never rescanned on animation ticks.
 	visible := group.visible
+	active, pending := group.active, false
+	var paneMap []PaneLineInfo
+	var paneIDs []string
 	for i, msg := range visible {
-		ctx := r.buildRenderContext(msg, false)
-		ctx.innerW = max(1, innerW-4)
-		ctx.contentWidth = max(1, ctx.innerW-4)
-		ctx.disclosure = r.disclosureState(msg)
-		ml := renderMessageContent(*msg, ctx, true)
-		for j, row := range ml.native {
+		var leaf []PaintLine
+		var pane []SubPaneLine
+		if msg.SubPaneID != "" && r.subPaneContentFn != nil {
+			pane = r.renderPaneLines(msg, width)
+			paneIDs = append(paneIDs, msg.SubPaneID)
+			if paneMap == nil {
+				paneMap = make([]PaneLineInfo, len(lines))
+			}
+			leaf = make([]PaintLine, 0, len(pane))
+			for _, row := range pane {
+				leaf = append(leaf, r.nativePaneLine(row))
+				active = active || row.FrameSensitive
+				pending = pending || row.Pending
+			}
+		} else {
+			ctx := r.buildRenderContext(msg, false)
+			ctx.innerW = max(1, innerW-4)
+			ctx.contentWidth = max(1, ctx.innerW-4)
+			ctx.disclosure = r.disclosureState(msg)
+			leaf = renderMessageContent(*msg, ctx, true).native
+		}
+		for j, row := range leaf {
+			if paneMap != nil {
+				var info PaneLineInfo
+				if pane != nil {
+					info = pane[j].PaneInfo
+				}
+				paneMap = append(paneMap, info)
+			}
 			branch := "│  │  "
 			if i == len(visible)-1 {
 				branch = "│     "
@@ -788,6 +816,13 @@ func (r *Renderer) renderActivity(group *activityGroup) ([]string, []PaintLine) 
 					branch = "│  └─ "
 				}
 			}
+			if pane != nil && j > 0 {
+				// Body columns are pane-local. Only the header has tree chrome;
+				// selection and copy see the same columns as a standalone pane.
+				lines = append(lines, row.PlainText())
+				native = append(native, row)
+				continue
+			}
 			spans := append([]RowSpan(nil), row.Spans...)
 			if len(spans) > 0 && strings.HasPrefix(spans[0].Text, "│ ") {
 				spans[0].Text = branch + strings.TrimPrefix(spans[0].Text, "│ ")
@@ -796,12 +831,16 @@ func (r *Renderer) renderActivity(group *activityGroup) ([]string, []PaintLine) 
 			}
 			pl := row
 			pl.Spans = spans
-			if r.hasDisclosure(msg) {
+			if (pane == nil || j == 0) && r.hasDisclosure(msg) {
 				group.leafRows[len(lines)] = msg.InternalID
 			}
 			lines = append(lines, pl.PlainText())
 			native = append(native, pl)
 		}
 	}
-	return lines, native
+	group.paneIDs = paneIDs
+	item.Native, item.PaneLines = native, paneMap
+	r.setFrameSensitive(group.id, active)
+	r.setPending(group.id, pending)
+	return lines
 }

@@ -39,9 +39,6 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 			if childID == orchID {
 				continue
 			}
-			if node := m.ws.AgentMgr().Get(childID); node != nil && node.State != nil && node.State.Completed && m.subPaneProjections.Existing(childID) == nil && !m.AgentView.Chosen(childID) {
-				m.MinimizeAgent(childID)
-			}
 			m.ensureAgentProjection(childID)
 			m.syncAgentMessages(childID, false)
 		}
@@ -58,15 +55,10 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	m.ensureAgentProjection(orchID)
 	m.ws.HydrateSubAgents(orchID)
 	// Cold lifecycle preparation may have installed child inventory before the
-	// shell sees it. Only unseen completed review children default to minimized;
-	// reopening a warm root preserves this shell's deliberate child choices.
+	// shell sees it. Sync its transcript without creating a tab choice.
 	for _, childID := range agentSubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
 		if childID == orchID {
 			continue
-		}
-		node := m.ws.AgentMgr().Get(childID)
-		if node != nil && node.State != nil && node.State.Completed && m.subPaneProjections.Existing(childID) == nil && !m.AgentView.Chosen(childID) {
-			m.MinimizeAgent(childID)
 		}
 		m.ensureAgentProjection(childID)
 		m.syncAgentMessages(childID, false)
@@ -91,7 +83,10 @@ func (m *App) ensureAgentProjection(id string) {
 	projection := m.subPaneProjections.Existing(id)
 	if projection == nil {
 		projection = m.subPaneProjections.Get(id, workspace.PaneAgent)
-		projection.renderer.SetSubPaneContentFn(m.renderSubPaneContentForApp)
+		// Body rows, scrollbar state, and copy must come from the same
+		// embedding, even if a tab already exists for this inventory entry.
+		embedded := m.subPaneProjections.ForOwner(id)
+		projection.renderer.SetSubPaneContentFn(m.subPaneContentForRegistry(embedded))
 	}
 	projection.renderer.SetUsername(m.ws.Username())
 }
@@ -285,7 +280,9 @@ func (m *App) archiveSubAgentTab(agentID string) {
 	if tab := m.Win.TabByTitle(m.agentTabTitle(agentID)); tab != nil {
 		m.Win.CloseTabByID(tab.ID)
 	}
-	m.MinimizeAgent(agentID)
+	if choice := m.AgentView.choice(node); choice != minimizeAgentFamily && choice != minimizeAgentTab {
+		m.AgentView.setChoice(node, defaultAgentTab)
+	}
 	if node.Parent != nil {
 		m.subPaneProjections.InvalidateSubPane(node.Parent.ID, agentID)
 	}
@@ -293,13 +290,6 @@ func (m *App) archiveSubAgentTab(agentID string) {
 		m.setMode(ModeChat)
 	}
 	m.handleTabSwitch()
-}
-
-// anyActive reports agent work in progress. Agent state is the only owner:
-// every agent has a mirrored pane, and a root agent's pane never collapses,
-// so pane completion is not a liveness signal.
-func (m *App) anyActive() bool {
-	return m.ws.AgentMgr().AnyActive()
 }
 
 // anyAgentAnimating adds turns that are stopping, whose live status still moves.

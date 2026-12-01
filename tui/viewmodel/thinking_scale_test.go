@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/cell"
 	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/types/conversation"
@@ -266,4 +269,68 @@ func TestManyThinkingSessionsSwitchWithoutLeftoverPanes(t *testing.T) {
 		t.Fatalf("switching between thinking sessions froze a frame for %v", worst)
 	}
 	t.Logf("%d panes over %d switches: p95 %v, max %v", len(seen), len(frames), percentile(frames, 0.95), percentile(frames, 1))
+}
+
+func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
+	app := newFullTestApp(t)
+	app.SetProgram(tea.NewProgram(app))
+	defer app.SetProgram(nil)
+	app.width, app.height = 160, 44
+	app.AddOrchestrator("burst")
+	agent := app.ws.AgentMgr().Get("burst").State
+	const final = "Finished rendering the entire burst"
+	text := markdownThinking(200_000) + "\n**" + final + "**"
+	// Hold the shell lane. Even with the whole burst admitted, painting can
+	// proceed, but it cannot parse Markdown or paint a fabricated result.
+	blocked := make(chan struct{})
+	release := blocked
+	if !app.tryRenderThought(func() { <-release }) {
+		t.Fatal("could not occupy thought lane")
+	}
+	defer func() {
+		if blocked != nil {
+			close(blocked)
+		}
+	}()
+	var frameTimes []time.Duration
+	for start := 0; start < len(text); start += 4096 {
+		begin := time.Now()
+		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "burst", Data: reasoning.Delta{Text: text[start:min(len(text), start+4096)], Kind: reasoning.Summary}})
+		app.paintShellFrame()
+		frameTimes = append(frameTimes, time.Since(begin))
+	}
+	paneID := app.thinkingPaneID(agent)
+	if paneID == "" || !strings.Contains(chatAreaText(app), "Preparing thought") || strings.Contains(chatAreaText(app), final) {
+		t.Fatal("pane did not wait for off-thread Markdown work")
+	}
+	close(blocked)
+	blocked = nil
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		begin := time.Now()
+		app.paintShellFrame()
+		frameTimes = append(frameTimes, time.Since(begin))
+		if strings.Contains(chatAreaText(app), final) {
+			p := app.subPaneProjections.ForOwner("burst").Existing(paneID)
+			styled := false
+			for _, row := range p.renderer.Rows() {
+				for _, line := range row.Native {
+					for _, span := range line.Spans {
+						styled = styled || strings.Contains(span.Text, final) && span.Attr&cell.AttrBold != 0
+					}
+				}
+			}
+			if !styled || p.scroll.MaxOffset() == 0 {
+				t.Fatal("burst lost Markdown styling or scrollable history")
+			}
+			p95, worst := percentile(frameTimes, .95), percentile(frameTimes, 1)
+			t.Logf("%d burst frames: p95 %v, max %v", len(frameTimes), p95, worst)
+			if p95 > 16*time.Millisecond || worst > 80*time.Millisecond {
+				t.Fatal("burst blocked shell frames")
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("background Markdown worker did not publish the tail")
 }

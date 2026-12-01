@@ -93,7 +93,7 @@ func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 }
 
 func (h connectionHealth) projection() connectionpopover.Projection {
-	p := connectionpopover.Projection{Summary: "Connected to core", Role: ui.ColorSuccess}
+	p := connectionpopover.Projection{Connection: h.name, State: "Connected", StateRole: ui.ColorSuccess}
 	tag, guidance := "Normal", ""
 	if h.status.RTT <= 0 {
 		tag = "No sample"
@@ -102,24 +102,20 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	}
 	switch h.brand {
 	case shellheader.ConnectionConnecting:
-		p.Summary, p.Role = "Connecting to core", ui.ColorAccent
+		p.State, p.StateRole = "Connecting", ui.ColorAccent
 		tag = "Connecting"
 		guidance = "The current workspace stays open until the new connection is ready."
 	case shellheader.ConnectionReconnecting:
-		p.Summary, p.Role = "Reconnecting to core", ui.ColorWarning
+		p.State, p.StateRole = "Reconnecting", ui.ColorWarning
 		tag = "Reconnecting"
 		guidance = "State can be out of date. Core work continues."
 	case shellheader.ConnectionSlow:
-		p.Summary, p.Role = "Core link is slow", ui.ColorWarning
+		p.State, p.StateRole = "Slow", ui.ColorWarning
 		tag = "Degraded"
 	case shellheader.ConnectionOffline:
-		p.Summary, p.Role = "Core is unavailable", ui.ColorError
+		p.State, p.StateRole = "Unavailable", ui.ColorError
 		tag = "Offline"
 		guidance = "Open Connections to inspect or choose a connection."
-	}
-	state := h.status.State
-	if state == "" {
-		state = "unavailable"
 	}
 	carrier := "Not connected"
 	switch h.status.Carrier {
@@ -161,7 +157,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 		tuiUptime = formatUptime(h.now.Sub(h.tuiStarted))
 	}
 	tuiBuild := firstNonempty(formatConnectionBuild(h.tuiVersion, h.tuiBuildID), "Not available")
-	p.Detail = fmt.Sprintf("Connection   %s\nState        %s\nTransport    %s\nRound trip   [%s]%s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s", h.name, state, carrier, tag, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime)
+	p.Detail = fmt.Sprintf("Transport    %s\nRound trip   [%s]%s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s", carrier, tag, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime)
 	if guidance != "" {
 		p.Detail += "\n\n" + guidance
 	}
