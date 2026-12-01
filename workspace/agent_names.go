@@ -26,6 +26,7 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 		view.Active = node.State.IsActive()
 		if node.State.ActiveCompaction.OperationID != "" {
 			view.CompactionPhase = node.State.ActiveCompaction.Phase
+			view.CompactionTrigger = node.State.ActiveCompaction.Trigger
 			if node.State.Cancelling {
 				view.CompactionPhase = "compaction_cancelling"
 			}
@@ -38,6 +39,18 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 				switch last.LifecyclePhase {
 				case "compaction_completed", "compaction_cancelled", "compaction_failed", "compaction_interrupted":
 					view.CompactionPhase = last.LifecyclePhase
+				}
+			}
+		}
+		// A saved model change applies at the next request boundary; until
+		// then the request in flight keeps its own model.
+		if view.Active && node.Parent != nil {
+			view.PendingModel = node.PendingModel
+		} else if view.Active {
+			if owner := w.sessionForAgent(agentID); owner != nil && owner.backend != nil {
+				desired, current := owner.backend.ModelIdentity(), node.State.TurnIdentity
+				if desired.ModelID != "" && current.ModelID != "" && (desired.ModelID != current.ModelID || desired.AccountID != "" && current.AccountID != "" && desired.AccountID != current.AccountID) {
+					view.PendingModel = desired.ModelID
 				}
 			}
 		}

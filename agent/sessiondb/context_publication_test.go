@@ -781,7 +781,7 @@ func TestHydrateMessageIdentitiesRestoresProviderFactsAndEmptyShapes(t *testing.
 		t.Fatal(err)
 	}
 	message := provider.ChatMessage{InternalID: "complete", Role: "assistant", Content: provider.TextContent("accepted"),
-		ReplayScope: "provider-scope", ReplaySourceModel: "original-model", ReplayPrefixHash: "original-prefix",
+		ReplayScope: "provider-scope", ReplaySourceModel: "original-model", ReplayAccount: "original-account", ReplayPrefixHash: "original-prefix",
 		ToolCalls: []provider.ToolCall{}, ReasoningDetails: []json.RawMessage{}, ProviderItems: []provider.Item{},
 	}
 	if _, err := PublishContext(db, ContextPublication{SessionID: "session", AgentID: "session", Mutation: ContextMutation{Append: []ContextMessageDelta{{Message: message, CreatedAt: 1, Meta: DisplayMeta{DisplayRole: "assistant", DisplayContent: "display remains independent"}}}}}); err != nil {

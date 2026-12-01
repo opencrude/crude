@@ -262,3 +262,28 @@ func TestTurnOwnedCompactionResultDoesNotReleaseStop(t *testing.T) {
 		})
 	}
 }
+
+// A parent's model change for a running child shows as pending in the child's
+// activity until its next request boundary installs it; a finished child shows
+// nothing pending.
+func TestChildPendingModelChangeShowsUntilItsBoundary(t *testing.T) {
+	w := newIngressWorkspace(t)
+	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "model": "model-a"}})
+	w.ApplyAgentEvent(ingressEnvelope("child", "child", "thinking", 1, reasoning.Delta{Text: "working", Kind: reasoning.Provisional}))
+	if !w.AgentMgr.Get("child").IsActive() {
+		t.Fatal("child is not working")
+	}
+	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-b"}})
+	if got := w.AgentActivity("child").PendingModel; got != "model-b" {
+		t.Fatalf("pending model = %q, want model-b", got)
+	}
+	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_changed", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-b"}})
+	if got := w.AgentActivity("child").PendingModel; got != "" || w.AgentModelIdentity("child").ModelID != "model-b" {
+		t.Fatalf("after the boundary pending=%q model=%q", got, w.AgentModelIdentity("child").ModelID)
+	}
+	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-c"}})
+	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
+	if got := w.AgentActivity("child").PendingModel; got != "" {
+		t.Fatalf("a finished child still shows a pending model %q", got)
+	}
+}

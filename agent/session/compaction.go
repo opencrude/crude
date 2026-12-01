@@ -302,7 +302,9 @@ func (s *Session) isErrandSession() bool {
 // loopEndCompactionMinimumTokens is the least conversation (excluding the
 // fixed system prompt and tools) worth a loop-end checkpoint. A smaller
 // context is already about the size of a checkpoint plus its runtime
-// continuity, so compacting it would not make Errand smaller.
+// continuity, so compacting it would not make Errand smaller. Only the work
+// after the latest checkpoint counts: a loop that ended right after a /compact
+// or a model-change handoff has nothing new to compact.
 const loopEndCompactionMinimumTokens = 8192
 
 func (s *Session) loopEndCompactionWorthwhile(agentID string) bool {
@@ -312,8 +314,14 @@ func (s *Session) loopEndCompactionWorthwhile(agentID string) bool {
 	}
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
+	start := 0
+	for i, m := range s.activeContext {
+		if m.Origin == provider.OriginCheckpoint {
+			start = i + 1
+		}
+	}
 	total := 0
-	for _, m := range s.activeContext {
+	for _, m := range s.activeContext[start:] {
 		if total += provider.EstimateMessageTokens(m, model); total >= loopEndCompactionMinimumTokens {
 			return true
 		}

@@ -29,21 +29,21 @@ func TestResponsesReportsServedServiceTier(t *testing.T) {
 	}
 }
 
-func TestRequestPriceKnownNeverUnderstatesPremiumTiers(t *testing.T) {
+func TestDispatchRateNeverUnderstatesPremiumTiers(t *testing.T) {
 	SetModelPrice("tier-test-model", ModelPrice{InputPricePerToken: 1e-6, OutputPricePerToken: 2e-6})
 	fast := &Provider{}
 	fast.SetProtocolSettings(&ProtocolSettings{ServiceTier: "fast"})
-	if _, known, source := fast.RequestPriceKnown("tier-test-model", ""); known || source == "catalog" {
+	if _, known, source := fast.DispatchRate("tier-test-model").Cost(1, 1, 0, 0, ""); known || source == "catalog" {
 		t.Fatalf("fast request priced at the standard rate: known=%t source=%q", known, source)
 	}
-	if _, known, _ := fast.RequestPriceKnown("tier-test-model", "default"); !known {
+	if _, known, _ := fast.DispatchRate("tier-test-model").Cost(1, 1, 0, 0, "default"); !known {
 		t.Fatal("a fast request served at the default tier is billed at the standard rate")
 	}
 	standard := &Provider{}
-	if _, known, _ := standard.RequestPriceKnown("tier-test-model", ""); !known {
+	if _, known, _ := standard.DispatchRate("tier-test-model").Cost(1, 1, 0, 0, ""); !known {
 		t.Fatal("standard request lost its catalog price")
 	}
-	if _, known, _ := standard.RequestPriceKnown("tier-test-model", "priority"); known {
+	if _, known, _ := standard.DispatchRate("tier-test-model").Cost(1, 1, 0, 0, "priority"); known {
 		t.Fatal("a request the provider reports as priority must not use the standard price")
 	}
 }

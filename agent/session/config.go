@@ -149,6 +149,7 @@ func (c *Config) providerForCategory(category CategoryConfig) (*provider.Provide
 		return nil, err
 	}
 	p.SetServiceTier(category.ServiceTier)
+	p.SetConfiguredPrice(provider.ModelPrice{InputPricePerToken: category.ModelInputPrice, OutputPricePerToken: category.ModelOutputPrice, InputCachedPricePerToken: category.ModelCachePrice})
 	return p, nil
 }
 

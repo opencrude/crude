@@ -427,9 +427,12 @@ type ChatMessage struct {
 	ProviderItems     []Item              `json:"provider_items,omitempty"`
 	ReplayScope       string              `json:"replay_scope,omitempty"`
 	ReplaySourceModel string              `json:"replay_source_model,omitempty"`
-	ReplayPrefixHash  string              `json:"replay_prefix_hash,omitempty"`
-	ResponseReference *ResponseReference  `json:"response_reference,omitempty"`
-	ToolError         bool                `json:"tool_error,omitempty"`
+	// ReplayAccount is the application account that produced this output.
+	// With ReplayScope and ReplaySourceModel it names the producing route.
+	ReplayAccount     string             `json:"replay_account,omitempty"`
+	ReplayPrefixHash  string             `json:"replay_prefix_hash,omitempty"`
+	ResponseReference *ResponseReference `json:"response_reference,omitempty"`
+	ToolError         bool               `json:"tool_error,omitempty"`
 	// Optional and immutable: ordinary history must not pay the inline size of
 	// five tool-result strings on every checkpoint copy.
 	ToolOutcome   *toolresult.Outcome       `json:"tool_outcome,omitempty"`

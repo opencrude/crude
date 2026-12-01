@@ -61,7 +61,8 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 			Models map[string]struct {
 				Cost *struct {
 					Input, Output float64
-					CacheRead     float64 `json:"cache_read"`
+					CacheRead     float64  `json:"cache_read"`
+					CacheWrite    *float64 `json:"cache_write"`
 				} `json:"cost"`
 				Limit      struct{ Context, Output int } `json:"limit"`
 				Modalities struct{ Input []string }      `json:"modalities"`
@@ -83,6 +84,9 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 				meta := ModelMeta{ContextWindow: entry.Limit.Context, MaxOutput: entry.Limit.Output, ModalitySupport: inputSupport(entry.Modalities.Input)}
 				if entry.Cost != nil {
 					meta.InputPrice, meta.OutputPrice, meta.CacheReadPrice, meta.PricingKnown = entry.Cost.Input/1e6, entry.Cost.Output/1e6, entry.Cost.CacheRead/1e6, true
+					if entry.Cost.CacheWrite != nil && *entry.Cost.CacheWrite >= 0 {
+						meta.CacheWritePrice, meta.CacheWriteKnown = *entry.Cost.CacheWrite/1e6, true
+					}
 				}
 				if entry.Tools != nil {
 					meta.ToolsKnown, meta.SupportsTools = true, *entry.Tools
@@ -127,6 +131,11 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 				meta.InputPrice, meta.OutputPrice, meta.PricingKnown = input, output, true
 			}
 			meta.CacheReadPrice, _ = parsePrice(entry.Pricing["input_cache_read"])
+			if raw, ok := entry.Pricing["input_cache_write"]; ok {
+				if write, err := parsePrice(raw); err == nil && write >= 0 {
+					meta.CacheWritePrice, meta.CacheWriteKnown = write, true
+				}
+			}
 			add(entry.ID, meta)
 		}
 	case "litellm":
@@ -144,6 +153,7 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 				InputPrice  *float64 `json:"input_cost_per_token"`
 				OutputPrice *float64 `json:"output_cost_per_token"`
 				CachePrice  float64  `json:"cache_read_input_token_cost"`
+				WritePrice  *float64 `json:"cache_creation_input_token_cost"`
 				Image       *bool    `json:"supports_vision"`
 				PDF         *bool    `json:"supports_pdf_input"`
 				Audio       *bool    `json:"supports_audio_input"`
@@ -161,6 +171,9 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 			}
 			if entry.InputPrice != nil && entry.OutputPrice != nil && *entry.InputPrice >= 0 && *entry.OutputPrice >= 0 {
 				meta.InputPrice, meta.OutputPrice, meta.CacheReadPrice, meta.PricingKnown = *entry.InputPrice, *entry.OutputPrice, entry.CachePrice, true
+				if entry.WritePrice != nil && *entry.WritePrice >= 0 {
+					meta.CacheWritePrice, meta.CacheWriteKnown = *entry.WritePrice, true
+				}
 			}
 			if entry.Tools != nil {
 				meta.ToolsKnown, meta.SupportsTools = true, *entry.Tools

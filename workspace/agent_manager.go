@@ -11,6 +11,9 @@ type AgentNode struct {
 	Label    string
 	Model    string
 	Category string
+	// PendingModel is a child's saved model change that waits for its next
+	// request boundary. A root's pending change is read from its settings.
+	PendingModel string
 }
 
 // IsOrchestrator returns true for root nodes (Parent == nil).

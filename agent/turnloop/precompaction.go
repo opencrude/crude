@@ -66,14 +66,21 @@ func newCompactionPlanner(priorCheckpoint int) *compactionPlanner {
 	return &compactionPlanner{checkpoint: max(0, priorCheckpoint)}
 }
 
+// routeChanged forgets what the previous serving route measured. Its spend,
+// context sizes and growth were priced and tokenized by another model; the
+// learned checkpoint size belongs to the compaction writer and stays.
+func (p *compactionPlanner) routeChanged() {
+	p.excess, p.previous, p.observed, p.maxGrowth = 0, 0, 0, 0
+	p.clearDeferral()
+}
+
 // prices returns the main and compaction prices in one unit system.
 func (p *compactionPlanner) prices(a *Agent) (main, compaction provider.ModelPrice, units string) {
-	main, mainKnown, _ := provider.LookupPriceKnown(a.Model)
-	compactionModel := a.Model
+	main, mainKnown := a.Provider.DispatchRate(a.Model).Price()
+	compaction, compactionKnown := main, mainKnown
 	if a.CompactionProvider != nil {
-		compactionModel = a.CompactionProvider.Model
+		compaction, compactionKnown = a.CompactionProvider.DispatchRate(a.CompactionProvider.Model).Price()
 	}
-	compaction, compactionKnown, _ := provider.LookupPriceKnown(compactionModel)
 	if mainKnown && compactionKnown && main.InputPricePerToken > 0 {
 		return main, compaction, "usd"
 	}
@@ -118,7 +125,11 @@ func (p *compactionPlanner) observe(a *Agent, usage provider.TokenUsage, context
 			cached = max(0, prompt-max(0, contextTokens-previous))
 		}
 	}
-	cost := main.CalculateCost(prompt, 0, cached)
+	written := 0
+	if usage.CacheWriteKnown {
+		written = usage.PromptTokensWritten
+	}
+	cost, _ := main.Cost(prompt, 0, cached, written)
 	p.excess += cost * float64(contextTokens-postCompaction) / float64(contextTokens)
 }
 
@@ -151,7 +162,13 @@ func (p *compactionPlanner) buyCost(a *Agent, source, post int) float64 {
 		extraction = float64(reads) * compaction.CalculateCost(source, 0, 0)
 		extraction += compaction.CalculateCost(0, p.checkpoint, 0)
 	}
-	return extraction + (main.InputPricePerToken-max(0, main.InputCachedPricePerToken))*float64(post)
+	// The first request after the checkpoint reads it cold; a provider that
+	// bills cache writes charges the write rate for it instead.
+	cold := main.InputPricePerToken
+	if main.CacheWriteKnown {
+		cold = max(cold, main.CacheWritePricePerToken)
+	}
+	return extraction + (cold-max(0, main.InputCachedPricePerToken))*float64(post)
 }
 
 // adoptPrepared reports whether a checkpoint that is already prepared is worth
@@ -172,7 +189,7 @@ func (p *compactionPlanner) learn(a *Agent, source, checkpoint, after int, usage
 	if servingWrote {
 		compaction = main
 	}
-	cost := compaction.CalculateCost(usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensCached)
+	cost, _ := compaction.Cost(usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensCached, usage.PromptTokensWritten)
 	if source > 0 && cost > 0 {
 		p.costPerSource = cost / float64(source)
 	}
@@ -188,9 +205,9 @@ func (p *compactionPlanner) learn(a *Agent, source, checkpoint, after int, usage
 // share of the conversation its route already caches, writes a checkpoint for
 // less than the compaction model reading the same source uncached. Both prices
 // must be known; otherwise the configured compaction model keeps the work.
-func servingCheckpointCheaper(servingModel, compactionModel string, source, output int, cachedRatio float64) bool {
-	serving, servingKnown, _ := provider.LookupPriceKnown(servingModel)
-	compaction, compactionKnown, _ := provider.LookupPriceKnown(compactionModel)
+func servingCheckpointCheaper(servingRoute *provider.Provider, servingModel string, compactionRoute *provider.Provider, compactionModel string, source, output int, cachedRatio float64) bool {
+	serving, servingKnown := servingRoute.DispatchRate(servingModel).Price()
+	compaction, compactionKnown := compactionRoute.DispatchRate(compactionModel).Price()
 	if !servingKnown || !compactionKnown || serving.InputPricePerToken <= 0 || compaction.InputPricePerToken <= 0 || source <= 0 {
 		return false
 	}

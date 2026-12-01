@@ -61,6 +61,7 @@ type SubAgentRunner struct {
 	connMu             sync.Mutex
 	activeConnections  map[turnloop.AgentID]childConnection
 	pendingConnections map[turnloop.AgentID]childConnection
+	childStates        map[turnloop.AgentID]*recoveryRunState
 }
 
 type childRecoveryOwner struct {
@@ -638,13 +639,6 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	}
 
 	r.session.logger.Info("SUBAGENT", "launch", "agent_id", spec.ID, "category", spec.Category, "template", p.ID, "account", spec.AccountID, "model", resolvedModelName, "effort", spec.ThinkingEffort)
-	if spec.ModelInputPrice > 0 {
-		provider.SetModelPrice(resolvedModelName, provider.ModelPrice{
-			InputPricePerToken:       spec.ModelInputPrice,
-			OutputPricePerToken:      spec.ModelOutputPrice,
-			InputCachedPricePerToken: spec.ModelCachePrice,
-		})
-	}
 
 	allToolDefs := tools.AgentTools
 	filteredTools := turnloop.FilterToolsForModel(allToolDefs, spec.AllowedTools, spec.DeniedTools, spec.Category, true, p.Model)
@@ -899,6 +893,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	}
 	a.RequestBoundary = r.requestBoundary(handle, recoveryState, supervisor)
 	r.setActiveConnection(spec.ID, connectionOf(spec))
+	r.trackChildState(spec.ID, recoveryState)
 	r.session.bindAgentControl(subCtx, a, spec.ControlTarget)
 	r.session.bindCodeIntelligence(a)
 	r.session.bindPlanDiscipline(a)
@@ -1265,6 +1260,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	}
 	live.RequestBoundary = r.requestBoundary(handle, recoveryState, supervisor)
 	r.setActiveConnection(spec.ID, connectionOf(spec))
+	r.trackChildState(spec.ID, recoveryState)
 	r.session.bindAgentControl(subCtx, live, spec.ControlTarget)
 	r.session.bindCodeIntelligence(live)
 	r.session.bindPlanDiscipline(live)
