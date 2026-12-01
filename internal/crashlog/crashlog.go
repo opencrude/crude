@@ -53,8 +53,8 @@ func Start(home, role string) (*Report, error) {
 		return nil, err
 	}
 	r := &Report{file: f, path: path}
-	header := fmt.Sprintf("Crude %s crash report\nStarted: %s\nPID: %d\nBuild: %s\nSource: %s\nRuntime: %s %s/%s\n\n",
-		role, now.Format(time.RFC3339Nano), os.Getpid(), buildinfo.ExecutableID(), buildinfo.ProtocolBuild, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+	header := fmt.Sprintf("Crude %s crash report\nStarted: %s\nPID: %d\nVersion: %s\nBuild: %s\nSource: %s\nRuntime: %s %s/%s\n\n",
+		role, now.Format(time.RFC3339Nano), os.Getpid(), buildinfo.Version, buildinfo.ExecutableID(), buildinfo.ProtocolBuild, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 	if _, err = f.WriteString(header); err == nil {
 		err = f.Sync()
 	}
@@ -70,6 +70,14 @@ func Start(home, role string) (*Report, error) {
 	debug.SetTraceback("all")
 	active.Store(r)
 	return r, nil
+}
+
+// Path is the report file of this process, or empty when none is active.
+func Path() string {
+	if r := active.Load(); r != nil {
+		return r.path
+	}
+	return ""
 }
 
 // Recovered records the original panic stack before a framework attempts

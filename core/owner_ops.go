@@ -48,6 +48,8 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 		cancel, ok := a.jobCancels[key]
 		if ok {
 			cancel()
+		} else {
+			ok = a.cancelQueuedSettings(key)
 		}
 		return response(request, coreprotocol.BoolResult{OK: ok}), true
 	case coreprotocol.AgentYolo:

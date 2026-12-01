@@ -11,6 +11,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/core/coreprotocol"
+	"crude/internal/logger"
 	"crude/types/control"
 	"crude/workspace"
 )
@@ -597,7 +598,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 	}
 	settings := strings.HasPrefix(in.CommandID, "settings.")
 	if settings {
-		a.settingsBusy = true
+		a.holdSettings(in.CommandID)
 	}
 	work := func() {
 		var result control.Result
@@ -606,6 +607,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
+					logger.RecoveredPanic("control operation", recovered)
 					panicked = true
 					result = uncertainControl(in.ID)
 					result.Fault.Message = fmt.Sprintf("operation panicked: %v; inspect original receipt before retrying", recovered)
@@ -622,6 +624,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		a.jobs <- actorJobResult{command: actorCommand{result: completion}, admitted: true, lifecycle: lifecycle != nil, settings: settings, finish: finish, apply: func() coreprotocol.Response {
 			defer func() {
 				if recovered := recover(); recovered != nil {
+					logger.RecoveredPanic("control publication", recovered)
 					result = uncertainControl(in.ID)
 					result.Fault.Message = fmt.Sprintf("publication panicked: %v; inspect original receipt before retrying", recovered)
 				}

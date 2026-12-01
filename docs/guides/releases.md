@@ -51,6 +51,11 @@ authentication, release signing or native-platform acceptance. Local `BuildID` /
 
 ## Install and update
 
+Installer-managed releases also update themselves quietly. Application Settings →
+General → Updates controls automatic installation, Ask first or Off. Source builds never
+check for releases. Installation does not force a restart; the Connection popover
+and footer offer the next step. See [release updates](../reference/updates.md).
+
 Download install.sh or install.ps1 from a **published release**, review it, then
 run it. No compiler, source checkout or elevation is required. Run the same
 command again to update. The latest release is used unless you name a version;
@@ -134,12 +139,13 @@ installed.
 - The faces are copied into the user font folder,
   `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, and registered there for this
   user. Windows loads a per-user font only from that folder: a face kept in a
-  folder of ours is never loaded, however it is registered.
+  folder of ours is never loaded, however it is registered. An update registers
+  new font files without overwriting the files open terminals already use.
 - Only the faces Crude ships are registered. Another font of the user in that
   folder keeps its own entries.
-- The profile names `Crude RTL` only after Windows reports the family, so a
-  terminal never asks for a face that is not there. A failure prints one short
-  notice and the program install still completes.
+- The profile names `Crude RTL` when Windows loads the packaged faces or lists
+  the installed family. The family list can lag a successful load. A failure
+  prints one short notice and the program install still completes.
 
 The Nerd Font for patched icons is separate: it is added only when the machine
 cannot already draw the family. The installer verifies the four JetBrainsMono
@@ -230,11 +236,9 @@ already installed.
   `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`; the installer
   also announces a new font, so a running Windows Terminal can use it.
 - Each release carries Crude RTL in `fonts/`, the right-to-left fallback font
-  ([bidi](../reference/bidi.md#fonts)). The window installs that copy on every
-  run, into `%LOCALAPPDATA%\Crude\window\rtl-fonts` (registered for the user)
-  or `~/.local/share/fonts/CrudeRTL`, and names it after JetBrains Mono in the
-  window's font list. A file that a running terminal holds open is replaced by
-  the next update.
+  ([bidi](../reference/bidi.md#fonts)). The Windows installer registers it in
+  `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. The Linux window installs it into
+  `~/.local/share/fonts/CrudeRTL`. The window names it after JetBrains Mono.
 - A window folder that holds a terminal, a configuration or font values the
   installer does not use loses them, together with a menu entry that opens them.
   Nothing outside Crude's own folder is removed.

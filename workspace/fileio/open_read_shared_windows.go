@@ -15,8 +15,7 @@ func OpenReadSharedDelete(path string) (*os.File, error) {
 
 // ReadFileSharedDelete reads a whole file without blocking a concurrent
 // rename or deletion. Background readers (search, the text index) use it so
-// an atomic save, which renames a new file over the old one, never fails
-// because Crude was reading the old one.
+// compatible atomic saves can replace a file while Crude reads its old image.
 func ReadFileSharedDelete(path string) ([]byte, error) {
 	f, err := OpenReadSharedDelete(path)
 	if err != nil {
@@ -55,7 +54,15 @@ func OpenDirectorySharedDelete(path string) (*os.File, error) {
 }
 
 func openReadSharedDelete(path string, flags uint32) (*os.File, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	full := path
+	if len(path) >= 248 {
+		var err error
+		full, err = windowsFullPath(path)
+		if err != nil {
+			return nil, &os.PathError{Op: "open", Path: path, Err: err}
+		}
+	}
+	name, err := windows.UTF16PtrFromString(full)
 	if err != nil {
 		return nil, err
 	}

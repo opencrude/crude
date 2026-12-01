@@ -482,6 +482,10 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 // configureFooterScreen left-aligns it.
 func (m *App) footerHelpSegments() []shellfooter.Segment {
 	segments := make([]shellfooter.Segment, 0, 4)
+	// An update the user can act on leads the guidance group.
+	if update, ok := m.updateFooterSegment(); ok {
+		segments = append(segments, update)
+	}
 	if center := m.ws.Status(); center != nil {
 		if notice, ok := center.LatestTransient(time.Now(), 5*time.Second); ok {
 			segments = append(segments, shellfooter.Segment{Text: notice.Summary, Role: ui.ColorMuted, Priority: 0})

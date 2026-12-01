@@ -2,6 +2,8 @@ package viewmodel
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,11 +15,141 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessiondb"
 	"crude/core"
 	"crude/internal/providersim"
+	"crude/types/recovery"
 	"crude/types/statuscenter"
 	"crude/workspace"
 )
+
+// Restore the committed database of a turn that did not get to shut down.
+// The first Stop must cancel only extraction. A second, separate Stop can
+// discard the unfinished turn once the two shells see it again.
+func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	var normal, extraction atomic.Int32
+	turnGate, extractionGate := providersim.NewGate(), providersim.NewGate()
+	server := providersim.New(t)
+	server.Respond(func(req providersim.Request) providersim.Turn {
+		if string(req.ToolChoice) == `"none"` {
+			extraction.Add(1)
+			return simulatedAnswer("Checkpoint must not be installed.").WithGate(extractionGate)
+		}
+		if normal.Add(1) == 1 {
+			return simulatedAnswer("Accepted evidence before restart.").WithGateAfter(2, turnGate)
+		}
+		return simulatedAnswer("New turn completed.")
+	})
+	endpoint := server.BaseURL(providersim.Chat)
+	runtime := remoteJourneyRuntime(t, endpoint)
+	t.Cleanup(turnGate.Release)
+	root := t.TempDir()
+	first := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, first)
+	send := func(shell remoteJourneyShell, text string) tea.Cmd {
+		shell.app.Input.SetInput(text)
+		shell.app.setFocusInput()
+		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		return cmd
+	}
+	runAppCommand(t, first.app, send(first, "Keep this interrupted work.\n"+strings.Repeat("source evidence\n", 4_000)))
+	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool {
+		return first.app.ws.AgentMgr().Get(id).State.Streaming
+	})
+	sessionID := first.app.ActiveSession.SessionID
+	path, err := workspace.SessionDBPath(root, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sessiondb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crashImage := filepath.Join(t.TempDir(), "interrupted.db")
+	_, snapshotErr := db.Exec(`VACUUM INTO ?`, crashImage)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if snapshotErr != nil {
+		t.Fatal(snapshotErr)
+	}
+	first.app.StopAsyncIO()
+	if err := first.app.CloseWorkspaceAttachment(); err != nil {
+		t.Fatal(err)
+	}
+	turnGate.Release()
+	if err := runtime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(crashImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runtime = remoteJourneyRuntime(t, endpoint)
+	t.Cleanup(extractionGate.Release)
+	one := newRemoteJourneyShell(t, runtime, root)
+	runAppCommand(t, one.app, one.app.launcherResumeSession(sessionID, nil))
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.AgentView.ActiveID() != "" })
+	id = one.app.AgentView.ActiveID()
+	two := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
+	state := func(shell remoteJourneyShell) *workspace.AgentState { return shell.app.ws.AgentMgr().Get(id).State }
+	incident := state(one).RecoveryStatus()
+	if incident.State != recovery.Interrupted || normal.Load() != 1 {
+		t.Fatalf("reopening did not expose a passive interrupted run: %+v", incident)
+	}
+	cmd := send(one, "/compact")
+	if cmd == nil {
+		t.Fatal("/compact was not accepted after restart")
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	remoteJourneyUntil(t, shells, func() bool {
+		return extraction.Load() == 1 && state(one).ActiveCompaction.OperationID != "" && state(two).ActiveCompaction.OperationID != ""
+	})
+	two.app.Input.SetInput("Keep my unsent draft.")
+	// Esc takes the same Stop path as the menus, without touching peer drafts.
+	one.app.setFocusInput()
+	_, _ = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	select {
+	case msg := <-done:
+		_, cmd := one.app.Update(msg)
+		runAppCommand(t, one.app, cmd)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop targeted the interrupted turn instead of cancelling extraction")
+	}
+	remoteJourneyUntil(t, shells, func() bool {
+		return state(one).ActiveCompaction.OperationID == "" && state(two).ActiveCompaction.OperationID == ""
+	})
+	for _, shell := range shells {
+		requirePaintedCompactionTitle(t, shell.app, "Compaction cancelled (Manual - Errand) ")
+		if status := state(shell).RecoveryStatus(); status.ID != incident.ID || !status.CanRetry() || state(shell).Cancelling {
+			t.Fatalf("Stop changed the interrupted turn or left Stopping active: %+v", status)
+		}
+	}
+	if !two.app.cancelAgentTurn(id) {
+		t.Fatal("a separate Stop could not target the parked turn")
+	}
+	remoteJourneyUntil(t, shells, func() bool {
+		return state(one).RecoveryStatus().State == recovery.Cancelled && state(two).RecoveryStatus().State == recovery.Cancelled &&
+			!state(one).Cancelling && !state(two).Cancelling
+	})
+	if two.app.Input.Value() != "Keep my unsent draft." || normal.Load() != 1 {
+		t.Fatal("Stop consumed a private draft or sent a provider request")
+	}
+	runAppCommand(t, one.app, send(one, "Start a new turn."))
+	remoteJourneyUntil(t, shells, func() bool {
+		return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted &&
+			strings.Contains(ansi.Strip(two.app.View().RenderContent()), "New turn completed.")
+	})
+}
 
 // Exercise the actual completed-turn -> /compact -> Enter path. A fresh reducer
 // has no terminal fence, so injecting compaction into an unused agent misses the

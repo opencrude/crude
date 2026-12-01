@@ -88,7 +88,9 @@ Go panic status 2, generic failures and lost lifecycle replies are uncertain,
 one-attempt outcomes.
 
 The TUI acknowledges scheduling before polling and rechecks dirty editors,
-save/format/history, paste and other owned I/O before exit. `TUI.Wait` includes
+save/format/history, paste and other owned I/O before exit. An unanswered docked
+question or session decision blocks both semantic and update restart, and the
+reason tells the user that an answer is needed. `TUI.Wait` includes
 draft flushing and attachment teardown. Only a successful teardown publishes the
 ready operation ID to the application; all original clients/profile locks close
 before the foreground handoff runs.

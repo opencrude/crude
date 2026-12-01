@@ -8,6 +8,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/conversation"
+	"crude/types/recovery"
 	"crude/types/statuscenter"
 	"crude/workspace"
 )
@@ -48,6 +49,17 @@ func (f *stopFixture) publish(state workspace.AgentSnapshot) {
 	}
 }
 
+func (f *stopFixture) publishUnrelated() {
+	f.t.Helper()
+	f.seq++
+	batch := publicationBatch{ctx: f.w.ctx, topic: coreprotocol.TopicWorkspace, header: coreprotocol.TopicHeader{Seq: f.seq}, done: make(chan error, 1),
+		update: coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: f.seq}}}
+	f.w.ApplyReplicaChanges(shellport.ReplicaChangesMsg{Owner: f.w, Batch: batch})
+	if err := <-batch.done; err != nil {
+		f.t.Fatalf("unrelated publication rejected: %v", err)
+	}
+}
+
 func (f *stopFixture) running() workspace.AgentSnapshot {
 	return workspace.AgentSnapshot{Running: true, Thinking: true, TurnIdentity: f.turn,
 		Activity: statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking, Detail: "Thinking"}}}
@@ -66,12 +78,21 @@ func (f *stopFixture) stopping() bool {
 	return shown
 }
 
+func (f *stopFixture) held() bool {
+	_, ok := f.w.stops.target("root")
+	return ok
+}
+
 // Publications the core produced before it admitted Stop keep arriving while
 // the turn streams. None of them may resume the turn the user just stopped.
 func TestStopStaysVisibleUntilCoreAcknowledges(t *testing.T) {
 	f := newStopFixture(t)
 	if !f.w.BeginAgentCancellation("root") || !f.stopping() {
 		t.Fatal("Stop did not show immediately")
+	}
+	f.publishUnrelated()
+	if !f.held() || !f.stopping() {
+		t.Fatal("unrelated workspace metadata was mistaken for a core Stop acknowledgement")
 	}
 	for range 5 {
 		f.publish(f.running())
@@ -86,7 +107,7 @@ func TestStopStaysVisibleUntilCoreAcknowledges(t *testing.T) {
 	acknowledged.Running, acknowledged.Thinking, acknowledged.Cancelling = false, false, true
 	acknowledged.Activity = statuscenter.AgentActivityView{Status: workspace.StoppingStatus(statuscenter.AgentStatusSnapshot{})}
 	f.publish(acknowledged)
-	if !f.stopping() || f.w.stops.held("root") {
+	if !f.stopping() || f.held() {
 		t.Fatal("core acknowledgement did not take over the stopping boundary")
 	}
 	idle := workspace.AgentSnapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCancelled}}}
@@ -102,7 +123,7 @@ func TestStopRefusedAfterTurnEndedShowsIdle(t *testing.T) {
 	f := newStopFixture(t)
 	f.w.BeginAgentCancellation("root")
 	f.publish(workspace.AgentSnapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCompleted}}})
-	if f.stopping() || f.w.view.AgentMgr.Get("root").State.Cancelling || f.w.stops.held("root") {
+	if f.stopping() || f.w.view.AgentMgr.Get("root").State.Cancelling || f.held() {
 		t.Fatal("finished agent stays at Stopping")
 	}
 	next := f.running()
@@ -110,6 +131,48 @@ func TestStopRefusedAfterTurnEndedShowsIdle(t *testing.T) {
 	f.publish(next)
 	if f.stopping() || !f.w.view.AgentMgr.Get("root").State.IsActive() {
 		t.Fatal("old Stop leaked into the next turn")
+	}
+}
+
+// The core may publish the terminal result directly, without a separate
+// Stopping frame. Recovery and the next compaction can have the same turn ID.
+func TestStopFenceReleasesWhenExactWorkSettles(t *testing.T) {
+	for _, next := range []string{"parked recovery", "replacement compaction", "turn still stopping"} {
+		t.Run(next, func(t *testing.T) {
+			f := newStopFixture(t)
+			before := f.running()
+			before.ActiveCompaction = workspace.TurnStatus{OperationID: "compact-first", Phase: "compaction_extracting"}
+			before.Recovery = recovery.Status{ID: "unfinished", State: recovery.Interrupted, Generation: f.turn.Generation}
+			f.publish(before)
+			if !f.w.BeginAgentCancellation("root") || !f.stopping() {
+				t.Fatal("Stop did not show")
+			}
+			if got := f.w.AgentActivity("root").CompactionPhase; got != "compaction_cancelling" {
+				t.Fatalf("the activity strip still shows extraction after Stop: %s", got)
+			}
+			f.publish(before)
+			if !f.stopping() {
+				t.Fatal("pre-Stop publication removed Stopping")
+			}
+			after := before
+			switch next {
+			case "parked recovery":
+				after.ActiveCompaction = workspace.TurnStatus{}
+				after.Running, after.Thinking = false, false
+				after.Activity = statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentInterrupted}}
+			case "replacement compaction":
+				after.ActiveCompaction.OperationID = "compact-next"
+				after.Activity.Status.Phase = statuscenter.AgentCompacting
+			case "turn still stopping":
+				after.ActiveCompaction = workspace.TurnStatus{}
+				after.Running, after.Thinking, after.Cancelling = false, false, true
+				after.Activity = statuscenter.AgentActivityView{Status: workspace.StoppingStatus(statuscenter.AgentStatusSnapshot{})}
+			}
+			f.publish(after)
+			if f.held() || f.stopping() != after.Cancelling {
+				t.Fatalf("Stop leaked across operation boundary: %+v", f.w.AgentActivity("root"))
+			}
+		})
 	}
 }
 

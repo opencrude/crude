@@ -24,6 +24,7 @@ import (
 	"crude/core/corewire"
 	"crude/insight/governor"
 	"crude/internal/buildinfo"
+	"crude/internal/logger"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
 	"crude/types/control"
@@ -80,7 +81,12 @@ type Runtime struct {
 	performanceArchive string
 	inspections        inspect.Store
 	diagnosticWG       sync.WaitGroup // registered under mu; joined before workspace DB close
+	watch              commandWatch
+	update             updateRuntime
 }
+
+// coreGoroutineLimit bounds one goroutine dump in a diagnostics report.
+const coreGoroutineLimit = 2 << 20
 
 func New(factory Factory, receiptPath string) (*Runtime, error) {
 	if factory == nil {
@@ -295,6 +301,7 @@ func (c *Connection) takePrivateEffect(event coreprotocol.SessionEvent) {
 }
 
 func (r *Runtime) Close() error {
+	r.closeUpdateRestart()
 	r.stopMu.Lock()
 	defer r.stopMu.Unlock()
 	r.mu.Lock()
@@ -428,11 +435,18 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 		}
 		return finish(response(request, snapshot))
 	}
+	if request.Method == coreprotocol.CoreGoroutinesMethod {
+		return finish(response(request, coreprotocol.CoreGoroutines{Dump: string(logger.GoroutineDump(coreGoroutineLimit))}))
+	}
 	if request.Method == coreprotocol.CorePerformanceInspect || request.Method == coreprotocol.CoreDiagnosticsInspect {
 		return c.dispatchDiagnostics(ctx, request)
 	}
 	if request.Method == coreprotocol.CoreStatusMethod || request.Method == coreprotocol.CoreShutdownMethod {
 		return finish(c.runtime.coreMethod(ctx, c, request))
+	}
+	switch request.Method {
+	case coreprotocol.UpdateCheckMethod, coreprotocol.UpdateInstallMethod, coreprotocol.UpdateRestartMethod, coreprotocol.UpdateRestartCancelMethod:
+		return finish(c.runtime.updateMethod(c, request))
 	}
 	if request.Method == coreprotocol.GetReceipt {
 		var query coreprotocol.ReceiptRequest
@@ -678,7 +692,8 @@ type actor struct {
 	inFlight       int
 	lifecycle      bool
 	settingsBusy   bool
-	historyBusy    bool // owner-held restore exclusion through mutation and publication
+	settingsHolder settingsHolder // what holds the settings lane while settingsBusy
+	historyBusy    bool           // owner-held restore exclusion through mutation and publication
 	settingsQueue  []actorCommand
 	controlQueue   []*actorControlCommand
 	resourceLane   *resourceLane
@@ -1106,7 +1121,7 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 		if len(a.settingsQueue) >= 16 {
 			command.result <- fault(*command.request, "busy", "settings queue is full")
 		} else {
-			a.settingsQueue = append(a.settingsQueue, command)
+			a.queueSettings(command)
 		}
 		return false
 	}
@@ -1482,10 +1497,10 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 			// Stop applies only to live work; a parked recovery is stopped by
 			// its own incident method. A Stop that arrives after the turn ended,
 			// or repeats one in progress, changes nothing.
-			if !node.State.HasCancellableWork() || !a.ws.BeginAgentCancellation(input.AgentID) {
+			if !node.State.HasCancellableWork() || !a.ws.CancelAgentWork(input.AgentID) {
 				return response(request, coreprotocol.DecisionResult{})
 			}
-			a.ws.CancelAgent(input.AgentID)
+			a.ws.BeginAgentCancellation(input.AgentID)
 		}
 		a.changed([]string{input.AgentID})
 		return response(request, coreprotocol.DecisionResult{Accepted: true})
@@ -1780,11 +1795,12 @@ func (a *actor) startJob(command actorCommand) bool {
 	a.inFlight++
 	settingsExclusive := settingsKnown && serializedSettings(request.Method)
 	if settingsExclusive {
-		a.settingsBusy = true
+		a.holdSettings(request.Method)
 	}
 	work := func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				logger.RecoveredPanic("workspace command", recovered)
 				a.jobs <- actorJobResult{command: command, admitted: true, lifecycle: lifecycle, settings: settingsExclusive, journal: journal, finish: historyFinish,
 					apply: func() coreprotocol.Response {
 						return fault(request, "outcome_uncertain", fmt.Sprintf("operation panicked: %v; inspect receipt before retrying", recovered))
@@ -1873,6 +1889,7 @@ func (a *actor) finishJob(job actorJobResult) {
 func applyActorJob(job actorJobResult) (result coreprotocol.Response) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("command publication", recovered)
 			var request coreprotocol.Request
 			if job.command.request != nil {
 				request = *job.command.request

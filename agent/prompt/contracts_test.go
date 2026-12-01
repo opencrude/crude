@@ -204,12 +204,18 @@ func TestWorkspaceAgentContractIsOnlyInErrandRootPrompt(t *testing.T) {
 }
 
 // Errand knows where Crude lives and which build it runs, so it can point the
-// user to the project and mention a newer release without running an update.
+// user to the project. Crude's core updates itself, so Errand neither checks
+// for releases nor announces them: one owner tells the user about updates.
 func TestErrandKnowsCrudeProjectAndBuild(t *testing.T) {
 	errand := BuildRoot(RootOptions{WorkDir: "/workspace", WorkspaceAgent: true, CrudeVersion: "1.4.0"})
-	for _, want := range []string{"https://github.com/opencrude/crude", "https://opencrude.github.io", "releases/latest", `<build version="1.4.0"/>`, "Do not run the update yourself"} {
+	for _, want := range []string{"https://github.com/opencrude/crude", "https://opencrude.github.io", `<build version="1.4.0"/>`, "Crude installs its own updates", "Application Settings > General > Updates", "Do not check for new releases"} {
 		if !strings.Contains(errand, want) {
 			t.Errorf("Errand's prompt lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{"releases/latest", "update command for their system"} {
+		if strings.Contains(errand, unwanted) {
+			t.Errorf("Errand's prompt still asks it to check or announce releases: %q", unwanted)
 		}
 	}
 	if plain := BuildRoot(RootOptions{WorkDir: "/workspace", CrudeVersion: "1.4.0"}); strings.Contains(plain, "<crude_project>") {

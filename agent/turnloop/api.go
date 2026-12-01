@@ -346,6 +346,7 @@ func (a *Agent) consumeStream(
 	// stack while the supervisor still has only the previous request prefix.
 	defer func() {
 		if failed := recover(); failed != nil {
+			logger.RecoveredPanic("model stream", failed)
 			result.Content, result.ReasoningContent = content.String(), trace
 			result.ToolCalls = finalizeToolCalls(toolCalls)
 			result.ProviderItems, result.ResponseReference = nil, nil

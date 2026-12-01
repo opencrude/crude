@@ -484,11 +484,14 @@ boundary entered with nothing to stop never receives the terminal
 acknowledgement that clears it, so an agent that finished must never show
 Stopping.
 
-A connected shell shows Stop at once and holds it per agent turn until the
-core's publication shows `Cancelling`, a newer turn, or nothing left to stop.
-Publications the core produced before it admitted Stop cannot resume the
-stopped turn, so Stop never flashes back and never invites repeated presses. A
-failed call releases the hold and resynchronizes. The shell sends agent input
+A connected shell shows Stop at once and holds it for the exact turn,
+compaction or recovery incident. The core can publish the terminal result
+without showing an intermediate `Cancelling` frame. Stop clears when that
+target settles, even if another operation or a parked incident shares its
+turn. Unrelated workspace or transcript-only updates do not acknowledge Stop.
+A turn-owned checkpoint only settles its own row; late progress cannot
+resume a stopping turn. A refused or failed call releases the hold and
+resynchronizes. The shell sends agent input
 and control on its own ordered lane; status, language server and terminal
 housekeeping use a separate lane and never delay Stop. Housekeeping that
 reconciles every frame sends only real changes.

@@ -12,6 +12,7 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 
 	"crude/insight/syntax"
+	"crude/internal/logger"
 	"crude/tui/rendering"
 	"crude/types/syntaxdata"
 )
@@ -362,6 +363,7 @@ func (e *Editor) StopSyntax() { e.invalidateSyntax(); e.syntaxStopped = true }
 func lexSyntax(ctx context.Context, lexer chroma.Lexer, source textSnapshot) (document *syntaxDocument, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			logger.RecoveredPanic("syntax highlighting", recovered)
 			document = nil
 			err = fmt.Errorf("syntax lexer failed: %v", recovered)
 		}

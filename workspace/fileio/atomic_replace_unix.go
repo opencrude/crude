@@ -4,7 +4,7 @@ package fileio
 
 import "os"
 
-func replaceFile(from, to string) error { return os.Rename(from, to) }
+func replaceFile(from, to string, _ func() error) error { return os.Rename(from, to) }
 
 func syncParentDirectory(path string) error {
 	dir, err := os.Open(path)

@@ -972,6 +972,9 @@ func (s *WorkspaceSettingsSurface) footerStatusText() (text, compact string, ink
 	}
 	switch {
 	case s.model.Saving():
+		if waiting := s.model.SaveProgress(); waiting != "" {
+			return waiting, "Waiting", s.tokens.Color(ui.ColorMuted)
+		}
 		return "Saving…", "", s.tokens.Color(ui.ColorMuted)
 	case s.model.SaveError() != "":
 		return s.model.SaveError(), "", s.tokens.Color(ui.ColorError)
@@ -991,16 +994,26 @@ const (
 // beside them; the page notice takes the columns to the left.
 func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, formW, footerY int) {
 	gap := s.tokens.ButtonGap()
-	if s.showReset() && s.footer().bar == nil {
-		required := footerStatusMinW
-		for _, slot := range s.footerButtons() {
-			required += slot.bar.Measure(ctx, ui.Loose(formW, 1)).W + gap
+	slots := s.footerButtons()
+	if s.footer().bar == nil {
+		required := func() int {
+			width := footerStatusMinW
+			for _, slot := range slots {
+				width += slot.bar.Measure(ctx, ui.Loose(formW, 1)).W + gap
+			}
+			return width
 		}
-		if required > formW {
+		if s.showReset() && required() > formW {
 			// Keep the real reset action, but shorten its caption before it
 			// crowds out dirty/save-error status on a constrained frame.
 			// Its confirmation still names the exact page and reset effect.
 			s.reset.SetLabel("settings.reset", "Reset")
+		}
+		// At the smallest native window, shortening Reset alone is not
+		// enough. Group gaps yield before the current save state is clipped.
+		// Keep the same budget while clean, so editing does not move buttons.
+		for gap > 0 && required() > formW {
+			gap--
 		}
 	}
 	for _, bar := range []*ui.ActionBar{s.actions, s.closeBar, s.reset} {
@@ -1009,7 +1022,7 @@ func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, for
 		}
 	}
 	groupX := formX + formW
-	for _, slot := range s.footerButtons() {
+	for _, slot := range slots {
 		w := min(max(0, groupX-formX), slot.bar.Measure(ctx, ui.Loose(formW, 1)).W)
 		x := groupX - w
 		slot.bar.Layout(ctx, ui.Rect{X: x - slot.origin.X, Y: footerY - slot.origin.Y, W: w, H: 1})
@@ -1017,6 +1030,11 @@ func (s *WorkspaceSettingsSurface) layoutFooter(ctx ui.LayoutContext, formX, for
 	}
 	s.footerStatus = ui.Rect{}
 	if text, _, _ := s.footerStatusText(); text != "" {
+		// The minimum budget includes a separating cell even when button
+		// groups touch. Never paint "Waiting[" or "Unsaved[".
+		if gap == 0 && groupX > formX {
+			groupX--
+		}
 		w := min(footerStatusMaxW, rendering.VisibleWidth(text), max(0, groupX-formX))
 		s.footerStatus = ui.Rect{X: groupX - w, Y: footerY, W: w, H: 1}
 		groupX -= w + gap
@@ -1314,12 +1332,19 @@ func (s *WorkspaceSettingsSurface) paintNotice(buf *surface.CellBuffer, ox, oy i
 // description. One row; a longer explanation ends with "…".
 func (s *WorkspaceSettingsSurface) paintHelp(buf *surface.CellBuffer, ox, oy int, bg cell.Color) {
 	rect, field := s.helpRect, s.footer().help
-	if rect.Empty() || field == nil {
+	if rect.Empty() {
 		return
 	}
-	text, ink := strings.TrimSpace(field.Description), s.tokens.Color(ui.ColorMuted)
-	if len(field.Errors) > 0 {
-		text, ink = strings.Join(field.Errors, " · "), s.tokens.Color(ui.ColorError)
+	text, ink := "", s.tokens.Color(ui.ColorMuted)
+	if s.model != nil && s.model.Saving() && s.model.SaveProgress() != "" {
+		// Locked fields have no useful hover help. Keep the wait reason
+		// readable here when the constrained footer can only say Waiting.
+		text = s.model.SaveProgress()
+	} else if field != nil {
+		text = strings.TrimSpace(field.Description)
+		if len(field.Errors) > 0 {
+			text, ink = strings.Join(field.Errors, " · "), s.tokens.Color(ui.ColorError)
+		}
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {

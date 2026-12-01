@@ -490,7 +490,13 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case workspace.StatusCenterHydratedMsg:
 		m.syncWorkspacePanels()
-		return m, m.observeDesktopStatus(time.Now())
+		return m, tea.Batch(m.observeDesktopStatus(time.Now()), m.syncUpdate())
+	case updateActionMsg:
+		return m, m.applyUpdateAction(msg)
+	case diagnosticsReportSavedMsg:
+		return m, m.applyDiagnosticsReportSaved(msg)
+	case updateRestartRecheckMsg:
+		return m, m.syncUpdate()
 	case shellport.PresenceChangedMsg:
 		return m, m.applyDesktopElection(msg)
 	case desktopNoticeEventMsg:
@@ -613,6 +619,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.togglePerformancePanel()
 		case "footer-more":
 			m.openFooterMenu()
+		case updateFooterAction:
+			return m, m.runUpdateAction(msg.TargetID)
 		}
 		return m, nil
 	case interactiveFrameMsg:
@@ -1465,10 +1473,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.overlayHost.Close(ui.OverlayFilePicker)
 		}
 	case settingsui.SaveMsg:
-		m.ws.Logger().Info("CONFIG", "settings_save", "scope", string(msg.Scope))
 		cmds = append(cmds, m.savePreferences(msg))
 	case preferencesSavedMsg:
 		m.applyPreferencesSaved(msg)
+	case shellport.PreferencesSaveProgressMsg:
+		m.applyPreferencesSaveProgress(msg)
 	case settingsShortcutResultMsg:
 		m.applySettingsShortcut(msg)
 	case recoveryRetryResultMsg:

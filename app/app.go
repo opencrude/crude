@@ -78,6 +78,9 @@ type App struct {
 	remote          *coreRemote // listener owner, installed by the retained core host
 }
 
+// updateMode is the saved update mode of this profile.
+func (a *App) updateMode() string { return a.committedDefaults().Updates.ModeOrDefault() }
+
 // Opts configures the App. Passed to New() during initialization.
 type Opts struct {
 	FC            FileConfig
@@ -550,16 +553,3 @@ func ResolveResumeID(home, projectDir, resumeFlag string) (string, error) {
 	}
 	return "", fmt.Errorf("session %q is not available in this workspace", resumeFlag)
 }
-
-// appLogger is a minimal logger that discards everything.
-// The session package creates its own logger for turn logs.
-// The workspace logger is only for workspace-level debug events.
-type appLogger struct{}
-
-func (l *appLogger) Info(tag, msg string, pairs ...any)  {}
-func (l *appLogger) Warn(tag, msg string, pairs ...any)  {}
-func (l *appLogger) Error(tag, msg string, pairs ...any) {}
-func (l *appLogger) Debug(tag, msg string, pairs ...any) {}
-
-// Ensure appLogger satisfies workspace.Logger.
-var _ workspace.Logger = (*appLogger)(nil)
