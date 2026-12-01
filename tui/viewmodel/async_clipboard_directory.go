@@ -910,7 +910,6 @@ func (m *App) stopAsyncIO() {
 	m.cancelGitRemote()
 	m.cancelGitPreparation()
 	m.cancelGitLog()
-	m.resetGitHosting()
 	m.cancelComparisonGeometry()
 	m.stopComparisonWork()
 	m.stopComparisonSearch()
