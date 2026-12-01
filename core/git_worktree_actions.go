@@ -29,7 +29,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 	root, store, documents := ws.RootPath, ws.LocalHistory, ws.LiveDocuments
 	resolve := func(ctx context.Context, selected string) (*workspace.GitService, error) {
 		if selected == "" {
-			return nil, errors.New("Select a Git repository first.")
+			return nil, errors.New("Select a Git repository first")
 		}
 		return resolveGitRepository(ctx, git, selected, true)
 	}
@@ -87,7 +87,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 	case coreprotocol.GitApplyPatch:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitApplyPatchRequest) (coreprotocol.GitApplyPatchResult, error) {
 			if store == nil || documents == nil {
-				return coreprotocol.GitApplyPatchResult{}, errors.New("Applying a patch needs Local History. Check Workspace settings and try again.")
+				return coreprotocol.GitApplyPatchResult{}, errors.New("Applying a patch needs Local History. Check Workspace settings and try again")
 			}
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
@@ -98,7 +98,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 				return coreprotocol.GitApplyPatchResult{}, err
 			}
 			if in.Digest != digest {
-				return coreprotocol.GitApplyPatchResult{}, errors.New("The patch changed or was not checked. Check it again before applying it.")
+				return coreprotocol.GitApplyPatchResult{}, errors.New("The patch changed or was not checked. Check it again before applying it")
 			}
 			safetyID, err := workspace.ApplyGitPatchAt(ctx, service, store, documents, data)
 			return coreprotocol.GitApplyPatchResult{SafetyID: safetyID}, err
@@ -114,11 +114,11 @@ func gitWorkspacePath(root, name string, create bool) (string, error) {
 	path := filepath.FromSlash(name)
 	if name == "" || path == "." || !filepath.IsLocal(path) || path != filepath.Clean(path) ||
 		strings.ContainsAny(name, `\:`) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return "", errors.New("Enter a path relative to the workspace.")
+		return "", errors.New("Enter a path relative to the workspace")
 	}
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.EqualFold(part, ".git") || strings.EqualFold(part, buildinfo.DataDir()) {
-			return "", errors.New("Choose a path outside Git and Crude data folders.")
+			return "", errors.New("Choose a path outside Git and Crude data folders")
 		}
 	}
 	absolute, err := workspaceFilePath(root, path, create)
@@ -128,10 +128,10 @@ func gitWorkspacePath(root, name string, create bool) (string, error) {
 	if create {
 		parent, err := os.Stat(filepath.Dir(absolute))
 		if err != nil || !parent.IsDir() {
-			return "", errors.New("Choose a path in an existing folder.")
+			return "", errors.New("Choose a path in an existing folder")
 		}
 		if _, err := os.Lstat(absolute); !errors.Is(err, os.ErrNotExist) {
-			return "", errors.New("Choose a path that does not exist.")
+			return "", errors.New("Choose a path that does not exist")
 		}
 	}
 	return absolute, nil
@@ -160,7 +160,7 @@ func readGitPatchFile(ctx context.Context, service *workspace.GitService, root, 
 		return nil, "", err
 	}
 	if before.Size() == 0 || before.Size() > gitPatchFileLimit {
-		return nil, "", errors.New("Select a nonempty patch of at most 16 MiB.")
+		return nil, "", errors.New("Select a nonempty patch of at most 16 MiB")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, gitPatchFileLimit+1))
 	if err != nil {
@@ -175,7 +175,7 @@ func readGitPatchFile(ctx context.Context, service *workspace.GitService, root, 
 	current, err := os.Lstat(path)
 	if err != nil || len(data) > gitPatchFileLimit || int64(len(data)) != before.Size() || !os.SameFile(before, current) ||
 		!current.ModTime().Equal(before.ModTime()) || current.Size() != before.Size() || current.Mode() != before.Mode() {
-		return nil, "", errors.New("The patch changed during the check. Check it again.")
+		return nil, "", errors.New("The patch changed during the check. Check it again")
 	}
 	digest := sha256.Sum256(data)
 	return data, hex.EncodeToString(digest[:]), nil
@@ -194,10 +194,10 @@ func exportGitPatchFile(ctx context.Context, service *workspace.GitService, root
 		return err
 	}
 	if len(data) == 0 {
-		return errors.New("There are no tracked changes in this area.")
+		return errors.New("There are no tracked changes in this area")
 	}
 	if len(data) > gitPatchFileLimit {
-		return errors.New("The patch exceeds 16 MiB. Export fewer changes.")
+		return errors.New("The patch exceeds 16 MiB. Export fewer changes")
 	}
 	unlock, err := fileio.LockMutationContext(ctx)
 	if err != nil {
@@ -218,7 +218,7 @@ func exportGitPatchFile(ctx context.Context, service *workspace.GitService, root
 	}
 	if err := fileio.WriteAtomicNewChecked(path, data, 0600, check); err != nil {
 		if fileio.WriteCommitted(err) {
-			return fmt.Errorf("The patch file exists, but saving it could not be confirmed. Check the file before trying again: %w", err)
+			return fmt.Errorf("the patch file exists, but saving it could not be confirmed. Check the file before trying again: %w", err)
 		}
 		return err
 	}

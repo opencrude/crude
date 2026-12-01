@@ -44,7 +44,7 @@ type GitCommitActionPreview struct {
 }
 
 // ErrGitCommitActionStale means the commit, destination or reviewed index changed.
-var ErrGitCommitActionStale = errors.New("The commit or staged changes changed. Open History and review the action again.")
+var ErrGitCommitActionStale = errors.New("The commit or staged changes changed. Open History and review the action again")
 
 // PreviewCommitAction checks whether a selected Git action can start and captures
 // its preimage without altering commits, the worktree or the index.
@@ -60,10 +60,10 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 	switch selection.Action {
 	case GitCommitCherryPick, GitCommitRevert, GitCommitAmend:
 	default:
-		return GitCommitActionPreview{}, errors.New("Select a commit action.")
+		return GitCommitActionPreview{}, errors.New("Select a commit action")
 	}
 	if !gitLogHash(selection.Commit) || !gitLogHash(selection.Head) || !validGitRefActionName("refs/heads/", selection.Branch) {
-		return GitCommitActionPreview{}, errors.New("Select a local branch and a commit in History.")
+		return GitCommitActionPreview{}, errors.New("Select a local branch and a commit in History")
 	}
 	repo, root, err := s.open()
 	if err != nil {
@@ -99,14 +99,14 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 		return previewGitAmend(ctx, root, selection, files)
 	}
 	if len(files) != 0 {
-		return GitCommitActionPreview{}, errors.New("This action needs clean working files and no staged changes. Commit or stash your changes, then try again.")
+		return GitCommitActionPreview{}, errors.New("This action needs clean working files and no staged changes. Commit or stash your changes, then try again")
 	}
 	parents, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--format=%P", commit, "--")
 	if err != nil {
 		return GitCommitActionPreview{}, err
 	}
 	if len(strings.Fields(string(parents))) > 1 {
-		return GitCommitActionPreview{}, errors.New("This action needs a mainline parent for a merge commit. Use Git in the terminal to select it.")
+		return GitCommitActionPreview{}, errors.New("This action needs a mainline parent for a merge commit. Use Git in the terminal to select it")
 	}
 	return GitCommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, nil)}, nil
 }
@@ -114,13 +114,13 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 func checkCommitOperation(repo *git.Repository) error {
 	store, ok := repo.Storer.(*filesystem.Storage)
 	if !ok {
-		return errors.New("Could not check for a Git operation. Refresh Git and try again.")
+		return errors.New("Could not check for a Git operation. Refresh Git and try again")
 	}
 	// Use the worktree's own Git directory, not the shared common directory.
 	for _, marker := range []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_START"} {
 		_, err := os.Lstat(filepath.Join(store.Filesystem().Root(), marker))
 		if err == nil {
-			return errors.New("A Git operation is in progress. Finish or abort it first.")
+			return errors.New("A Git operation is in progress. Finish or abort it first")
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("could not check for a Git operation: %w", err)
@@ -131,11 +131,11 @@ func checkCommitOperation(repo *git.Repository) error {
 
 func previewGitAmend(ctx context.Context, root string, selection GitCommitSelection, files git.Status) (GitCommitActionPreview, error) {
 	if selection.Commit != selection.Head {
-		return GitCommitActionPreview{}, errors.New("Select the latest commit on this branch to amend it.")
+		return GitCommitActionPreview{}, errors.New("Select the latest commit on this branch to amend it")
 	}
 	changes := GitSnapshot{Changes: projectGitChanges(root, files)}
 	if len(changes.ConflictedPaths()) != 0 {
-		return GitCommitActionPreview{}, errors.New("Resolve all conflicts before you amend a commit.")
+		return GitCommitActionPreview{}, errors.New("Resolve all conflicts before you amend a commit")
 	}
 	// An intent-to-add entry can have the same object ID as a genuinely staged
 	// empty file. Capture the effective committed delta, not raw index entries.
@@ -148,7 +148,7 @@ func previewGitAmend(ctx context.Context, root string, selection GitCommitSelect
 		return GitCommitActionPreview{}, err
 	}
 	if len(message) > gitAmendMessageLimit {
-		return GitCommitActionPreview{}, errors.New("The commit message is too long to edit here. Use Git in the terminal.")
+		return GitCommitActionPreview{}, errors.New("The commit message is too long to edit here. Use Git in the terminal")
 	}
 	return GitCommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, index),
 		Message: strings.TrimSuffix(string(message), "\n"), Staged: len(changes.StagedPaths())}, nil
@@ -173,10 +173,10 @@ func (s *GitService) ApplyCommitAction(ctx context.Context, selection GitCommitS
 	message = strings.TrimSpace(message)
 	if selection.Action == GitCommitAmend {
 		if message == "" || len(message) > gitAmendMessageLimit || strings.ContainsRune(message, 0) {
-			return GitSyncResult{}, errors.New("Enter a valid commit message of at most 8 KiB.")
+			return GitSyncResult{}, errors.New("Enter a valid commit message of at most 8 KiB")
 		}
 	} else if message != "" {
-		return GitSyncResult{}, errors.New("Git writes the message for this commit action.")
+		return GitSyncResult{}, errors.New("Git writes the message for this commit action")
 	}
 	if err := s.lockRemote(ctx, string(selection.Action)); err != nil {
 		return GitSyncResult{}, err

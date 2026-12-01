@@ -45,7 +45,7 @@ func (m *App) openGitCommitActions() tea.Cmd {
 	}
 	snapshot := m.gitPanel.Snapshot()
 	if snapshot.RepositoryRoot == "" || snapshot.Head == "" || snapshot.Branch == "" || strings.HasPrefix(snapshot.Branch, "detached@") {
-		m.reportGitRefError(errors.New("Switch to a local branch to use commit actions."))
+		m.reportGitRefError(errors.New("Switch to a local branch to use commit actions"))
 		return nil
 	}
 	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port}
@@ -92,7 +92,7 @@ func (m *App) gitCommitActionReady(msg gitCommitActionPreviewMsg) error {
 		return workspace.ErrGitCommitActionStale
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
-		return errors.New("Finish the current Git action and try again.")
+		return errors.New("Finish the current Git action and try again")
 	}
 	return nil
 }
@@ -105,7 +105,7 @@ func resolveGitCommitActions(target gitRefTarget) (shellport.GitCommitActions, e
 	if actions, ok := service.(shellport.GitCommitActions); ok {
 		return actions, nil
 	}
-	return nil, errors.New("Commit actions are unavailable for this repository.")
+	return nil, errors.New("Commit actions are unavailable for this repository")
 }
 
 func (m *App) readGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd {
@@ -159,7 +159,7 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 			return nil
 		}
 		if strings.TrimSpace(msg.message) == "" {
-			m.reportGitRefError(errors.New("Enter a commit message."))
+			m.reportGitRefError(errors.New("Enter a commit message"))
 			msg.preview.Message = msg.message
 			m.editGitAmendMessage(msg)
 			return nil

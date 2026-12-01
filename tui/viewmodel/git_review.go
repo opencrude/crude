@@ -178,7 +178,7 @@ func (m *App) loadGitPanelReview(view *gitReviewView) tea.Cmd {
 
 func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd {
 	if view.service == nil {
-		view.screen.SetError(errors.New("Git repository is unavailable."))
+		view.screen.SetError(errors.New("Git repository is unavailable"))
 		return nil
 	}
 	if m.gitEvidenceCancel == nil {
@@ -204,7 +204,7 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 			return msg
 		}
 		if snapshot.RepositoryRoot != msg.root {
-			msg.err = errors.New("This Git repository is no longer available.")
+			msg.err = errors.New("This Git repository is no longer available")
 			return msg
 		}
 		msg.branch = snapshot.Branch

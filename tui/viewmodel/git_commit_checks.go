@@ -31,7 +31,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 	snapshot := m.gitPanel.Snapshot()
 	paths := snapshot.StagedPaths()
 	if len(paths) == 0 {
-		m.reportGitRefError(errors.New("Stage changes to review their diagnostics."))
+		m.reportGitRefError(errors.New("Stage changes to review their diagnostics"))
 		return
 	}
 	items := []ui.ContextMenuItem{
@@ -79,13 +79,13 @@ type gitCommitTestCreatedMsg struct {
 
 func gitCommitTestArgs(input string) ([]string, error) {
 	if strings.ContainsAny(input, "\x00\r\n") {
-		return nil, errors.New("Enter one program and its arguments on one line.")
+		return nil, errors.New("Enter one program and its arguments on one line")
 	}
 	// Do not inherit parser globals. Input is argv only, never shell text.
 	parser := shellwords.Parser{}
 	args, err := parser.Parse(input)
 	if err != nil || parser.Position >= 0 || len(args) == 0 || strings.TrimSpace(args[0]) == "" {
-		return nil, errors.New("Enter one program and its arguments. Shell operators are not supported.")
+		return nil, errors.New("Enter one program and its arguments. Shell operators are not supported")
 	}
 	return args, nil
 }
@@ -96,11 +96,11 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 	}
 	if run := m.gitTestRun; run != nil {
 		if run.id == "" {
-			m.reportGitRefError(errors.New("A test terminal is starting."))
+			m.reportGitRefError(errors.New("A test terminal is starting"))
 			return
 		}
 		if _, present := m.terminalInfo(run.id); present {
-			m.reportGitRefError(errors.New("Close the previous test terminal before running another test."))
+			m.reportGitRefError(errors.New("Close the previous test terminal before running another test"))
 			m.focusTerminal(run.id)
 			return
 		}
@@ -108,7 +108,7 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 	m.openTextPrompt(ui.TextPromptGeneric, "Run tests in "+gitRefStashSubject(filepath.Base(target.root)),
 		"Enter the test program and arguments. Press Enter to run.", "", func(input string) error {
 			if !m.gitRefTargetCurrent(target) {
-				return errors.New("The repository changed. Open the check again.")
+				return errors.New("The repository changed. Open the check again")
 			}
 			args, err := gitCommitTestArgs(input)
 			if err != nil {
@@ -122,7 +122,7 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 func (m *App) startGitCommitTest(target gitRefTarget, args []string) tea.Cmd {
 	service := m.terminalService()
 	if service == nil {
-		m.reportGitRefError(errors.New("Terminals are unavailable. No tests ran."))
+		m.reportGitRefError(errors.New("Terminals are unavailable. No tests ran"))
 		return nil
 	}
 	run := &gitCommitTestRun{target: target, earlyExit: make(map[string]struct{})}
@@ -171,7 +171,7 @@ func validateGitCommitTestRoot(ctx context.Context, target gitRefTarget) error {
 		return err
 	}
 	if snapshot.RepositoryRoot != target.root {
-		return errors.New("The worktree changed. Select the repository again.")
+		return errors.New("The worktree changed. Select the repository again")
 	}
 	return ctx.Err()
 }
@@ -198,7 +198,7 @@ func (m *App) applyGitCommitTestCreated(msg gitCommitTestCreatedMsg) tea.Cmd {
 	info, present := m.terminalInfo(run.id)
 	if !present {
 		m.gitTestRun = nil
-		m.reportGitRefError(errors.New("The test terminal closed. No result is available."))
+		m.reportGitRefError(errors.New("The test terminal closed. No result is available"))
 		return nil
 	}
 	if !info.Alive || msg.lease.Generation == 0 {

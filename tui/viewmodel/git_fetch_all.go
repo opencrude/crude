@@ -44,7 +44,7 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 		if update && m.EditorState != nil {
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-					m.gitPanel.SetError(errors.New("Save open files before updating repositories."))
+					m.gitPanel.SetError(errors.New("Save open files before updating repositories"))
 					return nil
 				}
 			}
@@ -94,7 +94,7 @@ func fastForwardGitRepository(ctx context.Context, service shellport.GitService)
 		return err
 	}
 	if len(snapshot.Changes) != 0 || snapshot.Operation != "" {
-		return errors.New("Finish Git operations and save or stash changes before updating.")
+		return errors.New("Finish Git operations and save or stash changes before updating")
 	}
 	remote, branch := "", ""
 	for _, candidate := range snapshot.Remotes {
@@ -103,15 +103,15 @@ func fastForwardGitRepository(ctx context.Context, service shellport.GitService)
 		}
 	}
 	if remote == "" || branch == "" {
-		return errors.New("Set an upstream branch before updating.")
+		return errors.New("Set an upstream branch before updating")
 	}
 	selected, ok := service.(shellport.GitRemoteSelection)
 	if !ok {
-		return errors.New("Fast-forward update is unavailable.")
+		return errors.New("Fast-forward update is unavailable")
 	}
 	result, err := selected.PullRemote(ctx, remote, branch, workspace.GitPullFastForward)
 	if err == nil && len(result.Conflicts) != 0 {
-		return errors.New("Resolve Git conflicts before continuing.")
+		return errors.New("Resolve Git conflicts before continuing")
 	}
 	return err
 }

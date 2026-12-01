@@ -67,7 +67,7 @@ func (target gitRefTarget) resolve() (shellport.GitRefActions, error) {
 	}
 	refs, ok := service.(shellport.GitRefActions)
 	if !ok {
-		return nil, errors.New("Git ref actions are unavailable for this repository.")
+		return nil, errors.New("Git ref actions are unavailable for this repository")
 	}
 	return refs, nil
 }
@@ -101,7 +101,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 				{Label: "Rename branch…", Action: func() {
 					m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
 						if name == branch.Name {
-							return errors.New("Enter a different branch name.")
+							return errors.New("Enter a different branch name")
 						}
 						return m.runGitRefMutation(target, "Renamed branch to "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
 							return refs.RenameBranch(ctx, branch.Name, name)
@@ -196,7 +196,7 @@ func (m *App) deleteGitLocalTag(target gitRefTarget, tag workspace.GitTag) {
 				return refs.DeleteTag(ctx, tag.Name)
 			}
 		}
-		return errors.New("The tag changed. Open Manage local tags and select it again.")
+		return errors.New("The tag changed. Open Manage local tags and select it again")
 	})
 }
 
@@ -259,7 +259,7 @@ func (m *App) promptGitRefName(target gitRefTarget, title, description, initial 
 	m.openTextPrompt(ui.TextPromptGeneric, title, description, initial, func(value string) error {
 		name := strings.TrimSpace(value)
 		if name == "" {
-			return errors.New("Enter a name.")
+			return errors.New("Enter a name")
 		}
 		return submit(name)
 	})
@@ -271,7 +271,7 @@ func (m *App) confirmGitRefRemoval(target gitRefTarget, title, description, exac
 	}
 	m.openTextPrompt(ui.TextPromptGeneric, title+": "+exact, description, "", func(value string) error {
 		if value != exact {
-			return errors.New("Enter the exact name shown in the title.")
+			return errors.New("Enter the exact name shown in the title")
 		}
 		return m.runGitRefMutation(target, notice, run)
 	})
@@ -279,10 +279,10 @@ func (m *App) confirmGitRefRemoval(target gitRefTarget, title, description, exac
 
 func (m *App) runGitRefMutation(target gitRefTarget, notice string, run func(context.Context, shellport.GitRefActions) error) error {
 	if !m.gitRefTargetCurrent(target) {
-		return errors.New("The repository menu changed. Open Git repositories and try again.")
+		return errors.New("The repository menu changed. Open Git repositories and try again")
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
-		return errors.New("Finish the current Git action and try again.")
+		return errors.New("Finish the current Git action and try again")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
 		if target.owner != m.workspaceSwitchGen.Load() {

@@ -114,7 +114,7 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 			return msg
 		}
 		if expectedRoot != "" && msg.root != expectedRoot {
-			msg.err = errors.New("The file belongs to a different Git repository.")
+			msg.err = errors.New("The file belongs to a different Git repository")
 			return msg
 		}
 		msg.service, msg.err = repos.ResolveGitRepository(msg.root)
@@ -123,7 +123,7 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 		}
 		history, ok := msg.service.(shellport.GitLineHistory)
 		if !ok {
-			msg.err = errors.New("Line history is unavailable for this repository.")
+			msg.err = errors.New("Line history is unavailable for this repository")
 			return msg
 		}
 		msg.page, msg.err = history.LineHistory(ctx, msg.target.query)

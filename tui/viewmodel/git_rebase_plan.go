@@ -39,7 +39,7 @@ func (m *App) openGitRebasePlan() tea.Cmd {
 	}
 	snapshot := m.gitPanel.Snapshot()
 	if commit.Hash == snapshot.Head {
-		m.reportGitRefError(errors.New("Select an earlier commit. The plan includes only the commits after it."))
+		m.reportGitRefError(errors.New("Select an earlier commit. The plan includes only the commits after it"))
 		return nil
 	}
 	m.gitRebasePlanSeq++
@@ -58,7 +58,7 @@ func resolveGitRebasePlanner(target gitRefTarget) (shellport.GitRebasePlanner, e
 	}
 	planner, ok := service.(shellport.GitRebasePlanner)
 	if !ok {
-		return nil, errors.New("Interactive rebase is unavailable for this repository.")
+		return nil, errors.New("Interactive rebase is unavailable for this repository")
 	}
 	return planner, nil
 }
@@ -77,7 +77,7 @@ func (m *App) gitRebasePlanReady(msg gitRebasePlanMsg) bool {
 		return false
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
-		m.reportGitRefError(errors.New("Finish the current Git action and try again."))
+		m.reportGitRefError(errors.New("Finish the current Git action and try again"))
 		return false
 	}
 	return true
@@ -124,7 +124,7 @@ func (m *App) applyGitRebasePlanMsg(msg gitRebasePlanMsg) tea.Cmd {
 		return nil
 	}
 	if msg.review && !msg.plan.Changed {
-		m.reportGitRefError(errors.New("Move or drop a commit before starting the rebase."))
+		m.reportGitRefError(errors.New("Move or drop a commit before starting the rebase"))
 		msg.review = false
 	}
 	return m.showGitRebasePlan(msg, 0)

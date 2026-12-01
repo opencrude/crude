@@ -103,7 +103,7 @@ func (m *App) promptGitShelf(changes []workspace.GitChange) {
 	paths := make([]string, 0, len(changes))
 	for _, change := range changes {
 		if change.Area != workspace.GitAreaWorking || change.Code != "M" {
-			m.reportGitRefError(errors.New("Select only modified tracked files from Working changes."))
+			m.reportGitRefError(errors.New("Select only modified tracked files from Working changes"))
 			return
 		}
 		paths = append(paths, change.Path)
@@ -116,7 +116,7 @@ func (m *App) promptGitShelf(changes []workspace.GitChange) {
 		}
 		name := strings.TrimSpace(value)
 		if name == "" || len(name) > 128 {
-			return errors.New("Enter a shelf name of at most 128 bytes.")
+			return errors.New("Enter a shelf name of at most 128 bytes")
 		}
 		m.readGitShelf(gitShelfMsg{target: target, port: port, name: name}, func(ctx context.Context, msg *gitShelfMsg) error {
 			var err error
@@ -190,7 +190,7 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 			return nil
 		}
 		if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
-			m.reportGitRefError(errors.New("Finish the current Git action and try again."))
+			m.reportGitRefError(errors.New("Finish the current Git action and try again"))
 			return nil
 		}
 		return m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
