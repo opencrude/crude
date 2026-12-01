@@ -218,8 +218,13 @@ func (m *App) presentGitSnapshot(snapshot workspace.GitSnapshot) bool {
 	if m == nil || m.gitPanel == nil || workspace.OlderGitSnapshot(snapshot, m.gitPanel.Snapshot()) {
 		return false
 	}
-	changed := !sameGitSnapshot(m.gitPanel.Snapshot(), snapshot)
+	previous := m.gitPanel.Snapshot()
+	changed := !sameGitSnapshot(previous, snapshot)
+	if previous.RepositoryRoot != snapshot.RepositoryRoot || previous.SourceID != snapshot.SourceID {
+		m.resetGitHosting()
+	}
 	m.gitPanel.SetSnapshot(snapshot)
+	m.runDetachedAsyncCmd(m.syncGitLog())
 	if !changed {
 		// Advance the read boundary without rebuilding any retained reader.
 		return true
@@ -373,6 +378,8 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	}
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
+		m.cancelGitLog()
+		m.resetGitHosting()
 		return nil
 	}
 	return m.refreshSourceControl()
@@ -796,11 +803,14 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 
 // handleGitPanelAction routes intents from the Git dock and the review.
 func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
+	if cmd, handled := m.handleGitLogAction(action); handled {
+		return cmd, true
+	}
 	switch action.ID {
 	case gitpanel.ActionRepositories:
 		return m.openGitRepositories(), true
 	case gitpanel.ActionRefresh:
-		return m.refreshSourceControl(), true
+		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]workspace.GitChange)
 		return m.stageGitChanges(changes), true

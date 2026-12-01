@@ -14,6 +14,7 @@ import (
 
 	"crude/core"
 	"crude/core/coreclient"
+	"crude/core/shellport"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -134,5 +135,26 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	}
 	if err := selected.Unstage(ctx, "tracked.txt"); err != nil {
 		t.Fatal(err)
+	}
+	refs, ok := selected.(shellport.GitRefActions)
+	if !ok {
+		t.Fatal("selected repository does not expose ref actions")
+	}
+	run("-C", "nested", "add", "--", "tracked.txt")
+	run("-C", "nested", "commit", "-m", "nested initial")
+	if err := refs.CreateTag(ctx, "nested-only", "HEAD", ""); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := refs.Tags(ctx)
+	if err != nil || len(tags) != 1 || tags[0].Name != "nested-only" {
+		t.Fatalf("nested tags: %+v, %v", tags, err)
+	}
+	parentTags, err := w.Git().(shellport.GitRefActions).Tags(ctx)
+	if err != nil || len(parentTags) != 0 {
+		t.Fatalf("nested tag leaked to parent: %+v, %v", parentTags, err)
+	}
+	annotation, err := w.Git().AnnotateFile(ctx, filepath.Join(child, "tracked.txt"), "nested\n")
+	if err != nil || len(annotation.Blame) == 0 {
+		t.Fatalf("default editor request did not reach nested file: %+v, %v", annotation, err)
 	}
 }

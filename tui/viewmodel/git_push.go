@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,10 +21,11 @@ type gitPushRemotesMsg struct {
 }
 
 type gitPushPreviewMsg struct {
-	owner   uint64
-	root    string
-	preview workspace.GitPushPreview
-	err     error
+	owner      uint64
+	root       string
+	preview    workspace.GitPushPreview
+	comparison *workspace.GitBranchComparison
+	err        error
 }
 
 func (m *App) openGitSyncRemotes(operation string) tea.Cmd {
@@ -56,6 +58,10 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 		m.openGitFetchRemotes(msg)
 		return
 	}
+	if msg.operation == "Manage" {
+		m.openGitRemoteSettings(msg)
+		return
+	}
 	items := []ui.ContextMenuItem{}
 	for _, remote := range msg.remotes {
 		branch := msg.snapshot.Branch
@@ -66,6 +72,23 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 			if m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) && m.gitPanel.Snapshot().Branch == msg.snapshot.Branch {
 				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, branch, msg.snapshot.Upstream == ""))
 			}
+		}})
+		items = append(items, ui.ContextMenuItem{Label: "Choose branch on " + remote.Name + "…", Action: func() {
+			if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
+				return
+			}
+			m.openTextPrompt(ui.TextPromptGeneric, "Push to "+remote.Name, "Destination branch", branch, func(value string) error {
+				current := m.gitPanel.Snapshot()
+				if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
+					return workspace.ErrGitReviewStale
+				}
+				value = strings.TrimSpace(value)
+				if value == "" {
+					return errors.New("Enter a destination branch.")
+				}
+				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, value, msg.snapshot.Upstream == ""))
+				return nil
+			})
 		}})
 	}
 	m.openGitPushMenu("Push to", items)
@@ -150,7 +173,14 @@ func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cm
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
 		preview, err := service.PreviewPush(ctx, remote, branch, setUpstream)
-		return gitPushPreviewMsg{owner: owner, root: root, preview: preview, err: err}
+		msg := gitPushPreviewMsg{owner: owner, root: root, preview: preview, err: err}
+		if history, ok := service.(shellport.GitHistory); ok && err == nil {
+			comparison, compareErr := history.CompareBranches(ctx, workspace.GitBranchCompareQuery{Base: "refs/remotes/" + remote + "/" + branch, Target: preview.Head, Limit: 20})
+			if compareErr == nil {
+				msg.comparison = &comparison
+			}
+		}
+		return msg
 	})
 }
 
@@ -172,6 +202,24 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 			return workspace.GitSyncResult{}, service.(shellport.GitRemoteSelection).PushReviewed(ctx, preview)
 		}))
 	}}}
+	if preview.SetUpstream {
+		items = append(items, ui.ContextMenuItem{Label: "Push without setting upstream…", Action: func() {
+			if m.gitPushCurrent(msg.owner, msg.root) {
+				m.runDetachedAsyncCmd(m.readGitPushPreview(preview.Remote, preview.Branch, false))
+			}
+		}})
+	}
+	if comparison := msg.comparison; comparison != nil {
+		items = append(items, ui.ContextMenuItem{Label: "Changes since last fetch", Disabled: true})
+		for _, commit := range comparison.TargetCommits {
+			items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + commit.Subject, Disabled: true})
+		}
+		for _, change := range comparison.Changes {
+			items = append(items, ui.ContextMenuItem{Label: change.Path, Detail: change.Code, Disabled: true})
+		}
+	} else {
+		items = append(items, ui.ContextMenuItem{Label: "No local tracking history for this destination.", Disabled: true})
+	}
 	m.openGitPushMenu("Review Push", items)
 }
 

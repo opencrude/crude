@@ -179,6 +179,11 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
+		if activate := m.gitFetchAll; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitFetchAllOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
 		if prompt := m.webLink; prompt != nil {
 			if handled, cmd := m.confirmModalInput(webLinkOverlay, key, false, prompt.activate); handled {
 				return m, cmd
@@ -1017,6 +1022,18 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitPushRemotes(msg)
 	case gitPushPreviewMsg:
 		m.applyGitPushPreview(msg)
+	case gitNewRemoteURLMsg:
+		m.promptGitRemoteURL(msg.owner, msg.root, msg.name, true)
+	case gitRefListMsg:
+		m.applyGitRefList(msg)
+	case gitLogResultMsg:
+		cmds = append(cmds, m.applyGitLogResult(msg))
+	case gitWorktreeActionMsg:
+		m.applyGitWorktreeAction(msg)
+	case gitHostingLoadedMsg:
+		cmds = append(cmds, m.handleGitHostingLoaded(msg))
+	case gitHostingDetailActionMsg:
+		cmds = append(cmds, m.handleGitHostingDetailAction(msg))
 	case gitBranchComparisonMsg:
 		m.applyGitBranchComparison(msg)
 	case editorGitAnnotationMsg:

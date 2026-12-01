@@ -231,7 +231,7 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m, m.handleFindReplaceKey(msg)
 				case findInFilesWindowID, replaceInFilesWindowID:
 					return m, m.forwardEventToWindowContent(topWin, msg)
-				case string(ui.OverlayNavigation), string(ui.OverlayInlayHints):
+				case string(ui.OverlayNavigation), string(ui.OverlayInlayHints), string(gitHostingDetailOverlay):
 					// Its shared native body owns Back from detail, then Close.
 					return m, m.forwardEventToWindowContent(topWin, msg)
 				}
@@ -627,7 +627,7 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			return m, m.handleDirtyPromptKey(msg)
 		case string(ui.OverlayOperationIssue):
 			return m, m.forwardEventToWindowContent(fw, msg)
-		case string(ui.OverlayNavigation), string(ui.OverlayInlayHints):
+		case string(ui.OverlayNavigation), string(ui.OverlayInlayHints), string(gitHostingDetailOverlay):
 			// The native body owns Escape's detail Back and list Close ladder.
 			return m, m.forwardEventToWindowContent(fw, msg)
 		case string(ui.OverlaySettingsPrompt):
