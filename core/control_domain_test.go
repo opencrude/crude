@@ -23,6 +23,12 @@ func TestControlCatalogNestedDTOProperties(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := control.StructSchema(reflect.TypeOf(dto))
+		switch id {
+		case "git.review", "git.stage_reviewed", "git.discard_reviewed":
+			// These commands bind the checkout through the control target. Only
+			// the connected shell RPC accepts a repository in the request body.
+			delete(want["properties"].(map[string]any), "repository")
+		}
 		var check func(map[string]any, map[string]any)
 		check = func(g, w map[string]any) {
 			t.Helper()
