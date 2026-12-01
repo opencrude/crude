@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,8 +83,10 @@ type GitSnapshot struct {
 // GitService owns repository reads and mutations for one workspace. The TUI
 // displays snapshots and emits intents; it never shells out to Git itself.
 type GitService struct {
-	root string
-	gate chan struct{}
+	root      string
+	exact     bool
+	worktrees sync.Map // canonical worktree root to *GitService
+	gate      chan struct{}
 	// sourceID is stable for this service; sequence is protected by gate.
 	sourceID string
 	sequence uint64
@@ -208,6 +211,10 @@ func (s *GitService) open() (*git.Repository, string, error) {
 	if abs, absErr := filepath.Abs(repoRoot); absErr == nil {
 		repoRoot = abs
 	}
+	if s.exact && repoRoot != root {
+		closeGitRepository(repo)
+		return nil, "", git.ErrRepositoryNotExists
+	}
 	return repo, repoRoot, nil
 }
 
@@ -295,12 +302,23 @@ func (s *GitService) Checkout(ctx context.Context, branch string) error {
 		return err
 	}
 	defer s.unlockRemote()
-	if strings.Contains(branch, "/") {
-		if err := s.mutate(ctx, "switch", "-c", shortRemoteBranch(branch), "--track", branch); err == nil {
-			return nil
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	root, err := s.repositoryRoot()
+	if err != nil {
+		return err
+	}
+	if _, err := gitStdout(ctx, root, nil, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		return s.run(ctx, "switch", "--no-guess", "--", branch)
+	}
+	if strings.Contains(branch, "/") && !strings.HasPrefix(branch, "-") {
+		if _, err := gitStdout(ctx, root, nil, "show-ref", "--verify", "--quiet", "refs/remotes/"+branch); err == nil {
+			return s.run(ctx, "switch", "-c", shortRemoteBranch(branch), "--track", "--", "refs/remotes/"+branch)
 		}
 	}
-	return s.mutate(ctx, "switch", branch)
+	return s.run(ctx, "switch", "--", branch)
 }
 
 // shortRemoteBranch strips the remote prefix ("origin/foo" -> "foo"). A

@@ -450,6 +450,12 @@ post-mutation status and the bounded watcher-loss fallback. Its immutable
 read of the last shell topic cache. Stage/Unstage transfer exact selected paths
 over stdin to native Git, not a potentially oversized argv or expanded pathspec.
 
+`GitRepositories` discovers worktrees on the host that owns the workspace.
+`ResolveGitRepository` binds a shell's operations to an exact worktree without
+changing the default for other attachments. The core validates the selected
+root again on use. Scoped recovery still uses workspace-relative Local History
+paths, not paths relative to the selected Git worktree.
+
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `AnnotateFile` | 1 | reads | yes | git.annotate_file |

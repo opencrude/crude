@@ -14,7 +14,6 @@ import (
 	"crude/internal/gitplatform"
 	"crude/text/textencoding"
 	"crude/workspace/fileio"
-	"crude/workspace/localhistory"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/storage/filesystem"
@@ -453,6 +452,11 @@ func (s *GitService) AbortOperation(ctx context.Context) error {
 	if operation == "" {
 		return errors.New("no merge is in progress")
 	}
+	if operation == GitOperationRebase {
+		if handled, err := s.recoverRebasePlan(ctx, true); handled {
+			return err
+		}
+	}
 	return s.mutate(ctx, operation, "--abort")
 }
 
@@ -469,6 +473,11 @@ func (s *GitService) ContinueOperation(ctx context.Context) error {
 	}
 	if operation == "" {
 		return errors.New("no merge is in progress")
+	}
+	if operation == GitOperationRebase {
+		if handled, err := s.recoverRebasePlan(ctx, false); handled {
+			return err
+		}
 	}
 	if err := s.lock(ctx); err != nil {
 		return err
@@ -560,10 +569,15 @@ func (s *GitService) ConflictFile(ctx context.Context, path string) (GitConflict
 // it resolved, after a mandatory Local History snapshot of the conflicted
 // bytes. A file that changed since it was read is left alone.
 func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []GitConflictChoice) (string, error) {
-	if w.LocalHistory == nil || w.Git == nil {
+	return w.ResolveGitConflictFor(ctx, w.Git, path, fingerprint, choices)
+}
+
+// ResolveGitConflictFor resolves a reviewed conflict in the selected worktree.
+func (w *Workspace) ResolveGitConflictFor(ctx context.Context, service *GitService, path, fingerprint string, choices []GitConflictChoice) (string, error) {
+	if w.LocalHistory == nil || service == nil {
 		return "", errors.New("resolving conflicts requires the repository and the Local History recovery store")
 	}
-	file, err := w.Git.ConflictFile(ctx, path)
+	file, err := service.ConflictFile(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -583,7 +597,6 @@ func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint st
 		return "", err
 	}
 	defer unlock()
-	service := w.Git
 	if err := service.lock(ctx); err != nil {
 		return "", err
 	}
@@ -601,12 +614,9 @@ func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint st
 	if err := verify(); err != nil {
 		return "", err
 	}
-	safety, err := w.LocalHistory.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "safety", Label: "Before resolving Git conflict: " + file.Path, IncludePaths: []string{file.Path}, DisableGitIgnore: true, MaxFileSize: gitComparisonLimit})
+	safety, err := captureGitRecovery(ctx, w.LocalHistory, file.AbsolutePath, "Before resolving Git conflict: "+file.Path)
 	if err != nil {
 		return "", err
-	}
-	if entry, exists := safety.Entries[file.Path]; !exists || entry.Type != localhistory.EntryFile {
-		return "", errors.New("mandatory recovery did not capture the file; resolution aborted")
 	}
 	info, err := os.Stat(file.AbsolutePath)
 	if err != nil {

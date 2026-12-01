@@ -6,6 +6,29 @@ import (
 	"crude/workspace"
 )
 
+// GitRepositories exposes exact worktree selection without changing the
+// workspace's default source-control service.
+type GitRepositories interface {
+	Repositories(context.Context) ([]string, error)
+	ResolveGitRepository(root string) (GitService, error)
+}
+
+// GitReviewedCommit checks the staged content and HEAD before committing.
+type GitReviewedCommit interface {
+	ReviewCommit(context.Context) (workspace.GitCommitReview, error)
+	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error
+}
+
+// GitRepositorySafety applies the existing recovery and drafting contracts to
+// an explicit worktree without changing the workspace default.
+type GitRepositorySafety interface {
+	PreviewGitDiscardAt(context.Context, string, workspace.GitChange) (workspace.GitDiscardPreview, error)
+	DiscardGitReviewedAt(context.Context, string, workspace.GitDiscardPreview) (string, error)
+	DiscardGitHunkAt(context.Context, string, workspace.GitComparison, workspace.GitHunkRange) (string, error)
+	ResolveGitConflictAt(context.Context, string, string, string, []workspace.GitConflictChoice) (string, error)
+	PrepareCommitMessageWriterAt(string) (CommitMessageWriter, error)
+}
+
 // SourceControl is the Git surface of a workspace.
 type SourceControl interface {
 	// Git is the source-control service for the workspace root; nil until EnsureGit.

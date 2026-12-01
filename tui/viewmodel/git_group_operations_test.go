@@ -1,0 +1,244 @@
+package viewmodel
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/ui"
+	"crude/workspace"
+)
+
+func gitGroupFixtureRepo(t *testing.T, parent, name string) string {
+	t.Helper()
+	root := filepath.Join(parent, name)
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	syncGit(t, root, "init", "-b", "main")
+	syncGit(t, root, "commit", "--allow-empty", "-m", "initial")
+	return root
+}
+
+func gitGroupFixtureSnapshot(t *testing.T, root string) workspace.GitSnapshot {
+	t.Helper()
+	snapshot, err := workspace.NewGitService(root).Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
+
+func gitGroupJourney(t *testing.T, app *App) (func(string), func() gitGroupPlanMsg, func() gitGroupResultMsg) {
+	t.Helper()
+	results := make(chan tea.Msg, 8)
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg }))
+	choose := func(label string) {
+		t.Helper()
+		item := findGitRefMenuItem(t, app, label)
+		if item.Disabled || item.Action == nil {
+			t.Fatalf("%q is not selectable", label)
+		}
+		app.closeContextMenu()
+		item.Action()
+	}
+	load := func() gitGroupPlanMsg {
+		t.Helper()
+		select {
+		case msg := <-results:
+			plan, ok := msg.(gitGroupPlanMsg)
+			if !ok {
+				t.Fatalf("Expected repository evidence, got %T", msg)
+			}
+			app.Update(plan)
+			return plan
+		case <-time.After(5 * time.Second):
+			t.Fatal("No repository evidence arrived")
+			return gitGroupPlanMsg{}
+		}
+	}
+	confirm := func() gitGroupResultMsg {
+		t.Helper()
+		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("Keyboard confirmation did not start a Git command")
+		}
+		return gitGroupFixtureResult(t, app, cmd)
+	}
+	return choose, load, confirm
+}
+
+func gitGroupFixtureResult(t *testing.T, app *App, cmd tea.Cmd) gitGroupResultMsg {
+	t.Helper()
+	queue := []tea.Cmd{cmd}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		if next == nil {
+			continue
+		}
+		switch msg := next().(type) {
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+		case gitGroupResultMsg:
+			_, follow := app.Update(msg)
+			pumpGit(t, app, follow)
+			if app.gitPanel.RemoteBusy() != "" {
+				t.Fatal("Repository group did not settle the shared Git busy state")
+			}
+			return msg
+		}
+	}
+	t.Fatal("No Git result arrived")
+	return gitGroupResultMsg{}
+}
+
+func TestGitGroupUpdateSelectionDoesNotTouchUnselectedWorktree(t *testing.T) {
+	root := t.TempDir()
+	upstream := gitGroupFixtureRepo(t, t.TempDir(), "upstream")
+	a, b := filepath.Join(root, "alpha"), filepath.Join(root, "beta")
+	for _, repo := range []string{a, b} {
+		syncGit(t, root, "clone", upstream, repo)
+	}
+	before := gitGroupFixtureSnapshot(t, b).Head
+	syncGit(t, upstream, "commit", "--allow-empty", "-m", "advance")
+	want := gitGroupFixtureSnapshot(t, upstream).Head
+	app := gitSyncApp(t, root)
+	choose, load, confirm := gitGroupJourney(t, app)
+	app.Update(app.openGitRepositories()())
+	choose("Update repositories…")
+	if empty := findGitRefMenuItem(t, app, "Select at least one repository"); !empty.Disabled {
+		t.Fatal("No repository should be selected initially")
+	}
+	choose("[ ] alpha")
+	choose("[ ] beta")
+	choose("[x] beta")
+	choose("Continue with 1 repository…")
+	if msg := load(); len(msg.rows) != 1 || msg.rows[0].root != a || msg.rows[0].err != nil {
+		t.Fatalf("Review did not bind only alpha: %+v", msg.rows)
+	}
+	choose("Update selected repositories…")
+	msg := confirm()
+	if len(msg.outcomes) != 1 || msg.outcomes[0].label != "alpha" || msg.outcomes[0].state != "Updated" {
+		t.Fatalf("Unexpected update results: %+v", msg.outcomes)
+	}
+	if got := gitGroupFixtureSnapshot(t, a).Head; got != want {
+		t.Fatalf("Selected repository HEAD = %q, want %q", got, want)
+	}
+	if got := gitGroupFixtureSnapshot(t, b).Head; got != before {
+		t.Fatalf("Unselected repository HEAD moved to %q", got)
+	}
+}
+
+func TestGitGroupCheckoutSharedAndSeparateBranches(t *testing.T) {
+	root := t.TempDir()
+	a := gitGroupFixtureRepo(t, root, "alpha")
+	b := gitGroupFixtureRepo(t, root, "beta")
+	for _, repo := range []string{a, b} {
+		syncGit(t, repo, "branch", "shared")
+	}
+	syncGit(t, a, "branch", "only-alpha")
+	syncGit(t, b, "branch", "only-beta")
+	app := gitSyncApp(t, root)
+	choose, load, confirm := gitGroupJourney(t, app)
+	selectBoth := func() {
+		app.Update(app.openGitRepositories()())
+		choose("Check out branches…")
+		choose("[ ] alpha")
+		choose("[ ] beta")
+		choose("Continue with 2 repositories…")
+		load()
+	}
+	selectBoth()
+	choose("Choose the same branch for all…")
+	for _, section := range app.LastContextMenu.Sections {
+		if slices.ContainsFunc(section.Items, func(item ui.ContextMenuItem) bool { return strings.HasPrefix(item.Label, "only-") }) {
+			t.Fatal("Shared branches included a repository-specific branch")
+		}
+	}
+	choose("shared")
+	choose("Check out selected repositories…")
+	confirm()
+	for _, repo := range []string{a, b} {
+		if got := gitGroupFixtureSnapshot(t, repo).Branch; got != "shared" {
+			t.Fatalf("%s is on %s, want shared", repo, got)
+		}
+	}
+	selectBoth()
+	choose("Choose a branch for each repository…")
+	choose("only-alpha")
+	choose("only-beta")
+	// An edit after review must block both before the first checkout.
+	if err := os.WriteFile(filepath.Join(b, "unsaved.txt"), []byte("protect me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	choose("Check out selected repositories…")
+	if msg := confirm(); len(msg.outcomes) != 2 || msg.outcomes[0].state != "Not run" || msg.outcomes[1].state != "Not run" || msg.outcomes[1].err == nil {
+		t.Fatalf("Dirty repository did not hold the group: %+v", msg.outcomes)
+	}
+	if got := gitGroupFixtureSnapshot(t, a).Branch; got != "shared" {
+		t.Fatalf("Clean sibling moved despite a dirty repository: %s", got)
+	}
+}
+
+func TestGitGroupPushSeparatePreviewsAndOutcomes(t *testing.T) {
+	root := t.TempDir()
+	a := gitGroupFixtureRepo(t, root, "alpha")
+	b := gitGroupFixtureRepo(t, root, "beta")
+	remotes := t.TempDir()
+	aRemote, bRemote := filepath.Join(remotes, "a.git"), filepath.Join(remotes, "b.git")
+	for _, remote := range []string{aRemote, bRemote} {
+		syncGit(t, remotes, "init", "--bare", remote)
+	}
+	syncGit(t, a, "remote", "add", "one", aRemote)
+	syncGit(t, b, "remote", "add", "two", bRemote)
+	app := gitSyncApp(t, root)
+	choose, load, confirm := gitGroupJourney(t, app)
+	app.Update(app.openGitRepositories()())
+	choose("Push repositories…")
+	choose("[ ] alpha")
+	choose("[ ] beta")
+	choose("Continue with 2 repositories…")
+	load()
+	for i, remote := range []string{"one", "two"} {
+		choose(remote)
+		app.TextPrompt.Edit.SetValue([]string{"publish-a", "publish-b"}[i])
+		app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if app.TextPrompt != nil {
+			t.Fatal("Destination prompt did not close")
+		}
+	}
+	plan := load()
+	if len(plan.rows) != 2 || plan.rows[0].preview.PushURL != aRemote || plan.rows[1].preview.PushURL != bRemote || plan.rows[0].preview.Token == plan.rows[1].preview.Token {
+		t.Fatalf("Push previews do not bind separate destinations: %+v", plan.rows)
+	}
+	// The preview is read-only. Move beta HEAD after reviewing it, so the
+	// first push succeeds and the second must not publish new or old commits.
+	gitGroupAssertMissingRef(t, aRemote, "publish-a")
+	gitGroupAssertMissingRef(t, bRemote, "publish-b")
+	syncGit(t, b, "commit", "--allow-empty", "-m", "do not publish")
+	choose("Push selected repositories…")
+	msg := confirm()
+	if len(msg.outcomes) != 2 || msg.outcomes[0].state != "Pushed to one/publish-a" || msg.outcomes[1].state != "Not run" || msg.outcomes[1].err == nil {
+		t.Fatalf("Push did not report separate outcomes: %+v", msg.outcomes)
+	}
+	syncGit(t, aRemote, "rev-parse", "--verify", "refs/heads/publish-a^{commit}")
+	gitGroupAssertMissingRef(t, bRemote, "publish-b")
+	if got := gitGroupFixtureSnapshot(t, a).Upstream; got != "" {
+		t.Fatalf("Group push changed upstream to %q", got)
+	}
+}
+
+func gitGroupAssertMissingRef(t *testing.T, remote, branch string) {
+	t.Helper()
+	ref := filepath.Join(remote, "refs", "heads", branch)
+	if _, err := os.Stat(ref); !os.IsNotExist(err) {
+		t.Fatalf("Did not expect a ref at %s: %v", ref, err)
+	}
+}

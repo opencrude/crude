@@ -208,7 +208,7 @@ func FuzzCoreGitReviewedMutations(f *testing.F) {
 					diskText += "external\n"
 					write(diskText)
 				}
-				out := gitLSPCommand(t, a, coreprotocol.DiscardGitReviewed, coreprotocol.DiscardGitReviewedRequest(preview), nil)
+				out := gitLSPCommand(t, a, coreprotocol.DiscardGitReviewed, coreprotocol.DiscardGitReviewedRequest{Preview: preview.Preview}, nil)
 				if action == 6 {
 					if out.Error == nil {
 						t.Fatal("stale discard accepted")

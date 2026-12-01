@@ -39,7 +39,8 @@ type sourceControlResultMsg struct {
 	notice   string
 	// commit is the request a successful commit completes, so the panel
 	// clears only the draft that was actually committed.
-	commit *gitpanel.CommitRequest
+	commit          *gitpanel.CommitRequest
+	pushAfterCommit bool
 	// Mutation outcome is independent of its following status read. A newer
 	// refresh may supersede evidence, never whether an accepted action worked.
 	mutation  bool
@@ -73,7 +74,7 @@ func (m *App) refreshSourceControl() tea.Cmd {
 	m.gitPanel.SetLoading(true)
 	gen := m.gitRefreshGen.Add(1)
 	m.recordGitOperation(gen, "Refresh Git")
-	service := m.ws.Git()
+	service := m.gitPanelService()
 	m.gitReadsInFlight++
 	return func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
@@ -95,7 +96,7 @@ func (m *App) sourceControlMutation(
 	}
 	gen := m.gitRefreshGen.Add(1)
 	m.recordGitOperation(gen, firstNonempty(notice, "Update Git"))
-	service := m.ws.Git()
+	service := m.gitPanelService()
 	m.gitReadsInFlight++
 	return func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
@@ -191,6 +192,9 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 		m.Feedback.NotifyInfo(msg.notice)
 	}
 	cmds := []tea.Cmd{m.prepareGitChangesIfVisible()}
+	if msg.pushAfterCommit && msg.gen == m.gitRefreshGen.Load() && msg.snapshot.RepositoryRoot == m.gitPanel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.gitPanel.Snapshot().Head {
+		cmds = append(cmds, m.openGitSyncRemotes("Push"))
+	}
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}
@@ -218,8 +222,10 @@ func (m *App) presentGitSnapshot(snapshot workspace.GitSnapshot) bool {
 	if m == nil || m.gitPanel == nil || workspace.OlderGitSnapshot(snapshot, m.gitPanel.Snapshot()) {
 		return false
 	}
-	changed := !sameGitSnapshot(m.gitPanel.Snapshot(), snapshot)
+	previous := m.gitPanel.Snapshot()
+	changed := !sameGitSnapshot(previous, snapshot)
 	m.gitPanel.SetSnapshot(snapshot)
+	m.runDetachedAsyncCmd(m.syncGitLog())
 	if !changed {
 		// Advance the read boundary without rebuilding any retained reader.
 		return true
@@ -253,9 +259,14 @@ func (m *App) finishGitOperation(generation uint64, state statuscenter.Operation
 
 func (m *App) discardGitChange(preview workspace.GitDiscardPreview) tea.Cmd {
 	owner := m.ws
+	root := m.gitRepository
 	return m.sourceControlMutation(
 		"Discarded "+filepath.Base(preview.Comparison.Path)+" · recover through Local History", nil,
 		func(ctx context.Context, _ shellport.GitService) error {
+			if root != "" {
+				_, err := owner.(shellport.GitRepositorySafety).DiscardGitReviewedAt(ctx, root, preview)
+				return err
+			}
 			_, err := owner.DiscardGitReviewed(ctx, preview)
 			return err
 		},
@@ -272,10 +283,17 @@ func (m *App) startDiscardGitChange(change workspace.GitChange) {
 	m.gitDiscardPreview = nil
 	m.gitDiscardSequence++
 	sequence, generation, owner := m.gitDiscardSequence, m.workspaceSwitchGen.Load(), m.ws
+	root := m.gitRepository
 	m.startSourceControlMutation(func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()
-		preview, err := owner.PreviewGitDiscard(ctx, change)
+		var preview workspace.GitDiscardPreview
+		var err error
+		if root != "" {
+			preview, err = owner.(shellport.GitRepositorySafety).PreviewGitDiscardAt(ctx, root, change)
+		} else {
+			preview, err = owner.PreviewGitDiscard(ctx, change)
+		}
 		return gitDiscardPreviewMsg{generation: generation, sequence: sequence, change: change, preview: preview, err: err}
 	})
 	m.TreeDeletePending = ""
@@ -361,6 +379,7 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	}
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
+		m.cancelGitLog()
 		return nil
 	}
 	return m.refreshSourceControl()
@@ -444,12 +463,12 @@ func (m *App) prepareGitChanges() tea.Cmd {
 	m.gitPrepareInFlight = true
 	m.gitPanel.BeginPreparation()
 	for _, view := range m.gitReviews {
-		if view.commit == "" {
+		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetLoading(true)
 		}
 	}
 	m.gitPrepareGen++
-	generation, owner, service := m.gitPrepareGen, m.workspaceSwitchGen.Load(), m.ws.Git()
+	generation, owner, service := m.gitPrepareGen, m.workspaceSwitchGen.Load(), m.gitPanelService()
 	widthGen := m.comparisonWidthGen
 	ctx, cancel := m.sourceControlContext()
 	m.gitPrepareCancel = cancel
@@ -492,7 +511,7 @@ func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
 func (m *App) setGitChangesError(err error) {
 	m.gitPanel.SetPreparationError(err)
 	for _, view := range m.gitReviews {
-		if view.commit == "" {
+		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetError(err)
 		}
 	}
@@ -551,6 +570,9 @@ func (m *App) stageGitChanges(changes []workspace.GitChange) tea.Cmd {
 	if len(changes) == 0 {
 		return nil
 	}
+	if !m.gitPanelOwnsChanges(changes) {
+		return nil
+	}
 	if path := m.gitDirtyEditor(changes); path != "" {
 		m.Feedback.NotifyError(path + " has unsaved edits · save it before staging")
 		return nil
@@ -567,6 +589,9 @@ func (m *App) stageGitChanges(changes []workspace.GitChange) tea.Cmd {
 
 func (m *App) unstageGitChanges(changes []workspace.GitChange) tea.Cmd {
 	if len(changes) == 0 {
+		return nil
+	}
+	if !m.gitPanelOwnsChanges(changes) {
 		return nil
 	}
 	paths := gitChangePaths(changes)
@@ -605,6 +630,9 @@ func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 // Stage/unstage of a painted comparison records exactly the painted bytes; a
 // file that changed since it was painted fails closed and is re-read.
 func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
+	if intent.Op != gitdiff.OpOpen && !m.gitPanelOwnsChanges([]workspace.GitChange{intent.Change}) {
+		return nil
+	}
 	switch intent.Op {
 	case gitdiff.OpOpen:
 		path := intent.Comparison.AbsolutePath
@@ -639,6 +667,12 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		verb := "Unstaged a hunk of "
 		if stage {
 			verb = "Staged a hunk of "
+		}
+		if intent.SelectedLines {
+			verb = "Unstaged selected lines in "
+			if stage {
+				verb = "Staged selected lines in "
+			}
 		}
 		return m.sourceControlMutation(verb+filepath.Base(intent.Change.Path), nil, func(ctx context.Context, service shellport.GitService) error {
 			if stage {
@@ -718,7 +752,10 @@ func (m *App) inspectGitCommitInto(commit workspace.GitCommitSummary, view *gitR
 
 func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) tea.Cmd {
 	m.ws.EnsureGit()
-	owner, service := m.workspaceSwitchGen.Load(), m.ws.Git()
+	owner, service := m.workspaceSwitchGen.Load(), m.gitPanelService()
+	if view := m.gitReviews[tab]; view != nil && view.service != nil {
+		service = view.service
+	}
 	widthGen := m.comparisonWidthGen
 	if m.gitEvidenceCancel == nil {
 		m.gitEvidenceCancel = make(map[window.TabID]context.CancelFunc)
@@ -775,9 +812,14 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 
 // handleGitPanelAction routes intents from the Git dock and the review.
 func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
+	if cmd, handled := m.handleGitLogAction(action); handled {
+		return cmd, true
+	}
 	switch action.ID {
+	case gitpanel.ActionRepositories:
+		return m.openGitRepositories(), true
 	case gitpanel.ActionRefresh:
-		return m.refreshSourceControl(), true
+		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]workspace.GitChange)
 		return m.stageGitChanges(changes), true
@@ -875,11 +917,16 @@ func (m *App) confirmDiscardGitHunk(intent gitdiff.FileIntent) {
 		return
 	}
 	owner, comparison, hunk := m.ws, intent.Comparison, intent.Hunk
+	root := m.gitRepository
 	name := filepath.Base(intent.Change.Path)
 	state := &ui.ContextMenuState{Title: fmt.Sprintf("Discard hunk in %s (lines %d–%d)?", name, hunk.NewStart+1, hunk.NewEnd), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Cancel"},
 		{Label: "Discard hunk", Action: func() {
 			m.startSourceControlMutation(m.sourceControlMutation("Discarded a hunk of "+name+" · recover through Local History", nil, func(ctx context.Context, _ shellport.GitService) error {
+				if root != "" {
+					_, err := owner.(shellport.GitRepositorySafety).DiscardGitHunkAt(ctx, root, comparison, hunk)
+					return err
+				}
 				_, err := owner.DiscardGitHunk(ctx, comparison, hunk)
 				return err
 			}))

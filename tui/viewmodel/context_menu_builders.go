@@ -184,7 +184,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if fileChanged {
 		fileReveal = gitdiff.ChangeKey(fileChanges[0])
 	}
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
+	gitSection := ui.ContextMenuSection{
 		SectionLabel: "Git",
 		Items: []ui.ContextMenuItem{
 			{Label: "Show Git changes", Disabled: !fileChanged, Action: func() {
@@ -200,7 +200,11 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				m.copyToClipboard(blameHash)
 			}},
 		},
-	})
+	}
+	if item, ok := m.gitLineHistoryItem(ed); ok {
+		gitSection.Items = append(gitSection.Items, item)
+	}
+	st.Sections = append(st.Sections, gitSection)
 
 	// View actions.
 	viewSection := ui.ContextMenuSection{

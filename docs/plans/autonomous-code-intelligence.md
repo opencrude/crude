@@ -55,10 +55,10 @@ completed plan item.
 
 ## Current checkpoint
 
-No code-intelligence feature implementation is selected.
-This backlog does not block the [compaction handoff work](compaction-and-model-handoffs.md).
-Before a feature starts, select one row above and specify its outcome, affected
-owners and acceptance; do not restart a completed historical checkpoint.
+Project checks and policy: the Git review can show existing Problems evidence
+for changed paths and start an explicit user-supplied test command in the
+normal terminal. Git uses the existing facts and terminal owners. Missing or
+stale facts do not certify the staged changes, and tests never commit or push.
 
 ## Integration and exit checks
 

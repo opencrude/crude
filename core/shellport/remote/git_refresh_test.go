@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"crude/core"
 	"crude/core/coreclient"
+	"crude/core/shellport"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -102,5 +104,57 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	stop()
 	if _, err := w.Git().Snapshot(cancelled); err == nil {
 		t.Fatal("cancelled Refresh returned cached success")
+	}
+
+	// A nested repository added after attachment must be discoverable without
+	// reopening the workspace. Both indexes contain an identical relative name.
+	child := filepath.Join(root, "nested")
+	run("init", "--", "nested")
+	if err := os.WriteFile(filepath.Join(child, "tracked.txt"), []byte("nested\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := w.Repositories(ctx)
+	canonical, canonicalErr := filepath.EvalSymlinks(child)
+	if err != nil || canonicalErr != nil || !slices.Contains(roots, canonical) {
+		t.Fatalf("nested repository discovery: %v, %v, %v", roots, err, canonicalErr)
+	}
+	selected, err := w.ResolveGitRepository(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := selected.Stage(ctx, "tracked.txt"); err != nil {
+		t.Fatal(err)
+	}
+	nested, err := selected.Snapshot(ctx)
+	if err != nil || nested.RepositoryRoot != canonical || !slices.Equal(nested.StagedPaths(), []string{"tracked.txt"}) {
+		t.Fatalf("nested staged paths: %+v, %v", nested, err)
+	}
+	parent, err := w.Git().Snapshot(ctx)
+	if err != nil || len(parent.StagedPaths()) != 0 {
+		t.Fatalf("nested staging changed parent index: %+v, %v", parent, err)
+	}
+	if err := selected.Unstage(ctx, "tracked.txt"); err != nil {
+		t.Fatal(err)
+	}
+	refs, ok := selected.(shellport.GitRefActions)
+	if !ok {
+		t.Fatal("selected repository does not expose ref actions")
+	}
+	run("-C", "nested", "add", "--", "tracked.txt")
+	run("-C", "nested", "commit", "-m", "nested initial")
+	if err := refs.CreateTag(ctx, "nested-only", "HEAD", ""); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := refs.Tags(ctx)
+	if err != nil || len(tags) != 1 || tags[0].Name != "nested-only" {
+		t.Fatalf("nested tags: %+v, %v", tags, err)
+	}
+	parentTags, err := w.Git().(shellport.GitRefActions).Tags(ctx)
+	if err != nil || len(parentTags) != 0 {
+		t.Fatalf("nested tag leaked to parent: %+v, %v", parentTags, err)
+	}
+	annotation, err := w.Git().AnnotateFile(ctx, filepath.Join(child, "tracked.txt"), "nested\n")
+	if err != nil || len(annotation.Blame) == 0 {
+		t.Fatalf("default editor request did not reach nested file: %+v, %v", annotation, err)
 	}
 }

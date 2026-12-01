@@ -327,8 +327,21 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
 | Open / focus / hide | Footer **Git** pill, `Ctrl+Alt+G`, header Git identity menu | Opening focuses the change list; repeating with focus inside hides the dock |
+| Select a repository | **Repositories**, `Alt+R` in the Git panel | The open picker refreshes as worktrees appear or move. For a worktree outside the automatic scan, use **Open repository path**. The selected repository owns panel operations; an in-flight operation cannot be retargeted. |
+| Manage repository | **Repositories** menu | Edit fetch and push URLs separately; manage local branches, tags and stashes. Review the destination before pushing a tag. Commands apply to the current repository. |
+| Git console | **Open Git console** in **Repositories** | Opens the standard terminal at the selected worktree. Does not run a Git command. |
+| Update, switch or push multiple repositories | **Repositories** menu | Select the repositories and review each target. Updates fast-forward clean branches from their upstream; Push never forces or merges. Results are reported per repository. |
+| Commit message history / Commit and Push | **Repositories** menu | Reuse a recent message or review and commit staged changes. Push requires a separate destination confirmation. |
+| Optional checks before commit | **Repositories** menu | See retained diagnostics for staged paths or run an explicit test command in the selected worktree. Checks do not certify index contents, commit or push. |
+| Filter history | **Filters**, `Alt+F`; **More commits**, `Alt+N` | Search commits in the current repository by message, author, path, date or ref. |
+| Commit actions | **Commit actions**, `Alt+A` in History | Review cherry-pick, revert, amend or a linear interactive rebase. Rebase can reorder or drop commits after the selected base. Use the existing Continue and Abort controls if it stops. |
+| Line history | Select saved lines, then **Show line history** in the editor context menu | The file must match its committed version. Open each result in the file's own repository. |
+| Favorite branches | **Manage branches** in **Repositories** | Mark local branches as favorites for this client and repository. Favorites appear first in branch menus. |
+| Shelves and changelists | **Repositories** menu | Shelve selected tracked modifications with Local History. Restore only over the original base; restore keeps the shelf. Changelists are private to the current shell session and never change the index. |
+| Worktrees and patches | **Repositories** menu | List, create, move, lock or unlock linked worktrees; remove clean checkouts and prune individual missing registrations. Applying a patch to existing files requires Local History. |
 | Move / preview | Up/Down, PgUp/PgDn, Home/End, click | Selection drives the live hunk preview; double-click or Enter opens the full review at that file |
 | Stage / unstage | Space, row `+` / `−`, section **Stage all** / **Unstage all**, `a` / `-` | Unsaved editor bytes are refused; after staging the cursor stays in place |
+| Stage selected diff lines | Select lines in one unified hunk, then press `+` | Only the selected lines change in the index. Commit records them without saving the other edits. |
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |
 | Open file | `o` | Opens at the first changed line |
 | Generate message | `[ Generate ]` beside Commit; `[ Stop ]` or Esc in the message while writing | Errand (the narrow-task model role) drafts from exactly what Commit would record; text streams into the message under an animated progress rule; Stop, failure or timeout restore the previous draft. Commit is disabled while writing |
@@ -336,7 +349,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Commit | **Commit** button, commit chord (Ctrl+Enter, or Alt+Enter where Ctrl+Enter is not delivered) in the message, `c` focuses the message | Commits the shown staged set via Git (hooks/signing apply); nothing staged → "Commit all N" stages exactly the listed paths; a different staged set or a conflict fails closed |
 | History / Branches | Tabs, `1` `2` `3` | History previews a commit read-only, Enter opens it in the main area; a branch row's menu offers Switch (after confirmation) and Merge into current |
 | Full commit message | **Edit…** beside the message | Dialog with the whole message, Save / Commit / Cancel and the repository's commit conventions |
-| Fetch / Pull / Push | Status-row buttons (**Fetch**, **Pull ↓n**, **Push ↑n**, **Publish** without upstream); **Stop** while running | Pull merges (`--no-rebase`); Push is never forced. Authentication is never prompted on the terminal; failures name the cause |
+| Fetch / Pull / Push | Status-row buttons (**Fetch**, **Pull ↓n**, **Push ↑n**, **Publish** without upstream); **Stop** while running | For an explicitly selected repository, choose a remote for Fetch, a remote branch and merge strategy for Pull, or review the destination before Push. The default Pull merges (`--no-rebase`); Push is never forced. Authentication is never prompted on the terminal. |
 | Merge conflicts | Status row **Resolve n**, **Abort**, **Complete** during a merge | Resolve opens the merge resolver: per conflict choose ours, theirs or both, preview, Save. Each save takes a Local History snapshot; Complete is enabled only when no conflicts remain |
 | Collapse a side | Divider ◂ ▸ controls, `[` / `]` | Temporarily closes Changes or History; the same control restores it |
 | Refresh | Ctrl+R | Explicit refresh shows "refreshing…"; watcher reconciliation stays silent |
