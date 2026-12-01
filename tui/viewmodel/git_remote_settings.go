@@ -23,7 +23,7 @@ func (m *App) openGitRemoteSettings(msg gitPushRemotesMsg) {
 		m.openTextPrompt(ui.TextPromptGeneric, "Add remote", "Remote name", "", func(value string) error {
 			name := strings.TrimSpace(value)
 			if name == "" {
-				return errors.New("Enter a remote name.")
+				return errors.New("Enter a remote name")
 			}
 			m.runDetachedAsyncCmd(func() tea.Msg { return gitNewRemoteURLMsg{owner: msg.owner, root: root, name: name} })
 			return nil
@@ -57,7 +57,7 @@ func (m *App) promptGitRemoteURL(owner uint64, root, name string, add bool) {
 	m.openTextPrompt(ui.TextPromptGeneric, title, "Enter the Git URL or path.", "", func(value string) error {
 		address := strings.TrimSpace(value)
 		if address == "" {
-			return errors.New("Enter a Git URL or path.")
+			return errors.New("Enter a Git URL or path")
 		}
 		return m.runGitRemoteSettings(owner, root, "Saved remote "+name, func(ctx context.Context, service shellport.GitRemoteSelection) error {
 			if add {
@@ -74,7 +74,7 @@ func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote workspace
 	}
 	m.openTextPrompt(ui.TextPromptGeneric, "Remove remote: "+remote.Name, "Enter the remote name to remove it.", "", func(value string) error {
 		if value != remote.Name {
-			return errors.New("Enter the exact remote name.")
+			return errors.New("Enter the exact remote name")
 		}
 		return m.runGitRemoteSettings(owner, root, "Removed remote "+remote.Name, func(ctx context.Context, service shellport.GitRemoteSelection) error {
 			current, err := service.Remotes(ctx)
@@ -86,17 +86,17 @@ func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote workspace
 					return service.RemoveRemote(ctx, remote.Name)
 				}
 			}
-			return errors.New("The remote changed. Open Remotes and try again.")
+			return errors.New("The remote changed. Open Remotes and try again")
 		})
 	})
 }
 
 func (m *App) runGitRemoteSettings(owner uint64, root, notice string, run func(context.Context, shellport.GitRemoteSelection) error) error {
 	if !m.gitPushCurrent(owner, root) {
-		return errors.New("The repository changed. Open Remotes and try again.")
+		return errors.New("The repository changed. Open Remotes and try again")
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRemoteSelection); !ok {
-		return errors.New("Remote settings are unavailable.")
+		return errors.New("Remote settings are unavailable")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, service shellport.GitService) error {
 		return run(ctx, service.(shellport.GitRemoteSelection))

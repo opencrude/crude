@@ -67,7 +67,7 @@ func resolveGitWorktreeActions(target gitRefTarget) (shellport.GitWorktreeAction
 	}
 	actions, ok := service.(shellport.GitWorktreeActions)
 	if !ok {
-		return nil, errors.New("Worktree and patch actions are unavailable for this repository.")
+		return nil, errors.New("Worktree and patch actions are unavailable for this repository")
 	}
 	return actions, nil
 }
@@ -125,7 +125,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 		m.openTextPrompt(ui.TextPromptGeneric, "Create worktree", "Enter a new branch name. Git starts it at the current commit.", "", func(value string) error {
 			name := strings.TrimSpace(value)
 			if name == "" {
-				return errors.New("Enter a new branch name.")
+				return errors.New("Enter a new branch name")
 			}
 			m.runDetachedAsyncCmd(func() tea.Msg {
 				return gitWorktreeActionMsg{target: msg.target, kind: gitWorktreeFolder, branch: name}
@@ -186,10 +186,10 @@ func (m *App) promptGitHostPath(target gitRefTarget, title, prompt, initial stri
 	}
 	m.openTextPrompt(ui.TextPromptGeneric, title, prompt, initial, func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
-			return errors.New("The repository changed. Open Git repositories and try again.")
+			return errors.New("The repository changed. Open Git repositories and try again")
 		}
 		if strings.TrimSpace(value) == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-			return errors.New("Enter a path relative to the workspace.")
+			return errors.New("Enter a path relative to the workspace")
 		}
 		return submit(value)
 	})
@@ -221,10 +221,10 @@ func (m *App) confirmGitPatchApply(msg gitWorktreeActionMsg) {
 
 func (m *App) runGitWorktreeMutation(target gitRefTarget, notice string, run func(context.Context, shellport.GitWorktreeActions) error) error {
 	if !m.gitRefTargetCurrent(target) {
-		return errors.New("The repository changed. Open Git repositories and try again.")
+		return errors.New("The repository changed. Open Git repositories and try again")
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
-		return errors.New("Finish the current Git action and try again.")
+		return errors.New("Finish the current Git action and try again")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
 		if target.owner != m.workspaceSwitchGen.Load() {

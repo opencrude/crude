@@ -19,7 +19,7 @@ var _ GitShelf = (*local)(nil)
 
 func (l *local) shelfRepository(root string) (*workspace.GitService, error) {
 	if root == "" {
-		return nil, errors.New("Select a Git repository first.")
+		return nil, errors.New("Select a Git repository first")
 	}
 	return l.ws.Git.Repository(root)
 }

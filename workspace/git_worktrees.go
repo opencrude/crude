@@ -251,7 +251,7 @@ func rejectGitNativeFilters(ctx context.Context, root, source string, paths []by
 	}
 	for i := 0; i+2 < len(fields); i += 3 {
 		if containsGitDriver(drivers, string(fields[i+2])) {
-			return fmt.Errorf("Git filter %q applies to %q; this action does not run filters", fields[i+2], fields[i])
+			return fmt.Errorf("configured Git filter %q applies to %q; this action does not run filters", fields[i+2], fields[i])
 		}
 	}
 	return nil
@@ -296,7 +296,7 @@ func gitNative(ctx context.Context, root string, input []byte, config []string, 
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	if stdout.overflow {
-		return nil, errors.New("Git output exceeds the 64 MiB limit")
+		return nil, errors.New("native Git output exceeds the 64 MiB limit")
 	}
 	return stdout.Bytes(), nil
 }
