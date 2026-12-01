@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,9 +18,13 @@ import (
 // a live thinking pane between earlier turns. The capture checks the pane's
 // scrollbar, that a wheel over the transcript scrolls the chat through the
 // pane, and that the shell stays responsive. F5 ends the thought, F6 expands
-// it into its done pane and F9 exits. No provider or session writes occur.
+// it into its done pane and F9 exits. With CRUDE_VISUAL_THINKING=slow,
+// replay a raw thought that adds one line each second. The restored mode
+// starts a Markdown burst in a tab opened before conversation projection.
+// No provider is called.
 func TestThinkingPaneVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_THINKING") != "1" {
+	mode := os.Getenv("CRUDE_VISUAL_THINKING")
+	if mode != "1" && mode != "slow" && mode != "burst" && mode != "restored" {
 		t.Skip("requires sequential scripts/tuishot.ps1 in a dedicated terminal")
 	}
 	app := newFullTestApp(t)
@@ -28,6 +33,10 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	// The fixture starts after dismissing the unrelated trust question.
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	if mode == "restored" {
+		app.ws.RegisterAgentRoot("open")
+		app.restoreAgent("open")
+	}
 	app.AddOrchestrator("open")
 	agent := app.ws.AgentMgr().Get("open").State
 	for i := 0; i < 12; i++ {
@@ -38,7 +47,14 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	}
 	app.syncAgentMessages("open", false)
 	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "open", Data: conversation.TurnIdentity{Generation: 1, ModelID: "open-model"}})
-	model := &thinkingPaneVisualModel{App: app, text: markdownThinking(200_000)}
+	model := &thinkingPaneVisualModel{App: app, text: markdownThinking(200_000), kind: reasoning.Provisional, pace: 16 * time.Millisecond, chunk: 400}
+	if mode == "burst" || mode == "restored" {
+		model.chunk, model.pace = 4096, 4*time.Millisecond
+	}
+	if mode == "slow" {
+		model.text = strings.Repeat("The scrollbar belongs to this thinking pane.\n", 28)
+		model.kind, model.pace = reasoning.Raw, time.Second
+	}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
@@ -48,19 +64,22 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 
 type thinkingPaneVisualModel struct {
 	*App
-	text string
-	sent int
+	text  string
+	sent  int
+	chunk int
+	kind  reasoning.Kind
+	pace  time.Duration
 }
 
 type thinkingPaneVisualTick struct{}
 
-func thinkingPaneVisualNext() tea.Cmd {
-	return tea.Tick(16*time.Millisecond, func(time.Time) tea.Msg { return thinkingPaneVisualTick{} })
+func (m *thinkingPaneVisualModel) next() tea.Cmd {
+	return tea.Tick(m.pace, func(time.Time) tea.Msg { return thinkingPaneVisualTick{} })
 }
 
 // Init starts the shell's own frame clock beside the stream, as the product does.
 func (m *thinkingPaneVisualModel) Init() tea.Cmd {
-	return tea.Batch(tickCmd(), thinkingPaneVisualNext())
+	return tea.Batch(tickCmd(), m.next())
 }
 
 func (m *thinkingPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -69,10 +88,13 @@ func (m *thinkingPaneVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.sent >= len(m.text) {
 			return m, nil
 		}
-		end := min(len(m.text), m.sent+400)
-		m.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "open", Data: reasoning.Delta{Text: m.text[m.sent:end], Kind: reasoning.Provisional}})
+		end := min(len(m.text), m.sent+m.chunk)
+		if m.kind == reasoning.Raw {
+			end = m.sent + strings.IndexByte(m.text[m.sent:], '\n') + 1
+		}
+		m.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "open", Data: reasoning.Delta{Text: m.text[m.sent:end], Kind: m.kind}})
 		m.sent = end
-		return m, thinkingPaneVisualNext()
+		return m, m.next()
 	case tea.KeyPressMsg:
 		switch msg.Code {
 		case tea.KeyF5:

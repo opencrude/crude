@@ -285,6 +285,10 @@ func TestSafetyAutoPermissionDefaultsAndRoundTrip(t *testing.T) {
 	c.draft.SetValue(fieldConnection, ui.StringValue("review"))
 	c.draft.SetValue(fieldModel, ui.StringValue("gpt-review"))
 	c.draft.SetValue("agent-instructions", ui.StringValue(" No deployments. "))
+	if got := c.draft.Field(fieldAutoPermConfidence).Value.String(); got != "80" {
+		t.Fatalf("default confidence = %s", got)
+	}
+	c.draft.SetValue(fieldAutoPermConfidence, ui.StringValue("86"))
 	c.draft.SetValue(fieldAutoPermDenyMode, ui.StringValue("deny"))
 	c.draft.SetValue(fieldAutoPermUnresolved, ui.StringValue("deny"))
 	c.draft.SetValue(fieldAutoPermThinking, ui.StringValue("high"))
@@ -303,7 +307,7 @@ func TestSafetyAutoPermissionDefaultsAndRoundTrip(t *testing.T) {
 		auto.ThinkingEffort != "high" || auto.ResponseFormat != setting.AutoPermissionFormatAuto ||
 		auto.TimeoutSeconds != 13 || auto.MaxOutputTokens != 72 || auto.MaxAttempts != 3 ||
 		auto.RetryTokenGrowth != setting.AutoPermissionGrowth2x || auto.MaxRetryOutputTokens != 288 ||
-		auto.MaxInputBytes != 131072 || auto.Instructions != "No deployments." {
+		auto.MaxInputBytes != 131072 || auto.MinAllowConfidence != 86 || auto.Instructions != "No deployments." {
 		t.Fatalf("auto permission settings = %+v", auto)
 	}
 }

@@ -198,7 +198,7 @@
       "id": "sessionpicker-ansi-body",
       "path": "tui/widgets/sessionpicker.go",
       "status": "deleted",
-      "note": "Native tui/screens/sessionpicker ui.List section headers + scrollbar in OverlayHost; legacy ANSI RenderSessionPicker deleted"
+      "note": "Legacy ANSI RenderSessionPicker deleted; the later native session picker overlay was retired for the Agents view's Previous agents section"
     },
     {
       "id": "header-ansi-body",

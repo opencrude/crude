@@ -7,7 +7,10 @@ import (
 	"crude/types/setting"
 )
 
-const fieldUpdatesMode = "updates-mode"
+const (
+	fieldUpdatesMode            = "updates-mode"
+	fieldWorkspaceSwitchConfirm = "workspace-switch-confirm"
+)
 
 // General combines application behavior and the existing interface preferences.
 // The form, field bindings and Save path remain the only owners of this draft.
@@ -18,6 +21,8 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.SeparatorFieldState("workspace-chrome", "Layout"),
 		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Expanded"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Shortcuts for the focused area, shown at the top of the window. Full Help (F1) is always available."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "Width of the file and workspace navigation sidebar."),
+		ui.SeparatorFieldState("workspace-navigation", "Workspace"),
+		m.workspaceSwitchField(uiSettings),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
@@ -42,6 +47,16 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatus, "Mark changed files in the tree."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnostics, "Mark files that have language diagnostics."),
 	)
+}
+
+func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
+	const label = "Confirm switches"
+	if m.Scope() != setting.ScopeApplication {
+		return &ui.FieldState{ID: fieldWorkspaceSwitchConfirm, Label: label, Type: ui.FieldText, ReadOnly: true,
+			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+	}
+	return ui.BoolFieldState(fieldWorkspaceSwitchConfirm, label, !current.SkipWorkspaceSwitchConfirmation,
+		"Ask before opening another workspace. Crude still checks for unsaved work.")
 }
 
 func (m *Model) updatesModeField(current setting.Updates) *ui.FieldState {
@@ -77,12 +92,16 @@ func (m *Model) syncUpdatesScope() {
 		return
 	}
 	*field = *m.updatesModeField(m.layerBase.Updates)
+	if confirm := m.fieldAt(catUI, fieldWorkspaceSwitchConfirm); confirm != nil {
+		*confirm = *m.workspaceSwitchField(m.layerBase.UI)
+	}
 	var updates setting.Updates
 	m.collectUpdates(&updates)
 	m.collectedBase.Updates = updates
 	var baseline setting.App
 	if json.Unmarshal(m.preferencesBase, &baseline) == nil {
 		baseline.Updates = updates
+		baseline.UI.SkipWorkspaceSwitchConfirmation = m.layerBase.UI.SkipWorkspaceSwitchConfirmation
 		m.preferencesBase, _ = json.Marshal(baseline)
 	}
 }

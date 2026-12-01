@@ -469,6 +469,13 @@ change after quiet is sent at once (terminal grids wait mosh's 8 ms
 `SEND_MINDELAY`) and idle topics arm no timer. Conflation affects observation
 only, never canonical mutation.
 
+The initial registry read and the registry topic use the same workspace index,
+committed session summaries and durable collaboration links. Registry entries
+carry the saved name and lightweight descendant identities, including closed
+subagents. The sidebar derives the counts from those links. The registry does
+not open conversation databases. A summary commit or a collaboration change
+wakes the registry topic; unchanged topic snapshots are not republished.
+
 The ordered workspace log sends up to 64 journal entries on the same stream
 before it needs another applied ACK. This covers about one second at the
 16 ms publication cadence without making each text delta pay a round trip.

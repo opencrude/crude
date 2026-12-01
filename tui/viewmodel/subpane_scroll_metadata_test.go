@@ -126,8 +126,8 @@ func TestRecursiveSubpaneScrollMetadataLiveAndHydrated(t *testing.T) {
 					t.Fatalf("%s gutter borrowed wrong registry/lifetime", id)
 				}
 			}
-			if !gutters["child"].Visible || !gutters["leaf"].Visible || gutters["outer"].Visible {
-				t.Fatalf("actual overflow visibility = %+v", gutters)
+			if !gutters["child"].Visible || !gutters["leaf"].Visible || !gutters["outer"].Visible || gutters["outer"].Scroll.MaxOffset() != 0 {
+				t.Fatalf("nested pane tracks or outer non-overflow geometry = %+v", gutters)
 			}
 			// The outer thinking renderer has shorter content than its viewport.
 			// RenderVisible gravity and global export must still select the same rows.

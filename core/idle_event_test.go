@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/agent/collaboration"
+	"crude/agent/memory"
 	"crude/core/coreprotocol"
 	"crude/internal/metrics"
 	"crude/types/statuscenter"
@@ -225,5 +227,65 @@ func TestMaintenanceReportsQueueDelaySeparatelyFromWork(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the delayed deadline was hidden instead of reported as queue delay")
+	}
+}
+
+func TestSessionRegistryPublishesSummaryOnlyCommit(t *testing.T) {
+	a := idleEventActor(t)
+	db := a.ws.WorkspaceDB
+	if err := db.RegisterSession("saved", a.ws.RootPath, "Project", "model", "provider"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.inspect(t.Context(), func() { a.queueState(coreprotocol.TopicRegistry) }); err != nil {
+		t.Fatal(err)
+	}
+	awaitIdleState(t, a, coreprotocol.TopicRegistry, func(state coreprotocol.WorkspaceState) bool {
+		return state.Registry != nil && len(*state.Registry) == 1 && (*state.Registry)[0].HistoryTitle == ""
+	})
+	if err := db.Memory.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: "saved", Title: "Fix viewport", Summary: "Split the timing owners", Outcome: "completed", TurnCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.inspect(t.Context(), func() {
+		notice, _ := workspace.NoticeFromEvent(workspace.AgentEvent{Type: workspace.NoticeMemorySaved, Data: map[string]any{"summary_changed": true}})
+		a.notice(notice)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state := awaitIdleState(t, a, coreprotocol.TopicRegistry, func(state coreprotocol.WorkspaceState) bool {
+		return state.Registry != nil && len(*state.Registry) == 1 && (*state.Registry)[0].HistoryTitle == "Fix viewport"
+	})
+	meta := (*state.Registry)[0]
+	if meta.HistorySummary != "Split the timing owners" || meta.HistoryOutcome != "completed" {
+		t.Fatalf("registry lost committed summary: %+v", meta)
+	}
+}
+
+func TestSessionRegistryPublishesClosedChildLinks(t *testing.T) {
+	a := idleEventActor(t)
+	if err := a.ws.WorkspaceDB.RegisterSession("saved", a.ws.RootPath, "Project", "model", "provider"); err != nil {
+		t.Fatal(err)
+	}
+	board := a.ws.Collaboration
+	if _, err := board.RegisterAgent(t.Context(), collaboration.AgentRegistration{ID: "root", SessionID: "saved", Name: "Mira"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitIdleState(t, a, coreprotocol.TopicRegistry, func(state coreprotocol.WorkspaceState) bool {
+		return state.Registry != nil && len(*state.Registry) == 1 && len((*state.Registry)[0].HistoryChildren) == 0
+	})
+	for _, child := range []collaboration.AgentRegistration{
+		{ID: "api", SessionID: "api-log", ParentID: "root", Name: "Review API"},
+		{ID: "links", SessionID: "links-log", ParentID: "api", Name: "Review links", State: collaboration.AgentClosed},
+	} {
+		if _, err := board.RegisterAgent(t.Context(), child); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := awaitIdleState(t, a, coreprotocol.TopicRegistry, func(state coreprotocol.WorkspaceState) bool {
+		return state.Registry != nil && len(*state.Registry) == 1 && len((*state.Registry)[0].HistoryChildren) == 2
+	})
+	children := (*state.Registry)[0].HistoryChildren
+	if children[0].ID != "api" || children[0].ParentID != "" || children[1].ID != "links" ||
+		children[1].ParentID != "api" || children[1].Name != "Review links" {
+		t.Fatalf("registry lost durable relationships: %+v", children)
 	}
 }

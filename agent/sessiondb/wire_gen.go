@@ -232,10 +232,74 @@ func (z *Reference) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *SavedSubagent) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 5
+	o = append(o, 0x95)
+	o = msgp.AppendString(o, z.ID)
+	o = msgp.AppendString(o, z.ParentID)
+	o = msgp.AppendString(o, z.Name)
+	o = msgp.AppendInt64(o, z.CreatedAt)
+	o = msgp.AppendString(o, z.RunState)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *SavedSubagent) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+		return
+	}
+	z.ID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ID")
+		return
+	}
+	z.ParentID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ParentID")
+		return
+	}
+	z.Name, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Name")
+		return
+	}
+	z.CreatedAt, bts, err = msgp.ReadInt64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CreatedAt")
+		return
+	}
+	z.RunState, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RunState")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *SavedSubagent) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ParentID) + msgp.StringPrefixSize + len(z.Name) + msgp.Int64Size + msgp.StringPrefixSize + len(z.RunState)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 18
-	o = append(o, 0xdc, 0x0, 0x12)
+	// array header, size 22
+	o = append(o, 0xdc, 0x0, 0x16)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.ProjectPath)
 	o = msgp.AppendString(o, z.ProjectName)
@@ -282,6 +346,21 @@ func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 		return
 	}
 	o = msgp.AppendInt(o, z.Depth)
+	o = msgp.AppendString(o, z.HistoryTitle)
+	o = msgp.AppendString(o, z.HistorySummary)
+	o = msgp.AppendString(o, z.HistoryOutcome)
+	if z.HistoryChildren == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.HistoryChildren)))
+		for za0001 := range z.HistoryChildren {
+			o, err = z.HistoryChildren[za0001].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "HistoryChildren", za0001)
+				return
+			}
+		}
+	}
 	return
 }
 
@@ -297,8 +376,8 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 18 {
-		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
+	if zb0001 != 22 {
+		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -391,12 +470,57 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Depth")
 		return
 	}
+	z.HistoryTitle, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HistoryTitle")
+		return
+	}
+	z.HistorySummary, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HistorySummary")
+		return
+	}
+	z.HistoryOutcome, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HistoryOutcome")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.HistoryChildren = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "HistoryChildren")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.HistoryChildren != nil && cap(z.HistoryChildren) >= int(zb0002) {
+			z.HistoryChildren = (z.HistoryChildren)[:zb0002]
+		} else {
+			z.HistoryChildren = make([]SavedSubagent, zb0002)
+		}
+		for za0001 := range z.HistoryChildren {
+			bts, err = z.HistoryChildren[za0001].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "HistoryChildren", za0001)
+				return
+			}
+		}
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *SessionMeta) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ProjectPath) + msgp.StringPrefixSize + len(z.ProjectName) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.AccountID) + msgp.Int64Size + (*NullInt64)(&z.ClosedAt).Msgsize() + msgp.IntSize + msgp.IntSize + msgp.IntSize + (*NullString)(&z.FirstPrompt).Msgsize() + (*NullString)(&z.LastPrompt).Msgsize() + (*NullString)(&z.Summary).Msgsize() + (*NullString)(&z.ParentSessionID).Msgsize() + (*NullString)(&z.AgentCategory).Msgsize() + (*NullString)(&z.AgentName).Msgsize() + msgp.IntSize
+	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ProjectPath) + msgp.StringPrefixSize + len(z.ProjectName) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.AccountID) + msgp.Int64Size + (*NullInt64)(&z.ClosedAt).Msgsize() + msgp.IntSize + msgp.IntSize + msgp.IntSize + (*NullString)(&z.FirstPrompt).Msgsize() + (*NullString)(&z.LastPrompt).Msgsize() + (*NullString)(&z.Summary).Msgsize() + (*NullString)(&z.ParentSessionID).Msgsize() + (*NullString)(&z.AgentCategory).Msgsize() + (*NullString)(&z.AgentName).Msgsize() + msgp.IntSize + msgp.StringPrefixSize + len(z.HistoryTitle) + msgp.StringPrefixSize + len(z.HistorySummary) + msgp.StringPrefixSize + len(z.HistoryOutcome) + msgp.ArrayHeaderSize
+	for za0001 := range z.HistoryChildren {
+		s += z.HistoryChildren[za0001].Msgsize()
+	}
 	return
 }

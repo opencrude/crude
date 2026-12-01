@@ -76,6 +76,9 @@ type ReplicaApplied struct {
 	// must not steal an independently selected editor or agent.
 	Initial         bool
 	SessionsChanged bool
+	// RegistryChanged reports a new saved-session registry: the shell reads
+	// it again for Previous agents and the Workspace Sessions page.
+	RegistryChanged bool
 	Reductions      []workspace.AgentReduction
 	Notices         []workspace.AgentNotice
 	// Follow are existing shell messages (terminal, status, history events)

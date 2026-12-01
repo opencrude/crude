@@ -98,6 +98,27 @@ a real server from indexing internally. Use the push-only corpus test to
 measure the legacy path without that extra work. Never set this on a shared
 core. Unset it for a normal launch.
 
+### Agents view: current and previous agents
+
+`tui/viewmodel/agent_sections_test.go` drives the Agents accordion through the
+real App: sections and rows as painted, the one automatic close of Previous
+agents when a user agent starts work, saved names alongside titles, nested
+children folded by default, typo-tolerant search across both sections, saved
+outcomes and hover details, and opening
+a saved agent by Ctrl+Alt+S and Enter, by double click and by its menu.
+`TestAgentsAccordionNativeCapture` shows the same workspace with saved agents
+in a dedicated window: compile `./tui/viewmodel` with `go test -c`, set
+`CRUDE_AGENTS_CAPTURE` to a result file, and pass the binary with
+`-test.run ^TestAgentsAccordionNativeCapture$` to the visual capture workflow
+at 160×40 and 80×24. Escape closes the disposable fixture's trust prompt; F5
+starts a run on a user agent, as a sent prompt does; F6 opens the header
+workspace switcher on a long recent catalog. F9 quits and writes
+`PASS` when the run closed Previous agents.
+`TestHeaderWorkspaceSwitcherSearchAndScroll` checks that the menu leaves the
+shell footer visible and keeps its commands below the Recent list. It also
+checks wheel and thumb drag, full-path matching with a typo and extra spaces,
+Esc, the no-match Enter case, and the exact destination of a filtered selection.
+
 ### Plan investigations and mixed-direction Markdown
 
 `TestPlanInvestigationThroughConnectedShell` exercises host consent (including
@@ -591,6 +612,22 @@ through `scripts/tuishot.sh` with `CRUDE_BIN`/`CRUDE_ARGS`, at 160x40 and
 80x24, one capture at a time. F2 streams a thought that overflows its pane: the
 earlier replies must keep their wrapping. F3 and F4 send and settle three reads:
 they must show as one `Read 3 files` group one blank row under the answer.
+
+`TestThinkingPaneVisualAcceptance` with `CRUDE_VISUAL_THINKING=slow` adds one
+raw line each second. Capture it at 160×44 and 80×24: check the pane's track
+before overflow and its thumb after overflow, separately from the chat's
+scrollbar. F5 finishes the thought, F6 opens the settled pane, and F9 exits.
+Use `CRUDE_VISUAL_THINKING=burst` for 200 KB of complex Markdown in rapid
+4 KiB deltas. Use `CRUDE_VISUAL_THINKING=restored` to stream the same
+workload after opening a tab before its conversation projection is installed.
+`TestThinkingScrollbarSurvivesInventoryBeforeProjection` checks this ordering
+against normal opening and scrolls both tracks independently.
+`TestBurstMarkdownThinkingRendersOnTheShellWorkLane` holds the
+worker during delivery, measures shell frames, then verifies styled output.
+
+`CRUDE_VISUAL_TESTER_SETTINGS=1` runs `TestTesterSettingsNativeCapture`.
+F2 opens the workspace-switch checkbox, Esc cancels, F5 opens the Auto Review
+threshold, and F9 exits.
 
 ### Errand and tab tooltip acceptance
 

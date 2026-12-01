@@ -1,7 +1,6 @@
 package chatprojection
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -23,18 +22,8 @@ func TestThinkingPresentationRestoresWithoutSourceChange(t *testing.T) {
 	if got := r.Messages()[0]; got.Role != conversation.RoleThinking || got.Content != message.Content || got.SubPaneID != "" || r.SourceVersion() != 1 {
 		t.Fatalf("same-version removal did not restore source row: %+v", got)
 	}
-	r.expanded["thought"] = true
-	rows := r.ExportMessageRowsSnapshot(80).Rows
-	found := false
-	for _, row := range rows {
-		for _, line := range row.Lines {
-			if strings.Contains(line, "retained evidence") {
-				found = true
-			}
-		}
-	}
-	if !found {
-		t.Fatal("restored thinking body was not rendered")
+	if rows := r.ExportMessageRowsSnapshot(80).Rows; len(rows) != 0 {
+		t.Fatalf("live thinking painted outside its pane: %+v", rows)
 	}
 }
 

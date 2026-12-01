@@ -236,7 +236,7 @@ func TestSubPaneProjectionToolLineCacheInvalidation(t *testing.T) {
 }
 
 // TestThinkingPanePromotionRoundTrip verifies the full promotion flow:
-// thinking content accumulates on the agent, a threshold promotes it to a
+// thinking content accumulates on the agent and opens a
 // PaneThinking, and completion collapses the pane.
 func TestThinkingPanePromotionRoundTrip(t *testing.T) {
 	app := newFullTestApp(t)
@@ -247,12 +247,11 @@ func TestThinkingPanePromotionRoundTrip(t *testing.T) {
 	if node == nil || node.State == nil {
 		t.Fatal("agent not created")
 	}
-	// Simulate the promotion directly: create a thinking pane, move content.
+	// Sync the canonical thought and let the shell install its pane.
 	agent := node.State
 	agent.Messages.AppendThinking("deep thought 1\n")
 	agent.Messages.AppendThinking("deep thought 2\n")
 	app.syncAgentMessages("promote-agent", false)
-	app.promoteThinkingToPane(agent)
 	paneID := app.thinkingPaneID(agent)
 	sp := app.Get(paneID)
 	app.syncLocalThinking(app.subPaneProjections, sp)

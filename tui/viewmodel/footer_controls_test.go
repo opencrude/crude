@@ -161,10 +161,10 @@ func TestBoardMovedFromAgentsSidebarToFooter(t *testing.T) {
 	}
 }
 
-// Clicking the bottom-row Workspace control opens the Sessions page, even
+// Clicking the bottom-row Workspace control opens the Overview page, even
 // when the retained hub last showed another page. It still toggles closed and
-// reopens on the same default.
-func TestFooterWorkspaceOpensSessionsByDefault(t *testing.T) {
+// reopens on the same default. Previous agents live in the Agents view.
+func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 36
 	app.AddOrchestrator("root")
@@ -177,21 +177,21 @@ func TestFooterWorkspaceOpensSessionsByDefault(t *testing.T) {
 		if !app.panelShown(termdock.PanelWorkspace) {
 			t.Fatal("Workspace footer control did not open the panel")
 		}
-		if got := app.hub.Active(); got != workspacehub.TabSessions {
-			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabSessions)
+		if got := app.hub.Active(); got != workspacehub.TabOverview {
+			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabOverview)
 		}
 	}
 	open()
 	app.paintShellFrame()
 	found := false
 	for y := range app.height {
-		if strings.Contains(rowText(app, y), "No previous sessions yet") {
+		if strings.Contains(rowText(app, y), "Cost and use") {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Fatal("Workspace did not paint the Sessions page")
+		t.Fatal("Workspace did not paint the Overview page")
 	}
 	app.hub.SetActive(workspacehub.TabStorage)
 	_, cmd := app.Update(shellfooter.ActionMsg{Action: "workspace"})

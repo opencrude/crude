@@ -559,8 +559,8 @@ func (z AgentErrorResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *AgentNotice) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendString(o, z.Type)
 	o = msgp.AppendString(o, z.AgentID)
 	o, err = z.Identity.MarshalMsg(o)
@@ -578,6 +578,7 @@ func (z *AgentNotice) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendString(o, z.Titles[za0001])
 		}
 	}
+	o = msgp.AppendBool(o, z.SummaryChanged)
 	if z.Commands == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -605,8 +606,8 @@ func (z *AgentNotice) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.Type, bts, err = msgp.ReadStringBytes(bts)
@@ -661,6 +662,11 @@ func (z *AgentNotice) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.SummaryChanged, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SummaryChanged")
+		return
+	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
 		z.Commands = nil
@@ -698,7 +704,7 @@ func (z *AgentNotice) Msgsize() (s int) {
 	for za0001 := range z.Titles {
 		s += msgp.StringPrefixSize + len(z.Titles[za0001])
 	}
-	s += msgp.ArrayHeaderSize
+	s += msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0002 := range z.Commands {
 		s += z.Commands[za0002].Msgsize()
 	}

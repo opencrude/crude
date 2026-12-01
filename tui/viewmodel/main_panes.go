@@ -63,7 +63,6 @@ type mainPaneGroup struct {
 }
 
 type mainPaneView struct {
-	embedded                     *subPaneProjectionRegistry
 	chat                         *shellchat.Screen
 	input                        *shellinput.Screen
 	editor                       *shelleditor.Screen
@@ -151,10 +150,7 @@ func (p *mainPaneLayout) agentView(agentID string) *mainPaneView {
 		return v
 	}
 	base := ui.ComponentID("main-panes/agent-" + agentID)
-	v := &mainPaneView{embedded: p.app.subPaneProjections.ForOwner(agentID)}
-	if proj := p.app.subPaneProjections.Existing(agentID); proj != nil {
-		proj.renderer.SetSubPaneContentFn(p.app.subPaneContentForRegistry(v.embedded))
-	}
+	v := &mainPaneView{}
 	first := !p.initialChatUsed
 	if first {
 		p.initialChatUsed = true

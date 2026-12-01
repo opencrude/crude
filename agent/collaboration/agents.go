@@ -161,6 +161,51 @@ func (store *Store) Agent(ctx context.Context, id string) (Agent, error) {
 	return result, err
 }
 
+// SessionChild is a saved collaboration identity below a root session. A
+// direct child's ParentID is empty, even if the session has several root IDs.
+type SessionChild struct {
+	ID, ParentID, Name string
+	CreatedAt          int64
+	RunState           RunState
+}
+
+// SessionChildren reads the complete saved hierarchy, including closed
+// agents. It does not open conversations or apply the interactive agent
+// listing's page limit. Relationships follow durable IDs, not names.
+func (store *Store) SessionChildren(ctx context.Context) (map[string][]SessionChild, error) {
+	children := make(map[string][]SessionChild)
+	err := store.readTransaction(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			WITH RECURSIVE tree(root_session, agent_id, parent_id, depth) AS (
+				SELECT session_id, id, '', 0 FROM collaboration_agents
+				WHERE workspace_id = ? AND parent_id = ''
+				UNION ALL
+				SELECT tree.root_session, a.id, CASE WHEN tree.depth = 0 THEN '' ELSE tree.agent_id END, tree.depth + 1
+				FROM tree JOIN collaboration_agents a ON a.parent_id = tree.agent_id AND a.workspace_id = ?
+			)
+			SELECT tree.root_session, a.id, tree.parent_id, a.name, a.created_at, COALESCE(r.state, '')
+			FROM tree JOIN collaboration_agents a ON a.id = tree.agent_id
+			LEFT JOIN collaboration_runs r ON r.id = COALESCE(NULLIF(a.current_run_id, ''), (
+				SELECT id FROM collaboration_runs WHERE agent_id = a.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+			))
+			WHERE tree.depth > 0 ORDER BY a.created_at, a.id`, store.workspaceID, store.workspaceID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var sessionID string
+			var child SessionChild
+			if err := rows.Scan(&sessionID, &child.ID, &child.ParentID, &child.Name, &child.CreatedAt, &child.RunState); err != nil {
+				return err
+			}
+			children[sessionID] = append(children[sessionID], child)
+		}
+		return rows.Err()
+	})
+	return children, err
+}
+
 func (store *Store) ListAgents(ctx context.Context, query AgentQuery) ([]Agent, error) {
 	if query.Limit <= 0 {
 		query.Limit = DefaultAgentLimit

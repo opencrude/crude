@@ -1,20 +1,16 @@
 package viewmodel
 
 import (
-	"time"
-
 	"strings"
 	"testing"
 
-	"crude/tui/chatprojection"
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
 )
 
 // TestThinkingOverflowPromotionIsSharedByMainAndSubAgents pins the single
-// presentation rule: a block that overflows the inline form promotes, and an
-// identical block promotes the same way for the main agent and for a sub-agent.
+// presentation rule: a block that outgrows the preview opens a pane, and an
+// identical block opens the same way for the main agent and for a sub-agent.
 // There is no per-role classifier.
 func TestThinkingOverflowPromotionIsSharedByMainAndSubAgents(t *testing.T) {
 	app := newFullTestApp(t)
@@ -48,79 +44,11 @@ func TestThinkingOverflowPromotionIsSharedByMainAndSubAgents(t *testing.T) {
 		}
 	}
 
-	// A second identical block for either owner follows the same session latch,
-	// and a settings change resets that choice (covered by the dedicated latch
-	// test); promotion itself stays decided by the block, not the owner's role.
-}
-
-// TestThinkingOverflowLatchClearsOnSettingsChange pins the session latch: after
-// one promotion every later block in the session opens in its own pane, and a
-// settings change resets that choice so the next block starts inline again.
-func TestThinkingOverflowLatchClearsOnSettingsChange(t *testing.T) {
-	app := newFullTestApp(t)
-	app.width, app.height = 100, 40
-	app.AddOrchestrator("owner")
-	owner := workspace.NewSession("thinking-owner", t.TempDir(), nil, nil)
-	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"owner": owner}
-	app.ActiveSession = owner
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}})
-	long := strings.Repeat("a line of reasoning about the task\n", 20)
-
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "thinking", Data: reasoning.Delta{Text: long, Kind: reasoning.Summary}})
-	state := app.ws.AgentMgr().Get("owner").State
-	if app.thinkingPaneID(state) == "" {
-		t.Fatal("overflowing block did not promote")
-	}
-	if !app.thinkingOverflowLatched() {
-		t.Fatal("promotion did not latch the session")
-	}
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "done", Data: map[string]any{"reason": "completed"}})
-
-	// Latched: a later short block still opens in a pane.
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 2, ModelID: "model"}})
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "thinking", Data: reasoning.Delta{Text: "brief", Kind: reasoning.Summary}})
-	if app.thinkingPaneID(state) == "" {
-		t.Fatal("session latch did not keep later blocks in a pane")
-	}
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "done", Data: map[string]any{"reason": "completed"}})
-
-	// A settings change clears the latch, so the same short block stays inline.
-	app.clearThinkingOverflowLatch(app.ActiveSession)
-	if app.thinkingOverflowLatched() {
-		t.Fatal("settings change did not clear the promotion latch")
-	}
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 3, ModelID: "model"}})
-	app.handleAgentEvent(AgentEventMsg{AgentID: "owner", Type: "thinking", Data: reasoning.Delta{Text: "brief", Kind: reasoning.Summary}})
-	if app.thinkingPaneID(state) != "" {
-		t.Fatal("cleared latch still promoted a short block")
-	}
-}
-
-// TestThinkingOverflowRuleIsKindIndependent pins the UI-level requirement: the
-// rule reads only the current block's wrapped rows and the render width, so a
-// provider's reasoning field name or declared kind cannot influence promotion.
-func TestThinkingOverflowRuleIsKindIndependent(t *testing.T) {
-	width := 70
-	long := strings.Repeat("a line of reasoning\n", 8)
-	if !chatprojection.ThinkingOverflowsInline(long, 0, time.Now(), width) {
-		t.Fatal("a long reasoning block did not promote")
-	}
-	// The same accumulated text stays inline while a short current block is the
-	// one the reader sees, which is how a condensed gateway keeps its strip: each
-	// header is its own semantic block, so Start points at the latest one.
-	content := strings.Repeat("**Earlier header**\n\n", 40) + "**Clarifying burst and rate**"
-	if chatprojection.ThinkingOverflowsInline(content, len(content)-len("**Clarifying burst and rate**"), time.Now(), width) {
-		t.Fatal("a condensed gateway header promoted")
-	}
-	// A short trace that accumulated slowly must also stay, because it never
-	// arrived as a burst.
-	if chatprojection.ThinkingOverflowsInline(strings.Repeat("a line of reasoning\n", 8), 0, time.Now().Add(-60*time.Second), width) {
-		t.Fatal("a slow long block promoted on length alone")
-	}
-	if !chatprojection.ThinkingOverflowsInline(strings.Repeat("word ", 40), 0, time.Now(), 20) {
-		t.Fatal("a narrow chat did not promote an overflowing block")
-	}
-	if chatprojection.ThinkingOverflowsInline("short thought", 0, time.Now(), 200) {
-		t.Fatal("a wide chat promoted a short block")
+	// Later short thoughts do not inherit another thought's presentation.
+	app.handleAgentEvent(AgentEventMsg{AgentID: "main", Type: "done", Data: map[string]any{"reason": "completed"}})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "main", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 2, ModelID: "main-model"}})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "main", Type: "thinking", Data: reasoning.Delta{Text: "Short next thought", Kind: reasoning.Summary}})
+	if app.thinkingPaneID(main) != "" {
+		t.Fatal("short new thought inherited an earlier pane")
 	}
 }

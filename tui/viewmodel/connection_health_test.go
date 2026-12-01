@@ -132,12 +132,12 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.AgentView.ActiveID() != agent || app.Win.ActiveGroup() != group {
 		t.Fatal("hover stole focus or changed the active view")
 	}
-	for _, label := range []string{"Connection to core", "Connected to core", "Development", "QUIC", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
+	for _, label := range []string{"Connection to core", "State        Connected", "Development", "QUIC", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
 		if text := connectionPopoverText(app); !strings.Contains(text, label) {
 			t.Fatalf("detail omitted %q: %s", label, text)
 		}
 	}
-	if text := connectionPopoverText(app); strings.Contains(text, "communicating normally") {
+	if text := connectionPopoverText(app); strings.Contains(text, "communicating normally") || strings.Contains(text, "Connected to core") {
 		t.Fatalf("normal connection repeats its tag as prose: %s", text)
 	}
 	fw := app.overlayHost.Window(ui.OverlayConnectionHealth)
@@ -148,12 +148,12 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	}
 	w.status.RTT = 520 * time.Millisecond
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "Core link is slow") || !strings.Contains(text, "Round trip   [Degraded] 520 ms") || strings.Contains(text, "[Normal]") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "State        Slow") || !strings.Contains(text, "Round trip   [Degraded] 520 ms") || strings.Contains(text, "[Normal]") {
 		t.Fatalf("open details did not follow slow link: %s", text)
 	}
 	w.status.State = "reconnecting"
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "Reconnecting to core") || !strings.Contains(text, "[Reconnecting] 520 ms · last sample") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "State        Reconnecting") || !strings.Contains(text, "[Reconnecting] 520 ms · last sample") {
 		t.Fatalf("reconnecting details dishonest: %s", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})

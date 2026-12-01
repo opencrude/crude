@@ -391,8 +391,8 @@ are raw. Anthropic thinking blocks are visible summaries. Ciphertext and
 signatures stay in opaque replay items and never become visible reasoning.
 Flattened compatible-gateway fields enter a distinct `provisional` state, not
 `raw` or `summary`: the first request can show a tidal `Thinking` preview in
-the fixed strip, while its entire trace stays expandable. No pane promotion or
-geometry change depends on guessing the kind while the request is streaming.
+the fixed strip, while its entire trace stays expandable. The shell uses that declared kind; it does not guess whether live
+text is a summary or a raw trace.
 When reported usage arrives, a strong visible-to-billed reasoning-token gap
 can settle the exact request as `summary_inferred`. Insufficient evidence
 preserves `provisional`; measured near-parity settles that request as
@@ -407,29 +407,26 @@ derivation is off-UI, scoped to the producing connection, and uses existing
 persisted messages and request records on resume. It is never a model-name
 catalogue, current-request guess, or per-frame transcript scan.
 
-**Promotion to a nested pane is one presentation rule, independent of the wire
-kind.** An active thought opens in its own pane once it has outgrown the inline
-transcript form: the block already exceeds the inline body budget, or its
-observed rows-per-second (measured from its first token, so provider first-token
-latency is excluded) projects past that budget within a bounded horizon. A cold
-or slow start therefore stays inline; a burst — or a trace long enough to
-overflow — gets its pane promptly. `chatprojection.ThinkingOverflowsInline`
-owns the decision and measures the same inline body and width the renderer
-paints, so disclosure and promotion cannot disagree. Once a session has promoted
-one block, every later thought in that session opens in a pane; the latch is
-per session, shared by the main agent and its sub-agents, and a settings change
-clears it. There is no per-role classifier and no size threshold tied to viewport
-height. Wire kind still selects the strip's preview and the tide direction
-(`Reasoning` vs `Thinking`), which does not affect promotion.
+**Thinking text has two places: the fixed activity strip and thinking panes.**
+Raw and unclassified traces open a pane with the first delta. Summaries and
+provisional traces show a one-line Markdown preview of their latest semantic
+block in the strip. A block that outgrows the existing preview budget opens a
+pane. This choice never depends on token arrival speed or an earlier turn.
+Click the strip or use the disclosure shortcut to open or close a compact
+thought. While it is open, the strip keeps the control, not a copy of the text.
 
-Live summaries default to one Markdown-styled line in the fixed activity strip,
-showing the latest semantic block (or its latest paragraph), not the latest
-network packet. While active and collapsed, no empty `Thinking` header occupies
-a transcript row. The strip's chevron/click target and the usual disclosure
-shortcut expand the canonical message in place; collapsing hides it again.
-Earlier text remains in that message, and live/resumed expansion shows the
-complete train. Completed
-summaries join the ordinary activity tree and stop animating.
+Every open thinking pane keeps its own scrollbar track, including on the
+first frame and when the text fits. Overflow enables its thumb and scrolling.
+A track with no overflow does not take the wheel from the chat. One
+agent-owned embedding supplies the pane rows, scrollbar, and selection, even
+when a tab opens before its conversation projection is installed. The transcript
+contains no standalone thinking body. Settled thoughts keep compact disclosure
+rows; opening one shows the full preserved trace in a scrollable pane, in both
+live and reopened sessions. A thought inside an activity group opens there
+without splitting the group. Complex Markdown in the pane uses the same
+incremental block cache on the shell's background work lane. The renderer never
+waits for Markdown. It retains the previous rows while parsing new text and
+rejects late results for a replaced source or geometry.
 
 `ui.TextTide` is a paint-only light sweep for *every active strip page*,
 including upload, provider wait, plan progress, provisional thinking and

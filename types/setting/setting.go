@@ -325,6 +325,7 @@ type AutoPermission struct {
 	Provider             string `json:"provider,omitempty"`
 	Model                string `json:"model,omitempty"`
 	ModelType            string `json:"model_type,omitempty"`
+	MinAllowConfidence   int    `json:"min_allow_confidence,omitempty"`
 	DenyMode             string `json:"deny_mode,omitempty"`
 	UnresolvedMode       string `json:"unresolved_mode,omitempty"`
 	Instructions         string `json:"instructions,omitempty"`
@@ -350,6 +351,9 @@ const (
 	AutoPermissionGrowth4x    = "4x"
 )
 
+// DefaultAutoReviewConfidence is the decision model approval floor, in percent.
+const DefaultAutoReviewConfidence = 80
+
 // Normalized returns safe effective values for the bounded permission
 // reviewer. It is opt-in: only the exact value "on" enables remote review.
 func (s AutoPermission) Normalized() AutoPermission {
@@ -357,6 +361,9 @@ func (s AutoPermission) Normalized() AutoPermission {
 		s.Enabled = "on"
 	} else {
 		s.Enabled = "off"
+	}
+	if s.MinAllowConfidence < 1 || s.MinAllowConfidence > 100 {
+		s.MinAllowConfidence = DefaultAutoReviewConfidence
 	}
 	if s.DenyMode != "deny" {
 		s.DenyMode = "ask"
@@ -849,15 +856,17 @@ func (s DesktopNotifications) Active() bool {
 
 // UI holds the appearance preferences of the shell.
 type UI struct {
-	SidebarWidth      int   `json:"sidebar_width,omitempty"`
-	ShowHiddenFiles   *bool `json:"show_hidden_files,omitempty"`
-	ShowIcons         bool  `json:"show_icons,omitempty"`
-	UseNerdFont       bool  `json:"use_nerd_font,omitempty"`
-	ShowGitStatus     bool  `json:"show_git_status,omitempty"`
-	ShowDiagnostics   bool  `json:"show_diagnostics,omitempty"`
-	CompactMode       bool  `json:"compact_mode,omitempty"`
-	MessageDelay      int   `json:"message_delay,omitempty"`
-	AnimationsEnabled bool  `json:"animations_enabled,omitempty"`
+	// SkipWorkspaceSwitchConfirmation skips navigation consent only.
+	SkipWorkspaceSwitchConfirmation bool  `json:"skip_workspace_switch_confirmation,omitempty"`
+	SidebarWidth                    int   `json:"sidebar_width,omitempty"`
+	ShowHiddenFiles                 *bool `json:"show_hidden_files,omitempty"`
+	ShowIcons                       bool  `json:"show_icons,omitempty"`
+	UseNerdFont                     bool  `json:"use_nerd_font,omitempty"`
+	ShowGitStatus                   bool  `json:"show_git_status,omitempty"`
+	ShowDiagnostics                 bool  `json:"show_diagnostics,omitempty"`
+	CompactMode                     bool  `json:"compact_mode,omitempty"`
+	MessageDelay                    int   `json:"message_delay,omitempty"`
+	AnimationsEnabled               bool  `json:"animations_enabled,omitempty"`
 	// ContextHelp is compact, expanded, or off. Full Help remains available.
 	ContextHelp string `json:"context_help,omitempty"`
 	// AttachmentOpen selects the destination for opening chat attachments.

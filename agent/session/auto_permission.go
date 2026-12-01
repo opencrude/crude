@@ -213,10 +213,6 @@ func resolvePermissionModelType(ctx context.Context, cfg *Config, settings setti
 	return p.ResolveModelType(ctx, settings.ModelType)
 }
 
-// permissionAllowConfidence is the least probability of allow that lets a
-// decision model approve an operation; a less certain allow asks the user.
-const permissionAllowConfidence = 0.9
-
 // runPermissionDecisionAttempts asks a typed decision model one choice
 // question. It shares the attempt and timeout limits of the chat review and
 // never falls back to chat.
@@ -238,7 +234,7 @@ func runPermissionDecisionAttempts(ctx context.Context, cfg *Config, settings se
 		attemptErr := attemptCtx.Err()
 		cancel()
 		if err == nil {
-			return permissionDecisionReview(answers["decision"]), true
+			return permissionDecisionReview(answers["decision"], settings.MinAllowConfidence), true
 		}
 		if ctx.Err() != nil || (attemptErr != nil && !errors.Is(attemptErr, context.DeadlineExceeded)) {
 			return turnloop.PermissionReview{}, false
@@ -247,17 +243,17 @@ func runPermissionDecisionAttempts(ctx context.Context, cfg *Config, settings se
 	return turnloop.PermissionReview{}, false
 }
 
-func permissionDecisionReview(answer provider.DecisionAnswer) turnloop.PermissionReview {
+func permissionDecisionReview(answer provider.DecisionAnswer, minConfidence int) turnloop.PermissionReview {
 	percent := func(label string) int { return int(answer.Probabilities[label]*100 + 0.5) }
 	switch {
 	case answer.Refused:
 		return turnloop.PermissionReview{Decision: "ask", Reason: "The decision model did not answer."}
-	case answer.Choice == "allow" && answer.Probabilities["allow"] >= permissionAllowConfidence:
+	case answer.Choice == "allow" && answer.Probabilities["allow"] >= float64(minConfidence)/100:
 		return turnloop.PermissionReview{Decision: "allow", Reason: fmt.Sprintf("The decision model is %d%% sure that this is safe.", percent("allow"))}
 	case answer.Choice == "deny":
 		return turnloop.PermissionReview{Decision: "deny", Reason: fmt.Sprintf("The decision model is %d%% sure that this is unsafe.", percent("deny"))}
 	default:
-		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("The decision model is only %d%% sure that this is safe.", percent("allow"))}
+		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("Confidence is %d%%. Approval requires %d%%.", percent("allow"), minConfidence)}
 	}
 }
 

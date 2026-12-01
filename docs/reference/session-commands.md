@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/compact`, `/retry`, `/undo`, `/history`, `/sessions`, `/memory`,
+`/fork`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft: `/` at the start of a word opens the list for the name at
 the caret, and choosing a command (click, Enter or Tab) removes only its name
@@ -17,6 +17,9 @@ explained and kept for correction, never sent or cleared. The command palette
 Help window and no `/model` (model choice lives in `/settings`). Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
+There is no `/sessions`: earlier agents are listed under **Previous agents** in
+the Agents view (palette **Previous Agents**, Ctrl+Alt+S); see
+[Agents panel](interaction-matrix.md#agents-panel).
 
 ## Context compaction (`/compact`)
 

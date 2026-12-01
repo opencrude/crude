@@ -44,7 +44,7 @@ import (
 // Bubble Tea: commands run off Update, and the owning shell can install pushed
 // publications while a command is waiting for their application. Product-result
 // messages are handled by App.Update, never a test-specific acknowledgement path.
-func runAppCommand(t *testing.T, app *App, command tea.Cmd) {
+func runAppCommand(t *testing.T, app *App, command tea.Cmd, observers ...func(tea.Msg)) {
 	t.Helper()
 	if command == nil {
 		return
@@ -106,6 +106,9 @@ func runAppCommand(t *testing.T, app *App, command tea.Cmd) {
 		}
 		if message == nil {
 			continue
+		}
+		for _, observe := range observers {
+			observe(message)
 		}
 		model, next := app.Update(message)
 		if model != app {

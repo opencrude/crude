@@ -623,11 +623,8 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		activity.Active = true
 		activity.Status.Phase, activity.Status.Detail = statuscenter.AgentSending, ""
 	}
-	if node := m.ws.AgentMgr().Get(agentID); node != nil && m.thinkingPaneID(node.State) != "" {
-		activity.Thinking, activity.ThinkingID = "", ""
-	}
-	if activity.ThinkingID != "" {
-		activity.ThinkingExpanded = activeML.DisclosureExpanded(activity.ThinkingID)
+	if row := activeML.MessageByID(activity.ThinkingID); row != nil {
+		activity.ThinkingExpanded = row.SubPaneID != ""
 	}
 	screen.SetActivity(activity)
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
@@ -653,7 +650,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	activeML.SetSize(renderContentW, rect.H)
 	activeML.BindScroll(screen.ScrollModel())
 
-	activeAgentID := agentID
+	embedded := m.subPaneProjections.ForOwner(agentID)
 	// The first export renders inline subpanes, and that render is what sets
 	// each pane's ScrollModel content/viewport. The nested-gutter nesting
 	// level (does any pane reserve a scrollbar column?) depends on those
@@ -664,7 +661,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	msgRows, paneLineMap, contentH := snapshot.Rows, snapshot.PaneLineMap, snapshot.ContentHeight
 	syncPaneScroll(screen, chatH, contentH)
 
-	paneGutters := view.embedded.BuildPaneGutters(paneLineMap, m)
+	paneGutters := embedded.BuildPaneGutters(paneLineMap, m)
 	nestingLevel := 0
 	for _, gutter := range paneGutters {
 		if gutter.Visible && gutter.Scroll != nil {
@@ -679,7 +676,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		snapshot = activeML.ExportMessageRowsSnapshot(renderInnerW)
 		msgRows, paneLineMap, contentH = snapshot.Rows, snapshot.PaneLineMap, snapshot.ContentHeight
 		syncPaneScroll(screen, chatH, contentH)
-		paneGutters = view.embedded.BuildPaneGutters(paneLineMap, m)
+		paneGutters = embedded.BuildPaneGutters(paneLineMap, m)
 	}
 
 	mainSBVisible := contentH > chatH
@@ -701,12 +698,12 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		PaneGutters:   paneGutters,
 	}
 
-	paint := shellchat.PaintParams{SourceID: snapshot.SourceID, Generation: snapshot.Generation, BaseGeneration: snapshot.BaseGeneration, ChangedIndices: snapshot.ChangedIndices, StructureChanged: snapshot.StructureChanged, Compose: composeParams, PaneLineMap: paneLineMap, OnPaneScroll: func(paneID string) { m.subPaneProjections.InvalidateSubPane(activeAgentID, paneID) }, OnPaneScrollChain: func(ids []string) {
+	paint := shellchat.PaintParams{SourceID: snapshot.SourceID, Generation: snapshot.Generation, BaseGeneration: snapshot.BaseGeneration, ChangedIndices: snapshot.ChangedIndices, StructureChanged: snapshot.StructureChanged, Compose: composeParams, PaneLineMap: paneLineMap, OnPaneScroll: func(paneID string) { m.subPaneProjections.InvalidateSubPane(agentID, paneID) }, OnPaneScrollChain: func(ids []string) {
 		chain := make([]string, 0, len(ids)+1)
-		chain = append(chain, activeAgentID)
+		chain = append(chain, agentID)
 		chain = append(chain, ids...)
-		view.embedded.InvalidatePaneChain(chain)
-	}, PaneRows: view.embedded.PaneRows}
+		embedded.InvalidatePaneChain(chain)
+	}, PaneRows: embedded.PaneRows}
 	if screen.HasActiveSelection() {
 		paint.HasSelection = true
 		paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol = screen.SelectionRange()

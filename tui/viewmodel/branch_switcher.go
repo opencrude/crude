@@ -109,11 +109,16 @@ func (m *App) branchMenuItems(branches []workspace.GitBranchSummary, current str
 // at (frameLeft, frameTop+2), directly below the two-row header chrome.
 // openContextMenuState clamps the popup inside the shell frame.
 func (m *App) openHeaderPopup(st *ui.ContextMenuState) tea.Cmd {
-	x, y := 0, 2
+	x, y := m.headerPopupAnchor()
+	return m.openContextMenuState(tea.Mouse{X: x, Y: y}, st)
+}
+
+func (m *App) headerPopupAnchor() (x, y int) {
+	y = 2
 	if m.rootHost != nil {
 		if rect, ok := m.rootHost.ScreenRect(shellheader.ScreenID); ok && !rect.Empty() {
 			x, y = rect.X, rect.Y+rect.H
 		}
 	}
-	return m.openContextMenuState(tea.Mouse{X: x, Y: y}, st)
+	return x, y
 }

@@ -8,6 +8,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/cell"
+	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/reasoning"
@@ -108,7 +109,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					app.syncAgentMessages(state.ID, false)
 					renderer := app.subPaneProjections.Existing(state.ID).renderer
 					if c.expand != "" {
-						renderer.ToggleDisclosure(c.expand)
+						app.handleHostAction(&ui.Action{ID: chatprojection.ChatToggleActionID, Payload: chatprojection.ChatTogglePayload{AgentID: state.ID, MessageID: c.expand}})
 					}
 					if c.name == "mixed activity tree" {
 						renderer.ToggleDisclosure("board")
@@ -156,7 +157,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					}
 					recovered.syncAgentMessages(state.ID, false)
 					if c.expand != "" {
-						recovered.subPaneProjections.Existing(state.ID).renderer.ToggleDisclosure(c.expand)
+						recovered.handleHostAction(&ui.Action{ID: chatprojection.ChatToggleActionID, Payload: chatprojection.ChatTogglePayload{AgentID: state.ID, MessageID: c.expand}})
 					}
 					if c.name == "mixed activity tree" {
 						recovered.subPaneProjections.Existing(state.ID).renderer.ToggleDisclosure("board")
@@ -193,21 +194,21 @@ func assertSpecialChatRowEdges(t *testing.T, app *App, text string, bg cell.Colo
 }
 
 func TestLiveThinkingPaneBackgroundIncludesMargins(t *testing.T) {
-	for _, promoted := range []bool{false, true} {
-		t.Run(fmt.Sprint(promoted), func(t *testing.T) {
+	for _, overflowing := range []bool{false, true} {
+		t.Run(fmt.Sprint(overflowing), func(t *testing.T) {
 			app := newFullTestApp(t)
 			app.width, app.height = 80, 40
 			app.AddOrchestrator("thinking-owner")
 			trace := "Inspecting the current evidence."
-			if promoted {
+			if overflowing {
 				trace = strings.Repeat(trace+"\n", 40)
 			}
 			app.handleAgentEvent(AgentEventMsg{AgentID: "thinking-owner", Type: "thinking",
 				Data: reasoning.Delta{Text: trace, Kind: reasoning.Raw}})
 			app.paintShellFrame()
 			state := app.ws.AgentMgr().Get("thinking-owner").State
-			if promoted != (app.thinkingPaneID(state) != "") {
-				t.Fatal("fixture did not exercise the expected thinking presentation")
+			if app.thinkingPaneID(state) == "" {
+				t.Fatal("raw thinking did not open a pane")
 			}
 			bg := ui.NewTokenSet(app.Theme).Color(ui.ColorSubPaneBg)
 			left := app.chatRect.X
