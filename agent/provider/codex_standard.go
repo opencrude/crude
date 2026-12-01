@@ -7,11 +7,13 @@ import (
 	"strings"
 )
 
-// codexClientVersion is the client_version query parameter the ChatGPT codex
-// backend requires on the /models endpoint. It mirrors the Codex CLI version;
-// without it the backend rejects the request with HTTP 400. A var so tests can
-// pin a value.
-var codexClientVersion = "0.148.0"
+// codexClientVersion is the Codex CLI release this protocol declares itself.
+// The backend shows a model only to a client new enough for it: /models filters
+// the roster by the client_version query parameter, and inference rejects a
+// model the client is too old for. It must therefore track a current release
+// (@openai/codex 0.172.0), not a fixed value from an older build: an older one
+// hides whole model families from the picker. A var so tests can pin a value.
+var codexClientVersion = "0.172.0"
 
 // CodexStandard is the OpenAI Responses wire protocol spoken by the ChatGPT
 // subscription backend at https://chatgpt.com/backend-api/codex. Chat, request
@@ -242,6 +244,9 @@ func (s *CodexStandard) SessionHeaders(auth AuthContext, sessionID string) http.
 	headers.Set("openai-beta", "responses=experimental")
 	headers.Set("session-id", sessionID)
 	headers.Set("thread-id", sessionID)
+	// The backend gates model availability on this header for inference, as
+	// client_version does for the roster. Both must carry the same release.
+	headers.Set("version", codexClientVersion)
 	headers.Set("User-Agent", "crude/"+codexClientVersion)
 	if auth.OAuth != nil && auth.OAuth.AccountID != "" {
 		headers.Set("chatgpt-account-id", auth.OAuth.AccountID)
