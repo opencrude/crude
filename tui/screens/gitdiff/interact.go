@@ -121,16 +121,7 @@ func (document *Document) hunkLayout(file *File, width int) []headerAction {
 			actions = append(actions, candidate)
 		}
 	}
-	x := width
-	for index := len(actions) - 1; index >= 0; index-- {
-		w := rendering.VisibleWidth(actions[index].label) + 4
-		if x-w < width/2 {
-			return actions[index+1:]
-		}
-		x -= w
-		actions[index].x, actions[index].w = x, w
-		x-- // one column between buttons
-	}
+	actions, _ = layoutTrailingActions(actions, width, min(16, width/2))
 	return actions
 }
 
@@ -145,8 +136,13 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 		current = true
 	}
 	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldStart+1, b.oldEnd-b.oldStart, b.newStart+1, b.newEnd-b.newStart)
-	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, document.body.W/2-2), "…"), tokens.Color(ui.ColorDiffHunk), bg, 0)
-	for _, action := range document.hunkLayout(&document.files[r.file], document.body.W) {
+	actions := document.hunkLayout(&document.files[r.file], document.body.W)
+	end := document.body.W
+	if len(actions) > 0 {
+		end = actions[0].x
+	}
+	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, end-2), "…"), tokens.Color(ui.ColorDiffHunk), bg, 0)
+	for _, action := range actions {
 		ink, fill := tokens.Color(ui.ColorMuted), bg
 		if hovered || current {
 			ink = tokens.Color(ui.ColorAccent)

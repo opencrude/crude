@@ -6,10 +6,73 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/workspace"
 )
+
+func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	defer ws.Close()
+	paneJourneySize(app, 160, 40)
+	names := []string{"client/shared/settings.txt", "server/shared/settings.txt", "single.txt"}
+	for _, name := range names {
+		path := filepath.Join(app.ws.RootPath(), filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := openEditorTabs(t, app, names[:2]...)
+	got := paintedTabStrip(t, app, 34)
+	if !strings.Contains(got, " · cli") || !strings.Contains(got, " · ser") {
+		t.Fatalf("constrained strip lost distinguishing folder context: %q", got)
+	}
+	openEditorTabs(t, app, names[2:]...)
+	group := app.Win.ActiveGroup()
+	strip := func() ui.Rect {
+		t.Helper()
+		_ = app.View()
+		rect, ok := app.rootHost.ScreenRect(app.mainPanes.groups[group].tabs.TabsControl().ID())
+		if !ok {
+			t.Fatal("tab strip is not mounted")
+		}
+		rect.H = 1
+		return rect
+	}
+	got = paneJourneyText(app, strip())
+	for _, want := range []string{"settings.txt · client/shared", "settings.txt · server/shared", "single.txt"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("tab strip missing %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "single.txt ·") {
+		t.Fatalf("unique filename shows unnecessary path: %q", got)
+	}
+	paneJourneySize(app, 80, 24)
+	rect := strip()
+	for x := rect.X; x < rect.X+rect.W; x++ {
+		index, closeHit := app.mainPanes.groups[group].tabs.TabsControl().HitTest(x - rect.X)
+		if index == 0 && !closeHit {
+			_, _ = app.Update(tea.MouseClickMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
+			_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
+			break
+		}
+	}
+	if app.EditorState.ActiveView != paths[0] {
+		t.Fatalf("click activated %q, want %q", app.EditorState.ActiveView, paths[0])
+	}
+	_ = app.View()
+	paneJourneyRequireText(t, app, group, names[0])
+	app.closeEditorTab()
+	if got := paneJourneyText(app, strip()); !strings.Contains(got, "settings.txt") || strings.Contains(got, "server/shared") {
+		t.Fatalf("last same-name tab did not return to filename only: %q", got)
+	}
+}
 
 // paintedTabStrip renders the shell tab strip and returns its label row, so tab
 // marker assertions read what the user actually sees instead of the label field.

@@ -489,21 +489,30 @@ func (document *Document) actionsFor(file *File) []headerAction {
 
 // headerLayout places the trailing stats and actions for one header row.
 func (document *Document) headerLayout(file *File, width int) ([]headerAction, int) {
-	actions := document.actionsFor(file)
-	x := width
-	for index := len(actions) - 1; index >= 0; index-- {
-		w := rendering.VisibleWidth(actions[index].label) + 4
-		if x-w < width/2 {
-			actions = actions[index+1:]
+	actions, start := layoutTrailingActions(document.actionsFor(file), width, min(20, width/2))
+	return actions, start - rendering.VisibleWidth(document.statsText(file)) - 1
+}
+
+// Keep the first actions (stage or unstage before discard/open) when the
+// preview is narrow. Layout, paint and hit testing use the same positions.
+func layoutTrailingActions(actions []headerAction, width, leading int) ([]headerAction, int) {
+	total := 0
+	for index := range actions {
+		action := &actions[index]
+		action.w = rendering.VisibleWidth(action.label) + 4
+		if total+action.w > width-leading {
+			actions = actions[:index]
 			break
 		}
-		x -= w
-		actions[index].x, actions[index].w = x, w
-		x-- // one column between buttons
+		total += action.w + 1
 	}
-	stats := document.statsText(file)
-	statsX := x - rendering.VisibleWidth(stats) - 1
-	return actions, statsX
+	x := width
+	for index := len(actions) - 1; index >= 0; index-- {
+		x -= actions[index].w
+		actions[index].x = x
+		x--
+	}
+	return actions, x
 }
 
 func (document *Document) statsText(file *File) string {

@@ -347,7 +347,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |
 | Open file | `o` | Opens at the first changed line |
 | Generate message | `[ Generate ]` beside Commit; `[ Stop ]` or Esc in the message while writing | Errand (the narrow-task model role) drafts from exactly what Commit would record; text streams into the message under an animated progress rule; Stop, failure or timeout restore the previous draft. Commit is disabled while writing |
-| Resize list/preview | Drag the divider (or focus it and use ←/→) | Same shared split control as every other pane; the review's navigator/document divider works the same way |
+| Resize list/preview | Drag the divider (or focus it and use ←/→) | The change list keeps its width when the preview appears or disappears. A short commit message uses one row; longer drafts use up to three when space permits. |
 | Commit | **Commit** button, commit chord (Ctrl+Enter, or Alt+Enter where Ctrl+Enter is not delivered) in the message, `c` focuses the message | Commits the shown staged set via Git (hooks/signing apply); nothing staged → "Commit all N" stages exactly the listed paths; a different staged set or a conflict fails closed |
 | History / Branches | Tabs, `1` `2` `3` | History previews a commit read-only, Enter opens it in the main area; a branch row's menu offers Switch (after confirmation) and Merge into current |
 | Full commit message | **Edit…** beside the message | Dialog with the whole message, Save / Commit / Cancel and the repository's commit conventions |

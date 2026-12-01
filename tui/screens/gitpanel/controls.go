@@ -39,7 +39,11 @@ func (box *messageBox) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			}
 		}
 	}
+	rows := box.area.TotalVisualLines()
 	result := box.area.Handle(ctx, evt)
+	if box.area.TotalVisualLines() != rows {
+		result.Invalidate |= ui.InvalidateLayout
+	}
 	box.owner.syncCommit()
 	return result
 }

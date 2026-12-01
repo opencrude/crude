@@ -49,6 +49,11 @@ only when the originating view invokes the operation. A gesture in another
 pane never restores an old position into an inactive pane; current anchors
 transform through the actual text edits instead.
 
+When different open files have the same name, their tabs and pane-window
+titles add the shortest directory suffix that distinguishes them. Linked
+views of one file do not create a name conflict. The tab strip keeps room for
+directory context as it gets narrower; the tooltip shows the full path.
+
 Closing a view of a file that another tab still shows closes only that view,
 without a prompt: the text, unsaved changes and history stay. Closing the
 primary view hands the primary editor to a sibling tab, which keeps its own

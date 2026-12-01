@@ -593,6 +593,13 @@ warm baseline, not a before/after speedup claim. The new allocation ceiling is
 1,500,000 B / 175 allocations, with about 20% headroom. No existing ceiling
 was raised.
 
+On Windows amd64 with Go 1.27.4, changing a command row's height copied the
+entire borrowed message-row slice twice per pair. Reusing the slice for
+height-only changes keeps the line-map rebuild and the first visible frame
+intact. Three 100-iteration runs dropped from a reproduced 1,570,858 B and
+145 allocations per pair to 145,247–145,253 B and 141 allocations. The
+allocation ceiling stays unchanged.
+
 ## Completion source normalization (2026-11-12)
 
 `BenchmarkCompletionNormalization` measures the workspace's original completion

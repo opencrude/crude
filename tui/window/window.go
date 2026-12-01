@@ -57,6 +57,7 @@ type Tab struct {
 	Group        GroupID
 	Title        string
 	DisplayTitle string
+	LabelDetail  string // optional context for a file title shared by several tabs
 	Icon         string
 	State        TabState
 	Closable     bool
@@ -400,6 +401,13 @@ func (w *Window) SetTabDisplayTitleByIndex(index int, displayTitle string) {
 		return
 	}
 	w.tabs[index].DisplayTitle = displayTitle
+}
+
+// SetTabLabelDetail sets a tab's display context without changing its identity.
+func (w *Window) SetTabLabelDetail(index int, detail string) {
+	if index >= 0 && index < len(w.tabs) {
+		w.tabs[index].LabelDetail = detail
+	}
 }
 
 func (w *Window) IsOpen() bool {
