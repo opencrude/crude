@@ -113,13 +113,13 @@ func (m *App) gitChangelistItems(changes []workspace.GitChange) []ui.ContextMenu
 					}
 					name := strings.TrimSpace(value)
 					if name == "" || len(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-						return errors.New("Enter a changelist name of at most 80 bytes")
+						return errors.New("enter a changelist name of at most 80 bytes")
 					}
 					if state.lists[name] {
-						return errors.New("This repository already has a changelist with that name")
+						return errors.New("this repository already has a changelist with that name")
 					}
 					if len(state.lists) >= 100 {
-						return errors.New("This repository already has 100 changelists")
+						return errors.New("this repository already has 100 changelists")
 					}
 					state.lists[name] = true
 					assign(name)()

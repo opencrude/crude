@@ -73,7 +73,7 @@ func resolveExplorerGit(ctx context.Context, repos shellport.GitFileRepository, 
 	}
 	scope, ok := gitPathScope(root, path)
 	if !ok {
-		return "", "", errors.New("No Git repository contains this path")
+		return "", "", errors.New("no Git repository contains this path")
 	}
 	return root, scope, nil
 }

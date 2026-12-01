@@ -84,7 +84,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 				}
 				value = strings.TrimSpace(value)
 				if value == "" {
-					return errors.New("Enter a destination branch")
+					return errors.New("enter a destination branch")
 				}
 				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, value, msg.snapshot.Upstream == ""))
 				return nil
