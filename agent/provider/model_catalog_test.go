@@ -93,6 +93,18 @@ func TestCatalogPersistsAllSourcesAndLoadsOfflineWithProvenance(t *testing.T) {
 	if catalog.snapshot.Load().generation != generation {
 		t.Fatal("HTTP 304 invalidated the metadata snapshot")
 	}
+	// Cards an older parser stored are parsed again from the saved dataset,
+	// even when the source answers 304: they lack fields Crude now keeps.
+	if _, err := catalog.db.Exec(`UPDATE sources SET digest=substr(digest, 1, 64) WHERE id=?`, sources[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.refresh(context.Background(), sources[0]); err != nil {
+		t.Fatal(err)
+	}
+	var digest string
+	if err := catalog.db.QueryRow(`SELECT digest FROM sources WHERE id=?`, sources[0].ID).Scan(&digest); err != nil || !strings.HasSuffix(digest, modelSourceParserSuffix) {
+		t.Fatalf("an older parser's cards were not parsed again: digest=%q err=%v", digest, err)
+	}
 	meta.ModalitySupport[ModalityImage] = false
 	meta.Sources[0] = "mutated"
 	unchanged, _ := catalog.Lookup("vendor/vision")

@@ -341,7 +341,14 @@ steps:
 			return returnMessages()
 		}
 
-		if a.RequestBoundary != nil && a.RequestBoundary() {
+		if previous := combinedCompactionKey(a.Provider, a.Model); a.RequestBoundary != nil && a.RequestBoundary() {
+			if combinedCompactionKey(a.Provider, a.Model) != previous {
+				// Another route measures, caches and prices differently: the
+				// old route's occupancy, cache share and spend do not carry.
+				contextUsage.reset()
+				a.servingCacheRatio = 0
+				planner.routeChanged()
+			}
 			providerName = a.providerDisplayName()
 			l.Info("AGENT", "connection_changed", "step", step, "model", a.Model, "provider", providerName, "effort", a.Provider.ThinkingEffort())
 		}
@@ -492,6 +499,7 @@ steps:
 			return returnMessages()
 		}
 		var requestID string
+		var requestRate provider.RequestRate
 		var requestMsgs []provider.ChatMessage
 		var completion completionResult
 		var turnReceived, boundarySent, restartUpload bool
@@ -506,6 +514,7 @@ steps:
 			// A local turn counter is not a durable request identity: it can restart
 			// after resume or agent recreation. Revisions reuse this ID; new calls do not.
 			requestID = fmt.Sprintf("%016x%016x", rand2.Uint64(), rand2.Uint64())
+			requestRate = a.Provider.DispatchRate(a.Model)
 			emit(AgentEvent{Type: "phase", Data: map[string]any{
 				"name": "preparing", "progress": 0, "provider": providerName,
 				"request_id": requestID, "turn_generation": a.TurnGeneration,
@@ -634,12 +643,29 @@ steps:
 		if a.CompactionRequest != nil {
 			requested = a.CompactionRequest()
 		}
+		// Another model, account or wire wrote this context: Errand writes a
+		// checkpoint for the installed route before its first request. The
+		// new route never reads the old history, and nothing else may write it.
+		handoff := NeedsHandoff(msgs[1:], a.Provider, a.Model)
+		if handoff && (ctxWindow <= 0 || a.CompactionProvider == nil || a.CompactionConfigError != nil) {
+			clearUnsentRuntimeNotices()
+			cause := errHandoffNeedsErrand
+			if ctxWindow <= 0 {
+				cause = errHandoffWindowUnknown
+			}
+			data := compactionEventData(requested, CompactionTriggerHandoff, checkpointRole(a.Depth), 0, 0, 0, 0, ctxWindow)
+			data["error"] = cause.Error()
+			emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+			a.setRunFailure(cause, rootprompt.RecoveryInterrupted, RecoveryFailureCompaction)
+			a.emitError(emit, fmt.Errorf("model change paused; original context kept: %w", cause))
+			return returnMessages()
+		}
 		if requested != "" && ctxWindow <= 0 {
 			data := compactionEventData(requested, "requested", checkpointRole(a.Depth), 0, 0, 0, 0, ctxWindow)
 			data["error"] = "the model's context window is unknown, so its context cannot be compacted"
 			emit(AgentEvent{Type: "context_compaction_failed", Data: data})
 		}
-		if (a.ContextCompactionPercent != CompactionOff || requested != "") && ctxWindow > 0 {
+		if (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
 			activeTokens := contextUsage.projected(msgs, allTools, a.Model)
 			hardLimit := max(1, ctxWindow-a.outputTokenLimit(ctxWindow, 0)-contextSafetyReserve(ctxWindow))
 			fixed := estimateCanonicalRequest(msgs[:1], allTools, a.Model)
@@ -657,6 +683,11 @@ steps:
 			trigger := "automatic"
 			if requested != "" {
 				plan.force, plan.reason, trigger = true, "requested with /compact", "requested"
+			}
+			if handoff {
+				// A model change compacts the complete source for the new route,
+				// whatever the automatic policy and whether or not it shrinks.
+				plan.force, plan.reason, trigger = true, "another model wrote this context", CompactionTriggerHandoff
 			}
 			l.Debug("COMPACT", "plan", "active", activeTokens, "hard_limit", hardLimit, "prepare", plan.prepare, "swap", plan.swap, "force", plan.force,
 				"excess", planner.excess, "units", planner.units, "checkpoint", planner.checkpoint, "growth", planner.maxGrowth,
@@ -676,7 +707,7 @@ steps:
 			// connection; Errand cannot prepare it ahead. A /compact, or a
 			// context the main model does not hold in cache, takes the
 			// portable path.
-			nativePlanned := a.Provider.NativeCompactionPlanned(a.Model) && requested == "" && ProviderCompactionWorthwhile(a.Provider, a.Model, msgs)
+			nativePlanned := a.Provider.NativeCompactionPlanned(a.Model) && requested == "" && !handoff && ProviderCompactionWorthwhile(a.Provider, a.Model, msgs)
 			serial := nativePlanned || provider.SerializesWith(compactionConnection, a.Provider)
 			deferCompaction := func(at int) bool {
 				if overflowPressure || activeTokens >= hardLimit {
@@ -718,7 +749,9 @@ steps:
 				}
 				next := append([]provider.ChatMessage{system}, compacted...)
 				after := estimateCanonicalRequest(next, allTools, a.Model)
-				if after >= hardLimit || after >= activeTokens {
+				// A handoff checkpoint must fit the new route, not shrink a
+				// small source: its purpose is the route change.
+				if after >= hardLimit || after >= activeTokens && trigger != CompactionTriggerHandoff {
 					return false, fmt.Errorf("checkpoint with recent context does not reduce the next request enough (%d -> %d of %d tokens)", activeTokens, after, hardLimit)
 				}
 				stageCount := len(rootprompt.CompactionStages())
@@ -771,7 +804,14 @@ steps:
 			}
 
 			job := slot.current()
-			if job != nil && !job.matches(msgs, combinedCompactionKey(a.Provider, a.Model), combinedCompactionKey(compactionConnection, compactionModel)) {
+			mainRoute := combinedCompactionKey(a.Provider, a.Model)
+			if job != nil && handoff {
+				// Errand prepared this checkpoint from the same source for
+				// the previous route. It can serve the new route when it fits:
+				// no second extraction of the same history.
+				mainRoute = job.mainRoute
+			}
+			if job != nil && !job.matches(msgs, mainRoute, combinedCompactionKey(compactionConnection, compactionModel)) {
 				// The context no longer starts with what the job summarized
 				// (another checkpoint or a model switch replaced it).
 				slot.discard(job)
@@ -808,9 +848,15 @@ steps:
 			var prepared *precompactionJob
 			if job != nil && job.ready() && (plan.swap || plan.force) {
 				slot.discard(job)
-				if job.err == nil {
+				if job.err == nil && handoff && job.outcome.AfterTokens+max(0, activeTokens-job.sourceTokens) >= hardLimit {
+					// Sized for the previous route's window; the new route
+					// needs a smaller checkpoint of the complete source.
+					l.Info("COMPACT", "prepared_checkpoint_too_large_for_new_route", "after", job.outcome.AfterTokens, "hard_limit", hardLimit)
+				} else if job.err == nil {
 					prepared = job
-					trigger = "background"
+					if !handoff {
+						trigger = "background"
+					}
 				} else if finishing != nil {
 					failed := maps.Clone(finishing)
 					failed["deferred"] = true
@@ -847,7 +893,7 @@ steps:
 					stopOnCompaction(e)
 					return returnMessages()
 				}
-				if !overflowPressure && activeTokens < hardLimit && prepared == nil {
+				if !overflowPressure && activeTokens < hardLimit && prepared == nil && !handoff {
 					compactor.boundaryTurn = func(callCtx context.Context, option provider.ClientOption) (provider.BoundaryReply, error) {
 						boundarySent = true
 						completion, err = sendStep(callCtx, option)
@@ -882,7 +928,7 @@ steps:
 				atCapacity := overflowPressure || activeTokens >= hardLimit
 				sameWriter := provider.SameConnection(a.CompactionProvider, a.Provider)
 				var local extractionFailure
-				if compactErr != nil && ctx.Err() == nil && atCapacity && (compactionModelUnavailable(compactErr) || errors.As(compactErr, &local)) &&
+				if compactErr != nil && ctx.Err() == nil && atCapacity && !handoff && (compactionModelUnavailable(compactErr) || errors.As(compactErr, &local)) &&
 					a.Provider.CompactionMethod() != provider.CompactionProviderOnly && a.CompactionProvider != nil &&
 					(!sameWriter || a.CompactionProvider.Model != a.Model && provider.RejectedAccount(compactErr) == nil) {
 					// Last resort: the next request cannot be sent and the
@@ -966,7 +1012,7 @@ steps:
 						data["error"] = "The provider returned a reply instead of a checkpoint. Crude kept the reply."
 						emit(AgentEvent{Type: "context_compaction_failed", Data: data})
 					}
-				} else if adopted, keepRunning := settle(outcome, compactErr, !boundarySent); !keepRunning {
+				} else if adopted, keepRunning := settle(outcome, compactErr, !boundarySent && !handoff); !keepRunning {
 					return returnMessages()
 				} else if adopted {
 					continue steps
@@ -1023,11 +1069,12 @@ steps:
 			}
 			if completion.Usage.PromptTokens > 0 || completion.Usage.CompletionTokens > 0 ||
 				completion.Usage.PromptTokensCached > 0 || completion.Usage.PromptTokensWritten > 0 {
-				price, costKnown, costSource := a.Provider.RequestPriceKnown(a.Model, completion.Usage.ServiceTier)
-				turnCost := price.CalculateCost(
+				turnCost, costKnown, costSource := requestRate.Cost(
 					completion.Usage.PromptTokens,
 					completion.Usage.CompletionTokens,
 					completion.Usage.PromptTokensCached,
+					completion.Usage.PromptTokensWritten,
+					completion.Usage.ServiceTier,
 				)
 				emit(AgentEvent{Type: "usage", Data: map[string]any{
 					"request_outcome":     string(outcome),
@@ -1068,6 +1115,7 @@ steps:
 					ReplayScope:       completion.ReplayScope,
 					ReplayPrefixHash:  completion.ReplayPrefixHash,
 					ReplaySourceModel: completion.ReplaySourceModel,
+					ReplayAccount:     completion.ReplayAccount,
 				}
 				if len(completion.ToolCalls) > 0 {
 					// A stalled tool-call frame has no valid replay contract. No tool
@@ -1185,8 +1233,7 @@ steps:
 		a.checkpointRoute.clear(a.Provider) // A completed serving request proves that the route works again.
 		planner.observe(a, completion.Usage, contextPromptTokens, postCompaction)
 
-		price, costKnown, costSource := a.Provider.RequestPriceKnown(a.Model, completion.Usage.ServiceTier)
-		turnCost := price.CalculateCost(promptTokens, completionTokens, promptTokensCached)
+		turnCost, costKnown, costSource := requestRate.Cost(promptTokens, completionTokens, promptTokensCached, promptTokensWritten, completion.Usage.ServiceTier)
 		emit(AgentEvent{Type: "usage", Data: map[string]any{
 			"request_outcome":     string(accounting.Succeeded),
 			"prompt":              promptTokens,
@@ -1264,6 +1311,7 @@ steps:
 			ReplayScope:       completion.ReplayScope,
 			ReplayPrefixHash:  completion.ReplayPrefixHash,
 			ReplaySourceModel: completion.ReplaySourceModel,
+			ReplayAccount:     completion.ReplayAccount,
 		}
 		if hasToolCalls {
 			assistantMsg.ToolCalls = toolCalls

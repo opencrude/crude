@@ -255,14 +255,6 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 	}
 
 	s.provider = configuredProvider
-	if mainCat.ModelInputPrice > 0 {
-		provider.SetModelPrice(mainCat.Model, provider.ModelPrice{
-			InputPricePerToken:       mainCat.ModelInputPrice,
-			OutputPricePerToken:      mainCat.ModelOutputPrice,
-			InputCachedPricePerToken: mainCat.ModelCachePrice,
-		})
-		l.Debug("CONFIG", "price_set", "model", mainCat.Model, "input", mainCat.ModelInputPrice, "output", mainCat.ModelOutputPrice)
-	}
 	provider.MergeModelCap(mainCat.Model, slices.Contains(mainCat.ModelModalities, provider.ModalityImage), mainCat.ModelSupportsTools)
 	provider.MergeModelModalities(mainCat.Model, mainCat.ModelModalities)
 	if s.turnLogsOverride != nil {

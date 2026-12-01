@@ -193,8 +193,12 @@ above motivate policy, not a guarantee of universal automatic isolation.
   classifies every `CategoryConfig` field and the wire regression asserts
   `reasoning_effort`/`temperature` on every path, so a dropped setting fails
   tests. A parent picks `model`/`account_id`/`thinking_effort` in `agent_start`
-  or changes them with `agent_configure`: a live child switches at its next
-  request via `Agent.RequestBoundary` (emitting `connection_changed` so the UI
-  and message attribution follow), a stopped child keeps it for `continue`.
+  or changes them with `agent_configure`: a live child shows the pending
+  model (`connection_pending`), records it in its recovery record and switches
+  at its next request via `Agent.RequestBoundary` (emitting
+  `connection_changed` so the UI and message attribution follow). A different
+  model or account first gets an Errand checkpoint of the child's context
+  ([model and account changes](adaptive-context.md#model-and-account-changes)).
+  A stopped child keeps the choice for `continue`.
   A different model drops the previous model's capability/sampling overrides.
   `conversation.ThinkingLevels` is the one effort ladder for settings and tools.

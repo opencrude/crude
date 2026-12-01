@@ -26,6 +26,9 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 	provider.SetModelContext(model, 1_000_000)
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
+		if isTransitionHandoff(r) {
+			return providersim.Text("<<<intent>>>\n- continue the small requests\n<<<work>>>\n- inspected a.go\n<<<state>>>\n- clean\n<<<continuation>>>\n- continue")
+		}
 		var turn providersim.Turn
 		if r.Index == 1 {
 			turn = simTool("read-1", "read_file", `{"path":"a.go"}`)
@@ -37,7 +40,7 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 	modelRequests := func() []providersim.Request {
 		var requests []providersim.Request
 		for _, request := range server.Requests() {
-			if request.Method == http.MethodPost {
+			if request.Method == http.MethodPost && !isTransitionHandoff(request) {
 				requests = append(requests, request)
 			}
 		}
@@ -195,14 +198,27 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 	for i, request := range requests {
 		sizes[i] = len(request.Raw)
 	}
-	if requests[3].PreviousResponseID != "" || sizes[3] < sizes[0]/2 {
-		t.Fatal("model change incorrectly reused another model's response")
+	// The model change hands off through an Errand checkpoint: the new model
+	// starts its own chain from the checkpoint, not the old 750 KB history.
+	if requests[3].PreviousResponseID != "" || sizes[3]*4 >= sizes[0] {
+		t.Fatalf("model change reused another model's response or uploaded the old history: %v", sizes)
+	}
+	handoffs := 0
+	for _, request := range server.Requests() {
+		if isTransitionHandoff(request) {
+			handoffs++
+		}
+	}
+	if handoffs == 0 {
+		t.Fatal("the model change had no Errand checkpoint")
 	}
 	if requests[4].PreviousResponseID != simStoredResponseID(requests[3]) ||
 		len(simDecodeRequest[struct{ Input []json.RawMessage }](t, requests[4]).Input) > 3 {
 		t.Fatal("new model did not establish its own delta chain")
 	}
-	if sizes[1]*4 >= sizes[0] || sizes[2]*4 >= sizes[0] || sizes[4]*4 >= sizes[3] {
+	// After the handoff the new chain's first request is already small; its
+	// delta stays bounded by the retained-delta input check above.
+	if sizes[1]*4 >= sizes[0] || sizes[2]*4 >= sizes[0] || sizes[4]*4 >= sizes[0] {
 		t.Fatalf("insufficient actual upload reduction: %v", sizes)
 	}
 	t.Logf("HTTP payload bytes: initial=%d tool delta=%d resumed-turn delta=%d", sizes[0], sizes[1], sizes[2])

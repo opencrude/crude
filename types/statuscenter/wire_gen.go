@@ -69,13 +69,15 @@ func (z *Action) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *AgentActivityView) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 16
-	o = append(o, 0xdc, 0x0, 0x10)
+	// array header, size 18
+	o = append(o, 0xdc, 0x0, 0x12)
 	o = msgp.AppendString(o, z.Summary)
 	o = msgp.AppendInt(o, z.SuccessfulCalls)
 	o = msgp.AppendBool(o, z.CallsKnown)
 	o = msgp.AppendBool(o, z.Active)
 	o = msgp.AppendString(o, z.CompactionPhase)
+	o = msgp.AppendString(o, z.CompactionTrigger)
+	o = msgp.AppendString(o, z.PendingModel)
 	o, err = z.Status.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Status")
@@ -122,8 +124,8 @@ func (z *AgentActivityView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 16 {
-		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
+	if zb0001 != 18 {
+		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
 		return
 	}
 	z.Summary, bts, err = msgp.ReadStringBytes(bts)
@@ -149,6 +151,16 @@ func (z *AgentActivityView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.CompactionPhase, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "CompactionPhase")
+		return
+	}
+	z.CompactionTrigger, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "CompactionTrigger")
+		return
+	}
+	z.PendingModel, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "PendingModel")
 		return
 	}
 	bts, err = z.Status.UnmarshalMsg(bts)
@@ -223,7 +235,7 @@ func (z *AgentActivityView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *AgentActivityView) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.Summary) + msgp.IntSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.CompactionPhase) + z.Status.Msgsize() + msgp.StringPrefixSize + len(z.Thinking) + msgp.StringPrefixSize + len(z.ThinkingID) + msgp.BoolSize + z.ThinkingDisplay.Msgsize() + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.RetryReason)
+	s = 3 + msgp.StringPrefixSize + len(z.Summary) + msgp.IntSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.CompactionPhase) + msgp.StringPrefixSize + len(z.CompactionTrigger) + msgp.StringPrefixSize + len(z.PendingModel) + z.Status.Msgsize() + msgp.StringPrefixSize + len(z.Thinking) + msgp.StringPrefixSize + len(z.ThinkingID) + msgp.BoolSize + z.ThinkingDisplay.Msgsize() + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.RetryReason)
 	if z.Plan == nil {
 		s += msgp.NilSize
 	} else {

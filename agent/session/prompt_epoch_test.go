@@ -199,8 +199,9 @@ func TestRootSettingChangesAppendContractsAcrossTurns(t *testing.T) {
 	}
 }
 
-// A model switch keeps history but starts a new system prompt. A prior update
-// must not override the current settings carried by that prompt.
+// A model switch starts a new system prompt and hands the context off through
+// an Errand checkpoint. Neither the old history nor a prior settings update
+// reaches the new model, so nothing overrides the settings in its prompt.
 func TestRootChangedModelRetiresPreviousSettings(t *testing.T) {
 	j := newEpochJourney(t)
 	j.finish(t, j.start(t, "Start alone."), "Ready.")
@@ -220,7 +221,17 @@ func TestRootChangedModelRetiresPreviousSettings(t *testing.T) {
 	if next.Model != settings.Model || !strings.Contains(next.Messages[0].ContentString(), `type="solo"`) {
 		t.Fatal("new model did not start with current settings")
 	}
-	assertEpochUpdate(t, next.Messages[len(prior.Messages):], "instead of earlier settings updates")
+	checkpoint := false
+	for _, m := range next.Messages[1:] {
+		text := m.ContentString()
+		checkpoint = checkpoint || strings.Contains(text, "Continue current task")
+		if strings.Contains(text, `type="orchestrator"`) || m.Role == "assistant" && text == "Ready." {
+			t.Fatalf("the new model received the old route's history: %q", text)
+		}
+	}
+	if !checkpoint {
+		t.Fatal("the new model did not receive the Errand checkpoint")
+	}
 	j.finish(t, next, "Finished.")
 }
 

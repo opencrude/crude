@@ -83,6 +83,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 	status := source.Status
 	if source.CompactionPhase != "" {
 		label, role, mark := "Compacting context", ui.ColorActivityText, PaintLine{}
+		if source.CompactionTrigger == "model_change" {
+			label = "Preparing context with Errand"
+		}
 		switch source.CompactionPhase {
 		case "compaction_cancelling":
 			label = "Stopping compaction"
@@ -212,12 +215,23 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		s.add(line)
 	} else if source.Active && livePlan(source.Plan) {
 		s.add(compactPlanLine(source.Plan))
+		s.addPendingModel(source.PendingModel)
 		return
 	} else {
 		s.add(PaintLine{Spans: []RowSpan{{Text: label, Role: role}}})
 	}
 	if source.Active && livePlan(source.Plan) {
 		s.add(compactPlanLine(source.Plan))
+	}
+	s.addPendingModel(source.PendingModel)
+}
+
+// addPendingModel adds the page for a saved model change that waits for the
+// request in flight. It alternates with ordinary work; uploads, waits and
+// problems keep the strip to themselves.
+func (s *ActivityStrip) addPendingModel(model string) {
+	if model != "" {
+		s.add(PaintLine{Spans: []RowSpan{{Text: "Will switch to " + stripText(model) + " after this step", Role: ui.ColorActivityText}}})
 	}
 }
 

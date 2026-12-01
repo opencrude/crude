@@ -54,6 +54,7 @@ type completionResult struct {
 	ReplayScope                string
 	ReplayPrefixHash           string
 	ReplaySourceModel          string
+	ReplayAccount              string
 	ResponseReference          *provider.ResponseReference
 	ResponseContinuationReason string
 	nativeReplayRecovered      bool
@@ -235,6 +236,7 @@ func (a *Agent) completeStreamWithOptions(
 	result.ReplayScope = a.Provider.ReplayScope()
 	result.ReplayPrefixHash = prefixHash
 	result.ReplaySourceModel = a.Model
+	result.ReplayAccount = a.Provider.AccountID
 	result.LastPromptTokens = result.Usage.PromptTokens
 	if consumeErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

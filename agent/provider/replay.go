@@ -151,6 +151,7 @@ func ProjectReplayMessages(messages []ChatMessage, current *Provider) ([]ChatMes
 			copy.ReasoningDetails = nil
 			copy.ReplayScope = ""
 			copy.ReplaySourceModel = ""
+			copy.ReplayAccount = ""
 			copy.ReplayPrefixHash = ""
 		}
 		result = append(result, copy)

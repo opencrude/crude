@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
 	"crude/types/conversation"
+	recoverytypes "crude/types/recovery"
 )
 
 // childWireHarness runs a real root that launches real children against a
@@ -26,6 +28,8 @@ type childWireHarness struct {
 	sender    *mockEventSender
 	rootCalls chan wireCall
 	children  chan wireCall
+	// handoffs counts Errand checkpoint extractions.
+	handoffs atomic.Int32
 }
 
 type wireCall struct {
@@ -40,6 +44,10 @@ func newChildWireHarness(t *testing.T, role CategoryConfig) *childWireHarness {
 	var rootRequests atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
+		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+			h.handoffs.Add(1)
+			return providersim.Text("<<<intent>>>\n- report a fact\n<<<work>>>\n- looked for missing.txt\n<<<state>>>\n- clean\n<<<continuation>>>\n- report the fact").WithoutUsage()
+		}
 		call := wireCall{body: simRawRequest(request), reply: make(chan providersim.Turn, 1)}
 		target := h.children
 		if request.Model == wireRootModel {
@@ -183,19 +191,39 @@ func TestChildRequestsCarryConfiguredThinkingAndSamplingOnEveryPath(t *testing.T
 	if _, err := h.session.configureChild(ctx, h.root.ID, map[string]any{"agent_id": child, "model": "wire-child-2", "thinking_effort": "low"}); err != nil {
 		t.Fatalf("parent configure: %v", err)
 	}
+	// The choice reaches the child's durable task record before its boundary,
+	// so a restart during this tool round continues on the chosen model.
+	runner := h.session.SubAgentRunner()
+	runner.connMu.Lock()
+	state := runner.childStates[turnloop.AgentID(child)]
+	runner.connMu.Unlock()
+	var owner childRecoveryOwner
+	if state == nil || json.Unmarshal(state.checkpoint(recoverytypes.Status{}).OwnerData, &owner) != nil || owner.Spec.Model != "wire-child-2" || owner.Spec.ThinkingEffort != "low" {
+		t.Fatalf("recovery record keeps %q/%q; want the pending choice", owner.Spec.Model, owner.Spec.ThinkingEffort)
+	}
 	continued.reply <- providersim.CallTools(simToolArgs("look", "read_file", map[string]any{"path": "missing.txt"}))
 	switched := h.next(h.children, "child request after model switch")
 	// A different model resolves its own sampling; the role's applied to the old one.
 	requireSettings(t, "switched request", switched.body, "wire-child-2", "low", nil)
-	found := false
-	for len(h.sender.ch) > 0 {
-		event := <-h.sender.ch
-		if identity, ok := event.data.(conversation.TurnIdentity); ok && event.typ == "connection_changed" && event.agentID == child && identity.ModelID == "wire-child-2" {
-			found = true
+	// The new model starts from Errand's checkpoint, not the old model's tool round.
+	if h.handoffs.Load() == 0 {
+		t.Fatal("the child's model change had no Errand checkpoint")
+	}
+	for _, raw := range switched.body["messages"].([]any) {
+		if message := raw.(map[string]any); message["tool_call_id"] == "look" || message["tool_calls"] != nil {
+			t.Fatalf("the new model received the old model's tool round: %v", message)
 		}
 	}
-	if !found {
-		t.Fatal("the UI was not told which model produces the child's output")
+	found, pending := false, false
+	for len(h.sender.ch) > 0 {
+		event := <-h.sender.ch
+		if identity, ok := event.data.(conversation.TurnIdentity); ok && event.agentID == child && identity.ModelID == "wire-child-2" {
+			pending = pending || event.typ == "connection_pending" && !found
+			found = found || event.typ == "connection_changed"
+		}
+	}
+	if !found || !pending {
+		t.Fatalf("the UI was not told the pending (%t) and then the producing (%t) model of the child", pending, found)
 	}
 	h.finish(switched, h.root.ID)
 	completed := h.session.CompletedSubAgentSnapshots()

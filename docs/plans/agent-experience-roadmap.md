@@ -15,7 +15,7 @@ Current behavior lives in [adaptive context](../reference/adaptive-context.md),
 
 | Work | Required result |
 |---|---|
-| Compaction and model changes | The [integrated handoff plan](compaction-and-model-handoffs.md) owns native/manual contracts, request accounting, cache economics and complete runtime/TUI acceptance. |
+| Compaction and model changes | Shipped; see [model and account changes](../reference/adaptive-context.md#model-and-account-changes). The [handoff plan](compaction-and-model-handoffs.md) holds the remaining real-route and native-platform acceptance. |
 | Agent-reported friction | Let agents report a concrete tool/field/error and proposed correction through existing durable evidence and Notices. Do not create another issue authority. |
 | Durable agent continuity | Resumed agents retain their identity, lineage, useful memories and prior work without treating summaries as new instructions. |
 | Role routing | Resolve root/child/memory/review/search choices from capability, cost and latency under the user's policy. Do not introduce silent account changes or competing settings. |

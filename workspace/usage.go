@@ -186,7 +186,9 @@ func summarizeUsage(records []sessiondb.UsageRecord, agentID string, scope statu
 		anyEstimated = anyEstimated || record.Estimated
 		anyPartial = anyPartial || record.Partial
 		anyUpper = anyUpper || record.CostUpperBound
-		anyCostEstimated = anyCostEstimated || strings.Contains(record.CostSource, "catalog")
+		// Catalog rates and cache writes priced without a write rate are
+		// estimates, not invoices.
+		anyCostEstimated = anyCostEstimated || strings.Contains(record.CostSource, "catalog") || strings.Contains(record.CostSource, "priced as input")
 		if costSource == "" {
 			costSource = record.CostSource
 		} else if record.CostSource != "" && record.CostSource != costSource {
