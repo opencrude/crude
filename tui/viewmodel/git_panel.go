@@ -220,9 +220,6 @@ func (m *App) presentGitSnapshot(snapshot workspace.GitSnapshot) bool {
 	}
 	previous := m.gitPanel.Snapshot()
 	changed := !sameGitSnapshot(previous, snapshot)
-	if previous.RepositoryRoot != snapshot.RepositoryRoot || previous.SourceID != snapshot.SourceID {
-		m.resetGitHosting()
-	}
 	m.gitPanel.SetSnapshot(snapshot)
 	m.runDetachedAsyncCmd(m.syncGitLog())
 	if !changed {
@@ -379,7 +376,6 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
 		m.cancelGitLog()
-		m.resetGitHosting()
 		return nil
 	}
 	return m.refreshSourceControl()

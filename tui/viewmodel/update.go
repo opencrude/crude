@@ -1030,10 +1030,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyGitLogResult(msg))
 	case gitWorktreeActionMsg:
 		m.applyGitWorktreeAction(msg)
-	case gitHostingLoadedMsg:
-		cmds = append(cmds, m.handleGitHostingLoaded(msg))
-	case gitHostingDetailActionMsg:
-		cmds = append(cmds, m.handleGitHostingDetailAction(msg))
 	case gitBranchComparisonMsg:
 		m.applyGitBranchComparison(msg)
 	case editorGitAnnotationMsg:

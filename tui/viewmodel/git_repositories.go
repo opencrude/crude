@@ -106,9 +106,6 @@ func (m *App) applyGitRepositories(msg gitRepositoriesMsg) {
 		items = append(items, ui.ContextMenuItem{Label: "Update all repositories…", Action: func() { m.confirmGitBatch(msg, true) }})
 	}
 	if m.gitPanel.Snapshot().RepositoryRoot != "" {
-		items = append(items, ui.ContextMenuItem{Label: "Browse pull and merge requests…", Action: func() {
-			m.runDetachedAsyncCmd(m.openGitHosting())
-		}})
 		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
 			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
 		}})
@@ -176,7 +173,6 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		m.gitPanel.SetRemoteError("")
 	}
 	m.cancelGitPreparation()
-	m.resetGitHosting()
 	m.gitRepository, m.gitRepositoryService = msg.root, msg.service
 	m.presentGitSnapshot(msg.snapshot)
 	return m.prepareGitChangesIfVisible()
