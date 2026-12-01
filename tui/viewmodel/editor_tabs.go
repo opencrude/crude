@@ -3,8 +3,10 @@ package viewmodel
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -419,11 +421,9 @@ func (m *App) editorTabByBufferID(bufferID, preferredPath string) (*EditorTab, s
 }
 
 // syncEditorTabPresentation derives every editor window tab's label and unsaved
-// state from its live editor. The strip is rebuilt from the window each frame,
-// so this is the single owner of both facts: the label is the plain base name
-// and the unsaved marker is the tab's attention prefix (ui.Tabs paints it in
-// front of the label). Nothing appends a marker to the filename, so a tab can
-// never show two dots or glue one to the extension.
+// state from its live editor. The plain name, path detail and attention marker
+// are separate so they never change a tab's resource identity or obscure one
+// another when the strip is narrow.
 func (m *App) syncEditorTabPresentation() {
 	if m.Win == nil || m.EditorState == nil {
 		return
@@ -452,6 +452,91 @@ func (m *App) syncEditorTabPresentation() {
 			m.Win.SetTabState(i, state)
 		}
 	}
+	m.syncFileTabDetails()
+}
+
+func (m *App) syncFileTabDetails() {
+	if m.Win.TabCount() < 2 {
+		if tab, ok := m.Win.TabAt(0); ok && tab.LabelDetail != "" {
+			m.Win.SetTabLabelDetail(0, "")
+		}
+		return
+	}
+	first := make(map[string]string)
+	var collisions map[string]map[string]string
+	for i := 0; i < m.Win.TabCount(); i++ {
+		tab, _ := m.Win.TabAt(i)
+		if !namedFileTab(tab) {
+			continue
+		}
+		label, file := tab.DisplayTitle, tab.Resource.ID
+		if other, ok := first[label]; !ok {
+			first[label] = file
+		} else if other != file {
+			if collisions == nil {
+				collisions = make(map[string]map[string]string)
+			}
+			dirs := collisions[label]
+			if dirs == nil {
+				dirs = map[string]string{other: tabParent(other)}
+				collisions[label] = dirs
+			}
+			if _, exists := dirs[file]; !exists {
+				dirs[file] = tabParent(file)
+			}
+		}
+	}
+	for i := 0; i < m.Win.TabCount(); i++ {
+		tab, _ := m.Win.TabAt(i)
+		detail := ""
+		if peers := collisions[tab.DisplayTitle]; peers != nil && namedFileTab(tab) {
+			detail = distinctTabParent(tab.Resource.ID, peers)
+		}
+		if tab.LabelDetail != detail {
+			m.Win.SetTabLabelDetail(i, detail)
+		}
+	}
+}
+
+func namedFileTab(tab window.Tab) bool {
+	return tab.Resource.Kind == window.ResourceDocument && tab.DisplayTitle != "" &&
+		strings.ContainsAny(tab.Resource.ID, `/\`)
+}
+
+// Tab paths belong to the core, which may run on another OS. Preserve a
+// literal backslash in a Unix filename, but normalize drive and UNC paths.
+func tabParent(file string) string {
+	if strings.HasPrefix(file, `\\`) || (len(file) > 2 && file[1] == ':' && (file[2] == '/' || file[2] == '\\')) {
+		file = strings.ReplaceAll(file, `\`, "/")
+	}
+	dir := path.Dir(file)
+	if strings.HasPrefix(file, "//") && !strings.HasPrefix(dir, "//") {
+		dir = "/" + dir
+	}
+	return dir
+}
+
+func distinctTabParent(file string, peers map[string]string) string {
+	dir := peers[file]
+	for end := len(dir); end > 0; {
+		sep := strings.LastIndexByte(dir[:end], '/')
+		if sep < 0 || sep == len(dir)-1 {
+			break
+		}
+		part := dir[sep:]
+		shared := false
+		for other, parent := range peers {
+			if other != file && (parent == part[1:] || strings.HasSuffix(parent, part)) {
+				shared = true
+				break
+			}
+		}
+		if !shared {
+			return part[1:]
+		}
+		end = sep
+	}
+	return dir
 }
 
 // retitleEditorWindowTab re-keys every view of a retargeted document. The tab

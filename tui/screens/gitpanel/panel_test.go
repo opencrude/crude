@@ -158,6 +158,77 @@ func TestPanelCleanTreeAndNarrowLayout(t *testing.T) {
 	}
 }
 
+func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
+	panel := New(nil)
+	state := snapshot(working("version.txt"))
+	state.Remotes, state.Upstream = []string{"origin"}, "origin/main"
+	panel.SetSnapshot(state)
+	panel.SetPrepared(gitdiff.PrepareChanges([]workspace.GitChangeComparison{{
+		Change: state.Changes[0],
+		Comparison: workspace.GitComparison{Path: "version.txt", Area: workspace.GitAreaWorking,
+			Before: []byte("before\n"), After: []byte("after\n"), BeforePresent: true, AfterPresent: true, Fingerprint: "fixture"},
+	}}))
+	host, _ := mount(t, panel, 140, 18)
+	host.Focus(ListID)
+	sawPreview, sawListOnly := false, false
+	var lastWidth, lastAction int
+	for width := 126; width >= 37; width-- {
+		host.Resize(width, 18)
+		text := repaint(host, width, 18)
+		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") {
+			t.Fatalf("width %d lost the changes or draft:\n%s", width, text)
+		}
+		if width == 117 && (!strings.Contains(text, "[ Stage ]") || !strings.Contains(text, "[ Stage hunk ]")) {
+			t.Fatalf("desktop dock lost the inline preview stage actions:\n%s", text)
+		}
+		list := panel.list.Bounds()
+		if lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
+			t.Fatalf("at width %d the file list jumped from %d to %d columns", width, lastWidth, list.W)
+		}
+		line := strings.Split(text, "\n")[list.Y+1]
+		label, _, found := strings.Cut(line, "[ + ]")
+		if !found {
+			t.Fatalf("width %d lost the stage button: %q", width, line)
+		}
+		action := len([]rune(label))
+		if lastAction != 0 && (action > lastAction || lastAction-action > 1) {
+			t.Fatalf("at width %d the stage button jumped from %d to %d", width, lastAction, action)
+		}
+		lastWidth, lastAction = list.W, action
+		sawPreview = sawPreview || !panel.preview.Bounds().Empty()
+		sawListOnly = sawListOnly || panel.preview.Bounds().Empty()
+	}
+	if !sawPreview || !sawListOnly {
+		t.Fatal("resize did not cross the inline preview boundary")
+	}
+	if result := host.Handle(key(tea.KeyEnter, "")); result.Action == nil || result.Action.ID != ActionReview {
+		t.Fatalf("narrow list no longer opens full review: %+v", result.Action)
+	}
+}
+
+func TestPanelCommitDraftUsesExtraRowsOnlyWhenNeeded(t *testing.T) {
+	panel := New(nil)
+	panel.SetSnapshot(snapshot(working("version.txt")))
+	host, _ := mount(t, panel, 110, 22)
+	if h := panel.messageBox.Bounds().H; h != 1 {
+		t.Fatalf("empty draft uses %d rows, want 1", h)
+	}
+	if !host.Focus(MessageID) {
+		t.Fatal("commit draft does not take focus")
+	}
+	host.Handle(tea.PasteMsg{Content: "Write summary\n\nExplain the change"})
+	text := repaint(host, 110, 22)
+	if !strings.Contains(text, "Write summary") || !strings.Contains(text, "Explain the change") {
+		t.Fatalf("pasting a real multiline draft did not grow the field:\n%s", text)
+	}
+	panel.SetMessage("")
+	host.RefreshLayout()
+	repaint(host, 110, 22)
+	if h := panel.messageBox.Bounds().H; h != 1 {
+		t.Fatalf("cleared draft still uses %d rows, want 1", h)
+	}
+}
+
 func TestPanelStreamsGeneratedMessageAndRestoresDraftOnFailure(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(working("a.go")))

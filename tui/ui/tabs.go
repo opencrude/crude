@@ -23,13 +23,16 @@ const (
 
 // Tab sizing policy (one rule for every surface):
 //   - Content-sized: width = label + attention marker + close affordance.
-//   - Long labels ellipsis-truncate at tabMaxLabelW (28).
-//   - Overflow: shrink all tabs proportionally down to tabMinW (8).
+//   - Long labels ellipsis-truncate. File context keeps a separate budget.
+//   - Overflow: shrink tabs proportionally down to their minimum widths.
 //   - If still too narrow: horizontally scroll so the active tab stays visible.
 const (
-	tabMaxLabelW = 28
-	tabMinW      = 8 // shrink floor; never a padding width
-	tabGap       = 2 // column between tabs
+	tabMaxLabelW   = 28
+	tabMaxContextW = 40
+	tabMinW        = 8  // shrink floor; never a padding width
+	tabMinContextW = 14 // leave room for a short filename and parent
+	tabGap         = 2
+	tabDetailSep   = " · "
 )
 
 // TabItem is one entry in a Tabs control. Icon is optional: a file tab carries
@@ -39,6 +42,7 @@ type TabItem struct {
 	ID           string
 	Label        string
 	CompactLabel string
+	Detail       string // optional secondary context, retained when the label shrinks
 	Closable     bool
 	Attention    bool
 	Icon         string
@@ -360,18 +364,60 @@ func (t *Tabs) idealTabWidth(i int, displayLabel string) int {
 }
 
 func (t *Tabs) displayLabel(i int) string {
+	label, detail := t.fitLabel(i, tabMaxContextW)
+	return label + detail
+}
+
+func (t *Tabs) fitLabel(i, width int) (label, detail string) {
 	item := t.items[i]
-	label := item.Label
+	label = item.Label
 	if t.compact && item.CompactLabel != "" {
 		label = item.CompactLabel
 	}
+	prefix := ""
 	if item.Attention {
-		label = "● " + label
+		prefix = "● "
 	}
 	if item.Icon != "" {
-		label = item.Icon + " " + label
+		prefix = item.Icon + " " + prefix
 	}
-	return rendering.TruncateVisual(label, tabMaxLabelW, "…")
+	if item.Detail == "" {
+		return rendering.TruncateVisual(prefix+label, min(tabMaxLabelW, width), "…"), ""
+	}
+	available := min(tabMaxContextW, width) - rendering.VisibleWidth(prefix)
+	labelW, detailW := rendering.VisibleWidth(label), rendering.VisibleWidth(item.Detail)
+	sepW := rendering.VisibleWidth(tabDetailSep)
+	switch {
+	case available <= 0:
+		return rendering.TruncateVisual(prefix, width, ""), ""
+	case labelW+sepW+detailW <= available:
+		return prefix + label, tabDetailSep + item.Detail
+	case available < sepW+4:
+		return prefix, fitTabDetail(item.Detail, available)
+	default:
+		// Prefer a complete short parent. For two long parts give both a
+		// share rather than spending every available cell on the filename.
+		detailW = min(detailW, max((available-sepW)/2, available-sepW-labelW))
+		labelW = available - sepW - detailW
+		return prefix + rendering.TruncateVisual(label, labelW, "…"),
+			tabDetailSep + fitTabDetail(item.Detail, detailW)
+	}
+}
+
+func fitTabDetail(detail string, width int) string {
+	// A directory suffix starts with the component that distinguishes it
+	// from a longer common tail. Do not spend scarce cells on that tail.
+	if strings.Contains(strings.TrimLeft(detail, "/"), "/") {
+		return rendering.TruncateVisual(detail, width, "…")
+	}
+	return rendering.TruncateMiddleVisual(detail, width, "…")
+}
+
+func (t *Tabs) minTabWidth(i, ideal int) int {
+	if t.items[i].Detail != "" {
+		return min(ideal, tabMinContextW)
+	}
+	return min(ideal, tabMinW)
 }
 
 func (t *Tabs) computeRanges(width int) []tabRange {
@@ -413,7 +459,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 
 	widths := append([]int(nil), ideal...)
 	if total > avail {
-		// Shrink proportionally down to tabMinW.
+		// Shrink proportionally down to each tab's minimum.
 		available := max(1, avail-gaps*tabGap)
 		sumIdeal := 0
 		for _, w := range ideal {
@@ -425,12 +471,10 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 		assigned := 0
 		for i := range widths {
 			if i == n-1 {
-				widths[i] = max(min(tabMinW, ideal[i]), available-assigned)
+				widths[i] = max(t.minTabWidth(i, ideal[i]), available-assigned)
 			} else {
 				w := available * ideal[i] / sumIdeal
-				if w < min(tabMinW, ideal[i]) {
-					w = min(tabMinW, ideal[i])
-				}
+				w = max(w, t.minTabWidth(i, ideal[i]))
 				widths[i] = w
 				assigned += w
 			}
@@ -442,7 +486,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 		}
 		if sum+gaps*tabGap > avail {
 			for i := range widths {
-				widths[i] = min(tabMinW, ideal[i])
+				widths[i] = t.minTabWidth(i, ideal[i])
 			}
 		}
 	}
@@ -492,7 +536,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 			ranges[i] = tabRange{start: -1, end: -1, closeStart: -1, labelStart: -1}
 			continue
 		}
-		if t.compact && t.items[i].CompactLabel != "" && x+w > contentEnd && i > t.scroll {
+		if t.compact && (t.items[i].CompactLabel != "" || t.items[i].Detail != "") && x+w > contentEnd && i > t.scroll {
 			ranges[i] = tabRange{start: -1, end: -1, closeStart: -1, labelStart: -1}
 			continue
 		}
@@ -610,14 +654,13 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			itemBG = hover
 		}
 
-		label := t.displayLabel(i)
 		close := ""
 		if item.Closable {
 			close = " ×"
 		}
 		closeW := rendering.VisibleWidth(close)
-		label = rendering.TruncateVisual(label, max(0, hit.end-hit.labelStart-closeW), "…")
-		labelW := rendering.VisibleWidth(label)
+		label, detail := t.fitLabel(i, max(0, hit.end-hit.labelStart-closeW))
+		labelW := rendering.VisibleWidth(label + detail)
 
 		FillRect(buf, 0, 0, Rect{X: originX + r.X + hit.start, Y: originY + r.Y, W: w, H: 1}, cell.BlankCell(itemBG))
 		// Content starts at labelStart, not the cell start: the first visible
@@ -626,8 +669,12 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		x := originX + r.X + hit.labelStart
 		y := originY + r.Y
 		pad := max(0, hit.end-hit.labelStart-labelW-closeW)
-		text := label + strings.Repeat(" ", pad) + close
+		text := label + detail + strings.Repeat(" ", pad) + close
 		buf.WriteString(x, y, rendering.TruncateVisual(text, hit.end-hit.labelStart, ""), itemFG, itemBG, attr)
+		if detail != "" {
+			detailX := x + rendering.VisibleWidth(label)
+			buf.WriteString(detailX, y, rendering.TruncateVisual(detail, x+hit.end-hit.labelStart-closeW-detailX, ""), muted, itemBG, 0)
+		}
 		if item.Icon != "" && item.IconColor != cell.NoColor && strings.HasPrefix(label, item.Icon) {
 			// The icon keeps its file-type ink on every tab state.
 			buf.WriteString(x, y, item.Icon, item.IconColor, itemBG, 0)

@@ -123,6 +123,7 @@ type Renderer struct {
 }
 
 type MessageRowsSnapshot struct {
+	// Rows are borrowed on the UI goroutine and may change on the next export.
 	Rows          []MessageRow
 	PaneLineMap   []PaneLineInfo
 	ContentHeight int
@@ -1165,7 +1166,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 		return r.exportSnapshot
 	}
 	geometryChanged := r.exportSnapshot.Generation == 0 || r.exportWidth != width || r.exportScrollbarW != scrollbarW
-	structureChanged := geometryChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
+	replaceRows := geometryChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
 	dirty := make([]int, 0)
 	oldHeights := make(map[int]int)
 	for i := 0; i < r.vl.ItemCount(); i++ {
@@ -1182,7 +1183,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	// before publishing this snapshot, not on the first idle tick (which would
 	// discard a completed heavy diff's cache and repeat all preview work).
 	if r.extScroll != nil && r.ScrollbarWidth() != r.lastScrollbarW {
-		structureChanged, geometryChanged = true, true
+		replaceRows, geometryChanged = true, true
 		r.prepareRender(width)
 		r.materializeOffscreen(width)
 	}
@@ -1210,16 +1211,13 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	} else {
 		r.vl.ClampScroll()
 	}
-	// Rows depend only on their item, never on global offsets. A geometry
-	// change (width, scrollbar) re-exports every row; membership or height
-	// changes (offscreen materialization, an appended item) re-export only rows
-	// whose identity moved or whose item was dirty. Consumers still receive
-	// StructureChanged so they rebuild offsets, which is integer work.
-	reexportAll := geometryChanged
-	structureChanged = structureChanged || heightChanged
+	// Row descriptors do not depend on global offsets. A height-only change
+	// updates the same borrowed rows as a same-height change. Consumers still
+	// rebuild their offsets and pane line map when the heights change.
+	structureChanged := replaceRows || heightChanged
 	rows := r.exportSnapshot.Rows
 	changedIndices := renderedDirty
-	if structureChanged {
+	if replaceRows {
 		previous := rows
 		rows = make([]MessageRow, r.vl.ItemCount())
 		changedIndices = make([]int, r.vl.ItemCount())
@@ -1235,7 +1233,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 			if item == nil {
 				continue
 			}
-			if !reexportAll && !wasDirty[i] && i < len(previous) && previous[i].ID == item.ID {
+			if !geometryChanged && !wasDirty[i] && i < len(previous) && previous[i].ID == item.ID {
 				rows[i] = previous[i]
 				continue
 			}

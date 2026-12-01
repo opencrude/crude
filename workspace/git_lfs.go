@@ -150,7 +150,7 @@ func gitLFSPaths(ctx context.Context, root string, paths []string) (map[string]b
 	}
 	for i := 0; i+2 < len(fields); i += 3 {
 		if fields[i] != paths[i/3] || fields[i+1] != "filter" {
-			return nil, errors.New("Git returned attributes for another path")
+			return nil, errors.New("got Git attributes for another path")
 		}
 		result[fields[i]] = fields[i+2] == "lfs"
 	}
