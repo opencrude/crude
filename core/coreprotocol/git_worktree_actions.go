@@ -1,0 +1,68 @@
+package coreprotocol
+
+import "crude/workspace"
+
+const (
+	// GitListWorktrees lists the worktrees registered with the selected repository.
+	GitListWorktrees = "git.list_worktrees"
+	// GitCreateWorktree creates a new local branch and checkout within the workspace.
+	GitCreateWorktree = "git.create_worktree"
+	// GitExportPatch writes selected changes to a new file on the core host.
+	GitExportPatch = "git.export_patch"
+	// GitCheckPatch checks a host patch file without editing the worktree.
+	GitCheckPatch = "git.check_patch"
+	// GitApplyPatch applies a checked host patch without staging changes.
+	GitApplyPatch = "git.apply_patch"
+)
+
+// GitListWorktreesRequest selects the repository whose worktrees to list.
+type GitListWorktreesRequest struct {
+	RepositoryRoot string `json:"repository_root"`
+}
+
+// GitListWorktreesResult contains the registered worktrees.
+type GitListWorktreesResult struct {
+	Worktrees []workspace.GitWorktree `json:"worktrees"`
+}
+
+// GitCreateWorktreeRequest selects a source and a new workspace-relative folder and branch.
+type GitCreateWorktreeRequest struct {
+	RepositoryRoot string `json:"repository_root"`
+	Path           string `json:"path"`
+	Branch         string `json:"branch"`
+}
+
+// GitCreateWorktreeResult identifies the created worktree.
+type GitCreateWorktreeResult struct {
+	Worktree workspace.GitWorktree `json:"worktree"`
+}
+
+// GitExportPatchRequest selects a change area and a new workspace-relative file.
+type GitExportPatchRequest struct {
+	RepositoryRoot string                  `json:"repository_root"`
+	Path           string                  `json:"path"`
+	Area           workspace.GitChangeArea `json:"area"`
+}
+
+// GitCheckPatchRequest selects an existing workspace-relative patch file.
+type GitCheckPatchRequest struct {
+	RepositoryRoot string `json:"repository_root"`
+	Path           string `json:"path"`
+}
+
+// GitCheckPatchResult identifies the exact patch bytes checked by the core.
+type GitCheckPatchResult struct {
+	Digest string `json:"digest"`
+}
+
+// GitApplyPatchRequest binds a workspace-relative patch file to its checked digest.
+type GitApplyPatchRequest struct {
+	RepositoryRoot string `json:"repository_root"`
+	Path           string `json:"path"`
+	Digest         string `json:"digest"`
+}
+
+// GitApplyPatchResult identifies the Local History safety copy.
+type GitApplyPatchResult struct {
+	SafetyID string `json:"safety_id"`
+}

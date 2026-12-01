@@ -87,7 +87,30 @@ func (m *App) applyGitRepositories(msg gitRepositoriesMsg) {
 		}})
 	}
 	if len(items) == 0 {
-		items = append(items, ui.ContextMenuItem{Label: "No Git repositories found"})
+		items = append(items, ui.ContextMenuItem{Label: "No Git repositories found", Disabled: true})
+	}
+	items = append(items, ui.ContextMenuItem{Label: "Open repository path…", Action: func() {
+		m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
+			path := filepath.FromSlash(value)
+			if !filepath.IsLocal(path) {
+				return errors.New("Enter a path inside the workspace.")
+			}
+			m.runDetachedAsyncCmd(m.selectGitRepository(filepath.Join(m.ws.RootPath(), path)))
+			return nil
+		})
+	}})
+	items = append(items, m.gitRefMenuItems()...)
+	items = append(items, m.gitWorktreeMenuItems()...)
+	if len(msg.roots) > 1 {
+		items = append(items, ui.ContextMenuItem{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }})
+	}
+	if m.gitPanel.Snapshot().RepositoryRoot != "" {
+		items = append(items, ui.ContextMenuItem{Label: "Browse pull and merge requests…", Action: func() {
+			m.runDetachedAsyncCmd(m.openGitHosting())
+		}})
+		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
+			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
+		}})
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Cancel"})
 	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
@@ -129,9 +152,11 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		m.gitPanel.SetError(msg.err)
 		return nil
 	}
-	if msg.snapshot.RepositoryRoot != msg.root {
+	if msg.snapshot.RepositoryRoot == "" {
+		m.gitPanel.SetError(errors.New("No worktree found at this path."))
 		return nil
 	}
+	msg.root = msg.snapshot.RepositoryRoot
 	if m.gitPanel.Writing() || m.GitDiscardPending != nil || m.gitMerge != nil || (m.overlayHost != nil && m.overlayHost.IsOpen(gitMessageEditorOverlay)) {
 		m.gitPanel.SetError(errors.New("Finish the current Git action before switching repositories."))
 		return nil
@@ -150,6 +175,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		m.gitPanel.SetRemoteError("")
 	}
 	m.cancelGitPreparation()
+	m.resetGitHosting()
 	m.gitRepository, m.gitRepositoryService = msg.root, msg.service
 	m.presentGitSnapshot(msg.snapshot)
 	return m.prepareGitChangesIfVisible()

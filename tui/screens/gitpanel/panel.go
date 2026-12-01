@@ -42,13 +42,19 @@ const (
 const (
 	// ActionRepositories opens the repository picker.
 	ActionRepositories = "gitpanel.repositories"
-	ActionRefresh      = "gitpanel.refresh"
-	ActionStage        = "gitpanel.stage"   // payload []workspace.GitChange
-	ActionUnstage      = "gitpanel.unstage" // payload []workspace.GitChange
-	ActionDiscard      = "gitpanel.discard" // payload workspace.GitChange
-	ActionOpenFile     = "gitpanel.open-file"
-	ActionReview       = "gitpanel.review" // payload string change key; "" = all
-	ActionCommit       = "gitpanel.commit" // payload CommitRequest
+	// ActionLogEnter updates the history reader when the panel changes mode.
+	ActionLogEnter = "gitpanel.log-enter"
+	// ActionLogFilters opens the history filters.
+	ActionLogFilters = "gitpanel.log-filters"
+	// ActionLogMore reads another page of history.
+	ActionLogMore  = "gitpanel.log-more"
+	ActionRefresh  = "gitpanel.refresh"
+	ActionStage    = "gitpanel.stage"   // payload []workspace.GitChange
+	ActionUnstage  = "gitpanel.unstage" // payload []workspace.GitChange
+	ActionDiscard  = "gitpanel.discard" // payload workspace.GitChange
+	ActionOpenFile = "gitpanel.open-file"
+	ActionReview   = "gitpanel.review" // payload string change key; "" = all
+	ActionCommit   = "gitpanel.commit" // payload CommitRequest
 	// ActionGenerate asks Errand to draft the message (payload GenerateRequest);
 	// ActionStopGenerate cancels a running draft.
 	ActionGenerate     = "gitpanel.generate"
@@ -107,6 +113,8 @@ type Panel struct {
 	commitLabel     string
 	reviewAll       *ui.Button
 	repositories    *ui.Button
+	logFilters      *ui.Button
+	logMore         *ui.Button
 	generate        *ui.Button
 	edit            *ui.Button
 	fetch, pull     *ui.Button
@@ -131,6 +139,11 @@ type Panel struct {
 	mode            Mode
 	snapshot        workspace.GitSnapshot
 	haveSnapshot    bool
+	logEntries      []workspace.GitLogEntry
+	logLabel        string
+	logLoading      bool
+	logHasMore      bool
+	logError        error
 	files           map[string]gitdiff.File
 	ordered         []gitdiff.File
 	preparedOnce    bool
@@ -168,6 +181,9 @@ func New(th *theme.Theme) *Panel {
 	panel.commit.SetVariant(ui.VariantPrimary)
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
 	panel.repositories = ui.NewButton("gitpanel/repositories", "Repositories", ActionRepositories)
+	panel.logFilters = ui.NewButton("gitpanel/log-filters", "Filters", ActionLogFilters)
+	panel.logMore = ui.NewButton("gitpanel/log-more", "More commits", ActionLogMore)
+	panel.logMore.SetDisabled(true)
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
 	panel.generate.SetVariant(ui.VariantSecondary)
@@ -256,7 +272,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.repositories, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.repositories, panel.logFilters, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -503,15 +519,46 @@ func (panel *Panel) sync() {
 	panel.syncPreview()
 }
 
+// SetLog installs the current history query projection; an empty label clears it.
+func (panel *Panel) SetLog(entries []workspace.GitLogEntry, label string, loading, hasMore bool, err error) {
+	panel.logEntries, panel.logLabel = entries, label
+	panel.logLoading, panel.logHasMore, panel.logError = loading, hasMore, err
+	panel.logMore.SetDisabled(loading || !hasMore)
+	panel.syncHistory()
+}
+
 func (panel *Panel) syncHistory() {
-	rows := make([]ui.ListItem, 0, len(panel.snapshot.RecentCommits))
-	for _, commit := range panel.snapshot.RecentCommits {
+	rows := make([]ui.ListItem, 0, max(len(panel.snapshot.RecentCommits), len(panel.logEntries)))
+	add := func(commit workspace.GitCommitSummary) {
 		rows = append(rows, ui.ListItem{ID: commit.Hash, Label: commit.Subject, Detail: commit.ShortHash + "  " + ui.RelativeAge(commit.When, time.Now()), Payload: commit})
 	}
+	if panel.logLabel != "" {
+		for _, entry := range panel.logEntries {
+			add(entry.GitCommitSummary)
+		}
+	} else {
+		for _, commit := range panel.snapshot.RecentCommits {
+			add(commit)
+		}
+	}
 	if len(rows) == 0 {
-		rows = append(rows, ui.ListItem{ID: "empty", Label: "No commits yet", Disabled: true})
+		label := "No commits yet"
+		switch {
+		case panel.logError != nil:
+			label = panel.logError.Error()
+		case panel.logLoading:
+			label = "Loading history…"
+		case panel.logLabel != "":
+			label = "No commits match the filters."
+		}
+		rows = append(rows, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 	}
 	panel.history.SetItemsStable(rows)
+	selected, ok := panel.SelectedCommit()
+	if !ok || (panel.evidence.Commit.Hash != "" && panel.evidence.Commit.Hash != selected.Hash) {
+		panel.evidence = workspace.GitCommitEvidence{}
+		panel.commitDoc.SetFiles(nil)
+	}
 }
 
 func (panel *Panel) syncBranches() {
@@ -716,7 +763,7 @@ func (panel *Panel) Children() []ui.Component {
 			add(panel.splitter, panel.preview)
 		}
 	case ModeHistory:
-		add(panel.historyBox, panel.historyBar)
+		add(panel.logFilters, panel.logMore, panel.historyBox, panel.historyBar)
 		if panel.wide {
 			add(panel.splitter, panel.commitDoc)
 		}
@@ -739,7 +786,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.list, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
-	hide(panel.repositories)
+	hide(panel.repositories, panel.logFilters, panel.logMore)
 	panel.tabs.SetRuleBleed(0, width)
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
@@ -828,6 +875,18 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			panel.preview.Layout(ctx, right)
 		}
 	case ModeHistory:
+		if height-y >= 2 && leftW >= 12 {
+			x := 1
+			for _, button := range []*ui.Button{panel.logFilters, panel.logMore} {
+				w := button.Measure(ctx, ui.Loose(leftW-2, 1)).W
+				if x+w > leftW-1 {
+					break
+				}
+				button.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: 1})
+				x += w + 1
+			}
+			y++
+		}
 		listH := max(0, height-y)
 		barW := 0
 		if panel.historyBar.NeededForViewport(listH) {
@@ -974,6 +1033,14 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	switch evt.Key.String() {
+	case "alt+f":
+		if panel.mode == ModeHistory {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogFilters}}
+		}
+	case "alt+n":
+		if panel.mode == ModeHistory && panel.logHasMore {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogMore}}
+		}
 	case "alt+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRepositories}}
 	case "ctrl+r":
@@ -1013,12 +1080,7 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 }
 
 func (panel *Panel) modeAction() *ui.Action {
-	if panel.mode == ModeHistory {
-		if commit, ok := panel.SelectedCommit(); ok && panel.evidence.Commit.Hash != commit.Hash {
-			return &ui.Action{ID: ActionInspect, Payload: commit}
-		}
-	}
-	return nil
+	return &ui.Action{ID: ActionLogEnter}
 }
 
 // cycleFocus walks the panel's interactive regions in reading order.
@@ -1035,6 +1097,11 @@ func (panel *Panel) cycleFocus(direction int) {
 		}
 	case ModeHistory:
 		order = append(order, HistoryID)
+		for _, button := range []*ui.Button{panel.logFilters, panel.logMore} {
+			if !button.Bounds().Empty() {
+				order = append(order, button.ID())
+			}
+		}
 		if panel.wide {
 			order = append(order, CommitDocID)
 		}

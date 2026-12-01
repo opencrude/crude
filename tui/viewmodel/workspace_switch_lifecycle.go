@@ -64,6 +64,8 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	comparisonReflow := m.comparisonReflow || m.comparisonReflowCancel != nil
 	m.cancelLocalDiffs()
 	m.cancelGitPreparation()
+	m.cancelGitLog()
+	m.resetGitHosting()
 	m.cancelComparisonGeometry()
 	m.cancelComparisonSearch()
 	m.overlayHost.Close(ui.OverlayCapabilityPicker)
@@ -267,6 +269,9 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	m.gitReadsInFlight = 0
 	m.gitRepository, m.gitRepositoryService = "", nil
 	m.gitRepositoryGen++
+	if m.gitPanel != nil {
+		m.gitPanel.SetLog(nil, "", false, false, nil)
+	}
 	m.gitReadsBoundary = m.gitRefreshGen.Load()
 	m.requestGitSnapshot(time.Now())
 	m.runDetachedAsyncCmd(m.capabilitySnapshotCmd())

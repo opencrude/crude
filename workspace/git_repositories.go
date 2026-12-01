@@ -11,6 +11,43 @@ import (
 
 const gitDiscoveryDepth = 4
 
+// RepositoryForFile finds the deepest worktree that owns a workspace file.
+// It resolves only the file's directory chain, not the repository inventory.
+func (s *GitService) RepositoryForFile(path string) (*GitService, error) {
+	if s == nil || !filepath.IsAbs(path) {
+		return nil, errors.New("select an absolute file path in the workspace")
+	}
+	root, err := filepath.EvalSymlinks(s.root)
+	if err != nil {
+		return nil, err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Dir(filepath.Clean(path))
+	if rel, err := filepath.Rel(s.root, dir); err != nil || !filepath.IsLocal(rel) {
+		return nil, errors.New("the file is outside this workspace")
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, errors.New("the file is outside this workspace")
+	}
+	for ; dir != root; dir = filepath.Dir(dir) {
+		if gitWorktreeRoot(dir) {
+			return s.Repository(dir)
+		}
+	}
+	return s, nil
+}
+
 // Repositories discovers worktrees for the workspace that owns the service.
 func (s *GitService) Repositories(ctx context.Context) ([]string, error) {
 	return FindGitRepositories(ctx, s.root)

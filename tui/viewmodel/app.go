@@ -424,6 +424,9 @@ type App struct {
 	gitRepository        string
 	gitRepositoryService shellport.GitService
 	gitRepositoryGen     uint64
+	gitLog               gitLogState
+	gitFetchAll          func(int) tea.Cmd
+	gitHosting           gitHostingState
 	editorGitGen         atomic.Uint64
 	editorGitStale       atomic.Bool
 	editorGitEditAt      time.Time // most recent text change awaiting projection refresh
