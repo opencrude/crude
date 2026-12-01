@@ -8,6 +8,8 @@ import (
 )
 
 const (
+	// GitRepositories lists the Git worktrees visible from the workspace.
+	GitRepositories      = "git.repositories"
 	GitSnapshot          = "git.snapshot"
 	GitCompare           = "git.compare"
 	GitCompareChanges    = "git.compare_changes"
@@ -17,6 +19,8 @@ const (
 	GitStageHunk         = "git.stage_hunk"
 	GitUnstageHunk       = "git.unstage_hunk"
 	GitCommitStaged      = "git.commit_staged"
+	GitReviewCommit      = "git.review_commit"
+	GitCommitReviewed    = "git.commit_reviewed"
 	GitInspectCommit     = "git.inspect_commit"
 	GitCheckout          = "git.checkout"
 	PreviewGitDiscard    = "git.discard_preview"
@@ -48,7 +52,7 @@ const (
 // a normal 40-second compaction read as a stalled core.
 func RemoteBound(method string) bool {
 	switch method {
-	case AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS:
+	case AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed:
 		return true
 	}
 	return false
@@ -61,123 +65,183 @@ type GitChangeComparison struct {
 	Error      *Fault                  `json:"error,omitempty"`
 }
 
+// GitRepositoriesRequest asks the core to discover Git worktrees.
+type GitRepositoriesRequest struct{}
+
+// GitRepositoriesResult contains worktree roots on the core host.
+type GitRepositoriesResult struct {
+	Roots []string `json:"roots"`
+}
+
+// GitRepositoryForPath resolves the Git owner of a workspace file or directory.
+const GitRepositoryForPath = "git.repository_for_path"
+
+// GitRepositoryForPathRequest identifies the path on the core host.
+type GitRepositoryForPathRequest struct {
+	Path string `json:"path"`
+}
+
+// GitRepositoryForPathResult holds the exact owning worktree root.
+type GitRepositoryForPathResult struct {
+	Root string `json:"root"`
+}
+
 type GitSnapshotRequest struct {
+	RepositoryRoot string `json:"repository,omitempty"`
 }
 type GitSnapshotResult struct {
 	Snapshot workspace.GitSnapshot `json:"snapshot"`
 }
 
 type GitCompareRequest struct {
-	Change workspace.GitChange `json:"change"`
+	RepositoryRoot string              `json:"repository,omitempty"`
+	Change         workspace.GitChange `json:"change"`
 }
 type GitCompareResult struct {
 	Comparison workspace.GitComparison `json:"comparison"`
 }
 
 type GitCompareChangesRequest struct {
-	Changes []workspace.GitChange `json:"changes"`
+	RepositoryRoot string                `json:"repository,omitempty"`
+	Changes        []workspace.GitChange `json:"changes"`
 }
 type GitCompareChangesResult struct {
 	Comparisons []GitChangeComparison `json:"comparisons"`
 }
 
 type GitAnnotateFileRequest struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	Path           string `json:"path"`
+	Content        string `json:"content"`
 }
 type GitAnnotateFileResult struct {
 	Annotation workspace.GitFileAnnotation `json:"annotation"`
 }
 
 type GitStageReviewedRequest struct {
-	Comparison workspace.GitComparison `json:"comparison"`
+	RepositoryRoot string                  `json:"repository,omitempty"`
+	Comparison     workspace.GitComparison `json:"comparison"`
 }
 type GitStageReviewedResult struct {
 }
 
 type GitUnstageReviewedRequest struct {
-	Comparison workspace.GitComparison `json:"comparison"`
+	RepositoryRoot string                  `json:"repository,omitempty"`
+	Comparison     workspace.GitComparison `json:"comparison"`
 }
 type GitUnstageReviewedResult struct {
 }
 
 type GitStageHunkRequest struct {
-	Comparison workspace.GitComparison `json:"comparison"`
-	Hunk       workspace.GitHunkRange  `json:"hunk"`
+	RepositoryRoot string                  `json:"repository,omitempty"`
+	Comparison     workspace.GitComparison `json:"comparison"`
+	Hunk           workspace.GitHunkRange  `json:"hunk"`
 }
 type GitStageHunkResult struct {
 }
 
 type GitUnstageHunkRequest struct {
-	Comparison workspace.GitComparison `json:"comparison"`
-	Hunk       workspace.GitHunkRange  `json:"hunk"`
+	RepositoryRoot string                  `json:"repository,omitempty"`
+	Comparison     workspace.GitComparison `json:"comparison"`
+	Hunk           workspace.GitHunkRange  `json:"hunk"`
 }
 type GitUnstageHunkResult struct {
 }
 
 type GitCommitStagedRequest struct {
-	Expected []string `json:"expected"`
-	Message  string   `json:"message"`
+	RepositoryRoot string   `json:"repository,omitempty"`
+	Expected       []string `json:"expected"`
+	Message        string   `json:"message"`
 }
 type GitCommitStagedResult struct {
 }
 
+// GitReviewCommitRequest reads the exact staged content and HEAD.
+type GitReviewCommitRequest struct {
+	RepositoryRoot string `json:"repository,omitempty"`
+}
+
+// GitReviewCommitResult carries the commit preimage and staged changes.
+type GitReviewCommitResult struct {
+	Review workspace.GitCommitReview `json:"review"`
+}
+
+// GitCommitReviewedRequest requires the reviewed staged preimage.
+type GitCommitReviewedRequest struct {
+	RepositoryRoot string   `json:"repository,omitempty"`
+	Expected       []string `json:"expected"`
+	Message        string   `json:"message"`
+	Fingerprint    string   `json:"fingerprint"`
+}
+
 type GitInspectCommitRequest struct {
-	Hash string `json:"hash"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	Hash           string `json:"hash"`
 }
 type GitInspectCommitResult struct {
 	Evidence workspace.GitCommitEvidence `json:"evidence"`
 }
 
-type GitRemoteRequest struct{}
+// GitRemoteRequest selects the worktree for a Git remote operation.
+type GitRemoteRequest struct {
+	RepositoryRoot string `json:"repository,omitempty"`
+}
 type GitLFSRequest struct {
-	Operation string   `json:"operation"`
-	Paths     []string `json:"paths"`
+	RepositoryRoot string   `json:"repository,omitempty"`
+	Operation      string   `json:"operation"`
+	Paths          []string `json:"paths"`
 }
 type GitRemoteResult struct {
 	Sync workspace.GitSyncResult `json:"sync"`
 }
 type GitMergeRequest struct {
-	Ref string `json:"ref"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	Ref            string `json:"ref"`
 }
 type GitConflictFileRequest struct {
-	Path string `json:"path"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	Path           string `json:"path"`
 }
 type GitConflictFileResult struct {
 	File workspace.GitConflictFile `json:"file"`
 }
 type ResolveGitConflictRequest struct {
-	Path        string                        `json:"path"`
-	Fingerprint string                        `json:"fingerprint"`
-	Choices     []workspace.GitConflictChoice `json:"choices"`
+	RepositoryRoot string                        `json:"repository,omitempty"`
+	Path           string                        `json:"path"`
+	Fingerprint    string                        `json:"fingerprint"`
+	Choices        []workspace.GitConflictChoice `json:"choices"`
 }
 type ResolveGitConflictResult struct {
 	SafetyID string `json:"safety_id"`
 }
 
 type GitCheckoutRequest struct {
-	Branch string `json:"branch"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	Branch         string `json:"branch"`
 }
 type GitCheckoutResult struct {
 }
 
 type PreviewGitDiscardRequest struct {
-	Change workspace.GitChange `json:"change"`
+	RepositoryRoot string              `json:"repository,omitempty"`
+	Change         workspace.GitChange `json:"change"`
 }
 type PreviewGitDiscardResult struct {
 	Preview workspace.GitDiscardPreview `json:"preview"`
 }
 
 type DiscardGitReviewedRequest struct {
-	Preview workspace.GitDiscardPreview `json:"preview"`
+	RepositoryRoot string                      `json:"repository,omitempty"`
+	Preview        workspace.GitDiscardPreview `json:"preview"`
 }
 type DiscardGitReviewedResult struct {
 	SafetyID string `json:"safety_id"`
 }
 
 type DiscardGitHunkRequest struct {
-	Comparison workspace.GitComparison `json:"comparison"`
-	Hunk       workspace.GitHunkRange  `json:"hunk"`
+	RepositoryRoot string                  `json:"repository,omitempty"`
+	Comparison     workspace.GitComparison `json:"comparison"`
+	Hunk           workspace.GitHunkRange  `json:"hunk"`
 }
 type DiscardGitHunkResult struct {
 	SafetyID string `json:"safety_id"`

@@ -261,7 +261,10 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		git := ws.Git
 		stage := request.Method == coreprotocol.GitStagePaths
 		return func(ctx context.Context) coreprotocol.Response {
-			var err error
+			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, true)
+			if err != nil {
+				return fault(request, "git_failed", err.Error())
+			}
 			if stage {
 				err = git.Stage(ctx, in.Paths...)
 			} else {
@@ -287,9 +290,18 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		if err != nil {
 			return func(context.Context) coreprotocol.Response { return fault(request, "unavailable", err.Error()) }, true
 		}
+		git := ws.Git
 		progress := a.progressSink(request)
 		return func(ctx context.Context) coreprotocol.Response {
-			message, err := writer.Write(ctx, in.StageAll, progress)
+			draft := writer
+			if in.RepositoryRoot != "" {
+				service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, true)
+				if err != nil {
+					return fault(request, "git_failed", err.Error())
+				}
+				draft = writer.ForRepository(service)
+			}
+			message, err := draft.Write(ctx, in.StageAll, progress)
 			if err != nil {
 				if errors.Is(err, workspace.ErrGitNoChanges) {
 					return fault(request, "git_no_changes", err.Error())

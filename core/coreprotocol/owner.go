@@ -171,11 +171,13 @@ type UndoScopesResult struct {
 }
 
 type GitPathsRequest struct {
-	Paths []string `json:"paths"`
+	RepositoryRoot string   `json:"repository,omitempty"`
+	Paths          []string `json:"paths"`
 }
 
 type CommitMessageRequest struct {
-	StageAll bool `json:"stage_all"`
+	RepositoryRoot string `json:"repository,omitempty"`
+	StageAll       bool   `json:"stage_all"`
 }
 
 type CommitMessageResult struct {

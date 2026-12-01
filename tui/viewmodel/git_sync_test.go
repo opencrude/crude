@@ -32,6 +32,50 @@ func syncGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
+func TestGitGroupUpdateOnlyFastForwardsCleanWorktrees(t *testing.T) {
+	remote := t.TempDir()
+	syncGit(t, remote, "init")
+	syncGit(t, remote, "commit", "--allow-empty", "-m", "initial")
+	root := t.TempDir()
+	syncGit(t, root, "clone", remote, ".")
+	service := workspace.NewGitService(root)
+	syncGit(t, remote, "commit", "--allow-empty", "-m", "next")
+	if err := fastForwardGitRepository(t.Context(), service); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := service.Snapshot(t.Context())
+	if err != nil || len(snapshot.RecentCommits) == 0 || snapshot.RecentCommits[0].Subject != "next" {
+		t.Fatalf("worktree did not advance: %+v, %v", snapshot, err)
+	}
+	dirty := filepath.Join(root, "untracked.txt")
+	if err := os.WriteFile(dirty, []byte("keep this"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	syncGit(t, remote, "commit", "--allow-empty", "-m", "later")
+	if err := fastForwardGitRepository(t.Context(), service); err == nil {
+		t.Fatal("updated a dirty worktree")
+	}
+	after, err := service.Snapshot(t.Context())
+	if err != nil || after.Head != snapshot.Head {
+		t.Fatalf("dirty worktree changed HEAD: %+v, %v", after, err)
+	}
+	if err := os.Remove(dirty); err != nil {
+		t.Fatal(err)
+	}
+	syncGit(t, root, "commit", "--allow-empty", "-m", "local only")
+	beforeDiverged, err := service.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fastForwardGitRepository(t.Context(), service); err == nil {
+		t.Fatal("updated a divergent branch")
+	}
+	afterDiverged, err := service.Snapshot(t.Context())
+	if err != nil || afterDiverged.Head != beforeDiverged.Head || afterDiverged.Operation != "" {
+		t.Fatalf("divergent worktree changed: %+v, %v", afterDiverged, err)
+	}
+}
+
 // conflictingClones returns a clone one commit ahead of and one behind its
 // origin, with a conflicting edit to app.txt on each side.
 func conflictingClones(t *testing.T) string {

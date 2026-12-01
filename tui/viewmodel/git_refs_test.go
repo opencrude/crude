@@ -1,0 +1,178 @@
+package viewmodel
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"crude/tui/ui"
+	"crude/workspace"
+)
+
+func TestGitRefMenuJourney(t *testing.T) {
+	root := t.TempDir()
+	syncGit(t, root, "init", "-b", "main")
+	syncGit(t, root, "config", "user.name", "T")
+	syncGit(t, root, "config", "user.email", "t@example.test")
+	path := filepath.Join(root, "file.txt")
+	write := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(value), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("base\n")
+	syncGit(t, root, "add", "file.txt")
+	syncGit(t, root, "commit", "-m", "base")
+	app := gitSyncApp(t, root)
+	results := make(chan tea.Msg, 8)
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg }))
+	receive := func() tea.Msg {
+		t.Helper()
+		select {
+		case msg := <-results:
+			return msg
+		case <-time.After(5 * time.Second):
+			t.Fatal("No Git result arrived")
+			return nil
+		}
+	}
+	choose := func(label string) {
+		t.Helper()
+		item := findGitRefMenuItem(t, app, label)
+		if item.Disabled || item.Action == nil {
+			t.Fatalf("%q is not selectable", label)
+		}
+		app.closeContextMenu()
+		item.Action()
+	}
+	open := func(label string, list bool) {
+		t.Helper()
+		app.Update(app.openGitRepositories()())
+		choose(label)
+		if list {
+			msg, ok := receive().(gitRefListMsg)
+			if !ok || msg.err != nil {
+				t.Fatalf("Git list failed: %+v", msg)
+			}
+			app.Update(msg)
+		}
+	}
+	settle := func() {
+		t.Helper()
+		msg, ok := receive().(sourceControlResultMsg)
+		if !ok || msg.err != nil || !msg.completed {
+			t.Fatalf("Git mutation did not complete successfully: %+v", msg)
+		}
+		app.Update(msg)
+	}
+	submit := func(value string) {
+		t.Helper()
+		if app.TextPrompt == nil {
+			t.Fatal("Git text prompt did not open")
+		}
+		app.TextPrompt.Edit.SetValue(value)
+		app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if app.TextPrompt != nil {
+			t.Fatalf("Git prompt did not close: %s", app.TextPrompt.Error)
+		}
+		settle()
+	}
+
+	open("Manage branches…", false)
+	choose("Create branch…")
+	submit("topic")
+	open("Manage branches…", false)
+	choose("topic")
+	choose("Rename branch…")
+	submit("renamed")
+	open("Manage branches…", false)
+	choose("renamed")
+	choose("Delete branch…")
+	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if app.TextPrompt == nil || app.TextPrompt.Error == "" {
+		t.Fatal("Empty confirmation did not hold the delete prompt open")
+	}
+	submit("renamed")
+	if branches := app.gitPanel.Snapshot().Branches; len(branches) != 1 || branches[0].Name != "main" || !branches[0].Current {
+		t.Fatalf("Unexpected branches after create, rename and delete: %+v", branches)
+	}
+
+	open("Manage local tags…", true)
+	choose("Create local tag…")
+	submit("v1")
+	open("Manage local tags…", true)
+	choose("v1")
+	choose("Delete local tag…")
+	submit("v1")
+	open("Manage local tags…", true)
+	if item := findGitRefMenuItem(t, app, "No local tags"); !item.Disabled {
+		t.Fatal("Empty tag list contains a selectable placeholder")
+	}
+	app.closeContextMenu()
+
+	write("stash me\n")
+	open("Manage stashes…", true)
+	choose("Stash tracked changes…")
+	submit("Test stash")
+	open("Manage stashes…", true)
+	choose("stash@{0}")
+	choose("Apply and keep stash")
+	settle()
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "stash me\n" {
+		t.Fatalf("Apply did not restore the stashed change: %q, %v", data, err)
+	}
+	open("Manage stashes…", true)
+	choose("stash@{0}")
+	choose("Drop stash…")
+	submit("stash@{0}")
+	open("Manage stashes…", true)
+	findGitRefMenuItem(t, app, "No stashes")
+}
+
+func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
+	app := newFullTestApp(t)
+	root := t.TempDir()
+	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: root, Head: "abcdef"})
+	target := gitRefTarget{owner: app.workspaceSwitchGen.Load(), repositoryGen: app.gitRepositoryGen, root: root}
+	moved := filepath.Join(root, "another")
+	app.openGitRefBranches(target)
+	item := findGitRefMenuItem(t, app, "Create branch…")
+	app.closeContextMenu()
+	item.Action()
+	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: moved})
+	app.TextPrompt.Edit.SetValue("topic")
+	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if app.TextPrompt == nil || app.TextPrompt.Error == "" || app.gitReadsInFlight != 0 {
+		t.Fatal("A prompt for a different repository admitted a Git mutation")
+	}
+	app.closeTextPrompt()
+	app.applyGitRefList(gitRefListMsg{target: target, kind: gitTagList})
+	if app.LastContextMenu != nil {
+		t.Fatal("A list from a different repository opened")
+	}
+	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: root})
+	app.workspaceSwitchGen.Add(1)
+	app.applyGitRefList(gitRefListMsg{target: target, kind: gitTagList})
+	if app.LastContextMenu != nil {
+		t.Fatal("A list from a previous workspace opened")
+	}
+}
+
+func findGitRefMenuItem(t *testing.T, app *App, label string) ui.ContextMenuItem {
+	t.Helper()
+	if app.LastContextMenu != nil {
+		for _, section := range app.LastContextMenu.Sections {
+			for _, item := range section.Items {
+				if item.Label == label {
+					return item
+				}
+			}
+		}
+	}
+	t.Fatalf("Git menu item %q is missing from %+v", label, app.LastContextMenu)
+	return ui.ContextMenuItem{}
+}

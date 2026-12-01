@@ -363,77 +363,97 @@ type App struct {
 	historyScreen         *historyscreen.Screen
 	historyOperation      *historyOperation
 	// The Workspace panel and its pages; hubReads fences their reads.
-	hub                    *workspacehub.Hub
-	hubTabs                *statusoverview.Surface
-	hubSessions            *statusoverview.Surface
-	historyPanel           *historyscreen.Panel
-	hubOverview            *workspacehub.Overview
-	hubStorage             *workspacehub.Storage
-	hubReads               hubReads
-	hubCleanup             *hubCleanupPrompt
-	historySafety          *historySafetyView
-	historySafetyOperation *historySafetyOperation
-	commandPaletteModel    *commandPaletteModel
-	findInFiles            *findinfiles.Screen
-	findInFilesRequest     uint64
-	findInFilesGen         int
-	projectSearchDraft     projectSearchDraft
-	filePreview            *fileSearchPreview
-	goToFileLanding        goToFileLanding // cited position of a chat reference
-	chatFileSeq            uint64          // latest chat file reference request
-	projectReplace         *projectReplaceReview
-	memoryBrowser          *memorybrowser.Screen
-	boardBrowser           *boardbrowser.Screen
-	perf                   perfState
-	gitReviews             map[window.TabID]*gitReviewView
-	gitPrepareGen          uint64
-	gitPrepareInFlight     bool
-	gitPrepareDirty        bool
-	gitPrepareCancel       context.CancelFunc
-	gitEvidenceCancel      map[window.TabID]context.CancelFunc
-	gitEvidenceSequence    uint64
-	gitPreviewSequence     uint64
-	gitCommitWriteSequence uint64
-	gitCommitWriteCancel   context.CancelFunc
-	localDiffs             map[window.TabID]*localDiffView
-	comparisonWork         map[*comparisonWork]struct{}
-	comparisonSearchJobs   map[<-chan struct{}]comparisonSearchSurface
-	comparisonWidthGen     uint64
-	comparisonGeometryGen  uint64
-	comparisonReflow       bool
-	comparisonReflowCancel context.CancelFunc
-	workspacePanelHeights  map[string]int
-	toolLayout             ToolLayout
-	viewMemoryVersion      uint64
-	viewMemorySaveQueued   bool
-	viewMemorySaving       bool
-	viewMemorySavedVersion uint64
+	hub                       *workspacehub.Hub
+	hubTabs                   *statusoverview.Surface
+	hubSessions               *statusoverview.Surface
+	historyPanel              *historyscreen.Panel
+	hubOverview               *workspacehub.Overview
+	hubStorage                *workspacehub.Storage
+	hubReads                  hubReads
+	hubCleanup                *hubCleanupPrompt
+	historySafety             *historySafetyView
+	historySafetyOperation    *historySafetyOperation
+	commandPaletteModel       *commandPaletteModel
+	findInFiles               *findinfiles.Screen
+	findInFilesRequest        uint64
+	findInFilesGen            int
+	projectSearchDraft        projectSearchDraft
+	filePreview               *fileSearchPreview
+	goToFileLanding           goToFileLanding // cited position of a chat reference
+	chatFileSeq               uint64          // latest chat file reference request
+	projectReplace            *projectReplaceReview
+	memoryBrowser             *memorybrowser.Screen
+	boardBrowser              *boardbrowser.Screen
+	perf                      perfState
+	gitReviews                map[window.TabID]*gitReviewView
+	gitExplorerReviewGen      uint64
+	gitExplorerReviewCancel   context.CancelFunc
+	gitPrepareGen             uint64
+	gitPrepareInFlight        bool
+	gitPrepareDirty           bool
+	gitPrepareCancel          context.CancelFunc
+	gitEvidenceCancel         map[window.TabID]context.CancelFunc
+	gitEvidenceSequence       uint64
+	gitPreviewSequence        uint64
+	gitCommitWriteSequence    uint64
+	gitCommitActionPreviewSeq uint64
+	gitCommitWriteCancel      context.CancelFunc
+	localDiffs                map[window.TabID]*localDiffView
+	comparisonWork            map[*comparisonWork]struct{}
+	comparisonSearchJobs      map[<-chan struct{}]comparisonSearchSurface
+	comparisonWidthGen        uint64
+	comparisonGeometryGen     uint64
+	comparisonReflow          bool
+	comparisonReflowCancel    context.CancelFunc
+	workspacePanelHeights     map[string]int
+	toolLayout                ToolLayout
+	viewMemoryVersion         uint64
+	viewMemorySaveQueued      bool
+	viewMemorySaving          bool
+	viewMemorySavedVersion    uint64
 	// viewMemory persists this client's own presentation choices for the
 	// current workspace; viewMemoryMarked is the last observation of them.
-	viewMemory           *viewMemoryStore
-	viewMemoryMarked     viewMemoryMarks
-	viewMemoryLoadErr    error
-	incomingViewMemory   *viewMemoryArrival
-	treeHiddenChoice     *bool  // this client's tree toggle; nil follows the setting
-	rememberedAgent      string // agent this client last had selected here
-	agentFoldRevision    uint64
-	capabilitySnapshot   captypes.Snapshot
-	providerPresets      []setting.ProviderPreset
-	asyncIO              atomic.Pointer[appAsyncIOState]
-	asyncIOStopped       atomic.Bool
-	asyncIOStopOnce      sync.Once
-	coreRestart          *coreRestartController
-	treeWatcherLifeMu    sync.Mutex // fences startup admission against UI shutdown
-	treeWatcherStarts    sync.WaitGroup
-	launcherLoadGen      atomic.Uint64 // generation of the in-flight async launcher load
-	gitRefreshGen        atomic.Uint64
-	editorGitGen         atomic.Uint64
-	editorGitStale       atomic.Bool
-	editorGitEditAt      time.Time // most recent text change awaiting projection refresh
-	editorGitSince       time.Time // start of the current unrefreshed burst (hold cap)
-	editorGitCancel      context.CancelFunc
-	sourceControlTimeout time.Duration
-	treeGitRefreshAt     time.Time
+	viewMemory             *viewMemoryStore
+	viewMemoryMarked       viewMemoryMarks
+	viewMemoryLoadErr      error
+	incomingViewMemory     *viewMemoryArrival
+	treeHiddenChoice       *bool  // this client's tree toggle; nil follows the setting
+	rememberedAgent        string // agent this client last had selected here
+	agentFoldRevision      uint64
+	capabilitySnapshot     captypes.Snapshot
+	providerPresets        []setting.ProviderPreset
+	asyncIO                atomic.Pointer[appAsyncIOState]
+	asyncIOStopped         atomic.Bool
+	asyncIOStopOnce        sync.Once
+	coreRestart            *coreRestartController
+	treeWatcherLifeMu      sync.Mutex // fences startup admission against UI shutdown
+	treeWatcherStarts      sync.WaitGroup
+	launcherLoadGen        atomic.Uint64 // generation of the in-flight async launcher load
+	gitRefreshGen          atomic.Uint64
+	gitRepository          string
+	gitRepositoryService   shellport.GitService
+	gitRepositoryGen       uint64
+	gitRepositoryInventory gitRepositoryInventory
+	gitLog                 gitLogState
+	gitFetchAll            func(int) tea.Cmd
+	gitGroupGen            uint64
+	gitGroupConfirm        func(int) tea.Cmd
+	gitRebasePlanSeq       uint64
+	gitRebasePlanConfirm   func(int) tea.Cmd
+	gitBranchFavorites     gitBranchFavorites
+	gitLineHistory         gitLineHistoryState
+	gitChangelists         map[gitChangelistKey]*gitChangelistState
+	gitTestRun             *gitCommitTestRun
+	gitCommitActionConfirm func(int) tea.Cmd
+	gitWorktreeConfirm     func(int) tea.Cmd
+	gitShelfConfirm        func(int) tea.Cmd
+	editorGitGen           atomic.Uint64
+	editorGitStale         atomic.Bool
+	editorGitEditAt        time.Time // most recent text change awaiting projection refresh
+	editorGitSince         time.Time // start of the current unrefreshed burst (hold cap)
+	editorGitCancel        context.CancelFunc
+	sourceControlTimeout   time.Duration
+	treeGitRefreshAt       time.Time
 	// Header Git reconciliation (git_snapshot.go): watcher events arm a
 	// debounced, coalesced silent snapshot read so the header identity follows
 	// the repository without the user opening the Git panel.

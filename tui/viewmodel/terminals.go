@@ -213,6 +213,10 @@ func (m *App) dropTermScreen(id string) {
 }
 
 func (m *App) openNewTerminal() tea.Cmd {
+	return m.openTerminalAt(m.ws.RootPath(), "", nil)
+}
+
+func (m *App) openTerminalAt(root, title string, validate func(context.Context) error) tea.Cmd {
 	if !m.terminalSummonAllowed() {
 		return nil
 	}
@@ -223,9 +227,14 @@ func (m *App) openNewTerminal() tea.Cmd {
 		}
 		return nil
 	}
-	root, generation, controller := m.ws.RootPath(), m.workspaceSwitchGen.Load(), m.terminalController()
+	generation, controller := m.workspaceSwitchGen.Load(), m.terminalController()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
-		info, err := service.Create(workspace.TerminalCreateOpts{CWD: root, Cols: defaultTermCols, Rows: defaultTermRows})
+		if validate != nil {
+			if err := validate(ctx); err != nil {
+				return terminalCreatedMsg{service: service, generation: generation, err: err}
+			}
+		}
+		info, err := service.Create(workspace.TerminalCreateOpts{CWD: root, Title: title, Cols: defaultTermCols, Rows: defaultTermRows})
 		if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
 			err = barrier.AwaitInventory(ctx)
 		}
@@ -513,6 +522,9 @@ func (m *App) setFloatingTerminalAttention(id string, attention bool) {
 }
 
 func (m *App) handleTerminalExited(msg workspace.TerminalExitedMsg) {
+	if m.handleGitCommitTestExit(msg.ID) {
+		return
+	}
 	m.closeTerminal(msg.ID)
 }
 
@@ -620,6 +632,7 @@ func (m *App) applyTerminalTitle(id, title string) {
 }
 
 func (m *App) discardTerminalUI() {
+	m.gitTestRun = nil
 	m.cancelCommandOutputOpens()
 	if m.ws.Terminals() != nil && m.terminalClientID != "" {
 		m.ws.Terminals().Detach(m.terminalController())

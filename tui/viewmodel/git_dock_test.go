@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/gitreview"
@@ -69,6 +70,7 @@ func TestExplorerContextMenuViewsChangesForAPath(t *testing.T) {
 	app := newFullTestApp(t)
 	root := t.TempDir()
 	wsOf(app).RootPath = root
+	app.ws = struct{ shellport.Workspace }{app.ws}
 	app.gitPanel.SetSnapshot(gitDockSnapshot(root,
 		workspace.GitChange{Path: "src/a.go", Area: workspace.GitAreaWorking, Code: "M"},
 		workspace.GitChange{Path: "src/b.go", Area: workspace.GitAreaStaged, Code: "A"},

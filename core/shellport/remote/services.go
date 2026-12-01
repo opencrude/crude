@@ -23,13 +23,17 @@ import (
 
 // gitService adapts the typed Git requests. Every method is already invoked
 // from a command goroutine by the shell.
-type gitService struct{ w *Workspace }
+type gitService struct {
+	w    *Workspace
+	root string
+}
 
 var _ shellport.GitService = gitService{}
+var _ shellport.GitRepositories = (*Workspace)(nil)
 
 func (g gitService) client() *coreclient.GitService {
 	client, id := g.w.conn()
-	return coreclient.NewGitService(client, id)
+	return coreclient.NewGitService(client, id).Repository(g.root)
 }
 
 func (g gitService) AnnotateFile(ctx context.Context, absPath, content string) (workspace.GitFileAnnotation, error) {
@@ -37,7 +41,7 @@ func (g gitService) AnnotateFile(ctx context.Context, absPath, content string) (
 }
 func (g gitService) Fetch(ctx context.Context) error { return g.client().Fetch(ctx) }
 func (g gitService) LFS(ctx context.Context, operation string, paths ...string) error {
-	return g.w.callCancellable(ctx, coreprotocol.GitLFS, &coreprotocol.GitLFSRequest{Operation: operation, Paths: paths}, &coreprotocol.Empty{})
+	return g.w.callCancellable(ctx, coreprotocol.GitLFS, &coreprotocol.GitLFSRequest{RepositoryRoot: g.root, Operation: operation, Paths: paths}, &coreprotocol.Empty{})
 }
 func (g gitService) Pull(ctx context.Context) (workspace.GitSyncResult, error) {
 	return g.client().Pull(ctx)
@@ -72,10 +76,10 @@ func (g gitService) Snapshot(ctx context.Context) (workspace.GitSnapshot, error)
 	return g.client().Snapshot(ctx)
 }
 func (g gitService) Stage(ctx context.Context, paths ...string) error {
-	return g.w.call(ctx, coreprotocol.GitStagePaths, &coreprotocol.GitPathsRequest{Paths: paths}, &coreprotocol.BoolResult{})
+	return g.w.call(ctx, coreprotocol.GitStagePaths, &coreprotocol.GitPathsRequest{RepositoryRoot: g.root, Paths: paths}, &coreprotocol.BoolResult{})
 }
 func (g gitService) Unstage(ctx context.Context, paths ...string) error {
-	return g.w.call(ctx, coreprotocol.GitUnstagePaths, &coreprotocol.GitPathsRequest{Paths: paths}, &coreprotocol.BoolResult{})
+	return g.w.call(ctx, coreprotocol.GitUnstagePaths, &coreprotocol.GitPathsRequest{RepositoryRoot: g.root, Paths: paths}, &coreprotocol.BoolResult{})
 }
 func (g gitService) StageHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) error {
 	return g.client().StageHunk(ctx, comparison, hunk)
@@ -93,27 +97,87 @@ func (g gitService) UnstageReviewed(ctx context.Context, comparison workspace.Gi
 func (w *Workspace) Git() shellport.GitService       { return gitService{w: w} }
 func (w *Workspace) EnsureGit() shellport.GitService { return gitService{w: w} }
 
+// Repositories lists worktrees on the connected core, not the shell host.
+func (w *Workspace) Repositories(ctx context.Context) ([]string, error) {
+	var out coreprotocol.GitRepositoriesResult
+	err := w.callCancellable(ctx, coreprotocol.GitRepositories, coreprotocol.GitRepositoriesRequest{}, &out)
+	return out.Roots, err
+}
+
+// GitRepositoryForPath reads exact path ownership on the core host.
+func (w *Workspace) GitRepositoryForPath(ctx context.Context, path string) (string, error) {
+	var out coreprotocol.GitRepositoryForPathResult
+	err := w.callCancellable(ctx, coreprotocol.GitRepositoryForPath, &coreprotocol.GitRepositoryForPathRequest{Path: path}, &out)
+	return out.Root, err
+}
+
+func (g gitService) ReviewCommit(ctx context.Context) (workspace.GitCommitReview, error) {
+	var out coreprotocol.GitReviewCommitResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitReviewCommit, &coreprotocol.GitReviewCommitRequest{RepositoryRoot: g.root}, &out)
+	return out.Review, err
+}
+
+func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error {
+	return g.w.callCancellable(ctx, coreprotocol.GitCommitReviewed, &coreprotocol.GitCommitReviewedRequest{RepositoryRoot: g.root, Expected: expected, Message: message, Fingerprint: fingerprint}, &coreprotocol.Empty{})
+}
+
+// GitRepository returns a facade that carries the explicit worktree on every request.
+func (w *Workspace) GitRepository(root string) shellport.GitService {
+	return gitService{w: w, root: root}
+}
+
+// ResolveGitRepository binds requests to the root. The core validates it on use.
+func (w *Workspace) ResolveGitRepository(root string) (shellport.GitService, error) {
+	return w.GitRepository(root), nil
+}
+
 func (w *Workspace) PreviewGitDiscard(ctx context.Context, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
-	return w.rpc().PreviewGitDiscard(ctx, change)
+	return w.PreviewGitDiscardAt(ctx, "", change)
+}
+
+// PreviewGitDiscardAt sends the selected worktree to the connected recovery owner.
+func (w *Workspace) PreviewGitDiscardAt(ctx context.Context, root string, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+	return (gitService{w: w, root: root}).client().PreviewGitDiscard(ctx, change)
 }
 func (w *Workspace) DiscardGitReviewed(ctx context.Context, preview workspace.GitDiscardPreview) (string, error) {
-	return w.rpc().DiscardGitReviewed(ctx, preview)
+	return w.DiscardGitReviewedAt(ctx, "", preview)
+}
+
+// DiscardGitReviewedAt sends the selected worktree to the connected recovery owner.
+func (w *Workspace) DiscardGitReviewedAt(ctx context.Context, root string, preview workspace.GitDiscardPreview) (string, error) {
+	return (gitService{w: w, root: root}).client().DiscardGitReviewed(ctx, preview)
 }
 func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
-	return w.rpc().DiscardGitHunk(ctx, comparison, hunk)
+	return w.DiscardGitHunkAt(ctx, "", comparison, hunk)
+}
+
+// DiscardGitHunkAt sends the selected worktree to the connected recovery owner.
+func (w *Workspace) DiscardGitHunkAt(ctx context.Context, root string, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+	return (gitService{w: w, root: root}).client().DiscardGitHunk(ctx, comparison, hunk)
 }
 func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
-	return w.rpc().ResolveGitConflict(ctx, path, fingerprint, choices)
+	return w.ResolveGitConflictAt(ctx, "", path, fingerprint, choices)
+}
+
+// ResolveGitConflictAt sends the selected worktree to the connected recovery owner.
+func (w *Workspace) ResolveGitConflictAt(ctx context.Context, root string, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+	return (gitService{w: w, root: root}).client().ResolveGitConflict(ctx, path, fingerprint, choices)
 }
 
 // commitWriter generates through the core's Errand role, streaming the draft
 // as request-scoped progress to this shell only.
 type commitWriter struct {
-	w *Workspace
+	w    *Workspace
+	root string
 }
 
 func (w *Workspace) PrepareCommitMessageWriter() (shellport.CommitMessageWriter, error) {
-	return commitWriter{w: w}, nil
+	return w.PrepareCommitMessageWriterAt("")
+}
+
+// PrepareCommitMessageWriterAt binds the draft to the selected worktree.
+func (w *Workspace) PrepareCommitMessageWriterAt(root string) (shellport.CommitMessageWriter, error) {
+	return commitWriter{w: w, root: root}, nil
 }
 
 func (c commitWriter) Write(ctx context.Context, stageAll bool, emit func(string)) (string, error) {
@@ -129,7 +193,7 @@ func (c commitWriter) Write(ctx context.Context, stageAll bool, emit func(string
 		}
 	}
 	var out coreprotocol.CommitMessageResult
-	err := c.w.callWithProgress(ctx, coreprotocol.GitCommitMessage, coreprotocol.CommitMessageRequest{StageAll: stageAll}, &out, progress)
+	err := c.w.callWithProgress(ctx, coreprotocol.GitCommitMessage, coreprotocol.CommitMessageRequest{RepositoryRoot: c.root, StageAll: stageAll}, &out, progress)
 	var failure *coreprotocol.Fault
 	if errors.As(err, &failure) {
 		if failure.Code == "git_no_changes" {

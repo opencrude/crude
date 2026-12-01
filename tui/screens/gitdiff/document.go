@@ -43,7 +43,8 @@ type FileIntent struct {
 	Historical bool
 	Line       int // one-based new-side line for OpOpen; zero = first change
 	// Hunk is the displayed hunk a *Hunk op targets, in comparison lines.
-	Hunk workspace.GitHunkRange
+	Hunk          workspace.GitHunkRange
+	SelectedLines bool
 }
 
 // Presentation selects one stream of lines or aligned old/new columns.
@@ -999,6 +1000,10 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		document.NextMatch(true)
 		return paint
 	case "+", "=":
+		if document.selection.active {
+			paint.Action = document.selectedHunkIntent()
+			return paint
+		}
 		if fileIndex, blockIndex, ok := document.currentHunk(); ok {
 			op := OpStageHunk
 			if document.files[fileIndex].Change.Area == workspace.GitAreaStaged {
@@ -1010,6 +1015,12 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		}
 		return paint
 	case "-":
+		if document.selection.active {
+			if action := document.selectedHunkIntent(); action != nil && action.Payload.(FileIntent).Op == OpUnstageHunk {
+				paint.Action = action
+			}
+			return paint
+		}
 		if fileIndex, blockIndex, ok := document.currentHunk(); ok && document.hunkAllowed(fileIndex, OpUnstageHunk) {
 			paint.Action = document.hunkIntent(OpUnstageHunk, fileIndex, blockIndex)
 		}
