@@ -184,6 +184,31 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
+		if activate := m.gitGroupConfirm; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitGroupConfirmOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
+		if activate := m.gitRebasePlanConfirm; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitRebasePlanOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
+		if activate := m.gitCommitActionConfirm; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitCommitActionOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
+		if activate := m.gitWorktreeConfirm; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitWorktreeManageOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
+		if activate := m.gitShelfConfirm; activate != nil {
+			if handled, cmd := m.confirmModalInput(gitShelfConfirmOverlay, key, false, activate); handled {
+				return m, cmd
+			}
+		}
 		if prompt := m.webLink; prompt != nil {
 			if handled, cmd := m.confirmModalInput(webLinkOverlay, key, false, prompt.activate); handled {
 				return m, cmd
@@ -930,7 +955,7 @@ func (m *App) handleTick(msg TickMsg) (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryRefresh(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1016,20 +1041,40 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case gitRepositoriesMsg:
 		m.applyGitRepositories(msg)
+	case gitRepositoryRefreshMsg:
+		m.applyGitRepositoryRefresh(msg)
+	case gitGroupPlanMsg:
+		m.applyGitGroupPlan(msg)
+	case gitGroupResultMsg:
+		cmds = append(cmds, m.applyGitGroupResult(msg))
 	case gitRepositorySelectedMsg:
 		cmds = append(cmds, m.applyGitRepositorySelection(msg))
 	case gitPushRemotesMsg:
 		m.applyGitPushRemotes(msg)
 	case gitPushPreviewMsg:
 		m.applyGitPushPreview(msg)
+	case gitPushConfigMsg:
+		m.applyGitPushConfig(msg)
 	case gitNewRemoteURLMsg:
 		m.promptGitRemoteURL(msg.owner, msg.root, msg.name, true)
 	case gitRefListMsg:
 		m.applyGitRefList(msg)
 	case gitLogResultMsg:
 		cmds = append(cmds, m.applyGitLogResult(msg))
+	case gitCommitActionPreviewMsg:
+		m.applyGitCommitActionPreview(msg)
+	case gitCommitWorkflowMsg:
+		m.applyGitCommitWorkflow(msg)
+	case gitRebasePlanMsg:
+		cmds = append(cmds, m.applyGitRebasePlanMsg(msg))
+	case gitLineHistoryLoadedMsg:
+		cmds = append(cmds, m.applyGitLineHistory(msg))
 	case gitWorktreeActionMsg:
 		m.applyGitWorktreeAction(msg)
+	case gitWorktreeManageReviewMsg:
+		m.applyGitWorktreeManageReview(msg)
+	case gitShelfMsg:
+		m.applyGitShelf(msg)
 	case gitBranchComparisonMsg:
 		m.applyGitBranchComparison(msg)
 	case editorGitAnnotationMsg:
@@ -1099,6 +1144,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case workspace.LSPDiagnosticsMsg:
 		m.handleLSPDiagnosticsUpdate(msg)
 	case workspace.FileWatcherMsg:
+		if msg.ChangeType == 1 || msg.ChangeType == 3 { // LSP Created or Deleted
+			m.requestGitRepositoryRefresh(time.Now())
+		}
 		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -1141,6 +1189,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyCommandOutputOpened(msg))
 	case terminalCreatedMsg:
 		cmds = append(cmds, m.applyTerminalCreated(msg))
+	case gitCommitTestCreatedMsg:
+		cmds = append(cmds, m.applyGitCommitTestCreated(msg))
 	case terminalProjectionMsg:
 		cmds = append(cmds, m.applyTerminalProjection(msg))
 	case shellport.TerminalFrameMsg:
@@ -1497,6 +1547,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyBoardResult(msg)
 	case gitChangesPreparedMsg:
 		cmds = append(cmds, m.applyGitChangesPrepared(msg))
+	case gitReviewLoadedMsg:
+		cmds = append(cmds, m.applyGitReviewLoaded(msg))
 	case gitEvidenceMsg:
 		m.applyGitEvidence(msg)
 	case gitCommitDeltaMsg:

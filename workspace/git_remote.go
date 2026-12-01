@@ -452,6 +452,11 @@ func (s *GitService) AbortOperation(ctx context.Context) error {
 	if operation == "" {
 		return errors.New("no merge is in progress")
 	}
+	if operation == GitOperationRebase {
+		if handled, err := s.recoverRebasePlan(ctx, true); handled {
+			return err
+		}
+	}
 	return s.mutate(ctx, operation, "--abort")
 }
 
@@ -468,6 +473,11 @@ func (s *GitService) ContinueOperation(ctx context.Context) error {
 	}
 	if operation == "" {
 		return errors.New("no merge is in progress")
+	}
+	if operation == GitOperationRebase {
+		if handled, err := s.recoverRebasePlan(ctx, false); handled {
+			return err
+		}
 	}
 	if err := s.lock(ctx); err != nil {
 		return err

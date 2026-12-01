@@ -84,7 +84,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			})
 		})
 	}}}
-	for _, branch := range snapshot.Branches {
+	for _, branch := range m.gitBranchFavorites.order(target.root, snapshot.Branches) {
 		if branch.Remote {
 			continue
 		}
@@ -92,11 +92,12 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 		if branch.Current {
 			detail = "Current branch"
 		}
-		items = append(items, ui.ContextMenuItem{Label: branch.Name, Detail: detail, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: branch.Name, Detail: m.gitBranchFavorites.detail(target.root, branch, detail), Action: func() {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
 			m.openGitPushMenu("Branch: "+branch.Name, []ui.ContextMenuItem{
+				m.gitBranchFavoriteItem(target, branch),
 				{Label: "Rename branch…", Action: func() {
 					m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
 						if name == branch.Name {
@@ -172,21 +173,31 @@ func (m *App) openGitRefTags(target gitRefTarget, tags []workspace.GitTag) {
 	}
 	for _, tag := range tags {
 		items = append(items, ui.ContextMenuItem{Label: tag.Name, Detail: gitRefCommitDetail(tag.Target), Action: func() {
-			m.confirmGitRefRemoval(target, "Delete local tag", "Enter the exact tag name. This does not delete a remote tag.", tag.Name, "Deleted local tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
-				current, err := refs.Tags(ctx)
-				if err != nil {
-					return err
-				}
-				for _, candidate := range current {
-					if candidate == tag {
-						return refs.DeleteTag(ctx, tag.Name)
-					}
-				}
-				return errors.New("The tag changed. Open Manage local tags and select it again.")
+			if !m.gitRefTargetCurrent(target) {
+				return
+			}
+			m.openGitPushMenu("Tag: "+tag.Name, []ui.ContextMenuItem{
+				{Label: "Push tag…", Action: func() { m.runDetachedAsyncCmd(m.readGitTagRemotes(target, tag)) }},
+				{Label: "Delete local tag…", Action: func() { m.deleteGitLocalTag(target, tag) }},
 			})
 		}})
 	}
 	m.openGitPushMenu("Local tags", items)
+}
+
+func (m *App) deleteGitLocalTag(target gitRefTarget, tag workspace.GitTag) {
+	m.confirmGitRefRemoval(target, "Delete local tag", "Enter the exact tag name. This does not delete a remote tag.", tag.Name, "Deleted local tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
+		current, err := refs.Tags(ctx)
+		if err != nil {
+			return err
+		}
+		for _, candidate := range current {
+			if candidate == tag {
+				return refs.DeleteTag(ctx, tag.Name)
+			}
+		}
+		return errors.New("The tag changed. Open Manage local tags and select it again.")
+	})
 }
 
 func (m *App) openGitRefStashes(target gitRefTarget, stashes []workspace.GitStash) {

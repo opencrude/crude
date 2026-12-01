@@ -39,7 +39,7 @@ func serviceCall[I, O any, PI interface {
 			} else {
 				switch request.Method {
 				case coreprotocol.GitFetch, coreprotocol.GitPull, coreprotocol.GitPush, coreprotocol.GitMerge,
-					coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed:
+					coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan:
 					if errors.Is(err, context.Canceled) {
 						code = "cancelled"
 					}
@@ -105,8 +105,20 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	}
 	board := ws.Collaboration
 	switch request.Method {
+	case coreprotocol.GitPreviewCommitAction, coreprotocol.GitApplyCommitAction:
+		return gitCommitActionsServiceReply(request, git, canSelectGit)
+	case coreprotocol.GitPreviewPushURL, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPreviewTagPush, coreprotocol.GitPushTagReviewed:
+		return gitPushConfigServiceReply(request, git, canSelectGit)
 	case coreprotocol.GitListWorktrees, coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitCheckPatch, coreprotocol.GitApplyPatch:
 		return gitWorktreeActionsServiceReply(request, ws, git, canSelectGit)
+	case coreprotocol.GitReviewWorktreeAction, coreprotocol.GitApplyWorktreeAction:
+		return gitWorktreeManageServiceReply(request, ws, git, canSelectGit)
+	case coreprotocol.GitPreviewRebasePlan, coreprotocol.GitApplyRebasePlan:
+		return gitRebasePlanServiceReply(request, git, canSelectGit)
+	case coreprotocol.GitLineHistory:
+		return gitLineHistoryServiceReply(request, git, canSelectGit)
+	case coreprotocol.GitPreviewShelf, coreprotocol.GitCreateShelf, coreprotocol.GitListShelves, coreprotocol.GitPreviewUnshelf, coreprotocol.GitRestoreShelf:
+		return gitShelfServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,
 		coreprotocol.GitTags, coreprotocol.GitCreateTag, coreprotocol.GitDeleteTag,
 		coreprotocol.GitStashes, coreprotocol.GitCreateStash, coreprotocol.GitApplyStash, coreprotocol.GitDropStash:
@@ -135,6 +147,11 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		return serviceCall(request, func(ctx context.Context, _ coreprotocol.GitRepositoriesRequest) (coreprotocol.GitRepositoriesResult, error) {
 			roots, err := workspace.FindGitRepositories(ctx, root)
 			return coreprotocol.GitRepositoriesResult{Roots: roots}, err
+		})
+	case coreprotocol.GitRepositoryForPath:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRepositoryForPathRequest) (coreprotocol.GitRepositoryForPathResult, error) {
+			owner, err := git.RepositoryForPath(ctx, in.Path)
+			return coreprotocol.GitRepositoryForPathResult{Root: owner}, err
 		})
 	case coreprotocol.GitSnapshot:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitSnapshotRequest) (coreprotocol.GitSnapshotResult, error) {
@@ -224,6 +241,23 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 				return coreprotocol.GitCommitStagedResult{}, err
 			}
 			return coreprotocol.GitCommitStagedResult{}, git.CommitStaged(ctx, in.Expected, in.Message)
+		})
+	case coreprotocol.GitReviewCommit:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitReviewCommitRequest) (coreprotocol.GitReviewCommitResult, error) {
+			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.GitReviewCommitResult{}, err
+			}
+			review, err := git.ReviewCommit(ctx)
+			return coreprotocol.GitReviewCommitResult{Review: review}, err
+		})
+	case coreprotocol.GitCommitReviewed:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCommitReviewedRequest) (coreprotocol.Empty, error) {
+			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.Empty{}, err
+			}
+			return coreprotocol.Empty{}, git.CommitReviewed(ctx, in.Expected, in.Message, in.Fingerprint)
 		})
 	case coreprotocol.GitInspectCommit:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitInspectCommitRequest) (coreprotocol.GitInspectCommitResult, error) {
@@ -482,7 +516,11 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 
 func serviceMutation(method string) bool {
 	switch method {
-	case coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitApplyPatch:
+	case coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf:
+		return true
+	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed:
+		return true
+	case coreprotocol.GitCreateWorktree, coreprotocol.GitApplyWorktreeAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitExportPatch, coreprotocol.GitApplyPatch:
 		return true
 	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,
 		coreprotocol.GitCreateTag, coreprotocol.GitDeleteTag, coreprotocol.GitCreateStash, coreprotocol.GitApplyStash, coreprotocol.GitDropStash:

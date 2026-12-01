@@ -19,6 +19,8 @@ const (
 	GitStageHunk         = "git.stage_hunk"
 	GitUnstageHunk       = "git.unstage_hunk"
 	GitCommitStaged      = "git.commit_staged"
+	GitReviewCommit      = "git.review_commit"
+	GitCommitReviewed    = "git.commit_reviewed"
 	GitInspectCommit     = "git.inspect_commit"
 	GitCheckout          = "git.checkout"
 	PreviewGitDiscard    = "git.discard_preview"
@@ -50,7 +52,7 @@ const (
 // a normal 40-second compaction read as a stalled core.
 func RemoteBound(method string) bool {
 	switch method {
-	case AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed:
+	case AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed:
 		return true
 	}
 	return false
@@ -69,6 +71,19 @@ type GitRepositoriesRequest struct{}
 // GitRepositoriesResult contains worktree roots on the core host.
 type GitRepositoriesResult struct {
 	Roots []string `json:"roots"`
+}
+
+// GitRepositoryForPath resolves the Git owner of a workspace file or directory.
+const GitRepositoryForPath = "git.repository_for_path"
+
+// GitRepositoryForPathRequest identifies the path on the core host.
+type GitRepositoryForPathRequest struct {
+	Path string `json:"path"`
+}
+
+// GitRepositoryForPathResult holds the exact owning worktree root.
+type GitRepositoryForPathResult struct {
+	Root string `json:"root"`
 }
 
 type GitSnapshotRequest struct {
@@ -139,6 +154,24 @@ type GitCommitStagedRequest struct {
 	Message        string   `json:"message"`
 }
 type GitCommitStagedResult struct {
+}
+
+// GitReviewCommitRequest reads the exact staged content and HEAD.
+type GitReviewCommitRequest struct {
+	RepositoryRoot string `json:"repository,omitempty"`
+}
+
+// GitReviewCommitResult carries the commit preimage and staged changes.
+type GitReviewCommitResult struct {
+	Review workspace.GitCommitReview `json:"review"`
+}
+
+// GitCommitReviewedRequest requires the reviewed staged preimage.
+type GitCommitReviewedRequest struct {
+	RepositoryRoot string   `json:"repository,omitempty"`
+	Expected       []string `json:"expected"`
+	Message        string   `json:"message"`
+	Fingerprint    string   `json:"fingerprint"`
 }
 
 type GitInspectCommitRequest struct {
