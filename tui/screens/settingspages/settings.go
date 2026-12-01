@@ -3054,6 +3054,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	cfg.RightToLeft = explicitChoice(m.value(catUI, "right-to-left"), setting.RightToLeftAuto)
 	cfg.CaretMovement = explicitChoice(m.value(catUI, "caret-movement"), setting.CaretMovementVisual)
 	if m.Scope() == setting.ScopeApplication {
+		cfg.SkipLFSTrackConfirmation = m.value(catUI, fieldLFSConfirm) == "off"
 		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"
 	}
 	m.collectDesktopNotifications(&cfg.DesktopNotifications)

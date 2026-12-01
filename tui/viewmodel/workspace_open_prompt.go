@@ -13,27 +13,28 @@ import (
 	"crude/workspace"
 )
 
-// This immutable preview owns only consent to navigate, never an attachment.
-// The switch lifecycle starts after approval and rechecks all live work.
-type workspaceOpenPrompt struct {
+// A remembered confirmation binds a preview and its preference to the asking shell.
+type preferencePrompt struct {
 	owner          shellport.Workspace
 	generation     uint64
 	root, resumeID string
+	preference     string
+	approve        func() tea.Cmd
 	option         *ui.ToggleButton
 	saving         bool
 }
 
-const workspaceSwitchOption = 2
+const preferenceOption = 2
 
-// workspaceSwitchPreferenceMsg joins the preference commit to its exact
+// confirmationPreferenceMsg joins the preference commit to its exact
 // origin dialog. No attach starts until the preference result is observed.
-type workspaceSwitchPreferenceMsg struct {
-	prompt *workspaceOpenPrompt
+type confirmationPreferenceMsg struct {
+	prompt *preferencePrompt
 	result workspace.PreferencesSaveResult
 }
 
 func (m *App) requestWorkspaceOpen(root, resumeID string) tea.Cmd {
-	if root == "" || m.asyncIOStopped.Load() || m.workspaceAttachPending || m.workspaceOpenPrompt != nil {
+	if root == "" || m.asyncIOStopped.Load() || m.workspaceAttachPending || m.preferencePrompt != nil {
 		return nil
 	}
 	if m.workspaceRootMatches(root) {
@@ -56,109 +57,116 @@ func (m *App) requestWorkspaceOpen(root, resumeID string) tea.Cmd {
 	if m.ws.AppDefaults().UI.SkipWorkspaceSwitchConfirmation {
 		return m.openWorkspaceConfirmed(root, resumeID)
 	}
-	option := ui.NewToggleButton(ui.ConfirmButtonID(workspaceSwitchOption), "Do not ask again", "workspace.switch.remember", nil)
-	option.SetCheckboxChrome(true)
-	option.SetSwitchChrome(true)
-	p := &workspaceOpenPrompt{owner: m.ws, generation: m.workspaceSwitchGen.Load(), root: root, resumeID: resumeID, option: option}
-	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Switch workspace", Question: "Open " + filepath.Base(root) + "?",
-		Detail:   root + "\nAgents and terminals keep running in the current workspace. Crude checks for unsaved files and saves composer drafts before switching.",
-		Severity: ui.ConfirmPromptQuestion, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
-		Option:  option,
-		Buttons: []ui.ConfirmButtonSpec{{Label: "Open workspace", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
-	})
+	p := &preferencePrompt{root: root, resumeID: resumeID, preference: "skip_workspace_switch_confirmation", approve: func() tea.Cmd { return m.openWorkspaceConfirmed(root, resumeID) }}
+	return m.openPreferencePrompt(p, "Switch workspace", "Open "+filepath.Base(root)+"?", root+"\nAgents and terminals keep running in the current workspace. Crude checks for unsaved files and saves composer drafts before switching.", "Open workspace")
+}
+
+func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail, verb string) tea.Cmd {
+	if m.preferencePrompt != nil || m.overlayHost == nil || m.windowManager == nil || m.asyncIOStopped.Load() {
+		return nil
+	}
+	for _, entry := range m.overlayHost.All() {
+		if entry.Policy.Modal {
+			return nil
+		}
+	}
+	p.owner, p.generation = m.ws, m.workspaceSwitchGen.Load()
+	p.option = ui.NewToggleButton(ui.ConfirmButtonID(preferenceOption), "Do not ask again", "confirmation.remember", nil)
+	p.option.SetCheckboxChrome(true)
+	p.option.SetSwitchChrome(true)
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: title, Question: question, Detail: detail, Severity: ui.ConfirmPromptQuestion, Width: min(72, max(36, m.width-4)), FocusedIndex: 1, Option: p.option, Buttons: []ui.ConfirmButtonSpec{{Label: verb, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}})
 	w, h := frame.Measure(m.width, m.height)
 	w, h = min(w, max(1, m.width)), min(h, max(1, m.height))
-	fw := wm.NewFloatingWindow(string(ui.OverlayWorkspaceSwitch), "", frame, w, h,
+	fw := wm.NewFloatingWindow(string(ui.OverlayPreferenceConfirm), "", frame, w, h,
 		wm.WithMovable(true), wm.WithResizable(false), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.rootHost.CancelPointerCapture()
-	m.workspaceOpenPrompt = p
+	m.preferencePrompt = p
 	policy := ui.ModalDialogPolicy()
 	policy.Movable = true
-	m.overlayHost.Open(ui.OverlayWorkspaceSwitch, fw, policy, func() {
-		if m.workspaceOpenPrompt == p {
-			m.workspaceOpenPrompt = nil
+	m.overlayHost.Open(ui.OverlayPreferenceConfirm, fw, policy, func() {
+		if m.preferencePrompt == p {
+			m.preferencePrompt = nil
 		}
 	})
 	m.forceFrame()
 	return nil
 }
 
-func (m *App) currentWorkspaceOpenPrompt(p *workspaceOpenPrompt) bool {
+func (m *App) currentPreferencePrompt(p *preferencePrompt) bool {
 	top := m.overlayHost.Top()
-	return p != nil && m.workspaceOpenPrompt == p && p.owner == m.ws && p.generation == m.workspaceSwitchGen.Load() &&
-		top != nil && top.ID == ui.OverlayWorkspaceSwitch && !m.asyncIOStopped.Load()
+	return p != nil && m.preferencePrompt == p && p.owner == m.ws && p.generation == m.workspaceSwitchGen.Load() &&
+		top != nil && top.ID == ui.OverlayPreferenceConfirm && !m.asyncIOStopped.Load()
 }
 
-func (m *App) resolveWorkspaceOpenPrompt(approve bool) tea.Cmd {
-	p := m.workspaceOpenPrompt
+func (m *App) resolvePreferencePrompt(approve bool) tea.Cmd {
+	p := m.preferencePrompt
 	if p == nil || p.saving {
 		return nil
 	}
-	if !m.currentWorkspaceOpenPrompt(p) {
+	if !m.currentPreferencePrompt(p) {
 		if p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
-			m.overlayHost.Close(ui.OverlayWorkspaceSwitch)
+			m.overlayHost.Close(ui.OverlayPreferenceConfirm)
 		}
 		return nil
 	}
 	if !approve {
-		m.overlayHost.Close(ui.OverlayWorkspaceSwitch)
+		m.overlayHost.Close(ui.OverlayPreferenceConfirm)
 		return nil
 	}
 	if p.option.Checked() {
 		p.saving = true
 		run := p.owner.PreparePreferencesSave(setting.ScopeApplication, []setting.Edit{{
-			Path: []string{"ui", "skip_workspace_switch_confirmation"}, After: json.RawMessage("true"),
+			Path: []string{"ui", p.preference}, After: json.RawMessage("true"),
 		}})
-		return func() tea.Msg { return workspaceSwitchPreferenceMsg{prompt: p, result: run()} }
+		return func() tea.Msg { return confirmationPreferenceMsg{prompt: p, result: run()} }
 	}
-	return m.finishWorkspaceOpenPrompt(p)
+	return m.finishPreferencePrompt(p)
 }
 
-func (m *App) finishWorkspaceOpenPrompt(p *workspaceOpenPrompt) tea.Cmd {
-	m.overlayHost.Close(ui.OverlayWorkspaceSwitch)
-	return m.openWorkspaceConfirmed(p.root, p.resumeID)
+func (m *App) finishPreferencePrompt(p *preferencePrompt) tea.Cmd {
+	m.overlayHost.Close(ui.OverlayPreferenceConfirm)
+	return p.approve()
 }
 
-func (m *App) applyWorkspaceSwitchPreference(msg workspaceSwitchPreferenceMsg) tea.Cmd {
+func (m *App) applyConfirmationPreference(msg confirmationPreferenceMsg) tea.Cmd {
 	p := msg.prompt
-	if p == nil || m.workspaceOpenPrompt != p || p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() || !p.saving {
+	if p == nil || m.preferencePrompt != p || p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() || !p.saving {
 		return nil
 	}
 	p.saving = false
 	if msg.result.Err != nil {
 		p.option.SetChecked(false)
-		m.showOperationFailure("Could not save the workspace switch preference", msg.result.Err.Error())
+		m.showOperationFailure("Could not save the confirmation preference", msg.result.Err.Error())
 		return nil
 	}
 	p.owner.ApplyPreferencesSave(msg.result)
-	if !m.currentWorkspaceOpenPrompt(p) {
-		m.overlayHost.Close(ui.OverlayWorkspaceSwitch)
+	if !m.currentPreferencePrompt(p) {
+		m.overlayHost.Close(ui.OverlayPreferenceConfirm)
 		return nil // another modal took focus while the preference was saved
 	}
-	return m.finishWorkspaceOpenPrompt(p)
+	return m.finishPreferencePrompt(p)
 }
 
-func (m *App) toggleWorkspaceSwitchOption() {
-	p := m.workspaceOpenPrompt
-	if !m.currentWorkspaceOpenPrompt(p) || p.saving {
+func (m *App) togglePreferenceOption() {
+	p := m.preferencePrompt
+	if !m.currentPreferencePrompt(p) || p.saving {
 		return
 	}
 	p.option.SetChecked(!p.option.Checked())
-	if fw := m.overlayHost.Window(ui.OverlayWorkspaceSwitch); fw != nil {
+	if fw := m.overlayHost.Window(ui.OverlayPreferenceConfirm); fw != nil {
 		fw.MarkContentDirty()
 	}
 	m.forceFrame()
 }
 
-func (m *App) handleWorkspaceOpenPromptInput(msg tea.Msg) (bool, tea.Cmd) {
-	if m.workspaceOpenPrompt == nil {
+func (m *App) handlePreferencePromptInput(msg tea.Msg) (bool, tea.Cmd) {
+	if m.preferencePrompt == nil {
 		return false, nil
 	}
-	fw := m.overlayHost.Window(ui.OverlayWorkspaceSwitch)
+	fw := m.overlayHost.Window(ui.OverlayPreferenceConfirm)
 	if fw == nil {
-		m.workspaceOpenPrompt = nil
+		m.preferencePrompt = nil
 		return false, nil
 	}
 	if top := m.overlayHost.Top(); top == nil || top.Window != fw {
@@ -172,37 +180,37 @@ func (m *App) handleWorkspaceOpenPromptInput(msg tea.Msg) (bool, tea.Cmd) {
 	}
 	switch event := msg.(type) {
 	case tea.KeyPressMsg:
-		if m.workspaceOpenPrompt.saving {
+		if m.preferencePrompt.saving {
 			return true, nil
 		}
 		cw, ok := fw.Content.(*ui.ComponentWidget)
 		if !ok {
-			return true, m.resolveWorkspaceOpenPrompt(false)
+			return true, m.resolvePreferencePrompt(false)
 		}
 		switch event.Code {
 		case tea.KeyEsc:
-			return true, m.resolveWorkspaceOpenPrompt(false)
+			return true, m.resolvePreferencePrompt(false)
 		case tea.KeyEnter, tea.KeySpace:
 			focused := ui.ConfirmButtonIndexFromID(cw.Host().Focused())
-			if focused == workspaceSwitchOption {
-				m.toggleWorkspaceSwitchOption()
+			if focused == preferenceOption {
+				m.togglePreferenceOption()
 				return true, nil
 			}
 			if event.Code == tea.KeyEnter {
-				return true, m.resolveWorkspaceOpenPrompt(focused == 0)
+				return true, m.resolvePreferencePrompt(focused == 0)
 			}
 		case tea.KeyLeft:
-			ui.MoveConfirmFocus(cw, -1, workspaceSwitchOption)
+			ui.MoveConfirmFocus(cw, -1, preferenceOption)
 		case tea.KeyRight:
-			ui.MoveConfirmFocus(cw, 1, workspaceSwitchOption)
+			ui.MoveConfirmFocus(cw, 1, preferenceOption)
 		case tea.KeyUp:
-			ui.MoveConfirmFocus(cw, -1, workspaceSwitchOption+1)
+			ui.MoveConfirmFocus(cw, -1, preferenceOption+1)
 		case tea.KeyDown, tea.KeyTab:
 			delta := 1
 			if event.Code == tea.KeyTab && event.Mod.Contains(tea.ModShift) {
 				delta = -1
 			}
-			ui.MoveConfirmFocus(cw, delta, workspaceSwitchOption+1)
+			ui.MoveConfirmFocus(cw, delta, preferenceOption+1)
 		}
 		m.forceFrame()
 		return true, nil

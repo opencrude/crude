@@ -42,11 +42,11 @@ func confirmWorkspaceSwitchTest(t *testing.T, app *App, root string) tea.Cmd {
 	if cmd := app.launcherOpenFolder(root); cmd != nil {
 		t.Fatal("navigation started work before consent")
 	}
-	if app.workspaceOpenPrompt == nil {
+	if app.preferencePrompt == nil {
 		t.Fatal("missing switch confirmation")
 	}
-	app.handleWorkspaceOpenPromptInput(tea.KeyPressMsg{Code: tea.KeyLeft})
-	_, cmd := app.handleWorkspaceOpenPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
+	app.handlePreferencePromptInput(tea.KeyPressMsg{Code: tea.KeyLeft})
+	_, cmd := app.handlePreferencePromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
 	return cmd
 }
 
@@ -104,7 +104,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	}
 	cmd := app.handleSidebarActivate(ui.ListItem{ID: sidebarItemWorkspacePrefix + target})
 	runAppCommand(t, app, cmd)
-	if app.workspaceOpenPrompt == nil || app.workspaceSwitchIntent != nil {
+	if app.preferencePrompt == nil || app.workspaceSwitchIntent != nil {
 		t.Fatal("rail skipped initial consent")
 	}
 	switchTestKey(t, app, tea.KeyLeft)

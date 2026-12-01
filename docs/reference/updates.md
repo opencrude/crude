@@ -120,6 +120,9 @@ restart button closes before this check, so it cannot block its own action.
 A ready window closes through the ordinary flush/detach path, then reopens the
 installed executable in the same terminal on the current workspace/session/profile. The old
 core stops only after windows detach and the normal idle reservation succeeds.
+For an update restart it retains every open session through shutdown, including
+empty sessions. Ordinary close still prunes unreferenced empty sessions. A
+fallback shell passes its current destination, not its original launch arguments.
 A window that does not close ends the restart attempt with a useful reason.
 Runtime shutdown cancels and joins its restart worker and status publications.
 

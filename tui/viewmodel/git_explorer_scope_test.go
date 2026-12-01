@@ -139,18 +139,30 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 		t.Fatal("Refreshing or opening All changes retargeted the panel")
 	}
 
-	// The nested row is lexically inside the parent. Its legacy LFS menu
-	// action must still stop before invoking a parent-repository mutation.
+	// A nested file must not get a parent-LFS action, even after the read completes.
+	path := filepath.Join(nested, "src", "file.txt")
+	nestedMenu := &ui.ContextMenuState{Sections: []ui.ContextMenuSection{{SectionLabel: "Git", Items: []ui.ContextMenuItem{{Label: "Show changes"}}}}}
+	app.openContextMenuState(tea.Mouse{}, nestedMenu)
+	reply := app.readLFSMenu(nestedMenu, path)().(gitLFSMenuMsg)
+	if reply.err != nil || reply.root != nested {
+		t.Fatal(reply)
+	}
+	app.applyLFSMenu(reply)
+	if len(nestedMenu.Sections[0].Items) != 1 {
+		t.Fatal("offered LFS for a different worktree")
+	}
+	app.closeContextMenu()
+	// Even an invoked stale staging action must not write in the parent.
 	section, _ := app.explorerGitSection(filepath.Join(nested, "src", "file.txt"), false)
 	checkedWrite := false
 	for _, item := range section.Items {
-		if item.Label != "Track file with Git LFS" {
+		if item.Label != "Stage Changes" {
 			continue
 		}
 		item.Action()
 		msg := receive()
 		if msg.root != nested || msg.expectedRoot != root || msg.write == nil {
-			t.Fatalf("LFS did not preserve both the actual and expected repository: %+v", msg)
+			t.Fatalf("Staging did not preserve both the actual and expected repository: %+v", msg)
 		}
 		wrote := false
 		msg.write = func() { wrote = true }

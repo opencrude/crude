@@ -1257,7 +1257,16 @@ func (a *actor) close() {
 				a.ws.LiveDocuments.ReleaseDetached(owner)
 			}
 		}
-		a.ws.CloseAllSessions()
+		// On update, a window may already hold the exact ID it will reopen.
+		// Keep open sessions (including empty ones) through this close only.
+		// All actor work has joined; no later session can miss retention.
+		if a.runtime != nil && a.runtime.update.relaunching() {
+			for id := range a.ws.SessionsByID {
+				if backend := a.ws.BackendSession(id); backend != nil {
+					backend.Retain()
+				}
+			}
+		}
 		a.ws.Close()
 	})
 }
@@ -1721,6 +1730,9 @@ func (a *actor) startJob(command actorCommand) bool {
 			return func() coreprotocol.Response {
 				out := a.ws.ApplyAgentSession(result)
 				if out.Error != "" {
+					if out.Missing {
+						return fault(request, "session_missing", out.Error)
+					}
 					if out.NeedsAccount {
 						return fault(request, "account_required", out.Error)
 					}

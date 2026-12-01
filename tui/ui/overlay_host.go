@@ -24,7 +24,7 @@ const (
 	OverlayTextPrompt        OverlayID = "text-prompt"
 	OverlayTreeDelete        OverlayID = "tree-delete-confirm"
 	OverlayWorkspaceDelete   OverlayID = "workspace-delete"
-	OverlayWorkspaceSwitch   OverlayID = "workspace-switch"
+	OverlayPreferenceConfirm OverlayID = "preference-confirm"
 	OverlayWorkspaceTrust    OverlayID = "workspace-trust"
 	OverlayFilePicker        OverlayID = "filepicker"
 	OverlayWorkspaceSettings OverlayID = "workspace-settings"
