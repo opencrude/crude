@@ -19,6 +19,11 @@ func TestModelSwitchSwapsGPTPromptAndToolsOnRealRequests(t *testing.T) {
 	server := providersim.New(t)
 	endpoint, setWire := simStableEndpoint(t, server, providersim.Chat)
 	server.Respond(func(wire providersim.Request) providersim.Turn {
+		if strings.Contains(string(wire.Raw), "Context compaction extraction contract") {
+			// A model change first gets an Errand checkpoint of the old
+			// model's history; that request is not a serving request.
+			return providersim.Text("<<<intent>>>\n- continue\n<<<work>>>\n- replied\n<<<state>>>\n- clean\n<<<continuation>>>\n- continue").WithoutUsage()
+		}
 		req := simDecodeRequest[struct {
 			Tools []struct {
 				Type     string         `json:"type"`

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,16 @@ import (
 	"crude/types/setting"
 )
 
+// isTransitionHandoff reports an Errand checkpoint extraction request.
+func isTransitionHandoff(request providersim.Request) bool {
+	return bytes.Contains(request.Raw, []byte("Context compaction extraction contract"))
+}
+
+// Every wire pair resumes passively and continues the tool loop. The same wire
+// replays the accepted history unchanged. Another wire, and a later account and
+// model change, are a model handoff: Errand writes a checkpoint first, the new
+// route never receives the previous route's output, and the persisted history
+// keeps every accepted message.
 func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 	for _, source := range provider.ProtocolList() {
 		for _, target := range provider.ProtocolList() {
@@ -29,13 +40,21 @@ func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 				protocol := source.Info().ID
 				sim := providersim.New(t)
 				endpoint, setWire := simStableEndpoint(t, sim, sessionSimWire(protocol))
+				var serving atomic.Int32
 				sim.Respond(func(request providersim.Request) providersim.Turn {
+					if isTransitionHandoff(request) {
+						return providersim.Text("<<<intent>>>\n- continue reading a.go\n<<<work>>>\n- answered earlier requests\n<<<state>>>\n- clean\n<<<continuation>>>\n- continue")
+					}
+					index := int(serving.Add(1))
 					validateSessionTransitionWire(t, sessionSimProtocol(request.Wire), simRawRequest(request))
-					if request.Index%2 == 0 && !bytes.Contains(request.Raw, []byte("transition_evidence")) {
+					if index > 2 && bytes.Contains(request.Raw, []byte("complete-answer-2")) && source.Info().ID != target.Info().ID {
+						t.Error("the new wire received the previous route's output instead of the checkpoint")
+					}
+					if index%2 == 0 && !bytes.Contains(request.Raw, []byte("transition_evidence")) {
 						t.Error("real file-tool result missing from next model request")
 					}
-					if request.Index%2 == 0 {
-						turn := providersim.Text(fmt.Sprintf("complete-answer-%d", request.Index))
+					if index%2 == 0 {
+						turn := providersim.Text(fmt.Sprintf("complete-answer-%d", index))
 						switch request.Wire {
 						case providersim.Gemini:
 							turn = turn.WithReasoning("private trace", "c2lnLXRleHQ=", "")
@@ -44,7 +63,7 @@ func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 						}
 						return turn
 					}
-					turn := simTool(fmt.Sprintf("read-%d", request.Index), "read_file", `{"path":"a.go"}`)
+					turn := simTool(fmt.Sprintf("read-%d", index), "read_file", `{"path":"a.go"}`)
 					switch request.Wire {
 					case providersim.Responses, providersim.Codex:
 						return turn
@@ -138,23 +157,39 @@ func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 					waitTransitionTurn(t, sender, orch)
 					waitAssistantCount(t, resumed, turn)
 				}
+				// The account and model change hands the context off; the
+				// accepted history stays in the persisted transcript.
 				resumed.msgsMu.Lock()
 				final := append([]provider.ChatMessage(nil), resumed.activeContext...)
 				resumed.msgsMu.Unlock()
-				var old []provider.ChatMessage
-				if err := json.Unmarshal(before, &old); err != nil {
-					t.Fatal(err)
+				if len(final) == 0 || final[0].Origin != provider.OriginCheckpoint {
+					t.Fatal("the account and model change did not start from an Errand checkpoint")
 				}
-				prefix, err := json.Marshal(final[:len(old)])
-				if err != nil || !bytes.Equal(prefix, before) {
-					t.Fatal("wire/config switch changed accepted history")
+				kept := false
+				for _, message := range resumed.MessagesWithMeta() {
+					kept = kept || message.Msg.Role == "assistant" && message.Msg.ContentString() == "complete-answer-2"
+				}
+				if !kept {
+					t.Fatal("the handoff lost accepted history from the persisted transcript")
 				}
 				var bodies []map[string]any
+				handoffs := 0
 				for _, request := range sim.Requests() {
+					if isTransitionHandoff(request) {
+						handoffs++
+						continue
+					}
 					bodies = append(bodies, simRawRequest(request))
 				}
 				if len(bodies) != 10 {
 					t.Fatalf("agentic loop did not complete all turns: requests=%d", len(bodies))
+				}
+				sameWire := source.Info().ID == target.Info().ID
+				if wantHandoffs := map[bool]int{true: 1, false: 2}[sameWire]; handoffs < wantHandoffs {
+					t.Fatalf("Errand handoffs=%d, want at least %d", handoffs, wantHandoffs)
+				}
+				if replayed := strings.Contains(fmt.Sprint(bodies[2]), "complete-answer-2"); replayed != sameWire {
+					t.Fatalf("previous output replayed=%t on the same wire=%t", replayed, sameWire)
 				}
 				for _, key := range []string{"tools", "system", "instructions", "systemInstruction", "system_instruction"} {
 					if !reflect.DeepEqual(bodies[2][key], bodies[4][key]) {

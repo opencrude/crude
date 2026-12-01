@@ -650,6 +650,8 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 			detail = "older tool output trimmed"
 		case "loop_end":
 			detail = "after the work finished"
+		case "model_change":
+			detail = "ready for the new model"
 		}
 	case "compaction_cancelled":
 		title.Action, detail = "Compaction cancelled", "original context kept"
@@ -693,6 +695,8 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 		route = append(route, "Manual")
 	case "automatic", "background", "loop_end", "decay":
 		route = append(route, "Auto")
+	case "model_change":
+		route = append(route, "Model change")
 	}
 	if writer := compactionWriterLabel(msg); writer != "" {
 		route = append(route, writer)

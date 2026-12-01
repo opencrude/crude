@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,15 +18,27 @@ import (
 	"crude/types/setting"
 )
 
+// A model change saved while a request runs never relabels that request. The
+// next request uses the new model, and Errand first writes a checkpoint of the
+// history the old model wrote: the new model never reads that history.
 func TestModelSwitchAppliesToNextRequestWithoutRelabelingActiveTurn(t *testing.T) {
 	requestedModels := make(chan string, 2)
 	firstGate, secondGate := providersim.NewGate(), providersim.NewGate()
+	var handoffs atomic.Int32
+	var sawOldHistory atomic.Bool
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
+		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+			handoffs.Add(1)
+			return providersim.Text("<<<intent>>>\n- answer the user\n<<<work>>>\n- first reply sent\n<<<state>>>\n- clean\n<<<continuation>>>\n- answer the second message").WithoutUsage()
+		}
 		requestedModels <- request.Model
 		gate := firstGate
-		if request.Index > 1 {
+		if request.Model == "model-b" {
 			gate = secondGate
+			if strings.Contains(string(request.Raw), "reply from model-a") {
+				sawOldHistory.Store(true)
+			}
 		}
 		return providersim.Text("reply from " + request.Model).WithoutUsage().WithGate(gate)
 	})
@@ -75,6 +89,9 @@ func TestModelSwitchAppliesToNextRequestWithoutRelabelingActiveTurn(t *testing.T
 	}
 	secondGate.Release()
 	secondIdentity := waitTurnDone(t, sender, orchestrator.ID)
+	if handoffs.Load() == 0 || sawOldHistory.Load() {
+		t.Fatalf("errand handoff requests=%d, new model saw old history=%t", handoffs.Load(), sawOldHistory.Load())
+	}
 	if secondIdentity.ProviderID != "openrouter" || secondIdentity.ModelID != "model-b" || secondIdentity.Generation != 2 {
 		t.Fatalf("second turn identity = %#v", secondIdentity)
 	}
@@ -271,5 +288,79 @@ func TestRunningTurnReadsSessionCompactionWithoutRewritingPrefix(t *testing.T) {
 	}
 	if !bytes.Contains(data, []byte("live_settings_changed step=1 compaction_percent=90")) {
 		t.Fatal("the running turn did not apply the 90% choice on its next step")
+	}
+}
+
+// A model change saved during a tool round applies inside the same turn: the
+// tool round finishes on the old model, Errand writes the checkpoint, and the
+// next request of that turn uses the new model with the checkpoint only.
+func TestModelSwitchInsideOneTurnHandsOffAtTheNextRequest(t *testing.T) {
+	firstGate := providersim.NewGate()
+	requestedModels := make(chan string, 4)
+	var handoffs atomic.Int32
+	var sawOldHistory atomic.Bool
+	server := providersim.New(t)
+	server.Respond(func(request providersim.Request) providersim.Turn {
+		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+			handoffs.Add(1)
+			return providersim.Text("<<<intent>>>\n- read the notes\n<<<work>>>\n- notes listed\n<<<state>>>\n- clean\n<<<continuation>>>\n- summarize the notes").WithoutUsage()
+		}
+		requestedModels <- request.Model
+		if request.Model == "model-a" {
+			return providersim.CallTools(providersim.ToolCall{ID: "call-1", Name: "list_directory", Arguments: `{"path":"."}`}).WithoutUsage().WithGate(firstGate)
+		}
+		if strings.Contains(string(request.Raw), "call-1") {
+			sawOldHistory.Store(true)
+		}
+		return providersim.Text("summary from " + request.Model).WithoutUsage()
+	})
+	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "model-a")
+	sess, err := NewWithSessionDir("model-switch-in-turn", cfg, t.TempDir(), filepath.Join(t.TempDir(), "sessions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	sender := newMockEventSender()
+	orchestrator, err := sess.NewOrchestrator(sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !orchestrator.SubmitInput(provider.PlainInput("List the notes, then summarize them.")) {
+		t.Fatal("turn was not admitted")
+	}
+	if got := waitRequestedModel(t, requestedModels); got != "model-a" {
+		t.Fatalf("first request model = %q", got)
+	}
+	settings := sess.SettingsSnapshot()
+	settings.Model, settings.ProviderID = "model-b", "openrouter"
+	settings.SessionOverrides = map[string]setting.Category{CategoryDefault: {Provider: "openrouter", Model: "model-b", APIStandard: "openai"}}
+	if err := sess.HandleSettingsSave(settings); err != nil {
+		t.Fatal(err)
+	}
+	firstGate.Release()
+	if got := waitRequestedModel(t, requestedModels); got != "model-b" {
+		t.Fatalf("next request in the same turn used %q, want model-b", got)
+	}
+	identity := waitTurnDone(t, sender, orchestrator.ID)
+	if identity.Generation != 1 {
+		t.Fatalf("turn identity = %#v; want the same turn", identity)
+	}
+	if handoffs.Load() == 0 || sawOldHistory.Load() {
+		t.Fatalf("errand handoff requests=%d, new model saw the old tool round=%t", handoffs.Load(), sawOldHistory.Load())
+	}
+	// Each request keeps the model that produced it: the tool round on the
+	// old model, the checkpoint on Errand's, the answer on the new model.
+	records, err := sessiondb.ListUsageRecords(sess.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var normal []string
+	for _, record := range records {
+		if record.RequestKind == "normal" {
+			normal = append(normal, record.ModelID)
+		}
+	}
+	if !reflect.DeepEqual(normal, []string{"model-a", "model-b"}) {
+		t.Fatalf("normal requests were attributed to %v, want [model-a model-b]", normal)
 	}
 }

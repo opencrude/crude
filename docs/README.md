@@ -177,9 +177,8 @@ documents to read before changing each area.
 - [Agent experience roadmap](plans/agent-experience-roadmap.md) — vision and
   ordered roadmap for survivable, economical, frictionless agent work: working-set
   budgets, background compaction, lazy tool families, search providers, fast mode.
-- [Compaction and model handoffs](plans/compaction-and-model-handoffs.md) — proposed
-  one-pass closure of native/manual compaction, safe model changes, cache economics,
-  immutable request accounting, continuation and cross-layer acceptance.
+- [Compaction and model handoffs](plans/compaction-and-model-handoffs.md) — implemented;
+  remaining Anthropic Messages/Gemini real-route and native-platform acceptance.
 - [Agentic control, MCP capabilities, and worktree execution](plans/agentic-control-and-capabilities.md)
   — remaining integrated and native-platform acceptance.
 - [Core protocol v2](plans/core-protocol-v2.md) — implemented refactor with measured

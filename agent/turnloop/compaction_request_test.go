@@ -290,9 +290,10 @@ func TestAutoUncertainNativeCheckpointUsesErrandAndContinues(t *testing.T) {
 // Auto uses the serving model when it is cheaper or Errand cannot run, and
 // Errand only always uses Errand. A serving checkpoint declares the
 // conversation's tools (forbidden), so it reads the conversation's cached
-// prefix; a context another model wrote has none, so the comparison counts no
-// cached input for it. The user's /compact is Errand's with every setting;
-// the serving model writes it only when Errand cannot run.
+// prefix. A context another model wrote is a model change: the newly selected
+// model never reads it, even when it would be cheaper; Errand writes it. The
+// user's /compact is Errand's with every setting; the serving model writes it
+// only when Errand cannot run.
 func TestServingModelWritesCheckpointOnWiresWithoutNativeCompaction(t *testing.T) {
 	const handoff = "<<<intent>>>\nKeep the build passing\n<<<work>>>\nChecked inputs\n<<<state>>>\nTarget is blue\n<<<continuation>>>\nCheck the target"
 	serve := func(t *testing.T) *providersim.Server {
@@ -320,7 +321,7 @@ func TestServingModelWritesCheckpointOnWiresWithoutNativeCompaction(t *testing.T
 		{name: "auto in-run human request", errandModel: "errand-flat", ratio: 0.95, trigger: "requested"},
 		{name: "auto after a model change", errandModel: "errand-flat", ratio: 0.95, writtenBy: "previous-model"},
 		{name: "auto human request after a model change", errandModel: "errand-flat", ratio: 0.95, trigger: CompactionTriggerManual, writtenBy: "previous-model"},
-		{name: "auto after a model change uncached serving is cheaper", errandModel: "errand-costly", ratio: 0.95, writtenBy: "previous-model", serving: true},
+		{name: "auto after a model change errand writes even when costlier", errandModel: "errand-costly", ratio: 0.95, writtenBy: "previous-model"},
 		{name: "auto errand is cheaper", errandModel: "errand-cheap", ratio: 0.95},
 		{name: "auto errand cannot run", errandModel: "errand-cheap", broken: true, serving: true},
 		{name: "auto human request errand cannot run", errandModel: "errand-cheap", trigger: CompactionTriggerManual, broken: true, serving: true},

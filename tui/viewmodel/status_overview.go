@@ -714,11 +714,15 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		if state.CheckpointDetail != "" {
 			lines = append(lines, statusoverview.DetailLine{Label: "Context summary", Value: state.CheckpointDetail, Role: ui.ColorMuted})
 		}
-		if activity := m.ws.AgentActivity(node.ID); activity.Summary != "" {
+		activity := m.ws.AgentActivity(node.ID)
+		if activity.Summary != "" {
 			lines = append(lines, statusoverview.DetailLine{Label: "Session", Value: activity.Summary, Role: ui.ColorMuted})
 		}
 		if node.IsActive() && state.ModelID != "" && state.ModelID != identity.ModelID {
 			lines = append(lines, statusoverview.DetailLine{Label: "Active request", Value: state.ModelID + " / " + state.ProviderID, Role: ui.ColorMuted})
+		}
+		if activity.PendingModel != "" {
+			lines = append(lines, statusoverview.DetailLine{Label: "Next model", Value: activity.PendingModel + " after this step", Role: ui.ColorMuted})
 		}
 		if hasUsage {
 			lines = append(lines, statusoverview.DetailLine{Label: "Last context", Value: formatContext(agentUsage) + " / " + agentUsage.ModelID, Role: contextRole(agentUsage)})

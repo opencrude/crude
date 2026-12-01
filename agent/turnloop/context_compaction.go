@@ -309,7 +309,9 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	if a.CompactionTargetTokens > 0 {
 		continuationLimit = min(continuationLimit, a.CompactionTargetTokens)
 	}
-	if beforeTokens > 0 {
+	// A model change needs a checkpoint that fits the new route, not one
+	// smaller than a short source.
+	if beforeTokens > 0 && trigger != CompactionTriggerHandoff {
 		continuationLimit = min(continuationLimit, beforeTokens)
 	}
 	fixed := estimateCanonicalRequest(msgs[:1], tools, targetModel)
@@ -331,7 +333,9 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	if main == nil && (trigger == CompactionTriggerManual || trigger == CompactionTriggerLoopEnd) && targetModel == a.Model {
 		main = a.Provider
 	}
-	if a.portableOnly {
+	if a.portableOnly || NeedsHandoff(msgs, main, targetModel) {
+		// The target connection did not write this context. It neither
+		// compacts it natively nor writes its portable checkpoint.
 		main = nil
 	}
 	var fallback string
@@ -468,6 +472,11 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 		if !serving {
 			return compactOutcome{}, a.CompactionConfigError
 		}
+		if NeedsHandoff(msgs, a.Provider, a.Model) {
+			// The serving model is a new selection: it never reads another
+			// route's history, even to write a checkpoint.
+			return compactOutcome{}, errHandoffNeedsErrand
+		}
 		if fallback == "" && main != nil && main.CompactionMethod() != provider.CompactionProviderOnly {
 			emit(AgentEvent{Type: "compaction_route_notice", Data: map[string]any{"reason": errandUnavailableNotice}})
 		}
@@ -599,8 +608,10 @@ const (
 // request sent 491,798 uncached tokens to a new model. Then the cheaper
 // portable writer, usually Errand, writes the checkpoint. Provider only is
 // the user's explicit choice of the native route. A /compact never asks.
+// A context another route wrote is never sent to this provider, whatever the
+// setting: it needs an Errand handoff first.
 func ProviderCompactionWorthwhile(main *provider.Provider, model string, msgs []provider.ChatMessage) bool {
-	if main == nil {
+	if main == nil || NeedsHandoff(msgs, main, model) {
 		return false
 	}
 	return main.CompactionMethod() == provider.CompactionProviderOnly || servedContext(msgs, main, model)
@@ -646,7 +657,7 @@ func (a *Agent) servingWriter(main *provider.Provider, model string, source, out
 		if warm {
 			cached = a.servingCacheRatio
 		}
-		if a.CompactionConfigError == nil && (afterOutage || !fits || !servingCheckpointCheaper(model, a.Model, source, output, cached)) {
+		if a.CompactionConfigError == nil && (afterOutage || !fits || !servingCheckpointCheaper(main, model, a.Provider, a.Model, source, output, cached)) {
 			return nil
 		}
 	}
@@ -793,7 +804,7 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 	if afterTokens >= continuationLimit {
 		return result, fmt.Errorf("checkpoint exceeds continuation budget (%d/%d tokens)", afterTokens, continuationLimit)
 	}
-	if result.SourceTokens > 0 && afterTokens >= result.SourceTokens {
+	if result.SourceTokens > 0 && afterTokens >= result.SourceTokens && result.Trigger != CompactionTriggerHandoff {
 		return result, fmt.Errorf("compaction did not reduce active context (%d -> %d tokens)", result.SourceTokens, afterTokens)
 	}
 	result.Messages, result.AfterTokens = compacted, afterTokens
@@ -830,11 +841,10 @@ func (a *Agent) emitCompactionUsage(emit func(AgentEvent), usage provider.TokenU
 	if succeeded {
 		outcome = accounting.Succeeded
 	}
-	price, costKnown, costSource := a.Provider.RequestPriceKnown(a.Model, usage.ServiceTier)
+	turnCost, costKnown, costSource := a.Provider.DispatchRate(a.Model).Cost(usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensCached, usage.PromptTokensWritten, usage.ServiceTier)
 	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 {
 		costKnown = false
 	}
-	turnCost := price.CalculateCost(usage.PromptTokens, usage.CompletionTokens, usage.PromptTokensCached)
 	emit(AgentEvent{Type: "usage", Data: map[string]any{
 		"request_outcome": string(outcome),
 		"prompt":          usage.PromptTokens, "completion": usage.CompletionTokens,

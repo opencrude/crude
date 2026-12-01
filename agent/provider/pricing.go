@@ -16,6 +16,10 @@ type ModelPrice struct {
 	InputPricePerToken       float64
 	OutputPricePerToken      float64
 	InputCachedPricePerToken float64
+	// CacheWritePricePerToken prices input written to a prompt cache. It
+	// applies only when CacheWriteKnown: a missing rate is not a free write.
+	CacheWritePricePerToken float64
+	CacheWriteKnown         bool
 }
 
 // CalculateCost computes the cost of a request given token counts.
@@ -23,21 +27,34 @@ type ModelPrice struct {
 // InputCachedPricePerToken). The remainder (promptTokens - cachedTokens)
 // is charged at the full InputPricePerToken.
 func (p ModelPrice) CalculateCost(promptTokens, completionTokens, cachedTokens int) float64 {
-	newPromptTokens := promptTokens - cachedTokens
-	if newPromptTokens < 0 {
-		newPromptTokens = 0
-	}
+	cost, _ := p.Cost(promptTokens, completionTokens, cachedTokens, 0)
+	return cost
+}
+
+// Cost prices one reported request. promptTokens includes cache reads and
+// cache writes. Written tokens use the cache-write rate when it is known; with
+// no known rate they use the input rate and exact is false, because providers
+// that report writes usually bill them above the input rate.
+func (p ModelPrice) Cost(promptTokens, completionTokens, cachedTokens, writtenTokens int) (cost float64, exact bool) {
+	cachedTokens = min(max(cachedTokens, 0), max(promptTokens, 0))
+	writtenTokens = min(max(writtenTokens, 0), max(promptTokens-cachedTokens, 0))
+	newPromptTokens := max(promptTokens-cachedTokens-writtenTokens, 0)
 	cachedPrice := p.InputCachedPricePerToken
 	if cachedPrice == 0 {
 		cachedPrice = p.InputPricePerToken
 	}
-	inputCost := float64(newPromptTokens)*p.InputPricePerToken + float64(cachedTokens)*cachedPrice
-	outputCost := float64(completionTokens) * p.OutputPricePerToken
-	cost := inputCost + outputCost
+	writePrice, exact := p.InputPricePerToken, true
+	if p.CacheWriteKnown {
+		writePrice = p.CacheWritePricePerToken
+	} else if writtenTokens > 0 {
+		exact = false
+	}
+	inputCost := float64(newPromptTokens)*p.InputPricePerToken + float64(cachedTokens)*cachedPrice + float64(writtenTokens)*writePrice
+	cost = inputCost + float64(completionTokens)*p.OutputPricePerToken
 	logIf(func(lg *logger.Logger) {
-		lg.Debug("PRICING", "calculate_cost", "prompt", promptTokens, "completion", completionTokens, "cached", cachedTokens, "cost", cost)
+		lg.Debug("PRICING", "calculate_cost", "prompt", promptTokens, "completion", completionTokens, "cached", cachedTokens, "written", writtenTokens, "cost", cost)
 	})
-	return cost
+	return cost, exact
 }
 
 // ModelMeta is a complete public model card. Missing ModalitySupport keys are
@@ -47,6 +64,10 @@ type ModelMeta struct {
 	InputPrice     float64 `json:"input_price"`      // USD per token
 	OutputPrice    float64 `json:"output_price"`     // USD per token
 	CacheReadPrice float64 `json:"cache_read_price"` // USD per token
+	// CacheWritePrice is the USD per token for prompt-cache writes; it is
+	// meaningful only when CacheWriteKnown (an explicit free write is known).
+	CacheWritePrice float64 `json:"cache_write_price,omitempty"`
+	CacheWriteKnown bool    `json:"cache_write_known,omitempty"`
 	// Modalities lists the input types beyond text the model accepts
 	// (ModalityImage, ModalityPDF, ModalityVideo, ModalityAudio).
 	Modalities            []string        `json:"modalities,omitempty"`
@@ -105,6 +126,8 @@ func (m ModelMeta) ToModelPrice() ModelPrice {
 		InputPricePerToken:       m.InputPrice,
 		OutputPricePerToken:      m.OutputPrice,
 		InputCachedPricePerToken: m.CacheReadPrice,
+		CacheWritePricePerToken:  m.CacheWritePrice,
+		CacheWriteKnown:          m.CacheWriteKnown,
 	}
 }
 
@@ -112,10 +135,12 @@ func (m ModelMeta) ToModelPrice() ModelPrice {
 // it with a context window.
 func FromModelPrice(price ModelPrice, contextWindow int) ModelMeta {
 	return ModelMeta{
-		ContextWindow:  contextWindow,
-		InputPrice:     price.InputPricePerToken,
-		OutputPrice:    price.OutputPricePerToken,
-		CacheReadPrice: price.InputCachedPricePerToken,
+		ContextWindow:   contextWindow,
+		InputPrice:      price.InputPricePerToken,
+		OutputPrice:     price.OutputPricePerToken,
+		CacheReadPrice:  price.InputCachedPricePerToken,
+		CacheWritePrice: price.CacheWritePricePerToken,
+		CacheWriteKnown: price.CacheWriteKnown,
 	}
 }
 
@@ -295,7 +320,7 @@ func LookupPriceKnown(model string) (ModelPrice, bool, string) {
 		if strings.Contains(lower, prefix) {
 			dynamicPricesMu.RUnlock()
 			logIf(func(lg *logger.Logger) { lg.Debug("PRICING", "lookup", "model", model, "match", "free_suffix") })
-			return ModelPrice{0, 0, 0}, true, "free-model"
+			return ModelPrice{}, true, "free-model"
 		}
 	}
 	for key, price := range dynamicPrices {
@@ -310,7 +335,7 @@ func LookupPriceKnown(model string) (ModelPrice, bool, string) {
 	dynamicPricesMu.RUnlock()
 
 	logIf(func(lg *logger.Logger) { lg.Debug("PRICING", "lookup", "model", model, "match", "zero") })
-	return ModelPrice{0, 0, 0}, false, ""
+	return ModelPrice{}, false, ""
 }
 
 // ParseModelPricing parses pricing from the OpenRouter Models API format
@@ -350,19 +375,69 @@ func premiumServiceTier(tier string) bool {
 	return false
 }
 
-// RequestPriceKnown prices one request made through p. The tier the provider
-// reports having served wins over the requested one, so a fast request that
-// was downgraded is priced at the standard rate. Crude has no tier-specific
-// prices, so a premium-tier request reports its cost as unknown rather than
-// silently understating it at the standard rate.
-func (p *Provider) RequestPriceKnown(model, servedTier string) (ModelPrice, bool, string) {
-	price, known, source := LookupPriceKnown(model)
+// RequestRate is the price evidence for one request, fixed when the request
+// is dispatched. A later settings save, catalog refresh or another connection
+// using the same model ID never reprices it.
+type RequestRate struct {
+	price         ModelPrice
+	known         bool
+	source        string
+	requestedTier string
+}
+
+// DispatchRate captures the rate for a request about to be sent through p.
+// A price configured for this connection's model wins over the public
+// catalog; it belongs to this connection only.
+func (p *Provider) DispatchRate(model string) RequestRate {
+	rate := RequestRate{}
+	if p != nil && p.configuredPrice != nil && strings.EqualFold(model, p.Model) {
+		rate.price, rate.known, rate.source = *p.configuredPrice, true, "configured"
+		// Settings hold no cache-write price. The catalog's write premium
+		// over its input rate applies to the configured input rate.
+		if catalog, known, _ := LookupPriceKnown(model); known && catalog.CacheWriteKnown && catalog.InputPricePerToken > 0 && !rate.price.CacheWriteKnown {
+			rate.price.CacheWritePricePerToken = rate.price.InputPricePerToken * catalog.CacheWritePricePerToken / catalog.InputPricePerToken
+			rate.price.CacheWriteKnown = true
+			rate.source = "configured; catalog cache-write premium"
+		}
+	} else {
+		rate.price, rate.known, rate.source = LookupPriceKnown(model)
+	}
+	if p != nil && p.protocolSettings != nil {
+		rate.requestedTier = p.protocolSettings.ServiceTier
+	}
+	return rate
+}
+
+// Price returns the per-token rate and whether it is known, for planning.
+func (r RequestRate) Price() (ModelPrice, bool) { return r.price, r.known }
+
+// Cost prices the usage reported for the dispatched request. The tier the
+// provider reports having served wins over the requested one, so a fast
+// request that was downgraded is priced at the standard rate. Crude has no
+// tier-specific prices, so a premium-tier request reports its cost as
+// unknown rather than silently understating it at the standard rate.
+func (r RequestRate) Cost(promptTokens, completionTokens, cachedTokens, writtenTokens int, servedTier string) (float64, bool, string) {
+	cost, exact := r.price.Cost(promptTokens, completionTokens, cachedTokens, writtenTokens)
+	known, source := r.known, r.source
 	tier := servedTier
-	if tier == "" && p != nil && p.protocolSettings != nil {
-		tier = p.protocolSettings.ServiceTier
+	if tier == "" {
+		tier = r.requestedTier
 	}
 	if known && premiumServiceTier(tier) {
-		return price, false, "catalog standard rate; " + strings.ToLower(tier) + " tier not priced"
+		return cost, false, source + " standard rate; " + strings.ToLower(tier) + " tier not priced"
 	}
-	return price, known, source
+	if known && !exact {
+		source += "; cache writes priced as input"
+	}
+	return cost, known, source
+}
+
+// SetConfiguredPrice binds an explicitly configured price to this
+// connection's model. It never changes the price of another connection.
+func (p *Provider) SetConfiguredPrice(price ModelPrice) {
+	if price == (ModelPrice{}) {
+		p.configuredPrice = nil
+		return
+	}
+	p.configuredPrice = &price
 }

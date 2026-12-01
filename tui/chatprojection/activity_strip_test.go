@@ -429,3 +429,34 @@ func TestActivityStripMarksProblemStates(t *testing.T) {
 		}
 	}
 }
+
+// A model change is visible in the strip: while the request in flight keeps
+// its model the strip alternates the work with "Will switch …", and the Errand
+// checkpoint for the new model names itself instead of plain compaction.
+func TestActivityStripShowsPendingModelChangeAndItsHandoff(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := ui.NewTokenSet(th)
+	var strip ActivityStrip
+	view := statuscenter.AgentActivityView{Active: true, PendingModel: "model-b",
+		Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentTool, Detail: "Running read_file"}}
+	strip.Update(view, 100, th, tokens)
+	var shown []string
+	for frame := 0; frame < 4*ActivityPageDuration; frame += ActivityPageDuration / 2 {
+		shown = append(shown, strip.Line(frame).PlainText())
+	}
+	if all := strings.Join(shown, "\n"); !strings.Contains(all, "Running read_file") || !strings.Contains(all, "Will switch to model-b after this step") {
+		t.Fatalf("strip = %q; want the work and the pending model change", shown)
+	}
+	view.Status.Phase, view.Status.TotalBytes, view.Status.UploadedBytes = statuscenter.AgentUploading, 1000, 10
+	strip.Update(view, 100, th, tokens)
+	for _, frame := range []int{0, ActivityPageDuration * 2} {
+		if got := strip.Line(frame).PlainText(); strings.Contains(got, "Will switch") {
+			t.Fatalf("an upload must keep the strip: %q", got)
+		}
+	}
+	view.PendingModel, view.CompactionPhase, view.CompactionTrigger = "", "compaction_extracting", "model_change"
+	strip.Update(view, 100, th, tokens)
+	if got := strip.Line(0).PlainText(); got != "Preparing context with Errand" {
+		t.Fatalf("handoff strip = %q", got)
+	}
+}

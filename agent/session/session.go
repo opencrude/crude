@@ -412,13 +412,6 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 	if strings.TrimSpace(mainCat.Model) == "" {
 		return nil, ErrModelRequired
 	}
-	if mainCat.ModelInputPrice > 0 {
-		provider.SetModelPrice(mainCat.Model, provider.ModelPrice{
-			InputPricePerToken:       mainCat.ModelInputPrice,
-			OutputPricePerToken:      mainCat.ModelOutputPrice,
-			InputCachedPricePerToken: mainCat.ModelCachePrice,
-		})
-	}
 	// Register the configured modality set so tool-boundary capability
 	// checks see the settings truth immediately, before any turn runs.
 	provider.MergeModelModalities(mainCat.Model, mainCat.ModelModalities)

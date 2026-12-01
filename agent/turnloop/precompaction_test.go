@@ -296,7 +296,10 @@ func TestBackgroundCheckpointDoesNotReplayToolHistoryOnColdRequest(t *testing.T)
 }
 
 func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
-	for _, mode := range []string{"resume", "new-account", "manual"} {
+	// new-model is a model change: Errand already prepared a checkpoint of
+	// the same source, so the handoff reuses it instead of extracting the
+	// old history again.
+	for _, mode := range []string{"resume", "new-account", "manual", "new-model"} {
 		t.Run(mode, func(t *testing.T) {
 			server := &precompactionServer{rounds: 0}
 			endpoint := server.start(t)
@@ -322,6 +325,12 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 			defer slot.Close()
 			a := precompactionAgent(t, endpoint.BaseURL(providersim.Chat), "precompaction-slot-model")
 			a.Precompaction = slot
+			if mode == "new-model" {
+				// Only Errand may write a model-change checkpoint.
+				a.CompactionProvider = provider.FromPreset("openai-chat", "key", endpoint.BaseURL(providersim.Chat))
+				a.CompactionProvider.Model = "precompaction-errand"
+				a.CompactionProvider.SetContextWindow(100_000)
+			}
 			history := []provider.ChatMessage{}
 			for turn := 0; turn < 8; turn++ {
 				history = append(history,
@@ -347,6 +356,9 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 			case "new-account":
 				next.Provider.AccountID = "different"
 				wantTrigger = "automatic"
+			case "new-model":
+				next.Model = "precompaction-next-model"
+				wantTrigger = CompactionTriggerHandoff
 			case "manual":
 				wantTrigger = "requested"
 				next.CompactionRequest = func() string { next.CompactionRequest = nil; return "manual-id" }
@@ -362,20 +374,22 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 				}
 			}, nil, "", nil)
 			if !compacted || server.compactions.Load() != prepared+1 {
-				t.Fatalf("next run did not adopt the prepared checkpoint: compacted=%t extractions %d -> %d", compacted, prepared, server.compactions.Load())
+				t.Fatalf("next run did not adopt the prepared checkpoint: compacted=%t extractions %d -> %d failure=%v", compacted, prepared, server.compactions.Load(), next.RunFailure())
 			}
 			last := server.extractionSources[len(server.extractionSources)-1]
 			if !strings.Contains(last, "more detail") {
 				t.Fatal("new work was not extracted")
 			}
-			if reused := !strings.Contains(last, strings.Repeat("analysis ", 100)); reused != (mode == "resume") || (reused && !strings.Contains(last, "<context_checkpoint")) {
+			if reused := !strings.Contains(last, strings.Repeat("analysis ", 100)); reused != (mode == "resume" || mode == "new-model") || (reused && !strings.Contains(last, "<context_checkpoint")) {
 				t.Fatalf("unexpected reuse of prepared summary: reused=%v mode=%s", reused, mode)
 			}
 			if len(requests) != 2 {
 				t.Fatalf("want two independently accounted extractions, got %d", len(requests))
 			}
-			if strings.Contains(conversationText(server.finals[len(server.finals)-1].Conversation), strings.Repeat("more detail ", 100)) {
-				t.Fatal("large post-snapshot input replayed cold")
+			// A handoff sizes the checkpoint for the new route, not for a
+			// reduction, so the pending human input fits and stays verbatim.
+			if kept := strings.Contains(conversationText(server.finals[len(server.finals)-1].Conversation), strings.Repeat("more detail ", 100)); kept != (mode == "new-model") {
+				t.Fatalf("pending input kept verbatim = %t in mode %s", kept, mode)
 			}
 		})
 	}

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 )
 
 func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
+	if out, err := exec.Command("git", "lfs", "version").CombinedOutput(); err != nil {
+		t.Skipf("native Git LFS is required: %v %s", err, out)
+	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

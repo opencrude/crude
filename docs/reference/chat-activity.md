@@ -532,6 +532,14 @@ names or an elapsed timer. A completed row shows
 the token result; a failed or stopped row shows its outcome. Live and
 restored rows use the same renderer.
 
+A model change has its own trigger label: `Compacting context (Model change -
+Errand)` while Errand writes and `Compacted context (Model change - Errand) …
+ready for the new model` when it is done. While Errand writes, the strip says
+`Preparing context with Errand`. Before the boundary, a saved change that waits
+for the request in flight alternates `Will switch to <model> after this step`
+with the ordinary work in the strip (uploads, waits and problems keep the strip
+to themselves), and the agent details show `Next model`.
+
 Manual compaction owns the activity strip while its boundary is current:
 preparing, extraction, retry, and commit show operation progress without
 rotating an unrelated plan. Completion reports "Context compacted · Ready to
@@ -869,6 +877,19 @@ existing aggregate totals.
   reported availability. Provider omissions are not measured zeros. A revision
   replaces the same request once and older revisions cannot overwrite it. Context
   stays agent-local even when inspecting subtree/session totals.
+- A request's rate is fixed when it is dispatched (`Provider.DispatchRate`). A
+  price configured for an agent's model belongs to that connection; another
+  session, account or catalog refresh never reprices a request in flight or a
+  saved total. Usage prices uncached input, cache reads, cache writes and
+  output separately; prompt tokens include reads and writes. Catalog cache-write
+  rates come from models.dev `cost.cache_write`, OpenRouter
+  `input_cache_write` and LiteLLM `cache_creation_input_token_cost`; a missing
+  rate is not a free write. Without one, writes use the input rate and the cost
+  source says so; the total is marked estimated. Settings hold no cache-write
+  price: a configured connection applies the catalog's write premium to its own
+  input rate. Crude requests only the default five-minute prompt cache, which
+  is the rate the catalogs publish. A served premium tier with no tier price
+  stays unknown.
 - Current model selection is read from the owning session's configuration, not
   its last usage record or another tab's backend. Per-model accounting groups
   the immutable producing account/provider/model. Displayed turns count successful

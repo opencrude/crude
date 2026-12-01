@@ -342,6 +342,11 @@ func (c *ModelCatalog) recordFailure(source ModelSource, failure error) time.Dur
 	return delay
 }
 
+// modelSourceParserSuffix versions the parsed model cards stored for a
+// dataset. Change it when parseModelSource keeps new fields, so an unchanged
+// dataset is parsed again instead of keeping cards without them.
+const modelSourceParserSuffix = ":cards-2"
+
 func (c *ModelCatalog) refresh(ctx context.Context, source ModelSource) error {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
@@ -377,25 +382,34 @@ func (c *ModelCatalog) refresh(ctx context.Context, source ModelSource) error {
 	}
 	defer resp.Body.Close()
 	now := time.Now()
+	var body []byte
 	if resp.StatusCode == http.StatusNotModified {
 		if oldURL != source.URL || oldDigest == "" {
 			return fmt.Errorf("source returned 304 without a cached dataset")
 		}
-		_, err = c.db.ExecContext(ctx, `UPDATE sources SET checked_at=?,succeeded_at=?,next_refresh=?,failures=0,last_error='' WHERE id=?`, now.Unix(), now.Unix(), now.Add(modelCatalogRefreshInterval).Unix(), source.ID)
-		return err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return readStatusError(resp, 1<<20)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, modelCatalogMaxBytes+1))
-	if err != nil {
-		return err
-	}
-	if len(body) > modelCatalogMaxBytes {
-		return fmt.Errorf("%s dataset exceeds %d bytes", source.ID, modelCatalogMaxBytes)
+		if strings.HasSuffix(oldDigest, modelSourceParserSuffix) {
+			_, err = c.db.ExecContext(ctx, `UPDATE sources SET checked_at=?,succeeded_at=?,next_refresh=?,failures=0,last_error='' WHERE id=?`, now.Unix(), now.Unix(), now.Add(modelCatalogRefreshInterval).Unix(), source.ID)
+			return err
+		}
+		// An unchanged dataset that an older parser read is read again:
+		// the stored cards lack fields the current parser keeps.
+		if err := c.db.QueryRowContext(ctx, `SELECT body FROM sources WHERE id=?`, source.ID).Scan(&body); err != nil || len(body) == 0 {
+			return fmt.Errorf("source returned 304 without a cached dataset")
+		}
+	} else {
+		if resp.StatusCode != http.StatusOK {
+			return readStatusError(resp, 1<<20)
+		}
+		body, err = io.ReadAll(io.LimitReader(resp.Body, modelCatalogMaxBytes+1))
+		if err != nil {
+			return err
+		}
+		if len(body) > modelCatalogMaxBytes {
+			return fmt.Errorf("%s dataset exceeds %d bytes", source.ID, modelCatalogMaxBytes)
+		}
 	}
 	hash := sha256.Sum256(body)
-	digest := hex.EncodeToString(hash[:])
+	digest := hex.EncodeToString(hash[:]) + modelSourceParserSuffix
 	if oldURL == source.URL && digest == oldDigest {
 		_, err = c.db.ExecContext(ctx, `UPDATE sources SET checked_at=?,succeeded_at=?,next_refresh=?,failures=0,last_error='',etag=?,modified=? WHERE id=?`, now.Unix(), now.Unix(), now.Add(modelCatalogRefreshInterval).Unix(), resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"), source.ID)
 		return err
@@ -536,6 +550,7 @@ func (c *ModelCatalog) reload(ctx context.Context) error {
 			}
 			if !meta.PricingKnown && entry.meta.PricingKnown {
 				meta.InputPrice, meta.OutputPrice, meta.CacheReadPrice, meta.PricingKnown = entry.meta.InputPrice, entry.meta.OutputPrice, entry.meta.CacheReadPrice, true
+				meta.CacheWritePrice, meta.CacheWriteKnown = entry.meta.CacheWritePrice, entry.meta.CacheWriteKnown
 			}
 			if !meta.ToolsKnown && entry.meta.ToolsKnown {
 				meta.ToolsKnown, meta.SupportsTools = true, entry.meta.SupportsTools

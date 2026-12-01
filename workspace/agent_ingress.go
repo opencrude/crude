@@ -181,6 +181,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 			state.Messages.MarkStreamingToolsCancelled()
 		}
 		state.Completed, state.terminal = true, true
+		node.PendingModel = ""
 		state.Running, state.Thinking, state.Streaming, state.Cancelling = false, false, false, false
 		state.PendingBlockID = ""
 		result.ChildCompleted = true
@@ -193,7 +194,16 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		if identity, ok := parseTurnIdentity(evt.Data); ok && identity.ModelID != "" {
 			node.Model = identity.ModelID
 		}
+		node.PendingModel = ""
 		result.Effects = state.ApplyEvent(evt)
+	case "connection_pending":
+		// The destination is not a turn yet: it has no generation.
+		if identity, ok := evt.Data.(conversation.TurnIdentity); ok && node.Parent != nil {
+			node.PendingModel = identity.ModelID
+			if identity.ModelID == node.Model {
+				node.PendingModel = ""
+			}
+		}
 	case "input_queued":
 		data, _ := evt.Data.(map[string]any)
 		id, _ := data["input_id"].(string)

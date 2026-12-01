@@ -125,11 +125,17 @@ type ModelUsage struct {
 }
 
 type AgentActivityView struct {
-	Summary                  string
-	SuccessfulCalls          int
-	CallsKnown               bool
-	Active                   bool
-	CompactionPhase          string
+	Summary         string
+	SuccessfulCalls int
+	CallsKnown      bool
+	Active          bool
+	CompactionPhase string
+	// CompactionTrigger names why the active compaction runs, for example
+	// "model_change" for the checkpoint a new model needs.
+	CompactionTrigger string
+	// PendingModel is the selected model the agent switches to after the
+	// request in flight; empty when nothing is pending.
+	PendingModel             string
 	Status                   AgentStatusSnapshot
 	Thinking                 string
 	ThinkingID               string

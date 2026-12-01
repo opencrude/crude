@@ -101,3 +101,29 @@ func TestErrandCompactsWhenItsAgenticLoopEnds(t *testing.T) {
 		})
 	}
 }
+
+// A loop that ends right after a checkpoint (a /compact or a model-change
+// handoff) has no new work worth a second loop-end compaction, however large
+// the checkpoint is. New work after it counts again.
+func TestLoopEndCompactionCountsOnlyWorkAfterTheLatestCheckpoint(t *testing.T) {
+	cfg := modelAttributionConfig("http://127.0.0.1:1", "errand-model")
+	sess, err := NewWithSessionDir("errand-loop-after-checkpoint", cfg, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	checkpoint := provider.NewTextMessage("user", "<context_checkpoint>"+strings.Repeat("summary ", 20_000)+"</context_checkpoint>")
+	checkpoint.Origin = provider.OriginCheckpoint
+	sess.msgsMu.Lock()
+	sess.activeContext = []provider.ChatMessage{checkpoint, provider.NewTextMessage("assistant", "Checked.")}
+	sess.msgsMu.Unlock()
+	if sess.loopEndCompactionWorthwhile("root") {
+		t.Fatal("a loop that ended right after a checkpoint compacted again")
+	}
+	sess.msgsMu.Lock()
+	sess.activeContext = append(sess.activeContext, provider.NewTextMessage("user", strings.Repeat("new evidence ", 20_000)))
+	sess.msgsMu.Unlock()
+	if !sess.loopEndCompactionWorthwhile("root") {
+		t.Fatal("large new work after the checkpoint was not compacted")
+	}
+}

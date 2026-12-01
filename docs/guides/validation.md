@@ -546,6 +546,33 @@ CRUDE_COMPACT_ACCOUNT="$ACCOUNT_ID" CRUDE_COMPACT_MODEL="$MODEL_ID" \
   go test ./app -run '^TestLiveManualCompaction$' -count=1 -v
 ```
 
+### Live model handoff
+
+`TestLiveModelHandoff` is billable, opt-in acceptance of a model change on real
+routes. The first model reads a synthetic file, the change is installed at the
+next request boundary, the configured Errand writes the checkpoint, and the
+second model must answer with a fact from that checkpoint alone. Use API-key
+accounts; the two routes may differ in account, wire and model family:
+
+```sh
+CRUDE_HANDOFF_CONFIG=/absolute/path/to/config.json \
+CRUDE_HANDOFF_FROM_ACCOUNT="$A" CRUDE_HANDOFF_FROM_MODEL="$MODEL_A" \
+CRUDE_HANDOFF_TO_ACCOUNT="$B" CRUDE_HANDOFF_TO_MODEL="$MODEL_B" \
+  go test ./app -run '^TestLiveModelHandoff$' -count=1 -v
+```
+
+It logs the wires, request counts per model, checkpoint size and the answer.
+`TestLiveDenseModelHandoff` adds `CRUDE_HANDOFF_HISTORY_TOKENS` (for example
+`500000`): the destination starts on a dense history the source route wrote,
+Errand hands it off, and the new model must recall facts from its beginning,
+middle and end. It logs per-model requests, input, cache and output tokens.
+
+`TestModelHandoffVisualAcceptance` (`CRUDE_VISUAL_MODEL_HANDOFF=1`, compiled
+viewmodel test binary) paints the real shell without a provider: F3 starts the
+root's Errand handoff (strip and running row), F4 settles it, F5 opens the
+child's details with its pending model, F9 exits. Capture 160×40 and 80×24
+sequentially with `scripts/tuishot.sh`.
+
 ### Live agent-wait acceptance
 
 `app/live_agent_wait_test.go` is opt-in actual-model acceptance with

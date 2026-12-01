@@ -138,6 +138,9 @@ func TestGitOutputBoundCannotBeBypassedByIOCopy(t *testing.T) {
 }
 
 func TestGitLFSPartialSelectionKeepsExistingRules(t *testing.T) {
+	if out, err := exec.Command("git", "lfs", "version").CombinedOutput(); err != nil {
+		t.Skipf("native Git LFS is required: %v %s", err, out)
+	}
 	root, git := lineEndingRepository(t, "false", "")
 	service := NewGitService(root)
 	rule := "*.bin filter=lfs diff=lfs merge=lfs -text\n"

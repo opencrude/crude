@@ -410,13 +410,13 @@ func emitPermissionReviewUsage(a *turnloop.Agent, p *provider.Provider, usage *p
 	}
 	normalized := usage.Normalized()
 	cached := normalized.PromptTokensCached
-	price, known, source := p.RequestPriceKnown(p.Model, normalized.ServiceTier)
+	cost, known, source := p.DispatchRate(p.Model).Cost(usage.PromptTokens, usage.CompletionTokens, cached, normalized.PromptTokensWritten, normalized.ServiceTier)
 	emit(turnloop.AgentEvent{Type: "usage", Data: map[string]any{
 		"request_outcome": string(outcome),
 		"request_id":      fmt.Sprintf("permission-review-%s", newMessageID()), "request_kind": "permission_review",
 		"provider": p.ID, "account_id": p.AccountID, "model": p.Model, "turn_generation": a.TurnGeneration, "reported_at": time.Now().UnixNano(),
 		"prompt": usage.PromptTokens, "completion": usage.CompletionTokens, "prompt_cached": cached,
-		"cost": price.CalculateCost(usage.PromptTokens, usage.CompletionTokens, cached), "cost_known": known, "cost_source": source,
+		"cost": cost, "cost_known": known, "cost_source": source,
 		"context_prompt": 0, "context_window": 0, "estimated": false,
 		"prompt_written": normalized.PromptTokensWritten, "cache_read_known": normalized.CacheReadKnown, "cache_write_known": normalized.CacheWriteKnown,
 		"reasoning": normalized.ReasoningTokens, "reasoning_known": normalized.ReasoningKnown, "reasoning_in_output": normalized.ReasoningInOutput,

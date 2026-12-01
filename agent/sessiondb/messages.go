@@ -447,6 +447,7 @@ func transcriptPersistedProjection(value persistedMessage) persistedMessage {
 	m.ReasoningDisplay = reasoning.Display{}
 	m.ReplayScope = ""
 	m.ReplaySourceModel = ""
+	m.ReplayAccount = ""
 	m.ReplayPrefixHash = ""
 	m.ResponseReference = nil
 	// Empty optional slices are stored as SQL NULL. Their exact nil shape is

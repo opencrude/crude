@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"crude/agent/sessiondb"
@@ -36,7 +37,24 @@ func childProviderConfig(spec turnloop.SubAgentSpec) CategoryConfig {
 		AccountID: spec.AccountID, Model: spec.Model, ThinkingEffort: spec.ThinkingEffort, ServiceTier: spec.ServiceTier,
 		ModelTemperature: spec.ModelTemperature, ModelTopP: spec.ModelTopP,
 		ModelContextWindow: spec.ModelContextWindow,
+		ModelInputPrice:    spec.ModelInputPrice, ModelOutputPrice: spec.ModelOutputPrice, ModelCachePrice: spec.ModelCachePrice,
 	}
+}
+
+// connectionSelection is everything a root agent's provider is built from.
+// A difference means the next request needs a new provider; the loop decides
+// whether the new route also needs an Errand handoff.
+func connectionSelection(category CategoryConfig) string {
+	value := func(v *float64) string {
+		if v == nil {
+			return "-"
+		}
+		return strconv.FormatFloat(*v, 'g', -1, 64)
+	}
+	return strings.Join([]string{category.AccountID, category.Model, category.ThinkingEffort, category.ServiceTier,
+		value(category.ModelTemperature), value(category.ModelTopP), strconv.Itoa(category.ModelContextWindow), strconv.Itoa(category.ModelMaxOutput),
+		strconv.FormatFloat(category.ModelInputPrice, 'g', -1, 64), strconv.FormatFloat(category.ModelOutputPrice, 'g', -1, 64), strconv.FormatFloat(category.ModelCachePrice, 'g', -1, 64),
+		strings.Join(category.ModelModalities, ",")}, "\x00")
 }
 
 // applyConnection installs next into spec. Capability and sampling values
@@ -149,6 +167,38 @@ func (r *SubAgentRunner) forgetConnection(id turnloop.AgentID) {
 	defer r.connMu.Unlock()
 	delete(r.activeConnections, id)
 	delete(r.pendingConnections, id)
+	delete(r.childStates, id)
+}
+
+// trackChildState lets a parent's model change reach the child's durable
+// task record before the child's next request boundary.
+func (r *SubAgentRunner) trackChildState(id turnloop.AgentID, state *recoveryRunState) {
+	if state == nil {
+		return
+	}
+	r.connMu.Lock()
+	defer r.connMu.Unlock()
+	if r.childStates == nil {
+		r.childStates = make(map[turnloop.AgentID]*recoveryRunState)
+	}
+	r.childStates[id] = state
+}
+
+// updateChildSpec changes the child's task specification in its recovery
+// record. The run's next safe checkpoint persists it: a parent's model change
+// recorded before the boundary survives a restart, and the context the
+// previous model wrote gets its Errand handoff when the child continues.
+func updateChildSpec(state *recoveryRunState, update func(*turnloop.SubAgentSpec)) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	var owner childRecoveryOwner
+	if json.Unmarshal(state.ownerData, &owner) != nil {
+		return
+	}
+	update(&owner.Spec)
+	if data, err := json.Marshal(owner); err == nil {
+		state.ownerData = data
+	}
 }
 
 // requestBoundary returns the child's per-step hook that installs a parent's
@@ -182,15 +232,7 @@ func (r *SubAgentRunner) requestBoundary(handle *turnloop.SubAgentHandle, state 
 		live.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(spec.ModelModalities)}
 		r.setActiveConnection(spec.ID, connectionOf(spec))
 		if state != nil {
-			state.mu.Lock()
-			var owner childRecoveryOwner
-			if json.Unmarshal(state.ownerData, &owner) == nil {
-				owner.Spec = spec
-				if data, encodeErr := json.Marshal(owner); encodeErr == nil {
-					state.ownerData = data
-				}
-			}
-			state.mu.Unlock()
+			updateChildSpec(state, func(owned *turnloop.SubAgentSpec) { *owned = spec })
 			if supervisor != nil {
 				if err := supervisor.Persist(supervisor.CheckpointStatus()); err != nil {
 					r.session.logger.Warn("SUBAGENT", "connection_change_persist_failed", "agent_id", spec.ID, "error", err.Error())
@@ -262,8 +304,17 @@ func (s *Session) configureChild(ctx context.Context, actorID string, params map
 			runner.pendingConnections = make(map[turnloop.AgentID]childConnection)
 		}
 		runner.pendingConnections[id] = next
+		state := runner.childStates[id]
 		runner.connMu.Unlock()
-		return result(probe, "at the child's next model request"), nil
+		if state != nil {
+			updateChildSpec(state, func(owned *turnloop.SubAgentSpec) { applyConnection(owned, next) })
+		}
+		if runner.sender != nil {
+			// The child's activity shows the destination until its next
+			// request boundary installs it; connection_changed clears it.
+			runner.sender.SendAgentEventWithID("connection_pending", conversation.TurnIdentity{AccountID: next.AccountID, ModelID: next.Model}, target)
+		}
+		return result(probe, "at the child's next model request; a different model or account first gets an Errand checkpoint of the child's context"), nil
 	}
 	s.recoveryMu.Lock()
 	checkpoint, stopped := s.pendingRecoveries[target]

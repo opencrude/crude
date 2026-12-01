@@ -779,7 +779,7 @@ func TestContextStateRoundTripsIndependentlyFromDisplayHistory(t *testing.T) {
 			Role: "user", Origin: provider.OriginCheckpoint, Visibility: provider.VisibilityContextOnly,
 			Content:       provider.TextContent(`<context_checkpoint role="root" version="2">checkpoint</context_checkpoint>`),
 			ProviderItems: []provider.Item{{Standard: "openai", Type: "reasoning", Data: json.RawMessage(`{"id":"reasoning-1"}`), ReplayScope: "scope", SourceModel: "model", PrefixHash: "prefix"}},
-			ReplayScope:   "scope", ReplaySourceModel: "model", ReplayPrefixHash: "prefix",
+			ReplayScope:   "scope", ReplaySourceModel: "model", ReplayAccount: "account", ReplayPrefixHash: "prefix",
 		},
 		provider.NewTextMessage("user", "latest request"),
 	}}

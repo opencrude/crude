@@ -59,6 +59,7 @@ type Provider struct {
 	extraBody        map[string]any
 	thinkingEffort   string
 	contextWindow    int
+	configuredPrice  *ModelPrice
 	protocolSettings *ProtocolSettings
 	sampling         Sampling
 	authType         string

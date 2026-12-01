@@ -1017,7 +1017,15 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		runner.SetParentTurnGeneration(turnGeneration)
 		ag.SubAgentMgr = runner.Manager()
 	}
-	baseToolFn := ag.ToolFn
+	// The route's media policy reaches tools through this function; a
+	// connection change replaces it between requests.
+	type toolFunc = func(context.Context, string, map[string]any) (tools.ToolResult, error)
+	var baseTools atomic.Pointer[toolFunc]
+	initialTools := toolFunc(ag.ToolFn)
+	baseTools.Store(&initialTools)
+	baseToolFn := func(toolCtx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
+		return (*baseTools.Load())(toolCtx, tool, params)
+	}
 	ag.ToolFn = func(toolCtx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 		toolCtx = withDelegationOwner(toolCtx, o.ID, turnGeneration)
 		if planMode {
@@ -1029,6 +1037,37 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			}
 		}
 		return baseToolFn(toolCtx, tool, params)
+	}
+	// A saved model or account change applies between requests: the request
+	// in flight and its tool round finish on the route they started with. The
+	// turn loop then sees that another route wrote the context and has Errand
+	// write a checkpoint before the new route's first request.
+	installed := connectionSelection(activeCfg)
+	ag.RequestBoundary = func() bool {
+		cfg := s.runtimeProfile.EffectiveConfig(o.ID)
+		if cfg == nil {
+			return false
+		}
+		next := cfg.ActiveDefaultCategory()
+		if connectionSelection(next) == installed {
+			return false
+		}
+		p, err := cfg.providerForCategory(next)
+		if err != nil {
+			l.Warn("CONFIG", "connection_change_rejected", "agent_id", o.ID, "error", err.Error())
+			return false
+		}
+		installed = connectionSelection(next)
+		ag.Provider, ag.Model, ag.MaxOutputTokens = p, p.Model, next.ModelMaxOutput
+		ag.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(next.ModelModalities)}
+		ag.ReasoningContentKind = s.inferredReasoningKind(o.ID, p.ID, p.AccountID, p.Model)
+		routeTools := toolFunc(s.buildToolFnAtRoot(cfg.IsMultiAgentEnabled(), p, next.ModelModalities, executionRoot))
+		baseTools.Store(&routeTools)
+		identity := turnIdentity
+		identity.ProviderID, identity.AccountID, identity.ModelID = p.ID, p.AccountID, p.Model
+		sendRuntimeEvent(sender, eventSource.bind(turnloop.AgentEvent{Type: "connection_changed", Data: identity}))
+		l.Info("CONFIG", "connection_changed", "agent_id", o.ID, "account", p.AccountID, "model", p.Model, "effort", next.ThinkingEffort)
+		return true
 	}
 	ag.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
 		// Publish the tool snapshot and its settings notices together, after

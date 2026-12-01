@@ -311,6 +311,12 @@ func TestParallelBatchSurvivesOpenAIProtocolSwitches(t *testing.T) {
 			t.Fatalf("%s request failed: %+v", protocol, next)
 		}
 		history = next[1:]
+		for i := range history {
+			// A context with a recorded producing route gets an Errand
+			// handoff on another wire. Without one (history saved before
+			// routes were recorded) every wire replays the canonical batch.
+			history[i].ReplayScope, history[i].ReplaySourceModel, history[i].ReplayAccount = "", "", ""
+		}
 		for _, message := range history {
 			for _, call := range message.ToolCalls {
 				if call.Function.Name != "multi_tool_use.parallel" || call.Function.Arguments != args {

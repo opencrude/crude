@@ -425,11 +425,14 @@ Responses delta uploads and inline-image replay recovery are specified in
 - **Physical.** The next request must fit the window with the model's full
   output allowance and safety reserve (the hard limit). Reaching it, or a
   provider context-overflow rejection, requires a checkpoint before sending.
-- **Economic (default).** With catalog prices for the main and compaction
-  models, each accepted request adds the share of its input spend that a
-  checkpoint would have removed. Compaction is due when that accumulated
-  excess reaches the price of compacting (extraction plus the cold cache of
-  the next request): a ski-rental heuristic, not a guarantee about actual billing. Learned compaction cost and checkpoint size
+- **Economic (default).** With the dispatch rates of the main and compaction
+  connections (a configured price, else the catalog), each accepted request
+  adds the share of its input spend that a checkpoint would have removed,
+  including reported cache writes at the cache-write rate. Compaction is due
+  when that accumulated excess reaches the price of compacting (extraction plus
+  the cold cache of the next request, at the cache-write rate where the
+  provider bills writes): a ski-rental heuristic, not a guarantee about actual
+  billing. Learned compaction cost and checkpoint size
   replace the first estimate. Prices and usage are optional provider data and
   a general rule covers their absence. Unknown prices use the common relative
   prices (uncached input 1, cached read 0.1, output 4, both models alike), so a
@@ -512,8 +515,9 @@ Automatic, child and loop-end checkpoints choose by cost. A provider checkpoint
 is worth its price only while the provider has the conversation in its cache:
 the serving connection and model wrote it (the latest message with replay
 provenance carries its replay scope and model). Then Auto tries the native route
-first. Otherwise the cache is empty: after a model or connection change, before
-the new model has answered, or before any model output. Then Auto does not try
+first. Otherwise the cache is empty: before any model output, or after a
+[model or account change](#model-and-account-changes), which always gets an
+Errand handoff before the new route's first request. Then Auto does not try
 the native route and writes a portable checkpoint. Errand writes it unless the
 serving model is cheaper with no cached input or Errand cannot run (see
 **Recovery**). Errand is the default writer, not a rule for every checkpoint. For
@@ -725,6 +729,65 @@ particular request paths; they are not a total billing guarantee.
 - Checkpoint rows use normal transcript selection, copy, disclosure and row
   menus. A Local History restore remains a separate operation with its own
   boundary rules.
+
+### Model and account changes
+
+A change of model, account or wire is one handoff, the same for Settings,
+semantic settings controls and a parent's `agent_configure`:
+
+1. **Saved means requested.** The request in flight and its tool round finish
+   on the route they started with, with that route's identity and rates. The
+   activity strip says **Will switch to *model* after this step** and the
+   agent details show **Next model**: for a root from its settings, for a
+   child from the parent's `connection_pending` event until
+   `connection_changed` or completion. A
+   child's choice is also written to its recovery record at once, so a restart
+   before the boundary continues on the chosen model.
+2. **Install at the next request boundary.** `Agent.RequestBoundary` installs the
+   latest saved selection: the root reads its session's effective settings, a
+   child its parent's pending choice. A→B→C before the boundary installs C;
+   A→B→A installs nothing. A different model, account or wire emits
+   `connection_changed`; effort, tier and sampling changes install without a
+   checkpoint.
+3. **Errand writes the checkpoint before the first request.** Every assistant
+   message records its producing route (`ReplayScope`, `ReplaySourceModel`,
+   `ReplayAccount`). `turnloop.NeedsHandoff` compares the latest model output
+   after the latest checkpoint with the installed route. When another route
+   wrote it, the loop compacts the complete source with trigger `model_change`
+   before it sends anything: Errand writes, sized for the new route's window.
+   The checkpoint must fit, not shrink; a short source is a valid handoff. The
+   activity strip says **Preparing context with Errand**; the row says
+   **(Model change - Errand)**. Automatic-off does not suppress it, and a `/compact`
+   taken at the same boundary is satisfied by the same operation. A checkpoint
+   Errand already prepared in the background from the same source serves the
+   handoff when it fits the new window; only newer work is extracted. A
+   workspace Errand loop that ends right after a checkpoint does not compact
+   again: loop-end compaction counts only work after the latest checkpoint.
+   The new route starts with no inherited measurements: the context meter,
+   cache share and planner spend of the previous route are reset.
+4. **The new route never reads the old history.** No native probe, no
+   full-history request and no serving-writer fallback on the new route:
+   `ProviderCompactionWorthwhile` refuses another route's context and the
+   portable path drops the new route as a writer. If Errand cannot run or the
+   new window is unknown, the run pauses with **Context compaction needs
+   attention**, the original context and an actionable reason. Continue retries.
+5. **The context is the pending record.** Nothing else is persisted for a
+   handoff. Stop, a crash, a core restart or Continue leave the context written
+   by the old route; the next run on the new route detects it again. Switching
+   back before a checkpoint needs no compaction. A context with no model output
+   yet, or one that starts at a checkpoint, needs none either.
+
+Idle `/compact` after a change is Errand's as before. When Errand cannot run, the
+newly selected model does not write it from the old history.
+`TestModelChangeMidRunHandsOffThroughErrand`,
+`TestModelChangeWithoutErrandPausesWithOriginalContext`,
+`TestPreparedCheckpointAcrossRequestBoundaries/new-model`,
+`TestModelSwitchInsideOneTurnHandsOffAtTheNextRequest`,
+`TestChildRequestsCarryConfiguredThinkingAndSamplingOnEveryPath`,
+`TestChildPendingModelChangeShowsUntilItsBoundary` and
+`TestLoopEndCompactionCountsOnlyWorkAfterTheLatestCheckpoint` cover it.
+`TestLiveModelHandoff` is the opt-in real-route check (see
+[validation](../guides/validation.md#live-model-handoff)).
 
 ## Continuity handoff
 
