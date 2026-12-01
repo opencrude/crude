@@ -65,7 +65,6 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.cancelLocalDiffs()
 	m.cancelGitPreparation()
 	m.cancelGitLog()
-	m.resetGitHosting()
 	m.cancelComparisonGeometry()
 	m.cancelComparisonSearch()
 	m.overlayHost.Close(ui.OverlayCapabilityPicker)

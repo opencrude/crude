@@ -105,8 +105,6 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	}
 	board := ws.Collaboration
 	switch request.Method {
-	case coreprotocol.GitHostingResolve, coreprotocol.GitHostingList, coreprotocol.GitHostingView:
-		return gitHostingServiceReply(request, git, canSelectGit)
 	case coreprotocol.GitListWorktrees, coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitCheckPatch, coreprotocol.GitApplyPatch:
 		return gitWorktreeActionsServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,

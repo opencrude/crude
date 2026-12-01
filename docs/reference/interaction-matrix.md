@@ -331,7 +331,6 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Update all repositories | **Repositories** menu | Fast-forward clean branches from their upstream. Stop at the first failure. Earlier updates remain. |
 | Filter history | **Filters**, `Alt+F`; **More commits**, `Alt+N` | Search commits in the current repository by message, author, path, date or ref. |
 | Worktrees and patches | **Repositories** menu | List linked worktrees, create a worktree inside the workspace, or export staged or working changes to a patch. Applying a patch to existing files requires Local History. |
-| Browse pull and merge requests | **Repositories** menu | Select a provider and a remote. The core host uses `gh` for GitHub or `glab` for GitLab, including supported self-managed hosts. This view does not publish or merge requests. |
 | Move / preview | Up/Down, PgUp/PgDn, Home/End, click | Selection drives the live hunk preview; double-click or Enter opens the full review at that file |
 | Stage / unstage | Space, row `+` / `−`, section **Stage all** / **Unstage all**, `a` / `-` | Unsaved editor bytes are refused; after staging the cursor stays in place |
 | Discard | Row `↶`, `d` | Danger confirmation with Cancel focused, exact preimage, Local History recovery; untracked files are never deleted |
