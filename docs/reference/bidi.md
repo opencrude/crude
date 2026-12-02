@@ -51,8 +51,8 @@ controls becomes a space, so widths never change.
 | Labels (`WriteString`, ANSI lines) | the label | automatic (first strong character), like `dir="auto"` |
 | Composer and text areas | each hard line | automatic; a line without letters keeps the line above (UAX #9 HL1) |
 | Text fields | the value | automatic; masked values are never arranged |
-| Chat Markdown prose | each parsed prose block | resolve the block once; derive every wrapped line from its levels. Inline code is a left-to-right isolate; fenced code stays left-to-right |
-| Chat Markdown tables | the text of each parsed cell | the first strong header character decides column order; a neutral header uses the enclosing block direction, then left-to-right. Each cell keeps its allocated box when the text wraps |
+| Chat Markdown prose | each parsed prose block | estimate the base from the complete prose block; derive every wrapped line from its levels. Inline code is a left-to-right isolate; fenced code stays left-to-right |
+| Chat Markdown tables | the text of each parsed cell | the first directional header cell decides column order; a neutral header uses the enclosing block direction, then left-to-right. Each cell keeps its allocated box when the text wraps |
 | Editor | each source line | left-aligned code grid. **By line** (default) isolates prose in its reading direction. **Left to right** uses LTR paragraph order for prose |
 | Embedded terminal | each screen row | left-to-right, like a terminal in implicit mode; see below |
 
@@ -90,9 +90,23 @@ Crude resolves each block as one paragraph, including source separators that a
 soft wrap drops. Each display row uses only its slice of those levels. A block
 starts at the reading edge of its actual Markdown box: RTL at the right, LTR at
 the left. There is no extra reserve for a timestamp painted on a different row.
-The unparsed streaming tail stays literal; its hard lines use the same wrapper
-and paragraph resolver. Blinking the streaming cursor does not parse the text
-again.
+An unfinished streaming line stays literal until Markdown identifies its block.
+It may still be code, so it uses the Unicode first-strong base provisionally.
+Blinking the streaming cursor does not parse the text again.
+
+Markdown estimates reading intent, not the language. A leading Latin product
+name does not send a Persian explanation to the left margin, and a Hebrew
+name does not send an English explanation to the right. Each whitespace-separated
+word with a directional letter contributes once, regardless of length. Inline
+code, Unicode isolates, digits, punctuation and web addresses do not vote.
+A single word or a tie inherits a list or quote's direction when available;
+otherwise the first voting word breaks a tie. Lists and quotes prefer their
+first phrase over a lone introductory label. The rule does not read other
+messages or depend on the terminal width. A leading LRM, RLM or ALM marks
+the author's intended direction explicitly. Truly bilingual prose can be
+ambiguous. This estimate selects only the base: Unicode bidi still orders
+runs, including Latin names, numbers and links. Source editing, terminal
+output and fenced code do not use the prose estimate.
 
 List and quote gutters belong to their containers, not to each wrapped line.
 An English paragraph or a code fence in a Persian quote does not move the
@@ -106,13 +120,16 @@ implementation of the [Unicode Bidirectional Algorithm](https://www.unicode.org/
 
 In rendered chat Markdown, Goldmark provides table cells and thematic breaks.
 Glamour gives the columns to Lip Gloss in reading order: the first source
-column of an RTL table is on the right. The first strong header character in
-source order outside inline-code isolates decides the table direction. A neutral header uses the closest
-enclosing Markdown container with a strong prose direction. It falls back to
+column of an RTL table is on the right. The first header cell with directional
+prose in source order decides the table direction. A neutral header uses the
+closest enclosing Markdown container with a strong prose direction. It falls back to
 left-to-right if there is none. An unrelated paragraph and the table's body
 cells cannot change the column order. Each cell resolves its own paragraph,
 even when a continuation starts with different-direction text. Explicit
-Markdown column alignment still applies.
+Markdown column alignment still applies. Wrapped columns share available text
+width up to their natural size. A sparse column does not collapse to the width
+of its typical empty or short cell.
+
 Lip Gloss marks the sized cell boxes and the content inside them, including
 empty or wrapped boxes. Crude arranges only the content. Table rules,
 dividers, margins and padding stay outside those paragraphs. A thematic

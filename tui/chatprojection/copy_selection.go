@@ -131,6 +131,45 @@ type CopyAnchor struct {
 	Offset    int
 }
 
+// DragBoundary resolves the ambiguous caret at the far edge of a bidi run.
+// A drag in reading order uses the trailing edge of the run it started in,
+// not an unrelated source position under the next visual cell. Table padding
+// has its own edge affinity in AnchorAt, so leave a hit on that padding alone.
+func (pl PaintLine) DragBoundary(line *bidi.Line, anchor, visual int) (int, bool) {
+	if line == nil || anchor < 0 || anchor >= line.Span() {
+		return 0, false
+	}
+	if pl.prose != nil && len(pl.prose.boxes) > 0 {
+		target := line.Logical(visual) - pl.prose.shift
+		inText := false
+		for _, box := range pl.prose.boxes {
+			if target >= box.ContentStart && target < box.ContentEnd && anchor-pl.prose.shift >= box.ContentStart && anchor-pl.prose.shift < box.ContentEnd {
+				inText = true
+				break
+			}
+		}
+		if !inText {
+			return 0, false
+		}
+	}
+	from := line.Visual(anchor)
+	if visual == from {
+		return 0, false
+	}
+	step := 1
+	if visual < from {
+		step = -1
+	}
+	adjacent := line.BlocksFrom(visual - step)
+	if len(adjacent) == 0 {
+		return 0, false
+	}
+	b := adjacent[0]
+	end := b.Logical + b.Width
+	forward := (step == 1 && b.Level%2 == 0 && visual == b.Visual+b.Width) || (step < 0 && b.Level%2 == 1 && visual == b.Visual-1)
+	return end, b.Unit >= 0 && forward && end-anchor == (visual-from)*step
+}
+
 func AnchorAt(rows []MessageRow, line, col int) (CopyAnchor, bool) {
 	global := 0
 	for _, row := range rows {

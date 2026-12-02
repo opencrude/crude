@@ -17,7 +17,11 @@ func buildTableLine(geometry *rendering.MarkdownGeometry, spans []RowSpan, parag
 		p, known := paragraphs[box.Cell]
 		if !known {
 			if box.Cell.RTL || bidi.NeedsLayout(box.Cell.Source.String()) {
-				p = &proseParagraph{source: box.Cell.Source.Text, last: box.Cell.Source.Start, code: -1}
+				dir := bidi.LeftToRight
+				if box.Cell.RTL {
+					dir = bidi.RightToLeft
+				}
+				p = &proseParagraph{source: box.Cell.Source.Text, last: box.Cell.Source.Start, code: -1, direction: dir}
 			}
 			paragraphs[box.Cell] = p
 		}

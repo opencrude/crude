@@ -19,11 +19,14 @@ instead of being interpreted a second time. Parsed block/cell boundaries retain
 semantic separators. No parser, highlighter, table engine or wrap algorithm is
 reimplemented here.
 
+`Options.BalanceTableColumns` selects Lip Gloss's balanced wrapping for both
+mapped and unmapped Markdown. The default upstream sizing stays unchanged.
+
 Mapped chat tables additionally keep parsed cells in source order for copy
 and pass RTL header order to Lip Gloss as a column permutation. A neutral
 header takes the enclosing list or quote's direction, then LTR. Goldmark's
-containers pick a direction once from their first strong prose character,
-skipping tables and code, and inherit when neutral. Glamour measures marker
+containers use the shared prose direction estimate, skipping tables and code.
+A phrase takes precedence over a lone label; neutral containers inherit. Glamour measures marker
 and rail widths at layout, reserves each item's marker width on continuation
 rows, and annotates the outside prefix on every row of the container. Crude
 places those prefixes at inline-start, independently from the contained
@@ -55,6 +58,10 @@ byte with **unmodified** Glamour v2.0.0 on that same graph using a Go source
 overlay: there was no local output delta. The differences are upstream
 formatter reset sequences and the shared width of the definition-list arrow,
 not new wrap rules or relaxed assertions. The upstream issue corpus is included.
+
+The unmapped `block_quote` fixture previously padded an 80-cell box to 81.
+Its baseline now omits only that trailing blank; both source lines, ink and
+quote marker remain unchanged.
 
 Run the fork's ANSI tests with the root module's dependency graph. Running
 `go test ./...` inside this directory selects the older upstream graph, which
