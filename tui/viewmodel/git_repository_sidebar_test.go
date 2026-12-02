@@ -8,7 +8,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
@@ -37,7 +36,8 @@ func TestGitRepositorySidebarShowsAndSelectsNestedWorktrees(t *testing.T) {
 		t.Fatal("visible Git panel did not request its catalog")
 	}
 	app.Update(scan())
-	paint := ansi.Strip(app.View().RenderContent())
+	app.paintShellFrame()
+	paint := bufferPlain(app.mainSurf.Buffer())
 	for _, want := range []string{"Repositories", "services/api", "apps/api", "web-topic", "Select a repository"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("panel does not show %q:\n%s", want, paint)
