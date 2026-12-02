@@ -144,7 +144,11 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			return coreprotocol.ReadCodeToolInventoryResult{Inventory: inventory}, err
 		})
 	case coreprotocol.GitRepositories:
-		return serviceCall(request, func(ctx context.Context, _ coreprotocol.GitRepositoriesRequest) (coreprotocol.GitRepositoriesResult, error) {
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRepositoriesRequest) (coreprotocol.GitRepositoriesResult, error) {
+			if in.IncludeSummary {
+				rows, err := workspace.ListGitRepositories(ctx, root)
+				return coreprotocol.GitRepositoriesResult{Summaries: rows}, err
+			}
 			roots, err := workspace.FindGitRepositories(ctx, root)
 			return coreprotocol.GitRepositoriesResult{Roots: roots}, err
 		})

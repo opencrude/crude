@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 )
 
 const gitDiscoveryDepth = 4
@@ -162,23 +165,59 @@ func (s *GitService) exactRepository(path string, containing bool) *GitService {
 // worktree roots inside the workspace. It does not follow directory symlinks.
 // Paths are absolute and the containing worktree sorts first.
 func FindGitRepositories(ctx context.Context, root string) ([]string, error) {
+	var roots []string
+	err := scanGitRepositories(ctx, root, func(_, path string, _ *git.Repository) {
+		roots = append(roots, path)
+	})
+	return roots, err
+}
+
+// GitRepositorySummary identifies a worktree and its checked-out branch.
+type GitRepositorySummary struct {
+	Root, Name, Path, Branch string
+}
+
+// ListGitRepositories reads only repository identity and HEAD, not status or history.
+func ListGitRepositories(ctx context.Context, root string) ([]GitRepositorySummary, error) {
+	var rows []GitRepositorySummary
+	err := scanGitRepositories(ctx, root, func(workspaceRoot, path string, repo *git.Repository) {
+		label, err := filepath.Rel(workspaceRoot, path)
+		if err != nil || !filepath.IsLocal(label) {
+			label = path
+		}
+		row := GitRepositorySummary{Root: path, Name: filepath.Base(path), Path: filepath.ToSlash(label)}
+		if head, err := repo.Reference(plumbing.HEAD, false); err == nil {
+			switch {
+			case head.Type() == plumbing.SymbolicReference && head.Target().IsBranch():
+				row.Branch = head.Target().Short()
+			case head.Type() == plumbing.HashReference:
+				row.Branch = "detached@" + shortGitHash(head.Hash().String())
+			}
+		}
+		rows = append(rows, row)
+	})
+	return rows, err
+}
+
+func scanGitRepositories(ctx context.Context, root string, visit func(string, string, *git.Repository)) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var roots []string
-	if repo, containing, err := NewGitService(root).open(); err == nil {
+	var containing string
+	if repo, path, err := NewGitService(root).open(); err == nil {
+		containing = path
+		visit(root, path, repo)
 		closeGitRepository(repo)
-		roots = append(roots, containing)
 	}
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -197,26 +236,40 @@ func FindGitRepositories(ctx context.Context, root string) ([]string, error) {
 				return fs.SkipDir
 			}
 		}
-		if (len(roots) == 0 || roots[0] != path) && gitWorktreeRoot(path) {
-			roots = append(roots, path)
+		if path != containing {
+			if repo := openGitWorktree(path); repo != nil {
+				visit(root, path, repo)
+				closeGitRepository(repo)
+			}
 		}
 		if path != root && strings.Count(strings.TrimPrefix(path[len(root):], string(filepath.Separator)), string(filepath.Separator))+1 >= gitDiscoveryDepth {
 			return fs.SkipDir
 		}
 		return nil
 	})
-	return roots, err
 }
 
 func gitWorktreeRoot(path string) bool {
-	info, err := os.Lstat(filepath.Join(path, ".git"))
-	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
-		return false
-	}
-	repo, root, err := NewGitService(path).open()
-	if err != nil {
+	repo := openGitWorktree(path)
+	if repo == nil {
 		return false
 	}
 	closeGitRepository(repo)
-	return root == path
+	return true
+}
+
+func openGitWorktree(path string) *git.Repository {
+	info, err := os.Lstat(filepath.Join(path, ".git"))
+	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
+		return nil
+	}
+	repo, root, err := NewGitService(path).open()
+	if err != nil {
+		return nil
+	}
+	if root != path {
+		closeGitRepository(repo)
+		return nil
+	}
+	return repo
 }

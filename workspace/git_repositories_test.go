@@ -41,6 +41,24 @@ func TestFindGitRepositories(t *testing.T) {
 	}
 }
 
+func TestListGitRepositoriesReadsNestedBranchIdentity(t *testing.T) {
+	root := gitDiscoveryDirectory(t)
+	api := filepath.Join(root, "services", "api")
+	web := filepath.Join(root, "apps", "web")
+	gitDiscoveryInit(t, api)
+	gitDiscoveryInit(t, web)
+	if out, err := exec.CommandContext(t.Context(), "git", "-C", api, "symbolic-ref", "HEAD", "refs/heads/topic/api").CombinedOutput(); err != nil {
+		t.Fatalf("set unborn branch: %v: %s", err, out)
+	}
+	rows, err := ListGitRepositories(t.Context(), root)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("repository list = %+v, %v; want two rows", rows, err)
+	}
+	if rows[0].Root != web || rows[1] != (GitRepositorySummary{Root: api, Name: "api", Path: "services/api", Branch: "topic/api"}) {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+}
+
 func TestGitSelectedRepositoryDoesNotFallBackToParent(t *testing.T) {
 	root := gitDiscoveryDirectory(t)
 	child := filepath.Join(root, "child")

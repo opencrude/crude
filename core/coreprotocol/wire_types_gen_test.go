@@ -784,6 +784,7 @@ var wireTypes = []any{
 	new(p28.GitRebaseSelection),
 	new(p28.GitRebaseStep),
 	new(p28.GitRemote),
+	new(p28.GitRepositorySummary),
 	new(p28.GitShelfPreview),
 	new(p28.GitShelfSummary),
 	new(p28.GitSnapshot),

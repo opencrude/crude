@@ -66,11 +66,14 @@ type GitChangeComparison struct {
 }
 
 // GitRepositoriesRequest asks the core to discover Git worktrees.
-type GitRepositoriesRequest struct{}
+type GitRepositoriesRequest struct {
+	IncludeSummary bool `json:"include_summary"`
+}
 
 // GitRepositoriesResult contains worktree roots on the core host.
 type GitRepositoriesResult struct {
-	Roots []string `json:"roots"`
+	Roots     []string                         `json:"roots"`
+	Summaries []workspace.GitRepositorySummary `json:"summaries"`
 }
 
 // GitRepositoryForPath resolves the Git owner of a workspace file or directory.
