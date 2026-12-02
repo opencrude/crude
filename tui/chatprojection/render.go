@@ -150,7 +150,7 @@ func plainParagraphRows(content string, width int) []PaintLine {
 		projection := rendering.PlainProjection(hard)
 		projection.ANSI = lipgloss.Wrap(projection.ANSI, max(1, width), "")
 		part := BridgeSourceRows(projection, nil, "", false)
-		var paragraph proseBuilder
+		paragraph := proseBuilder{literal: true}
 		for i := range part {
 			row := &part[i]
 			row.prose, _ = paragraph.build(row.Spans, nil)
