@@ -18,6 +18,11 @@ type GitRepositoryCatalog interface {
 	RepositorySummaries(context.Context) ([]workspace.GitRepositorySummary, error)
 }
 
+// GitFullHistory downloads missing ancestors of a shallow checkout.
+type GitFullHistory interface {
+	FetchFullHistory(context.Context) error
+}
+
 // GitReviewedCommit checks the staged content and HEAD before committing.
 type GitReviewedCommit interface {
 	ReviewCommit(context.Context) (workspace.GitCommitReview, error)

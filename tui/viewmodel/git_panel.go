@@ -217,7 +217,11 @@ func (m *App) presentGitSnapshot(snapshot workspace.GitSnapshot) bool {
 	}
 	previous := m.gitPanel.Snapshot()
 	changed := !sameGitSnapshot(previous, snapshot)
+	wasStale := m.gitPanel.StatusStale()
 	m.gitPanel.SetSnapshot(snapshot)
+	if changed || wasStale {
+		m.projectGitAllChanges(true)
+	}
 	m.runDetachedAsyncCmd(m.syncGitLog())
 	if !changed {
 		// Advance the read boundary without rebuilding any retained reader.
@@ -420,7 +424,7 @@ func (m *App) gitPanelOpen() bool {
 // prepareGitChangesIfVisible re-derives every listed diff while a surface
 // shows them; hidden Git views cost nothing.
 func (m *App) prepareGitChangesIfVisible() tea.Cmd {
-	if !m.gitPanelOpen() && !m.gitChangeReviewOpen() {
+	if (!m.gitPanelOpen() || m.showingGitAllChanges()) && !m.gitChangeReviewOpen() {
 		return nil
 	}
 	return m.prepareGitChanges()
@@ -828,8 +832,18 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 			m.openGitRepositoryPath()
 		}
 		return nil, true
+	case gitpanel.ActionToggleChangesScope:
+		return m.toggleGitChangesScope(), true
+	case gitpanel.ActionOpenRepositoryChange:
+		target, _ := action.Payload.(gitpanel.RepositoryChange)
+		return m.openGitRepositoryChange(target), true
 	case gitpanel.ActionRefresh:
 		m.gitRepositoryCatalog.next = time.Time{}
+		if m.showingGitAllChanges() {
+			m.queueGitAllChanges(true)
+			m.projectGitAllChanges(false)
+			return tea.Batch(m.refreshSourceControl(), m.tickGitRepositoryCatalog(time.Now()), m.tickGitRepositoryStates(time.Now())), true
+		}
 		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]workspace.GitChange)

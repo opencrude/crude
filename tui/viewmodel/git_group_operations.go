@@ -23,6 +23,7 @@ type gitGroupKind string
 const (
 	gitGroupUpdate   gitGroupKind = "Update"
 	gitGroupCheckout gitGroupKind = "Check out"
+	gitGroupCommit   gitGroupKind = "Commit"
 	gitGroupPush     gitGroupKind = "Push"
 
 	gitGroupConfirmOverlay ui.OverlayID = "git-group-confirm"
@@ -32,6 +33,7 @@ type gitGroupTarget struct {
 	owner, generation, repositoryGen uint64
 	kind                             gitGroupKind
 	port                             shellport.GitRepositories
+	message                          string
 }
 
 type gitGroupRow struct {
@@ -40,6 +42,8 @@ type gitGroupRow struct {
 	remotes        []workspace.GitRemote
 	remote, branch string
 	preview        workspace.GitPushPreview
+	commitToken    string
+	commitPaths    []string
 	err            error
 }
 
@@ -65,11 +69,11 @@ func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 	if !ok || len(msg.roots) < 2 {
 		return nil
 	}
-	items := make([]ui.ContextMenuItem, 0, 3)
+	items := make([]ui.ContextMenuItem, 0, 4)
 	for _, option := range []struct {
 		kind  gitGroupKind
 		label string
-	}{{gitGroupUpdate, "Update repositories…"}, {gitGroupCheckout, "Check out branches…"}, {gitGroupPush, "Push repositories…"}} {
+	}{{gitGroupUpdate, "Update repositories…"}, {gitGroupCheckout, "Check out branches…"}, {gitGroupCommit, "Commit staged changes in repositories…"}, {gitGroupPush, "Push repositories…"}} {
 		items = append(items, ui.ContextMenuItem{Label: option.label, Action: func() {
 			if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil {
 				return
@@ -175,12 +179,13 @@ func (m *App) loadGitGroup(target gitGroupTarget, rows []gitGroupRow, pushReview
 	}
 	waiting := m.openGitGroupMenu("Read Git repositories", []ui.ContextMenuSection{{SectionLabel: "Reading selected repositories…", Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}, 0)
 	rows = slices.Clone(rows)
-	m.runDetachedAsyncCmd(m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	waiting.OnClose = cancel
+	m.runDetachedAsyncCmd(m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
-		for i := range rows {
+		readGitRepositories(ctx, len(rows), func(ctx context.Context, i int) {
 			readGitGroupRow(ctx, target, &rows[i], pushReview)
-		}
+		})
 		return gitGroupPlanMsg{target: target, waiting: waiting, rows: rows, pushReview: pushReview}
 	}))
 }
@@ -199,6 +204,17 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 		return
 	}
 	row.snapshot = snapshot
+	if target.kind == gitGroupCommit {
+		review, err := gitGroupCommitReview(ctx, service, snapshot)
+		row.err = err
+		if err == nil {
+			row.commitToken = review.Fingerprint
+			for _, comparison := range review.Comparisons {
+				row.commitPaths = append(row.commitPaths, comparison.Path)
+			}
+		}
+		return
+	}
 	if target.kind != gitGroupPush {
 		row.err = gitGroupClean(snapshot)
 		if row.err == nil && target.kind == gitGroupUpdate {
@@ -232,6 +248,27 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 	if row.err == nil && (row.preview.Head != snapshot.Head || row.preview.LocalBranch != snapshot.Branch || row.preview.Remote != row.remote || row.preview.Branch != row.branch || row.preview.SetUpstream || row.preview.Token == "") {
 		row.err = workspace.ErrGitPushPreviewStale
 	}
+}
+
+func gitGroupCommitReview(ctx context.Context, service shellport.GitService, snapshot workspace.GitSnapshot) (workspace.GitCommitReview, error) {
+	if snapshot.Operation != "" {
+		return workspace.GitCommitReview{}, errors.New("finish the current Git operation before committing here")
+	}
+	if len(snapshot.StagedPaths()) == 0 {
+		return workspace.GitCommitReview{}, errors.New("stage changes before committing here")
+	}
+	committer, ok := service.(shellport.GitReviewedCommit)
+	if !ok {
+		return workspace.GitCommitReview{}, errors.New("this repository does not support reviewed commits")
+	}
+	review, err := committer.ReviewCommit(ctx)
+	if err != nil {
+		return workspace.GitCommitReview{}, err
+	}
+	if review.RepositoryRoot != snapshot.RepositoryRoot || review.Head != snapshot.Head || review.Fingerprint == "" || len(review.Comparisons) == 0 {
+		return workspace.GitCommitReview{}, workspace.ErrGitReviewStale
+	}
+	return review, nil
 }
 
 func gitGroupClean(snapshot workspace.GitSnapshot) error {
@@ -408,6 +445,8 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 			lines = []string{row.snapshot.Branch + " from " + row.remote + "/" + row.branch, "Fast-forward only"}
 		case target.kind == gitGroupCheckout && row.branch != "":
 			lines = []string{"Current branch: " + row.snapshot.Branch, "Check out: " + row.branch}
+		case target.kind == gitGroupCommit && row.commitToken != "":
+			lines = append([]string{"Staged changes on " + row.snapshot.Branch}, row.commitPaths...)
 		case target.kind == gitGroupPush && row.preview.Token != "":
 			preview := row.preview
 			lines = []string{"Local branch: " + preview.LocalBranch, "Commit: " + preview.Head, "Destination: " + preview.Remote + "/" + preview.Branch, "Push URL: " + preview.PushURL}
@@ -419,7 +458,11 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 	}
 	if ready {
 		sections = append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: string(target.kind) + " selected repositories…", Action: func() {
-			m.confirmGitGroup(target, rows)
+			if target.kind == gitGroupCommit {
+				m.promptGitGroupCommit(target, rows)
+			} else {
+				m.confirmGitGroup(target, rows)
+			}
 		}}}})
 	}
 	m.openGitGroupMenu("Review "+string(target.kind), sections, 0)
@@ -438,12 +481,32 @@ func (m *App) gitGroupTextSection(label string, lines ...string) ui.ContextMenuS
 	return section
 }
 
+func (m *App) promptGitGroupCommit(target gitGroupTarget, rows []gitGroupRow) {
+	if !m.gitGroupCurrent(target) {
+		return
+	}
+	m.openTextPrompt(ui.TextPromptGeneric, "Commit message", "Enter one message for the selected repositories.", "", func(message string) error {
+		if !m.gitGroupCurrent(target) {
+			return errors.New("the repository selection changed. Review the commits again")
+		}
+		target.message = strings.TrimSpace(message)
+		if target.message == "" {
+			return errors.New("enter a commit message")
+		}
+		m.confirmGitGroup(target, rows)
+		return nil
+	})
+}
+
 func (m *App) confirmGitGroup(target gitGroupTarget, rows []gitGroupRow) {
 	if !m.gitGroupCurrent(target) || len(rows) == 0 {
 		return
 	}
 	label := string(target.kind)
 	detail := "Stop on the first failure. Earlier changes stay in place."
+	if target.kind == gitGroupCommit {
+		detail = "Commit only the reviewed staged files. Stop on the first failure. Earlier commits stay in place.\n\n" + target.message
+	}
 	if target.kind == gitGroupPush {
 		detail = "Push each reviewed commit without force. Do not change upstream branches. Successful pushes stay in place."
 	}
@@ -480,7 +543,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return nil
 	}
-	if target.kind != gitGroupPush && m.EditorState != nil {
+	if (target.kind == gitGroupCheckout || target.kind == gitGroupUpdate) && m.EditorState != nil {
 		for _, tab := range m.EditorState.Tabs {
 			if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
 				m.reportGitRefError(errors.New("Save open files before changing branches or updating repositories"))
@@ -507,7 +570,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 	}
 }
 
-func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGroupRow) (shellport.GitService, error) {
+func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGroupRow, preflight bool) (shellport.GitService, error) {
 	if row.err != nil {
 		return nil, row.err
 	}
@@ -520,6 +583,21 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 	}
 	if target.kind == gitGroupPush {
 		return service, nil // PushReviewed revalidates the immutable destination and commit.
+	}
+	if target.kind == gitGroupCommit {
+		if !slices.Equal(row.snapshot.StagedPaths(), snapshot.StagedPaths()) || snapshot.Operation != "" {
+			return nil, workspace.ErrGitReviewStale
+		}
+		if preflight {
+			review, err := gitGroupCommitReview(ctx, service, snapshot)
+			if err != nil {
+				return nil, err
+			}
+			if review.Fingerprint != row.commitToken {
+				return nil, workspace.ErrGitReviewStale
+			}
+		}
+		return service, nil // CommitReviewed revalidates the index and HEAD at use.
 	}
 	if err := gitGroupClean(snapshot); err != nil {
 		return nil, err
@@ -540,10 +618,16 @@ func executeGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroup
 	// Check every worktree before editing the first. Recheck each worktree at
 	// use because other clients can edit it while an earlier operation runs.
 	if target.kind != gitGroupPush {
-		for i, row := range rows {
-			if _, err := validateGitGroupRow(ctx, target, row); err != nil {
-				outcomes[i].err = err
-				return gitGroupSummaryError(outcomes, err)
+		readGitRepositories(ctx, len(rows), func(ctx context.Context, i int) {
+			_, outcomes[i].err = validateGitGroupRow(ctx, target, rows[i], true)
+		})
+		if err := gitGroupSummaryError(outcomes, ctx.Err()); err != nil {
+			return err
+		}
+		// A per-repository timeout or cancellation also blocks the entire group.
+		for _, outcome := range outcomes {
+			if outcome.err != nil {
+				return outcome.err
 			}
 		}
 	}
@@ -551,7 +635,7 @@ func executeGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroup
 		if err := ctx.Err(); err != nil {
 			return gitGroupSummaryError(outcomes, err)
 		}
-		service, err := validateGitGroupRow(ctx, target, row)
+		service, err := validateGitGroupRow(ctx, target, row, false)
 		if err != nil {
 			outcomes[i].err = err
 			if target.kind != gitGroupPush || ctx.Err() != nil {
@@ -559,7 +643,7 @@ func executeGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroup
 			}
 			continue
 		}
-		state, err := applyGitGroupRow(ctx, target.kind, service, row)
+		state, err := applyGitGroupRow(ctx, target, service, row)
 		state, err = settleGitGroupRow(state, err)
 		outcomes[i].state, outcomes[i].err = state, err
 		if state == "Stopped" || (err != nil && (target.kind != gitGroupPush || state == "Outcome unknown" || ctx.Err() != nil)) {
@@ -569,8 +653,14 @@ func executeGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroup
 	return gitGroupSummaryError(outcomes, nil)
 }
 
-func applyGitGroupRow(ctx context.Context, kind gitGroupKind, service shellport.GitService, row gitGroupRow) (string, error) {
-	switch kind {
+func applyGitGroupRow(ctx context.Context, target gitGroupTarget, service shellport.GitService, row gitGroupRow) (string, error) {
+	switch target.kind {
+	case gitGroupCommit:
+		committer, ok := service.(shellport.GitReviewedCommit)
+		if !ok || row.commitToken == "" || target.message == "" {
+			return "Not run", errors.New("review the staged changes and enter a commit message")
+		}
+		return "Committed", committer.CommitReviewed(ctx, row.snapshot.StagedPaths(), target.message, row.commitToken)
 	case gitGroupCheckout:
 		if row.branch == row.snapshot.Branch {
 			return "Already on " + row.branch, nil

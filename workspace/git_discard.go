@@ -37,6 +37,9 @@ func PreviewGitDiscardAt(ctx context.Context, git *GitService, store *localhisto
 	if err != nil {
 		return GitDiscardPreview{}, err
 	}
+	if comparison.IsGitlink() {
+		return GitDiscardPreview{}, errors.New("open the submodule and check out the commit you want")
+	}
 	if !comparison.BeforePresent || !comparison.AfterPresent || comparison.OriginalPath != "" || filemode.FileMode(comparison.AfterMode) == filemode.Symlink || filemode.FileMode(comparison.BeforeMode) == filemode.Symlink {
 		return GitDiscardPreview{}, errors.New("discard supports tracked regular files; deleted, renamed and symbolic files require an explicit Local History restore")
 	}

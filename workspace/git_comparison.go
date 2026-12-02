@@ -60,6 +60,11 @@ type GitComparison struct {
 	AfterObject  string
 }
 
+// IsGitlink reports that at least one side is a submodule commit, not a file.
+func (c GitComparison) IsGitlink() bool {
+	return c.BeforeMode == uint32(filemode.Submodule) || c.AfterMode == uint32(filemode.Submodule)
+}
+
 type GitCommitReview struct {
 	RepositoryRoot string
 	Head           string
@@ -228,7 +233,7 @@ func (state *gitReviewState) compare(ctx context.Context, change GitChange) (Git
 			before, err = state.indexCheckoutFile(ctx, beforePath)
 		}
 		if err == nil {
-			after, err = gitReviewDiskFileMode(ctx, state.root, rel, state.lfsPaths[rel])
+			after, err = gitReviewDiskFileMode(ctx, state.root, rel, state.lfsPaths[rel], before.mode == filemode.Submodule)
 		}
 	default:
 		return GitComparison{}, errors.New("unknown Git comparison area")
@@ -330,7 +335,7 @@ func (state *gitReviewState) blob(ctx context.Context, hash plumbing.Hash, mode 
 		return gitReviewFile{}, err
 	}
 	if mode == filemode.Submodule {
-		return gitReviewFile{text: "Submodule commit " + hash.String() + "\n", mode: mode, present: true}, nil
+		return gitReviewLink(hash.String()), nil
 	}
 	blob, err := state.repo.BlobObject(hash)
 	if err != nil {
@@ -431,7 +436,11 @@ func (state *gitReviewState) indexEntry(rel string) (*index.Entry, error) {
 	return found, nil
 }
 
-func gitReviewDiskFileMode(ctx context.Context, root, rel string, metadataOnly bool) (gitReviewFile, error) {
+func gitReviewLink(oid string) gitReviewFile {
+	return gitReviewFile{text: "Submodule commit " + oid + "\n", mode: filemode.Submodule, present: true, object: oid}
+}
+
+func gitReviewDiskFileMode(ctx context.Context, root, rel string, metadataOnly, gitlink bool) (gitReviewFile, error) {
 	segments := strings.Split(rel, "/")
 	parent := root
 	for _, segment := range segments[:len(segments)-1] {
@@ -454,6 +463,21 @@ func gitReviewDiskFileMode(ctx context.Context, root, rel string, metadataOnly b
 	}
 	if err != nil {
 		return gitReviewFile{}, err
+	}
+	if gitlink && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+		dir, ok := gitWorktreeDir(abs)
+		if !ok {
+			return gitReviewFile{}, errors.New("the submodule worktree is not available")
+		}
+		out, err := gitStdout(ctx, abs, nil, "--git-dir", dir, "--work-tree", abs, "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return gitReviewFile{}, err
+		}
+		oid := strings.TrimSpace(string(out))
+		if !gitLogHash(oid) || len(oid) != 2*len(plumbing.ZeroHash) {
+			return gitReviewFile{}, errors.New("could not read the submodule commit")
+		}
+		return gitReviewLink(oid), nil
 	}
 	mode, err := filemode.NewFromOSFileMode(info.Mode())
 	if err != nil {
@@ -557,14 +581,22 @@ func (s *GitService) mutateReviewed(ctx context.Context, comparison GitCompariso
 		return err
 	}
 	if present {
+		var hash plumbing.Hash
 		if mode == filemode.Submodule {
-			return errors.New("submodule staging requires a dedicated submodule operation")
-		}
-		// Staging carries working-tree text, which takes the same clean
-		// conversion `git add` applies; unstaging restores repository bytes.
-		hash, err := gitWriteBlob(ctx, state.root, comparison.Path, text, stage && mode != filemode.Symlink)
-		if err != nil {
-			return err
+			oid := comparison.BeforeObject
+			if stage {
+				oid = comparison.AfterObject
+			}
+			if len(oid) != 2*len(plumbing.ZeroHash) || !gitLogHash(oid) || text != gitReviewLink(oid).text {
+				return ErrGitReviewStale
+			}
+			hash = plumbing.NewHash(oid)
+		} else {
+			// Git applies the same clean conversion here as it does in git add.
+			hash, err = gitWriteBlob(ctx, state.root, comparison.Path, text, stage && mode != filemode.Symlink)
+			if err != nil {
+				return err
+			}
 		}
 		// No stat data, exactly like `git reset`/read-tree entries: Git then
 		// compares content through its clean filter instead of trusting a

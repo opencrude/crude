@@ -340,7 +340,11 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			var out coreprotocol.GitRemoteResult
 			switch request.Method {
 			case coreprotocol.GitFetch:
-				err = git.Fetch(ctx)
+				if in.FullHistory {
+					err = git.FetchFullHistory(ctx)
+				} else {
+					err = git.Fetch(ctx)
+				}
 			case coreprotocol.GitPull:
 				out.Sync, err = git.Pull(ctx)
 			case coreprotocol.GitPush:

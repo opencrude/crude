@@ -91,7 +91,7 @@ func (document *Document) selectedHunkIntent() *ui.Action {
 
 func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 	file := &document.files[fileIndex]
-	if document.readOnly || file.Historical || file.Comparison.Fingerprint == "" || file.Comparison.OriginalPath != "" || file.Comparison.Binary {
+	if document.readOnly || file.Historical || file.Comparison.Fingerprint == "" || file.Comparison.OriginalPath != "" || file.Comparison.Binary || file.Comparison.IsGitlink() {
 		return false
 	}
 	switch op {

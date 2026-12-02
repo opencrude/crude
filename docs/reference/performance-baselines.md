@@ -69,6 +69,18 @@ Each of these has regression tests (`tui/viewmodel/thinking_scale_test.go`,
 that makes one fail is wrong even if a benchmark improves. Do not edit those
 tests to pass a weaker feature.
 
+## Parent Git status with 2,000 submodules (2026-12-02)
+
+Windows Git spent 46.79–49.57 s reading recursive status on the isolated
+superproject. Skipping child worktree reads alone still left about 4.65 s
+in the serial index refresh. Crude now proves unchanged submodule pointers
+in parallel and lets Git skip those refreshes on a private copy of the
+index. It still shows changed, staged and removed pointers; dirty files
+belong to their own repositories. The parent snapshot took 0.30–0.34 s,
+including branch and recent history. See [the reproduction and limits](../plans/git-parity.md#performance-evidence).
+The first load of **All repositories** still checks each worktree in bounded
+batches. The parent read number does not measure that full sweep or paint.
+
 ## Hidden update projection on idle ticks (2026-11-30)
 
 The update change made `BenchmarkTickHiddenNotices` allocate 576 B and 14
