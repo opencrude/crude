@@ -1426,7 +1426,7 @@ func (a *actor) execute(request coreprotocol.Request) coreprotocol.Response {
 	}
 
 	switch request.Method {
-	case coreprotocol.NewSession, coreprotocol.OpenSession, coreprotocol.ForkSession, coreprotocol.EnsureSession, coreprotocol.SubmitInput, coreprotocol.SteerInput, coreprotocol.Decide, coreprotocol.CancelAgent, coreprotocol.TerminateAgent:
+	case coreprotocol.NewSession, coreprotocol.OpenSession, coreprotocol.ForkSession, coreprotocol.EnsureSession, coreprotocol.SubmitInput, coreprotocol.SteerInput, coreprotocol.Decide, coreprotocol.CancelAgent:
 	default:
 		return fault(request, "unknown_method", "method is not offered by this core")
 	}
@@ -1490,7 +1490,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 			a.changed([]string{input.AgentID})
 		}
 		return response(request, coreprotocol.DecisionResult{Accepted: accepted})
-	case coreprotocol.CancelAgent, coreprotocol.TerminateAgent:
+	case coreprotocol.CancelAgent:
 		var input coreprotocol.AgentRequest
 		if err := decodeRequest(request, &input); err != nil {
 			return fault(request, "invalid_request", err.Error())
@@ -1499,21 +1499,16 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
 			return fault(request, "stale_generation", "agent generation changed")
 		}
-		if request.Method == coreprotocol.CancelAgent && input.OperationID != node.State.ActiveCompaction.OperationID {
+		if input.OperationID != node.State.ActiveCompaction.OperationID {
 			return fault(request, "stale_operation", "agent compaction operation changed")
 		}
-		if request.Method == coreprotocol.TerminateAgent {
-			a.ws.CloseAgent(input.AgentID)
-			a.ws.ForgetAgentInventory(input.AgentID)
-		} else {
-			// Stop applies only to live work; a parked recovery is stopped by
-			// its own incident method. A Stop that arrives after the turn ended,
-			// or repeats one in progress, changes nothing.
-			if !node.State.HasCancellableWork() || !a.ws.CancelAgentWork(input.AgentID) {
-				return response(request, coreprotocol.DecisionResult{})
-			}
-			a.ws.BeginAgentCancellation(input.AgentID)
+		// Stop applies only to live work; a parked recovery is stopped by
+		// its own incident method. A Stop that arrives after the turn ended,
+		// or repeats one in progress, changes nothing.
+		if !node.State.HasCancellableWork() || !a.ws.CancelAgentWork(input.AgentID) {
+			return response(request, coreprotocol.DecisionResult{})
 		}
+		a.ws.BeginAgentCancellation(input.AgentID)
 		a.changed([]string{input.AgentID})
 		return response(request, coreprotocol.DecisionResult{Accepted: true})
 	}
@@ -1609,7 +1604,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		command.result <- fault(request, "restore_busy", "history restore owns admission; input and work are retained")
 		return true
 	}
-	lifecycle := request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession
+	lifecycle := request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareResource(request)
 	if resourceKnown {
@@ -1717,6 +1712,31 @@ func (a *actor) startJob(command actorCommand) bool {
 					a.announceSettings(request.Method)
 				}
 				return result
+			}
+		}
+	} else if request.Method == coreprotocol.TerminateAgent {
+		var input coreprotocol.AgentRequest
+		if err := decodeRequest(request, &input); err != nil {
+			return fail(fault(request, "invalid_request", err.Error()))
+		}
+		node := a.ws.AgentMgr.Get(input.AgentID)
+		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
+			return fail(fault(request, "stale_generation", "agent generation changed"))
+		}
+		if workspace.SessionIsErrand(a.ws.SessionForAgent(input.AgentID)) {
+			return fail(fault(request, "agent_permanent", "Workspace Errand cannot be terminated"))
+		}
+		op := a.ws.PrepareAgentClose(input.AgentID)
+		a.lifecycle = true
+		run = func() func() coreprotocol.Response {
+			op.Run()
+			return func() coreprotocol.Response {
+				if !a.ws.ApplyAgentClose(op) {
+					return fault(request, "stale_generation", "agent owner changed during close")
+				}
+				a.ws.ForgetAgentInventory(input.AgentID)
+				a.broadcast(coreprotocol.Change{Agents: []string{input.AgentID}, Sessions: node.Parent == nil})
+				return response(request, coreprotocol.DecisionResult{Accepted: true})
 			}
 		}
 	} else if lifecycle {
