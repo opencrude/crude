@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -43,17 +44,22 @@ type gitRepositoryCatalog struct {
 	// states are row details read for visible rows; stateRead is the batch
 	// in flight.
 	states    map[string]gitRepositoryStateEntry
+	paths     map[string]string // worktree and metadata path to exact root
+	pending   map[string]bool   // roots whose change rows need a read
+	inFlight  map[string]bool   // true when invalidated during the current batch
+	nextSweep time.Time
 	stateRead *gitRepositoryCatalogRequest
 }
 
 type gitRepositoryStateEntry struct {
-	state gitpanel.RepositoryState
-	at    time.Time
+	state   gitpanel.RepositoryState
+	changes []workspace.GitChange
+	at      time.Time
 }
 
 type gitRepositoryStatesMsg struct {
 	read   *gitRepositoryCatalogRequest
-	states map[string]gitpanel.RepositoryState
+	states map[string]gitRepositoryStateEntry
 }
 
 const (
@@ -62,13 +68,15 @@ const (
 	gitRepositoryStateTTL = time.Minute
 	// Reads at once: each is one Git status process and a few file reads.
 	gitRepositoryStateWorkers = 4
+	gitRepositoryStateBatch   = 16
 )
 
-// tickGitRepositoryStates reads the details of the rows on screen that have
-// none or old ones. Thousands of repositories cost only what is visible.
+// tickGitRepositoryStates checks visible repository rows or a bounded batch
+// of the cold or invalidated groups. It never schedules a process per repo at once.
 func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 	s := &m.gitRepositoryCatalog
-	if s.stateRead != nil || !m.gitPanelOpen() || m.gitPanel.Mode() != gitpanel.ModeRepositories || m.workspaceAttachPending || m.asyncIOStopped.Load() {
+	all := m.showingGitAllChanges()
+	if s.stateRead != nil || !m.gitPanelOpen() || !all && m.gitPanel.Mode() != gitpanel.ModeRepositories || m.workspaceAttachPending || m.asyncIOStopped.Load() {
 		return nil
 	}
 	port, ok := m.ws.(shellport.GitRepositories)
@@ -77,11 +85,31 @@ func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 	}
 	current := m.gitPanel.Snapshot().RepositoryRoot
 	var roots []string
-	for _, root := range m.gitPanel.VisibleRepositories() {
-		if entry, ok := s.states[root]; root == current || ok && now.Sub(entry.at) < gitRepositoryStateTTL {
-			continue
+	if all {
+		if !s.nextSweep.IsZero() && !now.Before(s.nextSweep) {
+			m.queueGitAllChanges(true)
 		}
-		roots = append(roots, root)
+		delete(s.pending, current) // the active snapshot has its own refresh owner
+		for _, priority := range []bool{true, false} {
+			for root, urgent := range s.pending {
+				if len(roots) == gitRepositoryStateBatch {
+					break
+				}
+				if urgent == priority {
+					roots = append(roots, root)
+				}
+			}
+		}
+	} else {
+		for _, root := range m.gitPanel.VisibleRepositories() {
+			if entry, ok := s.states[root]; root == current || ok && now.Sub(entry.at) < gitRepositoryStateTTL {
+				continue
+			}
+			roots = append(roots, root)
+			if len(roots) == gitRepositoryStateBatch {
+				break
+			}
+		}
 	}
 	if len(roots) == 0 {
 		return nil
@@ -89,47 +117,48 @@ func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	read := &gitRepositoryCatalogRequest{owner: m.workspaceSwitchGen.Load(), cancel: cancel}
 	s.stateRead = read
+	s.inFlight = make(map[string]bool, len(roots))
+	for _, root := range roots {
+		s.inFlight[root] = false
+	}
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
-		defer cancel()
-		states := make(map[string]gitpanel.RepositoryState, len(roots))
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		jobs := make(chan string)
-		for range min(gitRepositoryStateWorkers, len(roots)) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for root := range jobs {
-					state := readGitRepositoryState(ctx, port, root)
-					mu.Lock()
-					states[root] = state
-					mu.Unlock()
-				}
-			}()
-		}
-		for _, root := range roots {
-			if ctx.Err() != nil {
-				break
+		states := make(map[string]gitRepositoryStateEntry, len(roots))
+		entries := make([]gitRepositoryStateEntry, len(roots))
+		readGitRepositories(ctx, len(roots), func(ctx context.Context, i int) {
+			entries[i] = readGitRepositoryState(ctx, port, roots[i])
+		})
+		for i, entry := range entries {
+			if entry.state.Known {
+				states[roots[i]] = entry
 			}
-			jobs <- root
 		}
-		close(jobs)
-		wg.Wait()
 		return gitRepositoryStatesMsg{read: read, states: states}
 	})
 }
 
-func readGitRepositoryState(ctx context.Context, port shellport.GitRepositories, root string) gitpanel.RepositoryState {
-	service, err := port.ResolveGitRepository(root)
-	if err != nil || service == nil {
-		return gitpanel.RepositoryState{Known: true, Failed: true}
+// readGitRepositories bounds native Git child processes without imposing a
+// single-repository deadline on thousands of independent worktrees.
+func readGitRepositories(ctx context.Context, count int, read func(context.Context, int)) {
+	workers := min(gitRepositoryStateWorkers, count)
+	var joined sync.WaitGroup
+	for worker := range workers {
+		joined.Go(func() {
+			for i := worker; i < count && ctx.Err() == nil; i += workers {
+				readCtx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+				read(readCtx, i)
+				cancel()
+			}
+		})
 	}
-	snapshot, err := service.Snapshot(ctx)
-	if err != nil || snapshot.RepositoryRoot != root {
-		return gitpanel.RepositoryState{Known: true, Failed: true}
+	joined.Wait()
+}
+
+func readGitRepositoryState(ctx context.Context, port shellport.GitRepositories, root string) gitRepositoryStateEntry {
+	_, snapshot, err := loadGitGroupSnapshot(ctx, port, root)
+	if err != nil {
+		return gitRepositoryStateEntry{state: gitpanel.RepositoryState{Known: true, Failed: true}}
 	}
-	return gitpanel.RepositoryStateOf(snapshot)
+	return gitRepositoryStateEntry{state: gitpanel.RepositoryStateOf(snapshot), changes: snapshot.Changes}
 }
 
 func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
@@ -139,6 +168,8 @@ func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
 	}
 	s.stateRead.cancel()
 	s.stateRead = nil
+	inFlight := s.inFlight
+	s.inFlight = nil
 	if msg.read.owner != m.workspaceSwitchGen.Load() {
 		return
 	}
@@ -146,21 +177,59 @@ func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
 		s.states = make(map[string]gitRepositoryStateEntry, len(msg.states))
 	}
 	now := time.Now()
-	for root, state := range msg.states {
-		s.states[root] = gitRepositoryStateEntry{state: state, at: now}
+	changed := false
+	for root, entry := range msg.states {
+		if inFlight[root] || s.paths[gitRepositoryPathKey(root)] != root {
+			continue // a late result cannot clear a newer file change or removed row
+		}
+		old := s.states[root]
+		if entry.state.Failed {
+			entry.changes = old.changes
+		}
+		changed = changed || old.state.Failed != entry.state.Failed || !slices.Equal(old.changes, entry.changes)
+		entry.at = now
+		s.states[root] = entry
+		delete(s.pending, root)
 	}
-	m.projectGitRepositoryCatalog()
+	if m.showingGitAllChanges() {
+		if len(s.pending) == 0 && s.nextSweep.IsZero() {
+			s.nextSweep = now.Add(gitAllChangesSweep)
+		}
+		m.projectGitAllChanges(changed)
+	} else {
+		m.projectGitRepositoryStates()
+	}
 }
 
-// expireGitRepositoryState marks the details of the repository that holds a
-// changed file as old, so the row reads them again while it is visible.
-func (m *App) expireGitRepositoryState(path string) {
+// expireGitRepositoryState maps filesystem events to the deepest worktree or
+// its separate metadata directory. It only invalidates that repository.
+func (m *App) expireGitRepositoryState(filename string) {
 	s := &m.gitRepositoryCatalog
-	if path == "" || len(s.states) == 0 {
+	if filename == "" || len(s.paths) == 0 {
 		return
 	}
-	if root := gitRepositoryForFile(s.rows, path); root != "" {
-		delete(s.states, root)
+	for dir := gitRepositoryPathKey(filename); ; dir = path.Dir(dir) {
+		if root := s.paths[dir]; root != "" {
+			m.invalidateGitRepositoryState(root)
+			return
+		}
+		if dir == path.Dir(dir) {
+			return
+		}
+	}
+}
+
+func (m *App) invalidateGitRepositoryState(root string) {
+	s := &m.gitRepositoryCatalog
+	if entry, ok := s.states[root]; ok {
+		entry.at = time.Time{}
+		s.states[root] = entry
+	}
+	if _, ok := s.inFlight[root]; ok {
+		s.inFlight[root] = true
+	}
+	if s.pending != nil {
+		s.pending[root] = true
 	}
 }
 
@@ -207,7 +276,7 @@ func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
 		if now.Sub(s.eventAt) < gitRepositoryRefreshIdle && now.Sub(s.burstAt) < gitRepositoryRefreshBurst {
 			return nil
 		}
-	case s.scanned && m.gitPanel.Mode() != gitpanel.ModeRepositories:
+	case s.scanned && m.gitPanel.Mode() != gitpanel.ModeRepositories && !m.showingGitAllChanges():
 		return nil
 	case now.Before(s.next):
 		return nil
@@ -256,7 +325,12 @@ func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
 		return
 	}
 	s.state, s.rows = state, msg.rows
+	m.indexGitRepositoryPaths()
 	m.projectGitRepositoryCatalog()
+	if m.showingGitAllChanges() {
+		m.queueGitAllChanges(false)
+		m.projectGitAllChanges(true)
+	}
 }
 
 func (m *App) hideGitRepositoryCatalog() {
@@ -268,6 +342,7 @@ func (m *App) hideGitRepositoryCatalog() {
 	if s.stateRead != nil {
 		s.stateRead.cancel()
 		s.stateRead = nil
+		s.inFlight = nil
 	}
 	s.next, s.scanned, s.autoOpened = time.Time{}, false, false
 }
@@ -312,6 +387,8 @@ func (m *App) resetGitRepositoryCatalog() {
 	m.gitRepositoryCatalog = gitRepositoryCatalog{}
 	if m.gitPanel != nil {
 		m.gitPanel.SetRepositories(nil, "")
+		m.gitPanel.SetAllRepositoryChanges(false)
+		m.gitPanel.SetAllChanges(nil, "", true)
 	}
 }
 
@@ -323,7 +400,7 @@ func (m *App) projectGitRepositoryCatalog() {
 	rows := make([]gitpanel.RepositoryRow, 0, len(s.rows))
 	active := m.gitPanel.Snapshot()
 	for _, row := range s.rows {
-		rows = append(rows, gitpanel.RepositoryRow(row))
+		rows = append(rows, gitpanel.RepositoryRow{Root: row.Root, Name: row.Name, Path: row.Path, Branch: row.Branch})
 	}
 	// An explicitly opened worktree can be deeper than the discovery limit.
 	if root := s.manualRoot; root != "" && root == active.RepositoryRoot && !slices.ContainsFunc(s.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {
@@ -334,6 +411,11 @@ func (m *App) projectGitRepositoryCatalog() {
 		rows = append(rows, gitpanel.RepositoryRow{Root: root, Name: filepath.Base(root), Path: filepath.ToSlash(path), Branch: active.Branch})
 	}
 	m.gitPanel.SetRepositories(rows, s.state)
+	m.projectGitRepositoryStates()
+}
+
+func (m *App) projectGitRepositoryStates() {
+	s := &m.gitRepositoryCatalog
 	states := make(map[string]gitpanel.RepositoryState, len(s.states))
 	for root, entry := range s.states {
 		states[root] = entry.state
@@ -358,6 +440,9 @@ func (m *App) selectGitRepositoryRow(root string, mode gitpanel.Mode) tea.Cmd {
 		return nil
 	}
 	if root == m.gitPanel.Snapshot().RepositoryRoot {
+		if mode == gitpanel.ModeChanges {
+			m.gitPanel.SetAllRepositoryChanges(false)
+		}
 		return m.showGitPanelMode(mode)
 	}
 	if !slices.ContainsFunc(m.gitRepositoryCatalog.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {

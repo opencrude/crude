@@ -127,6 +127,12 @@ func (s *GitService) Fetch(ctx context.Context) error {
 	return err
 }
 
+// FetchFullHistory fetches missing ancestors of this shallow worktree.
+func (s *GitService) FetchFullHistory(ctx context.Context) error {
+	_, err := s.runSync(ctx, coreprotocol.GitFetch, coreprotocol.GitRemoteRequest{RepositoryRoot: s.repositoryRoot, FullHistory: true})
+	return err
+}
+
 func (s *GitService) Pull(ctx context.Context) (workspace.GitSyncResult, error) {
 	return s.runSync(ctx, coreprotocol.GitPull, coreprotocol.GitRemoteRequest{RepositoryRoot: s.repositoryRoot})
 }

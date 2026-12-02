@@ -476,12 +476,12 @@ func (document *Document) actionsFor(file *File) []headerAction {
 			add(OpStage, "Stage")
 		default:
 			add(OpStage, "Stage")
-			if !file.Comparison.MetadataOnly {
+			if !file.Comparison.MetadataOnly && !file.Comparison.IsGitlink() {
 				add(OpDiscard, "Discard")
 			}
 		}
 	}
-	if !file.Comparison.Deleted {
+	if !file.Comparison.Deleted && !file.Comparison.IsGitlink() {
 		add(OpOpen, "Open")
 	}
 	return actions

@@ -85,6 +85,13 @@ subprocess rather than a process-name search.
   It reports the evidence-read failure separately and clears only the draft
   actually committed. Passive topic delivery defers working comparisons while
   an action owns the lane; it cannot requeue obsolete diffs ahead of that action.
+  The **All repositories** Changes scope shares the repository-list status
+  reader, with at most four worktree reads at once. Results install in
+  batches, and a file or Git metadata event invalidates only its owning row.
+  A late batch cannot clear a newer invalidation. An observation gap or
+  explicit refresh checks all worktrees again; a slow fallback sweep covers
+  paths outside the watcher. Failed reads retain the last rows and identify
+  their repository. Closing the panel cancels its batch.
   Git read RPCs use the shared cancel-and-join exchange. Cancelling the shell's
   await alone does not retire a core job; exact admitted-job cancellation and
   final-result acknowledgement release that read's repository ownership.

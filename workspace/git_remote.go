@@ -281,6 +281,13 @@ func lastLine(text string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
+// FetchFullHistory downloads the missing ancestors of a shallow checkout.
+// Git selects its configured upstream. The index and working files stay put.
+func (s *GitService) FetchFullHistory(ctx context.Context) error {
+	_, err := s.runRemote(ctx, "fetch", "--unshallow")
+	return err
+}
+
 // Fetch updates every remote-tracking branch and prunes deleted ones.
 func (s *GitService) Fetch(ctx context.Context) error {
 	if err := s.lockRemote(ctx, "fetch"); err != nil {

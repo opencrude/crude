@@ -112,11 +112,15 @@ func (m *App) beginClientFileTreeLoad() tea.Cmd {
 // applyCoreFileChanges refreshes metadata using the core read port. The feed
 // never authorizes disk reads, tree watchers or local Git subprocesses.
 func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
+	now := time.Now()
 	for _, change := range changes {
-		if change.Resync || change.Removed || filepath.Base(change.Path) == ".git" {
-			m.requestGitRepositoryRefresh(time.Now())
-			break
+		if change.Resync || workspace.GitRepositoryTopologyPath(filepath.Base(change.Path)) {
+			m.requestGitRepositoryRefresh(now)
 		}
+		if change.Resync && m.showingGitAllChanges() {
+			m.queueGitAllChanges(true)
+		}
+		m.expireGitRepositoryState(change.Path)
 	}
 	for _, change := range changes {
 		if change.Resync || indentation.ProjectFile(change.Path) {

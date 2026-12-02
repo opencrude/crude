@@ -26,7 +26,8 @@ type gitRepositorySelectedMsg struct {
 	err             error
 	manual          bool
 	// mode is the tab shown after the switch; empty keeps the current tab.
-	mode gitpanel.Mode
+	mode      gitpanel.Mode
+	changeKey string
 }
 
 func (m *App) gitPanelService() shellport.GitService {
@@ -153,6 +154,15 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
 		}})
 		valid := func() bool { return msg.sequence == m.gitRepositoryGen && m.gitPushCurrent(msg.owner, root) }
+		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.gitPanel.Snapshot().Shallow {
+			items = append(items, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
+				if valid() && m.gitPanel.Snapshot().Shallow {
+					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+						return workspace.GitSyncResult{}, service.FetchFullHistory(ctx)
+					}))
+				}
+			}})
+		}
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
 	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.gitPanel.Snapshot().RepositoryRoot, Searchable: true, Items: items}, {Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}}
@@ -233,6 +243,10 @@ func (m *App) selectGitWorktree(root string, manual bool) tea.Cmd {
 }
 
 func (m *App) selectGitWorktreeIn(root string, manual bool, mode gitpanel.Mode) tea.Cmd {
+	return m.selectGitWorktreeTarget(root, manual, mode, "")
+}
+
+func (m *App) selectGitWorktreeTarget(root string, manual bool, mode gitpanel.Mode, changeKey string) tea.Cmd {
 	port, ok := m.ws.(shellport.GitRepositories)
 	if !ok || m.gitPanel == nil || m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
 		return nil
@@ -246,7 +260,7 @@ func (m *App) selectGitWorktreeIn(root string, manual bool, mode gitpanel.Mode) 
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
-		msg := gitRepositorySelectedMsg{owner: owner, sequence: sequence, root: root, manual: manual, mode: mode}
+		msg := gitRepositorySelectedMsg{owner: owner, sequence: sequence, root: root, manual: manual, mode: mode, changeKey: changeKey}
 		msg.service, msg.err = port.ResolveGitRepository(root)
 		if msg.service == nil && msg.err == nil {
 			msg.err = errors.New("Git repository is unavailable")
@@ -262,7 +276,7 @@ func (m *App) selectGitWorktreeIn(root string, manual bool, mode gitpanel.Mode) 
 }
 
 func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd {
-	if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil {
+	if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil || msg.changeKey != "" && !m.showingGitAllChanges() {
 		return nil
 	}
 	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
@@ -299,6 +313,12 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	m.presentGitSnapshot(msg.snapshot)
 	m.projectGitRepositoryCatalog()
 	m.syncGitReviewWriteAccess()
+	if msg.changeKey != "" {
+		return m.revealGitRepositoryChange(msg.changeKey)
+	}
+	if msg.mode == gitpanel.ModeChanges {
+		m.gitPanel.SetAllRepositoryChanges(false)
+	}
 	return tea.Batch(m.prepareGitChangesIfVisible(), m.showGitPanelMode(msg.mode))
 }
 

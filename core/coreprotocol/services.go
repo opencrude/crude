@@ -190,6 +190,7 @@ type GitInspectCommitResult struct {
 // GitRemoteRequest selects the worktree for a Git remote operation.
 type GitRemoteRequest struct {
 	RepositoryRoot string `json:"repository,omitempty"`
+	FullHistory    bool   `json:"full_history,omitempty"`
 }
 type GitLFSRequest struct {
 	RepositoryRoot string   `json:"repository,omitempty"`
