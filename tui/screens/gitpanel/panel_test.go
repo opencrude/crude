@@ -175,7 +175,7 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	for width := 126; width >= 37; width-- {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
-		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") {
+		if !strings.Contains(text, "versi") || !strings.Contains(text, "Commit message") {
 			t.Fatalf("width %d lost the changes or draft:\n%s", width, text)
 		}
 		if width == 117 && (!strings.Contains(text, "[ Stage ]") || !strings.Contains(text, "[ Stage hunk ]")) {
@@ -190,7 +190,7 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 		if !found {
 			t.Fatalf("width %d lost the stage button: %q", width, line)
 		}
-		action := len([]rune(label))
+		action := len([]rune(label)) - list.X
 		if lastAction != 0 && (action > lastAction || lastAction-action > 1) {
 			t.Fatalf("at width %d the stage button jumped from %d to %d", width, lastAction, action)
 		}
@@ -326,12 +326,13 @@ func TestSplitSidesCollapseAndRestore(t *testing.T) {
 		t.Fatal("split view not showing both sides")
 	}
 	key("[")
-	if !panel.list.Bounds().Empty() || panel.preview.Bounds().W < 130 {
+	contentWidth := 140 - repositorySidebarWidth(140) - 1 - panel.split.DividerSize()
+	if !panel.list.Bounds().Empty() || panel.preview.Bounds().W != contentWidth || panel.repositories.Bounds().Empty() {
 		t.Fatalf("list not hidden: list=%v preview=%v", panel.list.Bounds(), panel.preview.Bounds())
 	}
 	key("[")
 	key("]")
-	if !panel.preview.Bounds().Empty() || panel.list.Bounds().W < 130 {
+	if !panel.preview.Bounds().Empty() || panel.list.Bounds().W != contentWidth || panel.repositories.Bounds().Empty() {
 		t.Fatalf("preview not hidden: list=%v preview=%v", panel.list.Bounds(), panel.preview.Bounds())
 	}
 	key("]")

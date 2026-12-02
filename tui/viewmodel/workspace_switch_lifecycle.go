@@ -67,6 +67,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.cancelExplorerGitReview()
 	m.cancelGitLineHistory()
 	m.cancelGitRepositoryRefresh()
+	m.resetGitRepositorySidebar()
 	m.cancelGitLog()
 	m.cancelComparisonGeometry()
 	m.cancelComparisonSearch()
