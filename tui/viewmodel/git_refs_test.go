@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -50,7 +51,8 @@ func TestGitRefMenuJourney(t *testing.T) {
 	}
 	open := func(label string, list bool) {
 		t.Helper()
-		app.Update(app.openGitRepositories()())
+		openRepoActionsForTest(t, app)
+
 		choose(label)
 		if list {
 			msg, ok := receive().(gitRefListMsg)

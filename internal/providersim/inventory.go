@@ -16,6 +16,9 @@ type Model struct {
 	// ContextWindow is the context size on Codex or the maximum input tokens
 	// on Messages and Gemini. Zero leaves the wire's default unchanged.
 	ContextWindow int
+	// ServiceTiers lists native Codex tiers. Nil omits the field.
+	ServiceTiers       []string
+	DefaultServiceTier string
 }
 
 // WithModelCatalog sets a wire's public model inventory. Only Codex, Messages
@@ -33,6 +36,9 @@ func WithCredentialModels(wire Wire, credential string, models ...Model) Option 
 
 func configureCatalog(wire Wire, key string, keyed bool, models []Model) Option {
 	rows := slices.Clone(models)
+	for i := range rows {
+		rows[i].ServiceTiers = slices.Clone(rows[i].ServiceTiers)
+	}
 	return func(s *Server) {
 		if err := s.setCatalog(wire, key, keyed, rows); err != nil {
 			s.t.Fatalf("simulate %s model inventory: %v", wire, err)

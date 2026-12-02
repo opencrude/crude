@@ -112,6 +112,10 @@ func (l *local) Repositories(ctx context.Context) ([]string, error) {
 	return workspace.FindGitRepositories(ctx, l.ws.RootPath)
 }
 
+func (l *local) RepositorySummaries(ctx context.Context) ([]workspace.GitRepositorySummary, error) {
+	return workspace.ListGitRepositories(ctx, l.ws.RootPath)
+}
+
 func (l *local) FileLFS(ctx context.Context, path string) (string, bool, error) {
 	return l.ws.Git.FileLFS(ctx, path)
 }

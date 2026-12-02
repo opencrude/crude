@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"crude/agent/provider"
+	"crude/types/accounting"
 	captypes "crude/types/capability"
 	"crude/types/jsondoc"
 	"crude/types/setting"
@@ -21,6 +22,8 @@ const (
 	SessionCapabilityToggle      = "settings.session.toggle_capability"
 	AccountChange                = "settings.account.change"
 	AccountModels                = "settings.account.models"
+	AccountPlanUsage             = "settings.account.plan_usage"
+	AccountPlanReset             = "settings.account.plan_reset"
 	CapabilityRuntime            = "settings.capability.runtime"
 	CapabilitySnapshot           = "settings.capability.snapshot"
 	CapabilityAction             = "settings.capability.action"
@@ -141,13 +144,14 @@ func (u SecretOAuth) Update() (bool, *provider.OAuthCredentials) { return u.Keep
 func (u SecretObject) Update() (bool, *jsondoc.Object)           { return u.Keep, u.Value }
 
 type AccountView struct {
-	ID            string            `json:"id"`
-	ProviderID    string            `json:"provider_id"`
-	Label         string            `json:"label"`
-	Revision      string            `json:"revision"`
-	Connection    provider.Template `json:"connection"`
-	APIKeyPresent bool              `json:"api_key_present"`
-	OAuthPresent  bool              `json:"oauth_present"`
+	ModelTiers    provider.TierRoster `json:"model_tiers,omitempty"`
+	ID            string              `json:"id"`
+	ProviderID    string              `json:"provider_id"`
+	Label         string              `json:"label"`
+	Revision      string              `json:"revision"`
+	Connection    provider.Template   `json:"connection"`
+	APIKeyPresent bool                `json:"api_key_present"`
+	OAuthPresent  bool                `json:"oauth_present"`
 	// HeaderNames lists the stored extra headers; their values stay in the core.
 	HeaderNames      []string `json:"header_names,omitempty"`
 	ExtraBodyPresent bool     `json:"extra_body_present"`
@@ -176,6 +180,25 @@ type AccountModelsRequest struct {
 }
 type AccountModelsResult struct {
 	Models []setting.ModelEntry `json:"models"`
+}
+
+// AccountPlanUsageRequest reads a saved subscription account's plan usage.
+type AccountPlanUsageRequest struct {
+	AccountID string `json:"account_id"`
+}
+type AccountPlanUsageResult struct {
+	Usage accounting.PlanUsage `json:"usage"`
+}
+
+// AccountPlanResetRequest redeems one usage reset. RequestID is the
+// idempotency key the provider uses, so a repeated request spends nothing.
+type AccountPlanResetRequest struct {
+	AccountID string `json:"account_id"`
+	RequestID string `json:"request_id"`
+	OfferID   string `json:"offer_id,omitempty"`
+}
+type AccountPlanResetResult struct {
+	Result accounting.PlanResetResult `json:"result"`
 }
 type SettingsFetchResult struct {
 	Entry                    setting.Entry                    `json:"entry,omitempty"`

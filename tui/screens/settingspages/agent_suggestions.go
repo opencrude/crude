@@ -113,6 +113,10 @@ func (m *Model) syncSuggestionConnection() {
 	}
 }
 
+func (m *Model) suggestionModelID() string {
+	return resolveAgentConnection(m.value(catAgents, fieldSuggestAccount), m.value(catAgents, fieldSuggestModel), m.suggestionParent()).model
+}
+
 // suggestionTierOffered reports whether the account's protocol can send the
 // speed. Like speedOptions, it does not guess for a missing account or an
 // unknown protocol.
@@ -121,14 +125,14 @@ func (m *Model) suggestionTierOffered(accountID, tier string) bool {
 	if !ok {
 		return true
 	}
-	native, known := provider.AccountServiceTiers(account)
+	native, known := setting.ModelServiceTiers(account, m.models[accountModelKey(account.ProviderID, accountID)], m.suggestionModelID())
 	return !known || provider.ServiceTierOffered(native, tier)
 }
 
 // suggestionTierOptions offers the account default and the speeds the
 // account can send, with the same choices as every other Speed control.
 func (m *Model) suggestionTierOptions(accountID, current string) []ui.FormOption {
-	return m.speedOptions(ui.FormOption{ID: "", Label: "Account default"}, accountID, current)
+	return m.speedOptions(ui.FormOption{ID: "", Label: "Account default"}, accountID, m.suggestionModelID(), current)
 }
 
 // suggestionsFromForm reads the Suggestions tab of a draft.

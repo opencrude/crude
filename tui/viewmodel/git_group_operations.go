@@ -76,7 +76,7 @@ func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 			}
 			m.gitGroupGen++
 			target := gitGroupTarget{owner: msg.owner, generation: m.gitGroupGen, repositoryGen: msg.sequence, kind: option.kind, port: port}
-			m.openGitGroupSelection(target, slices.Clone(msg.roots), nil, 0)
+			m.openGitGroupSelection(target, msg.roots)
 		}})
 	}
 	return items
@@ -93,50 +93,58 @@ func (m *App) openGitGroupMenu(title string, sections []ui.ContextMenuSection, c
 	return menu
 }
 
-func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string, selected []string, cursor int) {
+func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string) {
 	if !m.gitGroupCurrent(target) {
 		return
 	}
-	continueLabel := "Select at least one repository"
-	switch len(selected) {
-	case 0:
-	case 1:
-		continueLabel = "Continue with 1 repository…"
-	default:
-		continueLabel = fmt.Sprintf("Continue with %d repositories…", len(selected))
-	}
-	controls := []ui.ContextMenuItem{{Label: "Cancel"}, {Label: continueLabel, Disabled: len(selected) == 0, Action: func() {
+	selected := make(map[string]bool)
+	menu := &ui.ContextMenuState{Title: "Select repositories", SearchPlaceholder: "Find a repository by path"}
+	items := make([]ui.ContextMenuItem, len(roots))
+	controls := []ui.ContextMenuItem{{Label: "Select at least one repository", Disabled: true, Action: func() {
+		if !m.gitGroupCurrent(target) {
+			return
+		}
 		rows := make([]gitGroupRow, 0, len(selected))
 		for _, root := range roots {
-			if slices.Contains(selected, root) {
+			if selected[root] {
 				rows = append(rows, gitGroupRow{root: root, label: m.gitGroupRootLabel(root)})
 			}
 		}
 		m.loadGitGroup(target, rows, false)
-	}}}
-	items := make([]ui.ContextMenuItem, 0, len(roots))
+	}}, {Label: "Cancel"}}
 	for i, root := range roots {
-		marked := slices.Contains(selected, root)
-		mark := "[ ] "
-		if marked {
-			mark = "[x] "
-		}
-		items = append(items, ui.ContextMenuItem{Label: mark + m.gitGroupRootLabel(root), Action: func() {
-			next := slices.Clone(selected)
-			if marked {
-				at := slices.Index(next, root)
-				next = slices.Delete(next, at, at+1)
+		label := m.gitGroupRootLabel(root)
+		items[i] = ui.ContextMenuItem{ID: root, Label: "[ ] " + label, SearchText: filepath.ToSlash(root), KeepOpen: true, Action: func() {
+			if !m.gitGroupCurrent(target) || m.LastContextMenu != menu {
+				return
+			}
+			if selected[root] {
+				delete(selected, root)
+				items[i].Label = "[ ] " + label
 			} else {
-				next = append(next, root)
+				selected[root] = true
+				items[i].Label = "[x] " + label
 			}
-			row := i + 1
-			if len(next) != 0 {
-				row++
+			controls[0].Disabled = len(selected) == 0
+			switch len(selected) {
+			case 0:
+				controls[0].Label = "Select at least one repository"
+			case 1:
+				controls[0].Label = "Continue with 1 repository…"
+			default:
+				controls[0].Label = fmt.Sprintf("Continue with %d repositories…", len(selected))
 			}
-			m.openGitGroupSelection(target, roots, next, row)
-		}})
+			menu.Build()
+			fw := m.overlayHost.Window(ui.OverlayContextMenu)
+			if fw != nil {
+				if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
+					ui.RefreshSearchableContextMenu(frame)
+				}
+			}
+		}}
 	}
-	m.openGitGroupMenu("Select repositories", []ui.ContextMenuSection{{SectionLabel: string(target.kind) + ": select repositories", Items: controls}, {Items: items}}, cursor)
+	menu.Sections = []ui.ContextMenuSection{{SectionLabel: string(target.kind) + ": select repositories", Searchable: true, Items: items}, {Items: controls}}
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, menu)
 }
 
 func (m *App) gitGroupRootLabel(root string) string {
@@ -344,7 +352,7 @@ func (m *App) openGitGroupCheckoutBranches(target gitGroupTarget, rows []gitGrou
 			m.openGitGroupCheckoutBranches(target, next, index+1, nil)
 		}})
 	}
-	m.openGitGroupMenu("Choose branch", []ui.ContextMenuSection{{SectionLabel: label, Items: items}}, 0)
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Choose branch", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: label, Searchable: true, Items: items[1:]}, {Items: items[:1]}}})
 }
 
 func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, index int) {

@@ -104,6 +104,13 @@ func (w *Workspace) Repositories(ctx context.Context) ([]string, error) {
 	return out.Roots, err
 }
 
+// RepositorySummaries reads worktree names, paths and branches on the core host.
+func (w *Workspace) RepositorySummaries(ctx context.Context) ([]workspace.GitRepositorySummary, error) {
+	var out coreprotocol.GitRepositoriesResult
+	err := w.callCancellable(ctx, coreprotocol.GitRepositories, coreprotocol.GitRepositoriesRequest{IncludeSummary: true}, &out)
+	return out.Summaries, err
+}
+
 // FileLFS reads the effective filter and exact worktree on the connected host.
 func (w *Workspace) FileLFS(ctx context.Context, path string) (string, bool, error) {
 	var out coreprotocol.GitRepositoryForPathResult

@@ -13,6 +13,11 @@ type GitRepositories interface {
 	ResolveGitRepository(root string) (GitService, error)
 }
 
+// GitRepositoryCatalog provides the worktree identities for the Git panel.
+type GitRepositoryCatalog interface {
+	RepositorySummaries(context.Context) ([]workspace.GitRepositorySummary, error)
+}
+
 // GitReviewedCommit checks the staged content and HEAD before committing.
 type GitReviewedCommit interface {
 	ReviewCommit(context.Context) (workspace.GitCommitReview, error)

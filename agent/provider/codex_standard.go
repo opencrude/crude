@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -11,9 +12,10 @@ import (
 // The backend shows a model only to a client new enough for it: /models filters
 // the roster by the client_version query parameter, and inference rejects a
 // model the client is too old for. It must therefore track a current release
-// (@openai/codex 0.172.0), not a fixed value from an older build: an older one
-// hides whole model families from the picker. A var so tests can pin a value.
-var codexClientVersion = "0.172.0"
+// (@openai/codex 0.173.0), not a fixed value from an older build: an older one
+// hides whole model families from the picker. TestCodexClientReleaseIsCurrent
+// compares it with the npm registry. A var so tests can pin a value.
+var codexClientVersion = "0.173.0"
 
 // CodexStandard is the OpenAI Responses wire protocol spoken by the ChatGPT
 // subscription backend at https://chatgpt.com/backend-api/codex. Chat, request
@@ -32,7 +34,20 @@ func (s *CodexStandard) NewStreamDecoder() StreamDecoder {
 	return &streamErrorDecoder{protocol: s.Info().ID, inner: &openAIResponsesStreamDecoder{seenProviderItems: make(map[string]struct{})}}
 }
 
+// codexServiceTiers are the request values the Codex client sends
+// (openai/codex codex-rs/protocol/src/config_types.rs): Fast is "priority",
+// Flex is "flex", Ultrafast is "ultrafast", and an explicit Standard is
+// "default" (SERVICE_TIER_DEFAULT_REQUEST_VALUE). Standard must be sent: a
+// model whose catalog entry names a default_service_tier (Fast on some
+// models) would otherwise serve that tier. Which tiers a model actually
+// offers to the signed-in plan comes from the /models listing
+// (ModelInfo.ServiceTiers); this list is only what the wire can express.
+var codexServiceTiers = []string{"default", "priority", "flex", "ultrafast"}
+
 func (s *CodexStandard) RequestExtras(modelID, thinkingEffort string, settings ProtocolSettings) map[string]any {
+	if settings.ServiceTier == "standard" {
+		settings.ServiceTier = "default"
+	}
 	extras := s.OpenAIResponsesStandard.RequestExtras(modelID, thinkingEffort, settings)
 	extras["store"] = false
 	return extras
@@ -48,9 +63,9 @@ func (s *CodexStandard) Info() ProtocolInfo {
 	info.ModelsPath = "models"
 	info.DecisionPath = "" // the subscription backend has no decision endpoint
 	info.WebSearch = WebSearchNone
-	// The codex backend forces store:false itself; only the summary knob
-	// is user-selectable.
-	info.Options = ProtocolOptions{ReasoningSummaries: true, NativeCompaction: "responses/compact"}
+	// The codex backend forces store:false itself; the summary knob and the
+	// plan speeds are user-selectable.
+	info.Options = ProtocolOptions{ReasoningSummaries: true, NativeCompaction: "responses/compact", ServiceTiers: slices.Clone(codexServiceTiers)}
 	return info
 }
 
@@ -208,6 +223,13 @@ func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 			ContextWindow int    `json:"context_window"`
 			ID            string `json:"id"`
 			Name          string `json:"name"`
+			// ServiceTiers are the tiers this model offers the signed-in
+			// plan (openai/codex ModelInfo.service_tiers); absent means the
+			// listing does not say.
+			ServiceTiers *[]struct {
+				ID string `json:"id"`
+			} `json:"service_tiers"`
+			DefaultServiceTier *string `json:"default_service_tier"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil || len(result.Models) == 0 {
@@ -230,7 +252,19 @@ func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 		if name == "" {
 			name = id
 		}
-		models = append(models, ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow})
+		info := ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow}
+		if m.ServiceTiers != nil {
+			info.TiersListed, info.ServiceTiers = true, []string{}
+			for _, tier := range *m.ServiceTiers {
+				if id := strings.TrimSpace(tier.ID); id != "" {
+					info.ServiceTiers = append(info.ServiceTiers, id)
+				}
+			}
+		}
+		if m.DefaultServiceTier != nil {
+			info.DefaultServiceTier = strings.TrimSpace(*m.DefaultServiceTier)
+		}
+		models = append(models, info)
 	}
 	return ModelPage{Models: models}, nil
 }

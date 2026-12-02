@@ -815,7 +815,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		}
 	}
 	switch msg := msg.(type) {
-	case interactiveFrameMsg, workspaceActivityResultMsg:
+	case interactiveFrameMsg, workspaceActivityResultMsg, gitRepositoryCatalogMsg, gitRepositoryStatesMsg:
 		return // the result owner marks its changed catalog surfaces
 	case tea.KeyPressMsg:
 		if m.terminalOwnsKeys() {
@@ -951,7 +951,7 @@ func (m *App) handleTick(msg TickMsg) (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryRefresh(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1037,10 +1037,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case gitLFSMenuMsg:
 		m.applyLFSMenu(msg)
-	case gitRepositoriesMsg:
-		m.applyGitRepositories(msg)
-	case gitRepositoryRefreshMsg:
-		m.applyGitRepositoryRefresh(msg)
+	case gitRepositoryCatalogMsg:
+		m.applyGitRepositoryCatalog(msg)
+	case gitRepositoryStatesMsg:
+		m.applyGitRepositoryStates(msg)
 	case gitGroupPlanMsg:
 		m.applyGitGroupPlan(msg)
 	case gitGroupResultMsg:
@@ -1145,6 +1145,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if msg.ChangeType == 1 || msg.ChangeType == 3 { // LSP Created or Deleted
 			m.requestGitRepositoryRefresh(time.Now())
 		}
+		m.expireGitRepositoryState(msg.FilePath)
 		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -1606,6 +1607,38 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
 	case settingsui.RemoteAccessResultMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.PlanUsageRequestMsg:
+		// Prepare captures the account on Update; only the command reads.
+		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID)
+		cmds = append(cmds, func() tea.Msg {
+			usage, err := read(context.Background())
+			result := settingsui.PlanUsageResultMsg{Target: request.Target, AccountID: request.AccountID, Generation: request.Generation, Usage: usage}
+			if err != nil {
+				result.Problem = planUsageProblem(err)
+			}
+			return result
+		})
+	case settingsui.PlanResetRequestMsg:
+		request, redeem := msg, m.ws.PreparePlanReset(msg.AccountID, msg.RequestID, msg.OfferID)
+		cmds = append(cmds, func() tea.Msg {
+			outcome, err := redeem(context.Background())
+			result := settingsui.PlanResetResultMsg{Target: request.Target, AccountID: request.AccountID, Generation: request.Generation, Result: outcome}
+			if err != nil {
+				result.Problem = planUsageProblem(err)
+			}
+			return result
+		})
+	case settingsui.PlanUsageResultMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.PlanResetResultMsg:
+		// A reset spends an account resource, so its outcome is announced
+		// even when the Settings window that asked for it has closed.
+		if msg.Problem != "" {
+			m.Feedback.NotifyError(msg.Sentence())
+		} else {
+			m.Feedback.NotifyInfo(msg.Sentence())
+		}
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.CodeToolsResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
@@ -2327,6 +2360,23 @@ func clockTickCmd(delay time.Duration) tea.Cmd {
 }
 
 // Model pickers show the core's explanation, not its protocol fault code.
+// planUsageProblem is the user sentence of a failed plan usage read or
+// reset. The core sends a complete sentence; a transport failure does not.
+func planUsageProblem(err error) string {
+	var fault *coreprotocol.Fault
+	if errors.As(err, &fault) {
+		return fault.Message
+	}
+	var problem provider.PlanUsageError
+	if errors.As(err, &problem) {
+		return problem.Error()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "The account did not answer in time. Try again."
+	}
+	return "Crude cannot reach the core. Try again."
+}
+
 func modelListProblem(err error) string {
 	var fault *coreprotocol.Fault
 	if errors.As(err, &fault) {

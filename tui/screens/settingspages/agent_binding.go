@@ -264,7 +264,7 @@ func (m *Model) syncConnection(form *ui.FormModel, accountField, modelField stri
 	model.Options = m.parentModelOptions(effective, parent)
 	// Speed follows the same effective account: offer only what it can send.
 	if speed := form.Field(fieldServiceTier); speed != nil && accountField == fieldConnection && len(speed.Options) > 0 {
-		speed.Options = m.speedOptions(speed.Options[0], effective, speed.Value.String())
+		speed.Options = m.speedOptions(speed.Options[0], effective, resolveAgentConnection(selected, model.Value.String(), parent).model, speed.Value.String())
 	}
 }
 

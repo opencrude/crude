@@ -591,6 +591,40 @@ with their published input and output token limits. Usage includes thought
 tokens in output. Crude shows Gemini cache reads when the connection reports
 them. A missing count does not mean that no tokens came from cache.
 
+### ChatGPT accounts
+
+The **Codex** template signs in with ChatGPT and uses
+the Codex protocol (`codex`) on `https://chatgpt.com/backend-api/codex`. The
+sign-in belongs to the account and stays in the core; Settings sees only that
+it is stored.
+
+**Speed.** The signed-in account’s model list determines which speeds a model offers. Business accounts use their own listing; the plan name alone does not grant a tier. Fast sends `priority`, Flex sends `flex`, and Ultrafast sends `ultrafast`. **Standard** sends `default`; **Model default** sends no tier and can therefore run Fast. If a listing gives no tier information, Crude uses the protocol choices. A listed model with no additional tiers offers only explicit Standard.
+
+**Plan usage.** The account editor of a saved, signed-in ChatGPT account has a
+**Plan usage** section below Authentication. It reads the plan when the editor
+opens and shows the plan name and when it was read, each usage window
+(**5-hour limit**, **Weekly limit**, ...) with the shared progress bar, the
+percent used and its reset time, further named limits, purchased credits and the number of **Usage
+resets** the account can redeem, with the next expiry. A new sign-in or another
+endpoint in the editor is not read until Save; the row says so. A failed read
+keeps the last usage and states the problem on the Plan row.
+
+The account's action row below the form is **Reconnect/Sign in**,
+**Disconnect**, **Refresh usage** and **Use usage reset**; Tab reaches it after
+the last field and before Save changes. **Use usage reset** asks first with the
+shared confirmation (Cancel is the default) and names the reset it spends: the
+one that expires first. Each confirmation sends one request with a new request
+ID, which the backend uses so a repeated request spends nothing. The result is
+shown as **Last reset** below the reset count and in a footer notice (also when
+Settings was closed meanwhile), and the usage is read again. A usage read or reset does
+not wait for Settings Save and changes no setting.
+
+The routes are the Codex client's (openai/codex `backend-client`):
+`GET wham/usage`, `GET wham/rate-limit-reset-credits` and
+`POST wham/rate-limit-reset-credits/consume` beside `/backend-api/codex`
+(`api/codex/...` for a base outside `/backend-api`). They take no inference
+slot and never retry by themselves.
+
 ### Updates
 
 Application Settings → **General → Updates** offers Automatically, Ask first and
@@ -1283,7 +1317,9 @@ show once as Fast, and Flex says it is slower and cheaper. OpenAI sends the tier
 Responses API); Anthropic sends Standard as `service_tier: standard_only` and Fast
 as fast mode (`speed: "fast"`), and reports the served speed for pricing. Both
 Gemini protocols send `standard`, `flex` or `priority` (Fast is `priority`) and
-report the tier that served the request.
+report the tier that served the request. ChatGPT accounts send Fast as
+`priority` and Ultrafast as `ultrafast`, and send `default` for Standard (see
+[ChatGPT accounts](#chatgpt-accounts)).
 Application and workspace named profiles inherit their built-in role's tier until
 explicitly set. Session agent rows inherit their workspace definition until edited;
 named-agent session edits affect that profile in the current session, both when

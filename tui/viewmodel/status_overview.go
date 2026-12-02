@@ -13,6 +13,7 @@ import (
 
 	"crude/tui/rendering"
 	"crude/tui/screens/gitdiff"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
@@ -56,8 +57,17 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 	if m.gitPanel != nil {
 		snapshot := m.gitPanel.Snapshot()
 		if branch := snapshot.Branch; branch != "" {
-			branchIcon := gitdiff.BranchIcon(panelchrome.NerdFont(m.Theme))
-			segments = append(segments, shellheader.Segment{Text: branchIcon + " " + branch, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
+			// A repository inside the workspace is named before its branch, so
+			// the branch is not read as the workspace folder's. A short header
+			// keeps the branch alone. The popup switches both.
+			text := gitdiff.BranchIcon(panelchrome.NerdFont(m.Theme)) + " " + branch
+			full := text
+			if root := snapshot.RepositoryRoot; root != "" {
+				if rel, err := filepath.Rel(root, m.ws.RootPath()); err != nil || !filepath.IsLocal(rel) {
+					full = filepath.Base(root) + "  " + text
+				}
+			}
+			segments = append(segments, shellheader.Segment{Text: full, Short: text, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
 			if changes := headerGitChanges(gitChangesIcon(), snapshot); changes != "" {
 				segments = append(segments, shellheader.Segment{Text: changes, Role: ui.ColorMuted, Action: "git-changes", Priority: 2})
 			}
@@ -577,7 +587,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 		return []ui.HintSegment{ui.ChordSeg("Enter", "go to problem"), ui.ChordSeg("Shift+↑/↓", "select"), ui.ChordSeg("Ctrl+C", "copy"), ui.ChordSeg("Tab", "filter")}
 	}
 	if m.gitPanelOpen() && m.termDockFocused {
-		return []ui.HintSegment{ui.ChordSeg("Space", "stage"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("C", "commit message"), ui.ChordSeg("Tab", "next area")}
+		return m.gitPanelHints()
 	}
 	if m.activeImageView() != nil && m.focusTarget() == FocusInput {
 		return imageViewerHelpSegments()
@@ -1421,4 +1431,20 @@ func mapBool[T any](condition bool, yes, no T) T {
 		return yes
 	}
 	return no
+}
+
+// gitPanelHints names the keys of the visible Git tab.
+func (m *App) gitPanelHints() []ui.HintSegment {
+	switch m.gitPanel.Mode() {
+	case gitpanel.ModeHistory:
+		return []ui.HintSegment{ui.ChordSeg("Enter", "open commit"), ui.ChordSeg("Alt+F", "filters"), ui.ChordSeg("Alt+A", "commit actions"), ui.ChordSeg("Tab", "next area")}
+	case gitpanel.ModeBranches:
+		return []ui.HintSegment{ui.ChordSeg("Enter", "branch actions"), ui.ChordSeg("Tab", "next area")}
+	case gitpanel.ModeRepositories:
+		if host := m.hostFor(gitpanel.ScreenID); host != nil && host.Focused() == gitpanel.RepositoryFilterID {
+			return []ui.HintSegment{ui.ChordSeg("↑/↓", "select"), ui.ChordSeg("Enter", "open"), ui.ChordSeg("Esc", "clear"), ui.ChordSeg("Tab", "next area")}
+		}
+		return []ui.HintSegment{ui.ChordSeg("Enter", "open"), ui.ChordSeg("/", "find"), ui.ChordSeg("Alt+A", "actions"), ui.ChordSeg("Tab", "next area")}
+	}
+	return []ui.HintSegment{ui.ChordSeg("Space", "stage"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("C", "commit message"), ui.ChordSeg("Tab", "next area")}
 }

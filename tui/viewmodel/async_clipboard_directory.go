@@ -911,7 +911,7 @@ func (m *App) stopAsyncIO() {
 	m.cancelGitPreparation()
 	m.cancelExplorerGitReview()
 	m.cancelGitLineHistory()
-	m.cancelGitRepositoryRefresh()
+	m.hideGitRepositoryCatalog()
 	m.cancelGitLog()
 	m.cancelComparisonGeometry()
 	m.stopComparisonWork()

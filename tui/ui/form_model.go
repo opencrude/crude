@@ -195,6 +195,15 @@ type FieldState struct {
 	// encoding) reads as a compact dropdown, not a pane-wide slab. A select
 	// with a Width opens a dropdown of the same width as its box.
 	Width int
+	// Progress, on a read-only text field, paints the shared ProgressBar at
+	// the start of the value box; the value then says what it measures
+	// ("63% used"). Nil paints the value alone.
+	Progress *FieldProgress
+}
+
+// FieldProgress is the measurement a read-only field shows as a bar.
+type FieldProgress struct {
+	Done, Total int64
 }
 
 // FieldStyle refines how a field's control is painted without changing its

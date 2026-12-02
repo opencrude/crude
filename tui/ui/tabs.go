@@ -32,8 +32,25 @@ const (
 	tabMinW        = 8  // shrink floor; never a padding width
 	tabMinContextW = 14 // leave room for a short filename and parent
 	tabGap         = 2
-	tabDetailSep   = " · "
+	// A file title shared by several open files names its distinguishing
+	// folder in parentheses with a trailing slash: "main.go (cmd/)".
+	tabDetailOpen  = " ("
+	tabDetailClose = "/)"
 )
+
+// FileContextTitle is the one written form of a filename that other open
+// files share: the name, then its distinguishing folder as "(dir/)". Tabs and
+// pane-window titles use it; an empty folder leaves the name alone.
+func FileContextTitle(name, folder string) string {
+	if folder == "" {
+		return name
+	}
+	return name + tabDetailText(folder)
+}
+
+func tabDetailText(folder string) string {
+	return tabDetailOpen + strings.TrimSuffix(folder, "/") + tabDetailClose
+}
 
 // TabItem is one entry in a Tabs control. Icon is optional: a file tab carries
 // the file-type icon the file tree and Find in Files show for that file, in
@@ -386,12 +403,12 @@ func (t *Tabs) fitLabel(i, width int) (label, detail string) {
 	}
 	available := min(tabMaxContextW, width) - rendering.VisibleWidth(prefix)
 	labelW, detailW := rendering.VisibleWidth(label), rendering.VisibleWidth(item.Detail)
-	sepW := rendering.VisibleWidth(tabDetailSep)
+	sepW := rendering.VisibleWidth(tabDetailOpen + tabDetailClose)
 	switch {
 	case available <= 0:
 		return rendering.TruncateVisual(prefix, width, ""), ""
 	case labelW+sepW+detailW <= available:
-		return prefix + label, tabDetailSep + item.Detail
+		return prefix + label, tabDetailText(item.Detail)
 	case available < sepW+4:
 		return prefix, fitTabDetail(item.Detail, available)
 	default:
@@ -400,7 +417,7 @@ func (t *Tabs) fitLabel(i, width int) (label, detail string) {
 		detailW = min(detailW, max((available-sepW)/2, available-sepW-labelW))
 		labelW = available - sepW - detailW
 		return prefix + rendering.TruncateVisual(label, labelW, "…"),
-			tabDetailSep + fitTabDetail(item.Detail, detailW)
+			tabDetailText(fitTabDetail(item.Detail, detailW))
 	}
 }
 

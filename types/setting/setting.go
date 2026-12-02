@@ -930,6 +930,7 @@ func (s UI) AttachmentOpenOrDefault() string {
 }
 
 type ModelEntry struct {
+	Tiers          *provider.ListedTiers
 	ID             string
 	Name           string
 	ContextWindow  int
@@ -948,6 +949,26 @@ type ModelEntry struct {
 	Decision bool
 }
 
+// ModelServiceTiers narrows wire choices using the last list for this account.
+// A fresh list replaces the cached roster, including omissions.
+func ModelServiceTiers(account provider.Account, models []ModelEntry, id string) ([]string, bool) {
+	native, ok := provider.AccountServiceTiers(account)
+	var tiers *provider.ListedTiers
+	if models == nil {
+		if t, exists := account.ModelTiers[id]; exists {
+			tiers = &t
+		}
+	} else {
+		for _, m := range models {
+			if m.ID == id {
+				tiers = m.Tiers
+				break
+			}
+		}
+	}
+	return tiers.Native(native), ok
+}
+
 // ModelCatalogUpdatedMsg is silent metadata invalidation, not a notification.
 type ModelCatalogUpdatedMsg struct{ Generation uint64 }
 
@@ -961,6 +982,9 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 		entry := ModelEntry{
 			ID: model.ID, Name: model.Name, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
 			Decision: model.Decision,
+		}
+		if model.TiersListed {
+			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier}
 		}
 		if meta, ok := provider.ModelCard(model.ID); ok {
 			if entry.ContextWindow == 0 {

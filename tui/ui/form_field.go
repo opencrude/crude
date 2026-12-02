@@ -35,6 +35,8 @@ type FormField struct {
 	fillWidth       bool
 	colWidths       []int
 	fitReader       bool
+	// meter paints FieldState.Progress before a read-only value.
+	meter *ProgressBar
 }
 
 // Spacious control geometry. Every control is a box that starts on the form's
@@ -44,6 +46,9 @@ type FormField struct {
 const (
 	wideControlW  = 60
 	shortControlW = 12
+	// fieldMeterW is the width of a read-only field's progress bar; the
+	// value text follows it after one blank cell.
+	fieldMeterW = 12
 )
 
 const selectOverlayChrome = 1
@@ -68,6 +73,10 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 			submitAction = "form.next"
 		}
 		ff.control.SetSubmitAction(submitAction)
+		if f.ReadOnly && f.Progress != nil {
+			ff.meter = NewProgressBar(NewID(id, "meter"), tokens)
+			ff.meter.SetMeasurement(f.Progress.Done, f.Progress.Total)
+		}
 	}
 	if f.Type == FieldTextArea {
 		ff.area = NewTextArea(NewID(id, "input"), tokens, true)
@@ -145,6 +154,9 @@ func (ff *FormField) SetTokens(ts *TokenSet) {
 	if ff.grid != nil {
 		ff.grid.SetTokens(ts)
 	}
+	if ff.meter != nil {
+		ff.meter.SetTokens(ts)
+	}
 	if ff.selectList != nil {
 		ff.selectList.SetTokens(ts)
 	}
@@ -221,6 +233,9 @@ func (ff *FormField) Sync() {
 		ff.control.SetPlaceholder(ff.field.Placeholder)
 		ff.control.SetReadOnly(ff.field.ReadOnly)
 		ff.control.SetDisabled(ff.field.Disabled)
+	}
+	if ff.meter != nil && ff.field.Progress != nil {
+		ff.meter.SetMeasurement(ff.field.Progress.Done, ff.field.Progress.Total)
 	}
 	if ff.area != nil && ff.area.Value() != ff.field.Value.String() {
 		ff.area.SetValue(ff.field.Value.String())
@@ -402,7 +417,7 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 			ff.control.Layout(ctx, Rect{X: editorX, Y: 0, W: ff.compactInputWidth(max(1, r.W-editorX)), H: 1})
 		} else {
 			controlW = ff.inputWidth(controlW)
-			ff.control.Layout(ctx, Rect{X: controlX + 1, Y: 0, W: max(1, controlW-2), H: 1})
+			ff.layoutValue(ctx, controlX+1, max(1, controlW-2))
 		}
 	}
 	if ff.area != nil {
@@ -422,7 +437,7 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 func (ff *FormField) layoutSpacious(ctx LayoutContext, r Rect) {
 	vx, boxW := ff.valueX(r.W), ff.boxWidth(r.W)
 	if ff.control != nil {
-		ff.control.Layout(ctx, Rect{X: vx + 1, Y: 0, W: max(1, boxW-2), H: 1})
+		ff.layoutValue(ctx, vx+1, max(1, boxW-2))
 	}
 	if ff.area != nil {
 		ff.area.Layout(ctx, Rect{X: vx + 1, Y: 0, W: max(1, boxW-2), H: ff.areaRows()})
@@ -430,6 +445,18 @@ func (ff *FormField) layoutSpacious(ctx LayoutContext, r Rect) {
 	if ff.grid != nil {
 		ff.grid.Layout(ctx, Rect{X: vx, Y: 0, W: max(1, boxW), H: ff.keyValuesHeight()})
 	}
+}
+
+// layoutValue places a single-line value, after its progress bar when the
+// field has one. Bounds are local to the field.
+func (ff *FormField) layoutValue(ctx LayoutContext, x, width int) {
+	if ff.meter != nil && width > fieldMeterW+1 {
+		ff.meter.Layout(ctx, Rect{X: x, Y: 0, W: fieldMeterW, H: 1})
+		x, width = x+fieldMeterW+1, width-fieldMeterW-1
+	} else if ff.meter != nil {
+		ff.meter.Layout(ctx, Rect{})
+	}
+	ff.control.Layout(ctx, Rect{X: x, Y: 0, W: width, H: 1})
 }
 
 // valueX is the spacious value column: every control's box starts here.
@@ -703,6 +730,9 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 			fieldCtx.Focused = ctx.Focused
 			ff.control.SetBackgroundColor(controlBG)
 			ff.control.Paint(buf, originX+r.X, originY+r.Y, fieldCtx)
+			if ff.meter != nil {
+				ff.meter.Paint(buf, originX+r.X, originY+r.Y, fieldCtx)
+			}
 			if ff.field.Unit != "" {
 				unitX := controlX + controlW + 1
 				buf.WriteString(unitX, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-unitX), "…"), mutedFG, rowBG, 0)
@@ -779,6 +809,9 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		if ff.control != nil {
 			ff.control.SetBackgroundColor(box)
 			ff.control.Paint(buf, x, y, ctx)
+		}
+		if ff.meter != nil {
+			ff.meter.Paint(buf, x, y, ctx)
 		}
 		if ff.field.Unit != "" {
 			buf.WriteString(vx+boxW+1, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-vx-boxW-1), "…"), muted, bg, 0)

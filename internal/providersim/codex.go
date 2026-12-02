@@ -16,6 +16,7 @@ func init() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST /backend-api/codex/responses", state.create)
 		mux.HandleFunc("GET /backend-api/codex/models", s.listCodexModels)
+		registerCodexPlanRoutes(s, mux)
 		return mux
 	})
 }
@@ -46,6 +47,16 @@ func (s *Server) listCodexModels(w http.ResponseWriter, r *http.Request) {
 			"shell_type": "disabled", "visibility": "list", "supported_in_api": true, "priority": i,
 			"support_verbosity": false, "truncation_policy": responseObject{"mode": "tokens", "limit": 4096},
 			"experimental_supported_tools": []string{},
+		}
+		if m.ServiceTiers != nil {
+			tiers := make([]responseObject, 0, len(m.ServiceTiers))
+			for _, id := range m.ServiceTiers {
+				tiers = append(tiers, responseObject{"id": id, "name": id})
+			}
+			row["service_tiers"] = tiers
+		}
+		if m.DefaultServiceTier != "" {
+			row["default_service_tier"] = m.DefaultServiceTier
 		}
 		if m.ContextWindow != 0 {
 			row["context_window"] = m.ContextWindow

@@ -29,7 +29,7 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 	}
 	paths := openEditorTabs(t, app, names[:2]...)
 	got := paintedTabStrip(t, app, 34)
-	if !strings.Contains(got, " · cli") || !strings.Contains(got, " · ser") {
+	if !strings.Contains(got, " (cli") || !strings.Contains(got, " (ser") {
 		t.Fatalf("constrained strip lost distinguishing folder context: %q", got)
 	}
 	openEditorTabs(t, app, names[2:]...)
@@ -45,13 +45,18 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 		return rect
 	}
 	got = paneJourneyText(app, strip())
-	for _, want := range []string{"settings.txt · client/shared", "settings.txt · server/shared", "single.txt"} {
+	for _, want := range []string{"settings.txt (client/shared/)", "settings.txt (server/shared/)", "single.txt"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("tab strip missing %q: %q", want, got)
 		}
 	}
-	if strings.Contains(got, "single.txt ·") {
+	if strings.Contains(got, "single.txt (") {
 		t.Fatalf("unique filename shows unnecessary path: %q", got)
+	}
+	// A pane window titled by a shared filename writes its folder the same way.
+	app.activateEditorTab(paths[1])
+	if title := app.paneWindowTitle(group); !strings.HasPrefix(title, "settings.txt (server/shared/)") {
+		t.Fatalf("pane window title = %q, want the tab's file context form", title)
 	}
 	paneJourneySize(app, 80, 24)
 	rect := strip()

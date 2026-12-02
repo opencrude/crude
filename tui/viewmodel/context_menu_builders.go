@@ -1056,8 +1056,7 @@ func (m *App) handleContextMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.closeContextMenu()
 		return nil
 	case tea.KeyEnter:
-		m.closeContextMenu()
-		st.Activate()
+		m.activateMenuSelection(st)
 		return nil
 	case tea.KeyDown, tea.KeyUp, tea.KeyHome, tea.KeyEnd, tea.KeyPgUp, tea.KeyPgDown:
 		// The mounted native List owns navigation, disabled-row skipping and

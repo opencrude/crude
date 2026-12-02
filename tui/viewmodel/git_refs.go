@@ -97,6 +97,11 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 				return
 			}
 			m.openGitPushMenu("Branch: "+branch.Name, []ui.ContextMenuItem{
+				{Label: "Switch to this branch…", Disabled: branch.Current, Action: func() {
+					if m.gitRefTargetCurrent(target) {
+						m.startGitCheckout(branch)
+					}
+				}},
 				m.gitBranchFavoriteItem(target, branch),
 				{Label: "Rename branch…", Action: func() {
 					m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
@@ -116,7 +121,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			})
 		}})
 	}
-	m.openGitPushMenu("Local branches", items)
+	m.openContextMenuState(tea.Mouse{X: m.width/2 - 18, Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: target.root, Searchable: true, Items: items[1:]}, {Items: append(items[:1:1], ui.ContextMenuItem{Label: "Cancel"})}}})
 }
 
 func (m *App) readGitRefList(target gitRefTarget, kind gitRefListKind) tea.Cmd {

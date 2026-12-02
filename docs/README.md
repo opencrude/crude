@@ -196,6 +196,8 @@ documents to read before changing each area.
   — Ctrl+K and editor-menu asks on the real agent loop beside the code;
   integrated Errand suggestions and workspace text index remain in progress.
   Includes the verified checkpoint and next-work handoff.
+- [Git parity with OpenIDEA](plans/git-parity.md): the Git feature matrix
+  against OpenIDEA, repository navigation and the checkpoints that close the gaps.
 - [Editor file workflows](plans/editor-file-workflows.md): unnamed buffers,
   Save File, IDE-wide encoding, meaningful preferences and semantic controls,
   with terminal-sized interaction and recovery acceptance.

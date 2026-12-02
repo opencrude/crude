@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -52,6 +53,8 @@ const (
 	PromptRevokeRemoteDevice
 	PromptRemoveCodeTools
 	PromptRemoveSearchMethod
+	// PromptPlanReset confirms spending one usage reset of a plan.
+	PromptPlanReset
 )
 
 type PromptMsg struct {
@@ -62,7 +65,9 @@ type PromptMsg struct {
 	RelatedCount int
 	// AccountUses are the settings changes that removing the account makes,
 	// one sentence each (types.AccountUses).
-	AccountUses        []string
+	AccountUses []string
+	// PlanReset is the usage reset a PromptPlanReset spends.
+	PlanReset          *PlanResetPrompt
 	beforeAccount      *provider.Account
 	accountEditor      *accountEdit
 	accountDraft       *provider.Account
@@ -202,6 +207,7 @@ type Model struct {
 	authWaitingID   string
 	fetchGeneration map[string]uint64
 	accountEditor   *accountEdit
+	planUsage       planUsageState
 	accountBusy     bool
 	accountError    string
 	nextCategory    int
@@ -805,6 +811,7 @@ func (m *Model) beginAccountEdit(create bool, providerID string) error {
 	}
 	m.accountEditor = edit
 	m.accountError = ""
+	m.resetPlanUsage()
 	m.rebuildAccountsForm()
 	return nil
 }
@@ -831,6 +838,7 @@ func (m *Model) beginAccountClone() error {
 		},
 	}
 	m.accountError = ""
+	m.resetPlanUsage()
 	m.rebuildAccountsForm()
 	return nil
 }
@@ -847,6 +855,7 @@ func (m *Model) cancelAccountEdit() {
 		}
 	}
 	m.accountEditor = nil
+	m.resetPlanUsage()
 	m.accountError = ""
 	m.rebuildAccountsForm()
 }
@@ -919,6 +928,7 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 		m.authGeneration[m.accountEditor.draft.ID] = nextAccountRequest.Add(1)
 	}
 	m.accountEditor = nil
+	m.resetPlanUsage()
 	if result.Change.Before != nil {
 		key := accountModelKey(result.Change.ProviderID, result.Change.ID)
 		delete(m.models, key)
@@ -998,7 +1008,9 @@ const (
 func serviceTierOptions(tiers []string, current string) []ui.FormOption {
 	options := make([]ui.FormOption, 0, len(tiers))
 	for i, tier := range tiers {
-		if i == 0 {
+		if i == 0 && tier == "default" {
+			options = append(options, ui.FormOption{ID: "", Label: "Model default"})
+		} else if i == 0 {
 			options = append(options, ui.FormOption{ID: "", Label: tierLabel(tier) + " (default)"})
 			continue
 		}
@@ -1307,7 +1319,7 @@ func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
 		statusField.Errors = []string{message}
 	}
 	fields := []*ui.FieldState{statusField}
-	return fields
+	return append(fields, m.planUsageFields(time.Now())...)
 }
 
 func (m *Model) rebuildAccountsForm() {
@@ -1327,7 +1339,7 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 		ui.SelectFieldState(fieldConnection, "Account", cfg.AccountID, m.accountOptions(cfg.AccountID), "The account this agent connects through."),
 		ui.ModelFieldState(fieldModel, "Model", cfg.Model, ui.ModelOptions(m.models[accountModelKey(providerID, cfg.AccountID)]), "Models offered by this account. Enter fetches the list."),
 		thinkingSegments(cfg.ThinkingEffort),
-		m.serviceTierSegments(cfg.AccountID, cfg.ServiceTier),
+		m.serviceTierSegments(cfg.AccountID, cfg.Model, cfg.ServiceTier),
 	}
 	fields = append(fields, modelSection...)
 	fields = append(fields, m.capabilityFields(cfg)...)
@@ -1364,17 +1376,17 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 // serviceTierSegments picks the role's processing tier. Account keeps the
 // connection's own setting. syncConnection narrows the choices to the speeds
 // of the effective account whenever the account changes.
-func (m *Model) serviceTierSegments(accountID, current string) *ui.FieldState {
-	return ui.SegmentedFieldState(fieldServiceTier, "Speed", m.speedOptions(ui.FormOption{ID: "", Label: "Account"}, accountID, current), current,
+func (m *Model) serviceTierSegments(accountID, modelID, current string) *ui.FieldState {
+	return ui.SegmentedFieldState(fieldServiceTier, "Speed", m.speedOptions(ui.FormOption{ID: "", Label: "Account"}, accountID, modelID, current), current,
 		"Fast and Ultrafast cost more. Flex is slower and cheaper.")
 }
 
 // speedOptions offers the speeds that the account's protocol can send. An
 // unknown or missing account offers every speed rather than guessing.
-func (m *Model) speedOptions(inherit ui.FormOption, accountID, current string) []ui.FormOption {
+func (m *Model) speedOptions(inherit ui.FormOption, accountID, modelID, current string) []ui.FormOption {
 	native, known := []string(nil), false
 	if account, ok := m.accounts[accountID]; ok {
-		native, known = provider.AccountServiceTiers(account)
+		native, known = setting.ModelServiceTiers(account, m.models[accountModelKey(account.ProviderID, accountID)], modelID)
 	}
 	choices, sends := provider.SpeedChoices(native, known, current)
 	return ui.SpeedOptions(inherit, choices, current, sends)
@@ -1602,7 +1614,7 @@ func (m *Model) buildAutoReviewerForm() *ui.FormModel {
 		ui.SelectFieldState(fieldConnection, "Account", auto.AccountID, m.accountOptions(auto.AccountID), "Errand's account, or a separate account for reviews."),
 		ui.ModelFieldState(fieldModel, "Model", auto.Model, nil, "Errand's model, or a decision or chat model on the chosen account."),
 		modelTypeField(fieldReviewModelType, auto.ModelType),
-		m.serviceTierSegments(auto.AccountID, auto.ServiceTier),
+		m.serviceTierSegments(auto.AccountID, auto.Model, auto.ServiceTier),
 		purpose, instructions,
 	}
 	fields = append(fields, m.autoReviewPolicyFields(auto)...)
@@ -1937,7 +1949,7 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		return
 	}
 	if m.isAgentCategory(category) && fieldID == fieldModel {
-		m.syncCompactionHint(category)
+		m.syncAgentConnection(category)
 	}
 	if (m.isAgentCategory(category) || category == catMemory) && fieldID == fieldModel {
 		m.autofillCapabilities(category)
@@ -2109,6 +2121,10 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.rebuildAccountsForm()
 			}
 		}
+	case PlanUsageResultMsg:
+		return *m, m.applyPlanUsage(msg)
+	case PlanResetResultMsg:
+		return *m, m.applyPlanReset(msg)
 	case ChatGPTSignOutMsg:
 		if m.accountEditor != nil && m.accountEditor.draft.ID == msg.AccountID && m.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT && msg.Generation > 0 && m.authGeneration[msg.AccountID] == msg.Generation {
 			m.authWaitingID = ""
@@ -2225,6 +2241,7 @@ func (m *Model) setModelsForAccount(providerID, accountID string, models []setti
 			field.Errors, field.Loading, field.LoadMessage = nil, false, ""
 		}
 		if m.isAgentCategory(index) {
+			m.syncAgentConnection(index)
 			m.autofillCapabilities(index)
 		}
 	}
@@ -3115,6 +3132,7 @@ func (m *Model) Restore() {
 	m.lspLanguages = cloneLSPLanguages(m.snapshot.languages)
 	m.syncLSPSummary()
 	m.accountEditor = nil
+	m.resetPlanUsage()
 	m.accountError = ""
 	m.rebuildAccountsForm()
 }

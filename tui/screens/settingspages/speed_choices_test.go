@@ -91,11 +91,50 @@ func TestAccountServiceTierUsesSpeedNames(t *testing.T) {
 		{"saved priority", responses, "priority", []string{"Auto (default)", "Standard", "Flex (slower, cheaper)", "Fast (priority)", "Fast", "Ultrafast"}},
 		{"gemini", []string{"standard", "flex", "priority"}, "", []string{"Standard (default)", "Flex (slower, cheaper)", "Fast"}},
 		{"anthropic", []string{"auto", "standard_only", "fast"}, "", []string{"Auto (default)", "Standard", "Fast"}},
+		{"chatgpt", []string{"standard", "priority", "ultrafast"}, "", []string{"Standard (default)", "Fast", "Ultrafast"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := optionLabels(serviceTierOptions(tc.tiers, tc.current)); !slices.Equal(got, tc.want) {
 				t.Fatalf("labels = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A ChatGPT sign-in account serves Standard, Fast and Ultrafast. Its agents'
+// Speed control offers exactly those, not only "Account", and its own Service
+// tier list names them the same way.
+func TestChatGPTAccountOffersPlanSpeeds(t *testing.T) {
+	accounts := speedTestAccounts()
+	accounts["chatgpt"] = provider.Account{ID: "chatgpt", ProviderID: "codex", Label: "ChatGPT",
+		Connection: provider.Template{ProviderURL: "https://chatgpt.com/backend-api/codex", APIStandard: "codex", AuthType: provider.AuthChatGPT}}
+	app := setting.App{Accounts: accounts, Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {AccountID: "chatgpt", Model: "main-model"},
+	}}}
+	model := New(theme.DefaultDark(), app, nil)
+	surface := NewSurface(theme.DefaultDark(), model)
+	model.SelectCategory(catAgents)
+	surface.agents.begin("role/default", false)
+	if got, want := optionLabels(model.categories[catAgents].Form.Field(fieldServiceTier).Options), []string{"Account", "Standard", "Fast", "Ultrafast", "Flex"}; !slices.Equal(got, want) {
+		t.Fatalf("ChatGPT speeds = %v, want %v", got, want)
+	}
+	if painted := bufferPlain(paintAccountSurface(t, surface, 130, 40)); !strings.Contains(painted, "Ultrafast") {
+		t.Fatalf("ChatGPT speeds are not painted:\n%s", painted)
+	}
+	tiers, known := provider.AccountServiceTiers(accounts["chatgpt"])
+	if !known {
+		t.Fatal("ChatGPT account tiers are unknown")
+	}
+	if got, want := optionLabels(serviceTierOptions(tiers, "")), []string{"Model default", "Standard", "Fast", "Flex (slower, cheaper)", "Ultrafast"}; !slices.Equal(got, want) {
+		t.Fatalf("ChatGPT service tiers = %v, want %v", got, want)
+	}
+	model.setModelsForAccount("codex", "chatgpt", []setting.ModelEntry{{ID: "main-model", Tiers: &provider.ListedTiers{Offered: []string{"priority"}}}, {ID: "batch", Tiers: &provider.ListedTiers{Offered: []string{"flex"}}}})
+	speed := func() []string { return optionLabels(model.categories[catAgents].Form.Field(fieldServiceTier).Options) }
+	if got := speed(); !slices.Equal(got, []string{"Account", "Standard", "Fast"}) {
+		t.Fatalf("listed interactive speeds: %v", got)
+	}
+	model.SetValueForTest(catAgents, fieldModel, "batch")
+	if got := speed(); !slices.Equal(got, []string{"Account", "Standard", "Flex"}) {
+		t.Fatalf("switched model speeds: %v", got)
 	}
 }

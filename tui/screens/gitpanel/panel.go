@@ -2,6 +2,7 @@ package gitpanel
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +41,16 @@ const (
 )
 
 const (
-	// ActionRepositories opens the repository picker.
+	// ActionRepositories shows the Repositories tab with its filter focused.
 	ActionRepositories = "gitpanel.repositories"
+	// ActionRepositoryActions opens the actions for the repository root in
+	// its string payload: the full Git actions for the open repository,
+	// navigation and location actions for another one.
+	ActionRepositoryActions = "gitpanel.repository-actions"
+	// ActionSelectRepository requests the exact root in its string payload.
+	ActionSelectRepository = "gitpanel.select-repository"
+	// ActionOpenRepositoryPath opens the repository path prompt.
+	ActionOpenRepositoryPath = "gitpanel.open-repository-path"
 	// ActionLogEnter updates the history reader when the panel changes mode.
 	ActionLogEnter = "gitpanel.log-enter"
 	// ActionLogFilters opens the history filters.
@@ -85,10 +94,13 @@ const (
 type Mode string
 
 const (
-	ModeChanges  Mode = "changes"
-	ModeHistory  Mode = "history"
-	ModeBranches Mode = "branches"
+	ModeChanges      Mode = "changes"
+	ModeHistory      Mode = "history"
+	ModeBranches     Mode = "branches"
+	ModeRepositories Mode = "repositories"
 )
+
+var modes = []Mode{ModeChanges, ModeHistory, ModeBranches, ModeRepositories}
 
 // CommitRequest is the exact set the user saw when pressing Commit. StageAll
 // commits every listed change; Paths is then the full listed set.
@@ -116,7 +128,9 @@ type Panel struct {
 	messageBox       *messageBox
 	commit           *ui.Button
 	reviewAll        *ui.Button
-	repositories     *ui.Button
+	repos            *repositoryTab
+	modeChosen       bool
+	pendingFocus     ui.ComponentID
 	logFilters       *ui.Button
 	logCommitActions *ui.Button
 	logMore          *ui.Button
@@ -185,11 +199,16 @@ func New(th *theme.Theme) *Panel {
 	panel.commit = ui.NewButton(CommitID, "Commit", ActionCommit)
 	panel.commit.SetVariant(ui.VariantPrimary)
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
-	panel.repositories = ui.NewButton("gitpanel/repositories", "Repositories", ActionRepositories)
+	panel.repos = newRepositoryTab(panel)
 	panel.logFilters = ui.NewButton("gitpanel/log-filters", "Filters", ActionLogFilters)
 	panel.logCommitActions = ui.NewButton("gitpanel/log-commit-actions", "Commit actions", ActionLogCommitActions)
 	panel.logMore = ui.NewButton("gitpanel/log-more", "More commits", ActionLogMore)
 	panel.logMore.SetDisabled(true)
+	// Every action button in the panel uses the secondary ink; the idle
+	// popup ink does not read on the dock background.
+	for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
+		button.SetVariant(ui.VariantSecondary)
+	}
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
 	panel.generate.SetVariant(ui.VariantSecondary)
@@ -221,6 +240,7 @@ func New(th *theme.Theme) *Panel {
 	panel.history = ui.NewList(HistoryID, tokens)
 	panel.history.SetActivateAction(ActionOpenCommit)
 	panel.history.SetDefaultRowBackground(ui.ColorBg)
+	panel.history.SetRowPainter(paintLabelRow)
 	panel.historyBox = &selectList{list: panel.history, onMove: func() *ui.Action {
 		if commit, ok := panel.SelectedCommit(); ok {
 			return &ui.Action{ID: ActionInspect, Payload: commit}
@@ -234,6 +254,7 @@ func New(th *theme.Theme) *Panel {
 	panel.branches = ui.NewList(BranchesID, tokens)
 	panel.branches.SetActivateAction(ActionBranchMenu)
 	panel.branches.SetDefaultRowBackground(ui.ColorBg)
+	panel.branches.SetRowPainter(paintLabelRow)
 	panel.branchesBox = &selectList{list: panel.branches, onMove: func() *ui.Action { return &ui.Action{ID: actionBranchSelect} }}
 	panel.SetTokens(tokens)
 	panel.sync()
@@ -245,10 +266,21 @@ func (panel *Panel) SetFocusHandler(handler func(ui.ComponentID) bool, focused f
 	panel.focus, panel.focusedID = handler, focused
 }
 
+// focusID focuses id now, or after the next layout when a tab switch has
+// not mounted it yet (see TakePendingFocus).
 func (panel *Panel) focusID(id ui.ComponentID) {
-	if panel.focus != nil {
-		panel.focus(id)
+	panel.pendingFocus = ""
+	if panel.focus == nil || !panel.focus(id) {
+		panel.pendingFocus = id
 	}
+}
+
+// TakePendingFocus returns and clears the control a tab switch could not
+// focus before its layout. The host focuses it after laying the panel out.
+func (panel *Panel) TakePendingFocus() ui.ComponentID {
+	id := panel.pendingFocus
+	panel.pendingFocus = ""
+	return id
 }
 
 func (panel *Panel) SetDockHeaderInset(width int) { panel.dockHeaderInset = max(0, width) }
@@ -260,6 +292,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.tokens = tokens
 	panel.tabs.SetTokens(tokens)
 	panel.list.setTokens(tokens)
+	panel.repos.setTokens(tokens)
 	panel.message.SetTokens(tokens)
 	panel.message.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
 	panel.commit.SetTokens(tokens)
@@ -278,7 +311,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.repositories, panel.logFilters, panel.logCommitActions, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.repos.open, panel.repos.actions, panel.logFilters, panel.logCommitActions, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -294,9 +327,9 @@ func (panel *Panel) statusButtons() []*ui.Button {
 		}
 		return []*ui.Button{panel.complete, panel.abort}
 	case panel.snapshot.RepositoryRoot != "" && len(panel.snapshot.Remotes) > 0:
-		return []*ui.Button{panel.repositories, panel.fetch, panel.pull, panel.push}
+		return []*ui.Button{panel.fetch, panel.pull, panel.push}
 	}
-	return []*ui.Button{panel.repositories}
+	return nil
 }
 
 // SetRemoteBusy labels a running fetch, pull, push or merge; empty clears it.
@@ -331,9 +364,18 @@ func (panel *Panel) SetTheme(th *theme.Theme) {
 func (panel *Panel) Mode() Mode { return panel.mode }
 
 func (panel *Panel) SetMode(mode Mode) {
-	if mode == ModeChanges || mode == ModeHistory || mode == ModeBranches {
-		panel.mode = mode
+	if slices.Contains(modes, mode) {
+		panel.mode, panel.modeChosen = mode, true
 		panel.sync()
+	}
+}
+
+// preferRepositories opens a folder that holds several repositories, but is
+// not one, on the Repositories tab until the user picks a tab. A folder with
+// one repository stays on Changes: the shell opens that repository.
+func (panel *Panel) preferRepositories() {
+	if !panel.modeChosen && panel.mode == ModeChanges && panel.haveSnapshot && panel.snapshot.RepositoryRoot == "" && len(panel.repos.rows) > 1 {
+		panel.mode = ModeRepositories
 	}
 }
 
@@ -344,6 +386,11 @@ func (panel *Panel) PreferredFocus() ui.ComponentID {
 		return HistoryID
 	case ModeBranches:
 		return BranchesID
+	case ModeRepositories:
+		if panel.repos.hasRows() {
+			return RepositoryListID
+		}
+		return RepositoryFilterID
 	}
 	return ListID
 }
@@ -365,11 +412,19 @@ func (panel *Panel) SetStatusStale(stale bool) {
 }
 
 func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
-	if panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot {
+	rootChanged := panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot
+	if rootChanged {
 		panel.list.folded = [sectionCount]bool{}
 	}
 	changed := !panel.haveSnapshot || !workspace.SameGitSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
+	if changed {
+		panel.repos.current = RepositoryStateOf(snapshot)
+	}
+	if rootChanged {
+		panel.repos.revealRoot(snapshot.RepositoryRoot)
+	}
+	panel.preferRepositories()
 	panel.loading = false
 	panel.errText = ""
 	panel.statusStale = false
@@ -531,10 +586,15 @@ func (panel *Panel) sync() {
 	if changes > 0 {
 		label = fmt.Sprintf("Changes %d", changes)
 	}
+	repositories := "Repositories"
+	if count := len(panel.repos.rows); count > 1 {
+		repositories = fmt.Sprintf("Repositories %d", count)
+	}
 	panel.tabs.SetItems([]ui.TabItem{
 		{ID: string(ModeChanges), Label: label},
 		{ID: string(ModeHistory), Label: "History"},
 		{ID: string(ModeBranches), Label: "Branches"},
+		{ID: string(ModeRepositories), Label: repositories},
 	}, string(panel.mode))
 	panel.syncChanges()
 	panel.syncHistory()
@@ -749,6 +809,8 @@ func (panel *Panel) emptyChangesText() (string, ui.SemanticColor) {
 	switch {
 	case panel.errText != "" && !panel.haveSnapshot:
 		return panel.errText, ui.ColorError
+	case panel.snapshot.RepositoryRoot == "" && len(panel.repos.rows) > 0:
+		return "This folder is not a Git repository. Choose one on the Repositories tab.", ui.ColorMuted
 	case !panel.haveSnapshot && panel.statusStale:
 		return "No Git status yet.", ui.ColorMuted
 	case !panel.haveSnapshot:
@@ -787,6 +849,8 @@ func (panel *Panel) Children() []ui.Component {
 		}
 	case ModeBranches:
 		add(panel.branchesBox)
+	case ModeRepositories:
+		add(panel.repos)
 	}
 	return children
 }
@@ -804,9 +868,12 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
-	hide(panel.repositories, panel.logFilters, panel.logCommitActions, panel.logMore)
+	hide(panel.logFilters, panel.logCommitActions, panel.logMore)
 	if panel.mode != ModeChanges {
 		hide(panel.messageBox, panel.list)
+	}
+	if panel.mode != ModeRepositories {
+		hide(panel.repos)
 	}
 	panel.tabs.SetRuleBleed(0, width)
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
@@ -818,13 +885,15 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		top++
 		bodyH--
 	}
+	contentX := 0
 	// Give the list the same working width whether or not a diff fits beside
 	// it. The preview takes spare columns; crossing its visibility threshold
 	// must not push the file actions back and forth across the dock.
 	listWidth := panel.split.FirstSize()
-	panel.wide = panel.mode != ModeBranches && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
+	split := panel.mode == ModeChanges || panel.mode == ModeHistory
+	panel.wide = split && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
 	leftW := width
-	if panel.mode != ModeBranches {
+	if split {
 		leftW = min(width, listWidth)
 	}
 	right := ui.Rect{}
@@ -833,13 +902,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		panel.split.SetMaxFirst(width - panel.split.DividerSize() - minPreviewWidth)
 		first, gap, second := panel.split.Resolve(width)
 		leftW = first
-		right = ui.Rect{X: first + gap, Y: top, W: second, H: bodyH}
-		panel.divider = leftW
+		right = ui.Rect{X: contentX + first + gap, Y: top, W: second, H: bodyH}
+		panel.divider = contentX + leftW
 		panel.splitter.SetCurrentFirst(leftW)
-		panel.splitter.Layout(ctx, ui.Rect{X: leftW, Y: top, W: gap, H: bodyH})
+		panel.splitter.Layout(ctx, ui.Rect{X: panel.divider, Y: top, W: gap, H: bodyH})
 	}
 	// Row one of the body is the repository status line in every mode.
-	panel.statusRow = ui.Rect{X: 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
+	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
 	if panel.statusRow.H > 0 {
 		// Status buttons sit at the right end of the row; the identity text
 		// keeps at least a short branch name, so a narrow panel drops buttons
@@ -864,7 +933,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	y := top + panel.statusRow.H
 	switch panel.mode {
 	case ModeChanges:
-		inner := ui.Rect{X: 1, W: max(0, leftW-2)}
+		inner := ui.Rect{X: contentX + 1, W: max(0, leftW-2)}
 		if bodyH >= 6 && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
 			// rows. Grow the editor for actual text, not for unused space.
@@ -896,16 +965,16 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		} else {
 			hide(panel.messageBox)
 		}
-		panel.list.Layout(ctx, ui.Rect{X: 0, Y: y, W: leftW, H: max(0, height-y)})
+		panel.list.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
 		if panel.wide {
 			panel.preview.Layout(ctx, right)
 		}
 	case ModeHistory:
 		if height-y >= 2 && leftW >= 12 {
-			x := 1
+			x := contentX + 1
 			for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
 				w := button.Measure(ctx, ui.Loose(leftW-2, 1)).W
-				if x+w > leftW-1 {
+				if x+w > contentX+leftW-1 {
 					break
 				}
 				button.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: 1})
@@ -918,15 +987,18 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.historyBar.NeededForViewport(listH) {
 			barW = ui.ScrollbarWidth
 		}
-		panel.historyBox.Layout(ctx, ui.Rect{X: 0, Y: y, W: max(0, leftW-barW), H: listH})
-		panel.historyBar.Layout(ctx, ui.Rect{X: leftW - barW, Y: y, W: barW, H: listH})
+		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: max(0, leftW-barW), H: listH})
+		panel.historyBar.Layout(ctx, ui.Rect{X: contentX + leftW - barW, Y: y, W: barW, H: listH})
 		if panel.wide {
 			docY := right.Y + 2
 			panel.commitDoc.Layout(ctx, ui.Rect{X: right.X, Y: docY, W: right.W, H: max(0, height-docY)})
 		}
 	case ModeBranches:
 		panel.divider = -1
-		panel.branchesBox.Layout(ctx, ui.Rect{X: 0, Y: y, W: width, H: max(0, height-y)})
+		panel.branchesBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
+	case ModeRepositories:
+		panel.divider = -1
+		panel.repos.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
 	}
 }
 
@@ -998,11 +1070,23 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	branch := panel.snapshot.Branch
+	noRepository := panel.haveSnapshot && panel.snapshot.RepositoryRoot == "" && branch == ""
 	if branch == "" {
 		branch = "—"
 	}
-	write(gitdiff.BranchIcon(panelchrome.NerdFont(panel.th))+" ", ui.ColorAccent, 0)
-	write(branch, ui.ColorFg, cell.AttrBold)
+	switch {
+	case noRepository:
+		// A folder that is not a repository has no branch to show.
+		write("No repository open", ui.ColorMuted, 0)
+	default:
+		// With more than one repository, the row names the one every tab shows.
+		if label := panel.repos.label(panel.snapshot.RepositoryRoot); label != "" && rendering.VisibleWidth(label)+3+rendering.VisibleWidth(branch) <= end-col {
+			write(label, ui.ColorFg, cell.AttrBold)
+			write("  ", ui.ColorMuted, 0)
+		}
+		write(gitdiff.BranchIcon(panelchrome.NerdFont(panel.th))+" ", ui.ColorAccent, 0)
+		write(branch, ui.ColorFg, cell.AttrBold)
+	}
 	if panel.snapshot.Ahead > 0 {
 		write(fmt.Sprintf("  ↑%d", panel.snapshot.Ahead), ui.ColorSuccess, 0)
 	}
@@ -1070,6 +1154,10 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		if panel.mode == ModeHistory {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogCommitActions}}
 		}
+		if panel.mode == ModeRepositories {
+			root, _ := panel.SelectedRepository()
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRepositoryActions, Payload: root}}
+		}
 	case "alt+f":
 		if panel.mode == ModeHistory {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogFilters}}
@@ -1079,7 +1167,14 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogMore}}
 		}
 	case "alt+r":
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRepositories}}
+		panel.SetMode(ModeRepositories)
+		panel.focusID(RepositoryFilterID)
+		return ui.EventResult{Handled: true, Action: panel.modeAction(), Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
+	case "/":
+		if panel.mode == ModeRepositories {
+			panel.focusID(RepositoryFilterID)
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 	case "ctrl+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh}}
 	case "[", "]":
@@ -1108,8 +1203,8 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 			panel.focusID(MessageID)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
-	case "1", "2", "3":
-		panel.SetMode([]Mode{ModeChanges, ModeHistory, ModeBranches}[evt.Key.String()[0]-'1'])
+	case "1", "2", "3", "4":
+		panel.SetMode(modes[evt.Key.String()[0]-'1'])
 		panel.focusID(panel.PreferredFocus())
 		return ui.EventResult{Handled: true, Action: panel.modeAction(), Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
 	}
@@ -1123,33 +1218,31 @@ func (panel *Panel) modeAction() *ui.Action {
 // cycleFocus walks the panel's interactive regions in reading order.
 func (panel *Panel) cycleFocus(direction int) {
 	var order []ui.ComponentID
-	switch panel.mode {
-	case ModeChanges:
-		if !panel.messageBox.Bounds().Empty() {
-			order = append(order, MessageID, CommitID)
-		}
-		order = append(order, ListID)
-		if panel.wide {
-			order = append(order, PreviewID)
-		}
-	case ModeHistory:
-		order = append(order, HistoryID)
-		for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
-			if !button.Bounds().Empty() {
-				order = append(order, button.ID())
+	add := func(controls ...ui.Component) {
+		for _, control := range controls {
+			if !control.Bounds().Empty() {
+				order = append(order, control.ID())
 			}
 		}
-		if panel.wide {
-			order = append(order, CommitDocID)
-		}
-	default:
-		order = append(order, BranchesID)
 	}
-	order = append(order, TabsID)
-	if !panel.repositories.Bounds().Empty() {
-		order = append(order, panel.repositories.ID())
+	add(panel.tabs)
+	switch panel.mode {
+	case ModeChanges:
+		add(panel.messageBox, panel.commit, panel.list, panel.preview)
+	case ModeHistory:
+		add(panel.historyBox, panel.logFilters, panel.logCommitActions, panel.logMore, panel.commitDoc)
+	case ModeRepositories:
+		order = panel.repos.appendFocusOrder(order)
+	default:
+		add(panel.branchesBox)
+	}
+	if len(order) == 0 {
+		return
 	}
 	current := panel.focusedIndex(order)
+	if current < 0 && direction < 0 {
+		current = 0
+	}
 	next := (current + direction + len(order)) % len(order)
 	panel.focusID(order[next])
 }
@@ -1184,6 +1277,30 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		return result
 	case actionBranchSelect:
 		return result
+	case actionRepositoryActivate:
+		root, ok := panel.SelectedRepository()
+		if item, clicked := action.Payload.(ui.ListItem); clicked {
+			root, ok = item.ID, !item.Disabled && item.ID != ""
+		}
+		switch {
+		case !ok:
+			result.Invalidate = ui.InvalidatePaint
+		case root == panel.snapshot.RepositoryRoot:
+			// The open repository: show its changes.
+			panel.SetMode(ModeChanges)
+			panel.focusID(panel.PreferredFocus())
+			result.Action = panel.modeAction()
+			result.Invalidate |= ui.InvalidateFocus
+		default:
+			result.Action = &ui.Action{ID: ActionSelectRepository, Payload: root}
+			result.Invalidate = ui.InvalidatePaint
+		}
+		return result
+	case ActionOpenRepositoryPath:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID}}
+	case ActionRepositoryActions:
+		root, _ := panel.SelectedRepository()
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID, Payload: root}}
 	case ui.ActionSplitResize:
 		if resize, ok := action.Payload.(ui.SplitResize); ok && resize.ID == DividerID {
 			return result

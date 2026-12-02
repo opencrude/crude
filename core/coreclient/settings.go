@@ -45,6 +45,16 @@ func (v *WorkspaceView) QueryAccountModels(ctx context.Context, input coreprotoc
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountModels, &input, &out)
 	return out, err
 }
+func (v *WorkspaceView) QueryAccountPlanUsage(ctx context.Context, input coreprotocol.AccountPlanUsageRequest) (coreprotocol.AccountPlanUsageResult, error) {
+	var out coreprotocol.AccountPlanUsageResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountPlanUsage, &input, &out)
+	return out, err
+}
+func (v *WorkspaceView) RedeemAccountPlanReset(ctx context.Context, input coreprotocol.AccountPlanResetRequest) (coreprotocol.AccountPlanResetResult, error) {
+	var out coreprotocol.AccountPlanResetResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountPlanReset, &input, &out)
+	return out, err
+}
 func (v *WorkspaceView) CapabilityRuntimeSnapshot(ctx context.Context) (coreprotocol.CapabilityResult, error) {
 	var out coreprotocol.CapabilityResult
 	err := v.Client.Call(ctx, v.ID, coreprotocol.CapabilityRuntime, &coreprotocol.Empty{}, &out)

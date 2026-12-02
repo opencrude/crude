@@ -63,4 +63,5 @@ func (m *Model) setSecondaryModels(providerID, accountID string, models []settin
 		return
 	}
 	field.Options, field.Errors = options(models), nil
+	m.syncSuggestionConnection()
 }

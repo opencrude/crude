@@ -698,7 +698,7 @@ func (s *Screen) openRole(role string) {
 	// The same speed choices as Settings: only what this role's account can send.
 	native, known := []string(nil), false
 	if account, ok := s.accounts[cfg.AccountID]; ok {
-		native, known = provider.AccountServiceTiers(account)
+		native, known = setting.ModelServiceTiers(account, s.models[sessionModelKey(account.ProviderID, cfg.AccountID)], cfg.Model)
 	}
 	current := s.overrides[key].ServiceTier
 	choices, sends := provider.SpeedChoices(native, known, current)

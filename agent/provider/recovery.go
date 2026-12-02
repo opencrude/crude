@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"crude/internal/retry"
+	"crude/types/accounting"
 )
 
 // StreamInterruptionKind identifies typed evidence that an accepted streaming
@@ -86,6 +87,11 @@ func quotaAPIError(code string) bool {
 		switch token {
 		case "quota_exceeded", "enforced_spend_limit_reached":
 			return true
+		// The ChatGPT backend's plan limits (openai/codex
+		// codex-rs/codex-api/src/api_bridge.rs): the included usage is
+		// spent until error.resets_at, or the plan does not include it.
+		case "usage_limit_reached", "usage_not_included":
+			return true
 		}
 	}
 	return strings.Contains(code, "insufficient_quota") || strings.Contains(code, "billing") || strings.Contains(code, "credit_balance")
@@ -106,6 +112,9 @@ func rateLimitAPIError(codes string) bool {
 type AccountRejection struct {
 	cause error
 	quota bool
+	// planLimit is a subscription plan's usage limit, which resets by
+	// itself and can be reset early with a redeemable usage reset.
+	planLimit bool
 	// RecheckAt is zero unless the provider named a time to try again.
 	RecheckAt time.Time
 }
@@ -115,7 +124,14 @@ func (e *AccountRejection) Unwrap() error { return e.cause }
 
 // Reason states why the provider rejected the request.
 func (e *AccountRejection) Reason() string {
-	if e.quota {
+	switch {
+	case e.planLimit && !e.RecheckAt.IsZero():
+		return "The plan usage limit is reached. It resets " + accounting.WhenText(e.RecheckAt, time.Now()) + "."
+	case e.planLimit:
+		return "The plan usage limit is reached."
+	case e.quota && !e.RecheckAt.IsZero():
+		return "The provider quota is used up until " + accounting.WhenText(e.RecheckAt, time.Now()) + "."
+	case e.quota:
 		return "The provider quota is used up."
 	}
 	return "The provider asked Crude not to retry this request."
@@ -123,7 +139,10 @@ func (e *AccountRejection) Reason() string {
 
 // Action gives the user a next step when no other writer can finish.
 func (e *AccountRejection) Action() string {
-	if e.quota {
+	switch {
+	case e.planLimit:
+		return "Wait for the reset, use a usage reset in Settings → Accounts, or change the account, then continue."
+	case e.quota:
 		return "Add credit or change the account, then continue."
 	}
 	return "Check the request or change the account, then continue."
@@ -153,12 +172,16 @@ func RejectedAccount(err error) *AccountRejection {
 		if a.details.RetryDelay > 0 {
 			until = time.Now().Add(a.details.RetryDelay)
 		}
+		if a.resetsAt.After(until) {
+			until = a.resetsAt
+		}
 	}
 	quota := quotaAPIError(codes)
 	if !quota && !vetoed {
 		return nil
 	}
-	return &AccountRejection{cause: err, quota: quota, RecheckAt: until}
+	plan := strings.Contains(strings.ToLower(codes), "usage_limit_reached")
+	return &AccountRejection{cause: err, quota: quota, planLimit: plan, RecheckAt: until}
 }
 
 // retryableAPIStatus gives explicit HTTP/status evidence precedence over a
@@ -308,7 +331,7 @@ func Retryable(err error) bool {
 func ErrorSummary(err error) string {
 	if rejection := RejectedAccount(err); rejection != nil {
 		var native *AccountRejection
-		if !rejection.quota || errors.As(err, &native) {
+		if !rejection.quota || rejection.planLimit || errors.As(err, &native) {
 			return rejection.Reason()
 		}
 		return "Provider quota or billing limit reached"

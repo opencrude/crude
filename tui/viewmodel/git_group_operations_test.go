@@ -44,7 +44,9 @@ func gitGroupJourney(t *testing.T, app *App) (func(string), func() gitGroupPlanM
 		if item.Disabled || item.Action == nil {
 			t.Fatalf("%q is not selectable", label)
 		}
-		app.closeContextMenu()
+		if !item.KeepOpen {
+			app.closeContextMenu()
+		}
 		item.Action()
 	}
 	load := func() gitGroupPlanMsg {
@@ -111,7 +113,8 @@ func TestGitGroupUpdateSelectionDoesNotTouchUnselectedWorktree(t *testing.T) {
 	want := gitGroupFixtureSnapshot(t, upstream).Head
 	app := gitSyncApp(t, root)
 	choose, load, confirm := gitGroupJourney(t, app)
-	app.Update(app.openGitRepositories()())
+	openRepoActionsForTest(t, app)
+
 	choose("Update repositories…")
 	if empty := findGitRefMenuItem(t, app, "Select at least one repository"); !empty.Disabled {
 		t.Fatal("No repository should be selected initially")
@@ -148,7 +151,8 @@ func TestGitGroupCheckoutSharedAndSeparateBranches(t *testing.T) {
 	app := gitSyncApp(t, root)
 	choose, load, confirm := gitGroupJourney(t, app)
 	selectBoth := func() {
-		app.Update(app.openGitRepositories()())
+		openRepoActionsForTest(t, app)
+
 		choose("Check out branches…")
 		choose("[ ] alpha")
 		choose("[ ] beta")
@@ -200,7 +204,8 @@ func TestGitGroupPushSeparatePreviewsAndOutcomes(t *testing.T) {
 	syncGit(t, b, "remote", "add", "two", bRemote)
 	app := gitSyncApp(t, root)
 	choose, load, confirm := gitGroupJourney(t, app)
-	app.Update(app.openGitRepositories()())
+	openRepoActionsForTest(t, app)
+
 	choose("Push repositories…")
 	choose("[ ] alpha")
 	choose("[ ] beta")

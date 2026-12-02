@@ -660,6 +660,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		}
 	}
 
+	if st := m.gitRepositoryMenuAt(mouse); st != nil {
+		return m, m.openContextMenuState(mouse, st)
+	}
 	if st := m.problemsMenuAt(mouse); st != nil {
 		return m, m.openContextMenuState(mouse, st)
 	}
@@ -765,6 +768,10 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
 		h = ch
 	}
+	if st.SearchPlaceholder != "" {
+		_, available := m.contextMenuSize(w, m.height)
+		h = ui.SearchableContextMenuHeight(frame, available)
+	}
 	w, h = m.contextMenuSize(w, h)
 	x, y := place(w, h)
 
@@ -779,7 +786,6 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	)
 	fw.SetPosition(x, y)
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
-		m.gitRepositoryMenuClosed(st)
 		m.LastContextMenu = nil
 	})
 	m.LastContextMenu = st

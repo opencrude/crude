@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 )
 
 const gitDiscoveryDepth = 4
@@ -162,23 +165,85 @@ func (s *GitService) exactRepository(path string, containing bool) *GitService {
 // worktree roots inside the workspace. It does not follow directory symlinks.
 // Paths are absolute and the containing worktree sorts first.
 func FindGitRepositories(ctx context.Context, root string) ([]string, error) {
+	var roots []string
+	err := scanGitRepositories(ctx, root, func(_, path, _ string) {
+		roots = append(roots, path)
+	})
+	return roots, err
+}
+
+// GitRepositorySummary identifies a worktree and its checked-out branch.
+type GitRepositorySummary struct {
+	Root, Name, Path, Branch string
+}
+
+// ListGitRepositories reads only repository identity and HEAD, not status or history.
+func ListGitRepositories(ctx context.Context, root string) ([]GitRepositorySummary, error) {
+	var rows []GitRepositorySummary
+	err := scanGitRepositories(ctx, root, func(workspaceRoot, path, branch string) {
+		label, err := filepath.Rel(workspaceRoot, path)
+		if err != nil || !filepath.IsLocal(label) {
+			label = path
+		}
+		rows = append(rows, GitRepositorySummary{Root: path, Name: filepath.Base(path), Path: filepath.ToSlash(label), Branch: branch})
+	})
+	return rows, err
+}
+
+// scanGitRepositories finds the worktree that contains root, worktrees up to
+// gitDiscoveryDepth below root, and every registered submodule at any depth.
+// It walks the workspace folder and the containing worktree, but not the
+// inside of other repositories: their nested repositories are submodules.
+// That keeps a folder of thousands of projects to a few file reads per
+// project. Each candidate costs reads of .git and HEAD, never a Git process.
+func scanGitRepositories(ctx context.Context, root string, visit func(workspaceRoot, path, branch string)) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var roots []string
-	if repo, containing, err := NewGitService(root).open(); err == nil {
+	seen := make(map[string]bool)
+	var containing string
+	if repo, path, err := NewGitService(root).open(); err == nil {
+		containing = path
+		seen[path] = true
+		visit(root, path, gitHeadBranch(repo))
 		closeGitRepository(repo)
-		roots = append(roots, containing)
 	}
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	// submodules records the registered submodules of a repository, then
+	// those of each submodule, so nesting depth does not limit them.
+	var submodules func(repo string) error
+	submodules = func(repo string) error {
+		for _, rel := range gitSubmodulePaths(repo) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			path := filepath.Join(repo, filepath.FromSlash(rel))
+			if inside, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(inside) || seen[path] {
+				continue
+			}
+			if branch, ok := readGitWorktreeBranch(path); ok {
+				seen[path] = true
+				visit(root, path, branch)
+				if err := submodules(path); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if containing != "" {
+		if err := submodules(containing); err != nil {
+			return err
+		}
+	}
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -197,26 +262,127 @@ func FindGitRepositories(ctx context.Context, root string) ([]string, error) {
 				return fs.SkipDir
 			}
 		}
-		if (len(roots) == 0 || roots[0] != path) && gitWorktreeRoot(path) {
-			roots = append(roots, path)
+		if path != containing && path != root {
+			if seen[path] {
+				return fs.SkipDir
+			}
+			if branch, ok := readGitWorktreeBranch(path); ok {
+				seen[path] = true
+				visit(root, path, branch)
+				if err := submodules(path); err != nil {
+					return err
+				}
+				return fs.SkipDir
+			}
 		}
 		if path != root && strings.Count(strings.TrimPrefix(path[len(root):], string(filepath.Separator)), string(filepath.Separator))+1 >= gitDiscoveryDepth {
 			return fs.SkipDir
 		}
 		return nil
 	})
-	return roots, err
+}
+
+// gitHeadBranch names the checked-out branch, or the detached commit.
+func gitHeadBranch(repo *git.Repository) string {
+	head, err := repo.Reference(plumbing.HEAD, false)
+	if err != nil {
+		return ""
+	}
+	switch {
+	case head.Type() == plumbing.SymbolicReference && head.Target().IsBranch():
+		return head.Target().Short()
+	case head.Type() == plumbing.HashReference:
+		return "detached@" + shortGitHash(head.Hash().String())
+	}
+	return ""
+}
+
+// readGitWorktreeBranch reports whether path is a worktree root (a .git
+// directory, or a .git file naming its Git directory) and reads its HEAD.
+func readGitWorktreeBranch(path string) (string, bool) {
+	dot := filepath.Join(path, ".git")
+	info, err := os.Lstat(dot)
+	if err != nil {
+		return "", false
+	}
+	gitDir := dot
+	switch {
+	case info.IsDir():
+	case info.Mode().IsRegular() && info.Size() <= 4096:
+		raw, err := os.ReadFile(dot)
+		if err != nil {
+			return "", false
+		}
+		target, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+		if !ok {
+			return "", false
+		}
+		gitDir = filepath.FromSlash(strings.TrimSpace(target))
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(path, gitDir)
+		}
+	default:
+		return "", false
+	}
+	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return "", false
+	}
+	text := strings.TrimSpace(string(head))
+	if ref, ok := strings.CutPrefix(text, "ref:"); ok {
+		ref = strings.TrimSpace(ref)
+		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			return branch, true
+		}
+		return strings.TrimPrefix(ref, "refs/"), true
+	}
+	if len(text) >= 40 && strings.Trim(text, "0123456789abcdef") == "" {
+		return "detached@" + shortGitHash(text), true
+	}
+	return "", true
+}
+
+// gitSubmodulePaths lists the submodule paths .gitmodules registers.
+func gitSubmodulePaths(repo string) []string {
+	raw, err := os.ReadFile(filepath.Join(repo, ".gitmodules"))
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for line := range strings.Lines(string(raw)) {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.TrimSpace(key) != "path" {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), "\"")
+		if value != "" && filepath.IsLocal(filepath.FromSlash(value)) {
+			paths = append(paths, value)
+		}
+	}
+	return paths
 }
 
 func gitWorktreeRoot(path string) bool {
-	info, err := os.Lstat(filepath.Join(path, ".git"))
-	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
-		return false
-	}
-	repo, root, err := NewGitService(path).open()
-	if err != nil {
+	repo := openGitWorktree(path)
+	if repo == nil {
 		return false
 	}
 	closeGitRepository(repo)
-	return root == path
+	return true
+}
+
+func openGitWorktree(path string) *git.Repository {
+	info, err := os.Lstat(filepath.Join(path, ".git"))
+	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
+		return nil
+	}
+	repo, root, err := NewGitService(path).open()
+	if err != nil {
+		return nil
+	}
+	if root != path {
+		closeGitRepository(repo)
+		return nil
+	}
+	return repo
 }

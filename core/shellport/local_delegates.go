@@ -6,6 +6,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
+	"crude/types/accounting"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -147,6 +148,14 @@ func (l *local) PrepareAccountModels(templateID string, accountID, baseURL, stan
 
 func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
 	return l.ws.PrepareDraftAccountModels(account, baseURL, standardID)
+}
+
+func (l *local) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
+	return l.ws.PreparePlanUsage(accountID)
+}
+
+func (l *local) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {
+	return l.ws.PreparePlanReset(accountID, requestID, offerID)
 }
 
 func (l *local) AdvanceAgentState(now time.Time) workspace.AgentReduction {

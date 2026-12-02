@@ -205,7 +205,7 @@ func publicAccount(value provider.Account) coreprotocol.AccountView {
 	connection := provider.CloneTemplate(value.Connection)
 	connection.Headers, connection.ExtraBody = nil, nil
 	connection.ProviderURL = publicURL(connection.ProviderURL)
-	return coreprotocol.AccountView{ID: value.ID, ProviderID: value.ProviderID, Label: value.Label, Revision: entityRevision(value), Connection: connection, APIKeyPresent: value.APIKey != "", OAuthPresent: value.OAuth != nil, HeaderNames: coreprotocol.SecretNames(value.Connection.Headers), ExtraBodyPresent: len(value.Connection.ExtraBody) != 0}
+	return coreprotocol.AccountView{ModelTiers: provider.CachedTierRoster(value), ID: value.ID, ProviderID: value.ProviderID, Label: value.Label, Revision: entityRevision(value), Connection: connection, APIKeyPresent: value.APIKey != "", OAuthPresent: value.OAuth != nil, HeaderNames: coreprotocol.SecretNames(value.Connection.Headers), ExtraBodyPresent: len(value.Connection.ExtraBody) != 0}
 }
 
 func resolveSecret[T any](update interface{ Update() (bool, *T) }, before T) (T, error) {
@@ -362,6 +362,47 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return response(request, coreprotocol.AccountModelsResult{Models: models})
 		}, nil, true
+	case coreprotocol.AccountPlanUsage:
+		var in coreprotocol.AccountPlanUsageRequest
+		if err := decodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
+			return bad("account_missing", "selected account is unavailable")
+		}
+		operation := a.ws.PreparePlanUsage(in.AccountID)
+		return func(ctx context.Context) coreprotocol.Response {
+			if ctx.Err() != nil {
+				return fault(request, "cancelled", "plan usage read cancelled")
+			}
+			usage, err := operation(ctx)
+			if err != nil {
+				return fault(request, "plan_usage_failed", planProblem(err, "Cannot read plan usage. Check the account connection."))
+			}
+			return response(request, coreprotocol.AccountPlanUsageResult{Usage: usage})
+		}, nil, true
+	case coreprotocol.AccountPlanReset:
+		var in coreprotocol.AccountPlanResetRequest
+		if err := decodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
+			return bad("account_missing", "selected account is unavailable")
+		}
+		if strings.TrimSpace(in.RequestID) == "" {
+			return bad("invalid_request", "a usage reset needs a request ID")
+		}
+		operation := a.ws.PreparePlanReset(in.AccountID, in.RequestID, in.OfferID)
+		return func(ctx context.Context) coreprotocol.Response {
+			if ctx.Err() != nil {
+				return fault(request, "cancelled", "usage reset cancelled before it was sent")
+			}
+			result, err := operation(ctx)
+			if err != nil {
+				return fault(request, "plan_reset_failed", planProblem(err, "Cannot use the usage reset. Check plan usage before you try again."))
+			}
+			return response(request, coreprotocol.AccountPlanResetResult{Result: result})
+		}, nil, true
 	case coreprotocol.CapabilityRuntime:
 		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return bad("invalid_request", err.Error())
@@ -400,8 +441,19 @@ func settingsMutation(method string) bool {
 // provider's network. Holding the lane for that wait blocked every settings
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
-	if method == coreprotocol.CapabilityRuntime || method == coreprotocol.CapabilitySnapshot || method == coreprotocol.AccountModels {
+	switch method {
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet
+}
+
+// planProblem passes a provider's complete user sentence through; any other
+// failure keeps its diagnostic in the log and shows the fallback.
+func planProblem(err error, fallback string) string {
+	var problem provider.PlanUsageError
+	if errors.As(err, &problem) {
+		return problem.Error()
+	}
+	return fallback
 }

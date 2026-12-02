@@ -3,12 +3,14 @@ package viewmodel
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/accounting"
 )
 
 type settingsPromptState struct {
@@ -72,6 +74,13 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.DetailMaxLines = maxInt(1, m.height-10)
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove account", ActionID: ui.ConfirmActionYes}, {Label: "Keep account", ActionID: ui.ConfirmActionCancel}}
+	case settingsui.PromptPlanReset:
+		if msg.PlanReset == nil {
+			return
+		}
+		spec.Title, spec.Question = "Use usage reset", "Use one usage reset now?"
+		spec.Detail = planResetDetail(msg.Label, *msg.PlanReset, time.Now())
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Use usage reset", ActionID: ui.ConfirmActionYes}, {Label: "Keep it", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptDiscardEditor:
 		spec.Title, spec.Question = "Discard changes", "Discard unsaved account changes?"
 		spec.Detail = "The current editor draft will be lost. Saved settings are unchanged."
@@ -153,6 +162,10 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	switch state.request.Kind {
 	case settingsui.PromptRemoveAccount:
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove", Payload: state.request.ID})
+	case settingsui.PromptPlanReset:
+		if state.request.PlanReset != nil {
+			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.plan.confirm-reset", Payload: *state.request.PlanReset})
+		}
 	case settingsui.PromptDiscardEditor, settingsui.PromptDiscardSettings:
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: state.request.Kind})
 	case settingsui.PromptRemoveCapability:
@@ -213,4 +226,18 @@ func removeAccountDetail(label string, uses []string) string {
 		lines = append(lines, uses...)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// planResetDetail states what a usage reset does and what it costs.
+func planResetDetail(account string, reset settingsui.PlanResetPrompt, now time.Time) string {
+	detail := "The used limits of " + account + " are free again now. You cannot undo this."
+	if reset.Available == 1 {
+		detail += " This is the last usage reset of the account."
+	} else {
+		detail += fmt.Sprintf(" The account has %d usage resets.", reset.Available)
+	}
+	if !reset.ExpiresAt.IsZero() {
+		detail += " Crude uses the one that expires first. It expires " + accounting.WhenText(reset.ExpiresAt, now) + "."
+	}
+	return detail
 }

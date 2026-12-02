@@ -81,6 +81,8 @@ type WorkspaceSettingsSurface struct {
 	noticeRect       ui.Rect // the footer slot left of status and buttons
 	footerStatus     ui.Rect
 	focus            func(ui.ComponentID)
+	// planButtons records whether the auth bar carries the plan usage actions.
+	planButtons bool
 }
 
 // pageHeaderRows is the shared page heading every settings page reserves:
@@ -186,10 +188,11 @@ func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
 		ui.ActionBarButton{Label: "Back", Action: "settings.account.cancel-edit", Enabled: true})
 	s.accountEditorBar.SetExitActions("account.editor.forward", "account.editor.backward")
 	s.accountEditorBar.SetCancelAction("settings.cancel")
-	s.accountAuthBar = ui.NewActionBar(WorkspaceSettingsAuthBarID, tokens,
-		ui.ActionBarButton{Label: "Sign in", Action: "settings.chatgpt.signin", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{Label: "Disconnect", Action: "settings.chatgpt.signout", Enabled: false})
+	s.accountAuthBar = ui.NewActionBar(WorkspaceSettingsAuthBarID, tokens, authBarButtons(false)...)
 	s.accountAuthBar.SetAlignEnd(false)
+	s.accountAuthBar.SetWrap(true)
+	s.accountAuthBar.SetExitActions("account.auth.forward", "account.auth.backward")
+	s.accountAuthBar.SetCancelAction("settings.cancel")
 	s.closeBar = ui.NewActionBar(WorkspaceSettingsCloseBarID, tokens,
 		ui.ActionBarButton{Label: "Close", Action: "settings.close", Variant: ui.VariantSecondary, Enabled: true})
 	s.closeBar.SetExitActions("settings.closebar.forward", "settings.closebar.backward")
@@ -282,6 +285,7 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 		s.accountEditorBar.SetLabel("settings.account.commit", label)
 		a := s.model.accountEditor.draft
 		if a.Connection.AuthType == provider.AuthChatGPT {
+			s.syncPlanButtons(busy)
 			signIn := "Sign in"
 			if a.OAuth != nil && a.OAuth.AccessToken != "" {
 				signIn = "Reconnect"
@@ -870,9 +874,10 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.accountsOpen() {
 		if s.model.accountEditor != nil {
 			if s.model.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT {
-				formRect.H = max(1, formRect.H-2)
+				authH := max(1, s.accountAuthBar.PreferredHeightAtWidth(formW))
+				formRect.H = max(1, formRect.H-1-authH)
 				authY := bodyY + min(formRect.H, s.form.PreferredHeight(formRect.H)) + 1
-				s.accountAuthBar.Layout(ctx, ui.Rect{X: formX, Y: authY, W: formW, H: 1})
+				s.accountAuthBar.Layout(ctx, ui.Rect{X: formX, Y: authY, W: formW, H: authH})
 			}
 		} else {
 			s.accountEditorBar.Layout(ctx, ui.Rect{})
@@ -1591,7 +1596,10 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "form.exit.forward":
 		if s.accountsOpen() {
-			if s.model.accountEditor != nil {
+			if s.authBarShown() {
+				s.accountAuthBar.FocusFirst()
+				s.focusID(WorkspaceSettingsAuthBarID)
+			} else if s.model.accountEditor != nil {
 				s.focusID(WorkspaceSettingsEditorBarID)
 			} else {
 				s.focusID(WorkspaceSettingsAccountBarID)
@@ -1622,9 +1630,24 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		s.focusID(WorkspaceSettingsCloseBarID)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "account.editor.backward":
+		if s.authBarShown() {
+			s.accountAuthBar.FocusLast()
+			s.focusID(WorkspaceSettingsAuthBarID)
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 		s.form.FocusLast()
 		s.FocusForm()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case "account.auth.forward":
+		s.accountEditorBar.FocusFirst()
+		s.focusID(WorkspaceSettingsEditorBarID)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case "account.auth.backward":
+		s.form.FocusLast()
+		s.FocusForm()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	case actionPlanRefresh, actionPlanReset, actionPlanResetConfirm:
+		return s.handlePlanAction(action)
 	case "resetbar.exit.backward":
 		s.form.FocusLast()
 		s.FocusForm()
@@ -1846,10 +1869,11 @@ func (s *WorkspaceSettingsSurface) openAccountEditor(create bool, providerID str
 		s.model.accountError = err.Error()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
+	read := s.model.readPlanUsage()
 	s.refreshForm()
 	s.form.FocusFirst()
 	s.FocusForm()
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus, Cmd: read}
 }
 
 func (s *WorkspaceSettingsSurface) openAccountClone() ui.EventResult {
@@ -1928,6 +1952,9 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 		return s.codeToolsPromptRelevant(msg)
 	case PromptRevokeRemoteDevice:
 		return s.remoteRevokeRelevant(msg)
+	case PromptPlanReset:
+		current, ok := s.model.planResetPrompt()
+		return ok && s.accountsOpen() && msg.PlanReset != nil && current == *msg.PlanReset
 	case PromptRemoveAccount:
 		current, ok := s.model.accounts[msg.ID]
 		return ok && s.accountsOpen() && s.model.accountID == msg.ID && msg.beforeAccount != nil && reflect.DeepEqual(current, *msg.beforeAccount) &&

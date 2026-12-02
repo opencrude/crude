@@ -157,9 +157,9 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 }
 
 func TestFastCommandUnsupportedConnectionIsNotPresentedAsFast(t *testing.T) {
-	runtime := remoteJourneyRuntimeConfig(t, "https://example.invalid/v1", func(cfg *session.Config) {
+	runtime := remoteJourneyRuntimeConfig(t, "https://example.invalid/api", func(cfg *session.Config) {
 		account := cfg.Accounts["test"]
-		account.Connection.APIStandard = "codex"
+		account.Connection.APIStandard = "ollama"
 		cfg.Accounts["test"] = account
 	})
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
@@ -342,4 +342,91 @@ func TestUltrafastOnChatCompletionsIsUnsupported(t *testing.T) {
 	if header, footer := rowText(one.app, 0), rowText(one.app, one.app.height-1); strings.Contains(header, "ultrafast") || !strings.Contains(footer, "Ultrafast unsupported") {
 		t.Fatalf("unsupported ultrafast misrepresented: %q / %q", header, footer)
 	}
+}
+
+// Exercise discovery through the authenticated core before sending speed commands.
+func TestSpeedCommandsOnChatGPTAccountReachTheRequest(t *testing.T) {
+	tiers := make(chan string, 4)
+	server := providersim.New(t, providersim.WithModelCatalog(providersim.Codex, providersim.Model{ID: "test-model", ServiceTiers: []string{"priority", "ultrafast"}, DefaultServiceTier: "priority"}))
+	server.Respond(func(r providersim.Request) providersim.Turn {
+		var body map[string]any
+		if err := json.Unmarshal(r.Raw, &body); err != nil {
+			t.Error(err)
+			return providersim.Turn{}
+		}
+		tier, _ := body["service_tier"].(string)
+		tiers <- tier
+		return simulatedAnswer("ok")
+	})
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Codex), func(cfg *session.Config) {
+		account := cfg.Accounts["test"]
+		account.Connection.APIStandard = "codex"
+		cfg.Accounts["test"] = account
+	})
+	one := newRemoteJourneyShell(t, runtime, t.TempDir())
+	id := remoteJourneyCreate(t, one)
+	models, err := one.app.ws.PrepareAccountModels("openai", "test", "", "")()
+	if err != nil || len(models) != 1 || models[0].Tiers == nil {
+		t.Fatalf("Codex model listing: %v, %v", models, err)
+	}
+	shells := []remoteJourneyShell{one}
+	send := func(text string) {
+		t.Helper()
+		one.app.Input.SetInput(text)
+		one.app.setFocusInput()
+		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatalf("%q produced no command", text)
+		}
+		runAppCommand(t, one.app, cmd)
+	}
+	waitSpeed := func(want setting.Speed) {
+		t.Helper()
+		remoteJourneyUntil(t, shells, func() bool {
+			owner := one.app.ws.SessionForAgent(id)
+			return owner != nil && owner.Settings.Effective.Speed == want
+		})
+	}
+	request := func(text, want string) {
+		t.Helper()
+		send(text)
+		select {
+		case tier := <-tiers:
+			if tier != want {
+				t.Fatalf("%q sent tier %q, want %q", text, tier, want)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatalf("%q was not sent", text)
+		}
+		remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
+	}
+	paint := func() (string, string) {
+		one.app.paintShellFrame()
+		return rowText(one.app, 0), rowText(one.app, one.app.height-1)
+	}
+
+	send("/fast")
+	waitSpeed(setting.Speed{Tier: "fast"})
+	if header, footer := paint(); !strings.Contains(header, "test-model fast") || !strings.Contains(footer, "⚡") || strings.Contains(footer, "unsupported") {
+		t.Fatalf("fast on a ChatGPT account is not shown: %q / %q", header, footer)
+	}
+	request("fast request", "priority")
+
+	send("/ultrafast")
+	waitSpeed(setting.Speed{Tier: "ultrafast"})
+	if header, _ := paint(); !strings.Contains(header, "test-model ultrafast") {
+		t.Fatalf("ultrafast on a ChatGPT account is not shown: %q", header)
+	}
+	request("ultrafast request", "ultrafast")
+
+	send("/ultrafast")
+	waitSpeed(setting.Speed{})
+	request("ordinary request", "")
+
+	send("/flex")
+	waitSpeed(setting.Speed{Tier: "flex", State: setting.SpeedUnsupported})
+	if header, footer := paint(); strings.Contains(header, "flex") || !strings.Contains(footer, "Flex unsupported") {
+		t.Fatalf("flex on a ChatGPT account is misrepresented: %q / %q", header, footer)
+	}
+	request("flex request", "")
 }

@@ -44,11 +44,12 @@ import (
 // A Client is cheap to build per turn; it holds no conversation state beyond
 // a stable session ID for protocols that require one.
 type Client struct {
-	capacity learnedLimitKey
-	proto    Protocol
-	base     *url.URL
-	hc       *http.Client
-	dial     DialConfig
+	tierScope string
+	capacity  learnedLimitKey
+	proto     Protocol
+	base      *url.URL
+	hc        *http.Client
+	dial      DialConfig
 
 	// headerSource resolves the full request header set for an attempt,
 	// including credential refresh.
@@ -777,6 +778,9 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	sort.Slice(models, func(i, j int) bool {
 		return strings.ToLower(models[i].ID) < strings.ToLower(models[j].ID)
 	})
+	if err := activeTierStore().replace(ctx, c.tierScope, models); err != nil {
+		return nil, fmt.Errorf("save model tiers: %w", err)
+	}
 	return models, nil
 }
 
@@ -818,6 +822,11 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 			return nil, fmt.Errorf("merge request extras: %w", err)
 		}
 		mergeExtras(merged, c.requestExtras, nestedExtraKeys(c.proto))
+		if tier, ok := merged["service_tier"].(string); ok && c.tierScope != "" {
+			if offered, listed := activeTierStore().get(c.tierScope)[req.Model]; listed && tier != "default" && !slices.Contains(offered.Offered, tier) {
+				delete(merged, "service_tier")
+			}
+		}
 		if learns {
 			learner.FinalizeRequest(c.base.String(), req, merged)
 		}
@@ -1178,6 +1187,10 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 	var recheckAt time.Time
 	if hasAdvice || google.RetryDelay > 0 {
 		recheckAt = now.Add(advised)
+	}
+	// A plan usage limit names its own end, which outlasts any retry advice.
+	if api.resetsAt.After(recheckAt) {
+		recheckAt = api.resetsAt
 	}
 	status := &StatusError{
 		Param:      api.Param,

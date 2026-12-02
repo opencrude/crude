@@ -16,6 +16,8 @@ import (
 // never a live inheritance source. ProviderID is attribution, not a reference
 // to another saved configuration. OAuth.AccountID is the remote identity.
 type Account struct {
+	// ModelTiers is a shell projection, not account configuration.
+	ModelTiers TierRoster        `json:"-"`
 	ID         string            `json:"id"`
 	ProviderID string            `json:"provider_id"`
 	Label      string            `json:"label"`
