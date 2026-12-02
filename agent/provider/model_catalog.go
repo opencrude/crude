@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS learned_request_limits (
  CREATE TABLE IF NOT EXISTS response_media_replay_limitations (
   provider_scope TEXT PRIMARY KEY, updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_model_tiers(scope TEXT PRIMARY KEY, roster BLOB NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS compaction_attempts (scope TEXT NOT NULL,source TEXT NOT NULL,account TEXT NOT NULL,expires INTEGER NOT NULL, PRIMARY KEY(scope,source));
 CREATE TABLE IF NOT EXISTS compaction_support (
  scope TEXT PRIMARY KEY, account TEXT NOT NULL, model TEXT NOT NULL,
@@ -131,6 +132,7 @@ type catalogSnapshot struct {
 }
 
 type ModelCatalog struct {
+	tiers      tierStore
 	compaction supportCache
 	limits     learnedLimitStore
 	db         *sql.DB
@@ -172,6 +174,11 @@ func OpenModelCatalog(path string, sources []ModelSource) (*ModelCatalog, error)
 		media: make(map[string]time.Time),
 	}
 	if err := c.compaction.load(db); err != nil {
+		cancel()
+		_ = db.Close()
+		return nil, err
+	}
+	if err := c.tiers.load(db); err != nil {
 		cancel()
 		_ = db.Close()
 		return nil, err

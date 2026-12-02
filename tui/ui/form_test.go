@@ -827,3 +827,53 @@ func TestFilterFieldPaintsDistinctBackground(t *testing.T) {
 		t.Fatalf("filter bg=%v want FilterSurface %v", got, FilterSurface(tokens))
 	}
 }
+
+// A read-only field with a measurement paints the shared ProgressBar at the
+// start of its value box, and its text follows the bar; a changed
+// measurement repaints the bar on the retained field.
+func TestReadOnlyFieldPaintsSharedProgressBar(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	model := NewFormModel()
+	usage := TextFieldState("usage", "5-hour limit", "50% used", "")
+	usage.ReadOnly = true
+	usage.Progress = &FieldProgress{Done: 50, Total: 100}
+	model.AddField(usage)
+	form := NewForm("form", model, "", "", tokens)
+	form.Layout(LayoutContext{}, Rect{W: 80, H: 4})
+	paint := func() (string, int, int) {
+		buf := surface.NewCellBuffer(80, 4)
+		form.Paint(buf, 0, 0, PaintContext{})
+		bar := FirstRune(tokens.Glyphs().ProgressBar, '━')
+		for y := 0; y < 4; y++ {
+			row := []rune{}
+			filled, track := 0, 0
+			for x := 0; x < 80; x++ {
+				c := buf.Get(x, y)
+				row = append(row, c.Char)
+				if c.Char == bar {
+					if c.FG == tokens.Color(ColorAccent) {
+						filled++
+					} else {
+						track++
+					}
+				}
+			}
+			if text := string(row); strings.Contains(text, "50% used") || strings.Contains(text, "90% used") {
+				return text, filled, track
+			}
+		}
+		return "", 0, 0
+	}
+	text, filled, track := paint()
+	if filled != fieldMeterW/2 || track != fieldMeterW/2 {
+		t.Fatalf("bar cells = %d filled, %d track; want %d each: %q", filled, track, fieldMeterW/2, text)
+	}
+	if strings.Index(text, "━") > strings.Index(text, "50% used") {
+		t.Fatalf("value text is not after the bar: %q", text)
+	}
+	usage.Value, usage.Progress = StringValue("90% used"), &FieldProgress{Done: 90, Total: 100}
+	form.SetForm(model, "", "")
+	if _, filled, _ := paint(); filled <= fieldMeterW/2 {
+		t.Fatalf("the bar did not follow the new measurement: %d filled", filled)
+	}
+}

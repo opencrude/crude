@@ -117,6 +117,13 @@ before any output is kept; a blocked prompt (`promptFeedback.blockReason`) is a
 permanent content-policy rejection. `The input token count ... exceeds the
 maximum number of tokens allowed` is context overflow.
 
+The ChatGPT backend reports a spent plan allowance as `usage_limit_reached`
+(and a plan without the feature as `usage_not_included`), with `resets_at` or
+`resets_in_seconds` (openai/codex `codex-api/src/api_bridge.rs`). Both are quota
+limits: the turn ends with that reason instead of retrying, and the reason
+names the reset time. The next step is to wait for the reset, use a usage reset in
+Settings → Accounts, or change the account.
+
 Do not stop an unfinished run on HTTP 429 alone. For temporary throttling on
 any wire, preserve accepted work and retry with bounded backoff. Use the
 server's retry delay when available, subject to the shared cooldown cap.

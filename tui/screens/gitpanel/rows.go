@@ -1,0 +1,51 @@
+package gitpanel
+
+import (
+	"crude/tui/cell"
+	"crude/tui/rendering"
+	"crude/tui/surface"
+	"crude/tui/ui"
+)
+
+// rowStyle is the one selection language of every Git panel list: the
+// focused row is filled, the selected row of an unfocused list keeps a quiet
+// fill, a hovered row is tinted, and every other row sits on the panel
+// background. No state draws a marker, so text never moves between states.
+func rowStyle(tokens *ui.TokenSet, state ui.ControlState) (fill, ink, muted cell.Color) {
+	fill, ink, muted = tokens.Color(ui.ColorBg), tokens.Color(ui.ColorFg), tokens.Color(ui.ColorMuted)
+	switch state {
+	case ui.StateFocused:
+		fill = tokens.Color(ui.ColorSelection)
+		ink = cell.ContrastColor(fill)
+		muted = ink
+	case ui.StateSelected:
+		fill = tokens.Color(ui.ColorSubPaneBg)
+	case ui.StateHovered:
+		fill = tokens.Color(ui.ColorHover)
+	case ui.StateDisabled:
+		ink = muted
+	}
+	return fill, ink, muted
+}
+
+// paintRowFrame fills one list row in rowStyle; text starts one column in.
+func paintRowFrame(buf *surface.CellBuffer, x, y, width int, tokens *ui.TokenSet, state ui.ControlState) (fill, ink, muted cell.Color) {
+	fill, ink, muted = rowStyle(tokens, state)
+	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
+	return fill, ink, muted
+}
+
+// paintLabelRow draws a History or Branches row: the label, and its detail
+// right-aligned in the muted ink.
+func paintLabelRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
+	col, end := x+1, x+width-1
+	if end <= col {
+		return
+	}
+	if detailW := rendering.VisibleWidth(item.Detail); item.Detail != "" && detailW+repositoryColumnGap+8 <= end-col {
+		buf.WriteString(end-detailW, y, item.Detail, muted, fill, 0)
+		end -= detailW + repositoryColumnGap
+	}
+	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, 0)
+}

@@ -642,7 +642,7 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 		ProviderURL:      mainTemplate.ProviderURL,
 		APIStandard:      mainTemplate.APIStandard,
 		ThinkingEffort:   mainCat.ThinkingEffort,
-		Speed:            configuredSpeed(mainProviderID, mainTemplate, mainCat.ServiceTier, connectionErr),
+		Speed:            configuredSpeed(cfg, mainCat, mainTemplate, connectionErr),
 		TurnLogsEnabled:  turnLogs,
 		Agents:           agentsSettings,
 		Memory:           cfg.Memory,
@@ -654,34 +654,28 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 // configuredSpeed reflects the next request's role/account configuration with
 // the same tier mapping the request uses. It does not claim the provider
 // actually served a request at that tier.
-func configuredSpeed(providerID string, connection provider.Template, roleTier string, connectionErr error) setting.Speed {
+func configuredSpeed(cfg *Config, category CategoryConfig, connection provider.Template, connectionErr error) setting.Speed {
+	roleTier := category.ServiceTier
 	tier := roleTier
 	if tier == "" && connection.Protocol != nil {
 		tier = provider.RoleServiceTier(connection.Protocol.ServiceTier)
 	}
-	if tier == "" || tier == "standard" {
+	if tier == "" || tier == "standard" && connection.APIStandard != "codex" {
 		return setting.Speed{}
 	}
 	if connectionErr != nil || connection.Validate() != nil {
 		return setting.Speed{Tier: tier, State: setting.SpeedUnavailable}
 	}
-	p := &provider.Provider{ID: providerID}
-	if p.SetProtocolID(connection.APIStandard) != nil {
+	account, err := cfg.resolveAccount(category.AccountID)
+	if err != nil {
 		return setting.Speed{Tier: tier, State: setting.SpeedUnavailable}
 	}
-	if !p.SupportsServiceTier(tier) {
+	account.ModelTiers = provider.CachedTierRoster(account)
+	native, _ := setting.ModelServiceTiers(account, nil, category.Model)
+	if !provider.ServiceTierOffered(native, tier) {
 		return setting.Speed{Tier: tier, State: setting.SpeedUnsupported}
 	}
-	p.SetProtocolSettings(connection.Protocol)
-	p.SetServiceTier(roleTier)
-	settings := p.ProtocolSettings()
-	if settings == nil {
-		return setting.Speed{}
-	}
-	if sent := provider.RoleServiceTier(settings.ServiceTier); sent != "standard" {
-		return setting.Speed{Tier: sent}
-	}
-	return setting.Speed{}
+	return setting.Speed{Tier: provider.RoleServiceTier(provider.NativeServiceTier(native, tier))}
 }
 
 // categoryToSettings exposes provider details only as a projection of the

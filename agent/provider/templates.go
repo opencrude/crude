@@ -111,6 +111,7 @@ func CloneAccount(account Account) Account {
 		oauth := *account.OAuth
 		account.OAuth = &oauth
 	}
+	account.ModelTiers = account.ModelTiers.Clone()
 	account.Connection = CloneTemplate(account.Connection)
 	return account
 }

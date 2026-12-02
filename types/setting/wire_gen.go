@@ -2874,8 +2874,17 @@ func (z *MemoryRanker) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ModelEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 14
+	o = append(o, 0x9e)
+	if z.Tiers == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Tiers.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Tiers")
+			return
+		}
+	}
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendInt(o, z.ContextWindow)
@@ -2933,9 +2942,25 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Tiers = nil
+	} else {
+		if z.Tiers == nil {
+			z.Tiers = new(provider.ListedTiers)
+		}
+		bts, err = z.Tiers.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Tiers")
+			return
+		}
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -3107,7 +3132,13 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ModelEntry) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.ArrayHeaderSize
+	s = 1
+	if z.Tiers == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Tiers.Msgsize()
+	}
+	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.ArrayHeaderSize
 	for za0001 := range z.Modalities {
 		s += msgp.StringPrefixSize + len(z.Modalities[za0001])
 	}

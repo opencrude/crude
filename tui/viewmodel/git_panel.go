@@ -69,6 +69,7 @@ func (m *App) refreshSourceControl() tea.Cmd {
 	if m.gitPanel == nil {
 		return nil
 	}
+	m.runDetachedAsyncCmd(m.tickGitRepositoryCatalog(time.Now()))
 	m.cancelGitChangesPreparation()
 	m.ws.EnsureGit()
 	m.gitPanel.SetLoading(true)
@@ -116,15 +117,7 @@ func (m *App) sourceControlMutation(
 // signature cannot return a tea.Cmd. Completion still re-enters the update
 // goroutine through the workspace event bus.
 func (m *App) startSourceControlMutation(cmd tea.Cmd) {
-	if cmd == nil {
-		return
-	}
-	go func() {
-		msg := cmd()
-		if msg != nil && m.eventBus != nil {
-			m.eventBus.Send(msg)
-		}
-	}()
+	m.runDetachedAsyncCmd(cmd)
 }
 
 func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
@@ -380,6 +373,7 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
 		m.cancelGitLog()
+		m.hideGitRepositoryCatalog()
 		return nil
 	}
 	return m.refreshSourceControl()
@@ -812,13 +806,30 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 
 // handleGitPanelAction routes intents from the Git dock and the review.
 func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
+	if action.ID == gitpanel.ActionLogEnter && m.gitPanel != nil {
+		// A tab switch inside the panel focuses its control after layout.
+		m.focusGitPanelControl(m.gitPanel.TakePendingFocus())
+		if m.gitPanel.Mode() == gitpanel.ModeRepositories {
+			m.gitRepositoryCatalog.next = time.Time{} // showing the list reconciles it now
+		}
+	}
 	if cmd, handled := m.handleGitLogAction(action); handled {
 		return cmd, true
 	}
 	switch action.ID {
-	case gitpanel.ActionRepositories:
-		return m.openGitRepositories(), true
+	case gitpanel.ActionRepositoryActions:
+		root, _ := action.Payload.(string)
+		return m.openGitRepositoryActions(root), true
+	case gitpanel.ActionSelectRepository:
+		root, _ := action.Payload.(string)
+		return m.selectGitRepositoryRow(root, gitpanel.ModeChanges), true
+	case gitpanel.ActionOpenRepositoryPath:
+		if m.gitPanelOpen() {
+			m.openGitRepositoryPath()
+		}
+		return nil, true
 	case gitpanel.ActionRefresh:
+		m.gitRepositoryCatalog.next = time.Time{}
 		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]workspace.GitChange)
