@@ -45,11 +45,15 @@ func (v *WorkspaceView) QueryAccountModels(ctx context.Context, input coreprotoc
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountModels, &input, &out)
 	return out, err
 }
+
+// QueryAccountPlanUsage reads the plan usage for a saved subscription account.
 func (v *WorkspaceView) QueryAccountPlanUsage(ctx context.Context, input coreprotocol.AccountPlanUsageRequest) (coreprotocol.AccountPlanUsageResult, error) {
 	var out coreprotocol.AccountPlanUsageResult
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountPlanUsage, &input, &out)
 	return out, err
 }
+
+// RedeemAccountPlanReset requests one usage reset for a saved subscription account.
 func (v *WorkspaceView) RedeemAccountPlanReset(ctx context.Context, input coreprotocol.AccountPlanResetRequest) (coreprotocol.AccountPlanResetResult, error) {
 	var out coreprotocol.AccountPlanResetResult
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountPlanReset, &input, &out)
