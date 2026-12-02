@@ -25,7 +25,12 @@ func TestSpeedSnapshotFollowsEffectiveConnection(t *testing.T) {
 		{"role priority is fast", "openai-responses", "", "priority", setting.Speed{Tier: "fast"}, "priority"},
 		{"anthropic fast mode", "anthropic", "", "fast", setting.Speed{Tier: "fast"}, "fast"},
 		{"gemini fast is priority", "gemini", "", "fast", setting.Speed{Tier: "fast"}, "priority"},
-		{"codex unsupported", "codex", "", "fast", setting.Speed{Tier: "fast", State: setting.SpeedUnsupported}, ""},
+		// ChatGPT plans serve Fast as priority and Ultrafast; Standard is explicit.
+		{"codex fast is priority", "codex", "", "fast", setting.Speed{Tier: "fast"}, "priority"},
+		{"codex ultrafast", "codex", "", "ultrafast", setting.Speed{Tier: "ultrafast"}, "ultrafast"},
+		{"codex account fast", "codex", "priority", "", setting.Speed{Tier: "fast"}, "priority"},
+		{"codex standard overrides account", "codex", "ultrafast", "standard", setting.Speed{Tier: "standard"}, "default"},
+		{"codex flex", "codex", "", "flex", setting.Speed{Tier: "flex"}, "flex"},
 		{"responses ultrafast", "openai-responses", "", "ultrafast", setting.Speed{Tier: "ultrafast"}, "ultrafast"},
 		{"account ultrafast", "openai-responses", "ultrafast", "", setting.Speed{Tier: "ultrafast"}, "ultrafast"},
 		// Chat Completions has no Ultrafast; the account's tier stays in effect.

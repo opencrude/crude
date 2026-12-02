@@ -15,6 +15,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
 
@@ -70,7 +71,7 @@ func (s *settingsReplica) install(snapshot settingsSnapshot) bool {
 func (s *settingsReplica) accounts() map[string]provider.Account {
 	out := make(map[string]provider.Account, len(s.current.fetch.Accounts))
 	for id, view := range s.current.fetch.Accounts {
-		account := provider.Account{ID: view.ID, ProviderID: view.ProviderID, Label: view.Label, Connection: provider.CloneTemplate(view.Connection)}
+		account := provider.Account{ModelTiers: view.ModelTiers.Clone(), ID: view.ID, ProviderID: view.ProviderID, Label: view.Label, Connection: provider.CloneTemplate(view.Connection)}
 		if view.APIKeyPresent {
 			account.APIKey = StoredSecret
 		}
@@ -377,4 +378,27 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 	value := draft(account, before, exists)
 	request := coreprotocol.AccountModelsRequest{AccountID: account.ID, Draft: &value}
 	return w.models(request)
+}
+
+// PreparePlanUsage returns a function that reads a saved account's plan usage
+// in the core, which holds the account's sign-in.
+func (w *Workspace) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
+	rpc := w.rpc()
+	return func(ctx context.Context) (accounting.PlanUsage, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+		defer cancel()
+		result, err := rpc.QueryAccountPlanUsage(ctx, coreprotocol.AccountPlanUsageRequest{AccountID: accountID})
+		return result.Usage, err
+	}
+}
+
+// PreparePlanReset returns a function that redeems one usage reset in the core.
+func (w *Workspace) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {
+	rpc := w.rpc()
+	return func(ctx context.Context) (accounting.PlanResetResult, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+		defer cancel()
+		result, err := rpc.RedeemAccountPlanReset(ctx, coreprotocol.AccountPlanResetRequest{AccountID: accountID, RequestID: requestID, OfferID: offerID})
+		return result.Result, err
+	}
 }

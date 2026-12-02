@@ -62,7 +62,10 @@ type Projection struct {
 }
 
 type Segment struct {
-	Text     string
+	Text string
+	// Short replaces Text when the full text does not fit, so the segment
+	// keeps its place instead of disappearing.
+	Short    string
 	Role     ui.SemanticColor
 	Action   string
 	TargetID string
@@ -318,20 +321,24 @@ func fitSegments(segments []Segment, width int, separator string) []Segment {
 	sort.SliceStable(indices, func(i, j int) bool {
 		return segments[indices[i]].Priority < segments[indices[j]].Priority
 	})
-	kept := make([]bool, len(segments))
+	kept := make([]string, len(segments))
 	used, count := 0, 0
 	for _, index := range indices {
-		needed := rendering.VisibleWidth(segments[index].Text)
+		sep := 0
 		if count > 0 {
-			needed += rendering.VisibleWidth(separator)
+			sep = rendering.VisibleWidth(separator)
 		}
-		if used+needed <= width {
-			kept[index], used, count = true, used+needed, count+1
+		for _, text := range []string{segments[index].Text, segments[index].Short} {
+			if needed := sep + rendering.VisibleWidth(text); text != "" && used+needed <= width {
+				kept[index], used, count = text, used+needed, count+1
+				break
+			}
 		}
 	}
 	out := make([]Segment, 0, count)
 	for index, segment := range segments {
-		if kept[index] {
+		if kept[index] != "" {
+			segment.Text = kept[index]
 			out = append(out, segment)
 		}
 	}

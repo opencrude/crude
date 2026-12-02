@@ -120,6 +120,8 @@ type Server struct {
 	prefixes  map[prefixKey]*prefixNode
 	turns     []Turn
 	responder func(Request) Turn
+	// plan is the simulated ChatGPT subscription (WithPlan), or nil.
+	plan *planState
 
 	bodyLimit       int64
 	proxyRejections atomic.Int32

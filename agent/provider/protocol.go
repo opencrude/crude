@@ -314,6 +314,13 @@ type ModelInfo struct {
 	MaxOutput int `json:"max_output,omitempty"`
 	// Decision is true when the listing marks a typed decision model.
 	Decision bool `json:"decision,omitempty"`
+	// TiersListed is true when the listing names the service tiers this
+	// model offers the signed-in account; ServiceTiers then holds their
+	// native ids (possibly none) and DefaultServiceTier the tier the backend
+	// serves when a request names none.
+	TiersListed        bool     `json:"tiers_listed,omitempty"`
+	ServiceTiers       []string `json:"service_tiers,omitempty"`
+	DefaultServiceTier string   `json:"default_service_tier,omitempty"`
 }
 
 // ErrModelsUnsupported is returned by Client.ListModels when the provider

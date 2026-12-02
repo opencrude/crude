@@ -17,7 +17,9 @@ type ContextMenuItem struct {
 	Label      string
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
 	Disabled   bool
-	Action     func()
+	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
+	KeepOpen bool
+	Action   func()
 }
 
 // ContextMenuSection groups related items separated by a thin

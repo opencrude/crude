@@ -278,25 +278,16 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	tokens := list.owner.tokens
 	item := list.entries[index]
 	hovered := list.hovered && index == list.hover
-	fill := tokens.Color(ui.ColorBg)
+	state := ui.StateDefault
 	switch {
 	case index == list.selected && focused:
-		fill = tokens.Color(ui.ColorSelection)
+		state = ui.StateFocused
 	case index == list.selected:
-		fill = tokens.Color(ui.ColorSubPaneBg)
+		state = ui.StateSelected
 	case hovered:
-		fill = tokens.Color(ui.ColorHover)
+		state = ui.StateHovered
 	}
-	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
-	if index == list.selected && focused {
-		buf.WriteString(x, y, "▌", tokens.Color(ui.ColorAccent), fill, 0)
-	}
-	ink := tokens.Color(ui.ColorFg)
-	muted := tokens.Color(ui.ColorMuted)
-	if index == list.selected && focused {
-		ink = cell.ContrastColor(fill)
-		muted = ink
-	}
+	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
 	showActions := hovered || index == list.selected || item.header
 	actions := list.actionsFor(index)
 	limit := width
@@ -312,10 +303,12 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		text := fmt.Sprintf("%s %s  %d", chevron, label, item.count)
 		buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, limit-1), "…"), muted, fill, cell.AttrBold)
 	} else {
+		// The status code sits under the section chevron and the file name
+		// under the section label, so the two columns line up.
 		code := item.change.Code
-		buf.WriteString(x+2, y, code, tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
+		buf.WriteString(x+1, y, code, tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 		name, dir := gitdiff.SplitPath(item.change.Path)
-		col := 2 + rendering.VisibleWidth(code) + 1
+		col := 1 + rendering.VisibleWidth(code) + 1
 		nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
 		attr := cell.Attrs(0)
 		if index == list.selected {

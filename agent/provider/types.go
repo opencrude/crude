@@ -642,6 +642,9 @@ type APIError struct {
 	Message          string
 	Param            string
 	details          googleErrorFacts
+	// resetsAt is when a plan usage limit ends, as the ChatGPT backend
+	// reports it (error.resets_at, Unix seconds). Zero when not reported.
+	resetsAt time.Time
 }
 
 func (e *APIError) codes() string {
@@ -755,10 +758,21 @@ type wireError struct {
 	ChatAPIError
 	Status  string          `json:"status"`
 	Details json.RawMessage `json:"details"`
+	// ResetsAt and ResetsInSeconds date the end of a ChatGPT plan usage
+	// limit (openai/codex codex-rs/codex-api/src/api_bridge.rs,
+	// UsageErrorBody). Older backends sent only the relative form.
+	ResetsAt        *int64 `json:"resets_at"`
+	ResetsInSeconds *int64 `json:"resets_in_seconds"`
 }
 
 func (w *wireError) decoded() *APIError {
 	e := &APIError{Type: firstNonEmpty(w.Type, strings.ToLower(w.Status)), Message: w.Message, Param: w.Param}
+	switch {
+	case w.ResetsAt != nil && *w.ResetsAt > 0:
+		e.resetsAt = time.Unix(*w.ResetsAt, 0)
+	case w.ResetsInSeconds != nil && *w.ResetsInSeconds > 0:
+		e.resetsAt = time.Now().Add(time.Duration(*w.ResetsInSeconds) * time.Second)
+	}
 	if w.Code != nil {
 		e.Code = fmt.Sprint(w.Code)
 	}

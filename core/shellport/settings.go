@@ -1,7 +1,10 @@
 package shellport
 
 import (
+	"context"
+
 	"crude/agent/provider"
+	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -48,4 +51,10 @@ type Settings interface {
 	// models before Save without activating or persisting that draft. Unchanged
 	// saved accounts use their durable token manager, including refresh.
 	PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error)
+	// PreparePlanUsage captures a saved subscription account; only the
+	// returned operation reads its plan usage, credits and usage resets.
+	PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error)
+	// PreparePlanReset captures one usage-reset redeem. requestID is the
+	// provider's idempotency key: repeating it spends no second reset.
+	PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error)
 }

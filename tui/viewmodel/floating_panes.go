@@ -93,9 +93,7 @@ func (m *App) paneWindowTitle(group window.GroupID) string {
 	if title == "" {
 		title = tab.Title
 	}
-	if tab.LabelDetail != "" {
-		title += " · " + tab.LabelDetail
-	}
+	title = ui.FileContextTitle(title, tab.LabelDetail)
 	if n := len(m.Win.GroupTabs(group)); n > 1 {
 		title += " +" + strconv.Itoa(n-1)
 	}
@@ -472,6 +470,9 @@ func (m *App) paneWindowContextMenu(group window.GroupID, mouse tea.Mouse) *ui.C
 		return m.buildChatContextMenu(mouse)
 	}
 	if tab := m.Win.GroupActiveTab(group); tab != nil && g.body.Contains(mouse.X, mouse.Y) {
+		if st := m.gitRepositoryMenuAt(mouse); st != nil {
+			return st
+		}
 		if id, ok := terminalIDFromPanel(tab.Resource.ID); ok {
 			return m.terminalContextMenu(id)
 		}

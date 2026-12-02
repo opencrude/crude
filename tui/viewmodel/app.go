@@ -433,7 +433,7 @@ type App struct {
 	gitRepository          string
 	gitRepositoryService   shellport.GitService
 	gitRepositoryGen       uint64
-	gitRepositoryInventory gitRepositoryInventory
+	gitRepositoryCatalog   gitRepositoryCatalog
 	gitLog                 gitLogState
 	gitFetchAll            func(int) tea.Cmd
 	gitGroupGen            uint64

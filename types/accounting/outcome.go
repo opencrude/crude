@@ -1,4 +1,3 @@
-// Package accounting contains provider-independent request accounting contracts.
 package accounting
 
 type Outcome string

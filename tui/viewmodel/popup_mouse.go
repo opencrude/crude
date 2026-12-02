@@ -201,7 +201,17 @@ func (m *App) activateContextMenuRow(action *ui.Action) {
 	}
 	st := m.LastContextMenu
 	st.Cursor = p.FlatIdx
-	m.closeContextMenu()
+	m.activateMenuSelection(st)
+}
+
+func (m *App) activateMenuSelection(st *ui.ContextMenuState) {
+	si, ii, ok := st.FlatItemAt(st.Cursor)
+	if !ok {
+		return
+	}
+	if !st.Sections[si].Items[ii].KeepOpen {
+		m.closeContextMenu()
+	}
 	st.Activate()
 }
 

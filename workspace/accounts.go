@@ -7,6 +7,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/types/accounting"
 	"crude/types/setting"
 )
 
@@ -138,4 +139,42 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 		}
 	}
 	return accountModelOperation(p)
+}
+
+// PreparePlanUsage captures the saved account's connection on the owner
+// thread; only the returned operation reads the network. It reports the
+// subscription plan's usage windows, credits and redeemable usage resets.
+func (w *Workspace) PreparePlanUsage(accountID string) func(context.Context) (accounting.PlanUsage, error) {
+	p, err := w.planConnection(accountID)
+	if err != nil {
+		return func(context.Context) (accounting.PlanUsage, error) { return accounting.PlanUsage{}, err }
+	}
+	return p.PlanUsage
+}
+
+// PreparePlanReset captures the saved account for one usage-reset redeem.
+// requestID is the idempotency key: a repeated request spends no second reset.
+func (w *Workspace) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {
+	p, err := w.planConnection(accountID)
+	if err != nil {
+		return func(context.Context) (accounting.PlanResetResult, error) { return accounting.PlanResetResult{}, err }
+	}
+	return func(ctx context.Context) (accounting.PlanResetResult, error) {
+		return p.RedeemPlanReset(ctx, requestID, offerID)
+	}
+}
+
+func (w *Workspace) planConnection(accountID string) (*provider.Provider, error) {
+	cfg := w.sessionCfg
+	if cfg == nil {
+		return nil, provider.PlanUsageError("Account settings are not loaded. Try again.")
+	}
+	account, ok := w.AllAccounts()[accountID]
+	if !ok {
+		return nil, provider.PlanUsageError("Save the account before you read its plan usage.")
+	}
+	if !provider.PlanUsageSupported(account.Connection) {
+		return nil, provider.PlanUsageError("This account does not report plan usage.")
+	}
+	return cfg.ConnectionProvider(accountID)
 }

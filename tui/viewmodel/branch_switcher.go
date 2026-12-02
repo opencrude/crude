@@ -29,21 +29,29 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 			local = append(local, branch)
 		}
 	}
-	st := &ui.ContextMenuState{Title: "⑂ " + snapshot.Branch}
+	st := &ui.ContextMenuState{Title: "⑂ " + snapshot.Branch, SearchPlaceholder: "Find a branch"}
 	if snapshot.Branch == "" {
 		st.Title = "⑂ Branches"
 	}
 	if len(local) > 0 {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Local",
+			Searchable:   true,
 			Items:        m.branchMenuItems(local, snapshot.Branch),
 		})
 	}
 	if len(remote) > 0 {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Remote",
+			Searchable:   true,
 			Items:        m.branchMenuItems(remote, snapshot.Branch),
 		})
+	}
+	// Like the workspace switcher: the listed repositories switch in place.
+	repositories := m.gitRepositorySwitchItems()
+	if len(repositories) > 0 {
+		st.SearchPlaceholder = "Find a branch or repository"
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Repositories", Searchable: true, Items: repositories})
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		SectionLabel: "Repository",
@@ -54,16 +62,52 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 			{Label: "Open Git panel", Detail: "Ctrl+Alt+G", Action: func() {
 				m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeChanges))
 			}},
+			{Label: "All repositories", Detail: "Alt+R", Action: func() {
+				m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeRepositories))
+			}},
 			{Label: "Review all changes", Action: func() {
 				m.startSourceControlMutation(m.openGitReview("", ""))
 			}},
 		},
 	})
-	if len(local)+len(remote) == 0 {
-		// No branches listed: fall back to the panel instead of a dead menu.
+	if len(local)+len(remote)+len(repositories) == 0 {
+		// Nothing to switch: fall back to the panel instead of a dead menu.
 		return m.openGitPanel(gitpanel.ModeChanges)
 	}
 	return m.openHeaderPopup(st)
+}
+
+// gitRepositorySwitchItems lists the known repositories, the open one first
+// and marked current, for the header popup. It is empty for one repository.
+func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
+	rows := m.gitRepositoryCatalog.rows
+	if len(rows) < 2 {
+		return nil
+	}
+	owner, current := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot().RepositoryRoot
+	items := make([]ui.ContextMenuItem, 0, len(rows))
+	for _, row := range rows {
+		detail := row.Branch
+		if row.Root == current {
+			detail = "current"
+		}
+		item := ui.ContextMenuItem{ID: row.Root, Label: m.gitGroupRootLabel(row.Root), Detail: detail, SearchText: row.Path + " " + row.Branch, Disabled: row.Root == current, Action: func() {
+			if owner != m.workspaceSwitchGen.Load() {
+				return
+			}
+			if cmd := m.selectGitWorktreeIn(row.Root, false, ""); cmd != nil {
+				m.runDetachedAsyncCmd(cmd)
+				return
+			}
+			m.notifyGitRepositoryBusy()
+		}}
+		if row.Root == current {
+			items = append([]ui.ContextMenuItem{item}, items...)
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 // branchMenuItems renders one branch group, deduplicated and sorted. The
