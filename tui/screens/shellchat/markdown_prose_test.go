@@ -180,7 +180,7 @@ func TestMarkdownListsKeepMarkerSideAndHangingIndentAfterResize(t *testing.T) {
 }
 
 func TestMarkdownReadingEdgeUsesProseInsteadOfLeadingBrand(t *testing.T) {
-	const body = "1. **LBank:** عمق بازار برای خرید کافی است.\n2. BTC/USDT قیمت جدید بازار را نشان می‌دهد.\n\nשלום: review the English release notes.\n\n```text\nLBank: عمق بازار برای خرید کافی است.\n```"
+	const body = "1. **LBank:** عمق بازار برای خرید کافی است.\n2. BTC/USDT قیمت جدید بازار را نشان می\u200cدهد.\n\nשלום: review the English release notes.\n\n```text\nLBank: عمق بازار برای خرید کافی است.\n```"
 	th := theme.DefaultDark()
 	r := chatprojection.NewRenderer(th)
 	r.SyncMessages([]conversation.ChatMessage{{InternalID: "reading-edge", Role: conversation.RoleAssistant, Content: body}}, 1, 1)
