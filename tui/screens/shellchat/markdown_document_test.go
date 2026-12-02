@@ -52,7 +52,7 @@ func TestMarkdownDocumentReadingEdges(t *testing.T) {
 }
 
 func TestStreamingRTLParagraphKeepsOrderAndEdgeWhenSettled(t *testing.T) {
-	const body = "---\n\nשלום abcdefghijklm ! Example"
+	const body = "---\n\n\u200fשלום abcdefghijklm ! Example"
 	th := theme.DefaultDark()
 	s := New(th)
 	host := ui.NewHost(th, s)
@@ -75,6 +75,22 @@ func TestStreamingRTLParagraphKeepsOrderAndEdgeWhenSettled(t *testing.T) {
 			first, continuation = row, strings.ReplaceAll(next, "█", " ")
 		} else if first != row || continuation != next {
 			t.Errorf("settling a plain paragraph changed its painted text:\n%q\n%q\nbecame\n%q\n%q", first, continuation, row, next)
+		}
+	}
+}
+
+func TestUnfinishedFencedCodeDoesNotAdoptProseDirection(t *testing.T) {
+	const source = "```go\nLBank = \"عمق بازار برای خرید کافی است\""
+	th := theme.DefaultDark()
+	for _, live := range []bool{true, false} {
+		r := chatprojection.NewRenderer(th)
+		r.AppendMessage(conversation.ChatMessage{InternalID: "fence", Role: conversation.RoleAssistant, Content: source})
+		r.SetStreaming(live)
+		s := New(th)
+		buf := paintMarkdownHost(r, s, ui.NewHost(th, s), th, 72)
+		_, line := findMarkdownHostLine(t, buf, "LBank = ")
+		if !strings.HasPrefix(strings.TrimSpace(line), "LBank = ") {
+			t.Fatalf("live=%v: code did not start at the left: %q", live, line)
 		}
 	}
 }

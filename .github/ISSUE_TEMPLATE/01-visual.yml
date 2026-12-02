@@ -1,0 +1,55 @@
+name: Visual or text rendering bug
+description: Report clipped text, broken glyphs, misaligned columns or incorrect colors.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Use this form when one still image shows the problem. For a jump, flicker or focus change, choose **Interaction or animation
+        bug**. Use sample data. Remove tokens, private paths, conversations and customer information before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Paste `crude --version`. Add your OS and terminal. Mention SSH, WSL or tmux if used.
+      placeholder: Crude version or commit · OS · terminal
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Terminal layout
+      description: Give the grid size (columns × rows) if known. For a glyph issue, include the font and affected text.
+      placeholder: '80×24 · JetBrainsMono NF · text: …'
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start where the problem begins. Name the view, keys or clicks, and the step that fails.
+      placeholder: |-
+        1. Open …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: What should happen? What happens instead? Include the exact error text if there is one.
+    validations:
+      required: true
+  - type: upload
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Attach the affected pane with enough surrounding UI to locate it. Use a readable crop at the original scale.
+    validations:
+      required: true
+      accept: .png,.jpg,.jpeg,.webp
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample text or file
+      description: For Markdown, mixed-language text or a table, paste the smallest source that still shows the problem.

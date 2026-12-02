@@ -1,0 +1,40 @@
+name: Functional bug or crash
+description: Report an action that fails, an incorrect result, a crash or lost work.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: One problem per report. If reproducing it could lose work, use a disposable copy or describe the last safe step instead.
+        Use sample data. Remove tokens, private paths, conversations and customer information before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Paste `crude --version`. Add your OS and terminal. Mention SSH, WSL or tmux if used.
+      placeholder: Crude version or commit · OS · terminal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start where the problem begins. Name the view, keys or clicks, and the step that fails.
+      placeholder: |-
+        1. Open …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: What should happen? What happens instead? Include the exact error text if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Error or crash excerpt
+      description: Paste only the relevant redacted lines. If it worked before, include the last working version. Do not upload a whole
+        profile or session.

@@ -30,7 +30,7 @@ type SourceTrace interface {
 	Resume() string
 	Decoration(start bool) string
 	BoxPrefix(start, rtl bool) string
-	Direction(text string) (rtl, strong bool)
+	Direction(text string) (rtl bool, words int)
 	BeginTable()
 	EndTable()
 	BeginTableCell(separator string)
@@ -49,6 +49,9 @@ type Options struct {
 	PreserveNewLines bool
 	Styles           StyleConfig
 	ChromaFormatter  string
+
+	// BalanceTableColumns reserves space for long prose even in sparse columns.
+	BalanceTableColumns bool
 }
 
 // ANSIRenderer renders markdown content as ANSI escaped sequences.

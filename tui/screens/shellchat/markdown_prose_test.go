@@ -18,7 +18,7 @@ import (
 func TestMarkdownProseUsesParagraphLevelsAfterResize(t *testing.T) {
 	th := theme.DefaultDark()
 	r := chatprojection.NewRenderer(th)
-	body := "שלום abcdefghijklm ! Example"
+	body := "\u200fשלום abcdefghijklm ! Example"
 	r.SyncMessages([]conversation.ChatMessage{{InternalID: "prose", Role: conversation.RoleAssistant, Content: body}}, 1, 1)
 	s := New(th)
 	host := ui.NewHost(th, s)
@@ -32,6 +32,34 @@ func TestMarkdownProseUsesParagraphLevelsAfterResize(t *testing.T) {
 		if width == 24 && lastY <= y || width == 54 && lastY != y {
 			t.Errorf("width %d: first row %d, Example row %d", width, y, lastY)
 		}
+	}
+}
+
+// A period at the right edge used to make the list row one cell wider
+// than its box. The painter then left the entire Persian run in source order.
+func TestMarkdownListWrapsPunctuationWithoutLosingJoinedLetters(t *testing.T) {
+	const body = "1. **LBank:** عمق BTC/USDT عمق عمق."
+	th := theme.DefaultDark()
+	r := chatprojection.NewRenderer(th)
+	r.SyncMessages([]conversation.ChatMessage{{InternalID: "edge", Role: conversation.RoleAssistant, Content: body}}, 1, 1)
+	s := New(th)
+	host := ui.NewHost(th, s)
+	edge := rendering.VisibleWidth(strings.ReplaceAll(body, "**", "")) + 2*th.Spacing.PadLR
+	for _, width := range []int{edge, edge - 1, edge - 2, edge} {
+		buf := paintMarkdownHost(r, s, host, th, width)
+		var words, stops int
+		for y := 0; y < buf.Height(); y++ {
+			var line strings.Builder
+			for _, c := range buf.Row(y) {
+				line.WriteRune(c.Char)
+			}
+			words += strings.Count(line.String(), "ﻖﻤﻋ") // joined عمق, in physical cell order
+			stops += strings.Count(line.String(), ".")
+		}
+		if words != 3 || stops < 2 {
+			t.Errorf("width %d: painted %d joined words and %d periods", width, words, stops)
+		}
+		findMarkdownHostLine(t, buf, "BTC/USDT")
 	}
 }
 
@@ -151,6 +179,56 @@ func TestMarkdownListsKeepMarkerSideAndHangingIndentAfterResize(t *testing.T) {
 	}
 }
 
+func TestMarkdownReadingEdgeUsesProseInsteadOfLeadingBrand(t *testing.T) {
+	const body = "1. **LBank:** عمق بازار برای خرید کافی است.\n2. BTC/USDT قیمت جدید بازار را نشان می\u200cدهد.\n\nשלום: review the English release notes.\n\n```text\nLBank: عمق بازار برای خرید کافی است.\n```"
+	th := theme.DefaultDark()
+	r := chatprojection.NewRenderer(th)
+	r.SyncMessages([]conversation.ChatMessage{{InternalID: "reading-edge", Role: conversation.RoleAssistant, Content: body}}, 1, 1)
+	s := New(th)
+	host := ui.NewHost(th, s)
+	for _, width := range []int{90, 42, 90} {
+		buf := paintMarkdownHost(r, s, host, th, width)
+		y, line := findMarkdownHostLine(t, buf, ".1")
+		if !strings.HasSuffix(strings.TrimSpace(line), ".1") {
+			t.Fatalf("width %d: list marker isn't at inline start: %q", width, line)
+		}
+		x := markdownColumn(t, line, "LBank", false)
+		mark := markdownColumn(t, line, ".1", false)
+		_, two := findMarkdownHostLine(t, buf, ".2")
+		if mark != markdownColumn(t, two, ".2", false) || x >= mark {
+			t.Fatalf("width %d: misplaced marker or Latin label: %q / %q", width, line, two)
+		}
+		host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseMotionMsg{X: x + len("LBank"), Y: y, Button: tea.MouseLeft})
+		if got := s.SelectedText(); got != "LBank" {
+			t.Fatalf("width %d: selecting Latin name in RTL list copied %q", width, got)
+		}
+		host.Handle(tea.MouseReleaseMsg{X: x + len("LBank"), Y: y, Button: tea.MouseLeft})
+		s.ClearSelection()
+		_, english := findMarkdownHostLine(t, buf, "review the")
+		if !strings.HasPrefix(strings.TrimSpace(english), "םולש:") {
+			t.Errorf("width %d: English sentence moved its Hebrew introduction: %q", width, english)
+		}
+		_, grid := findMarkdownHostLine(t, buf, "LBank: ")
+		if strings.Contains(grid, ".1") || !strings.HasPrefix(strings.TrimSpace(grid), "LBank:") {
+			t.Errorf("code did not keep its LTR grid: %q", grid)
+		}
+	}
+}
+
+func TestListChoosesReadingEdgeFromPhraseAfterSingleLabel(t *testing.T) {
+	th := theme.DefaultDark()
+	r := chatprojection.NewRenderer(th)
+	r.AppendMessage(conversation.ChatMessage{InternalID: "list-label", Role: conversation.RoleAssistant, Content: "1. API\n2. این متن به فارسی است.\n3. English is still written left to right."})
+	screen := New(th)
+	buf := paintMarkdownHost(r, screen, ui.NewHost(th, screen), th, 80)
+	_, label := findMarkdownHostLine(t, buf, "API")
+	_, english := findMarkdownHostLine(t, buf, "English is still")
+	if !strings.HasSuffix(strings.TrimSpace(label), "API .1") || !strings.HasSuffix(strings.TrimSpace(english), ".3") {
+		t.Errorf("a one-word label moved the list markers: %q / %q", label, english)
+	}
+}
+
 func TestMarkdownLTRListDoesNotFlipForRTLItem(t *testing.T) {
 	th := theme.DefaultDark()
 	r := chatprojection.NewRenderer(th)
@@ -188,7 +266,7 @@ func TestMarkdownNeutralTableHeaderUsesEnclosingDirection(t *testing.T) {
 > | First | Second |
 > | End | |
 >
-> שלום is the enclosing direction.
+> זוהי פסקה עברית בתוך הציטוט: enclosing direction.
 `
 	th := theme.DefaultDark()
 	r := chatprojection.NewRenderer(th)

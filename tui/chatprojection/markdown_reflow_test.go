@@ -13,7 +13,7 @@ import (
 )
 
 func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
-	const body = "שלום abcdefghijklm ! Example **bold** and `go test` at ./src/main.go:12.\n" +
+	const body = "\u200fשלום abcdefghijklm ! Example **bold** and `go test` at ./src/main.go:12.\n" +
 		"Soft break with 界 and café.\n\nRepeat repeat repeat and [Docs](https://example.org/guide)."
 	th := theme.DefaultDark()
 	r := NewRenderer(th)
