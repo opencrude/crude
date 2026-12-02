@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -44,6 +46,9 @@ type GitStashCreateOptions struct {
 	Message          string
 	IncludeUntracked bool
 	KeepIndex        bool
+	OnlySelected     bool
+	Paths            []string
+	Head, Branch     string
 }
 
 // ErrGitStashSelectionStale means the stash list no longer matches the selection.
@@ -249,7 +254,60 @@ func (s *GitService) CreateStash(ctx context.Context, options GitStashCreateOpti
 	if options.Message != "" {
 		args = append(args, "--message="+options.Message)
 	}
-	return s.runGitRefAction(ctx, append(args, "--")...)
+	if !options.OnlySelected {
+		if len(options.Paths) != 0 {
+			return errors.New("review the selected stash paths")
+		}
+		return s.runGitRefAction(ctx, append(args, "--")...)
+	}
+	if len(options.Paths) == 0 {
+		return errors.New("select at least one changed file")
+	}
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	root, err := s.repositoryRoot()
+	if err != nil {
+		return err
+	}
+	var snap GitSnapshot
+	files, err := readGitStatus(ctx, root, &snap)
+	if err != nil {
+		return err
+	}
+	if snap.Head == "" || snap.Head != options.Head || snap.Branch != options.Branch {
+		return ErrGitReviewStale
+	}
+	snap.Changes = projectGitChanges(root, files)
+	selected := make(map[string]bool, len(options.Paths))
+	for _, name := range options.Paths {
+		if _, err := gitReviewPath(root, name, ""); err != nil {
+			return err
+		}
+		item := files[name]
+		if item == nil || item.Extra != "" {
+			return ErrGitReviewStale
+		}
+		if fi, e := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); e == nil && fi.IsDir() {
+			return errors.New("open the nested repository to stash its files")
+		} else if e != nil && !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		selected[name] = true
+	}
+	if len(snap.ConflictedPaths()) != 0 {
+		return errors.New("resolve the conflicts before stashing")
+	}
+	for _, name := range snap.StagedPaths() {
+		if !selected[name] {
+			return errors.New("select or unstage the other staged files first. Git includes the index in a stash")
+		}
+	}
+	args = append([]string{"--literal-pathspecs"}, args...)
+	args = append(args, "--pathspec-from-file=-", "--pathspec-file-nul")
+	_, err = gitStdout(ctx, root, []byte(strings.Join(options.Paths, "\x00")+"\x00"), args...)
+	return err
 }
 
 // ApplyStash applies the selected stash without dropping it, even on success.
@@ -266,6 +324,58 @@ func (s *GitService) ApplyStash(ctx context.Context, selection GitStashSelection
 	}
 	// Apply the verified object, not a mutable reflog position.
 	return s.changeGitStash(ctx, selection, false, append(args, "--", selection.Hash)...)
+}
+
+// ApplyStashOnBranch restores the reviewed stash on a new branch at its original base. The stash is kept.
+func (s *GitService) ApplyStashOnBranch(ctx context.Context, selection GitStashSelection, name string) error {
+	if !validGitRefActionName("refs/heads/", name) || strings.HasPrefix(name, "-") || selection.Token == "" || !gitLogHash(selection.Hash) {
+		return errors.New("select a stash and enter a new branch name")
+	}
+	unlock, err := s.lockBranchSwitch(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	repo, root, err := s.open()
+	if err != nil {
+		return err
+	}
+	defer closeGitRepository(repo)
+	if err := checkCommitOperation(repo); err != nil {
+		return err
+	}
+	files, err := ReadGitStatus(ctx, root)
+	if err != nil {
+		return err
+	}
+	if len(files) != 0 {
+		return errors.New("commit or stash local changes before restoring onto a new branch")
+	}
+	list, err := readGitStashes(ctx, root)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, v := range list {
+		if v.Selector == selection.Selector && v.Hash == selection.Hash && v.Token == selection.Token {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ErrGitStashSelectionStale
+	}
+	base, err := gitLogResolve(ctx, root, selection.Hash+"^1")
+	if err != nil {
+		return err
+	}
+	if _, err := gitStdout(ctx, root, nil, "switch", "--no-overwrite-ignore", "--no-recurse-submodules", "-c", name, "--", base); err != nil {
+		return err
+	}
+	if err := s.restoreSwitchChanges(ctx, GitBranchSwitch{To: name, Tip: base, SourceID: s.sourceID}, selection.Hash); err != nil {
+		return fmt.Errorf("created branch %s. Check its files before trying again. The stash is kept: %w", name, err)
+	}
+	return nil
 }
 
 // DropStash verifies the current list before removing the selected stash.

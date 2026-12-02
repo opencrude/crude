@@ -213,6 +213,12 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 		})},
 	)
 	if !isDir && path != "" {
+		if len(changes) == 1 {
+			if item, ok := m.gitIgnoreItem(changes[0]); ok {
+				item.Action = withPanelOwner(changes, item.Action)
+				section.Items = append(section.Items, item)
+			}
+		}
 		section.Items = append(section.Items, ui.ContextMenuItem{Label: "Discard changes", Disabled: len(discardable) == 0, Action: withPanelOwner(discardable, func() {
 			if len(discardable) > 0 {
 				m.startDiscardGitChange(discardable[0])

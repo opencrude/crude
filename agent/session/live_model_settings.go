@@ -5,11 +5,26 @@ import (
 	"strings"
 
 	"crude/agent/turnloop"
+	"crude/types/setting"
 )
+
+// SetModelSwitchContext publishes the application preference to live runs.
+func (s *Session) SetModelSwitchContext(mode setting.ModelSwitchMode) {
+	mode = mode.OrDefault()
+	s.modelSwitchContext.Store(&mode)
+}
+
+func (s *Session) modelSwitchMode() setting.ModelSwitchMode {
+	if mode := s.modelSwitchContext.Load(); mode != nil {
+		return *mode
+	}
+	return setting.ModelSwitchAsk
+}
 
 // bindLiveModelSettings is read by the run goroutine between requests. Never
 // mutate an in-flight provider or rebuild the cached tools/system/history here.
 func (s *Session) bindLiveModelSettings(a *turnloop.Agent, initial *Config, current func() (*Config, CategoryConfig)) {
+	a.ModelSwitchContext = s.modelSwitchMode
 	errand := initial.CategoryConfig(CategoryErrand)
 	source := a.CompactionProvider
 	previousAccount := initial.Accounts[errand.AccountID]
@@ -34,6 +49,7 @@ func (s *Session) bindLiveModelSettings(a *turnloop.Agent, initial *Config, curr
 }
 
 func (r *SubAgentRunner) bindChildLiveSettings(a *turnloop.Agent, initial *Config, spec turnloop.SubAgentSpec) {
+	a.ModelSwitchContext = r.session.modelSwitchMode
 	if spec.SettingsRole == "" || initial == nil || r.session.runtimeProfile == nil {
 		return
 	}

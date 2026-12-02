@@ -15,6 +15,31 @@ func rebasePlanTest(t *testing.T, service *GitService, selection GitRebaseSelect
 	return plan
 }
 
+func TestGitRebaseCombinesCommitsWithReviewedMessagePolicy(t *testing.T) {
+	for _, action := range []GitRebaseAction{GitRebaseFixup, GitRebaseSquash} {
+		t.Run(string(action), func(t *testing.T) {
+			root := gitLogFixture(t)
+			base := gitLogCommit(t, root, "A", "2024-01-01", "base", "base")
+			feature := gitLogCommit(t, root, "A", "2024-01-02", "Add feature", "feature")
+			head := gitLogCommit(t, root, "A", "2024-01-03", "Handle edge case", "edge")
+			tree := gitLogRun(t, root, "rev-parse", "HEAD^{tree}")
+			s := NewGitService(root)
+			pick := GitRebaseSelection{Base: base, Head: head, Branch: "main"}
+			if _, err := s.PreviewRebasePlan(t.Context(), pick, []GitRebaseStep{{Commit: feature, Action: action}, {Commit: head}}); err == nil {
+				t.Fatal("combined first commit without a predecessor")
+			}
+			steps := []GitRebaseStep{{Commit: feature}, {Commit: head, Action: action}}
+			v := rebasePlanTest(t, s, pick, steps)
+			_, err := s.ApplyRebasePlan(t.Context(), pick, steps, v.Token)
+			gitActionOK(t, err)
+			msg := gitLogRun(t, root, "log", "-1", "--format=%B")
+			if gitLogRun(t, root, "rev-parse", "HEAD^") != base || gitLogRun(t, root, "rev-parse", "HEAD^{tree}") != tree || !strings.Contains(msg, "Add feature") || strings.Contains(msg, "Handle edge case") != (action == GitRebaseSquash) {
+				t.Fatalf("wrong combined content or message: %s", msg)
+			}
+		})
+	}
+}
+
 func TestGitRebasePlanReorderDropAndStale(t *testing.T) {
 	root := gitLogFixture(t)
 	base := gitLogCommit(t, root, "Alice", "2024-02-01", "base", "base.txt")
@@ -30,7 +55,7 @@ func TestGitRebasePlanReorderDropAndStale(t *testing.T) {
 	if original.Changed || len(original.Rows) != 3 || original.Rows[0].Step.Commit != first || original.Rows[1].Step.Commit != second || original.Rows[2].Step.Commit != head {
 		t.Fatalf("did not preview the original order: %+v", original)
 	}
-	steps := []GitRebaseStep{{Commit: second}, {Commit: head, Drop: true}, {Commit: first}}
+	steps := []GitRebaseStep{{Commit: second}, {Commit: head, Action: GitRebaseDrop}, {Commit: first}}
 	review := rebasePlanTest(t, service, selection, steps)
 	if !review.Changed || review.Token == original.Token || review.Rows[1].Subject != "third" {
 		t.Fatalf("did not review the final plan: %+v", review)
@@ -90,7 +115,7 @@ func TestGitRebasePlanConflictRecovery(t *testing.T) {
 			second := gitLogCommit(t, root, "Alice", "2024-02-03", "second", "file.txt")
 			head := gitLogCommit(t, root, "Alice", "2024-02-04", "third", "third.txt")
 			selection := GitRebaseSelection{Branch: "main", Base: base, Head: head}
-			steps := []GitRebaseStep{{Commit: second}, {Commit: first, Drop: true}, {Commit: head}}
+			steps := []GitRebaseStep{{Commit: second}, {Commit: first, Action: GitRebaseDrop}, {Commit: head}}
 			service := NewGitService(root)
 			plan := rebasePlanTest(t, service, selection, steps)
 			result, err := service.ApplyRebasePlan(t.Context(), selection, steps, plan.Token)

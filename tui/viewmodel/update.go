@@ -48,6 +48,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
+	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -178,33 +179,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		if activate := m.gitFetchAll; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitFetchAllOverlay, key, false, activate); handled {
-				return m, cmd
-			}
-		}
-		if activate := m.gitGroupConfirm; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitGroupConfirmOverlay, key, false, activate); handled {
-				return m, cmd
-			}
-		}
-		if activate := m.gitRebasePlanConfirm; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitRebasePlanOverlay, key, false, activate); handled {
-				return m, cmd
-			}
-		}
-		if activate := m.gitCommitActionConfirm; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitCommitActionOverlay, key, false, activate); handled {
-				return m, cmd
-			}
-		}
-		if activate := m.gitWorktreeConfirm; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitWorktreeManageOverlay, key, false, activate); handled {
-				return m, cmd
-			}
-		}
-		if activate := m.gitShelfConfirm; activate != nil {
-			if handled, cmd := m.confirmModalInput(gitShelfConfirmOverlay, key, false, activate); handled {
+		if top := m.overlayHost.Top(); top != nil {
+			if activate := m.gitConfirms[top.ID]; activate != nil {
+				_, cmd := m.confirmModalInput(top.ID, key, false, activate)
 				return m, cmd
 			}
 		}
@@ -408,6 +385,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellport.SettingsChangedMsg:
 		effective := m.ws.LoadAppSettings()
+		m.applyGitRepositoryMappings(effective.Git.Excluded)
 		m.applyThemePreset(themePresetFromSettings(effective))
 		m.applyEditorSettings(effective.Editor)
 		m.applySuggestionSettings(effective.Prediction)
@@ -1044,8 +1022,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if m.showingGitAllChanges() {
 			cmds = append(cmds, m.tickGitRepositoryStates(time.Now()))
 		}
+	case gitCommonBranchesMsg:
+		m.applyGitCommonBranches(msg)
 	case gitGroupPlanMsg:
 		m.applyGitGroupPlan(msg)
+	case gitSetupResultMsg:
+		cmds = append(cmds, m.applyGitSetupResult(msg))
 	case gitGroupResultMsg:
 		cmds = append(cmds, m.applyGitGroupResult(msg))
 	case gitRepositorySelectedMsg:
@@ -1058,6 +1040,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitPushConfig(msg)
 	case gitNewRemoteURLMsg:
 		m.promptGitRemoteURL(msg.owner, msg.root, msg.name, true)
+	case gitIgnoreMsg:
+		m.applyGitIgnorePreview(msg)
+	case gitRevisionCheckoutMsg:
+		m.applyRevisionCheckout(msg)
+	case gitAnnotationMsg:
+		m.editTagAnnotation(msg)
 	case gitRefListMsg:
 		m.applyGitRefList(msg)
 	case gitLogResultMsg:
@@ -1462,8 +1450,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyPreferencesSaved(msg)
 	case shellport.PreferencesSaveProgressMsg:
 		m.applyPreferencesSaveProgress(msg)
-	case confirmationPreferenceMsg:
-		cmds = append(cmds, m.applyConfirmationPreference(msg))
+	case rememberedChoiceSavedMsg:
+		cmds = append(cmds, m.applyRememberedChoice(msg))
 	case settingsShortcutResultMsg:
 		m.applySettingsShortcut(msg)
 	case recoveryRetryResultMsg:
@@ -1910,7 +1898,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case questionReplyMsg:
 		m.applyQuestionReply(msg)
 	case confirmation.ResultMsg:
-		m.resolvePromptConfirmation(msg.Target, msg.Choice)
+		if state := m.promptForScreen(msg.Target); state != nil && state.request.operation == conversation.ModelSwitchOperation {
+			cmds = append(cmds, m.resolveModelSwitch(state, msg.Choice, msg.Remember))
+		} else {
+			m.resolvePromptConfirmation(msg.Target, msg.Choice)
+		}
 	case confirmation.CancelMsg:
 		m.cancelPromptConfirmation(msg.Target)
 	case decision.ResultMsg:

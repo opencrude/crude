@@ -30,6 +30,8 @@ type gitWorktreeActionMsg struct {
 	branch    string
 	path      string
 	digest    string
+	text      string
+	paths     []string
 	err       error
 }
 
@@ -56,6 +58,22 @@ func (m *App) gitWorktreeMenuItems() []ui.ContextMenuItem {
 				m.readGitWorktreeAction(gitWorktreeActionMsg{target: target, kind: gitPatchChecked, path: path})
 				return nil
 			})
+		}},
+		{Label: "Apply patch from clipboard…", Action: func() {
+			m.enqueueClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncReadText, readResult: func(text string, err error) {
+				if !m.gitRefTargetCurrent(target) || m.overlayHost.Top() != nil {
+					return
+				}
+				if err != nil {
+					m.reportGitRefError(err)
+					return
+				}
+				if text == "" || len(text) > 16<<20 {
+					m.reportGitRefError(errors.New("copy a nonempty Git patch of at most 16 MiB"))
+					return
+				}
+				m.readGitWorktreeAction(gitWorktreeActionMsg{target: target, kind: gitPatchChecked, text: text})
+			}})
 		}},
 	}
 }
@@ -88,7 +106,7 @@ func (m *App) readGitWorktreeAction(msg gitWorktreeActionMsg) {
 		case gitWorktreeList:
 			msg.worktrees, msg.err = service.ListWorktrees(ctx)
 		case gitPatchChecked:
-			msg.digest, msg.err = service.CheckPatchFile(ctx, msg.path)
+			msg.digest, msg.paths, msg.err = service.CheckPatchSource(ctx, msg.path, msg.text)
 		}
 		return msg
 	}))
@@ -113,7 +131,19 @@ func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
 			})
 		})
 	case gitPatchChecked:
-		m.confirmGitPatchApply(msg)
+		if m.overlayHost.Top() != nil {
+			return
+		}
+		if len(msg.paths) > 1 {
+			items := make([]ui.ContextMenuItem, 0, len(msg.paths)+1)
+			for _, path := range msg.paths {
+				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(path), Disabled: true})
+			}
+			items = append(items, ui.ContextMenuItem{Label: "Apply to " + gitCountNoun(len(msg.paths), "file") + "…", Action: func() { m.confirmGitPatchApply(msg) }})
+			m.openGitPushMenu("Review patch", items)
+		} else {
+			m.confirmGitPatchApply(msg)
+		}
 	}
 }
 
@@ -196,27 +226,34 @@ func (m *App) promptGitHostPath(target gitRefTarget, title, prompt, initial stri
 }
 
 func (m *App) confirmGitPatchApply(msg gitWorktreeActionMsg) {
-	if m.overlayHost == nil || msg.digest == "" {
+	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost == nil || msg.digest == "" || len(msg.paths) == 0 {
 		return
+	}
+	name := gitCountNoun(len(msg.paths), "file")
+	if len(msg.paths) == 1 {
+		name = gitRefStashSubject(msg.paths[0])
+	}
+	source := msg.path
+	if source == "" {
+		source = "Clipboard"
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title: "Apply patch", Question: "Apply this patch to the working files?",
-		Detail: msg.path + "\nThe patch passed the check. Local History keeps a safety copy. Git does not stage the changes.",
+		Detail: source + " → " + name + "\nLocal History keeps a safety copy. Git does not stage the changes.",
 		Width:  min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Apply patch", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openConfirmModal(gitPatchConfirmOverlay, frame, func(index int) tea.Cmd {
-		m.overlayHost.Close(gitPatchConfirmOverlay)
+	m.openGitConfirm(gitPatchConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 {
-			if err := m.runGitWorktreeMutation(msg.target, "Applied patch: "+msg.path, func(ctx context.Context, service shellport.GitWorktreeActions) error {
-				_, err := service.ApplyPatchFile(ctx, msg.path, msg.digest)
+			if err := m.runGitWorktreeMutation(msg.target, "Applied patch: "+name, func(ctx context.Context, service shellport.GitWorktreeActions) error {
+				_, err := service.ApplyPatchSource(ctx, msg.path, msg.text, msg.digest)
 				return err
 			}); err != nil {
 				m.reportGitRefError(err)
 			}
 		}
 		return nil
-	}, nil)
+	})
 }
 
 func (m *App) runGitWorktreeMutation(target gitRefTarget, notice string, run func(context.Context, shellport.GitWorktreeActions) error) error {

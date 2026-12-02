@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/workspace"
 )
@@ -57,42 +58,59 @@ func (m *App) chooseGitShelfFiles() {
 			files = append(files, change)
 		}
 	}
-	m.openGitShelfSelection(target, files, nil, 0)
+	m.openGitFileSelection(target, "Select files to shelve", "No modified tracked files to shelve", files, m.promptGitShelf)
 }
 
-func (m *App) openGitShelfSelection(target gitRefTarget, files, selected []workspace.GitChange, cursor int) {
+func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, files []workspace.GitChange, submit func([]workspace.GitChange)) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	controls := []ui.ContextMenuItem{{Label: "Cancel"}, {
-		Label: fmt.Sprintf("Continue with %d files…", len(selected)), Disabled: len(selected) == 0 || len(selected) > 200,
-		Action: func() {
-			if m.gitRefTargetCurrent(target) {
-				m.promptGitShelf(selected)
-			}
-		},
-	}}
-	items := make([]ui.ContextMenuItem, 0, len(files))
-	for i, file := range files {
-		at := slices.Index(selected, file)
-		mark := "[ ] "
-		if at >= 0 {
-			mark = "[x] "
+	selected := map[string]bool{}
+	menu := &ui.ContextMenuState{Title: title, SearchPlaceholder: "Find a file"}
+	controls := []ui.ContextMenuItem{{Label: "Select at least one file", Disabled: true, Action: func() {
+		if !m.gitRefTargetCurrent(target) || len(selected) == 0 {
+			return
 		}
-		items = append(items, ui.ContextMenuItem{Label: mark + file.Path, Action: func() {
-			next := slices.Clone(selected)
-			if at >= 0 {
-				next = slices.Delete(next, at, at+1)
-			} else {
-				next = append(next, file)
+		var chosen []workspace.GitChange
+		for _, f := range files {
+			if selected[f.Path] {
+				chosen = append(chosen, f)
 			}
-			m.openGitShelfSelection(target, files, next, i+2)
-		}})
+		}
+		submit(chosen)
+	}}, {Label: "Cancel"}}
+	items := make([]ui.ContextMenuItem, len(files))
+	for i, f := range files {
+		label := gitRefStashSubject(f.Path)
+		items[i] = ui.ContextMenuItem{ID: f.Path, Label: "[ ] " + label, SearchText: label, KeepOpen: true, Action: func() {
+			if !m.gitRefTargetCurrent(target) || m.LastContextMenu != menu {
+				return
+			}
+			if selected[f.Path] {
+				delete(selected, f.Path)
+				items[i].Label = "[ ] " + label
+			} else {
+				if len(selected) >= 200 {
+					m.reportGitRefError(errors.New("select at most 200 files at a time"))
+					return
+				}
+				selected[f.Path] = true
+				items[i].Label = "[x] " + label
+			}
+			controls[0].Disabled = len(selected) == 0
+			controls[0].Label = "Select at least one file"
+			if len(selected) > 0 {
+				controls[0].Label = "Continue with " + gitCountNoun(len(selected), "file") + "…"
+			}
+			m.refreshGitSelection(menu)
+		}}
 	}
 	if len(items) == 0 {
-		items = append(items, ui.ContextMenuItem{Label: "No modified tracked files to shelve", Disabled: true})
+		items = append(items, ui.ContextMenuItem{Label: empty, Disabled: true})
 	}
-	m.openGitGroupMenu("Select files to shelve", []ui.ContextMenuSection{{Items: controls}, {Items: items}}, cursor)
+	menu.Sections = []ui.ContextMenuSection{{SectionLabel: title, Searchable: true, Items: items}, {Items: controls}}
+	anchor, _ := m.screenRectOf(gitpanel.RepositoryActionsID)
+	m.openMenuFor(anchor, menu)
 }
 
 func (m *App) promptGitShelf(changes []workspace.GitChange) {
@@ -181,11 +199,7 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 		Severity: severity, Width: min(72, max(36, m.width-4)), DetailMaxLines: min(200, max(4, m.height-9)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: title, ActionID: action}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.gitShelfConfirm = func(index int) tea.Cmd {
-		if index < 0 {
-			return nil
-		}
-		m.overlayHost.Close(gitShelfConfirmOverlay)
+	m.openGitConfirm(gitShelfConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || !m.gitRefTargetCurrent(msg.target) {
 			return nil
 		}
@@ -204,6 +218,5 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 			_, err := msg.port.CreateGitShelf(ctx, msg.target.root, msg.name, msg.preview)
 			return err
 		})
-	}
-	m.openConfirmModal(gitShelfConfirmOverlay, frame, m.gitShelfConfirm, func() { m.gitShelfConfirm = nil })
+	})
 }

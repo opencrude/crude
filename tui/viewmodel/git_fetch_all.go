@@ -33,12 +33,8 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 		Detail: detail, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: verb, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.gitFetchAll = func(index int) tea.Cmd {
-		if index < 0 {
-			return nil
-		}
-		m.overlayHost.Close(gitFetchAllOverlay)
-		if index != 0 || msg.owner != m.workspaceSwitchGen.Load() {
+	m.openGitConfirm(gitFetchAllOverlay, frame, func(index int) tea.Cmd {
+		if index != 0 || msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen {
 			return nil
 		}
 		if update && m.EditorState != nil {
@@ -84,8 +80,7 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 			}
 			return workspace.GitSyncResult{}, nil
 		})
-	}
-	m.openConfirmModal(gitFetchAllOverlay, frame, m.gitFetchAll, func() { m.gitFetchAll = nil })
+	})
 }
 
 func fastForwardGitRepository(ctx context.Context, service shellport.GitService) error {

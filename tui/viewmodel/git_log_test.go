@@ -160,3 +160,30 @@ func TestGitLogFilterValidatesPathAndDates(t *testing.T) {
 		t.Fatalf("the end date must include the final UTC second: %v, %v", query.Until, err)
 	}
 }
+
+func TestGitIncomingOutgoingReaderShowsOnlyUnsharedCommits(t *testing.T) {
+	root := divergedClone(t, true)
+	app := gitSyncApp(t, root)
+	messages := make(chan tea.Msg, 8)
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg }))
+	for _, choice := range []struct{ label, want string }{{"Incoming commits", "theirs"}, {"Outgoing commits", "ours"}} {
+		openRepoActionsForTest(t, app)
+		item := findGitRefMenuItem(t, app, choice.label)
+		app.closeContextMenu()
+		item.Action()
+		select {
+		case result := <-messages:
+			page := result.(gitLogResultMsg)
+			if page.err != nil {
+				t.Fatal(page.err)
+			}
+			app.applyGitLogResult(page)
+		case <-time.After(5 * time.Second):
+			t.Fatal("range history did not load")
+		}
+		commit, ok := app.gitPanel.SelectedCommit()
+		if !ok || app.gitPanel.Mode() != gitpanel.ModeHistory || len(app.gitLog.entries) != 1 || commit.Subject != choice.want {
+			t.Fatalf("%s showed %+v, want only %s", choice.label, app.gitLog.entries, choice.want)
+		}
+	}
+}

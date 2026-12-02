@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -128,10 +129,7 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 					return
 				}
 				var items []ui.ContextMenuItem
-				for _, strategy := range []struct {
-					label string
-					value workspace.GitPullStrategy
-				}{{"Merge", workspace.GitPullMerge}, {"Rebase", workspace.GitPullRebase}, {"Fast-forward only", workspace.GitPullFastForward}} {
+				for _, strategy := range gitIntegrationChoices(true) {
 					items = append(items, ui.ContextMenuItem{Label: strategy.label, Action: func() {
 						if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
 							return
@@ -164,6 +162,9 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 }
 
 func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cmd {
+	return m.readGitPushMode(remote, branch, setUpstream, false)
+}
+func (m *App) readGitPushMode(remote, branch string, setUpstream, lease bool) tea.Cmd {
 	service, ok := m.gitPanelService().(shellport.GitRemoteSelection)
 	if !ok {
 		return nil
@@ -172,10 +173,24 @@ func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cm
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
-		preview, err := service.PreviewPush(ctx, remote, branch, setUpstream)
+		var preview workspace.GitPushPreview
+		var err error
+		if lease {
+			reader, ok := service.(shellport.GitLeasePush)
+			if !ok {
+				return gitPushPreviewMsg{owner: owner, root: root, err: errors.New("push with lease is unavailable")}
+			}
+			preview, err = reader.PreviewLeasePush(ctx, remote, branch)
+		} else {
+			preview, err = service.PreviewPush(ctx, remote, branch, setUpstream)
+		}
 		msg := gitPushPreviewMsg{owner: owner, root: root, preview: preview, err: err}
 		if history, ok := service.(shellport.GitHistory); ok && err == nil {
-			comparison, compareErr := history.CompareBranches(ctx, workspace.GitBranchCompareQuery{Base: "refs/remotes/" + remote + "/" + branch, Target: preview.Head, Limit: 20})
+			base := "refs/remotes/" + remote + "/" + branch
+			if lease {
+				base = preview.Lease
+			}
+			comparison, compareErr := history.CompareBranches(ctx, workspace.GitBranchCompareQuery{Base: base, Target: preview.Head, Limit: 20})
 			if compareErr == nil {
 				msg.comparison = &comparison
 			}
@@ -193,6 +208,10 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		return
 	}
 	preview := msg.preview
+	if preview.Lease != "" {
+		m.openLeasePushReview(msg)
+		return
+	}
 	label := "Push " + preview.LocalBranch + " to " + preview.Remote + "/" + preview.Branch
 	items := []ui.ContextMenuItem{{Label: preview.PushURL, Detail: preview.Head, Disabled: true}, {Label: label, Action: func() {
 		if !m.gitPushCurrent(msg.owner, msg.root) {
@@ -210,6 +229,13 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		}})
 	}
 	if comparison := msg.comparison; comparison != nil {
+		if comparison.Behind != 0 && preview.Branch == preview.LocalBranch {
+			items = append(items, ui.ContextMenuItem{Label: "Review force-with-lease…", Action: func() {
+				if m.gitPushCurrent(msg.owner, msg.root) {
+					m.runDetachedAsyncCmd(m.readGitPushMode(preview.Remote, preview.Branch, false, true))
+				}
+			}})
+		}
 		items = append(items, ui.ContextMenuItem{Label: "Changes since last fetch", Disabled: true})
 		for _, commit := range comparison.TargetCommits {
 			items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + commit.Subject, Disabled: true})
@@ -230,6 +256,41 @@ func (m *App) gitPushCurrent(owner uint64, root string) bool {
 func (m *App) openGitPushMenu(title string, items []ui.ContextMenuItem) {
 	items = append([]ui.ContextMenuItem{{Label: "Cancel"}}, items...)
 	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
-		Title: title, Sections: []ui.ContextMenuSection{{Items: items}},
+		Title: title, Sections: []ui.ContextMenuSection{{SectionLabel: title, Items: items}},
 	})
+}
+
+func (m *App) openLeasePushReview(msg gitPushPreviewMsg) {
+	p := msg.preview
+	dest := p.Remote + "/" + p.Branch
+	if len(p.Lease) < 12 || msg.comparison == nil || msg.comparison.BaseHash != p.Lease || msg.comparison.TargetHash != p.Head {
+		m.reportGitRefError(errors.New("could not review both commits. Fetch and review the push again"))
+		return
+	}
+	items := m.gitGroupTextSection(dest, p.PushURL, "Replace "+gitRefCommitDetail(p.Lease)+" with "+gitRefCommitDetail(p.Head),
+		"Keep old tip on recovery/push-"+p.Lease[:12], gitCountNoun(msg.comparison.Behind, "remote-only commit")).Items
+	if n := len(msg.comparison.BaseCommits); n < msg.comparison.Behind {
+		items = append(items, ui.ContextMenuItem{Label: fmt.Sprintf("Showing %d of %d remote-only commits", n, msg.comparison.Behind), Disabled: true})
+	}
+	for _, commit := range msg.comparison.BaseCommits {
+		items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + gitRefStashSubject(commit.Subject), Disabled: true})
+	}
+	items = append(items, ui.ContextMenuItem{Label: "Confirm force-with-lease…", Action: func() {
+		if !m.gitPushCurrent(msg.owner, msg.root) {
+			return
+		}
+		m.openTextPrompt(ui.TextPromptGeneric, "Replace "+dest, "Type the remote and branch name shown above.", "", func(input string) error {
+			if input != dest {
+				return errors.New("enter the exact remote and branch name")
+			}
+			if !m.gitPushCurrent(msg.owner, msg.root) {
+				return workspace.ErrGitPushPreviewStale
+			}
+			m.runDetachedAsyncCmd(m.runGitRemote("Push", "Updated "+dest+" with lease", func(ctx context.Context, s shellport.GitService) (workspace.GitSyncResult, error) {
+				return workspace.GitSyncResult{}, s.(shellport.GitRemoteSelection).PushReviewed(ctx, p)
+			}))
+			return nil
+		})
+	}})
+	m.openGitPushMenu("Review force-with-lease", items)
 }

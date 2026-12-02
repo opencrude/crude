@@ -18,6 +18,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/reasoning"
+	"crude/types/setting"
 	"crude/workspace/fileio"
 )
 
@@ -154,6 +155,8 @@ type Agent struct {
 	// model, thinking effort) strictly between requests, before the step reads
 	// the provider. It reports whether the connection changed.
 	RequestBoundary func() bool
+	// ModelSwitchContext reads the application's handoff choice at the boundary.
+	ModelSwitchContext func() setting.ModelSwitchMode
 	// FlushRuntimeMessages fences the durable inbox before an empty lane can
 	// end a turn. Async delivery alone cannot prove there is no pending input.
 	FlushRuntimeMessages func(context.Context) error

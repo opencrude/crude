@@ -232,6 +232,18 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 		return m.continueGitOperation(), true
 	case gitpanel.ActionEditMessage:
 		text, _ := action.Payload.(string)
+		if port, ok := m.ws.(shellport.GitRepositories); ok && text == "" && m.gitPanel.Snapshot().RepositoryRoot != "" {
+			target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: m.gitPanel.Snapshot().RepositoryRoot, port: port}
+			return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
+				msg.seed = true
+				if reader, ok := service.(shellport.GitReviewedCommit); ok {
+					var err error
+					msg.selectedMessage, err = reader.CommitMessageSeed(ctx)
+					return err
+				}
+				return nil
+			}), true
+		}
 		m.openGitMessageEditor(text)
 		return nil, true
 	case gitpanel.ActionBranchMenu:
@@ -256,18 +268,7 @@ func (m *App) openGitBranchMenu(branch workspace.GitBranchSummary) {
 				m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
 			}})
 		}
-		items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch, Action: func() {
-			m.startSourceControlMutation(m.runGitRemote("Merge", "Merged "+branch.Name+" into "+snapshot.Branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
-				current, err := service.Snapshot(ctx)
-				if err != nil {
-					return workspace.GitSyncResult{}, err
-				}
-				if current.Head != snapshot.Head || current.Branch != snapshot.Branch {
-					return workspace.GitSyncResult{}, workspace.ErrGitReviewStale
-				}
-				return service.Merge(ctx, branch.Name)
-			}))
-		}})
+		items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }})
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Cancel"})
 	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{Title: branch.Name, Sections: []ui.ContextMenuSection{{Items: items}}})
@@ -408,7 +409,7 @@ func (m *App) openGitMergeDialog() tea.Cmd {
 		return nil
 	}
 	snapshot := m.gitPanel.Snapshot()
-	if snapshot.Operation == "" {
+	if snapshot.Operation == "" && len(snapshot.ConflictedPaths()) == 0 {
 		return nil
 	}
 	if m.liveGitMerge(m.gitMerge) {
@@ -441,7 +442,7 @@ func (m *App) syncGitMergeDialog(snapshot workspace.GitSnapshot) tea.Cmd {
 	if !m.liveGitMerge(dialog) {
 		return nil
 	}
-	if snapshot.Operation == "" {
+	if snapshot.Operation == "" && len(snapshot.ConflictedPaths()) == 0 {
 		m.closeGitMergeDialog()
 		return nil
 	}

@@ -271,11 +271,13 @@ func (e Entry) DeferProjectScan() bool { return e.FolderKind != "" }
 
 // App is the application settings that the shell loads and saves.
 type App struct {
-	Entry      Entry      `json:"-"`
-	Onboarding Onboarding `json:"onboarding,omitempty"`
-	Theme      Theme      `json:"theme,omitempty"`
-	Editor     Editor     `json:"editor,omitempty"`
-	LSP        LSP        `json:"lsp,omitempty"`
+	Entry Entry `json:"-"`
+	// Git lists the repository mappings owned by this workspace.
+	Git        GitMappings `json:"git,omitzero"`
+	Onboarding Onboarding  `json:"onboarding,omitempty"`
+	Theme      Theme       `json:"theme,omitempty"`
+	Editor     Editor      `json:"editor,omitempty"`
+	LSP        LSP         `json:"lsp,omitempty"`
 	// Analysis is workspace-owned despite sharing this effective/schema carrier.
 	Analysis WorkspaceAnalysis `json:"analysis,omitempty"`
 	// Prediction is workspace-only egress authority, never an application/session default.
@@ -299,6 +301,11 @@ type App struct {
 	// Updates is application-owned: a workspace cannot change how Crude
 	// updates itself.
 	Updates Updates `json:"updates,omitempty"`
+}
+
+// GitMappings controls automatic repository inclusion, not file access.
+type GitMappings struct {
+	Excluded map[string]bool `json:"excluded,omitempty"`
 }
 
 type CommandSeverityRule struct {
@@ -856,6 +863,8 @@ func (s DesktopNotifications) Active() bool {
 
 // UI holds the appearance preferences of the shell.
 type UI struct {
+	// ModelSwitchContext is application-only. An empty value asks first.
+	ModelSwitchContext ModelSwitchMode `json:"model_switch_context,omitempty"`
 	// SkipWorkspaceSwitchConfirmation skips navigation consent only.
 	SkipWorkspaceSwitchConfirmation bool  `json:"skip_workspace_switch_confirmation,omitempty"`
 	SkipLFSTrackConfirmation        bool  `json:"skip_lfs_track_confirmation,omitempty"`

@@ -7,6 +7,26 @@ import (
 	"crude/tui/wm"
 )
 
+// openGitConfirm binds pointer and keyboard input to the same reviewed action.
+func (m *App) openGitConfirm(id ui.OverlayID, frame *ui.ComponentWidget, decide func(int) tea.Cmd) {
+	if m.gitConfirms == nil {
+		m.gitConfirms = make(map[ui.OverlayID]func(int) tea.Cmd)
+	}
+	m.openConfirmModal(id, frame, func(index int) tea.Cmd {
+		if activate := m.gitConfirms[id]; activate != nil {
+			return activate(index)
+		}
+		return nil
+	}, func() { delete(m.gitConfirms, id) })
+	m.gitConfirms[id] = func(index int) tea.Cmd {
+		if index < 0 {
+			return nil
+		}
+		m.overlayHost.Close(id)
+		return decide(index)
+	}
+}
+
 // openConfirmModal owns the common shell lifecycle of centered confirm frames.
 func (m *App) openConfirmModal(id ui.OverlayID, frame *ui.ComponentWidget, activate func(int) tea.Cmd, closeFn func()) {
 	w, h := frame.Measure(m.width, m.height)

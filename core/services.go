@@ -125,7 +125,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		return gitRefActionsServiceReply(request, git, canSelectGit)
 	case coreprotocol.GitRemotes, coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPreviewPush, coreprotocol.GitPushReviewed,
-		coreprotocol.GitLog, coreprotocol.GitCompareBranches:
+		coreprotocol.GitLog, coreprotocol.GitCompareBranches, coreprotocol.GitCompareRevisionFile:
 		return gitExtendedServiceReply(request, git, canSelectGit)
 	case coreprotocol.ReadCodeToolInventory:
 		// The workspace manager belongs to the logical root. An isolated
@@ -142,6 +142,40 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			}
 			inventory, err := readCodeToolInventory(ctx, store, plan, in.Offset, in.Limit)
 			return coreprotocol.ReadCodeToolInventoryResult{Inventory: inventory}, err
+		})
+	case coreprotocol.GitPreviewIgnore:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.GitIgnoreRequest, error) {
+			service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.GitIgnoreRequest{}, err
+			}
+			v, err := service.PreviewIgnore(ctx, in.Name)
+			return coreprotocol.GitIgnoreRequest{Preview: v}, err
+		})
+	case coreprotocol.GitApplyIgnore:
+		docs := ws.LiveDocuments
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitIgnoreRequest) (coreprotocol.Empty, error) {
+			service, err := resolveGitRepository(ctx, git, in.Preview.Root, canSelectGit)
+			if err != nil {
+				return coreprotocol.Empty{}, err
+			}
+			return coreprotocol.Empty{}, workspace.ApplyGitIgnore(ctx, service, docs, in.Preview)
+		})
+	case coreprotocol.GitCommonLocalBranches:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCommonBranchesRequest) (coreprotocol.GitCommonBranchesResult, error) {
+			if !canSelectGit {
+				return coreprotocol.GitCommonBranchesResult{}, errGitCheckoutAuthority
+			}
+			names, err := git.CommonLocalBranches(ctx, in.Roots)
+			return coreprotocol.GitCommonBranchesResult{Names: names}, err
+		})
+	case coreprotocol.GitCreateRepository:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCreateRepositoryRequest) (coreprotocol.GitCreateRepositoryResult, error) {
+			if !canSelectGit {
+				return coreprotocol.GitCreateRepositoryResult{}, errGitCheckoutAuthority
+			}
+			created, err := ws.CreateGitRepository(ctx, in.Setup)
+			return coreprotocol.GitCreateRepositoryResult{Root: created}, err
 		})
 	case coreprotocol.GitRepositories:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRepositoriesRequest) (coreprotocol.GitRepositoriesResult, error) {
@@ -265,7 +299,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			if err != nil {
 				return coreprotocol.Empty{}, err
 			}
-			return coreprotocol.Empty{}, git.CommitReviewed(ctx, in.Expected, in.Message, in.Fingerprint)
+			return coreprotocol.Empty{}, git.CommitReviewed(ctx, in.Expected, in.Message, in.Fingerprint, in.Options)
 		})
 	case coreprotocol.GitInspectCommit:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitInspectCommitRequest) (coreprotocol.GitInspectCommitResult, error) {
@@ -276,11 +310,41 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			value, err := git.InspectCommit(ctx, in.Hash)
 			return coreprotocol.GitInspectCommitResult{Evidence: value}, err
 		})
+	case coreprotocol.GitCommitMessageSeed:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRefListRequest) (coreprotocol.GitMessageSeedResult, error) {
+			service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.GitMessageSeedResult{}, err
+			}
+			text, err := service.CommitMessageSeed(ctx)
+			return coreprotocol.GitMessageSeedResult{Message: text}, err
+		})
+	case coreprotocol.GitReviewSwitchChanges:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCompareChangesRequest) (coreprotocol.GitSwitchChangesResult, error) {
+			service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.GitSwitchChangesResult{}, err
+			}
+			token, err := service.ReviewSwitchChanges(ctx, in.Changes)
+			return coreprotocol.GitSwitchChangesResult{Token: token}, err
+		})
+	case coreprotocol.GitRestoreSwitchChanges:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRestoreSwitchRequest) (coreprotocol.Empty, error) {
+			service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.Empty{}, err
+			}
+			return coreprotocol.Empty{}, service.RestoreSwitchChanges(ctx, in.Plan, in.Stash)
+		})
 	case coreprotocol.GitCheckout:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCheckoutRequest) (coreprotocol.GitCheckoutResult, error) {
 			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, canSelectGit)
 			if err != nil {
 				return coreprotocol.GitCheckoutResult{}, err
+			}
+			if in.Reviewed != nil {
+				stash, err := git.SwitchReviewed(ctx, *in.Reviewed)
+				return coreprotocol.GitCheckoutResult{Stash: stash}, err
 			}
 			return coreprotocol.GitCheckoutResult{}, git.Checkout(ctx, in.Branch)
 		})
@@ -362,7 +426,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			if err != nil {
 				return coreprotocol.GitRemoteResult{}, err
 			}
-			sync, err := git.Merge(ctx, in.Ref)
+			sync, err := git.MergeWithStrategy(ctx, in.Ref, in.Strategy)
 			return coreprotocol.GitRemoteResult{Sync: sync}, err
 		})
 	case coreprotocol.GitConflictFile:
@@ -528,7 +592,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 
 func serviceMutation(method string) bool {
 	switch method {
-	case coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf:
+	case coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
 		return true
 	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed:
 		return true

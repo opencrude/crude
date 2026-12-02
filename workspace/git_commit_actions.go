@@ -25,6 +25,8 @@ const (
 	GitCommitRevert GitCommitAction = "revert"
 	// GitCommitAmend replaces the current branch's latest commit.
 	GitCommitAmend GitCommitAction = "amend"
+	// GitCommitUndo returns the local branch to the first parent and preserves the exact index.
+	GitCommitUndo GitCommitAction = "undo"
 )
 
 // GitCommitSelection identifies the source commit and destination observed in the shell.
@@ -41,6 +43,8 @@ type GitCommitActionPreview struct {
 	Token          string `json:"token"`
 	Message        string `json:"message"`
 	Staged         int    `json:"staged"`
+	Parent         string `json:"parent,omitempty"`
+	RecoveryBranch string `json:"recovery_branch,omitempty"`
 }
 
 // ErrGitCommitActionStale means the commit, destination or reviewed index changed.
@@ -58,7 +62,7 @@ func (s *GitService) PreviewCommitAction(ctx context.Context, selection GitCommi
 
 func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommitSelection) (GitCommitActionPreview, error) {
 	switch selection.Action {
-	case GitCommitCherryPick, GitCommitRevert, GitCommitAmend:
+	case GitCommitCherryPick, GitCommitRevert, GitCommitAmend, GitCommitUndo:
 	default:
 		return GitCommitActionPreview{}, errors.New("Select a commit action")
 	}
@@ -72,6 +76,9 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 	defer closeGitRepository(repo)
 	if err := checkCommitOperation(repo); err != nil {
 		return GitCommitActionPreview{}, err
+	}
+	if selection.Action == GitCommitUndo {
+		return s.previewUndo(ctx, root, selection)
 	}
 	var status GitSnapshot
 	out, err := gitStdout(ctx, root, nil, "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "--untracked-files=all", "--ignore-submodules=none")
@@ -198,6 +205,12 @@ func (s *GitService) ApplyCommitAction(ctx context.Context, selection GitCommitS
 	if preview.Token != token {
 		return GitSyncResult{}, ErrGitCommitActionStale
 	}
+	if selection.Action == GitCommitUndo {
+		// Both ref updates commit together or neither does. Never run reset or touch the index/worktree.
+		transaction := "create refs/heads/" + preview.RecoveryBranch + "\x00" + selection.Head + "\x00update refs/heads/" + selection.Branch + "\x00" + preview.Parent + "\x00" + selection.Head + "\x00"
+		_, err := gitStdout(ctx, preview.RepositoryRoot, []byte(transaction), "update-ref", "--no-deref", "-m", "Crude: undo last commit", "--stdin", "-z")
+		return GitSyncResult{}, err
+	}
 	if selection.Action == GitCommitAmend {
 		_, err := execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, "commit", "--amend", "--cleanup=verbatim", "--message="+message, "--")
 		return GitSyncResult{}, err
@@ -214,4 +227,45 @@ func (s *GitService) ApplyCommitAction(ctx context.Context, selection GitCommitS
 		}
 	}
 	return GitSyncResult{}, err
+}
+
+func (s *GitService) previewUndo(ctx context.Context, root string, in GitCommitSelection) (GitCommitActionPreview, error) {
+	var v GitCommitActionPreview
+	if in.Commit != in.Head {
+		return v, ErrGitCommitActionStale
+	}
+	state, err := s.readReviewState(ctx)
+	if err != nil {
+		return v, err
+	}
+	defer state.close()
+	if state.head == nil || state.head.Hash().String() != in.Head || !state.head.Name().IsBranch() || state.head.Name().Short() != in.Branch {
+		return v, ErrGitCommitActionStale
+	}
+	for _, entry := range state.idx.Entries {
+		if entry.Stage != 0 {
+			return v, errors.New("resolve index conflicts before undoing a commit")
+		}
+	}
+	known, err := gitStdout(ctx, root, nil, "for-each-ref", "--count=1", "--contains="+in.Head, "--format=%(refname)", "refs/remotes/")
+	if err != nil {
+		return v, err
+	}
+	if len(known) != 0 {
+		return v, errors.New("a remote branch contains this commit. Use Revert instead")
+	}
+	parent, err := gitLogResolve(ctx, root, in.Head+"^1")
+	if err != nil {
+		return v, fmt.Errorf("cannot undo without the first parent: %w", err)
+	}
+	backup := "recovery/undo-" + in.Head[:12]
+	exists, err := gitStdout(ctx, root, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/"+backup)
+	if err != nil {
+		return v, err
+	}
+	if len(exists) != 0 {
+		return v, fmt.Errorf("the recovery branch %s already exists. Rename it before undoing this commit", backup)
+	}
+	v = GitCommitActionPreview{RepositoryRoot: root, Parent: parent, RecoveryBranch: backup, Token: gitCommitActionToken(root, in, []byte(gitReviewDigest(state.fingerprint, parent, backup)))}
+	return v, nil
 }

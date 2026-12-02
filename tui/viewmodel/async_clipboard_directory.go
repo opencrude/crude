@@ -33,6 +33,7 @@ const (
 	clipboardAsyncPasteInputImageFirst
 	clipboardAsyncPasteInputImage
 	clipboardAsyncPasteNative
+	clipboardAsyncReadText
 )
 
 type clipboardAsyncRequestMsg struct {
@@ -51,6 +52,7 @@ type clipboardAsyncRequestMsg struct {
 	// requested it (owner-keyed; it performs its own liveness checks), so
 	// composite controls observe Ctrl+V exactly like a bracketed paste.
 	nativeDeliver func(string) tea.Cmd
+	readResult    func(string, error)
 	overlay       *wm.FloatingWindow
 }
 
@@ -314,7 +316,7 @@ func executeClipboardAsyncRequest(
 	switch request.operation {
 	case clipboardAsyncWriteText:
 		result.operationErr = backend.writeText(request.text)
-	case clipboardAsyncPasteEditor, clipboardAsyncPasteInputText, clipboardAsyncPasteNative:
+	case clipboardAsyncPasteEditor, clipboardAsyncPasteInputText, clipboardAsyncPasteNative, clipboardAsyncReadText:
 		readClipboardText(backend, &result)
 	case clipboardAsyncPasteInputImageFirst, clipboardAsyncPasteInputImage:
 		data := backend.read(clipboard.FmtImage)
@@ -386,13 +388,17 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 	if request.operation != clipboardAsyncWriteText && request.workspaceGeneration != m.workspaceSwitchGen.Load() {
 		return nil
 	}
-	if result.readable && result.content == "" {
+	if result.readable && result.content == "" && request.operation != clipboardAsyncReadText {
 		return nil
 	}
 	if result.operationErr == errClipboardRead {
 		result.operationErr = errors.New(ui.ClipboardReadUnavailable(result.missingTool))
 	}
 	switch request.operation {
+	case clipboardAsyncReadText:
+		if request.readResult != nil {
+			request.readResult(result.content, result.operationErr)
+		}
 	case clipboardAsyncWriteText:
 		if result.operationErr != nil {
 			if m.Feedback != nil {

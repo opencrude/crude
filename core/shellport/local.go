@@ -112,6 +112,14 @@ func (l *local) Repositories(ctx context.Context) ([]string, error) {
 	return workspace.FindGitRepositories(ctx, l.ws.RootPath)
 }
 
+func (l *local) CreateGitRepository(ctx context.Context, setup workspace.GitRepositorySetup) (string, error) {
+	return l.ws.CreateGitRepository(ctx, setup)
+}
+
+func (l *local) CommonLocalBranches(ctx context.Context, roots []string) ([]string, error) {
+	return l.ws.Git.CommonLocalBranches(ctx, roots)
+}
+
 func (l *local) RepositorySummaries(ctx context.Context) ([]workspace.GitRepositorySummary, error) {
 	return workspace.ListGitRepositories(ctx, l.ws.RootPath)
 }

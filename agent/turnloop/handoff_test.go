@@ -10,6 +10,8 @@ import (
 	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/internal/providersim"
+	"crude/types/conversation"
+	"crude/types/setting"
 )
 
 // handoffRoutes is one agent with two serving routes and a separate Errand.
@@ -168,5 +170,105 @@ func TestNeedsHandoffOnlyForAnotherRoutesOutput(t *testing.T) {
 	}
 	if ProviderCompactionWorthwhile(&provider.Provider{ID: b.ID, BaseURL: b.BaseURL, StandardName: b.StandardName, Model: b.Model, AccountID: b.AccountID}, b.Model, written) {
 		t.Error("a new route must never compact another route's history natively")
+	}
+}
+
+func TestModelSwitchContextDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer                string
+		mode                        setting.ModelSwitchMode
+		small                       bool
+		wantRequest, wantCheckpoint bool
+	}{
+		{name: "ask then keep", answer: conversation.ModelSwitchKeep, mode: setting.ModelSwitchAsk, wantRequest: true},
+		{name: "ask then compact", answer: conversation.ModelSwitchCompact, mode: setting.ModelSwitchAsk, wantRequest: true, wantCheckpoint: true},
+		{name: "cancel", answer: conversation.ModelSwitchCancel, mode: setting.ModelSwitchAsk},
+		{name: "remembered keep", mode: setting.ModelSwitchKeep, wantRequest: true},
+		{name: "keep does not fit", answer: conversation.ModelSwitchKeep, mode: setting.ModelSwitchAsk, small: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			routes := newHandoffRoutes(t, func(int) providersim.Turn {
+				return providersim.CallTools(providersim.ToolCall{ID: "a", Name: "read_file", Arguments: `{"path":"a.go"}`})
+			})
+			routes.installAtBoundary(&routes.fromRequests, 1)
+			routes.agent.ModelSwitchContext = func() setting.ModelSwitchMode { return tc.mode }
+			if tc.small {
+				routes.to.SetContextWindow(128)
+			}
+			responses := make(chan conversation.BlockResponse, 1)
+			asks := 0
+			routes.agent.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "Read a.go.")}, "system", func(event AgentEvent) {
+				if event.Type != "blocking" {
+					return
+				}
+				data := event.Data.(map[string]string)
+				if data["operation"] != conversation.ModelSwitchOperation {
+					t.Fatalf("unexpected decision: %v", data)
+				}
+				asks++
+				if routes.toRequests.Load() != 0 || routes.errand.compactions.Load() != 0 {
+					t.Fatal("compaction or destination request started before consent")
+				}
+				responses <- conversation.BlockResponse{RequestID: data["block_id"], Outcome: conversation.BlockAnswered, Value: tc.answer}
+			}, responses, "", nil)
+			if (asks == 1) != (tc.mode == setting.ModelSwitchAsk) || asks > 1 {
+				t.Fatalf("asked %d times", asks)
+			}
+			if (routes.toRequests.Load() == 1) != tc.wantRequest || (len(routes.commits) == 1) != tc.wantCheckpoint {
+				t.Fatalf("destination requests=%d checkpoints=%d", routes.toRequests.Load(), len(routes.commits))
+			}
+			if tc.wantRequest && routes.toSawHistory.Load() == tc.wantCheckpoint {
+				t.Fatal("destination received the wrong context")
+			}
+			if !tc.wantRequest && routes.agent.RunFailure() == nil {
+				t.Fatal("the run did not pause")
+			}
+			if tc.small && !strings.Contains(routes.agent.RunFailure().Error(), "does not fit") {
+				t.Fatal(routes.agent.RunFailure())
+			}
+		})
+	}
+}
+
+func TestModelSwitchOneTimeAnswerDoesNotAuthorizeReplacement(t *testing.T) {
+	routes := newHandoffRoutes(t, func(int) providersim.Turn {
+		return providersim.CallTools(providersim.ToolCall{ID: "a", Name: "read_file", Arguments: `{"path":"a.go"}`})
+	})
+	replacement := provider.FromPreset("openai-chat", "key", routes.to.BaseURL)
+	replacement.Model, replacement.AccountID = "route-c-model", "account-c"
+	replacement.SetContextWindow(120_000)
+	routes.agent.ModelSwitchContext = func() setting.ModelSwitchMode { return setting.ModelSwitchAsk }
+	var next *provider.Provider
+	routes.agent.RequestBoundary = func() bool {
+		if routes.fromRequests.Load() == 1 && routes.agent.Provider == routes.from {
+			next = routes.to
+		}
+		if next == nil {
+			return false
+		}
+		routes.agent.Provider, routes.agent.Model = next, next.Model
+		next = nil
+		return true
+	}
+	var asked []string
+	responses := make(chan conversation.BlockResponse, 1)
+	routes.agent.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "Read a.go.")}, "system", func(e AgentEvent) {
+		if e.Type != "blocking" {
+			return
+		}
+		d := e.Data.(map[string]string)
+		asked = append(asked, d["target"])
+		if routes.toRequests.Load() != 0 || routes.errand.compactions.Load() != 0 {
+			t.Fatal("a replacement or checkpoint ran using the previous answer")
+		}
+		answer := conversation.ModelSwitchCancel
+		if len(asked) == 1 {
+			next = replacement
+			answer = conversation.ModelSwitchKeep
+		}
+		responses <- conversation.BlockResponse{RequestID: d["block_id"], Outcome: conversation.BlockAnswered, Value: answer}
+	}, responses, "", nil)
+	if strings.Join(asked, ",") != "route-b-model,route-c-model" || routes.toRequests.Load() != 0 {
+		t.Fatalf("unexpected handoff sequence: %v", asked)
 	}
 }

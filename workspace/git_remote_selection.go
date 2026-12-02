@@ -33,7 +33,37 @@ const (
 	GitPullRebase GitPullStrategy = "rebase"
 	// GitPullFastForward refuses to integrate divergent branches.
 	GitPullFastForward GitPullStrategy = "ff-only"
+	// GitMergeAlways records a merge commit even for a fast-forward.
+	GitMergeAlways GitPullStrategy = "no-ff"
+	// GitMergeSquash stages the combined changes without creating a merge commit.
+	GitMergeSquash GitPullStrategy = "squash"
+	// GitMergeReview stops before committing, including for a fast-forward.
+	GitMergeReview GitPullStrategy = "no-commit"
+	// GitPullMergeStash temporarily stashes tracked edits during a merge update.
+	GitPullMergeStash GitPullStrategy = "merge-autostash"
+	// GitPullRebaseStash temporarily stashes tracked edits during a rebase update.
+	GitPullRebaseStash GitPullStrategy = "rebase-autostash"
 )
+
+// AutoStash reports whether the reviewed update saves local tracked changes.
+func (s GitPullStrategy) AutoStash() bool { return s == GitPullMergeStash || s == GitPullRebaseStash }
+
+func (s GitPullStrategy) mergeArgs() ([]string, error) {
+	switch s {
+	case GitPullMerge:
+		return []string{"--ff", "--no-squash", "--commit", "--no-edit"}, nil
+	case GitPullFastForward:
+		return []string{"--ff-only", "--no-squash", "--commit"}, nil
+	case GitMergeAlways:
+		return []string{"--no-ff", "--no-squash", "--commit", "--no-edit"}, nil
+	case GitMergeSquash:
+		return []string{"--ff", "--squash", "--no-commit"}, nil
+	case GitMergeReview:
+		return []string{"--no-ff", "--no-squash", "--no-commit"}, nil
+	default:
+		return nil, errors.New("choose how to merge the selected branch")
+	}
+}
 
 // GitPushPreview identifies one non-forced push. Branch is the destination short
 // name; Head is the exact commit to publish. It does not check the remote's refs.
@@ -44,6 +74,7 @@ type GitPushPreview struct {
 	Head        string
 	PushURL     string
 	SetUpstream bool
+	Lease       string // exact reviewed remote object; empty means ordinary push
 	Token       string
 }
 
@@ -142,11 +173,21 @@ func gitVisibleRemoteURL(raw string) string {
 	// Restrict URL parsing to scheme URLs; local paths and SCP syntax must
 	// keep their original spelling.
 	if strings.Contains(raw, "://") {
-		if u, err := url.Parse(raw); err == nil && u.User != nil {
-			if strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https") {
-				u.User = nil
-			} else {
-				u.User = url.User(u.User.Username())
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "Invalid remote URL"
+		}
+		if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
+			u.RawQuery = ""
+			u.ForceQuery = false
+			u.Fragment = ""
+			u.RawFragment = ""
+			if u.User != nil {
+				if strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https") {
+					u.User = nil
+				} else {
+					u.User = url.User(u.User.Username())
+				}
 			}
 			return u.String()
 		}
@@ -251,15 +292,24 @@ func (s *GitService) PullRemote(ctx context.Context, remote, branch string, stra
 		return GitSyncResult{}, err
 	}
 	args := []string{"pull", "--no-all"}
-	switch strategy {
-	case GitPullMerge:
-		args = append(args, "--no-rebase", "--ff", "--no-squash", "--commit", "--no-edit")
-	case GitPullRebase:
+	auto := strategy.AutoStash()
+	if auto {
+		args = append(args, "--autostash")
+		if strategy == GitPullRebaseStash {
+			strategy = GitPullRebase
+		} else {
+			strategy = GitPullMerge
+		}
+	}
+	if strategy == GitPullRebase {
 		args = append(args, "--rebase", "--ff")
-	case GitPullFastForward:
-		args = append(args, "--no-rebase", "--ff-only", "--no-squash", "--commit")
-	default:
-		return GitSyncResult{}, errors.New("choose how to integrate the remote branch")
+	} else {
+		flags, err := strategy.mergeArgs()
+		if err != nil {
+			return GitSyncResult{}, err
+		}
+		args = append(args, "--no-rebase")
+		args = append(args, flags...)
 	}
 	if err := s.lockRemote(ctx, "pull"); err != nil {
 		return GitSyncResult{}, err
@@ -278,6 +328,12 @@ func (s *GitService) PullRemote(ctx context.Context, remote, branch string, stra
 		return GitSyncResult{}, err
 	}
 	result, err := s.syncResult(ctx, out, err)
+	if auto && err == nil && len(result.Conflicts) == 0 {
+		result.Conflicts, err = s.conflictedPaths(ctx)
+		if err != nil {
+			return result, fmt.Errorf("check the worktree. The update finished, but Git could not check restored changes: %w", err)
+		}
+	}
 	if len(result.Conflicts) > 0 && strategy == GitPullRebase {
 		result.Summary = "Rebase stopped with conflicts"
 	}
@@ -327,7 +383,7 @@ func (s *GitService) previewGitPush(ctx context.Context, remote, branch string, 
 }
 
 // PushReviewed sends only the previewed commit to the selected branch. It
-// rechecks the preview before contacting the remote and never forces an update.
+// rechecks the preview. Only an explicit lease can replace a remote tip.
 func (s *GitService) PushReviewed(ctx context.Context, preview GitPushPreview) error {
 	if err := s.lockRemote(ctx, "push"); err != nil {
 		return err
@@ -337,13 +393,27 @@ func (s *GitService) PushReviewed(ctx context.Context, preview GitPushPreview) e
 	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if err == nil && preview.Lease != "" {
+		latest, err = s.leasePushPreview(ctx, root, latest)
+	}
+	if err != nil && preview.Lease != "" {
+		return err
+	}
 	if err != nil || latest != preview {
 		return ErrGitPushPreviewStale
 	}
 	// The object ID, not HEAD, is the source. A commit made while a hook or
 	// transfer is running cannot change which commit this request publishes.
 	refspec := preview.Head + ":" + plumbing.NewBranchReferenceName(preview.Branch).String()
-	_, err = s.runRemoteAtRoot(ctx, root, "push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no", "--no-set-upstream", "--", preview.Remote, refspec)
+	destination, force := preview.Remote, "--no-force"
+	if preview.Lease != "" {
+		if err := keepPushRecovery(ctx, root, preview.Lease); err != nil {
+			return err
+		}
+		destination = preview.PushURL
+		force = "--force-with-lease=refs/heads/" + preview.Branch + ":" + preview.Lease
+	}
+	_, err = s.runRemoteAtRoot(ctx, root, "push", force, "--no-mirror", "--no-follow-tags", "--recurse-submodules=no", "--no-set-upstream", "--", destination, refspec)
 	if err != nil || !preview.SetUpstream {
 		return err
 	}

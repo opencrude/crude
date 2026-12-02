@@ -75,19 +75,28 @@ func (s *GitService) ExportPatch(ctx context.Context, area GitChangeArea) ([]byt
 // CheckPatch verifies whether the selected working tree accepts a patch without
 // touching the files or index. Apply checks again under the mutation lease.
 func (s *GitService) CheckPatch(ctx context.Context, patch []byte) error {
+	_, err := s.CheckPatchPaths(ctx, patch)
+	return err
+}
+
+// CheckPatchPaths returns the reviewed worktree-relative paths without changing files.
+func (s *GitService) CheckPatchPaths(ctx context.Context, patch []byte) ([]string, error) {
 	if err := s.lock(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	defer s.unlock()
 	root, err := s.gitNativeRoot(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	plan, err := inspectGitPatch(ctx, root, patch)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return plan.check(ctx, patch)
+	if err = plan.check(ctx, patch); err != nil {
+		return nil, err
+	}
+	return plan.names, nil
 }
 
 // CheckPatchFilePath refuses patch input or output in the selected repository's
@@ -142,6 +151,7 @@ func ApplyGitPatchAt(ctx context.Context, s *GitService, store *localhistory.Sto
 }
 
 type gitPatchPlan struct {
+	names  []string
 	root   string
 	paths  []string
 	config []string
@@ -174,7 +184,7 @@ func inspectGitPatch(ctx context.Context, root string, patch []byte) (gitPatchPl
 	if !slices.Equal(paths, reverse) {
 		return gitPatchPlan{}, errors.New("a patch cannot move or copy files")
 	}
-	plan := gitPatchPlan{root: root, paths: make([]string, len(paths))}
+	plan := gitPatchPlan{root: root, names: paths, paths: make([]string, len(paths))}
 	for i, path := range paths {
 		absolute, err := regularGitPatchPath(root, path)
 		if err != nil {

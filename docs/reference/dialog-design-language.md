@@ -149,6 +149,12 @@ only through `TokenSet` semantic roles — never raw theme hex.
   checks follow. **Do not ask again** uses the shared checkbox, and saves the
   application preference only on **Open workspace**, not on Cancel. Its owner/generation fences reject late decisions, and direct
   input invalidates both the dialog surface and the shell presentation gate.
+  Git LFS tracking uses the same workspace confirmation and checkbox.
+  Model-switch consent is a run request: it uses the retained agent confirmation
+  screen in the visible family's deck. Only the normal background-agent rules
+  place it in an owner-labelled window, with **Inspect agent** to move the same
+  screen into the deck. Both presentations share the remembered-choice save.
+  **Cancel** (also Esc) saves nothing, pauses the run, and keeps its context.
   Project replacement uses a scrollable, read-only exact diff review in the
   same modal frame, **Apply replacements / Cancel**, Cancel focused. Outside
   clicks never dismiss it; accepted execution disables actions until its exact

@@ -55,6 +55,7 @@ const (
 // application happened to hold that day, so a later app-level change to an
 // untouched field silently did nothing.
 type WorkspaceOverrides struct {
+	Git        json.RawMessage `json:"git,omitempty"`
 	Theme      json.RawMessage `json:"theme,omitempty"`
 	Editor     json.RawMessage `json:"editor,omitempty"`
 	LSP        json.RawMessage `json:"lsp,omitempty"`
@@ -77,9 +78,16 @@ type WorkspaceOverrides struct {
 	Terminal             json.RawMessage `json:"terminal,omitempty"`
 }
 
+// GitMappings reads only this workspace's explicit Git choices.
+func (o WorkspaceOverrides) GitMappings() GitMappings {
+	var result GitMappings
+	applySparse(&result, o.Git)
+	return result
+}
+
 // IsEmpty reports that the workspace inherits everything.
 func (o WorkspaceOverrides) IsEmpty() bool {
-	return len(o.Theme) == 0 && len(o.Editor) == 0 && len(o.LSP) == 0 &&
+	return len(o.Git) == 0 && len(o.Theme) == 0 && len(o.Editor) == 0 && len(o.LSP) == 0 &&
 		len(o.Analysis) == 0 && len(o.Prediction) == 0 && len(o.UI) == 0 && len(o.Agents) == 0 && len(o.Memory) == 0 && len(o.Safety) == 0 && len(o.LocalHistory) == 0 && len(o.Capabilities) == 0 && len(o.Terminal) == 0
 }
 
@@ -340,11 +348,13 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 		out.LSP.Enabled = false
 	}
 	out.Analysis = WorkspaceAnalysisChoice(ws)
+	out.Git = ws.GitMappings()
 	out.Prediction = DefaultWorkspacePrediction()
 	if choice, err := DecodeWorkspacePrediction(ws.Prediction); err == nil {
 		out.Prediction = choice
 	}
 	applySparse(&out.UI, ws.UI)
+	out.UI.ModelSwitchContext = app.UI.ModelSwitchContext
 	applySparse(&out.Agents, ws.Agents)
 	applySparse(&out.Memory, ws.Memory)
 	applySparse(&out.Safety, ws.Safety)
@@ -359,6 +369,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 // differ from app. Everything else inherits.
 func OverridesFromDiff(app, working App) WorkspaceOverrides {
 	var out WorkspaceOverrides
+	out.Git = sparseDiff(GitMappings{}, working.Git)
 	out.Theme = sparseDiff(app.Theme, working.Theme)
 	out.Editor = sparseDiff(app.Editor, working.Editor)
 	out.LSP = sparseDiff(app.LSP, working.LSP)
@@ -629,6 +640,8 @@ func stripAgentAPIKeys(agents *Agents) {
 // override rather than inherited from the application layer.
 func (o WorkspaceOverrides) CategoryOverridden(name string) bool {
 	switch name {
+	case "git":
+		return len(o.Git) != 0
 	case "theme", "appearance":
 		return len(o.Theme) > 0
 	case "editor":
@@ -663,6 +676,8 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 		return
 	}
 	switch name {
+	case "git":
+		o.Git = nil
 	case "theme", "appearance":
 		o.Theme = nil
 	case "editor":
@@ -694,6 +709,7 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 
 func cloneAppSettings(s App) App {
 	out := s
+	out.Git.Excluded = maps.Clone(s.Git.Excluded)
 	if s.UI.ShowHiddenFiles != nil {
 		value := *s.UI.ShowHiddenFiles
 		out.UI.ShowHiddenFiles = &value

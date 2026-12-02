@@ -222,6 +222,9 @@ func gitLogLabel(query workspace.GitLogQuery) string {
 	} else if query.Ref != "" {
 		label = query.Ref
 	}
+	if query.ExcludeCommit != "" {
+		label = gitRefCommitDetail(query.ExcludeCommit) + ".." + gitRefCommitDetail(query.Ref)
+	}
 	n := 0
 	for _, active := range []bool{query.Message != "", query.Author != "", query.Path != "", query.FirstParent, !query.Since.IsZero(), !query.Until.IsZero()} {
 		if active {
@@ -283,7 +286,7 @@ func (m *App) openGitLogFilters() tea.Cmd {
 		}),
 		text("File or folder", "Path from the repository root. Blank clears.", query.Path, setGitLogPath),
 		text("Branch, tag or commit", "Leave blank to use the current branch.", query.Ref, func(q *workspace.GitLogQuery, value string) error {
-			q.Ref, q.AllRefs = strings.TrimSpace(value), false
+			q.Ref, q.AllRefs, q.ExcludeCommit = strings.TrimSpace(value), false, ""
 			return nil
 		}),
 		text("Since", "Commit date in UTC (YYYY-MM-DD). Blank clears.", gitLogDateText(query.Since), func(q *workspace.GitLogQuery, value string) error {
@@ -302,7 +305,11 @@ func (m *App) openGitLogFilters() tea.Cmd {
 		firstParent = "Follow all parents"
 	}
 	items = append(items,
-		ui.ContextMenuItem{Label: allRefs, Action: func() { next := query; next.Ref, next.AllRefs = "", !query.AllRefs; apply(next) }},
+		ui.ContextMenuItem{Label: allRefs, Action: func() {
+			next := query
+			next.Ref, next.AllRefs, next.ExcludeCommit = "", !query.AllRefs, ""
+			apply(next)
+		}},
 		ui.ContextMenuItem{Label: firstParent, Action: func() { next := query; next.FirstParent = !query.FirstParent; apply(next) }},
 		ui.ContextMenuItem{Label: "Clear filters", Disabled: query == (workspace.GitLogQuery{}), Action: func() { apply(workspace.GitLogQuery{}) }})
 	return m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{

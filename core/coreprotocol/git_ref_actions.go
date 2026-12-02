@@ -3,6 +3,17 @@ package coreprotocol
 import "crude/workspace"
 
 const (
+	// GitPreviewIgnore reads a literal ignore rule for an untracked file.
+	GitPreviewIgnore = "git.preview_ignore"
+	// GitApplyIgnore appends the reviewed rule to its checked ignore file.
+	GitApplyIgnore = "git.apply_ignore"
+
+	// GitCommonLocalBranches reads shared local branch names, not snapshots.
+	GitCommonLocalBranches = "git.common_local_branches"
+	// GitCreateRepository creates a repository in the attached workspace.
+	GitCreateRepository = "git.create_repository"
+	// GitCommitMessageSeed reads the initial text for a blank commit draft.
+	GitCommitMessageSeed = "git.commit_message_seed"
 	// GitCreateBranch creates a local branch without checking it out.
 	GitCreateBranch = "git.create_branch"
 	// GitRenameBranch moves a local branch without replacing another branch.
@@ -24,6 +35,31 @@ const (
 	// GitDropStash drops the exact reviewed stash entry.
 	GitDropStash = "git.drop_stash"
 )
+
+// GitCommonBranchesRequest names the exact worktrees to compare.
+type GitCommonBranchesRequest struct {
+	Roots []string `json:"roots"`
+}
+
+// GitCommonBranchesResult carries names present in every selected worktree.
+type GitCommonBranchesResult struct {
+	Names []string `json:"names"`
+}
+
+// GitCreateRepositoryRequest identifies the destination and clone options.
+type GitCreateRepositoryRequest struct {
+	Setup workspace.GitRepositorySetup `json:"setup"`
+}
+
+// GitCreateRepositoryResult names the checkout that was created.
+type GitCreateRepositoryResult struct {
+	Root string `json:"root"`
+}
+
+// GitMessageSeedResult contains text to edit, never a prepared commit.
+type GitMessageSeedResult struct {
+	Message string `json:"message"`
+}
 
 // GitCreateBranchRequest supplies a local branch name and optional starting revision.
 type GitCreateBranchRequest struct {
@@ -79,10 +115,16 @@ type GitApplyStashRequest struct {
 	RepositoryRoot string                      `json:"repository_root,omitempty"`
 	Selection      workspace.GitStashSelection `json:"selection"`
 	RestoreIndex   bool                        `json:"restore_index"`
+	NewBranch      string                      `json:"new_branch,omitempty"`
 }
 
 // GitDropStashRequest carries the exact selection evidence from GitStashes.
 type GitDropStashRequest struct {
 	RepositoryRoot string                      `json:"repository_root,omitempty"`
 	Selection      workspace.GitStashSelection `json:"selection"`
+}
+
+// GitIgnoreRequest carries an exact preview from the selected repository.
+type GitIgnoreRequest struct {
+	Preview workspace.GitIgnorePreview `json:"preview"`
 }

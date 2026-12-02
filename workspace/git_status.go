@@ -127,6 +127,7 @@ func parseGitStatusZ(out []byte, branch *GitSnapshot) (git.Status, error) {
 		if branch.Head == "" {
 			branch.Branch = "No commits"
 		} else if branch.Branch == "(detached)" {
+			branch.Detached = true
 			branch.Branch = "detached@" + shortGitHash(branch.Head)
 		}
 	}

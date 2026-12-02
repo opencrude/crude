@@ -31,8 +31,29 @@ type GitRebaseSelection struct {
 
 // GitRebaseStep keeps a commit in the listed order or explicitly drops it.
 type GitRebaseStep struct {
-	Commit string `json:"commit"`
-	Drop   bool   `json:"drop"`
+	Commit string          `json:"commit"`
+	Action GitRebaseAction `json:"action"`
+}
+
+// GitRebaseAction is a closed set of commands. No user text is executable.
+type GitRebaseAction string
+
+const (
+	// GitRebaseKeep replays the commit separately.
+	GitRebaseKeep GitRebaseAction = ""
+	// GitRebaseDrop omits the commit.
+	GitRebaseDrop GitRebaseAction = "drop"
+	// GitRebaseFixup combines changes and keeps the previous message.
+	GitRebaseFixup GitRebaseAction = "fixup"
+	// GitRebaseSquash combines changes and both messages.
+	GitRebaseSquash GitRebaseAction = "squash"
+)
+
+func (a GitRebaseAction) verb() string {
+	if a == GitRebaseKeep {
+		return "pick"
+	}
+	return string(a)
 }
 
 // GitRebaseRow is one immutable server-reviewed step and its display subject.
@@ -228,8 +249,19 @@ func arrangeGitRebaseRows(original []GitRebaseRow, steps []GitRebaseStep) ([]Git
 		byCommit[row.Step.Commit] = row.Subject
 	}
 	rows := make([]GitRebaseRow, len(steps))
-	changed := false
+	changed, kept := false, false
 	for i, step := range steps {
+		switch step.Action {
+		case GitRebaseKeep:
+			kept = true
+		case GitRebaseDrop:
+		case GitRebaseFixup, GitRebaseSquash:
+			if !kept {
+				return nil, false, errors.New("keep a previous commit before combining this one")
+			}
+		default:
+			return nil, false, ErrGitRebasePlanStale
+		}
 		subject, ok := byCommit[step.Commit]
 		if !ok {
 			return nil, false, ErrGitRebasePlanStale
@@ -310,7 +342,7 @@ func (s *GitService) ApplyRebasePlan(ctx context.Context, selection GitRebaseSel
 		return GitSyncResult{}, ErrGitRebasePlanStale
 	}
 	if !plan.Changed {
-		return GitSyncResult{}, errors.New("move or drop a commit before starting the rebase")
+		return GitSyncResult{}, errors.New("change at least one step before starting the rebase")
 	}
 	return applyGitRebaseNative(ctx, plan, original)
 }
@@ -321,15 +353,12 @@ func applyGitRebaseNative(ctx context.Context, plan GitRebasePlan, original []Gi
 		fmt.Fprintln(&expected, row.Step.Commit)
 	}
 	for _, row := range plan.Rows {
-		action := "pick"
-		if row.Step.Drop {
-			action = "drop"
-		}
+		action := row.Step.Action.verb()
 		fmt.Fprintf(&todo, "%s %s\n", action, row.Step.Commit)
 	}
 	// Git supplies the todo filename as a quoted argument. Reject the native
 	// list and symbolic branch if they differ from the original review. Only
-	// validated object IDs and literal pick/drop words enter the new todo.
+	// validated object IDs and validated rebase verbs enter the new todo.
 	// Keep a copy with Git's recovery files for guarded Continue after restart.
 	editor := `f() {
 [ "$(git symbolic-ref --quiet HEAD)" = '` + strings.ReplaceAll("refs/heads/"+plan.Selection.Branch, "'", "'\"'\"'") + `' ] || exit 1
@@ -442,7 +471,7 @@ func sameGitRebaseSteps(expected, done, todo []byte) bool {
 			if len(fields) == 0 {
 				continue
 			}
-			if len(fields) != 2 || (fields[0] != "pick" && fields[0] != "drop") || !gitLogHash(fields[1]) {
+			if len(fields) != 2 || (fields[0] != "pick" && fields[0] != "drop" && fields[0] != "fixup" && fields[0] != "squash") || !gitLogHash(fields[1]) {
 				return nil
 			}
 			lines = append(lines, fields[0]+" "+fields[1])

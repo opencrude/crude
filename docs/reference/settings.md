@@ -35,6 +35,8 @@ An application config may contain an inert value for this field; it is never
 published as application or inherited workspace authority. Unrelated application
 saves retain that data without accepting a new or changed value.
 
+**Repositories → Repository actions → Exclude repository** stores one workspace mapping per worktree. **Include excluded repository…** clears that mapping. Exclusions do not inherit from the application and are not file access controls.
+
 **General → Workspace → Confirm switches** is an application preference. It is
 on by default. Check **Do not ask again** in the switch dialog, then select
 **Open workspace** to turn it off. Cancel does not change it. Unsaved-work,
@@ -43,6 +45,13 @@ draft and trust checks still apply.
 **General → Workspace → Confirm Git LFS tracking** works independently. It is on
 by default. **Do not ask again** takes effect only after **Track file**. Turn the
 confirmation back on here at any time.
+
+**General → Conversations → Context when switching models** is application-only.
+**Ask first** is the default. Choose **Compact** for an Errand summary or **Keep
+context** to send the current context without a new summary. Checking **Do not
+ask again** in the switch dialog saves the selected option; Cancel saves nothing.
+Select **Ask first** to restore the prompt. If the new model cannot fit the kept
+context, the run pauses rather than compacting it without permission.
 
 On a project switch, the target workspace database is opened before the old
 shell attachment is detached; peer work in that project is retained. Its effective theme is then applied before target-owned

@@ -23,7 +23,9 @@ import (
 // Git's full-history path walk can retain merge commits.
 // Since and Until filter Git's committer date; a zero value leaves a bound open.
 type GitLogQuery struct {
-	Ref           string
+	Ref string
+	// ExcludeCommit removes the history reachable from this exact commit.
+	ExcludeCommit string
 	AllRefs       bool
 	Author        string
 	Message       string
@@ -57,6 +59,7 @@ func (s *GitService) Log(ctx context.Context, query GitLogQuery) (GitLogPage, er
 		return GitLogPage{}, err
 	}
 	if query.Offset < 0 || (query.Ref != "" && query.AllRefs) ||
+		query.ExcludeCommit != "" && (query.AllRefs || !gitLogHash(query.ExcludeCommit)) ||
 		(!query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until)) {
 		return GitLogPage{}, errors.New("invalid Git log query")
 	}
@@ -109,6 +112,9 @@ func (s *GitService) Log(ctx context.Context, query GitLogQuery) (GitLogPage, er
 			return GitLogPage{}, err
 		}
 		args = append(args, hash)
+	}
+	if query.ExcludeCommit != "" {
+		args = append(args, "^"+query.ExcludeCommit)
 	}
 	args = append(args, "--")
 	if query.Path != "" {

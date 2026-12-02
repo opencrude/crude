@@ -17,6 +17,7 @@ import (
 	"crude/internal/providersim"
 	"crude/types/conversation"
 	recoverytypes "crude/types/recovery"
+	"crude/types/setting"
 )
 
 // childWireHarness runs a real root that launches real children against a
@@ -163,6 +164,7 @@ func requireSettings(t *testing.T, phase string, body map[string]any, model, eff
 func TestChildRequestsCarryConfiguredThinkingAndSamplingOnEveryPath(t *testing.T) {
 	temperature := 0.25
 	h := newChildWireHarness(t, CategoryConfig{AccountID: "account", Model: wireChildModel, ThinkingEffort: "high", ModelTemperature: &temperature})
+	h.session.SetModelSwitchContext(setting.ModelSwitchCompact)
 	child := h.launch(map[string]any{})
 
 	first := h.next(h.children, "child first request")

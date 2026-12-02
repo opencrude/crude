@@ -255,3 +255,31 @@ func TestWorkspaceSwitchConfirmationIsOneApplicationChoice(t *testing.T) {
 		t.Fatal("turning confirmation back on did not clear the opt-out", err)
 	}
 }
+
+func TestModelSwitchContextCanBeResetInGeneral(t *testing.T) {
+	app := setting.App{}
+	m := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})
+	m.SelectCategory(catUI)
+	if m.ValueForTest(catUI, fieldModelSwitchContext) != "ask" || len(m.Edits()) != 0 {
+		t.Fatal("Ask must be the sparse default")
+	}
+	m.SetValueForTest(catUI, fieldModelSwitchContext, "keep")
+	edits := m.Edits()
+	if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "ui.model_switch_context" || string(edits[0].After) != `"keep"` {
+		t.Fatalf("unexpected edits: %+v", edits)
+	}
+	if err := setting.ApplyEdits(&app, edits); err != nil {
+		t.Fatal(err)
+	}
+	m = NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, setting.WorkspaceOverrides{})
+	m.SelectCategory(catUI)
+	m.SetValueForTest(catUI, fieldModelSwitchContext, "ask")
+	if err := setting.ApplyEdits(&app, m.Edits()); err != nil || app.UI.ModelSwitchContext != "" {
+		t.Fatalf("Ask did not clear the remembered choice: %v", err)
+	}
+	m = NewScoped(theme.DefaultDark(), app, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
+	m.SelectCategory(catUI)
+	if field := m.fieldAt(catUI, fieldModelSwitchContext); field == nil || !field.ReadOnly {
+		t.Fatal("workspace overrides must not change this policy")
+	}
+}

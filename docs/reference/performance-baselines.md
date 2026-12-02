@@ -81,6 +81,10 @@ including branch and recent history. See [the reproduction and limits](../plans/
 The first load of **All repositories** still checks each worktree in bounded
 batches. The parent read number does not measure that full sweep or paint.
 
+With only `README` staged beside the 2,000 gitlinks, `BenchmarkGitDenseStagedReview` on the same host measured 1.098–1.160 s and about 697 MB allocated per review. Comparing the captured HEAD tree and index in one walk took 11.26–11.51 ms and 3.26–3.28 MB. Three runs used five iterations each. The benchmark checks the sole staged path; these numbers do not include creating a commit or running hooks.
+
+The header reads common local branch names in one core request. Four workers reading full snapshots from 2,001 worktrees took 25.47 s. Reading only refs, with a loose-ref check and fallback for packed or linked layouts, took 0.96–1.02 s in three runs of `BenchmarkGitCommonLocalBranches`. This measures listing, not switching branches.
+
 ## Hidden update projection on idle ticks (2026-11-30)
 
 The update change made `BenchmarkTickHiddenNotices` allocate 576 B and 14

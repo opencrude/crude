@@ -279,6 +279,9 @@ func (m *App) gitReviewTooltip(tab window.Tab) string {
 	if m.gitPanel != nil {
 		root = m.gitPanel.Snapshot().RepositoryRoot
 	}
+	if f := view.revisions; f != nil {
+		return gitRefStashSubject(f.Change.Path) + "\n" + view.root + "\n" + f.Base + " → " + f.Target + "\nRead-only"
+	}
 	if view.commit != "" {
 		return "Commit " + view.commit + "\nRead-only"
 	}

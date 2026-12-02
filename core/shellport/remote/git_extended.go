@@ -87,3 +87,17 @@ func (g gitService) CompareBranches(ctx context.Context, query workspace.GitBran
 	err := g.w.callCancellable(ctx, coreprotocol.GitCompareBranches, &coreprotocol.GitCompareBranchesRequest{RepositoryRoot: g.root, Query: query}, &out)
 	return out.Comparison, err
 }
+
+// CompareRevisionFile reads the reviewed path from exact host-side objects.
+func (g gitService) CompareRevisionFile(ctx context.Context, file workspace.GitRevisionFile) (workspace.GitComparison, error) {
+	var out coreprotocol.GitCompareResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCompareRevisionFile, &coreprotocol.GitRevisionFileRequest{RepositoryRoot: g.root, File: file}, &out)
+	return out.Comparison, err
+}
+
+// PreviewLeasePush checks the fetched tip against the exact push destination.
+func (g gitService) PreviewLeasePush(ctx context.Context, remote, branch string) (workspace.GitPushPreview, error) {
+	var out coreprotocol.GitPreviewPushResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewPush, &coreprotocol.GitPreviewPushRequest{RepositoryRoot: g.root, Remote: remote, Branch: branch, WithLease: true}, &out)
+	return out.Preview, err
+}

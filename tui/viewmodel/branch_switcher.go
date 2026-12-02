@@ -1,8 +1,6 @@
 package viewmodel
 
 import (
-	"context"
-
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -52,6 +50,25 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 	if len(repositories) > 0 {
 		st.SearchPlaceholder = "Find a branch or repository"
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Repositories", Searchable: true, Items: repositories})
+		if port, ok := m.ws.(interface {
+			shellport.GitRepositories
+			shellport.GitBranchCatalog
+		}); ok {
+			owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+			catalog := m.gitRepositoryCatalog.rows
+			st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Common branches…", Action: func() {
+				if owner != m.workspaceSwitchGen.Load() || seq != m.gitRepositoryGen {
+					return
+				}
+				m.gitGroupGen++
+				target := gitGroupTarget{owner: owner, generation: m.gitGroupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
+				rows := make([]gitGroupRow, 0, len(catalog))
+				for _, repo := range catalog {
+					rows = append(rows, gitGroupRow{root: repo.Root, label: m.gitGroupRootLabel(repo.Root)})
+				}
+				m.readGitCommonBranches(port, target, rows)
+			}}}})
+		}
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		SectionLabel: "Repository",
@@ -116,6 +133,7 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 func (m *App) branchMenuItems(branches []workspace.GitBranchSummary, current string) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
 	root := m.gitPanel.Snapshot().RepositoryRoot
+	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
 	items := make([]ui.ContextMenuItem, 0, len(branches))
 	for _, branch := range m.gitBranchFavorites.order(root, branches) {
 		if branch.Name == "" || seen[branch.Name] {
@@ -131,12 +149,9 @@ func (m *App) branchMenuItems(branches []workspace.GitBranchSummary, current str
 		items = append(items, ui.ContextMenuItem{
 			Label: name, Detail: m.gitBranchFavorites.detail(root, branch, detail), Disabled: disabled,
 			Action: func() {
-				m.startSourceControlMutation(m.sourceControlMutation(
-					"Switched to "+name, nil,
-					func(ctx context.Context, service shellport.GitService) error {
-						return service.Checkout(ctx, name)
-					},
-				))
+				if owner == m.workspaceSwitchGen.Load() && seq == m.gitRepositoryGen && root == m.gitPanel.Snapshot().RepositoryRoot {
+					m.startGitCheckout(branch)
+				}
 			},
 		})
 	}

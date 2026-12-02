@@ -110,6 +110,20 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 	if m, err := store.LoadManifest(result.SafetyID); err != nil || len(m.ScopePaths) != 1 || m.ScopePaths[0] != "file.txt" {
 		t.Fatalf("safety snapshot = %+v, %v", m, err)
 	}
+	write(file, "before\n")
+	clip := coreprotocol.GitCheckPatchRequest{RepositoryRoot: root, Text: string(payload)}
+	call(coreprotocol.GitCheckPatch, clip, &checked, "")
+	assert(file, "before\n")
+	if len(checked.Paths) != 1 || checked.Paths[0] != "file.txt" {
+		t.Fatal("clipboard check did not name the affected file")
+	}
+	apply.Path, apply.Text, apply.Digest = "", strings.Replace(clip.Text, "+after\n", "+other\n", 1), checked.Digest
+	call(coreprotocol.GitApplyPatch, apply, nil, "patch changed")
+	assert(file, "before\n")
+	apply.Text = clip.Text
+	call(coreprotocol.GitApplyPatch, apply, &result, "")
+	assert(file, "after\n")
+	coreGit(t, root, "diff", "--cached", "--quiet")
 
 	var created coreprotocol.GitCreateWorktreeResult
 	create := coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: root, Branch: "another", Path: "../outside"}

@@ -65,3 +65,23 @@ func (g gitService) DropStash(ctx context.Context, selection workspace.GitStashS
 		RepositoryRoot: g.root, Selection: selection,
 	}, &coreprotocol.Empty{})
 }
+
+// PreviewGitIgnore reads the core host's ignore file for a selected path.
+func (w *Workspace) PreviewGitIgnore(ctx context.Context, root, name string) (workspace.GitIgnorePreview, error) {
+	var out coreprotocol.GitIgnoreRequest
+	err := w.callCancellable(ctx, coreprotocol.GitPreviewIgnore, &coreprotocol.GitNamedRefRequest{RepositoryRoot: root, Name: name}, &out)
+	return out.Preview, err
+}
+
+// ApplyGitIgnore requests one checked append on the host that owns the files.
+func (w *Workspace) ApplyGitIgnore(ctx context.Context, v workspace.GitIgnorePreview) error {
+	return w.call(ctx, coreprotocol.GitApplyIgnore, &coreprotocol.GitIgnoreRequest{Preview: v}, &coreprotocol.Empty{})
+}
+
+// ApplyStashOnBranch restores a stash on a new local branch without dropping it.
+func (g gitService) ApplyStashOnBranch(ctx context.Context, selection workspace.GitStashSelection, name string) error {
+	if name == "" {
+		return workspace.ErrGitStashSelectionStale
+	}
+	return g.w.call(ctx, coreprotocol.GitApplyStash, &coreprotocol.GitApplyStashRequest{RepositoryRoot: g.root, Selection: selection, NewBranch: name, RestoreIndex: true}, &coreprotocol.Empty{})
+}

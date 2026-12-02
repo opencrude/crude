@@ -44,7 +44,7 @@ func (m *App) openGitCommitActions() tea.Cmd {
 		return nil
 	}
 	snapshot := m.gitPanel.Snapshot()
-	if snapshot.RepositoryRoot == "" || snapshot.Head == "" || snapshot.Branch == "" || strings.HasPrefix(snapshot.Branch, "detached@") {
+	if snapshot.RepositoryRoot == "" || snapshot.Head == "" || snapshot.Branch == "" {
 		m.reportGitRefError(errors.New("switch to a local branch to use commit actions"))
 		return nil
 	}
@@ -52,11 +52,17 @@ func (m *App) openGitCommitActions() tea.Cmd {
 	m.gitCommitActionPreviewSeq++
 	base := gitCommitActionPreviewMsg{target: target, sequence: m.gitCommitActionPreviewSeq, subject: commit.Subject,
 		selection: workspace.GitCommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
-	var items []ui.ContextMenuItem
-	for _, kind := range []workspace.GitCommitAction{workspace.GitCommitCherryPick, workspace.GitCommitRevert, workspace.GitCommitAmend} {
+	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, commit.Hash, "Create branch here…", false, false), m.gitCreateRefItem(target, commit.Hash, "Create tag here…", true, false), m.gitCreateRefItem(target, commit.Hash, "Create annotated tag here…", true, true)}
+	items = append(items, ui.ContextMenuItem{Label: "Compare with revision…", Action: func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) }})
+	items = append(items, ui.ContextMenuItem{Label: "Check out this commit…", Action: func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) }})
+	if snapshot.Detached {
+		m.openGitPushMenu("Commit "+gitRefCommitDetail(commit.Hash), items)
+		return nil
+	}
+	for _, kind := range []workspace.GitCommitAction{workspace.GitCommitCherryPick, workspace.GitCommitRevert, workspace.GitCommitAmend, workspace.GitCommitUndo} {
 		msg := base
 		msg.selection.Action = kind
-		items = append(items, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Disabled: kind == workspace.GitCommitAmend && commit.Hash != snapshot.Head,
+		items = append(items, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Disabled: (kind == workspace.GitCommitUndo || kind == workspace.GitCommitAmend) && commit.Hash != snapshot.Head,
 			Action: func() { m.runDetachedAsyncCmd(m.readGitCommitActionPreview(msg)) }})
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Interactive rebase from here…", Disabled: commit.Hash == snapshot.Head, Action: func() {
@@ -70,6 +76,8 @@ func (m *App) openGitCommitActions() tea.Cmd {
 
 func gitCommitActionLabel(action workspace.GitCommitAction) string {
 	switch action {
+	case workspace.GitCommitUndo:
+		return "Undo last commit"
 	case workspace.GitCommitCherryPick:
 		return "Cherry-pick"
 	case workspace.GitCommitRevert:
@@ -192,6 +200,10 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 	detail := gitRefCommitDetail(msg.selection.Commit) + " " + gitRefStashSubject(msg.subject)
 	severity := ui.ConfirmPromptQuestion
 	switch msg.selection.Action {
+	case workspace.GitCommitUndo:
+		question = "Move " + msg.selection.Branch + " back to " + gitRefCommitDetail(msg.preview.Parent) + "?"
+		detail += "\nFiles and the index stay unchanged. The original commit stays on " + msg.preview.RecoveryBranch + "."
+		severity = ui.ConfirmPromptWarning
 	case workspace.GitCommitRevert:
 		question = "Create a commit that reverses these changes on " + msg.selection.Branch + "?"
 	case workspace.GitCommitAmend:
@@ -206,11 +218,7 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.gitCommitActionConfirm = func(index int) tea.Cmd {
-		if index < 0 {
-			return nil
-		}
-		m.overlayHost.Close(gitCommitActionOverlay)
+	m.openGitConfirm(gitCommitActionOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 {
 			return nil
 		}
@@ -228,6 +236,5 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 			}
 			return service.ApplyCommitAction(ctx, msg.selection, msg.preview.Token, msg.message)
 		})
-	}
-	m.openConfirmModal(gitCommitActionOverlay, frame, m.gitCommitActionConfirm, func() { m.gitCommitActionConfirm = nil })
+	})
 }

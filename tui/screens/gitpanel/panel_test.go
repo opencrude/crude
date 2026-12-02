@@ -367,6 +367,36 @@ func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	}
 }
 
+func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
+	panel := New(nil)
+	panel.SetSnapshot(snapshot())
+	panel.SetMode(ModeHistory)
+	row := func(hash string, parents ...string) workspace.GitLogEntry {
+		return workspace.GitLogEntry{GitCommitSummary: workspace.GitCommitSummary{Hash: hash, Subject: hash}, Parents: parents}
+	}
+	entries := []workspace.GitLogEntry{row("Merge topic", "Main change", "Topic change"), row("Main change", "Base"), row("Topic change", "Base"), row("Base")}
+	panel.SetLog(entries[:2], "Current branch", false, true, nil)
+	host, _ := mount(t, panel, 120, 18)
+	panel.SetLog(entries, "Current branch", false, false, nil)
+	for _, width := range []int{120, 60} {
+		host.Resize(width, 18)
+		text := repaint(host, width, 18)
+		for _, want := range []string{"o-+ Merge topic", "o | Main change", "+-o Topic change", "o   Base"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing graph row %q at width %d:\n%s", want, width, text)
+			}
+		}
+		if selected, ok := panel.SelectedCommit(); !ok || selected.Hash != "Merge topic" {
+			t.Fatalf("pagination changed selection: %+v", selected)
+		}
+	}
+	filtered := []workspace.GitLogEntry{entries[0], entries[3]}
+	panel.SetLog(filtered, "Filtered", false, false, nil)
+	if text := repaint(host, 60, 18); strings.Contains(text, "o-+") || !strings.Contains(text, "o Merge topic") {
+		t.Fatalf("filtered graph invented an edge:\n%s", text)
+	}
+}
+
 func TestNonRepositoryPreviewDoesNotClaimCleanOrPending(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(workspace.GitSnapshot{})

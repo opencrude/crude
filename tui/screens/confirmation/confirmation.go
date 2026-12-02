@@ -21,6 +21,8 @@ const (
 	ScreenID  ui.ComponentID = "session-confirmation"
 	FormID    ui.ComponentID = "session-confirmation/form"
 	ActionsID ui.ComponentID = "session-confirmation/actions"
+	// RememberID is the model switch checkbox in both placements.
+	RememberID ui.ComponentID = "session-confirmation/remember"
 	// InspectAgentAction navigates without deciding a permission request.
 	InspectAgentAction = "confirmation.inspect-agent"
 )
@@ -76,6 +78,13 @@ func OffersAutoReview(autoReviewOn bool, risk string) bool {
 
 // Choices for host execution do not offer durable workspace permission or auto review.
 func (d Details) Choices() []Choice {
+	if d.Operation == conversation.ModelSwitchOperation {
+		return []Choice{
+			{ID: conversation.ModelSwitchCompact, Label: "Compact", Shortcut: "c", Variant: ui.VariantPrimary},
+			{ID: conversation.ModelSwitchKeep, Label: "Keep context", Shortcut: "k", Variant: ui.VariantSecondary},
+			{ID: conversation.ModelSwitchCancel, Label: "Cancel", Variant: ui.VariantSecondary},
+		}
+	}
 	if d.Operation == conversation.PlanInvestigationHostOperation {
 		return []Choice{{ID: conversation.PlanInvestigationHostAllow, Label: "Allow for this plan", Shortcut: "y", Variant: ui.VariantPrimary}, {ID: ChoiceDeny, Label: "Do not run", Shortcut: "n", Variant: ui.VariantSecondary}}
 	}
@@ -108,8 +117,9 @@ func (d Details) HostDetails() string {
 }
 
 type ResultMsg struct {
-	Target *Screen
-	Choice string
+	Target   *Screen
+	Choice   string
+	Remember bool
 }
 
 // CancelMsg is distinct from ResultMsg: Escape stops the active turn without
@@ -118,10 +128,12 @@ type CancelMsg struct{ Target *Screen }
 
 type Screen struct {
 	ui.Base
-	tokens  *ui.TokenSet
-	details Details
-	form    *ui.Form
-	actions *ui.ActionBar
+	tokens          *ui.TokenSet
+	details         Details
+	form            *ui.Form
+	actions         *ui.ActionBar
+	remember        *ui.ToggleButton
+	decisionPending bool
 	// floating marks the floating request window. Only there does Inspect
 	// agent apply: in a deck the request already sits with its agent.
 	floating bool
@@ -142,7 +154,13 @@ func New(th *theme.Theme) *Screen {
 func (s *Screen) Reset(details Details) {
 	s.details = details
 	hostConsent := details.Operation == conversation.PlanInvestigationHostOperation
-	if hostConsent {
+	modelSwitch := details.Operation == conversation.ModelSwitchOperation
+	s.remember, s.decisionPending = nil, false
+	if modelSwitch {
+		s.form = ui.NewDockedReadingForm(FormID, "Model switch", "Switch to "+details.Target+". Keep context sends the current context without a new summary. If it does not fit, the run pauses. Change this choice in Application settings > General.", s.tokens)
+		s.remember = ui.NewRememberChoiceToggle(RememberID, "confirmation.remember", s.tokens)
+		s.remember.SetCancelAction("confirmation.cancel")
+	} else if hostConsent {
 		s.form = ui.NewDockedReadingForm(FormID, "Confirmation required", details.Question+"\n"+details.HostDetails(), s.tokens)
 	} else {
 		model := ui.NewFormModel()
@@ -176,7 +194,7 @@ func (s *Screen) Reset(details Details) {
 	s.actions.SetWrap(true)
 	s.SetSurfaceBackground(s.surface)
 	for index, choice := range details.Choices() {
-		if choice.ID == ChoiceDeny {
+		if choice.ID == ChoiceDeny || choice.ID == conversation.ModelSwitchCancel {
 			s.actions.FocusButton(index)
 			break
 		}
@@ -190,7 +208,7 @@ func (s *Screen) actionButtons() []ui.ActionBarButton {
 	buttons := make([]ui.ActionBarButton, 0, len(choices)+1)
 	for _, choice := range choices {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, choice.ID), Label: choice.Label,
-			Action: choiceActionPrefix + choice.ID, Shortcut: choice.Shortcut, Variant: choice.Variant, Enabled: true})
+			Action: choiceActionPrefix + choice.ID, Shortcut: choice.Shortcut, Variant: choice.Variant, Enabled: !s.decisionPending})
 	}
 	if s.floating {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inspect"), Label: "Inspect agent",
@@ -211,12 +229,45 @@ func (s *Screen) SetFloating(floating bool) {
 	s.SetSurfaceBackground(ui.PlacementSurface(floating))
 }
 
-func (s *Screen) Dismiss()                 { s.Reset(Details{}) }
-func (s *Screen) Details() Details         { return s.details }
-func (s *Screen) Children() []ui.Component { return []ui.Component{s.form, s.actions} }
+// Dismiss clears the current request and its unsaved choices.
+func (s *Screen) Dismiss() { s.Reset(Details{}) }
+
+// Details identifies the request shown by this screen.
+func (s *Screen) Details() Details { return s.details }
+
+// Children returns the controls in focus order for this request.
+func (s *Screen) Children() []ui.Component {
+	if s.remember != nil {
+		return []ui.Component{s.form, s.remember, s.actions}
+	}
+	return []ui.Component{s.form, s.actions}
+}
+
+// SetDecisionPending prevents another decision while its preference is saving.
+func (s *Screen) SetDecisionPending(pending bool) {
+	s.decisionPending = pending
+	if s.remember != nil {
+		s.remember.SetDisabled(pending)
+	}
+	s.actions.SetButtons(s.actionButtons()...)
+}
+
+// DecisionPending reports whether the current choice is still saving.
+func (s *Screen) DecisionPending() bool { return s.decisionPending }
+
+// ClearRememberChoice leaves the request ready for a one-time answer after a save failure.
+func (s *Screen) ClearRememberChoice() {
+	if s.remember != nil {
+		s.remember.SetChecked(false)
+	}
+}
+
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.form.SetTokens(tokens)
+	if s.remember != nil {
+		s.remember.SetTokens(tokens)
+	}
 	s.actions.SetTokens(tokens)
 }
 
@@ -230,6 +281,9 @@ func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	if s.actions != nil {
 		s.actions.SetSurfaceBackground(role)
 	}
+	if s.remember != nil {
+		s.remember.SetSurfaceBackground(role)
+	}
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: s.PreferredHeight(cs.MaxW, cs.MaxH)})
@@ -239,12 +293,22 @@ var _ ui.PreferredHeightComponent = (*Screen)(nil)
 
 func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	chrome := s.actions.PreferredHeightAtWidth(width)
+	if s.remember != nil {
+		chrome++
+	}
 	return min(maxHeight, s.form.PreferredHeightAtWidth(width, max(0, maxHeight-chrome))+chrome)
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	chrome := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
-	s.form.Layout(ctx, ui.Rect{W: r.W, H: r.H - chrome})
+	body := r.H - chrome
+	if s.remember != nil {
+		h := min(1, body)
+		body -= h
+		size := s.remember.Measure(ctx, ui.Constraints{MaxW: r.W, MaxH: h})
+		s.remember.Layout(ctx, ui.Rect{Y: body, W: size.W, H: h})
+	}
+	s.form.Layout(ctx, ui.Rect{W: r.W, H: body})
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - chrome, W: r.W, H: chrome})
 }
 func (s *Screen) Paint(_ *surface.CellBuffer, _, _ int, _ ui.PaintContext) {}
@@ -253,6 +317,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	key := evt.Key
+	if s.decisionPending {
+		return ui.EventResult{Handled: true}
+	}
 	if page := s.form.ReadPage(key); page.Handled {
 		return page
 	}
@@ -260,6 +327,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	case tea.KeyEsc:
 		return s.cancel()
 	case tea.KeyEnter:
+		if s.details.Operation == conversation.ModelSwitchOperation {
+			return s.result(conversation.ModelSwitchCancel)
+		}
 		if s.details.Operation == conversation.PlanInvestigationHostOperation {
 			return s.result(ChoiceDeny)
 		}
@@ -277,6 +347,12 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	if action.ID == InspectAgentAction {
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: InspectAgentAction, Payload: s}}
+	}
+	if action.ID == "confirmation.remember" && s.remember != nil {
+		if !s.decisionPending {
+			s.remember.SetChecked(!s.remember.Checked())
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	if action.ID == "confirmation.cancel" || action.ID == "form.cancel" {
 		return s.cancel()
@@ -297,6 +373,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
 	if action.ID == "actionbar.exit.forward" || action.ID == "actionbar.exit.backward" {
+		if s.remember != nil {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: RememberID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 		if action.ID == "actionbar.exit.backward" {
 			s.form.FocusLast()
 		} else {
@@ -307,21 +386,31 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	return ui.EventResult{Action: &action}
 }
 func (s *Screen) result(choice string) ui.EventResult {
+	if s.decisionPending {
+		return ui.EventResult{Handled: true}
+	}
+	remember := s.remember != nil && s.remember.Checked()
 	result := ui.EventResult{Handled: true, Cmd: func() tea.Msg {
-		return ResultMsg{Target: s, Choice: choice}
+		return ResultMsg{Target: s, Choice: choice, Remember: remember}
 	}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	if choice != ChoiceAutoReview {
+	if choice != ChoiceAutoReview && s.remember == nil {
 		// Auto Review answers nothing, so the request stays on screen.
 		result.Action = &ui.Action{ID: "panel.close"}
 	}
 	return result
 }
 func (s *Screen) cancel() ui.EventResult {
+	if s.remember != nil {
+		return s.result(conversation.ModelSwitchCancel)
+	}
 	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "panel.close"}, Cmd: func() tea.Msg {
 		return CancelMsg{Target: s}
 	}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 func (s *Screen) Semantics() ui.Semantics {
+	if s.remember != nil {
+		return ui.Semantics{Role: ui.RoleDialog, Label: "Model switch"}
+	}
 	return ui.Semantics{Role: ui.RoleDialog, Label: "Tool confirmation"}
 }
 

@@ -18,6 +18,7 @@ type GitRefActions interface {
 	Stashes(ctx context.Context) ([]workspace.GitStash, error)
 	CreateStash(ctx context.Context, options workspace.GitStashCreateOptions) error
 	ApplyStash(ctx context.Context, selection workspace.GitStashSelection, restoreIndex bool) error
+	ApplyStashOnBranch(context.Context, workspace.GitStashSelection, string) error
 	DropStash(ctx context.Context, selection workspace.GitStashSelection) error
 }
 

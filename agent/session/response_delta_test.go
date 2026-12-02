@@ -143,6 +143,7 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resumed.Close()
+	resumed.SetModelSwitchContext(setting.ModelSwitchCompact)
 	resumed.SetWorkDir(root)
 	if len(server.Requests()) != beforeReopen {
 		t.Fatal("passive resume made a provider request")

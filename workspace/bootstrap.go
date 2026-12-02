@@ -90,6 +90,9 @@ func (w *Workspace) ResumeSession(sessionID string, cfg *session.Config, homeDir
 
 // addSession registers a frontend session in the canonical collections.
 func (w *Workspace) addSession(fs *Session) {
+	if fs.backend != nil {
+		fs.backend.SetModelSwitchContext(w.appDefaults.UI.ModelSwitchContext)
+	}
 	w.Sessions = append(w.Sessions, fs)
 	w.SessionsByID[fs.SessionID] = fs
 }

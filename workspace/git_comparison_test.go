@@ -247,7 +247,7 @@ func TestGitCommitReviewedRejectsChangedIndexAtSamePath(t *testing.T) {
 	if _, err := wt.Add(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.CommitReviewed(t.Context(), []string{path}, "reviewed", preview.Fingerprint); !errors.Is(err, ErrGitReviewStale) {
+	if err := service.CommitReviewed(t.Context(), []string{path}, "reviewed", preview.Fingerprint, GitCommitOptions{}); !errors.Is(err, ErrGitReviewStale) {
 		t.Fatalf("same paths with new content: %v", err)
 	}
 }

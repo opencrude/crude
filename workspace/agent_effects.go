@@ -46,6 +46,9 @@ func (p AgentPrompt) AcceptsConfirmation(blockID, choice string) bool {
 	if p.IsQuestion || p.BlockID != blockID || blockID == "" {
 		return false
 	}
+	if p.Operation == conversation.ModelSwitchOperation {
+		return conversation.ModelSwitchChoice(choice)
+	}
 	if p.Operation == conversation.PlanInvestigationHostOperation {
 		return choice == conversation.PlanInvestigationHostAllow || choice == "deny"
 	}

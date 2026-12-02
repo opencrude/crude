@@ -250,6 +250,8 @@ func (r *Resolver) decided() bool {
 
 func operationLabel(operation string) (doing, finish string) {
 	switch operation {
+	case "":
+		return "Working tree", ""
 	case workspace.GitOperationRebase:
 		return "Rebasing", "Continue rebase"
 	case workspace.GitOperationCherryPick:
@@ -267,12 +269,12 @@ func (r *Resolver) syncActions() {
 	_, finish := operationLabel(r.operation)
 	idle := r.busy == "" && r.loading == ""
 	r.viewer.SetCommit("Resolve file", "Ctrl+S", actionSave, idle && r.file != nil)
-	r.actions.SetButtons(
-		ui.ActionBarButton{ID: "git-merge/open", Label: "Open in editor", Shortcut: "E", Action: actionOpen, Enabled: idle && r.file != nil, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{ID: "git-merge/complete", Label: finish, Action: actionComplete, Enabled: idle && len(r.conflicts) == 0, Variant: ui.VariantPrimary},
-		ui.ActionBarButton{ID: "git-merge/abort", Label: "Abort…", Action: actionAbort, Enabled: idle, Variant: ui.VariantDanger},
-		ui.ActionBarButton{ID: "git-merge/close", Label: "Close", Action: actionClose, Enabled: true, Variant: ui.VariantSecondary},
-	)
+	buttons := []ui.ActionBarButton{{ID: "git-merge/open", Label: "Open in editor", Shortcut: "E", Action: actionOpen, Enabled: idle && r.file != nil, Variant: ui.VariantSecondary}}
+	if r.operation != "" {
+		buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/complete", Label: finish, Action: actionComplete, Enabled: idle && len(r.conflicts) == 0, Variant: ui.VariantPrimary}, ui.ActionBarButton{ID: "git-merge/abort", Label: "Abort…", Action: actionAbort, Enabled: idle, Variant: ui.VariantDanger})
+	}
+	buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/close", Label: "Close", Action: actionClose, Enabled: true, Variant: ui.VariantSecondary})
+	r.actions.SetButtons(buttons...)
 }
 
 func plural(n int) string {
@@ -387,9 +389,12 @@ func (r *Resolver) act(action string) ui.EventResult {
 		}
 		return r.emit(Decision{Kind: DecideOpen, Path: r.file.Path, Line: line})
 	case actionAbort:
+		if r.operation == "" {
+			return ui.EventResult{Handled: true}
+		}
 		return r.emit(Decision{Kind: DecideAbort})
 	case actionComplete:
-		if len(r.conflicts) > 0 {
+		if r.operation == "" || len(r.conflicts) > 0 {
 			return ui.EventResult{Handled: true}
 		}
 		return r.emit(Decision{Kind: DecideComplete})

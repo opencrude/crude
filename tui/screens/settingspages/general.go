@@ -11,6 +11,7 @@ const (
 	fieldUpdatesMode            = "updates-mode"
 	fieldLFSConfirm             = "lfs-track-confirm"
 	fieldWorkspaceSwitchConfirm = "workspace-switch-confirm"
+	fieldModelSwitchContext     = "model-switch-context"
 )
 
 // General combines application behavior and the existing interface preferences.
@@ -25,6 +26,8 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.SeparatorFieldState("workspace-navigation", "Workspace"),
 		m.workspaceSwitchField(uiSettings),
 		m.lfsConfirmField(uiSettings),
+		ui.SeparatorFieldState("model-switching", "Conversations"),
+		m.modelSwitchContextField(uiSettings),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
@@ -69,6 +72,19 @@ func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
 		"Ask before opening another workspace. Crude still checks for unsaved work.")
 }
 
+func (m *Model) modelSwitchContextField(current setting.UI) *ui.FieldState {
+	const label = "Context when switching models"
+	if m.Scope() != setting.ScopeApplication {
+		return &ui.FieldState{ID: fieldModelSwitchContext, Label: label, Type: ui.FieldText, ReadOnly: true,
+			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+	}
+	return ui.SegmentedFieldState(fieldModelSwitchContext, label, []ui.FormOption{
+		{ID: string(setting.ModelSwitchAsk), Label: "Ask first"},
+		{ID: string(setting.ModelSwitchCompact), Label: "Compact"},
+		{ID: string(setting.ModelSwitchKeep), Label: "Keep context"},
+	}, string(current.ModelSwitchContext.OrDefault()), "Choose what context to send after a model or connection change.")
+}
+
 func (m *Model) updatesModeField(current setting.Updates) *ui.FieldState {
 	if m.Scope() != setting.ScopeApplication {
 		return &ui.FieldState{
@@ -108,12 +124,16 @@ func (m *Model) syncUpdatesScope() {
 	if lf := m.fieldAt(catUI, fieldLFSConfirm); lf != nil {
 		*lf = *m.lfsConfirmField(m.layerBase.UI)
 	}
+	if field := m.fieldAt(catUI, fieldModelSwitchContext); field != nil {
+		*field = *m.modelSwitchContextField(m.layerBase.UI)
+	}
 	var updates setting.Updates
 	m.collectUpdates(&updates)
 	m.collectedBase.Updates = updates
 	var baseline setting.App
 	if json.Unmarshal(m.preferencesBase, &baseline) == nil {
 		baseline.Updates = updates
+		baseline.UI.ModelSwitchContext = m.layerBase.UI.ModelSwitchContext
 		baseline.UI.SkipLFSTrackConfirmation = m.layerBase.UI.SkipLFSTrackConfirmation
 		baseline.UI.SkipWorkspaceSwitchConfirmation = m.layerBase.UI.SkipWorkspaceSwitchConfirmation
 		m.preferencesBase, _ = json.Marshal(baseline)

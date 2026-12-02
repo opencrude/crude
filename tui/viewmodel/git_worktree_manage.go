@@ -106,11 +106,7 @@ func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: actionID}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.gitWorktreeConfirm = func(index int) tea.Cmd {
-		if index < 0 {
-			return nil
-		}
-		m.overlayHost.Close(gitWorktreeManageOverlay)
+	m.openGitConfirm(gitWorktreeManageOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 {
 			err := m.runGitWorktreeMutation(msg.target, gitWorktreeActionNotice(msg.selection.Action), func(ctx context.Context, _ shellport.GitWorktreeActions) error {
 				return msg.port.ApplyGitWorktreeAction(ctx, msg.target.root, msg.selection, msg.review.Token)
@@ -120,8 +116,7 @@ func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 			}
 		}
 		return nil
-	}
-	m.openConfirmModal(gitWorktreeManageOverlay, frame, m.gitWorktreeConfirm, func() { m.gitWorktreeConfirm = nil })
+	})
 }
 
 func gitWorktreeActionText(action workspace.GitWorktreeAction) (label, summary string) {

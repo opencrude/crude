@@ -58,6 +58,10 @@ func gitExtendedServiceReply(request coreprotocol.Request, git *workspace.GitSer
 			if err != nil {
 				return coreprotocol.GitPreviewPushResult{}, err
 			}
+			if in.WithLease {
+				v, err := service.PreviewLeasePush(ctx, in.Remote, in.Branch)
+				return coreprotocol.GitPreviewPushResult{Preview: v}, err
+			}
 			preview, err := service.PreviewPush(ctx, in.Remote, in.Branch, in.SetUpstream)
 			return coreprotocol.GitPreviewPushResult{Preview: preview}, err
 		})
@@ -66,6 +70,9 @@ func gitExtendedServiceReply(request coreprotocol.Request, git *workspace.GitSer
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.Empty{}, err
+			}
+			if in.Preview.Lease != "" && !canSelect {
+				return coreprotocol.Empty{}, errGitCheckoutAuthority
 			}
 			return coreprotocol.Empty{}, service.PushReviewed(ctx, in.Preview)
 		})
@@ -86,6 +93,15 @@ func gitExtendedServiceReply(request coreprotocol.Request, git *workspace.GitSer
 			}
 			comparison, err := service.CompareBranches(ctx, in.Query)
 			return coreprotocol.GitCompareBranchesResult{Comparison: comparison}, err
+		})
+	case coreprotocol.GitCompareRevisionFile:
+		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitRevisionFileRequest) (coreprotocol.GitCompareResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCompareResult{}, err
+			}
+			file, err := service.CompareRevisionFile(ctx, in.File)
+			return coreprotocol.GitCompareResult{Comparison: file}, err
 		})
 	default:
 		return nil, false

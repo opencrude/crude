@@ -20,13 +20,15 @@ import (
 // gitReviewView owns a review screen and its repository. Working tabs share
 // comparisons with the panel only while it shows their repository.
 type gitReviewView struct {
-	tab         window.TabID
-	returnTab   window.TabID
-	screen      *gitreview.Screen
-	commit      string // full hash for commit tabs; "" for working changes
-	reveal      string // change key to reveal once its diff is prepared
-	root, scope string
-	service     shellport.GitService
+	tab           window.TabID
+	returnTab     window.TabID
+	screen        *gitreview.Screen
+	commit        string // full hash for commit tabs; "" for working changes
+	revisions     *workspace.GitRevisionFile
+	revisionNames string
+	reveal        string // change key to reveal once its diff is prepared
+	root, scope   string
+	service       shellport.GitService
 	// evidenceSequence identifies this tab's latest independent read.
 	evidenceSequence uint64
 }
@@ -265,7 +267,7 @@ func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
 }
 
 func (m *App) gitReviewFollowsPanel(view *gitReviewView) bool {
-	return view.commit == "" && m.gitPanel != nil && view.root == m.gitPanel.Snapshot().RepositoryRoot
+	return view.revisions == nil && view.commit == "" && m.gitPanel != nil && view.root == m.gitPanel.Snapshot().RepositoryRoot
 }
 
 func (m *App) syncGitReviewWriteAccess() {
@@ -401,7 +403,7 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 	case gitreview.ActionOpenAll:
 		return m.openGitReviewAt(view.service, view.root, "", "", false, !m.gitReviewFollowsPanel(view)), true
 	case gitreview.ActionRefresh:
-		if view.commit != "" {
+		if view.revisions != nil || view.commit != "" {
 			return m.inspectGitCommitInto(workspace.GitCommitSummary{Hash: view.commit, ShortHash: shortHash(view.commit)}, view), true
 		}
 		if m.gitReviewFollowsPanel(view) {
