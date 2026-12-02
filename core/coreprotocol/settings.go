@@ -186,6 +186,8 @@ type AccountModelsResult struct {
 type AccountPlanUsageRequest struct {
 	AccountID string `json:"account_id"`
 }
+
+// AccountPlanUsageResult contains the current usage and limits of a subscription.
 type AccountPlanUsageResult struct {
 	Usage accounting.PlanUsage `json:"usage"`
 }
@@ -197,6 +199,8 @@ type AccountPlanResetRequest struct {
 	RequestID string `json:"request_id"`
 	OfferID   string `json:"offer_id,omitempty"`
 }
+
+// AccountPlanResetResult contains the provider response to a usage reset.
 type AccountPlanResetResult struct {
 	Result accounting.PlanResetResult `json:"result"`
 }

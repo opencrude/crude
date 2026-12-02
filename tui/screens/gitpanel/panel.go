@@ -93,6 +93,7 @@ const (
 // Mode is the panel tab.
 type Mode string
 
+// These modes identify the tabs in the Git panel.
 const (
 	ModeChanges      Mode = "changes"
 	ModeHistory      Mode = "history"
