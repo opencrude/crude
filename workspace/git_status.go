@@ -29,9 +29,9 @@ import (
 // features report it and stay unavailable; nothing else depends on Git.
 var ErrGitNotInstalled = errors.New("git is not installed or not on PATH; install Git to use source control")
 
-// ReadGitStatus reports exactly what `git status` reports for the repository
-// at root, keyed by repository-relative slash path. It takes no optional
-// index lock, so it never races a user's concurrent Git command.
+// ReadGitStatus reports this repository's paths, including changed submodule
+// pointers. Files inside submodules belong to those worktrees. It takes no
+// optional lock on the live index.
 func ReadGitStatus(ctx context.Context, root string) (git.Status, error) {
 	return readGitStatus(ctx, root, nil)
 }
@@ -39,13 +39,17 @@ func ReadGitStatus(ctx context.Context, root string) (git.Status, error) {
 // Porcelain v2 returns branch metadata and all pathname records in one Git
 // process. A plain status read does not request the upstream graph walk.
 func readGitStatus(ctx context.Context, root string, branch *GitSnapshot) (git.Status, error) {
-	args := []string{"--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all"}
+	args := []string{"--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty"}
 	if branch != nil {
 		args = append(args, "--branch", "--ahead-behind")
 	}
-	out, err := gitStdout(ctx, root, nil, args...)
-	if err != nil {
-		return nil, err
+	out, ok := gitStatusDense(ctx, root, args)
+	if !ok {
+		var err error
+		out, err = gitStdout(ctx, root, nil, args...)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return parseGitStatusZ(out, branch)
 }
@@ -187,8 +191,15 @@ func gitWriteBlob(ctx context.Context, root, rel, text string, worktreeForm bool
 // gitStdout runs Git at root and returns stdout only; warnings on stderr never
 // corrupt content and are kept for the error text.
 func gitStdout(ctx context.Context, root string, stdin []byte, args ...string) ([]byte, error) {
+	return gitStdoutWithEnv(ctx, root, stdin, nil, args...)
+}
+
+func gitStdoutWithEnv(ctx context.Context, root string, stdin []byte, env []string, args ...string) ([]byte, error) {
 	defer observeGit(args, time.Now())
 	cmd := exec.CommandContext(ctx, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
+	if len(env) != 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(stdin)
 	stdout := gitBoundedOutput{limit: int(gitComparisonLimit)}

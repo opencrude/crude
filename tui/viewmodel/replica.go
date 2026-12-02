@@ -65,7 +65,10 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 				m.requestGitSnapshot(time.Now())
 				continue
 			}
-			m.gitPanel.SetStatusStale(change.Stale)
+			if change.Stale {
+				m.gitPanel.SetStatusStale(true)
+				m.projectGitAllChanges(true)
+			}
 			if !change.Stale && m.presentGitSnapshot(change.Snapshot) {
 				commands = append(commands, m.prepareGitChangesIfVisible())
 			}

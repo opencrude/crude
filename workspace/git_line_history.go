@@ -105,7 +105,7 @@ func (s *GitService) LineHistory(ctx context.Context, query GitLineHistoryQuery)
 	if query.Last > lines || GitLineHistoryDigest(strings.TrimPrefix(file.text, "\ufeff")) != query.Digest {
 		return GitLineHistoryPage{}, ErrGitLineHistoryChanged
 	}
-	disk, err := gitReviewDiskFileMode(ctx, root, rel, false)
+	disk, err := gitReviewDiskFileMode(ctx, root, rel, false, false)
 	if err != nil {
 		return GitLineHistoryPage{}, err
 	}

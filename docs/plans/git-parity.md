@@ -1,7 +1,7 @@
 # Git parity with OpenIDEA
 
-> Status: IN PROGRESS. Checkpoint 1 (repository navigation that scales to
-> thousands of repositories) is done. Checkpoint 2 is next.
+> Status: IN PROGRESS. Repository navigation and the parent status timeout
+> are addressed. The matrix lists the remaining OpenIDEA workflow gaps.
 
 ## Why
 
@@ -16,7 +16,7 @@ look, its shared controls and its Git owners in `workspace/`. Do not copy code.
 - Work on the current checkpoint. Each row is done only when the whole user
   journey works in the Git panel or the review, with keyboard and mouse,
   within terminal bounds, and has a behavioral test.
-- Crude runs the `git` executable for every change, as OpenIDEA does, so
+- Crude runs the `git` executable for repository mutations, as OpenIDEA does, so
   hooks, credentials, signing and the user's Git config behave as on the
   command line.
 - Measure with the 2000-repository fixtures before and after any change
@@ -42,12 +42,12 @@ row; **Missing** is not in Crude.
 | OpenIDEA | Crude | Status |
 |---|---|---|
 | Finds the project repository and nested repositories up to four levels; submodules show as nested repositories | Repositories tab; submodules at any depth; 2000 repositories measured | Done |
-| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | One repository at a time; group Update, Check out and Push across selected repositories | Partial: checkpoint 2 |
-| Branches popup: common branches across repositories, a submenu per repository, roll back the others on failure | Group checkout with a review; no common-branch popup or rollback | Partial: checkpoint 3 |
-| Status of a superproject with thousands of submodules | One `git status` that checks every submodule: 47 s for 2000 on Windows, over the 30 s limit; 5 s with `--ignore-submodules=dirty`. Opening a submodule takes 0.06 s | Partial: checkpoint 2 reads submodule changes per repository instead |
+| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | Changes has an **All repositories** scope with worktree groups. Fetch all and group Commit, Update, Check out and Push are available. Group Commit reviews the staged paths and index for each selected worktree. Update is fast-forward only (options tracked below). | Done for staged group commits; changelist and sync gaps below |
+| Branches popup: common branches across repositories, a submenu per repository, roll back the others on failure | Group checkout can select a branch shared by the chosen worktrees or pick branches separately; reviews each target. No rollback or common-branch list in the header popup. | Partial: checkpoint 3 |
+| Status of a superproject with thousands of submodules | The parent lists its own file and pointer changes. Child changes appear in their own groups. The 2,000-submodule Windows fixture took 46.79–49.57 s with recursive status and 0.30–0.34 s through the parent snapshot. | Done for the tested dense layout; see Performance evidence |
 | Directory mappings: exclude a detected repository | — | Missing |
 | Clone (URL, directory, shallow, recursive submodules); Create Git Repository (`git init`) | — | Missing: checkpoint 4 |
-| Fetch Full History for shallow clones | — | Missing |
+| Fetch Full History for shallow clones | **Fetch Full History** in Repository actions; native fetch, no checkout or index change | Done |
 | Update detached submodules with their parent | — | Missing |
 
 ### Commit
@@ -69,9 +69,9 @@ row; **Missing** is not in Crude.
 |---|---|---|
 | Branches popup: recent, local, remote, tags; New Branch; Checkout Tag or Revision | Branches tab and Manage branches; favorites | Partial: no recent group, no tag checkout |
 | Smart Checkout (stash, check out, unstash) when local changes block | — | Missing: checkpoint 3 |
-| Compare with branch (log both ways, file diff) | — | Missing |
+| Compare with branch (log both ways, file diff) | Branch comparison shows ahead/behind and changed paths | Partial: no two logs or per-file diff action |
 | Rename, delete with Restore, push a branch, track | Manage branches | Partial: no Restore after delete |
-| Incoming and outgoing commits; background fetch | Ahead/behind counts on the status row | Partial: no commit list, no background fetch |
+| Incoming and outgoing commits; background fetch | Ahead/behind counts and background fetch of the workspace branch’s upstream; push review lists outgoing commits | Partial: no separate incoming/outgoing reader for each worktree |
 | Update Project (merge or rebase, stash and restore) | Pull; group Update fast-forwards clean branches | Partial |
 | Pull and Merge options (`--rebase`, `--ff-only`, `--no-ff`, `--squash`, `--no-commit`) | Pull; merge into current | Partial: options missing |
 | Push: outgoing commits, target branch, force with lease, protected branches, push tags | Push review with destination | Partial: no force with lease, no tags |
@@ -94,8 +94,36 @@ row; **Missing** is not in Crude.
 | Stash with message, keep index, untracked; unstash as branch; stash selected files | Manage stashes | Partial |
 | Shelf: shelve, unshelve with three-way merge, silent shelve | Shelves with Local History | Partial |
 | Create Patch, Apply Patch, Apply from Clipboard | Patches in Repository actions | Partial |
-| Tags: annotated, push to remote, delete on remote, restore | Manage local tags | Partial: no remote push or delete |
+| Tags: annotated, push to remote, delete on remote, restore | Manage local tags and review a push of an exact tag object to a selected remote | Partial: no remote delete or restore |
 | Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove, prune | Partial: no `.worktreeinclude` or setup script |
+
+## Performance evidence
+
+On Windows amd64, Intel i7-9850H, Git 2.51.2.vfs.0.1, the three matched
+2,000-submodule reads were 46.79, 48.04 and 49.57 s with the former
+recursive status. `--ignore-submodules=dirty` on its own still took
+4.76–5.67 s. Trace2 attributed about 4.65 s to the serial index refresh.
+The parent snapshot, including branch information and recent history, took
+0.30–0.34 s in the same fixture (about 150× faster by median). These are
+repository-read times, not native frame or cold all-worktree sweep times.
+The checked-in fixture also reproduced the gain while other validation ran:
+58.57–79.60 s for recursive Git status versus 0.303–0.313 s for the snapshot.
+A later run, after opening the live index with delete sharing on Windows,
+measured 0.67 s for the first read and 0.33–0.34 s for the next two.
+
+To reproduce, use a fresh destination on the same filesystem:
+
+```sh
+python scripts/git_submodule_fixture.py "$CRUDE_TEMP_DIR/git-fixture"
+CRUDE_GIT_SCALE_ROOT="$CRUDE_TEMP_DIR/git-fixture/parent" \
+  go test ./workspace -run '^$' -bench '^BenchmarkGitSubmoduleStatus$' -benchtime=1x -count=3
+```
+
+The fixture has 2,000 initialized gitlinks, a dirty parent file and dirty
+tracked and untracked child files. `TestGitDenseStatusMatchesNativeWithoutWritingLiveIndex`
+compares the accelerated read with native Git and checks the live index bytes.
+`TestGitStatusSeparatesSubmoduleFilesFromParentPointers` checks reviewed pointer
+staging, stale review refusal, and the independent child file list.
 
 ## Current checkpoint
 
@@ -103,13 +131,17 @@ row; **Missing** is not in Crude.
    on Repositories, the active file's or the only repository opens by
    itself, status row and header name the open repository, one row style
    and one column grid for every Git list.
-2. **Next: one Changes view across repositories.** Add an **All
-   repositories** scope that groups changes by repository, as OpenIDEA's
-   Commit window does. Read status only for repositories whose files changed
-   (watcher events map to the owning repository), with bounded concurrency,
-   so thousands of repositories stay responsive. Commit, Stage and Discard
-   keep their exact per-repository preimage checks.
+2. **Done.** Parent status, grouped Changes and reviewed staged commits in
+   selected worktrees. `TestConnectedGitAllChangesRoutesExactWorktree` checks
+   grouping, metadata refresh and exact worktree selection.
+   `TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork`
+   checks that replacing staged bytes at the same path blocks every commit
+   before a mutation. A fresh review commits only the chosen worktrees.
 3. Branch operations across repositories with Smart Checkout and rollback.
 4. Clone and Create Git Repository.
 5. Commit options and pre-commit warnings.
 6. History graph and the remaining commit actions.
+
+The matrix is not a full-parity declaration. Close the remaining settings,
+repository setup, branch/sync, history and stash/shelf/worktree rows before
+closing this plan. Keep read coverage and successful mutations separate.

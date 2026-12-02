@@ -787,6 +787,9 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	fw.SetPosition(x, y)
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
 		m.LastContextMenu = nil
+		if st.OnClose != nil {
+			st.OnClose()
+		}
 	})
 	m.LastContextMenu = st
 	// OpenedAt retained for any remaining animation consumers; WindowFrame

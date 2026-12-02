@@ -191,6 +191,75 @@ func TestGitGroupCheckoutSharedAndSeparateBranches(t *testing.T) {
 	}
 }
 
+func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *testing.T) {
+	root := t.TempDir()
+	a := gitGroupFixtureRepo(t, root, "alpha")
+	b := gitGroupFixtureRepo(t, root, "beta")
+	c := gitGroupFixtureRepo(t, root, "other")
+	write := func(repo, name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, repo := range []string{a, b, c} {
+		syncGit(t, repo, "config", "user.name", "Fixture")
+		syncGit(t, repo, "config", "user.email", "fixture@example.test")
+		write(repo, "same.txt", filepath.Base(repo)+"\n")
+		write(repo, "keep.txt", "not part of the commit\n")
+		syncGit(t, repo, "add", "--", "same.txt")
+	}
+	initial := make(map[string]string)
+	for _, repo := range []string{a, b, c} {
+		initial[repo] = gitGroupFixtureSnapshot(t, repo).Head
+	}
+	app := gitSyncApp(t, root)
+	app.gitPanel.SetMessage("Keep the single-repository draft")
+	choose, load, confirm := gitGroupJourney(t, app)
+	review := func() {
+		t.Helper()
+		openRepoActionsForTest(t, app)
+		choose("Commit staged changes in repositories…")
+		choose("[ ] alpha")
+		choose("[ ] beta")
+		choose("Continue with 2 repositories…")
+		plan := load()
+		if len(plan.rows) != 2 || plan.rows[0].err != nil || plan.rows[1].err != nil ||
+			!slices.Equal(plan.rows[0].commitPaths, []string{"same.txt"}) || !slices.Equal(plan.rows[1].commitPaths, []string{"same.txt"}) {
+			t.Fatalf("grouped commit review differs from the staged selection: %+v", plan.rows)
+		}
+		choose("Commit selected repositories…")
+		app.Update(tea.PasteMsg{Content: "Reviewed group commit"})
+		app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	}
+	review()
+	write(b, "same.txt", "new bytes at the same staged path\n")
+	syncGit(t, b, "add", "--", "same.txt")
+	if result := confirm(); len(result.outcomes) != 2 || result.outcomes[0].state != "Not run" || result.outcomes[1].err == nil {
+		t.Fatalf("a new staged preimage did not stop the group: %+v", result.outcomes)
+	}
+	if gitGroupFixtureSnapshot(t, a).Head != initial[a] || gitGroupFixtureSnapshot(t, b).Head != initial[b] {
+		t.Fatal("the stale group touched a repository")
+	}
+	review()
+	if result := confirm(); len(result.outcomes) != 2 || result.outcomes[0].state != "Committed" || result.outcomes[1].state != "Committed" {
+		t.Fatalf("selected commits did not complete: %+v", result.outcomes)
+	}
+	for _, repo := range []string{a, b} {
+		snapshot := gitGroupFixtureSnapshot(t, repo)
+		if snapshot.Head == initial[repo] || len(snapshot.RecentCommits) == 0 || snapshot.RecentCommits[0].Subject != "Reviewed group commit" ||
+			len(snapshot.Changes) != 1 || snapshot.Changes[0].Path != "keep.txt" || snapshot.Changes[0].Area != workspace.GitAreaUntracked {
+			t.Fatalf("unexpected result in %s: %+v", repo, snapshot)
+		}
+	}
+	if other := gitGroupFixtureSnapshot(t, c); other.Head != initial[c] || !slices.Equal(other.StagedPaths(), []string{"same.txt"}) {
+		t.Fatalf("the unselected repository changed: %+v", other)
+	}
+	if got := app.gitPanel.Message(); got != "Keep the single-repository draft" {
+		t.Fatalf("the grouped commit consumed the single-repository draft: %q", got)
+	}
+}
+
 func TestGitGroupPushSeparatePreviewsAndOutcomes(t *testing.T) {
 	root := t.TempDir()
 	a := gitGroupFixtureRepo(t, root, "alpha")

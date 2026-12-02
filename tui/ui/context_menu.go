@@ -37,6 +37,7 @@ type ContextMenuSection struct {
 type ContextMenuState struct {
 	Title             string // popup window title (e.g. "Editor")
 	SearchPlaceholder string // empty for an ordinary menu
+	OnClose           func() // optional lifetime of work owned by this menu
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
 	FlatItems         []flatItem

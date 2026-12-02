@@ -12230,9 +12230,10 @@ func (z GitRefListRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z GitRemoteRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 2
+	o = append(o, 0x92)
 	o = msgp.AppendString(o, z.RepositoryRoot)
+	o = msgp.AppendBool(o, z.FullHistory)
 	return
 }
 
@@ -12248,13 +12249,18 @@ func (z *GitRemoteRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "RepositoryRoot")
+		return
+	}
+	z.FullHistory, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "FullHistory")
 		return
 	}
 	o = bts
@@ -12263,7 +12269,7 @@ func (z *GitRemoteRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z GitRemoteRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot)
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.BoolSize
 	return
 }
 

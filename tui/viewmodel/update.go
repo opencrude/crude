@@ -1041,6 +1041,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitRepositoryCatalog(msg)
 	case gitRepositoryStatesMsg:
 		m.applyGitRepositoryStates(msg)
+		if m.showingGitAllChanges() {
+			cmds = append(cmds, m.tickGitRepositoryStates(time.Now()))
+		}
 	case gitGroupPlanMsg:
 		m.applyGitGroupPlan(msg)
 	case gitGroupResultMsg:

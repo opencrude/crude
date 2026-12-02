@@ -70,6 +70,7 @@ type GitSnapshot struct {
 	Head           string
 	Ahead          int
 	Behind         int
+	Shallow        bool
 	Changes        []GitChange
 	RecentCommits  []GitCommitSummary
 	Branches       []GitBranchSummary
@@ -92,9 +93,10 @@ type GitService struct {
 	sequence uint64
 	// Under gate: only commit objects are immutable. Status, refs and
 	// in-progress operations must still be read on every snapshot. History
-	// is reused by HEAD.
-	historyHead string
-	history     []GitCommitSummary
+	// is reused by HEAD and the shallow boundary.
+	historyHead    string
+	historyShallow []plumbing.Hash
+	history        []GitCommitSummary
 	// remote serializes network operations separately from repository access.
 	// Commands that need both lanes acquire remote before gate.
 	remote chan struct{}
@@ -165,7 +167,13 @@ func (s *GitService) SnapshotWithReadTimeout(ctx context.Context, readTimeout ti
 	}
 
 	snapshot.Changes = projectGitChanges(root, status)
-	snapshot.RecentCommits = s.recentCommits(repo, snapshot.Head)
+	if shallow, err := repo.Storer.Shallow(); err == nil {
+		snapshot.Shallow = len(shallow) > 0
+		if !slices.Equal(s.historyShallow, shallow) {
+			s.historyHead, s.history, s.historyShallow = "", nil, shallow
+		}
+	}
+	snapshot.RecentCommits = s.recentCommits(ctx, repo, root, snapshot.Head)
 	snapshot.Branches = gitBranches(repo, snapshot.Branch)
 	snapshot.Remotes = gitRemotes(repo)
 	snapshot.readOperation(repo)
@@ -441,7 +449,7 @@ func gitStatusText(status git.StatusCode) (string, string) {
 	}
 }
 
-func (s *GitService) recentCommits(repo *git.Repository, head string) []GitCommitSummary {
+func (s *GitService) recentCommits(ctx context.Context, repo *git.Repository, root, head string) []GitCommitSummary {
 	if head == "" {
 		return nil
 	}
@@ -449,6 +457,20 @@ func (s *GitService) recentCommits(repo *git.Repository, head string) []GitCommi
 		return slices.Clone(s.history)
 	}
 	const limit = 8
+	if len(s.historyShallow) > 0 {
+		// Git stops at the recorded shallow boundaries. go-git's committer
+		// time walk can instead fail when it tries to load a missing parent.
+		entries, _, err := gitLogRead(ctx, root, limit, head, "--")
+		if err != nil {
+			return nil
+		}
+		recent := make([]GitCommitSummary, len(entries))
+		for i, entry := range entries {
+			recent[i] = entry.GitCommitSummary
+		}
+		s.historyHead, s.history = head, recent
+		return slices.Clone(recent)
+	}
 	iter, err := repo.Log(&git.LogOptions{From: plumbing.NewHash(head), Order: git.LogOrderCommitterTime})
 	if err != nil {
 		return nil

@@ -43,6 +43,10 @@ func (g gitService) Fetch(ctx context.Context) error { return g.client().Fetch(c
 func (g gitService) LFS(ctx context.Context, operation string, paths ...string) error {
 	return g.w.callCancellable(ctx, coreprotocol.GitLFS, &coreprotocol.GitLFSRequest{RepositoryRoot: g.root, Operation: operation, Paths: paths}, &coreprotocol.Empty{})
 }
+func (g gitService) FetchFullHistory(ctx context.Context) error {
+	return g.client().FetchFullHistory(ctx)
+}
+
 func (g gitService) Pull(ctx context.Context) (workspace.GitSyncResult, error) {
 	return g.client().Pull(ctx)
 }
