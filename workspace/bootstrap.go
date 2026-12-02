@@ -612,34 +612,84 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 		EventID: published.Event.ID, RunID: published.Event.RunID}, true, nil
 }
 
-// CloseAgent stops backend work for agentID before the TUI removes its state.
-// For root agents it also persists a recoverable registry record (Register +
-// SyncSessionMeta + CloseSession) so the closed session remains listable and
-// resumable. The session's own DB file is left intact.
+// CloseAgent is the synchronous entry point for a local workspace. The core
+// runs the same operation on a worker and applies its result on the owner.
 func (w *Workspace) CloseAgent(agentID string) {
+	if op := w.PrepareAgentClose(agentID); op != nil {
+		op.Run()
+		w.ApplyAgentClose(op)
+	}
+}
+
+// AgentCloseOperation captures the exact runtime and registry for a close.
+// Closing a root joins the session before publishing its saved history.
+type AgentCloseOperation struct {
+	agentID     string
+	owner       *Session
+	database    *DB
+	root        string
+	registryOp  string
+	registryErr error
+}
+
+// PrepareAgentClose captures ownership before stopping the agent. The core
+// keeps session opens fenced until ApplyAgentClose releases the old owner.
+func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
 	node := w.AgentMgr.Get(agentID)
 	if node == nil {
-		return
+		return nil
 	}
+	op := &AgentCloseOperation{agentID: agentID, database: w.WorkspaceDB, root: w.RootPath}
 	if node.Parent != nil {
 		w.CancelSubAgent(agentID)
+		return op
+	}
+	op.owner = w.sessionForAgent(agentID)
+	w.CancelAgent(agentID)
+	return op
+}
+
+// Run joins the captured root session, then mirrors its final on-disk state.
+// A child does not own its parent's session or registry entry.
+func (op *AgentCloseOperation) Run() {
+	if op.owner == nil {
 		return
 	}
+	openDB := op.owner.DB
+	if backend := op.owner.backend; backend != nil {
+		backend.Close()
+		openDB = nil
+	}
+	persistSessionRegistry(op.database, op.root, op.owner, openDB, func(operation string, err error) {
+		if err != nil {
+			op.registryOp, op.registryErr = operation, err
+		}
+	})
+}
 
-	w.CancelAgent(agentID)
-	sess := w.sessionForAgent(agentID)
-	if sess != nil && sess.backend != nil {
-		sess.backend.CloseOrchestrator(agentID)
+// ApplyAgentClose removes the exact closed session from the live inventory.
+// Reopening its saved row must hydrate from disk, not reuse the stopped owner.
+func (w *Workspace) ApplyAgentClose(op *AgentCloseOperation) bool {
+	node := w.AgentMgr.Get(op.agentID)
+	if node == nil {
+		return false
 	}
-	// Persist registry metadata while we still have the Session reference and
-	// (usually) an open session DB handle for SyncSessionMeta.
-	if sess != nil {
-		w.persistSessionRegistry(sess, sess.DB)
+	if node.Parent != nil {
+		return op.owner == nil
 	}
-	delete(w.SessionsByAgent, agentID)
-	if sess != nil && sess.AgentID == agentID {
-		sess.AgentID = ""
+	if w.sessionForAgent(op.agentID) != op.owner {
+		return false
 	}
+	delete(w.SessionsByAgent, op.agentID)
+	if owner := op.owner; owner != nil {
+		w.noteRegistryErr(op.registryOp, op.registryErr)
+		owner.AgentID = ""
+		if w.SessionsByID[owner.SessionID] == owner {
+			delete(w.SessionsByID, owner.SessionID)
+		}
+		w.Sessions = slices.DeleteFunc(w.Sessions, func(s *Session) bool { return s == owner })
+	}
+	return true
 }
 
 // ResolveConfirmation sends a request-correlated permission response to the

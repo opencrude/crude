@@ -129,9 +129,8 @@ func (m *App) minimizeAgentView(agentID string, choice agentTabChoice) {
 	m.refreshActivityList()
 }
 
-// terminateAgent is the explicit destructive close: it cancels the running
-// turn, stops the orchestrator, and drops every buffer. Only user-invoked
-// "Terminate" actions reach it; closing a tab minimizes instead.
+// terminateAgent stops the runtime and releases its live views. The core
+// keeps the saved conversation. Closing a tab only minimizes it.
 func (m *App) terminateAgent(agentID string) tea.Cmd {
 	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(agentID) == nil {
 		return nil

@@ -341,7 +341,7 @@ func (f *stopFence) reconcile(agents *workspace.AgentManager, installed map[stri
 func (w *Workspace) CloseAgent(agentID string) {
 	request := coreprotocol.AgentRequest{AgentID: agentID, Generation: w.generation(agentID)}
 	w.commands.push(func(ctx context.Context) {
-		if err := w.call(ctx, coreprotocol.TerminateAgent, request, &coreprotocol.Empty{}); err != nil {
+		if err := w.call(ctx, coreprotocol.TerminateAgent, request, &coreprotocol.DecisionResult{}); err != nil {
 			w.logger.Warn("REMOTE", "terminate_failed", "agent", agentID, "error", err.Error())
 		}
 	})

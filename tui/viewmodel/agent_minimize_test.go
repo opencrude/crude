@@ -91,8 +91,7 @@ func TestMinimizedAgentRestoresFromAgentsPanel(t *testing.T) {
 	}
 }
 
-// Terminating stays available and stays destructive: it cancels the turn and
-// drops the agent for good.
+// Terminating removes the live runtime and its tab rather than minimizing it.
 func TestTerminateAgentCancelsAndRemoves(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40

@@ -499,10 +499,14 @@ through the collaboration journal (sender **Crude**, body
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it
 investigate with Crude first and ask the user once before it changes anything.
-- Terminating is explicit: `terminateAgent` (tab and Agents-panel context
-  menus) still cancels the turn, stops the orchestrator, and drops state.
-  `cleanupAgent` remains the destructive path; do not wire it to tab close.
-- Guarded by `tui/viewmodel/agent_minimize_test.go`.
+- **Terminate agent** in the tab or Agents-panel menu stops the agent. For a
+  main agent, the core joins its work, saves the final session metadata, and
+  removes the live session. It appears under **Previous agents** in every
+  connected shell as soon as the core publishes the change. Open it again to
+  read the saved conversation without restarting the stopped turn. Closing
+  a tab still only minimizes it.
+- Guarded by `tui/viewmodel/agent_minimize_test.go` and
+  `tui/viewmodel/remote_terminate_lifecycle_test.go`.
 
 ## Client view memory
 

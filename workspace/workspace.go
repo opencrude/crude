@@ -542,7 +542,7 @@ func (w *Workspace) CloseAllSessions() {
 		if fs != nil && fs.SessionID != "" {
 			// Close joined finalization and closed the borrowed session handle.
 			// Read the final on-disk metadata, including shutdown-preserved input.
-			w.persistSessionRegistry(fs, nil)
+			persistSessionRegistry(w.WorkspaceDB, w.RootPath, fs, nil, w.noteRegistryErr)
 		}
 	}
 	w.Sessions = w.Sessions[:0]
@@ -576,15 +576,15 @@ func (w *Workspace) noteRegistryErr(op string, err error) {
 // with up-to-date metadata and a closed_at stamp. Reuses RegisterSession,
 // SyncSessionMeta / syncSessionMetaFromDB, and CloseSession. Never deletes the
 // session DB. Safe to call when the session was never registered (legacy).
-func (w *Workspace) persistSessionRegistry(fs *Session, sessionDB *sql.DB) {
-	if w == nil || w.WorkspaceDB == nil || fs == nil || fs.SessionID == "" {
+func persistSessionRegistry(db *DB, root string, fs *Session, sessionDB *sql.DB, note func(string, error)) {
+	if db == nil || fs == nil || fs.SessionID == "" {
 		return
 	}
 	if fs.backend != nil && fs.backend.Pruned() {
 		// The backend owns retention: an empty session removed its storage, so
 		// the registry forgets it rather than resurrecting a row for a deleted DB.
-		if err := w.WorkspaceDB.ForgetSession(fs.SessionID); err != nil {
-			w.noteRegistryErr("session_forget_failed", err)
+		if err := db.ForgetSession(fs.SessionID); err != nil {
+			note("session_forget_failed", err)
 		}
 		return
 	}
@@ -593,26 +593,26 @@ func (w *Workspace) persistSessionRegistry(fs *Session, sessionDB *sql.DB) {
 		model = fs.backend.ModelName()
 		provider = fs.backend.SettingsSnapshot().ProviderID
 	}
-	projectName := filepath.Base(w.RootPath)
-	if err := w.WorkspaceDB.RegisterSession(fs.SessionID, w.RootPath, projectName, model, provider); err != nil {
-		w.noteRegistryErr("session_register_failed", err)
+	projectName := filepath.Base(root)
+	if err := db.RegisterSession(fs.SessionID, root, projectName, model, provider); err != nil {
+		note("session_register_failed", err)
 		// Still attempt meta sync / close stamp; Register may have failed for
 		// an unrelated reason while the row already exists.
 	} else {
-		w.noteRegistryErr("", nil)
+		note("", nil)
 	}
 	if sessionDB != nil {
-		if err := w.WorkspaceDB.syncSessionMetaFromDB(sessionDB, fs.SessionID); err != nil {
-			w.noteRegistryErr("session_sync_failed", err)
-			if err := w.WorkspaceDB.SyncSessionMeta(w.RootPath, fs.SessionID); err != nil {
-				w.noteRegistryErr("session_sync_failed", err)
+		if err := db.syncSessionMetaFromDB(sessionDB, fs.SessionID); err != nil {
+			note("session_sync_failed", err)
+			if err := db.SyncSessionMeta(root, fs.SessionID); err != nil {
+				note("session_sync_failed", err)
 			}
 		}
-	} else if err := w.WorkspaceDB.SyncSessionMeta(w.RootPath, fs.SessionID); err != nil {
-		w.noteRegistryErr("session_sync_failed", err)
+	} else if err := db.SyncSessionMeta(root, fs.SessionID); err != nil {
+		note("session_sync_failed", err)
 	}
-	if err := w.WorkspaceDB.CloseSession(fs.SessionID); err != nil {
-		w.noteRegistryErr("session_close_registry_failed", err)
+	if err := db.CloseSession(fs.SessionID); err != nil {
+		note("session_close_registry_failed", err)
 	}
 }
 
