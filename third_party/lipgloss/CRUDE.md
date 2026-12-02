@@ -12,3 +12,7 @@ joining. Existing callers take the original unannotated render path.
 forwards contiguous text to the underlying writer, splitting only at newlines
 where it must reset and restore the pen. It does not allocate a slice and
 call the writer once per byte of every nested Markdown block.
+
+`Table.BalanceColumns(true)` shares the available text width among wrapped
+columns, up to each column's natural width. Fixed widths, borders and cell
+frames are reserved first. The default median-based sizing is unchanged.

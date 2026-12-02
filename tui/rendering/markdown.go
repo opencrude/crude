@@ -141,7 +141,7 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 	style.List.Margin = uintPtr(0)
 	style.Table.Margin = uintPtr(0)
 
-	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style})
+	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
 
 func uintPtr(u uint) *uint    { return &u }

@@ -25,19 +25,20 @@ func (s BlockStack) direction() blockDirection {
 	return leftToRight
 }
 
-// scanContainerDirections records each list and quote's first strong prose
-// direction in one walk. Mark a semantic block once even when it contributes
+// scanContainerDirections uses the first prose phrase in a list or quote.
+// A lone label is a fallback, not a decision for every following item. Mark a semantic block once even when it contributes
 // to several enclosing containers. An unset direction inherits at render time.
 func scanContainerDirections(container ast.Node, source []byte, trace SourceTrace, directions map[ast.Node]blockDirection) {
 	var stack []ast.Node
 	var prose strings.Builder
+	var single map[ast.Node]blockDirection
 	flush := func() {
 		if prose.Len() == 0 {
 			return
 		}
-		rtl, strong := trace.Direction(prose.String())
+		rtl, words := trace.Direction(prose.String())
 		prose.Reset()
-		if !strong {
+		if words == 0 {
 			return
 		}
 		dir := leftToRight
@@ -45,7 +46,16 @@ func scanContainerDirections(container ast.Node, source []byte, trace SourceTrac
 			dir = rightToLeft
 		}
 		for i := len(stack) - 1; i >= 0 && directions[stack[i]] == noBlockDirection; i-- {
-			directions[stack[i]] = dir
+			if words == 1 {
+				if single == nil {
+					single = make(map[ast.Node]blockDirection)
+				}
+				if single[stack[i]] == noBlockDirection {
+					single[stack[i]] = dir
+				}
+			} else {
+				directions[stack[i]] = dir
+			}
 		}
 	}
 	_ = ast.Walk(container, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -67,7 +77,10 @@ func scanContainerDirections(container ast.Node, source []byte, trace SourceTrac
 			return ast.WalkContinue, nil
 		}
 		switch node.Kind() {
-		case astext.KindTable, ast.KindCodeBlock, ast.KindFencedCodeBlock, ast.KindCodeSpan:
+		case ast.KindCodeSpan, ast.KindAutoLink:
+			prose.WriteByte(' ')
+			return ast.WalkSkipChildren, nil
+		case astext.KindTable, ast.KindCodeBlock, ast.KindFencedCodeBlock:
 			return ast.WalkSkipChildren, nil
 		}
 		if len(stack) == 0 || directions[stack[len(stack)-1]] != noBlockDirection {
@@ -79,11 +92,17 @@ func scanContainerDirections(container ast.Node, source []byte, trace SourceTrac
 		switch n := node.(type) {
 		case *ast.Text:
 			prose.WriteString(escapeReplacer.Replace(html.UnescapeString(string(n.Segment.Value(source)))))
+			if n.SoftLineBreak() || n.HardLineBreak() {
+				prose.WriteByte(' ')
+			}
 		case *ast.String:
 			prose.Write(n.Value)
-		case *ast.AutoLink:
-			prose.Write(n.Label(source))
 		}
 		return ast.WalkContinue, nil
 	})
+	for n, dir := range single {
+		if directions[n] == noBlockDirection {
+			directions[n] = dir
+		}
+	}
 }

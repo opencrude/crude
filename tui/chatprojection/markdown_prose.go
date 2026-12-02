@@ -12,12 +12,12 @@ import (
 // returned by the terminal wrapper. Each piece records one display line in
 // that paragraph's columns, and where the renderer put it on the row.
 type proseParagraph struct {
-	source      *rendering.CopyText
-	last        int
-	code        int
-	units       []bidi.Unit
-	cols        int
-	fallbackRTL bool
+	source    *rendering.CopyText
+	last      int
+	code      int
+	units     []bidi.Unit
+	cols      int
+	direction bidi.Direction
 
 	mu         sync.Mutex
 	generation uint64
@@ -55,16 +55,22 @@ type proseLine struct {
 	layout     *bidi.Line
 }
 type proseBuilder struct {
-	source *rendering.CopyText
-	active *proseParagraph
+	// The pending stream tail has no parsed node yet. It may be source code.
+	literal bool
+	source  *rendering.CopyText
+	active  *proseParagraph
 }
 
-func (b *proseBuilder) paragraph(t *rendering.CopyText, fallbackRTL bool) *proseParagraph {
+func (b *proseBuilder) paragraph(t *rendering.CopyText, enclosing bidi.Direction) *proseParagraph {
 	if b.source != t {
 		b.finish()
 		b.source, b.active = t, nil
-		if t != nil && !t.Code && (fallbackRTL || bidi.NeedsLayout(t.Value)) {
-			b.active = &proseParagraph{source: t, code: -1, fallbackRTL: fallbackRTL}
+		if t != nil && !t.Code && (enclosing == bidi.RightToLeft || bidi.NeedsLayout(t.Value)) {
+			dir := bidi.Auto
+			if !b.literal {
+				dir = t.ProseDirection(enclosing)
+			}
+			b.active = &proseParagraph{source: t, code: -1, direction: dir}
 		}
 	}
 	return b.active
@@ -137,7 +143,7 @@ func (p *proseParagraph) line(start, end int, generation uint64) *bidi.Line {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.generation != generation {
-		p.layout = bidi.Analyze(p.units, bidi.Auto, p.fallbackRTL)
+		p.layout = bidi.Analyze(p.units, p.direction, false)
 		p.generation = generation
 	}
 	return p.layout.Line(start, end, end-start)
@@ -145,10 +151,13 @@ func (p *proseParagraph) line(start, end int, generation uint64) *bidi.Line {
 
 func (b *proseBuilder) build(spans []RowSpan, geometry *rendering.MarkdownGeometry) (*proseLine, bool) {
 	var line *proseLine
-	boxStart, fallbackRTL := 0, false
+	boxStart, enclosing := 0, bidi.Auto
 	if geometry != nil && len(geometry.Prefixes) != 0 {
 		inner := geometry.Prefixes[len(geometry.Prefixes)-1]
-		boxStart, fallbackRTL = inner.End, inner.RTL
+		boxStart, enclosing = inner.End, bidi.LeftToRight
+		if inner.RTL {
+			enclosing = bidi.RightToLeft
+		}
 	}
 	col, blocks := 0, 0
 	code := false
@@ -161,7 +170,7 @@ func (b *proseBuilder) build(spans []RowSpan, geometry *rendering.MarkdownGeomet
 		}
 		blocks++
 		code = code || s.Copy.Text.Code
-		p := b.paragraph(s.Copy.Text, fallbackRTL)
+		p := b.paragraph(s.Copy.Text, enclosing)
 		// Keep same-source inline decorations between its first and last
 		// span. Leave external prefixes, suffixes and padding out.
 		j, end := i+1, i+1

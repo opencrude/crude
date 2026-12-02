@@ -3,6 +3,7 @@ package chatprojection
 import (
 	"strings"
 
+	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/ui"
@@ -187,7 +188,7 @@ func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet, messageID
 		row.SourceAware = true
 		geometry := parser.MarkdownGeometry()
 		if geometry != nil && len(geometry.Cells) != 0 {
-			prose.paragraph(nil, false)
+			prose.paragraph(nil, bidi.Auto)
 			if paragraphs == nil {
 				paragraphs = make(map[*rendering.MarkdownCell]*proseParagraph)
 			}

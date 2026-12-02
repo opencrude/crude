@@ -64,6 +64,7 @@ type Table struct {
 	height          int
 	useManualHeight bool
 	yOffset         int
+	balance         bool
 	wrap            bool
 
 	widths  []int
@@ -110,6 +111,13 @@ func (t *Table) BaseStyle(baseStyle lipgloss.Style) *Table {
 // StyleFunc sets the style for a cell based on it's position (row, column).
 func (t *Table) StyleFunc(style StyleFunc) *Table {
 	t.styleFunc = style
+	return t
+}
+
+// BalanceColumns gives long wrapped columns equal access to the available
+// text width. By default the table optimizes for median cell lengths.
+func (t *Table) BalanceColumns(enabled bool) *Table {
+	t.balance = enabled
 	return t
 }
 

@@ -7,14 +7,17 @@ import (
 	"crude/tui/bidi"
 )
 
-// strongDirection supplies the same isolate boundaries to the table's
-// first-strong decision as to paragraph layout. P2 skips text inside an
-// isolate; an initial code identifier cannot set its containing cell's base.
-// The semantic text and its byte offsets remain unchanged.
-func (t *CopyText) strongDirection(text string, start, end int) (rtl, strong bool) {
+// ProseDirection resolves the complete semantic block before it wraps. Code
+// spans are isolates and never vote on the surrounding prose direction.
+func (t *CopyText) ProseDirection(enclosing bidi.Direction) bidi.Direction {
+	dir, _ := t.proseDirection(t.Value, 0, len(t.Value), enclosing)
+	return dir
+}
+
+func (t *CopyText) proseDirection(text string, start, end int, enclosing bidi.Direction) (bidi.Direction, int) {
 	i := sort.Search(len(t.inlineCode), func(i int) bool { return t.inlineCode[i][1] > start })
 	if i == len(t.inlineCode) || t.inlineCode[i][0] >= end {
-		return bidi.StrongDirection(text[start:end])
+		return bidi.ProseDirection(text[start:end], enclosing)
 	}
 	var paragraph strings.Builder
 	for _, span := range t.inlineCode[i:] {
@@ -22,12 +25,9 @@ func (t *CopyText) strongDirection(text string, start, end int) (rtl, strong boo
 			break
 		}
 		paragraph.WriteString(text[start:max(start, span[0])])
-		paragraph.WriteString(bidi.LRI)
-		stop := min(end, span[1])
-		paragraph.WriteString(text[max(start, span[0]):stop])
-		paragraph.WriteString(bidi.PDI)
-		start = stop
+		paragraph.WriteByte(' ')
+		start = min(end, span[1])
 	}
 	paragraph.WriteString(text[start:end])
-	return bidi.StrongDirection(paragraph.String())
+	return bidi.ProseDirection(paragraph.String(), enclosing)
 }
