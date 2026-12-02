@@ -824,6 +824,12 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
 	bodyH := max(0, height-top)
+	panel.staleRow = ui.Rect{}
+	if panel.statusStale && bodyH > 0 {
+		panel.staleRow = ui.Rect{X: 1, Y: top, W: max(0, width-2), H: 1}
+		top++
+		bodyH--
+	}
 	railW := repositorySidebarWidth(width)
 	panel.repositories.Layout(ctx, ui.Rect{Y: top, W: railW, H: bodyH})
 	contentX := railW
@@ -831,12 +837,6 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		contentX++ // rule between the repository rail and the active tab
 	}
 	width -= contentX
-	panel.staleRow = ui.Rect{}
-	if panel.statusStale && bodyH > 0 {
-		panel.staleRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, width-2), H: 1}
-		top++
-		bodyH--
-	}
 	// Give the list the same working width whether or not a diff fits beside
 	// it. The preview takes spare columns; crossing its visibility threshold
 	// must not push the file actions back and forth across the dock.
