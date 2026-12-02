@@ -81,6 +81,7 @@ type Session struct {
 	collaborationWg       sync.WaitGroup
 	resumed               bool
 	memorySummary         atomic.Pointer[memory.SessionSummary]
+	modelSwitchContext    atomic.Pointer[setting.ModelSwitchMode]
 
 	// workDir is the workspace root this session executes tools against.
 	// Relative tool paths and commands without an explicit cwd resolve

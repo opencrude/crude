@@ -100,18 +100,18 @@ func (s GitSnapshot) StagedPaths() []string {
 // with ErrGitReviewStale when the staged path set differs from expected, the
 // set the user was shown; nothing is committed in that case.
 func (s *GitService) CommitStaged(ctx context.Context, expected []string, message string) error {
-	return s.commitStaged(ctx, expected, message, "")
+	return s.commitStaged(ctx, expected, message, "", GitCommitOptions{})
 }
 
 // CommitReviewed records only the previously reviewed Git index and HEAD.
-func (s *GitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error {
+func (s *GitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options GitCommitOptions) error {
 	if fingerprint == "" {
 		return ErrGitReviewStale
 	}
-	return s.commitStaged(ctx, expected, message, fingerprint)
+	return s.commitStaged(ctx, expected, message, fingerprint, options)
 }
 
-func (s *GitService) commitStaged(ctx context.Context, expected []string, message, fingerprint string) error {
+func (s *GitService) commitStaged(ctx context.Context, expected []string, message, fingerprint string, options GitCommitOptions) error {
 	if s == nil {
 		return errors.New("git service is unavailable")
 	}
@@ -157,5 +157,9 @@ func (s *GitService) commitStaged(ctx context.Context, expected []string, messag
 	if !slices.Equal(actual, slices.Compact(want)) {
 		return fmt.Errorf("%w (staged %d files, expected %d)", ErrGitReviewStale, len(actual), len(want))
 	}
-	return s.run(ctx, "commit", "-m", message)
+	args, err := options.arguments(message)
+	if err != nil {
+		return err
+	}
+	return s.run(ctx, args...)
 }

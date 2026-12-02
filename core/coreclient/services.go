@@ -151,7 +151,12 @@ func (s *GitService) ContinueOperation(ctx context.Context) error {
 }
 
 func (s *GitService) Merge(ctx context.Context, ref string) (workspace.GitSyncResult, error) {
-	return s.runSync(ctx, coreprotocol.GitMerge, coreprotocol.GitMergeRequest{RepositoryRoot: s.repositoryRoot, Ref: ref})
+	return s.MergeWithStrategy(ctx, ref, "")
+}
+
+// MergeWithStrategy carries an explicit strategy through the joined Git job.
+func (s *GitService) MergeWithStrategy(ctx context.Context, ref string, strategy workspace.GitPullStrategy) (workspace.GitSyncResult, error) {
+	return s.runSync(ctx, coreprotocol.GitMerge, &coreprotocol.GitMergeRequest{RepositoryRoot: s.repositoryRoot, Ref: ref, Strategy: strategy})
 }
 
 func (s *GitService) ConflictFile(ctx context.Context, path string) (workspace.GitConflictFile, error) {
@@ -162,7 +167,7 @@ func (s *GitService) ConflictFile(ctx context.Context, path string) (workspace.G
 
 func (s *GitService) Checkout(ctx context.Context, branch string) error {
 	var out coreprotocol.GitCheckoutResult
-	err := s.client.Call(ctx, s.workspaceID, coreprotocol.GitCheckout, coreprotocol.GitCheckoutRequest{RepositoryRoot: s.repositoryRoot, Branch: branch}, &out)
+	err := s.client.Call(ctx, s.workspaceID, coreprotocol.GitCheckout, &coreprotocol.GitCheckoutRequest{RepositoryRoot: s.repositoryRoot, Branch: branch}, &out)
 	return err
 }
 

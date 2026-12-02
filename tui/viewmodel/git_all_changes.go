@@ -35,6 +35,16 @@ func (m *App) indexGitRepositoryPaths() {
 			paths[gitRepositoryPathKey(row.GitDir)] = row.Root
 		}
 	}
+	if len(s.excluded) > 0 {
+		for _, row := range s.discovered {
+			if s.isExcluded(row.Root) {
+				paths[gitRepositoryPathKey(row.Root)] = ""
+				if row.GitDir != "" {
+					paths[gitRepositoryPathKey(row.GitDir)] = ""
+				}
+			}
+		}
+	}
 	for root := range s.states {
 		if paths[gitRepositoryPathKey(root)] != root {
 			delete(s.states, root)
@@ -105,7 +115,7 @@ func (m *App) projectGitAllChanges(rowsChanged bool) {
 		}
 		collect(row.Root, label)
 	}
-	if !shownActive && active.RepositoryRoot != "" {
+	if !shownActive && active.RepositoryRoot != "" && !s.isExcluded(active.RepositoryRoot) {
 		collect(active.RepositoryRoot, active.RepositoryRoot)
 	}
 	status := gitpanel.AllChangesStatus(len(s.pending), failed, changed, !s.scanned)

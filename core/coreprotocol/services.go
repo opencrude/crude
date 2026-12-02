@@ -7,43 +7,48 @@ import (
 	"crude/workspace"
 )
 
+// Workspace service methods bind each request to its owning core actor.
 const (
 	// GitRepositories lists the Git worktrees visible from the workspace.
-	GitRepositories      = "git.repositories"
-	GitSnapshot          = "git.snapshot"
-	GitCompare           = "git.compare"
-	GitCompareChanges    = "git.compare_changes"
-	GitAnnotateFile      = "git.annotate_file"
-	GitStageReviewed     = "git.stage_reviewed"
-	GitUnstageReviewed   = "git.unstage_reviewed"
-	GitStageHunk         = "git.stage_hunk"
-	GitUnstageHunk       = "git.unstage_hunk"
-	GitCommitStaged      = "git.commit_staged"
-	GitReviewCommit      = "git.review_commit"
-	GitCommitReviewed    = "git.commit_reviewed"
-	GitInspectCommit     = "git.inspect_commit"
-	GitCheckout          = "git.checkout"
-	PreviewGitDiscard    = "git.discard_preview"
-	DiscardGitReviewed   = "git.discard_reviewed"
-	DiscardGitHunk       = "git.discard_hunk"
-	GitFetch             = "git.fetch"
-	GitLFS               = "git.lfs"
-	GitPull              = "git.pull"
-	GitPush              = "git.push"
-	GitMerge             = "git.merge"
-	GitAbortOperation    = "git.abort_operation"
-	GitContinueOperation = "git.continue_operation"
-	GitConflictFile      = "git.conflict_file"
-	ResolveGitConflict   = "git.resolve_conflict"
-	SearchMemories       = "memory.search"
-	SearchMemoryEpisodes = "memory.episodes"
-	InspectMemory        = "memory.inspect"
-	PinMemory            = "memory.pin"
-	DeleteMemory         = "memory.delete"
-	DeleteMemoryEpisode  = "memory.delete_episode"
-	CorrectMemory        = "memory.correct"
-	BoardSnapshot        = "board.snapshot"
-	MarkBoardRead        = "board.mark_read"
+	GitRepositories    = "git.repositories"
+	GitSnapshot        = "git.snapshot"
+	GitCompare         = "git.compare"
+	GitCompareChanges  = "git.compare_changes"
+	GitAnnotateFile    = "git.annotate_file"
+	GitStageReviewed   = "git.stage_reviewed"
+	GitUnstageReviewed = "git.unstage_reviewed"
+	GitStageHunk       = "git.stage_hunk"
+	GitUnstageHunk     = "git.unstage_hunk"
+	GitCommitStaged    = "git.commit_staged"
+	GitReviewCommit    = "git.review_commit"
+	GitCommitReviewed  = "git.commit_reviewed"
+	GitInspectCommit   = "git.inspect_commit"
+	GitCheckout        = "git.checkout"
+	// GitReviewSwitchChanges reads the preimage for a Smart Checkout.
+	GitReviewSwitchChanges = "git.review_switch_changes"
+	// GitRestoreSwitchChanges restores the saved edits after a branch switch.
+	GitRestoreSwitchChanges = "git.restore_switch_changes"
+	PreviewGitDiscard       = "git.discard_preview"
+	DiscardGitReviewed      = "git.discard_reviewed"
+	DiscardGitHunk          = "git.discard_hunk"
+	GitFetch                = "git.fetch"
+	GitLFS                  = "git.lfs"
+	GitPull                 = "git.pull"
+	GitPush                 = "git.push"
+	GitMerge                = "git.merge"
+	GitAbortOperation       = "git.abort_operation"
+	GitContinueOperation    = "git.continue_operation"
+	GitConflictFile         = "git.conflict_file"
+	ResolveGitConflict      = "git.resolve_conflict"
+	SearchMemories          = "memory.search"
+	SearchMemoryEpisodes    = "memory.episodes"
+	InspectMemory           = "memory.inspect"
+	PinMemory               = "memory.pin"
+	DeleteMemory            = "memory.delete"
+	DeleteMemoryEpisode     = "memory.delete_episode"
+	CorrectMemory           = "memory.correct"
+	BoardSnapshot           = "board.snapshot"
+	MarkBoardRead           = "board.mark_read"
 )
 
 // RemoteBound reports a request whose duration a model or a remote server
@@ -173,10 +178,11 @@ type GitReviewCommitResult struct {
 
 // GitCommitReviewedRequest requires the reviewed staged preimage.
 type GitCommitReviewedRequest struct {
-	RepositoryRoot string   `json:"repository,omitempty"`
-	Expected       []string `json:"expected"`
-	Message        string   `json:"message"`
-	Fingerprint    string   `json:"fingerprint"`
+	RepositoryRoot string                     `json:"repository,omitempty"`
+	Expected       []string                   `json:"expected"`
+	Message        string                     `json:"message"`
+	Fingerprint    string                     `json:"fingerprint"`
+	Options        workspace.GitCommitOptions `json:"options"`
 }
 
 type GitInspectCommitRequest struct {
@@ -201,8 +207,9 @@ type GitRemoteResult struct {
 	Sync workspace.GitSyncResult `json:"sync"`
 }
 type GitMergeRequest struct {
-	RepositoryRoot string `json:"repository,omitempty"`
-	Ref            string `json:"ref"`
+	RepositoryRoot string                    `json:"repository,omitempty"`
+	Ref            string                    `json:"ref"`
+	Strategy       workspace.GitPullStrategy `json:"strategy,omitempty"`
 }
 type GitConflictFileRequest struct {
 	RepositoryRoot string `json:"repository,omitempty"`
@@ -222,10 +229,24 @@ type ResolveGitConflictResult struct {
 }
 
 type GitCheckoutRequest struct {
-	RepositoryRoot string `json:"repository,omitempty"`
-	Branch         string `json:"branch"`
+	RepositoryRoot string                     `json:"repository,omitempty"`
+	Branch         string                     `json:"branch"`
+	Reviewed       *workspace.GitBranchSwitch `json:"reviewed,omitempty"`
 }
 type GitCheckoutResult struct {
+	Stash string `json:"stash,omitempty"`
+}
+
+// GitSwitchChangesResult binds Smart Checkout to the reviewed local changes.
+type GitSwitchChangesResult struct {
+	Token string `json:"token"`
+}
+
+// GitRestoreSwitchRequest applies one exact stash at the reviewed destination.
+type GitRestoreSwitchRequest struct {
+	RepositoryRoot string                    `json:"repository"`
+	Plan           workspace.GitBranchSwitch `json:"plan"`
+	Stash          string                    `json:"stash"`
 }
 
 type PreviewGitDiscardRequest struct {

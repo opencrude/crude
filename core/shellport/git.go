@@ -18,15 +18,33 @@ type GitRepositoryCatalog interface {
 	RepositorySummaries(context.Context) ([]workspace.GitRepositorySummary, error)
 }
 
+// GitBranchCatalog reads branch names independently of detailed checkout reviews.
+type GitBranchCatalog interface {
+	CommonLocalBranches(context.Context, []string) ([]string, error)
+}
+
+// GitRepositoryCreator initializes or clones a worktree on the workspace host.
+type GitRepositoryCreator interface {
+	CreateGitRepository(context.Context, workspace.GitRepositorySetup) (string, error)
+}
+
 // GitFullHistory downloads missing ancestors of a shallow checkout.
 type GitFullHistory interface {
 	FetchFullHistory(context.Context) error
 }
 
+// GitReviewedSwitch switches exact branch tips and preserves reviewed local edits.
+type GitReviewedSwitch interface {
+	ReviewSwitchChanges(context.Context, []workspace.GitChange) (string, error)
+	SwitchReviewed(context.Context, workspace.GitBranchSwitch) (string, error)
+	RestoreSwitchChanges(context.Context, workspace.GitBranchSwitch, string) error
+}
+
 // GitReviewedCommit checks the staged content and HEAD before committing.
 type GitReviewedCommit interface {
+	CommitMessageSeed(context.Context) (string, error)
 	ReviewCommit(context.Context) (workspace.GitCommitReview, error)
-	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error
+	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options workspace.GitCommitOptions) error
 }
 
 // GitRepositorySafety applies the existing recovery and drafting contracts to

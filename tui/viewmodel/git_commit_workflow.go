@@ -19,8 +19,12 @@ type gitCommitWorkflowMsg struct {
 	request         gitpanel.CommitRequest
 	review          workspace.GitCommitReview
 	messages        []gitCommitMessage
+	options         workspace.GitCommitOptions
+	push            bool
+	warnings        []string
 	selectedMessage string
 	initialDraft    string
+	seed            bool
 	err             error
 }
 
@@ -33,8 +37,9 @@ func (m *App) gitCommitWorkflowMenuItems(owner uint64, root string) []ui.Context
 	}
 	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.gitRepositoryGen, port: port}
 	items := []ui.ContextMenuItem{
+		{Label: "Commit with options…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, false)) }},
 		{Label: "Commit message history…", Action: func() { m.runDetachedAsyncCmd(m.readGitCommitMessages(target, "")) }},
-		{Label: "Commit and Push…", Action: func() { m.runDetachedAsyncCmd(m.reviewCommitAndPush(target)) }},
+		{Label: "Commit and Push…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, true)) }},
 	}
 	return append(items, m.gitCommitChecksMenuItems(target)...)
 }
@@ -63,7 +68,7 @@ func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
 	})
 }
 
-func (m *App) reviewCommitAndPush(target gitRefTarget) tea.Cmd {
+func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
 	}
@@ -73,7 +78,7 @@ func (m *App) reviewCommitAndPush(target gitRefTarget) tea.Cmd {
 		return nil
 	}
 	snapshot := m.gitPanel.Snapshot()
-	if snapshot.Operation != "" || strings.HasPrefix(snapshot.Branch, "detached@") || snapshot.Branch == "No commits" {
+	if snapshot.Operation != "" || push && (snapshot.Detached || snapshot.Head == "") {
 		m.reportGitRefError(errors.New("finish the current operation and switch to a branch with commits first"))
 		return nil
 	}
@@ -90,6 +95,8 @@ func (m *App) reviewCommitAndPush(target gitRefTarget) tea.Cmd {
 			return workspace.ErrGitReviewStale
 		}
 		msg.request, msg.review = request, review
+		msg.push = push
+		msg.warnings = gitCommitWarnings(review, snapshot.Detached)
 		return nil
 	})
 }
@@ -117,19 +124,10 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 		return
 	}
 	if msg.review.Fingerprint != "" {
-		items := []ui.ContextMenuItem{{Label: msg.target.root, Disabled: true}, {Label: "Commit and review Push", Detail: "Push runs only after a separate review.", Action: func() { m.runDetachedAsyncCmd(m.commitThenReviewPush(msg)) }}}
-		for _, line := range strings.Split(msg.request.Message, "\n") {
-			if line != "" {
-				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(line), Disabled: true})
-			}
-		}
-		for _, comp := range msg.review.Comparisons {
-			items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(comp.Path), Disabled: true})
-		}
-		m.openGitPushMenu("Review staged commit", items)
+		m.openStagedCommitReview(msg)
 		return
 	}
-	if msg.selectedMessage != "" {
+	if msg.seed || msg.selectedMessage != "" {
 		if m.gitPanel.Message() != msg.initialDraft {
 			m.reportGitRefError(errors.New("the commit draft changed. Select the message again"))
 			return
@@ -147,7 +145,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 	m.openGitPushMenu("Commit message history", items)
 }
 
-func (m *App) commitThenReviewPush(msg gitCommitWorkflowMsg) tea.Cmd {
+func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
 	if !m.gitRefTargetCurrent(msg.target) || m.gitPanel.Message() != msg.request.Message || m.gitPanel.Snapshot().Head != msg.review.Head {
 		m.reportGitRefError(workspace.ErrGitReviewStale)
 		return nil
@@ -166,11 +164,11 @@ func (m *App) commitThenReviewPush(msg gitCommitWorkflowMsg) tea.Cmd {
 		if !ok {
 			return errors.New("reviewed commit is unavailable")
 		}
-		return owned.CommitReviewed(ctx, msg.request.Paths, msg.request.Message, msg.review.Fingerprint)
+		return owned.CommitReviewed(ctx, msg.request.Paths, msg.request.Message, msg.review.Fingerprint, msg.options)
 	})
 	return func() tea.Msg {
 		result := cmd().(sourceControlResultMsg)
-		result.pushAfterCommit = result.completed && result.err == nil && result.snapshot.Head != msg.review.Head
+		result.pushAfterCommit = msg.push && result.completed && result.err == nil && result.snapshot.Head != msg.review.Head
 		return result
 	}
 }

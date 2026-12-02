@@ -23,6 +23,7 @@ import (
 	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/reasoning"
+	"crude/types/setting"
 	"crude/types/toolresult"
 )
 
@@ -268,6 +269,8 @@ func (a *Agent) Run(
 	overflowRecoveries := 0
 	continuationWarningSent := false
 	overflowPressure := false
+	var switchRoute string
+	var switchChoice setting.ModelSwitchMode
 	postCompaction := 0
 	slot := a.Precompaction
 	if slot == nil {
@@ -345,6 +348,7 @@ steps:
 			if combinedCompactionKey(a.Provider, a.Model) != previous {
 				// Another route measures, caches and prices differently: the
 				// old route's occupancy, cache share and spend do not carry.
+				switchRoute, switchChoice = "", ""
 				contextUsage.reset()
 				a.servingCacheRatio = 0
 				planner.routeChanged()
@@ -643,10 +647,47 @@ steps:
 		if a.CompactionRequest != nil {
 			requested = a.CompactionRequest()
 		}
-		// Another model, account or wire wrote this context: Errand writes a
-		// checkpoint for the installed route before its first request. The
-		// new route never reads the old history, and nothing else may write it.
 		handoff := NeedsHandoff(msgs[1:], a.Provider, a.Model)
+		keepContext := false
+		if handoff && requested == "" && a.ModelSwitchContext != nil {
+			route := combinedCompactionKey(a.Provider, a.Model)
+			mode := a.ModelSwitchContext().OrDefault()
+			if switchRoute == route {
+				mode = switchChoice
+			}
+			if mode == setting.ModelSwitchAsk {
+				choice := a.askModelSwitch(ctx, emit, blockResolveCh)
+				clearUnsentRuntimeNotices()
+				if ctx.Err() != nil {
+					continue steps // settle through the ordinary Stop path
+				}
+				if choice == setting.ModelSwitchAsk {
+					a.setRunFailure(errHandoffPaused, rootprompt.RecoveryInterrupted, RecoveryFailureCompaction)
+					a.emitError(emit, errHandoffPaused)
+					return returnMessages()
+				}
+				switchRoute, switchChoice = route, choice
+				// Recheck the latest route and runtime input before doing I/O.
+				// If the route changed while the question was open, its answer
+				// cannot authorize the replacement.
+				step--
+				continue steps
+			}
+			keepContext = mode == setting.ModelSwitchKeep
+			handoff = !keepContext
+		}
+		if keepContext {
+			if job := slot.current(); job != nil {
+				slot.discard(job)
+			}
+			hardLimit := max(1, ctxWindow-a.outputTokenLimit(ctxWindow, 0)-contextSafetyReserve(ctxWindow))
+			if ctxWindow > 0 && contextUsage.projected(msgs, allTools, a.Model) >= hardLimit {
+				clearUnsentRuntimeNotices()
+				a.setRunFailure(errHandoffContextTooLarge, rootprompt.RecoveryInterrupted, RecoveryFailureCompaction)
+				a.emitError(emit, errHandoffContextTooLarge)
+				return returnMessages()
+			}
+		}
 		if handoff && (ctxWindow <= 0 || a.CompactionProvider == nil || a.CompactionConfigError != nil) {
 			clearUnsentRuntimeNotices()
 			cause := errHandoffNeedsErrand
@@ -665,7 +706,7 @@ steps:
 			data["error"] = "the model's context window is unknown, so its context cannot be compacted"
 			emit(AgentEvent{Type: "context_compaction_failed", Data: data})
 		}
-		if (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
+		if !keepContext && (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
 			activeTokens := contextUsage.projected(msgs, allTools, a.Model)
 			hardLimit := max(1, ctxWindow-a.outputTokenLimit(ctxWindow, 0)-contextSafetyReserve(ctxWindow))
 			fixed := estimateCanonicalRequest(msgs[:1], allTools, a.Model)
@@ -1053,7 +1094,7 @@ steps:
 			}
 		}
 		if err != nil {
-			if ctx.Err() == nil && !completion.hasOutput() && (provider.IsContextWindowExceeded(err) || errors.Is(err, provider.ErrCheckpointReplayNeedsCompaction)) &&
+			if !keepContext && ctx.Err() == nil && !completion.hasOutput() && (provider.IsContextWindowExceeded(err) || errors.Is(err, provider.ErrCheckpointReplayNeedsCompaction)) &&
 				a.ContextCompactionPercent != CompactionOff && overflowRecoveries < compactionStageRecoveries {
 				overflowRecoveries++
 				overflowPressure = true
@@ -1135,6 +1176,11 @@ steps:
 			}
 			if runtimeErr != nil {
 				a.emitError(emit, runtimeErr)
+				return returnMessages()
+			}
+			if keepContext && ctx.Err() == nil && !completion.hasOutput() && provider.IsContextWindowExceeded(err) {
+				a.setRunFailure(errHandoffContextTooLarge, rootprompt.RecoveryInterrupted, RecoveryFailureCompaction)
+				a.emitError(emit, errHandoffContextTooLarge)
 				return returnMessages()
 			}
 			if !a.preserveReportState && apiErr != nil && apiErr.Partial && provider.Retryable(err) &&

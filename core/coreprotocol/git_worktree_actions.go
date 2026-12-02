@@ -44,21 +44,24 @@ type GitExportPatchRequest struct {
 	Area           workspace.GitChangeArea `json:"area"`
 }
 
-// GitCheckPatchRequest selects an existing workspace-relative patch file.
+// GitCheckPatchRequest selects a host file or supplies clipboard text, never both.
 type GitCheckPatchRequest struct {
 	RepositoryRoot string `json:"repository_root"`
 	Path           string `json:"path"`
+	Text           string `json:"text,omitempty"`
 }
 
-// GitCheckPatchResult identifies the exact patch bytes checked by the core.
+// GitCheckPatchResult names the checked files and identifies the original patch bytes.
 type GitCheckPatchResult struct {
-	Digest string `json:"digest"`
+	Digest string   `json:"digest"`
+	Paths  []string `json:"paths"`
 }
 
-// GitApplyPatchRequest binds a workspace-relative patch file to its checked digest.
+// GitApplyPatchRequest binds a file or pasted patch to the reviewed digest.
 type GitApplyPatchRequest struct {
 	RepositoryRoot string `json:"repository_root"`
 	Path           string `json:"path"`
+	Text           string `json:"text,omitempty"`
 	Digest         string `json:"digest"`
 }
 

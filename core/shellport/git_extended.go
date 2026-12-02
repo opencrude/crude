@@ -24,7 +24,22 @@ type GitHistory interface {
 	CompareBranches(ctx context.Context, query workspace.GitBranchCompareQuery) (workspace.GitBranchComparison, error)
 }
 
+// GitMergeOptions applies an explicit strategy to the selected revision.
+type GitMergeOptions interface {
+	MergeWithStrategy(context.Context, string, workspace.GitPullStrategy) (workspace.GitSyncResult, error)
+}
+
+// GitRevisionFiles reads historical file comparisons without a checkout.
+type GitRevisionFiles interface {
+	CompareRevisionFile(context.Context, workspace.GitRevisionFile) (workspace.GitComparison, error)
+}
+
 var (
 	_ GitRemoteSelection = (*workspace.GitService)(nil)
 	_ GitHistory         = (*workspace.GitService)(nil)
 )
+
+// GitLeasePush reviews a non-fast-forward push to a fetched topic branch.
+type GitLeasePush interface {
+	PreviewLeasePush(context.Context, string, string) (workspace.GitPushPreview, error)
+}

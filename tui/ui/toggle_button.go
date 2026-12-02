@@ -20,6 +20,8 @@ type ToggleButton struct {
 	chip         bool
 	checkbox     bool
 	tokens       *TokenSet
+	surfaceRole  SemanticColor
+	surfaceSet   bool
 }
 
 // SetChip paints the toggle as a filter chip: a padded label that takes the
@@ -36,6 +38,19 @@ func NewToggleButton(id ComponentID, label, actionID string, tokens *TokenSet) *
 }
 
 // SetTokens updates the theme token set.
+// NewRememberChoiceToggle is the shared Do not ask again control.
+func NewRememberChoiceToggle(id ComponentID, action string, tokens *TokenSet) *ToggleButton {
+	toggle := NewToggleButton(id, "Do not ask again", action, tokens)
+	toggle.SetCheckboxChrome(true)
+	toggle.SetSwitchChrome(true)
+	return toggle
+}
+
+// SetSurfaceBackground sets the resting fill of a quiet toggle.
+func (b *ToggleButton) SetSurfaceBackground(role SemanticColor) {
+	b.surfaceRole, b.surfaceSet = role, true
+}
+
 func (b *ToggleButton) SetTokens(tokens *TokenSet) { b.tokens = tokens }
 
 func (b *ToggleButton) SetLabel(label string) { b.label = label }
@@ -83,7 +98,11 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	if b.tokens != nil {
 		fg, bg = b.tokens.ButtonColors(st)
 		if b.switchChrome {
-			fg, bg = b.tokens.Color(ColorMuted), b.tokens.Color(ColorPopupBg)
+			role := ColorPopupBg
+			if b.surfaceSet {
+				role = b.surfaceRole
+			}
+			fg, bg = b.tokens.Color(ColorMuted), b.tokens.Color(role)
 			if b.checked {
 				fg, bg = b.tokens.Color(ColorAccent), b.tokens.Color(ColorSelection)
 			} else if ctx.Hovered || ctx.Focused {

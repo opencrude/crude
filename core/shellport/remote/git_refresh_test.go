@@ -157,4 +157,34 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	if err != nil || len(annotation.Blame) == 0 {
 		t.Fatalf("default editor request did not reach nested file: %+v, %v", annotation, err)
 	}
+	run("-C", "nested", "branch", "feature")
+	run("-C", "nested", "config", "user.name", "Test")
+	run("-C", "nested", "config", "user.email", "test@example.invalid")
+	file := filepath.Join(child, "tracked.txt")
+	if err := os.WriteFile(file, []byte("nested edit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := selected.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switcher := selected.(shellport.GitReviewedSwitch)
+	token, err := switcher.ReviewSwitchChanges(ctx, before.Changes)
+	if err != nil || token == "" {
+		t.Fatalf("Nested checkout review: %q, %v", token, err)
+	}
+	plan := workspace.GitBranchSwitch{SourceID: before.SourceID, From: before.Branch, Head: before.Head, To: "feature", Tip: before.Head, ChangesToken: token}
+	stash, err := switcher.SwitchReviewed(ctx, plan)
+	if err != nil || stash == "" {
+		t.Fatalf("Nested Smart Checkout returned stash %q: %v", stash, err)
+	}
+	if err := switcher.RestoreSwitchChanges(ctx, plan, stash); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "nested edit\n" {
+		t.Fatalf("Nested working content = %q, %v", got, err)
+	}
+	if after, err := w.Git().Snapshot(ctx); err != nil || after.Branch != parent.Branch || after.Head != parent.Head {
+		t.Fatalf("Nested checkout changed parent: %+v, %v", after, err)
+	}
 }

@@ -1040,8 +1040,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	}
 	// A saved model or account change applies between requests: the request
 	// in flight and its tool round finish on the route they started with. The
-	// turn loop then sees that another route wrote the context and has Errand
-	// write a checkpoint before the new route's first request.
+	// turn loop then applies the user's context choice before the new route's
+	// first request.
 	installed := connectionSelection(activeCfg)
 	ag.RequestBoundary = func() bool {
 		cfg := s.runtimeProfile.EffectiveConfig(o.ID)
@@ -1482,7 +1482,7 @@ func terminalReasonFromEvent(event turnloop.AgentEvent) string {
 
 func (o *Orchestrator) handleBlockingEvent(data map[string]string, evt turnloop.AgentEvent, sender EventSender) bool {
 	s := o.session
-	if data != nil && data["operation"] != conversation.PlanInvestigationHostOperation && data["plan_investigation_path"] != "true" {
+	if data != nil && data["operation"] != conversation.PlanInvestigationHostOperation && data["operation"] != conversation.ModelSwitchOperation && data["plan_investigation_path"] != "true" {
 		op := safety.CRUDEOp(data["operation"])
 		tool := data["tool"]
 		target := data["target"]

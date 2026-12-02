@@ -23,6 +23,8 @@ const (
 	GitLog = "git.log"
 	// GitCompareBranches compares committed tips, without a checkout.
 	GitCompareBranches = "git.compare_branches"
+	// GitCompareRevisionFile reads a selected path from two exact commits.
+	GitCompareRevisionFile = "git.compare_revision_file"
 )
 
 // GitRemotesRequest selects the worktree whose remotes to list.
@@ -62,6 +64,7 @@ type GitPreviewPushRequest struct {
 	Remote         string `json:"remote"`
 	Branch         string `json:"branch"`
 	SetUpstream    bool   `json:"set_upstream"`
+	WithLease      bool   `json:"with_lease,omitempty"`
 }
 
 // GitPreviewPushResult contains the workspace's review evidence.
@@ -95,4 +98,10 @@ type GitCompareBranchesRequest struct {
 // GitCompareBranchesResult contains committed divergence and tree changes.
 type GitCompareBranchesResult struct {
 	Comparison workspace.GitBranchComparison `json:"comparison"`
+}
+
+// GitRevisionFileRequest binds a branch comparison row to its original worktree.
+type GitRevisionFileRequest struct {
+	RepositoryRoot string                    `json:"repository_root"`
+	File           workspace.GitRevisionFile `json:"file"`
 }

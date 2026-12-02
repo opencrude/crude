@@ -32,9 +32,11 @@ const (
 // Source says what the review shows.
 type Source uint8
 
+// Review sources distinguish editable changes from immutable commit trees.
 const (
-	SourceChanges Source = iota // working tree and index
-	SourceCommit                // one historical commit, read-only
+	SourceChanges   Source = iota // working tree and index
+	SourceCommit                  // one historical commit, read-only
+	SourceRevisions               // one file between two committed revisions, read-only
 )
 
 // navigatorMinWidth is the narrowest review that keeps the file navigator.
@@ -145,6 +147,9 @@ func (screen *Screen) Scope() string { return screen.scope }
 
 // Title names the main tab.
 func (screen *Screen) Title() string {
+	if screen.source == SourceRevisions {
+		return "Revision comparison"
+	}
 	if screen.source == SourceCommit {
 		return "Commit " + screen.commit.ShortHash
 	}
@@ -179,6 +184,17 @@ func (screen *Screen) ShowCommit(evidence workspace.GitCommitEvidence, files []g
 	screen.apply()
 }
 
+// ShowRevisionFile installs one immutable two-tree diff, independent of HEAD.
+func (screen *Screen) ShowRevisionFile(label string, files []gitdiff.File) {
+	screen.source, screen.branch, screen.scope = SourceRevisions, label, ""
+	screen.commit = workspace.GitCommitSummary{}
+	screen.all = files
+	screen.loading, screen.errText = false, ""
+	screen.document.SetReadOnly(true)
+	screen.document.SetFiles(nil)
+	screen.apply()
+}
+
 // SetScope narrows working changes to a file or folder prefix. A tab keeps
 // its scope for life; the all-changes review is a separate tab.
 func (screen *Screen) SetScope(scope string) {
@@ -203,6 +219,9 @@ func (screen *Screen) apply() {
 	}
 	if screen.source == SourceCommit {
 		empty = "This commit changes no files"
+	}
+	if screen.source == SourceRevisions {
+		empty = "No differences between these revisions"
 	}
 	screen.document.SetEmptyText(empty)
 	screen.document.SetFiles(files)
@@ -341,11 +360,14 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		col += rendering.VisibleWidth(text)
 	}
 	files, added, removed := screen.document.Stats()
-	if screen.source == SourceCommit {
+	switch screen.source {
+	case SourceRevisions:
+		write(screen.branch, ui.ColorFg, cell.AttrBold)
+	case SourceCommit:
 		write(screen.commit.ShortHash+"  ", ui.ColorAccent, cell.AttrBold)
 		write(screen.commit.Subject, ui.ColorFg, cell.AttrBold)
 		write("  "+screen.commit.Author, ui.ColorMuted, 0)
-	} else {
+	default:
 		title := "Working tree changes"
 		if screen.scope != "" {
 			title = "Changes in " + screen.scope
@@ -359,9 +381,15 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 	if files == 1 {
 		noun = "file"
 	}
-	write(fmt.Sprintf("   %d %s  ", files, noun), ui.ColorMuted, 0)
-	write(fmt.Sprintf("+%d", added), ui.ColorDiffAddition, 0)
-	write(fmt.Sprintf(" −%d", removed), ui.ColorDiffDeletion, 0)
+	countText := fmt.Sprintf("   %d %s  ", files, noun)
+	changesText := fmt.Sprintf("+%d −%d", added, removed)
+	if rendering.VisibleWidth(countText) <= end-col {
+		write(countText, ui.ColorMuted, 0)
+	}
+	if rendering.VisibleWidth(changesText) <= end-col {
+		write(fmt.Sprintf("+%d", added), ui.ColorDiffAddition, 0)
+		write(fmt.Sprintf(" −%d", removed), ui.ColorDiffDeletion, 0)
+	}
 	if screen.statusY < bounds.H {
 		text, role := screen.status()
 		buf.WriteString(x+pad, y+screen.statusY, rendering.TruncateVisual(text, max(0, bounds.W-2*pad), "…"), tokens.Color(role), bg, 0)
@@ -376,7 +404,9 @@ func (screen *Screen) status() (string, ui.SemanticColor) {
 		return "Reading changes…", ui.ColorMuted
 	case screen.findOpen && screen.document.SearchStatus() != "":
 		return "Find · " + screen.document.SearchStatus() + " · Enter next · " + ui.FormatShortcut(ui.PreviousMatchChord) + " previous · Esc close", ui.ColorMuted
-	case screen.source == SourceCommit:
+	case screen.source == SourceRevisions:
+		return "Read-only · Ctrl+F find · v split/unified · Esc back", ui.ColorMuted
+	case screen.source != SourceChanges:
 		return "Read-only · drag to copy · Ctrl+F find · ]/[ files · n/p hunks · double-click opens the line", ui.ColorMuted
 	}
 	return "s/u file · +/− hunk · x discard hunk · drag to copy · Ctrl+F find · ]/[ files · n/p hunks · z fold", ui.ColorMuted

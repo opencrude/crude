@@ -317,6 +317,12 @@ func (s *GitService) Pull(ctx context.Context) (GitSyncResult, error) {
 
 // Merge merges ref into the current branch.
 func (s *GitService) Merge(ctx context.Context, ref string) (GitSyncResult, error) {
+	return s.MergeWithStrategy(ctx, ref, "")
+}
+
+// MergeWithStrategy merges the selected revision without overriding any
+// repository setting unless the user chose that integration strategy.
+func (s *GitService) MergeWithStrategy(ctx context.Context, ref string, strategy GitPullStrategy) (GitSyncResult, error) {
 	if s == nil {
 		return GitSyncResult{}, errors.New("git service is unavailable")
 	}
@@ -324,7 +330,15 @@ func (s *GitService) Merge(ctx context.Context, ref string) (GitSyncResult, erro
 	if ref == "" || strings.HasPrefix(ref, "-") {
 		return GitSyncResult{}, errors.New("merge needs a branch name")
 	}
-	return s.runGitSync(ctx, "merge", "--no-edit", ref)
+	flags := []string{"--no-edit"}
+	if strategy != "" {
+		var err error
+		flags, err = strategy.mergeArgs()
+		if err != nil {
+			return GitSyncResult{}, err
+		}
+	}
+	return s.runGitSync(ctx, append(append([]string{"merge"}, flags...), "--", ref)...)
 }
 
 func (s *GitService) runGitSync(ctx context.Context, args ...string) (GitSyncResult, error) {

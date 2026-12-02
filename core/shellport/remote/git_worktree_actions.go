@@ -26,14 +26,14 @@ func (g gitService) ExportPatchFile(ctx context.Context, area workspace.GitChang
 	return g.w.call(ctx, coreprotocol.GitExportPatch, &coreprotocol.GitExportPatchRequest{RepositoryRoot: g.root, Path: path, Area: area}, &coreprotocol.Empty{})
 }
 
-func (g gitService) CheckPatchFile(ctx context.Context, path string) (string, error) {
+func (g gitService) CheckPatchSource(ctx context.Context, path, text string) (string, []string, error) {
 	var out coreprotocol.GitCheckPatchResult
-	err := g.w.callCancellable(ctx, coreprotocol.GitCheckPatch, &coreprotocol.GitCheckPatchRequest{RepositoryRoot: g.root, Path: path}, &out)
-	return out.Digest, err
+	err := g.w.callCancellable(ctx, coreprotocol.GitCheckPatch, &coreprotocol.GitCheckPatchRequest{RepositoryRoot: g.root, Path: path, Text: text}, &out)
+	return out.Digest, out.Paths, err
 }
 
-func (g gitService) ApplyPatchFile(ctx context.Context, path, digest string) (string, error) {
+func (g gitService) ApplyPatchSource(ctx context.Context, path, text, digest string) (string, error) {
 	var out coreprotocol.GitApplyPatchResult
-	err := g.w.call(ctx, coreprotocol.GitApplyPatch, &coreprotocol.GitApplyPatchRequest{RepositoryRoot: g.root, Path: path, Digest: digest}, &out)
+	err := g.w.call(ctx, coreprotocol.GitApplyPatch, &coreprotocol.GitApplyPatchRequest{RepositoryRoot: g.root, Path: path, Text: text, Digest: digest}, &out)
 	return out.SafetyID, err
 }

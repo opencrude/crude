@@ -204,6 +204,7 @@ func TestRootSettingChangesAppendContractsAcrossTurns(t *testing.T) {
 // reaches the new model, so nothing overrides the settings in its prompt.
 func TestRootChangedModelRetiresPreviousSettings(t *testing.T) {
 	j := newEpochJourney(t)
+	j.SetModelSwitchContext(setting.ModelSwitchCompact)
 	j.finish(t, j.start(t, "Start alone."), "Ready.")
 	setEpochDelegation(t, j.Session, true)
 	prior := j.start(t, "Delegate if needed.")
