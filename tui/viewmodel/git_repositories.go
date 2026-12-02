@@ -24,6 +24,7 @@ type gitRepositorySelectedMsg struct {
 	service         shellport.GitService
 	snapshot        workspace.GitSnapshot
 	err             error
+	manual          bool
 }
 
 func (m *App) gitPanelService() shellport.GitService {
@@ -94,14 +95,7 @@ func (m *App) gitRepositoriesMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		items = append(items, ui.ContextMenuItem{Label: "No Git repositories found", Disabled: true})
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Open repository path…", Action: func() {
-		m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
-			path := filepath.FromSlash(value)
-			if !filepath.IsLocal(path) {
-				return errors.New("enter a path inside the workspace")
-			}
-			m.runDetachedAsyncCmd(m.selectGitRepository(filepath.Join(m.ws.RootPath(), path)))
-			return nil
-		})
+		m.openGitRepositoryPath()
 	}})
 	items = append(items, m.gitRefMenuItems()...)
 	items = append(items, m.gitWorktreeMenuItems()...)
@@ -145,6 +139,24 @@ func (m *App) gitRepositoriesMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 	}
 }
 
+func (m *App) openGitRepositoryPath() {
+	owner := m.workspaceSwitchGen.Load()
+	m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
+		if owner != m.workspaceSwitchGen.Load() {
+			return errors.New("the workspace changed. Open the repository again")
+		}
+		path := filepath.FromSlash(value)
+		if !filepath.IsLocal(path) {
+			return errors.New("enter a path inside the workspace")
+		}
+		if cmd := m.selectGitWorktree(filepath.Join(m.ws.RootPath(), path), true); cmd != nil {
+			m.runDetachedAsyncCmd(cmd)
+			return nil
+		}
+		return errors.New("cannot open a repository now. Wait for the current Git action and try again")
+	})
+}
+
 func (m *App) syncGitChangelistFilter() {
 	if m.gitPanel != nil {
 		m.gitPanel.SetChangeFilter(m.filterGitChangelist)
@@ -178,6 +190,10 @@ func (m *App) openGitConsole(root string) tea.Cmd {
 }
 
 func (m *App) selectGitRepository(root string) tea.Cmd {
+	return m.selectGitWorktree(root, false)
+}
+
+func (m *App) selectGitWorktree(root string, manual bool) tea.Cmd {
 	port, ok := m.ws.(shellport.GitRepositories)
 	if !ok || m.gitPanel == nil || m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
 		return nil
@@ -191,20 +207,27 @@ func (m *App) selectGitRepository(root string) tea.Cmd {
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
-		msg := gitRepositorySelectedMsg{owner: owner, sequence: sequence, root: root}
+		msg := gitRepositorySelectedMsg{owner: owner, sequence: sequence, root: root, manual: manual}
 		msg.service, msg.err = port.ResolveGitRepository(root)
 		if msg.service == nil && msg.err == nil {
 			msg.err = errors.New("Git repository is unavailable")
 		}
 		if msg.err == nil {
 			msg.snapshot, msg.err = msg.service.Snapshot(ctx)
+			if msg.err == nil && !manual && msg.snapshot.RepositoryRoot != "" && msg.snapshot.RepositoryRoot != root {
+				msg.err = errors.New("this repository moved. Refresh the list and try again")
+			}
 		}
 		return msg
 	})
 }
 
 func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd {
-	if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil || m.gitReadsInFlight != 0 {
+	if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil {
+		return nil
+	}
+	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
+		m.notifyGitRepositoryBusy()
 		return nil
 	}
 	if msg.err != nil {
@@ -217,7 +240,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	}
 	msg.root = msg.snapshot.RepositoryRoot
 	if m.gitPanel.Writing() || m.GitDiscardPending != nil || m.gitMerge != nil || (m.overlayHost != nil && m.overlayHost.IsOpen(gitMessageEditorOverlay)) {
-		m.gitPanel.SetError(errors.New("finish the current Git action before switching repositories"))
+		m.notifyGitRepositoryBusy()
 		return nil
 	}
 	if msg.root != m.gitPanel.Snapshot().RepositoryRoot {
@@ -231,7 +254,17 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	m.cancelGitChangesPreparation()
 	m.cancelGitLogPreview()
 	m.gitRepository, m.gitRepositoryService = msg.root, msg.service
+	if msg.manual {
+		m.gitRepositorySidebar.manualRoot = msg.root
+	}
 	m.presentGitSnapshot(msg.snapshot)
+	m.projectGitRepositorySidebar()
 	m.syncGitReviewWriteAccess()
 	return m.prepareGitChangesIfVisible()
+}
+
+func (m *App) notifyGitRepositoryBusy() {
+	if m.Feedback != nil {
+		m.Feedback.NotifyError("Wait for the current Git action and try again.")
+	}
 }

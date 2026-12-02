@@ -815,7 +815,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		}
 	}
 	switch msg := msg.(type) {
-	case interactiveFrameMsg, workspaceActivityResultMsg:
+	case interactiveFrameMsg, workspaceActivityResultMsg, gitRepositorySidebarMsg:
 		return // the result owner marks its changed catalog surfaces
 	case tea.KeyPressMsg:
 		if m.terminalOwnsKeys() {
@@ -951,7 +951,7 @@ func (m *App) handleTick(msg TickMsg) (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryRefresh(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryRefresh(now), m.tickGitRepositorySidebar(now), launcherCmd, perfCmd, errandCmd, activityCmd, clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1041,6 +1041,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitRepositories(msg)
 	case gitRepositoryRefreshMsg:
 		m.applyGitRepositoryRefresh(msg)
+	case gitRepositorySidebarMsg:
+		m.applyGitRepositorySidebar(msg)
 	case gitGroupPlanMsg:
 		m.applyGitGroupPlan(msg)
 	case gitGroupResultMsg:

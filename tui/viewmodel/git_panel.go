@@ -69,6 +69,7 @@ func (m *App) refreshSourceControl() tea.Cmd {
 	if m.gitPanel == nil {
 		return nil
 	}
+	m.runDetachedAsyncCmd(m.tickGitRepositorySidebar(time.Now()))
 	m.cancelGitChangesPreparation()
 	m.ws.EnsureGit()
 	m.gitPanel.SetLoading(true)
@@ -380,6 +381,7 @@ func (m *App) toggleGitPanel() tea.Cmd {
 	m.toggleWorkspacePanel(termdock.PanelGit)
 	if !m.gitPanelOpen() {
 		m.cancelGitLog()
+		m.hideGitRepositorySidebar()
 		return nil
 	}
 	return m.refreshSourceControl()
@@ -818,7 +820,16 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
 	case gitpanel.ActionRepositories:
 		return m.openGitRepositories(), true
+	case gitpanel.ActionSelectRepository:
+		root, _ := action.Payload.(string)
+		return m.selectGitRepositoryRow(root), true
+	case gitpanel.ActionOpenRepositoryPath:
+		if m.gitPanelOpen() {
+			m.openGitRepositoryPath()
+		}
+		return nil, true
 	case gitpanel.ActionRefresh:
+		m.gitRepositorySidebar.next = time.Time{}
 		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
 		changes, _ := action.Payload.([]workspace.GitChange)
