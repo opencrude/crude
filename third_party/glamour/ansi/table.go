@@ -73,7 +73,7 @@ func (e *TableElement) Render(w io.Writer, ctx RenderContext) error {
 	if ctx.options.TableWrap != nil {
 		wrap = *ctx.options.TableWrap
 	}
-	ctx.table.lipgloss = table.New().Width(width).Wrap(wrap)
+	ctx.table.lipgloss = table.New().Width(width).Wrap(wrap).BalanceColumns(ctx.options.BalanceTableColumns)
 	if source := ctx.options.Source; source != nil {
 		source.BeginTable()
 		ctx.table.lipgloss.CellRenderFunc(func(row, col int, style lipgloss.Style, content string) string {

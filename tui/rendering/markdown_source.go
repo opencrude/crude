@@ -131,8 +131,9 @@ func (t *markdownTrace) BoxPrefix(start, rtl bool) string {
 	return geometryMarker("i")
 }
 
-func (t *markdownTrace) Direction(text string) (rtl, strong bool) {
-	return bidi.StrongDirection(text)
+func (t *markdownTrace) Direction(text string) (rtl bool, words int) {
+	dir, words := bidi.ProseDirection(text, bidi.Auto)
+	return dir == bidi.RightToLeft, words
 }
 
 func (t *markdownTrace) BeginTable() {
@@ -153,7 +154,8 @@ func (t *markdownTrace) BeginTableCell(separator string) {
 func (t *markdownTrace) EndTableCell() (id int, rtl, strong bool) {
 	block := t.block()
 	end := block.value.Len()
-	rtl, strong = block.text.strongDirection(block.value.String(), t.cellStart, end)
+	dir, words := block.text.proseDirection(block.value.String(), t.cellStart, end, bidi.Auto)
+	rtl, strong = dir == bidi.RightToLeft, words != 0
 	t.cells = append(t.cells, &MarkdownCell{
 		Source: CopyRange{Text: block.text, Start: t.cellStart, End: end}, RTL: rtl,
 	})

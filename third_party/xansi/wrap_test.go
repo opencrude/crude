@@ -353,6 +353,47 @@ func TestWrapKeepsASCIIBasedGraphemeAtLineBoundary(t *testing.T) {
 	}
 }
 
+func TestWrapCountsBreakpointsAtTheRightEdge(t *testing.T) {
+	for _, tc := range []struct {
+		input, marks, want string
+		width              int
+	}{
+		{"abc xyz.", ".", "abc\nxyz.", 7},
+		{"متن تست،", "،", "متن\nتست،", 7},
+		{"abc 界界。", "。", "abc\n界界。", 8},
+		{"abcd-", "", "abcd\n-", 4},
+		{"-界a", "", "-\n界a", 3},
+		{"abc  --", "-", "abc\n--", 5},
+	} {
+		const open, close = "\x1b[1m", "\x1b[m"
+		input := open + tc.input + close
+		if got := ansi.Strip(ansi.Wrap(input, tc.width, tc.marks)); got != tc.want {
+			t.Errorf("Wrap(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+		ranges, ok := ansi.AppendWrapLineRanges(nil, input, tc.width, tc.marks)
+		var lines []string
+		for _, r := range ranges {
+			lines = append(lines, tc.input[r.Start:r.End])
+		}
+		if !ok || strings.Join(lines, "\n") != tc.want {
+			t.Errorf("source lines for %q: %q, ok=%v", tc.input, lines, ok)
+		}
+	}
+}
+
+func TestWrapStyleBetweenBlanksDoesNotOverflow(t *testing.T) {
+	const input = "OK  \x1b[m next"
+	got := ansi.Wrap(input, 3, "")
+	if !strings.Contains(got, "\x1b[m") {
+		t.Fatal("lost the style reset")
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if ansi.StringWidth(line) > 3 {
+			t.Fatalf("right edge overflow: %q", line)
+		}
+	}
+}
+
 func BenchmarkWrap(b *testing.B) {
 	input := "the quick brown foxxxxxxxxxxxxxxxx jumped over the lazy dog."
 	limit := 16

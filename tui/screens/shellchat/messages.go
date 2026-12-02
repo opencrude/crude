@@ -280,7 +280,7 @@ func selectionCols(st messagePaintState, globalLine int) (start, end int) {
 // logicalColumn maps a selection column on a painted row (LocalX - padLR)
 // to its column in the row's text order, so dragging over right-to-left
 // text selects the characters under the pointer.
-func (s *Screen) logicalColumn(globalLine, col int) int {
+func (s *Screen) logicalColumn(globalLine, col, anchor int) int {
 	if s == nil || globalLine < 0 {
 		return col
 	}
@@ -313,6 +313,11 @@ func (s *Screen) logicalColumn(globalLine, col int) int {
 	}
 	shift := layout.PadLeft - s.layout.padLR
 	visual := col - shift
+	if anchor >= shift {
+		if boundary, ok := pl.DragBoundary(ln, anchor-shift, visual); ok {
+			return boundary + shift
+		}
+	}
 	// Past the edge of a right-to-left row the nearest cell decides: right
 	// of the text is where the paragraph starts, as in the editor.
 	if ln.RTL() {
