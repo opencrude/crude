@@ -402,11 +402,24 @@ func wrapInto(m Method, s string, limit int, breakpoints string, out *wrapLines)
 		spaceWidth = 0
 	}
 
+	addNewline := func() {
+		out.finish()
+		curWidth = 0
+		space.reset()
+		spaceWidth = 0
+	}
+
 	addWord := func() {
 		if !word.present {
 			return
 		}
 
+		// Style/link records between two blanks are not a visible word.
+		// Keep the records, but do not flush overflowing pending blanks.
+		if wordLen == 0 && curWidth+spaceWidth > limit {
+			space.reset()
+			spaceWidth = 0
+		}
 		addSpace()
 		curWidth += wordLen
 		out.add(&word)
@@ -414,11 +427,35 @@ func wrapInto(m Method, s string, limit int, breakpoints string, out *wrapLines)
 		wordLen = 0
 	}
 
-	addNewline := func() {
-		out.finish()
-		curWidth = 0
-		space.reset()
-		spaceWidth = 0
+	// Hold the current word until it fits. Check the line before flushing an
+	// exactly full word; an ASCII letter can finish a word that began with
+	// a wide grapheme or followed a breakpoint on the same line.
+	addWordPart := func(token string, start, end, width int) {
+		if wordLen+width > limit {
+			addWord()
+		}
+		if curWidth+wordLen+spaceWidth+width > limit && (curWidth > 0 || spaceWidth > 0) {
+			addNewline()
+		}
+		word.append(token, start, end, out.offsets)
+		wordLen += width
+		if wordLen >= limit {
+			addWord()
+		}
+	}
+
+	// A break after punctuation is optional, but the punctuation itself
+	// occupies cells. Move its pending word before flushing the spaces;
+	// otherwise a breakpoint at a full right edge overflows at EOF/newline.
+	addBreakpoint := func(token string, start, end, width int) {
+		if curWidth+spaceWidth+wordLen+width > limit {
+			addWordPart(token, start, end, width)
+			return
+		}
+		addSpace()
+		addWord()
+		out.addToken(token, start, end)
+		curWidth += width
 	}
 
 	i := 0
@@ -455,32 +492,9 @@ func wrapInto(m Method, s string, limit int, breakpoints string, out *wrapLines)
 				space.append(cluster[:runeLen], start, offset, out.offsets)
 				spaceWidth += width
 			case strings.ContainsAny(cluster, breakpoints):
-				addSpace()
-				if curWidth+wordLen+width > limit {
-					word.append(cluster, start, offset, out.offsets)
-					wordLen += width
-				} else {
-					addWord()
-					out.addToken(cluster, start, offset)
-					curWidth += width
-				}
+				addBreakpoint(cluster, start, offset, width)
 			default:
-				if wordLen+width > limit {
-					// Hardwrap the word if it's too long
-					addWord()
-				}
-
-				word.append(cluster, start, offset, out.offsets)
-				wordLen += width
-
-				if curWidth+wordLen+spaceWidth > limit {
-					addNewline()
-				}
-
-				if wordLen == limit {
-					// Hardwrap the word if it's too long
-					addWord()
-				}
+				addWordPart(cluster, start, offset, width)
 			}
 
 			pstate = parser.GroundState
@@ -520,36 +534,10 @@ func wrapInto(m Method, s string, limit int, breakpoints string, out *wrapLines)
 				addWord()
 				space.append(token, start, offset, out.offsets)
 				spaceWidth++
-			case r == '-':
-				fallthrough
-			case runeContainsAny(r, breakpoints):
-				addSpace()
-				if curWidth+wordLen >= limit {
-					// We can't fit the breakpoint in the current line, treat
-					// it as part of the word.
-					word.append(token, start, offset, out.offsets)
-					wordLen++
-				} else {
-					addWord()
-					out.addToken(token, start, offset)
-					curWidth++
-				}
+			case r == '-' || runeContainsAny(r, breakpoints):
+				addBreakpoint(token, start, offset, 1)
 			default:
-				if curWidth == limit {
-					addNewline()
-				}
-
-				word.append(token, start, offset, out.offsets)
-				wordLen++
-
-				if wordLen == limit {
-					// Hardwrap the word if it's too long
-					addWord()
-				}
-
-				if curWidth+wordLen+spaceWidth > limit {
-					addNewline()
-				}
+				addWordPart(token, start, offset, 1)
 			}
 
 		default:

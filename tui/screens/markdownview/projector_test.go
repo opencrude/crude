@@ -67,6 +67,35 @@ func documentRows(doc *Document) []chatprojection.PaintLine {
 	return rows
 }
 
+func TestSparseTableColumnKeepsWholeWordsAfterReflow(t *testing.T) {
+	const note = "verify billing reports before sending invoices"
+	const input = `| Service endpoint and environment | Checks before deployment | Notes |
+| --- | --- | --- |
+| service health is tested on each change | require all tests to pass before shipping | — |
+| the next service is tested on each change | require all tests to pass before shipping | — |
+| service health is tested on each change | require all tests to pass before shipping | ` + note + ` |`
+	projector := NewProjector(nil)
+	for _, width := range []int{78, 55, 150, 78} {
+		doc := projector.render(Request{Text: input, Width: width, Theme: theme.DefaultDark()})
+		var last []string
+		for _, row := range documentRows(doc) {
+			line := row.PlainText()
+			if rendering.VisibleWidth(line) > width {
+				t.Fatalf("width %d: row overflows: %q", width, line)
+			}
+			cols := strings.Split(line, "│")
+			if len(cols) == 3 {
+				if value := strings.TrimSpace(cols[2]); value != "" {
+					last = append(last, value)
+				}
+			}
+		}
+		if got := strings.Join(last, " "); got != "Notes — — "+note {
+			t.Errorf("width %d: last column = %q", width, got)
+		}
+	}
+}
+
 // Rendering a document block by block must paint the same text, styles,
 // links, copy sources and actions as rendering it whole, so a file and a chat
 // reply never differ. The repository's own largest documents are the corpus.

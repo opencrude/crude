@@ -1,0 +1,49 @@
+name: Slow operation or freeze
+description: Report a visible delay, a frozen view or high resource use.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Time the action that feels slow, not just a command that might run underneath it. An estimate is useful; no profiler is
+        required. Use sample data. Remove tokens, private paths, conversations and customer information before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Paste `crude --version`. Add your OS and terminal. Mention SSH, WSL or tmux if used.
+      placeholder: Crude version or commit · OS · terminal
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Starting state and workload
+      description: 'Describe the affected view and approximate scale: repositories, files, messages or panes. Was this a fresh or resumed
+        session?'
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start where the problem begins. Name the view, keys or clicks, and the step that fails.
+      placeholder: |-
+        1. Open …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: timing
+    attributes:
+      label: What did you measure?
+      description: Say when timing starts and when the UI becomes usable. If known, compare the first and next attempt, a smaller workload,
+        or the last working version.
+      placeholder: Opening Changes took about 47 s with 2,000 submodules. Opening one submodule took less than a second.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional evidence
+      description: Attach a small capture, a redacted timing excerpt, or relevant Performance panel readings.

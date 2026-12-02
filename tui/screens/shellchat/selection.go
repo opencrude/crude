@@ -105,6 +105,16 @@ func (ts *textSelection) headColumn(line, col int) int {
 	return col
 }
 
+// dragColumn maps a half-open selection endpoint. Only an anchor on the
+// same displayed row can disambiguate its bidi run boundary.
+func (s *Screen) dragColumn(global, line, col int) int {
+	anchor := -1
+	if line == s.selection.selAnchorLine {
+		anchor = s.selection.selAnchorCol
+	}
+	return s.selection.headColumn(line, s.logicalColumn(global, col, anchor))
+}
+
 func (ts *textSelection) projectedAnchor() int {
 	return rendering.CharacterDragAnchor(ts.selAnchorCol, ts.selAnchorCol+ts.pressedWidth, ts.backward())
 }
@@ -215,7 +225,7 @@ func (s *Screen) handleSelectionClick(ctx ui.EventContext, msg tea.MouseClickMsg
 	s.selection.Clear()
 	s.selection.selecting = true
 	s.selection.selAnchorLine = lineIdx
-	hit := s.logicalColumn(lineIdx, rendering.Max(0, ctx.LocalX-padLR))
+	hit := s.logicalColumn(lineIdx, rendering.Max(0, ctx.LocalX-padLR), -1)
 	start, end := s.pressedUnit(lineIdx, hit)
 	s.selection.selAnchorCol, s.selection.pressedWidth = start, end-start
 	s.selection.selEndLine = lineIdx
@@ -413,7 +423,7 @@ func (s *Screen) handleSelectionMotion(ctx ui.EventContext, msg tea.MouseMotionM
 	lineIdx, ok := s.mouseToGlobalLine(ctx.LocalY)
 	col := rendering.Max(0, ctx.LocalX-padLR)
 	if ok {
-		col = s.selection.headColumn(lineIdx, s.logicalColumn(lineIdx, col))
+		col = s.dragColumn(lineIdx, lineIdx, col)
 	}
 	if !ok || lineIdx != s.selection.selAnchorLine || col != s.selection.selAnchorCol {
 		s.selection.dragged = true
@@ -458,7 +468,7 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 		s.extendPaneSelection()
 	} else if ok {
 		s.selection.selEndLine = lineIdx
-		s.selection.selEndCol = s.selection.headColumn(lineIdx, s.logicalColumn(lineIdx, rendering.Max(0, ctx.LocalX-s.layout.padLR)))
+		s.selection.selEndCol = s.dragColumn(lineIdx, lineIdx, rendering.Max(0, ctx.LocalX-s.layout.padLR))
 	}
 	if s.selection.HasActive() {
 		s.captureSelectionSource()
@@ -579,7 +589,7 @@ func (s *Screen) extendPaneSelection() {
 	}
 	if ts.paneEdge == 0 {
 		if global, ok := s.mouseToGlobalLine(y); ok {
-			col = ts.headColumn(line, s.logicalColumn(global, col))
+			col = s.dragColumn(global, line, col)
 		}
 	}
 	if ts.paneEdge != 0 || line != ts.selAnchorLine || col != ts.selAnchorCol {

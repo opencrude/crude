@@ -2,6 +2,7 @@ package table
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -103,7 +104,7 @@ func (t *Table) resize() {
 		r.tableWidth = r.detectTableWidth()
 	}
 
-	t.widths, t.heights = r.optimizedWidths()
+	t.widths, t.heights = r.optimizedWidths(t.balance)
 	t.firstVisibleRowIndex, t.lastVisibleRowIndex, t.overflowHeight = r.visibleRowIndexes()
 }
 
@@ -187,11 +188,65 @@ func newResizer(tableWidth, tableHeight int, headers []string, rows [][]string) 
 }
 
 // optimizedWidths returns the optimized column widths and row heights.
-func (r *resizer) optimizedWidths() (colWidths, rowHeights []int) {
+func (r *resizer) optimizedWidths(balance bool) (colWidths, rowHeights []int) {
+	if balance && r.wrap && r.detectTableWidth() > r.tableWidth {
+		if widths := r.balancedWidths(); widths != nil {
+			r.expandRowHeights(widths)
+			return widths, r.rowHeights
+		}
+	}
 	if r.maxTotal() <= r.tableWidth {
 		return r.expandTableWidth(), r.rowHeights
 	}
 	return r.shrinkTableWidth(), r.rowHeights
+}
+
+// balancedWidths gives wrapped prose columns an equal share of the content
+// grid. Short columns use only what they need; their surplus goes to the
+// others. Fixed widths, borders and cell frames do not count as text. Find
+// the shared cap without shrinking long cells one character at a time.
+func (r *resizer) balancedWidths() []int {
+	widths := r.maxColumnWidths()
+	budget, largest := r.tableWidth-r.totalHorizontalBorder(), 0
+	for i, col := range r.columns {
+		if col.fixedWidth > 0 {
+			budget -= widths[i]
+			continue
+		}
+		budget -= col.xPadding
+		largest = max(largest, col.max)
+	}
+	// If the frames alone fill the grid, keep the established tiny-table behavior.
+	if budget < 1 {
+		return nil
+	}
+	cap := sort.Search(largest+1, func(n int) bool {
+		used := 0
+		for _, col := range r.columns {
+			if col.fixedWidth == 0 {
+				used += min(n, col.max)
+			}
+		}
+		return used > budget
+	}) - 1
+	left := budget
+	for i, col := range r.columns {
+		if col.fixedWidth == 0 {
+			text := min(cap, col.max)
+			widths[i] = text + col.xPadding
+			left -= text
+		}
+	}
+	for i, col := range r.columns {
+		if left == 0 {
+			break
+		}
+		if col.fixedWidth == 0 && col.max > cap {
+			widths[i]++
+			left--
+		}
+	}
+	return widths
 }
 
 // detectTableWidth detects the table width.
