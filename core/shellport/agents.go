@@ -88,10 +88,8 @@ type Agents interface {
 	// Submission is not proof the control applied; the owner publishes the
 	// authoritative outcome.
 	CancelAgent(agentID string)
-	// CloseAgent stops backend work for agentID before the TUI removes its state.
-	// For root agents it also persists a recoverable registry record (Register +
-	// SyncSessionMeta + CloseSession) so the closed session remains listable and
-	// resumable. The session's own DB file is left intact.
+	// CloseAgent stops the agent. When a root closes, its saved conversation
+	// leaves the live inventory and can be reopened from the session registry.
 	CloseAgent(agentID string)
 	// BeginAgentCancellation publishes the stopping boundary independently of a
 	// shell. Execution cancellation is separately routed to the exact backend.
