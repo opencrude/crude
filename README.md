@@ -175,6 +175,12 @@ Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it hold
 
 If Crude is useful to you, star the repository. It helps other developers find it.
 
+## Contributors
+
+- [AlirezaByteLabs](https://github.com/AlirezaByteLabs) fixed a crash in the Files panel ([#10](https://github.com/opencrude/crude/pull/10)).
+
+See [all contributors](https://github.com/opencrude/crude/graphs/contributors).
+
 ## License
 
 Crude's original code is licensed under [Apache-2.0](LICENSE-APACHE). This is not a dual license. Third-party code keeps its own license; see [NOTICE](NOTICE) and [Codex attribution](agent/codexio/NOTICE). [`LICENSE-MIT`](LICENSE-MIT) applies only to included third-party material.
