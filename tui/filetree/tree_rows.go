@@ -178,48 +178,39 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			text string
 			fg   cell.Color
 		}
-		var indicators [3]indicatorSegment
-		indicatorCount := 0
+		indicators := make([]indicatorSegment, 0, 5)
 		if node.Selected {
-			indicators[indicatorCount] = indicatorSegment{text: "✓", fg: tokens.Color(ui.ColorAccent)}
-			indicatorCount++
+			indicators = append(indicators, indicatorSegment{text: "✓", fg: tokens.Color(ui.ColorAccent)})
 		}
 		if node.Loading {
-			if indicatorCount >= len(indicators) {
-				indicatorCount = len(indicators) - 1
-			}
-			indicators[indicatorCount] = indicatorSegment{text: "…", fg: tokens.Color(ui.ColorMuted)}
-			indicatorCount++
+			indicators = append(indicators, indicatorSegment{text: "…", fg: tokens.Color(ui.ColorMuted)})
 		}
 		if cfg.ShowGitStatus && displayGit != GitNone {
 			if gitStr := StatusString(displayGit); gitStr != "" {
-				indicators[indicatorCount] = indicatorSegment{text: gitStr, fg: gitColor(tokens, displayGit)}
-				indicatorCount++
+				indicators = append(indicators, indicatorSegment{text: gitStr, fg: gitColor(tokens, displayGit)})
 			}
 		}
 		if cfg.ShowDiagnostics && node.DiagnosticCount > 0 {
 			if node.DiagErrors > 0 {
-				indicators[indicatorCount] = indicatorSegment{text: "✕" + itoa(node.DiagErrors), fg: tokens.TreeDiagError()}
-				indicatorCount++
+				indicators = append(indicators, indicatorSegment{text: "✕" + itoa(node.DiagErrors), fg: tokens.TreeDiagError()})
 			}
 			if node.DiagWarnings > 0 {
-				indicators[indicatorCount] = indicatorSegment{text: "⚠" + itoa(node.DiagWarnings), fg: tokens.TreeDiagWarning()}
-				indicatorCount++
+				indicators = append(indicators, indicatorSegment{text: "⚠" + itoa(node.DiagWarnings), fg: tokens.TreeDiagWarning()})
 			}
 		}
 		indicatorW := 0
-		for i := 0; i < indicatorCount; i++ {
+		for i, indicator := range indicators {
 			if i > 0 {
 				indicatorW++
 			}
-			indicatorW += rendering.VisibleWidth(indicators[i].text)
+			indicatorW += rendering.VisibleWidth(indicator.text)
 		}
 		indicatorX := ox + width
 		nameMax := width - (x - ox)
 		if indicatorW > 0 {
 			indicatorX = ox + width - indicatorW - 1
 			if indicatorX-x < 2 {
-				indicatorCount = 0
+				indicators = nil
 				indicatorX = ox + width
 			} else {
 				nameMax = indicatorX - x - 1
@@ -262,12 +253,12 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			buf.Set(fx, y, cell.NewCell(' ', cell.NoColor, bg, 0))
 		}
 		x = indicatorX
-		for i := 0; i < indicatorCount; i++ {
+		for i, indicator := range indicators {
 			if i > 0 {
 				buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
 				x++
 			}
-			x = buf.WriteString(x, y, indicators[i].text, indicators[i].fg, bg, 0)
+			x = buf.WriteString(x, y, indicator.text, indicator.fg, bg, 0)
 		}
 		for fx := x; fx < ox+width; fx++ {
 			buf.Set(fx, y, cell.NewCell(' ', cell.NoColor, bg, 0))
