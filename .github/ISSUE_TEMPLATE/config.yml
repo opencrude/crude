@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Crude documentation
+    url: https://github.com/opencrude/crude/blob/master/docs/README.md
+    about: Find setup guides, keyboard controls and feature references.

@@ -1,0 +1,43 @@
+name: Interaction or animation bug
+description: Report a jump, flicker, focus change or confusing keyboard or pointer behavior.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Show the starting state, the input, and what changes. A short capture is more useful than a long recording. Use sample
+        data. Remove tokens, private paths, conversations and customer information before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Paste `crude --version`. Add your OS and terminal. Mention SSH, WSL or tmux if used.
+      placeholder: Crude version or commit · OS · terminal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start where the problem begins. Name the view, keys or clicks, and the step that fails.
+      placeholder: |-
+        1. Open …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Where should focus, the cursor or the selected row stay? What moves, disappears or responds instead?
+    validations:
+      required: true
+  - type: upload
+    id: capture
+    attributes:
+      label: Interaction capture
+      description: Attach a short recording or animated GIF. If you cannot record motion, attach before-and-after screenshots and name
+        the input between them.
+    validations:
+      required: true
+      accept: .mp4,.mov,.webm,.gif,.png,.jpg,.jpeg,.webp

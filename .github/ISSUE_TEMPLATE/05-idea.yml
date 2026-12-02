@@ -1,0 +1,28 @@
+name: Feature idea or improvement
+description: Suggest a new capability or a simpler way to complete a task.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: Start with the task, not the control you think it needs. A mockup or a proposed implementation is welcome, not required.
+        Use sample data. Remove tokens, private paths, conversations and customer information before posting.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe a real personal or team workflow. Which step is missing, confusing or repetitive?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+      description: Give one concrete example of what you would be able to do and how you would know it worked.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workaround or design idea
+      description: Share what you do now, a trade-off, a reference or a mockup. Mention keyboard or narrow-window use if it matters.
