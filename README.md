@@ -171,12 +171,15 @@ Source builds use the `~/.crude-dev` profile, separate from the installed releas
 
 ## Contributing
 
-Issues and pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it holds the rules for every change and a map to the detailed contracts. Run `make hooks` once per clone so that `git push` runs the same convention checks as CI. The [validation guide](docs/guides/validation.md) lists the other checks.
+[Report a problem or suggest an improvement](https://github.com/opencrude/crude/issues/new/choose). For a display bug, attach a screenshot. For an interaction or animation bug, show what happens before and after the input. Remove private content before posting.
+
+Pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it holds the rules for every change and a map to the detailed contracts. Run `make hooks` once per clone so that `git push` runs the same convention checks as CI. The [validation guide](docs/guides/validation.md) lists the other checks.
 
 If Crude is useful to you, star the repository. It helps other developers find it.
 
 ## Contributors
 
+- [Mohsen Jadidi (@mnjadidi)](https://github.com/mnjadidi) contributed multi-repository Git workflows and repository navigation ([#8](https://github.com/opencrude/crude/pull/8), [#9](https://github.com/opencrude/crude/pull/9)).
 - [AlirezaByteLabs](https://github.com/AlirezaByteLabs) fixed a crash in the Files panel ([#10](https://github.com/opencrude/crude/pull/10)).
 
 See [all contributors](https://github.com/opencrude/crude/graphs/contributors).
