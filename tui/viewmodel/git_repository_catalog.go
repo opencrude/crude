@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,8 @@ const (
 // reconciles it on a timer.
 type gitRepositoryCatalog struct {
 	eventAt, burstAt time.Time
+	discovered       []workspace.GitRepositorySummary
+	excluded         map[string]bool
 	rows             []workspace.GitRepositorySummary
 	state            string
 	manualRoot       string
@@ -209,8 +212,10 @@ func (m *App) expireGitRepositoryState(filename string) {
 		return
 	}
 	for dir := gitRepositoryPathKey(filename); ; dir = path.Dir(dir) {
-		if root := s.paths[dir]; root != "" {
-			m.invalidateGitRepositoryState(root)
+		if root, known := s.paths[dir]; known {
+			if root != "" {
+				m.invalidateGitRepositoryState(root)
+			}
 			return
 		}
 		if dir == path.Dir(dir) {
@@ -319,12 +324,38 @@ func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
 	state := ""
 	if msg.err != nil {
 		state = "Could not list repositories."
-		msg.rows = s.rows
+		msg.rows = s.discovered
 	}
-	if state == s.state && slices.Equal(msg.rows, s.rows) {
+	excluded := m.ws.LoadWorkspaceOverrides().GitMappings().Excluded
+	if state == s.state && slices.Equal(msg.rows, s.discovered) && maps.Equal(excluded, s.excluded) {
 		return
 	}
-	s.state, s.rows = state, msg.rows
+	s.state, s.discovered = state, msg.rows
+	m.projectGitRepositoryMappings(excluded)
+}
+
+func (m *App) applyGitRepositoryMappings(excluded map[string]bool) {
+	if m.gitPanel != nil && !maps.Equal(excluded, m.gitRepositoryCatalog.excluded) {
+		m.projectGitRepositoryMappings(excluded)
+	}
+}
+
+func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
+	s := &m.gitRepositoryCatalog
+	if !maps.Equal(s.excluded, excluded) {
+		m.gitRepositoryGen++ // pending selection, group or fetch confirmations cannot use the old scope
+		s.autoOpened = false
+		s.excluded = maps.Clone(excluded)
+	}
+	s.rows = s.discovered
+	if len(excluded) > 0 {
+		s.rows = make([]workspace.GitRepositorySummary, 0, len(s.discovered))
+		for _, row := range s.discovered {
+			if !s.isExcluded(row.Root) {
+				s.rows = append(s.rows, row)
+			}
+		}
+	}
 	m.indexGitRepositoryPaths()
 	m.projectGitRepositoryCatalog()
 	if m.showingGitAllChanges() {
@@ -403,7 +434,7 @@ func (m *App) projectGitRepositoryCatalog() {
 		rows = append(rows, gitpanel.RepositoryRow{Root: row.Root, Name: row.Name, Path: row.Path, Branch: row.Branch})
 	}
 	// An explicitly opened worktree can be deeper than the discovery limit.
-	if root := s.manualRoot; root != "" && root == active.RepositoryRoot && !slices.ContainsFunc(s.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {
+	if root := s.manualRoot; root != "" && root == active.RepositoryRoot && !s.isExcluded(root) && !slices.ContainsFunc(s.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {
 		path, err := filepath.Rel(m.ws.RootPath(), root)
 		if err != nil || !filepath.IsLocal(path) {
 			path = root

@@ -48,6 +48,7 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	}
 	m.ws.ApplyPreferencesSave(msg.result)
 	effective := m.ws.LoadAppSettings()
+	m.applyGitRepositoryMappings(effective.Git.Excluded)
 	m.applyEditorSettings(effective.Editor)
 	m.applySuggestionSettings(effective.Prediction)
 	m.applyTextDirectionSettings(effective)

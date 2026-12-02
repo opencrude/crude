@@ -91,6 +91,7 @@ func (m *App) gitRepositoryRowMenu(root string) *ui.ContextMenuState {
 		{Label: "Open history", Action: open(gitpanel.ModeHistory)},
 		{Label: "Open branches", Action: open(gitpanel.ModeBranches)},
 	}
+	items = append(items, m.gitRepositoryMappingItems(root)...)
 	items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	return ui.QuickMenu(m.gitGroupRootLabel(root), items...)
 }
@@ -122,7 +123,8 @@ func (m *App) gitRepositoryLocationItems(root string, valid func() bool) []ui.Co
 }
 
 func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
-	var items []ui.ContextMenuItem
+	items := m.gitSetupMenuItems(msg)
+	items = append(items, m.gitRepositoryMappingItems(m.gitPanel.Snapshot().RepositoryRoot)...)
 	items = append(items, m.gitRefMenuItems()...)
 	items = append(items, m.gitWorktreeMenuItems()...)
 	if len(msg.roots) > 1 {
@@ -130,10 +132,14 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		items = append(items, m.gitGroupMenuItems(msg)...)
 	}
 	if root := m.gitPanel.Snapshot().RepositoryRoot; root != "" {
+		items = append(items, m.gitTrackingLogItems(msg)...)
 		items = append(items, m.gitCommitWorkflowMenuItems(msg.owner, root)...)
 		var selected []workspace.GitChange
 		if change, ok := m.gitPanel.SelectedChange(); ok {
 			selected = append(selected, change)
+			if item, ok := m.gitIgnoreItem(change); ok {
+				items = append(items, item)
+			}
 		}
 		items = append(items, m.gitChangelistItems(selected)...)
 		if _, ok := m.ws.(shellport.GitShelf); ok {
@@ -150,6 +156,15 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 				}},
 			)
 		}
+		items = append(items, ui.ContextMenuItem{Label: "Review push…", Action: func() {
+			if m.gitPushCurrent(msg.owner, root) {
+				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Push"))
+			}
+		}}, ui.ContextMenuItem{Label: "Pull with options…", Action: func() {
+			if m.gitPushCurrent(msg.owner, root) {
+				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Pull"))
+			}
+		}})
 		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
 			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
 		}})

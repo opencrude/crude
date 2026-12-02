@@ -207,6 +207,7 @@ func (w *Workspace) applySettingsProjection(effective setting.App) {
 		if frontendSession == nil || frontendSession.backend == nil {
 			continue
 		}
+		frontendSession.backend.SetModelSwitchContext(effective.UI.ModelSwitchContext)
 		frontendSession.backend.UpdateWorkspaceDefaults(setting.App{
 			Agents:       effective.Agents,
 			Accounts:     effective.Accounts,

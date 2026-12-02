@@ -653,21 +653,30 @@ func (state *gitReviewState) commitReview(ctx context.Context) (GitCommitReview,
 	if state.head != nil {
 		review.Head = state.head.Hash().String()
 	}
-	paths := make(map[string]bool)
+	// Walk the captured tree once. Looking up each indexed path in the tree
+	// again repeatedly decodes the same wide directory on dense worktrees.
+	type change struct {
+		name   string
+		before object.TreeEntry
+		after  *index.Entry
+	}
 	indexed := make(map[string]*index.Entry, len(state.idx.Entries))
 	for _, entry := range state.idx.Entries {
 		if entry.Stage != 0 {
 			return GitCommitReview{}, errors.New("resolve index conflicts before reviewing a commit")
 		}
 		if !entry.IntentToAdd {
-			paths[entry.Name] = true
 			indexed[entry.Name] = entry
 		}
 	}
+	var changed []change
 	if state.headTree != nil {
 		walker := object.NewTreeWalker(state.headTree, true, nil)
 		defer walker.Close()
 		for {
+			if err := ctx.Err(); err != nil {
+				return GitCommitReview{}, err
+			}
 			name, entry, err := walker.Next()
 			if errors.Is(err, io.EOF) {
 				break
@@ -675,31 +684,36 @@ func (state *gitReviewState) commitReview(ctx context.Context) (GitCommitReview,
 			if err != nil {
 				return GitCommitReview{}, err
 			}
-			if entry.Mode != filemode.Dir {
-				paths[name] = true
-			}
-		}
-	}
-	names := make([]string, 0, len(paths))
-	for name := range paths {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var reviewedBytes int64
-	for _, name := range names {
-		if state.headTree != nil && indexed[name] != nil {
-			entry, err := state.headTree.FindEntry(name)
-			if err == nil && entry.Hash == indexed[name].Hash && entry.Mode == indexed[name].Mode {
+			if entry.Mode == filemode.Dir {
 				continue
 			}
+			after := indexed[name]
+			delete(indexed, name)
+			if after == nil || entry.Hash != after.Hash || entry.Mode != after.Mode {
+				changed = append(changed, change{name, entry, after})
+			}
 		}
-		before, err := state.treeFile(ctx, state.headTree, name)
-		if err != nil {
-			return GitCommitReview{}, err
+	}
+	for name, after := range indexed {
+		changed = append(changed, change{name: name, after: after})
+	}
+	sort.Slice(changed, func(i, j int) bool { return changed[i].name < changed[j].name })
+	var reviewedBytes int64
+	for _, c := range changed {
+		name := c.name
+		var before, after gitReviewFile
+		var err error
+		if c.before.Mode != 0 {
+			before, err = state.blob(ctx, c.before.Hash, c.before.Mode)
+			if err != nil {
+				return GitCommitReview{}, err
+			}
 		}
-		after, err := state.indexFile(ctx, name)
-		if err != nil {
-			return GitCommitReview{}, err
+		if c.after != nil {
+			after, err = state.blob(ctx, c.after.Hash, c.after.Mode)
+			if err != nil {
+				return GitCommitReview{}, err
+			}
 		}
 		if before == after {
 			continue

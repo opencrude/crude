@@ -78,6 +78,7 @@ func TestModelSwitchSwapsGPTPromptAndToolsOnRealRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	s.SetModelSwitchContext(setting.ModelSwitchCompact)
 	s.SetWorkDir(root)
 	sender := newMockEventSender()
 	orch, err := s.NewOrchestrator(sender)

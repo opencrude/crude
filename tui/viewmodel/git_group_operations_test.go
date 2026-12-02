@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -188,6 +189,106 @@ func TestGitGroupCheckoutSharedAndSeparateBranches(t *testing.T) {
 	}
 	if got := gitGroupFixtureSnapshot(t, a).Branch; got != "shared" {
 		t.Fatalf("Clean sibling moved despite a dirty repository: %s", got)
+	}
+}
+
+func TestGitGroupCheckoutRestoresEarlierBranchOnFailure(t *testing.T) {
+	root := t.TempDir()
+	a := gitGroupFixtureRepo(t, root, "alpha")
+	b := gitGroupFixtureRepo(t, root, "beta")
+	for _, repo := range []string{a, b} {
+		syncGit(t, repo, "branch", "topic")
+	}
+	// Both refs exist and both repositories are clean. Git refuses the
+	// second switch because the target is already open in another worktree.
+	other := filepath.Join(t.TempDir(), "in-use")
+	syncGit(t, b, "worktree", "add", other, "topic")
+	app := gitSyncApp(t, root)
+	choose, load, confirm := gitGroupJourney(t, app)
+	openRepoActionsForTest(t, app)
+	choose("Check out branches…")
+	choose("[ ] alpha")
+	choose("[ ] beta")
+	choose("Continue with 2 repositories…")
+	load()
+	choose("Choose the same branch for all…")
+	choose("topic")
+	choose("Check out selected repositories…")
+	result := confirm()
+	if len(result.outcomes) != 2 || result.outcomes[1].err == nil {
+		t.Fatalf("Expected Git to refuse the second switch: %+v", result.outcomes)
+	}
+	if result.outcomes[0].state != "Returned to main" {
+		t.Fatalf("First switch did not report rollback: %+v", result.outcomes)
+	}
+	if got := gitGroupFixtureSnapshot(t, a).Branch; got != "main" {
+		t.Fatalf("First repository left on %s after the second switch failed", got)
+	}
+	if got := gitGroupFixtureSnapshot(t, other).Branch; got != "topic" {
+		t.Fatalf("Unselected checkout moved to %s", got)
+	}
+}
+
+func TestGitGroupSmartCheckoutPreservesIndexAndLocalEdits(t *testing.T) {
+	root := t.TempDir()
+	a := gitGroupFixtureRepo(t, root, "alpha")
+	b := gitGroupFixtureRepo(t, root, "beta")
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(a, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tracked", "base\n")
+	syncGit(t, a, "add", "tracked")
+	syncGit(t, a, "commit", "-m", "base")
+	for _, repo := range []string{a, b} {
+		syncGit(t, repo, "branch", "topic")
+	}
+	syncGit(t, a, "config", "user.name", "Test")
+	syncGit(t, a, "config", "user.email", "test@example.invalid")
+	write("tracked", "staged\n")
+	syncGit(t, a, "add", "tracked")
+	write("tracked", "working\n")
+	write("untracked", "local\n")
+
+	app := gitSyncApp(t, root)
+	choose, load, confirm := gitGroupJourney(t, app)
+	review := func() {
+		openRepoActionsForTest(t, app)
+		choose("Check out branches…")
+		choose("[ ] alpha")
+		choose("[ ] beta")
+		choose("Continue with 2 repositories…")
+		if p := load(); p.rows[0].err != nil || p.rows[0].switchToken == "" {
+			t.Fatalf("No Smart Checkout review: %v", p.rows[0].err)
+		}
+		choose("Choose the same branch for all…")
+		choose("topic")
+		choose("Check out selected repositories…")
+	}
+	review()
+	write("untracked", "later\n")
+	if msg := confirm(); msg.outcomes[0].err == nil || gitGroupFixtureSnapshot(t, b).Branch != "main" {
+		t.Fatalf("Late edit was not protected: %+v", msg.outcomes)
+	}
+	review()
+	if msg := confirm(); msg.outcomes[0].err != nil || msg.outcomes[1].err != nil || !strings.Contains(msg.outcomes[0].state, "Restored local changes") {
+		t.Fatalf("Smart Checkout did not restore local edits: %+v", msg.outcomes)
+	}
+	for _, repo := range []string{a, b} {
+		if got := gitGroupFixtureSnapshot(t, repo).Branch; got != "topic" {
+			t.Fatalf("Branch in %s = %s", repo, got)
+		}
+	}
+	for name, want := range map[string]string{"tracked": "working\n", "untracked": "later\n"} {
+		data, err := os.ReadFile(filepath.Join(a, name))
+		if err != nil || string(data) != want {
+			t.Fatalf("%s = %q, %v", name, data, err)
+		}
+	}
+	if got, err := exec.Command("git", "-C", a, "show", ":tracked").Output(); err != nil || string(got) != "staged\n" {
+		t.Fatalf("Staged content = %q, %v", got, err)
 	}
 }
 

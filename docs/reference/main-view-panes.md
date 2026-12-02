@@ -854,7 +854,7 @@ workspace database, so its cost grows with the number of saved workspaces.
 - A shallow worktree offers **Fetch Full History** in Repository actions.
   It uses the configured upstream and leaves working files and the index alone.
 - Git panel sync and merge: the status row offers Fetch, Pull (`--no-rebase`),
-  Push (never forced; publishes an upstream when missing), and during a merge
+  ordinary Push (never forced; publishes an upstream when missing), and during a merge
   Resolve n / Abort / Complete. A branch row's menu offers Switch and Merge into
   current. Unmerged paths come from `git diff --diff-filter=U`; the
   `gitmerge` resolver dialog chooses ours/theirs/both per conflict (diff3 and

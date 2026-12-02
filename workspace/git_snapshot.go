@@ -7,7 +7,7 @@ import "slices"
 func SameGitSnapshot(a, b GitSnapshot) bool {
 	if a.RepositoryRoot != b.RepositoryRoot || a.Branch != b.Branch || a.Upstream != b.Upstream ||
 		a.Head != b.Head || a.Ahead != b.Ahead || a.Behind != b.Behind ||
-		a.Shallow != b.Shallow || a.Operation != b.Operation || a.OperationDetail != b.OperationDetail {
+		a.Detached != b.Detached || a.Shallow != b.Shallow || a.Operation != b.Operation || a.OperationDetail != b.OperationDetail {
 		return false
 	}
 	return slices.Equal(a.Changes, b.Changes) &&

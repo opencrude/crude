@@ -13,6 +13,6 @@ type GitWorktreeActions interface {
 	ListWorktrees(ctx context.Context) ([]workspace.GitWorktree, error)
 	CreateWorktree(ctx context.Context, branch, path string) (workspace.GitWorktree, error)
 	ExportPatchFile(ctx context.Context, area workspace.GitChangeArea, path string) error
-	CheckPatchFile(ctx context.Context, path string) (digest string, err error)
-	ApplyPatchFile(ctx context.Context, path, digest string) (safetyID string, err error)
+	CheckPatchSource(ctx context.Context, path, text string) (digest string, paths []string, err error)
+	ApplyPatchSource(ctx context.Context, path, text, digest string) (safetyID string, err error)
 }

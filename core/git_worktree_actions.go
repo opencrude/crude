@@ -75,14 +75,15 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			if err != nil {
 				return coreprotocol.GitCheckPatchResult{}, err
 			}
-			data, digest, err := readGitPatchFile(ctx, service, root, in.Path)
+			data, digest, err := readGitPatchSource(ctx, service, root, in.Path, in.Text)
+			var paths []string
 			if err == nil {
-				err = service.CheckPatch(ctx, data)
+				paths, err = service.CheckPatchPaths(ctx, data)
 			}
 			if err != nil {
 				return coreprotocol.GitCheckPatchResult{}, err
 			}
-			return coreprotocol.GitCheckPatchResult{Digest: digest}, nil
+			return coreprotocol.GitCheckPatchResult{Digest: digest, Paths: paths}, nil
 		})
 	case coreprotocol.GitApplyPatch:
 		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitApplyPatchRequest) (coreprotocol.GitApplyPatchResult, error) {
@@ -93,7 +94,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			if err != nil {
 				return coreprotocol.GitApplyPatchResult{}, err
 			}
-			data, digest, err := readGitPatchFile(ctx, service, root, in.Path)
+			data, digest, err := readGitPatchSource(ctx, service, root, in.Path, in.Text)
 			if err != nil {
 				return coreprotocol.GitApplyPatchResult{}, err
 			}
@@ -135,6 +136,18 @@ func gitWorkspacePath(root, name string, create bool) (string, error) {
 		}
 	}
 	return absolute, nil
+}
+
+func readGitPatchSource(ctx context.Context, service *workspace.GitService, root, path, text string) ([]byte, string, error) {
+	if text == "" {
+		return readGitPatchFile(ctx, service, root, path)
+	}
+	if path != "" || len(text) > gitPatchFileLimit {
+		return nil, "", errors.New("supply one patch of at most 16 MiB")
+	}
+	data := []byte(text)
+	digest := sha256.Sum256(data)
+	return data, hex.EncodeToString(digest[:]), nil
 }
 
 func readGitPatchFile(ctx context.Context, service *workspace.GitService, root, name string) ([]byte, string, error) {

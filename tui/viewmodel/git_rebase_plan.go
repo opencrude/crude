@@ -124,7 +124,7 @@ func (m *App) applyGitRebasePlanMsg(msg gitRebasePlanMsg) tea.Cmd {
 		return nil
 	}
 	if msg.review && !msg.plan.Changed {
-		m.reportGitRefError(errors.New("move or drop a commit before starting the rebase"))
+		m.reportGitRefError(errors.New("change at least one step before starting the rebase"))
 		msg.review = false
 	}
 	return m.showGitRebasePlan(msg, 0)
@@ -136,11 +136,8 @@ func (m *App) showGitRebasePlan(msg gitRebasePlanMsg, cursor int) tea.Cmd {
 	}
 	var rows []ui.ContextMenuItem
 	for i, row := range msg.plan.Rows {
-		verb := "Keep"
-		if row.Step.Drop {
-			verb = "Drop"
-		}
-		rows = append(rows, ui.ContextMenuItem{Label: fmt.Sprintf("%d. %s %s  %s", i+1, verb, gitRefCommitDetail(row.Step.Commit), gitRefStashSubject(row.Subject)),
+		verb := map[workspace.GitRebaseAction]string{workspace.GitRebaseKeep: "Keep", workspace.GitRebaseDrop: "Drop", workspace.GitRebaseFixup: "Fix up", workspace.GitRebaseSquash: "Squash"}[row.Step.Action]
+		rows = append(rows, ui.ContextMenuItem{Label: fmt.Sprintf("%2d. %-6s %s  %s", i+1, verb, gitRefCommitDetail(row.Step.Commit), gitRefStashSubject(row.Subject)),
 			Action: func() {
 				if msg.review {
 					m.showGitRebasePlan(msg, i+3)
@@ -176,11 +173,11 @@ func (m *App) editGitRebaseRow(msg gitRebasePlanMsg, i int) {
 	if !m.gitRebasePlanCurrent(msg) {
 		return
 	}
-	revise := func(delta int) {
+	revise := func(delta int, action workspace.GitRebaseAction) {
 		changed := msg
 		changed.plan.Rows = slices.Clone(msg.plan.Rows)
 		if delta == 0 {
-			changed.plan.Rows[i].Step.Drop = !changed.plan.Rows[i].Step.Drop
+			changed.plan.Rows[i].Step.Action = action
 		} else {
 			rows := changed.plan.Rows
 			rows[i], rows[i+delta] = rows[i+delta], rows[i]
@@ -188,15 +185,18 @@ func (m *App) editGitRebaseRow(msg gitRebasePlanMsg, i int) {
 		m.showGitRebasePlan(changed, i+delta+2)
 	}
 	row := msg.plan.Rows[i]
-	label := "Drop this commit"
-	if row.Step.Drop {
-		label = "Keep this commit"
+	label, action := "Drop this commit", workspace.GitRebaseDrop
+	if row.Step.Action != workspace.GitRebaseKeep {
+		label, action = "Keep as a separate commit", workspace.GitRebaseKeep
 	}
+	canFold := slices.ContainsFunc(msg.plan.Rows[:i], func(r workspace.GitRebaseRow) bool { return r.Step.Action == workspace.GitRebaseKeep })
 	m.openGitPushMenu(gitRefStashSubject(row.Subject), []ui.ContextMenuItem{
 		{Label: "Back to plan", Action: func() { m.showGitRebasePlan(msg, i+2) }},
-		{Label: "Move earlier", Disabled: i == 0, Action: func() { revise(-1) }},
-		{Label: "Move later", Disabled: i == len(msg.plan.Rows)-1, Action: func() { revise(1) }},
-		{Label: label, Action: func() { revise(0) }},
+		{Label: "Move earlier", Disabled: i == 0, Action: func() { revise(-1, row.Step.Action) }},
+		{Label: "Move later", Disabled: i == len(msg.plan.Rows)-1, Action: func() { revise(1, row.Step.Action) }},
+		{Label: label, Action: func() { revise(0, action) }},
+		{Label: "Fix up previous commit", Detail: "Keep its message", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseFixup) }},
+		{Label: "Squash into previous commit", Detail: "Keep both messages", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseSquash) }},
 	})
 }
 
@@ -209,11 +209,7 @@ func (m *App) confirmGitRebasePlan(msg gitRebasePlanMsg) {
 		Severity: ui.ConfirmPromptWarning, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Start rebase", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.gitRebasePlanConfirm = func(index int) tea.Cmd {
-		if index < 0 {
-			return nil
-		}
-		m.overlayHost.Close(gitRebasePlanOverlay)
+	m.openGitConfirm(gitRebasePlanOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || !m.gitRebasePlanReady(msg) {
 			return nil
 		}
@@ -228,6 +224,5 @@ func (m *App) confirmGitRebasePlan(msg gitRebasePlanMsg) {
 			}
 			return planner.ApplyRebasePlan(ctx, msg.selection, steps, msg.plan.Token)
 		})
-	}
-	m.openConfirmModal(gitRebasePlanOverlay, frame, m.gitRebasePlanConfirm, func() { m.gitRebasePlanConfirm = nil })
+	})
 }

@@ -413,47 +413,43 @@ type App struct {
 	viewMemorySavedVersion    uint64
 	// viewMemory persists this client's own presentation choices for the
 	// current workspace; viewMemoryMarked is the last observation of them.
-	viewMemory             *viewMemoryStore
-	viewMemoryMarked       viewMemoryMarks
-	viewMemoryLoadErr      error
-	incomingViewMemory     *viewMemoryArrival
-	treeHiddenChoice       *bool  // this client's tree toggle; nil follows the setting
-	rememberedAgent        string // agent this client last had selected here
-	agentFoldRevision      uint64
-	capabilitySnapshot     captypes.Snapshot
-	providerPresets        []setting.ProviderPreset
-	asyncIO                atomic.Pointer[appAsyncIOState]
-	asyncIOStopped         atomic.Bool
-	asyncIOStopOnce        sync.Once
-	coreRestart            *coreRestartController
-	treeWatcherLifeMu      sync.Mutex // fences startup admission against UI shutdown
-	treeWatcherStarts      sync.WaitGroup
-	launcherLoadGen        atomic.Uint64 // generation of the in-flight async launcher load
-	gitRefreshGen          atomic.Uint64
-	gitRepository          string
-	gitRepositoryService   shellport.GitService
-	gitRepositoryGen       uint64
-	gitRepositoryCatalog   gitRepositoryCatalog
-	gitLog                 gitLogState
-	gitFetchAll            func(int) tea.Cmd
-	gitGroupGen            uint64
-	gitGroupConfirm        func(int) tea.Cmd
-	gitRebasePlanSeq       uint64
-	gitRebasePlanConfirm   func(int) tea.Cmd
-	gitBranchFavorites     gitBranchFavorites
-	gitLineHistory         gitLineHistoryState
-	gitChangelists         map[gitChangelistKey]*gitChangelistState
-	gitTestRun             *gitCommitTestRun
-	gitCommitActionConfirm func(int) tea.Cmd
-	gitWorktreeConfirm     func(int) tea.Cmd
-	gitShelfConfirm        func(int) tea.Cmd
-	editorGitGen           atomic.Uint64
-	editorGitStale         atomic.Bool
-	editorGitEditAt        time.Time // most recent text change awaiting projection refresh
-	editorGitSince         time.Time // start of the current unrefreshed burst (hold cap)
-	editorGitCancel        context.CancelFunc
-	sourceControlTimeout   time.Duration
-	treeGitRefreshAt       time.Time
+	viewMemory           *viewMemoryStore
+	viewMemoryMarked     viewMemoryMarks
+	viewMemoryLoadErr    error
+	incomingViewMemory   *viewMemoryArrival
+	treeHiddenChoice     *bool  // this client's tree toggle; nil follows the setting
+	rememberedAgent      string // agent this client last had selected here
+	agentFoldRevision    uint64
+	capabilitySnapshot   captypes.Snapshot
+	providerPresets      []setting.ProviderPreset
+	asyncIO              atomic.Pointer[appAsyncIOState]
+	asyncIOStopped       atomic.Bool
+	asyncIOStopOnce      sync.Once
+	coreRestart          *coreRestartController
+	treeWatcherLifeMu    sync.Mutex // fences startup admission against UI shutdown
+	treeWatcherStarts    sync.WaitGroup
+	launcherLoadGen      atomic.Uint64 // generation of the in-flight async launcher load
+	gitRefreshGen        atomic.Uint64
+	gitRepository        string
+	gitRepositoryService shellport.GitService
+	gitRepositoryGen     uint64
+	gitRepositoryCatalog gitRepositoryCatalog
+	gitLog               gitLogState
+	gitGroupGen          uint64
+	gitRebasePlanSeq     uint64
+	gitConfirms          map[ui.OverlayID]func(int) tea.Cmd
+	gitBranchFavorites   gitBranchFavorites
+	gitLineHistory       gitLineHistoryState
+	gitChangelists       map[gitChangelistKey]*gitChangelistState
+	gitTestRun           *gitCommitTestRun
+
+	editorGitGen         atomic.Uint64
+	editorGitStale       atomic.Bool
+	editorGitEditAt      time.Time // most recent text change awaiting projection refresh
+	editorGitSince       time.Time // start of the current unrefreshed burst (hold cap)
+	editorGitCancel      context.CancelFunc
+	sourceControlTimeout time.Duration
+	treeGitRefreshAt     time.Time
 	// Header Git reconciliation (git_snapshot.go): watcher events arm a
 	// debounced, coalesced silent snapshot read so the header identity follows
 	// the repository without the user opening the Git panel.

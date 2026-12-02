@@ -51,6 +51,7 @@ func TestModelSwitchAppliesToNextRequestWithoutRelabelingActiveTurn(t *testing.T
 		t.Fatal(err)
 	}
 	defer sess.Close()
+	sess.SetModelSwitchContext(setting.ModelSwitchCompact)
 	sender := newMockEventSender()
 	orchestrator, err := sess.NewOrchestrator(sender)
 	if err != nil {
@@ -320,6 +321,7 @@ func TestModelSwitchInsideOneTurnHandsOffAtTheNextRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess.Close()
+	sess.SetModelSwitchContext(setting.ModelSwitchCompact)
 	sender := newMockEventSender()
 	orchestrator, err := sess.NewOrchestrator(sender)
 	if err != nil {

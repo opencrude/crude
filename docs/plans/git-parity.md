@@ -42,11 +42,11 @@ row; **Missing** is not in Crude.
 | OpenIDEA | Crude | Status |
 |---|---|---|
 | Finds the project repository and nested repositories up to four levels; submodules show as nested repositories | Repositories tab; submodules at any depth; 2000 repositories measured | Done |
-| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | Changes has an **All repositories** scope with worktree groups. Fetch all and group Commit, Update, Check out and Push are available. Group Commit reviews the staged paths and index for each selected worktree. Update is fast-forward only (options tracked below). | Done for staged group commits; changelist and sync gaps below |
-| Branches popup: common branches across repositories, a submenu per repository, roll back the others on failure | Group checkout can select a branch shared by the chosen worktrees or pick branches separately; reviews each target. No rollback or common-branch list in the header popup. | Partial: checkpoint 3 |
+| Status, commit, fetch and update cover all repositories together (changes grouped by repository) | Changes has an **All repositories** scope with worktree groups. Fetch all and group Commit, Update, Check out and Push use the included repositories. Group Commit reviews each selected index; Update defaults to fast-forward only. | Done for staged group commits; see sync options below |
+| Branches popup: common branches across repositories, a submenu per repository, roll back the others on failure | The header offers **Common branches…**. Group checkout reviews each local tip. If a later switch fails, earlier successful switches return to their original refs only if still clean and unchanged. | Done for local branches |
 | Status of a superproject with thousands of submodules | The parent lists its own file and pointer changes. Child changes appear in their own groups. The 2,000-submodule Windows fixture took 46.79–49.57 s with recursive status and 0.30–0.34 s through the parent snapshot. | Done for the tested dense layout; see Performance evidence |
-| Directory mappings: exclude a detected repository | — | Missing |
-| Clone (URL, directory, shallow, recursive submodules); Create Git Repository (`git init`) | — | Missing: checkpoint 4 |
+| Directory mappings: exclude a detected repository | Exclude or include a worktree from Repository actions. Workspace lists, grouped changes, common branches and new batch operations use the same mapping. Open drafts and files stay intact. | Done |
+| Clone (URL, directory, shallow, recursive submodules); Create Git Repository (`git init`) | Repository actions can initialize an existing folder or clone into a new folder. Clone supports full or limited history and recursive submodules; publication does not replace an existing destination. | Done |
 | Fetch Full History for shallow clones | **Fetch Full History** in Repository actions; native fetch, no checkout or index change | Done |
 | Update detached submodules with their parent | — | Missing |
 
@@ -56,44 +56,44 @@ row; **Missing** is not in Crude.
 |---|---|---|
 | Changes grouped by changelist or staging state; unversioned files separately | Merge Conflicts, Staged, Changes, Untracked sections; changelists | Done |
 | Partial commit by hunk and by line | Stage hunk; stage selected lines | Done |
-| Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit; Commit and Push and message history in Repository actions | Partial: no `commit.template` |
-| Amend, Author, Sign-off, Run Git hooks off | Amend in Commit actions; others not in the commit UI | Partial: checkpoint 5 |
-| Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and test command before commit | Partial: checkpoint 5 |
-| GPG and SSH signing settings | — | Missing |
-| Rollback, Add to VCS, Add to .gitignore | Discard with Local History; Stage | Partial: no Add to .gitignore |
+| Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit, Commit and Push and message history. Opening a blank full message editor reads `MERGE_MSG` or `commit.template`; a nonempty draft is not replaced. | Done for the full message editor |
+| Amend, Author, Sign-off, Run Git hooks off | Amend in Commit actions. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
+| Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and tests; staged review warns about detached HEAD, large files, CRLF, Windows-incompatible names and additional TODO markers. No automatic reformat or fix-all step. | Partial |
+| GPG and SSH signing settings | The reviewed commit can choose OpenPGP or SSH and a key. Other commits use Git defaults. No UI for persistent repository signing configuration. | Partial |
+| Rollback, Add to VCS, Add to .gitignore | Discard with Local History; Stage; **Add to .gitignore…** previews a literal rule for the selected untracked file and refuses to overwrite a changed ignore file. | Done for individual files |
 | Gutter markers with rollback of changed lines | Gutter markers; blame in the header | Partial: no per-range rollback popup |
 
 ### Branches, sync and merge
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Branches popup: recent, local, remote, tags; New Branch; Checkout Tag or Revision | Branches tab and Manage branches; favorites | Partial: no recent group, no tag checkout |
-| Smart Checkout (stash, check out, unstash) when local changes block | — | Missing: checkpoint 3 |
-| Compare with branch (log both ways, file diff) | Branch comparison shows ahead/behind and changed paths | Partial: no two logs or per-file diff action |
+| Branches popup: recent, local, remote, tags; New Branch; Checkout Tag or Revision | Local and remote branches, favorites, Manage tags, **Check out revision…** and historical branch creation. Detached checkout shows the exact commit before switching. | Partial: no recent group in header |
+| Smart Checkout (stash, check out, unstash) when local changes block | Smart Checkout saves reviewed local edits in a named stash and restores the index and working edits after the switch. Conflicts retain the backup. | Done for local branches; remote tracking still uses ordinary checkout |
+| Compare with branch (log both ways, file diff) | Search the changed files or open either side's unique commits. File comparisons read only the reviewed pair of commit objects, including across renames. Refresh cannot substitute a moved ref or a local edit. | Done |
 | Rename, delete with Restore, push a branch, track | Manage branches | Partial: no Restore after delete |
-| Incoming and outgoing commits; background fetch | Ahead/behind counts and background fetch of the workspace branch’s upstream; push review lists outgoing commits | Partial: no separate incoming/outgoing reader for each worktree |
-| Update Project (merge or rebase, stash and restore) | Pull; group Update fast-forwards clean branches | Partial |
-| Pull and Merge options (`--rebase`, `--ff-only`, `--no-ff`, `--squash`, `--no-commit`) | Pull; merge into current | Partial: options missing |
-| Push: outgoing commits, target branch, force with lease, protected branches, push tags | Push review with destination | Partial: no force with lease, no tags |
-| Conflicts dialog and three-way merge editor | Merge resolver: ours, theirs, both per conflict | Partial: no Resolve Simple Conflicts |
-| Rebase dialog (`--onto`, `--rebase-merges`), interactive rebase | Linear interactive rebase in Commit actions | Partial |
+| Incoming and outgoing commits; background fetch | **Incoming commits** and **Outgoing commits** open the selected worktree’s fetched ranges in History. Background fetch covers the workspace branch’s upstream; other worktrees can fetch explicitly. | Partial: background fetch for other worktrees |
+| Update Project (merge or rebase, stash and restore) | Group Update defaults to clean fast-forwards. **Update method…** also offers merge, rebase and native autostash of tracked edits. Conflicts stop the group and remain available in the resolver. | Done for selected branches; detached submodules are separate |
+| Pull and Merge options (`--rebase`, `--ff-only`, `--no-ff`, `--squash`, `--no-commit`) | Selected Pull and Merge offer fast-forward only, a merge commit, squash into the index or stop before committing. Pull also offers rebase. | Implemented; native outcome tests in `TestGitMergeAndPullOptionsHonorReviewedCommitMode` |
+| Push: outgoing commits, target branch, force with lease, protected branches, push tags | Review a branch push or an individual tag push. A same-name topic branch can use an explicit remote-object lease after typed confirmation; group Push never forces. The default branch, main/master/trunk and `crude.protectedBranch` patterns are protected. | Branch and individual tag flows implemented |
+| Conflicts dialog and three-way merge editor | Resolve opens the three-way editor for operation and working-tree conflicts, including a conflicted stash apply. Choose ours, theirs or both per conflict. | Partial: no bulk resolution of simple conflicts |
+| Rebase dialog (`--onto`, `--rebase-merges`), interactive rebase | Review a linear plan from History. Keep, reorder, drop, fix up or squash commits. | Partial: no `--onto` or `--rebase-merges` |
 
 ### History
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Log with graph, filters (text, branch, user, date, path), go to hash | History tab with filters | Partial: no graph |
-| Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase | Partial: checkpoint 6 |
-| Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | Reorder and drop in linear rebase | Partial |
+| Log with graph, filters (text, branch, user, date, path), go to hash | History draws the direct parent links between loaded commits. Filters, ref/hash selection and More commits use the same list. | Implemented; painted merge, paging and filter tests |
+| Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
+| Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: reword older commits and extract or drop selected changes |
 | File history, history for selection, annotate options, show repository at revision | Line history; blame | Partial |
 
 ### Stash, shelf, patches, tags and worktrees
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Stash with message, keep index, untracked; unstash as branch; stash selected files | Manage stashes | Partial |
+| Stash with message, keep index, untracked; unstash as branch; stash selected files | Manage stashes supports each choice. Selected-file stash refuses unselected staged content that native Git would also save. Restore on new branch starts at the stash's original base and keeps the backup. | Done for supported file selections |
 | Shelf: shelve, unshelve with three-way merge, silent shelve | Shelves with Local History | Partial |
-| Create Patch, Apply Patch, Apply from Clipboard | Patches in Repository actions | Partial |
+| Create Patch, Apply Patch, Apply from Clipboard | Export staged or working changes. Apply a patch from a file or the clipboard after checking the affected files. Local History keeps their original bytes; the index stays unchanged. | Done for edits to existing regular files |
 | Tags: annotated, push to remote, delete on remote, restore | Manage local tags and review a push of an exact tag object to a selected remote | Partial: no remote delete or restore |
 | Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove, prune | Partial: no `.worktreeinclude` or setup script |
 
@@ -137,10 +137,12 @@ staging, stale review refusal, and the independent child file list.
    `TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork`
    checks that replacing staged bytes at the same path blocks every commit
    before a mutation. A fresh review commits only the chosen worktrees.
-3. Branch operations across repositories with Smart Checkout and rollback.
-4. Clone and Create Git Repository.
-5. Commit options and pre-commit warnings.
-6. History graph and the remaining commit actions.
+3. **Local branches verified.** `TestGitGroupCheckoutRestoresEarlierBranchOnFailure` and `TestGitGroupSmartCheckoutPreservesIndexAndLocalEdits` cover rollback, stale preimages and staged versus unstaged content.
+4. **Clone and Init verified** from the Repository actions menu. `TestGitRepositorySetupFromEmptyWorkspace` checks that the new repository opens and existing files survive.
+5. Commit options and staged warnings implemented. Blank message editors read the Git template. Automatic checks and persistent signing settings still need work.
+6. History supports a graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Arbitrary resets, commit patch export and repository-at-revision browsing remain open.
+7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and typed push with lease. `TestGitPushLeaseJourneyRequiresExactDestination` checks the remote ref after both an incorrect and an exact destination.
+8. Repository actions check pasted patches without creating an intermediate file. File and clipboard patches use the same keyboard confirmation and safety snapshot.
 
 The matrix is not a full-parity declaration. Close the remaining settings,
 repository setup, branch/sync, history and stash/shelf/worktree rows before

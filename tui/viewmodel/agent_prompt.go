@@ -65,7 +65,7 @@ func (s *agentPromptState) panelID() string {
 }
 
 func (m *App) enqueueAgentConfirmation(req agentPromptRequest) {
-	if req.operation != conversation.PlanInvestigationHostOperation && m.agentYoloEnabled(req.agentID) {
+	if req.operation != conversation.PlanInvestigationHostOperation && req.operation != conversation.ModelSwitchOperation && m.agentYoloEnabled(req.agentID) {
 		return
 	}
 	m.enqueueAgentPrompt(req)
@@ -123,7 +123,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	if state == nil || state.confirmation == nil {
 		return false
 	}
-	offer := state.request.operation != conversation.PlanInvestigationHostOperation && m.autoReviewSetupAvailable(state.request.risk)
+	offer := state.request.operation != conversation.PlanInvestigationHostOperation && state.request.operation != conversation.ModelSwitchOperation && m.autoReviewSetupAvailable(state.request.risk)
 	if !force && offer == state.offerAutoReview {
 		return false
 	}
@@ -161,7 +161,7 @@ func (m *App) openNextAgentPrompt() {
 			m.removeAgentPrompt(state)
 			continue
 		}
-		if state.request.kind == agentPromptConfirmation && state.request.operation != conversation.PlanInvestigationHostOperation && m.agentYoloEnabled(state.request.agentID) {
+		if state.request.kind == agentPromptConfirmation && state.request.operation != conversation.PlanInvestigationHostOperation && state.request.operation != conversation.ModelSwitchOperation && m.agentYoloEnabled(state.request.agentID) {
 			m.ws.ResolveConfirmation(state.request.agentID, state.request.blockID, "allow")
 			m.removeAgentPrompt(state)
 			continue
@@ -238,6 +238,9 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 	var content ui.Component = state.confirmation
 	focus := confirmation.ActionsID
 	label := "Confirmation"
+	if state.request.operation == conversation.ModelSwitchOperation {
+		label = "Model switch"
+	}
 	if state.question != nil {
 		content, focus, label = state.question, state.question.InitialFocus(), "Questions"
 	}
@@ -297,6 +300,10 @@ func (m *App) promptForScreen(target any) *agentPromptState {
 }
 
 func (m *App) openAgentConfirmationPrompt(state *agentPromptState) {
+	if state.request.operation == conversation.ModelSwitchOperation {
+		m.openAgentPromptFrame(state, state.confirmation, "Model switch", confirmation.ActionsID, ui.ConfirmPromptQuestion)
+		return
+	}
 	severity := ui.ConfirmPromptWarning
 	if state.request.risk == "destructive" || state.request.risk == "blocked" {
 		severity = ui.ConfirmPromptDanger
@@ -514,6 +521,8 @@ func (m *App) closeAgentPromptTab(id string) {
 		}
 		if state.question != nil {
 			m.resolveAgentQuestion(state.question, question.Result{}, true)
+		} else if state.request.operation == conversation.ModelSwitchOperation {
+			m.resolveModelSwitch(state, conversation.ModelSwitchCancel, false)
 		} else {
 			m.resolvePromptConfirmation(state.confirmation, "deny")
 		}

@@ -751,7 +751,10 @@ func (m *App) inspectGitCommitInto(commit workspace.GitCommitSummary, view *gitR
 func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) tea.Cmd {
 	m.ws.EnsureGit()
 	owner, service := m.workspaceSwitchGen.Load(), m.gitPanelService()
+	var revisions *workspace.GitRevisionFile
+	var root string
 	if view := m.gitReviews[tab]; view != nil && view.service != nil {
+		revisions, root = view.revisions, view.root
 		service = view.service
 	}
 	widthGen := m.comparisonWidthGen
@@ -765,7 +768,20 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 	m.gitEvidenceCancel[tab] = cancel
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
-		evidence, err := service.InspectCommit(ctx, hash)
+		var evidence workspace.GitCommitEvidence
+		var err error
+		if revisions == nil {
+			evidence, err = service.InspectCommit(ctx, hash)
+		} else if reader, ok := service.(shellport.GitRevisionFiles); ok {
+			var file workspace.GitComparison
+			file, err = reader.CompareRevisionFile(ctx, *revisions)
+			if err == nil && file.RepositoryRoot != root {
+				err = workspace.ErrGitReviewStale
+			}
+			evidence.Comparisons = []workspace.GitComparison{file}
+		} else {
+			err = fmt.Errorf("this repository does not support branch file comparison")
+		}
 		if err != nil {
 			return gitEvidenceMsg{workspace: owner, sequence: sequence, tab: tab, err: err}
 		}
@@ -788,7 +804,11 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 			view.screen.SetError(msg.err)
 			return
 		}
-		view.screen.ShowCommit(msg.evidence, msg.files)
+		if view.revisions != nil {
+			view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)
+		} else {
+			view.screen.ShowCommit(msg.evidence, msg.files)
+		}
 		if msg.widthGen != m.comparisonWidthGen {
 			m.comparisonReflow = true
 		}
@@ -931,6 +951,18 @@ func (m *App) startGitCheckout(branch workspace.GitBranchSummary) {
 		}},
 		{Label: "Cancel"},
 	}}}}
+	if port, ok := m.ws.(shellport.GitRepositories); ok && !branch.Remote && len(snapshot.Changes) != 0 {
+		owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+		items := &state.Sections[0].Items
+		*items = append(*items, ui.ContextMenuItem{Label: "Smart Checkout…", Detail: "Stash local edits, switch branches and restore the edits.", Action: func() {
+			if owner != m.workspaceSwitchGen.Load() || seq != m.gitRepositoryGen || m.gitPanel.Snapshot().RepositoryRoot != snapshot.RepositoryRoot {
+				return
+			}
+			m.gitGroupGen++
+			target := gitGroupTarget{owner: owner, generation: m.gitGroupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
+			m.loadGitGroup(target, []gitGroupRow{{root: snapshot.RepositoryRoot, label: m.gitGroupRootLabel(snapshot.RepositoryRoot), snapshot: snapshot, branch: branch.Name}}, false)
+		}})
+	}
 	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-15), Y: max(m.shellTopRow(), m.height/2)}, state)
 }
 

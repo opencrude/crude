@@ -1479,7 +1479,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if input.Reject != "" {
 			accepted = a.ws.RejectQuestion(input.AgentID, input.BlockID, input.Reject)
 		} else if input.Choice != "" {
-			if input.Choice != "allow" && input.Choice != "deny" && input.Choice != "always" && input.Choice != conversation.PlanInvestigationHostAllow {
+			if input.Choice != "allow" && input.Choice != "deny" && input.Choice != "always" && input.Choice != conversation.PlanInvestigationHostAllow && !conversation.ModelSwitchChoice(input.Choice) {
 				return fault(request, "invalid_decision", "invalid permission choice")
 			}
 			accepted = a.ws.ResolveConfirmation(input.AgentID, input.BlockID, input.Choice)

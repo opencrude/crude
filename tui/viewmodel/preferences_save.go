@@ -88,6 +88,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	// Connected saves await the applied settings topic. Read that authority,
 	// not the unsequenced receipt, which may precede a newer peer publication.
 	effective := m.ws.LoadAppSettings()
+	m.applyGitRepositoryMappings(effective.Git.Excluded)
 	m.clearFramePreview()
 	m.applyThemePreset(themePresetFromSettings(effective))
 	m.applyEditorSettings(effective.Editor)

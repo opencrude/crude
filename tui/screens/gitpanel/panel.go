@@ -165,6 +165,7 @@ type Panel struct {
 	snapshot         workspace.GitSnapshot
 	haveSnapshot     bool
 	logEntries       []workspace.GitLogEntry
+	graph            historyGraph
 	logLabel         string
 	logLoading       bool
 	logHasMore       bool
@@ -254,7 +255,7 @@ func New(th *theme.Theme) *Panel {
 	panel.history = ui.NewList(HistoryID, tokens)
 	panel.history.SetActivateAction(ActionOpenCommit)
 	panel.history.SetDefaultRowBackground(ui.ColorBg)
-	panel.history.SetRowPainter(paintLabelRow)
+	panel.history.SetRowPainter(panel.paintHistoryRow)
 	panel.historyBox = &selectList{list: panel.history, onMove: func() *ui.Action {
 		if commit, ok := panel.SelectedCommit(); ok {
 			return &ui.Action{ID: ActionInspect, Payload: commit}
@@ -356,6 +357,8 @@ func (panel *Panel) repositoryStatusButtons() []*ui.Button {
 			return []*ui.Button{panel.resolve, panel.abort}
 		}
 		return []*ui.Button{panel.complete, panel.abort}
+	case panel.hasConflicts():
+		return []*ui.Button{panel.resolve}
 	case panel.snapshot.RepositoryRoot != "" && len(panel.snapshot.Remotes) > 0:
 		return []*ui.Button{panel.fetch, panel.pull, panel.push}
 	}
@@ -647,6 +650,9 @@ func (panel *Panel) sync() {
 
 // SetLog installs the current history query projection; an empty label clears it.
 func (panel *Panel) SetLog(entries []workspace.GitLogEntry, label string, loading, hasMore bool, err error) {
+	if len(entries) != len(panel.logEntries) || len(entries) != 0 && &entries[0] != &panel.logEntries[0] {
+		panel.graph = layoutHistoryGraph(entries)
+	}
 	panel.logEntries, panel.logLabel = entries, label
 	panel.logLoading, panel.logHasMore, panel.logError = loading, hasMore, err
 	panel.logMore.SetDisabled(loading || !hasMore)

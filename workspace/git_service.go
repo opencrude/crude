@@ -54,6 +54,7 @@ type GitCommitSummary struct {
 // GitBranchSummary is one branch, local or remote-tracking.
 type GitBranchSummary struct {
 	Name    string
+	Tip     string
 	Current bool
 	Remote  bool
 }
@@ -70,6 +71,7 @@ type GitSnapshot struct {
 	Head           string
 	Ahead          int
 	Behind         int
+	Detached       bool
 	Shallow        bool
 	Changes        []GitChange
 	RecentCommits  []GitCommitSummary
@@ -514,7 +516,7 @@ func gitBranches(repo *git.Repository, current string) []GitBranchSummary {
 		switch {
 		case name.IsBranch():
 			short := name.Short()
-			local = append(local, GitBranchSummary{Name: short, Current: short == current})
+			local = append(local, GitBranchSummary{Name: short, Tip: ref.Hash().String(), Current: short == current})
 		case name.IsRemote():
 			short := strings.TrimPrefix(string(name), "refs/remotes/")
 			// Skip symbolic HEAD aliases ("origin/HEAD -> origin/main").
@@ -524,7 +526,7 @@ func gitBranches(repo *git.Repository, current string) []GitBranchSummary {
 			if target, err := repo.Reference(name, false); err == nil && target.Type() == plumbing.SymbolicReference {
 				return nil
 			}
-			remote = append(remote, GitBranchSummary{Name: short, Remote: true})
+			remote = append(remote, GitBranchSummary{Name: short, Tip: ref.Hash().String(), Remote: true})
 		}
 		return nil
 	})

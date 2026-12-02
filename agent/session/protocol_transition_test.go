@@ -108,6 +108,7 @@ func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer resumed.Close()
+				resumed.SetModelSwitchContext(setting.ModelSwitchCompact)
 				resumed.SetWorkDir(root)
 				resumed.msgsMu.Lock()
 				after, err := json.Marshal(resumed.activeContext)

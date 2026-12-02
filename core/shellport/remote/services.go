@@ -53,6 +53,11 @@ func (g gitService) Pull(ctx context.Context) (workspace.GitSyncResult, error) {
 func (g gitService) Merge(ctx context.Context, ref string) (workspace.GitSyncResult, error) {
 	return g.client().Merge(ctx, ref)
 }
+
+// MergeWithStrategy applies a reviewed integration choice on the selected host.
+func (g gitService) MergeWithStrategy(ctx context.Context, ref string, strategy workspace.GitPullStrategy) (workspace.GitSyncResult, error) {
+	return g.client().MergeWithStrategy(ctx, ref, strategy)
+}
 func (g gitService) Push(ctx context.Context) error           { return g.client().Push(ctx) }
 func (g gitService) AbortOperation(ctx context.Context) error { return g.client().AbortOperation(ctx) }
 func (g gitService) ContinueOperation(ctx context.Context) error {
@@ -63,6 +68,29 @@ func (g gitService) ConflictFile(ctx context.Context, path string) (workspace.Gi
 }
 func (g gitService) Checkout(ctx context.Context, branch string) error {
 	return g.client().Checkout(ctx, branch)
+}
+
+// ReviewSwitchChanges reads the selected worktree's exact preimage on the core.
+func (g gitService) ReviewSwitchChanges(ctx context.Context, changes []workspace.GitChange) (string, error) {
+	var out coreprotocol.GitSwitchChangesResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitReviewSwitchChanges, &coreprotocol.GitCompareChangesRequest{RepositoryRoot: g.root, Changes: changes}, &out)
+	return out.Token, err
+}
+
+// SwitchReviewed sends both reviewed branch tips to the owning worktree.
+func (g gitService) SwitchReviewed(ctx context.Context, plan workspace.GitBranchSwitch) (string, error) {
+	var out coreprotocol.GitCheckoutResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCheckout, &coreprotocol.GitCheckoutRequest{
+		RepositoryRoot: g.root, Reviewed: &plan,
+	}, &out)
+	return out.Stash, err
+}
+
+// RestoreSwitchChanges applies an exact stash only at the expected checkout.
+func (g gitService) RestoreSwitchChanges(ctx context.Context, plan workspace.GitBranchSwitch, stash string) error {
+	return g.w.callCancellable(ctx, coreprotocol.GitRestoreSwitchChanges, &coreprotocol.GitRestoreSwitchRequest{
+		RepositoryRoot: g.root, Plan: plan, Stash: stash,
+	}, &coreprotocol.Empty{})
 }
 func (g gitService) CommitStaged(ctx context.Context, expected []string, message string) error {
 	return g.client().CommitStaged(ctx, expected, message)
@@ -115,6 +143,20 @@ func (w *Workspace) RepositorySummaries(ctx context.Context) ([]workspace.GitRep
 	return out.Summaries, err
 }
 
+// CreateGitRepository waits for the original core job, including on cancellation.
+func (w *Workspace) CreateGitRepository(ctx context.Context, setup workspace.GitRepositorySetup) (string, error) {
+	var out coreprotocol.GitCreateRepositoryResult
+	err := w.callCancellable(ctx, coreprotocol.GitCreateRepository, &coreprotocol.GitCreateRepositoryRequest{Setup: setup}, &out)
+	return out.Root, err
+}
+
+// CommonLocalBranches reads all selected branch sets in a single core request.
+func (w *Workspace) CommonLocalBranches(ctx context.Context, roots []string) ([]string, error) {
+	var out coreprotocol.GitCommonBranchesResult
+	err := w.callCancellable(ctx, coreprotocol.GitCommonLocalBranches, &coreprotocol.GitCommonBranchesRequest{Roots: roots}, &out)
+	return out.Names, err
+}
+
 // FileLFS reads the effective filter and exact worktree on the connected host.
 func (w *Workspace) FileLFS(ctx context.Context, path string) (string, bool, error) {
 	var out coreprotocol.GitRepositoryForPathResult
@@ -135,8 +177,15 @@ func (g gitService) ReviewCommit(ctx context.Context) (workspace.GitCommitReview
 	return out.Review, err
 }
 
-func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string) error {
-	return g.w.callCancellable(ctx, coreprotocol.GitCommitReviewed, &coreprotocol.GitCommitReviewedRequest{RepositoryRoot: g.root, Expected: expected, Message: message, Fingerprint: fingerprint}, &coreprotocol.Empty{})
+// CommitMessageSeed reads the template on the Git host, not the shell host.
+func (g gitService) CommitMessageSeed(ctx context.Context) (string, error) {
+	var out coreprotocol.GitMessageSeedResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCommitMessageSeed, &coreprotocol.GitRefListRequest{RepositoryRoot: g.root}, &out)
+	return out.Message, err
+}
+
+func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options workspace.GitCommitOptions) error {
+	return g.w.callCancellable(ctx, coreprotocol.GitCommitReviewed, &coreprotocol.GitCommitReviewedRequest{RepositoryRoot: g.root, Expected: expected, Message: message, Fingerprint: fingerprint, Options: options}, &coreprotocol.Empty{})
 }
 
 // GitRepository returns a facade that carries the explicit worktree on every request.

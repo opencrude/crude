@@ -749,33 +749,36 @@ semantic settings controls and a parent's `agent_configure`:
    A→B→A installs nothing. A different model, account or wire emits
    `connection_changed`; effort, tier and sampling changes install without a
    checkpoint.
-3. **Errand writes the checkpoint before the first request.** Every assistant
-   message records its producing route (`ReplayScope`, `ReplaySourceModel`,
-   `ReplayAccount`). `turnloop.NeedsHandoff` compares the latest model output
-   after the latest checkpoint with the installed route. When another route
-   wrote it, the loop compacts the complete source with trigger `model_change`
-   before it sends anything: Errand writes, sized for the new route's window.
-   The checkpoint must fit, not shrink; a short source is a valid handoff. The
-   activity strip says **Preparing context with Errand**; the row says
-   **(Model change - Errand)**. Automatic-off does not suppress it, and a `/compact`
-   taken at the same boundary is satisfied by the same operation. A checkpoint
-   Errand already prepared in the background from the same source serves the
-   handoff when it fits the new window; only newer work is extracted. A
-   workspace Errand loop that ends right after a checkpoint does not compact
-   again: loop-end compaction counts only work after the latest checkpoint.
-   The new route starts with no inherited measurements: the context meter,
-   cache share and planner spend of the previous route are reset.
-4. **The new route never reads the old history.** No native probe, no
-   full-history request and no serving-writer fallback on the new route:
-   `ProviderCompactionWorthwhile` refuses another route's context and the
-   portable path drops the new route as a writer. If Errand cannot run or the
-   new window is unknown, the run pauses with **Context compaction needs
-   attention**, the original context and an actionable reason. Continue retries.
-5. **The context is the pending record.** Nothing else is persisted for a
-   handoff. Stop, a crash, a core restart or Continue leave the context written
-   by the old route; the next run on the new route detects it again. Switching
-   back before a checkpoint needs no compaction. A context with no model output
-   yet, or one that starts at a checkpoint, needs none either.
+3. **Choose what to send.** Every assistant message records its producing route
+   (`ReplayScope`, `ReplaySourceModel`, `ReplayAccount`). When another route
+   wrote the active context, both the main agent and its children ask before
+   sending anything. The request appears in the agent’s deck when the family is
+   visible, or in the usual background-agent window otherwise. **Compact** lets Errand prepare a summary. **Keep context**
+   sends the current context without a new summary. **Cancel** or Esc pauses the
+   run with its context intact. A choice applies to the exact route in the dialog;
+   if the route changes while the dialog is open, the replacement uses the
+   current preference rather than that one-time answer.
+   **Do not ask again** saves Compact or Keep context for future switches. Change
+   it in **Application Settings → General → Conversations → Context when switching models**.
+4. **Only compact when chosen.** Compact uses trigger `model_change` and
+   Errand writes the checkpoint, sized for the new route. It need not shrink a
+   short source; it must fit. Crude may reuse a compatible prepared checkpoint.
+   The activity strip says **Preparing context with Errand** and the row says
+   **(Model change - Errand)**. Neither the old route nor the new route writes
+   a native handoff checkpoint. If Errand is unavailable or the destination
+   window is unknown, the run pauses with its original context. A manual
+   `/compact` at the same boundary is already an explicit request to compact.
+5. **Keep context cannot fall back to compaction.** It bypasses automatic
+   compaction for the handoff request. If the context will not fit, or the new
+   provider refuses it as too large, the run pauses without compacting. Choose
+   a larger model or request compaction, then continue. Earlier compactions
+   are not undone; provider-specific replay items still use the normal portable
+   replay rules. Automatic compaction settings apply to later requests as usual.
+6. **A handoff is not a new conversation.** The new route starts with fresh
+   cache and capacity measurements. Stop or restart retains the old active
+   context; Continue checks the current route and preference again. Switching
+   back, switching before any model output, or switching with only a portable
+   checkpoint does not need another summary.
 
 Idle `/compact` after a change is Errand's as before. When Errand cannot run, the
 newly selected model does not write it from the old history.

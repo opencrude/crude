@@ -79,6 +79,9 @@ func gitRefActionsServiceReply(request coreprotocol.Request, git *workspace.GitS
 			if err != nil {
 				return coreprotocol.Empty{}, err
 			}
+			if in.NewBranch != "" {
+				return coreprotocol.Empty{}, service.ApplyStashOnBranch(ctx, in.Selection, in.NewBranch)
+			}
 			return coreprotocol.Empty{}, service.ApplyStash(ctx, in.Selection, in.RestoreIndex)
 		})
 	case coreprotocol.GitDropStash:
