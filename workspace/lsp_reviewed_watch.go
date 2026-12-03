@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 )
@@ -21,7 +22,7 @@ type reviewedWatchTxn struct {
 	registry *reviewedWatchRegistry
 	targets  map[string]*reviewedWatchTarget
 	events   []reviewedWatchEvent
-	tainted  bool
+	refusal  error // First observation that stopped this review, under registry.mu.
 	draining bool
 	space    chan struct{}
 }
@@ -39,6 +40,35 @@ type reviewedWatchEvent struct {
 }
 
 const maxReviewedWatchEvents = 1024
+
+// noteChange records what the watcher saw, not who changed the file. Later
+// notifications must not replace the first reason the review stopped.
+func (tx *reviewedWatchTxn) noteChange(path string, kind int, target *reviewedWatchTarget) {
+	if tx.refusal != nil {
+		return
+	}
+	change := "a change"
+	switch kind {
+	case 1:
+		change = "a file creation"
+	case 2:
+		change = "a write"
+	case lspFileDeleted:
+		change = "a removal"
+	}
+	when := "outside the reviewed files"
+	if target != nil {
+		switch {
+		case target.committed:
+			when = "after the reviewed write"
+		case target.committing:
+			when = "during the reviewed write"
+		default:
+			when = "before the reviewed write"
+		}
+	}
+	tx.refusal = fmt.Errorf("the file watcher reported %s for %q %s", change, filepath.Base(path), when)
+}
 
 func (r *reviewedWatchRegistry) begin(edits []FileEdit) (*reviewedWatchTxn, error) {
 	r.mu.Lock()
@@ -75,13 +105,13 @@ func (r *reviewedWatchRegistry) deferEvent(ctx context.Context, path string, kin
 		if target == nil && !tx.draining && len(tx.events) == 0 {
 			// Delivery need not wait, but even the first unrelated change
 			// invalidates the transaction before a final success check.
-			tx.tainted = true
+			tx.noteChange(path, kind, target)
 			r.mu.Unlock()
 			return false
 		}
 		if len(tx.events) >= maxReviewedWatchEvents {
-			if !tx.draining {
-				tx.tainted = true
+			if !tx.draining && tx.refusal == nil {
+				tx.refusal = errors.New("too many file changes arrived to verify the reviewed edit")
 			}
 			space := tx.space
 			r.mu.Unlock()
@@ -105,7 +135,7 @@ func (r *reviewedWatchRegistry) deferEvent(ctx context.Context, path string, kin
 		if !tx.draining {
 			if target == nil || target.observed || (!target.committing && !target.committed) ||
 				(kind != 1 && (kind != 3 || target.removed)) {
-				tx.tainted = true
+				tx.noteChange(path, kind, target)
 				ambiguous = true
 			} else if kind == 3 {
 				target.removed = true
@@ -131,8 +161,8 @@ func (r *reviewedWatchRegistry) setReliable(reliable bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.gap = !reliable
-	if !reliable && r.current != nil {
-		r.current.tainted = true
+	if !reliable && r.current != nil && r.current.refusal == nil {
+		r.current.refusal = errors.New("the file watcher lost track of project changes during the reviewed edit")
 	}
 }
 
@@ -141,7 +171,10 @@ func (tx *reviewedWatchTxn) beginCommit(path string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	target := tx.targets[filepath.Clean(path)]
-	if r.current != tx || tx.tainted || target == nil || target.committing || target.committed {
+	if tx.refusal != nil {
+		return tx.refusal
+	}
+	if r.current != tx || target == nil || target.committing || target.committed {
 		return errors.New("project files changed during the reviewed edit")
 	}
 	target.committing = true
@@ -152,7 +185,10 @@ func (tx *reviewedWatchTxn) check() error {
 	r := tx.registry
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.current != tx || tx.tainted {
+	if tx.refusal != nil {
+		return tx.refusal
+	}
+	if r.current != tx {
 		return errors.New("project files changed during the reviewed edit")
 	}
 	return nil
@@ -208,7 +244,9 @@ func (r *reviewedWatchRegistry) close() {
 	defer r.mu.Unlock()
 	r.closed = true
 	if r.current != nil {
-		r.current.tainted = true
+		if r.current.refusal == nil {
+			r.current.refusal = errors.New("the file watcher stopped during the reviewed edit")
+		}
 		close(r.current.space)
 		r.current = nil
 	}
