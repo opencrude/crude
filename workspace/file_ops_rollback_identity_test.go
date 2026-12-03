@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"crude/workspace/fileio"
 )
 
 func TestWorkspaceEditRollbackPreservesEqualBytesForeignPostimageIdentity(t *testing.T) {
@@ -19,11 +17,11 @@ func TestWorkspaceEditRollbackPreservesEqualBytesForeignPostimageIdentity(t *tes
 	}
 	service := NewFileOpsService(root, nil, nil)
 	var foreign os.FileInfo
-	service.commitWorkspaceEdit = func(from, to string) error {
+	service.commitWorkspaceEdit = func(to string, publish func() error) error {
 		if to == b {
 			return errors.New("injected later target refusal")
 		}
-		if err := fileio.CommitAtomicFile(from, to); err != nil {
+		if err := publish(); err != nil {
 			return err
 		}
 		// Keep the published inode alive, so identity cannot be recycled into

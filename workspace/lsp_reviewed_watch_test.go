@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"crude/workspace/fileio"
 )
 
 func TestReviewedWatchRetainsOnlyExactTargetEvents(t *testing.T) {
@@ -164,8 +162,8 @@ func TestReviewedWatchMultiFileCommitAndExternalChange(t *testing.T) {
 			}
 			ops := NewFileOpsService(root, nil, nil)
 			commits := 0
-			ops.commitWorkspaceEdit = func(from, to string) error {
-				if err := fileio.CommitAtomicFile(from, to); err != nil {
+			ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+				if err := publish(); err != nil {
 					return err
 				}
 				commits++
@@ -328,8 +326,8 @@ func TestReviewedWatchUnrelatedChangeBeforeTargetNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	ops := NewFileOpsService(root, nil, nil)
-	ops.commitWorkspaceEdit = func(from, to string) error {
-		if err := fileio.CommitAtomicFile(from, to); err != nil {
+	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+		if err := publish(); err != nil {
 			return err
 		}
 		m.NotifyWatchedFilesChanged(context.Background(), unrelated, 2)

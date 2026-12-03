@@ -86,6 +86,47 @@ func TestPublishedRecoveryListsStayDetachedFromCaller(t *testing.T) {
 	}
 }
 
+func TestCheckpointAppendKeepsPublishedPrefixOnRollback(t *testing.T) {
+	db := OpenAndMigrateAt(t.TempDir())
+	defer db.Close()
+	if err := CreateSessionRow(db, "session"); err != nil {
+		t.Fatal(err)
+	}
+	publish := func(rev uint64, id string) (ContextState, error) {
+		delta := ContextMessageDelta{Message: provider.ChatMessage{InternalID: id, Role: "user", Content: provider.TextContent(id)}, Turn: 1, CreatedAt: int64(rev) + 1}
+		return PublishContext(db, ContextPublication{SessionID: "session", AgentID: "root", ExpectedRevision: rev, Mutation: ContextMutation{Append: []ContextMessageDelta{delta}}})
+	}
+	var state ContextState
+	var err error
+	for n := range 19 {
+		state, err = publish(state.Revision, fmt.Sprint(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := append([]provider.ChatMessage(nil), state.Messages...)
+	if _, err := db.Exec(`CREATE TRIGGER refused_tail BEFORE INSERT ON agent_context_tail BEGIN SELECT RAISE(ABORT,'disk refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish(state.Revision, "refused"); err == nil {
+		t.Fatal("acknowledged rejected checkpoint")
+	}
+	loaded, ok, err := LoadContextState(db, "session", "root")
+	if err != nil || !ok || loaded.Revision != state.Revision || !reflect.DeepEqual(loaded.Messages, first) {
+		t.Fatal("rollback changed the committed prefix", err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER refused_tail`); err != nil {
+		t.Fatal(err)
+	}
+	next, err := publish(state.Revision, "accepted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(state.Messages, first) || len(next.Messages) != len(first)+1 || !reflect.DeepEqual(next.Messages[:len(first)], first) || next.Messages[len(first)].InternalID != "accepted" {
+		t.Fatal("retry exposed a rejected message or changed an earlier result")
+	}
+}
+
 func TestRecoveryOnlyPublicationDoesNotRewriteImmutableContext(t *testing.T) {
 	db := OpenAndMigrateAt(t.TempDir())
 	defer db.Close()

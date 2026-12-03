@@ -173,6 +173,24 @@ func rememberContext(key contextCacheKey, entry contextCacheEntry) {
 	contextCache.put(key, entry, approxMessagesBytes(entry.list.messages))
 }
 
+// takeContextSpace transfers only the unused suffix of the exact committed
+// array to one writer. Readers retain clipped, immutable prefixes. Removing
+// capacity under the cache lock prevents concurrent or rolled-back attempts
+// from ever appending to the same slots. A cache miss uses normal Go growth.
+func takeContextSpace(key contextCacheKey, current ContextState) []provider.ChatMessage {
+	contextCache.mu.Lock()
+	defer contextCache.mu.Unlock()
+	if elem := contextCache.items[key]; elem != nil {
+		entry := &elem.Value.(*byteLRUItem[contextCacheKey, contextCacheEntry]).value
+		buf := entry.list.messages
+		if entry.revision == current.Revision && cap(buf) > len(buf) && sameMessageArray(buf, current.Messages) {
+			entry.list.messages = buf[:len(buf):len(buf)]
+			return buf
+		}
+	}
+	return current.Messages[:len(current.Messages):len(current.Messages)]
+}
+
 func loadContextTailTx(tx *sql.Tx, key contextCacheKey) ([][]byte, error) {
 	return queryTail(tx, `SELECT message_json FROM agent_context_tail WHERE session_id=? AND agent_id=? ORDER BY position`, key.sessionID, key.agentID)
 }

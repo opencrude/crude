@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"crude/workspace/document"
-	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
 )
 
@@ -91,8 +90,8 @@ func TestUntitledOverwriteUnconfirmedCommitRetainsDraftAndSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.files.commitWorkspaceEdit = func(from, to string) error {
-		if err := fileio.CommitAtomicFile(from, to); err != nil {
+	f.files.commitWorkspaceEdit = func(to string, publish func() error) error {
+		if err := publish(); err != nil {
 			return err
 		}
 		return errors.New("injected unknown result after the disk effect")
