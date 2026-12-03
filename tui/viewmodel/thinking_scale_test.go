@@ -107,6 +107,8 @@ func TestLongMarkdownThinkingFramesStayBounded(t *testing.T) {
 // thoughts were never live.
 func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	app := newFullTestApp(t)
+	app.SetProgram(tea.NewProgram(app))
+	defer app.SetProgram(nil)
 	app.width, app.height = 160, 44
 	app.AddOrchestrator("history")
 	agent := app.ws.AgentMgr().Get("history").State
@@ -158,12 +160,20 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	if !headerVisible() {
 		t.Fatal("the pane never scrolled into view")
 	}
-	// The body finishes within per-frame budgets while the user reads it.
+	// Count completed work opportunities, not how often a fast test can poll
+	// a busy worker. Measure foreground paint separately from end-to-end
+	// completion; neither a slow frame nor a slow worker can pass unnoticed.
+	const maxFrames = 2000
+	started := time.Now()
 	var frames []time.Duration
-	for frame := 0; frame < 2000 && app.subPaneProjections.AnyMaterializing(); frame++ {
+	for frame := 0; frame < maxFrames && app.subPaneProjections.AnyMaterializing(); frame++ {
 		began := time.Now()
 		app.paintShellFrame()
 		frames = append(frames, time.Since(began))
+		asyncIOStateFor(app).detachedCommands.Wait()
+		if time.Since(started) > maxFrames*interactiveFrameInterval {
+			t.Fatal("the pane did not finish within the interactive frame budget")
+		}
 	}
 	if app.subPaneProjections.AnyMaterializing() {
 		t.Fatal("the pane never finished rendering its thought")

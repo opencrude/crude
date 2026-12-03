@@ -41,9 +41,10 @@ func (r thoughtRequest) sameGeometry(other thoughtRequest) bool {
 }
 
 type thoughtResult struct {
-	request thoughtRequest
-	rows    messageLines
-	more    bool
+	request    thoughtRequest
+	rows       messageLines
+	more       bool
+	continuing bool // This job still owns the block cache after publication.
 }
 
 // SetThoughtExecutor supplies the shell-owned work lane. A standalone
@@ -64,7 +65,7 @@ func (r *Renderer) SetThoughtExecutor(submit func(func()) bool) {
 // a replaced source or width cannot install an earlier result.
 func (w *thoughtWork) rows(req thoughtRequest, budget time.Duration) (messageLines, bool) {
 	if result := w.result.Swap(nil); result != nil {
-		w.busy = false
+		w.busy = result.continuing
 		if req.sameGeometry(result.request) && strings.HasPrefix(req.source, result.request.source) {
 			w.visible = result
 		}
@@ -97,7 +98,19 @@ func (w *thoughtWork) render(req thoughtRequest, budget time.Duration) {
 		if md == nil || w.geometry.theme != req.theme || w.geometry.width != req.width {
 			md = rendering.MakeMdRenderer(max(20, req.width), req.theme)
 		}
-		rows = w.body.markdownBody(req.id, presentPlan(source, true), md, ui.NewTokenSet(req.theme), req.width, budget, time.Now, req.view)
+		text, tokens := presentPlan(source, true), ui.NewTokenSet(req.theme)
+		render := func() messageLines {
+			return w.body.markdownBody(req.id, text, md, tokens, req.width, budget, time.Now, req.view)
+		}
+		rows = render()
+		if !req.active && budget > 0 && w.body.parsedEnd == len(text) && w.body.waiting > 0 {
+			// Publish before doing more work. For a settled, fully parsed
+			// thought the worker can format one more slice without waiting
+			// for a paint to ask again. Then yield to other panes. Never
+			// speculate on a growing stream or an unfinished parse window.
+			w.result.Store(&thoughtResult{request: req, rows: rows, more: true, continuing: true})
+			rows = render()
+		}
 	}
 	w.geometry = req
 	w.result.Store(&thoughtResult{request: req, rows: rows, more: w.body.pending()})

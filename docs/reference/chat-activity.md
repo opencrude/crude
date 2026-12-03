@@ -218,6 +218,10 @@ done pane ("Thought for 2m 31s ▾"): a bounded body with its own scrollbar, so 
 thought of hundreds of thousands of tokens never becomes thousands of
 transcript rows. It opens at its beginning and renders within per-frame
 budgets, the visible rows first, in a live and in a reopened session alike.
+Once a completed Markdown thought is fully parsed, its worker publishes the
+current rows and can format one more budgeted slice before yielding. The
+shell can paint either publication without waiting. Live streams do not use
+this lookahead, and a result still has to match its source and geometry.
 Collapsing it returns the one-line row and releases the pane. An open model's
 active thought streams into its pane block by block: a frame renders only the
 new text, never the whole thought.
