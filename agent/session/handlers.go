@@ -232,7 +232,7 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 	connectionChanged := oldMain.AccountID != mainCat.AccountID
 	modelChanged := mainCat.Model != oldModel
 	if s.db != nil {
-		if err := sessiondb.SaveSessionSettings(s.db, s.sessionID, newTemplate, mainCat.AccountID, overrides, sessiondb.SessionFlags{MultiAgent: tuiSettings.SessionMultiAgent, MainAgent: tuiSettings.SessionMainAgent, CodeIntelligence: tuiSettings.SessionCodeIntelligence, MaxSubAgents: tuiSettings.SessionMaxSubAgents, TurnLogs: tuiSettings.SessionTurnLogs}); err != nil {
+		if err := sessiondb.SaveSessionSettings(s.db, s.sessionID, newTemplate, mainCat.AccountID, overrides, sessiondb.SessionFlags{MultiAgent: tuiSettings.SessionMultiAgent, MainAgent: tuiSettings.SessionMainAgent, CodeIntelligence: tuiSettings.SessionCodeIntelligence, MemoryEnabled: tuiSettings.SessionMemoryEnabled, MaxSubAgents: tuiSettings.SessionMaxSubAgents, TurnLogs: tuiSettings.SessionTurnLogs}); err != nil {
 			return fmt.Errorf("save session settings: %w", err)
 		}
 	}
@@ -245,6 +245,7 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 	}
 	s.multiAgentOverride = cloneBoolPtr(tuiSettings.SessionMultiAgent)
 	s.codeIntelOverride = cloneBoolPtr(tuiSettings.SessionCodeIntelligence)
+	s.memoryOverride = cloneBoolPtr(tuiSettings.SessionMemoryEnabled)
 	s.maxSubAgentsOverride = cloneIntPtr(tuiSettings.SessionMaxSubAgents)
 	s.turnLogsOverride = cloneBoolPtr(tuiSettings.SessionTurnLogs)
 	s.applySubAgentLimitLocked()
@@ -433,6 +434,7 @@ func (s *Session) settingsSnapshotLocked() setting.Settings {
 	settings.SessionOverrides = s.sessionOverridesSnapshotLocked()
 	settings.SessionMultiAgent = cloneBoolPtr(s.multiAgentOverride)
 	settings.SessionCodeIntelligence = cloneBoolPtr(s.codeIntelOverride)
+	settings.SessionMemoryEnabled = cloneBoolPtr(s.memoryOverride)
 	settings.SessionMaxSubAgents = cloneIntPtr(s.maxSubAgentsOverride)
 	settings.SessionTurnLogs = cloneBoolPtr(s.turnLogsOverride)
 	if s.turnLogsOverride != nil {

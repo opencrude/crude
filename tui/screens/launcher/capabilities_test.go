@@ -10,6 +10,40 @@ import (
 	captypes "crude/types/capability"
 )
 
+func TestCapabilityTitleUsesSharedHoverAndActivation(t *testing.T) {
+	s, host, buf := testScreen(t, 130, 32, nil)
+	for _, panel := range []*capabilityPanel{s.skills, s.mcp} {
+		if len(panel.titleActions.Children()) != 1 {
+			t.Fatalf("%s has no title control", panel.title)
+		}
+		title := panel.titleActions.Children()[0]
+		r, ok := host.ScreenRect(title.ID())
+		if !ok || r.Empty() {
+			t.Fatalf("%s title is not mounted", panel.title)
+		}
+		host.Handle(tea.MouseMotionMsg{X: r.X, Y: r.Y})
+		host.Paint(buf)
+		if bg := buf.Get(r.X, r.Y).BG; bg != s.tokens.Color(ui.ColorHover) {
+			t.Fatalf("%s title does not use shared hover: %v", panel.title, bg)
+		}
+		for _, msg := range []tea.Msg{
+			tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft},
+			tea.KeyPressMsg{Code: tea.KeyEnter},
+		} {
+			result := host.Handle(msg)
+			if result.Cmd == nil {
+				t.Fatalf("%s title did not respond to %T", panel.title, msg)
+			}
+			if got := result.Cmd().(CommandMsg); got.Action != panel.action || got.TargetID != "" || got.Screen != s {
+				t.Fatalf("%s title activated the wrong settings: %+v", panel.title, got)
+			}
+		}
+		if result := host.Handle(tea.MouseClickMsg{X: r.X + r.W + 2, Y: r.Y, Button: tea.MouseLeft}); result.Cmd != nil {
+			t.Fatalf("%s status text activates settings", panel.title)
+		}
+	}
+}
+
 func TestCapabilitiesShowNamedLiveStateAndHideInactiveEntries(t *testing.T) {
 	s, h, buf := testScreen(t, 130, 32, nil)
 	s.SetCapabilities(captypes.Snapshot{

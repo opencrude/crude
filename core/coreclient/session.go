@@ -52,6 +52,7 @@ func SessionSettingsValue(dto coreprotocol.SessionSettingsDTO) setting.Settings 
 	value := dto.Value
 	value.SessionMainAgent, value.SessionOverrides, value.SessionMultiAgent = dto.MainAgent, dto.Overrides, dto.MultiAgent
 	value.SessionCodeIntelligence = dto.CodeIntelligence
+	value.SessionMemoryEnabled = dto.MemoryEnabled
 	value.SessionMaxSubAgents = dto.MaxSubAgents
 	value.SessionTurnLogs = dto.TurnLogs
 	value.SessionDisabledCapabilities = dto.DisabledCapabilities

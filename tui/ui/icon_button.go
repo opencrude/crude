@@ -60,8 +60,9 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		bg = b.tokens.Color(ColorAccent)
 		fg = cell.ContrastInk(bg)
 	case StateHovered:
+		bg = b.tokens.Color(ColorHover)
 		if !b.tabAction {
-			fg, bg = b.tokens.Color(ColorFg), b.tokens.Color(ColorHover)
+			fg = b.tokens.Color(ColorFg)
 		}
 	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))

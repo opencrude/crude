@@ -161,13 +161,52 @@ func TestHeaderShowsCountsAndLanguageStatus(t *testing.T) {
 	if len([]rune(header)) > 140-10 {
 		t.Fatalf("header runs under the dock buttons: %q", header)
 	}
-	link := screen.link
+	link := screen.link.Bounds()
 	result := host.Handle(tea.MouseClickMsg{X: link.X + 1, Y: 0, Button: tea.MouseLeft})
 	if result.Cmd == nil {
 		t.Fatal("the status action is not clickable")
 	}
 	if msg, ok := result.Cmd().(ActionMsg); !ok || msg.Action != "language:settings" {
 		t.Fatalf("status action sent %#v", result.Cmd())
+	}
+}
+
+func TestProblemsStatusActionsShareHoverAndKeyboard(t *testing.T) {
+	model := fixture()
+	model.Refresh = true
+	for _, width := range []int{160, 81} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			screen, host := mount(t, width, 10, model)
+			paint(host, width, 10)
+			// Find the painted action rather than using a private hit-test map.
+			var x, y int
+			for row, text := range paint(host, width, 10) {
+				if col := strings.Index(text, "Refresh"); col >= 0 {
+					x, y = len([]rune(text[:col])), row
+					break
+				}
+			}
+			if x == 0 {
+				t.Fatal("Refresh is not painted")
+			}
+			host.Handle(tea.MouseMotionMsg{X: x, Y: y})
+			buf := surface.NewCellBuffer(width, 10)
+			host.Paint(buf)
+			if buf.Get(x, y).BG != screen.tokens.Color(ui.ColorHover) || host.Focused() != ListID {
+				t.Fatal("hover must use the shared fill and leave keyboard focus alone")
+			}
+			host.Focus(FilterID)
+			for range 5 {
+				if host.Focused() == host.HitTest(x, y) {
+					break
+				}
+				host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+			}
+			result := host.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+			if result.Cmd == nil || result.Cmd().(ActionMsg).Action != RefreshAction {
+				t.Fatal("Tab and Space did not activate Refresh")
+			}
+		})
 	}
 }
 
@@ -186,7 +225,7 @@ func TestRefreshLinkRestartsLanguageServers(t *testing.T) {
 	for _, tc := range []struct {
 		rect ui.Rect
 		want string
-	}{{screen.refresh, RefreshAction}, {screen.link, "language:settings"}} {
+	}{{screen.refresh.Bounds(), RefreshAction}, {screen.link.Bounds(), "language:settings"}} {
 		result := host.Handle(tea.MouseClickMsg{X: tc.rect.X + 1, Y: tc.rect.Y, Button: tea.MouseLeft})
 		if result.Cmd == nil {
 			t.Fatalf("%s link is not clickable", tc.want)
@@ -203,7 +242,7 @@ func TestRefreshLinkRestartsLanguageServers(t *testing.T) {
 	if !strings.Contains(lines[listTop], "· Refresh · Language settings") || strings.Contains(lines[0], "Refresh") {
 		t.Fatalf("narrow status row = %q, header = %q", lines[listTop], lines[0])
 	}
-	result := narrowHost.Handle(tea.MouseClickMsg{X: narrow.refresh.X + 1, Y: narrow.refresh.Y, Button: tea.MouseLeft})
+	result := narrowHost.Handle(tea.MouseClickMsg{X: narrow.refresh.Bounds().X + 1, Y: narrow.refresh.Bounds().Y, Button: tea.MouseLeft})
 	if result.Cmd == nil {
 		t.Fatal("Refresh on the status row is not clickable")
 	}
@@ -347,7 +386,7 @@ func TestNarrowStatusTakesItsOwnRow(t *testing.T) {
 	if !strings.Contains(lines[listTop+1], "main.go") {
 		t.Fatalf("problems do not start below the status row:\n%s", strings.Join(lines, "\n"))
 	}
-	link := screen.link
+	link := screen.link.Bounds()
 	result := host.Handle(tea.MouseClickMsg{X: link.X + 1, Y: link.Y, Button: tea.MouseLeft})
 	if result.Cmd == nil {
 		t.Fatal("the status action on its own row is not clickable")
@@ -402,12 +441,12 @@ func TestAnalysisCountersPageWithoutDisplacingActions(t *testing.T) {
 	if !strings.Contains(narrow, "marksman 5/15") || !strings.Contains(narrow, "more · Refresh · Language settings") {
 		t.Fatal(narrow)
 	}
-	h.Handle(tea.MouseClickMsg{X: s.more.X + 1, Y: s.more.Y, Button: tea.MouseLeft})
+	h.Handle(tea.MouseClickMsg{X: s.more.Bounds().X + 1, Y: s.more.Bounds().Y, Button: tea.MouseLeft})
 	next := strings.Join(paint(h, 64, 14), "\n")
 	if next == narrow || !strings.Contains(next, "another 1/20") {
 		t.Fatal(next)
 	}
-	if r := h.Handle(tea.MouseClickMsg{X: s.refresh.X + 1, Y: s.refresh.Y, Button: tea.MouseLeft}); r.Cmd == nil || r.Cmd().(ActionMsg).Action != RefreshAction {
+	if r := h.Handle(tea.MouseClickMsg{X: s.refresh.Bounds().X + 1, Y: s.refresh.Bounds().Y, Button: tea.MouseLeft}); r.Cmd == nil || r.Cmd().(ActionMsg).Action != RefreshAction {
 		t.Fatal("paging stole the refresh action")
 	}
 }

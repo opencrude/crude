@@ -302,6 +302,14 @@ func TestFoldChevronClickTogglesWithoutActivatingOrSelecting(t *testing.T) {
 		if x < 0 || buf.Get(x, listTop).Char != want {
 			t.Fatalf("folded=%v: chevron not painted, row=%q", folded, rowText(buf, listTop))
 		}
+		host.Handle(tea.MouseMotionMsg{X: x + 1, Y: listTop})
+		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG != s.tokens.Color(ui.ColorAccent) {
+			t.Fatalf("folded=%v: the disclosure did not use shared hover ink: %+v", folded, c)
+		}
+		host.Handle(tea.MouseMotionMsg{X: x + 4, Y: listTop})
+		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG == s.tokens.Color(ui.ColorAccent) {
+			t.Fatalf("folded=%v: the row label still highlights the disclosure: %+v", folded, c)
+		}
 		res := host.Handle(tea.MouseClickMsg{X: x, Y: listTop, Button: tea.MouseLeft})
 		if res.Action == nil || res.Action.ID != ActionToggleFold {
 			t.Fatalf("folded=%v: chevron click action=%+v want %s", folded, res.Action, ActionToggleFold)
@@ -316,7 +324,6 @@ func TestFoldChevronClickTogglesWithoutActivatingOrSelecting(t *testing.T) {
 		if label.Action != nil {
 			t.Fatalf("folded=%v: first click on the label must only select, got %+v", folded, label.Action)
 		}
-		_ = s
 	}
 }
 

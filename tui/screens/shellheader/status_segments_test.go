@@ -22,9 +22,10 @@ func TestStatusSegmentsKeepCriticalAndActionableAtNarrowWidth(t *testing.T) {
 			{Text: "Help", Role: ui.ColorMuted, Action: "help", Priority: 2},
 		},
 	})
-	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 50, H: 2})
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(50, 2)
 	buf := surface.NewCellBuffer(50, 2)
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	var line strings.Builder
 	for x := range 50 {
 		line.WriteRune(buf.Get(x, 0).Char)
@@ -32,18 +33,24 @@ func TestStatusSegmentsKeepCriticalAndActionableAtNarrowWidth(t *testing.T) {
 	if !strings.Contains(line.String(), "LSP failed") || !strings.Contains(line.String(), "Waiting") {
 		t.Fatalf("narrow header hid critical context: %q", line.String())
 	}
-	var hit segmentHit
-	for _, candidate := range screen.hits {
-		if candidate.action == "workspace" {
-			hit = candidate
-		}
+	hit := screen.ActionBounds("workspace")
+	if hit.Empty() {
+		t.Fatal("critical segment had no mounted control")
 	}
-	left, _ := ui.ShellContentRail(ui.NewTokenSet(theme.DefaultDark()), 50)
-	result := screen.Handle(ui.EventContext{LocalX: left + hit.start, LocalY: 0}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+	host.Handle(tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+	host.Paint(buf)
+	if !buf.Get(hit.X, hit.Y).BG.Equal(ui.NewTokenSet(theme.DefaultDark()).Color(ui.ColorHover)) {
+		t.Fatal("header action did not display the shared hover state")
+	}
+	result := host.Handle(tea.MouseClickMsg{X: hit.X, Y: hit.Y, Button: tea.MouseLeft})
 	if result.Cmd == nil {
 		t.Fatal("critical segment was not clickable")
 	}
 	if msg, ok := result.Cmd().(ActionMsg); !ok || msg.Action != "workspace" {
 		t.Fatalf("action=%#v", result.Cmd())
+	}
+	key := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if key.Cmd == nil || key.Cmd().(ActionMsg).Action != "workspace" {
+		t.Fatal("the focused header action did not activate from the keyboard")
 	}
 }

@@ -525,9 +525,10 @@ func TestRolePageUsesBreadcrumbAndAlignedValues(t *testing.T) {
 
 	screen.ConfigureAccounts(map[string]provider.Account{"work": {ID: "work", ProviderID: "opencode-go", Label: "Work", Connection: provider.DefaultTemplates()["opencode-go"]}})
 	screen.openRole("default")
-	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 72, H: 12})
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(72, 12)
 	buf := surface.NewCellBuffer(72, 12)
-	screen.form.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	plain := bufferString(buf)
 	if !strings.Contains(plain, "Session Settings · Main Agent") {
 		t.Fatalf("role title must be a breadcrumb:\n%s", plain)
@@ -567,9 +568,10 @@ func TestSessionBreadcrumbSegmentsNavigateThroughHost(t *testing.T) {
 				t.Fatalf("intermediate breadcrumb did not return to Main Agent at width %d", width)
 			}
 			s.formModel.SetValue(fieldContextCompaction, ui.StringValue("42"))
-			host.Handle(tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+			hit := host.HitTest(1, 0)
+			result := host.Handle(tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
 			if s.page != rootPage {
-				t.Fatal("form-owned root breadcrumb did not return to session settings")
+				t.Fatalf("form-owned root breadcrumb did not return to session settings: hit=%s result=%+v", hit, result)
 			}
 			if value := s.ToSettings().SessionOverrides["default"].ContextCompactionPercent; value == nil || *value != 42 {
 				t.Fatal("breadcrumb navigation dropped the staged role edit")
@@ -832,7 +834,7 @@ func TestSessionSubAgentLimitInheritsUntilChanged(t *testing.T) {
 	}}
 	screen := New(theme.DefaultDark(), settings, settings, nil)
 	field := screen.formModel.Field(fieldMaxSubAgents)
-	if field == nil || field.Value.String() != "6" || !field.Inherited {
+	if field == nil || field.Value.String() != "6" || !field.Inherited || field.Unit != "" {
 		t.Fatalf("limit row = %#v", field)
 	}
 	if got := screen.ToSettings(); got.SessionMaxSubAgents != nil {
@@ -841,5 +843,34 @@ func TestSessionSubAgentLimitInheritsUntilChanged(t *testing.T) {
 	screen.formModel.SetValue(fieldMaxSubAgents, ui.StringValue("2"))
 	if got := screen.ToSettings(); got.SessionMaxSubAgents == nil || *got.SessionMaxSubAgents != 2 {
 		t.Fatalf("changed limit = %v", got.SessionMaxSubAgents)
+	}
+}
+
+func TestSessionMemorySettingUsesSharedFormAndSavesOnlyItsOwnEdit(t *testing.T) {
+	settings := setting.Settings{}
+	screen := New(theme.DefaultDark(), settings, settings, nil)
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(80, 18)
+	host.Layout()
+	if screen.ToSettings().SessionMemoryEnabled != nil {
+		t.Fatal("an untouched Memory switch pinned the default")
+	}
+	field := screen.formModel.Field(fieldMemory)
+	if field == nil || field.Label != "Memory" || !ui.BoolFieldValue(field) {
+		t.Fatalf("missing default-on Memory switch: %+v", field)
+	}
+	screen.form.FocusField(fieldMemory)
+	host.Focus(screen.form.ID())
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft})
+	draft := screen.ToSettings()
+	if draft.SessionMemoryEnabled == nil || *draft.SessionMemoryEnabled {
+		t.Fatal("keyboard did not turn Memory off")
+	}
+	if len(draft.SessionEdits) != 1 || strings.Join(draft.SessionEdits[0].Path, ".") != "memory_enabled" {
+		t.Fatalf("Memory save captured unrelated settings: %+v", draft.SessionEdits)
+	}
+	screen.SetInheritance(draft, settings, nil)
+	if ui.BoolFieldValue(screen.formModel.Field(fieldMemory)) {
+		t.Fatal("reopened form did not show the stored Off state")
 	}
 }

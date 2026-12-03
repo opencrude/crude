@@ -228,6 +228,25 @@ else
   echo "OK: TabVertical residue absent"
 fi
 
+# Fixed action strips must route through their mounted controls. Pointer
+# gestures in collection bodies are separate and are not subject to this gate.
+if rg -n 'EventMouse(Click|Motion)|Mouse(Click|Motion)Msg|type segmentHit' \
+  tui/screens/shellheader/header.go tui/screens/shellfooter/footer.go \
+  tui/screens/activitybar/bar.go tui/screens/problems/status.go; then
+  echo "FAIL: an action strip routes pointer input outside shared controls"
+  fail=1
+else
+  echo "OK: action strips do not own pointer routing"
+fi
+
+# Bracketed buttons come from ui.Button/RowButton, not screen painters.
+if rg -n 'WriteString\([^[:cntrl:]]*"\[ " *\+' --glob '*.go' --glob '!*_test.go' tui/screens tui/viewmodel; then
+  echo "FAIL: a screen paints button brackets outside shared controls"
+  fail=1
+else
+  echo "OK: screen painters use shared button chrome"
+fi
+
 # 10) Manifest present
 if [[ ! -f docs/reference/bypass-manifest.json ]]; then
   echo "FAIL: missing docs/reference/bypass-manifest.json"

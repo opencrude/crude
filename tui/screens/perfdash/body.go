@@ -376,6 +376,17 @@ func (p *painter) text(x, y, maxW int, text string, fg cell.Color, attr cell.Att
 	return p.buf.WriteString(x, y, text, fg, p.bg, attr)
 }
 
+func (p *painter) link(x, y, maxW int, label string, hovered bool) int {
+	if maxW <= 0 || y < p.top || y >= p.bottom {
+		return x
+	}
+	label = rendering.TruncateVisual(label, maxW, "…")
+	w := rendering.VisibleWidth(label)
+	link := ui.RowLink{Rect: ui.Rect{W: w, H: 1}, Label: label, Ink: ui.ColorAccent2}
+	link.Paint(p.buf, x, y, p.tokens, p.bg, ui.ResolveControlState(false, false, false, false, hovered))
+	return x + w
+}
+
 func (p *painter) set(x, y int, ch rune, fg, bg cell.Color) {
 	if y < p.top || y >= p.bottom {
 		return
@@ -469,14 +480,14 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 			}
 			row := y + i
 			hovered := b.hoverY == blk.y+i
-			attr := cell.Attrs(0)
-			if hovered {
-				attr = cell.AttrUnderline
-			}
 			end := p.text(x, row, w, p.sevGlyph(f.Severity)+" ", p.sevColor(f.Severity), 0)
-			end = p.text(end, row, w-(end-x), f.Title, fg, cell.AttrBold|attr)
+			if f.Section != "" {
+				end = p.link(end, row, w-(end-x), f.Title, hovered)
+			} else {
+				end = p.text(end, row, w-(end-x), f.Title, fg, cell.AttrBold)
+			}
 			if f.Detail != "" {
-				p.text(end, row, w-(end-x), " — "+f.Detail, muted, attr)
+				p.text(end, row, w-(end-x), " — "+f.Detail, muted, 0)
 			}
 		}
 	case blockHeading:
@@ -485,7 +496,11 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 			titleW = max(0, w-resourceColumnsWidth(w, blk.columns[1] != "")-1)
 			paintResourceColumns(p, x, y, w, blk.columns)
 		}
-		p.text(x, y, titleW, blk.text, fg, cell.AttrBold)
+		if blk.target != "" {
+			p.link(x, y, titleW, blk.text, b.hoverY == blk.y)
+		} else {
+			p.text(x, y, titleW, blk.text, fg, cell.AttrBold)
+		}
 	case blockRows:
 		extra := len(blk.rows) > 0 && blk.rows[0].extra != ""
 		for i, row := range blk.rows {
@@ -504,7 +519,7 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 					hoverCol = local
 				}
 			}
-			b.paintCard(p, &blk.cards[i], cx, y, blk.cardW, hoverCol, blk.target != "" && b.hoverY >= blk.y && b.hoverY < blk.y+blk.h && b.hoverX >= i*(blk.cardW+cardGap) && b.hoverX < i*(blk.cardW+cardGap)+blk.cardW)
+			b.paintCard(p, &blk.cards[i], cx, y, blk.cardW, hoverCol, blk.target != "", b.hoverY >= blk.y && b.hoverY < blk.y+blk.h && b.hoverX >= i*(blk.cardW+cardGap) && b.hoverX < i*(blk.cardW+cardGap)+blk.cardW)
 		}
 	case blockTable:
 		b.paintTable(p, blk, x, y, w)
@@ -541,17 +556,17 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 	}
 }
 
-func (b *body) paintCard(p *painter, c *card, x, y, w, hoverCol int, linkHover bool) {
+func (b *body) paintCard(p *painter, c *card, x, y, w, hoverCol int, linked, linkHover bool) {
 	fg := p.tokens.Color(ui.ColorFg)
 	muted := p.tokens.Color(ui.ColorMuted)
 	// Title row: title left, current reading right.
 	headline := c.headline
 	headW := rendering.VisibleWidth(headline)
-	titleAttr := cell.AttrBold
-	if linkHover {
-		titleAttr |= cell.AttrUnderline
+	if linked {
+		p.link(x, y, w-headW-1, c.title, linkHover)
+	} else {
+		p.text(x, y, max(0, w-headW-1), c.title, fg, cell.AttrBold)
 	}
-	p.text(x, y, max(0, w-headW-1), c.title, fg, titleAttr)
 	if headW < w {
 		p.text(x+w-headW, y, headW, headline, p.sevColor(c.headSev), cell.AttrBold)
 	}

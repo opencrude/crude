@@ -238,6 +238,18 @@ pastes in the launcher, file tree, editor, popup fields or blocking decks must
 not attach an image to a hidden composer. Session changes while an image read
 is in flight must reject the stale result.
 
+## Session Memory acceptance
+
+Build the native viewmodel test binary. Set `CRUDE_BIN` to that binary,
+`CRUDE_ARGS` to `-test.run ^TestSessionMemoryVisualAcceptance$ -test.v`, and
+`CRUDE_VISUAL_SESSION_MEMORY=1`. Capture at 132×34 and 76×24, one window at a
+time. Press Return to open the disposable folder in restricted mode. Press
+Down seven times, then Left. Capture the form with **Memory** set to **Off**.
+The desktop form must show the plain number beside **Concurrent sub-agents**.
+Use `quit:F9` to assert that the control and the painted frame both show Off.
+The connected session test covers saving, reopening and publication to another
+shell separately.
+
 ## Native image acceptance
 
 Windows Terminal 1.22+ can use Sixel for Crude's file-image tabs and native

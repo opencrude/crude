@@ -22684,8 +22684,8 @@ func (z *SessionSettings) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *SessionSettingsDTO) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 9
+	o = append(o, 0x99)
 	o, err = z.Value.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Value")
@@ -22714,6 +22714,11 @@ func (z *SessionSettingsDTO) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendBool(o, *z.CodeIntelligence)
+	}
+	if z.MemoryEnabled == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.MemoryEnabled)
 	}
 	if z.MaxSubAgents == nil {
 		o = msgp.AppendNil(o)
@@ -22748,8 +22753,8 @@ func (z *SessionSettingsDTO) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	bts, err = z.Value.UnmarshalMsg(bts)
@@ -22837,6 +22842,22 @@ func (z *SessionSettingsDTO) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if err != nil {
 			return
 		}
+		z.MemoryEnabled = nil
+	} else {
+		if z.MemoryEnabled == nil {
+			z.MemoryEnabled = new(bool)
+		}
+		*z.MemoryEnabled, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "MemoryEnabled")
+			return
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
 		z.MaxSubAgents = nil
 	} else {
 		if z.MaxSubAgents == nil {
@@ -22910,6 +22931,11 @@ func (z *SessionSettingsDTO) Msgsize() (s int) {
 		s += msgp.BoolSize
 	}
 	if z.CodeIntelligence == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	if z.MemoryEnabled == nil {
 		s += msgp.NilSize
 	} else {
 		s += msgp.BoolSize

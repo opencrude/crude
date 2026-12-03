@@ -24,11 +24,17 @@ import (
 	"crude/tui/ui"
 )
 
+// Component IDs used by the Problems screen.
 const (
-	ScreenID ui.ComponentID = "problems"
-	FilterID ui.ComponentID = "problems/filter"
-	ListID   ui.ComponentID = "problems/list"
-	ScrollID ui.ComponentID = "problems/scroll"
+	ScreenID     ui.ComponentID = "problems"
+	FilterID     ui.ComponentID = "problems/filter"
+	ListID       ui.ComponentID = "problems/list"
+	ScrollID     ui.ComponentID = "problems/scroll"
+	refreshID    ui.ComponentID = "problems/action/refresh"
+	statusID     ui.ComponentID = "problems/action/status"
+	moreID       ui.ComponentID = "problems/action/more"
+	statusAction                = "problems:status"
+	moreAction                  = "problems:more"
 
 	// margin is the left and right inset every docked surface uses.
 	margin = 2
@@ -130,10 +136,9 @@ type Screen struct {
 	listWidth                    int
 	query                        string
 	inset                        int
-	link                         ui.Rect // the status action, screen-local
-	more                         ui.Rect
+	link, more, refresh          *statusLinkControl
 	progressOffset, progressNext int
-	refresh                      ui.Rect // the Refresh link, screen-local
+	statusText                   []statusInk
 	// band puts the language status on its own row above the list when it
 	// does not fit beside the filter and counts; it is never cut short there.
 	band  bool
@@ -157,6 +162,9 @@ func New(th *theme.Theme) *Screen {
 	s.list = &list{Base: ui.NewBase(ListID), owner: s, scroll: ui.NewScrollModel(), hover: -1}
 	s.scrollbar = ui.NewScrollbarControl(ScrollID, s.list.scroll, ts)
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
+	s.refresh = s.newStatusLink(refreshID, refreshLabel, RefreshAction)
+	s.link = s.newStatusLink(statusID, "", statusAction)
+	s.more = s.newStatusLink(moreID, "", moreAction)
 	s.SetTokens(ts)
 	return s
 }
@@ -170,6 +178,9 @@ func (s *Screen) SetTokens(ts *ui.TokenSet) {
 	s.filter.SetPrompt(ui.SearchGlyphEnd(ts))
 	s.filter.SetPromptColor(ts.Color(ui.ColorAccent))
 	s.scrollbar.SetTokens(ts)
+	for _, link := range s.statusControls() {
+		link.SetTokens(ts)
+	}
 }
 
 func (s *Screen) SetTheme(th *theme.Theme) {
@@ -361,7 +372,7 @@ func (s *Screen) updateBand() {
 	if s.statusWidth() > 0 {
 		need += 3
 	}
-	s.band = len(s.statusLinks()) > 0 && width > 0 && left+need > right
+	s.band = s.statusWidth() > 0 && width > 0 && left+need > right
 	s.list.top = 0
 	if s.band {
 		s.list.top = 1
@@ -386,16 +397,19 @@ func (s *Screen) countsWidth() int {
 	return w
 }
 
-type statusLink struct{ label, action string }
+type statusLink struct {
+	label   string
+	control *statusLinkControl
+}
 
 // statusLinks are the header links: Refresh, then the status action.
 func (s *Screen) statusLinks() []statusLink {
 	var links []statusLink
 	if s.model.Refresh {
-		links = append(links, statusLink{refreshLabel, RefreshAction})
+		links = append(links, statusLink{refreshLabel, s.refresh})
 	}
-	if s.model.Status.ActionLabel != "" {
-		links = append(links, statusLink{s.model.Status.ActionLabel, s.model.Status.Action})
+	if s.model.Status.ActionLabel != "" && s.model.Status.Action != "" {
+		links = append(links, statusLink{s.model.Status.ActionLabel, s.link})
 	}
 	return links
 }
@@ -414,28 +428,17 @@ func linksWidth(links []statusLink) int {
 // statusWidth is the status text and its links, joined by " · ".
 func (s *Screen) statusWidth() int {
 	links := s.statusLinks()
-	if len(links) == 0 {
-		return 0
-	}
 	w := linksWidth(links)
 	if status := s.model.Status.Text; status != "" {
-		w += rendering.VisibleWidth(status) + 3
+		w += rendering.VisibleWidth(status)
+		if len(links) > 0 {
+			w += 3
+		}
 		if p := s.model.Status.Progress; len(p) > 0 {
 			w += s.progressWidth - rendering.VisibleWidth(status)
 		}
 	}
 	return w
-}
-
-// linkAt is the action of the header link at a screen-local point.
-func (s *Screen) linkAt(x, y int) (string, bool) {
-	switch {
-	case s.refresh.W > 0 && s.refresh.Contains(x, y):
-		return RefreshAction, true
-	case s.link.W > 0 && s.link.Contains(x, y):
-		return s.model.Status.Action, true
-	}
-	return "", false
 }
 
 // shownProblems are the problems that pass the filter, in display order.
@@ -455,6 +458,11 @@ func (s *Screen) Children() []ui.Component {
 	children := []ui.Component{s.filter, s.list}
 	if s.scrollbar.Needed() {
 		children = append(children, s.scrollbar)
+	}
+	for _, link := range s.statusControls() {
+		if !link.Bounds().Empty() {
+			children = append(children, link)
+		}
 	}
 	return children
 }
@@ -484,7 +492,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.scrollbar.Layout(ctx, ui.Rect{})
 	}
 	s.list.Layout(ctx, ui.Rect{X: margin, Y: listTop, W: listW, H: listH})
-	s.updateBand()
+	s.layoutStatus(ctx)
 	s.list.scroll.Clamp()
 }
 
@@ -503,6 +511,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		}
 	}
 	s.paintHeader(buf, ox+r.X, oy+r.Y, r.W)
+	for _, ink := range s.statusText {
+		buf.WriteString(ox+r.X+ink.x, oy+r.Y+ink.row, ink.text, t.Color(ink.role), bg, 0)
+	}
 }
 
 // paintHeader writes the counts after the filter and, when it fits, the
@@ -512,9 +523,8 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	t := s.tokens
 	bg := t.Color(ui.ColorBg)
 	left, right := s.headerSpan(width)
-	s.link, s.refresh, s.more = ui.Rect{}, ui.Rect{}, ui.Rect{}
-	if right <= left {
-		return
+	if !s.band {
+		right -= s.statusWidth()
 	}
 	cx := left
 	for _, part := range s.countParts(s.shownProblems()) {
@@ -524,78 +534,6 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 		}
 		buf.WriteString(x+cx, y, part.text, t.Color(part.role), bg, 0)
 		cx += w + 2
-	}
-	if s.band {
-		lr := s.list.Bounds()
-		s.paintStatus(buf, x, y+lr.Y, lr.X, lr.X+lr.W, lr.Y)
-		return
-	}
-	s.paintStatus(buf, x, y, right-s.statusWidth(), right, 0)
-}
-
-// paintStatus writes "status · Refresh · Action" ending at right, or from left
-// when it is on its own row, where only the status text is shortened. row is
-// the screen-local row of the links.
-func (s *Screen) paintStatus(buf *surface.CellBuffer, x, y, left, right, row int) {
-	t := s.tokens
-	bg := t.Color(ui.ColorBg)
-	links := s.statusLinks()
-	if len(links) == 0 {
-		return
-	}
-	role := ui.ColorMuted
-	if s.model.Status.Attention {
-		role = ui.ColorWarning
-	}
-	cx := max(left, right-s.statusWidth())
-	if s.band {
-		cx = left
-	}
-	if status := s.model.Status.Text; status != "" {
-		text := status
-		budget := max(0, right-cx-linksWidth(links)-3)
-		more := ""
-		if len(s.model.Status.Progress) > 0 {
-			if s.list.top == 2 {
-				budget = right - left
-			}
-			text, more, s.progressNext = s.progressPage(budget)
-		} else if s.band {
-			text = rendering.TruncateVisual(status, budget, "…")
-		}
-		if more != "" {
-			buf.WriteString(x+cx, y, text, t.Color(role), bg, 0)
-			cx += rendering.VisibleWidth(text) + 1
-			s.more = ui.Rect{X: cx, Y: row, W: rendering.VisibleWidth(more), H: 1}
-			buf.WriteString(x+cx, y, more, t.Color(ui.ColorAccent2), bg, cell.AttrUnderline)
-			cx += s.more.W
-			text = ""
-		}
-		buf.WriteString(x+cx, y, text, t.Color(role), bg, 0)
-		cx += rendering.VisibleWidth(text)
-		if s.list.top == 2 {
-			cx = left
-			y++
-			row++
-		} else {
-			buf.WriteString(x+cx+1, y, "·", t.Color(ui.ColorMuted), bg, 0)
-			cx += 3
-		}
-	}
-	for i, link := range links {
-		if i > 0 {
-			buf.WriteString(x+cx+1, y, "·", t.Color(ui.ColorMuted), bg, 0)
-			cx += 3
-		}
-		w := rendering.VisibleWidth(link.label)
-		rect := ui.Rect{X: cx, Y: row, W: w, H: 1}
-		if link.action == RefreshAction {
-			s.refresh = rect
-		} else {
-			s.link = rect
-		}
-		buf.WriteString(x+cx, y, link.label, t.Color(ui.ColorAccent2), bg, cell.AttrUnderline)
-		cx += w
 	}
 }
 
@@ -691,25 +629,13 @@ func severityRole(s Severity) ui.SemanticColor {
 	return ui.DiagnosticColor(int(s) + 1)
 }
 
-func (s *Screen) statusClick(x, y int) ui.EventResult {
-	if s.more.W > 0 && s.more.Contains(x, y) {
-		s.progressOffset = s.progressNext
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+// Handle routes keyboard navigation among the Problems controls.
+func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.IsKey() && evt.Key.Code == tea.KeyTab {
+		return s.stepFocus(FilterID, evt.Key.Mod.Contains(tea.ModShift))
 	}
-	if action, ok := s.linkAt(x, y); ok {
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: action} }}
-	}
-	return ui.EventResult{}
-}
-
-func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		if result := s.statusClick(ctx.LocalX, ctx.LocalY); result.Handled {
-			return result
-		}
-	}
-	// Keys the filter does not use reach here: Tab and Down go to the list.
-	if evt.IsKey() && (evt.Key.Code == tea.KeyTab || evt.Key.Code == tea.KeyDown) {
+	// Down from the filter goes directly to the result list.
+	if evt.IsKey() && evt.Key.Code == tea.KeyDown {
 		return s.focusID(ListID)
 	}
 	return ui.EventResult{}
@@ -972,11 +898,6 @@ func (l *list) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return ui.EventResult{}
 		}
 		if y < 0 && !l.pressing {
-			// The status band: only its links act.
-			lr := l.Bounds()
-			if result := l.owner.statusClick(lr.X+ctx.LocalX, lr.Y+ctx.LocalY); result.Handled {
-				return result
-			}
 			return ui.EventResult{Handled: true}
 		}
 		index := l.scroll.Offset() + y
@@ -1097,7 +1018,7 @@ func (l *list) handleKey(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		return l.toggle(l.cursor, false)
 	case tea.KeyTab:
-		return l.owner.focusID(FilterID)
+		return l.owner.stepFocus(ListID, evt.Key.Mod.Contains(tea.ModShift))
 	case tea.KeyEsc:
 		if l.anchor != l.cursor {
 			l.anchor = l.cursor

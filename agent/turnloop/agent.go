@@ -165,9 +165,10 @@ type Agent struct {
 	// inputs require another model step.
 	SealRuntimeMessages   func(context.Context) error
 	ResumeRuntimeMessages func()
-	// Runtime notices are admitted at model-request boundaries; human steering
-	// uses the separately fenced runtime-message lane.
-	PrepareRuntimeNotices  func() []provider.ChatMessage
+	// Runtime notices are admitted at model-request boundaries. Preparation
+	// borrows the active context, without the system message, for deduplication.
+	// Human steering uses the separately fenced runtime-message lane.
+	PrepareRuntimeNotices  func([]provider.ChatMessage) []provider.ChatMessage
 	CommitRuntimeNotices   func([]provider.ChatMessage) error
 	RuntimeNoticesAccepted func()
 	ToolFn                 func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error)

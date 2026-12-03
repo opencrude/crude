@@ -207,7 +207,7 @@ func (catalog *capabilityCatalog) layoutStore(ctx ui.LayoutContext, rect ui.Rect
 	catalog.storeScroll.Layout(ctx, ui.Rect{X: rect.X + rect.W - stroke, Y: rect.Y, W: stroke, H: rect.H})
 }
 
-func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
 	entry, ok := item.Payload.(captypes.Entry)
 	if !ok || width <= 1 {
 		return
@@ -241,15 +241,15 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 	left := x + 2
 	available := max(0, width-3)
 	if localRow == 0 {
-		button := catalog.storeButtons[entry.ID]
-		buttonWidth := 0
-		if button != nil {
-			buttonWidth = button.Bounds().W
-			paintButton := *button
-			paintButton.SetSurfaceBackground(bg)
-			paintButton.Paint(buffer, x, y, ui.PaintContext{Focused: active && catalog.store.actionFocus})
+		button := catalog.storeButton(entry, width)
+		view := catalog.store
+		hovered := false
+		if ctx.Hovered && view.pointerKnown && button.Contains(view.pointerX, 0) {
+			_, hoveredItem, row, ok := view.rowAt(view.pointerY)
+			hovered = ok && row == 0 && hoveredItem.ID == item.ID
 		}
-		nameWidth := max(0, available-buttonWidth-2)
+		button.Paint(buffer, x, y, tokens, bg, ui.ResolveControlState(button.Disabled, ctx.Focused && active && view.actionFocus, false, false, hovered))
+		nameWidth := max(0, available-button.W-2)
 		buffer.WriteString(left, y, rendering.TruncateVisual(entry.Name, nameWidth, "…"), fg, bg, cell.AttrBold)
 		return
 	}
@@ -290,8 +290,10 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 // composing native row actions. Only the owning card can install its identity.
 type capabilityStoreView struct {
 	*ui.VirtualList
-	owner       *capabilityCatalog
-	actionFocus bool
+	owner              *capabilityCatalog
+	actionFocus        bool
+	pointerX, pointerY int
+	pointerKnown       bool
 }
 
 // capabilitySearchInput is the store's query field. Typing arms a live
@@ -374,14 +376,6 @@ func (filter *capabilityInstalledFilter) Handle(ctx ui.EventContext, event ui.Ev
 	return filter.ToggleButton.Handle(ctx, event)
 }
 
-func (view *capabilityStoreView) Layout(ctx ui.LayoutContext, rect ui.Rect) {
-	view.VirtualList.Layout(ctx, rect)
-	for _, button := range view.owner.storeButtons {
-		width := min(max(0, rect.W-2), button.Measure(ctx, ui.Loose(rect.W, 1)).W)
-		button.Layout(ctx, ui.Rect{X: max(0, rect.W-1-width), W: width, H: min(1, rect.H)})
-	}
-}
-
 func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.IsKey() {
 		switch event.Key.Code {
@@ -411,16 +405,10 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		}
 	}
 	if event.Kind == ui.EventMouseClick && event.MouseClick.Button == tea.MouseLeft {
-		index := view.ItemIndexAtRow(view.Scroll().Offset() + ctx.LocalY)
-		if index < 0 || index >= len(view.Items()) {
+		index, item, localRow, ok := view.rowAt(ctx.LocalY)
+		if !ok {
 			return ui.EventResult{}
 		}
-		item := view.Items()[index]
-		start := 0
-		for _, prior := range view.Items()[:index] {
-			start += prior.Height
-		}
-		localRow := view.Scroll().Offset() + ctx.LocalY - start
 		if localRow == item.Height-1 {
 			return ui.EventResult{Handled: true}
 		}
@@ -429,7 +417,7 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		if !ok {
 			return ui.EventResult{}
 		}
-		if button := view.owner.storeButtons[entry.ID]; localRow == 0 && button != nil && button.Bounds().Contains(ctx.LocalX, 0) {
+		if button := view.owner.storeButton(entry, view.Bounds().W); localRow == 0 && button.Contains(ctx.LocalX, 0) {
 			view.actionFocus = true
 			return view.activateEntry(entry)
 		}
@@ -437,6 +425,12 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.capability.inspect", Payload: item}, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
 	}
 	result := view.VirtualList.Handle(ctx, event)
+	if event.Kind == ui.EventMouseMotion || event.Kind == ui.EventMouseWheel {
+		if !view.pointerKnown || view.pointerX != ctx.LocalX || view.pointerY != ctx.LocalY {
+			view.pointerKnown, view.pointerX, view.pointerY = true, ctx.LocalX, ctx.LocalY
+			result.Invalidate |= ui.InvalidatePaint
+		}
+	}
 	if event.IsKey() && result.Handled && event.Key.Code != tea.KeyEnter {
 		view.EnsureSelectedVisible()
 	}
@@ -446,43 +440,41 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 	return result
 }
 
-func (view *capabilityStoreView) activateEntry(entry captypes.Entry) ui.EventResult {
-	button := view.owner.storeButtons[entry.ID]
-	if button == nil || button.Semantics().Disabled {
-		return ui.EventResult{Handled: true}
+func (view *capabilityStoreView) rowAt(y int) (int, ui.VirtItem, int, bool) {
+	row := view.Scroll().Offset() + y
+	index := view.ItemIndexAtRow(row)
+	if y < 0 || y >= view.Scroll().Viewport() || index < 0 {
+		return 0, ui.VirtItem{}, 0, false
 	}
-	view.owner.id = entry.ID
-	return button.Handle(ui.EventContext{Focused: true}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	return index, view.Items()[index], row - view.ItemStartRow(index), true
 }
 
-func (catalog *capabilityCatalog) syncStoreButtons(entries []captypes.Entry) {
-	current := make(map[string]*ui.Button, len(entries))
-	for _, entry := range entries {
-		label, action := "Install", "install"
-		if entry.Installed {
-			label, action = "Manage", "inspect"
-		}
-		if catalog.kind == "source" {
-			label, action = "Edit", "inspect"
-		}
-		if entry.State == "unsupported" {
-			label, action = "Details", "inspect"
-		}
-		button := catalog.storeButtons[entry.ID]
-		if button == nil {
-			button = ui.NewButton(ui.NewID(capabilityStoreID, entry.ID), label, "settings.capability."+action)
-		}
-		button.SetLabel(label)
-		button.SetActionID("settings.capability." + action)
-		button.SetTokens(catalog.tokens)
-		button.SetVariant(ui.VariantSecondary)
-		if action == "install" {
-			button.SetVariant(ui.VariantPrimary)
-		}
-		button.SetDisabled(catalog.owner.model.capabilityPending != nil && action == "install")
-		current[entry.ID] = button
+func (view *capabilityStoreView) activateEntry(entry captypes.Entry) ui.EventResult {
+	button := view.owner.storeButton(entry, view.Bounds().W)
+	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if !button.Disabled {
+		view.owner.id = entry.ID
+		result.Action = &ui.Action{ID: button.Action}
 	}
-	catalog.storeButtons = current
+	return result
+}
+
+func (catalog *capabilityCatalog) storeButton(entry captypes.Entry, width int) ui.RowButton {
+	action, label := "settings.capability.inspect", "Install"
+	variant, disabled := ui.VariantSecondary, false
+	switch {
+	case entry.State == "unsupported":
+		label = "Details"
+	case catalog.kind == "source":
+		label = "Edit"
+	case entry.Installed:
+		label = "Manage"
+	default:
+		action, variant = "settings.capability.install", ui.VariantPrimary
+		disabled = catalog.owner.model.capabilityPending != nil
+	}
+	w := min(max(0, width-2), ui.ButtonWidth(label))
+	return ui.RowButton{Rect: ui.Rect{X: max(0, width-1-w), W: w, H: 1}, Label: label, Action: action, Variant: variant, Disabled: disabled}
 }
 
 func (catalog *capabilityCatalog) enabledStoreSources() []string {
@@ -601,7 +593,6 @@ func (catalog *capabilityCatalog) chooseStoreFilter() ui.EventResult {
 func (catalog *capabilityCatalog) layoutStoreBrowse(ctx ui.LayoutContext, top, height int) {
 	width := catalog.Bounds().W
 	catalog.syncStoreFilters(nil, catalog.views[catalog.viewKey()])
-	catalog.syncStoreButtons(catalog.storeEntries())
 	if catalog.choosing != "" {
 		for _, component := range []ui.Component{catalog.filter, catalog.installed, catalog.searchRule, catalog.storeFilters, catalog.store, catalog.storeScroll} {
 			component.Layout(ctx, ui.Rect{})
@@ -659,16 +650,6 @@ func (catalog *capabilityCatalog) layoutStoreBrowse(ctx ui.LayoutContext, top, h
 	row++
 	// One breathing row above the results and one below, before the status.
 	catalog.layoutStore(ctx, ui.Rect{Y: row + 1, W: width, H: max(0, top+height-row-2)})
-}
-
-func (catalog *capabilityCatalog) storeEntries() []captypes.Entry {
-	entries := make([]captypes.Entry, 0, len(catalog.store.Items()))
-	for _, item := range catalog.store.Items() {
-		if entry, ok := item.Payload.(captypes.Entry); ok {
-			entries = append(entries, entry)
-		}
-	}
-	return entries
 }
 
 func mapStateInt(condition bool, first, second int) int {

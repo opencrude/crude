@@ -59,6 +59,23 @@ func TestCapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall(t *testi
 	}
 	storeTextPoint(t, buffer, "Review and improve a working application")
 	x, y := storeTextPoint(t, buffer, "[ Install ]")
+	for i, item := range catalog.store.Items() {
+		if item.ID == "community:new" {
+			catalog.store.SelectIndex(i)
+		}
+	}
+	host.Focus(catalog.store.ID())
+	host.Handle(tea.MouseMotionMsg{X: x + 2, Y: y})
+	hovered := paintCapabilityStore(host, 130, 36)
+	if hovered.Get(x, y).BG != catalog.tokens.Color(ui.ColorHover) ||
+		hovered.Get(x-1, y).BG == catalog.tokens.Color(ui.ColorHover) {
+		t.Fatal("the selected card did not highlight only its Install button")
+	}
+	host.Handle(tea.MouseMotionMsg{X: x - 1, Y: y})
+	if paintCapabilityStore(host, 130, 36).Get(x, y).BG == catalog.tokens.Color(ui.ColorHover) {
+		t.Fatal("the card text retained the Install button's hover state")
+	}
+	catalog.store.SelectIndex(0)
 	result := host.Handle(tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft})
 	request = capabilityRequest(t, result)
 	if request.Action.ID != "community:new" || request.Action.Operation != "preview-install" {

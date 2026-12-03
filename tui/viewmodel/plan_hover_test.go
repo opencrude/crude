@@ -38,7 +38,7 @@ func paintHoverFixture(app *App, plans map[string]*activity.Plan) {
 		if view := app.mainPanes.agentViews[id]; view != nil {
 			activity := app.ws.AgentActivity(id)
 			activity.Plan = p
-			view.chat.SetActivity(activity)
+			view.chat.SetActivity(activity, app.SpinFrame)
 		}
 	}
 	app.renderShellToSurface()

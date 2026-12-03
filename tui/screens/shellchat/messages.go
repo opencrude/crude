@@ -159,7 +159,7 @@ func (s *Screen) MessageAtLocalY(localY int) (chatprojection.MessageRow, bool) {
 	return s.rows[index], true
 }
 
-func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, _ ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, _ ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
 	if buf == nil || item.Height < 1 {
 		return
 	}
@@ -228,7 +228,14 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		bg = tokens.Color(ui.ColorSubPaneBg)
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	}
-	chatprojection.PaintLineLogicalRanges(buf, lineX, y, layout.ContentMax, pl, tokens, selection, bg)
+	var hovered *ui.Action
+	if ctx.Hovered && s.transcriptHover.line == globalLine && !s.selection.selecting {
+		hovered = s.transcriptHover.action
+		if s.transcriptHover.disclosure != "" && transcriptDisclosure(row, localRow) == s.transcriptHover.disclosure {
+			_, bg, _ = ui.LinkStateColors(tokens, cell.NoColor, bg, 0, ui.StateHovered)
+		}
+	}
+	chatprojection.PaintLineControls(buf, lineX, y, layout.ContentMax, pl, tokens, selection, bg, hovered)
 	if s.find.querying() {
 		s.paintFindMatches(buf, lineX, y, layout.ContentMax, index, row, localRow, selection, tokens)
 	}

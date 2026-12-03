@@ -104,6 +104,12 @@ func PaintLineLogical(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, tok
 
 // PaintLineLogicalRanges allows source selection to skip gaps between cells.
 func PaintLineLogicalRanges(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, tokens *ui.TokenSet, selection []bidi.ColumnRange, rowBg cell.Color) {
+	PaintLineControls(buf, x, y, maxW, pl, tokens, selection, rowBg, nil)
+}
+
+// PaintLineControls paints in logical order and gives just the hovered
+// action its shared link treatment. Text selection still takes precedence.
+func PaintLineControls(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, tokens *ui.TokenSet, selection []bidi.ColumnRange, rowBg cell.Color, hovered *ui.Action) {
 	if buf == nil || y < 0 || y >= buf.Height() {
 		return
 	}
@@ -127,8 +133,12 @@ spans:
 		} else if span.BgSet && tokens != nil {
 			spanBG = tokens.Color(span.BgRole)
 		}
+		attr := span.Attr
+		if hovered != nil && span.Action == hovered && tokens != nil {
+			fg, spanBG, attr = ui.LinkStateColors(tokens, fg, spanBG, attr, ui.StateHovered)
+		}
 		if len(selection) == 0 && !pl.TextTide {
-			end, complete := buf.WriteLogicalUntil(curX, y, x+maxW, span.Text, fg, spanBG, span.Attr, span.Link)
+			end, complete := buf.WriteLogicalUntil(curX, y, x+maxW, span.Text, fg, spanBG, attr, span.Link)
 			col += end - curX
 			curX = end
 			if !complete {
@@ -156,7 +166,7 @@ spans:
 
 			cellFG := fg
 			cellBG := spanBG
-			cellAttr := span.Attr
+			cellAttr := attr
 			if pl.TextTide {
 				cellFG, cellAttr = ui.TextTide(cellFG, cellAttr, tokens, pl.TideCenter, col)
 			}

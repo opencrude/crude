@@ -52,6 +52,7 @@ const (
 // FormModel/Form controls, and the shared ActionBar without a legacy bridge.
 type WorkspaceSettingsSurface struct {
 	ui.Base
+	breadcrumb       *ui.Breadcrumbs
 	model            *Model
 	tokens           *ui.TokenSet
 	scope            *settingsScopeStrip
@@ -127,6 +128,7 @@ func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &WorkspaceSettingsSurface{Base: ui.NewBase(WorkspaceSettingsSurfaceID), model: model, tokens: tokens}
+	s.breadcrumb = ui.NewBreadcrumbs(ui.NewID(s.ID(), "breadcrumb"))
 	s.scope = newSettingsScopeStrip(s, tokens)
 	s.search = &settingsSearchField{Base: ui.NewBase(WorkspaceSettingsSearchID), field: ui.NewFilterField(WorkspaceSettingsSearchID, tokens), owner: s}
 	s.search.field.SetPrompt(ui.SearchGlyphEnd(tokens))
@@ -308,7 +310,7 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	// The form keeps its Host identity even while a table owns the content
 	// area. This lets a category switch focus its first input before the next
 	// frame's layout, without painting or hit-testing an empty form over rows.
-	children := []ui.Component{s.scope, s.search, s.categories, s.form, s.agents, s.capCatalog, s.lsp}
+	children := []ui.Component{s.scope, s.search, s.categories, s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb}
 	switch {
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		children = append(children, s.accountEditorBar)
@@ -942,6 +944,17 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.scope != nil {
 		s.scope.Layout(ctx, ui.Rect{X: railX, Y: footerY, W: leftW, H: 1})
 	}
+	parts := s.paneTitleParts()
+	if len(parts) == 0 {
+		parts = []string{s.pageName()}
+	}
+	parents := 0
+	if len(parts) > 1 && !s.model.Saving() {
+		parents = 1
+	}
+	s.breadcrumb.SetTrail(parts, s.breadcrumbSeparator(), "settings.breadcrumb.back", parents)
+	s.breadcrumb.SetAppearance(s.tokens, ui.ColorPopupBg, ui.ColorAccent, true)
+	s.breadcrumb.Layout(ctx, ui.Rect{X: formX, Y: topPad, W: formW, H: min(1, max(0, r.H-topPad))})
 	s.layoutFooter(ctx, formX, formW, footerY)
 	if s.divider != nil {
 		s.divider.SetCurrentFirst(leftW)
@@ -1277,26 +1290,8 @@ func (s *WorkspaceSettingsSurface) paintPageHeader(buf *surface.CellBuffer, ox, 
 	if w <= 0 {
 		return
 	}
-	accent, muted := s.tokens.Color(ui.ColorAccent), s.tokens.Color(ui.ColorMuted)
-	parts := s.paneTitleParts()
-	if len(parts) == 0 {
-		parts = []string{s.pageName()}
-	}
-	sep := s.breadcrumbSeparator()
-	used := 0
-	for index, part := range parts {
-		if index > 0 {
-			buf.WriteString(x+used, y, rendering.TruncateVisual(sep, max(0, w-used), ""), muted, bg, 0)
-			used += rendering.VisibleWidth(sep)
-		}
-		ink, attr := muted, cell.Attrs(0)
-		if index == len(parts)-1 {
-			ink, attr = accent, cell.AttrBold
-		}
-		text := rendering.TruncateVisual(part, max(0, w-used), "…")
-		buf.WriteString(x+used, y, text, ink, bg, attr)
-		used += rendering.VisibleWidth(text)
-	}
+	muted := s.tokens.Color(ui.ColorMuted)
+	used := s.breadcrumb.TextWidth()
 	if count := s.pageCount(); count != "" && used+2 < w {
 		buf.WriteString(x+used+2, y, rendering.TruncateVisual(count, w-used-2, ""), muted, bg, 0)
 	}
@@ -1392,23 +1387,6 @@ func (s *WorkspaceSettingsSurface) Handle(ctx ui.EventContext, evt ui.Event) ui.
 	if s.model.Saving() {
 		return ui.EventResult{Handled: true}
 	}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == s.topPad() {
-		parts := s.paneTitleParts()
-		if len(parts) > 1 && ui.BreadcrumbIndex(parts, s.breadcrumbSeparator(), ctx.LocalX-s.contentRect.X, s.contentRect.W) == 0 {
-			switch {
-			case s.accountsOpen() && s.model.accountEditor != nil:
-				return s.cancelAccountEdit()
-			case s.agentsOpen() && s.agents.draft != nil:
-				return s.agents.back()
-			case s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != ""):
-				return s.capCatalog.back()
-			case s.lspServersOpen() && s.lsp.draft != nil:
-				return s.lsp.back()
-			case s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil):
-				return s.lsp.backTool()
-			}
-		}
-	}
 	// Custom events (paste, file drops) belong to the focused text control.
 	// Rejecting them here left the value inserted but the horizontal
 	// viewport stale until the next arrow key forced a re-layout.
@@ -1479,6 +1457,20 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		return s.handleCodeToolsAction(action)
 	}
 	switch action.ID {
+	case "settings.breadcrumb.back":
+		switch {
+		case s.accountsOpen() && s.model.accountEditor != nil:
+			return s.cancelAccountEdit()
+		case s.agentsOpen() && s.agents.draft != nil:
+			return s.agents.back()
+		case s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != ""):
+			return s.capCatalog.back()
+		case s.lspServersOpen() && s.lsp.draft != nil:
+			return s.lsp.back()
+		case s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.history || s.model.codeTools.preview != nil):
+			return s.lsp.backTool()
+		}
+		return ui.EventResult{Handled: true}
 	case "settings.lsp.servers":
 		s.model.SelectCategory(catLanguageServers)
 		s.syncModel()
@@ -2575,16 +2567,14 @@ const (
 type settingsScopeStrip struct {
 	ui.Base
 	owner       *WorkspaceSettingsSurface
-	application *ui.ToggleButton
-	workspace   *ui.ToggleButton
-	hover       int
+	application *scopeChoice
+	workspace   *scopeChoice
 }
 
 func newSettingsScopeStrip(owner *WorkspaceSettingsSurface, tokens *ui.TokenSet) *settingsScopeStrip {
 	s := &settingsScopeStrip{Base: ui.NewBase(WorkspaceSettingsScopeID), owner: owner}
-	s.hover = -1
-	s.application = ui.NewToggleButton(WorkspaceSettingsScopeID+"/application", " Application ", "settings.scope", tokens)
-	s.workspace = ui.NewToggleButton(WorkspaceSettingsScopeID+"/workspace", " Workspace ", "settings.scope", tokens)
+	s.application = &scopeChoice{ToggleButton: ui.NewToggleButton(WorkspaceSettingsScopeID+"/application", " Application ", "settings.scope", tokens), target: scopeTabApplication}
+	s.workspace = &scopeChoice{ToggleButton: ui.NewToggleButton(WorkspaceSettingsScopeID+"/workspace", " Workspace ", "settings.scope", tokens), target: scopeTabWorkspace}
 	s.application.SetSwitchChrome(true)
 	s.workspace.SetSwitchChrome(true)
 	s.sync()
@@ -2596,6 +2586,9 @@ func (s *settingsScopeStrip) sync() {
 	workspace := s.owner != nil && s.owner.model != nil && s.owner.model.Scope() == setting.ScopeWorkspace
 	s.application.SetChecked(!workspace)
 	s.workspace.SetChecked(workspace)
+	busy := s.owner != nil && s.owner.model != nil && s.owner.model.Saving()
+	s.application.SetDisabled(busy)
+	s.workspace.SetDisabled(busy)
 }
 
 func (s *settingsScopeStrip) SetTokens(tokens *ui.TokenSet) {
@@ -2609,6 +2602,7 @@ func (s *settingsScopeStrip) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui
 
 func (s *settingsScopeStrip) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	s.sync()
 	s.application.SetLabel(" Application ")
 	s.workspace.SetLabel(" Workspace ")
 	left := 13
@@ -2622,18 +2616,33 @@ func (s *settingsScopeStrip) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.workspace.SetLabel("Work")
 		left = min(6, r.W/2)
 	}
-	s.application.Layout(ctx, ui.Rect{W: min(left, r.W), H: 1})
-	s.workspace.Layout(ctx, ui.Rect{X: left, W: max(0, min(11, r.W-left)), H: 1})
+	s.application.Layout(ctx, ui.Rect{W: min(left, r.W), H: min(r.H, 1)})
+	s.workspace.Layout(ctx, ui.Rect{X: left, W: max(0, min(11, r.W-left)), H: min(r.H, 1)})
 }
 
-func (s *settingsScopeStrip) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	a, w := ctx, ctx
-	a.Focused = ctx.Focused && s.application.Checked()
-	w.Focused = ctx.Focused && s.workspace.Checked()
-	a.Hovered = ctx.Hovered && s.hover == 0
-	w.Hovered = ctx.Hovered && s.hover == 1
-	s.application.Paint(buf, ox+s.Bounds().X, oy+s.Bounds().Y, a)
-	s.workspace.Paint(buf, ox+s.Bounds().X, oy+s.Bounds().Y, w)
+func (s *settingsScopeStrip) Children() []ui.Component {
+	return []ui.Component{s.application, s.workspace}
+}
+
+type scopeChoice struct {
+	*ui.ToggleButton
+	target string
+}
+
+func (c *scopeChoice) PointerFocusTarget() ui.ComponentID { return WorkspaceSettingsScopeID }
+func (c *scopeChoice) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	result := c.ToggleButton.Handle(ctx, evt)
+	if result.Action != nil {
+		result.Action.Payload = c.target
+	}
+	return result
+}
+func (c *scopeChoice) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	result, err := c.ToggleButton.HandleControl(ctx, op)
+	if result.Action != nil {
+		result.Action.Payload = c.target
+	}
+	return result, err
 }
 
 func (s *settingsScopeStrip) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -2642,13 +2651,6 @@ func (s *settingsScopeStrip) Handle(ctx ui.EventContext, evt ui.Event) ui.EventR
 	}
 	if s.owner.model != nil && s.owner.model.Saving() {
 		return ui.EventResult{Handled: true}
-	}
-	if evt.Kind == ui.EventMouseMotion {
-		s.hover = 0
-		if ctx.LocalX >= s.workspace.Bounds().X {
-			s.hover = 1
-		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	if evt.IsKey() {
 		key := evt.Key
@@ -2675,13 +2677,7 @@ func (s *settingsScopeStrip) Handle(ctx ui.EventContext, evt ui.Event) ui.EventR
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: next}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
 	}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		id := scopeTabApplication
-		if ctx.LocalX >= s.workspace.Bounds().X {
-			id = scopeTabWorkspace
-		}
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.scope", Payload: id}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	}
+
 	return ui.EventResult{}
 }
 

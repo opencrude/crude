@@ -6,11 +6,58 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/reasoning"
 	"crude/types/statuscenter"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestReasoningPreviewUsesMountedControlOnlyOnItsPage(t *testing.T) {
+	const w, h = 44, 8
+	th := theme.DefaultDark()
+	s, _, _ := latestFixture(th, "agent-chat", w, h, 1)
+	s.SetAgentID("agent")
+	view := statuscenter.AgentActivityView{
+		Active: true, PendingModel: "next model",
+		Status:   statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking},
+		Thinking: "Checking file names", ThinkingID: "thought",
+		ThinkingDisplay: reasoning.Display{Kind: reasoning.Summary},
+	}
+	s.SetActivity(view, 1000)
+	host := ui.NewHost(th, s)
+	host.Resize(w, h)
+	before := latestPaint(host, w, h)
+	if row := PlainRow(before, h-1, w); !strings.Contains(row, "Checking file names") {
+		t.Fatalf("missing reasoning preview: %q", row)
+	}
+	b := s.reasoning.Bounds()
+	host.Handle(tea.MouseMotionMsg{X: b.X, Y: h - 1})
+	after := latestPaint(host, w, h)
+	if after.Get(b.X, h-1).BG == before.Get(b.X, h-1).BG {
+		t.Fatal("pointer did not highlight the preview")
+	}
+	expectToggle := func(result ui.EventResult) {
+		t.Helper()
+		if result.Action == nil || result.Action.ID != chatprojection.ChatToggleActionID ||
+			result.Action.Payload != (chatprojection.ChatTogglePayload{AgentID: "agent", MessageID: "thought"}) {
+			t.Fatalf("wrong reasoning action: %+v", result.Action)
+		}
+	}
+	expectToggle(host.Handle(tea.MouseClickMsg{X: b.X, Y: h - 1, Button: tea.MouseLeft}))
+	expectToggle(host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
+
+	s.SetActivity(view, 1000+chatprojection.ActivityPageDuration)
+	host.RefreshLayout()
+	if row := PlainRow(latestPaint(host, w, h), h-1, w); !strings.Contains(row, "next model") {
+		t.Fatalf("missing non-interactive page: %q", row)
+	}
+	click := host.Handle(tea.MouseClickMsg{X: b.X, Y: h - 1, Button: tea.MouseLeft})
+	release := host.Handle(tea.MouseReleaseMsg{X: b.X, Y: h - 1, Button: tea.MouseLeft})
+	if click.Action != nil || release.Action != nil || host.Component(s.reasoning.ID()) != nil {
+		t.Fatal("the previous reasoning action remained on a passive page")
+	}
+}
 
 // Fixed slots deliberately exercise parent-local paint and pointer translation.
 type latestTestSlots struct {
@@ -50,7 +97,7 @@ func latestFixture(th *theme.Theme, id string, w, h, n int) (*Screen, PaintParam
 	rows := []chatprojection.MessageRow{{ID: id + "message", Lines: lines}}
 	paint := PaintParams{Compose: ComposeParams{InnerW: max(0, w-2*th.Spacing.PadLR), PadLR: th.Spacing.PadLR, Theme: th, MainSBVisible: n > h-2}}
 	s.SetMessages(rows, paint)
-	s.SetActivity(statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Detail: "Ready"}})
+	s.SetActivity(statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Detail: "Ready"}}, 0)
 	return s, paint, rows
 }
 func latestPaint(host *ui.Host, w, h int) *surface.CellBuffer {

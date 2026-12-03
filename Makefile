@@ -38,8 +38,10 @@ test-tui: ensure-libghostty protocol-check
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/activitybar ./tui/screens/activitylist ./tui/screens/capabilitypicker ./tui/screens/diffview ./tui/screens/filepicker ./tui/screens/gitdiff ./tui/screens/gitpanel ./tui/screens/launcher ./tui/screens/perfdash ./tui/screens/problems ./tui/screens/sessionsettings ./tui/screens/shellchat ./tui/screens/shellfooter ./tui/screens/shellheader ./tui/screens/shelltabs ./tui/screens/shelltree ./tui/screens/statusoverview
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites|SessionMemoryOffSurvivesResume|SessionMemoryNoticesFollowAcceptedContext|ResponsesDeltaSessionToolsTurnsAndPassiveResume|PrepareReferencesFailsClosed|ControlSessionMemoryFieldSetAndReset|ConnectedSessionMemorySettingsJourney|HistoricalJobAlertsStayInEvidenceNotNotices|DenseNoticeFooterReads|ThinkingStripClickOpensAndClosesHiddenLiveTrace)$$' ./agent/session ./core ./workspace ./core/shellport/remote ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile|CapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
 	go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
 
 test-core-startup: ensure-libghostty
@@ -81,8 +83,8 @@ DOC_BASE ?= $(shell git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 
 lint-new: ensure-libghostty
 	. scripts/libghostty_env.sh && golangci-lint run -c scripts/golangci-new-code.yml --new-from-rev=$(DOC_BASE) ./...
 
-# Every naming and layout gate. The pre-push hook runs this target.
-conventions: layout-check lint lint-new
+# The pre-push hook runs the same design, naming and lint gates as CI.
+conventions: design-audit lint lint-new
 
 # Run the conventions gate before every git push in this clone.
 hooks:

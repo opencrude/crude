@@ -388,6 +388,7 @@ type pane struct {
 	bar                     *ui.ScrollbarControl
 	start, end              point
 	selected, dragging, all bool
+	hoverX, hoverY          int
 }
 
 func (p *pane) Children() []ui.Component { return []ui.Component{p.bar} }
@@ -425,36 +426,35 @@ func (p *pane) boxWidth() int {
 	return boxWidth
 }
 
-// boxSides lists the sides of the boxes this pane shows, left first.
-func (p *pane) boxSides() []bool {
+// choiceBoxes shares clipped bounds between painting and input. A narrow
+// pane never exposes an invisible choice or lets its marker cross the divider.
+func (p *pane) choiceBoxes(y, change int) (boxes [2]ui.RowCheckbox, count int) {
+	count = 1
 	if p.unified {
-		return []bool{true, false}
+		count = 2
 	}
-	return []bool{p.before}
+	for i := range count {
+		x := i * ui.CheckboxWidth
+		w := ui.CheckboxWidth
+		if i == count-1 {
+			w++
+		}
+		w = min(w, p.Bounds().W-x)
+		if w < ui.CheckboxWidth {
+			return boxes, i
+		}
+		boxes[i] = ui.RowCheckbox{Rect: ui.Rect{X: x, Y: y, W: w, H: 1}, Checked: p.owner.kept(change, p.choiceSide(i)) && p.owner.resolve.choices[change] != ChoiceNone}
+	}
+	return boxes, count
 }
 
-// paintBoxes draws the choice boxes of a change: [x] keeps that side. Open
-// changes are in warning ink and the current change in accent ink.
-func (p *pane) paintBoxes(buf *surface.CellBuffer, x, y, change int, bg cell.Color) {
-	s := p.owner
-	t := s.tokens
-	choice := s.resolve.choices[change]
-	role, attr := ui.ColorMuted, cell.Attrs(0)
-	if choice == ChoiceNone {
-		role = ui.ColorWarning
+func (p *pane) choiceSide(box int) bool {
+	if p.unified {
+		return box == 0
 	}
-	if change == s.hunkIndex {
-		role, attr = ui.ColorAccent, cell.AttrBold
-	}
-	for _, left := range p.boxSides() {
-		box := "[ ]"
-		if choice != ChoiceNone && s.kept(change, left) {
-			box = "[x]"
-		}
-		buf.WriteString(x, y, box, t.Color(role), bg, attr)
-		x += boxWidth - 1
-	}
+	return p.before
 }
+
 func (p *pane) source(r Row) (string, int, ui.SemanticColor) {
 	if p.unified {
 		if r.AfterLine > 0 {
@@ -485,7 +485,7 @@ func (p *pane) sourceLines(r Row) (SourceLines, int) {
 	}
 	return p.owner.prepared.afterSource, r.AfterLine
 }
-func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	r := p.Bounds()
 	if r.Empty() {
 		return
@@ -529,7 +529,16 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		}
 		buf.FillRect(surface.Rect{X: x, Y: y + local + 1, W: r.W, H: 1}, cell.BlankCell(rowBG))
 		if s.resolve.enabled && boxes {
-			p.paintBoxes(buf, x, y+local+1, change, rowBG)
+			role := ui.ColorMuted
+			if s.resolve.choices[change] == ChoiceNone {
+				role = ui.ColorWarning
+			}
+			boxes, n := p.choiceBoxes(local+1, change)
+			for _, box := range boxes[:n] {
+				focused := ctx.Focused && change == s.hunkIndex
+				hovered := ctx.Hovered && box.Contains(p.hoverX, p.hoverY)
+				box.Paint(buf, x, y, t, rowBG, role, ui.ResolveControlState(false, focused, false, false, hovered))
+			}
 		}
 		if line == 0 {
 			continue
@@ -822,13 +831,14 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 		}
 		if s.resolve.enabled {
 			row := s.scroll.Offset() + ctx.LocalY - 1
-			if change, boxes := s.firstChangeRow(row); boxes && ctx.LocalX < p.boxWidth() {
-				left := p.before
-				if p.unified {
-					left = ctx.LocalX < boxWidth-1
+			if change, hasBoxes := s.firstChangeRow(row); hasBoxes && ctx.LocalY < p.Bounds().H-1 {
+				boxes, n := p.choiceBoxes(ctx.LocalY, change)
+				for i, box := range boxes[:n] {
+					if box.Contains(ctx.LocalX, ctx.LocalY) {
+						s.toggle(change, p.choiceSide(i))
+						return result
+					}
 				}
-				s.toggle(change, left)
-				return result
 			}
 			if change := s.changeAt(row); change >= 0 && row < len(s.rows()) {
 				s.hunkIndex = change
@@ -841,6 +851,10 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 		p.all = false
 	case ui.EventMouseMotion:
 		if !p.dragging {
+			if s.resolve.enabled && (p.hoverX != ctx.LocalX || p.hoverY != ctx.LocalY) {
+				p.hoverX, p.hoverY = ctx.LocalX, ctx.LocalY
+				return ui.EventResult{Invalidate: ui.InvalidatePaint}
+			}
 			return ui.EventResult{}
 		}
 		p.end = p.pointer(ctx)

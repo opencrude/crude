@@ -107,7 +107,7 @@ func TestResumedManualCompactionBoundaryShowsReadyStatus(t *testing.T) {
 	app.configureShell()
 	view := app.ws.AgentActivity(id)
 	view.Plan = planView
-	app.chatScreen.SetActivity(view)
+	app.chatScreen.SetActivity(view, app.SpinFrame)
 	app.renderShellToSurface()
 	got := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
 	if !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "Plan 3/4") {

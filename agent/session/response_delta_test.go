@@ -223,6 +223,24 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 		t.Fatalf("insufficient actual upload reduction: %v", sizes)
 	}
 	t.Logf("HTTP payload bytes: initial=%d tool delta=%d resumed-turn delta=%d", sizes[0], sizes[1], sizes[2])
+
+	if _, err := resumed.SaveSettingsSnapshot(setting.Settings{SessionEdits: []setting.Edit{
+		{Path: []string{"memory_enabled"}, After: []byte("false")},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if !orch.SubmitInput(provider.PlainInput("Continue without memory.")) {
+		t.Fatal("input rejected after disabling Memory")
+	}
+	waitTurnDone(t, sender, orch.ID, turnTimeout)
+	waitAssistantCount(t, resumed, 5)
+	requests = modelRequests()
+	if len(requests) != 6 || requests[5].PreviousResponseID != simStoredResponseID(requests[4]) {
+		t.Fatal("changing Memory broke the current model's Responses chain")
+	}
+	if raw := requests[5].Raw; !strings.Contains(string(raw), "Memory is off for this session") || len(raw)*4 >= sizes[0] {
+		t.Fatalf("expected a bounded Off notice in the retained delta, got %d bytes", len(raw))
+	}
 }
 
 // The simulator journals the request index used in its deterministic response ID.

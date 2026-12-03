@@ -16,8 +16,8 @@ type Form struct {
 	Base
 	model            *FormModel
 	title            string
-	breadcrumbs      []string
-	breadcrumbAction string
+	breadcrumb       *Breadcrumbs
+	breadcrumbActive bool
 	detail           string
 	tokens           *TokenSet
 	fields           []*FormField
@@ -170,7 +170,7 @@ func (f *Form) SetSurfaceBackground(role SemanticColor) {
 func (f *Form) SetForm(model *FormModel, title, detail string) {
 	sameModel := f.model == model && f.sameFieldStructure(model)
 	if f.title != title {
-		f.breadcrumbs, f.breadcrumbAction = nil, ""
+		f.breadcrumbActive = false
 	}
 	f.model, f.title, f.detail = model, title, detail
 	if sameModel {
@@ -191,8 +191,14 @@ func (f *Form) SetForm(model *FormModel, title, detail string) {
 // SetBreadcrumb keeps the existing title presentation and gives each segment
 // an action payload containing its index. The screen owns navigation policy.
 func (f *Form) SetBreadcrumb(parts []string, action string) {
-	f.breadcrumbs, f.breadcrumbAction = parts, action
+	f.breadcrumbActive = action != "" && len(parts) > 1
 	f.title = TitleBreadcrumb(parts...)
+	if f.breadcrumbActive {
+		if f.breadcrumb == nil {
+			f.breadcrumb = NewBreadcrumbs(NewID(f.ID(), "breadcrumb"))
+		}
+		f.breadcrumb.SetTrail(parts, TitleBreadcrumbSeparator, action, len(parts)-1)
+	}
 }
 
 func (f *Form) sameFieldStructure(model *FormModel) bool {
@@ -287,9 +293,14 @@ func (f *Form) rebuild() {
 	}
 }
 
-// Children is intentionally empty. Form retains its fields so a single focus
-// scope controls field traversal and action routing.
-func (f *Form) Children() []Component { return nil }
+// Children mounts the breadcrumb when it owns navigation. Fields remain in
+// the shared form focus scope.
+func (f *Form) Children() []Component {
+	if f.breadcrumbActive && !f.selectOpen() {
+		return []Component{f.breadcrumb}
+	}
+	return nil
+}
 
 // TextControlAt returns the field owning the text control at a form-local
 // point (TextControlAtProvider). Fields are hidden from host hit-testing, so
@@ -363,6 +374,14 @@ func (f *Form) contentHeight() int {
 
 func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
+	if f.breadcrumbActive {
+		bg := ColorPopupBg
+		if f.surfaceSet {
+			bg = f.surfaceRole
+		}
+		f.breadcrumb.SetAppearance(f.tokens, bg, ColorFg, false)
+		f.breadcrumb.Layout(ctx, Rect{W: r.W, H: min(r.H, 1)})
+	}
 	if f.reading != nil {
 		header := f.headerHeight()
 		f.reading.Layout(ctx, Rect{Y: header, W: r.W, H: max(0, r.H-header)})
@@ -441,7 +460,9 @@ func (f *Form) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	inner := surface.NewCellBuffer(off+max(1, max(r.W, ruleW+ruleX)), max(1, r.H))
 	inner.Fill(cell.BlankCell(bg))
 	if f.title != "" {
-		inner.WriteString(off, 0, rendering.TruncateVisual(f.title, r.W, ""), fg, bg, cell.AttrBold)
+		if !f.breadcrumbActive || f.selectOpen() {
+			inner.WriteString(off, 0, rendering.TruncateVisual(f.title, r.W, ""), fg, bg, cell.AttrBold)
+		}
 		ruleY := 1
 		if !f.compact || strings.TrimSpace(f.detail) != "" {
 			inner.WriteString(off, 1, rendering.TruncateVisual(f.detail, r.W, ""), muted, bg, 0)
@@ -486,11 +507,6 @@ func (f *Form) paintOverlays(buf *surface.CellBuffer, ox, oy int, ctx PaintConte
 }
 
 func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
-	if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == 0 && f.breadcrumbAction != "" {
-		if index := BreadcrumbIndex(f.breadcrumbs, TitleBreadcrumbSeparator, ctx.LocalX, f.Bounds().W); index >= 0 {
-			return EventResult{Handled: true, Action: &Action{ID: f.breadcrumbAction, Payload: index}}
-		}
-	}
 	if len(f.fields) == 0 {
 		return EventResult{}
 	}

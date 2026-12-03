@@ -13,32 +13,36 @@ import (
 	"crude/tui/ui"
 )
 
-func TestHitIndexGlyphRows(t *testing.T) {
-	// Every row of an entry's band selects that entry; a one-row target is
-	// too small for a mouse.
+func mountRail(s *Screen, width, height int) *ui.Host {
+	host := ui.NewHost(s.th, s)
+	host.Resize(width, height)
+	host.Layout()
+	return host
+}
+
+func TestActivityBandsUseMountedHitTargets(t *testing.T) {
+	s := New(theme.DefaultDark())
+	host := mountRail(s, Width, (len(views)+2)*RowStride)
 	for i, want := range views {
-		for dy := 0; dy < RowStride; dy++ {
-			localY := i*RowStride + dy
-			if got := hitIndex(localY); got != i {
-				t.Fatalf("localY=%d hit=%d want %d (%s)", localY, got, i, want.Label())
+		for dy := range RowStride {
+			y := i*RowStride + dy
+			if got := host.HitTest(iconCol, y); got != s.buttons[want].ID() {
+				t.Fatalf("row %d hit %q, want %s", y, got, want.Label())
+			}
+			if v, ok := s.ViewAt(y); !ok || v != want {
+				t.Fatalf("context menu row %d diverged from the button: %v", y, v)
 			}
 		}
 	}
-	if hitIndex(len(views)*RowStride) != -1 {
-		t.Fatal("rows below the activity targets are not hits")
-	}
-	if hitIndex(-1) != -1 {
-		t.Fatal("negative rows are not hits")
+	if _, ok := s.ViewAt(len(views) * RowStride); ok {
+		t.Fatal("passive gap below the destinations became a target")
 	}
 }
 
 func TestClickEmitsSelect(t *testing.T) {
 	s := New(theme.DefaultDark())
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: 20})
-	res := s.Handle(ui.EventContext{LocalY: 2 * RowStride}, ui.Event{
-		Kind:       ui.EventMouseClick,
-		MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft},
-	})
+	host := mountRail(s, Width, 20)
+	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: 2 * RowStride, Button: tea.MouseLeft})
 	if !res.Handled || res.Action == nil || res.Action.ID != ActionSelect {
 		t.Fatalf("result=%+v", res)
 	}
@@ -87,14 +91,14 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 			t.Fatalf("stored order %v projects to %v, want %v", ids, s.order, want)
 		}
 		for _, height := range []int{24, 18} {
-			s.Layout(ui.LayoutContext{}, ui.Rect{W: Width, H: height})
+			host := mountRail(s, Width, height)
 			buf := surface.NewCellBuffer(Width, height)
-			s.Paint(buf, 0, 0, ui.PaintContext{})
+			host.Paint(buf)
 			if got := buf.Get(iconCol, 3*RowStride+iconRow).Char; got != []rune(ViewRemotes.Icon(s.nerdFont))[0] {
 				t.Fatalf("height=%d fourth icon=%q, want Connections", height, got)
 			}
 			for dy := range RowStride {
-				res := s.Handle(ui.EventContext{LocalY: 3*RowStride + dy}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+				res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: 3*RowStride + dy, Button: tea.MouseLeft})
 				if res.Action == nil || res.Action.Payload != ViewRemotes {
 					t.Fatalf("fourth-band click selects another destination: %+v", res)
 				}
@@ -118,13 +122,13 @@ func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
 	s.SetActive(ViewFiles)
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: (len(views)+1)*RowStride + 2})
+	host := mountRail(s, Width, (len(views)+1)*RowStride+2)
 	if RowStride%2 == 0 {
 		t.Fatalf("RowStride=%d must be odd so the glyph has an exact middle row", RowStride)
 	}
 
 	buf := surface.NewCellBuffer(Width, (len(views)+1)*RowStride+2)
-	s.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	for i, v := range views {
 		y := i*RowStride + iconRow
 		want := []rune(v.Icon(s.nerdFont))[0]
@@ -162,12 +166,12 @@ func TestHoverBandCoversWholeEntry(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
 	s.SetActive(ViewFiles)
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: len(views)*RowStride + 2})
+	host := mountRail(s, Width, len(views)*RowStride+2)
 	// Hover the Terminals entry on its last row.
-	s.Handle(ui.EventContext{LocalY: 2*RowStride + RowStride - 1}, ui.Event{Kind: ui.EventMouseMotion})
+	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: 2*RowStride + RowStride - 1})
 
 	buf := surface.NewCellBuffer(Width, len(views)*RowStride+2)
-	s.Paint(buf, 0, 0, ui.PaintContext{Hovered: true})
+	host.Paint(buf)
 	hover := ui.NewTokenSet(th).Color(ui.ColorHover)
 	for dy := 0; dy < RowStride; dy++ {
 		y := 2*RowStride + dy
@@ -199,11 +203,12 @@ func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
 	s.SetActive(ViewFiles)
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: len(views) * RowStride})
+	host := mountRail(s, Width, len(views)*RowStride)
 
 	s.SetPanelOpen(false)
+	host.MarkLayout()
 	buf := surface.NewCellBuffer(Width, len(views)*RowStride)
-	s.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	if buf.Get(markerCol, iconRow).Char == '▌' {
 		t.Fatal("collapsed sidebar must not paint an active marker")
 	}
@@ -212,8 +217,9 @@ func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
 	}
 
 	s.SetPanelOpen(true)
+	host.MarkLayout()
 	buf = surface.NewCellBuffer(Width, len(views)*RowStride)
-	s.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	if buf.Get(markerCol, iconRow).Char != '▌' {
 		t.Fatal("an open panel must paint its active marker")
 	}
@@ -222,21 +228,22 @@ func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
 func TestHoverPaintsOnlyWhileHostHoversRail(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: 20})
-	res := s.Handle(ui.EventContext{LocalY: 3}, ui.Event{Kind: ui.EventMouseMotion})
-	if !res.Handled {
-		t.Fatal("motion over a glyph row must be handled")
+	host := mountRail(s, Width, 20)
+	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: 3})
+	if host.Hovered() != s.buttons[ViewAgents].ID() {
+		t.Fatal("Host did not hover the agent control")
 	}
 	hover := ui.NewTokenSet(th).Color(ui.ColorHover)
 
 	buf := surface.NewCellBuffer(Width, 20)
-	s.Paint(buf, 0, 0, ui.PaintContext{Hovered: true})
+	host.Paint(buf)
 	if !buf.Get(1, 3).BG.Equal(hover) {
 		t.Fatal("hovered rail row should paint hover bg while host hovers the rail")
 	}
 
 	buf = surface.NewCellBuffer(Width, 20)
-	s.Paint(buf, 0, 0, ui.PaintContext{Hovered: false})
+	host.Handle(tea.MouseMotionMsg{X: ruleCol, Y: 3})
+	host.Paint(buf)
 	if buf.Get(1, 3).BG.Equal(hover) {
 		t.Fatal("stale hover must not paint after the pointer left the rail")
 	}
@@ -275,9 +282,9 @@ func TestCountBadgesAreReadableAndRaised(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			s := New(theme.DefaultDark())
 			s.SetBadge(test.view, test.n)
-			s.Layout(ui.LayoutContext{}, ui.Rect{W: Width, H: 24})
+			host := mountRail(s, Width, 24)
 			buf := surface.NewCellBuffer(Width, 24)
-			s.Paint(buf, 0, 0, ui.PaintContext{})
+			host.Paint(buf)
 			if got := badgeLane(buf, test.y); got != test.want {
 				t.Fatalf("badge=%q want %q", got, test.want)
 			}
@@ -297,15 +304,13 @@ func TestCountBadgesAreReadableAndRaised(t *testing.T) {
 					t.Fatalf("badge lane on row %d=%q want empty", row, got)
 				}
 			}
-			res := s.Handle(ui.EventContext{LocalX: 5, LocalY: test.y}, ui.Event{
-				Kind:       ui.EventMouseClick,
-				MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft},
-			})
+			res := host.Handle(tea.MouseClickMsg{X: 5, Y: test.y, Button: tea.MouseLeft})
 			if res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != test.view {
 				t.Fatalf("badge click must select its own destination: %+v", res)
 			}
 			s.SetBadge(test.view, 0)
-			s.Paint(buf, 0, 0, ui.PaintContext{})
+			host.MarkLayout()
+			host.Paint(buf)
 			if got := badgeLane(buf, test.y); got != "" {
 				t.Fatalf("cleared count left stale badge %q", got)
 			}
@@ -329,9 +334,9 @@ func TestCountBadgeNeverOverwritesWideIconOrPanelRule(t *testing.T) {
 	s.nerdFont = true
 	s.SetBadge(ViewAgents, 6)
 	for _, width := range []int{4, 5, 6, 7, Width} {
-		s.Layout(ui.LayoutContext{}, ui.Rect{W: width, H: 24})
+		host := mountRail(s, width, 24)
 		buf := surface.NewCellBuffer(width, 24)
-		s.Paint(buf, 0, 0, ui.PaintContext{})
+		host.Paint(buf)
 		if width >= 5 {
 			if got := buf.Get(3, 4); got.Char != '\U000f06a9' || got.Width != 2 {
 				t.Fatalf("width=%d badge erased the wide icon: %+v", width, got)
@@ -358,9 +363,9 @@ func TestCountBadgeNeverOverwritesWideIconOrPanelRule(t *testing.T) {
 func TestOverflowCountKeepsThreeGlyphLane(t *testing.T) {
 	s := New(theme.DefaultDark())
 	s.SetBadge(ViewAgents, 120)
-	s.Layout(ui.LayoutContext{}, ui.Rect{W: Width, H: 24})
+	host := mountRail(s, Width, 24)
 	buf := surface.NewCellBuffer(Width, 24)
-	s.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	if got := badgeLane(buf, 3); got != "99+" {
 		t.Fatalf("overflow badge=%q want 99+", got)
 	}
@@ -373,9 +378,9 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
 	h := len(views)*RowStride + RowStride + 2
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: h})
+	host := mountRail(s, Width, h)
 	buf := surface.NewCellBuffer(Width, h)
-	s.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 
 	y := settingsBandTop(h) + iconRow
 	want := []rune(SettingsIcon(s.nerdFont))[0]
@@ -394,11 +399,8 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 func TestClickSettingsEmitsAction(t *testing.T) {
 	s := New(theme.DefaultDark())
 	h := len(views)*RowStride + RowStride + 4
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: h})
-	res := s.Handle(ui.EventContext{LocalY: settingsBandTop(h) + iconRow}, ui.Event{
-		Kind:       ui.EventMouseClick,
-		MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft},
-	})
+	host := mountRail(s, Width, h)
+	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: settingsBandTop(h) + iconRow, Button: tea.MouseLeft})
 	if !res.Handled || res.Action == nil || res.Action.ID != ActionSettings {
 		t.Fatalf("result=%+v", res)
 	}
@@ -409,12 +411,12 @@ func TestSettingsHoverBandCoversWholeEntry(t *testing.T) {
 	s := New(th)
 	s.SetActive(ViewFiles)
 	h := len(views)*RowStride + RowStride + 2
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: h})
+	host := mountRail(s, Width, h)
 	top := settingsBandTop(h)
-	s.Handle(ui.EventContext{LocalY: top + RowStride - 1}, ui.Event{Kind: ui.EventMouseMotion})
+	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: top + RowStride - 1})
 
 	buf := surface.NewCellBuffer(Width, h)
-	s.Paint(buf, 0, 0, ui.PaintContext{Hovered: true})
+	host.Paint(buf)
 	hover := ui.NewTokenSet(th).Color(ui.ColorHover)
 	for dy := 0; dy < RowStride; dy++ {
 		y := top + dy
@@ -435,18 +437,15 @@ func TestSettingsHoverBandCoversWholeEntry(t *testing.T) {
 func TestShortRailKeepsSettingsAndOverflow(t *testing.T) {
 	s := New(theme.DefaultDark())
 	h := len(views) * RowStride
-	s.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: Width, H: h})
+	host := mountRail(s, Width, h)
 	if !SettingsAt(h-1, h) {
 		t.Fatal("short rail must keep Settings reachable")
 	}
-	res := s.Handle(ui.EventContext{LocalY: h - 1}, ui.Event{
-		Kind:       ui.EventMouseClick,
-		MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft},
-	})
+	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: h - 1, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != ActionSettings {
 		t.Fatal("bottom band must activate Settings")
 	}
-	res = s.Handle(ui.EventContext{LocalY: visibleViewCount(h)*RowStride + iconRow}, ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
+	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: visibleViewCount(h)*RowStride + iconRow, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != ActionOverflow {
 		t.Fatal("hidden destinations must remain reachable through More")
 	}
