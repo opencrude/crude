@@ -68,8 +68,17 @@ func TestFirstSaveMissingObservationNeverAuthorizesAWrite(t *testing.T) {
 		if err := order.beforeConversion(t.Context(), "draft", textencoding.UTF8); err == nil {
 			t.Fatal("the deadline or the old save released the conversion")
 		}
+		// A retry goes to the ordinary reviewed write, which still refuses
+		// a late creation; a lost notification never blocks it for good.
+		if err := order.beforeConversion(t.Context(), "draft", textencoding.UTF8); err != nil {
+			t.Fatal("a retry after the deadline still waited for the lost notification:", err)
+		}
+		other := filepath.Join(root, "other.txt")
+		if order.track("other", root, other, textencoding.UTF16LE) == nil {
+			t.Fatal("a second first save was not tracked")
+		}
 		result := make(chan error, 1)
-		go func() { result <- order.beforeConversion(t.Context(), "draft", textencoding.UTF8) }()
+		go func() { result <- order.beforeConversion(t.Context(), "other", textencoding.UTF8) }()
 		synctest.Wait()
 		order.coverage(false)
 		if err := <-result; err == nil {
