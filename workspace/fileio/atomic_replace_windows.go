@@ -3,8 +3,10 @@
 package fileio
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,13 +35,17 @@ func replaceFile(from, to string, recheck func() error) error {
 
 	// Capture identities before the first attempt. Only an unchanged pair can
 	// be considered for the handle-based replacement after a failed move.
-	sourceInfo, sourceErr := captureRenameIdentity(sourcePath)
 	targetInfo, targetErr := captureRenameIdentity(targetPath)
-	err = windows.MoveFileEx(source, target, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
-	if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) || sourceErr != nil || targetErr != nil {
+	var sourceInfo renameIdentity
+	var sourceErr error
+	if targetErr == nil {
+		sourceInfo, sourceErr = captureRenameIdentity(sourcePath)
+	}
+	if err := checkAtomicPrecondition(recheck); err != nil {
 		return err
 	}
-	if !sourceInfo.stat.Mode().IsRegular() || !targetInfo.stat.Mode().IsRegular() {
+	err = windows.MoveFileEx(source, target, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) || sourceErr != nil || targetErr != nil {
 		return err
 	}
 	if sharedErr := replaceSharedFile(sourcePath, targetPath, sourceInfo, targetInfo, recheck); sharedErr != nil {
@@ -64,12 +70,16 @@ func replaceSharedFile(from, to string, sourceInfo, targetInfo renameIdentity, r
 		return errors.New("the staged file and target do not share a directory")
 	}
 
-	source, err := openRenameFile(from, windows.DELETE|windows.SYNCHRONIZE|windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES, windows.FILE_FLAG_WRITE_THROUGH)
+	if err := checkAtomicPrecondition(recheck); err != nil {
+		return err
+	}
+
+	source, err := openRenameFile(from, windows.DELETE|windows.SYNCHRONIZE|windows.READ_CONTROL|windows.GENERIC_READ, windows.FILE_FLAG_WRITE_THROUGH)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = source.Close() }()
-	target, err := openRenameFile(to, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES, 0)
+	target, err := openRenameFile(to, windows.READ_CONTROL|windows.GENERIC_READ, 0)
 	if err != nil {
 		return err
 	}
@@ -80,13 +90,14 @@ func replaceSharedFile(from, to string, sourceInfo, targetInfo renameIdentity, r
 	if err := sameRenameFile(to, target, targetInfo); err != nil {
 		return err
 	}
-	if err := sameRenameMetadata(source, target); err != nil {
+	if err := verifyRenameContent(source, sourceInfo); err != nil {
 		return err
 	}
-	if recheck != nil {
-		if err := recheck(); err != nil {
-			return fmt.Errorf("precondition: %w", err)
-		}
+	if err := verifyRenameContent(target, targetInfo); err != nil {
+		return err
+	}
+	if err := sameRenameMetadata(source, target); err != nil {
+		return err
 	}
 	// Metadata queries take time. Recheck both names before the handle-scoped
 	// rename, so a failed first attempt cannot publish a substituted stage or
@@ -123,7 +134,7 @@ func openRenameFile(path string, access, flags uint32) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	handle, err := windows.CreateFile(name, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+	handle, err := windows.CreateFile(name, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_DELETE,
 		nil, windows.OPEN_EXISTING, flags|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return nil, err
@@ -134,13 +145,15 @@ func openRenameFile(path string, access, flags uint32) (*os.File, error) {
 type renameIdentity struct {
 	stat       os.FileInfo
 	changeTime int64
+	digest     [sha256.Size]byte
 }
 
 // File.Stat captures the Windows file ID from the handle. os.Lstat alone
 // defers loading that ID until SameFile, which could observe a later path.
-// ChangeTime also detects in-place edits that restore size and modification time.
+// Timestamps can coincide on fast consecutive writes. Capture the bytes from
+// the same read handle, with write sharing denied until the read finishes.
 func captureRenameIdentity(path string) (renameIdentity, error) {
-	file, err := openRenameFile(path, windows.FILE_READ_ATTRIBUTES, 0)
+	file, err := openRenameFile(path, windows.GENERIC_READ, 0)
 	if err != nil {
 		return renameIdentity{}, err
 	}
@@ -153,7 +166,37 @@ func captureRenameIdentity(path string) (renameIdentity, error) {
 	if err != nil {
 		return renameIdentity{}, err
 	}
-	return renameIdentity{stat: stat, changeTime: changeTime}, nil
+	if !stat.Mode().IsRegular() {
+		return renameIdentity{}, fmt.Errorf("%s is not a regular file", path)
+	}
+	digest, err := renameDigest(file)
+	if err != nil {
+		return renameIdentity{}, err
+	}
+	return renameIdentity{stat: stat, changeTime: changeTime, digest: digest}, nil
+}
+
+// The fallback holds write-denying handles from comparison through rename.
+// Compare content once; the final path/metadata checks need no second read.
+func verifyRenameContent(file *os.File, expected renameIdentity) error {
+	sum, err := renameDigest(file)
+	if err != nil {
+		return err
+	}
+	if sum != expected.digest {
+		return fmt.Errorf("%s changed before replacement", file.Name())
+	}
+	return nil
+}
+
+func renameDigest(file *os.File) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return sum, err
+	}
+	h.Sum(sum[:0])
+	return sum, nil
 }
 
 func renameChangeTime(file *os.File) (int64, error) {

@@ -242,6 +242,15 @@ stores the archive once, because the resumed archive lacks the hidden context
 messages of the live one. Steady-state tool rounds are unchanged
 (`BenchmarkRecoveryCheckpoint_2000Msgs` 357–359 allocations).
 
+An append-only context checkpoint can reuse the unoccupied end of the last
+committed message array. The cache transfers that capacity once under its lock;
+readers keep immutable prefixes, returned slices are independent, and rollback
+clears temporary references. At the same Linux iteration counts as the failed
+v0.9.9 verified run, append (1,573 rounds) fell from 2.44 to 1.55 MB/op,
+recovery (2,029 rounds) from 2.61 to 1.86 MB/op, and new-turn checkpoints
+(840 rounds) from 4.22 to 2.70 MB/op. History, test workloads and ceilings did
+not change.
+
 Two dashboard findings were false. A latency percentile is its histogram
 bucket's upper bound, so "Frame handoff waits: 1.0ms p95" meant at most 1 ms,
 under the 1 ms threshold; percentiles now cross a threshold only above it.

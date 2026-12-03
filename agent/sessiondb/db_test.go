@@ -381,32 +381,42 @@ func TestUpdateFirstLastPrompt(t *testing.T) {
 
 func TestListSessions(t *testing.T) {
 	root := t.TempDir()
-
-	for i, name := range []string{"sess1", "sess2", "sess3"} {
-		dbPath := filepath.Join(root, name+".db")
-		db, err := OpenAndMigrate(dbPath)
+	for _, row := range []struct {
+		id      string
+		created int64
+	}{{"c", 3}, {"a", 3}, {"b", 1}} {
+		path := filepath.Join(root, row.id+".db")
+		db, err := OpenAndMigrate(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = Create(db, SessionMeta{
-			ID: name, ProjectPath: "/", ProjectName: name,
-			Model: "m", Provider: "p", CreatedAt: int64(i + 1),
-		})
-		_, _ = ReplaceMessages(db, name, []provider.ChatMessage{
-			{Role: "user", Content: provider.TextContent("hello")},
-		}, []int{1})
-		db.Close()
+		if err := Create(db, SessionMeta{ID: row.id, ProjectPath: "/", ProjectName: row.id, Model: "m", Provider: "p", CreatedAt: row.created}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReplaceMessages(db, row.id, []provider.ChatMessage{{Role: "user", Content: provider.TextContent("hello")}}, []int{1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		// Maintenance of an older database must not reorder the catalog.
+		stamp := time.Unix(100-row.created, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
-
 	metas, err := ListSessions(root)
 	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
+		t.Fatal(err)
 	}
-	if len(metas) != 3 {
-		t.Errorf("expected 3 sessions, got %d", len(metas))
+	if len(metas) != 3 || metas[0].ID != "a" || metas[1].ID != "c" || metas[2].ID != "b" {
+		t.Fatalf("want a, c, b by creation time then ID; got %+v", metas)
 	}
-	if len(metas) >= 2 && metas[0].CreatedAt < metas[1].CreatedAt {
-		t.Error("sessions should be sorted newest first")
+	for offset, id := range []string{"a", "c", "b"} {
+		page, total, err := ListSessionsPaginated(root, ListSessionsOpts{Offset: offset, Limit: 1})
+		if err != nil || total != 3 || len(page) != 1 || page[0].ID != id {
+			t.Fatalf("page %d: %+v, total %d, err %v", offset, page, total, err)
+		}
 	}
 }
 

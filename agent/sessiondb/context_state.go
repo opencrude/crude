@@ -136,6 +136,13 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 	semanticChanged := false
 	// shared is how many leading messages next keeps from the current context.
 	shared := len(current.Messages)
+	var spare []provider.ChatMessage
+	defer func() { clear(spare) }() // discard references written by a rolled-back append
+	appendBase := func() []provider.ChatMessage {
+		base := takeContextSpace(cacheKey, current)
+		spare = base[len(base):cap(base)]
+		return base
+	}
 	if p.Mutation.Replace != nil {
 		replacement := p.Mutation.Replace
 		if replacement.Generation == 0 || replacement.Reason == "" {
@@ -149,12 +156,19 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 			return ContextState{}, err
 		}
 		next.Generation, next.Reason = replacement.Generation, replacement.Reason
-		next.Messages = append([]provider.ChatMessage(nil), replacement.Messages...)
+		if shared == len(current.Messages) && len(replacement.Messages) > shared {
+			next.Messages = append(appendBase(), replacement.Messages[shared:]...)
+		} else {
+			next.Messages = append([]provider.ChatMessage(nil), replacement.Messages...)
+		}
 		semanticChanged = !exists || current.Generation != next.Generation || current.Reason != next.Reason ||
 			shared != len(current.Messages) || len(next.Messages) != len(current.Messages)
 	} else {
 		if !exists {
 			next.Generation, next.Reason = 1, "append"
+		}
+		if len(p.Mutation.Append) > 0 {
+			next.Messages = appendBase()
 		}
 		for _, delta := range p.Mutation.Append {
 			appended, appendErr := appendContextMessageTx(tx, p.SessionID, &next, delta)
@@ -235,6 +249,7 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 	if err != nil {
 		return ContextState{}, err
 	}
+	spare = nil // the committed cache now owns the extended array
 	rememberContext(cacheKey, contextCacheEntry{revision: next.Revision, updatedAt: updatedAt, list: write.result})
 	if recorded != nil {
 		recorded()

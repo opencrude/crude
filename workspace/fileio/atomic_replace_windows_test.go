@@ -83,6 +83,46 @@ func TestSharedReplacementRejectsInPlaceChangeWithRestoredMtime(t *testing.T) {
 	}
 }
 
+// Two different three-byte images must not compare equal even if every
+// metadata field agrees. Exercise both comparisons without relying on the
+// clock resolution of the Windows runner.
+func TestSharedReplacementRequiresCapturedContent(t *testing.T) {
+	for _, which := range []string{"stage", "target"} {
+		t.Run(which, func(t *testing.T) {
+			dir := t.TempDir()
+			stage, target := filepath.Join(dir, "stage"), filepath.Join(dir, "target")
+			if err := os.WriteFile(stage, []byte("new"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := captureRenameIdentity(stage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := captureRenameIdentity(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if which == "stage" {
+				a.digest = b.digest
+			} else {
+				b.digest = a.digest
+			}
+			if err := replaceSharedFile(stage, target, a, b, nil); err == nil || WriteCommitted(err) {
+				t.Fatalf("accepted a different %s image: %v", which, err)
+			}
+			for path, want := range map[string]string{stage: "new", target: "old"} {
+				got, err := os.ReadFile(path)
+				if err != nil || string(got) != want {
+					t.Fatalf("%s: %q, %v", path, got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestSharedReplacementRechecksPreconditionBeforePublishing(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "target")
 	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
