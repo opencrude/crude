@@ -187,7 +187,11 @@ func (f fileWatchFeed) startRecursive(pin watchRoot) (*coreFileWatch, error) {
 			// A denied descendant is one missing branch, not a failed walk.
 			// An entry that vanished before admission has nothing to watch.
 			skipError := func(path string, entry fs.DirEntry, err error) error {
-				if path == root || (!errors.Is(err, fs.ErrPermission) && !errors.Is(err, fs.ErrNotExist)) {
+				if path == root {
+					return err
+				}
+				err = watchEntryError(path, err)
+				if !errors.Is(err, fs.ErrPermission) && !errors.Is(err, fs.ErrNotExist) {
 					return err
 				}
 				if errors.Is(err, fs.ErrPermission) {
@@ -333,6 +337,7 @@ func (f fileWatchFeed) startRecursive(pin watchRoot) (*coreFileWatch, error) {
 				var existing []watchNotification
 				if event.Op&fsnotify.Create != 0 && key != coreWatchPathKey(root) {
 					info, err := os.Lstat(path)
+					err = watchEntryError(path, err)
 					if err == nil && info.IsDir() {
 						var found *[]watchNotification
 						if !git {
