@@ -56,8 +56,9 @@ func (box *messageBox) Semantics() ui.Semantics {
 
 // selectList wraps a ui.List so keyboard movement can request a preview.
 type selectList struct {
-	list   *ui.List
-	onMove func() *ui.Action
+	list     *ui.List
+	onMove   func() *ui.Action
+	onBrowse func()
 }
 
 func (box *selectList) ID() ui.ComponentID                     { return box.list.ID() }
@@ -75,6 +76,10 @@ func (box *selectList) Semantics() ui.Semantics { return box.list.Semantics() }
 func (box *selectList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	before := box.list.SelectedIndex()
 	result := box.list.Handle(ctx, evt)
+	if box.onBrowse != nil && (evt.Kind == ui.EventMouseWheel && evt.MouseWheel.Button == tea.MouseWheelDown ||
+		evt.IsKey() && (evt.Key.Code == tea.KeyDown || evt.Key.Code == tea.KeyPgDown || evt.Key.Code == tea.KeyEnd)) {
+		box.onBrowse()
+	}
 	if box.onMove != nil && box.list.SelectedIndex() != before {
 		if action := box.onMove(); action != nil {
 			if evt.IsKey() && evt.Key.Code == tea.KeyEnter {
@@ -87,6 +92,32 @@ func (box *selectList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			}
 			result.Action = action
 		}
+	}
+	return result
+}
+
+type historySearch struct {
+	*ui.SearchField
+	panel *Panel
+}
+
+func (s *historySearch) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	before := s.Value()
+	if evt.IsKey() {
+		switch evt.Key.String() {
+		case "esc":
+			if before != "" {
+				s.Edit().SelectAll()
+				evt = ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyBackspace})
+			}
+		case "down", "enter":
+			s.panel.focusID(HistoryID)
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
+	}
+	result := s.SearchField.Handle(ctx, evt)
+	if value := s.Value(); value != before {
+		result.Action = &ui.Action{ID: ActionLogSearch, Payload: value}
 	}
 	return result
 }

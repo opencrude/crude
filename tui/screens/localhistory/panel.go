@@ -69,7 +69,6 @@ type Panel struct {
 	headerRow     ui.Rect
 	actionRow     ui.Rect
 	titleW, metaW int
-	divider       int
 	focus         func(ui.ComponentID) bool
 	focusedID     func() ui.ComponentID
 }
@@ -143,7 +142,7 @@ const panelWideWidth = 96
 
 // NewPanel builds the Local History tab showing the timeline.
 func NewPanel(tokens *ui.TokenSet) *Panel {
-	p := &Panel{Base: ui.NewBase(PanelID), tokens: tokens, mode: ModeTimeline, divider: -1, names: map[string]string{}}
+	p := &Panel{Base: ui.NewBase(PanelID), tokens: tokens, mode: ModeTimeline, names: map[string]string{}}
 	p.events = ui.NewList(EventsID, tokens)
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
@@ -687,20 +686,11 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	bodyH := max(0, height-top)
 	p.wide = width >= panelWideWidth && bodyH >= 4
 	leftW := width
-	p.divider = -1
+	right := ui.Rect{Y: top, W: width, H: bodyH}
 	if p.wide {
-		first, gap, _ := p.split.Resolve(width)
-		switch p.split.Collapsed() {
-		case ui.SplitFirst:
-			leftW = 0
-		case ui.SplitSecond:
-			leftW = width - gap
-		default:
-			leftW = max(34, min(first, width-30))
-		}
-		p.divider = leftW
-		p.splitter.SetCurrentFirst(leftW)
-		p.splitter.Layout(ctx, ui.Rect{X: leftW, Y: top, W: gap, H: bodyH})
+		var left ui.Rect
+		left, right = p.splitter.LayoutSplit(ctx, right)
+		leftW = left.W
 	} else if p.previewOnly {
 		leftW = 0
 	}
@@ -720,10 +710,6 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 		list.Layout(ctx, ui.Rect{X: 0, Y: y, W: max(0, leftW-barW), H: listH})
 		bar.Layout(ctx, ui.Rect{X: leftW - barW, Y: y, W: barW, H: listH})
-	}
-	right := ui.Rect{X: leftW + 1, Y: top, W: max(0, width-leftW-1), H: bodyH}
-	if !p.wide && p.previewOnly {
-		right = ui.Rect{X: 0, Y: top, W: width, H: bodyH}
 	}
 	if (p.wide || p.previewOnly) && right.W > 2 && right.H > 2 {
 		// The preview heading: the selected row's title with its actions,

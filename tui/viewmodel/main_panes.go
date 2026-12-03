@@ -26,17 +26,16 @@ const mainPaneID ui.ComponentID = "main-panes"
 // corresponding controls and geometry; changing focus never clones a resource.
 type mainPaneLayout struct {
 	ui.Base
-	app          *App
-	groups       map[window.GroupID]*mainPaneGroup
-	views        map[window.TabID]*mainPaneView
-	agentViews   map[string]*mainPaneView
-	dividers     map[uint64]*ui.SplitDivider
-	children     []ui.Component
-	placements   map[window.GroupID]ui.Rect
-	dividerRects map[uint64]ui.Rect
-	dividerFirst map[uint64]int
-	drop         *paneDrop
-	drag         *paneDrag
+	app            *App
+	groups         map[window.GroupID]*mainPaneGroup
+	views          map[window.TabID]*mainPaneView
+	agentViews     map[string]*mainPaneView
+	dividers       map[uint64]*ui.SplitDivider
+	activeDividers []*ui.SplitDivider
+	children       []ui.Component
+	placements     map[window.GroupID]ui.Rect
+	drop           *paneDrop
+	drag           *paneDrag
 	// dragAt is the pointer of the tab drag in screen cells, for its ghost.
 	dragAt          [2]int
 	windows         map[window.GroupID]*paneWindow
@@ -81,13 +80,11 @@ func (m *App) ensureMainPanes() *mainPaneLayout {
 	if m.mainPanes == nil {
 		m.mainPanes = &mainPaneLayout{
 			Base: ui.NewBase(mainPaneID), app: m,
-			groups:       make(map[window.GroupID]*mainPaneGroup),
-			views:        make(map[window.TabID]*mainPaneView),
-			agentViews:   make(map[string]*mainPaneView),
-			dividers:     make(map[uint64]*ui.SplitDivider),
-			placements:   make(map[window.GroupID]ui.Rect),
-			dividerRects: make(map[uint64]ui.Rect),
-			dividerFirst: make(map[uint64]int),
+			groups:     make(map[window.GroupID]*mainPaneGroup),
+			views:      make(map[window.TabID]*mainPaneView),
+			agentViews: make(map[string]*mainPaneView),
+			dividers:   make(map[uint64]*ui.SplitDivider),
+			placements: make(map[window.GroupID]ui.Rect),
 		}
 	}
 	return m.mainPanes
@@ -216,7 +213,8 @@ func compactPaneLayout(root *window.PaneNode, r ui.Rect) bool {
 func (p *mainPaneLayout) resolve(r ui.Rect) {
 	p.SetBounds(r)
 	clear(p.placements)
-	clear(p.dividerRects)
+	clear(p.activeDividers)
+	p.activeDividers = p.activeDividers[:0]
 	root := p.app.Win.PaneRoot()
 	p.compact = compactPaneLayout(root, r)
 	if p.compact {
@@ -232,44 +230,30 @@ func (p *mainPaneLayout) resolve(r ui.Rect) {
 			p.placements[n.Group] = rect
 			return
 		}
-		a, b, d, first := paneSplitGeometry(n, rect)
 		divider := p.dividers[n.ID]
 		if divider == nil {
 			divider = ui.NewSplitDivider(ui.ComponentID(fmt.Sprintf("main-panes/divider-%d", n.ID)), n.Split)
 			p.dividers[n.ID] = divider
 		}
 		divider.SetTokens(p.app.rootHost.Tokens())
-		divider.SetCurrentFirst(first)
-		p.dividerFirst[n.ID] = first
-		p.dividerRects[n.ID] = d
+		setPaneSplitMinimums(n)
+		a, b := divider.LayoutSplit(ui.LayoutContext{}, rect)
+		p.activeDividers = append(p.activeDividers, divider)
 		walk(n.First, a)
 		walk(n.Second, b)
 	}
 	walk(root, ui.Rect{W: r.W, H: r.H})
 }
 
-// paneSplitGeometry is shared by actual and prospective layouts, so source
-// collapse, nested minimums and rounding cannot disagree with the preview.
-func paneSplitGeometry(n *window.PaneNode, rect ui.Rect) (a, b, d ui.Rect, first int) {
+// setPaneSplitMinimums keeps nested minimums identical in actual and prospective layouts.
+func setPaneSplitMinimums(n *window.PaneNode) {
 	fw, fh := paneMinimum(n.First)
 	sw, sh := paneMinimum(n.Second)
-	total, minFirst, minSecond := rect.W, fw, sw
 	if n.Split.Dir() == ui.Vertical {
-		total, minFirst, minSecond = rect.H, fh, sh
-	}
-	n.Split.SetMinSizes(minFirst, minSecond)
-	first, gap, second := n.Split.Resolve(total)
-	a, b, d = rect, rect, rect
-	if n.Split.Dir() == ui.Horizontal {
-		a.W = first
-		d.X, d.W = rect.X+first, gap
-		b.X, b.W = d.X+gap, second
+		n.Split.SetMinSizes(fh, sh)
 	} else {
-		a.H = first
-		d.Y, d.H = rect.Y+first, gap
-		b.Y, b.H = d.Y+gap, second
+		n.Split.SetMinSizes(fw, sw)
 	}
-	return
 }
 
 func paneGroupRect(n *window.PaneNode, group window.GroupID, r ui.Rect) ui.Rect {
@@ -282,7 +266,8 @@ func paneGroupRect(n *window.PaneNode, group window.GroupID, r ui.Rect) ui.Rect 
 		}
 		return ui.Rect{}
 	}
-	a, b, _, _ := paneSplitGeometry(n, r)
+	setPaneSplitMinimums(n)
+	a, _, b := n.Split.ResolveRects(r)
 	if found := paneGroupRect(n.First, group, a); !found.Empty() {
 		return found
 	}
@@ -299,7 +284,8 @@ func paneNodeRect(n *window.PaneNode, id uint64, r ui.Rect) ui.Rect {
 	if n.Split == nil {
 		return ui.Rect{}
 	}
-	a, b, _, _ := paneSplitGeometry(n, r)
+	setPaneSplitMinimums(n)
+	a, _, b := n.Split.ResolveRects(r)
 	if found := paneNodeRect(n.First, id, a); !found.Empty() {
 		return found
 	}
@@ -330,9 +316,7 @@ func (p *mainPaneLayout) configure() {
 		p.configureGroup(g, r, p.Bounds().X+r.X, p.Bounds().Y+r.Y)
 		p.children = append(p.children, g)
 	}
-	for id, rect := range p.dividerRects {
-		d := p.dividers[id]
-		d.Layout(ui.LayoutContext{}, rect)
+	for _, d := range p.activeDividers {
 		p.children = append(p.children, d)
 	}
 	// A close must release retained rendering references, not retain documents
@@ -353,7 +337,6 @@ func (p *mainPaneLayout) configure() {
 	for id := range p.dividers {
 		if !paneHasNode(m.Win.PaneRoot(), id) {
 			delete(p.dividers, id)
-			delete(p.dividerFirst, id)
 		}
 	}
 }

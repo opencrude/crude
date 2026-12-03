@@ -38,6 +38,30 @@ func paintQuestion(host *ui.Host, width, height int) *surface.CellBuffer {
 	return buf
 }
 
+func TestQuestionRailDividerResizesAnswerPane(t *testing.T) {
+	s, host := questionHost(t, []Item{
+		{Question: "How should this work?", Options: []string{"Keep the draft", "Start over"}},
+		{Question: "Which terminal?"},
+	}, 100, 18)
+	x := s.paneX
+	host.Handle(tea.MouseClickMsg{X: x - 1, Y: 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x + 9, Y: 2, Button: tea.MouseLeft})
+	host.Layout()
+	if s.paneX != x+10 || s.Current() != 0 {
+		t.Fatalf("drag did not resize the answer pane without changing question: x=%d current=%d", s.paneX, s.Current())
+	}
+	host.Resize(60, 18)
+	host.Layout()
+	if s.paneX != 0 || host.Component(RailDividerID) != nil {
+		t.Fatal("narrow question still mounts the hidden rail divider")
+	}
+	host.Resize(100, 18)
+	host.Layout()
+	if s.paneX != x+10 {
+		t.Fatal("responsive layout lost the question rail width")
+	}
+}
+
 func clickQuestionText(t *testing.T, host *ui.Host, width, height int, text string) ui.EventResult {
 	t.Helper()
 	buf := paintQuestion(host, width, height)

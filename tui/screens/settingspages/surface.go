@@ -75,8 +75,8 @@ type WorkspaceSettingsSurface struct {
 	closeBar         *ui.ActionBar // Close beside an editor's decisions
 	listScroll       *ui.ScrollbarControl
 	formScroll       *ui.ScrollbarControl
-	split            *ui.SplitModel
 	divider          *ui.SplitDivider
+	railRect         ui.Rect
 	contentRect      ui.Rect
 	helpRect         ui.Rect // the breathing row above the footer rule
 	noticeRect       ui.Rect // the footer slot left of status and buttons
@@ -162,10 +162,11 @@ func NewSurface(th *theme.Theme, model *Model) *WorkspaceSettingsSurface {
 	s.formScroll = ui.NewScrollbarControl(WorkspaceSettingsFormScrollID, s.form.Scroll(), tokens)
 	s.formScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.formScroll.SetPointerTargetSize(1)
-	s.split = ui.NewSplitModel(ui.Horizontal)
-	s.split.SetDividerSize(workspaceSettingsGap)
-	s.split.SetMinSizes(12, 20)
-	s.divider = ui.NewSplitDivider(WorkspaceSettingsDividerID, s.split)
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetDividerSize(workspaceSettingsGap)
+	split.SetMinSizes(12, 20)
+	split.SetDefaultSize(s.leftWidth)
+	s.divider = ui.NewSplitDivider(WorkspaceSettingsDividerID, split)
 	s.divider.SetTokens(tokens)
 	s.divider.SetColorRole(ui.ColorPopupDivider)
 	// The rail/content rule must carry the popup fill explicitly: the settings
@@ -833,9 +834,11 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 	}
 	innerW := max(1, r.W-workspaceSettingsInset*2)
-	leftW, gap := s.railGeometry(innerW)
-	railX := workspaceSettingsInset
-	formX, formW := railX+leftW+gap, max(1, r.W-(railX+leftW+gap)-workspaceSettingsInset)
+	s.divider.Model().SetMaxFirst(max(12, innerW*2/3))
+	rail, content := s.divider.LayoutSplit(ctx, ui.Rect{X: workspaceSettingsInset, W: innerW, H: r.H})
+	s.railRect = rail
+	railX, leftW := rail.X, rail.W
+	formX, formW := content.X, content.W
 	s.actions.SetLabel("settings.save", "Save")
 	s.actions.SetLabel("settings.close", "Close")
 	if s.reset != nil {
@@ -956,10 +959,6 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.breadcrumb.SetAppearance(s.tokens, ui.ColorPopupBg, ui.ColorAccent, true)
 	s.breadcrumb.Layout(ctx, ui.Rect{X: formX, Y: topPad, W: formW, H: min(1, max(0, r.H-topPad))})
 	s.layoutFooter(ctx, formX, formW, footerY)
-	if s.divider != nil {
-		s.divider.SetCurrentFirst(leftW)
-		s.divider.Layout(ctx, ui.Rect{X: railX + leftW, Y: 0, W: gap, H: max(0, ruleY)})
-	}
 }
 
 // footerSlot is one footer button group and the origin its parent-local
@@ -1149,24 +1148,6 @@ func (s *WorkspaceSettingsSurface) topPad() int {
 	return pad
 }
 
-func (s *WorkspaceSettingsSurface) railGeometry(innerW int) (leftW, gap int) {
-	gap = workspaceSettingsGap
-	if s.split != nil {
-		s.split.SetDividerSize(gap)
-		s.split.SetMinSizes(12, 20)
-		maxFirst := innerW * 2 / 3
-		if maxFirst < 12 {
-			maxFirst = 12
-		}
-		s.split.SetMaxFirst(maxFirst)
-	}
-	if s.split != nil && s.split.HasFirstSize() {
-		leftW, gap, _ = s.split.Resolve(innerW)
-		return leftW, gap
-	}
-	return s.leftWidth(innerW), gap
-}
-
 func (s *WorkspaceSettingsSurface) leftWidth(width int) int {
 	leftW := 24
 	if s.model != nil {
@@ -1192,11 +1173,8 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 	}
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	ox, oy := originX+r.X, originY+r.Y
-	innerW := max(1, r.W-workspaceSettingsInset*2)
-	leftW, _ := s.railGeometry(innerW)
-	railX := workspaceSettingsInset
 	searchY := oy + s.topPad() + 1
-	for x := ox + railX; x < ox+railX+leftW; x++ {
+	for x := ox + s.railRect.X; x < ox+s.railRect.X+s.railRect.W; x++ {
 		buf.Set(x, searchY, cell.NewCell(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '-'), divider, bg, 0))
 	}
 	s.paintPageHeader(buf, ox, oy, bg)
@@ -1225,15 +1203,6 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 	ruleY := max(0, r.H-footerRows)
 	for x := 0; x < r.W; x++ {
 		buf.Set(ox+x, oy+ruleY, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
-	}
-	// The rail divider continues through the footer, so the scope switch
-	// reads as the rail's own control, apart from the page's help and buttons.
-	if d := s.divider.Bounds(); !d.Empty() {
-		col := ox + d.X + d.W/2
-		buf.Set(col, oy+ruleY, cell.NewCell('┼', divider, bg, 0))
-		for y := ruleY + 1; y < r.H; y++ {
-			buf.Set(col, oy+y, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderV, '│'), divider, bg, 0))
-		}
 	}
 	s.paintFooterStatus(buf, ox, oy, bg)
 }
@@ -1801,7 +1770,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case ui.ActionSplitResize:
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		return ui.EventResult{Handled: true}
 	}
 	return ui.EventResult{Action: &action}
 }

@@ -71,7 +71,6 @@ type Screen struct {
 	tokens    *ui.TokenSet
 	mode      Mode
 	actions   [3]ui.Component
-	split     *ui.SplitModel
 	divider   *ui.SplitDivider
 	preview   *shellchat.Screen
 	source    ui.Component
@@ -115,8 +114,7 @@ func New(th *theme.Theme, id ui.ComponentID, mode Mode, deliver func(tea.Msg)) *
 		s.actions[i] = panelchrome.NewViewerButton(ui.NewID(ui.NewID(id, "toolbar"), string(entry.mode)), id, modeAction(entry.mode),
 			entry.label, "", entry.nerd, entry.fallback)
 	}
-	s.split = ui.NewSplitModel(ui.Horizontal)
-	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), s.split)
+	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), ui.NewSplitModel(ui.Horizontal))
 	s.divider.SetColorRole(ui.ColorBorder)
 	s.preview = shellchat.NewWithID(th, ui.NewID(id, "preview"))
 	s.preview.SetDocument(true)
@@ -269,20 +267,14 @@ func (s *Screen) arrange(w, h int) parts {
 		if body.W < 2*minSideColumns+1 && body.H >= 2*minSideRows+1 {
 			dir, total, minSide = ui.Vertical, body.H, minSideRows
 		}
-		s.split.SetDirection(dir)
-		s.split.SetMinSizes(min(minSide, total/2), min(minSide, total/2))
-		first, gap, second := s.split.Resolve(total)
-		s.divider.SetCurrentFirst(first)
-		if dir == ui.Horizontal {
-			p.source = ui.Rect{Y: body.Y, W: first, H: body.H}
-			p.divider = ui.Rect{X: first, Y: body.Y, W: gap, H: body.H}
-			p.preview = ui.Rect{X: first + gap, Y: body.Y, W: second, H: body.H}
-		} else {
-			p.source = ui.Rect{Y: body.Y, W: body.W, H: first}
-			p.divider = ui.Rect{Y: body.Y + first, W: body.W, H: gap}
-			p.preview = ui.Rect{Y: body.Y + first + gap, W: body.W, H: second}
-		}
+		split := s.divider.Model()
+		split.SetDirection(dir)
+		split.SetMinSizes(min(minSide, total/2), min(minSide, total/2))
+		p.source, p.preview = s.divider.LayoutSplit(ui.LayoutContext{}, body)
+		p.divider = s.divider.Bounds()
+		return p
 	}
+	s.divider.Layout(ui.LayoutContext{}, ui.Rect{})
 	return p
 }
 
@@ -320,7 +312,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.source != nil {
 		s.source.Layout(ctx, s.parts.source)
 	}
-	s.divider.Layout(ctx, s.parts.divider)
 	s.preview.Layout(ctx, s.parts.preview)
 }
 
@@ -386,7 +377,7 @@ func (s *Screen) Configure(resizing bool) {
 	request := Request{Revision: s.editor.Revision(), Width: wrap, Theme: s.th, Links: s.links}
 	// A divider or window drag keeps the width it started with, as the chat
 	// does: the document rewraps once, when the drag ends.
-	if (resizing || s.split.Dragging()) && s.doc != nil && s.requested && s.request.Revision == request.Revision && s.request.Theme == request.Theme {
+	if (resizing || s.divider.Model().Dragging()) && s.doc != nil && s.requested && s.request.Revision == request.Revision && s.request.Theme == request.Theme {
 		request.Width = s.request.Width
 	}
 	if !s.requested || !s.request.same(request) {

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/hex"
@@ -13,13 +14,15 @@ import (
 	"time"
 
 	"crude/internal/gitplatform"
+	"crude/text/textsearch"
 
 	"github.com/go-git/go-git/v5/plumbing"
 )
 
 // GitLogQuery selects a page of commits. Ref defaults to HEAD. AllRefs walks
 // all refs instead of one ref. Author and Message match literal text without
-// regard to case. Path is a literal repository-relative file or directory;
+// regard to case. Search fuzzy-matches the subject, author, hash and refs.
+// Path is a literal repository-relative file or directory;
 // Git's full-history path walk can retain merge commits.
 // Since and Until filter Git's committer date; a zero value leaves a bound open.
 type GitLogQuery struct {
@@ -29,6 +32,7 @@ type GitLogQuery struct {
 	AllRefs       bool
 	Author        string
 	Message       string
+	Search        string
 	Path          string
 	Since         time.Time
 	Until         time.Time
@@ -44,11 +48,13 @@ type GitLogEntry struct {
 	Refs    []string
 }
 
-// GitLogPage is one topologically ordered page; HasMore indicates another page.
+// GitLogPage is one topologically ordered page. When HasMore is set, pass
+// NextOffset to the same query. It counts candidates, not just fuzzy matches.
 type GitLogPage struct {
 	RepositoryRoot string
 	Entries        []GitLogEntry
 	HasMore        bool
+	NextOffset     int
 }
 
 // Log reads a page of Git history. A zero limit selects 50 entries. The
@@ -58,7 +64,7 @@ func (s *GitService) Log(ctx context.Context, query GitLogQuery) (GitLogPage, er
 	if err != nil {
 		return GitLogPage{}, err
 	}
-	if query.Offset < 0 || (query.Ref != "" && query.AllRefs) ||
+	if query.Offset < 0 || len(query.Search) > 1024 || strings.ContainsRune(query.Search, 0) || (query.Ref != "" && query.AllRefs) ||
 		query.ExcludeCommit != "" && (query.AllRefs || !gitLogHash(query.ExcludeCommit)) ||
 		(!query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until)) {
 		return GitLogPage{}, errors.New("invalid Git log query")
@@ -120,7 +126,11 @@ func (s *GitService) Log(ctx context.Context, query GitLogQuery) (GitLogPage, er
 	if query.Path != "" {
 		args = append(args, filepath.ToSlash(query.Path))
 	}
+	if search := strings.TrimSpace(query.Search); search != "" {
+		return gitLogSearch(ctx, root, limit, query.Offset, search, args)
+	}
 	page.Entries, page.HasMore, err = gitLogRead(ctx, root, limit, args...)
+	page.NextOffset = query.Offset + len(page.Entries)
 	return page, err
 }
 
@@ -154,15 +164,21 @@ func gitLogHash(hash string) bool {
 	return err == nil
 }
 
-func gitLogRead(ctx context.Context, root string, limit int, options ...string) ([]GitLogEntry, bool, error) {
-	args := []string{"--literal-pathspecs", "log", "--topo-order", "--no-patch", "--no-notes", "--no-follow",
+func gitLogArgs() []string {
+	return []string{"--literal-pathspecs", "log", "--topo-order", "--no-patch", "--no-notes", "--no-follow",
 		"--no-show-signature", "--no-color", "--no-use-mailmap", "--encoding=UTF-8", "--decorate=full", "--clear-decorations",
-		"--max-count=" + strconv.Itoa(limit+1), "-z", "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D"}
+		"-z", "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D"}
+}
+
+const gitLogEntryFields = 6
+
+func gitLogRead(ctx context.Context, root string, limit int, options ...string) ([]GitLogEntry, bool, error) {
+	args := append(gitLogArgs(), "--max-count="+strconv.Itoa(limit+1))
 	out, err := gitStdout(ctx, root, nil, append(args, options...)...)
 	if err != nil || len(out) == 0 {
 		return nil, false, err
 	}
-	const width = 6
+	const width = gitLogEntryFields
 	fields := strings.SplitN(string(out), "\x00", (limit+1)*width+2)
 	if len(fields)%width != 1 || len(fields) > (limit+1)*width+1 || fields[len(fields)-1] != "" {
 		return nil, false, errors.New("could not read complete log entries from Git")
@@ -170,17 +186,129 @@ func gitLogRead(ctx context.Context, root string, limit int, options ...string) 
 	count := (len(fields) - 1) / width
 	entries := make([]GitLogEntry, 0, min(count, limit))
 	for i := 0; i < min(count, limit); i++ {
-		fields := fields[i*width : (i+1)*width]
-		when, err := time.Parse(time.RFC3339, fields[3])
-		if err != nil || !gitLogHash(fields[0]) {
-			return nil, false, errors.New("could not read a log entry from Git")
+		entry, err := parseGitLogEntry(fields[i*width : (i+1)*width])
+		if err != nil {
+			return nil, false, err
 		}
-		entries = append(entries, GitLogEntry{
-			GitCommitSummary: GitCommitSummary{Hash: fields[0], ShortHash: shortGitHash(fields[0]), Author: fields[2], When: when, Subject: fields[4]},
-			Parents:          strings.Fields(fields[1]), Refs: gitLogRefs(fields[5]),
-		})
+		entries = append(entries, entry)
 	}
 	return entries, count > limit, ctx.Err()
+}
+
+func parseGitLogEntry(fields []string) (GitLogEntry, error) {
+	when, err := time.Parse(time.RFC3339, fields[3])
+	if err != nil || !gitLogHash(fields[0]) {
+		return GitLogEntry{}, errors.New("could not read a log entry from Git")
+	}
+	return GitLogEntry{
+		GitCommitSummary: GitCommitSummary{Hash: fields[0], ShortHash: shortGitHash(fields[0]), Author: fields[2], When: when, Subject: fields[4]},
+		Parents:          strings.Fields(fields[1]), Refs: gitLogRefs(fields[5]),
+	}, nil
+}
+
+// Stream a single walk until one page and its lookahead match. Do not retain
+// nonmatches, run Git per candidate, or buffer the entire native log.
+func gitLogSearch(ctx context.Context, root string, limit, offset int, search string, options []string) (GitLogPage, error) {
+	args := append(gitLogArgs(), options...)
+	defer observeGit(args, time.Now())
+	walk, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(walk, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
+	cmd.WaitDelay = time.Second
+	stderr := gitBoundedOutput{limit: 1 << 20}
+	cmd.Stderr = &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return GitLogPage{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return GitLogPage{}, ErrGitNotInstalled
+		}
+		return GitLogPage{}, err
+	}
+	page, readErr := scanGitLog(ctx, bufio.NewScanner(out), root, limit, offset, search)
+	if readErr != nil || page.HasMore {
+		stop()
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case ctx.Err() != nil:
+		return GitLogPage{}, ctx.Err()
+	case readErr != nil:
+		return GitLogPage{}, readErr
+	case waitErr != nil && !page.HasMore:
+		return GitLogPage{}, fmt.Errorf("could not search Git history: %s", firstGitLogError(stderr.String(), waitErr))
+	}
+	return page, nil
+}
+
+func firstGitLogError(detail string, err error) string {
+	if detail = strings.TrimSpace(detail); detail != "" {
+		return detail
+	}
+	return err.Error()
+}
+
+func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, offset int, search string) (GitLogPage, error) {
+	scan.Buffer(make([]byte, 8192), int(gitComparisonLimit))
+	scan.Split(splitGitLogRecord)
+	page := GitLogPage{RepositoryRoot: root, NextOffset: offset}
+	matcher := textsearch.CompileFuzzy(search, false)
+	var scratch []byte
+	for scan.Scan() {
+		if err := ctx.Err(); err != nil {
+			return GitLogPage{}, err
+		}
+		record := scan.Bytes()
+		var fields [gitLogEntryFields][]byte
+		for i := range fields {
+			fields[i], record, _ = bytes.Cut(record, []byte{0})
+		}
+		text := scratch[:0]
+		if len(scan.Bytes()) > 16<<10 {
+			text = nil // Do not keep an exceptional record's buffer for the walk.
+		}
+		for _, field := range [...]int{4, 2, 0, 5} {
+			text = append(append(text, fields[field]...), ' ')
+		}
+		if cap(text) <= 16<<10 {
+			scratch = text
+		}
+		_, _, match := matcher.Match(string(text))
+		if match && len(page.Entries) == limit {
+			page.HasMore = true
+			return page, nil // Revisit this candidate on the next page.
+		}
+		page.NextOffset++
+		if match {
+			var values [gitLogEntryFields]string
+			for i, field := range fields {
+				values[i] = string(field)
+			}
+			entry, err := parseGitLogEntry(values[:])
+			if err != nil {
+				return GitLogPage{}, err
+			}
+			page.Entries = append(page.Entries, entry)
+		}
+	}
+	return page, scan.Err()
+}
+
+func splitGitLogRecord(data []byte, atEOF bool) (int, []byte, error) {
+	end := 0
+	for range gitLogEntryFields {
+		width := bytes.IndexByte(data[end:], 0)
+		if width < 0 {
+			if atEOF && len(data) != 0 {
+				return 0, nil, errors.New("could not read complete log entries from Git")
+			}
+			return 0, nil, nil
+		}
+		end += width + 1
+	}
+	return end, data[:end], nil
 }
 
 func gitLogRefs(decorations string) []string {

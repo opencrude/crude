@@ -70,13 +70,21 @@ type Resolver struct {
 	loading   string
 	busy      string
 	errText   string
-	listW     int
+	divider   *ui.SplitDivider
+	viewArea  ui.Rect
 }
 
 func New(tokens *ui.TokenSet, decide func(Decision) tea.Cmd) *Resolver {
 	r := &Resolver{Base: ui.NewBase(ScreenID), tokens: tokens, decide: decide}
 	r.files = ui.NewList(filesID, tokens)
 	r.files.SetActivateAction(actionFile)
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetMinSizes(14, 44)
+	split.SetDefaultSize(func(w int) int { return min(34, w/4) })
+	r.divider = ui.NewSplitDivider(ui.NewID(ScreenID, "divider"), split)
+	r.divider.SetTokens(tokens)
+	r.divider.SetColorRole(ui.ColorPopupDivider)
+	r.divider.SetSurfaceBackground(ui.ColorPopupBg)
 	r.viewer = diffview.NewWithID(tokens.Theme(), viewerID)
 	r.viewer.SetTokens(tokens)
 	r.viewer.SetResolvable(true, diffview.ChoiceNone)
@@ -295,8 +303,8 @@ func markerLabel(label string) string {
 
 func (r *Resolver) Children() []ui.Component {
 	children := []ui.Component{r.viewer, r.actions}
-	if r.listW > 0 {
-		children = append([]ui.Component{r.files}, children...)
+	if !r.divider.Bounds().Empty() {
+		children = append(children, r.files, r.divider)
 	}
 	return children
 }
@@ -310,21 +318,20 @@ func (r *Resolver) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	r.SetBounds(bounds)
 	bodyY, bodyH := resolverBodyY, max(0, bounds.H-resolverBodyY-2)
-	r.listW = 0
-	if bounds.W >= 80 {
-		r.listW = min(34, bounds.W/4)
+	r.viewArea = ui.Rect{Y: bodyY, W: bounds.W, H: bodyH}
+	var files ui.Rect
+	if bounds.W >= 80 && bodyH > 0 {
+		files, r.viewArea = r.divider.LayoutSplit(ctx, r.viewArea)
+	} else {
+		r.divider.Layout(ctx, ui.Rect{})
 	}
-	r.files.Layout(ctx, ui.Rect{Y: bodyY, W: r.listW, H: bodyH})
-	viewX := 0
-	if r.listW > 0 {
-		viewX = r.listW + 1
-	}
+	r.files.Layout(ctx, files)
 	if r.file == nil && r.loading == "" {
 		// No file to decide: no comparison and no decision bar, only the
 		// message Paint writes in their place.
 		r.viewer.Layout(ctx, ui.Rect{})
 	} else {
-		r.viewer.Layout(ctx, ui.Rect{X: viewX, Y: bodyY, W: max(0, bounds.W-viewX), H: bodyH})
+		r.viewer.Layout(ctx, r.viewArea)
 	}
 	r.actions.Layout(ctx, ui.Rect{Y: max(0, bounds.H-1), W: bounds.W, H: min(1, bounds.H)})
 }
@@ -348,17 +355,12 @@ func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 		summary, role = "✓ Every conflict is resolved. "+finish+" to finish.", ui.ColorSuccess
 	}
 	buf.WriteString(x, y, rendering.TruncateVisual(summary, bounds.W, "…"), tokens.Color(role), bg, cell.AttrBold)
-	if r.listW > 0 {
-		for row := resolverBodyY; row < bounds.H-2; row++ {
-			buf.WriteString(x+r.listW, y+row, "│", tokens.Color(ui.ColorPopupDivider), bg, 0)
-		}
-	}
 	if r.file == nil && r.loading == "" {
 		message := "Select a conflicted file"
 		if len(r.conflicts) == 0 {
 			message = "Every file is resolved and staged. " + finish + " to record it, or Abort to return to the branch as it was."
 		}
-		left := r.listW + 3
+		left := r.viewArea.X + 2
 		buf.WriteString(x+left, y+resolverBodyY+1, rendering.TruncateVisual(message, max(0, bounds.W-left), "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
@@ -429,6 +431,9 @@ func (r *Resolver) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 }
 
 func (r *Resolver) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	if action.ID == ui.ActionSplitResize {
+		return ui.EventResult{Handled: true}
+	}
 	if result := r.act(action.ID); result.Handled {
 		return result
 	}

@@ -43,21 +43,48 @@ func TestSplitModel_MinSizes(t *testing.T) {
 }
 
 func TestSplitModel_DragDelta(t *testing.T) {
-	m := NewSplitModel(Horizontal)
-	m.SetMinSizes(2, 0)
-	m.SetMaxFirst(20)
-	m.BeginDrag(10, 8)
-	m.DragTo(14)
-	if m.FirstSize() != 12 {
-		t.Fatalf("drag +4: first=%d", m.FirstSize())
+	first := newTestBox("first", 1, 1, 'a')
+	pane := NewSplitPane("split", Horizontal, first, nil)
+	pane.SetMinSizes(2, 0)
+	pane.Model().SetMaxFirst(12)
+	host := NewHost(theme.DefaultDark(), pane)
+	host.Resize(16, 5)
+	host.Handle(tea.MouseClickMsg{X: 8, Y: 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseMotionMsg{X: 15, Y: 2, Button: tea.MouseLeft})
+	host.Layout()
+	if first.Bounds().W != 12 {
+		t.Fatalf("drag must stop at maximum: %v", first.Bounds())
 	}
-	m.DragTo(0)
-	if m.FirstSize() != 2 {
-		t.Fatalf("drag clamped to min: first=%d", m.FirstSize())
+	still := host.Handle(tea.MouseMotionMsg{X: 14, Y: 2, Button: tea.MouseLeft})
+	if still.Invalidate != 0 || still.Action != nil {
+		t.Fatalf("drag at the limit repeated a resize: %+v", still)
 	}
-	m.EndDrag()
-	if m.Dragging() {
-		t.Fatal("EndDrag should clear dragging")
+	host.Handle(tea.MouseReleaseMsg{X: 0, Y: 2, Button: tea.MouseLeft})
+	host.Layout()
+	if first.Bounds().W != 2 || pane.Model().Dragging() {
+		t.Fatalf("release must stop at minimum and end the drag: %v", first.Bounds())
+	}
+}
+
+func TestSplitDivider_ClickBesideCollapseGlyphDrags(t *testing.T) {
+	first := newTestBox("first", 1, 1, 'a')
+	pane := NewSplitPane("split", Horizontal, first, nil)
+	pane.SetDividerSize(3)
+	pane.Model().SetCollapsible(true)
+	host := NewHost(theme.DefaultDark(), pane)
+	host.Resize(24, 5)
+	// Only the center cell carries the collapse glyph, at X=13.
+	host.Handle(tea.MouseClickMsg{X: 12, Y: 0, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 15, Y: 0, Button: tea.MouseLeft})
+	host.Layout()
+	if first.Bounds().W != 15 || pane.Model().Collapsed() != SplitNone {
+		t.Fatalf("blank part of the handle collapsed a pane instead of resizing: %v", first.Bounds())
+	}
+	host.Handle(tea.MouseClickMsg{X: 16, Y: 0, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 16, Y: 0, Button: tea.MouseLeft})
+	host.Layout()
+	if first.Bounds().W != 0 || pane.Model().Collapsed() != SplitFirst {
+		t.Fatal("the collapse glyph no longer works")
 	}
 }
 
@@ -116,6 +143,30 @@ func TestSplitPane_VerticalDrag(t *testing.T) {
 	host.Layout()
 	if a.Bounds().H != 7 {
 		t.Fatalf("after -3 drag first H=%d want 7", a.Bounds().H)
+	}
+}
+
+func TestSplitPane_ReleaseCommitsClampedDistance(t *testing.T) {
+	first := newTestBox("first", 1, 1, 'a')
+	second := newTestBox("second", 1, 1, 'b')
+	pane := NewSplitPane("split", Horizontal, first, second)
+	pane.SetMinSizes(3, 5)
+	host := NewHost(theme.DefaultDark(), pane)
+	host.Resize(20, 6)
+	host.Layout()
+	host.Handle(tea.MouseClickMsg{X: 10, Y: 3, Button: tea.MouseLeft})
+	result := host.Handle(tea.MouseReleaseMsg{X: 30, Y: 8, Button: tea.MouseLeft})
+	host.Layout()
+	if first.Bounds().W != 14 || second.Bounds().W != 5 || host.HasPointerCapture() {
+		t.Fatalf("release outside did not resize both panes: %v %v", first.Bounds(), second.Bounds())
+	}
+	if result.Action == nil || result.Action.Payload != (SplitResize{ID: pane.Divider().ID(), First: 14}) {
+		t.Fatalf("resize did not report the effective position: %+v", result.Action)
+	}
+	host.Resize(32, 6)
+	host.Layout()
+	if first.Bounds().W != 14 {
+		t.Fatalf("growing the host exposed an out-of-bounds saved drag: %v", first.Bounds())
 	}
 }
 

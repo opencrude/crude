@@ -102,34 +102,12 @@ func (s *SplitPane) Measure(ctx LayoutContext, cs Constraints) Size {
 // Layout assigns parent-local rects to both panes and the divider.
 func (s *SplitPane) Layout(ctx LayoutContext, r Rect) {
 	s.SetBounds(r)
-	mainTotal, crossTotal := r.W, r.H
-	if s.model.Dir() == Vertical {
-		mainTotal, crossTotal = r.H, r.W
-	}
-	firstMain, divider, secondMain := s.model.Resolve(mainTotal)
-	if s.divider != nil {
-		s.divider.SetCurrentFirst(firstMain)
-	}
-	if s.model.Dir() == Horizontal {
-		if s.first != nil {
-			s.first.Layout(ctx, Rect{X: 0, Y: 0, W: firstMain, H: crossTotal})
-		}
-		if s.divider != nil {
-			s.divider.Layout(ctx, Rect{X: firstMain, Y: 0, W: divider, H: crossTotal})
-		}
-		if s.second != nil {
-			s.second.Layout(ctx, Rect{X: firstMain + divider, Y: 0, W: secondMain, H: crossTotal})
-		}
-		return
-	}
+	first, second := s.divider.LayoutSplit(ctx, Rect{W: r.W, H: r.H})
 	if s.first != nil {
-		s.first.Layout(ctx, Rect{X: 0, Y: 0, W: crossTotal, H: firstMain})
-	}
-	if s.divider != nil {
-		s.divider.Layout(ctx, Rect{X: 0, Y: firstMain, W: crossTotal, H: divider})
+		s.first.Layout(ctx, first)
 	}
 	if s.second != nil {
-		s.second.Layout(ctx, Rect{X: 0, Y: firstMain + divider, W: crossTotal, H: secondMain})
+		s.second.Layout(ctx, second)
 	}
 }
 

@@ -56,6 +56,21 @@ func key(host *ui.Host, text string) {
 	host.Handle(msg)
 }
 
+func TestResolverDividerResizesConflictList(t *testing.T) {
+	r, host, decisions := newTestResolver(t)
+	x, y := r.files.Bounds().W, 4
+	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseMotionMsg{X: x + 12, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x + 12, Y: y, Button: tea.MouseLeft})
+	host.Layout()
+	if r.files.Bounds().W != x+12 || r.viewer.Bounds().X != x+13 {
+		t.Fatalf("list and comparison did not resize together: %v %v", r.files.Bounds(), r.viewer.Bounds())
+	}
+	if len(*decisions) != 0 {
+		t.Fatalf("resizing made a conflict decision: %v", *decisions)
+	}
+}
+
 // Each conflict is one change of the shared comparison: current on the
 // left, incoming on the right.
 func TestResolverShowsEachConflictAsOneChange(t *testing.T) {

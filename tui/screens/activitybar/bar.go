@@ -20,7 +20,7 @@ import (
 //	col 4  icon breathing room / wide-icon continuation
 //	col 5  count on the band's top/bottom row (moves right for a wider icon)
 //	col 6  trailing padding
-//	col 7  vertical rule separating the rail from the panel
+//	col 7  gutter between the rail buttons and the panel
 const Width = 8
 
 const (
@@ -30,7 +30,7 @@ const (
 	badgeCol       = 5
 	panelPadCol    = 5
 	afterIconCol   = 6
-	ruleCol        = 7
+	gutterCol      = 7
 )
 
 // RowStride is the height of one rail entry. Entries start at the rail's
@@ -301,7 +301,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	place := func(button *ui.RailButton, y int, icon, badge string, active bool) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, badge, active, s.panelOpen)
-		button.Layout(ctx, ui.Rect{Y: y, W: min(ruleCol, r.W), H: RowStride})
+		button.Layout(ctx, ui.Rect{Y: y, W: min(gutterCol, r.W), H: RowStride})
 	}
 	count := s.visibleCount(r.H)
 	for i, v := range s.order[:count] {
@@ -326,9 +326,6 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		return
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
-	if r.W > ruleCol {
-		panelchrome.PaintVRule(buf, ox+r.X+ruleCol, oy+r.Y, r.H, s.tokens)
-	}
 }
 
 type railDestination struct {

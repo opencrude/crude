@@ -273,6 +273,12 @@ type PointerHitBoundsProvider interface {
 	PointerHitBounds(screenBounds Rect) Rect
 }
 
+// PointerHitFilter lets a component exclude unpainted points within its bounds.
+// The coordinates are local to the component. Capture does not use this filter.
+type PointerHitFilter interface {
+	PointerHitAt(localX, localY int) bool
+}
+
 type FrameSensitive interface{ NeedsFrame() bool }
 
 // PointerCaptureCanceller is implemented by components that hold drag or

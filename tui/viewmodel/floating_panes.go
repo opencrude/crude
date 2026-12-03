@@ -470,9 +470,6 @@ func (m *App) paneWindowContextMenu(group window.GroupID, mouse tea.Mouse) *ui.C
 		return m.buildChatContextMenu(mouse)
 	}
 	if tab := m.Win.GroupActiveTab(group); tab != nil && g.body.Contains(mouse.X, mouse.Y) {
-		if st := m.gitRepositoryMenuAt(mouse); st != nil {
-			return st
-		}
 		if menu := m.panelRowMenuAt(mouse); menu != nil {
 			return menu
 		}

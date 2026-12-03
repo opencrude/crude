@@ -473,13 +473,20 @@ func (d *SplitDivider) HandleControl(_ EventContext, op ControlOperation) (Event
 			return EventResult{}, controlError(control.Invalid, "invalid split fraction")
 		}
 		d.model.SetFraction(*op.Fraction)
-		first, _, _ := d.model.Resolve(op.SecondaryOffset)
-		d.currentFirst = first
-		return controlResult(ActionSplitResize, SplitResize{ID: d.ID(), First: first}), nil
+		total := op.SecondaryOffset
+		if d.mainTotal > 0 {
+			total = d.mainTotal
+		}
+		first, _, _ := d.model.Resolve(total)
+		return d.resizeResult(first), nil
 	}
 	if op.Offset < 0 {
 		return EventResult{}, controlError(control.Invalid, "negative split size")
 	}
 	d.model.SetFirstSize(op.Offset)
-	return d.resizeResult(), nil
+	first := op.Offset
+	if d.mainTotal > 0 {
+		first, _, _ = d.model.Resolve(d.mainTotal)
+	}
+	return d.resizeResult(first), nil
 }

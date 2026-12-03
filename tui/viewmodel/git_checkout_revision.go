@@ -20,6 +20,8 @@ type gitRevisionCheckoutMsg struct {
 	err      error
 }
 
+const gitRevisionCheckoutOverlay ui.OverlayID = "git-revision-checkout"
+
 func (m *App) readRevisionCheckout(target gitRefTarget, ref string) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
@@ -68,23 +70,33 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 		return
 	}
 	label := gitRefCommitDetail(msg.plan.Tip)
-	m.openGitPushMenu("Check out revision", []ui.ContextMenuItem{{Label: label, Detail: gitRefStashSubject(msg.subject), Disabled: true}, {Label: "No branch will be checked out", Detail: "Create a branch to keep new commits.", Disabled: true}, {Label: "Check out " + label, Action: func() {
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
+		Title: "Check out commit", Question: "Check out " + label + " without a branch?",
+		Detail:   gitRefStashSubject(msg.subject) + "\nCreate a branch to keep new commits.",
+		Severity: ui.ConfirmPromptWarning, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
+		Buttons: []ui.ConfirmButtonSpec{{Label: "Check out", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
+	})
+	m.openOneShotConfirm(gitRevisionCheckoutOverlay, frame, func(index int) tea.Cmd {
+		if index != 0 {
+			return nil
+		}
 		if !m.gitRefTargetCurrent(msg.target) {
-			return
+			m.reportGitRefError(workspace.ErrGitReviewStale)
+			return nil
 		}
 		if m.EditorState != nil {
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
 					m.reportGitRefError(errors.New("save open files before checking out a revision"))
-					return
+					return nil
 				}
 			}
 		}
-		m.runDetachedAsyncCmd(m.runGitRemote("Check out", "Checked out "+label, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		return m.runGitRemote("Check out", "Checked out "+label, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
 			_, err := msg.switcher.SwitchReviewed(ctx, msg.plan)
 			return workspace.GitSyncResult{}, err
-		}))
-	}}})
+		})
+	})
 }
 
 func (m *App) promptRevisionCheckout(target gitRefTarget) {

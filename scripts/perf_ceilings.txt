@@ -130,6 +130,8 @@ BenchmarkDenseDiffPaint 173000 650
 BenchmarkGitDiffLongLinePaint/short 800 22
 BenchmarkGitDiffLongLinePaint/two_megabytes 800 22
 BenchmarkGitDiffLongLineFarRightPaint 800 22
+# Scan 100,000 nonmatches without retaining their Git records.
+BenchmarkGitLogSparseSearch 8500000 100100
 BenchmarkOpenIndexedHistory 460000 11000
 BenchmarkOpenIndexedHistory windows 600000 14000
 BenchmarkProjectInsightsCached10kDiagnostics 0 0

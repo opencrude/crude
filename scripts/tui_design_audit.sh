@@ -17,6 +17,25 @@ fail=0
 
 echo "== TUI design audit =="
 
+# A pane rule is a mounted resize control, not a feature-painted column.
+# The remaining strokes below are closed card outlines and a transient drop
+# outline, not boundaries between panes. Inline labels and tree guides are
+# not cell-based layout rules.
+vertical_rules="$(rg -n 'BorderV\b|RoleSeparator\b|(NewCell|buf\.WriteString)\(.*[│┃║]' \
+  --glob '*.go' --glob '!**/*test.go' tui/screens tui/viewmodel)" || {
+  status=$?
+  if [[ $status -ne 1 ]]; then exit "$status"; fi
+}
+while IFS= read -r line; do
+  [[ -n "$line" ]] || continue
+  case "${line//\\//}" in
+    tui/screens/capabilitypicker/cards.go:*glyphs.BorderV*|\
+    tui/screens/launcher/action_card.go:*FirstRune*g.BorderV*|\
+    tui/viewmodel/main_pane_actions.go:*"cell.NewCell('│', edge, bg, 0)"*) ;;
+    *) echo "FAIL: use ui.SplitDivider for pane rules: $line"; fail=1 ;;
+  esac
+done <<< "$vertical_rules"
+
 # Rendering and message coalescing consume neutral events, never protocol adapters.
 if rg -n '"crude/agent/provider(/[^"]*)?"' --glob '*.go' --glob '!*_test.go' \
   tui/chatprojection tui/screens/shellchat tui/rendering tui/ui tui/tui.go types/reasoning types/accounting types/activity; then

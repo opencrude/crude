@@ -1,5 +1,7 @@
 package ui
 
+import "math"
+
 // ActionSplitResize is emitted by SplitDivider after a drag or keyboard
 // nudge so parents that own outer geometry (the shell sidebar) can apply
 // the new first-pane size.
@@ -16,18 +18,20 @@ type SplitResize struct {
 // columns bind a SplitDivider to the same model and read FirstSize/Resolve
 // from Layout.
 type SplitModel struct {
-	dir         Direction // Horizontal = side-by-side, Vertical = stacked
-	fraction    float64
-	first       int // -1 = derive from fraction
-	dividerSize int
-	minFirst    int
-	minSecond   int
-	maxFirst    int // 0 = no extra cap beyond minSecond
-	dragging    bool
-	dragPointer int
-	dragFirst   int
-	collapsible bool
-	collapsed   SplitSide
+	dir          Direction // Horizontal = side-by-side, Vertical = stacked
+	fraction     float64
+	first        int // -1 = derive from fraction
+	defaultSize  func(total int) int
+	proportional bool
+	dividerSize  int
+	minFirst     int
+	minSecond    int
+	maxFirst     int // 0 = no extra cap beyond minSecond
+	dragging     bool
+	dragPointer  int
+	dragFirst    int
+	collapsible  bool
+	collapsed    SplitSide
 }
 
 // SplitSide names one pane of a split.
@@ -116,8 +120,6 @@ func (m *SplitModel) Dir() Direction {
 	return m.dir
 }
 
-// SetFraction sets the divider as a fraction of the main axis (clamped to
-// 0..1) and clears any absolute first-pane size.
 // Fraction reports the divider position as a fraction of the main axis.
 func (m *SplitModel) Fraction() float64 {
 	if m == nil {
@@ -126,6 +128,7 @@ func (m *SplitModel) Fraction() float64 {
 	return m.fraction
 }
 
+// SetFraction sets the initial position as a fraction and clears the previous size.
 func (m *SplitModel) SetFraction(f float64) {
 	if m == nil {
 		return
@@ -137,8 +140,17 @@ func (m *SplitModel) SetFraction(f float64) {
 		f = 1
 	}
 	m.fraction = f
+	m.defaultSize = nil
 	m.first = -1
 }
+
+// SetDefaultSize supplies the layout's initial first-pane size for the available
+// extent. An explicit size or fraction takes precedence.
+func (m *SplitModel) SetDefaultSize(size func(total int) int) { m.defaultSize = size }
+
+// SetProportionalResize keeps a dragged position proportional when the parent
+// changes size. Explicit cell-count control operations still pin the width.
+func (m *SplitModel) SetProportionalResize(enabled bool) { m.proportional = enabled }
 
 // SetFirstSize pins the first pane to an absolute cell count. Drag and
 // keyboard resize use this path.
@@ -219,54 +231,24 @@ func (m *SplitModel) Dragging() bool {
 	return m != nil && m.dragging
 }
 
-// BeginDrag snapshots the pointer's main-axis position and the current
+// beginDrag snapshots the pointer's main-axis position and the current
 // first-pane size. pointer is a screen X (horizontal) or Y (vertical).
-func (m *SplitModel) BeginDrag(pointer, currentFirst int) {
-	if m == nil {
-		return
-	}
+func (m *SplitModel) beginDrag(pointer, currentFirst int) {
 	m.dragging = true
 	m.dragPointer = pointer
-	m.dragFirst = currentFirst
-	if m.dragFirst < 0 {
-		m.dragFirst = 0
-	}
+	m.dragFirst = max(0, currentFirst)
 }
 
-// DragTo updates the absolute first-pane size from the pointer delta.
-func (m *SplitModel) DragTo(pointer int) {
-	if m == nil || !m.dragging {
-		return
-	}
-	m.first = m.clampFirst(m.dragFirst + (pointer - m.dragPointer))
-}
+func (m *SplitModel) dragSize(pointer int) int { return m.dragFirst + pointer - m.dragPointer }
 
-// EndDrag clears drag tracking. The last DragTo size stays committed.
-func (m *SplitModel) EndDrag() {
+// CancelDrag ends tracking without reverting the live resize.
+func (m *SplitModel) CancelDrag() {
 	if m == nil {
 		return
 	}
 	m.dragging = false
 	m.dragPointer = 0
 	m.dragFirst = 0
-}
-
-// CancelDrag is EndDrag; the last committed size is kept (same as scrollbar
-// thumb cancel, since the user already saw the live size).
-func (m *SplitModel) CancelDrag() {
-	m.EndDrag()
-}
-
-// NudgeFirst adjusts the absolute first-pane size by delta cells. Used by
-// keyboard resize when the divider is focused.
-func (m *SplitModel) NudgeFirst(delta, currentFirst int) {
-	if m == nil || delta == 0 {
-		return
-	}
-	if currentFirst < 0 {
-		currentFirst = 0
-	}
-	m.first = m.clampFirst(currentFirst + delta)
 }
 
 func (m *SplitModel) clampFirst(first int) int {
@@ -290,20 +272,48 @@ func (m *SplitModel) Resolve(mainTotal int) (first, divider, second int) {
 	if m == nil {
 		return 0, 0, mainTotal
 	}
-	if mainTotal < 0 {
-		mainTotal = 0
+	first = m.first
+	if first < 0 {
+		if m.defaultSize != nil {
+			first = m.defaultSize(max(0, mainTotal))
+		} else {
+			first = int(float64(mainTotal) * m.fraction)
+		}
 	}
-	divider = m.dividerSize
-	if divider < 0 {
-		divider = 0
+	return m.resolve(mainTotal, first)
+}
+
+// ResolveRects projects the split onto a single parent-local rectangle without
+// laying out or mounting a component. Use it for prospective layouts.
+func (m *SplitModel) ResolveRects(area Rect) (first, handle, second Rect) {
+	first, handle, second = area, area, area
+	if m.Dir() == Vertical {
+		a, gap, b := m.Resolve(area.H)
+		first.H, handle.H, second.H = a, gap, b
+		handle.Y += a
+		second.Y += a + gap
+	} else {
+		a, gap, b := m.Resolve(area.W)
+		first.W, handle.W, second.W = a, gap, b
+		handle.X += a
+		second.X += a + gap
 	}
-	if divider > mainTotal {
-		divider = mainTotal
+	return first, handle, second
+}
+
+func (m *SplitModel) commitResize(first, total int) {
+	if m.proportional && total > 0 {
+		// Avoid floating point round-down to the previous cell at this extent.
+		m.SetFraction(math.Nextafter(float64(first)/float64(total), 1))
+	} else {
+		m.SetFirstSize(first)
 	}
+}
+
+func (m *SplitModel) resolve(mainTotal, preferred int) (first, divider, second int) {
+	divider = min(m.dividerSize, max(0, mainTotal))
 	remain := mainTotal - divider
-	if remain < 0 {
-		remain = 0
-	}
+	remain = max(0, remain)
 	// A hidden pane keeps the divider at its edge so the restore control
 	// stays reachable.
 	switch m.collapsed {
@@ -312,49 +322,14 @@ func (m *SplitModel) Resolve(mainTotal int) (first, divider, second int) {
 	case SplitSecond:
 		return remain, divider, 0
 	}
-	first = m.first
-	if first < 0 {
-		first = int(float64(mainTotal) * m.fraction)
+	first = max(0, min(remain, preferred))
+	if m.minFirst+m.minSecond <= remain {
+		first = max(m.minFirst, min(remain-m.minSecond, first))
 	}
-	if first < 0 {
-		first = 0
+	if m.maxFirst > 0 {
+		first = min(m.maxFirst, first)
 	}
-	if first > remain {
-		first = remain
-	}
-	minFirst, minSecond := m.minFirst, m.minSecond
-	if minFirst < 0 {
-		minFirst = 0
-	}
-	if minSecond < 0 {
-		minSecond = 0
-	}
-	if minFirst+minSecond <= remain {
-		if first < minFirst {
-			first = minFirst
-		}
-		if remain-first < minSecond {
-			first = remain - minSecond
-		}
-	}
-	if m.maxFirst > 0 && first > m.maxFirst {
-		first = m.maxFirst
-		if first > remain {
-			first = remain
-		}
-		if minFirst+minSecond <= remain && remain-first < minSecond {
-			first = remain - minSecond
-		}
-	}
-	if first < 0 {
-		first = 0
-	}
-	second = remain - first
-	if second < 0 {
-		second = 0
-		first = remain
-	}
-	return first, divider, second
+	return first, divider, remain - first
 }
 
 // PointerMain returns the main-axis screen coordinate for this split.

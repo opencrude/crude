@@ -93,8 +93,7 @@ type Screen struct {
 	incomplete  bool
 	requestID   string
 	generation  uint64
-	wide        bool
-	divider     int
+	divider     *ui.SplitDivider
 }
 
 // New builds an empty dialog body that shows it is reading the plan.
@@ -103,7 +102,13 @@ func New(th *theme.Theme) *Screen {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, selected: map[string]bool{}, exact: map[string]bool{}, loading: true, divider: -1}
+	s := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, selected: map[string]bool{}, exact: map[string]bool{}, loading: true}
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetMinSizes(22, 32)
+	split.SetDefaultSize(func(w int) int { return max(30, min(w*2/5, 56)) })
+	s.divider = ui.NewSplitDivider(ui.NewID(ScreenID, "divider"), split)
+	s.divider.SetColorRole(ui.ColorPopupDivider)
+	s.divider.SetSurfaceBackground(ui.ColorPopupBg)
 	s.list = &changeList{List: ui.NewList(ListID, tokens), owner: s}
 	s.list.SetWrap(false)
 	s.list.SetActivateAction(toggleRow)
@@ -122,6 +127,7 @@ func New(th *theme.Theme) *Screen {
 // SetTokens applies a theme.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
+	s.divider.SetTokens(tokens)
 	s.list.SetTokens(tokens)
 	s.listBar.SetTokens(tokens)
 	s.listBar.SetSurfaceBackground(ui.ColorPopupBg)
@@ -164,7 +170,7 @@ func (s *Screen) PreferredFocus() ui.ComponentID {
 // Children are the list, the diff and the actions.
 func (s *Screen) Children() []ui.Component {
 	var children []ui.Component
-	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.bar} {
+	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.divider, s.bar} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -183,25 +189,20 @@ const reviewHeader = 3 // question, detail, gap
 // action row at the bottom.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.bar} {
+	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.divider, s.bar} {
 		child.Layout(ctx, ui.Rect{})
 	}
 	barH := min(r.H, s.bar.PreferredHeightAtWidth(r.W))
 	s.bar.Layout(ctx, ui.Rect{Y: r.H - barH, W: r.W, H: barH})
 	top := min(reviewHeader, r.H-barH)
 	bodyH := max(0, r.H-barH-top)
-	s.divider = -1
 	if s.plan == nil || len(s.plan.Changes) == 0 || bodyH < 3 {
 		return
 	}
-	s.wide = r.W >= 90
 	listRect := ui.Rect{Y: top, W: r.W, H: bodyH}
 	var diffRect ui.Rect
-	if s.wide {
-		listW := max(30, min(r.W*2/5, 56))
-		listRect.W = listW
-		s.divider = listW
-		diffRect = ui.Rect{X: listW + 1, Y: top, W: r.W - listW - 1, H: bodyH}
+	if r.W >= 90 {
+		listRect, diffRect = s.divider.LayoutSplit(ctx, listRect)
 	} else {
 		listH := min(len(s.plan.Changes), max(2, bodyH/3))
 		listRect.H = listH
@@ -216,8 +217,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.diff.Layout(ctx, diffRect)
 }
 
-// Paint draws the question, the detail line and the divider; children paint
-// themselves.
+// Paint draws the question, the detail line and the rule in the stacked layout.
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
 	bg := s.tokens.Color(ui.ColorPopupBg)
@@ -228,13 +228,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	if r.H > 1 {
 		buf.WriteString(x, y+1, truncate(detail, r.W), s.tokens.Color(role), bg, 0)
 	}
-	line := s.tokens.Color(ui.ColorPopupDivider)
-	if s.divider >= 0 {
-		list := s.list.Bounds()
-		for row := list.Y; row < list.Y+list.H; row++ {
-			buf.Set(x+s.divider, y+row, cell.NewCell('│', line, bg, 0))
-		}
-	} else if diff := s.diff.Bounds(); !diff.Empty() && diff.Y > 0 {
+	if diff := s.diff.Bounds(); diff.X == 0 && !diff.Empty() && diff.Y > 0 {
+		line := s.tokens.Color(ui.ColorPopupDivider)
 		for col := 0; col < r.W; col++ {
 			buf.Set(x+col, y+diff.Y-1, cell.NewCell('─', line, bg, 0))
 		}
@@ -378,6 +373,8 @@ func focusTo(id ui.ComponentID) ui.EventResult {
 // HandleAction turns the action row, list rows and the diff into intents.
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case ui.ActionSplitResize:
+		return ui.EventResult{Handled: true}
 	case barCancel:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "window.close"}}
 	case barRestore:

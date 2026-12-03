@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -80,6 +81,19 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 	if selection.Action == GitCommitUndo {
 		return s.previewUndo(ctx, root, selection)
 	}
+	// Porcelain uses a display sentinel for a detached HEAD; a real branch may
+	// have that same name. Require the exact symbolic branch.
+	branch, err := gitStdout(ctx, root, nil, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil || strings.TrimSpace(string(branch)) != "refs/heads/"+selection.Branch {
+		return GitCommitActionPreview{}, ErrGitCommitActionStale
+	}
+	if selection.Action == GitCommitAmend {
+		head, err := gitLogResolve(ctx, root, "HEAD")
+		if err != nil || head != selection.Head {
+			return GitCommitActionPreview{}, ErrGitCommitActionStale
+		}
+		return previewGitAmend(ctx, root, selection)
+	}
 	var status GitSnapshot
 	out, err := gitStdout(ctx, root, nil, "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
@@ -92,18 +106,9 @@ func (s *GitService) previewCommitAction(ctx context.Context, selection GitCommi
 	if status.Head != selection.Head || status.Branch != selection.Branch {
 		return GitCommitActionPreview{}, ErrGitCommitActionStale
 	}
-	// Porcelain uses a display sentinel for a detached HEAD; a real branch may
-	// have that same name. Require the exact symbolic branch as well.
-	branch, err := gitStdout(ctx, root, nil, "symbolic-ref", "--quiet", "HEAD")
-	if err != nil || strings.TrimSpace(string(branch)) != "refs/heads/"+selection.Branch {
-		return GitCommitActionPreview{}, ErrGitCommitActionStale
-	}
 	commit, err := gitLogResolve(ctx, root, selection.Commit)
 	if err != nil || commit != selection.Commit {
 		return GitCommitActionPreview{}, ErrGitCommitActionStale
-	}
-	if selection.Action == GitCommitAmend {
-		return previewGitAmend(ctx, root, selection, files)
 	}
 	if len(files) != 0 {
 		return GitCommitActionPreview{}, errors.New("this action needs clean working files and no staged changes. Commit or stash your changes, then try again")
@@ -136,12 +141,17 @@ func checkCommitOperation(repo *git.Repository) error {
 	return nil
 }
 
-func previewGitAmend(ctx context.Context, root string, selection GitCommitSelection, files git.Status) (GitCommitActionPreview, error) {
+func previewGitAmend(ctx context.Context, root string, selection GitCommitSelection) (GitCommitActionPreview, error) {
 	if selection.Commit != selection.Head {
 		return GitCommitActionPreview{}, errors.New("Select the latest commit on this branch to amend it")
 	}
-	changes := GitSnapshot{Changes: projectGitChanges(root, files)}
-	if len(changes.ConflictedPaths()) != 0 {
+	// Amend commits the index, not the worktree. Check index conflicts without
+	// scanning unrelated files or opening every submodule's working tree.
+	conflicts, err := gitStdout(ctx, root, nil, "ls-files", "--unmerged", "-z", "--")
+	if err != nil {
+		return GitCommitActionPreview{}, err
+	}
+	if len(conflicts) != 0 {
 		return GitCommitActionPreview{}, errors.New("resolve all conflicts before you amend a commit")
 	}
 	// An intent-to-add entry can have the same object ID as a genuinely staged
@@ -157,8 +167,10 @@ func previewGitAmend(ctx context.Context, root string, selection GitCommitSelect
 	if len(message) > gitAmendMessageLimit {
 		return GitCommitActionPreview{}, errors.New("the commit message is too long to edit here. Use Git in the terminal")
 	}
+	// --raw -z with --no-renames has one header and one path per file.
+	staged := bytes.Count(index, []byte{0}) / 2
 	return GitCommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, index),
-		Message: strings.TrimSuffix(string(message), "\n"), Staged: len(changes.StagedPaths())}, nil
+		Message: strings.TrimSuffix(string(message), "\n"), Staged: staged}, nil
 }
 
 const gitAmendMessageLimit = 8 << 10

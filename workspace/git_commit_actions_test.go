@@ -132,3 +132,21 @@ func TestGitCommitActionsRejectChangedIntentToAdd(t *testing.T) {
 		t.Fatalf("accepted a newly staged empty file: %v", err)
 	}
 }
+
+func TestGitCommitActionsAmendPreviewDoesNotWalkWorktree(t *testing.T) {
+	root := gitLogFixture(t)
+	head := gitLogCommit(t, root, "Alice", "2024-02-01", "base", "file.txt")
+	gitLogRun(t, root, "mv", "file.txt", "renamed file.txt")
+	trace := filepath.Join(t.TempDir(), "git-trace.log")
+	t.Setenv("GIT_TRACE", filepath.ToSlash(trace))
+	selection := GitCommitSelection{Action: GitCommitAmend, Branch: "main", Commit: head, Head: head}
+	preview := previewCommitTest(t, NewGitService(root), selection)
+	if preview.Staged != 2 || !strings.Contains(preview.Message, "base") {
+		t.Fatalf("amend did not preview the staged removal and addition: %+v", preview)
+	}
+	data, err := os.ReadFile(trace)
+	gitActionOK(t, err)
+	if !strings.Contains(string(data), "ls-files --unmerged") || strings.Contains(string(data), " status ") {
+		t.Fatalf("amend must check the index, not walk working files:\n%s", data)
+	}
+}

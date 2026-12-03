@@ -671,11 +671,11 @@ func (m *App) resizeMainGroup(delta int) {
 			return false
 		}
 		p := m.ensureMainPanes()
-		if d := p.dividers[n.ID]; d != nil {
+		if d := p.dividers[n.ID]; d != nil && !p.compact {
 			if n.Second.Group == id {
 				delta = -delta
 			}
-			n.Split.NudgeFirst(delta, p.dividerFirst[n.ID])
+			d.Nudge(delta)
 		}
 		return true
 	}

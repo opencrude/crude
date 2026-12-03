@@ -108,6 +108,9 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editorSettings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
+	if m.gitPanel != nil && m.gitPanel.TakeHistoryPageRequest() {
+		command = tea.Batch(command, m.readGitLog(true))
+	}
 	if m.treeReveal != nil && !m.treeRevealCurrent(m.treeReveal) {
 		m.cancelTreeReveal()
 	}
@@ -615,7 +618,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.WindowSizeMsg:
 		initialSize := m.width == 0 || m.height == 0
-		m.ws.Logger().Debug("UI", "resize", "width", msg.Width, "height", msg.Height)
+		if logger := m.ws.Logger(); logger != nil {
+			logger.Debug("UI", "resize", "width", msg.Width, "height", msg.Height)
+		}
 		m.width = msg.Width
 		m.height = msg.Height
 		if m.compositor != nil {
@@ -720,7 +725,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.dispatchPasteMsg(msg)
 
 	case tea.MouseClickMsg:
-		m.ws.Logger().Debug("UI", "mouse", "click", "x", msg.Mouse().X, "y", msg.Mouse().Y, "button", fmt.Sprintf("%d", msg.Button))
+		if logger := m.ws.Logger(); logger != nil {
+			logger.Debug("UI", "mouse", "click", "x", msg.X, "y", msg.Y, "button", fmt.Sprintf("%d", msg.Button))
+		}
 		if m.settingsPromptOnTop() && msg.Button == tea.MouseRight {
 			return m, nil
 		}
@@ -745,7 +752,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.settingsPromptOnTop() {
 			return m, nil
 		}
-		m.ws.Logger().Debug("UI", "mouse", "wheel", "x", msg.X, "y", msg.Y, "button", fmt.Sprintf("%d", msg.Button))
+		if logger := m.ws.Logger(); logger != nil {
+			logger.Debug("UI", "mouse", "wheel", "x", msg.X, "y", msg.Y, "button", fmt.Sprintf("%d", msg.Button))
+		}
 		return m.dispatchMouseWheel(msg)
 
 	case tea.MouseMotionMsg:
@@ -763,8 +772,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Same as MouseMotionMsg: let the release handler set
 		// dirty when it actually does something visible.
-		if m.ws.Logger() != nil {
-			m.ws.Logger().Debug("UI", "mouse", "release", "x", msg.Mouse().X, "y", msg.Mouse().Y)
+		if logger := m.ws.Logger(); logger != nil {
+			logger.Debug("UI", "mouse", "release", "x", msg.X, "y", msg.Y)
 		}
 		m.forceFrame()
 		return m.dispatchMouseRelease(msg)
@@ -1061,7 +1070,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case gitLogResultMsg:
 		cmds = append(cmds, m.applyGitLogResult(msg))
 	case gitCommitActionPreviewMsg:
-		m.applyGitCommitActionPreview(msg)
+		cmds = append(cmds, m.applyGitCommitActionPreview(msg))
 	case gitCommitWorkflowMsg:
 		m.applyGitCommitWorkflow(msg)
 	case gitRebasePlanMsg:
@@ -1112,6 +1121,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case directoryAsyncResultMsg:
 		m.applyDirectoryAsyncResult(msg)
 	case ui.SearchDebouncedMsg:
+		cmds = append(cmds, m.applyGitLogSearch(msg))
 		if m.findInFiles != nil {
 			if cmd := m.findInFiles.HandleSearchDebounced(msg); cmd != nil {
 				cmds = append(cmds, cmd)

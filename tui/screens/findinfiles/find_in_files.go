@@ -103,7 +103,6 @@ type Screen struct {
 	preview        *previewPane
 	actions        *ui.ActionBar
 	replaceActions *ui.ActionBar
-	split          *ui.SplitModel
 	divider        *ui.SplitDivider
 	focus          func(ui.ComponentID)
 	icons          *filetree.IconResolver
@@ -183,10 +182,9 @@ func New(th *theme.Theme) *Screen {
 	s.scrollbar.SetSurfaceBackground(ui.ColorPopupBg)
 
 	s.preview = &previewPane{Base: ui.NewBase(PreviewID), owner: s}
-	s.split = ui.NewSplitModel(ui.Vertical)
-	s.split.SetFraction(0.42)
-	s.split.SetMinSizes(4, 3)
-	s.divider = ui.NewSplitDivider(DividerID, s.split)
+	split := ui.NewSplitModel(ui.Vertical)
+	split.SetFraction(0.42)
+	s.divider = ui.NewSplitDivider(DividerID, split)
 	s.divider.SetTokens(tokens)
 	s.divider.SetColorRole(ui.ColorPopupDivider)
 	s.divider.SetTransparent(true)
@@ -787,20 +785,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	available := max(0, r.H-s.listY0-1)
 	// A file chooser shows the preview beside the paths when both remain readable.
 	horizontal := s.mode == ModeFiles && r.W >= 96
-	axis, space, minFirst, minSecond := ui.Vertical, available, 4, 3
+	axis, minFirst, minSecond := ui.Vertical, 4, 3
 	if horizontal {
-		axis, space, minFirst, minSecond = ui.Horizontal, r.W, 32, 36
+		axis, minFirst, minSecond = ui.Horizontal, 32, 36
 	}
-	s.split.SetDirection(axis)
-	s.split.SetMinSizes(minFirst, minSecond)
-	s.split.SetMaxFirst(max(minFirst, space-minSecond-1))
-	first, divider, second := s.split.Resolve(space)
-	list, div, preview := ui.Rect{Y: row, W: r.W, H: first}, ui.Rect{Y: row + first, W: r.W, H: divider}, ui.Rect{Y: row + first + divider, W: r.W, H: second}
-	if horizontal {
-		list = ui.Rect{Y: row, W: first, H: available}
-		div = ui.Rect{X: first, Y: row, W: divider, H: available}
-		preview = ui.Rect{X: first + divider, Y: row, W: second, H: available}
-	}
+	split := s.divider.Model()
+	split.SetDirection(axis)
+	split.SetMinSizes(minFirst, minSecond)
+	list, preview := s.divider.LayoutSplit(ctx, ui.Rect{Y: row, W: r.W, H: available})
 	s.resultH = list.H
 	bar := 0
 	if s.scrollbar.NeededForViewport(list.H) {
@@ -809,8 +801,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	list.W -= bar
 	s.list.Layout(ctx, list)
 	s.scrollbar.Layout(ctx, ui.Rect{X: list.W, Y: list.Y, W: bar, H: list.H})
-	s.divider.SetCurrentFirst(first)
-	s.divider.Layout(ctx, div)
 	s.preview.Layout(ctx, preview)
 	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: 1})
 }

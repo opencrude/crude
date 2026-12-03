@@ -16,28 +16,31 @@ import (
 	"crude/workspace"
 )
 
+// Component IDs used to route input to the mounted Git controls.
 const (
-	ScreenID    ui.ComponentID = "gitpanel"
-	TabsID      ui.ComponentID = "gitpanel/tabs"
-	ListID      ui.ComponentID = "gitpanel/changes"
-	MessageID   ui.ComponentID = "gitpanel/message"
-	CommitID    ui.ComponentID = "gitpanel/commit"
-	ReviewID    ui.ComponentID = "gitpanel/review-all"
-	PreviewID   ui.ComponentID = "gitpanel/preview"
-	HistoryID   ui.ComponentID = "gitpanel/history"
-	BranchesID  ui.ComponentID = "gitpanel/branches"
-	CommitDocID ui.ComponentID = "gitpanel/commit-preview"
-	GenerateID  ui.ComponentID = "gitpanel/generate"
-	DividerID   ui.ComponentID = "gitpanel/divider"
-	WritingID   ui.ComponentID = "gitpanel/writing"
-	EditID      ui.ComponentID = "gitpanel/edit-message"
-	FetchID     ui.ComponentID = "gitpanel/fetch"
-	PullID      ui.ComponentID = "gitpanel/pull"
-	PushID      ui.ComponentID = "gitpanel/push"
-	StopID      ui.ComponentID = "gitpanel/stop-remote"
-	ResolveID   ui.ComponentID = "gitpanel/resolve"
-	AbortID     ui.ComponentID = "gitpanel/abort"
-	CompleteID  ui.ComponentID = "gitpanel/complete"
+	ScreenID         ui.ComponentID = "gitpanel"
+	TabsID           ui.ComponentID = "gitpanel/tabs"
+	ListID           ui.ComponentID = "gitpanel/changes"
+	MessageID        ui.ComponentID = "gitpanel/message"
+	CommitID         ui.ComponentID = "gitpanel/commit"
+	ReviewID         ui.ComponentID = "gitpanel/review-all"
+	PreviewID        ui.ComponentID = "gitpanel/preview"
+	HistoryID        ui.ComponentID = "gitpanel/history"
+	HistorySearchID  ui.ComponentID = "gitpanel/history-search"
+	HistoryFiltersID ui.ComponentID = "gitpanel/history-filters"
+	BranchesID       ui.ComponentID = "gitpanel/branches"
+	CommitDocID      ui.ComponentID = "gitpanel/commit-preview"
+	GenerateID       ui.ComponentID = "gitpanel/generate"
+	DividerID        ui.ComponentID = "gitpanel/divider"
+	WritingID        ui.ComponentID = "gitpanel/writing"
+	EditID           ui.ComponentID = "gitpanel/edit-message"
+	FetchID          ui.ComponentID = "gitpanel/fetch"
+	PullID           ui.ComponentID = "gitpanel/pull"
+	PushID           ui.ComponentID = "gitpanel/push"
+	StopID           ui.ComponentID = "gitpanel/stop-remote"
+	ResolveID        ui.ComponentID = "gitpanel/resolve"
+	AbortID          ui.ComponentID = "gitpanel/abort"
+	CompleteID       ui.ComponentID = "gitpanel/complete"
 )
 
 const (
@@ -57,8 +60,9 @@ const (
 	ActionLogFilters = "gitpanel.log-filters"
 	// ActionLogCommitActions opens the menu for the selected history entry.
 	ActionLogCommitActions = "gitpanel.log-commit-actions"
-	// ActionLogMore reads another page of history.
-	ActionLogMore  = "gitpanel.log-more"
+	// ActionLogSearch updates the History query as the user edits it.
+	ActionLogSearch = "gitpanel.log-search"
+	// ActionRefresh reloads the current Git view.
 	ActionRefresh  = "gitpanel.refresh"
 	ActionStage    = "gitpanel.stage"   // payload []workspace.GitChange
 	ActionUnstage  = "gitpanel.unstage" // payload []workspace.GitChange
@@ -138,8 +142,8 @@ type Panel struct {
 	modeChosen       bool
 	pendingFocus     ui.ComponentID
 	logFilters       *ui.Button
-	logCommitActions *ui.Button
-	logMore          *ui.Button
+	logSearch        *historySearch
+	logPageRequested bool
 	generate         *ui.Button
 	edit             *ui.Button
 	fetch, pull      *ui.Button
@@ -165,7 +169,7 @@ type Panel struct {
 	snapshot         workspace.GitSnapshot
 	haveSnapshot     bool
 	logEntries       []workspace.GitLogEntry
-	graph            historyGraph
+	graph            HistoryGraph
 	logLabel         string
 	logLoading       bool
 	logHasMore       bool
@@ -186,7 +190,6 @@ type Panel struct {
 	wide             bool
 	statusRow        ui.Rect
 	staleRow         ui.Rect
-	divider          int
 }
 
 func New(th *theme.Theme) *Panel {
@@ -194,7 +197,7 @@ func New(th *theme.Theme) *Panel {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	panel := &Panel{Base: ui.NewBase(ScreenID), th: th, tokens: tokens, mode: ModeChanges, files: make(map[string]gitdiff.File), divider: -1}
+	panel := &Panel{Base: ui.NewBase(ScreenID), th: th, tokens: tokens, mode: ModeChanges, files: make(map[string]gitdiff.File)}
 	panel.tabs = ui.NewTabs(TabsID, tokens)
 	panel.tabs.SetChrome(ui.TabsShell)
 	panel.tabs.SetRuleFullBleed(true)
@@ -215,15 +218,12 @@ func New(th *theme.Theme) *Panel {
 	panel.allBar = ui.NewScrollbarControl(ui.NewID(AllChangesID, "scrollbar"), panel.allList.Scroll(), tokens)
 	panel.allBar.SetSurfaceBackground(ui.ColorBg)
 	panel.repos = newRepositoryTab(panel)
-	panel.logFilters = ui.NewButton("gitpanel/log-filters", "Filters", ActionLogFilters)
-	panel.logCommitActions = ui.NewButton("gitpanel/log-commit-actions", "Commit actions", ActionLogCommitActions)
-	panel.logMore = ui.NewButton("gitpanel/log-more", "More commits", ActionLogMore)
-	panel.logMore.SetDisabled(true)
-	// Every action button in the panel uses the secondary ink; the idle
-	// popup ink does not read on the dock background.
-	for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
-		button.SetVariant(ui.VariantSecondary)
-	}
+	panel.logSearch = &historySearch{SearchField: ui.NewSearchField(HistorySearchID, tokens), panel: panel}
+	panel.logSearch.SetPlaceholder("Search commits")
+	panel.logSearch.SetPrompt(ui.SearchGlyphEnd(tokens))
+	panel.logSearch.SetPromptPlacement(ui.PromptEnd)
+	panel.logFilters = ui.NewButton(HistoryFiltersID, "Filters", ActionLogFilters)
+	panel.logFilters.SetVariant(ui.VariantSecondary)
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
 	panel.generate.SetVariant(ui.VariantSecondary)
@@ -256,13 +256,19 @@ func New(th *theme.Theme) *Panel {
 	panel.history.SetActivateAction(ActionOpenCommit)
 	panel.history.SetDefaultRowBackground(ui.ColorBg)
 	panel.history.SetRowPainter(panel.paintHistoryRow)
-	panel.historyBox = &selectList{list: panel.history, onMove: func() *ui.Action {
+	panel.historyBox = &selectList{list: panel.history, onBrowse: panel.requestHistoryPage, onMove: func() *ui.Action {
 		if commit, ok := panel.SelectedCommit(); ok {
 			return &ui.Action{ID: ActionInspect, Payload: commit}
 		}
 		return nil
 	}}
 	panel.historyBar = ui.NewScrollbarControl(ui.NewID(HistoryID, "scrollbar"), panel.history.Scroll(), tokens)
+	panel.historyBar.SetPointerTargetSize(ui.ScrollbarWidth)
+	panel.historyBar.OnScroll(func(old, next int) {
+		if next > old {
+			panel.requestHistoryPage()
+		}
+	})
 	panel.commitDoc = gitdiff.New(CommitDocID, tokens)
 	panel.commitDoc.SetReadOnly(true)
 	panel.commitDoc.SetEmptyText("Select a commit to see its changes")
@@ -322,13 +328,15 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.splitter.SetTokens(tokens)
 	panel.preview.SetTokens(tokens)
 	panel.history.SetTokens(tokens)
+	panel.logSearch.SetTokens(tokens)
+	panel.logSearch.SetPrompt(ui.SearchGlyphEnd(tokens))
 	panel.historyBar.SetTokens(tokens)
 	panel.commitDoc.SetTokens(tokens)
 	panel.branches.SetTokens(tokens)
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.logCommitActions, panel.logMore, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -597,6 +605,21 @@ func (panel *Panel) SelectedCommit() (workspace.GitCommitSummary, bool) {
 	return commit, ok
 }
 
+// CommitAt returns the History commit on the painted viewport row.
+func (panel *Panel) CommitAt(row int) (workspace.GitCommitSummary, bool) {
+	item, ok := panel.history.ItemAtRow(row)
+	if !ok {
+		return workspace.GitCommitSummary{}, false
+	}
+	commit, ok := item.Payload.(workspace.GitCommitSummary)
+	return commit, ok
+}
+
+// SelectedCommitRow returns the selected commit's viewport row.
+func (panel *Panel) SelectedCommitRow() int {
+	return panel.history.SelectedIndex() - panel.history.Scroll().Offset()
+}
+
 // RequestEvidence marks hash as the History preview being loaded.
 func (panel *Panel) RequestEvidence(hash string) {
 	panel.evidenceLoading = hash
@@ -642,35 +665,82 @@ func (panel *Panel) syncTabs() {
 func (panel *Panel) sync() {
 	panel.syncTabs()
 	panel.syncChanges()
-	panel.syncHistory()
+	if panel.logLabel == "" {
+		panel.syncHistory()
+	}
 	panel.syncBranches()
 	panel.syncCommit()
 	panel.syncPreview()
 }
 
-// SetLog installs the current history query projection; an empty label clears it.
-func (panel *Panel) SetLog(entries []workspace.GitLogEntry, label string, loading, hasMore bool, err error) {
-	if len(entries) != len(panel.logEntries) || len(entries) != 0 && &entries[0] != &panel.logEntries[0] {
-		panel.graph = layoutHistoryGraph(entries)
+// SetLog installs the history projection prepared for this page. A continuation
+// only adds rows; it does not revisit the existing list or move its viewport.
+func (panel *Panel) SetLog(entries []workspace.GitLogEntry, graph HistoryGraph, label string, continuation bool) {
+	prior := len(panel.logEntries)
+	appendRows := continuation && prior > 0 && len(entries) >= prior
+	panel.logEntries, panel.graph, panel.logLabel = entries, graph, label
+	if !appendRows {
+		panel.syncHistory()
+		return
 	}
-	panel.logEntries, panel.logLabel = entries, label
+	now := time.Now()
+	rows := make([]ui.ListItem, 0, len(entries)-prior)
+	for _, entry := range entries[prior:] {
+		rows = append(rows, historyListItem(entry.GitCommitSummary, now))
+	}
+	panel.history.AppendItems(rows)
+}
+
+// SetLogStatus updates load feedback without replacing any commit rows.
+func (panel *Panel) SetLogStatus(loading, hasMore bool, err error) {
 	panel.logLoading, panel.logHasMore, panel.logError = loading, hasMore, err
-	panel.logMore.SetDisabled(loading || !hasMore)
-	panel.syncHistory()
+	if len(panel.logEntries) == 0 && panel.logLabel != "" {
+		panel.syncHistory()
+	}
+}
+
+// SetHistorySearch restores the search text and advanced-filter count.
+func (panel *Panel) SetHistorySearch(value string, activeFilters int) {
+	if panel.logSearch.Value() != value {
+		panel.logSearch.Cancel()
+		panel.logSearch.SetValue(value)
+	}
+	label := "Filters"
+	if activeFilters > 0 {
+		label += fmt.Sprintf(" (%d)", activeFilters)
+	}
+	panel.logFilters.SetLabel(label)
+}
+
+// AcceptsHistorySearch rejects a debounce from an earlier edit or another field.
+func (panel *Panel) AcceptsHistorySearch(msg ui.SearchDebouncedMsg) bool {
+	return panel.logSearch.AcceptsDebounce(msg)
+}
+
+func (panel *Panel) requestHistoryPage() {
+	scroll := panel.history.Scroll()
+	if panel.mode == ModeHistory && panel.logHasMore && !panel.logLoading && scroll.Viewport() > 0 && scroll.NearBottom(0) {
+		panel.logPageRequested = true
+	}
+}
+
+// TakeHistoryPageRequest consumes the demand from a History navigation gesture.
+func (panel *Panel) TakeHistoryPageRequest() bool {
+	request := panel.logPageRequested
+	panel.logPageRequested = false
+	return request
 }
 
 func (panel *Panel) syncHistory() {
 	rows := make([]ui.ListItem, 0, max(len(panel.snapshot.RecentCommits), len(panel.logEntries)))
-	add := func(commit workspace.GitCommitSummary) {
-		rows = append(rows, ui.ListItem{ID: commit.Hash, Label: commit.Subject, Detail: commit.ShortHash + "  " + ui.RelativeAge(commit.When, time.Now()), Payload: commit})
-	}
+	now := time.Now()
 	if panel.logLabel != "" {
 		for _, entry := range panel.logEntries {
-			add(entry.GitCommitSummary)
+			rows = append(rows, historyListItem(entry.GitCommitSummary, now))
 		}
 	} else {
 		for _, commit := range panel.snapshot.RecentCommits {
-			add(commit)
+			rows = append(rows, historyListItem(commit, now))
 		}
 	}
 	if len(rows) == 0 {
@@ -681,7 +751,7 @@ func (panel *Panel) syncHistory() {
 		case panel.logLoading:
 			label = "Loading history…"
 		case panel.logLabel != "":
-			label = "No commits match the filters."
+			label = "No matching commits."
 		}
 		rows = append(rows, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 	}
@@ -691,6 +761,10 @@ func (panel *Panel) syncHistory() {
 		panel.evidence = workspace.GitCommitEvidence{}
 		panel.commitDoc.SetFiles(nil)
 	}
+}
+
+func historyListItem(commit workspace.GitCommitSummary, now time.Time) ui.ListItem {
+	return ui.ListItem{ID: commit.Hash, Label: repositoryLabel(commit.Subject), Detail: commit.ShortHash + "  " + ui.RelativeAge(commit.When, now), Payload: commit}
 }
 
 func (panel *Panel) syncBranches() {
@@ -895,7 +969,7 @@ func (panel *Panel) Children() []ui.Component {
 			add(panel.splitter, panel.preview)
 		}
 	case ModeHistory:
-		add(panel.logFilters, panel.logCommitActions, panel.logMore, panel.historyBox, panel.historyBar)
+		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.historyBar)
 		if panel.wide {
 			add(panel.splitter, panel.commitDoc)
 		}
@@ -920,7 +994,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
-	hide(panel.logFilters, panel.logCommitActions, panel.logMore, panel.scope)
+	hide(panel.logSearch, panel.logFilters, panel.scope)
 	if panel.mode != ModeChanges || !panel.allChanges {
 		hide(panel.allList, panel.allBar)
 	}
@@ -948,19 +1022,14 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	split := panel.mode == ModeChanges && !panel.allChanges || panel.mode == ModeHistory
 	panel.wide = split && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
 	leftW := width
-	if split {
+	if split && panel.mode == ModeChanges {
 		leftW = min(width, listWidth)
 	}
 	right := ui.Rect{}
-	panel.divider = -1
 	if panel.wide {
-		panel.split.SetMaxFirst(width - panel.split.DividerSize() - minPreviewWidth)
-		first, gap, second := panel.split.Resolve(width)
-		leftW = first
-		right = ui.Rect{X: contentX + first + gap, Y: top, W: second, H: bodyH}
-		panel.divider = contentX + leftW
-		panel.splitter.SetCurrentFirst(leftW)
-		panel.splitter.Layout(ctx, ui.Rect{X: panel.divider, Y: top, W: gap, H: bodyH})
+		var left ui.Rect
+		left, right = panel.splitter.LayoutSplit(ctx, ui.Rect{X: contentX, Y: top, W: width, H: bodyH})
+		leftW = left.W
 	}
 	// Row one of the body is the repository status line in every mode.
 	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
@@ -1039,16 +1108,16 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			panel.preview.Layout(ctx, right)
 		}
 	case ModeHistory:
-		if height-y >= 2 && leftW >= 12 {
-			x := contentX + 1
-			for _, button := range []*ui.Button{panel.logFilters, panel.logCommitActions, panel.logMore} {
-				w := button.Measure(ctx, ui.Loose(leftW-2, 1)).W
-				if x+w > contentX+leftW-1 {
-					break
-				}
-				button.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: 1})
-				x += w + 1
+		listW := max(0, leftW-ui.ScrollbarWidth)
+		if height-y >= 2 && listW >= 8 {
+			searchW := listW
+			// Leave room for the count without resizing the search field.
+			filterW := min(listW, ui.ButtonWidth("Filters (8)"))
+			if searchW-filterW >= 15 {
+				searchW -= filterW + 1
+				panel.logFilters.Layout(ctx, ui.Rect{X: contentX + searchW + 1, Y: y, W: filterW, H: 1})
 			}
+			panel.logSearch.Layout(ctx, ui.Rect{X: contentX, Y: y, W: searchW, H: 1})
 			y++
 		}
 		listH := max(0, height-y)
@@ -1056,17 +1125,15 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.historyBar.NeededForViewport(listH) {
 			barW = ui.ScrollbarWidth
 		}
-		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: max(0, leftW-barW), H: listH})
+		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: listW, H: listH})
 		panel.historyBar.Layout(ctx, ui.Rect{X: contentX + leftW - barW, Y: y, W: barW, H: listH})
 		if panel.wide {
 			docY := right.Y + 2
 			panel.commitDoc.Layout(ctx, ui.Rect{X: right.X, Y: docY, W: right.W, H: max(0, height-docY)})
 		}
 	case ModeBranches:
-		panel.divider = -1
 		panel.branchesBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
 	case ModeRepositories:
-		panel.divider = -1
 		panel.repos.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
 	}
 }
@@ -1089,7 +1156,9 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 	}
 	panel.paintStatus(buf, x, y)
 	if panel.mode == ModeHistory && panel.wide {
-		panel.paintCommitHeader(buf, x+panel.divider+1, y+panel.statusRow.Y, max(0, bounds.W-panel.divider-1))
+		div := panel.splitter.Bounds()
+		right := div.X + div.W
+		panel.paintCommitHeader(buf, x+right, y+panel.statusRow.Y, bounds.W-right)
 	}
 }
 
@@ -1138,8 +1207,12 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		write(panel.allChangesStatus, ui.ColorMuted, 0)
 		return
 	}
-	if panel.prepareError != "" {
+	if panel.mode == ModeChanges && panel.prepareError != "" {
 		write("✕ "+panel.prepareError, ui.ColorError, 0)
+		return
+	}
+	if panel.mode == ModeHistory && panel.logError != nil && len(panel.logEntries) > 0 {
+		write("Could not load older commits. Scroll down to retry.", ui.ColorWarning, 0)
 		return
 	}
 	branch := panel.snapshot.Branch
@@ -1169,6 +1242,8 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	switch {
 	case panel.remoteBusy != "":
 		write("  · "+panel.remoteBusy+"…", ui.ColorAccent, 0)
+	case panel.mode == ModeHistory && panel.logLoading && len(panel.logEntries) > 0:
+		write("  · Loading older commits…", ui.ColorAccent, 0)
 	case panel.snapshot.Operation != "":
 		label := "  ⚠ " + operationVerb(panel.snapshot.Operation, false)
 		if detail := panel.snapshot.OperationDetail; detail != "" {
@@ -1227,26 +1302,28 @@ func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		if panel.mode == ModeChanges && (panel.allChanges || len(panel.repos.rows) > 1) {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionToggleChangesScope}}
 		}
-		if panel.mode == ModeHistory {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogCommitActions}}
-		}
 		if panel.mode == ModeRepositories {
 			root, _ := panel.SelectedRepository()
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRepositoryActions, Payload: root}}
 		}
+		fallthrough
+	case "shift+f10":
+		if panel.mode == ModeHistory {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogCommitActions}}
+		}
 	case "alt+f":
 		if panel.mode == ModeHistory {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogFilters}}
-		}
-	case "alt+n":
-		if panel.mode == ModeHistory && panel.logHasMore {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogMore}}
 		}
 	case "alt+r":
 		panel.SetMode(ModeRepositories)
 		panel.focusID(RepositoryFilterID)
 		return ui.EventResult{Handled: true, Action: panel.modeAction(), Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
 	case "/":
+		if panel.mode == ModeHistory && !panel.logSearch.Bounds().Empty() {
+			panel.focusID(HistorySearchID)
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 		if panel.mode == ModeRepositories {
 			panel.focusID(RepositoryFilterID)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
@@ -1311,7 +1388,7 @@ func (panel *Panel) cycleFocus(direction int) {
 			add(panel.messageBox, panel.commit, panel.list, panel.preview)
 		}
 	case ModeHistory:
-		add(panel.historyBox, panel.logFilters, panel.logCommitActions, panel.logMore, panel.commitDoc)
+		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.commitDoc)
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:

@@ -11,7 +11,6 @@ import (
 
 	"crude/internal/clipboard"
 	"crude/tui/screens/gitpanel"
-	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -184,7 +183,9 @@ func TestGitUndoFromHistoryKeepsOriginalCommit(t *testing.T) {
 	results := make(chan tea.Msg, 8)
 	t.Cleanup(installDetachedMessageSinkForTest(m, func(msg tea.Msg) { results <- msg }))
 	runAppCommand(t, m, openTestGitLog(t, m))
-	m.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogCommitActions})
+	m.paintShellFrame()
+	m.rootHost.Focus(gitpanel.HistoryID)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift})
 	item := findGitRefMenuItem(t, m, "Undo last commit…")
 	m.closeContextMenu()
 	item.Action()
