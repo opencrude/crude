@@ -107,6 +107,17 @@ func (s *firstSaveOrder) beforeConversion(ctx context.Context, id string, encodi
 		}
 		return ctx.Err()
 	case <-timer.C:
-		return errors.New("the file watcher has not reported the new file yet. Try saving again")
+		// This attempt fails. The next one starts an ordinary review, which
+		// still refuses when the creation is reported during it, so a lost
+		// notification cannot block conversion for the life of the document.
+		err := errors.New("the file watcher has not reported the new file yet. Try saving again")
+		s.mu.Lock()
+		if s.pending[id] == n {
+			delete(s.pending, id)
+			n.err = err
+			close(n.done)
+		}
+		s.mu.Unlock()
+		return err
 	}
 }
