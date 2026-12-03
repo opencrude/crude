@@ -6,23 +6,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type nativeDirectoryIdentityHandle int
-
-func openDirectoryIdentityRoot(root string) (directoryIdentityHandle, error) {
-	return nativeDirectoryIdentityHandle(unix.AT_FDCWD).openChild(root)
-}
-
-func (h nativeDirectoryIdentityHandle) openChild(name string) (directoryIdentityHandle, error) {
-	fd, err := unix.Openat(int(h), name, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, fmt.Errorf("open no-follow directory: %w", err)
-	}
-	return nativeDirectoryIdentityHandle(fd), nil
-}
-
-func (h nativeDirectoryIdentityHandle) close() error {
-	return unix.Close(int(h))
-}
+const directoryIdentityAccess = unix.O_PATH | unix.O_DIRECTORY
 
 func (h nativeDirectoryIdentityHandle) identity(withBirth bool) (string, error) {
 	var stat unix.Statx_t

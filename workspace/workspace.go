@@ -195,6 +195,7 @@ type Workspace struct {
 	// The factory worker and successful preference publications install this
 	// observation. Actor reads never inspect the filesystem to derive settings.
 	analysisRootIdentity string
+	analysisRootChecked  bool
 
 	// homeDir is the user's home directory.
 	homeDir string
@@ -812,7 +813,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 
 	// Rebuild around the new project.
 	w.RootPath = abs
-	w.analysisRootIdentity = analysisIdentity
+	w.analysisRootIdentity, w.analysisRootChecked = analysisIdentity, true
 	w.WorkspaceDir = wsDir
 	w.WorkspaceDB = wsDB
 	w.workspaceDBErr = nil

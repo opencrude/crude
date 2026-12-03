@@ -81,7 +81,7 @@ func watchEntryError(path string, err error) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	parent, openErr := fileio.OpenDirectorySharedDelete(filepath.Dir(path))
+	parent, openErr := fileio.OpenDirectoryMetadata(filepath.Dir(path))
 	if openErr != nil {
 		if errors.Is(openErr, fs.ErrNotExist) {
 			return fs.ErrNotExist

@@ -108,6 +108,8 @@ runs by default. An explicit request for indexed content or enabling language
 servers starts recursive observation; only a content query starts the text
 index in a top-level folder. The scoped watch serves listings through takeover.
 A pinned directory handle prevents a replacement from inheriting coverage.
+Pinning and checking for a Windows deletion do not require access to list
+the directory. Actual scans and native watches still require that access.
 If a subtree denies access, the watcher continues with readable siblings and
 retries the excluded branches. Status identifies the affected folder. Ranking
 remains usable; neither the index nor project diagnostics claim full coverage

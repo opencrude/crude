@@ -2,6 +2,7 @@ package fileio
 
 import (
 	"fmt"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -9,18 +10,20 @@ import (
 
 type nativeDirectoryIdentityHandle windows.Handle
 
+// Opening a retained directory as the base for a relative native open does
+// not require FILE_TRAVERSE on the handle. Request only metadata access:
+// FILE_TRAVERSE participates in read sharing and can reject readable metadata.
+const directoryIdentityAccess = windows.FILE_READ_ATTRIBUTES
+
+const directoryIdentityFlags = windows.FILE_FLAG_BACKUP_SEMANTICS | windows.FILE_FLAG_OPEN_REPARSE_POINT
+
+func openDirectoryMetadata(path string) (*os.File, error) {
+	return openSharedDelete(path, directoryIdentityAccess, directoryIdentityFlags)
+}
+
 func openDirectoryIdentityRoot(root string) (directoryIdentityHandle, error) {
-	name, err := windows.UTF16PtrFromString(root)
-	if err != nil {
-		return nil, err
-	}
-	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES|windows.FILE_TRAVERSE,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return nil, fmt.Errorf("open directory volume root: %w", err)
-	}
-	return nativeDirectoryIdentityHandle(handle), nil
+	handle, err := openSharedDeleteHandle(root, directoryIdentityAccess, directoryIdentityFlags)
+	return nativeDirectoryIdentityHandle(handle), err
 }
 
 func (h nativeDirectoryIdentityHandle) openChild(name string) (directoryIdentityHandle, error) {
@@ -36,7 +39,7 @@ func (h nativeDirectoryIdentityHandle) openChild(name string) (directoryIdentity
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	var handle windows.Handle
 	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&handle, windows.FILE_READ_ATTRIBUTES|windows.FILE_TRAVERSE, &attributes, &status,
+	err = windows.NtCreateFile(&handle, directoryIdentityAccess, &attributes, &status,
 		nil, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_OPEN_FOR_BACKUP_INTENT, 0, 0)
 	if err != nil {
