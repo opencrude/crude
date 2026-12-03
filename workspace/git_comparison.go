@@ -613,10 +613,7 @@ func (s *GitService) mutateReviewed(ctx context.Context, comparison GitCompariso
 	if err := lock.Close(); err != nil {
 		return err
 	}
-	if err := verify(); err != nil {
-		return err
-	}
-	return fileio.CommitAtomicFile(lock.Name(), indexPath)
+	return fileio.CommitAtomicFileChecked(lock.Name(), indexPath, verify)
 }
 
 func gitReviewIndexLock(repo *git.Repository) (*os.File, string, error) {

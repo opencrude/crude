@@ -23,7 +23,12 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   before checking the precondition and through both rename attempts. They refuse
   if an existing file cannot be pinned; an absent target is created without
   overwriting a file that appeared in the meantime. No digest scan is needed
-  for pinned bytes or for a new target.
+  for pinned bytes or for a new target. Multi-file edits pass their reviewed
+  destination, stage and backup checks into the shared publisher; a rollback
+  must prove its postimage and backup there too. Managed file integrations and
+  reviewed Git index replacement also check their conditions at publication.
+  This is not a universal filesystem compare-and-swap against external path
+  renames between syscalls.
   It does not bypass read-only files, a handle that denies delete sharing, or
   unsupported filesystems. Windows has no portable directory fsync here; a
   successful call does not prove power-loss durability on every filesystem and

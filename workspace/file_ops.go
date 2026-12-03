@@ -94,8 +94,8 @@ type FileOpsService struct {
 	// but command-owned file operation results are never published through it.
 	eventBus *EventBus
 	logger   Logger
-	// commitWorkspaceEdit is an instance-local fault-injection seam; nil uses the shared commit primitive.
-	commitWorkspaceEdit func(from, to string) error
+	// commitWorkspaceEdit wraps the real publisher for instance-local fault injection.
+	commitWorkspaceEdit func(to string, publish func() error) error
 }
 
 // NewFileOpsService creates a FileOpsService rooted at the given project path.
@@ -531,25 +531,16 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 			return msg
 		}
 	}
-	commit := s.commitWorkspaceEdit
-	if commit == nil {
-		commit = fileio.CommitAtomicFile
-	}
 	for i := range prepared {
 		p := &prepared[i]
-		err := p.check(p.data, p.info)
-		if err == nil && beforeCommit != nil {
-			err = beforeCommit()
-		}
-		if err == nil {
-			if p.create {
-				err = checkWorkspaceEditStage(p.next, p.newData, p.postimage)
-			} else {
-				err = p.checkStage(p.next, p.newData, p.postimage)
+		var err error
+		if beforeCommit != nil {
+			if err = p.check(p.data, p.info); err == nil {
+				err = beforeCommit()
 			}
 		}
-		if err == nil && !p.create {
-			err = p.checkStage(p.backup, p.data, p.backupImage)
+		if err == nil {
+			err = p.checkCommit()
 		}
 		if err == nil && watch != nil {
 			err = watch.beginCommit(p.path)
@@ -557,12 +548,16 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 		committed := false
 		if err == nil {
 			msg.NoEffect = false
-			if p.create && s.commitWorkspaceEdit == nil {
-				// A file that appeared after the absence check is later work;
-				// never replace it.
-				err = fileio.MoveDirectoryNoReplace(p.next, p.path)
+			publish := func() error {
+				if p.create {
+					return fileio.CommitAtomicNewFileChecked(p.next, p.path, p.checkCommit)
+				}
+				return fileio.CommitAtomicFileChecked(p.next, p.path, p.checkCommit)
+			}
+			if s.commitWorkspaceEdit != nil {
+				err = s.commitWorkspaceEdit(p.path, publish)
 			} else {
-				err = commit(p.next, p.path)
+				err = publish()
 			}
 			committed = err == nil || fileio.WriteCommitted(err)
 			if watch != nil {
@@ -591,10 +586,12 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 						rollbackErr = nil
 					}
 				} else {
-					rollbackErr = restore.checkStage(restore.backup, restore.data, restore.backupImage)
-					if rollbackErr == nil {
-						rollbackErr = fileio.CommitAtomicFile(restore.backup, restore.path)
-					}
+					rollbackErr = fileio.CommitAtomicFileChecked(restore.backup, restore.path, func() error {
+						if err := restore.check(restore.newData, restore.postimage); err != nil {
+							return err
+						}
+						return restore.checkStage(restore.backup, restore.data, restore.backupImage)
+					})
 				}
 			}
 			if rollbackErr != nil {
@@ -687,6 +684,21 @@ func readWorkspaceEditFileBounded(path string, limit int64) (workspaceEditFile, 
 	}
 	p.info = info
 	return p, nil
+}
+
+// checkCommit binds the reviewed destination and staged bytes to the actual
+// publication, including a Windows shared-reader retry.
+func (p workspaceEditFile) checkCommit() error {
+	if err := p.check(p.data, p.info); err != nil {
+		return err
+	}
+	if p.create {
+		return checkWorkspaceEditStage(p.next, p.newData, p.postimage)
+	}
+	if err := p.checkStage(p.next, p.newData, p.postimage); err != nil {
+		return err
+	}
+	return p.checkStage(p.backup, p.data, p.backupImage)
 }
 
 func (p workspaceEditFile) check(data []byte, identity os.FileInfo) error {

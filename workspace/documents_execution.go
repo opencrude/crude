@@ -242,10 +242,10 @@ func writeExecutionFile(root string, service *worktree.Service, ch worktree.Chan
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err = check(); err != nil {
-		return err
+	if ch.Before == nil {
+		return fileio.CommitAtomicNewFileChecked(name, path, check)
 	}
-	return fileio.CommitAtomicFile(name, path)
+	return fileio.CommitAtomicFileChecked(name, path, check)
 }
 func (s *DocumentService) rollbackIntegration(service *worktree.Service, j IntegrationStatus) error {
 	// Validate the complete recovery set first. An external third state is never

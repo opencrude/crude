@@ -235,8 +235,8 @@ func TestReviewedEditDetachAtCommitGuardCannotWrite(t *testing.T) {
 func TestReviewedEditAttemptedCommitNeverClaimsNoEffect(t *testing.T) {
 	f := newReviewedFixture(t)
 	p := f.prepare(t, func() error { return nil })
-	f.files.commitWorkspaceEdit = func(from, to string) error {
-		if err := fileio.CommitAtomicFile(from, to); err != nil {
+	f.files.commitWorkspaceEdit = func(to string, publish func() error) error {
+		if err := publish(); err != nil {
 			return err
 		}
 		return errors.New("injected unconfirmed result after the real writer")
