@@ -31,6 +31,30 @@ func TestThoughtWorkRejectsOldSourceAndKeepsLatestGeometry(t *testing.T) {
 	}
 }
 
+func TestThoughtWorkShowsPartialRowsWithoutStartingAnotherWriter(t *testing.T) {
+	first := thoughtRequest{id: "thought", source: "first", generation: 1, width: 80, theme: theme.DefaultDark()}
+	submissions := 0
+	worker := &thoughtWork{busy: true, submit: func(func()) bool { submissions++; return true }}
+	partial := messageLines{lines: []string{"First rendered row"}}
+	worker.result.Store(&thoughtResult{request: first, rows: partial, more: true, continuing: true})
+	rows, pending := worker.rows(first, 0)
+	if !pending || len(rows.lines) != 1 || rows.lines[0] != partial.lines[0] || submissions != 0 {
+		t.Fatal("partial rows were not visible while the worker still owned the cache")
+	}
+	next := first
+	next.generation++
+	next.source = "replacement"
+	rows, _ = worker.rows(next, 0)
+	if strings.Contains(strings.Join(rows.lines, "\n"), partial.lines[0]) || submissions != 0 {
+		t.Fatal("a replacement adopted stale rows or started a concurrent writer")
+	}
+	worker.result.Store(&thoughtResult{request: first, rows: partial})
+	worker.rows(next, 0)
+	if submissions != 1 {
+		t.Fatal("the replacement was not scheduled after the earlier worker finished")
+	}
+}
+
 func TestThoughtWorkFinishesAnOpenBlockLargerThanTheInitialWindow(t *testing.T) {
 	worker := &thoughtWork{}
 	const end = "This part follows the initial parse window."
