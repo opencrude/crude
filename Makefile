@@ -35,10 +35,11 @@ test: ensure-libghostty protocol-check
 test-tui: ensure-libghostty protocol-check
 	. scripts/libghostty_env.sh && go test ./tui/...
 
-# Fast pre-merge coverage: all component cases and the shell's frame-state seeds.
+# Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/filetree ./tui/ui ./tui/compositor
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCoreReplacedFolderAsksAgainWithoutNotice|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
 
 # Race-sensitive suite: the full repo is race-clean (2026-08-01).
 test-race-tui: ensure-libghostty protocol-check

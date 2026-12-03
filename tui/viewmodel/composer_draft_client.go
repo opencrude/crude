@@ -26,11 +26,12 @@ type composerDraftClient struct {
 }
 
 type composerDraftRecord struct {
-	mu       sync.Mutex
-	key      clientstate.Key
-	known    bool
-	revision uint64
-	pending  *clientstate.Put
+	mu        sync.Mutex
+	key       clientstate.Key
+	known     bool
+	forgotten bool
+	revision  uint64
+	pending   *clientstate.Put
 }
 
 func (c *composerDraftClient) record(sessionID string) *composerDraftRecord {
@@ -100,6 +101,9 @@ func (r *composerDraftRecord) save(c *composerDraftClient, raw []byte) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.forgotten {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), composerDraftIOTimeout)
 	defer cancel()
 	if !r.known {
@@ -133,4 +137,12 @@ func (r *composerDraftRecord) save(c *composerDraftClient, raw []byte) error {
 	}
 	r.revision, r.pending = record.Revision, nil
 	return nil
+}
+
+func (r *composerDraftRecord) forget(c *composerDraftClient, ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.forgotten = true
+	r.pending = nil
+	return c.store.ForgetDraft(ctx, c.attachment.ClientID, c.attachment.Epoch, r.key)
 }

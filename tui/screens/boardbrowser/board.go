@@ -431,7 +431,13 @@ func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.Pa
 }
 
 // Handle closes the action menu or leaves a thread when the user presses Escape.
-func (s *Screen) Handle(_ ui.EventContext, event ui.Event) ui.EventResult {
+func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if event.IsKey() && event.Key.Code == tea.KeyF10 && event.Key.Mod.Contains(tea.ModShift) && s.thread == "" {
+		if row, ok := s.table.Selected(); ok {
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return RowMenuMsg{Target: s, ID: row.ID} }}
+		}
+	}
+
 	if event.IsKey() && event.Key.Code == tea.KeyEsc && s.actionsMenu {
 		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "board.close-menu"})
 	}
@@ -517,4 +523,36 @@ func (s *Screen) actionComponent() ui.Component {
 // Semantics describes the screen to accessibility tools.
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Workspace collaboration", Value: s.snapshot.WorkspaceID}
+}
+
+// RowMenuMsg identifies the Board row for a keyboard context menu.
+type RowMenuMsg struct {
+	Target *Screen
+	ID     string
+}
+
+// RowMenuAt maps a table-local row to its original Board resource.
+func (s *Screen) RowMenuAt(y int) (RowMenuMsg, bool) {
+	if s.thread != "" || s.actionsMenu {
+		return RowMenuMsg{}, false
+	}
+	row, ok := s.table.ItemAtRow(y)
+	return RowMenuMsg{Target: s, ID: row.ID}, ok
+}
+
+// RowTable returns the mounted collection used to locate visible row menus.
+func (s *Screen) RowTable() *ui.Table { return s.table }
+
+// OpenRow resolves its identity again before using the normal inspection path.
+func (s *Screen) OpenRow(id string) ui.EventResult {
+	if s.thread != "" || s.actionsMenu {
+		return ui.EventResult{}
+	}
+	for i, row := range s.table.Rows() {
+		if row.ID == id {
+			s.table.SelectIndex(i)
+			return s.HandleAction(ui.EventContext{}, ui.Action{ID: "board.inspect"})
+		}
+	}
+	return ui.EventResult{}
 }

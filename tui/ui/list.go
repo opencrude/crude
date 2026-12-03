@@ -306,6 +306,15 @@ func (l *List) Selection() *SelectionModel { return l.sel }
 // Scroll returns the scroll model.
 func (l *List) Scroll() *ScrollModel { return l.scroll }
 
+// ItemAtRow returns the painted item at a local viewport row without moving selection.
+func (l *List) ItemAtRow(row int) (ListItem, bool) {
+	index := l.indexAtRow(row)
+	if index < 0 || index >= len(l.items) {
+		return ListItem{}, false
+	}
+	return l.items[index], true
+}
+
 func (l *List) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: cs.MaxH})
 }

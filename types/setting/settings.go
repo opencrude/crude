@@ -355,6 +355,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 	}
 	applySparse(&out.UI, ws.UI)
 	out.UI.ModelSwitchContext = app.UI.ModelSwitchContext
+	out.UI.SessionClear = app.UI.SessionClear
 	applySparse(&out.Agents, ws.Agents)
 	applySparse(&out.Memory, ws.Memory)
 	applySparse(&out.Safety, ws.Safety)

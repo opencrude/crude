@@ -33,7 +33,7 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 		Detail: detail, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: verb, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitFetchAllOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitFetchAllOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen {
 			return nil
 		}

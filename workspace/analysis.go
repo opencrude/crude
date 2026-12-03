@@ -52,11 +52,25 @@ func boundWorkspaceSettings(defaults setting.App, overrides setting.WorkspaceOve
 
 // boundAnalysis keeps Trust only for the folder it was granted to.
 func boundAnalysis(analysis setting.WorkspaceAnalysis, overrides setting.WorkspaceOverrides, observedRoot string) setting.WorkspaceAnalysis {
-	if analysis.Trusted() &&
-		(observedRoot == "" || overrides.AnalysisRootIdentity == "" || observedRoot != overrides.AnalysisRootIdentity) {
-		return setting.DefaultWorkspaceAnalysis()
+	if analysis.Trusted() {
+		if !validAnalysisIdentity(overrides.AnalysisRootIdentity) {
+			return setting.DefaultWorkspaceAnalysis()
+		}
+		if observedRoot == "" {
+			// Failure to read the folder is not evidence that it changed.
+			return setting.WorkspaceAnalysis{Trust: setting.AnalysisRestricted}
+		}
+		if observedRoot != overrides.AnalysisRootIdentity {
+			return setting.DefaultWorkspaceAnalysis()
+		}
 	}
 	return analysis
+}
+
+// analysisBindingNeedsCheck retains a valid saved grant when startup could not
+// observe the folder. The manager owns the result of a later Retry.
+func (w *Workspace) analysisBindingNeedsCheck(choice setting.WorkspaceAnalysis, binding string) bool {
+	return choice.Trusted() && w.analysisRootIdentity == "" && validAnalysisIdentity(binding)
 }
 
 func (w *Workspace) publishAnalysisPolicy() {
@@ -64,8 +78,13 @@ func (w *Workspace) publishAnalysisPolicy() {
 		return
 	}
 	overrides := w.LoadWorkspaceOverrides()
-	policy := boundWorkspaceSettings(w.AppDefaults(), overrides, w.analysisRootIdentity).Analysis
-	w.LSPMgr.SetAnalysisPolicy(policy, overrides.AnalysisRootIdentity)
+	choice := setting.WorkspaceAnalysisChoice(overrides)
+	binding := overrides.AnalysisRootIdentity
+	if w.analysisBindingNeedsCheck(choice, binding) {
+		w.LSPMgr.setAnalysisPolicy(choice, binding, analysisBindingUnreadable)
+		return
+	}
+	w.LSPMgr.SetAnalysisPolicy(boundAnalysis(choice, overrides, w.analysisRootIdentity), binding)
 }
 
 func analysisEdits(edits []setting.Edit) []setting.Edit {

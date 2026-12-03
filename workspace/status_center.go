@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -39,28 +40,30 @@ type statusPersistRequest struct {
 // any renderer. Resource owners still own their actual lifecycle; this center
 // retains immutable summaries, operations, issues, and notification history.
 type StatusCenter struct {
-	mu            sync.RWMutex
-	db            *sql.DB
-	logger        Logger
-	agents        map[string]statuscenter.AgentStatusSnapshot
-	operations    map[string]statuscenter.OperationSnapshot
-	issues        map[string]statuscenter.IssueSnapshot
-	notifications []statuscenter.NotificationRecord
-	byNoticeID    map[string]int
-	nextID        uint64
-	version       uint64
-	changed       chan struct{}
+	mu              sync.RWMutex
+	db              *sql.DB
+	logger          Logger
+	agents          map[string]statuscenter.AgentStatusSnapshot
+	operations      map[string]statuscenter.OperationSnapshot
+	issues          map[string]statuscenter.IssueSnapshot
+	notifications   []statuscenter.NotificationRecord
+	clearedSessions map[string]bool
+	byNoticeID      map[string]int
+	nextID          uint64
+	version         uint64
+	changed         chan struct{}
 
-	persistMu    sync.Mutex
-	persistQueue map[string]statusPersistRequest
-	persistOrder []string
-	persistWake  chan struct{}
-	persistStop  chan struct{}
-	persistDone  chan struct{}
-	closeOnce    sync.Once
-	lifecycleMu  sync.Mutex
-	closed       bool
-	workWG       sync.WaitGroup
+	persistMu      sync.Mutex
+	persistWriteMu sync.Mutex
+	persistQueue   map[string]statusPersistRequest
+	persistOrder   []string
+	persistWake    chan struct{}
+	persistStop    chan struct{}
+	persistDone    chan struct{}
+	closeOnce      sync.Once
+	lifecycleMu    sync.Mutex
+	closed         bool
+	workWG         sync.WaitGroup
 
 	// Complete command snapshots bound these observations to retained source
 	// jobs, not notification/operation history. Display pruning must not turn
@@ -449,6 +452,10 @@ func (c *StatusCenter) notify(n statuscenter.NotificationRecord, once bool) stri
 	}
 	now := time.Now()
 	c.mu.Lock()
+	if c.clearedSessions[n.Owner.SessionID] {
+		c.mu.Unlock()
+		return ""
+	}
 	if once {
 		if _, exists := c.byNoticeID[n.ID]; exists {
 			c.mu.Unlock()
@@ -488,6 +495,37 @@ func (c *StatusCenter) notify(n statuscenter.NotificationRecord, once bool) stri
 	LogNotice(c.logger, n)
 	c.enqueue(statusPersistRequest{kind: persistNotice, notice: n})
 	return n.ID
+}
+
+func (c *StatusCenter) clearSession(ctx context.Context, sessionID string) error {
+	c.persistWriteMu.Lock()
+	defer c.persistWriteMu.Unlock()
+	c.mu.Lock()
+	if c.clearedSessions == nil {
+		c.clearedSessions = make(map[string]bool)
+	}
+	c.clearedSessions[sessionID] = true
+	kept := c.notifications[:0]
+	for _, n := range c.notifications {
+		if n.Owner.SessionID != sessionID {
+			kept = append(kept, n)
+		}
+	}
+	clear(c.notifications[len(kept):])
+	c.notifications = kept
+	c.reindexLocked()
+	for id, op := range c.operations {
+		if op.Owner.SessionID == sessionID {
+			delete(c.operations, id)
+		}
+	}
+	c.bumpVersionLocked()
+	c.mu.Unlock()
+	if c.db == nil {
+		return nil
+	}
+	_, err := c.db.ExecContext(ctx, `DELETE FROM workspace_notifications WHERE session_id=?`, sessionID)
+	return err
 }
 
 // Notifications returns the notifications, newest first.
@@ -744,6 +782,14 @@ func (c *StatusCenter) drainPersistence() {
 }
 
 func (c *StatusCenter) persistNotice(n statuscenter.NotificationRecord) error {
+	c.persistWriteMu.Lock()
+	defer c.persistWriteMu.Unlock()
+	c.mu.RLock()
+	cleared := c.clearedSessions[n.Owner.SessionID]
+	c.mu.RUnlock()
+	if cleared {
+		return nil
+	}
 	actions, _ := json.Marshal(n.Actions)
 	resolved := int64(0)
 	if !n.ResolvedAt.IsZero() {

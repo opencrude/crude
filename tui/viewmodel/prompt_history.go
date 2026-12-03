@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,11 +22,12 @@ import (
 )
 
 type remotePromptHistoryMsg struct {
-	owner      shellport.Workspace
-	store      *prompthistory.Store
-	generation uint64
-	entries    []prompthistory.Entry
-	err        error
+	owner             shellport.Workspace
+	store             *prompthistory.Store
+	generation        uint64
+	historyGeneration uint64
+	entries           []prompthistory.Entry
+	err               error
 }
 
 // loadRemotePromptHistory is scheduled by Init, never executed in Update.
@@ -34,22 +36,26 @@ func (m *App) loadRemotePromptHistory() tea.Cmd {
 	if !ok || m.Prompts == nil {
 		return nil
 	}
-	owner, store, generation := m.ws, m.Prompts, m.workspaceSwitchGen.Load()
-	sessionID := ""
-	if m.ActiveSession != nil {
-		sessionID = m.ActiveSession.SessionID
-	}
+	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaceSwitchGen.Load(), m.promptHistoryGeneration
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		entries, err := service.ListPromptHistory(ctx, sessionID)
-		return remotePromptHistoryMsg{owner: owner, store: store, generation: generation, entries: entries, err: err}
+		entries, err := service.ListPromptHistory(ctx)
+		return remotePromptHistoryMsg{owner: owner, store: store, generation: generation, historyGeneration: historyGeneration, entries: entries, err: err}
 	}
 }
 
 // recordRemotePrompt returns handled=true even on invalid connected input:
 // callers must not fall back to a local Record/Save writer.
 func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
+	sessionID := ""
+	if m.ActiveSession != nil {
+		sessionID = m.ActiveSession.SessionID
+	}
+	return m.recordRemoteSessionPrompt(sessionID, text, refs)
+}
+
+func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb.Reference) (tea.Cmd, bool) {
 	service, ok := m.ws.(shellport.PromptHistory)
 	if !ok {
 		return nil, false
@@ -58,11 +64,7 @@ func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.C
 	if text == "" || m.Prompts == nil {
 		return nil, true
 	}
-	owner, store, generation := m.ws, m.Prompts, m.workspaceSwitchGen.Load()
-	sessionID := ""
-	if m.ActiveSession != nil {
-		sessionID = m.ActiveSession.SessionID
-	}
+	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaceSwitchGen.Load(), m.promptHistoryGeneration
 	var attachments []prompthistory.Attachment
 	for _, span := range input.FindRefRanges(text, refs) {
 		for _, ref := range refs {
@@ -73,7 +75,7 @@ func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.C
 		}
 	}
 	return func() tea.Msg {
-		result := remotePromptHistoryMsg{owner: owner, store: store, generation: generation}
+		result := remotePromptHistoryMsg{owner: owner, store: store, generation: generation, historyGeneration: historyGeneration}
 		if sessionID == "" {
 			result.err = errors.New("prompt history needs an exact open session")
 			return result
@@ -86,7 +88,7 @@ func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.C
 }
 
 func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
-	if msg.owner != m.ws || msg.store != m.Prompts || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.store != m.Prompts || msg.generation != m.workspaceSwitchGen.Load() || msg.historyGeneration != m.promptHistoryGeneration {
 		return
 	}
 	if msg.err != nil {
@@ -96,6 +98,22 @@ func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
 	m.Prompts.InstallReplica(msg.entries)
 	m.syncPromptRecall()
 	if m.overlayHost != nil && m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
+		m.renderPromptHistory()
+	}
+}
+
+// forgetPromptReplica removes an acknowledged deletion locally. A response
+// from before the deletion cannot reinstall that prompt in composer recall.
+func (m *App) forgetPromptReplica(match func(prompthistory.Entry) bool) {
+	m.promptHistoryGeneration++
+	if m.Prompts == nil {
+		return
+	}
+	entries := m.Prompts.Entries()
+	entries = slices.DeleteFunc(entries, match)
+	m.Prompts.InstallReplica(entries)
+	m.syncPromptRecall()
+	if m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		m.renderPromptHistory()
 	}
 }

@@ -179,11 +179,19 @@ func (c *StatusCenter) recordBackgroundCommands(owner statuscenter.ResourceRef, 
 		}
 		current[id] = op
 		c.SetOperation(op)
-		if state == statuscenter.OperationFailed {
+		// A process exit is already delivered to its caller and remains in
+		// Background Jobs. A nonzero exit (including a failed test or a search
+		// with no matches) is not also an IDE failure.
+		if state == statuscenter.OperationFailed &&
+			(command.TaskID != "" || command.Uncertain || command.ExitCode <= 0) {
+			label := command.Handle
+			if command.TaskID != "" {
+				label = command.Command
+			}
 			c.notifyOnce(statuscenter.NotificationRecord{
 				ID: id + ":failed", DedupKey: id + ":failed", Owner: owner,
 				Severity: statuscenter.SeverityError, Source: "background-command",
-				Summary: "Background job failed", Detail: "Open the agent transcript for details.",
+				Summary: fmt.Sprintf("Background job failed: %s", label), Detail: command.Error,
 				Actions: []statuscenter.Action{{ID: "status.switch", Label: "Inspect agent", Enabled: true}},
 			})
 		}

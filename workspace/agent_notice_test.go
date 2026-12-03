@@ -351,3 +351,23 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentCommandNoticeLeavesProcessExitInJobs(t *testing.T) {
+	c := NewStatusCenter(nil, nil)
+	defer c.Close()
+	w := commandNoticeWorkspace(c)
+	n := failedCommandNotice()
+	n.Commands[0].ExitCode = 1
+	w.ApplyAgentNotice(n)
+	if len(c.Notifications(false)) != 0 || len(c.Operations()) != 1 || c.Operations()[0].Error != "exit status 1" {
+		t.Fatal("normal exit lost its job or raised a duplicate workspace notice")
+	}
+	n.Commands[0].Uncertain = true
+	n.Commands[0].StartedAt = n.Commands[0].StartedAt.Add(time.Nanosecond)
+	n.Commands[0].Error = "command tree could not be verified"
+	w.ApplyAgentNotice(n)
+	got := c.Notifications(false)
+	if len(got) != 1 || got[0].Detail != n.Commands[0].Error {
+		t.Fatalf("missing actionable IDE failure: %+v", got)
+	}
+}

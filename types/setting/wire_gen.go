@@ -3520,6 +3520,58 @@ func (z *Safety) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z SessionClear) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendBool(o, z.KeepPrompts)
+	o = msgp.AppendBool(o, z.KeepMemory)
+	o = msgp.AppendBool(o, z.KeepBoard)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *SessionClear) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.KeepPrompts, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "KeepPrompts")
+		return
+	}
+	z.KeepMemory, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "KeepMemory")
+		return
+	}
+	z.KeepBoard, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "KeepBoard")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z SessionClear) Msgsize() (s int) {
+	s = 1 + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *Settings) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 19
@@ -4364,8 +4416,13 @@ func (z *Theme) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 17
-	o = append(o, 0xdc, 0x0, 0x11)
+	// array header, size 18
+	o = append(o, 0xdc, 0x0, 0x12)
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendBool(o, z.SessionClear.KeepPrompts)
+	o = msgp.AppendBool(o, z.SessionClear.KeepMemory)
+	o = msgp.AppendBool(o, z.SessionClear.KeepBoard)
 	o = msgp.AppendString(o, string(z.ModelSwitchContext))
 	o = msgp.AppendBool(o, z.SkipWorkspaceSwitchConfirmation)
 	o = msgp.AppendBool(o, z.SkipLFSTrackConfirmation)
@@ -4406,18 +4463,47 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 17 {
-		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
+	if zb0001 != 18 {
+		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
+		return
+	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SessionClear")
+		return
+	}
+	if uint64(zb0002)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0002 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0002}
+		return
+	}
+	z.SessionClear.KeepPrompts, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SessionClear", "KeepPrompts")
+		return
+	}
+	z.SessionClear.KeepMemory, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SessionClear", "KeepMemory")
+		return
+	}
+	z.SessionClear.KeepBoard, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SessionClear", "KeepBoard")
 		return
 	}
 	{
-		var zb0002 string
-		zb0002, bts, err = msgp.ReadStringBytes(bts)
+		var zb0003 string
+		zb0003, bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "ModelSwitchContext")
 			return
 		}
-		z.ModelSwitchContext = ModelSwitchMode(zb0002)
+		z.ModelSwitchContext = ModelSwitchMode(zb0003)
 	}
 	z.SkipWorkspaceSwitchConfirmation, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
@@ -4516,7 +4602,7 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *UI) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(string(z.ModelSwitchContext)) + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
+	s = 3 + 1 + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.ModelSwitchContext)) + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
 	if z.ShowHiddenFiles == nil {
 		s += msgp.NilSize
 	} else {

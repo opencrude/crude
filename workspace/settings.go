@@ -51,10 +51,9 @@ func (w *Workspace) AppDefaults() setting.App {
 func (w *Workspace) EffectiveAppSettings() setting.App {
 	defaults := w.AppDefaults()
 	defaults.Entry = w.entry
-	effective := boundWorkspaceSettings(defaults, w.LoadWorkspaceOverrides(), w.analysisRootIdentity)
-	if effective.Analysis.Trusted() && w.LSPMgr != nil {
-		effective.Analysis = w.LSPMgr.AnalysisPolicy()
-	}
+	overrides := w.LoadWorkspaceOverrides()
+	effective := boundWorkspaceSettings(defaults, overrides, w.analysisRootIdentity)
+	effective.Analysis = w.effectiveAnalysis(overrides)
 	return effective
 }
 
@@ -62,10 +61,14 @@ func (w *Workspace) EffectiveAppSettings() setting.App {
 // merging every other setting: UI ticks read Trust, and the full merge clones
 // the language catalog.
 func (w *Workspace) EffectiveAnalysisSettings() setting.WorkspaceAnalysis {
-	overrides := w.LoadWorkspaceOverrides()
-	analysis := boundAnalysis(setting.WorkspaceAnalysisChoice(overrides), overrides, w.analysisRootIdentity)
-	if analysis.Trusted() && w.LSPMgr != nil {
-		analysis = w.LSPMgr.AnalysisPolicy()
+	return w.effectiveAnalysis(w.LoadWorkspaceOverrides())
+}
+
+func (w *Workspace) effectiveAnalysis(overrides setting.WorkspaceOverrides) setting.WorkspaceAnalysis {
+	choice := setting.WorkspaceAnalysisChoice(overrides)
+	analysis := boundAnalysis(choice, overrides, w.analysisRootIdentity)
+	if w.LSPMgr != nil && (analysis.Trusted() || w.analysisBindingNeedsCheck(choice, overrides.AnalysisRootIdentity)) {
+		return w.LSPMgr.AnalysisPolicy()
 	}
 	return analysis
 }

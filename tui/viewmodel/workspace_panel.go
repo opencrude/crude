@@ -68,6 +68,7 @@ func (m *App) syncWorkspacePanels() {
 		m.syncHubPages()
 	}
 	if visible.notices {
+		m.refreshWorkspaceSessions(false)
 		m.syncStatusPanel(termdock.PanelNotices, statusoverview.ViewNotifications)
 	}
 	if visible.problems && m.problemsScreen != nil {

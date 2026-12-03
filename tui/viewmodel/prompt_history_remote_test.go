@@ -21,7 +21,7 @@ type promptHistoryRemoteFixture struct {
 	listed, recorded int
 }
 
-func (f *promptHistoryRemoteFixture) ListPromptHistory(context.Context, string) ([]prompthistory.Entry, error) {
+func (f *promptHistoryRemoteFixture) ListPromptHistory(context.Context) ([]prompthistory.Entry, error) {
 	f.listed++
 	return f.entries, nil
 }

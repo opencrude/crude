@@ -569,6 +569,29 @@ func (s *Session) Close() {
 	if !atomic.CompareAndSwapInt32(&s.closing, 0, 1) {
 		return
 	}
+	s.finishClose()
+}
+
+// CloseIdle joins a session after reserving the same admission owners used by
+// idle handover. The closing boundary takes effect before work can enter again.
+func (s *Session) CloseIdle(ctx context.Context) error {
+	release, err := s.beginIdleLease(ctx, true)
+	if err != nil {
+		return err
+	}
+	if !atomic.CompareAndSwapInt32(&s.closing, 0, 1) {
+		release()
+		return errors.New("the session is already closing")
+	}
+	s.memoryJobs.mu.Lock()
+	s.memoryJobs.closed = true
+	s.memoryJobs.mu.Unlock()
+	release()
+	s.finishClose()
+	return nil
+}
+
+func (s *Session) finishClose() {
 	// Closing rejects new settings work before joining operations already admitted.
 	// Publish the closing log only after their final settings logs have completed;
 	// do not hold mu (or the lifetime fence) during the remaining shutdown.

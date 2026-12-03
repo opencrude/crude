@@ -215,7 +215,7 @@ func (m *App) problemsMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if m.problemsScreen == nil || m.rootHost == nil {
 		return nil
 	}
-	rect, ok := m.screenRectOf(problems.ScreenID)
+	rect, ok := m.mountedRowRect(m.problemsScreen)
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}

@@ -3071,6 +3071,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	cfg.RightToLeft = explicitChoice(m.value(catUI, "right-to-left"), setting.RightToLeftAuto)
 	cfg.CaretMovement = explicitChoice(m.value(catUI, "caret-movement"), setting.CaretMovementVisual)
 	if m.Scope() == setting.ScopeApplication {
+		cfg.SessionClear = setting.SessionClear{KeepPrompts: m.value(catUI, "clear-keep-prompts") == "on", KeepMemory: m.value(catUI, "clear-keep-memory") == "on", KeepBoard: m.value(catUI, "clear-keep-board") == "on"}
 		cfg.ModelSwitchContext = setting.ModelSwitchMode(explicitChoice(m.value(catUI, fieldModelSwitchContext), string(setting.ModelSwitchAsk)))
 		cfg.SkipLFSTrackConfirmation = m.value(catUI, fieldLFSConfirm) == "off"
 		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"

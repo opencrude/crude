@@ -199,7 +199,7 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 		Severity: severity, Width: min(72, max(36, m.width-4)), DetailMaxLines: min(200, max(4, m.height-9)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: title, ActionID: action}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitShelfConfirmOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitShelfConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || !m.gitRefTargetCurrent(msg.target) {
 			return nil
 		}

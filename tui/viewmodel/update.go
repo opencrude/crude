@@ -19,6 +19,7 @@ import (
 	"crude/tui/filetree"
 	"crude/tui/perf"
 	"crude/tui/rendering"
+	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/codeactions"
 	"crude/tui/screens/composer"
 	"crude/tui/screens/confirmation"
@@ -180,7 +181,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if top := m.overlayHost.Top(); top != nil {
-			if activate := m.gitConfirms[top.ID]; activate != nil {
+			if activate := m.oneShotConfirms[top.ID]; activate != nil {
 				_, cmd := m.confirmModalInput(top.ID, key, false, activate)
 				return m, cmd
 			}
@@ -377,6 +378,11 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellport.ReplicaChangesMsg:
 		return m, m.applyReplicaChanges(msg)
+	case sessionClearPreviewMsg:
+		m.showSessionClearPreview(msg)
+		return m, nil
+	case sessionClearedMsg:
+		return m, m.applySessionCleared(msg)
 	case remotePromptHistoryMsg:
 		m.applyRemotePromptHistory(msg)
 		return m, nil
@@ -500,6 +506,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusoverview.MoreMsg:
 		m.openStatusOverviewMore(msg.Item)
 		return m, nil
+	case boardbrowser.RowMenuMsg:
+		return m, m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.boardRowMenu(msg))
+	case memorybrowser.RowMenuMsg:
+		return m, m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.memoryRowMenu(msg))
 	case statusoverview.ViewChangedMsg:
 		m.syncWorkspacePanels()
 		return m, nil

@@ -11,8 +11,14 @@ import (
 // only the core may record or persist global history. A record returns the
 // committed snapshot, including exact core-assigned identities and usage counts.
 type PromptHistory interface {
-	ListPromptHistory(context.Context, string) ([]prompthistory.Entry, error)
+	ListPromptHistory(context.Context) ([]prompthistory.Entry, error)
 	RecordPromptHistory(context.Context, string, string, []prompthistory.Attachment) ([]prompthistory.Entry, error)
+}
+
+// PromptHistoryRemoval removes entries from the same application-owned store.
+type PromptHistoryRemoval interface {
+	PromptHistory
+	DeletePromptHistory(context.Context, string) error
 }
 
 // PromptHistoryAttachments imports one exact immutable history item on the core,

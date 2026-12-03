@@ -82,6 +82,7 @@ type CmdInfo struct {
 var availableCmds = []CmdInfo{
 	{Name: "plan", Label: "plan", Desc: "Plan mode: investigate and review a plan before implementation", Args: true},
 	{Name: "goal", Label: "goal", Desc: "Set or view a goal the agent pursues until a verifier confirms it", Args: true},
+	{Name: "clear", Label: "clear", Desc: "Review and permanently remove this session"},
 	{Name: "fork", Label: "fork", Desc: "Continue this conversation in a new session; this one stays as it is"},
 	{Name: "compact", Label: "compact", Desc: "Summarize older conversation history to free context"},
 	{Name: "retry", Label: "retry", Desc: "Continue this agent's pending recovery without replaying completed work"},

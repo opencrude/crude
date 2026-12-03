@@ -17,6 +17,42 @@ import (
 const findInFilesWindowID = "find-in-files"
 const replaceInFilesWindowID = "replace-in-files"
 
+func (m *App) searchRowMenuAt(window *wm.FloatingWindow, mouse tea.Mouse) *ui.ContextMenuState {
+	search := m.findInFiles
+	if search == nil || window != m.overlayHost.Window(overlayForProjectSearch(search.Mode())) {
+		return nil
+	}
+	frame, ok := window.Content.(*ui.WindowFrameWidget)
+	if !ok || frame.Body() != search {
+		return nil
+	}
+	rect, mounted := frame.Host().ScreenRect(search.ID())
+	x, y := window.Position()
+	if !mounted {
+		return nil
+	}
+	open, ok := search.ResultAt(mouse.X-x-rect.X, mouse.Y-y-rect.Y)
+	if !ok {
+		return nil
+	}
+	current := func() bool {
+		return m.findInFiles == search && search.AcceptsSearch(open.Screen, open.Generation)
+	}
+	items := []ui.ContextMenuItem{
+		{Label: "Open", Action: func() {
+			if current() {
+				m.runDetachedAsyncCmd(m.openSearchLocation(open.Match, nil))
+			}
+		}},
+		{Label: "Copy path", Action: func() {
+			if current() {
+				m.copyToClipboard(open.Match.Path)
+			}
+		}},
+	}
+	return &ui.ContextMenuState{Title: "Search result", Sections: []ui.ContextMenuSection{{Items: items}}}
+}
+
 func overlayForProjectSearch(mode findinfiles.Mode) ui.OverlayID {
 	if mode == findinfiles.ModeReplace {
 		return ui.OverlayReplaceInFiles

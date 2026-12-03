@@ -166,9 +166,7 @@ func RunCore(opts CoreOptions) (result error) {
 	prompts, err := prompthistory.LoadFile(prompthistory.DefaultPath())
 	if err != nil {
 		lg.Warn("CORE", "history_load_failed", "error", err.Error())
-		prompts = prompthistory.New()
-	}
-	if err := runtime.SetPromptHistory(prompts, prompthistory.DefaultPath()); err != nil {
+	} else if err := runtime.SetPromptHistory(prompts, prompthistory.DefaultPath()); err != nil {
 		lg.Warn("CORE", "history_install_failed", "error", err.Error())
 	}
 	runtime.SetLogger(lg)
@@ -278,11 +276,6 @@ func RunCore(opts CoreOptions) (result error) {
 	_ = remoteHost.Close()
 	lg.Info("CORE", "stopping")
 	closeErr := runtime.Close()
-	if prompts.Len() > 0 {
-		if err := prompts.Save(prompthistory.DefaultPath()); err != nil {
-			lg.Warn("CORE", "history_save_failed", "error", err.Error())
-		}
-	}
 	if serveErr != nil && !errors.Is(serveErr, context.Canceled) && !errors.Is(serveErr, net.ErrClosed) {
 		return errors.Join(serveErr, closeErr)
 	}

@@ -28,6 +28,10 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		m.lfsConfirmField(uiSettings),
 		ui.SeparatorFieldState("model-switching", "Conversations"),
 		m.modelSwitchContextField(uiSettings),
+		ui.SeparatorFieldState("session-clear", "Clear session"),
+		m.sessionClearField("clear-keep-prompts", "Keep prompts", uiSettings.SessionClear.KeepPrompts, "Keep this session’s prompts in the Prompts tab and composer history."),
+		m.sessionClearField("clear-keep-memory", "Keep learning", uiSettings.SessionClear.KeepMemory, "Keep memories, episodes and search entries from this session."),
+		m.sessionClearField("clear-keep-board", "Keep Board log", uiSettings.SessionClear.KeepBoard, "Keep messages and reports sent by this session’s agents on the Board."),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
@@ -52,6 +56,13 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.BoolFieldState("git-status", "Git status", uiSettings.ShowGitStatus, "Mark changed files in the tree."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnostics, "Mark files that have language diagnostics."),
 	)
+}
+
+func (m *Model) sessionClearField(id, label string, value bool, description string) *ui.FieldState {
+	if m.Scope() != setting.ScopeApplication {
+		return &ui.FieldState{ID: id, Label: label, Type: ui.FieldText, ReadOnly: true, Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+	}
+	return ui.BoolFieldState(id, label, value, description)
 }
 
 func (m *Model) lfsConfirmField(current setting.UI) *ui.FieldState {
@@ -126,6 +137,18 @@ func (m *Model) syncUpdatesScope() {
 	}
 	if field := m.fieldAt(catUI, fieldModelSwitchContext); field != nil {
 		*field = *m.modelSwitchContextField(m.layerBase.UI)
+	}
+	for _, item := range []struct {
+		id    string
+		value bool
+	}{
+		{"clear-keep-prompts", m.layerBase.UI.SessionClear.KeepPrompts},
+		{"clear-keep-memory", m.layerBase.UI.SessionClear.KeepMemory},
+		{"clear-keep-board", m.layerBase.UI.SessionClear.KeepBoard},
+	} {
+		if row := m.fieldAt(catUI, item.id); row != nil {
+			*row = *m.sessionClearField(item.id, row.Label, item.value, row.Description)
+		}
 	}
 	var updates setting.Updates
 	m.collectUpdates(&updates)

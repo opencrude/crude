@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/backgroundjobs"
+	"crude/tui/ui"
 	"crude/types/command"
 	"crude/types/statuscenter"
 	"crude/workspace/fileio"
@@ -64,4 +65,28 @@ func (m *App) revealBackgroundJob(request backgroundjobs.RevealRequest) {
 	m.setSessionDeckFocused(false)
 	m.ensureMainPanes().agentView(job.OwnerID).chat.ClearSelection()
 	m.forceFrame()
+}
+
+func (m *App) jobsRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
+	if !ok {
+		return nil
+	}
+	rect, ok := m.mountedRowRect(screen)
+	if !ok || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	job, ok := screen.JobAtRow(mouse.Y - rect.Y)
+	if !ok {
+		return nil
+	}
+	return &ui.ContextMenuState{Title: job.Handle, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+		{Label: "Show in conversation", Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
+		{Label: "Open output", Action: func() {
+			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
+		}},
+		{Label: "Stop job", Disabled: job.Status != "running", Action: func() {
+			m.runDetachedAsyncCmd(m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: job}))
+		}},
+	}}}}
 }
