@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/memory"
+	"crude/agent/prompthistory"
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -34,6 +35,36 @@ func testRecords() []memory.ScoredRecord {
 			Status:  memory.StatusActive, Importance: 55, Source: memory.SourceAuto,
 			UpdatedAt: now, CreatedAt: now,
 		}},
+	}
+}
+
+func TestPromptTableUsesSpaceLeftByShortProjects(t *testing.T) {
+	const preview = "Show the rest of this saved prompt without wasting space on short projects."
+	screen, host := browserHost(t, nil)
+	request := commandMessage[SearchMsg](t, screen.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: ModePrompts}))
+	if !screen.ApplyPrompts(request, []prompthistory.Entry{
+		{ID: "earlier", Text: "Previous prompt"},
+		{ID: "latest", Text: preview, Project: `C:\projects\crude`},
+	}, nil) {
+		t.Fatal("the current prompt rows were not installed")
+	}
+	for _, width := range []int{120, 88, 120} {
+		var header, latest, earlier string
+		for _, line := range strings.Split(bufferText(paintHost(host, width, 16)), "\n") {
+			switch {
+			case strings.Contains(line, "Prompt") && strings.Contains(line, "Project"):
+				header = line
+			case strings.Contains(line, "Show the rest"):
+				latest = line
+			case strings.Contains(line, "Previous prompt"):
+				earlier = line
+			}
+		}
+		projectAt := strings.Index(header, "Project")
+		if !strings.Contains(latest, preview) || projectAt < 0 ||
+			strings.Index(latest, "crude") != projectAt || strings.Index(earlier, "Unknown") != projectAt {
+			t.Fatalf("width %d wastes prompt space or misaligns the project column:\n%s\n%s\n%s", width, header, latest, earlier)
+		}
 	}
 }
 

@@ -25,6 +25,13 @@ import (
 
 const expectedCoreOwnerEnv = "CRUDE_EXPECT_CORE_OWNER"
 
+// A retiring owner can still be flushing saved data after its endpoint closes.
+// This budget is separate from negotiation and starting a fresh core.
+const (
+	coreOwnerWait = 90 * time.Second
+	coreReadyWait = 15 * time.Second
+)
+
 // Only the owned helper's decoded Accepted=false branch emits this status.
 // Go runtime panics exit 2; that status must remain an uncertain one-attempt
 // outcome, not evidence that a lifecycle request had no effect.
@@ -48,21 +55,36 @@ func coreOwnerPath(home string) string {
 // endpoint probe it proves crash-left ownership without confusing shutdown's
 // listener-close/data-flush interval with absence.
 func lockCoreLifetime(home string) (*flock.Flock, error) {
-	dir := filepath.Dir(coreOwnerPath(home))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	path, err := prepareCoreLifetimeLock(home)
+	if err != nil {
 		return nil, err
 	}
+	return tryCoreLifetimeLock(path)
+}
+
+func prepareCoreLifetimeLock(home string) (string, error) {
+	dir := filepath.Dir(coreOwnerPath(home))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
 	if err := secureOwnerPath(dir, true); err != nil {
-		return nil, err
+		return "", err
 	}
 	path := filepath.Join(dir, "lifetime.lock")
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		// Another starter may win. Either winner is private before its lock
 		// inode becomes visible, and the published inode is never replaced.
 		if err := publishCorePrivateFile(path, nil); err != nil && !errors.Is(err, os.ErrExist) {
-			return nil, err
+			return "", err
 		}
 	} else if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func tryCoreLifetimeLock(path string) (*flock.Flock, error) {
+	if err := validateOwnerPath(filepath.Dir(path), true); err != nil {
 		return nil, err
 	}
 	if err := validateOwnerPath(path, false); err != nil {
@@ -94,40 +116,77 @@ func clearSettledCoreOwner(home string) error {
 }
 
 func prepareCoreStart(ctx context.Context, home string) error {
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		lock, err := lockCoreLifetime(home)
-		if err == nil {
-			defer func() { _ = lock.Close() }()
-			conn, dialErr := corewire.DialLocal(ctx, DataDir(home))
-			if dialErr == nil {
-				_ = conn.Close()
-				return errCoreOwned
-			}
-			if !coreAbsent(dialErr) {
-				return dialErr
-			}
-			return clearSettledCoreOwner(home)
-		}
-		if !errors.Is(err, errCoreOwned) {
-			return err
-		}
-		// A concurrently starting owner may already be ready. Return to strict
-		// admission rather than waiting for that owner's entire lifetime.
-		if conn, dialErr := corewire.DialLocal(ctx, DataDir(home)); dialErr == nil {
-			_ = conn.Close()
+	return confirmCoreStart(ctx, home, nil)
+}
+
+func confirmCoreStart(ctx context.Context, home string, waiting func()) error {
+	probe := func() error {
+		err := probeCoreEndpoint(ctx, home)
+		switch {
+		case err == nil:
 			return errCoreOwned
-		}
-		select {
-		case <-ctx.Done():
+		case coreAbsent(err):
 			return ctx.Err()
-		case <-ticker.C:
+		default:
+			return err
 		}
 	}
+	// A concurrently starting owner may already be ready. If its endpoint
+	// answers, return to strict admission rather than waiting for its lock.
+	lock, err := waitCoreLifetime(ctx, home, probe, waiting)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := probe(); err != nil {
+		return err
+	}
+	return clearSettledCoreOwner(home)
+}
+
+// waitCoreLifetime never transfers cleanup authority before acquiring the
+// validated lock. A startup probe can stop waiting, but it cannot grant it.
+func waitCoreLifetime(ctx context.Context, home string, whileOwned func() error, waiting func()) (*flock.Flock, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	path, err := prepareCoreLifetimeLock(home)
+	if err != nil {
+		return nil, err
+	}
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		lock, err := tryCoreLifetimeLock(path)
+		if !errors.Is(err, errCoreOwned) {
+			return lock, err
+		}
+		if whileOwned != nil {
+			if err := whileOwned(); err != nil {
+				return nil, err
+			}
+		}
+		if waiting != nil {
+			waiting()
+			waiting = nil
+		}
+		if err := retry.Wait(ctx, retry.Exponential(attempt, 25*time.Millisecond, 250*time.Millisecond)); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// A busy pipe is not absence. Do not spend the lifetime-wait budget on a
+// single transport probe or hold an acquired lock while waiting that long.
+func probeCoreEndpoint(ctx context.Context, home string) error {
+	probe, cancel := context.WithTimeout(ctx, coreReadyWait)
+	defer cancel()
+	conn, err := corewire.DialLocal(probe, DataDir(home))
+	if err == nil {
+		_ = conn.Close()
+	}
+	return err
 }
 
 // CoreHandoverError never implies that the owner is absent or may be killed.
@@ -278,11 +337,15 @@ func coreProfileEnv(home, generation string) []string {
 }
 
 func handoverCore(ctx context.Context, home string) error {
+	return handoverCoreWaiting(ctx, home, nil)
+}
+
+func handoverCoreWaiting(ctx context.Context, home string, waiting func()) error {
 	owner, err := readCoreOwner(home)
 	if err != nil {
 		return &CoreHandoverError{err}
 	}
-	return stopOwnedCore(ctx, home, owner)
+	return stopOwnedCore(ctx, home, owner, waiting)
 }
 
 // Scheduled operations retain a specific predecessor. Its generation and image
@@ -294,7 +357,7 @@ func handoverOwnedCore(ctx context.Context, home string, owner coreOwner) error 
 	// joined lane. Retry only the helper's explicit refused/no-effect exit, never
 	// an unknown reply or accepted shutdown. Each attempt rechecks the same owner.
 	for attempt := 1; ; attempt++ {
-		err := stopOwnedCore(ctx, home, owner)
+		err := stopOwnedCore(ctx, home, owner, nil)
 		var refused *coreHandoverRefusal
 		if !errors.As(err, &refused) || attempt >= 8 {
 			return err
@@ -310,8 +373,8 @@ type coreHandoverRefusal struct{ reason error }
 func (e *coreHandoverRefusal) Error() string { return e.reason.Error() }
 func (e *coreHandoverRefusal) Unwrap() error { return e.reason }
 
-func stopOwnedCore(ctx context.Context, home string, owner coreOwner) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting func()) error {
+	request, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	current, err := readCoreOwner(home)
 	if err != nil {
@@ -329,21 +392,21 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner) error {
 	if err := verifyCoreImage(owner.Executable, owner.Digest); err != nil {
 		return &CoreHandoverError{err}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := request.Err(); err != nil {
 		return &CoreHandoverError{err}
 	}
 	// Only this retained helper is stopped on context cancellation, never the
 	// core process. No force, shell parsing, PID lookup, or foreign wire reader.
-	cmd := exec.CommandContext(ctx, owner.Executable, "--core-stop")
+	cmd := exec.CommandContext(request, owner.Executable, "--core-stop")
 	cmd.Env = coreProfileEnv(home, owner.Generation)
 	cmd.Dir = home
 	cmd.WaitDelay = time.Second
 	output := &coreHelperOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
 	if err := cmd.Run(); err != nil {
-		cause := fmt.Errorf("matching owner helper failed: %w: %s", errors.Join(err, ctx.Err()), strings.TrimSpace(string(output.data)))
+		cause := fmt.Errorf("matching owner helper failed: %w: %s", errors.Join(err, request.Err()), strings.TrimSpace(string(output.data)))
 		var exit *exec.ExitError
-		if ctx.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == coreHandoverRefusedExit {
+		if request.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == coreHandoverRefusedExit {
 			return &CoreHandoverError{&coreHandoverRefusal{cause}}
 		}
 		return &CoreHandoverError{cause}
@@ -351,8 +414,23 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner) error {
 	// A zero exit is an accepted stop, not proof the owner has finished
 	// shutting down. Join its lifetime before inspecting the owner record:
 	// on Windows a shared reader can overlap the record's deletion.
-	if err := settleRestartLifetime(ctx, home); err != nil {
-		return &CoreHandoverError{err}
+	settle, cancelSettle := context.WithTimeout(ctx, coreOwnerWait)
+	defer cancelSettle()
+	if err := settleCoreLifetime(settle, home, waiting); err != nil {
+		return fmt.Errorf("could not confirm the previous core stopped. See %s: %w", CoreLogPath(home), err)
+	}
+	return nil
+}
+
+// settleCoreLifetime joins an accepted stop without adopting another owner.
+func settleCoreLifetime(ctx context.Context, home string, waiting func()) error {
+	lock, err := waitCoreLifetime(ctx, home, nil, waiting)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if _, err := readCoreOwner(home); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("core owner replaced or not settled")
 	}
 	return nil
 }

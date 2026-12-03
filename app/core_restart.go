@@ -775,27 +775,7 @@ func runRestartSuccessor(ctx context.Context, image string, args, env []string, 
 func settleRestartLifetime(ctx context.Context, home string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		lock, err := lockCoreLifetime(home)
-		if err == nil {
-			defer func() { _ = lock.Close() }()
-			_, ownerErr := readCoreOwner(home)
-			if !errors.Is(ownerErr, os.ErrNotExist) {
-				return errors.New("core owner replaced or not settled")
-			}
-			return nil
-		}
-		if !errors.Is(err, errCoreOwned) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
+	return settleCoreLifetime(ctx, home, nil)
 }
 
 func restartDecode(data []byte, value any, maxBytes int) error {

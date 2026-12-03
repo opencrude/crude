@@ -56,6 +56,9 @@ type Table struct {
 	columnGap  int
 	widths     []int
 	colX       []int
+	natural    []int
+	headings   []int
+	widthGen   uint64
 	hoverIdx   int
 	activate   string
 }
@@ -78,11 +81,18 @@ func (t *Table) SetTokens(ts *TokenSet) { t.tokens = ts }
 // SetColumns replaces the column definitions.
 func (t *Table) SetColumns(cols []TableColumn) {
 	t.cols = append(t.cols[:0], cols...)
+	t.natural = nil
 	t.recomputeWidths()
 }
 
 // SetShowHeader toggles the sticky header row.
-func (t *Table) SetShowHeader(show bool) { t.showHeader = show }
+func (t *Table) SetShowHeader(show bool) {
+	if t.showHeader != show {
+		t.showHeader = show
+		t.natural = nil
+		t.recomputeWidths()
+	}
+}
 
 // SetColumnGap reserves unpainted cells between columns. The default is zero;
 // compact settings tables opt in so truncated names cannot touch status text.
@@ -114,6 +124,7 @@ func (t *Table) SetRows(rows []TableRow) {
 	if !retained {
 		t.scroll.EnsureVisible(t.sel.Index())
 	}
+	t.natural = nil
 	t.recomputeWidths()
 }
 
@@ -170,6 +181,31 @@ func (t *Table) Layout(_ LayoutContext, r Rect) {
 	t.recomputeWidths()
 }
 
+func (t *Table) measureAutoColumns() {
+	generation := rendering.WidthProfileGeneration()
+	if t.natural != nil && t.widthGen == generation {
+		return
+	}
+	t.widthGen = generation
+	t.natural = make([]int, len(t.cols))
+	t.headings = make([]int, len(t.cols))
+	for i, col := range t.cols {
+		if col.Track.Kind != GridTrackAuto {
+			continue
+		}
+		heading := 1
+		if t.showHeader {
+			heading = max(heading, rendering.VisibleWidth(col.Label))
+		}
+		t.headings[i], t.natural[i] = heading, heading
+		for _, row := range t.rows {
+			if i < len(row.Cells) {
+				t.natural[i] = max(t.natural[i], rendering.VisibleWidth(row.Cells[i].Text))
+			}
+		}
+	}
+}
+
 // recomputeWidths resolves column widths from GridTrack rules and the bounds.
 func (t *Table) recomputeWidths() {
 	availW := t.Bounds().W
@@ -182,51 +218,48 @@ func (t *Table) recomputeWidths() {
 		gap = min(gap, max(0, (availW-n)/(n-1)))
 	}
 	availW = max(0, availW-gap*max(0, n-1))
-	widths := make([]int, n)
+	t.measureAutoColumns()
+	widths := append([]int(nil), t.natural...)
 	colX := make([]int, n)
-	consumed := 0
-	totalFrac := 0
-	fracWeight := make([]int, n)
+	fixed, auto, autoCount, totalFrac, fracCount := 0, 0, 0, 0, 0
 	for i, c := range t.cols {
 		switch c.Track.Kind {
 		case GridTrackFixed:
-			w := c.Track.Size
-			if w < 1 {
-				w = 1
-			}
-			widths[i] = w
-			consumed += w
+			fixed += max(1, c.Track.Size)
 		case GridTrackFraction:
-			w := max(1, c.Track.Size)
-			fracWeight[i] = w
-			totalFrac += w
-		default: // GridTrackAuto: widest header label / cell
-			w := 1
-			if t.showHeader {
-				w = max(w, rendering.VisibleWidth(c.Label))
-			}
-			for _, row := range t.rows {
-				if i < len(row.Cells) {
-					w = max(w, rendering.VisibleWidth(row.Cells[i].Text))
-				}
-			}
-			widths[i] = w
-			consumed += w
+			totalFrac += max(1, c.Track.Size)
+			fracCount++
+		default:
+			auto += widths[i]
+			autoCount++
+		}
+	}
+	autoBudget := max(0, availW-fixed)
+	if totalFrac > 0 {
+		// In a mixed table, compact columns can use their natural width
+		// up to their share of the row. Long metadata cannot displace
+		// every flexible column at a narrow width.
+		autoBudget = autoBudget * autoCount / (autoCount + fracCount)
+	}
+	if auto > autoBudget {
+		FitTableWidths(widths, t.headings, autoBudget)
+		auto = sumInts(widths)
+	}
+	for i, c := range t.cols {
+		if c.Track.Kind == GridTrackFixed {
+			widths[i] = max(1, c.Track.Size)
 		}
 	}
 	if totalFrac > 0 {
-		remain := availW - consumed
-		if remain < 0 {
-			remain = 0
-		}
+		remain := max(0, availW-fixed-auto)
 		assigned := 0
 		lastFrac := -1
-		for i := range t.cols {
-			if fracWeight[i] == 0 {
+		for i, col := range t.cols {
+			if col.Track.Kind != GridTrackFraction {
 				continue
 			}
 			lastFrac = i
-			w := remain * fracWeight[i] / totalFrac
+			w := remain * max(1, col.Track.Size) / totalFrac
 			widths[i] = w
 			assigned += w
 		}
@@ -234,14 +267,12 @@ func (t *Table) recomputeWidths() {
 			widths[lastFrac] += remain - assigned
 		}
 	}
-	for i := range widths {
-		if widths[i] < 1 {
-			widths[i] = 1
-		}
-	}
 	x := 0
+	unspent := availW
 	for i := range widths {
 		colX[i] = x
+		widths[i] = min(widths[i], unspent)
+		unspent -= widths[i]
 		x += widths[i] + gap
 	}
 	t.widths = widths
@@ -264,7 +295,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	}
 
 	off := t.scroll.Offset()
-	vh := t.scroll.Viewport()
+	vh := min(t.scroll.Viewport(), r.H-contentY)
 	for row := 0; row < vh; row++ {
 		idx := off + row
 		if idx >= len(t.rows) {

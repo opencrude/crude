@@ -21,6 +21,47 @@ const TableSep = " · "
 // right-aligned meta column pinned to the row edge.
 const TableMaxLabelGapBonus = 6
 
+// FitTableWidths shrinks preferred widths to fit a row. It keeps short
+// columns whole before cutting longer ones, and retains the floors if they
+// fit. Use it after reserving gaps and controls. It never stretches a column.
+// Each floor corresponds to the width at the same index.
+func FitTableWidths(widths, floors []int, available int) {
+	available = max(0, available)
+	if sumInts(widths) <= available {
+		return
+	}
+	useFloors := sumInts(floors) <= available
+	size := func(i, cap int) int {
+		if useFloors {
+			cap = max(cap, floors[i])
+		}
+		return min(widths[i], cap)
+	}
+	lo, hi := 0, available
+	for lo < hi {
+		middle := lo + (hi-lo+1)/2
+		used := 0
+		for i := range widths {
+			used += size(i, middle)
+		}
+		if used <= available {
+			lo = middle
+		} else {
+			hi = middle - 1
+		}
+	}
+	for i := range widths {
+		available -= size(i, lo)
+	}
+	for i, preferred := range widths {
+		widths[i] = size(i, lo)
+		if available > 0 && widths[i] < preferred {
+			widths[i]++
+			available--
+		}
+	}
+}
+
 type compactTablePlan struct {
 	labelW int
 	gapL   int
