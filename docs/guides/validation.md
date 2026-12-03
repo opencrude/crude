@@ -23,6 +23,11 @@ combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 It also replays the shell's frame-state seeds against a full reference paint.
 The same gate covers folder trust checks, reviewed session cleanup,
 application-wide prompt removal, and the identity of rows used by panel menus.
+The Conventions job and native Windows preflight also exercise local core
+startup. The test holds the prior owner's lifetime lock past both old startup
+deadlines and requires the same shell to open a file through exactly one
+successor, without touching the old owner before release. It also checks startup
+during a typed drain refusal. Run `make test-core-startup` locally.
 These checks do not replace the longer generated-input campaigns. If a hosted
 campaign finds a new shell frame failure, download its `frame-inputs` artifact
 within 14 days to replay the failing input locally.

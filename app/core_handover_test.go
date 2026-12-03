@@ -17,6 +17,7 @@ import (
 	"crude/core"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/internal/terminalvt"
 	"crude/workspace"
 )
 
@@ -234,6 +235,165 @@ func TestCoreLifetimeLockProtectsShutdownAndRecoversCrashDescriptor(t *testing.T
 	}
 	if _, err := os.Stat(owner.Executable); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectCoreWaitsForClosingOwner(t *testing.T) {
+	home := coreTestHome(t)
+	lock, err := lockCoreLifetime(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	owner, err := installCoreOwner(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(DataDir(home), "config.json"), []byte(`{"onboarding":{"introduction_completed":true,"ai_setup_reminder_hidden":true}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "after-close.txt")
+	const marker = "A single launch opened this file."
+	if err := os.WriteFile(path, []byte(marker), 0600); err != nil {
+		t.Fatal(err)
+	}
+	term, err := workspace.NewTerminalService(workspace.NewTerminalManager(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.CloseAll()
+	pane, err := term.Create(workspace.TerminalCreateOpts{Command: os.Args[0], Args: []string{"--client-profile", "closing-core", "--", path}, Cols: 120, Rows: 35})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := term.Acquire(pane.ID, workspace.TerminalController{ClientID: "test", Epoch: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, unsubscribe, err := term.Subscribe(pane.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	ctx, cancel := context.WithTimeout(t.Context(), 65*time.Second)
+	defer cancel()
+	var release <-chan time.Time
+	released, dismissed := false, false
+	for {
+		page, err := term.Rows(pane.ID, terminalvt.RowRequest{Start: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text strings.Builder
+		for _, row := range page.Grid.Cells {
+			for _, cell := range row {
+				text.WriteString(cell.Text)
+			}
+			text.WriteByte('\n')
+		}
+		view := text.String()
+		if strings.Contains(view, "connect core:") {
+			t.Fatalf("the shell exited instead of waiting:\n%s", view)
+		}
+		if !released && release == nil && strings.Contains(view, "Waiting for the previous Crude process to finish.") {
+			// Hold the real lock beyond both the old absence deadline and
+			// the former outer 30-second shell connection deadline.
+			timer := time.NewTimer(31 * time.Second)
+			defer timer.Stop()
+			release = timer.C
+		}
+		if !dismissed && strings.Contains(view, "Trust this folder?") {
+			if err := term.Input(lease, []byte("\x1b")); err != nil {
+				t.Fatal(err)
+			}
+			dismissed = true
+		}
+		if released && strings.Contains(view, marker) && !strings.Contains(view, "Trust this folder?") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the waiting launch did not open the editor:\n%s", view)
+		case <-release:
+			if current, err := readCoreOwner(home); err != nil || current != owner {
+				t.Fatalf("startup modified the closing owner: %+v, %v", current, err)
+			}
+			if err := errors.Join(removeCoreOwner(home, owner.Generation), lock.Close()); err != nil {
+				t.Fatal(err)
+			}
+			release, released = nil, true
+		case <-changed:
+		}
+	}
+	successor, err := readCoreOwner(home)
+	if err != nil || successor.Generation == owner.Generation || successor.Cohort != owner.Cohort {
+		t.Fatalf("startup did not start a matching successor: %+v, %v", successor, err)
+	}
+	if n := coreListenCount(t, home); n != 1 {
+		t.Fatalf("expected one successor core, got %d listeners", n)
+	}
+}
+
+func TestConnectCoreWaitsAfterDrainRefusal(t *testing.T) {
+	home := coreTestHome(t)
+	lock, err := lockCoreLifetime(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	owner, err := installCoreOwner(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := core.New(func(string) (*workspace.Workspace, error) {
+		return nil, errors.New("the retiring core must not open workspaces")
+	}, filepath.Join(home, "retiring-receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = host.Close() }()
+	if !host.BeginDrain() {
+		t.Fatal("could not start draining the idle fixture")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	serving, stop := context.WithCancel(ctx)
+	listener, err := corewire.ListenLocal(serving, DataDir(home))
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = core.Serve(serving, host, listener)
+	}()
+	defer func() {
+		stop()
+		<-stopped
+	}()
+	if client, err := dialCore(ctx, DataDir(home), core.NewClientID()); client != nil || !isCoreDraining(err) {
+		t.Fatalf("the old listener did not refuse with a drain result: %v", err)
+	}
+
+	var retirementErr error
+	waited := 0
+	client, err := connectCoreWaiting(ctx, home, core.NewClientID(), func() {
+		waited++
+		stop()
+		<-stopped
+		retirementErr = errors.Join(host.Close(), removeCoreOwner(home, owner.Generation), lock.Close())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if waited != 1 || retirementErr != nil {
+		t.Fatalf("startup did not wait for one exact retirement: waited %d, %v", waited, retirementErr)
+	}
+	if successor, err := readCoreOwner(home); err != nil || successor.Generation == owner.Generation {
+		t.Fatalf("startup did not connect to a successor: %+v, %v", successor, err)
 	}
 }
 

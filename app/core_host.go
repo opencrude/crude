@@ -27,6 +27,7 @@ import (
 	"crude/internal/logger"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
+	"crude/internal/retry"
 	"crude/workspace"
 )
 
@@ -403,50 +404,97 @@ func afterDataUpdate(ctx context.Context, home, clientID string, connect func() 
 // connectCore is ConnectCore without the wait: a core that updates saved data
 // refuses the session with coreprotocol.FaultCoreUpdating.
 func connectCore(ctx context.Context, home, clientID string) (*coreclient.Client, error) {
+	return connectCoreWaiting(ctx, home, clientID, nil)
+}
+
+func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func()) (*coreclient.Client, error) {
 	dataDir := DataDir(home)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	client, err := dialCore(ctx, dataDir, clientID)
+	dialCtx, cancelDial := context.WithTimeout(ctx, 30*time.Second)
+	client, err := dialCore(dialCtx, dataDir, clientID)
+	cancelDial()
 	if err == nil {
 		// Image identity is not protocol identity: same-cohort clients may use
 		// different native executable images without replacing their owner.
 		return client, nil
 	}
 	if isCoreMismatch(err) {
-		if err := handoverCore(ctx, home); err != nil {
+		if err := handoverCoreWaiting(ctx, home, waiting); err != nil {
 			return nil, err
 		}
-	} else if !errors.Is(err, coreclient.ErrNoCarrier) {
+	} else if !errors.Is(err, coreclient.ErrNoCarrier) && !isCoreDraining(err) {
 		return nil, fmt.Errorf("connect to existing core: %w", err)
 	}
-	start, cancelStart := context.WithTimeout(ctx, 15*time.Second)
-	startErr := prepareCoreStart(start, home)
-	cancelStart()
-	if startErr != nil && !errors.Is(startErr, errCoreOwned) {
-		return nil, fmt.Errorf("confirm core absence: %w", startErr)
-	}
-	if startErr == nil {
-		if err := spawnCore(home); err != nil {
-			return nil, fmt.Errorf("start core: %w", err)
+
+	owner, cancelOwner := context.WithTimeout(ctx, coreOwnerWait)
+	defer cancelOwner()
+	waitingOnce := sync.OnceFunc(func() {
+		if waiting != nil {
+			waiting()
 		}
-	}
-	wait, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	var lastErr error
-	for delay := 20 * time.Millisecond; ; delay = min(delay*2, 250*time.Millisecond) {
-		client, err := dialCore(wait, dataDir, clientID)
+	})
+	for attempt := 1; ; attempt++ {
+		startErr := confirmCoreStart(owner, home, waitingOnce)
+		switch {
+		case startErr == nil:
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if err := spawnCore(home); err != nil {
+				return nil, fmt.Errorf("start core: %w", err)
+			}
+			return waitForStartedCore(ctx, home, clientID)
+		case !errors.Is(startErr, errCoreOwned):
+			if errors.Is(startErr, context.DeadlineExceeded) && owner.Err() != nil && ctx.Err() == nil {
+				return nil, coreOwnerWaitError(home, startErr)
+			}
+			return nil, fmt.Errorf("confirm core absence: %w", startErr)
+		}
+
+		// A local endpoint can disappear, or explicitly refuse admission,
+		// between the transport check and Hello. Start only after checking the
+		// lifetime again. Other failures never authorize replacement.
+		dialCtx, cancelDial := context.WithTimeout(owner, coreReadyWait)
+		client, err := dialCore(dialCtx, dataDir, clientID)
+		cancelDial()
 		if err == nil {
 			return client, nil
+		}
+		if !errors.Is(err, coreclient.ErrNoCarrier) && !isCoreDraining(err) {
+			return nil, fmt.Errorf("connect to existing core: %w", err)
+		}
+		waitingOnce()
+		if err := retry.Wait(owner, retry.Exponential(attempt, 25*time.Millisecond, 250*time.Millisecond)); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, coreOwnerWaitError(home, err)
+		}
+	}
+}
+
+func coreOwnerWaitError(home string, err error) error {
+	return fmt.Errorf("the previous core did not finish in time. See %s: %w", CoreLogPath(home), err)
+}
+
+func waitForStartedCore(ctx context.Context, home, clientID string) (*coreclient.Client, error) {
+	wait, cancel := context.WithTimeout(ctx, coreReadyWait)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		client, err := dialCore(wait, DataDir(home), clientID)
+		if err == nil {
+			return client, nil
+		}
+		if wait.Err() != nil {
+			return nil, fmt.Errorf("core did not become available (see %s): %w", CoreLogPath(home), errors.Join(err, wait.Err()))
 		}
 		if !errors.Is(err, coreclient.ErrNoCarrier) {
 			return nil, fmt.Errorf("connect to starting core: %w", err)
 		}
-		lastErr = err
-		select {
-		case <-wait.Done():
-			return nil, fmt.Errorf("core did not become available (see %s): %w", CoreLogPath(home), lastErr)
-		case <-time.After(delay):
+		if waitErr := retry.Wait(wait, retry.Exponential(attempt, 20*time.Millisecond, 250*time.Millisecond)); waitErr != nil {
+			return nil, fmt.Errorf("core did not become available (see %s): %w", CoreLogPath(home), errors.Join(err, waitErr))
 		}
 	}
 }
@@ -462,6 +510,11 @@ func coreAbsent(err error) bool {
 func isCoreMismatch(err error) bool {
 	var fault *coreprotocol.Fault
 	return errors.As(err, &fault) && (fault.Code == "schema_mismatch" || fault.Code == "build_mismatch")
+}
+
+func isCoreDraining(err error) bool {
+	var fault *coreprotocol.Fault
+	return errors.As(err, &fault) && fault.Code == "core_draining"
 }
 
 // localCarrier dials the per-user endpoint as a stream-mux carrier. The

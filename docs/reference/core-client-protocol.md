@@ -976,7 +976,12 @@ validate the opened file's identity and private access, and recheck its path aft
 reading. Long profile paths use the same root handling as other safe file reads.
 Autostart requires positive endpoint absence and exclusive lifetime proof before
 reclaiming a crash-left record; failed admission, permission errors and incomplete
-probes never mean absence.
+probes never mean absence. Ordinary local startup waits for up to 90 seconds
+for a predecessor to finish. A closed endpoint while the lock is held, or a
+decoded `core_draining` refusal, makes startup wait and recheck ownership. The
+shell says it is waiting. The fresh core has a separate 15-second readiness
+budget. A caller's earlier cancellation still stops the wait. The wait does not
+replay an uncertain Stop or relax the exact successor's handover deadline.
 
 Securing one of these paths claims both its ownership and a private DACL for the
 current user SID. A token whose default owner is another identity — an elevated

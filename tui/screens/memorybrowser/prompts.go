@@ -32,10 +32,10 @@ func newPromptTable(owner *Screen, tokens *ui.TokenSet) *promptTable {
 	t := ui.NewTable(PromptTableID, tokens)
 	t.SetActivateAction("memorybrowser.prompt")
 	t.SetShowHeader(true)
-	t.SetColumnGap(2)
+	t.SetColumnGap(ui.TableMinGap)
 	t.SetColumns([]ui.TableColumn{
-		{ID: "prompt", Label: "Prompt", Track: ui.FractionGridTrack(3)},
-		{ID: "project", Label: "Project", Track: ui.FractionGridTrack(2)},
+		{ID: "prompt", Label: "Prompt", Track: ui.FractionGridTrack(1)},
+		{ID: "project", Label: "Project"},
 	})
 	return &promptTable{Table: t, owner: owner}
 }

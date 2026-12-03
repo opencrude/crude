@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,5 +238,47 @@ func TestTable_ColumnWidths(t *testing.T) {
 	}
 	if tb.colX[0] != 0 || tb.colX[1] != 5 || tb.colX[2] != 5+want[1] {
 		t.Fatalf("colX=%v", tb.colX)
+	}
+}
+
+func TestTableFitsContentWithoutDisplacingFlexibleText(t *testing.T) {
+	tb := NewTable("t", nil)
+	tb.SetShowHeader(true)
+	tb.SetColumnGap(TableMinGap)
+	tb.SetColumns([]TableColumn{
+		{ID: "preview", Label: "Prompt", Track: FractionGridTrack(1)},
+		{ID: "project", Label: "Project"},
+	})
+	for _, sample := range []struct {
+		project string
+		want    int
+	}{
+		{"crude", 7},                  // The header fits even when the value is short.
+		{strings.Repeat("界", 5), 10},  // Fit terminal cells, not Unicode code points.
+		{strings.Repeat("x", 80), 19}, // A long project cannot crowd out the preview.
+	} {
+		tb.SetRows([]TableRow{{ID: "one", Cells: []TableCell{{Text: "A readable prompt"}, {Text: sample.project}}}})
+		tb.Layout(LayoutContext{}, Rect{W: 40, H: 3})
+		if got := tb.widths; got[0] != 40-TableMinGap-sample.want || got[1] != sample.want {
+			t.Fatalf("widths %v for project %q", got, sample.project)
+		}
+	}
+}
+
+func TestFitTableWidthsKeepsShortValuesAndUsefulFloors(t *testing.T) {
+	for _, sample := range []struct {
+		widths, floors []int
+		budget         int
+		want           []int
+	}{
+		{[]int{90, 8, 24}, []int{9, 6, 8}, 48, []int{20, 8, 20}},
+		{[]int{90, 20}, []int{25, 4}, 30, []int{25, 5}},
+		{[]int{90, 20}, []int{25, 4}, 1, []int{1, 0}},
+		{[]int{5, 6}, []int{1, 1}, 100, []int{5, 6}},
+	} {
+		FitTableWidths(sample.widths, sample.floors, sample.budget)
+		if !slices.Equal(sample.widths, sample.want) {
+			t.Fatalf("budget %d: got %v, want %v", sample.budget, sample.widths, sample.want)
+		}
 	}
 }

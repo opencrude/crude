@@ -598,6 +598,14 @@ func (s *Session) finishClose() {
 	s.settingsOperationMu.Lock()
 	s.logger.Info("SESSION", "close", "has_messages", s.HasMessages())
 	s.settingsOperationMu.Unlock()
+	phaseStarted := time.Now()
+	finishPhase := func(phase string) {
+		now := time.Now()
+		if elapsed := now.Sub(phaseStarted); elapsed >= time.Second {
+			s.logger.Warn("SESSION", "slow_close", "phase", phase, "elapsed", elapsed.Round(time.Millisecond).String())
+		}
+		phaseStarted = now
+	}
 	s.stopCompactionForClose()
 	s.compactionWg.Wait()
 	s.closePrecompaction("")
@@ -649,10 +657,12 @@ func (s *Session) finishClose() {
 		s.subAgentSup.Wait()
 	}
 	s.historyWg.Wait()
+	finishPhase("join_work")
 
 	// Join memory workers before their workspace DB is closed. Optional
 	// provider work resumes from durable watermarks on the next open.
 	s.finishMemoryJobs()
+	finishPhase("memory")
 	// No new review operation is admitted once closing is set.
 	s.planReviewMu.Lock()
 	hasReview := s.planReview.Load() != nil
@@ -689,10 +699,12 @@ func (s *Session) finishClose() {
 			s.logger.Error("SESSION", "db_close_error", "error", err.Error())
 		}
 	}
+	finishPhase("saved_session")
 
 	if s.tempDir != "" {
 		_ = os.RemoveAll(s.tempDir)
 	}
+	finishPhase("temporary_files")
 	s.logger.Close()
 	if !hasMsgs {
 		_ = s.logger.Remove()
