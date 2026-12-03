@@ -35,16 +35,40 @@ func replaceFile(from, to string, recheck func() error) error {
 
 	// Capture identities before the first attempt. Only an unchanged pair can
 	// be considered for the handle-based replacement after a failed move.
-	targetInfo, targetErr := captureRenameIdentity(targetPath)
+	checked := recheck != nil
+	targetInfo, targetErr := captureRenameIdentity(targetPath, checked)
+	defer targetInfo.release()
+	flags := uint32(windows.MOVEFILE_REPLACE_EXISTING | windows.MOVEFILE_WRITE_THROUGH)
+	if checked && targetErr != nil {
+		if !errors.Is(targetErr, windows.ERROR_FILE_NOT_FOUND) {
+			return targetErr
+		}
+		// There is no file to guard. Publish only if the name remains free.
+		flags = windows.MOVEFILE_WRITE_THROUGH
+	}
 	var sourceInfo renameIdentity
 	var sourceErr error
-	if targetErr == nil {
-		sourceInfo, sourceErr = captureRenameIdentity(sourcePath)
+	if targetErr == nil || checked {
+		sourceInfo, sourceErr = captureRenameIdentity(sourcePath, checked)
+		defer sourceInfo.release()
+		if checked && sourceErr != nil {
+			return sourceErr
+		}
 	}
 	if err := checkAtomicPrecondition(recheck); err != nil {
 		return err
 	}
-	err = windows.MoveFileEx(source, target, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	if checked {
+		if err := sameRenameFile(sourcePath, sourceInfo.guard, sourceInfo); err != nil {
+			return err
+		}
+		if targetInfo.guard != nil {
+			if err := sameRenameFile(targetPath, targetInfo.guard, targetInfo); err != nil {
+				return err
+			}
+		}
+	}
+	err = windows.MoveFileEx(source, target, flags)
 	if err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) || sourceErr != nil || targetErr != nil {
 		return err
 	}
@@ -146,18 +170,30 @@ type renameIdentity struct {
 	stat       os.FileInfo
 	changeTime int64
 	digest     [sha256.Size]byte
+	guard      *os.File
+}
+
+func (id renameIdentity) release() {
+	if id.guard != nil {
+		_ = id.guard.Close()
+	}
 }
 
 // File.Stat captures the Windows file ID from the handle. os.Lstat alone
 // defers loading that ID until SameFile, which could observe a later path.
 // Timestamps can coincide on fast consecutive writes. Capture the bytes from
 // the same read handle, with write sharing denied until the read finishes.
-func captureRenameIdentity(path string) (renameIdentity, error) {
+func captureRenameIdentity(path string, pin bool) (renameIdentity, error) {
 	file, err := openRenameFile(path, windows.GENERIC_READ, 0)
 	if err != nil {
 		return renameIdentity{}, err
 	}
-	defer func() { _ = file.Close() }()
+	var guard *os.File
+	defer func() {
+		if guard == nil {
+			_ = file.Close()
+		}
+	}()
 	stat, err := file.Stat()
 	if err != nil {
 		return renameIdentity{}, err
@@ -169,6 +205,13 @@ func captureRenameIdentity(path string) (renameIdentity, error) {
 	if !stat.Mode().IsRegular() {
 		return renameIdentity{}, fmt.Errorf("%s is not a regular file", path)
 	}
+	if pin {
+		// A checked write must not admit a writer between the caller's
+		// observation and either rename attempt. Retaining this read handle
+		// proves the bytes stayed unchanged without an additional file scan.
+		guard = file
+		return renameIdentity{stat: stat, changeTime: changeTime, guard: guard}, nil
+	}
 	digest, err := renameDigest(file)
 	if err != nil {
 		return renameIdentity{}, err
@@ -179,6 +222,9 @@ func captureRenameIdentity(path string) (renameIdentity, error) {
 // The fallback holds write-denying handles from comparison through rename.
 // Compare content once; the final path/metadata checks need no second read.
 func verifyRenameContent(file *os.File, expected renameIdentity) error {
+	if expected.guard != nil {
+		return nil
+	} // original write-denying handle is still open
 	sum, err := renameDigest(file)
 	if err != nil {
 		return err

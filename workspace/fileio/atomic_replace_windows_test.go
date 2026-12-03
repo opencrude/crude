@@ -22,11 +22,11 @@ func TestSharedReplacementRejectsChangedSourceOrTarget(t *testing.T) {
 			if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			sourceInfo, err := captureRenameIdentity(stage)
+			sourceInfo, err := captureRenameIdentity(stage, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			targetInfo, err := captureRenameIdentity(target)
+			targetInfo, err := captureRenameIdentity(target, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,11 +60,11 @@ func TestSharedReplacementRejectsInPlaceChangeWithRestoredMtime(t *testing.T) {
 	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sourceInfo, err := captureRenameIdentity(stage)
+	sourceInfo, err := captureRenameIdentity(stage, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	targetInfo, err := captureRenameIdentity(target)
+	targetInfo, err := captureRenameIdentity(target, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +97,11 @@ func TestSharedReplacementRequiresCapturedContent(t *testing.T) {
 			if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			a, err := captureRenameIdentity(stage)
+			a, err := captureRenameIdentity(stage, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			b, err := captureRenameIdentity(target)
+			b, err := captureRenameIdentity(target, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,8 +140,8 @@ func TestSharedReplacementRechecksPreconditionBeforePublishing(t *testing.T) {
 		if checks == 1 {
 			return nil
 		}
-		if err := os.WriteFile(target, []byte("later work"), 0o600); err != nil {
-			return err
+		if err := os.WriteFile(target, []byte("later work"), 0o600); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			t.Fatalf("expected the guard to deny in-place writes during the precondition; got %v", err)
 		}
 		return stale
 	})
@@ -149,8 +149,48 @@ func TestSharedReplacementRechecksPreconditionBeforePublishing(t *testing.T) {
 		t.Fatalf("replacement result = %v, checks=%d", err, checks)
 	}
 	data, err := os.ReadFile(target)
-	if err != nil || string(data) != "later work" {
-		t.Fatalf("later work = %q, %v", data, err)
+	if err != nil || string(data) != "old" {
+		t.Fatalf("original bytes = %q, %v", data, err)
+	}
+}
+
+// A checked save cannot safely observe the file while another writer owns
+// it. It must leave the file alone, not fall back to an unconditional move.
+func TestCheckedSaveRefusesActiveWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document")
+	if err := os.WriteFile(path, []byte("later work"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := windows.CreateFile(name, windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(writer) }()
+	called := false
+	err = WriteAtomicChecked(path, []byte("draft"), 0600, func() error { called = true; return nil })
+	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || WriteCommitted(err) || called {
+		t.Fatalf("result %v; precondition ran=%v", err, called)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "later work" {
+		t.Fatalf("saved bytes %q, %v", got, err)
+	}
+}
+
+func TestCheckedSaveKeepsNewlyCreatedTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "note")
+	appeared := make(chan error, 1)
+	create := make(chan struct{})
+	go func() { <-create; appeared <- os.WriteFile(path, []byte("other document"), 0600) }()
+	err := WriteAtomicChecked(path, []byte("ours"), 0600, func() error { close(create); return <-appeared })
+	if !errors.Is(err, os.ErrExist) || WriteCommitted(err) {
+		t.Fatalf("unexpected save result: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "other document" {
+		t.Fatalf("new target = %q, %v", got, err)
 	}
 }
 
