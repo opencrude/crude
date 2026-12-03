@@ -30,24 +30,10 @@ func TestGitLogFilterOpensCommitEvidence(t *testing.T) {
 	runGitFixture(t, root, "commit", "-am", "later commit")
 	app := gitSyncApp(t, root)
 	read := openTestGitLog(t, app)
-	if _, handled := app.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogFilters}); !handled || app.LastContextMenu == nil {
+	if _, handled := app.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogFilters}); !handled || !app.overlayHost.IsOpen(gitLogFiltersOverlay) {
 		t.Fatal("History filters did not open")
 	}
-	var search func()
-	for _, item := range app.LastContextMenu.Sections[0].Items {
-		if item.Label == "Search commit messages" {
-			search = item.Action
-			break
-		}
-	}
-	if search == nil {
-		t.Fatal("History filters lack message search")
-	}
-	search()
-	if app.TextPrompt == nil || app.TextPrompt.Title != "Search commit messages" {
-		t.Fatal("message search did not open the shared text prompt")
-	}
-	app.closeTextPrompt()
+	app.overlayHost.Close(gitLogFiltersOverlay)
 	app.applyGitLogResult(read().(gitLogResultMsg))
 	if commit, ok := app.gitPanel.SelectedCommit(); !ok || commit.Subject != "later commit" {
 		t.Fatalf("default History must start at the current tip: %+v", commit)
@@ -105,8 +91,10 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 		switch query.Offset {
 		case 0:
 			page.Entries, page.HasMore = []workspace.GitLogEntry{entry}, true
+			page.NextOffset = 1
 		case 1:
 			page.Entries = []workspace.GitLogEntry{entry, synthetic}
+			page.NextOffset = 3
 		default:
 			t.Fatalf("unexpected page offset: %+v", query)
 		}
@@ -115,16 +103,17 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 	read := openTestGitLog(t, app)
 	first := read().(gitLogResultMsg)
 	app.applyGitLogResult(first)
-	more, handled := app.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogMore})
-	if !handled || more == nil {
-		t.Fatal("the first page did not enable More")
+	app.paintShellFrame()
+	rows, _ := app.screenRectOf(gitpanel.HistoryID)
+	_, more := app.Update(tea.MouseWheelMsg{X: rows.X + 2, Y: rows.Y, Button: tea.MouseWheelDown})
+	if more == nil || app.gitLog.cancel == nil {
+		t.Fatal("scrolling at the end did not request another page")
 	}
-	second := more().(gitLogResultMsg)
 	app.applyGitLogResult(first)
 	if app.gitLog.offset != 1 || app.gitLog.cancel == nil {
 		t.Fatal("an old page replaced the active request")
 	}
-	app.applyGitLogResult(second)
+	runAppCommand(t, app, more)
 	if app.gitLog.offset != 3 || len(app.gitLog.entries) != 2 || app.gitLog.hasMore {
 		t.Fatalf("append did not keep stable rows and advance by returned count: %+v", app.gitLog)
 	}

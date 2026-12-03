@@ -2,9 +2,8 @@
 // mounted beside the activity rail (Files, Agents, Terminals, Git).
 //
 // Every panel paints the same header (icon immediately followed by the
-// search/commit field), keeps the same body inset, and is separated from
-// its neighbours by the same vertical rule, so switching activities never
-// shifts the content grid under the pointer.
+// search/commit field) and keeps the same body inset, so switching activities
+// never shifts the content grid under the pointer.
 package panelchrome
 
 import (
@@ -18,7 +17,7 @@ import (
 
 const (
 	// PadLeft is the inset every panel body row shares so labels never
-	// touch the activity rail's border rule.
+	// touch the activity rail.
 	PadLeft = 1
 
 	// SearchRows is the height of the filter/commit field.
@@ -177,21 +176,6 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 		}
 	}
 	_ = x
-}
-
-// PaintVRule fills one column of height h with the panel border rule. This is
-// the separator between the activity rail and the panel body; it uses the tree
-// border color so the rail rule and the sidebar's split divider match.
-func PaintVRule(buf *surface.CellBuffer, x, y, h int, tokens *ui.TokenSet) {
-	if buf == nil || tokens == nil || h <= 0 {
-		return
-	}
-	glyph := ui.FirstRune(tokens.Glyphs().BorderV, '│')
-	fg := tokens.TreeBorderFg()
-	bg := tokens.Color(ui.ColorBg)
-	for i := 0; i < h; i++ {
-		buf.Set(x, y+i, cell.NewCell(glyph, fg, bg, 0))
-	}
 }
 
 // NerdFont resolves the theme's nerd-font preference: an explicit setting

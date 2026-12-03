@@ -206,22 +206,14 @@ func (document *Document) sideAt(localX int) int {
 	if document.presented != Split {
 		return sideUnified
 	}
-	if localX <= (document.body.W-1)/2 {
+	if localX < document.newPane.X {
 		return sideOld
 	}
 	return sideNew
 }
 
 func (document *Document) columnAt(rowIndex, localX, side int) int {
-	var x int
-	switch side {
-	case sideOld:
-		x = localX - document.splitGutter()
-	case sideNew:
-		x = localX - (document.body.W-1)/2 - 1 - document.splitGutter()
-	default:
-		x = localX - document.unifiedGutter()
-	}
+	x := localX - document.sourceRect(side).X
 	// A right-to-left run is arranged on screen; the pointer addresses the
 	// source column painted under it.
 	if source, number, width := document.sourceAt(rowIndex, side); x >= 0 && x < width {
@@ -456,8 +448,8 @@ func (document *Document) revealMatch() {
 	if m.Row <= offset || m.Row >= offset+document.body.H {
 		document.scroll.ScrollTo(max(0, m.Row-2))
 	}
-	if m.Start < document.hscroll || m.End > document.hscroll+document.textWidth {
-		document.hscroll = max(0, min(m.Start-4, document.maxWidth-document.textWidth))
+	if width := document.sourceRect(m.Side).W; m.Start < document.hscroll || m.End > document.hscroll+width {
+		document.scrollHorizontal(m.Start - 4 - document.hscroll)
 	}
 }
 

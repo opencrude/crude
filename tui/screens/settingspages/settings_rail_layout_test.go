@@ -3,11 +3,30 @@ package settingspages
 import (
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
 )
+
+func TestSettingsDividerResizesFromTheFooter(t *testing.T) {
+	_, settings, host := newSettingsFrame(t, catLSP, 124, 30)
+	r, ok := host.ScreenRect(WorkspaceSettingsDividerID)
+	if !ok {
+		t.Fatal("settings divider is missing")
+	}
+	// Scope and page buttons share the final row but do not own the separator.
+	body, _ := host.ScreenRect(settings.ID())
+	x, y := r.X+r.W/2, body.Y+body.H-1
+	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x + 8, Y: y, Button: tea.MouseLeft})
+	moved, _ := host.ScreenRect(WorkspaceSettingsDividerID)
+	if moved.X != r.X+8 {
+		t.Fatalf("the painted footer separator did not resize the page: %v -> %v", r, moved)
+	}
+}
 
 // TestSettingsNetworkGroupIsLast pins the rail order: the application-owned
 // Network group (Connection / Proxy / Certificates / Remote access) closes the rail, after

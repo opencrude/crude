@@ -180,7 +180,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		}
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
-	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.gitPanel.Snapshot().RepositoryRoot, Searchable: true, Items: items}, {Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}}
+	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.gitPanel.Snapshot().RepositoryRoot, Searchable: true, Items: items}}}
 }
 
 func (m *App) openGitRepositoryPath() {

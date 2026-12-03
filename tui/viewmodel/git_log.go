@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path"
 	"strings"
 	"time"
@@ -32,6 +31,7 @@ type gitLogState struct {
 	offset   int
 	started  bool
 	hasMore  bool
+	waiting  bool
 }
 
 type gitLogResultMsg struct {
@@ -39,6 +39,8 @@ type gitLogResultMsg struct {
 	sequence uint64
 	offset   int
 	page     workspace.GitLogPage
+	entries  []workspace.GitLogEntry
+	graph    gitpanel.HistoryGraph
 	err      error
 }
 
@@ -68,13 +70,15 @@ func (m *App) syncGitLog() tea.Cmd {
 			m.cancelGitLogPreview()
 		}
 		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query}
-		m.gitPanel.SetLog(nil, "", false, false, nil)
+		m.gitPanel.SetHistorySearch(query.Search, gitLogFilterCount(query))
+		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
+		m.gitPanel.SetLogStatus(false, false, nil)
 	}
 	if !m.gitLogVisible() {
 		m.cancelGitLog()
 		return nil
 	}
-	if state.started {
+	if state.started || state.waiting {
 		return nil
 	}
 	return m.readGitLog(false)
@@ -90,7 +94,7 @@ func (m *App) cancelGitLog() {
 	state.sequence++
 	state.started = state.offset != 0
 	if m.gitPanel != nil {
-		m.gitPanel.SetLog(state.entries, gitLogLabel(state.query), false, state.hasMore, nil)
+		m.gitPanel.SetLogStatus(false, state.hasMore, nil)
 	}
 }
 
@@ -118,7 +122,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 		return nil
 	}
 	service, ok := m.gitPanelService().(shellport.GitHistory)
-	if !ok || (more && (!state.hasMore || state.cancel != nil)) {
+	if !ok || (more && (!state.hasMore || state.cancel != nil || state.waiting)) {
 		return nil
 	}
 	if state.cancel != nil {
@@ -127,7 +131,10 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 	if !more {
 		state.entries, state.offset, state.hasMore = nil, 0, false
 		m.cancelGitLogPreview()
+		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
 	}
+	state.waiting = false
+	m.gitPanel.SetHistorySearch(state.query.Search, gitLogFilterCount(state.query))
 	parent, cancel := context.WithCancel(context.Background())
 	state.cancel, state.started = cancel, true
 	state.sequence++
@@ -143,15 +150,47 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 	if timeout <= 0 {
 		timeout = defaultSourceControlTimeout
 	}
-	m.gitPanel.SetLog(state.entries, gitLogLabel(state.query), true, false, nil)
+	prior := state.entries
+	m.gitPanel.SetLogStatus(true, state.hasMore, nil)
 	return m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
 		defer cancel()
 		ctx, cancelDeadline := context.WithTimeout(ctx, timeout)
 		defer cancelDeadline()
 		msg := base
 		msg.page, msg.err = service.Log(ctx, query)
+		if msg.err == nil && (msg.page.RepositoryRoot != msg.owner.root || msg.page.HasMore && msg.page.NextOffset <= msg.offset) {
+			msg.err = errors.New("could not read history for this repository")
+		}
+		if msg.err == nil && ctx.Err() == nil {
+			msg.entries = mergeGitLogPages(prior, msg.page.Entries)
+			msg.graph = gitpanel.PrepareHistoryGraph(msg.entries)
+		}
+		if msg.err == nil {
+			msg.err = ctx.Err()
+		}
 		return msg
 	})
+}
+
+// Workers receive immutable slices of accepted pages; no graph walk or
+// deduplication pass over the retained history runs in Update.
+func mergeGitLogPages(prior, page []workspace.GitLogEntry) []workspace.GitLogEntry {
+	if len(prior) == 0 {
+		return page
+	}
+	out := make([]workspace.GitLogEntry, len(prior), len(prior)+len(page))
+	copy(out, prior)
+	seen := make(map[string]bool, len(out)+len(page))
+	for _, entry := range prior {
+		seen[entry.Hash] = true
+	}
+	for _, entry := range page {
+		if !seen[entry.Hash] {
+			out = append(out, entry)
+			seen[entry.Hash] = true
+		}
+	}
+	return out
 }
 
 func (m *App) applyGitLogResult(msg gitLogResultMsg) tea.Cmd {
@@ -163,28 +202,20 @@ func (m *App) applyGitLogResult(msg gitLogResultMsg) tea.Cmd {
 	state.cancel = nil
 	if !m.gitLogVisible() {
 		state.started = state.offset != 0
-		m.gitPanel.SetLog(state.entries, gitLogLabel(state.query), false, state.hasMore, nil)
+		m.gitPanel.SetLogStatus(false, state.hasMore, nil)
 		return nil
 	}
-	if msg.err == nil && msg.page.RepositoryRoot != msg.owner.root {
-		msg.err = errors.New("could not read history for this repository")
-	}
-	if msg.err == nil {
-		seen := make(map[string]bool, len(state.entries)+len(msg.page.Entries))
-		for _, commit := range state.entries {
-			seen[commit.Hash] = true
-		}
-		for _, entry := range msg.page.Entries {
-			if !seen[entry.Hash] {
-				state.entries = append(state.entries, entry)
-				seen[entry.Hash] = true
-			}
-		}
-		state.offset += len(msg.page.Entries)
-		state.hasMore = msg.page.HasMore && len(msg.page.Entries) != 0
-	}
 	prior, _ := m.gitPanel.SelectedCommit()
-	m.gitPanel.SetLog(state.entries, gitLogLabel(state.query), false, state.hasMore, msg.err)
+	if msg.err == nil {
+		state.entries = msg.entries
+		state.offset = msg.page.NextOffset
+		state.hasMore = msg.page.HasMore && len(msg.page.Entries) != 0
+		m.gitPanel.SetLog(state.entries, msg.graph, gitLogLabel(state.query), msg.offset != 0)
+	} else if m.Feedback != nil {
+		m.Feedback.NotifyError(msg.err.Error())
+	}
+	m.gitPanel.SetLogStatus(false, state.hasMore, msg.err)
+	m.hostFor(gitpanel.HistoryID).MarkLayout()
 	if msg.err == nil {
 		if commit, ok := m.gitPanel.SelectedCommit(); ok && (msg.offset == 0 || commit.Hash != prior.Hash) {
 			return m.inspectGitCommit(commit)
@@ -207,12 +238,42 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	case gitpanel.ActionLogFilters:
 		return m.openGitLogFilters(), true
+	case gitpanel.ActionHistoryFiltersApply, gitpanel.ActionHistoryFiltersClear, gitpanel.ActionHistoryFiltersClose:
+		return m.applyGitLogFilters(action.ID), true
 	case gitpanel.ActionLogCommitActions:
 		return m.openGitCommitActions(), true
-	case gitpanel.ActionLogMore:
-		return m.readGitLog(true), true
+	case gitpanel.ActionLogSearch:
+		if m.gitLogVisible() && m.gitLog.owner == m.currentGitLogOwner() {
+			text, _ := action.Payload.(string)
+			return m.editGitLogSearch(text), true
+		}
+		return nil, true
 	}
 	return nil, false
+}
+
+func (m *App) editGitLogSearch(text string) tea.Cmd {
+	state := &m.gitLog
+	m.cancelGitLog()
+	m.cancelGitLogPreview()
+	state.query.Search = text
+	state.waiting = strings.TrimSpace(text) != ""
+	state.entries, state.offset, state.started, state.hasMore = nil, 0, false, false
+	if !state.waiting {
+		return m.readGitLog(false)
+	}
+	m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
+	m.gitPanel.SetLogStatus(true, false, nil)
+	return nil
+}
+
+func (m *App) applyGitLogSearch(msg ui.SearchDebouncedMsg) tea.Cmd {
+	if m.gitPanel == nil || !m.gitLog.waiting || m.gitLog.owner != m.currentGitLogOwner() ||
+		msg.Value != m.gitLog.query.Search || !m.gitPanel.AcceptsHistorySearch(msg) {
+		return nil
+	}
+	m.gitLog.waiting = false
+	return m.readGitLog(false)
 }
 
 func gitLogLabel(query workspace.GitLogQuery) string {
@@ -225,96 +286,17 @@ func gitLogLabel(query workspace.GitLogQuery) string {
 	if query.ExcludeCommit != "" {
 		label = gitRefCommitDetail(query.ExcludeCommit) + ".." + gitRefCommitDetail(query.Ref)
 	}
+	return label
+}
+
+func gitLogFilterCount(query workspace.GitLogQuery) int {
 	n := 0
-	for _, active := range []bool{query.Message != "", query.Author != "", query.Path != "", query.FirstParent, !query.Since.IsZero(), !query.Until.IsZero()} {
+	for _, active := range []bool{query.Message != "", query.Author != "", query.Path != "", query.FirstParent, !query.Since.IsZero(), !query.Until.IsZero(), query.Ref != "" || query.AllRefs} {
 		if active {
 			n++
 		}
 	}
-	switch n {
-	case 0:
-		return label
-	case 1:
-		return label + " · 1 filter"
-	default:
-		return fmt.Sprintf("%s · %d filters", label, n)
-	}
-}
-
-func (m *App) openGitLogFilters() tea.Cmd {
-	if !m.gitLogVisible() {
-		return nil
-	}
-	owner := m.currentGitLogOwner()
-	if owner.root == "" || owner != m.gitLog.owner {
-		return nil
-	}
-	if _, ok := m.gitPanelService().(shellport.GitHistory); !ok {
-		return nil
-	}
-	query := m.gitLog.query
-	current := func() bool { return m.gitLogVisible() && m.currentGitLogOwner() == owner && m.gitLog.query == query }
-	apply := func(next workspace.GitLogQuery) {
-		if current() {
-			m.gitLog.query = next
-			m.runDetachedAsyncCmd(m.readGitLog(false))
-		}
-	}
-	text := func(label, prompt, value string, set func(*workspace.GitLogQuery, string) error) ui.ContextMenuItem {
-		return ui.ContextMenuItem{Label: label, Detail: value, Action: func() {
-			if !current() {
-				return
-			}
-			m.openTextPrompt(ui.TextPromptGeneric, label, prompt, value, func(value string) error {
-				next := query
-				if err := set(&next, value); err != nil {
-					return err
-				}
-				apply(next)
-				return nil
-			})
-		}}
-	}
-	items := []ui.ContextMenuItem{
-		text("Search commit messages", "Enter text. Leave blank to clear.", query.Message, func(q *workspace.GitLogQuery, value string) error {
-			q.Message = value
-			return nil
-		}),
-		text("Author", "Enter a name or email. Leave blank to clear.", query.Author, func(q *workspace.GitLogQuery, value string) error {
-			q.Author = value
-			return nil
-		}),
-		text("File or folder", "Path from the repository root. Blank clears.", query.Path, setGitLogPath),
-		text("Branch, tag or commit", "Leave blank to use the current branch.", query.Ref, func(q *workspace.GitLogQuery, value string) error {
-			q.Ref, q.AllRefs, q.ExcludeCommit = strings.TrimSpace(value), false, ""
-			return nil
-		}),
-		text("Since", "Commit date in UTC (YYYY-MM-DD). Blank clears.", gitLogDateText(query.Since), func(q *workspace.GitLogQuery, value string) error {
-			return setGitLogDate(q, value, false)
-		}),
-		text("Until", "Commit date in UTC (YYYY-MM-DD). Blank clears.", gitLogDateText(query.Until), func(q *workspace.GitLogQuery, value string) error {
-			return setGitLogDate(q, value, true)
-		}),
-	}
-	allRefs := "Include all branches and tags"
-	if query.AllRefs {
-		allRefs = "Use the current branch only"
-	}
-	firstParent := "Follow only the first parent"
-	if query.FirstParent {
-		firstParent = "Follow all parents"
-	}
-	items = append(items,
-		ui.ContextMenuItem{Label: allRefs, Action: func() {
-			next := query
-			next.Ref, next.AllRefs, next.ExcludeCommit = "", !query.AllRefs, ""
-			apply(next)
-		}},
-		ui.ContextMenuItem{Label: firstParent, Action: func() { next := query; next.FirstParent = !query.FirstParent; apply(next) }},
-		ui.ContextMenuItem{Label: "Clear filters", Disabled: query == (workspace.GitLogQuery{}), Action: func() { apply(workspace.GitLogQuery{}) }})
-	return m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
-		Title: "History filters", Sections: []ui.ContextMenuSection{{Items: items}},
-	})
+	return n
 }
 
 func setGitLogPath(query *workspace.GitLogQuery, value string) error {

@@ -21,8 +21,14 @@ explicit dispatch. On pushes and pull requests, the Conventions workflow runs
 lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 It also replays the shell's frame-state seeds against a full reference paint.
+It drags pane dividers through the shell in Settings, agent questions, Restore
+Preview, Git conflict resolution and split Git diffs. The design audit rejects
+new pane rules painted outside the shared control.
 The same gate covers folder trust checks, reviewed session cleanup,
 application-wide prompt removal, and the identity of rows used by panel menus.
+It drives Git History through the connected shell: it clicks Amend on the
+commit row and checks both the confirmation and the new Git revision. It also
+checks fuzzy search with combined filters and end-of-list paging.
 It checks mounted hover, focus and activation for shell actions, compact panel
 controls, navigation breadcrumbs and capability switches. Virtual controls
 include exact row actions and transcript links in both text directions. It

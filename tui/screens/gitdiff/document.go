@@ -95,8 +95,10 @@ type Document struct {
 	headerRows    []int // file index → row of its header
 	scroll        *ui.ScrollModel
 	scrollbar     *ui.ScrollbarControl
+	divider       *ui.SplitDivider
+	oldPane       ui.Rect
+	newPane       ui.Rect
 	hscroll       int
-	textWidth     int
 	maxWidth      int
 	preferred     Presentation
 	presented     Presentation
@@ -126,12 +128,19 @@ func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 	}
 	document.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), document.scroll, tokens)
 	document.scrollbar.SetSurfaceBackground(ui.ColorBg)
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetDefaultSize(func(w int) int { return (w - 1) / 2 })
+	document.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
+	document.divider.SetTokens(tokens)
+	document.divider.SetVisibleAt(document.splitLineAt)
+	document.divider.SetWheelTarget(id)
 	return document
 }
 
 func (document *Document) SetTokens(tokens *ui.TokenSet) {
 	document.tokens = tokens
 	document.scrollbar.SetTokens(tokens)
+	document.divider.SetTokens(tokens)
 }
 
 // SetReadOnly hides stage/unstage/discard (history and commit evidence).
@@ -395,10 +404,14 @@ func (document *Document) appendGap(fileIndex, gap, oldFrom, newFrom, oldTo int)
 }
 
 func (document *Document) Children() []ui.Component {
-	if document.scrollbar.Bounds().Empty() {
-		return nil
+	var children []ui.Component
+	if !document.divider.Bounds().Empty() {
+		children = append(children, document.divider)
 	}
-	return []ui.Component{document.scrollbar}
+	if !document.scrollbar.Bounds().Empty() {
+		children = append(children, document.scrollbar)
+	}
+	return children
 }
 
 func (document *Document) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Size {
@@ -423,11 +436,36 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	document.body = ui.Rect{W: max(0, bounds.W-barW), H: bounds.H}
 	document.scrollbar.Layout(ctx, ui.Rect{X: bounds.W - barW, W: barW, H: bounds.H})
-	document.textWidth = max(1, document.body.W-document.unifiedGutter())
 	if document.presented == Split {
-		document.textWidth = max(1, (document.body.W-1)/2-document.splitGutter())
+		minimum := document.splitGutter() + 16
+		document.divider.Model().SetMinSizes(minimum, minimum)
+		document.oldPane, document.newPane = document.divider.LayoutSplit(ctx, document.body)
+	} else {
+		document.divider.Layout(ctx, ui.Rect{})
 	}
-	document.hscroll = max(0, min(document.hscroll, document.maxWidth-document.textWidth))
+	document.scrollHorizontal(0)
+}
+
+// sourceRect is the painted and hit-tested text area, excluding line numbers.
+func (document *Document) sourceRect(side int) ui.Rect {
+	pane, gutter := document.body, document.unifiedGutter()
+	switch side {
+	case sideOld:
+		pane, gutter = document.oldPane, document.splitGutter()
+	case sideNew:
+		pane, gutter = document.newPane, document.splitGutter()
+	}
+	pane.X += min(gutter, pane.W)
+	pane.W = max(0, pane.W-gutter)
+	return pane
+}
+
+func (document *Document) splitLineAt(y int) bool {
+	if document.geometryState != "" {
+		return false
+	}
+	row, sticky := document.rowAt(y)
+	return !sticky && row >= 0 && document.rows.At(row).kind == rowLine
 }
 
 func (document *Document) unifiedGutter() int { return 2*document.numberW + 4 }
@@ -695,35 +733,36 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 	if r.lk == lineDeleted {
 		text, spans, source, number = file.before, file.beforeSyntax, file.beforeSource, r.old
 	}
-	document.paintSource(buf, x+document.unifiedGutter(), y, document.textWidth, text, source, spans, number, fill, index, sideUnified)
+	body := document.sourceRect(sideUnified)
+	document.paintSource(buf, x+body.X, y, body.W, text, source, spans, number, fill, index, sideUnified)
 }
 
 func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index int) {
 	r := document.rows.At(index)
 	file := &document.files[r.file]
-	half := (document.body.W - 1) / 2
 	muted := document.tokens.Color(ui.ColorMuted)
-	side := func(left int, number int, lines []string, source diffview.SourceLines, spans [][]diffview.SyntaxSpan, kind lineKind, which int) {
+	side := func(pane ui.Rect, number int, lines []string, source diffview.SourceLines, spans [][]diffview.SyntaxSpan, kind lineKind, which int) {
+		left := x + pane.X
 		fill, markRole, mark := document.lineColors(kind)
 		if number == 0 {
 			fill = document.tokens.Color(ui.ColorSubPaneBg)
 			mark = " "
 		}
-		buf.FillRect(surface.Rect{X: left, Y: y, W: half, H: 1}, cell.BlankCell(fill))
+		buf.FillRect(surface.Rect{X: left, Y: y, W: pane.W, H: 1}, cell.BlankCell(fill))
 		if number == 0 {
 			return
 		}
 		buf.WriteString(left, y, fmt.Sprintf("%*d ", document.numberW, number), muted, fill, 0)
 		buf.WriteString(left+document.numberW+1, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
-		document.paintSource(buf, left+document.splitGutter(), y, max(0, half-document.splitGutter()), lines, source, spans, number, fill, index, which)
+		body := document.sourceRect(which)
+		document.paintSource(buf, x+body.X, y, body.W, lines, source, spans, number, fill, index, which)
 	}
 	oldKind, newKind := lineContext, lineContext
 	if r.lk != lineContext {
 		oldKind, newKind = lineDeleted, lineAdded
 	}
-	side(x, r.old, file.before, file.beforeSource, file.beforeSyntax, oldKind, sideOld)
-	buf.WriteString(x+half, y, "│", document.tokens.Color(ui.ColorBorder), document.tokens.Color(ui.ColorBg), 0)
-	side(x+half+1, r.new, file.after, file.afterSource, file.afterSyntax, newKind, sideNew)
+	side(document.oldPane, r.old, file.before, file.beforeSource, file.beforeSyntax, oldKind, sideOld)
+	side(document.newPane, r.new, file.after, file.afterSource, file.afterSyntax, newKind, sideNew)
 }
 
 func (document *Document) paintSource(buf *surface.CellBuffer, x, y, width int, lines []string, source diffview.SourceLines, syntax [][]diffview.SyntaxSpan, number int, fill cell.Color, rowIndex, side int) {
@@ -782,17 +821,11 @@ func (document *Document) sourceAt(rowIndex, side int) (diffview.SourceLines, in
 		return diffview.SourceLines{}, 0, 0
 	}
 	file := &document.files[r.file]
-	half := (document.body.W - 1) / 2
-	switch side {
-	case sideOld:
-		return file.beforeSource, r.old, max(0, half-document.splitGutter())
-	case sideNew:
-		return file.afterSource, r.new, max(0, half-document.splitGutter())
+	width := document.sourceRect(side).W
+	if side == sideOld || side == sideUnified && r.lk == lineDeleted {
+		return file.beforeSource, r.old, width
 	}
-	if r.lk == lineDeleted {
-		return file.beforeSource, r.old, document.textWidth
-	}
-	return file.afterSource, r.new, document.textWidth
+	return file.afterSource, r.new, width
 }
 
 func (document *Document) actionAt(rowIndex, localX int) Op {
@@ -959,7 +992,11 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 }
 
 func (document *Document) scrollHorizontal(delta int) {
-	document.hscroll = max(0, min(document.hscroll+delta, document.maxWidth-document.textWidth))
+	width := document.sourceRect(sideUnified).W
+	if document.presented == Split {
+		width = min(document.sourceRect(sideOld).W, document.sourceRect(sideNew).W)
+	}
+	document.hscroll = max(0, min(document.hscroll+delta, document.maxWidth-max(1, width)))
 }
 
 func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventResult {

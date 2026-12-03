@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/workspace"
@@ -14,16 +15,19 @@ type graphNode struct {
 	row, lane, left, right int
 	joins                  []int
 }
-type historyGraph struct {
+
+// HistoryGraph contains the derived parent lanes for a commit projection.
+type HistoryGraph struct {
 	nodes map[string]graphNode
 	lanes [][]graphSpan
 }
 
-// Keep one interval for each occupied lane, not a row-by-column bitmap.
+// PrepareHistoryGraph keeps one interval for each occupied lane, not a
+// row-by-column bitmap. Call it off the UI thread for paged history.
 // Only connect actual parent IDs in the loaded log; a filtered-out commit
 // is not evidence that two visible commits are immediate relatives.
-func layoutHistoryGraph(entries []workspace.GitLogEntry) historyGraph {
-	g := historyGraph{nodes: make(map[string]graphNode, len(entries))}
+func PrepareHistoryGraph(entries []workspace.GitLogEntry) HistoryGraph {
+	g := HistoryGraph{nodes: make(map[string]graphNode, len(entries))}
 	position := make(map[string]int, len(entries))
 	for row, e := range entries {
 		position[e.Hash] = row
@@ -77,7 +81,7 @@ func layoutHistoryGraph(entries []workspace.GitLogEntry) historyGraph {
 	return g
 }
 
-func (g *historyGraph) prefix(hash string, width int) string {
+func (g *HistoryGraph) prefix(hash string, width int) string {
 	n, ok := g.nodes[hash]
 	if !ok || width <= 0 {
 		return ""
@@ -124,5 +128,9 @@ func (g *historyGraph) prefix(hash string, width int) string {
 func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
 	// Reserve room for the subject even when many branches are open.
 	item.Label = panel.graph.prefix(item.ID, width/3) + item.Label
+	const subjectColumns = 22
+	if commit, ok := item.Payload.(workspace.GitCommitSummary); ok && width-rendering.VisibleWidth(item.Detail)-repositoryColumnGap < subjectColumns {
+		item.Detail = commit.ShortHash
+	}
 	paintLabelRow(buf, x, y, width, item, state, ctx, tokens)
 }

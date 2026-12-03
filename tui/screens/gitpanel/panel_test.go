@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,6 +18,20 @@ import (
 
 func snapshot(changes ...workspace.GitChange) workspace.GitSnapshot {
 	return workspace.GitSnapshot{RepositoryRoot: "/repo", Branch: "main", Changes: changes}
+}
+
+func TestHistoryKeepsSubjectsReadableBeforeDates(t *testing.T) {
+	panel := New(theme.DefaultDark())
+	panel.SetMode(ModeHistory)
+	rows := []workspace.GitLogEntry{{GitCommitSummary: workspace.GitCommitSummary{
+		Hash: "abcdef012345", ShortHash: "abcdef01", Subject: "Routine history 56",
+		When: time.Date(2024, 2, 2, 0, 0, 0, 0, time.UTC),
+	}}}
+	panel.SetLog(rows, PrepareHistoryGraph(rows), "Current branch", false)
+	host, _ := mount(t, panel, 33, 12)
+	if paint := repaint(host, 33, 12); !strings.Contains(paint, "Routine history 56") || !strings.Contains(paint, "abcdef01") {
+		t.Fatalf("the date took space needed by the subject and hash:\n%s", paint)
+	}
 }
 
 func working(path string) workspace.GitChange {
@@ -264,14 +279,14 @@ func TestPanelDividerDragsBetweenListAndPreview(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(working("a.go")))
 	host, _ := mount(t, panel, 140, 20)
-	before := panel.divider
+	before := panel.splitter.Bounds().X
 	bounds := panel.splitter.Bounds()
 	host.Handle(tea.MouseClickMsg{X: bounds.X, Y: bounds.Y + 4, Button: tea.MouseLeft})
 	host.Handle(tea.MouseMotionMsg{X: bounds.X + 12, Y: bounds.Y + 4, Button: tea.MouseLeft})
 	host.Handle(tea.MouseReleaseMsg{X: bounds.X + 12, Y: bounds.Y + 4, Button: tea.MouseLeft})
 	repaint(host, 140, 20)
-	if panel.divider != before+12 {
-		t.Fatalf("divider %d → %d, want +12", before, panel.divider)
+	if after := panel.splitter.Bounds().X; after != before+12 {
+		t.Fatalf("divider %d → %d, want +12", before, after)
 	}
 }
 
@@ -375,9 +390,9 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 		return workspace.GitLogEntry{GitCommitSummary: workspace.GitCommitSummary{Hash: hash, Subject: hash}, Parents: parents}
 	}
 	entries := []workspace.GitLogEntry{row("Merge topic", "Main change", "Topic change"), row("Main change", "Base"), row("Topic change", "Base"), row("Base")}
-	panel.SetLog(entries[:2], "Current branch", false, true, nil)
+	panel.SetLog(entries[:2], PrepareHistoryGraph(entries[:2]), "Current branch", false)
 	host, _ := mount(t, panel, 120, 18)
-	panel.SetLog(entries, "Current branch", false, false, nil)
+	panel.SetLog(entries, PrepareHistoryGraph(entries), "Current branch", true)
 	for _, width := range []int{120, 60} {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
@@ -391,7 +406,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 		}
 	}
 	filtered := []workspace.GitLogEntry{entries[0], entries[3]}
-	panel.SetLog(filtered, "Filtered", false, false, nil)
+	panel.SetLog(filtered, PrepareHistoryGraph(filtered), "Filtered", false)
 	if text := repaint(host, 60, 18); strings.Contains(text, "o-+") || !strings.Contains(text, "o Merge topic") {
 		t.Fatalf("filtered graph invented an edge:\n%s", text)
 	}

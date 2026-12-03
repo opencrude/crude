@@ -101,7 +101,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	if len(items) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No file differences", Disabled: true})
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file", Sections: []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}, {SectionLabel: "Commit history", Items: history}, {Items: []ui.ContextMenuItem{{Label: "Close"}}}}})
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file", Sections: []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}, {SectionLabel: "Commit history", Items: history}}})
 }
 
 func (m *App) openGitRevisionFile(root, versions string, file workspace.GitRevisionFile) tea.Cmd {

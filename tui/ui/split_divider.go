@@ -21,6 +21,9 @@ type SplitDivider struct {
 	surfaceRole  SemanticColor
 	surfaceSet   bool
 	currentFirst int // last laid-out first-pane size; drag deltas start here
+	mainTotal    int // positive when placed by LayoutSplit
+	visibleAt    func(offset int) bool
+	wheelTarget  ComponentID
 }
 
 // NewSplitDivider creates a divider bound to model. model must be non-nil.
@@ -65,11 +68,51 @@ func (d *SplitDivider) SetSurfaceBackground(role SemanticColor) {
 
 // SetCurrentFirst records the first-pane size that Layout assigned this
 // frame. BeginDrag snapshots it so the handle can live in a parent that is
-// not itself a SplitPane (sidebar last column, settings rail gap).
-func (d *SplitDivider) SetCurrentFirst(n int) { d.currentFirst = n }
+// positioned by another owner (for example, the shell sidebar).
+func (d *SplitDivider) SetCurrentFirst(n int) {
+	d.currentFirst, d.mainTotal = n, 0
+}
 
 // Model returns the bound split model.
 func (d *SplitDivider) Model() *SplitModel { return d.model }
+
+// LayoutSplit divides a parent-local rectangle, lays out the handle, and
+// returns the two content rectangles. Resizing uses the same extent and limits.
+func (d *SplitDivider) LayoutSplit(ctx LayoutContext, area Rect) (first, second Rect) {
+	first, handle, second := d.model.ResolveRects(area)
+	d.currentFirst = d.model.PointerMain(first.W, first.H)
+	d.mainTotal = d.model.PointerMain(area.W, area.H)
+	d.Layout(ctx, handle)
+	return first, second
+}
+
+// Nudge moves this mounted split by delta cells using the same limits as drag.
+// The caller must invalidate its layout if the returned result requests it.
+func (d *SplitDivider) Nudge(delta int) EventResult {
+	return d.resizeTo(d.currentFirst + delta)
+}
+
+// SetVisibleAt limits both paint and pointer hits to the indicated offsets
+// along the handle. Use it when full-width rows interrupt a split document.
+func (d *SplitDivider) SetVisibleAt(visible func(offset int) bool) { d.visibleAt = visible }
+
+// PointerHitAt tests the same rows or columns that Paint uses.
+func (d *SplitDivider) PointerHitAt(x, y int) bool {
+	return d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y))
+}
+
+// SetWheelTarget passes wheel gestures over the divider to a scrolling ancestor.
+func (d *SplitDivider) SetWheelTarget(id ComponentID) { d.wheelTarget = id }
+
+// WheelTarget returns the scroll owner for wheel gestures.
+func (d *SplitDivider) WheelTarget() ComponentID { return d.wheelTarget }
+
+func (d *SplitDivider) crossAxis(x, y int) int {
+	if d.model.Dir() == Vertical {
+		return x
+	}
+	return y
+}
 
 // Measure is the divider thickness along the main axis, stretching on the
 // cross axis.
@@ -100,37 +143,33 @@ func (d *SplitDivider) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	ox, oy := originX+r.X, originY+r.Y
 	fg, bg := d.paintColors(ctx)
 	glyph := d.glyph()
-	vertical := d.model == nil || d.model.Dir() == Horizontal
-	defer d.paintCollapseControls(buf, ox, oy, r, bg)
-	if vertical {
-		mid := r.W / 2
-		for y := 0; y < r.H; y++ {
-			for x := 0; x < r.W; x++ {
-				ch := glyph
-				if x != mid {
-					if !d.fill {
-						continue
-					}
-					ch = ' '
-				}
-				buf.Set(ox+x, oy+y, cell.NewCell(ch, fg, bg, 0))
-			}
-		}
-		return
+	vertical := d.model.Dir() == Horizontal
+	main, cross := r.W, r.H
+	if !vertical {
+		main, cross = r.H, r.W
 	}
-	mid := r.H / 2
-	for y := 0; y < r.H; y++ {
-		for x := 0; x < r.W; x++ {
+	mid := main / 2
+	start, end := mid, mid+1
+	if d.fill {
+		start, end = 0, main
+	}
+	for offset := 0; offset < cross; offset++ {
+		if d.visibleAt != nil && !d.visibleAt(offset) {
+			continue
+		}
+		for i := start; i < end; i++ {
 			ch := glyph
-			if y != mid {
-				if !d.fill {
-					continue
-				}
+			if i != mid {
 				ch = ' '
+			}
+			x, y := i, offset
+			if !vertical {
+				x, y = offset, i
 			}
 			buf.Set(ox+x, oy+y, cell.NewCell(ch, fg, bg, 0))
 		}
 	}
+	d.paintCollapseControls(buf, ox, oy, r, bg)
 }
 
 // collapseControls lists the clickable collapse glyphs at the start of the
@@ -170,24 +209,24 @@ func (d *SplitDivider) paintCollapseControls(buf *surface.CellBuffer, ox, oy int
 		fg = d.tokens.Color(ColorAccent)
 	}
 	for _, control := range d.collapseControls() {
-		x, y := ox+r.W/2, oy+control.offset
+		x, y := r.W/2, control.offset
 		if d.model.Dir() == Vertical {
-			x, y = ox+control.offset, oy+r.H/2
+			x, y = control.offset, r.H/2
 		}
-		if control.offset < r.H || d.model.Dir() == Vertical && control.offset < r.W {
-			buf.Set(x, y, cell.NewCell(control.glyph, fg, bg, 0))
+		if x < r.W && y < r.H && d.PointerHitAt(x, y) {
+			buf.Set(ox+x, oy+y, cell.NewCell(control.glyph, fg, bg, 0))
 		}
 	}
 }
 
 // collapseAt returns the pane the control at a local position toggles.
 func (d *SplitDivider) collapseAt(localX, localY int) SplitSide {
-	offset := localY
-	if d.model.Dir() == Vertical {
-		offset = localX
+	r := d.Bounds()
+	if d.model.PointerMain(localX, localY) != d.model.PointerMain(r.W, r.H)/2 {
+		return SplitNone
 	}
 	for _, control := range d.collapseControls() {
-		if control.offset == offset {
+		if control.offset == d.crossAxis(localX, localY) {
 			return control.side
 		}
 	}
@@ -195,7 +234,7 @@ func (d *SplitDivider) collapseAt(localX, localY int) SplitSide {
 }
 
 func (d *SplitDivider) paintColors(ctx PaintContext) (fg, bg cell.Color) {
-	hovered := ctx.Hovered || (d.model != nil && d.model.Dragging())
+	hovered := ctx.Hovered || ctx.Focused || (d.model != nil && d.model.Dragging())
 	if d.tokens != nil {
 		if d.surfaceSet {
 			bg = d.tokens.Color(d.surfaceRole)
@@ -254,20 +293,21 @@ func (d *SplitDivider) Handle(ctx EventContext, evt Event) EventResult {
 			// A collapsed split has nothing to drag; its control restores it.
 			return EventResult{Handled: true}
 		}
-		d.model.BeginDrag(d.model.PointerMain(ctx.ScreenX, ctx.ScreenY), d.currentFirst)
+		d.model.beginDrag(d.model.PointerMain(ctx.ScreenX, ctx.ScreenY), d.currentFirst)
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseMotion:
 		if !d.model.Dragging() {
 			return EventResult{}
 		}
-		d.model.DragTo(d.model.PointerMain(ctx.ScreenX, ctx.ScreenY))
-		return d.resizeResult()
+		return d.resizeTo(d.model.dragSize(d.model.PointerMain(ctx.ScreenX, ctx.ScreenY)))
 	case EventMouseRelease:
 		if !d.model.Dragging() {
 			return EventResult{}
 		}
-		d.model.EndDrag()
-		return EventResult{Handled: true, Invalidate: InvalidatePaint}
+		result := d.resizeTo(d.model.dragSize(d.model.PointerMain(ctx.ScreenX, ctx.ScreenY)))
+		d.model.CancelDrag()
+		result.Invalidate |= InvalidatePaint
+		return result
 	case EventKey:
 		delta := 0
 		if d.model.Dir() == Vertical {
@@ -288,15 +328,29 @@ func (d *SplitDivider) Handle(ctx EventContext, evt Event) EventResult {
 		if delta == 0 {
 			return EventResult{}
 		}
-		d.model.NudgeFirst(delta, d.currentFirst)
-		return d.resizeResult()
+		return d.Nudge(delta)
 	}
 	return EventResult{}
 }
 
-func (d *SplitDivider) resizeResult() EventResult {
-	first := d.model.FirstSize()
+func (d *SplitDivider) resizeTo(first int) EventResult {
+	if d.model.Collapsed() != SplitNone {
+		return EventResult{Handled: true}
+	}
+	if d.mainTotal > 0 {
+		first, _, _ = d.model.resolve(d.mainTotal, first)
+	} else {
+		first = d.model.clampFirst(first)
+	}
+	if first == d.currentFirst {
+		return EventResult{Handled: true}
+	}
+	d.model.commitResize(first, d.mainTotal)
 	d.currentFirst = first
+	return d.resizeResult(first)
+}
+
+func (d *SplitDivider) resizeResult(first int) EventResult {
 	return EventResult{
 		Handled:    true,
 		Invalidate: InvalidateLayout | InvalidatePaint,

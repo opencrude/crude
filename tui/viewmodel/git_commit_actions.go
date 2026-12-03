@@ -32,46 +32,105 @@ type gitCommitActionPreviewMsg struct {
 }
 
 func (m *App) openGitCommitActions() tea.Cmd {
-	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || !m.gitLogVisible() || m.gitLog.owner != m.currentGitLogOwner() || m.gitLog.cancel != nil {
-		return nil
-	}
-	if _, ok := m.gitPanelService().(shellport.GitCommitActions); !ok {
+	if !m.gitLogVisible() {
 		return nil
 	}
 	commit, ok := m.gitPanel.SelectedCommit()
 	if !ok {
 		return nil
 	}
+	rect, ok := m.screenRectOf(gitpanel.HistoryID)
+	if !ok {
+		return nil
+	}
+	return m.openContextMenuState(tea.Mouse{X: rect.X + 1, Y: rect.Y + min(max(0, rect.H-1), max(0, m.gitPanel.SelectedCommitRow()))}, m.gitCommitMenu(commit))
+}
+
+func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	if !m.gitLogVisible() {
+		return nil
+	}
+	rect, ok := m.screenRectOf(gitpanel.HistoryID)
+	if !ok || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	commit, ok := m.gitPanel.CommitAt(mouse.Y - rect.Y)
+	if !ok {
+		return nil
+	}
+	return m.gitCommitMenu(commit)
+}
+
+func (m *App) gitCommitMenu(commit workspace.GitCommitSummary) *ui.ContextMenuState {
 	snapshot := m.gitPanel.Snapshot()
-	if snapshot.RepositoryRoot == "" || snapshot.Head == "" || snapshot.Branch == "" {
-		m.reportGitRefError(errors.New("switch to a local branch to use commit actions"))
+	if snapshot.RepositoryRoot == "" || snapshot.Head == "" {
 		return nil
 	}
+	port, canResolve := m.ws.(shellport.GitRepositories)
 	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port}
-	m.gitCommitActionPreviewSeq++
-	base := gitCommitActionPreviewMsg{target: target, sequence: m.gitCommitActionPreviewSeq, subject: commit.Subject,
+	base := gitCommitActionPreviewMsg{target: target, subject: commit.Subject,
 		selection: workspace.GitCommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
-	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, commit.Hash, "Create branch here…", false, false), m.gitCreateRefItem(target, commit.Hash, "Create tag here…", true, false), m.gitCreateRefItem(target, commit.Hash, "Create annotated tag here…", true, true)}
-	items = append(items, ui.ContextMenuItem{Label: "Compare with revision…", Action: func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) }})
-	items = append(items, ui.ContextMenuItem{Label: "Check out this commit…", Action: func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) }})
-	if snapshot.Detached {
-		m.openGitPushMenu("Commit "+gitRefCommitDetail(commit.Hash), items)
-		return nil
-	}
-	for _, kind := range []workspace.GitCommitAction{workspace.GitCommitCherryPick, workspace.GitCommitRevert, workspace.GitCommitAmend, workspace.GitCommitUndo} {
-		msg := base
-		msg.selection.Action = kind
-		items = append(items, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Disabled: (kind == workspace.GitCommitUndo || kind == workspace.GitCommitAmend) && commit.Hash != snapshot.Head,
-			Action: func() { m.runDetachedAsyncCmd(m.readGitCommitActionPreview(msg)) }})
-	}
-	items = append(items, ui.ContextMenuItem{Label: "Interactive rebase from here…", Disabled: commit.Hash == snapshot.Head, Action: func() {
-		if m.gitCommitActionCurrent(base) {
-			m.runDetachedAsyncCmd(m.openGitRebasePlan())
+	run := func(action func()) func() {
+		return func() {
+			if !m.gitLogVisible() || !m.gitRefTargetCurrent(target) {
+				m.reportGitRefError(workspace.ErrGitCommitActionStale)
+				return
+			}
+			action()
 		}
-	}})
-	m.openGitPushMenu("Commit "+gitRefCommitDetail(commit.Hash), items)
-	return nil
+	}
+	menu := ui.QuickMenu("Commit "+gitRefCommitDetail(commit.Hash), ui.ContextMenuItem{Label: "Open commit", Action: run(func() {
+		m.runDetachedAsyncCmd(m.openGitCommitReview(commit))
+	})})
+	menu.Sections[0].SectionLabel = gitRefCommitDetail(commit.Hash) + "  " + gitRefStashSubject(commit.Subject)
+	if !canResolve {
+		return menu
+	}
+	menu.Sections[0].Items = append(menu.Sections[0].Items,
+		ui.ContextMenuItem{Label: "Compare with revision…", Action: run(func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) })},
+		ui.ContextMenuItem{Label: "Check out this commit…", Action: run(func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) })},
+	)
+	refs := []ui.ContextMenuItem{
+		m.gitCreateRefItem(target, commit.Hash, "Create branch here…", false, false),
+		m.gitCreateRefItem(target, commit.Hash, "Create tag here…", true, false),
+		m.gitCreateRefItem(target, commit.Hash, "Create annotated tag here…", true, true),
+	}
+	for i := range refs {
+		refs[i].Detail = ""
+		refs[i].Action = run(refs[i].Action)
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: refs})
+	if snapshot.Detached || snapshot.Branch == "" {
+		return menu
+	}
+	var edits []ui.ContextMenuItem
+	if _, ok := m.gitPanelService().(shellport.GitCommitActions); ok {
+		for _, kind := range []workspace.GitCommitAction{workspace.GitCommitAmend, workspace.GitCommitUndo, workspace.GitCommitCherryPick, workspace.GitCommitRevert} {
+			detail := ""
+			if commit.Hash != snapshot.Head && (kind == workspace.GitCommitAmend || kind == workspace.GitCommitUndo) {
+				detail = "Latest commit only"
+			}
+			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() {
+				m.gitCommitActionPreviewSeq++
+				msg := base
+				msg.sequence, msg.selection.Action = m.gitCommitActionPreviewSeq, kind
+				m.runDetachedAsyncCmd(m.readGitCommitActionPreview(msg))
+			})})
+		}
+	}
+	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); ok {
+		detail := ""
+		if commit.Hash == snapshot.Head {
+			detail = "Select an earlier commit"
+		}
+		edits = append(edits, ui.ContextMenuItem{Label: "Interactive rebase from here…", Detail: detail, Disabled: detail != "", Action: run(func() {
+			m.runDetachedAsyncCmd(m.openGitRebasePlan(commit))
+		})})
+	}
+	if len(edits) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: edits})
+	}
+	return menu
 }
 
 func gitCommitActionLabel(action workspace.GitCommitAction) string {
@@ -92,14 +151,14 @@ func (m *App) gitCommitActionCurrent(msg gitCommitActionPreviewMsg) bool {
 		return false
 	}
 	snapshot := m.gitPanel.Snapshot()
-	return snapshot.Head == msg.selection.Head && snapshot.Branch == msg.selection.Branch
+	return !snapshot.Detached && snapshot.Head == msg.selection.Head && snapshot.Branch == msg.selection.Branch
 }
 
 func (m *App) gitCommitActionReady(msg gitCommitActionPreviewMsg) error {
-	if !m.gitCommitActionCurrent(msg) {
+	if !m.gitCommitActionCurrent(msg) || !m.gitLogVisible() {
 		return workspace.ErrGitCommitActionStale
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
+	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" {
 		return errors.New("finish the current Git action and try again")
 	}
 	return nil
@@ -147,10 +206,11 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 			return nil
 		}
 	}
-	if !m.gitCommitActionCurrent(msg) || !m.gitLogVisible() {
-		if msg.decision != "" {
-			m.reportGitRefError(workspace.ErrGitCommitActionStale)
-		}
+	if !m.gitLogVisible() || !m.gitRefTargetCurrent(msg.target) {
+		return nil
+	}
+	if !m.gitCommitActionCurrent(msg) {
+		m.reportGitRefError(workspace.ErrGitCommitActionStale)
 		return nil
 	}
 	if msg.err != nil {
@@ -211,7 +271,7 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 		severity = ui.ConfirmPromptWarning
 		detail += "\nThis changes the commit ID. Do not amend a commit others are using."
 		if msg.preview.Staged != 0 {
-			detail += fmt.Sprintf("\nThis includes %s.", gitCountNoun(msg.preview.Staged, "staged file"))
+			detail += fmt.Sprintf("\nThis includes staged changes at %s.", gitCountNoun(msg.preview.Staged, "path"))
 		}
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: label, Question: question, Detail: detail, Severity: severity,

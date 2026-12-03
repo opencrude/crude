@@ -25,7 +25,6 @@ type Screen struct {
 	tokens                 *ui.TokenSet
 	prepared               Prepared
 	preferred, presented   Presentation
-	split                  *ui.SplitModel
 	divider                *ui.SplitDivider
 	scroll                 *ui.ScrollModel
 	scrollbar              *ui.ScrollbarControl
@@ -44,9 +43,11 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	s := &Screen{Base: ui.NewBase(id), tokens: ui.NewTokenSet(th), preferred: SideBySide, scroll: ui.NewScrollModel(), split: ui.NewSplitModel(ui.Horizontal), hunkIndex: -1, matchIndex: -1}
-	s.split.SetMinSizes(20, 20)
-	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), s.split)
+	s := &Screen{Base: ui.NewBase(id), tokens: ui.NewTokenSet(th), preferred: SideBySide, scroll: ui.NewScrollModel(), hunkIndex: -1, matchIndex: -1}
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetMinSizes(20, 20)
+	split.SetProportionalResize(true)
+	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
 	s.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), s.scroll, s.tokens)
 	s.scrollbar.SetPointerTargetSize(1)
 	s.before = s.newPane("before", true, false)
@@ -195,11 +196,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	w := max(0, r.W-1)
 	if s.presented == SideBySide {
-		a, g, b := s.split.Resolve(w)
-		s.before.Layout(ctx, ui.Rect{Y: top, W: a, H: r.H})
-		s.divider.SetCurrentFirst(a)
-		s.divider.Layout(ctx, ui.Rect{X: a, Y: top, W: g, H: r.H})
-		s.after.Layout(ctx, ui.Rect{X: a + g, Y: top, W: b, H: r.H})
+		before, after := s.divider.LayoutSplit(ctx, ui.Rect{Y: top, W: w, H: r.H})
+		s.before.Layout(ctx, before)
+		s.after.Layout(ctx, after)
 	} else {
 		s.unified.Layout(ctx, ui.Rect{Y: top, W: w, H: r.H})
 	}
@@ -251,9 +250,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 	}
 	if a.ID == ui.ActionSplitResize {
 		if resize, ok := a.Payload.(ui.SplitResize); ok && resize.ID == s.divider.ID() {
-			w := max(1, s.Bounds().W-1)
-			s.split.SetFraction(float64(resize.First) / float64(w))
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+			return ui.EventResult{Handled: true}
 		}
 	}
 	return ui.EventResult{Action: &a}

@@ -79,7 +79,7 @@ type Screen struct {
 	optionsGate *focusGate
 	inputGate   *focusGate
 	railScroll  *ui.ScrollbarControl
-	divider     *railDivider
+	divider     *ui.SplitDivider
 
 	reviewing bool
 	// floating marks the floating request window. Only there does Inspect
@@ -127,7 +127,13 @@ func New(th *theme.Theme) *Screen {
 	s.inputGate = newFocusGate(InputID, s.input, ActionsID, OptionsID, focusBackwardAction, OptionsID)
 
 	s.railScroll = ui.NewScrollbarControl(RailScrollID, s.railRows.Scroll(), s.tokens)
-	s.divider = &railDivider{Base: ui.NewBase(RailDividerID), tokens: s.tokens}
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetDividerSize(2)
+	split.SetMinSizes(8, 24)
+	split.SetDefaultSize(s.railWidth)
+	s.divider = ui.NewSplitDivider(RailDividerID, split)
+	s.divider.SetTokens(s.tokens)
+	s.divider.SetColorRole(ui.ColorPopupDivider)
 	s.openCurrent()
 	s.SetSurfaceBackground(s.surface)
 	return s
@@ -142,7 +148,7 @@ func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	s.railRows.SetDefaultRowBackground(role)
 	s.railScroll.SetSurfaceBackground(role)
 	s.options.SetSurfaceBackground(role)
-	s.divider.surface = role
+	s.divider.SetSurfaceBackground(role)
 	if s.actions != nil {
 		s.actions.SetSurfaceBackground(role)
 	}
@@ -273,7 +279,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		composer.SetTokens(tokens)
 	}
 	s.railScroll.SetTokens(tokens)
-	s.divider.tokens = tokens
+	s.divider.SetTokens(tokens)
 }
 
 // syncRail rebuilds the question rail rows. Each question paints as
@@ -320,13 +326,8 @@ func (s *Screen) syncRail() {
 	s.railRows.Selection().ClearSelection()
 }
 
-// railWidth sizes the question rail like the old deck's sidebar: at most 25%
-// of the width (capped at 35), never below 8, and never starving the form
-// below the readable minimum.
+// railWidth gives the default width; the split model owns the user's size.
 func (s *Screen) railWidth(total int) int {
-	if total < 64 {
-		return 0
-	}
 	maxItemW := 0
 	for _, title := range s.railLabels {
 		w := rendering.VisibleWidth(title) + 4 // icon + indent spacing
@@ -334,26 +335,10 @@ func (s *Screen) railWidth(total int) int {
 			maxItemW = w
 		}
 	}
-	ideal := maxItemW + 1
-	maxW := total * 25 / 100
-	if maxW > 35 {
-		maxW = 35
-	}
-	if maxW < 8 {
-		maxW = 8
-	}
-	const minContent = 24
-	if fromContent := total - minContent - 1; fromContent > 8 && fromContent < maxW {
-		maxW = fromContent
-	}
-	if ideal < 8 {
-		ideal = 8
-	}
-	if ideal > maxW {
-		ideal = maxW
-	}
-	return ideal
+	return min(maxItemW+1, 35, total/4)
 }
+
+const questionRailMinWidth = 64
 
 func (s *Screen) Current() int { return s.index }
 
@@ -407,17 +392,6 @@ func (s *Screen) inputNaturalH(w, maxH int) int {
 	return max(1, h)
 }
 
-// paneGeometry splits a deck width into the question rail and the reading
-// pane. Measurement and layout share it, so the deck's first frame already
-// has the height that its layout uses.
-func (s *Screen) paneGeometry(width int) (railW, paneX, paneW int) {
-	railW = s.railWidth(width)
-	if railW > 0 {
-		paneX = railW + 2
-	}
-	return railW, paneX, max(0, width-paneX)
-}
-
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: s.PreferredHeight(cs.MaxW, cs.MaxH)})
 }
@@ -440,7 +414,10 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	if s.actions != nil {
 		chrome = s.actions.PreferredHeightAtWidth(width)
 	}
-	_, _, paneW := s.paneGeometry(width)
+	paneW := width
+	if width >= questionRailMinWidth {
+		_, _, paneW = s.divider.Model().Resolve(width)
+	}
 	body := s.options.rowsAt(paneW) + 1
 	if !s.reviewing {
 		body += min(6, s.inputNaturalH(paneW, maxHeight))
@@ -459,21 +436,28 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	chrome = min(chrome, max(0, r.H))
 	bodyH := max(0, r.H-chrome)
-	railW, paneX, paneW := s.paneGeometry(r.W)
-	s.railVisible = railW > 0
+	pane := ui.Rect{W: r.W, H: bodyH}
+	var rail ui.Rect
+	s.railVisible = r.W >= questionRailMinWidth && bodyH > 0
+	if s.railVisible {
+		rail, pane = s.divider.LayoutSplit(ctx, pane)
+	} else {
+		s.divider.Layout(ctx, ui.Rect{})
+	}
+	railW := rail.W
 	scroll := s.railScroll != nil && s.railScroll.NeededForViewport(bodyH)
 	railContentW := railW
-	if scroll {
+	if scroll && s.railVisible {
 		railContentW = max(1, railW-1)
 	}
 	s.railGate.Layout(ctx, ui.Rect{X: 0, Y: 0, W: railContentW, H: bodyH})
-	if scroll {
+	if scroll && s.railVisible {
 		s.railScroll.Layout(ctx, ui.Rect{X: max(0, railW-1), Y: 0, W: 1, H: bodyH})
 	} else if s.railScroll != nil {
 		s.railScroll.Layout(ctx, ui.Rect{})
 	}
 
-	s.paneX, s.paneW = paneX, paneW
+	s.paneX, s.paneW = pane.X, pane.W
 	// With choices the write-in reads as the last choice: it shows the same
 	// mark, and typing chooses it. A pane too narrow for the mark omits it.
 	prompt := ""
@@ -505,7 +489,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// write-in takes from the choices above.
 	s.inputGate.Layout(ctx, ui.Rect{X: s.paneX, Y: readerH, W: s.paneW, H: max(s.inputH, bodyH-readerH)})
 	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-chrome), W: r.W, H: chrome})
-	s.divider.Layout(ctx, ui.Rect{X: railW, Y: 0, W: 1, H: bodyH})
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
@@ -546,6 +529,8 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case ui.ActionSplitResize:
+		return ui.EventResult{Handled: true}
 	case focusForwardAction, focusBackwardAction:
 		target, _ := action.Payload.(ui.ComponentID)
 		return s.focusResult(s.visibleTarget(target), action.ID == focusForwardAction)
@@ -1061,45 +1046,10 @@ func withoutCustom(values []string) []string {
 	return out
 }
 
-// railDivider paints the vertical rule between the question rail and the reader.
-type railDivider struct {
-	ui.Base
-	tokens  *ui.TokenSet
-	surface ui.SemanticColor
-}
-
-func (d *railDivider) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: 1, H: cs.MaxH})
-}
-
-func (d *railDivider) Layout(_ ui.LayoutContext, r ui.Rect) { d.SetBounds(r) }
-
-func (d *railDivider) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
-	r := d.Bounds()
-	if r.Empty() {
-		return
-	}
-	fg, bg := cell.NoColor, cell.NoColor
-	if d.tokens != nil {
-		fg, bg = d.tokens.Color(ui.ColorPopupDivider), d.tokens.Color(d.surface)
-	}
-	x := originX + r.X
-	glyph := ui.FirstRune(ui.DefaultGlyphsFromTokens(d.tokens).BorderV, '│')
-	for y := originY + r.Y; y < originY+r.Y+r.H; y++ {
-		buf.Set(x, y, cell.NewCell(glyph, fg, bg, 0))
-	}
-}
-
-func (d *railDivider) Handle(_ ui.EventContext, _ ui.Event) ui.EventResult { return ui.EventResult{} }
-func (d *railDivider) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleSeparator, Label: "Questions"}
-}
-
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleDialog, Label: "Agent questions"}
 }
 
-var _ ui.Component = (*railDivider)(nil)
 var _ ui.Component = (*Screen)(nil)
 var _ ui.Parent = (*Screen)(nil)
 var _ ui.ActionHandler = (*Screen)(nil)

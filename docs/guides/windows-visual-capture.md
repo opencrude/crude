@@ -206,6 +206,20 @@ Parameters may be passed directly or supplied through environment variables:
 
 Crude stderr is retained at `%TEMP%\crude-tuishot\crude.log`.
 
+## Git History acceptance
+
+Build `go test -c ./tui/viewmodel` into a temporary executable. In
+`scripts/tuishot.ps1`, select it with `-CrudeBin` and pass
+`-CrudeArgs '-test.run=^TestGitHistoryVisualAcceptance$ -test.v'`. Set
+`CRUDE_GIT_HISTORY_ACTION` before each capture: `open`, `compare`, `checkout`,
+`branch`, `tag`, `annotate`, `amend`, `undo`, `pick`, `revert`, `rebase`, or
+`browse`. Give each capture its own `CRUDE_CAPTURE_EVIDENCE` path. The fixture
+publishes `history-ready` and the mounted coordinates. Right-click a commit,
+click the menu action, complete its review, and end with `quit:F12`. The
+fixture checks the Git result or the open review after the terminal exits.
+`browse` checks paging, fuzzy search, two filters applied together and
+clearing the filters while keeping the search.
+
 ## Clipboard-image acceptance
 
 Windows Terminal normally owns Ctrl+V and Ctrl+Shift+V as terminal paste
@@ -249,6 +263,20 @@ The desktop form must show the plain number beside **Concurrent sub-agents**.
 Use `quit:F9` to assert that the control and the painted frame both show Off.
 The connected session test covers saving, reopening and publication to another
 shell separately.
+
+## Pane divider acceptance
+
+Build the native viewmodel test binary and set `CRUDE_BIN` to that binary.
+Set `CRUDE_ARGS` to `-test.run=^TestPaneDividerVisualAcceptance$ -test.v`.
+Set `CRUDE_DIVIDER_VIEW` to `settings`, `question`, `restore`, `merge`, or
+`diff`, and set `CRUDE_CAPTURE_EVIDENCE` to a new file for each run.
+
+On a wide grid, use `await:divider-ready`. Use the fixture's `cell` line for
+the start of the drag; use the measured cell, not a headless layout's column.
+Capture before, during, and after the drag. Use `quit:F12` to assert that the
+divider moved. In Settings, start from the divider in the footer. In the diff,
+start on a source row and release outside it to check pointer capture. Repeat
+Settings on a narrow grid; the scope switch and Close must stay usable.
 
 ## Native image acceptance
 
