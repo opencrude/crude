@@ -117,7 +117,9 @@ func TestHumanSteeringPreparationRequestJourneys(t *testing.T) {
 				t.Fatal(err)
 			}
 			firstGate.Release()
-			awaitAttention := func(after time.Time) recoverytypes.Status {
+			// A retry can finish in the same Windows clock tick. The incident and
+			// attempt, not a later wall time, identify a fresh failure.
+			awaitAttention := func(previous recoverytypes.Status) recoverytypes.Status {
 				t.Helper()
 				deadline := time.After(5 * time.Second)
 				for {
@@ -128,7 +130,10 @@ func TestHumanSteeringPreparationRequestJourneys(t *testing.T) {
 						}
 						if event.typ == "recovery" {
 							status := event.data.(recoverytypes.Status)
-							if status.State == recoverytypes.NeedsAttention && status.UpdatedAt.After(after) {
+							if previous.ID != "" && (status.ID != previous.ID || status.Generation != previous.Generation) {
+								t.Fatalf("retry changed recovery ownership: before=%+v after=%+v", previous, status)
+							}
+							if status.State == recoverytypes.NeedsAttention && status.Attempt > previous.Attempt {
 								if status.Detail == "" || status.Action == "" {
 									t.Fatalf("steering failure is not actionable: %+v", status)
 								}
@@ -178,14 +183,14 @@ func TestHumanSteeringPreparationRequestJourneys(t *testing.T) {
 				}
 			}
 			if outcome != "valid" {
-				status := awaitAttention(time.Time{})
+				status := awaitAttention(recoverytypes.Status{})
 				if len(server.Requests()) != 1 {
 					t.Fatalf("failed steering issued a weakened provider request: %d", len(server.Requests()))
 				}
 				if s.RetryRecoveryFor(o.ID, status.ID, status.Generation) != nil {
 					t.Fatal("exact Continue was rejected")
 				}
-				status = awaitAttention(status.UpdatedAt)
+				status = awaitAttention(status)
 				if len(server.Requests()) != 1 {
 					t.Fatalf("unrepaired Continue bypassed selected data: %d", len(server.Requests()))
 				}
