@@ -48,6 +48,7 @@ type Screen struct {
 	wheelChain        []string
 	paneDrag          *paneGutterDrag
 	paneHover         string
+	transcriptHover   transcriptTarget
 	rowsSourceID      uint64
 	rowsGeneration    uint64
 	onPaneScroll      func(string)
@@ -61,7 +62,9 @@ type Screen struct {
 	activity          statuscenter.AgentActivityView
 	activitySet       bool
 	activityStrip     chatprojection.ActivityStrip
-	stripLineWidth    int
+	activityFrame     int
+	activityLine      chatprojection.PaintLine
+	reasoning         *reasoningAction
 	agentID           string
 	find              chatFind
 	findOpen          bool
@@ -103,9 +106,10 @@ func (s *Screen) SetDocument(document bool) {
 }
 
 // SetActivity stores the activity view that the chat screen shows.
-func (s *Screen) SetActivity(activity statuscenter.AgentActivityView) {
+func (s *Screen) SetActivity(activity statuscenter.AgentActivityView, frame int) {
 	s.activity = activity
 	s.activitySet = true
+	s.activityFrame = frame
 }
 
 // ActivityPlan returns the retained immutable plan without storage access.
@@ -150,6 +154,10 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	s.jumpLatest.SetVariant(ui.VariantSecondary)
 	s.jumpLatest.SetTokens(tokens)
 	s.jumpLatest.SetSurfaceBackground(tokens.Color(ui.ColorBg))
+	s.reasoning = &reasoningAction{
+		Button: ui.NewButton(ui.NewID(id, "reasoning"), "Show or hide reasoning", chatprojection.ChatToggleActionID),
+		owner:  s,
+	}
 	list.SetRowPainter(s.paintMessageRow)
 	s.scrollbar = &chatScrollbar{ScrollbarControl: ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens), owner: s}
 	// The nested pane gutter sits two columns left of the main track. Claim the
@@ -285,6 +293,9 @@ func (s *Screen) Children() []ui.Component {
 	if s.latestVisible() {
 		children = append(children, s.jumpLatest)
 	}
+	if !s.reasoning.Bounds().Empty() {
+		children = append(children, s.reasoning)
+	}
 	return children
 }
 
@@ -357,7 +368,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // the slot origin would be painted twice-offset (the shellchat double-origin
 // bug that shifted chat content into the input prompt and status bar under
 // the root host). Children must never see the screen's absolute slot rect.
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.width = r.W
 	s.height = r.H
@@ -378,20 +389,27 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	} else {
 		s.jumpLatest.Layout(ui.LayoutContext{}, ui.Rect{})
 	}
-	if s.activitySet {
-		s.activityStrip.Update(s.activity, max(0, r.W-2*s.layout.padLR), s.th, s.tokens)
+	s.reasoning.Layout(ctx, ui.Rect{})
+	if s.activitySet && ActivityRows(r.H) > 0 {
+		width := max(0, r.W-2*s.layout.padLR)
+		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
+		line, interactive := s.activityStrip.Presentation(s.activityFrame)
+		s.activityLine = line
+		if interactive {
+			s.reasoning.update(line, chatprojection.ChatTogglePayload{AgentID: s.agentID, MessageID: s.activity.ThinkingID})
+			s.reasoning.Layout(ctx, ui.Rect{X: s.layout.padLR, Y: r.H - 1, W: min(width, line.VisibleWidth()), H: 1})
+		}
 	}
 }
 
-func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	if !s.activitySet || ActivityRows(s.height) == 0 {
+// Paint draws passive activity text. Mounted controls paint their own rows.
+func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	if !s.activitySet || ActivityRows(s.height) == 0 || !s.reasoning.Bounds().Empty() {
 		return
 	}
 	r := s.Bounds()
 	width := max(0, r.W-2*s.layout.padLR)
-	pl := s.activityStrip.Line(ctx.Frame)
-	s.stripLineWidth = min(width, pl.VisibleWidth())
-	chatprojection.PaintLineAt(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, pl, s.tokens, 0, 0, false)
+	chatprojection.PaintLineAt(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.activityLine, s.tokens, 0, 0, false)
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -402,13 +420,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		s.ResetWheelGesture()
 	}
 	if s.activitySet && ctx.LocalY >= s.height-ActivityRows(s.height) && (evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseMotion) && !s.selection.selecting && s.paneDrag == nil {
-		if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == s.height-1 &&
-			s.activity.ThinkingID != "" && s.activity.ThinkingDisplay.Kind.HasCompactPreview() &&
-			ctx.LocalX >= s.layout.padLR && ctx.LocalX < s.layout.padLR+s.stripLineWidth {
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint,
-				Action: &ui.Action{ID: chatprojection.ChatToggleActionID, Payload: chatprojection.ChatTogglePayload{AgentID: s.agentID, MessageID: s.activity.ThinkingID}}}
-		}
-		return ui.EventResult{Handled: true}
+		return ui.EventResult{Handled: true, Invalidate: s.setTranscriptHover(transcriptTarget{})}
 	}
 
 	if evt.Kind == ui.EventCustom {
@@ -434,14 +446,23 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 
 	switch evt.Kind {
 	case ui.EventMouseClick:
+		s.setTranscriptHover(transcriptTarget{})
 		return s.handleSelectionClick(ctx, evt.MouseClick)
 	case ui.EventMouseMotion:
 		if s.selection.selecting {
 			return s.handleSelectionMotion(ctx, evt.MouseMotion)
 		}
-		if changed := s.updatePaneGutterHover(ctx); changed || s.paneHover != "" {
-			return ui.EventResult{Handled: s.paneHover != "", Invalidate: ui.InvalidatePaint}
+		oldGutter := s.paneHover
+		s.updatePaneGutterHover(ctx)
+		var target transcriptTarget
+		if s.paneHover == "" {
+			target = s.transcriptTargetAt(ctx)
 		}
+		invalidation := s.setTranscriptHover(target)
+		if oldGutter != s.paneHover {
+			invalidation |= ui.InvalidatePaint
+		}
+		return ui.EventResult{Handled: s.paneHover != "" || target != (transcriptTarget{}), Invalidate: invalidation}
 	case ui.EventMouseRelease:
 		if s.selection.selecting {
 			return s.handleSelectionRelease(ctx, evt.MouseRelease)
@@ -455,11 +476,14 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			// now ends there, as it does after a pointer motion.
 			follow := s.handleSelectionMotion(ctx, tea.MouseMotionMsg{})
 			res.Cmd = tea.Batch(res.Cmd, follow.Cmd)
+		} else if s.paneHover == "" {
+			res.Invalidate |= s.setTranscriptHover(s.transcriptTargetAt(ctx))
 		}
 		return res
 	}
 
 	if s.handleScrollInput(evt) {
+		s.setTranscriptHover(transcriptTarget{})
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	}
 	return ui.EventResult{}

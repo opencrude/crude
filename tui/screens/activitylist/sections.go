@@ -1,7 +1,6 @@
 package activitylist
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -119,6 +118,7 @@ type sidebarList struct {
 	hoverID         string
 	hoverHeader     int // section whose header the pointer is on, or -1
 	hoverY          int
+	hoverFold       bool
 	lastClickID     string
 	lastClickAt     time.Time
 }
@@ -326,7 +326,7 @@ func (l *sidebarList) place(height int) {
 // hitAt resolves a list-local row to a section and whether it is the header.
 func (l *sidebarList) hitAt(localY int) (int, bool) {
 	for index, sec := range l.sections {
-		if sec.titled() && localY == sec.headerY {
+		if l.sectionHeader(sec).Contains(0, localY) {
 			return index, true
 		}
 		if sec.open && localY >= sec.bodyY && localY < sec.bodyY+sec.bodyH {
@@ -361,7 +361,7 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 			case ctx.Hovered && l.hoverHeader == index:
 				state = ui.StateHovered
 			}
-			l.paintHeader(buf, ox+r.X, oy+r.Y+sec.headerY, r.W, sec, state)
+			l.sectionHeader(sec).Paint(buf, ox+r.X, oy+r.Y, l.tokens, state)
 		}
 		if !sec.open || sec.bodyH <= 0 {
 			continue
@@ -391,41 +391,12 @@ func (l *sidebarList) emptyText(sec *section) string {
 	return emptyStateText
 }
 
-// paintHeader draws "▾ Title ──── 12": the chevron, the bold title, a quiet
-// rule and the number of resources the section shows.
-func (l *sidebarList) paintHeader(buf *surface.CellBuffer, x, y, w int, sec *section, state ui.ControlState) {
-	tokens := l.tokens
-	fg, bg, _ := panelchrome.RowColors(tokens, state)
-	ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(bg))
-	muted, quiet := tokens.Color(ui.ColorMuted), tokens.Color(ui.ColorBorder)
-	if state == ui.StateFocused {
-		muted, quiet = fg, fg
+func (l *sidebarList) sectionHeader(sec *section) ui.DisclosureRow {
+	r := l.Bounds()
+	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
+		return ui.DisclosureRow{}
 	}
-	end := x + w - 1
-	glyph := tokens.Glyphs().TreeCollapsed
-	if sec.open {
-		glyph = tokens.Glyphs().TreeExpanded
-	}
-	cx := x + 1
-	if end-cx < 2 {
-		return
-	}
-	cx = buf.WriteString(cx, y, glyph+" ", muted, bg, 0)
-	count := ""
-	if sec.count > 0 {
-		count = strconv.Itoa(sec.count)
-	}
-	countW := rendering.VisibleWidth(count)
-	right := end
-	if countW > 0 && end-cx > countW+4 {
-		right = end - countW - 1
-		buf.WriteString(end-countW, y, count, muted, bg, 0)
-	}
-	title := rendering.TruncateVisual(sec.title, max(1, right-cx), "…")
-	cx = buf.WriteString(cx, y, title, fg, bg, cell.AttrBold)
-	if rule := right - cx - 1; rule >= 2 {
-		buf.WriteString(cx+1, y, strings.Repeat(string(ui.FirstRune(tokens.Glyphs().BorderH, '─')), rule), quiet, bg, 0)
-	}
+	return ui.DisclosureRow{Rect: ui.Rect{Y: sec.headerY, W: r.W, H: 1}, Label: sec.title, Count: sec.count, Expanded: sec.open}
 }
 
 func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
@@ -495,14 +466,14 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		cx += pw
 		remain -= pw
 	}
-	if _, fits := foldMarkerX(item, w, iconW); fits {
-		glyph := tokens.Glyphs().TreeExpanded
-		if item.Folded {
-			glyph = tokens.Glyphs().TreeCollapsed
+	if mark := foldControl(item, w, iconW); !mark.Empty() {
+		markState := ui.StateDefault
+		if !item.Disabled && ctx.Hovered && item.ID == l.hoverID && l.hoverFold {
+			markState = ui.StateHovered
 		}
-		buf.WriteString(cx, y, glyph+" ", tokens.Color(ui.ColorMuted), bg, 0)
-		cx += foldMarkerWidth
-		remain -= foldMarkerWidth
+		mark.Paint(buf, x, y, tokens, tokens.Color(ui.ColorMuted), bg, markState)
+		cx = x + mark.X + mark.W
+		remain = w - (cx - x) - 1
 	}
 	if iconW > 0 && remain >= iconW {
 		role := item.IconTone
@@ -603,14 +574,15 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Kind {
 	case ui.EventMouseMotion:
 		l.hoverY = ctx.LocalY
-		header, id := -1, ""
+		header, id, fold := -1, "", false
 		if index, onHeader := l.hitAt(ctx.LocalY); onHeader {
 			header = index
-		} else if _, row, ok := l.rowAt(ctx.LocalY); ok && !row.Disabled {
+		} else if sec, row, ok := l.rowAt(ctx.LocalY); ok && !row.Disabled {
 			id = row.ID
+			_, fold = foldItemAt(sec, ctx.LocalX, ctx.LocalY)
 		}
-		if id != l.hoverID || header != l.hoverHeader {
-			l.hoverID, l.hoverHeader = id, header
+		if id != l.hoverID || header != l.hoverHeader || fold != l.hoverFold {
+			l.hoverID, l.hoverHeader, l.hoverFold = id, header, fold
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 		return ui.EventResult{Handled: true}
@@ -623,9 +595,10 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		child.LocalY -= sec.bodyY
 		res := sec.list.Handle(child, evt)
 		sec.list.Scroll().SetAutoScroll(false)
-		l.hoverID = ""
+		l.hoverID, l.hoverFold = "", false
 		if _, row, ok := l.rowAt(ctx.LocalY); ok && !row.Disabled {
 			l.hoverID = row.ID
+			_, l.hoverFold = foldItemAt(sec, ctx.LocalX, ctx.LocalY)
 		}
 		return res
 	case ui.EventMouseClick:
@@ -645,12 +618,8 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		child.LocalY -= sec.bodyY
 		// The chevron is a control of its own: one click folds, never
 		// selects or opens the resource behind the row.
-		if row, ok := sec.list.ItemAtViewportRow(child.LocalY); ok {
-			if item, ok := row.Payload.(ui.ListItem); ok && item.Foldable && !item.Disabled {
-				if x, visible := foldMarkerX(item, sec.list.Bounds().W, rendering.VisibleWidth(item.Icon)); visible && ctx.LocalX >= x && ctx.LocalX < x+foldMarkerWidth {
-					return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: &ui.Action{ID: ActionToggleFold, Payload: item}}
-				}
-			}
+		if item, ok := foldItemAt(sec, ctx.LocalX, ctx.LocalY); ok {
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: &ui.Action{ID: ActionToggleFold, Payload: item}}
 		}
 		res := sec.list.Handle(child, evt)
 		if res.Handled {
@@ -709,6 +678,19 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		return sidebarAction(res)
 	}
 	return l.active().list.Handle(ctx, evt)
+}
+
+func foldItemAt(sec *section, x, y int) (ui.ListItem, bool) {
+	local := y - sec.bodyY
+	index := sec.list.ItemIndexAtRow(sec.list.Scroll().Offset() + local)
+	if local < 0 || local >= sec.bodyH || index < 0 || local+sec.list.Scroll().Offset() != sec.list.ItemStartRow(index) {
+		return ui.ListItem{}, false
+	}
+	item, ok := sec.list.Items()[index].Payload.(ui.ListItem)
+	if !ok || item.Disabled {
+		return ui.ListItem{}, false
+	}
+	return item, foldControl(item, sec.list.Bounds().W, rendering.VisibleWidth(item.Icon)).Contains(x, 0)
 }
 
 // wheelSection is the section a wheel step scrolls: the one under the

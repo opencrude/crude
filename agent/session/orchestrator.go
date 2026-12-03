@@ -44,13 +44,14 @@ type Orchestrator struct {
 }
 
 type turnRequest struct {
-	sessionTurn int
-	input       provider.UserInput
-	ctx         context.Context
-	generation  uint64
-	deliveries  []collaboration.PendingDelivery
-	recovery    *sessiondb.RecoveryCheckpoint
-	retry       bool
+	sessionTurn    int
+	input          provider.UserInput
+	ctx            context.Context
+	generation     uint64
+	deliveries     []collaboration.PendingDelivery
+	recovery       *sessiondb.RecoveryCheckpoint
+	retry          bool
+	memoryPrepared bool
 }
 
 func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collaboration.PendingDelivery, recovery *sessiondb.RecoveryCheckpoint) (turnRequest, bool) {

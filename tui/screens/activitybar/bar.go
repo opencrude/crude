@@ -4,10 +4,7 @@ import (
 	"slices"
 	"strconv"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -176,14 +173,16 @@ func Views() []View { return append([]View(nil), views...) }
 // Screen is the VS Code-style left activity rail.
 type Screen struct {
 	ui.Base
-	th        *theme.Theme
-	tokens    *ui.TokenSet
-	active    View
-	panelOpen bool
-	hover     int
-	nerdFont  bool
-	badges    map[View]int
-	order     []View
+	th                 *theme.Theme
+	tokens             *ui.TokenSet
+	active             View
+	panelOpen          bool
+	nerdFont           bool
+	badges             map[View]int
+	order              []View
+	buttons            [ViewRemotes + 1]*railDestination
+	settings, overflow *ui.RailButton
+	children           []ui.Component
 }
 
 func New(th *theme.Theme) *Screen {
@@ -194,11 +193,15 @@ func New(th *theme.Theme) *Screen {
 		Base:      ui.NewBase(ScreenID),
 		th:        th,
 		tokens:    ui.NewTokenSet(th),
-		hover:     -1,
 		panelOpen: true,
 		badges:    map[View]int{},
 		order:     Views(),
 	}
+	for _, view := range views {
+		s.buttons[view] = &railDestination{RailButton: ui.NewRailButton(ui.NewID(ScreenID, view.ID()), view.Label(), ActionSelect), view: view}
+	}
+	s.settings = ui.NewRailButton(ui.NewID(ScreenID, "settings"), "Settings", ActionSettings)
+	s.overflow = ui.NewRailButton(ui.NewID(ScreenID, "more"), "More", ActionOverflow)
 	s.applyTheme(th)
 	return s
 }
@@ -237,16 +240,16 @@ func (s *Screen) SetOrder(ids []string) {
 		}
 	}
 	s.order = slices.Insert(s.order, insert, ViewWorkspaces, ViewRemotes)
-	s.hover = -1
 }
 
-// ViewAt returns the view at a local row of the rail.
+// ViewAt returns the mounted view at a local row of the rail.
 func (s *Screen) ViewAt(localY int) (View, bool) {
-	index := s.hitTarget(localY)
-	if index < 0 || index >= len(s.order) {
-		return ViewFiles, false
+	for _, child := range s.children {
+		if v, ok := child.(*railDestination); ok && v.Bounds().Contains(0, localY) {
+			return v.view, true
+		}
 	}
-	return s.order[index], true
+	return ViewFiles, false
 }
 
 // SetPanelOpen reports whether the sidebar panel for the active view is
@@ -285,157 +288,80 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: Width, H: cs.MaxH})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) { s.SetBounds(r) }
+// Children returns the visible destination and utility buttons.
+func (s *Screen) Children() []ui.Component { return s.children }
 
-func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	r := s.Bounds()
-	if buf == nil || s.tokens == nil || r.Empty() {
+// Layout places the visible rail buttons and the settings button.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.SetBounds(r)
+	s.children = s.children[:0]
+	if r.Empty() {
 		return
 	}
-	bg := s.tokens.Color(ui.ColorBg)
-	fg := s.tokens.Color(ui.ColorFg)
-	accent := s.tokens.Color(ui.ColorAccent)
-	muted := s.tokens.Color(ui.ColorMuted)
-	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	place := func(button *ui.RailButton, y int, icon, badge string, active bool) {
+		button.SetTokens(s.tokens)
+		button.SetDisplay(icon, badge, active, s.panelOpen)
+		button.Layout(ctx, ui.Rect{Y: y, W: min(ruleCol, r.W), H: RowStride})
+	}
+	count := s.visibleCount(r.H)
+	for i, v := range s.order[:count] {
+		button := s.buttons[v]
+		place(button.RailButton, i*RowStride, v.Icon(s.nerdFont), badgeText(s.badges[v]), v == s.active)
+		s.children = append(s.children, button)
+	}
+	if count < len(s.order) && r.H >= RowStride*2 {
+		place(s.overflow, count*RowStride, "…", "", false)
+		s.children = append(s.children, s.overflow)
+	}
+	if y := settingsBandTop(r.H); y >= 0 {
+		place(s.settings, y, SettingsIcon(s.nerdFont), "", false)
+		s.children = append(s.children, s.settings)
+	}
+}
 
-	left := ox + r.X
-	top := oy + r.Y
-	bottom := top + r.H
-	for i, v := range s.order {
-		if i >= s.visibleCount(r.H) {
-			break
-		}
-		bandTop := top + i*RowStride
-		if bandTop >= bottom {
-			break
-		}
-		bandH := min(RowStride, bottom-bandTop)
-		current := v == s.active
-		hovered := i == s.hover && ctx.Hovered
-		s.paintBand(buf, left, bandTop, bandH, bottom, v.Icon(s.nerdFont), badgeFor(v, s.badges[v]), current, hovered, bg, fg, accent, muted)
+// Paint draws the rail surface behind its buttons.
+func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	r := s.Bounds()
+	if buf == nil || r.Empty() {
+		return
 	}
-	if count := s.visibleCount(r.H); count < len(s.order) && r.H >= RowStride*2 {
-		s.paintBand(buf, left, top+count*RowStride, RowStride, bottom, "…", countBadge{}, false, s.hover == len(views)+1 && ctx.Hovered, bg, fg, accent, muted)
-	}
-	if localTop := settingsBandTop(r.H); localTop >= 0 {
-		hovered := s.hover == settingsHitIndex() && ctx.Hovered
-		s.paintBand(buf, left, top+localTop, RowStride, bottom, SettingsIcon(s.nerdFont), countBadge{}, false, hovered, bg, fg, accent, muted)
-	}
-
+	ui.FillRect(buf, ox, oy, r, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
 	if r.W > ruleCol {
-		panelchrome.PaintVRule(buf, left+ruleCol, top, r.H, s.tokens)
+		panelchrome.PaintVRule(buf, ox+r.X+ruleCol, oy+r.Y, r.H, s.tokens)
 	}
 }
 
-func (s *Screen) paintBand(buf *surface.CellBuffer, left, bandTop, bandH, bottom int, icon string, badge countBadge, current, hovered bool, bg, fg, accent, muted cell.Color) {
-	r := s.Bounds()
-	rowBG := bg
-	iconFG := muted
-	if current || hovered {
-		iconFG = fg
-	}
-	if hovered {
-		rowBG = s.tokens.Color(ui.ColorHover)
-		// Hover includes the entire icon and badge band. The outer gutter
-		// stays inset from the terminal edge; the rule keeps its background.
-		ui.FillRect(buf, 0, 0, ui.Rect{
-			X: left + markerCol, Y: bandTop, W: ruleCol - markerCol, H: bandH,
-		}, cell.BlankCell(rowBG))
-	}
-	// The accent marker spans the whole band so active and hovered
-	// entries occupy identical footprints. The settings gear is not a
-	// destination view, so it never takes the marker.
-	if current && s.panelOpen && r.W > markerCol {
-		for dy := 0; dy < bandH; dy++ {
-			buf.Set(left+markerCol, bandTop+dy, cell.NewCell('▌', accent, rowBG, 0))
-		}
-	}
-	y := bandTop + iconRow
-	if y >= bottom {
-		return
-	}
-	iconEnd := left + iconCol
-	if r.W > iconCol {
-		iconEnd = buf.WriteString(left+iconCol, y, icon, iconFG, rowBG, 0)
-	}
-	// Put the count diagonally beyond the full measured icon. Separate rows
-	// provide the raised/lowered look at the terminal's normal, readable size.
-	// Reuse WriteString's end so calibration also moves wider icons' badges.
-	badgeX := max(badgeCol, iconEnd-left)
-	badgeY := bandTop + badge.row
-	if badge.text == "" || badge.row >= bandH || badgeY >= bottom {
-		return
-	}
-	badgeWidth := rendering.VisibleWidth(badge.text)
-	limit := min(r.W, ruleCol)
-	// A three-glyph count ("99+") backs up into the icon's breathing-room
-	// column so it still ends at the panel rule; one- and two-digit counts
-	// keep their upper-right column.
-	if badgeWidth > 1 && badgeX+badgeWidth > limit {
-		badgeX = limit - badgeWidth
-	}
-	if badgeX < badgeCol-1 || badgeX+badgeWidth > limit {
-		return
-	}
-	buf.WriteString(left+badgeX, badgeY, badge.text, accent, rowBG, cell.AttrBold)
+type railDestination struct {
+	*ui.RailButton
+	view View
 }
 
-type countBadge struct {
-	text string
-	row  int // band-local; always inside the destination's existing hit target
+func (b *railDestination) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	result := b.RailButton.Handle(ctx, event)
+	if result.Action != nil {
+		result.Action.Payload = b.view
+	}
+	return result
 }
 
-// badgeFor uses ordinary digits, with placement supplying the script-like look:
-// every destination's count sits upper-right. Two digits still read at rail
-// size, so only 100 and above collapse to "99+".
-func badgeFor(v View, n int) countBadge {
-	if n <= 0 {
-		return countBadge{}
+func (b *railDestination) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	result, err := b.RailButton.HandleControl(ctx, op)
+	if result.Action != nil {
+		result.Action.Payload = b.view
 	}
-	text := strconv.Itoa(n)
-	if n > 99 {
-		text = "99+"
-	}
-	return countBadge{text: text}
+	return result, err
 }
 
-func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	switch evt.Kind {
-	case ui.EventMouseMotion:
-		idx := s.hitTarget(ctx.LocalY)
-		if idx != s.hover {
-			s.hover = idx
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	case ui.EventMouseClick:
-		if evt.MouseClick.Button != tea.MouseLeft {
-			return ui.EventResult{}
-		}
-		idx := s.hitTarget(ctx.LocalY)
-		if idx == len(views)+1 {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionOverflow}, Invalidate: ui.InvalidatePaint}
-		}
-		if idx == settingsHitIndex() {
-			return ui.EventResult{
-				Handled:    true,
-				Action:     &ui.Action{ID: ActionSettings},
-				Invalidate: ui.InvalidatePaint,
-			}
-		}
-		if idx < 0 || idx >= len(s.order) {
-			return ui.EventResult{Handled: true}
-		}
-		return ui.EventResult{
-			Handled:    true,
-			Action:     &ui.Action{ID: ActionSelect, Payload: s.order[idx]},
-			Invalidate: ui.InvalidatePaint | ui.InvalidateFocus,
-		}
+func badgeText(n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n > 99:
+		return "99+"
+	default:
+		return strconv.Itoa(n)
 	}
-	return ui.EventResult{}
 }
-
-func settingsHitIndex() int { return len(views) }
 
 // settingsBandTop is the component-local row where the manage gear band
 // starts. Empty when the rail is too short to keep a full band below the
@@ -446,34 +372,6 @@ func settingsBandTop(height int) int {
 		return -1
 	}
 	return top
-}
-
-// hitIndex maps a rail-local row to a destination view index. Entries own
-// their whole RowStride band, so the gap row below an icon activates the
-// same view. The bottom gear is not a view; use hitTarget or SettingsAt.
-func hitIndex(localY int) int {
-	if localY < 0 {
-		return -1
-	}
-	idx := localY / RowStride
-	if idx < 0 || idx >= len(views) {
-		return -1
-	}
-	return idx
-}
-
-func (s *Screen) hitTarget(localY int) int {
-	if SettingsAt(localY, s.Bounds().H) {
-		return settingsHitIndex()
-	}
-	count := s.visibleCount(s.Bounds().H)
-	if count < len(s.order) && localY >= count*RowStride && localY < (count+1)*RowStride && s.Bounds().H >= RowStride*2 {
-		return len(views) + 1
-	}
-	if idx := localY / RowStride; localY >= 0 && idx < count {
-		return idx
-	}
-	return -1
 }
 
 func visibleViewCount(height int) int {

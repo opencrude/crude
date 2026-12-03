@@ -31,7 +31,7 @@ const (
 	SkillInput                   = "settings.capability.skill_input"
 )
 
-// SessionSettingsDTO explicitly carries the three fields omitted by Settings JSON.
+// SessionSettingsDTO explicitly carries the session-only fields omitted by Settings JSON.
 // Value is a redacted projection, never an account credential container.
 type SessionSettingsDTO struct {
 	Value      setting.Settings            `json:"value"`
@@ -41,6 +41,8 @@ type SessionSettingsDTO struct {
 	// CodeIntelligence is the session's agent code-intelligence override;
 	// null follows the workspace LSP switch.
 	CodeIntelligence *bool `json:"code_intelligence"`
+	// MemoryEnabled takes effect at the next session turn; null uses the default (on).
+	MemoryEnabled *bool `json:"memory_enabled"`
 	// MaxSubAgents caps the session's running children; null follows the
 	// workspace setting.
 	MaxSubAgents *int  `json:"max_sub_agents"`

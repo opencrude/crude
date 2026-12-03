@@ -77,9 +77,9 @@ type ActionMsg struct {
 	TargetID string
 }
 
-type segmentHit struct {
-	start, end     int
-	action, target string
+type positionedRun struct {
+	x int
+	paintRun
 }
 
 type paintRun struct {
@@ -91,12 +91,13 @@ type paintRun struct {
 // Screen paints the two-row header (content + separator) via Host.Paint.
 type Screen struct {
 	ui.Base
-	th     *theme.Theme
-	tokens *ui.TokenSet
-	proj   Projection
-	hits   []segmentHit
-	tide   ui.TextTideMotion
-	frame  int
+	th           *theme.Theme
+	tokens       *ui.TokenSet
+	proj         Projection
+	actions      ui.ActionSpans
+	runs         []positionedRun
+	widthProfile uint64
+	layoutDirty  bool
 }
 
 // nowFunc is a test seam for deterministic paint goldens (the header renders
@@ -116,7 +117,11 @@ func New(th *theme.Theme) *Screen {
 }
 
 // SetTokens updates runtime theme tokens.
-func (s *Screen) SetTokens(tokens *ui.TokenSet) { s.tokens = tokens }
+func (s *Screen) SetTokens(tokens *ui.TokenSet) {
+	if s.tokens != tokens {
+		s.tokens, s.layoutDirty = tokens, true
+	}
+}
 
 // SetTheme replaces the theme used for spacing and colors.
 func (s *Screen) SetTheme(th *theme.Theme) {
@@ -124,7 +129,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 		return
 	}
 	s.th = th
-	s.tokens = ui.NewTokenSet(th)
+	s.SetTokens(ui.NewTokenSet(th))
 }
 
 // SetProjection updates header content for the next paint.
@@ -133,14 +138,13 @@ func (s *Screen) SetProjection(p Projection) bool {
 	changed := old.ModelName != p.ModelName || old.YOLO != p.YOLO || old.StartTime != p.StartTime || old.Usage != p.Usage || old.ViewLabel != p.ViewLabel || old.Width != p.Width || old.Connection != p.Connection || old.Remote != p.Remote ||
 		!slices.Equal(old.LeftSegments, p.LeftSegments) || !slices.Equal(old.RightSegments, p.RightSegments) ||
 		!slices.Equal(old.NavSegments, p.NavSegments)
-	if old.Connection != p.Connection {
-		s.tide = ui.TextTideMotion{}
-	}
+	s.layoutDirty = s.layoutDirty || changed
 	s.proj = p
 	return changed
 }
 
-func (s *Screen) Children() []ui.Component { return nil }
+// Children returns the actions fitted into the header.
+func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	h := 2
@@ -150,19 +154,38 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) { s.SetBounds(r) }
+func (s *Screen) layoutWidth() int {
+	width := s.Bounds().W
+	if s.proj.Width > 0 {
+		width = min(width, s.proj.Width)
+	}
+	return width
+}
+
+// Layout fits header status and navigation within the available width.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	old := s.Bounds()
+	s.SetBounds(r)
+	generation := rendering.WidthProfileGeneration()
+	if !s.layoutDirty && old.W == r.W && old.H == r.H && generation == s.widthProfile {
+		return
+	}
+	s.layoutDirty, s.widthProfile = false, generation
+	s.actions.Begin(s.ID(), s.tokens)
+	s.runs = s.runs[:0]
+	left, right := ui.ShellContentRail(s.tokens, s.layoutWidth())
+	if !r.Empty() && (len(s.proj.LeftSegments) > 0 || len(s.proj.RightSegments) > 0) {
+		s.layoutSegments(ctx, left, right-left)
+	}
+	s.actions.End()
+}
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	b := s.Bounds()
 	if b.Empty() || buf == nil {
 		return
 	}
-	width := b.W
-	if s.proj.Width > 0 {
-		width = min(width, s.proj.Width)
-	}
-	s.frame = ctx.Frame
-	s.hits = s.hits[:0]
+	width := s.layoutWidth()
 	if s.proj.Remote {
 		buf.FillRect(surface.Rect{X: ox + b.X, Y: oy + b.Y, W: width, H: 1}, cell.Cell{
 			Char: ' ', Width: 1, BG: s.color(ui.ColorRemoteHeaderBg),
@@ -175,7 +198,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 
 	if len(s.proj.LeftSegments) > 0 || len(s.proj.RightSegments) > 0 {
-		s.paintSegments(buf, ox+b.X+leftRail, oy+b.Y, innerW)
+		for _, run := range s.runs {
+			buf.WriteString(ox+b.X+run.x, oy+b.Y, run.text, run.fg, cell.NoColor, run.attr)
+		}
 	} else {
 		left, right := s.buildRuns(innerW)
 		y := oy + b.Y
@@ -193,19 +218,10 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 }
 
-func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if evt.Kind != ui.EventMouseClick || evt.MouseClick.Button != tea.MouseLeft || ctx.LocalY != 0 {
-		return ui.EventResult{}
-	}
-	left, _ := ui.ShellContentRail(s.tokens, s.Bounds().W)
-	x := ctx.LocalX - left
-	for _, hit := range s.hits {
-		if x >= hit.start && x < hit.end {
-			msg := ActionMsg{Action: hit.action, TargetID: hit.target}
-			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
-		}
-	}
-	return ui.EventResult{}
+// HandleAction sends the mounted header action to the shell.
+func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	target, _ := action.Payload.(string)
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: action.ID, TargetID: target} }}
 }
 
 func (s *Screen) Semantics() ui.Semantics {
@@ -216,16 +232,10 @@ func (s *Screen) NeedsAnimation() bool {
 	return s.proj.Connection == ConnectionConnecting || s.proj.Connection == ConnectionReconnecting
 }
 
-// ActionBounds uses the same fitted, painted segment geometry as click routing.
-// It is parent-local; callers translate it through the root Host's screen rect.
+// ActionBounds returns the mounted control's header-local bounds for popovers.
 func (s *Screen) ActionBounds(action string) ui.Rect {
-	left, _ := ui.ShellContentRail(s.tokens, s.Bounds().W)
-	for _, hit := range s.hits {
-		if hit.action == action {
-			return ui.Rect{X: left + hit.start, W: hit.end - hit.start, H: 1}
-		}
-	}
-	return ui.Rect{}
+	r, _ := s.actions.Bounds(action)
+	return r
 }
 
 func (s *Screen) color(role ui.SemanticColor) cell.Color {
@@ -235,8 +245,7 @@ func (s *Screen) color(role ui.SemanticColor) cell.Color {
 	return cell.NoColor
 }
 
-func (s *Screen) paintSegments(buf *surface.CellBuffer, x, y, innerW int) {
-	s.hits = s.hits[:0]
+func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	nav := s.proj.NavSegments
 	navW := 0
 	if len(s.proj.LeftSegments) > 0 && len(nav) > 0 {
@@ -253,58 +262,53 @@ func (s *Screen) paintSegments(buf *surface.CellBuffer, x, y, innerW int) {
 	rightW := segmentWidth(right, " · ")
 	if navW > 0 {
 		// Wordmark, then the arrows, then the rest of the identity.
-		s.paintSegmentGroup(buf, x, y, left[:1], "  ", 0)
+		s.layoutGroup(ctx, x, left[:1], "  ")
 		localX := segmentWidth(left[:1], "  ") + 2
-		s.paintSegmentGroup(buf, x+localX, y, nav, " ", localX)
+		s.layoutGroup(ctx, x+localX, nav, " ")
 		if len(left) > 1 {
 			localX += navW - 2 + 2
-			s.paintSegmentGroup(buf, x+localX, y, left[1:], "  ", localX)
+			s.layoutGroup(ctx, x+localX, left[1:], "  ")
 		}
 	} else {
-		s.paintSegmentGroup(buf, x, y, left, "  ", 0)
+		s.layoutGroup(ctx, x, left, "  ")
 	}
 	rightX := max(leftW+2, innerW-rightW)
-	s.paintSegmentGroup(buf, x+rightX, y, right, " · ", rightX)
+	s.layoutGroup(ctx, x+rightX, right, " · ")
 }
 
-func (s *Screen) paintSegmentGroup(buf *surface.CellBuffer, x, y int, segments []Segment, separator string, localX int) {
-	for index, segment := range segments {
-		if index > 0 {
-			buf.WriteString(x, y, separator, s.color(ui.ColorMuted), cell.NoColor, 0)
-			width := rendering.VisibleWidth(separator)
-			x, localX = x+width, localX+width
-		}
-		start := localX
-		attrs := cell.Attrs(0)
-		if segment.Role == ui.ColorAccent {
-			attrs = cell.AttrBold
-		}
-		buf.WriteString(x, y, segment.Text, s.color(segment.Role), cell.NoColor, attrs)
-		if segment.Action == ConnectionAction {
-			prefix, suffix, _ := strings.Cut(segment.Text, "Crude")
-			brandX := x + rendering.VisibleWidth(prefix)
-			brandW := rendering.VisibleWidth("Crude")
-			if s.NeedsAnimation() {
-				center := s.tide.Advance(s.frame, brandW, true)
-				for col := range brandW {
-					c := buf.Get(brandX+col, y)
-					c.FG, c.Attr = ui.TextTide(c.FG, c.Attr, s.tokens, center, col)
-					buf.Set(brandX+col, y, c)
-				}
-			}
-			role := ui.ColorWarning
-			if s.proj.Connection == ConnectionOffline {
-				role = ui.ColorError
-			}
-			if suffix != "" {
-				buf.WriteString(brandX+brandW, y, suffix, s.color(role), cell.NoColor, 0)
-			}
+func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, separator string) {
+	for i, segment := range segments {
+		if i > 0 {
+			s.runs = append(s.runs, positionedRun{x, paintRun{text: separator, fg: s.color(ui.ColorMuted)}})
+			x += rendering.VisibleWidth(separator)
 		}
 		width := rendering.VisibleWidth(segment.Text)
-		x, localX = x+width, localX+width
-		if segment.Action != "" {
-			s.hits = append(s.hits, segmentHit{start: start, end: localX, action: segment.Action, target: segment.TargetID})
+		bold := segment.Role == ui.ColorAccent
+		if segment.Action == "" {
+			attrs := cell.Attrs(0)
+			if bold {
+				attrs = cell.AttrBold
+			}
+			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
+		} else {
+			style := ui.SpanStyle{Ink: segment.Role, Bold: bold}
+			if s.proj.Remote {
+				style.Surface = ui.ColorRemoteHeaderBg
+			}
+			if segment.Action == ConnectionAction {
+				if suffix, ok := strings.CutPrefix(segment.Text, "Crude"); ok {
+					style.AccentSuffix, style.SuffixInk = suffix, ui.ColorWarning
+					if s.proj.Connection == ConnectionOffline {
+						style.SuffixInk = ui.ColorError
+					}
+					if s.NeedsAnimation() {
+						style.TideWidth = rendering.VisibleWidth("Crude")
+					}
+				}
+			}
+			s.actions.Place(ctx, ui.Rect{X: x, W: width, H: 1}, segment.Text, segment.Action, segment.TargetID, style)
 		}
+		x += width
 	}
 }
 

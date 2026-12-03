@@ -233,6 +233,7 @@ type Session struct {
 	// codeIntelOverride is the explicit session code-intelligence flag; nil
 	// follows the workspace's LSP switch.
 	codeIntelOverride *bool
+	memoryOverride    *bool // saved choice; memoryJobs applies it at turn admission
 	codeIntel         CodeIntelligence
 	// maxSubAgentsOverride caps this session's running children; nil
 	// follows the workspace setting.

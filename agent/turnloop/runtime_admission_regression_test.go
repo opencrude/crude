@@ -14,7 +14,9 @@ func TestRuntimeNoticesCommitAsOneBoundaryBeforeCheckpoint(t *testing.T) {
 			a := newTestAgent(t, provider.FromPreset("openai-chat", "key", "http://127.0.0.1:9"), "test")
 			first, second := provider.NewTextMessage("user", "first note"), provider.NewTextMessage("user", "second note")
 			first.InternalID, second.InternalID = "note-one", "note-two"
-			a.PrepareRuntimeNotices = func() []provider.ChatMessage { return []provider.ChatMessage{first, second} }
+			a.PrepareRuntimeNotices = func([]provider.ChatMessage) []provider.ChatMessage {
+				return []provider.ChatMessage{first, second}
+			}
 			committed := false
 			a.CommitRuntimeNotices = func(messages []provider.ChatMessage) error {
 				if denied {

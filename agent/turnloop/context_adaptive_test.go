@@ -199,7 +199,7 @@ func TestRunIncludesRuntimeNoticeInCompactionPressure(t *testing.T) {
 	notice := provider.NewTextMessage("user", strings.Repeat("child result ", 36_000))
 	notice.Origin, notice.InternalID = provider.OriginPeer, "large-child-wake"
 	consumed := false
-	agent.PrepareRuntimeNotices = func() []provider.ChatMessage {
+	agent.PrepareRuntimeNotices = func([]provider.ChatMessage) []provider.ChatMessage {
 		if consumed {
 			return nil
 		}

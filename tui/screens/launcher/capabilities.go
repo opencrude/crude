@@ -21,6 +21,8 @@ type capabilityPanel struct {
 	status        string
 	ready         bool
 	rows          []ui.ListItem
+	titleActions  ui.ActionSpans
+	titleWidth    int
 	list          *ui.List
 	scrollbar     *ui.ScrollbarControl
 }
@@ -38,9 +40,16 @@ func (p *capabilityPanel) SetTokens(tokens *ui.TokenSet) {
 	p.list.SetTokens(tokens)
 	p.scrollbar.SetTokens(tokens)
 }
-func (p *capabilityPanel) Children() []ui.Component { return []ui.Component{p.scrollbar} }
+func (p *capabilityPanel) Children() []ui.Component {
+	return append([]ui.Component{p.scrollbar}, p.titleActions.Children()...)
+}
 func (p *capabilityPanel) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
+	title := rendering.TruncateVisual(p.title, r.W, "…")
+	p.titleWidth = rendering.VisibleWidth(title)
+	p.titleActions.Begin(p.ID(), p.owner.tokens)
+	p.titleActions.Place(ctx, ui.Rect{W: p.titleWidth, H: min(r.H, 1)}, title, p.action, "", ui.SpanStyle{Ink: ui.ColorAccent2, Bold: true})
+	p.titleActions.End()
 	height := max(0, r.H-1)
 	barW := 0
 	if len(p.rows) > height && height > 0 && r.W > 0 {
@@ -171,9 +180,7 @@ func (p *capabilityPanel) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 		return
 	}
 	tokens := p.owner.tokens
-	title := rendering.TruncateVisual(p.title, r.W, "…")
-	buf.WriteString(ox+r.X, oy+r.Y, title, tokens.Color(ui.ColorAccent2), cell.NoColor, cell.AttrBold)
-	used := rendering.VisibleWidth(title) + 2
+	used := p.titleWidth + 2
 	if used < r.W {
 		buf.WriteString(ox+r.X+used, oy+r.Y, rendering.TruncateVisual(p.status, r.W-used, "…"), tokens.Color(ui.ColorMuted), cell.NoColor, 0)
 	}
@@ -214,8 +221,8 @@ func (p *capabilityPanel) Handle(ctx ui.EventContext, event ui.Event) ui.EventRe
 		p.owner.focused = p.ID()
 		return p.owner.handleKey(event.Key)
 	}
-	if event.Kind == ui.EventMouseClick && event.MouseClick.Button == tea.MouseLeft && ctx.LocalY == 0 {
-		return p.owner.command(p.action, "")
+	if event.IsMouse() && ctx.LocalY == 0 {
+		return ui.EventResult{}
 	}
 	if event.IsKey() || event.Kind == ui.EventMouseClick {
 		p.owner.focused = p.ID()
@@ -231,6 +238,17 @@ func (p *capabilityPanel) Handle(ctx ui.EventContext, event ui.Event) ui.EventRe
 	}
 	return result
 }
+
+func (p *capabilityPanel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	if action.ID == p.action {
+		if children := p.titleActions.Children(); len(children) > 0 {
+			p.owner.focused = children[0].ID()
+		}
+		return p.owner.command(p.action, "")
+	}
+	return ui.EventResult{Action: &action}
+}
+
 func (p *capabilityPanel) Semantics() ui.Semantics {
 	var rows []string
 	for _, item := range p.rows {

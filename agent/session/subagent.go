@@ -1511,7 +1511,8 @@ func (r *SubAgentRunner) runSubAgentLoop(
 			"child turn ended before context admission",
 		)
 	}()
-	handle.Agent.PrepareRuntimeNotices = func() []provider.ChatMessage {
+	memoryNotices := r.session.memoryModeNotices()
+	handle.Agent.PrepareRuntimeNotices = func(active []provider.ChatMessage) []provider.ChatMessage {
 		if len(pendingCollaboration) == 0 {
 			reserved, err := r.session.reserveCollaboration(ctx, string(handle.Spec.ID), handle.RuntimeEpoch, 20)
 			if err != nil && !errors.Is(err, collaboration.ErrUnavailable) {
@@ -1520,7 +1521,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 				pendingCollaboration = reserved
 			}
 		}
-		messages := make([]provider.ChatMessage, 0, len(pendingCollaboration))
+		messages := memoryNotices(active)
 		for _, delivery := range pendingCollaboration {
 			messages = append(messages, collaborationMessage(delivery))
 		}

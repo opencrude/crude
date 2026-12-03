@@ -33,7 +33,7 @@ const (
 )
 
 // boxWidth is the gutter width of one choice box and its gap.
-const boxWidth = 4 // "[x] "
+const boxWidth = ui.CheckboxWidth + 1
 
 // commitButton is the owner's one finishing action (Save, Resolve file). The
 // bar enables it when every change has a choice and the owner allows it.

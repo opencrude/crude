@@ -42,6 +42,8 @@ func TestWordmarkTideChangesOnlyConnectingInk(t *testing.T) {
 			t.Fatal("connecting wordmark did not animate")
 		}
 		s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(ConnectionReady)}})
+		host.MarkLayout()
+		a, b = surface.NewCellBuffer(60, 2), surface.NewCellBuffer(60, 2)
 		host.Paint(a)
 		host.SetFrame(3400)
 		host.Paint(b)
@@ -58,9 +60,10 @@ func TestWordmarkAttentionUsesSemanticInkAndFitsTinyHeaders(t *testing.T) {
 		for width := 1; width <= 60; width++ {
 			s := New(theme.DefaultDark())
 			s.SetProjection(Projection{LeftSegments: []Segment{Wordmark(state)}, Connection: state, RightSegments: []Segment{{Text: "model"}}})
-			s.Layout(ui.LayoutContext{}, ui.Rect{W: width, H: 2})
+			host := ui.NewHost(theme.DefaultDark(), s)
+			host.Resize(width, 2)
 			buf := surface.NewCellBuffer(width+12, 3)
-			s.Paint(buf, 0, 0, ui.PaintContext{})
+			host.Paint(buf)
 			for x := width; x < width+12; x++ {
 				if c := buf.Get(x, 0); c.Char != 0 && c.Char != ' ' {
 					t.Fatalf("width %d leaked outside bounds", width)

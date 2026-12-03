@@ -11,8 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
-	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -36,6 +34,7 @@ const (
 	fieldServiceTier       = "service-tier"
 	fieldMultiAgent        = "multi-agent"
 	fieldCodeIntelligence  = "code-intelligence"
+	fieldMemory            = "memory-enabled"
 	fieldMaxSubAgents      = "max-sub-agents"
 	fieldContextCompaction = "context-compaction-percent"
 	fieldContextRetention  = "context-retention-tokens"
@@ -109,6 +108,7 @@ type Screen struct {
 	fetchGeneration    map[string]uint64
 	models             map[string][]setting.ModelEntry
 	snapshot           *snapshot
+	pickerBreadcrumb   *ui.Breadcrumbs
 	modelFilter        *ui.FilterField
 	modelList          *ui.List
 	modelQuery         string
@@ -135,6 +135,7 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 	s.form = ui.NewDockedForm(FormID, nil, "", "", s.tokens)
 	s.localBase = setting.SessionPreferencesOf(s.effective)
 	s.localBase.Overrides = copyCategoryMap(overrides)
+	s.pickerBreadcrumb = ui.NewBreadcrumbs(ui.NewID(ScreenID, "picker-breadcrumb"))
 	s.modelFilter = ui.NewFilterField(FilterID, s.tokens)
 	s.modelFilter.SetPrompt(ui.SearchGlyphEnd(s.tokens))
 	s.modelFilter.SetPromptPlacement(ui.PromptEnd)
@@ -197,7 +198,7 @@ func (s *Screen) SetRuleBleed(offsetX, width int) { s.ruleBleedX, s.ruleBleedW =
 
 func (s *Screen) Children() []ui.Component {
 	if s.pickerPage() {
-		return []ui.Component{s.actions}
+		return []ui.Component{s.pickerBreadcrumb, s.actions}
 	}
 	return []ui.Component{s.form, s.actions}
 }
@@ -228,6 +229,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	chrome := s.actionChrome()
 	bodyH := max(1, r.H-chrome)
 	if s.pickerPage() {
+		parts := s.breadcrumbParts()
+		s.pickerBreadcrumb.SetTrail(parts, ui.TitleBreadcrumbSeparator, "session-settings.breadcrumb", len(parts)-1)
+		s.pickerBreadcrumb.SetAppearance(s.tokens, ui.ColorBg, ui.ColorFg, false)
+		s.pickerBreadcrumb.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
 		s.modelFilter.Layout(ctx, ui.Rect{X: 0, Y: 2, W: r.W, H: 1})
 		listH := max(1, bodyH-3)
 		s.modelList.Layout(ctx, ui.Rect{X: 0, Y: 3, W: r.W, H: listH})
@@ -245,14 +250,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	r := s.Bounds()
 	x, y := originX+r.X, originY+r.Y
 	bg := s.tokens.Color(ui.ColorBg)
-	fg := s.tokens.Color(ui.ColorFg)
 	divider := s.tokens.Color(ui.ColorPopupDivider)
-	title := ui.TitleBreadcrumb(s.breadcrumbParts()...)
 	divX, divW := x, r.W
 	if s.ruleBleedW-s.ruleBleedX > r.W {
 		divX, divW = x-s.ruleBleedX, s.ruleBleedW
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(title, r.W, ""), fg, bg, cell.AttrBold)
 	buf.WriteString(divX, y+1, strings.Repeat(string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─')), max(0, divW)), divider, bg, 0)
 	s.modelFilter.Paint(buf, x, y, ctx)
 	s.modelList.Paint(buf, x, y, ctx)
@@ -261,11 +263,6 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !s.pickerPage() {
 		return ui.EventResult{}
-	}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == 0 {
-		if index := ui.BreadcrumbIndex(s.breadcrumbParts(), ui.TitleBreadcrumbSeparator, ctx.LocalX, s.Bounds().W); index >= 0 {
-			return s.HandleAction(ctx, ui.Action{ID: "session-settings.breadcrumb", Payload: index})
-		}
 	}
 	if evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseWheel {
 		fr := s.modelFilter.Bounds()
@@ -578,6 +575,8 @@ func (s *Screen) openRoot() {
 		multi.InheritedFrom = "workspace"
 	}
 	model.AddField(multi)
+	model.AddField(ui.BoolFieldState(fieldMemory, "Memory", s.memoryEnabled(),
+		"Use and save workspace memory. A change starts with the next turn."))
 	code := ui.BoolFieldState(fieldCodeIntelligence, "Code Intelligence", s.codeIntelligenceEnabled(),
 		"Let agents ask language servers for diagnostics, definitions and references.")
 	if s.effective.SessionCodeIntelligence == nil {
@@ -587,7 +586,7 @@ func (s *Screen) openRoot() {
 	model.AddField(code)
 	limit := ui.TextFieldState(fieldMaxSubAgents, "Concurrent sub-agents", strconv.Itoa(s.maxSubAgents()),
 		"How many sub-agents this session may run at once; more wait for a free slot.")
-	limit.Numeric, limit.Unit = true, "agents"
+	limit.Numeric = true
 	limit.Validator = func(v ui.FieldValue) []string {
 		value, err := strconv.Atoi(strings.TrimSpace(v.String()))
 		if err != nil || value < 1 || value > setting.MaxConcurrentSubAgents {
@@ -1166,6 +1165,9 @@ func (s *Screen) applyRootForm() {
 		s.effective.SessionCodeIntelligence = boolPtr(ui.BoolFieldValue(field))
 		field.Inherited, field.InheritedFrom = false, ""
 	}
+	if field := s.formModel.Field(fieldMemory); field != nil && ui.BoolFieldValue(field) != s.memoryEnabled() {
+		s.effective.SessionMemoryEnabled = boolPtr(ui.BoolFieldValue(field))
+	}
 	field := s.formModel.Field(fieldMultiAgent)
 	if field == nil {
 		return
@@ -1413,6 +1415,7 @@ func (s *Screen) ToSettings() setting.Settings {
 	settings.Agents.Enabled = s.effective.Agents.Enabled
 	settings.SessionMultiAgent = cloneBoolPtr(s.effective.SessionMultiAgent)
 	settings.SessionCodeIntelligence = cloneBoolPtr(s.effective.SessionCodeIntelligence)
+	settings.SessionMemoryEnabled = cloneBoolPtr(s.effective.SessionMemoryEnabled)
 	settings.SessionMaxSubAgents = cloneIntPtr(s.effective.SessionMaxSubAgents)
 	settings.SessionMainAgent = s.effective.SessionMainAgent
 	// The Memory Agent role is stored alongside the other roles in
@@ -1459,6 +1462,7 @@ func (s *Screen) ResetToWorkspace(base setting.Settings) {
 	s.localBase.Overrides = copyCategoryMap(s.overrides)
 	s.effective.SessionMultiAgent = nil
 	s.effective.SessionCodeIntelligence = nil
+	s.effective.SessionMemoryEnabled = nil
 	s.effective.SessionMaxSubAgents = nil
 	s.openRoot()
 }
@@ -1646,6 +1650,7 @@ func cloneSettings(src setting.Settings) setting.Settings {
 	dst.SessionOverrides = copyCategoryMap(src.SessionOverrides)
 	dst.SessionMultiAgent = cloneBoolPtr(src.SessionMultiAgent)
 	dst.SessionCodeIntelligence = cloneBoolPtr(src.SessionCodeIntelligence)
+	dst.SessionMemoryEnabled = cloneBoolPtr(src.SessionMemoryEnabled)
 	dst.SessionMaxSubAgents = cloneIntPtr(src.SessionMaxSubAgents)
 	dst.SessionTurnLogs = cloneBoolPtr(src.SessionTurnLogs)
 	// Memory.MemoryCategory is the memory role's workspace-level source; clone
@@ -1683,6 +1688,10 @@ func (s *Screen) codeIntelligenceEnabled() bool {
 		return *s.effective.SessionCodeIntelligence
 	}
 	return s.workspaceCodeIntel
+}
+
+func (s *Screen) memoryEnabled() bool {
+	return s.effective.SessionMemoryEnabled == nil || *s.effective.SessionMemoryEnabled
 }
 
 // maxSubAgents is the session's effective sub-agent limit.

@@ -131,6 +131,7 @@ func (s *Session) saveSettingsSnapshot(settings setting.Settings) (SettingsSnaps
 			}
 			current.SessionMainAgent, current.SessionOverrides, current.SessionMultiAgent = local.MainAgent, local.Overrides, local.MultiAgent
 			current.SessionCodeIntelligence, current.SessionMaxSubAgents, current.SessionTurnLogs = local.CodeIntelligence, local.MaxSubAgents, local.TurnLogs
+			current.SessionMemoryEnabled = local.MemoryEnabled
 			return s.saveSettingsLocked(current)
 		})
 	}
@@ -146,7 +147,7 @@ func (s *Session) toggleMultiAgentLocked() error {
 	before := s.cfg.IsMultiAgentEnabled()
 	enabled := !before
 	if s.db != nil {
-		if err := sessiondb.SaveSessionFlags(s.db, s.sessionID, sessiondb.SessionFlags{MultiAgent: &enabled, MainAgent: s.selectedMainAgent, CodeIntelligence: s.codeIntelOverride, MaxSubAgents: s.maxSubAgentsOverride, TurnLogs: s.turnLogsOverride}); err != nil {
+		if err := sessiondb.SaveSessionFlags(s.db, s.sessionID, sessiondb.SessionFlags{MultiAgent: &enabled, MainAgent: s.selectedMainAgent, CodeIntelligence: s.codeIntelOverride, MemoryEnabled: s.memoryOverride, MaxSubAgents: s.maxSubAgentsOverride, TurnLogs: s.turnLogsOverride}); err != nil {
 			return fmt.Errorf("save session delegation: %w", err)
 		}
 	}
@@ -188,6 +189,7 @@ func (s *Session) resetSessionSettingsLocked() error {
 	s.sessionOverrides = pins
 	s.multiAgentOverride = nil
 	s.codeIntelOverride = nil
+	s.memoryOverride = nil
 	s.maxSubAgentsOverride = nil
 	s.turnLogsOverride = nil
 	s.applySubAgentLimitLocked()

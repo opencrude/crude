@@ -24,20 +24,20 @@ func hintSegments() []Segment {
 
 func paintFooter(t *testing.T, projection Projection, width int) (*Screen, string) {
 	t.Helper()
-	screen, buf := paintFooterBuffer(t, theme.DefaultDark(), projection, width)
+	screen, _, buf := paintFooterBuffer(theme.DefaultDark(), projection, width)
 	return screen, strings.TrimRight(rowText(buf, 1), " ")
 }
 
 // paintFooterBuffer paints the footer on its own buffer so tests can inspect the
 // painted fills, not just the text.
-func paintFooterBuffer(t *testing.T, th *theme.Theme, projection Projection, width int) (*Screen, *surface.CellBuffer) {
-	t.Helper()
+func paintFooterBuffer(th *theme.Theme, projection Projection, width int) (*Screen, *ui.Host, *surface.CellBuffer) {
 	screen := New(th, ui.DefaultRegistry())
 	screen.SetProjection(projection)
-	screen.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: width, H: 2})
+	host := ui.NewHost(th, screen)
+	host.Resize(width, 2)
 	buf := surface.NewCellBuffer(width, 2)
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
-	return screen, buf
+	host.Paint(buf)
+	return screen, host, buf
 }
 
 func rowText(buf *surface.CellBuffer, y int) string {
@@ -159,9 +159,10 @@ func TestMovedGroupsKeepTheirHitTargets(t *testing.T) {
 		Left:  []Segment{{Text: "Ctrl+O attach file", Priority: 3}, {Text: "Help", Action: "help", Priority: 1}},
 		Right: []Segment{{Text: "Status", Action: "workspace", Priority: 5}},
 	}
-	screen, row := paintFooter(t, projection, width)
+	_, host, buf := paintFooterBuffer(theme.DefaultDark(), projection, width)
+	row := rowText(buf, 1)
 	click := func(column int) ui.EventResult {
-		return screen.Handle(ui.EventContext{LocalX: column, LocalY: 1}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+		return host.Handle(tea.MouseClickMsg{X: column, Y: 1, Button: tea.MouseLeft})
 	}
 	for _, target := range []struct{ text, action string }{{"Help", "help"}, {"Status", "workspace"}} {
 		res := click(strings.Index(row, target.text))
@@ -271,29 +272,32 @@ func BenchmarkFooterOverflowPaint(b *testing.B) {
 			{Text: "Workspace", Pill: true, Action: "workspace"},
 		},
 	})
-	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 120, H: 2})
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(120, 2)
 	buf := surface.NewCellBuffer(120, 2)
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
+	host.Paint(buf)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		screen.Paint(buf, 0, 0, ui.PaintContext{})
+		host.Paint(buf)
 	}
 }
 
 func TestFooterRepaintClearsReplacedNavigation(t *testing.T) {
-	screen, buf := paintFooterBuffer(t, theme.DefaultDark(), Projection{Right: stripSegments()}, 36)
+	screen, host, buf := paintFooterBuffer(theme.DefaultDark(), Projection{Right: stripSegments()}, 36)
 	if len(screen.Overflow()) == 0 {
 		t.Fatal("fixture did not exercise retained overflow")
 	}
 	screen.SetProjection(Projection{Right: []Segment{{Text: "Performance", Action: "performance", Pill: true}}})
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
-	if len(screen.Overflow()) != 0 || len(screen.hits) != 1 || screen.hits[0].action != "performance" {
-		t.Fatalf("repaint retained old destinations: overflow=%+v hits=%+v", screen.Overflow(), screen.hits)
+	host.MarkLayout()
+	host.Paint(buf)
+	if _, ok := screen.SegmentBounds("performance"); len(screen.Overflow()) != 0 || len(screen.Children()) != 1 || !ok {
+		t.Fatalf("repaint retained old destinations: overflow=%+v", screen.Overflow())
 	}
 	screen.SetProjection(Projection{})
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
-	if len(screen.Overflow()) != 0 || len(screen.hits) != 0 || strings.TrimSpace(rowText(buf, 1)) != "" {
+	host.MarkLayout()
+	host.Paint(buf)
+	if len(screen.Overflow()) != 0 || len(screen.Children()) != 0 || strings.TrimSpace(rowText(buf, 1)) != "" {
 		t.Fatal("empty projection retained footer ink or actions")
 	}
 }

@@ -39,7 +39,7 @@ type controlSettingsFieldsPage struct {
 
 func controlSessionOwned(path string) bool {
 	switch path {
-	case "value.Model", "value.account_id", "value.ThinkingEffort", "value.TurnLogsEnabled", "main_agent", "multi_agent", "code_intelligence", "max_sub_agents", "turn_logs":
+	case "value.Model", "value.account_id", "value.ThinkingEffort", "value.TurnLogsEnabled", "main_agent", "multi_agent", "code_intelligence", "memory_enabled", "max_sub_agents", "turn_logs":
 		return true
 	}
 	if strings.HasPrefix(path, "overrides.") || strings.HasPrefix(path, "value.Agents.Categories.") {

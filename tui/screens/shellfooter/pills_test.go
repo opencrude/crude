@@ -30,24 +30,27 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 				if active >= 0 {
 					segments[active].Active = true
 				}
-				screen, buf := paintFooterBuffer(t, th, Projection{Right: segments}, 100)
+				screen, host, buf := paintFooterBuffer(th, Projection{Right: segments}, 100)
 				tokens := ui.NewTokenSet(th)
-				if len(screen.hits) != len(segments) {
-					t.Fatalf("got %d targets, want %d", len(screen.hits), len(segments))
+				if len(screen.Children()) != len(segments) {
+					t.Fatalf("got %d targets, want %d", len(screen.Children()), len(segments))
 				}
-				for index, hit := range screen.hits {
-					segment := segments[index]
+				for index, segment := range segments {
+					hit, ok := screen.SegmentBounds(segment.Action)
+					if !ok || hit.Empty() {
+						t.Fatalf("missing mounted target: %s", segment.Text)
+					}
 					fg, bg := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
 					attr := cell.Attrs(0)
 					if segment.Active {
 						attr = cell.AttrBold
 					}
-					for x := hit.start; x < hit.end; x++ {
+					for x := hit.X; x < (hit.X + hit.W); x++ {
 						painted := buf.Get(x, 1)
 						if !painted.BG.Equal(bg) || painted.BG.Equal(tokens.Color(ui.ColorBg)) || !painted.FG.Equal(fg) || painted.Attr != attr {
 							t.Fatalf("%s column %d has wrong fill/ink: %+v", segment.Text, x, painted)
 						}
-						res := screen.Handle(ui.EventContext{LocalX: x, LocalY: 1}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+						res := host.Handle(tea.MouseClickMsg{X: x, Y: 1, Button: tea.MouseLeft})
 						if !res.Handled || res.Cmd == nil {
 							t.Fatalf("padding/label column %d is not clickable", x)
 						}
@@ -56,10 +59,11 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 						}
 					}
 					if index > 0 {
-						if screen.hits[index-1].end != hit.start {
+						previous, _ := screen.SegmentBounds(segments[index-1].Action)
+						if previous.X+previous.W != hit.X {
 							t.Fatal("strip contains a gap between controls")
 						}
-						if buf.Get(hit.start-1, 1).BG.Equal(buf.Get(hit.start, 1).BG) {
+						if buf.Get(hit.X-1, 1).BG.Equal(buf.Get(hit.X, 1).BG) {
 							t.Fatal("neighboring colors do not define a boundary")
 						}
 					}
@@ -72,17 +76,18 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 func TestWorkspaceSurvivesNarrowFooter(t *testing.T) {
 	for _, width := range []int{16, 24, 36, 40, 48} {
 		screen, row := paintFooter(t, Projection{Right: stripSegments()}, width)
-		hits := screen.hits
-		if len(hits) == 0 {
+		children := screen.Children()
+		if len(children) == 0 {
 			t.Fatalf("width %d lost all controls: %q", width, row)
 		}
 		_, right := railColumns(width)
-		if hits[len(hits)-1].end != right {
+		last := children[len(children)-1].Bounds()
+		if last.X+last.W != right {
 			t.Fatalf("width %d: controls do not end at right rail", width)
 		}
 		available := make(map[string]bool)
-		for _, hit := range hits {
-			available[hit.action] = true
+		for _, key := range append(stripSegments(), Segment{Action: "footer-more"}) {
+			_, available[key.Action] = screen.SegmentBounds(key.Action)
 		}
 		for _, segment := range screen.Overflow() {
 			available[segment.Action] = true

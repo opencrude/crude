@@ -662,7 +662,8 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	}
 	if payload.Action != "" && !payload.Detail {
-		buf.WriteString(x+expandedDetailIndent, y, rendering.TruncateVisual("[ "+item.Label+" ]", max(0, width-expandedDetailIndent), "…"), tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
+		button := ui.RowButton{Rect: ui.Rect{X: expandedDetailIndent, W: max(0, min(ui.ButtonWidth(item.Label), width-expandedDetailIndent)), H: 1}, Label: item.Label, Variant: ui.VariantPrimary}
+		button.Paint(buf, x, y, tokens, bg, state)
 		return
 	}
 	if payload.Detail {
@@ -679,12 +680,12 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 			buf.WriteString(valueX, y, padVisual(label, labelW), tokens.Color(ui.ColorMuted), bg, 0)
 			valueX += labelW
 		}
-		attr := cell.Attrs(0)
 		if payload.Action != "" {
-			attr = cell.AttrUnderline
-			role = ui.ColorAccent2
+			link := ui.RowLink{Rect: ui.Rect{W: max(0, min(x+width-valueX, rendering.VisibleWidth(payload.Line.Value))), H: 1}, Label: payload.Line.Value, Ink: ui.ColorAccent2}
+			link.Paint(buf, valueX, y, tokens, bg, state)
+		} else {
+			buf.WriteString(valueX, y, rendering.TruncateVisual(payload.Line.Value, max(0, x+width-valueX), "…"), tokens.Color(role), bg, 0)
 		}
-		buf.WriteString(valueX, y, rendering.TruncateVisual(payload.Line.Value, max(0, x+width-valueX), "…"), tokens.Color(role), bg, attr)
 		return
 	}
 	attr := cell.Attrs(0)

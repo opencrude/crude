@@ -57,7 +57,8 @@ The session permission mode governs actual tool calls, not the connection editor
 Session settings are session-owned fields of the same settings catalog. Besides
 model, thinking and permission fields they include `multi_agent`,
 `code_intelligence` (the agent `lsp` tool) and `max_sub_agents` (0 = inherit the
-app/workspace value). Each explicit set/remove is applied live through the
+app/workspace value), and `memory_enabled` (null = On). Memory changes take
+effect at the next session turn. Each explicit set/remove is saved through the
 session owner, with last write wins and no expected configuration revision;
 it never rewrites application or
 workspace layers. Language-server launch and resource fields

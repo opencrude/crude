@@ -13,23 +13,12 @@ import (
 	"crude/types/control"
 )
 
-// switchWidth is the painted track. Its square knob is two cells wide (one
-// terminal cell is about half as wide as it is tall) and sits left when off
-// and right when on. It is painted with backgrounds only, so it needs no
-// ambiguous-width glyph.
-const (
-	switchWidth = 4
-	knobWidth   = 2
-)
-
 // componentSegment keeps capability IDs (which may contain "/") a single
 // ComponentID segment.
 func componentSegment(id string) string { return strings.ReplaceAll(id, "/", "∕") }
 
 // card is one self-contained capability: name, compact facts, switch and a
-// three-line description. It paints its own switch so the whole card is one
-// hover/hit target; the switch is exposed to semantic control as a
-// ControlChildren component.
+// three-line description. The mounted switch owns its own paint and input.
 type card struct {
 	ui.Base
 	owner   *Screen
@@ -40,30 +29,28 @@ type card struct {
 
 func newCard(owner *Screen, id string) *card {
 	c := &card{Base: ui.NewBase(ui.ComponentID("capability-picker/card/" + componentSegment(id))), owner: owner}
-	c.sw = &cardSwitch{Base: ui.NewBase(c.ID() + "/switch"), owner: owner}
+	toggle := ui.NewToggleButton(c.ID()+"/switch", "", "capability-picker.toggle", owner.tokens)
+	toggle.SetTrackChrome()
+	c.sw = &cardSwitch{ToggleButton: toggle, card: c}
 	return c
-}
-
-// switchRect is the switch's parent-local geometry inside the card.
-func switchRect(width int) ui.Rect {
-	return ui.Rect{X: max(0, width-2-switchWidth), Y: 1, W: switchWidth, H: 1}
 }
 
 func (c *card) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cardHeight})
 }
 
-func (c *card) Layout(_ ui.LayoutContext, r ui.Rect) {
+func (c *card) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.SetBounds(r)
-	c.sw.id = c.item.id
-	if r.Empty() {
-		c.sw.SetBounds(ui.Rect{})
+	if r.W < 12 || r.H < cardHeight {
+		c.sw.Layout(ctx, ui.Rect{})
 		return
 	}
-	c.sw.SetBounds(switchRect(r.W))
+	c.sw.sync()
+	w := c.sw.Measure(ctx, ui.Constraints{MaxW: r.W}).W
+	c.sw.Layout(ctx, ui.Rect{X: r.W - w - 1, Y: 1, W: w, H: 1})
 }
 
-func (c *card) ControlChildren() []ui.Component { return []ui.Component{c.sw} }
+func (c *card) Children() []ui.Component { return []ui.Component{c.sw} }
 
 func (c *card) expanded() bool { return c.owner.expanded[c.item.id] }
 
@@ -136,8 +123,7 @@ func (c *card) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Paint
 	}
 	paintBox(buf, tokens, x, y, r.W, r.H, border)
 	value := c.item
-	sw := switchRect(r.W)
-	paintSwitch(buf, tokens, x+sw.X, y+sw.Y, c.owner.on(value), c.owner.toggleable(value), isPending(c.owner, value.id))
+	sw := c.sw.Bounds()
 
 	// Title row: bold name, then compact facts in the remaining room.
 	nameColor := tokens.Color(ui.ColorFg)
@@ -152,7 +138,7 @@ func (c *card) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Paint
 	}
 	buf.WriteString(x+2, y+1, chevron, tokens.Color(ui.ColorMuted), cell.NoColor, 0)
 	nameX := x + 4
-	inner := max(0, x+sw.X-1-nameX)
+	inner := max(0, x+sw.X-nameX)
 	end := buf.WriteString(nameX, y+1, rendering.TruncateVisual(value.name, inner, "…"), nameColor, cell.NoColor, cell.AttrBold)
 	if room := nameX + inner - (end + 2); room > 3 && value.meta != "" {
 		buf.WriteString(end+2, y+1, rendering.TruncateVisual(value.meta, room, "…"), tokens.Color(value.tone), cell.NoColor, 0)
@@ -216,34 +202,6 @@ func paintBox(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y, w, h int, colo
 	buf.WriteString(x, y+h-1, glyphs.CornerBL+horizontal+glyphs.CornerBR, color, cell.NoColor, 0)
 }
 
-// paintSwitch draws a track with a square knob. On is a success track with
-// the knob right; off a quiet track with the knob left. Saving dims the
-// track while the knob already shows the requested position; read-only
-// switches stay muted.
-func paintSwitch(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y int, on, enabled, saving bool) {
-	track, knob := tokens.Color(ui.ColorBorder), tokens.Color(ui.ColorMuted)
-	if on {
-		track, knob = tokens.Color(ui.ColorSuccess), tokens.Color(ui.ColorFg)
-	}
-	if !enabled && !saving {
-		track, knob = tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBorder)
-	}
-	if saving {
-		track = tokens.Color(ui.ColorMuted)
-	}
-	start := 0
-	if on {
-		start = switchWidth - knobWidth
-	}
-	for column := 0; column < switchWidth; column++ {
-		fill := track
-		if column >= start && column < start+knobWidth {
-			fill = knob
-		}
-		buf.Set(x+column, y, cell.BlankCell(fill))
-	}
-}
-
 func (c *card) Semantics() ui.Semantics {
 	state := "off"
 	if c.owner.on(c.item) {
@@ -258,10 +216,6 @@ func (c *card) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		if event.MouseClick.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
-		// The switch mutates; anywhere else opens or closes the details.
-		if switchHit(switchRect(c.Bounds().W), ctx.LocalX, ctx.LocalY) {
-			return c.toggle()
-		}
 		return c.owner.expand(c.item.id, !c.expanded())
 	case ui.EventMouseWheel:
 		delta := 1
@@ -275,7 +229,7 @@ func (c *card) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		}
 		switch event.Key.Code {
 		case tea.KeySpace:
-			return c.toggle()
+			return c.sw.Handle(ctx, event)
 		case tea.KeyEnter:
 			return c.owner.expand(c.item.id, !c.expanded())
 		case tea.KeyRight:
@@ -285,15 +239,6 @@ func (c *card) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		}
 	}
 	return ui.EventResult{}
-}
-
-// switchHit widens the switch target by one cell on each side.
-func switchHit(sw ui.Rect, x, y int) bool {
-	return y == sw.Y && x >= sw.X-1 && x <= sw.X+sw.W
-}
-
-func (c *card) toggle() ui.EventResult {
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "capability-picker.toggle", Payload: c.item.id}, Invalidate: ui.InvalidatePaint}
 }
 
 func controlDescriptor(id string, available bool) control.Descriptor {
@@ -316,53 +261,48 @@ func (c *card) HandleControl(_ ui.EventContext, op ui.ControlOperation) (ui.Even
 	return c.owner.expand(c.item.id, !c.expanded()), nil
 }
 
-// cardSwitch is the semantic-control projection of a card's switch. It never
-// paints; its card does. Descriptor IDs are semantic verbs.
+// cardSwitch binds a standard toggle to the capability's exact ID and keeps
+// card focus and scrolling with the card when users operate the switch.
 type cardSwitch struct {
-	ui.Base
-	owner *Screen
-	id    string
+	*ui.ToggleButton
+	card *card
 }
 
-func (sw *cardSwitch) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: switchWidth, H: 1})
+func (sw *cardSwitch) sync() {
+	c := sw.card
+	sw.SetTokens(c.owner.tokens)
+	sw.SetLabel("Turn " + c.item.name + " on or off for this session")
+	sw.SetChecked(c.owner.on(c.item))
+	sw.SetDisabled(!c.owner.toggleable(c.item))
+	sw.SetBusy(isPending(c.owner, c.item.id))
 }
-func (sw *cardSwitch) Layout(_ ui.LayoutContext, r ui.Rect)                 { sw.SetBounds(r) }
-func (sw *cardSwitch) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
-func (sw *cardSwitch) Handle(ui.EventContext, ui.Event) ui.EventResult      { return ui.EventResult{} }
-func (sw *cardSwitch) value() (item, bool)                                  { return sw.owner.item(sw.id) }
+
+func (sw *cardSwitch) PointerFocusTarget() ui.ComponentID { return sw.card.ID() }
+func (sw *cardSwitch) WheelTarget() ui.ComponentID        { return sw.card.ID() }
+func (sw *cardSwitch) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	res := sw.ToggleButton.Handle(ctx, evt)
+	if res.Action != nil {
+		res.Action.Payload = sw.card.item.id
+	}
+	return res
+}
 func (sw *cardSwitch) ControlActions() []control.Descriptor {
-	value, ok := sw.value()
-	available := ok && sw.owner.toggleable(value)
+	available := sw.card.owner.toggleable(sw.card.item)
 	return []control.Descriptor{controlDescriptor("activate", available), controlDescriptor("set_checked", available)}
 }
-
 func (sw *cardSwitch) Semantics() ui.Semantics {
-	value, ok := sw.value()
-	state := "off"
-	if ok && sw.owner.on(value) {
-		state = "on"
+	out := sw.ToggleButton.Semantics()
+	out.Value = "off"
+	if sw.Checked() {
+		out.Value = "on"
 	}
-	return ui.Semantics{Role: ui.RoleButton, Label: "Turn " + value.name + " on or off for this session", Value: state, Disabled: !ok || !sw.owner.toggleable(value)}
+	return out
 }
-
-func (sw *cardSwitch) HandleControl(_ ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
-	value, ok := sw.value()
-	if !ok || !sw.owner.toggleable(value) {
-		return ui.EventResult{}, &control.Fault{Code: control.Unavailable, Message: "switch unavailable: no session, saving, or turned off in Settings"}
+func (sw *cardSwitch) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	sw.sync()
+	res, err := sw.ToggleButton.HandleControl(ctx, op)
+	if res.Action != nil {
+		res.Action.Payload = sw.card.item.id
 	}
-	switch op.Verb {
-	case "set_checked":
-		var wanted bool
-		if err := json.Unmarshal(op.Value, &wanted); err != nil {
-			return ui.EventResult{}, err
-		}
-		if wanted == sw.owner.on(value) {
-			return ui.EventResult{Handled: true}, nil
-		}
-	case "activate":
-	default:
-		return ui.EventResult{}, &control.Fault{Code: control.Invalid, Message: "unsupported semantic operation"}
-	}
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "capability-picker.toggle", Payload: value.id}, Invalidate: ui.InvalidatePaint}, nil
+	return res, err
 }

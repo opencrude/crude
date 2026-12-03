@@ -11,6 +11,7 @@ import (
 // Enabled labels stay underlined, including when neither focused nor hovered.
 type ActionLink struct {
 	Button
+	inline bool
 }
 
 func NewActionLink(id ComponentID, label, action string) *ActionLink {
@@ -22,8 +23,15 @@ func NewActionLink(id ComponentID, label, action string) *ActionLink {
 	return link
 }
 
+// SetInline joins a link to surrounding text without adding side padding.
+func (l *ActionLink) SetInline(inline bool) { l.inline = inline }
+
 func (l *ActionLink) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: rendering.VisibleWidth(l.label) + 2, H: 1})
+	width := rendering.VisibleWidth(l.label)
+	if !l.inline {
+		width += 2
+	}
+	return cs.ClampSize(Size{W: width, H: 1})
 }
 
 func (l *ActionLink) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
@@ -32,17 +40,46 @@ func (l *ActionLink) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		return
 	}
 	tokens := l.tokenSet()
-	fg, bg, attr := l.idleForeground(tokens), tokens.Color(ColorBg), cell.AttrUnderline
-	switch ResolveControlState(l.disabled, ctx.Focused, false, false, ctx.Hovered) {
+	pad := min(1, r.W/3)
+	if l.inline {
+		pad = 0
+	}
+	state := ResolveControlState(l.disabled, ctx.Focused, false, false, ctx.Hovered)
+	paintLink(buf, ox, oy, r, l.label, pad, tokens, l.idleForeground(tokens), tokens.Color(ColorBg), state)
+}
+
+// RowLink is an inline command link in a virtual row.
+type RowLink struct {
+	Rect
+	Label string
+	Ink   SemanticColor
+}
+
+// Paint draws the link using the same state colors as ActionLink.
+func (l RowLink) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg cell.Color, state ControlState) {
+	paintLink(buf, x, y, l.Rect, l.Label, 0, tokens, tokens.Color(l.Ink), bg, state)
+}
+
+func paintLink(buf *surface.CellBuffer, ox, oy int, r Rect, label string, pad int, tokens *TokenSet, fg, bg cell.Color, state ControlState) {
+	if r.Empty() {
+		return
+	}
+	fg, bg, attr := LinkStateColors(tokens, fg, bg, cell.AttrUnderline, state)
+	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	buf.WriteString(ox+r.X+pad, oy+r.Y, rendering.TruncateVisual(label, max(0, r.W-2*pad), "…"), fg, bg, attr)
+}
+
+// LinkStateColors shares link feedback with inline controls that paint as
+// part of selectable text. Text styling and selection remain with the caller.
+func LinkStateColors(tokens *TokenSet, fg, bg cell.Color, attr cell.Attrs, state ControlState) (cell.Color, cell.Color, cell.Attrs) {
+	switch state {
 	case StateDisabled:
 		fg = tokens.Color(ColorMuted)
 		attr = 0
 	case StateFocused:
-		bg, attr = tokens.Color(ColorSelection), cell.AttrBold|cell.AttrUnderline
+		bg, attr = tokens.Color(ColorSelection), attr|cell.AttrBold
 	case StateHovered:
 		bg = tokens.Color(ColorHover)
 	}
-	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	pad := min(1, r.W/3)
-	buf.WriteString(ox+r.X+pad, oy+r.Y, rendering.TruncateVisual(l.label, max(0, r.W-2*pad), "…"), fg, bg, attr)
+	return fg, bg, attr
 }

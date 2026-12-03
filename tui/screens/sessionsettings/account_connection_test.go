@@ -19,8 +19,9 @@ func TestRoleAccountPickerListsOnlyAccountsAndPinsSelection(t *testing.T) {
 	screen.openRole("default")
 	screen.openProviderPicker()
 	buf := surface.NewCellBuffer(95, 22)
-	screen.Layout(ui.LayoutContext{}, ui.Rect{W: 95, H: 22})
-	screen.Paint(buf, 0, 0, ui.PaintContext{})
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(95, 22)
+	host.Paint(buf)
 	out := bufferString(buf)
 	for _, want := range []string{"Account", "Home", "Work", "Team"} {
 		if !strings.Contains(out, want) {

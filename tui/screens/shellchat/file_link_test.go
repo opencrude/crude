@@ -44,6 +44,16 @@ func TestFileReferenceClickAndSelectionUsePaintedCells(t *testing.T) {
 				if x < 0 {
 					t.Fatalf("no native file link was painted: %+v", rows)
 				}
+				host := ui.NewHost(th, screen)
+				host.Resize(width, height)
+				host.Handle(tea.MouseMotionMsg{X: x, Y: y})
+				if c := latestPaint(host, width, height).Get(x, y); !c.Link.File() || c.BG != screen.tokens.Color(ui.ColorHover) {
+					t.Fatalf("hover does not follow the painted link: %+v", c)
+				}
+				host.Handle(tea.MouseMotionMsg{X: 0, Y: y})
+				if c := latestPaint(host, width, height).Get(x, y); c.BG == screen.tokens.Color(ui.ColorHover) {
+					t.Fatal("hover stayed on the link after the pointer left it")
+				}
 				ctx := ui.EventContext{LocalX: x, LocalY: y}
 				click := func() ui.EventResult {
 					screen.Handle(ctx, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))

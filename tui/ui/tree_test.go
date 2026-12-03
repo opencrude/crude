@@ -34,7 +34,7 @@ func TestTreePaintAndActivate(t *testing.T) {
 func TestTreeBreadcrumbOffsetsRows(t *testing.T) {
 	tree := NewTree("tree", NewTokenSet(theme.DefaultDark()))
 	tree.SetItems([]TreeItem{{ID: "/a", Label: "a"}})
-	tree.SetBreadcrumb("parent/")
+	tree.SetBreadcrumb("parent/", false)
 	tree.Layout(LayoutContext{}, Rect{W: 20, H: 5})
 	if tree.rowAt(0) != -1 {
 		t.Fatal("breadcrumb row should not hit an item")

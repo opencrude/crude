@@ -57,6 +57,7 @@ type Tree struct {
 	hoverIdx         int
 	painter          TreeRowPainter
 	breadcrumb       string
+	externalHeader   bool
 	activate         string
 	toggle           string
 	useRows          bool
@@ -158,8 +159,9 @@ func (t *Tree) SyncHover(idx int) {
 // HoverIndex returns the hovered row index (-1 if none).
 func (t *Tree) HoverIndex() int { return t.hoverIdx }
 
-// SetBreadcrumb sets the sticky header line (empty to hide).
-func (t *Tree) SetBreadcrumb(s string) { t.breadcrumb = s }
+// SetBreadcrumb sets the sticky header line (empty to hide). When external
+// is true, the tree reserves the row for mounted navigation controls.
+func (t *Tree) SetBreadcrumb(s string, external bool) { t.breadcrumb, t.externalHeader = s, external }
 
 // Breadcrumb returns the sticky header text.
 func (t *Tree) Breadcrumb() string { return t.breadcrumb }
@@ -214,9 +216,11 @@ func (t *Tree) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 	y0 := oy + r.Y
 	contentY := 0
 	if t.breadcrumb != "" {
-		muted := t.color(ColorMuted)
-		text := rendering.TruncateLine(t.breadcrumb, r.W)
-		buf.WriteString(ox+r.X, y0, text, muted, bg, 0)
+		if !t.externalHeader {
+			muted := t.color(ColorMuted)
+			text := rendering.TruncateLine(t.breadcrumb, r.W)
+			buf.WriteString(ox+r.X, y0, text, muted, bg, 0)
+		}
 		contentY = 1
 	}
 
@@ -276,19 +280,11 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 		cx += indent
 		remain -= indent
 	}
-	if row.IsDir && remain > 2 {
-		g := DefaultGlyphsFromTokens(t.tokens)
-		chev := string(FirstRune(g.TreeCollapsed, '▸')) + " "
-		if row.Expanded {
-			chev = string(FirstRune(g.TreeExpanded, '▾')) + " "
-		}
-		if row.Loading {
-			chev = "… "
-		}
-		buf.WriteString(cx, y, chev, muted, bg, 0)
-		cw := rendering.VisibleWidth(chev)
-		cx += cw
-		remain -= cw
+	if row.IsDir && remain > DisclosureMarkWidth {
+		mark := DisclosureMark{Rect: Rect{W: DisclosureMarkWidth, H: 1}, Expanded: row.Expanded, Loading: row.Loading}
+		mark.Paint(buf, cx, y, t.tokens, muted, bg, StateDefault)
+		cx += DisclosureMarkWidth
+		remain -= DisclosureMarkWidth
 	}
 	if row.Icon != "" && remain > 2 {
 		iconFG := row.IconFG

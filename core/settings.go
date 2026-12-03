@@ -194,7 +194,7 @@ func publicSession(value setting.Settings) coreprotocol.SessionSettingsDTO {
 		copy := *value.SessionMaxSubAgents
 		maxAgents = &copy
 	}
-	return coreprotocol.SessionSettingsDTO{Value: out, MainAgent: main, Overrides: detachedOverrides, MultiAgent: multi, CodeIntelligence: code, MaxSubAgents: maxAgents, TurnLogs: value.SessionTurnLogs, DisabledCapabilities: slices.Clone(value.SessionDisabledCapabilities)}
+	return coreprotocol.SessionSettingsDTO{Value: out, MainAgent: main, Overrides: detachedOverrides, MultiAgent: multi, CodeIntelligence: code, MemoryEnabled: value.SessionMemoryEnabled, MaxSubAgents: maxAgents, TurnLogs: value.SessionTurnLogs, DisabledCapabilities: slices.Clone(value.SessionDisabledCapabilities)}
 }
 
 func publicSessionSet(value session.SettingsSnapshotSet) coreprotocol.SessionSettingsResult {

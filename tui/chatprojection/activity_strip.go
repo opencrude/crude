@@ -26,6 +26,7 @@ type ActivityStrip struct {
 	tokens                   *ui.TokenSet
 	ready                    bool
 	pages                    []PaintLine
+	reasoningPreview         bool
 	md                       *rendering.MarkdownRenderer
 	cycleKey                 string
 	cycleStart               int
@@ -74,6 +75,7 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		s.cycleKey, s.resetCycle = key, true
 	}
 	s.pages = s.pages[:0]
+	s.reasoningPreview = false
 	s.waitStart, s.waitSecond = time.Time{}, -1
 	s.retryAt = time.Time{}
 	if width <= 0 {
@@ -195,6 +197,7 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 	}
 
 	if status.Phase == statuscenter.AgentThinking && source.Thinking != "" && source.ThinkingDisplay.Kind.HasCompactPreview() {
+		s.reasoningPreview = source.ThinkingID != ""
 		label := "Reasoning"
 		if source.ThinkingDisplay.Kind == reasoning.Provisional {
 			label = "Thinking"
@@ -313,8 +316,15 @@ func (s *ActivityStrip) add(line PaintLine) {
 }
 
 func (s *ActivityStrip) Line(frame int) PaintLine {
+	line, _ := s.Presentation(frame)
+	return line
+}
+
+// Presentation returns the painted page and whether it can open reasoning.
+// Rotation to a different fact does not keep the previous page's action.
+func (s *ActivityStrip) Presentation(frame int) (PaintLine, bool) {
 	if len(s.pages) == 0 {
-		return PaintLine{}
+		return PaintLine{}, false
 	}
 	if s.resetCycle || frame < s.cycleStart {
 		s.cycleStart, s.resetCycle = frame, false
@@ -324,8 +334,9 @@ func (s *ActivityStrip) Line(frame int) PaintLine {
 		index = max(0, (frame-s.cycleStart)/ActivityPageDuration) % len(s.pages)
 	}
 	line := s.pages[index]
+	interactive := s.reasoningPreview && index == 0
 	if !s.animating() {
-		return line
+		return line, interactive
 	}
 	if !s.retryAt.IsZero() {
 		remaining := max(0, (int(s.retryAt.UnixMilli())-frame+999)/1000)
@@ -334,7 +345,7 @@ func (s *ActivityStrip) Line(frame int) PaintLine {
 			s.waitSecond = remaining
 		}
 		line = s.waitLine
-		return s.animate(line, frame)
+		return s.animate(line, frame), interactive
 	}
 	if !s.waitStart.IsZero() {
 		seconds := max(0, (frame-int(s.waitStart.UnixMilli()))/1000)
@@ -351,7 +362,7 @@ func (s *ActivityStrip) Line(frame int) PaintLine {
 		}
 		line = s.waitLine
 	}
-	return s.animate(line, frame)
+	return s.animate(line, frame), interactive
 }
 
 func (s *ActivityStrip) animating() bool {

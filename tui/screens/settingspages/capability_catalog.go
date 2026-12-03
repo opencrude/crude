@@ -38,7 +38,6 @@ type capabilityCatalog struct {
 	choices                  *ui.List
 	choiceScroll             *ui.ScrollbarControl
 	choosing                 string
-	storeButtons             map[string]*ui.Button
 	browse                   *ui.Table
 	tree                     *ui.Tree
 	form                     *ui.Form
@@ -99,7 +98,7 @@ type capabilityNavigation struct {
 }
 
 func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
-	catalog := &capabilityCatalog{Base: ui.NewBase(capabilityCatalogID), owner: owner, model: owner.model, tokens: owner.tokens, kind: captypes.KindSkill, forms: make(map[string]*ui.FormModel), inputForms: make(map[string]*ui.FormModel), views: make(map[string]capabilityListState), requests: make(map[uint64]capabilityViewRequest), preview: make(map[string]CapabilityResultMsg), files: make(map[string][]string), storeButtons: make(map[string]*ui.Button)}
+	catalog := &capabilityCatalog{Base: ui.NewBase(capabilityCatalogID), owner: owner, model: owner.model, tokens: owner.tokens, kind: captypes.KindSkill, forms: make(map[string]*ui.FormModel), inputForms: make(map[string]*ui.FormModel), views: make(map[string]capabilityListState), requests: make(map[uint64]capabilityViewRequest), preview: make(map[string]CapabilityResultMsg), files: make(map[string][]string)}
 	catalog.tabs = ui.NewTabs(capabilityTabsID, owner.tokens)
 	catalog.tabs.SetChrome(ui.TabsPopup)
 	catalog.filter = &capabilitySearchInput{FilterField: ui.NewFilterField(capabilityFilterID, owner.tokens), owner: catalog}
@@ -179,9 +178,6 @@ func (catalog *capabilityCatalog) SetTokens(tokens *ui.TokenSet) {
 	catalog.searchRule.SetTokens(tokens)
 	catalog.choices.SetTokens(tokens)
 	catalog.choiceScroll.SetTokens(tokens)
-	for _, button := range catalog.storeButtons {
-		button.SetTokens(tokens)
-	}
 	catalog.browse.SetTokens(tokens)
 	catalog.tree.SetTokens(tokens)
 	catalog.form.SetTokens(tokens)
@@ -274,7 +270,6 @@ func (catalog *capabilityCatalog) syncRows() {
 	}
 	catalog.store.Scroll().ScrollTo(oldOffset)
 	catalog.syncStoreFilters(entries, state)
-	catalog.syncStoreButtons(entries)
 	catalog.seen = model.capabilityRevision
 	catalog.actions()
 }

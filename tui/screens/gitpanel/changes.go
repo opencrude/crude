@@ -31,12 +31,6 @@ type entry struct {
 	change  workspace.GitChange
 }
 
-type rowAction struct {
-	id    string
-	glyph string
-	x, w  int
-}
-
 // changeList is the grouped change list: section headers with bulk actions,
 // file rows with inline stage/unstage/discard that appear on hover/selection.
 type changeList struct {
@@ -197,26 +191,26 @@ func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 
 func (list *changeList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
 
-func (list *changeList) actionsFor(index int) []rowAction {
+func (list *changeList) actionsFor(index int) []ui.RowButton {
 	item := list.entries[index]
-	var actions []rowAction
+	var actions []ui.RowButton
 	if item.header {
 		switch item.section {
 		case sectionStaged:
-			actions = append(actions, rowAction{id: ActionUnstage, glyph: "Unstage all"})
+			actions = append(actions, ui.RowButton{Action: ActionUnstage, Label: "Unstage all"})
 		case sectionChanges, sectionUntracked:
-			actions = append(actions, rowAction{id: ActionStage, glyph: "Stage all"})
+			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "Stage all"})
 		}
 	} else {
 		switch item.change.Area {
 		case workspace.GitAreaStaged:
-			actions = append(actions, rowAction{id: ActionUnstage, glyph: "−"})
+			actions = append(actions, ui.RowButton{Action: ActionUnstage, Label: "−"})
 		case workspace.GitAreaWorking:
-			actions = append(actions, rowAction{id: ActionDiscard, glyph: "↶"}, rowAction{id: ActionStage, glyph: "+"})
+			actions = append(actions, ui.RowButton{Action: ActionDiscard, Label: "↶"}, ui.RowButton{Action: ActionStage, Label: "+"})
 		case workspace.GitAreaUntracked:
-			actions = append(actions, rowAction{id: ActionStage, glyph: "+"})
+			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "+"})
 		case workspace.GitAreaConflict:
-			actions = append(actions, rowAction{id: ActionStage, glyph: "✓"})
+			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "✓"})
 		}
 	}
 	// Reserve the same trailing cells with or without overflow, so folding a
@@ -224,12 +218,19 @@ func (list *changeList) actionsFor(index int) []rowAction {
 	track := ui.Rect{X: list.Bounds().W - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
 	x := list.bar.PointerHitBounds(track).X - 1
 	for position := len(actions) - 1; position >= 0; position-- {
-		w := rendering.VisibleWidth(buttonText(actions[position].glyph))
+		w := ui.ButtonWidth(actions[position].Label)
 		x -= w
 		if x < 3 {
 			return actions[position+1:]
 		}
-		actions[position].x, actions[position].w = x, w
+		a := &actions[position]
+		a.Rect = ui.Rect{X: x, W: w, H: 1}
+		a.Variant = ui.VariantPrimary
+		if a.Action == ActionDiscard {
+			a.Variant = ui.VariantDanger
+		} else if item.header {
+			a.Variant = ui.VariantSecondary
+		}
 		x-- // one column between buttons
 	}
 	return actions
@@ -240,8 +241,8 @@ func (list *changeList) actionAt(index, localX int) string {
 		return ""
 	}
 	for _, action := range list.actionsFor(index) {
-		if localX >= action.x && localX < action.x+action.w {
-			return action.id
+		if id := action.ActionAt(localX, 0); id != "" {
+			return id
 		}
 	}
 	return ""
@@ -292,7 +293,7 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	actions := list.actionsFor(index)
 	limit := width
 	if len(actions) > 0 && showActions {
-		limit = actions[0].x - 1
+		limit = actions[0].X - 1
 	}
 	if item.header {
 		label := [...]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}[item.section]
@@ -324,24 +325,11 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		return
 	}
 	for _, action := range actions {
-		actionInk, actionFill := tokens.Color(ui.ColorAccent), fill
-		if action.id == ActionDiscard {
-			actionInk = tokens.Color(ui.ColorError)
-		}
-		if item.header {
-			actionInk = muted
-		}
-		if hovered && list.hoverX >= action.x && list.hoverX < action.x+action.w {
-			actionInk, actionFill = tokens.ButtonColors(ui.StateHovered)
-		} else if index == list.selected && focused {
-			if !item.header && action.id != ActionDiscard {
-				actionInk, actionFill = tokens.ButtonColors(ui.StateFocused)
-			} else {
-				actionInk = ink
-			}
-		}
-		buf.WriteString(x+action.x, y, buttonText(action.glyph), actionInk, actionFill, cell.AttrBold)
+		focusedAction := index == list.selected && focused && !item.header && action.Action != ActionDiscard
+		hoveredAction := hovered && action.ActionAt(list.hoverX, 0) != ""
+		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, focusedAction, false, false, hoveredAction))
 	}
+
 }
 
 func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -377,9 +365,11 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 			return ui.EventResult{Handled: true}
 		}
 		paint.Invalidate |= ui.InvalidateFocus
-		if id := list.actionAt(index, ctx.LocalX); id != "" {
-			paint.Action = list.intent(id, index)
-			return paint
+		if list.entries[index].header || index == list.selected || list.hovered && index == list.hover {
+			if id := list.actionAt(index, ctx.LocalX); id != "" {
+				paint.Action = list.intent(id, index)
+				return paint
+			}
 		}
 		if list.entries[index].header {
 			return list.toggleSection(index)
@@ -525,6 +515,3 @@ func (list *changeList) Semantics() ui.Semantics {
 	}
 	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space stages or unstages, Enter opens the review, O opens the file, D discards"}
 }
-
-// buttonText gives the label and its padding one painted and clickable target.
-func buttonText(label string) string { return "[ " + label + " ]" }

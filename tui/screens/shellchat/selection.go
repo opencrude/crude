@@ -520,18 +520,16 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 }
 
 func (s *Screen) inlineActionAt(globalLine, col int) *ui.Action {
-	starts := s.paintState.globalStart
-	index := sort.Search(len(starts), func(i int) bool { return starts[i] > globalLine }) - 1
-	if index < 0 || index >= len(s.rows) {
+	row, line, ok := s.transcriptRowAt(globalLine)
+	if !ok || line >= len(row.Native) {
 		return nil
 	}
-	row := s.rows[index]
-	line := globalLine - starts[index]
-	if line < 0 || line >= len(row.Native) {
-		return nil
-	}
+	return inlineActionAt(row.Native[line], col)
+}
+
+func inlineActionAt(line chatprojection.PaintLine, col int) *ui.Action {
 	x := 0
-	for _, span := range row.Native[line].Spans {
+	for _, span := range line.Spans {
 		width := rendering.VisibleWidth(span.Text)
 		if col >= x && col < x+width {
 			return span.Action
@@ -541,26 +539,29 @@ func (s *Screen) inlineActionAt(globalLine, col int) *ui.Action {
 	return nil
 }
 
-// disclosureRowAt returns the message ID whose toggle row occupies the global
-// line, or "" when the line is not a disclosure anchor.
+func (s *Screen) transcriptRowAt(globalLine int) (chatprojection.MessageRow, int, bool) {
+	starts := s.paintState.globalStart
+	index := sort.Search(len(starts), func(i int) bool { return starts[i] > globalLine }) - 1
+	if index < 0 || index >= len(s.rows) {
+		return chatprojection.MessageRow{}, 0, false
+	}
+	row, line := s.rows[index], globalLine-starts[index]
+	return row, line, line < max(1, len(row.Lines))
+}
+
+func transcriptDisclosure(row chatprojection.MessageRow, line int) string {
+	if leafID := row.LeafToggles[line]; leafID != "" {
+		return leafID
+	}
+	if row.Toggle && (row.ToggleAny || row.ToggleLine >= 0 && line >= row.ToggleLine) {
+		return row.ID
+	}
+	return ""
+}
+
 func (s *Screen) disclosureRowAt(globalLine int) string {
-	line := globalLine
-	for _, row := range s.rows {
-		h := len(row.Lines)
-		if h < 1 {
-			h = 1
-		}
-		if line >= h {
-			line -= h
-			continue
-		}
-		if leafID := row.LeafToggles[line]; leafID != "" {
-			return leafID
-		}
-		if row.Toggle && (row.ToggleAny || row.ToggleLine >= 0 && line >= row.ToggleLine) {
-			return row.ID
-		}
-		return ""
+	if row, local, ok := s.transcriptRowAt(globalLine); ok {
+		return transcriptDisclosure(row, local)
 	}
 	return ""
 }

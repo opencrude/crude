@@ -298,6 +298,8 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 	if s.runtimeProfile != nil {
 		cfg = s.runtimeProfile.EffectiveConfig(intent.AgentID)
 	}
+	s.applyMemoryForTurn()
+	request.memoryPrepared = true
 	prepared, _ := s.prepareInput(context.WithoutCancel(ctx), input, cfg, orchestrator)
 	message := prepared.Message
 	message.InternalID = input.InternalID

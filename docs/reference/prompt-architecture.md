@@ -422,6 +422,13 @@ checkpoint starts a new generation with the current contracts in the system
 prompt instead of replaying old updates. When a model change or session resume
 keeps history from a previous prompt, one notice retires its settings updates.
 
+The session Memory switch leaves tool declarations and the accepted system
+and message prefix unchanged. A hidden runtime message tells agents which
+mode applies when the accepted context does not already reflect it. The
+default On mode adds no reminder. The session blocks the memory tools when
+Off. Earlier recalled text remains in the accepted prefix; the runtime tells
+agents not to use it. The switch is not a request to erase prior context.
+
 This follows [Claude Code's prompt caching practice](https://claude.dev/blog/lessons-from-building-claude-code-prompt-caching-is-everything/):
 append updates rather than rewriting the prefix and keep tools declared in Plan
 mode. [Codex's context updates](https://github.com/openai/codex/blob/9a8730f3/codex-rs/core/src/context_manager/updates.rs)

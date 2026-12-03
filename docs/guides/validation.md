@@ -17,12 +17,18 @@ cgo and exercises both PowerShell 5.1 and 7 installers. Release jobs reuse these
 checks; see [releases](releases.md). Native CI configuration is not proof that the
 corresponding run has passed. These verification and release workflows require
 explicit dispatch. On pushes and pull requests, the Conventions workflow runs
-`make test-ui-state` in the same required job as layout and lint. It runs the
-file-tree, UI and compositor packages, including all 32 Files-row marker
+`make test-ui-state` in the same required job as the design audit, layout and
+lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 It also replays the shell's frame-state seeds against a full reference paint.
 The same gate covers folder trust checks, reviewed session cleanup,
 application-wide prompt removal, and the identity of rows used by panel menus.
+It checks mounted hover, focus and activation for shell actions, compact panel
+controls, navigation breadcrumbs and capability switches. Virtual controls
+include exact row actions and transcript links in both text directions. It
+also checks session Memory saves and stand-alone settings controls, the
+unchanged provider request prefix across an Off/On transition, and retained
+job-notice filtering.
 It reopens a trusted folder through the real core attach and confirms that
 Problems reports no folder error and analysis can start. It also checks that
 saved editor suggestions resume only for the same folder and connection.

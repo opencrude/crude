@@ -80,7 +80,7 @@ func TestNewSessionButtonNativeHostBoundsAndOverflow(t *testing.T) {
 	}
 }
 
-func TestNewSessionButtonPointerHoverPaintsNoHighlight(t *testing.T) {
+func TestNewSessionButtonPointerHoverStaysInsideItsHitTarget(t *testing.T) {
 	for width := 1; width <= 80; width++ {
 		s := New(nil)
 		s.SetNewButton(true)
@@ -96,11 +96,11 @@ func TestNewSessionButtonPointerHoverPaintsNoHighlight(t *testing.T) {
 		buf := surface.NewCellBuffer(width, 2)
 		h.Paint(buf)
 		tokens := ui.NewTokenSet(theme.DefaultDark())
-		// Hover carries no treatment of its own: neither row changes, so the
-		// action can never read as a block hanging past the bar's bottom rule.
+		// The same cells that accept a click carry hover. The separator
+		// remains passive and cannot read as part of the button.
 		for x := r.X; x < r.X+r.W; x++ {
-			if c := buf.Get(x, 0); c.BG != tokens.Color(ui.ColorBg) {
-				t.Fatalf("width %d: hover painted the label band at %d: %+v", width, x, c)
+			if c := buf.Get(x, 0); c.BG != tokens.Color(ui.ColorHover) {
+				t.Fatalf("width %d: shared hover missing from the label band at %d: %+v", width, x, c)
 			}
 			if c := buf.Get(x, 1); c.BG != tokens.Color(ui.ColorBg) || c.Char != '─' {
 				t.Fatalf("width %d: hover touched the separator at %d: %+v", width, x, c)

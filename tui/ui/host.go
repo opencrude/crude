@@ -618,8 +618,10 @@ func (h *Host) HitTest(x, y int) ComponentID {
 		priority := 0
 		if c := h.registry[id]; c != nil {
 			if provider, ok := c.(PointerHitBoundsProvider); ok {
-				priority = 1
 				hitRect = provider.PointerHitBounds(r)
+				if hitRect != r {
+					priority = 1
+				}
 				if parentID, ok := h.parent[id]; ok {
 					hitRect = intersectRect(hitRect, h.screen[parentID])
 				} else {

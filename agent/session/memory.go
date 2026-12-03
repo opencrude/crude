@@ -11,8 +11,10 @@ import (
 
 	"crude/agent/memory"
 	rootprompt "crude/agent/prompt"
+	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/types/setting"
+	"crude/types/toolresult"
 )
 
 // Recall defaults; overridable via memory settings (types.MemorySettings).
@@ -20,6 +22,54 @@ const (
 	defaultRecallBudgetTokens = 1500
 	defaultRecallLimit        = 10
 )
+
+// applyMemoryForTurn reads the saved setting once at the admission boundary.
+// Changing it in Settings does not interrupt the currently admitted turn.
+func (s *Session) applyMemoryForTurn() {
+	s.mu.Lock()
+	enabled := s.memoryOverride == nil || *s.memoryOverride
+	changed := s.memoryJobs.apply(enabled)
+	s.mu.Unlock()
+	if changed && enabled {
+		s.StartMemoryMaintenance()
+	}
+}
+
+// memoryModeNotices only appends a notice when the retained context would
+// otherwise describe the wrong mode. An unchanged default never grows the
+// request. After a rebase, the replacement context is the authority again.
+func (s *Session) memoryModeNotices() func([]provider.ChatMessage) []provider.ChatMessage {
+	seen, lastEnabled := 0, true
+	var headID, tailID string
+	return func(active []provider.ChatMessage) []provider.ChatMessage {
+		if seen > 0 && (len(active) < seen || active[0].InternalID != headID || active[seen-1].InternalID != tailID) {
+			seen, lastEnabled = 0, true
+		}
+		for _, message := range active[seen:] {
+			if message.Origin != provider.OriginRuntimeContext || message.Visibility != provider.VisibilityContextOnly {
+				continue
+			}
+			switch message.ContentString() {
+			case rootprompt.MemoryModeNotice(false):
+				lastEnabled = false
+			case rootprompt.MemoryModeNotice(true):
+				lastEnabled = true
+			}
+		}
+		seen = len(active)
+		if seen > 0 {
+			headID, tailID = active[0].InternalID, active[seen-1].InternalID
+		}
+		enabled := s.memoryJobs.enabled()
+		if lastEnabled == enabled {
+			return nil
+		}
+		m := provider.NewTextMessage("user", rootprompt.MemoryModeNotice(enabled))
+		m.InternalID = newMessageID()
+		m.Origin, m.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
+		return []provider.ChatMessage{m}
+	}
+}
 
 // SetMemoryStore wires the workspace-owned durable memory store into this
 // session. A nil store disables all memory features gracefully.
@@ -155,6 +205,11 @@ func (s *Session) recallMemoryContext(
 	if !settings.AutoRecallEnabled() {
 		return "", nil
 	}
+	ctx, done, ok := s.memoryJobs.operation(ctx)
+	if !ok {
+		return "", nil
+	}
+	defer done()
 	limit, budget := settings.RecallLimitOrDefault(defaultRecallLimit), settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
 	records, err := store.Recall(ctx, memory.RecallQuery{
 		Text:         query,
@@ -201,6 +256,11 @@ func (s *Session) previousSessionContext(ctx context.Context) (string, error) {
 	if store == nil || !s.memorySettings().AutoRecallEnabled() {
 		return "", nil
 	}
+	ctx, done, ok := s.memoryJobs.operation(ctx)
+	if !ok {
+		return "", nil
+	}
+	defer done()
 	summaries, err := store.LatestSummaries(ctx, s.sessionID, 2)
 	if err != nil {
 		return "", fmt.Errorf("load previous session summaries: %w", err)
@@ -252,6 +312,17 @@ func (s *Session) executeMemoryTool(
 	default:
 		return tools.ToolResult{}, false, nil
 	}
+	if !s.memoryJobs.enabled() {
+		return tools.ToolResult{
+			Content: "Memory is off for this session. Turn it on in Session Settings to use it on the next turn.",
+			Outcome: toolresult.Outcome{State: toolresult.Denied, Code: "session_memory_off"},
+		}, true, nil
+	}
+	ctx, done, ok := s.memoryJobs.operation(ctx)
+	if !ok {
+		return tools.ToolResult{}, true, fmt.Errorf("session memory is unavailable")
+	}
+	defer done()
 	store := s.MemoryStore()
 	if store == nil {
 		return tools.ToolResult{}, true, fmt.Errorf("workspace memory is unavailable")

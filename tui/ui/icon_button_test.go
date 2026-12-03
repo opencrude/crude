@@ -33,3 +33,20 @@ func TestIconButtonsShareHoverFocusTooltipAndNativeActivation(t *testing.T) {
 		}
 	}
 }
+
+func TestTabPlusPaintsSharedHoverAcrossItsFullTarget(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := NewTokenSet(th)
+	b := NewTabButton("action", "New tab", "new", tokens)
+	host := NewHost(th, b)
+	host.Resize(5, 2)
+	host.Layout()
+	buf := surface.NewCellBuffer(5, 2)
+	host.Handle(tea.MouseMotionMsg{X: 0, Y: 0})
+	host.Paint(buf)
+	for x := range 5 {
+		if got := buf.Get(x, 0).BG; got != tokens.Color(ColorHover) {
+			t.Fatalf("tab plus hover at column %d: %v", x, got)
+		}
+	}
+}

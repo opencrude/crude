@@ -1,13 +1,17 @@
 package sessiondb
 
-import "database/sql"
+import (
+	"database/sql"
+	"strconv"
+)
 
 // SessionFlags holds session-scoped settings that are not per-role overlays.
-// A nil MultiAgent or CodeIntelligence means inherit the workspace default.
+// A nil flag leaves the corresponding default in effect.
 type SessionFlags struct {
 	MultiAgent       *bool
 	MainAgent        string
 	CodeIntelligence *bool
+	MemoryEnabled    *bool
 	MaxSubAgents     *int
 	TurnLogs         *bool
 }
@@ -37,16 +41,30 @@ func LoadSessionFlags(db *sql.DB, sessionID string) (SessionFlags, error) {
 		}
 	}
 	flags.MainAgent = mainAgent
-	var logs string
-	err = db.QueryRow(`SELECT value FROM session_runtime_state WHERE key=?`, "settings.turn_logs/"+sessionID).Scan(&logs)
-	if err != nil && err != sql.ErrNoRows {
-		return flags, err
-	}
-	if logs == "true" || logs == "false" {
-		enabled := logs == "true"
-		flags.TurnLogs = &enabled
+	for _, field := range flags.runtimeFields(sessionID) {
+		var raw string
+		err = db.QueryRow(`SELECT value FROM session_runtime_state WHERE key=?`, field.key).Scan(&raw)
+		if err != nil && err != sql.ErrNoRows {
+			return flags, err
+		}
+		if raw == "true" || raw == "false" {
+			enabled := raw == "true"
+			*field.value = &enabled
+		}
 	}
 	return flags, nil
+}
+
+type runtimeFlag struct {
+	key   string
+	value **bool
+}
+
+func (f *SessionFlags) runtimeFields(sessionID string) [2]runtimeFlag {
+	return [2]runtimeFlag{
+		{"settings.turn_logs/" + sessionID, &f.TurnLogs},
+		{"settings.memory_enabled/" + sessionID, &f.MemoryEnabled},
+	}
 }
 
 func SaveSessionFlags(db *sql.DB, sessionID string, flags SessionFlags) error {
@@ -64,16 +82,12 @@ func SaveSessionFlags(db *sql.DB, sessionID string, flags SessionFlags) error {
 func saveSessionFlags(db interface {
 	Exec(string, ...any) (sql.Result, error)
 }, sessionID string, flags SessionFlags) error {
-	if flags.TurnLogs == nil {
-		if _, err := db.Exec(`DELETE FROM session_runtime_state WHERE key=?`, "settings.turn_logs/"+sessionID); err != nil {
-			return err
-		}
-	} else {
-		value := "false"
-		if *flags.TurnLogs {
-			value = "true"
-		}
-		if _, err := db.Exec(`INSERT INTO session_runtime_state(key,value,updated_at) VALUES(?,?,unixepoch()*1000000000) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, "settings.turn_logs/"+sessionID, value); err != nil {
+	for _, field := range flags.runtimeFields(sessionID) {
+		if *field.value == nil {
+			if _, err := db.Exec(`DELETE FROM session_runtime_state WHERE key=?`, field.key); err != nil {
+				return err
+			}
+		} else if _, err := db.Exec(`INSERT INTO session_runtime_state(key,value,updated_at) VALUES(?,?,unixepoch()*1000000000) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, field.key, strconv.FormatBool(**field.value)); err != nil {
 			return err
 		}
 	}

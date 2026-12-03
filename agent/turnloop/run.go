@@ -444,7 +444,7 @@ steps:
 		var runtimeNoticeIDs []string
 		var runtimeNotices []provider.ChatMessage
 		if a.PrepareRuntimeNotices != nil {
-			runtimeNotices = a.PrepareRuntimeNotices()
+			runtimeNotices = a.PrepareRuntimeNotices(msgs[1:])
 		}
 		runtimeNoticesAccepted := false
 		if len(runtimeNotices) > 0 && a.CommitRuntimeNotices != nil {

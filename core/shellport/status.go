@@ -24,7 +24,7 @@ type StatusService interface {
 	Issues() []statuscenter.IssueSnapshot
 	LatestTransient(now time.Time, maxAge time.Duration) (statuscenter.NotificationRecord, bool)
 	MarkRead(id string, read bool) bool
-	Notifications(includeDismissed bool) []statuscenter.NotificationRecord
+	Notifications(includeHistory bool) []statuscenter.NotificationRecord
 	Notify(n statuscenter.NotificationRecord) string
 	ResolveIssue(id string)
 	SetIssue(issue statuscenter.IssueSnapshot)

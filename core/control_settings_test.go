@@ -211,6 +211,47 @@ func TestControlSessionCodeIntelligenceSetAndReset(t *testing.T) {
 	}
 }
 
+func TestControlSessionMemoryFieldSetAndReset(t *testing.T) {
+	a := controlExecutionFixture(t)
+	var sessionID string
+	for _, front := range a.ws.Sessions {
+		sessionID = front.SessionID
+		break
+	}
+	backend := a.ws.BackendSession(sessionID)
+	call := func(command string, input map[string]any) control.Result {
+		t.Helper()
+		input["scope"] = "session"
+		raw, _ := json.Marshal(input)
+		run, apply, ok := a.prepareControlDomain(control.Request{
+			ID: command, CommandID: command,
+			Caller: control.Caller{Kind: control.AgentCaller, AgentID: sessionID},
+			Target: control.Target{SessionID: sessionID}, Input: raw,
+		}, coreprotocol.Owner{ClientID: "trusted", Epoch: 1})
+		if !ok {
+			t.Fatalf("%s was not routed to the settings owner", command)
+		}
+		out := run(t.Context())
+		if apply != nil {
+			out = apply(out)
+		}
+		return out
+	}
+	if out := call("settings.set", map[string]any{"path": "memory_enabled", "value": false}); out.Fault != nil {
+		t.Fatal(out.Fault)
+	}
+	snap := backend.SettingsSnapshots()
+	if got := publicSession(snap.Effective).MemoryEnabled; got == nil || *got || snap.Base.SessionMemoryEnabled != nil {
+		t.Fatalf("Off lost in publication or changed the workspace default: %+v", snap)
+	}
+	if out := call("settings.reset", map[string]any{"path": "memory_enabled"}); out.Fault != nil {
+		t.Fatal(out.Fault)
+	}
+	if backend.SettingsSnapshots().Effective.SessionMemoryEnabled != nil {
+		t.Fatal("reset retained an explicit session value")
+	}
+}
+
 func TestErrandOwnsSettingOnlyAtWorkspaceScope(t *testing.T) {
 	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
 	t.Cleanup(ws.Close)

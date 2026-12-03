@@ -65,9 +65,11 @@ func (b *Button) tokenSet() *TokenSet {
 
 // Measure: "[ label ]" width.
 func (b *Button) Measure(_ LayoutContext, cs Constraints) Size {
-	w := rendering.VisibleWidth(b.label) + 4 // "[ " + label + " ]"
-	return cs.ClampSize(Size{W: w, H: 1})
+	return cs.ClampSize(Size{W: ButtonWidth(b.label), H: 1})
 }
+
+// ButtonWidth reports the full cell width of a bracketed action.
+func ButtonWidth(label string) int { return rendering.VisibleWidth(label) + 4 }
 
 func (b *Button) Layout(_ LayoutContext, r Rect) {
 	b.SetBounds(r)
@@ -79,6 +81,13 @@ func (b *Button) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintC
 		return
 	}
 	st := ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered)
+	b.paintState(buf, originX, originY, r, st)
+}
+
+func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
+	if r.Empty() {
+		return
+	}
 	tokens := b.tokenSet()
 	// Idle surface is the surrounding surface (dialog/form bg), with the
 	// variant-colored label carrying identity; the accent/variant FILL is
@@ -106,6 +115,33 @@ func (b *Button) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintC
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	text := "[ " + rendering.TruncateVisual(b.label, max(0, r.W-4), "…") + " ]"
 	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(text, r.W, ""), fg, bg, attr)
+}
+
+// RowButton is a button placed inside a virtual row. It uses the same width,
+// hit bounds, and paint as a mounted Button without mounting off-screen rows.
+type RowButton struct {
+	Rect
+	Label    string
+	Action   string
+	Variant  ButtonVariant
+	Disabled bool
+}
+
+// Paint draws the button using the containing row's surface.
+func (b RowButton) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg cell.Color, state ControlState) {
+	if b.Disabled {
+		state = StateDisabled
+	}
+	button := Button{label: b.Label, tokens: tokens, variant: b.Variant, variantSet: true, surface: bg, surfaceSet: true}
+	button.paintState(buf, x, y, b.Rect, state)
+}
+
+// ActionAt returns the visible action under the pointer.
+func (b RowButton) ActionAt(x, y int) string {
+	if !b.Disabled && b.Contains(x, y) {
+		return b.Action
+	}
+	return ""
 }
 
 func (b *Button) idleForeground(tokens *TokenSet) cell.Color {
