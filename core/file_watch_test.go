@@ -4,6 +4,7 @@ import (
 	"context"
 	"crude/core/coreprotocol"
 	"crude/insight/textindex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -272,7 +273,18 @@ func awaitWatchChange(t *testing.T, changes <-chan watchNotification, gaps <-cha
 		select {
 		case v := <-changes:
 			if v.path == path && v.kind == kind {
-				return
+				// The two sinks are independent. If the marker and a prior
+				// coverage change are both ready, select may pick the marker.
+				for {
+					select {
+					case reliable := <-gaps:
+						if !reliable {
+							t.Fatalf("an orderly directory change made a gap before %s", path)
+						}
+					default:
+						return
+					}
+				}
 			}
 		case v := <-gaps:
 			if !v {
@@ -366,6 +378,28 @@ func TestCoreFileWatchAdmissionFailureStaysUnreliable(t *testing.T) {
 		if state {
 			t.Fatal("failed admission claimed restored observation")
 		}
+	}
+}
+
+func TestWatchPermissionFailureRequiresProofOfDisappearance(t *testing.T) {
+	root := t.TempDir()
+	transient := filepath.Join(root, "transient")
+	if err := os.Mkdir(transient, 0700); err != nil {
+		t.Fatal(err)
+	}
+	denied := &fs.PathError{Op: "open", Path: transient, Err: fs.ErrPermission}
+	if got := watchEntryError(transient, denied); !errors.Is(got, fs.ErrPermission) {
+		t.Fatalf("present denied branch lost its coverage warning: %v", got)
+	}
+	if err := os.Remove(transient); err != nil {
+		t.Fatal(err)
+	}
+	if got := watchEntryError(transient, denied); !errors.Is(got, fs.ErrNotExist) {
+		t.Fatalf("vanished branch would trigger a resync: %v", got)
+	}
+	unexpected := errors.New("observer failed")
+	if got := watchEntryError(transient, unexpected); !errors.Is(got, unexpected) {
+		t.Fatalf("unexpected error hidden: %v", got)
 	}
 }
 
