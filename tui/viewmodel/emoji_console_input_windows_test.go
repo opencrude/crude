@@ -61,11 +61,7 @@ func TestPrivateConsoleTextProbe(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				tmp := filepath.Join(dir, "received.tmp")
-				if err := os.WriteFile(tmp, data, 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(tmp, filepath.Join(dir, "received")); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "received"), data, 0600); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -92,28 +88,45 @@ func TestWindowsConsoleEmojiReachesEachFocusedControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(name string) []byte {
+	wait := func(what string, ready func() bool) {
 		t.Helper()
-		path := filepath.Join(dir, name)
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
-			data, err := os.ReadFile(path)
-			if err == nil {
-				return data
-			}
-			if !os.IsNotExist(err) {
-				t.Fatal(err)
+			if ready() {
+				return
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		t.Fatalf("did not receive %q from the private console", name)
-		return nil
+		t.Fatalf("timed out waiting for %s", what)
 	}
-	read("ready")
+	wait("the private console reader", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "ready"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return err == nil
+	})
 	if err := pty.Write(child.ID, []byte(text)); err != nil {
 		t.Fatal(err)
 	}
+	// File visibility does not mean the producer closed all its handles.
+	// Wait for this child's exit, including its reader cleanup, before opening
+	// the result. Do not retry the input or accept a partial set of key events.
+	wait("the private console child to exit", func() bool {
+		info, ok := pty.Get(child.ID)
+		if !ok {
+			t.Fatal("lost the private console child")
+		}
+		if !info.Alive && (info.ExitCode != 0 || info.ExitErr != "") {
+			t.Fatalf("private console child failed: code=%d error=%q", info.ExitCode, info.ExitErr)
+		}
+		return !info.Alive
+	})
+	data, err := os.ReadFile(filepath.Join(dir, "received"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var keys []tea.KeyPressMsg
-	if err := json.Unmarshal(read("received"), &keys); err != nil {
+	if err := json.Unmarshal(data, &keys); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"composer", "editor", "find field"} {
