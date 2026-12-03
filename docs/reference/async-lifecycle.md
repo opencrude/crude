@@ -185,7 +185,11 @@ topology and ignore changes with root/settings/epoch checks. Watch recovery queu
 a rescan even without producers; Close invalidates timers and joins scans.
 On Windows, native watcher state and buffers are pinned through kernel completion
 or cancellation. Close cancels I/O and joins the original readers before releasing
-handles. Root loss keeps coverage unreliable until watcher restart; a recreated
+handles. A directory can disappear between a create event and the subtree
+scan. If an open reports access denied but a fresh lookup proves the name is
+gone or Windows reports that deletion is pending, the watcher keeps observing the root without a full resync. A present
+denied directory still reduces coverage; unknown errors and event loss remain
+gaps. Root loss keeps coverage unreliable until watcher restart; a recreated
 path does not reauthorize old results.
 
 ## Pushed application and private effects

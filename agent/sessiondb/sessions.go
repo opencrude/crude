@@ -154,11 +154,6 @@ type ListSessionsOpts struct {
 	Offset int
 }
 
-type dbFileWithModTime struct {
-	path    string
-	modTime time.Time
-}
-
 func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]SessionMeta, int, error) {
 	files, err := filepath.Glob(filepath.Join(sessionsRoot, "*.db"))
 	if err != nil {
@@ -169,22 +164,9 @@ func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]Sessio
 		return nil, 0, nil
 	}
 
-	fileInfos := make([]dbFileWithModTime, 0, len(files))
-	for _, f := range files {
-		fi, err := os.Stat(f)
-		if err != nil {
-			continue
-		}
-		fileInfos = append(fileInfos, dbFileWithModTime{path: f, modTime: fi.ModTime()})
-	}
-
-	sort.Slice(fileInfos, func(i, j int) bool {
-		return fileInfos[i].modTime.After(fileInfos[j].modTime)
-	})
-
 	var allMetas []SessionMeta
-	for _, fi := range fileInfos {
-		db, err := sql.Open("sqlite", fi.path+"?mode=ro&_journal_mode=WAL")
+	for _, path := range files {
+		db, err := sql.Open("sqlite", path+"?mode=ro&_journal_mode=WAL")
 		if err != nil {
 			continue
 		}
@@ -210,6 +192,14 @@ func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]Sessio
 		allMetas = append(allMetas, m)
 	}
 
+	// Match the workspace registry: sort by the session, not by maintenance
+	// writes to its database file. Break ties before taking the page.
+	sort.Slice(allMetas, func(i, j int) bool {
+		if allMetas[i].CreatedAt == allMetas[j].CreatedAt {
+			return allMetas[i].ID < allMetas[j].ID
+		}
+		return allMetas[i].CreatedAt > allMetas[j].CreatedAt
+	})
 	total := len(allMetas)
 
 	limit := opts.Limit
@@ -217,14 +207,8 @@ func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]Sessio
 		limit = 50
 	}
 
-	start := opts.Offset
-	if start > total {
-		start = total
-	}
-	end := start + limit
-	if end > total {
-		end = total
-	}
+	start := min(max(0, opts.Offset), total)
+	end := start + min(limit, total-start)
 
 	return allMetas[start:end], total, nil
 }

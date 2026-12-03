@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 
 	"crude/core/coreprotocol"
 	"crude/workspace/fileio"
@@ -198,6 +201,36 @@ func TestCoreFileWatchWindowsRootKernelOverflowIsReportedAndCloseJoins(t *testin
 		case <-timer.C:
 			t.Fatal("root-local kernel overflow was not reported")
 		}
+	}
+}
+
+// Keep a real directory in the Windows delete-pending state. Win32 can
+// still return access denied here; a genuine denial must not be hidden.
+func TestCoreWatchDeletePendingIsNotDeniedCoverage(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "building")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.DELETE|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var remove byte = 1
+	if err := windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &remove, uint32(unsafe.Sizeof(remove))); err != nil {
+		t.Fatal(err)
+	}
+	f, openErr := fileio.OpenDirectorySharedDelete(dir)
+	if f != nil {
+		_ = f.Close()
+		t.Fatal("delete-pending directory still opened")
+	}
+	if !errors.Is(watchEntryError(dir, openErr), fs.ErrNotExist) {
+		t.Fatalf("delete-pending entry reported a coverage gap: %v", openErr)
 	}
 }
 
