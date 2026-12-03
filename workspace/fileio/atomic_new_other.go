@@ -9,7 +9,11 @@ import (
 
 // Linking a staged regular file creates the destination without replacing a
 // later writer. If unlinking the stage fails, the destination still committed.
-func moveFileNoReplace(from, to string) error {
+func moveFileNoReplace(from, to string, check func() error) error {
+	if err := checkAtomicPrecondition(check); err != nil {
+		return err
+	}
+
 	if err := os.Link(from, to); err != nil {
 		return err
 	}
