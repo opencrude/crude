@@ -69,6 +69,14 @@ Each of these has regression tests (`tui/viewmodel/thinking_scale_test.go`,
 that makes one fail is wrong even if a benchmark improves. Do not edit those
 tests to pass a weaker feature.
 
+Opening a completed 300 KB Markdown thought uses an initial 8 KiB parse
+window instead of 32 KiB. Unfinished blocks can still grow, and subsequent
+frames render through the last row. In three native Windows measurements
+(`BenchmarkOpenCompletedThought`, 12 opens per sample), the first export took
+6.3–6.8 ms instead of 11.5–12.4 ms and allocated 2.1–2.5 MB instead of
+5.0–5.6 MB. Full rendering took about 1.8 s with either window in this
+workload. These are projection timings, not terminal frame timings.
+
 ## Parent Git status with 2,000 submodules (2026-12-02)
 
 Windows Git spent 46.79–49.57 s reading recursive status on the isolated

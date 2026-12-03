@@ -44,6 +44,13 @@ A pending lead surrogate survives read boundaries. This preserves deliberate
 repeated characters without timing-based or value-based deduplication.
 The same ConPTY check now returns the exact input.
 
+Windows Server 2022 also sent keypad digit presses and releases with Alt held
+and no character before **each** committed UTF-16 unit. The private console
+contained both halves of each emoji. Treating the intervening digits as NUL
+broke the pair before the second half arrived. The reader now ignores those
+textless Alt-code digits before decoding the pair, without suppressing ordinary
+numeric input or Ctrl shortcuts.
+
 ## Regression checks
 
 - `third_party/ultraviolet`: `TestVTInputConsoleText`,

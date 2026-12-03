@@ -91,6 +91,10 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   Referenced index, manifest, entries and content objects are verified before
   pruning and before startup orphan recovery. Missing or corrupt evidence fails
   closed instead of being repaired by a later snapshot.
+  If the project watcher stops a reviewed write, the refusal keeps its first
+  reason. A file notification identifies the kind of event, the filename and
+  whether it preceded the write. It does not identify a writer or prove that
+  the file contents changed.
 - `SnapshotRetainedFiles` stores only supplied immutable core-reviewed preimages:
   at most 200 canonical relative regular-file keys, 2 MiB each and 16 MiB total.
   It validates the native root and bounded Git administration metadata, but never

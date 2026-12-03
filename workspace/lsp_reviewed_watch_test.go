@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +86,24 @@ func TestReviewedWatchRefusesAmbiguousTargetChanges(t *testing.T) {
 			}
 			drainReviewedWatch(&registry, tx)
 		})
+	}
+}
+
+func TestReviewedWatchKeepsFirstReasonForRefusal(t *testing.T) {
+	var registry reviewedWatchRegistry
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	tx, err := registry.begin([]FileEdit{{Path: path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.deferEvent(t.Context(), path, 1, nil)
+	registry.setReliable(false)
+	err = tx.beginCommit(path)
+	if err == nil || !strings.Contains(err.Error(), `a file creation for "notes.txt" before the reviewed write`) {
+		t.Fatalf("the refusal lost the original file event: %v", err)
+	}
+	if final := tx.check(); final == nil || final.Error() != err.Error() || strings.Contains(final.Error(), filepath.Dir(path)) {
+		t.Fatalf("the final check lost the first reason or exposed a directory: %v", final)
 	}
 }
 
