@@ -13,6 +13,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	xwindows "github.com/charmbracelet/x/windows"
+	"golang.org/x/sys/windows"
 
 	"crude/workspace"
 )
@@ -33,13 +35,8 @@ func TestPrivateConsoleTextProbe(t *testing.T) {
 	events := make(chan uv.Event, 64)
 	done := make(chan error, 1)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	go func() { done <- uv.NewTerminalReader(reader, "").StreamEvents(ctx, events) }()
+	defer cancel()
 	defer func() {
-		cancel()
-		reader.Cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
 		if err := reader.Close(); err != nil {
 			t.Error(err)
 		}
@@ -47,6 +44,46 @@ func TestPrivateConsoleTextProbe(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Peek only at this private child's fixed test input. This distinguishes
+	// text lost by ConPTY from text lost while decoding or routing a key.
+	var batch [128]xwindows.InputRecord
+	for {
+		var n uint32
+		if err := xwindows.PeekConsoleInput(windows.Handle(os.Stdin.Fd()), &batch[0], uint32(len(batch)), &n); err != nil {
+			t.Fatal(err)
+		}
+		var keys []xwindows.KeyEventRecord
+		complete := false
+		for _, record := range batch[:n] {
+			if record.EventType == xwindows.KEY_EVENT {
+				key := record.KeyEvent()
+				keys = append(keys, key)
+				complete = complete || key.Char == '!'
+			}
+		}
+		if complete {
+			data, err := json.Marshal(keys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "records"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("the private input records did not contain the final key")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	go func() { done <- uv.NewTerminalReader(reader, "").StreamEvents(ctx, events) }()
+	defer func() {
+		cancel()
+		reader.Cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
 	var keys []tea.KeyPressMsg
 	for {
 		select {
@@ -142,7 +179,7 @@ func TestWindowsConsoleEmojiReachesEachFocusedControl(t *testing.T) {
 				app.Update(key)
 			}
 			if got := value(); got != want {
-				t.Fatalf("%s received %q; want %q", target, got, want)
+				t.Fatalf("%s received %q; want %q; private input records: %s", target, got, want, read("records"))
 			}
 			if target != "editor" && ed.Value() != before {
 				t.Fatal("typing also changed the unfocused document")
