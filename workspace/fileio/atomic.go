@@ -35,12 +35,27 @@ func CommittedWarning(message string) error {
 // directory. Callers own staging, permissions, mutation leases and preconditions;
 // this primitive owns platform-specific replacement and directory durability.
 func CommitAtomicFile(from, to string) error {
-	return commitAtomicFile(from, to, nil)
+	return CommitAtomicFileChecked(from, to, nil)
 }
 
-func commitAtomicFile(from, to string, recheck func() error) error {
+// CommitAtomicFileChecked publishes an existing synced stage after checking
+// its owner's precondition at each replacement attempt. The check must have
+// no side effects; Windows holds write-denying handles while running it.
+func CommitAtomicFileChecked(from, to string, recheck func() error) error {
 	if err := replaceFile(from, to, recheck); err != nil {
 		return fmt.Errorf("atomic write: replace %s: %w", to, err)
+	}
+	if err := syncParentDirectory(filepath.Dir(to)); err != nil {
+		return committedWriteError{err: fmt.Errorf("atomic write: sync parent of %s: %w", to, err)}
+	}
+	return nil
+}
+
+// CommitAtomicNewFileChecked publishes a synced stage at a still-absent
+// destination. A file created after the check is never overwritten.
+func CommitAtomicNewFileChecked(from, to string, check func() error) error {
+	if err := moveFileNoReplace(from, to, check); err != nil {
+		return fmt.Errorf("atomic write: create %s: %w", to, err)
 	}
 	if err := syncParentDirectory(filepath.Dir(to)); err != nil {
 		return committedWriteError{err: fmt.Errorf("atomic write: sync parent of %s: %w", to, err)}
@@ -61,6 +76,17 @@ func WriteAtomicChecked(path string, data []byte, perm os.FileMode, precommit fu
 // created by another writer after the precondition check.
 func WriteAtomicNewChecked(path string, data []byte, perm os.FileMode, precommit func() error) error {
 	return replaceAtomic(path, data, perm, nil, precommit, false, true)
+}
+
+// Each publication attempt checks the caller's condition after preparing its
+// platform evidence, immediately before it can change the namespace.
+func checkAtomicPrecondition(check func() error) error {
+	if check != nil {
+		if err := check(); err != nil {
+			return fmt.Errorf("atomic write: precondition: %w", err)
+		}
+	}
+	return nil
 }
 
 func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error, createParents, newOnly bool) error {
@@ -119,27 +145,12 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("atomic write: close: %w", err)
 	}
-	if precommit != nil {
-		if err := precommit(); err != nil {
-			return fmt.Errorf("atomic write: precondition: %w", err)
-		}
-	}
 
-	commit := func(from, to string) error {
-		return commitAtomicFile(from, to, precommit)
-	}
+	commit := CommitAtomicFileChecked
 	if newOnly {
-		commit = func(from, to string) error {
-			if err := moveFileNoReplace(from, to); err != nil {
-				return fmt.Errorf("atomic write: create %s: %w", to, err)
-			}
-			if err := syncParentDirectory(filepath.Dir(to)); err != nil {
-				return committedWriteError{err: fmt.Errorf("atomic write: sync parent of %s: %w", to, err)}
-			}
-			return nil
-		}
+		commit = CommitAtomicNewFileChecked
 	}
-	if err := commit(tmpName, abs); err != nil {
+	if err := commit(tmpName, abs, precommit); err != nil {
 		if lg != nil {
 			lg.Error("ATOMIC", "commit_failed", "tmp", tmpName, "path", abs, "error", err.Error())
 		}
