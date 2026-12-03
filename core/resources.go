@@ -90,8 +90,13 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 				return response(request, coreprotocol.ReviewedEditReply{Preview: value})
 			}, true
 		}
+		root, path := a.ws.RootPath, filepath.Join(input.Directory, input.Name)
 		return func(ctx context.Context) coreprotocol.Response {
-			value, err := docs.SaveUntitled(ctx, owner, input.ID, input.Revision, filepath.Join(input.Directory, input.Name), input.Encoding)
+			notice := a.firstSaves.track(input.ID, root, path, input.Encoding)
+			value, err := docs.SaveUntitled(ctx, owner, input.ID, input.Revision, path, input.Encoding)
+			if err != nil {
+				a.firstSaves.discard(input.ID, notice)
+			}
 			if errors.Is(err, workspace.ErrDocumentSaveUncertain) {
 				return fault(request, "outcome_uncertain", err.Error())
 			}
@@ -195,6 +200,9 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			}
 			if request.Method == coreprotocol.DocumentSave {
 				if input.Encoding != nil {
+					if err := a.firstSaves.beforeConversion(ctx, input.ID, *input.Encoding); err != nil {
+						return ok(nil, err)
+					}
 					value, err := docs.SaveWithEncoding(ctx, owner, input.ID, input.Revision, *input.Encoding, store, files)
 					if errors.Is(err, workspace.ErrDocumentSaveUncertain) {
 						return fault(request, "outcome_uncertain", err.Error())
