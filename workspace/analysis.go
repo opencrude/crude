@@ -26,13 +26,16 @@ func (w *Workspace) InitializeAnalysisRuntime(g *governor.Governor, workspaceID,
 		if w.entry.DeferProjectScan() || w.entry.FileOnly {
 			w.deferredAnalysis = make(chan struct{})
 		}
-		w.startAnalysisWhenNeeded(w.EffectiveAppSettings().LSP.Enabled)
 	}
-	overrides := w.LoadWorkspaceOverrides()
-	if setting.MergeAppWorkspace(w.AppDefaults(), overrides).Analysis.Trusted() {
-		if identityErr != nil {
-			return fmt.Errorf("could not check this folder; project tools will not run: %w", identityErr)
-		}
+	effective := w.EffectiveAppSettings()
+	// Defaults are applied before the native check. Project the saved
+	// suggestion choice again now that it can be bound to the observed root.
+	w.configureSuggestions(effective)
+	if w.LSPMgr != nil {
+		w.startAnalysisWhenNeeded(effective.LSP.Enabled)
+	}
+	if identityErr != nil && setting.WorkspaceAnalysisChoice(w.LoadWorkspaceOverrides()).Trusted() {
+		return fmt.Errorf("could not check this folder; project tools will not run: %w", identityErr)
 	}
 	return nil
 }

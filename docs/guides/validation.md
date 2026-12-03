@@ -24,9 +24,11 @@ It also replays the shell's frame-state seeds against a full reference paint.
 The same gate covers folder trust checks, reviewed session cleanup,
 application-wide prompt removal, and the identity of rows used by panel menus.
 It reopens a trusted folder through the real core attach and confirms that
-Problems reports no folder error and analysis can start. Native Windows and macOS
-jobs also check directory identity without list access on every push and pull
-request. Windows checks that a parent listing lock does not mask a deletion.
+Problems reports no folder error and analysis can start. It also checks that
+saved editor suggestions resume only for the same folder and connection.
+Native Windows and macOS jobs also check directory identity without list access
+on every push and pull request. Windows checks that a parent listing lock does
+not mask a deletion.
 The Conventions job and native Windows preflight also exercise local core
 startup. The test holds the prior owner's lifetime lock past both old startup
 deadlines and requires the same shell to open a file through exactly one
