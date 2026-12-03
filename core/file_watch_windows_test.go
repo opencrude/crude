@@ -207,7 +207,8 @@ func TestCoreFileWatchWindowsRootKernelOverflowIsReportedAndCloseJoins(t *testin
 // Keep a real directory in the Windows delete-pending state. Win32 can
 // still return access denied here; a genuine denial must not be hidden.
 func TestCoreWatchDeletePendingIsNotDeniedCoverage(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "building")
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "building")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +233,24 @@ func TestCoreWatchDeletePendingIsNotDeniedCoverage(t *testing.T) {
 	if !errors.Is(watchEntryError(dir, openErr), fs.ErrNotExist) {
 		t.Fatalf("delete-pending entry reported a coverage gap: %v", openErr)
 	}
+	parentName, err := windows.UTF16PtrFromString(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := windows.CreateFile(parentName, windows.FILE_LIST_DIRECTORY, 0, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(listing) }()
+	if got := watchEntryError(dir, openErr); !errors.Is(got, fs.ErrNotExist) {
+		t.Fatalf("parent listing lock masked a confirmed deletion: %v", got)
+	}
+	pin, err := pinWatchRoot(parent)
+	if err != nil {
+		t.Fatalf("parent listing lock prevented retaining its identity: %v", err)
+	}
+	_ = pin.handle.Close()
 }
 
 func TestCoreWatchDirectoryReadAllowsConcurrentRemoval(t *testing.T) {

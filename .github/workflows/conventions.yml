@@ -41,3 +41,31 @@ jobs:
             BASE="$(git rev-parse --verify --quiet HEAD^ || git rev-list --max-parents=0 HEAD | tail -1)"
           fi
           make lint-new DOC_BASE="$BASE"
+
+  folder-checks:
+    name: Folder checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: runner.os == 'macOS'
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/setup-native
+        if: runner.os == 'Windows'
+      - name: Native directory identity
+        run: go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
+      - name: Windows core reopen and file watching
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . ./scripts/libghostty_env.ps1
+          go test -count=1 -timeout=90s -run '^Test(AnalysisCoreReopensTrustedFolder|AnalysisCoreReplacedFolderAsksAgainWithoutNotice|AnalysisStartupFolderCheckRetry|CoreWatchDeletePendingIsNotDeniedCoverage)$' ./core ./workspace
+          if ($LASTEXITCODE -ne 0) { throw 'Folder check regressions failed' }

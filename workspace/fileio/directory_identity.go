@@ -29,6 +29,14 @@ func DirectoryIdentity(path string) (string, error) {
 	return directoryIdentity(path, openDirectoryIdentityRoot)
 }
 
+// OpenDirectoryMetadata pins a directory for metadata and relative lookups,
+// without requiring list access on Windows, Linux or macOS. On those systems
+// it does not follow a final link. This does not verify the ancestor path.
+// The caller owns the returned handle.
+func OpenDirectoryMetadata(path string) (*os.File, error) {
+	return openDirectoryMetadata(path)
+}
+
 type directoryIdentityHandle interface {
 	openChild(string) (directoryIdentityHandle, error)
 	// identity(false) needs only native object identity: retained handles prevent

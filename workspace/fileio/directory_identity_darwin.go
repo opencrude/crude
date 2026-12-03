@@ -6,23 +6,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type nativeDirectoryIdentityHandle int
-
-func openDirectoryIdentityRoot(root string) (directoryIdentityHandle, error) {
-	return nativeDirectoryIdentityHandle(unix.AT_FDCWD).openChild(root)
-}
-
-func (h nativeDirectoryIdentityHandle) openChild(name string) (directoryIdentityHandle, error) {
-	fd, err := unix.Openat(int(h), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, fmt.Errorf("open no-follow directory: %w", err)
-	}
-	return nativeDirectoryIdentityHandle(fd), nil
-}
-
-func (h nativeDirectoryIdentityHandle) close() error {
-	return unix.Close(int(h))
-}
+// Darwin O_SEARCH (O_EXEC | O_DIRECTORY) allows resolving descendants but
+// does not require permission to list their parent. It is not in the pinned
+// x/sys headers. The Go toolchain's minimum macOS version (13) supports it.
+const directoryIdentityAccess = 0x40000000 | unix.O_DIRECTORY
 
 func (h nativeDirectoryIdentityHandle) identity(withBirth bool) (string, error) {
 	var stat unix.Stat_t
