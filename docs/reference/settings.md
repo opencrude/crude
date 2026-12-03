@@ -201,6 +201,14 @@ only explicit choices and restores live inheritance. See
 [orientation](editor.md#indentation-guides-and-minimap) for sampling and geometry
 bounds. The remaining semantic work is tracked in [Complete editor experience](../plans/editor-parity.md).
 
+### Session clear defaults
+
+**Application settings → General → Clear session** sets what to keep when
+using `/clear` or the saved-session row action. **Keep prompts**,
+**Keep learning**, and **Keep Board log** are off by default and
+never inherited from a workspace. Clearing always requires a preview.
+See [Clear a session](session-commands.md#clear-a-session-clear).
+
 ### Workspace entry defaults
 
 Home, personal folders (including Desktop), and filesystem roots turn off
@@ -1645,7 +1653,10 @@ owner-generated, not an editable preference or repository marker. Grant and
 binding commit or roll back with the other addressed preferences in the same
 transaction. Unrelated preference/entity saves never rebind a grant. Reopening a
 different directory at the same pathname resolves to an undecided choice and asks
-again without an error or notice. Typed settings reads, pushed shell settings and
+again without an error or notice. An unanswered folder check is not a changed
+identity: if metadata cannot be read, Crude blocks launches without asking for
+a new choice. Use **Retry** in Problems to check the saved identity again.
+Typed settings reads, pushed shell settings and
 semantic field observations use this same bound effective projection; they never
 re-merge the old stored choice into execution authority.
 Native identity is rechecked on the manager worker before

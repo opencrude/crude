@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/insight"
@@ -757,8 +758,13 @@ func (m *App) statusTabItems() []statusoverview.Item {
 				compact = fmt.Sprintf("%d models · %s", len(agentUsage.Models), compact)
 			}
 		}
+		var actions []statuscenter.Action
+		if session := m.ws.SessionsByAgent()[node.ID]; session != nil && !workspace.SessionIsErrand(session) {
+			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Clear session…", Enabled: true})
+		}
 		items = append(items, statusoverview.Item{
-			ID: "agent:" + node.ID, Label: label, Summary: formatAgentState(state), Compact: compact,
+			Actions: actions,
+			ID:      "agent:" + node.ID, Label: label, Summary: formatAgentState(state), Compact: compact,
 			Active: node.ID == activeAgent && m.EditorState.ActiveView == "", Owner: state.Ref,
 			Context: model, Subtitle: subtitle, Lines: lines, Usage: m.agentUsageSections(node.ID),
 			PrimaryAction: action, PrimaryLabel: actionLabel, PrimaryEnabled: true,
@@ -961,6 +967,14 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			state += " · Resolved"
 		}
 		actions := append([]statuscenter.Action(nil), notice.Actions...)
+		var unavailable string
+		primary, primaryLabel := ownerNavigation(notice.Owner), ownerNavigationLabel(notice.Owner)
+		if notice.Owner.Kind == statuscenter.ResourceAgent {
+			// Old notices outlive the agent runtime. Publish only a valid
+			// destination, and do not list the same action a second time.
+			actions = slices.DeleteFunc(actions, func(a statuscenter.Action) bool { return a.ID == "status.switch" })
+			primary, primaryLabel, unavailable = m.noticeAgentAction(notice.Owner)
+		}
 		if !fileOnly {
 			actions = slices.DeleteFunc(actions, func(a statuscenter.Action) bool { return a.ID == openEntryFolderAction })
 		}
@@ -981,12 +995,26 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 				statusoverview.DetailLine{Label: "State", Value: state, Role: severityRole(notice.Severity)},
 				statusoverview.DetailLine{Label: "When", Value: notice.UpdatedAt.Format("2006-01-02 15:04:05"), Role: ui.ColorMuted},
 				statusoverview.DetailLine{Label: "Occurrences", Value: fmt.Sprint(notice.Occurrences), Role: ui.ColorMuted}),
-			PrimaryAction: ownerNavigation(notice.Owner), PrimaryLabel: ownerNavigationLabel(notice.Owner), PrimaryEnabled: notice.Owner.ID != "",
-			DisabledReason: "The originating resource is no longer open",
+			PrimaryAction: primary, PrimaryLabel: primaryLabel, PrimaryEnabled: primary != "",
+			DisabledReason: unavailable,
 			Actions:        actions,
 		})
 	}
 	return items
+}
+
+func (m *App) noticeAgentAction(owner statuscenter.ResourceRef) (action, label, unavailable string) {
+	if m.ws.AgentMgr() != nil {
+		if node := m.ws.AgentMgr().Get(owner.ID); node != nil && node.State != nil {
+			if session := m.ws.SessionForAgent(owner.ID); session != nil && session.SessionID == owner.SessionID {
+				return "status.switch", "Inspect agent", ""
+			}
+		}
+	}
+	if _, ok := m.savedSession(owner.SessionID); ok {
+		return "session:resume:" + owner.SessionID, "Resume session", ""
+	}
+	return "", "", "The agent and its saved session are not available."
 }
 
 func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.Cmd {
@@ -995,7 +1023,17 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case action == "agent.retry":
 		return m.retryAgentRecovery(msg.Item.Owner.ID)
 	case action == "status.switch":
-		m.restoreAgent(msg.Item.Owner.ID)
+		available, _, _ := m.noticeAgentAction(msg.Item.Owner)
+		switch {
+		case available == action:
+			m.restoreAgent(msg.Item.Owner.ID)
+			m.setTermDockFocused(false)
+			m.setFocusInput()
+		case available != "":
+			return m.resumeWorkspaceSession(msg.Item.Owner.SessionID)
+		default:
+			m.Feedback.NotifyInfo("The agent and its saved session are not available.")
+		}
 		return nil
 	case strings.HasPrefix(action, "prompt:attachment:"):
 		return m.openHistoricalAttachment(strings.TrimPrefix(action, "prompt:attachment:"))
@@ -1015,6 +1053,8 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		m.revealEditor(strings.TrimPrefix(action, "editor:"))
 	case strings.HasPrefix(action, "terminal:"):
 		m.focusTerminal(strings.TrimPrefix(action, "terminal:"))
+	case strings.HasPrefix(action, "session:clear:"):
+		return m.previewSessionClear(strings.TrimPrefix(action, "session:clear:"))
 	case strings.HasPrefix(action, "session:resume:"):
 		return m.resumeWorkspaceSession(strings.TrimPrefix(action, "session:resume:"))
 	case action == openEntryFolderAction:
@@ -1094,7 +1134,23 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 }
 
 func (m *App) openStatusOverviewMore(item statusoverview.Item) {
+	m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, m.statusItemMenu(item))
+}
+
+func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
+	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	isCurrent := func() bool { return m.ws == owner && m.workspaceSwitchGen.Load() == generation }
+	navigate := func(action string) func() {
+		return func() {
+			if isCurrent() {
+				m.runDetachedAsyncCmd(m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: action}))
+			}
+		}
+	}
 	menuItems := make([]ui.ContextMenuItem, 0, len(item.Actions)+2)
+	if item.PrimaryEnabled && item.PrimaryAction != "" {
+		menuItems = append(menuItems, ui.ContextMenuItem{Label: item.PrimaryLabel, Action: navigate(item.PrimaryAction)})
+	}
 	menuItems = append(menuItems, ui.ContextMenuItem{Label: "Copy summary", Action: func() { m.copyToClipboard(statusSummaryText(item)) }})
 	if item.NotificationID != "" {
 		id := item.NotificationID
@@ -1105,12 +1161,16 @@ func (m *App) openStatusOverviewMore(item statusoverview.Item) {
 		}
 		menuItems = append(menuItems,
 			ui.ContextMenuItem{Label: label, Action: func() {
-				m.ws.Status().MarkRead(id, !read)
-				m.syncStatusOverview()
+				if isCurrent() {
+					owner.Status().MarkRead(id, !read)
+					m.syncStatusOverview()
+				}
 			}},
 			ui.ContextMenuItem{Label: "Dismiss", Action: func() {
-				m.ws.Status().Dismiss(id)
-				m.syncStatusOverview()
+				if isCurrent() {
+					owner.Status().Dismiss(id)
+					m.syncStatusOverview()
+				}
 			}},
 		)
 	}
@@ -1118,19 +1178,47 @@ func (m *App) openStatusOverviewMore(item statusoverview.Item) {
 		action := statusAction
 		menuItems = append(menuItems, ui.ContextMenuItem{
 			Label: action.Label, Disabled: !action.Enabled, Detail: action.Reason,
-			Action: func() {
-				m.runDetachedAsyncCmd(m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: action.ID}))
-			},
+			Action: navigate(action.ID),
 		})
 	}
-	if len(menuItems) == 0 {
-		return
-	}
-	// One owner builds every context menu, so pointer hover and outside-click
-	// behave the same here as on every other surface.
-	m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.height / 2}, &ui.ContextMenuState{
+	return &ui.ContextMenuState{
 		Title: item.Label, Sections: []ui.ContextMenuSection{{Items: menuItems}},
-	})
+	}
+}
+
+func (m *App) statusRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	if m.termDock == nil {
+		return nil
+	}
+	var screens []*statusoverview.Surface
+	if m.panelShown(termdock.PanelNotices) {
+		notices, _ := m.termDock.Panel(termdock.PanelNotices).(*statusoverview.Surface)
+		screens = append(screens, notices)
+	}
+	if m.hub != nil && m.panelShown(termdock.PanelWorkspace) {
+		switch m.hub.Active() {
+		case workspacehub.TabTabs:
+			screens = append(screens, m.hubTabs)
+		case workspacehub.TabSessions:
+			screens = append(screens, m.hubSessions)
+		}
+	}
+	for _, screen := range screens {
+		if screen == nil {
+			continue
+		}
+		rect, mounted := m.mountedRowRect(screen)
+		if !mounted || !rect.Contains(mouse.X, mouse.Y) {
+			continue
+		}
+		list := screen.ListBounds()
+		if list.Contains(mouse.X-rect.X, mouse.Y-rect.Y) {
+			if item, ok := screen.ItemAtRow(mouse.Y - rect.Y - list.Y); ok {
+				return m.statusItemMenu(item)
+			}
+		}
+	}
+	return nil
 }
 
 func statusSummaryText(item statusoverview.Item) string {
@@ -1321,7 +1409,7 @@ func ownerNavigation(owner statuscenter.ResourceRef) string {
 func ownerNavigationLabel(owner statuscenter.ResourceRef) string {
 	switch owner.Kind {
 	case statuscenter.ResourceAgent:
-		return "Inspect Agent"
+		return "Inspect agent"
 	case statuscenter.ResourceEditor, statuscenter.ResourceFile:
 		return "Open File"
 	case statuscenter.ResourceTerminal:
@@ -1450,4 +1538,27 @@ func (m *App) gitPanelHints() []ui.HintSegment {
 		return []ui.HintSegment{ui.ChordSeg("Enter", "open"), ui.ChordSeg("/", "find"), ui.ChordSeg("Alt+A", "actions"), ui.ChordSeg("Tab", "next area")}
 	}
 	return []ui.HintSegment{ui.ChordSeg("Space", "stage"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("C", "commit message"), ui.ChordSeg("Tab", "next area")}
+}
+
+// mountedRowRect uses the exact instance: different panels may mount the
+// same component ID in separate pane hosts.
+func (m *App) mountedRowRect(component ui.Component) (ui.Rect, bool) {
+	id := component.ID()
+	if m.rootHost != nil && m.rootHost.Component(id) == component {
+		return m.rootHost.ScreenRect(id)
+	}
+	if m.mainPanes != nil {
+		for _, window := range m.mainPanes.windows {
+			host := window.frame.Host()
+			if host.Component(id) != component {
+				continue
+			}
+			r, ok := host.ScreenRect(id)
+			x, y := window.fw.Position()
+			r.X += x
+			r.Y += y
+			return r, ok
+		}
+	}
+	return ui.Rect{}, false
 }

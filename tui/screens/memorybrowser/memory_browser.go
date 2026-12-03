@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/memory"
+	"crude/agent/prompthistory"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -69,6 +71,7 @@ type Screen struct {
 	tabs             *ui.Tabs
 	search           *searchField
 	list             *browserList
+	prompts          *promptTable
 	scrollbar        *ui.ScrollbarControl
 	status           *ui.Label
 	empty            *ui.Label
@@ -92,7 +95,7 @@ func New(th *theme.Theme) *Screen {
 	s.title = ui.NewLabel(TitleID, "Workspace Memory", th)
 	s.tabs = ui.NewTabs(TabsID, tokens)
 	s.tabs.SetChrome(ui.TabsShell)
-	s.tabs.SetItems([]ui.TabItem{{ID: ModeKnowledge, Label: "Knowledge"}, {ID: ModeEpisodes, Label: "Episodes"}}, s.mode)
+	s.tabs.SetItems(memoryTabs(), s.mode)
 
 	field := ui.NewFilterField(SearchID, tokens)
 	field.SetPrompt(ui.SearchGlyphEnd(tokens))
@@ -105,6 +108,7 @@ func New(th *theme.Theme) *Screen {
 	list.SetActivateAction("memorybrowser.activate")
 	list.SetDefaultRowBackground(ui.ColorBg)
 	s.list = &browserList{Base: ui.NewBase(ListID), list: list, owner: s}
+	s.prompts = newPromptTable(s, tokens)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
 	s.empty = ui.NewLabel(EmptyID, "No knowledge yet. Browsing remains available with extraction off.", th)
@@ -228,8 +232,12 @@ func (s *Screen) ApplyMutation(msg MutationMsg, record memory.Record, err error)
 	s.freezeCorrection(false)
 	if err == nil {
 		switch msg.Kind {
-		case MutationDelete, MutationDeleteEpisode:
-			s.notice = "Deleted. It is gone from memory and its history."
+		case MutationDelete, MutationDeleteEpisode, MutationDeletePrompt:
+			if msg.Kind == MutationDeletePrompt {
+				rows := slices.DeleteFunc(slices.Clone(s.prompts.Rows()), func(row ui.TableRow) bool { return row.ID == msg.ID })
+				s.prompts.SetRows(rows)
+			}
+			s.notice = "Deleted."
 			s.detail, s.draft, s.deletePreview = DetailData{}, nil, nil
 			s.showPage(pageBrowse)
 		case MutationCorrect:
@@ -265,11 +273,11 @@ func (s *Screen) FocusList() {
 	if s.focus == nil {
 		return
 	}
-	if len(s.list.list.Items()) == 0 {
+	if !s.hasRows() {
 		s.focus(SearchID)
 		return
 	}
-	s.focus(ListID)
+	s.focus(s.collectionID())
 }
 
 func (s *Screen) Selected() (memory.ScoredRecord, bool) {
@@ -301,7 +309,7 @@ func (s *Screen) syncList() {
 
 func (s *Screen) syncStatus() {
 	text, role := browseHint(s.mode), ui.ColorMuted
-	deleting := s.mutationIntent.Kind == MutationDelete || s.mutationIntent.Kind == MutationDeleteEpisode
+	deleting := s.mutationIntent.Kind == MutationDelete || s.mutationIntent.Kind == MutationDeleteEpisode || s.mutationIntent.Kind == MutationDeletePrompt
 	switch {
 	case s.mutating && deleting:
 		text = "Deleting…"
@@ -326,9 +334,9 @@ func (s *Screen) syncStatus() {
 	case s.searchError != nil:
 		text, role = "Search failed: "+s.searchError.Error()+" · Retry", ui.ColorError
 	case s.loading:
-		text = "Loading workspace memory…"
+		text = "Loading…"
 	case s.page == pageDelete:
-		text = "Check the memory below, then choose Delete or Cancel."
+		text = "Check the item below, then choose Delete or Cancel."
 	case s.page == pageEdit:
 		record := s.detail.Record
 		text = fmt.Sprintf("%s · revision %d · updated %s · Ctrl+S save · Esc back", record.Kind, record.Revision, memoryDay(record.UpdatedAt))
@@ -343,6 +351,8 @@ func (s *Screen) syncStatus() {
 		s.empty.SetText("Loading workspace memory…")
 	} else if strings.TrimSpace(s.Query()) != "" {
 		s.empty.SetText(fmt.Sprintf("No %s match %q", s.mode, s.Query()))
+	} else if s.mode == ModePrompts {
+		s.empty.SetText("No prompts in history.")
 	} else if s.mode == ModeEpisodes {
 		s.empty.SetText("No episodes yet. Failed, unmeasured and cancelled attempts remain distinct.")
 	} else {
@@ -355,10 +365,14 @@ func (s *Screen) Children() []ui.Component {
 	switch s.page {
 	case pageBrowse:
 		kids = append(kids, s.tabs, s.search)
-		if len(s.list.list.Items()) == 0 {
+		if !s.hasRows() {
 			kids = append(kids, s.empty)
 		} else {
-			kids = append(kids, s.list, s.scrollbar)
+			if s.mode == ModePrompts {
+				kids = append(kids, s.prompts, s.scrollbar)
+			} else {
+				kids = append(kids, s.list, s.scrollbar)
+			}
 		}
 	case pageEdit:
 		kids = append(kids, s.title, s.form, s.formScroll)
@@ -384,6 +398,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tabs.SetTokens(tokens)
 	s.search.SetTokens(tokens)
 	s.list.SetTokens(tokens)
+	s.prompts.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)
 	s.empty.SetTokens(tokens)
 	s.status.SetTokens(tokens)
@@ -479,11 +494,24 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		bodyY := min(ui.StripHeight+2, footerY)
 		bodyH := max(0, footerY-bodyY)
 		barW := 0
-		if s.scrollbar.NeededForViewport(bodyH) {
+		viewport := bodyH
+		if s.mode == ModePrompts {
+			s.scrollbar.SetScroll(s.prompts.Scroll())
+			viewport = max(0, bodyH-1)
+		} else {
+			s.scrollbar.SetScroll(s.list.list.Scroll())
+		}
+		if s.scrollbar.NeededForViewport(viewport) {
 			barW = min(ui.ScrollbarWidth, width)
 		}
-		s.list.Layout(ctx, ui.Rect{Y: bodyY, W: max(0, width-barW), H: bodyH})
-		s.scrollbar.Layout(ctx, ui.Rect{X: width - barW, Y: bodyY, W: barW, H: bodyH})
+		collection := ui.Rect{Y: bodyY, W: max(0, width-barW), H: bodyH}
+		if s.mode == ModePrompts {
+			s.prompts.Layout(ctx, collection)
+			bodyY += bodyH - viewport
+		} else {
+			s.list.Layout(ctx, collection)
+		}
+		s.scrollbar.Layout(ctx, ui.Rect{X: width - barW, Y: bodyY, W: barW, H: viewport})
 		s.empty.Layout(ctx, ui.Rect{Y: bodyY, W: width, H: bodyH})
 		return
 	}
@@ -528,7 +556,11 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return s.saveCorrection()
 	}
 	if s.page == pageBrowse {
-		result := s.list.Handle(ui.EventContext{}, evt)
+		collection := ui.Component(s.list)
+		if s.mode == ModePrompts {
+			collection = s.prompts
+		}
+		result := collection.Handle(ui.EventContext{}, evt)
 		if result.Action != nil {
 			response := s.HandleAction(ui.EventContext{}, *result.Action)
 			result = result.Merge(response)
@@ -543,17 +575,25 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	switch action.ID {
 	case "tabs.activate":
 		mode, _ := action.Payload.(string)
-		if mode != s.mode && (mode == ModeKnowledge || mode == ModeEpisodes) {
+		if mode != s.mode && (mode == ModeKnowledge || mode == ModeEpisodes || mode == ModePrompts) {
 			s.mode = mode
 			s.records, s.episodes = nil, nil
-			s.tabs.SetItems([]ui.TabItem{{ID: ModeKnowledge, Label: "Knowledge"}, {ID: ModeEpisodes, Label: "Episodes"}}, mode)
-			s.search.field.SetPlaceholder("Search workspace " + mode)
+			s.tabs.SetItems(memoryTabs(), mode)
+			placeholder := "Search workspace " + mode
+			if mode == ModePrompts {
+				placeholder = "Search prompts in all projects"
+			}
+			s.prompts.SetRows(nil)
+			s.search.field.SetPlaceholder(placeholder)
 			s.syncList()
 			return s.commandResult(s.Refresh())
 		}
 		return ui.EventResult{Handled: true}
 	case "tabs.enter":
 		return s.focusResult(SearchID)
+	case "memorybrowser.prompt":
+		row, _ := action.Payload.(ui.TableRow)
+		return s.openRow(row.ID, false)
 	case "memorybrowser.activate", "memorybrowser.inspect":
 		return s.inspectSelected()
 	case "memorybrowser.action":
@@ -599,6 +639,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return s.saveCorrection()
 	case "memorybrowser.confirm-delete":
 		if preview := s.deletePreview; preview != nil {
+			if preview.Prompt.ID != "" {
+				return s.mutation(MutationDeletePrompt, memory.Record{ID: preview.Prompt.ID}, false)
+			}
 			if preview.Record.ID == "" {
 				return s.mutation(MutationDeleteEpisode, memory.Record{ID: preview.Episode.ID}, false)
 			}
@@ -638,7 +681,7 @@ func (s *Screen) commandResult(cmd tea.Cmd) ui.EventResult {
 }
 
 func (s *Screen) inspectSelected() ui.EventResult {
-	item, ok := s.list.list.Selected()
+	item, ok := s.selectedItem()
 	if !ok {
 		return ui.EventResult{Handled: true}
 	}
@@ -659,6 +702,8 @@ func (s *Screen) selectItem(item ui.ListItem) {
 		s.detail.Record = cloneRecord(value.Record)
 	case memory.Episode:
 		s.detail.Episode = value
+	case prompthistory.Entry:
+		s.detail.Prompt = value
 	}
 }
 
@@ -676,7 +721,7 @@ func (s *Screen) openItem(item ui.ListItem) {
 }
 
 func (s *Screen) ReloadDetail() tea.Cmd {
-	if !s.open || s.detail.ID() == "" {
+	if !s.open || s.detail.ID() == "" || s.mode == ModePrompts {
 		return nil
 	}
 	s.detailSequence++
@@ -775,7 +820,7 @@ func (s *Screen) saveCorrection() ui.EventResult {
 
 // deleteSelected asks to delete the selected list row without opening it.
 func (s *Screen) deleteSelected() ui.EventResult {
-	item, ok := s.list.list.Selected()
+	item, ok := s.selectedItem()
 	if !ok || s.mutating {
 		return ui.EventResult{Handled: true}
 	}
@@ -801,6 +846,9 @@ func (s *Screen) beginDelete() ui.EventResult {
 }
 
 func deleteText(detail DetailData) string {
+	if detail.Prompt.ID != "" {
+		return "Remove this prompt from history?\n\nThis does not change the original conversation.\n\n" + promptDetail(detail.Prompt)
+	}
 	if detail.Record.ID == "" {
 		episode := detail.Episode
 		return fmt.Sprintf("Delete this episode permanently?\n\n%s\nOutcome: %s\n\nYou cannot undo this.", episode.Method, episode.Outcome)
@@ -817,7 +865,7 @@ func (s *Screen) mutation(kind string, record memory.Record, pinned bool) ui.Eve
 	if s.mutating || record.ID == "" {
 		return ui.EventResult{Handled: true}
 	}
-	if kind != MutationDeleteEpisode && record.Revision < 1 {
+	if kind != MutationDeleteEpisode && kind != MutationDeletePrompt && record.Revision < 1 {
 		return ui.EventResult{Handled: true}
 	}
 	if (kind == MutationPin || kind == MutationCorrect) && !editable(record) {
@@ -890,7 +938,7 @@ func (s *Screen) closeRecord() ui.EventResult {
 	s.detail, s.draft, s.deletePreview = DetailData{}, nil, nil
 	s.mutationError, s.discardArmed = nil, false
 	s.showPage(pageBrowse)
-	return s.focusResult(ListID)
+	return s.focusResult(s.collectionID())
 }
 
 func (s *Screen) showPage(page string) {
@@ -899,7 +947,11 @@ func (s *Screen) showPage(page string) {
 	if page == pageBrowseActions {
 		label = "Actions"
 	}
-	s.title.SetText("Workspace Memory · " + label)
+	title := "Workspace Memory"
+	if s.mode == ModePrompts {
+		title = "Prompts"
+	}
+	s.title.SetText(title + " · " + label)
 	s.syncActions()
 	s.syncStatus()
 }
@@ -910,7 +962,7 @@ func (s *Screen) syncActions() {
 	}
 	switch s.page {
 	case pageBrowse, pageBrowseActions:
-		ready := len(s.list.list.Items()) > 0 && !s.loading && s.searchError == nil && !s.mutating
+		ready := s.hasRows() && !s.loading && s.searchError == nil && !s.mutating
 		s.actionSpecs = []ui.ActionBarButton{button("Open", "inspect", ready), button("Delete", "delete", ready), button("Retry", "retry", true), button("Hide", "hide", true)}
 		if s.page == pageBrowseActions {
 			s.actionSpecs = append(s.actionSpecs, button("Back", "back", true))
@@ -1031,6 +1083,8 @@ func (p *browserList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if p.owner != nil && evt.IsKey() {
 		key := evt.Key
 		switch {
+		case key.Code == tea.KeyF10 && key.Mod.Contains(tea.ModShift):
+			return p.owner.selectedRowMenu()
 		case key.Code == tea.KeyEsc:
 			return p.owner.back()
 		case key.Code == tea.KeyTab:
@@ -1082,12 +1136,12 @@ func (f *searchField) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return f.owner.back()
 			}
 		case tea.KeyDown, tea.KeyEnter:
-			return f.owner.focusResult(ListID)
+			return f.owner.focusResult(f.owner.collectionID())
 		case tea.KeyTab:
 			if evt.Key.Mod.Contains(tea.ModShift) {
 				return f.owner.focusResult(TabsID)
 			}
-			return f.owner.focusResult(ListID)
+			return f.owner.focusResult(f.owner.collectionID())
 		}
 	}
 	before := f.field.Value()

@@ -451,6 +451,18 @@ func (t *Table) rowAt(localY int) int {
 	return idx
 }
 
+// ItemAtRow finds the visible resource at a local table row, including column gaps.
+func (t *Table) ItemAtRow(y int) (TableRow, bool) {
+	if y < 0 || y >= t.Bounds().H {
+		return TableRow{}, false
+	}
+	i := t.rowAt(y)
+	if i < 0 {
+		return TableRow{}, false
+	}
+	return t.rows[i], true
+}
+
 // CellAt returns the row and column under a parent-local point. The row is
 // reported even in the gaps between columns; ok is false when no column holds
 // the point or the point is outside the rows.

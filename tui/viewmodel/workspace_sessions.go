@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -152,6 +153,7 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 					{Label: "Session ID", Value: meta.ID, Role: ui.ColorMuted},
 				},
 				PrimaryAction: "session:resume:" + meta.ID, PrimaryLabel: "Resume session", PrimaryEnabled: true,
+				Actions: []statuscenter.Action{{ID: "session:clear:" + meta.ID, Label: "Clear session…", Enabled: true}},
 			})
 		}
 	}

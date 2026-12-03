@@ -610,6 +610,32 @@ func (p *Panel) activeList() (*selectList, *ui.ScrollbarControl) {
 	return p.eventsBox, p.eventsBar
 }
 
+// RowAt returns the history row under the pointer without changing selection.
+func (p *Panel) RowAt(x, y int) (ui.ListItem, bool) {
+	list, _ := p.activeList()
+	bounds := list.Bounds()
+	if !bounds.Contains(x, y) {
+		return ui.ListItem{}, false
+	}
+	return list.list.ItemAtRow(y - bounds.Y)
+}
+
+// ActivateRow applies the regular panel action to the exact menu row.
+func (p *Panel) ActivateRow(id, action string) ui.EventResult {
+	list, _ := p.activeList()
+	for i, row := range list.list.Items() {
+		if row.ID == id {
+			list.list.SelectIndex(i)
+			p.sync()
+			if action == "" {
+				action = actionOpenPreview
+			}
+			return p.HandleAction(ui.EventContext{}, ui.Action{ID: action})
+		}
+	}
+	return ui.EventResult{}
+}
+
 // Children lists the laid-out children in paint order.
 func (p *Panel) Children() []ui.Component {
 	if p.Bounds().Empty() {

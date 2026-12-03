@@ -55,7 +55,7 @@ func (m *App) applyGitIgnorePreview(msg gitIgnoreMsg) {
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Ignore untracked file", Question: "Add a rule to " + v.IgnoreFile + "?", Detail: v.Rule + "\nThe file stays on disk. Remove this line to show it again.", FocusedIndex: 1,
 		Width: min(72, max(36, m.width-4)), Buttons: []ui.ConfirmButtonSpec{{Label: "Add rule", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}})
-	m.openGitConfirm(gitIgnoreOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitIgnoreOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || !m.gitRefTargetCurrent(msg.target) {
 			return nil
 		}

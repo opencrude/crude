@@ -215,7 +215,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 				m.overlayHost.Close(ui.OverlayComposer)
 			}
 		}
-		historyCmd := m.recordPromptWithReferences(msg.input.Text, msg.references)
+		historyCmd := m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references)
 		if msg.result.Status == workspace.InputAdmissionPreservationPending && m.Feedback != nil {
 			m.Feedback.NotifyInfo("Message saved to context; execution is not available")
 		}

@@ -65,6 +65,8 @@ const (
 type Entry struct {
 	ID          string       `json:"id"`
 	Text        string       `json:"text"`
+	Project     string       `json:"project,omitempty"`
+	SessionID   string       `json:"session_id,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Count       int          `json:"count"`
 	FirstSeen   int64        `json:"first_seen"` // unix seconds
@@ -91,13 +93,13 @@ type Store struct {
 	mu      sync.Mutex
 	saveMu  sync.Mutex
 	entries []Entry // oldest → newest (distinct entries)
-	index   map[string]int
+	index   map[entryKey]int
 	max     int
 }
 
 // New returns an empty store with the default cap.
 func New() *Store {
-	return &Store{index: make(map[string]int), max: DefaultMaxEntries}
+	return &Store{index: make(map[entryKey]int), max: DefaultMaxEntries}
 }
 
 func (s *Store) Len() int {
@@ -109,6 +111,14 @@ func (s *Store) Len() int {
 // Record folds one submitted prompt into the store and reports whether it
 // created a new entry (true) or merged into an existing one (false).
 func (s *Store) Record(text string, now time.Time, attachments ...Attachment) bool {
+	return s.RecordForSession("", "", text, now, attachments...)
+}
+
+type entryKey struct{ project, session, text string }
+
+// RecordForSession folds repeats only within the session that sent them.
+// Unknown sources in older history never absorb entries with known ownership.
+func (s *Store) RecordForSession(project, sessionID, text string, now time.Time, attachments ...Attachment) bool {
 	raw := strings.TrimSpace(text)
 	if raw == "" || len(raw) > maxRecordBytes {
 		return false
@@ -123,7 +133,8 @@ func (s *Store) Record(text string, now time.Time, attachments ...Attachment) bo
 	ts := now.Unix()
 
 	// 1. Exact repeat.
-	if i, ok := s.index[key]; ok && len(attachments) == 0 {
+	indexKey := entryKey{project, sessionID, key}
+	if i, ok := s.index[indexKey]; ok && len(attachments) == 0 {
 		s.mergeLocked(i, raw, ts)
 		return false
 	}
@@ -136,7 +147,7 @@ func (s *Store) Record(text string, now time.Time, attachments ...Attachment) bo
 			if ts-e.LastSeen > int64(RetryWindow/time.Second) {
 				break // MRU tail: anything older is outside the window
 			}
-			if len(e.Attachments) > 0 {
+			if len(e.Attachments) > 0 || e.Project != project || e.SessionID != sessionID {
 				continue
 			}
 			if utf8.RuneCountInString(Normalize(e.Text)) < minShingleLen {
@@ -156,9 +167,9 @@ func (s *Store) Record(text string, now time.Time, attachments ...Attachment) bo
 		attachments[i].Start -= trimmedRunes
 		attachments[i].End -= trimmedRunes
 	}
-	s.entries = append(s.entries, Entry{ID: fmt.Sprintf("%016x", rand.Uint64()), Text: raw, Attachments: attachments, Count: 1, FirstSeen: ts, LastSeen: ts})
+	s.entries = append(s.entries, Entry{ID: fmt.Sprintf("%016x", rand.Uint64()), Text: raw, Project: project, SessionID: sessionID, Attachments: attachments, Count: 1, FirstSeen: ts, LastSeen: ts})
 	if len(attachments) == 0 {
-		s.index[key] = len(s.entries) - 1
+		s.index[indexKey] = len(s.entries) - 1
 	}
 	s.evictLocked(now)
 	return true
@@ -194,7 +205,6 @@ func (s *Store) evictLocked(now time.Time) {
 		if worst < 0 {
 			return
 		}
-		delete(s.index, Normalize(s.entries[worst].Text))
 		s.entries = append(s.entries[:worst], s.entries[worst+1:]...)
 		s.reindexLocked()
 	}
@@ -202,10 +212,10 @@ func (s *Store) evictLocked(now time.Time) {
 
 // reindexLocked rebuilds the key index after positions shift. Must hold mu.
 func (s *Store) reindexLocked() {
-	s.index = make(map[string]int, len(s.entries))
-	for i := range s.entries {
-		if len(s.entries[i].Attachments) == 0 {
-			s.index[Normalize(s.entries[i].Text)] = i
+	s.index = make(map[entryKey]int, len(s.entries))
+	for i, entry := range s.entries {
+		if len(entry.Attachments) == 0 {
+			s.index[entryKey{entry.Project, entry.SessionID, Normalize(entry.Text)}] = i
 		}
 	}
 }
@@ -371,12 +381,7 @@ func (s *Store) Save(path string) error {
 		}
 	}
 
-	payload := fileV1{Version: 1, Entries: entries}
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeAtomic(path, data); err != nil {
+	if err := writeEntries(path, entries); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -389,13 +394,74 @@ func (s *Store) Save(path string) error {
 			s.entries[i].Attachments = saved.Attachments
 		}
 	}
-	retained := make(map[string]bool)
+	retained := retainedAssets(s.entries)
+	s.mu.Unlock()
+	return errors.Join(captureErr, pruneAssets(path, retained))
+}
+
+// Delete removes one exact entry and any assets not used by another entry.
+func (s *Store) Delete(path, id string) error {
+	if id == "" {
+		return errors.New("select a prompt to remove")
+	}
+	return s.deleteWhere(path, func(entry Entry) bool { return entry.ID == id }, true)
+}
+
+// DeleteSession removes only history with the exact recorded session origin.
+func (s *Store) DeleteSession(path, project, sessionID string) error {
+	if project == "" || sessionID == "" {
+		return errors.New("select a session to clear")
+	}
+	return s.deleteWhere(path, func(entry Entry) bool {
+		return entry.Project == project && entry.SessionID == sessionID
+	}, false)
+}
+
+func (s *Store) deleteWhere(path string, match func(Entry) bool, requireMatch bool) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]Entry, 0, len(s.entries))
 	for _, entry := range s.entries {
+		if !match(entry) {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) == len(s.entries) {
+		if requireMatch {
+			return errors.New("this prompt is no longer in history")
+		}
+	} else {
+		if err := writeEntries(path, kept); err != nil {
+			return err
+		}
+		s.entries = kept
+		s.reindexLocked()
+	}
+	return pruneAssets(path, retainedAssets(kept))
+}
+
+func writeEntries(path string, entries []Entry) error {
+	payload := fileV1{Version: 1, Entries: entries}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, data)
+}
+
+func retainedAssets(entries []Entry) map[string]bool {
+	retained := make(map[string]bool)
+	for _, entry := range entries {
 		for _, attachment := range entry.Attachments {
 			retained[attachment.Reference.FilePath] = true
 		}
 	}
-	s.mu.Unlock()
+	return retained
+}
+
+func pruneAssets(path string, retained map[string]bool) error {
 	files, err := os.ReadDir(path + ".assets")
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -408,7 +474,7 @@ func (s *Store) Save(path string) error {
 			}
 		}
 	}
-	return captureErr
+	return nil
 }
 
 // ReadAttachment bounds binary I/O for both history capture and session import.

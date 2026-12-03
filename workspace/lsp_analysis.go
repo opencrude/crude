@@ -10,19 +10,39 @@ import (
 	"crude/types/setting"
 )
 
+const analysisIdentityUnavailable = "Language servers could not check this folder. Check access to the folder, then retry."
+
+type analysisBindingObservation uint8
+
+const (
+	analysisBindingUnchanged analysisBindingObservation = iota
+	analysisBindingUnreadable
+	analysisBindingVerified
+)
+
 // SetAnalysisPolicy installs the human-owned root binding without filesystem I/O.
 // Replaying the same persisted choice cannot repair a failed identity check.
 func (m *LSPManager) SetAnalysisPolicy(settings setting.WorkspaceAnalysis, rootIdentity string) {
+	m.setAnalysisPolicy(settings, rootIdentity, analysisBindingUnchanged)
+}
+
+func (m *LSPManager) setAnalysisPolicy(settings setting.WorkspaceAnalysis, rootIdentity string, observation analysisBindingObservation) {
 	settings = setting.NormalizeWorkspaceAnalysis(settings)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.analysisSettings == settings && m.analysisRootIdentity == rootIdentity {
+	// A repeated settings projection may still carry an earlier observation.
+	// Keep the worker's newer result unless a human just verified the grant.
+	if m.closed || m.analysisSettings == settings && m.analysisRootIdentity == rootIdentity &&
+		(observation != analysisBindingVerified || m.analysisBlocked == "") {
 		return
 	}
 	m.analysisSettings, m.analysisRootIdentity = settings, rootIdentity
 	m.analysisBlocked = ""
+	m.analysisRetry = false
 	if settings.Trusted() && !validAnalysisIdentity(rootIdentity) {
 		m.analysisBlocked = "language servers could not start; this folder cannot be verified; trust this folder again in Workspace settings"
+	} else if settings.Trusted() && observation == analysisBindingUnreadable {
+		m.analysisBlocked = analysisIdentityUnavailable
 	}
 	m.analysisBoundaryLocked("Workspace analysis execution policy changed.")
 }
@@ -39,10 +59,14 @@ func validAnalysisIdentity(identity string) bool {
 	return true
 }
 
-// AnalysisPolicy returns the analysis settings, or the undecided default when untrusted.
+// AnalysisPolicy returns effective execution authority. An unreadable folder
+// stays restricted without treating an existing choice as missing.
 func (m *LSPManager) AnalysisPolicy() setting.WorkspaceAnalysis {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.analysisBlocked == analysisIdentityUnavailable {
+		return setting.WorkspaceAnalysis{Trust: setting.AnalysisRestricted}
+	}
 	if !m.analysisTrustedLocked() {
 		return setting.DefaultWorkspaceAnalysis()
 	}
@@ -136,7 +160,7 @@ func validAnalysisOwnerID(id string) bool {
 // caller must revalidate any document/state pointers after it returns. Identity
 // metadata detects observed replacement; it is not a sandbox or TOCTOU immunity.
 func (m *LSPManager) checkAnalysisRootLocked() bool {
-	if m.analysisErrorLocked() != nil || m.closed || m.paused {
+	if m.closed || m.paused || (m.analysisErrorLocked() != nil && m.analysisBlocked != analysisIdentityUnavailable) {
 		return false
 	}
 	root, binding, epoch := m.workspaceRoot, m.analysisRootIdentity, m.settingsGeneration
@@ -151,9 +175,16 @@ func (m *LSPManager) checkAnalysisRootLocked() bool {
 		return false
 	}
 	if err != nil || actual != binding {
-		m.analysisBlocked = "language servers could not start; this folder changed or cannot be verified; trust this folder again in Workspace settings"
+		m.analysisBlocked = "language servers could not start; this folder changed; trust this folder again in Workspace settings"
+		if err != nil {
+			m.analysisBlocked = analysisIdentityUnavailable
+		}
 		m.analysisBoundaryLocked(m.analysisBlocked)
 		return false
+	}
+	if m.analysisBlocked == analysisIdentityUnavailable {
+		m.analysisBlocked = ""
+		m.analysisBoundaryLocked("The saved workspace identity was verified again.")
 	}
 	return m.analysisErrorLocked() == nil
 }

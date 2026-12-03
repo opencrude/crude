@@ -72,9 +72,11 @@ func (v *WorkspaceView) downloadReference(ctx context.Context, sessionID, id, me
 	out.Data, out.Digest = data, digest
 	return out, nil
 }
-func (v *WorkspaceView) ListPromptHistory(ctx context.Context, sessionID string) (coreprotocol.HistoryListResult, error) {
+
+// ListPromptHistory reads the application history without a workspace target.
+func (v *WorkspaceView) ListPromptHistory(ctx context.Context) (coreprotocol.HistoryListResult, error) {
 	var out coreprotocol.HistoryListResult
-	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryList, &coreprotocol.HistoryCommand{SessionID: sessionID}, &out)
+	err := v.Client.Call(ctx, "", coreprotocol.HistoryList, &coreprotocol.HistoryCommand{}, &out)
 	return out, err
 }
 func (v *WorkspaceView) RecordPromptHistory(ctx context.Context, in coreprotocol.HistoryCommand) error {

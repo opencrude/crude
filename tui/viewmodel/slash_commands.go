@@ -47,6 +47,12 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 	switch cmdName {
 	case "/retry":
 		return m.retryAgentRecovery(agentID)
+	case "/clear":
+		if m.ActiveSession == nil {
+			m.Feedback.NotifyInfo("Open a session to clear it.")
+			return nil
+		}
+		return m.previewSessionClear(m.ActiveSession.SessionID)
 	case "/fork":
 		return m.forkSessionCommand()
 	case "/goal":

@@ -158,6 +158,11 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   periodic command snapshot is an observation, not another failure. Shells only
   update their job panels; attaching, repainting or reconnecting cannot create
   new command notifications or reset their read/dismiss/resolved choices.
+  An ordinary nonzero process exit stays in the job and command outcome; it is
+  not a second IDE failure. Failures to run a job or verify its result keep an
+  actionable notice with the job name and reason. A notice opens its live agent
+  or offers to resume the saved session. When neither exists it does not offer
+  an inspection action.
 - Command outcome identity includes the exact agent/session, handle, PID and
   start instant. Reusing a handle for a new process produces a new outcome.
   Repeating an already observed outcome leaves timestamps, occurrence counts and

@@ -10,6 +10,9 @@ import (
 
 func detailText(detail DetailData) string {
 	var text strings.Builder
+	if detail.Prompt.ID != "" {
+		return promptDetail(detail.Prompt)
+	}
 	if detail.Record.ID == "" {
 		episode := detail.Episode
 		fmt.Fprintf(&text, "Episode · %s\nID: %s\nSession: %s · turn %d\nObserved: %s\n\nSituation\n%s\n\nAttempted method\n%s\n\nOutcome\n%s\n\nConditions\n%s\n\nEvidence\n%s\n\nEpisodes are scoped observations, not verified general knowledge.\n", episode.Method, episode.ID, episode.SessionID, episode.Turn, memoryTime(episode.CreatedAt), episode.Situation, episode.Method, episode.Outcome, missing(episode.Conditions), evidenceText(episode.Evidence))
@@ -93,7 +96,7 @@ func missing(value string) string {
 
 // browseHint names the keys that act on the selected row.
 func browseHint(mode string) string {
-	if mode == ModeEpisodes {
+	if mode == ModeEpisodes || mode == ModePrompts {
 		return "Enter open · Delete remove · / search"
 	}
 	return "Enter edit · Delete remove · / search"

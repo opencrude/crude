@@ -16,6 +16,7 @@ const (
 	ReferenceList            = "reference.list"
 	HistoryList              = "history.list"
 	HistoryRecord            = "history.record"
+	HistoryDelete            = "history.delete"
 	HistoryRestore           = "history.restore"
 	HistoryImportAttachment  = "history.import-attachment"
 	HistoryReadMedia         = "history.read-media"
@@ -74,6 +75,8 @@ type HistoryAttachment struct {
 type HistoryEntry struct {
 	ID          string              `json:"id"`
 	Text        string              `json:"text"`
+	Project     string              `json:"project,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
 	Attachments []HistoryAttachment `json:"attachments,omitempty"`
 	Count       int                 `json:"count"`
 	FirstSeen   int64               `json:"first_seen"`

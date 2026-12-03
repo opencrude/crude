@@ -214,13 +214,14 @@ type App struct {
 	lastFocusedAgent      string
 	lastFocusedEditorPath string
 	// navHistory is Go Back / Go Forward (navigation_history.go).
-	navHistory          navigationHistory
-	ChatAreaHeight      int
-	LastInteractionTime time.Time
-	SpinFrame           int
-	Prompts             *prompthistory.Store
-	promptHistoryPath   string
-	LastSettings        setting.Settings
+	navHistory              navigationHistory
+	ChatAreaHeight          int
+	LastInteractionTime     time.Time
+	SpinFrame               int
+	Prompts                 *prompthistory.Store
+	promptHistoryPath       string
+	promptHistoryGeneration uint64
+	LastSettings            setting.Settings
 
 	// Display state (owned by viewmodel; tracks what's visible/active)
 	EditorState       *EditorState
@@ -437,7 +438,7 @@ type App struct {
 	gitLog               gitLogState
 	gitGroupGen          uint64
 	gitRebasePlanSeq     uint64
-	gitConfirms          map[ui.OverlayID]func(int) tea.Cmd
+	oneShotConfirms      map[ui.OverlayID]func(int) tea.Cmd
 	gitBranchFavorites   gitBranchFavorites
 	gitLineHistory       gitLineHistoryState
 	gitChangelists       map[gitChangelistKey]*gitChangelistState
@@ -717,7 +718,15 @@ func (m *App) recordPrompt(text string, referenceIDs ...string) tea.Cmd {
 }
 
 func (m *App) recordPromptWithReferences(text string, refs []sessiondb.Reference) tea.Cmd {
-	if cmd, handled := m.recordRemotePrompt(text, refs); handled {
+	sessionID := ""
+	if m.ActiveSession != nil {
+		sessionID = m.ActiveSession.SessionID
+	}
+	return m.recordSessionPrompt(sessionID, text, refs)
+}
+
+func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Reference) tea.Cmd {
+	if cmd, handled := m.recordRemoteSessionPrompt(sessionID, text, refs); handled {
 		return cmd
 	}
 	if m.Prompts == nil || strings.TrimSpace(text) == "" {

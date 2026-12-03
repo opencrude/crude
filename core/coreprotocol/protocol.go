@@ -218,6 +218,26 @@ type Change struct {
 	TerminalEffects *workspace.TerminalEffectsMsg `json:"terminal_effects,omitempty"`
 }
 
+// Session clear previews and applies the same exact selection for shells and controls.
+const (
+	SessionClearPreview = "session.clear-preview"
+	SessionClearApply   = "session.clear"
+)
+
+// SessionClearRequest names the session to review or apply with its preview token.
+type SessionClearRequest struct {
+	SessionID string `json:"session_id"`
+	Token     string `json:"token,omitempty"`
+}
+
+// SessionClearPlan describes the reviewed session and which data will be kept.
+type SessionClearPlan struct {
+	SessionID string               `json:"session_id"`
+	Label     string               `json:"label"`
+	Token     string               `json:"token"`
+	Keep      setting.SessionClear `json:"keep"`
+}
+
 type SessionRequest struct {
 	SessionID string `json:"session_id"`
 }

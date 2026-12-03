@@ -861,8 +861,16 @@ func (s DesktopNotifications) Active() bool {
 	return s.EnabledOrDefault() && (s.InputOrDefault() || s.StoppedOrDefault() || s.FinishedOrDefault())
 }
 
+// SessionClear sets what /clear keeps in addition to the data it always removes.
+type SessionClear struct {
+	KeepPrompts bool `json:"keep_prompts,omitempty"`
+	KeepMemory  bool `json:"keep_memory,omitempty"`
+	KeepBoard   bool `json:"keep_board,omitempty"`
+}
+
 // UI holds the appearance preferences of the shell.
 type UI struct {
+	SessionClear SessionClear `json:"session_clear,omitzero"`
 	// ModelSwitchContext is application-only. An empty value asks first.
 	ModelSwitchContext ModelSwitchMode `json:"model_switch_context,omitempty"`
 	// SkipWorkspaceSwitchConfirmation skips navigation consent only.

@@ -48,6 +48,12 @@ disappear at a constrained width.
 
 ## Collections
 
+In Notices, Workspace lists, Local History, Memory, Board, Background jobs
+and project search, a context click uses the resource on the painted row, not
+the keyboard selection. The row menu uses the shared Git-style menu and calls
+the same actions as the panel. Notices and Memory also accept Shift+F10 on the
+selected row.
+
 Wheel reading survives pointer departure, focus changes and unchanged layout or
 content refreshes. `Table.SetRows` retains selection by row identity without
 revealing it; catalog consumers do not reselect it afterward. `VirtualList`

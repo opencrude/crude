@@ -38,7 +38,7 @@ func referenceView(ref sessiondb.Reference) coreprotocol.ReferenceView {
 // a client-local or workspace-local history writer is deliberately not invented.
 func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.HistoryList, coreprotocol.HistoryRecord, coreprotocol.HistoryRestore, coreprotocol.HistoryReadMedia, coreprotocol.HistoryImportAttachment:
+	case coreprotocol.HistoryRecord, coreprotocol.HistoryRestore, coreprotocol.HistoryReadMedia, coreprotocol.HistoryImportAttachment:
 		return a.prepareHistory(request), true
 	case coreprotocol.ReferenceCreate, coreprotocol.ReferencePrepareTextFile, coreprotocol.ReferenceImport, coreprotocol.ReferenceReadContent, coreprotocol.ReferenceReadMedia, coreprotocol.ReferenceSaveContent, coreprotocol.ReferenceRename, coreprotocol.ReferenceDelete, coreprotocol.ReferenceList:
 	default:

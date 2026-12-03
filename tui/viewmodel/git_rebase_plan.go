@@ -209,7 +209,7 @@ func (m *App) confirmGitRebasePlan(msg gitRebasePlanMsg) {
 		Severity: ui.ConfirmPromptWarning, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Start rebase", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitRebasePlanOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitRebasePlanOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 || !m.gitRebasePlanReady(msg) {
 			return nil
 		}

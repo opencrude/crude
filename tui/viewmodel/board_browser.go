@@ -96,3 +96,35 @@ func (m *App) applyBoardResult(message boardResultMsg) {
 	}
 	m.boardBrowser.Apply(message.request.Sequence, message.snapshot, message.err)
 }
+
+func (m *App) boardRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	if m.boardBrowser == nil || !m.panelShown(termdock.PanelBoard) {
+		return nil
+	}
+	rect, ok := m.mountedRowRect(m.boardBrowser.RowTable())
+	if !ok || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	row, ok := m.boardBrowser.RowMenuAt(mouse.Y - rect.Y)
+	if !ok {
+		return nil
+	}
+	return m.boardRowMenu(row)
+}
+
+func (m *App) boardRowMenu(row boardbrowser.RowMenuMsg) *ui.ContextMenuState {
+	if row.Target != m.boardBrowser || !m.panelShown(termdock.PanelBoard) {
+		return nil
+	}
+	return &ui.ContextMenuState{Title: "Board", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: "Open details", Detail: "Enter", Action: func() {
+		if row.Target != m.boardBrowser || !m.panelShown(termdock.PanelBoard) {
+			return
+		}
+		result := row.Target.OpenRow(row.ID)
+		if result.Action != nil {
+			cmd, _ := m.handleBoardAction(*result.Action)
+			m.runDetachedAsyncCmd(cmd)
+		}
+		m.forceFrame()
+	}}}}}}
+}

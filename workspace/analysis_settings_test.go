@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"crude/insight/governor"
+	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/fileio"
 )
@@ -184,6 +185,49 @@ func TestAnalysisSamePathReplacementNeverInheritsOrRebindsGrant(t *testing.T) {
 	if reopened.LoadWorkspaceOverrides().AnalysisRootIdentity == original ||
 		reopened.LoadAppSettings().Analysis.Trust != setting.AnalysisTrusted {
 		t.Fatal("an explicit new human choice did not bind to the replacement root")
+	}
+}
+
+func TestAnalysisStartupFolderCheckRetry(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(map[bool]string{false: "same-folder", true: "replacement-folder"}[replace], func(t *testing.T) {
+			original, root := analysisPreferenceFixture(t)
+			applyAnalysisPreference(t, original, grantAnalysisEdit())
+			binding := original.LoadWorkspaceOverrides().AnalysisRootIdentity
+			away := root + "-original"
+			if err := os.Rename(root, away); err != nil {
+				t.Fatal(err)
+			}
+			reopened := &Workspace{RootPath: root, WorkspaceDB: original.WorkspaceDB, Logger: testLogger{}, LSPMgr: NewLSPManager(nil)}
+			t.Cleanup(reopened.LSPMgr.Close)
+			if err := reopened.InitializeAnalysisRuntime(analysisGovernor(t, 2), "test-workspace", "second-generation"); err == nil {
+				t.Fatal("startup did not report the failed folder check")
+			}
+			if got := reopened.EffectiveAnalysisSettings(); got.Trust != setting.AnalysisRestricted {
+				t.Fatalf("an unreadable folder must stay restricted without asking again: %+v", got)
+			}
+			if language := reopened.LSPMgr.ProjectInsights().Language; language.Action != insight.LanguageActionStartServers || language.ActionLabel != "Retry" {
+				t.Fatalf("an unreadable folder did not offer Retry: %+v", language)
+			}
+			if replace {
+				if err := os.Mkdir(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Rename(away, root); err != nil {
+				t.Fatal(err)
+			}
+			reopened.LSPMgr.StartForWorkspace(root)
+			want := setting.AnalysisTrusted
+			if replace {
+				want = setting.AnalysisUndecided
+			}
+			awaitLSP(t, func() bool { return reopened.LSPMgr.AnalysisPolicy().Trust == want })
+			applyAnalysisPreference(t, reopened, setting.Edit{Path: []string{"editor", "tab_size"}, After: json.RawMessage("8")})
+			if reopened.EffectiveAnalysisSettings().Trust != want || reopened.EffectiveAppSettings().Analysis.Trust != want ||
+				reopened.LoadWorkspaceOverrides().AnalysisRootIdentity != binding {
+				t.Fatal("retry or an unrelated save changed the saved grant or published the wrong trust")
+			}
+		})
 	}
 }
 

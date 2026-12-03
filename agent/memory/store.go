@@ -675,6 +675,13 @@ func (st *Store) Delete(ctx context.Context, id string, expectedRevision int64) 
 	case revision != expectedRevision:
 		return fmt.Errorf("%w: %s expected %d current %d", ErrRevisionConflict, id, expectedRevision, revision)
 	}
+	if err := deleteRecord(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func deleteRecord(ctx context.Context, tx *sql.Tx, id string) error {
 	for _, statement := range []string{
 		`DELETE FROM memory_feedback WHERE memory_id=?`,
 		`DELETE FROM memory_exposures WHERE memory_id=?`,
@@ -686,7 +693,7 @@ func (st *Store) Delete(ctx context.Context, id string, expectedRevision int64) 
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // DeleteEpisode permanently removes one episode at the user's request.

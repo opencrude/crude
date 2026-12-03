@@ -213,6 +213,24 @@ func (s *Screen) SetReplacement(value string) {
 func (s *Screen) Results() []fileio.ProjectSearchMatch {
 	return s.results
 }
+
+// ResultAt captures the exact search result under the pointer.
+func (s *Screen) ResultAt(x, y int) (OpenMsg, bool) {
+	bounds := s.list.Bounds()
+	if s.loading || !bounds.Contains(x, y) {
+		return OpenMsg{}, false
+	}
+	item, ok := s.list.list.ItemAtViewportRow(y - bounds.Y)
+	if !ok {
+		return OpenMsg{}, false
+	}
+	row, ok := item.Payload.(displayRow)
+	if !ok || row.result < 0 || row.result >= len(s.results) {
+		return OpenMsg{}, false
+	}
+	return OpenMsg{Screen: s, Generation: s.generation, Match: s.results[row.result]}, true
+}
+
 func (s *Screen) Selected() int { return s.selected }
 
 func (s *Screen) SyntaxEditor() *editor.Editor         { return s.previewSrc }

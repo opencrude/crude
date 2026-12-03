@@ -1,8 +1,10 @@
 package shellport
 
 import (
+	"context"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
+	"crude/core/coreprotocol"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -52,4 +54,10 @@ type Sessions interface {
 	// revisions are rejected; the background operation never writes this
 	// projection.
 	ApplySessionSettingsResult(result workspace.SessionSettingsResult) bool
+}
+
+// SessionCleaner exposes the core's reviewed session removal operation.
+type SessionCleaner interface {
+	PreviewSessionClear(context.Context, string) (coreprotocol.SessionClearPlan, error)
+	ClearSession(context.Context, coreprotocol.SessionClearRequest) error
 }

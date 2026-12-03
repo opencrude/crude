@@ -36,6 +36,8 @@ func (m *LSPManager) recomputeLanguageStatusLocked() {
 			name = filepath.Base(name)
 		}
 		s = insight.LanguageServiceStatus{State: insight.LanguageFailed, Label: "Language server failed", Message: fmt.Sprintf("%s failed. The server reported an error. Check its installation and restart it.", name), Action: insight.LanguageActionRestartServer, ActionLabel: "Restart " + name}
+	case m.analysisBlocked == analysisIdentityUnavailable:
+		s = insight.LanguageServiceStatus{State: insight.LanguageFailed, Label: "Folder check failed", Message: analysisIdentityUnavailable, Action: insight.LanguageActionStartServers, ActionLabel: "Retry"}
 	case m.analysisBlocked != "":
 		s = insight.LanguageServiceStatus{State: insight.LanguageFailed, Label: "Language server failed", Message: "Language servers could not start. This folder changed or cannot be verified. Trust this folder again in Workspace settings.", Action: insight.LanguageActionTrustFolder, ActionLabel: "Trust folder"}
 	case !m.analysisSettings.Trusted():

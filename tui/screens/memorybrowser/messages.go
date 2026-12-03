@@ -1,10 +1,15 @@
 package memorybrowser
 
-import "crude/agent/memory"
+import (
+	"crude/agent/memory"
+	"crude/agent/prompthistory"
+)
 
 const (
 	ModeKnowledge         = "knowledge"
 	ModeEpisodes          = "episodes"
+	ModePrompts           = "prompts"
+	MutationDeletePrompt  = "delete-prompt"
 	MutationPin           = "pin"
 	MutationCorrect       = "correct"
 	MutationDelete        = "delete"
@@ -53,6 +58,7 @@ type CancelMsg struct {
 type DetailData struct {
 	Record    memory.Record
 	Episode   memory.Episode
+	Prompt    prompthistory.Entry
 	Revisions []memory.Revision
 	Feedback  []memory.Feedback
 	Exposures []memory.Exposure
@@ -61,6 +67,9 @@ type DetailData struct {
 func (detail DetailData) ID() string {
 	if detail.Record.ID != "" {
 		return detail.Record.ID
+	}
+	if detail.Prompt.ID != "" {
+		return detail.Prompt.ID
 	}
 	return detail.Episode.ID
 }

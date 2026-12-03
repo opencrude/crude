@@ -150,3 +150,15 @@ func (w *Workspace) ApplySessionSettingsResult(result workspace.SessionSettingsR
 	}
 	return true
 }
+
+// PreviewSessionClear returns the exact session and choices to review.
+func (w *Workspace) PreviewSessionClear(ctx context.Context, id string) (coreprotocol.SessionClearPlan, error) {
+	var out coreprotocol.SessionClearPlan
+	err := w.call(ctx, coreprotocol.SessionClearPreview, &coreprotocol.SessionClearRequest{SessionID: id}, &out)
+	return out, err
+}
+
+// ClearSession commits the reviewed removal on the attached core.
+func (w *Workspace) ClearSession(ctx context.Context, request coreprotocol.SessionClearRequest) error {
+	return w.call(ctx, coreprotocol.SessionClearApply, &request, &coreprotocol.Empty{})
+}

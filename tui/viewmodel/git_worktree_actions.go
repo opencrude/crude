@@ -243,7 +243,7 @@ func (m *App) confirmGitPatchApply(msg gitWorktreeActionMsg) {
 		Width:  min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Apply patch", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitPatchConfirmOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitPatchConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 {
 			if err := m.runGitWorktreeMutation(msg.target, "Applied patch: "+name, func(ctx context.Context, service shellport.GitWorktreeActions) error {
 				_, err := service.ApplyPatchSource(ctx, msg.path, msg.text, msg.digest)

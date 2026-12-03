@@ -283,3 +283,32 @@ func TestModelSwitchContextCanBeResetInGeneral(t *testing.T) {
 		t.Fatal("workspace overrides must not change this policy")
 	}
 }
+
+func TestSessionClearChoicesUseOnlyApplicationSettings(t *testing.T) {
+	app := setting.App{}
+	newModel := func(scope setting.Scope) *Model {
+		m := NewScoped(theme.DefaultDark(), app, nil, scope, app, setting.WorkspaceOverrides{})
+		m.SelectCategory(catUI)
+		return m
+	}
+	one := newModel(setting.ScopeApplication)
+	for _, field := range []string{"clear-keep-prompts", "clear-keep-memory", "clear-keep-board"} {
+		if got := one.ValueForTest(catUI, field); got != "off" {
+			t.Fatalf("%s default = %s", field, got)
+		}
+		one.SetValueForTest(catUI, field, "on")
+	}
+	if err := setting.ApplyEdits(&app, one.Edits()); err != nil {
+		t.Fatal(err)
+	}
+	if want := (setting.SessionClear{KeepPrompts: true, KeepMemory: true, KeepBoard: true}); app.UI.SessionClear != want {
+		t.Fatalf("choices were not persisted: %+v", app.UI.SessionClear)
+	}
+	two := newModel(setting.ScopeWorkspace)
+	for _, id := range []string{"clear-keep-prompts", "clear-keep-memory", "clear-keep-board"} {
+		row := two.fieldAt(catUI, id)
+		if row == nil || !row.ReadOnly {
+			t.Fatalf("workspace authorizes %s", id)
+		}
+	}
+}

@@ -251,6 +251,10 @@ func (m *LSPManager) StartForWorkspace(root string) {
 	}
 	m.setWorkspaceRootLocked(root)
 	m.paused, m.manualStart = false, true
+	if m.analysisBlocked == analysisIdentityUnavailable {
+		m.analysisRetry = true
+		m.signalLocked()
+	}
 	m.requestProjectCheckLocked()
 	clear(m.crashes)
 	for _, state := range m.states {
@@ -398,6 +402,12 @@ func (m *LSPManager) reconcile() bool {
 			m.clearServerDiagnosticsLocked(key)
 			m.recomputeActiveStatusLocked()
 		}
+		m.mu.Unlock()
+		return true
+	}
+	if m.analysisRetry {
+		m.analysisRetry = false
+		_ = m.checkAnalysisRootLocked()
 		m.mu.Unlock()
 		return true
 	}

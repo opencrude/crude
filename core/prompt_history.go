@@ -9,11 +9,63 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/core/coreprotocol"
+	"crude/types/control"
 	"crude/workspace"
 )
 
+func (c *Connection) dispatchApplicationHistory(ctx context.Context, request coreprotocol.Request) <-chan coreprotocol.Response {
+	ready := make(chan coreprotocol.Response, 1)
+	var input coreprotocol.HistoryCommand
+	if err := decodeRequest(request, &input); err != nil {
+		ready <- fault(request, "invalid_request", err.Error())
+		return ready
+	}
+	r := c.runtime
+	r.mu.Lock()
+	if r.closed || r.draining || r.stopping || r.history == nil {
+		r.mu.Unlock()
+		ready <- fault(request, "history_unavailable", "Prompt history is not available.")
+		return ready
+	}
+	r.factoryWG.Add(1)
+	r.mu.Unlock()
+	go func() {
+		defer r.factoryWG.Done()
+		mutation := request.Method == coreprotocol.HistoryDelete
+		if mutation {
+			prior, fresh, err := r.receipts.begin(ctx, request)
+			if err != nil {
+				ready <- fault(request, "receipt_failed", err.Error())
+				return
+			}
+			if !fresh {
+				if prior.State == "completed" {
+					ready <- prior.Response
+				} else {
+					ready <- fault(request, "outcome_"+prior.State, "Check the original removal request before retrying.")
+				}
+				return
+			}
+		}
+		value, err := runHistoryCommand(r.history, r.historyPath, "", nil, request.Method, input)
+		var result coreprotocol.Response
+		if err != nil {
+			result = fault(request, "history_failed", err.Error())
+		} else {
+			result = responseValue(request, value)
+		}
+		if mutation {
+			if err := r.receipts.complete(context.WithoutCancel(ctx), request, result); err != nil {
+				result = fault(request, "outcome_uncertain", "Check the original removal request before retrying.")
+			}
+		}
+		ready <- result
+	}()
+	return ready
+}
+
 func historyView(e prompthistory.Entry) coreprotocol.HistoryEntry {
-	out := coreprotocol.HistoryEntry{ID: e.ID, Text: e.Text, Count: e.Count, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen}
+	out := coreprotocol.HistoryEntry{ID: e.ID, Text: e.Text, Project: e.Project, SessionID: e.SessionID, Count: e.Count, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen}
 	for _, item := range e.Attachments {
 		out.Attachments = append(out.Attachments, coreprotocol.HistoryAttachment{Start: item.Start, End: item.End, Reference: referenceView(item.Reference), Unavailable: item.Unavailable})
 	}
@@ -38,11 +90,12 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 		}
 	}
 	h, path := a.runtime.history, a.runtime.historyPath
+	project := a.ws.RootPath
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
 			return fault(request, "cancelled", err.Error())
 		}
-		value, err := runHistoryCommand(h, path, store, request.Method, in)
+		value, err := runHistoryCommand(h, path, project, store, request.Method, in)
 		if err != nil {
 			return fault(request, "history_failed", err.Error())
 		}
@@ -50,7 +103,7 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	}
 }
 
-func runHistoryCommand(h *prompthistory.Store, path string, store workspace.SessionReferences, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
+func runHistoryCommand(h *prompthistory.Store, path, project string, store workspace.SessionReferences, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
 	referenceCommandMu.Lock()
 	defer referenceCommandMu.Unlock()
 	list := func() coreprotocol.HistoryListResult {
@@ -62,6 +115,12 @@ func runHistoryCommand(h *prompthistory.Store, path string, store workspace.Sess
 	}
 	if method == coreprotocol.HistoryList {
 		return wire(list()), nil
+	}
+	if method == coreprotocol.HistoryDelete {
+		if err := h.Delete(path, in.EntryID); err != nil {
+			return nil, err
+		}
+		return wire(coreprotocol.Empty{}), nil
 	}
 	if method == coreprotocol.HistoryRecord {
 		if store == nil || in.SessionID == "" {
@@ -88,11 +147,11 @@ func runHistoryCommand(h *prompthistory.Store, path string, store workspace.Sess
 			}
 			attachments = append(attachments, prompthistory.Attachment{Start: item.Start, End: item.End, Reference: ref})
 		}
-		h.Record(in.Text, time.Now(), attachments...)
+		h.RecordForSession(project, in.SessionID, in.Text, time.Now(), attachments...)
 		if err := h.Save(path); err != nil {
 			return nil, err
 		}
-		return wire(list()), nil
+		return wire(coreprotocol.Empty{}), nil
 	}
 	var entry prompthistory.Entry
 	for _, e := range h.Entries() {
@@ -148,4 +207,55 @@ func runHistoryCommand(h *prompthistory.Store, path string, store workspace.Sess
 		return wired(referenceChunk(referenceView(attachment.Reference), data, true, in.Offset, in.Digest))
 	}
 	return nil, errors.New("unknown history operation")
+}
+
+func (a *actor) prepareSavedPromptControl(in control.Request) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+	var input struct {
+		ID     string `json:"id"`
+		Query  string `json:"query"`
+		Offset int    `json:"offset"`
+	}
+	if err := controlDecode(in.Input, &input); err != nil {
+		return controlFailure(in, control.Invalid, err.Error())
+	}
+	if input.Offset < 0 || (in.Target.ResourceID != "" && in.Target.ResourceID != input.ID) {
+		return controlFailure(in, control.Invalid, "Use an exact saved prompt ID or a nonnegative offset.")
+	}
+	h, path := a.runtime.history, a.runtime.historyPath
+	if h == nil {
+		return controlFailure(in, control.Unavailable, "Prompt history is not available.")
+	}
+	return func(ctx context.Context) control.Result {
+		if err := ctx.Err(); err != nil {
+			return failedControl(in, control.OperationFailed, err.Error())
+		}
+		out := control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed}
+		if in.CommandID == "history.remove_saved_prompt" {
+			if _, err := runHistoryCommand(h, path, "", nil, coreprotocol.HistoryDelete, coreprotocol.HistoryCommand{EntryID: input.ID}); err != nil {
+				return failedControl(in, control.OperationFailed, err.Error())
+			}
+			return out
+		}
+		entries := h.Entries()
+		page := make([]coreprotocol.HistoryEntry, 0, 20)
+		query := strings.ToLower(strings.TrimSpace(input.Query))
+		seen, next := 0, 0
+		for i := len(entries) - 1; i >= 0; i-- {
+			e := entries[i]
+			if query != "" && !strings.Contains(strings.ToLower(e.Text), query) && !strings.Contains(strings.ToLower(e.Project), query) {
+				continue
+			}
+			seen++
+			if seen <= input.Offset {
+				continue
+			}
+			if len(page) == cap(page) {
+				next = seen - 1
+				break
+			}
+			page = append(page, coreprotocol.HistoryEntry{ID: e.ID, Text: e.Text, Project: e.Project, SessionID: e.SessionID, Count: e.Count, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen})
+		}
+		out.Output = controlJSON(map[string]any{"entries": page, "next_offset": next})
+		return out
+	}, nil, true
 }

@@ -247,6 +247,13 @@ func (w *Workspace) ApplyPreferencesSave(result PreferencesSaveResult) {
 	}
 	if result.AnalysisObserved && result.AnalysisRootIdentity != "" {
 		w.analysisRootIdentity = result.AnalysisRootIdentity
+		// Only the freshly verified, still-committed human choice may
+		// recover the manager from a failed check of the same identity.
+		current := w.LoadWorkspaceOverrides()
+		if w.LSPMgr != nil && current.AnalysisRootIdentity == result.AnalysisRootIdentity &&
+			setting.WorkspaceAnalysisChoice(current).Trusted() {
+			w.LSPMgr.setAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, result.AnalysisRootIdentity, analysisBindingVerified)
+		}
 	}
 	if result.PredictionObserved {
 		w.analysisRootIdentity = result.PredictionRootIdentity
