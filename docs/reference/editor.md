@@ -747,6 +747,10 @@ palette or editor menu open the standard native menu:
   serialized editor queue and the existing reviewed writer's retained preimage.
   The current reviewed-replacement limits apply, including project containment
   and the 2 MiB safety bound. It does not format or show a second diff.
+  When a first save creates a watched file, a subsequent encoding conversion
+  waits for the core to deliver that create notification before it starts a
+  review. The first save itself does not wait. A timeout does not authorize
+  conversion. All file identity, byte, owner and project checks still run.
 - **Reload from disk** writes nothing. A Cancel-default confirmation protects
   unsaved text; the replacement is an ordinary undo group. Autosave cannot write
   the draft while that decision or reload is pending. Failed reads retain it.
