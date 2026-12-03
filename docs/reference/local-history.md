@@ -15,12 +15,15 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   first uses write-through `MoveFileEx`. If an unchanged existing target is
   open with delete sharing, Windows can instead use handle-scoped POSIX
   replacement from a write-through stage. That path requires a regular stage
-  and target in the same directory, unchanged file identities, change times and SHA-256 digests,
+  and target in the same directory, unchanged file identities, change times and contents,
   and matching attributes, owner, group, DACL, integrity label, resource
   attributes and scope. Equal timestamps alone do not prove equal file bytes.
-  Shared replacement holds write-denying read handles from digest comparison
-  through rename. A new target needs no before-image scan. Checked writes
-  recheck their precondition for each publication attempt.
+  Unchecked replacement retries compare SHA-256 digests while holding write-denying
+  read handles. Checked writes instead pin both files against in-place writers
+  before checking the precondition and through both rename attempts. They refuse
+  if an existing file cannot be pinned; an absent target is created without
+  overwriting a file that appeared in the meantime. No digest scan is needed
+  for pinned bytes or for a new target.
   It does not bypass read-only files, a handle that denies delete sharing, or
   unsupported filesystems. Windows has no portable directory fsync here; a
   successful call does not prove power-loss durability on every filesystem and
