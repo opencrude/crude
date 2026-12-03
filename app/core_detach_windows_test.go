@@ -59,7 +59,16 @@ func TestDetachedCorePTYInterruptsNativeForegroundCommand(t *testing.T) {
 	var info workspace.TerminalInfo
 	// This automated foreground-command fixture must not request interactive
 	// PowerShell input from a headless runner.
-	opts := workspace.TerminalCreateOpts{Command: "powershell.exe", Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `Write-Output DETACHED_CONTROL_READY; Start-Sleep -Seconds 30; Write-Output MUST_NOT_COMPLETE`}, CWD: root, Cols: 100, Rows: 10}
+	// A file in the private project distinguishes a slow shell startup from
+	// output the shell wrote but the PTY did not deliver. It is diagnostic
+	// only; neither marker can satisfy the terminal-grid readiness check.
+	const script = `$phase = [IO.Path]::Combine($PWD.Path, 'readiness.txt')
+[IO.File]::WriteAllText($phase, 'started')
+Write-Output DETACHED_CONTROL_READY
+[IO.File]::WriteAllText($phase, 'wrote output')
+Start-Sleep -Seconds 30
+Write-Output MUST_NOT_COMPLETE`
+	opts := workspace.TerminalCreateOpts{Command: "powershell.exe", Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, CWD: root, Cols: 100, Rows: 10}
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &opts, &info); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +101,8 @@ func TestDetachedCorePTYInterruptsNativeForegroundCommand(t *testing.T) {
 	for !strings.Contains(text(read()), "DETACHED_CONTROL_READY") {
 		if time.Now().After(deadline) {
 			p := read()
-			t.Fatalf("native foreground command never became ready: info=%+v generation=%d error=%q synchronized=%t text=%q", p.Info, p.Generation, p.Error, p.Grid.Synchronized, text(p))
+			phase, err := os.ReadFile(filepath.Join(root, "readiness.txt"))
+			t.Fatalf("native foreground command never became ready: PowerShell phase=%q (%v) info=%+v generation=%d error=%q synchronized=%t text=%q", phase, err, p.Info, p.Generation, p.Error, p.Grid.Synchronized, text(p))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
