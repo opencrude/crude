@@ -1,8 +1,7 @@
 name: Conventions
 
 # Folder, package, file and naming rules (docs/reference/code-layout.md) on
-# every push and pull request. The same checks run locally in the pre-push
-# hook (make hooks) and in make conventions.
+# every push and pull request, plus fast UI state regressions.
 on:
   push:
   pull_request:
@@ -21,6 +20,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-native
+      - name: UI state and frame regressions
+        run: make test-ui-state
       - name: Install golangci-lint
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
       - name: Layout and names

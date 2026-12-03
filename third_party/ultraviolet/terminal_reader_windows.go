@@ -193,6 +193,15 @@ func (d *TerminalReader) writeVTConsoleKey(buf *bytes.Buffer, event xwindows.Key
 	if alt && event.Char == 0 || !event.KeyDown && !alt {
 		return
 	}
+	// Some console hosts include the Alt-code keypad strokes before the
+	// release that carries each UTF-16 unit. They are not NUL characters
+	// and must not interrupt a surrogate pair across two Alt releases.
+	const altKeys = xwindows.LEFT_ALT_PRESSED | xwindows.RIGHT_ALT_PRESSED
+	const ctrlKeys = xwindows.LEFT_CTRL_PRESSED | xwindows.RIGHT_CTRL_PRESSED
+	if event.Char == 0 && event.VirtualKeyCode >= xwindows.VK_NUMPAD0 && event.VirtualKeyCode <= xwindows.VK_NUMPAD9 &&
+		event.ControlKeyState&altKeys != 0 && event.ControlKeyState&ctrlKeys == 0 {
+		return
+	}
 	if high := d.vtHighSurrogate; high != 0 {
 		d.vtHighSurrogate = 0
 		if r := utf16.DecodeRune(high, event.Char); r != '\uFFFD' {

@@ -215,6 +215,9 @@ documents to read before changing each area.
   hardening findings for the configurable shell frame.
 - [Tree picker and internal Fastwalk plan](plans/tree-picker-fastwalk-plan.md)
   — approved design replacing picker lists with bounded tree/path search.
+- [Thought rendering cost](plans/thought-rendering-cost.md) — proposal, not
+  approved: measured Markdown rendering costs behind long thoughts, with the
+  effort, risk and return of each option.
 
 ### Issues (dated user reports)
 
