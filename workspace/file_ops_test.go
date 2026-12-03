@@ -752,7 +752,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_CommitFailureRollsBack(t *testing.T) 
 				edits[i] = FileEdit{Path: path, OldContent: "before", NewContent: "after"}
 			}
 			calls := 0
-			svc.commitWorkspaceEdit = func(from, to string) error {
+			svc.commitWorkspaceEdit = func(to string, publish func() error) error {
 				calls++
 				failAt := 2
 				if afterCommit {
@@ -761,7 +761,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_CommitFailureRollsBack(t *testing.T) 
 				if calls == failAt {
 					return fmt.Errorf("injected replacement failure")
 				}
-				return fileio.CommitAtomicFile(from, to)
+				return publish()
 			}
 			msg := svc.ApplyWorkspaceEdit(edits)
 			if msg.Succeeded() {

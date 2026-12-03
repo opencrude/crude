@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"crude/workspace/fileio"
 )
 
 func TestWorkspaceEditRefusesChangedStagingFile(t *testing.T) {
@@ -44,6 +42,37 @@ func TestWorkspaceEditRefusesChangedStagingFile(t *testing.T) {
 	}
 }
 
+// Use the real publisher after a second editor has saved. The earlier edit
+// in the batch must roll back, and the second editor's file must survive.
+func TestWorkspaceEditChecksReviewedBytesAtPublication(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, path := range []string{a, b} {
+		if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := NewFileOpsService(root, nil, nil)
+	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+		if to == b {
+			if err := os.WriteFile(b, []byte("second editor"), 0600); err != nil {
+				return err
+			}
+		}
+		return publish()
+	}
+	result := ops.ApplyWorkspaceEdit([]FileEdit{{Path: a, OldContent: "before", NewContent: "first change"}, {Path: b, OldContent: "before", NewContent: "second change"}})
+	if result.Err == nil {
+		t.Fatalf("reported success after the second file changed: %+v", result)
+	}
+	for path, want := range map[string]string{a: "before", b: "second editor"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %q, %v", path, got, err)
+		}
+	}
+}
+
 func TestWorkspaceEditDoesNotOverwriteChangedCommittedTarget(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
@@ -54,8 +83,8 @@ func TestWorkspaceEditDoesNotOverwriteChangedCommittedTarget(t *testing.T) {
 	}
 	ops := NewFileOpsService(root, nil, nil)
 	count := 0
-	ops.commitWorkspaceEdit = func(from, to string) error {
-		if err := fileio.CommitAtomicFile(from, to); err != nil {
+	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+		if err := publish(); err != nil {
 			return err
 		}
 		count++
