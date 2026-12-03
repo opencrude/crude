@@ -89,17 +89,30 @@ func TestVTInputConsoleText(t *testing.T) {
 // Its preceding keydown has no character and must not interrupt a pair.
 func TestVTInputAltReleaseText(t *testing.T) {
 	const text = "e\u0301☀️👩‍💻😂😂"
-	reader := NewTerminalReader(bytes.NewReader(nil), "")
-	reader.vtInput = true
-	var encoded bytes.Buffer
-	for _, unit := range utf16.Encode([]rune(text)) {
-		press := win32KeyInputRecord(xwindows.VK_MENU, 0, xwindows.LEFT_ALT_PRESSED)
-		release := win32KeyInputRecord(xwindows.VK_MENU, rune(unit), 0)
-		binary.LittleEndian.PutUint32(release.Event[:4], 0)
-		reader.serializeWin32InputRecords([]xwindows.InputRecord{press, release}, &encoded)
-	}
-	if got := encoded.String(); got != text {
-		t.Fatalf("Alt-release stream %q; want %q", got, text)
+	for _, withDigits := range []bool{false, true} {
+		reader := NewTerminalReader(bytes.NewReader(nil), "")
+		reader.vtInput = true
+		var encoded bytes.Buffer
+		for _, unit := range utf16.Encode([]rune(text)) {
+			press := win32KeyInputRecord(xwindows.VK_MENU, 0, xwindows.LEFT_ALT_PRESSED)
+			reader.serializeWin32InputRecords([]xwindows.InputRecord{press}, &encoded)
+			if withDigits {
+				// Server 2022 sends Alt+6 and Alt+3 before each committed
+				// UTF-16 unit. Neither digit carries text of its own.
+				for _, vk := range []uint16{xwindows.VK_NUMPAD6, xwindows.VK_NUMPAD3} {
+					down := win32KeyInputRecord(vk, 0, xwindows.LEFT_ALT_PRESSED)
+					up := down
+					binary.LittleEndian.PutUint32(up.Event[:4], 0)
+					reader.serializeWin32InputRecords([]xwindows.InputRecord{down, up}, &encoded)
+				}
+			}
+			release := win32KeyInputRecord(xwindows.VK_MENU, rune(unit), 0)
+			binary.LittleEndian.PutUint32(release.Event[:4], 0)
+			reader.serializeWin32InputRecords([]xwindows.InputRecord{release}, &encoded)
+		}
+		if got := encoded.String(); got != text {
+			t.Fatalf("Alt digits=%t: got %q; want %q", withDigits, got, text)
+		}
 	}
 }
 
