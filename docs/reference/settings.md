@@ -1621,6 +1621,7 @@ fail decoding; repair of such corrupted stored rows is not an automatic upgrade.
 Off/reset remains possible without a working provider connection.
 
 Saving a choice itself does not probe an endpoint or start a model session.
+On reopening, Crude restores the saved choice after verifying the same folder.
 Once enabled, an explicit suggestion request or automatic typing trigger can
 send the selected context. A consent grant is bound to its connection identity;
 changing the destination requires a new explicit choice.
