@@ -337,9 +337,9 @@ assets and exact tag are verified. Never overwrite a prior release or move a tag
 
 ## Dispatch verification and releases
 
-The **Conventions** workflow checks layout, names and lint on pushes and pull
-requests. It does not build a release or deploy the website. All other source
-workflows start only on `workflow_dispatch` or through their reusable
+The **Conventions** workflow checks layout, names, lint and UI state regressions
+on pushes and pull requests. It does not build a release or deploy the website.
+All other source workflows start only on `workflow_dispatch` or through their reusable
 `workflow_call` chain. No schedule starts a release or a verification run.
 
 GitHub also lists a generated **Dependency Graph** workflow outside
