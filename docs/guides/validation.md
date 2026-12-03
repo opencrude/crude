@@ -16,9 +16,15 @@ build, full tests and full race tests. A native Windows job builds/tests with
 cgo and exercises both PowerShell 5.1 and 7 installers. Release jobs reuse these
 checks; see [releases](releases.md). Native CI configuration is not proof that the
 corresponding run has passed. These verification and release workflows require
-explicit dispatch. The separate Conventions workflow checks layout and lint on
-pushes and pull requests. Local checks and manual publication do not require a
-hosted workflow. The `instant` release mode
+explicit dispatch. On pushes and pull requests, the Conventions workflow runs
+`make test-ui-state` in the same required job as layout and lint. It runs the
+file-tree, UI and compositor packages, including all 32 Files-row marker
+combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
+It also replays the shell's frame-state seeds against a full reference paint.
+These checks do not replace the longer generated-input campaigns. If a hosted
+campaign finds a new shell frame failure, download its `frame-inputs` artifact
+within 14 days to replay the failing input locally.
+Local checks and manual publication do not require a hosted workflow. The `instant` release mode
 skips this chain by design and is not acceptance evidence for the skipped
 gates. See the [release modes](releases.md#release-modes) and the
 [website guide](website.md).
