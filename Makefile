@@ -39,7 +39,7 @@ test-tui: ensure-libghostty protocol-check
 test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
 	go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
 
 test-core-startup: ensure-libghostty

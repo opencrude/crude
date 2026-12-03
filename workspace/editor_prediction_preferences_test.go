@@ -3,6 +3,7 @@ package workspace
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"crude/agent/provider"
@@ -14,12 +15,18 @@ import (
 func predictionPreferenceFixture(t *testing.T) (*Workspace, string) {
 	t.Helper()
 	w, root := analysisPreferenceFixture(t)
+	w.sessionCfg = predictionPreferenceConfig(t, "http://127.0.0.1:1")
+	return w, root
+}
+
+func predictionPreferenceConfig(t *testing.T, endpoint string) *session.Config {
+	t.Helper()
 	account := provider.Account{
 		ID: "prediction-fixture", ProviderID: "openai", APIKey: "fixture-only",
-		Connection: provider.Template{Name: "Local fixture", ProviderURL: "http://127.0.0.1:1", APIStandard: "openai", AuthType: provider.AuthBearer},
+		Connection: provider.Template{Name: "Local fixture", ProviderURL: endpoint, APIStandard: "openai", AuthType: provider.AuthBearer},
 	}
 	accounts := map[string]provider.Account{account.ID: account}
-	w.sessionCfg = &session.Config{
+	cfg := &session.Config{
 		Accounts: accounts, AccountManager: provider.NewAccountManager(accounts, nil),
 		Agents: session.AgentsConfig{ActiveProfile: "prediction", Profiles: map[string]session.ProfileConfig{
 			"prediction": {Categories: map[string]session.CategoryConfig{
@@ -27,14 +34,76 @@ func predictionPreferenceFixture(t *testing.T) (*Workspace, string) {
 			}},
 		}},
 	}
-	if _, err := w.sessionCfg.SuggestionCompleter(); err != nil {
+	if _, err := cfg.SuggestionCompleter(); err != nil {
 		t.Fatalf("fixture did not prepare its local account: %v", err)
 	}
-	return w, root
+	return cfg
 }
 
 func predictionGrantEdit() setting.Edit {
 	return setting.Edit{Path: []string{"prediction"}, After: json.RawMessage(`{"mode":"ask","hourly_token_limit":4200}`)}
+}
+
+func TestPredictionStartupReopensSavedConsent(t *testing.T) {
+	for _, name := range []string{"same-folder-and-connection", "replaced-folder", "changed-connection"} {
+		t.Run(name, func(t *testing.T) {
+			setTestHome(t)
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(parent, "project")
+			if err := os.Mkdir(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			const endpoint = "http://127.0.0.1:1"
+			open := func(connectedTo string) *Workspace {
+				w := NewWorkspace(root, "", "tester", setting.Settings{}, testLogger{})
+				t.Cleanup(w.Close)
+				w.SetBackendConfig(predictionPreferenceConfig(t, connectedTo), t.TempDir())
+				w.SetAppDefaults(setting.App{})
+				return w
+			}
+			original := open(endpoint)
+			saved := applyAnalysisPreference(t, original, predictionGrantEdit()).Overrides
+			if !original.EditorSuggestionStatus(t.Context()).Ready || saved.PredictionGrantID == "" {
+				t.Fatal("the explicit choice did not enable suggestions on the original connection")
+			}
+			original.Close()
+			newEndpoint := endpoint
+			switch name {
+			case "replaced-folder":
+				if err := os.Rename(root, root+"-original"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+			case "changed-connection":
+				newEndpoint = "http://127.0.0.1:2"
+			}
+			reopened := open(newEndpoint)
+			if status := reopened.EditorSuggestionStatus(t.Context()); status.Ready {
+				t.Fatalf("startup enabled suggestions before checking the folder: %+v", status)
+			}
+			if err := reopened.InitializeAnalysisRuntime(analysisGovernor(t, 2), "prediction", "reopened"); err != nil {
+				t.Fatal(err)
+			}
+			wantMode := setting.PredictionAsk
+			if name == "replaced-folder" {
+				wantMode = setting.PredictionOff
+			}
+			if status := reopened.EditorSuggestionStatus(t.Context()); status.Mode != wantMode ||
+				status.Ready != (name == "same-folder-and-connection") {
+				t.Fatalf("reopened suggestions disagreed with the observed folder and connection: %+v", status)
+			}
+			if got := reopened.LoadWorkspaceOverrides(); got.PredictionGrantID != saved.PredictionGrantID ||
+				got.PredictionRootIdentity != saved.PredictionRootIdentity ||
+				got.PredictionConnectionIdentity != saved.PredictionConnectionIdentity {
+				t.Fatal("reopening rebound or cleared the saved consent")
+			}
+		})
+	}
 }
 
 func TestPredictionPreferenceGrantBindsRootConnectionAndExactChoice(t *testing.T) {
