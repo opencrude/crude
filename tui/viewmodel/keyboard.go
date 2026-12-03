@@ -669,7 +669,7 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 			}
 			return m, tea.Batch(cmds...)
 
-		case string(reviewedEditOverlay), string(codeActionsOverlay):
+		case string(reviewedEditOverlay), string(codeActionsOverlay), string(gitLogFiltersOverlay), string(gitAmendEditorOverlay):
 			return m, m.forwardEventToWindowContent(fw, msg)
 
 		case "workspace-settings":

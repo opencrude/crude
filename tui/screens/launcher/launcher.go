@@ -74,7 +74,6 @@ type Screen struct {
 	frame                     int
 	newSession, openWorkspace *launcherAction
 	divider                   *ui.SplitDivider
-	split                     *ui.SplitModel
 	skills, mcp               *capabilityPanel
 	header                    *sectionHeader
 	rule                      *ui.ProgressRule
@@ -93,9 +92,11 @@ func New(th *theme.Theme) *Screen {
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th), registry: ui.DefaultRegistry()}
 	s.newSession = newLauncherAction(s, NewSessionID, ItemNewSession, " New Session", "")
 	s.openWorkspace = newLauncherAction(s, NewWorkspaceID, ItemOpenFolder, "📁 New workspace", "Open a folder as a workspace")
-	s.split = ui.NewSplitModel(ui.Horizontal)
-	s.split.SetDividerSize(3)
-	s.divider = ui.NewSplitDivider(DividerID, s.split)
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetDividerSize(3)
+	split.SetMinSizes(24, 24)
+	split.SetDefaultSize(func(w int) int { return min(40, w*2/5) })
+	s.divider = ui.NewSplitDivider(DividerID, split)
 	s.divider.SetFill(true)
 	s.divider.SetTransparent(true)
 	s.divider.SetColorRole(ui.ColorMuted)

@@ -1528,7 +1528,7 @@ func (m *App) gitPanelHints() []ui.HintSegment {
 	}
 	switch m.gitPanel.Mode() {
 	case gitpanel.ModeHistory:
-		return []ui.HintSegment{ui.ChordSeg("Enter", "open commit"), ui.ChordSeg("Alt+F", "filters"), ui.ChordSeg("Alt+A", "commit actions"), ui.ChordSeg("Tab", "next area")}
+		return []ui.HintSegment{ui.ChordSeg("/", "search"), ui.ChordSeg("Alt+F", "filters"), ui.ChordSeg("Shift+F10", "row menu"), ui.ChordSeg("Enter", "open commit")}
 	case gitpanel.ModeBranches:
 		return []ui.HintSegment{ui.ChordSeg("Enter", "branch actions"), ui.ChordSeg("Tab", "next area")}
 	case gitpanel.ModeRepositories:

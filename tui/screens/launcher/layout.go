@@ -42,27 +42,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 
-	gap := 3
-	leftW := max(24, min(40, w*40/100))
-	s.split.SetMinSizes(24, 1)
-	s.split.SetMaxFirst(max(24, w-gap-1))
-	s.split.SetDividerSize(gap)
-	if s.split.HasFirstSize() {
-		leftW, gap, _ = s.split.Resolve(w)
-	}
-	rightX := leftW + gap
-	rightW := max(0, w-rightX)
 	bodyY := min(actionHeight+actionRowGap, h)
-	s.openWorkspace.Layout(ctx, ui.Rect{Y: bodyY, W: leftW, H: min(actionHeight, max(0, h-bodyY))})
+	left, right := s.divider.LayoutSplit(ctx, ui.Rect{Y: bodyY, W: w, H: h - bodyY})
+	s.openWorkspace.Layout(ctx, ui.Rect{Y: bodyY, W: left.W, H: min(actionHeight, left.H)})
 	capY := min(bodyY+actionHeight+actionRowGap, h)
 	capAvailable := max(0, h-capY)
 	skillH := capAvailable / 2
 	mcpH := capAvailable - skillH
-	s.skills.Layout(ctx, ui.Rect{Y: capY, W: leftW, H: skillH})
-	s.mcp.Layout(ctx, ui.Rect{Y: capY + skillH, W: leftW, H: mcpH})
-	s.divider.SetCurrentFirst(leftW)
-	s.divider.Layout(ctx, ui.Rect{X: leftW, Y: bodyY, W: gap, H: max(0, h-bodyY)})
-	content := workspaceContentRect(ui.Rect{X: rightX, Y: bodyY, W: rightW, H: max(0, h-bodyY)})
+	s.skills.Layout(ctx, ui.Rect{Y: capY, W: left.W, H: skillH})
+	s.mcp.Layout(ctx, ui.Rect{Y: capY + skillH, W: left.W, H: mcpH})
+	content := workspaceContentRect(right)
 	// New Session remains the single full-width primary action. The right edge
 	// comes from the Recent-workspaces content geometry so both columns stay
 	// visually aligned through resize and sidebar changes.

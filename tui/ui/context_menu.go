@@ -48,6 +48,16 @@ type flatItem struct {
 	itemIdx    int
 }
 
+// HasRows reports whether the menu has content, even if no action is available.
+func (s *ContextMenuState) HasRows() bool {
+	for _, section := range s.Sections {
+		if len(section.Items) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Build flattens the sections into a single list of selectable
 // items, skipping dividers and disabled items for navigation
 // purposes.

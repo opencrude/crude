@@ -450,6 +450,15 @@ post-mutation status and the bounded watcher-loss fallback. Its immutable
 read of the last shell topic cache. Stage/Unstage transfer exact selected paths
 over stdin to native Git, not a potentially oversized argv or expanded pathspec.
 
+`GitHistory.Log` accepts fuzzy search alongside the exact history filters.
+The host streams the native log to find a page in graph order. The shell
+continues with the returned `NextOffset`, which counts examined candidates and
+can exceed the number of matches. A new search or repository replaces the old
+read; stale pages cannot add rows to the replacement list.
+Amend reviews the exact branch, commit and effective index delta. It does not
+walk working files or submodules to prepare that review. The write rechecks
+the reviewed index before it replaces the commit.
+
 `GitRepositories` discovers worktrees on the host that owns the workspace.
 `ResolveGitRepository` binds a shell's operations to an exact worktree without
 changing the default for other attachments. The core validates the selected

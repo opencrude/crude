@@ -99,7 +99,9 @@ func TestGitHistoryComparesSelectedCommitWithAnotherRevision(t *testing.T) {
 	if !ok {
 		t.Fatal("History did not select a commit")
 	}
-	m.openGitCommitActions()
+	m.paintShellFrame()
+	rows, _ := m.screenRectOf(gitpanel.HistoryID)
+	m.Update(tea.MouseClickMsg{X: rows.X + 2, Y: rows.Y, Button: tea.MouseRight})
 	item := findGitRefMenuItem(t, m, "Compare with revision…")
 	m.closeContextMenu()
 	item.Action()
@@ -222,7 +224,8 @@ func TestGitReviewDecisionsVisual(t *testing.T) {
 	runAppCommand(t, app, openTestGitLog(t, app))
 	app.gitLog.query.Message = "base"
 	runAppCommand(t, app, app.refreshGitLog())
-	plan := app.openGitRebasePlan()().(gitRebasePlanMsg)
+	commit, _ := app.gitPanel.SelectedCommit()
+	plan := app.openGitRebasePlan(commit)().(gitRebasePlanMsg)
 	if plan.err != nil || len(plan.plan.Rows) != 2 {
 		t.Fatal("could not load both commits", plan.err)
 	}

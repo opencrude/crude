@@ -177,6 +177,19 @@ func (l *List) SetItemsStable(items []ListItem) {
 	l.ensureVisible(l.sel.Index())
 }
 
+// AppendItems adds rows without searching the retained list or moving the view.
+// The caller replaces any empty-state rows before appending.
+func (l *List) AppendItems(items []ListItem) {
+	if len(items) == 0 {
+		return
+	}
+	if len(l.items) == 0 {
+		l.SetItems(items)
+		return
+	}
+	l.replaceItems(append(l.items, items...))
+}
+
 // replaceItems updates the contents without changing a caller's viewport.
 // A list with fixed rows fits them in its next layout.
 func (l *List) replaceItems(items []ListItem) {

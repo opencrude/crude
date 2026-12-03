@@ -270,6 +270,41 @@ func TestSplitPresentationAlignsSidesAndFallsBackWhenNarrow(t *testing.T) {
 	}
 }
 
+func TestSplitDocumentDividerMovesPaintAndHitTestingTogether(t *testing.T) {
+	const width, height = 140, 20
+	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
+	document.SetReadOnly(true)
+	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
+		comparisonItem("a.txt", "old line\n", "new line\n", workspace.GitAreaWorking),
+	}))
+	document.SetPresentation(Split)
+	host := ui.NewHost(theme.DefaultDark(), document)
+	host.Resize(width, height)
+	buf := surface.NewCellBuffer(width, height)
+	host.Paint(buf)
+	x, y := -1, -1
+	for row := 0; row < height && y < 0; row++ {
+		for col := 0; col < width; col++ {
+			if buf.Get(col, row).Char == '│' {
+				x, y = col, row
+				break
+			}
+		}
+	}
+	if x < 0 {
+		t.Fatal("no divider between aligned text")
+	}
+	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x - 15, Y: y, Button: tea.MouseLeft})
+	host.Paint(buf)
+	if buf.Get(x-15, y).Char != '│' || buf.Get(x, y).Char == '│' {
+		t.Fatal("the comparison did not repaint its divider at the dragged position")
+	}
+	if document.sideAt(x-14) != sideNew || host.HitTest(x-15, 0) != document.ID() {
+		t.Fatal("text hit testing did not follow the split or a full-width header was intercepted")
+	}
+}
+
 func twoHunkDocument(t *testing.T, area workspace.GitChangeArea) *Document {
 	t.Helper()
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))

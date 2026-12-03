@@ -5161,8 +5161,8 @@ func (z *GitLogEntry) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *GitLogPage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 4
+	o = append(o, 0x94)
 	o = msgp.AppendString(o, z.RepositoryRoot)
 	if z.Entries == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
@@ -5177,6 +5177,7 @@ func (z *GitLogPage) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.HasMore)
+	o = msgp.AppendInt(o, z.NextOffset)
 	return
 }
 
@@ -5192,8 +5193,8 @@ func (z *GitLogPage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
@@ -5233,6 +5234,11 @@ func (z *GitLogPage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "HasMore")
 		return
 	}
+	z.NextOffset, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "NextOffset")
+		return
+	}
 	o = bts
 	return
 }
@@ -5243,20 +5249,21 @@ func (z *GitLogPage) Msgsize() (s int) {
 	for za0001 := range z.Entries {
 		s += z.Entries[za0001].Msgsize()
 	}
-	s += msgp.BoolSize
+	s += msgp.BoolSize + msgp.IntSize
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *GitLogQuery) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 11
-	o = append(o, 0x9b)
+	// array header, size 12
+	o = append(o, 0x9c)
 	o = msgp.AppendString(o, z.Ref)
 	o = msgp.AppendString(o, z.ExcludeCommit)
 	o = msgp.AppendBool(o, z.AllRefs)
 	o = msgp.AppendString(o, z.Author)
 	o = msgp.AppendString(o, z.Message)
+	o = msgp.AppendString(o, z.Search)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendTime(o, z.Since)
 	o = msgp.AppendTime(o, z.Until)
@@ -5278,8 +5285,8 @@ func (z *GitLogQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 11 {
-		err = msgp.ArrayError{Wanted: 11, Got: zb0001}
+	if zb0001 != 12 {
+		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
 		return
 	}
 	z.Ref, bts, err = msgp.ReadStringBytes(bts)
@@ -5305,6 +5312,11 @@ func (z *GitLogQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.Message, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Message")
+		return
+	}
+	z.Search, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Search")
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -5343,7 +5355,7 @@ func (z *GitLogQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *GitLogQuery) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Ref) + msgp.StringPrefixSize + len(z.ExcludeCommit) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Author) + msgp.StringPrefixSize + len(z.Message) + msgp.StringPrefixSize + len(z.Path) + msgp.TimeSize + msgp.TimeSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize
+	s = 1 + msgp.StringPrefixSize + len(z.Ref) + msgp.StringPrefixSize + len(z.ExcludeCommit) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Author) + msgp.StringPrefixSize + len(z.Message) + msgp.StringPrefixSize + len(z.Search) + msgp.StringPrefixSize + len(z.Path) + msgp.TimeSize + msgp.TimeSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize
 	return
 }
 

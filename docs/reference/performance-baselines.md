@@ -1792,6 +1792,18 @@ one per process with the same 180-second budget per case and unchanged data
 sizes/assertions. Each passed in 1.2–15.4 seconds, with no exclusions. This
 separates accumulated suite duration from a stalled or weakened allocator test.
 
+## Sparse Git History searches (2026-12-03)
+
+`BenchmarkGitLogSparseSearch` scans 100,000 nonmatching native log records
+before a typing match. On Windows with an i7-9850H and `GOMAXPROCS=2`, three
+samples allocated 19.24 MB per walk when copied field by field and 8.04 MB
+after copying only matching records. The gate caps the walk at 8.5 MB and
+100,100 allocations. The final samples took 64–68 ms under concurrent
+validation. These numbers measure parsing and matching, not Git startup,
+storage latency, transport or presented frames. Git walks, fuzzy matching
+and graph preparation run off the UI thread; each accepted page only adds
+its new rows to the mounted list.
+
 ## Git comparison reliability (2026-10-19)
 
 The long-line reproduction uses the real Git dock and review with one 2,000,000-

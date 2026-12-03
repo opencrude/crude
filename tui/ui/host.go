@@ -632,6 +632,9 @@ func (h *Host) HitTest(x, y int) ComponentID {
 		if !hitRect.Contains(x, y) {
 			continue
 		}
+		if filter, ok := h.registry[id].(PointerHitFilter); ok && !filter.PointerHitAt(x-r.X, y-r.Y) {
+			continue
+		}
 		d := h.depth[id]
 		area := hitRect.W * hitRect.H
 		if priority > bestPriority ||

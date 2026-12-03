@@ -115,14 +115,14 @@ func TestReviewNavigatorDividerDrags(t *testing.T) {
 	screen := New(theme.DefaultDark())
 	screen.ShowChanges(reviewFiles(), "main")
 	host, _ := render(t, screen, 160, 40)
-	before := screen.navWidth
+	before := screen.navigator.Bounds().W
 	divider := screen.divider.Bounds()
 	host.Handle(tea.MouseClickMsg{X: divider.X, Y: divider.Y + 3, Button: tea.MouseLeft})
 	host.Handle(tea.MouseMotionMsg{X: divider.X + 10, Y: divider.Y + 3, Button: tea.MouseLeft})
 	host.Handle(tea.MouseReleaseMsg{X: divider.X + 10, Y: divider.Y + 3, Button: tea.MouseLeft})
 	host.Layout()
-	if screen.navWidth != before+10 {
-		t.Fatalf("navigator width %d → %d, want +10", before, screen.navWidth)
+	if after := screen.navigator.Bounds().W; after != before+10 {
+		t.Fatalf("navigator width %d → %d, want +10", before, after)
 	}
 }
 

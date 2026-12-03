@@ -53,7 +53,6 @@ type Screen struct {
 	collapse  *ui.Button
 	refresh   *ui.Button
 	clear     *ui.Button
-	split     *ui.SplitModel
 	divider   *ui.SplitDivider
 	focus     func(ui.ComponentID) bool
 	source    Source
@@ -63,7 +62,6 @@ type Screen struct {
 	branch    string
 	loading   bool
 	errText   string
-	navWidth  int
 	find      *findBar
 	findOpen  bool
 	statusY   int
@@ -88,10 +86,10 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen.collapse = ui.NewButton(ui.NewID(id, "collapse"), "Collapse all", actionCollapse)
 	screen.refresh = ui.NewButton(ui.NewID(id, "refresh"), "Refresh", ActionRefresh)
 	screen.clear = ui.NewButton(ui.NewID(id, "all-changes"), "All changes", ActionOpenAll)
-	screen.split = ui.NewSplitModel(ui.Horizontal)
-	screen.split.SetMinSizes(20, 40)
-	screen.split.SetFraction(0.24)
-	screen.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), screen.split)
+	split := ui.NewSplitModel(ui.Horizontal)
+	split.SetMinSizes(20, 40)
+	split.SetFraction(0.24)
+	screen.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
 	screen.divider.SetColorRole(ui.ColorBorder)
 	screen.divider.SetFill(true)
 	screen.find = newFindBar(screen)
@@ -317,15 +315,10 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	top = min(top, bounds.H)
 	screen.bodyTop = top
 	body := ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)}
-	screen.navWidth = 0
 	if bounds.W >= navigatorMinWidth && len(screen.navigator.files) > 1 {
-		first, gap, _ := screen.split.Resolve(bounds.W)
-		first = max(20, min(first, bounds.W-40))
-		screen.navWidth = first
-		screen.divider.SetCurrentFirst(first)
-		screen.navigator.Layout(ctx, ui.Rect{X: 0, Y: body.Y, W: first, H: body.H})
-		screen.divider.Layout(ctx, ui.Rect{X: first, Y: body.Y, W: gap, H: body.H})
-		body.X, body.W = first+gap, max(0, bounds.W-first-gap)
+		var nav ui.Rect
+		nav, body = screen.divider.LayoutSplit(ctx, body)
+		screen.navigator.Layout(ctx, nav)
 	} else {
 		screen.navigator.Layout(ctx, ui.Rect{})
 		screen.divider.Layout(ctx, ui.Rect{})
@@ -432,7 +425,7 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionPresentation})
 	case "tab", "shift+tab":
 		target := screen.DocumentID()
-		if !screen.navigator.focused && screen.navWidth > 0 {
+		if !screen.navigator.focused && !screen.navigator.Bounds().Empty() {
 			target = screen.NavigatorID()
 		}
 		if screen.focus != nil {

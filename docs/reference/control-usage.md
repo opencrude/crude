@@ -62,7 +62,10 @@ In Notices, Workspace lists, Local History, Memory, Board, Background jobs
 and project search, a context click uses the resource on the painted row, not
 the keyboard selection. The row menu uses the shared Git-style menu and calls
 the same actions as the panel. Notices and Memory also accept Shift+F10 on the
-selected row.
+selected row. Git History uses the same menu for the commit at the pointer or
+for Shift+F10 on the selection. Omit dismiss-only menu items: Esc and outside
+clicks close the menu. Keep Cancel where it is a separate confirmation or form
+decision.
 
 Wheel reading survives pointer departure, focus changes and unchanged layout or
 content refreshes. `Table.SetRows` retains selection by row identity without
@@ -198,11 +201,13 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
 |---------|--------|
 | File tree vs main view | `ui.SplitDivider` in `shelltree` / `activitylist` + `split.resize` → `Tree.Width` |
 | Settings rail vs form | `ui.SplitModel` + `SplitDivider` on `WorkspaceSettingsSurface` |
-| Find in Files results vs preview | vertical `ui.SplitModel` + `SplitDivider` |
+| Find in Files results vs preview | `SplitDivider`: side by side for a wide file picker, stacked otherwise |
 | Launcher left pane vs recent workspaces | Wide: full-width New Session, then `ui.SplitModel` + `SplitDivider`; New workspace starts the left pane and Skills/MCP split its remaining height equally after one blank row, while recent workspaces occupies the right. Cramped: actions stack with one blank row, capability pane hides, recent workspaces becomes full width. |
 | Two-child containers | `ui.SplitPane` (owns model + divider, Host capture) |
 | Recursive main tab groups | `window.PaneNode` topology; shared `ui.SplitModel` + mounted `ui.SplitDivider` per branch under root Host capture. Nested width/height splits preserve per-leaf selection. Too-small geometry presents only the focused group without discarding the tree; group cycling still works. |
 | Git / local comparison | `screens/diffview` owns an aligned immutable projection, shared SplitModel/Divider, one vertical ScrollModel/ScrollbarControl and independent horizontal controls. Unified fallback preserves preferred split/ratio; source copy excludes alignment blanks and gutters. |
+| Review changes in Git | `screens/gitdiff` shares the rendered split with source selection and find. The divider only occupies aligned source rows; file headers and actions keep their full width. |
+| Conflict, restore and question views | `SplitDivider` partitions the conflict list and comparison, restore list and diff, or question rail and answer pane. Narrow layouts hide or stack those panes without discarding the wide split position. |
 
 Empty main groups use retained native `ui.Button` controls for New Session and
 Open File. N/O activate directly, Tab/Shift+Tab chooses and Enter/Space activates.

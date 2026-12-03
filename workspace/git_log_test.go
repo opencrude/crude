@@ -75,6 +75,37 @@ func TestGitLogGraphAndFilters(t *testing.T) {
 	}
 }
 
+func TestGitLogFuzzyPagesAndScope(t *testing.T) {
+	root := gitLogFixture(t)
+	old := gitLogCommit(t, root, "Alice", "2024-01-02", "reconnect worker", "tracked.txt")
+	gitLogCommit(t, root, "Bob", "2024-01-03", "unrelated change", "other.txt")
+	newer := gitLogCommit(t, root, "Bob", "2024-01-04", "reconnect provider", "tracked.txt")
+	gitLogCommit(t, root, "Alice", "2024-01-05", "release notes", "notes.txt")
+	service := NewGitService(root)
+	query := GitLogQuery{Search: "RECONNCT", Limit: 1}
+	first, err := service.Log(t.Context(), query)
+	gitActionOK(t, err)
+	assertGitLogHashes(t, first.Entries, newer)
+	if !first.HasMore || first.NextOffset != 3 {
+		t.Fatalf("the cursor must skip candidates before the next match: %+v", first)
+	}
+	query.Offset = first.NextOffset
+	second, err := service.Log(t.Context(), query)
+	gitActionOK(t, err)
+	assertGitLogHashes(t, second.Entries, old)
+	if second.HasMore {
+		t.Fatal("last match advertised another page")
+	}
+	query = GitLogQuery{Search: "reconnct alice", Path: "tracked.txt", Since: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	filtered, err := service.Log(t.Context(), query)
+	gitActionOK(t, err)
+	assertGitLogHashes(t, filtered.Entries, old)
+	query.Search = old[:12]
+	filtered, err = service.Log(t.Context(), query)
+	gitActionOK(t, err)
+	assertGitLogHashes(t, filtered.Entries, old)
+}
+
 func TestGitLogUnbornAndInvalid(t *testing.T) {
 	service := NewGitService(gitLogFixture(t))
 	ctx := t.Context()

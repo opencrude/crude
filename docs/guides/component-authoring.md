@@ -359,10 +359,10 @@ split.SetMinSizes(12, 20)
 split.SetFraction(0.35)
 ```
 
-**Custom multi-child columns** (settings rail, launcher, Find in Files, file
-tree vs the rest of the shell): keep laying out your own children, bind a
-shared model to a `SplitDivider`, and read `Resolve` / `HasFirstSize` from
-`Layout`.
+**Custom multi-child columns** (settings rail, launcher, Find in Files): keep
+laying out your own children. Mount a `SplitDivider`, and use `LayoutSplit`
+to lay out the handle and get both content rectangles in one pass. Use
+`ResolveRects` only when there is no mounted handle, such as a tab-drop preview.
 
 ```go
 model := ui.NewSplitModel(ui.Horizontal)
@@ -370,18 +370,18 @@ model.SetMinSizes(12, 20)
 div := ui.NewSplitDivider("surface/divider", model)
 div.SetColorRole(ui.ColorPopupDivider)
 div.SetTransparent(true)
-// Layout: first, gap, _ := model.Resolve(innerW) after a drag;
-// otherwise keep the default first-pane size. Place `div` in the gap.
-div.SetCurrentFirst(first)
+// In Layout, use the parent-local body bounds:
+left, right := div.LayoutSplit(ctx, body)
 ```
 
-Drag emits `split.resize` with `ui.SplitResize{ID, First}`. Screens that own
-their geometry consume it (`InvalidateLayout`). The shell sidebar is the
+Drag emits `split.resize` with `ui.SplitResize{ID, First}` and invalidates
+layout. Screens with local geometry do not calculate the size again. The shell sidebar is the
 exception: viewmodel applies the payload to `Tree.Width` so
 `computeContentLayout` can grow the slot.
 
-Horizontal splits paint `BorderV`; vertical splits paint `BorderH`. Hover and
-drag use `ColorAccent`.
+Horizontal splits paint `BorderV`; vertical splits paint `BorderH`. Hover,
+focus and drag use `ColorAccent`. Do not paint another pane rule. Use spacing
+between a toolbar and its content if that toolbar has no adjustable pane.
 
 ---
 

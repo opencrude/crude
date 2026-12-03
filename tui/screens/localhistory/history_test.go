@@ -52,6 +52,28 @@ func reviewPlan() PlanMsg {
 	}}}
 }
 
+func TestRestorePreviewDividerResizesWithoutChangingChoices(t *testing.T) {
+	s := New(theme.DefaultDark())
+	host := ui.NewHost(theme.DefaultDark(), s)
+	s.Begin(PreviewRequest{SnapshotID: "snap"})
+	answer(s, reviewPlan())
+	paint(t, host, 110, 24)
+	x, y := s.diff.Bounds().X-1, s.list.Bounds().Y+1
+	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x - 10, Y: y, Button: tea.MouseLeft})
+	if screen := paint(t, host, 110, 24); s.diff.Bounds().X != x-9 || !strings.Contains(screen, "[x] safe.go") || !strings.Contains(screen, "+earlier") {
+		t.Fatalf("drag must move the diff without changing the selected file:\n%s", screen)
+	}
+	paint(t, host, 72, 24)
+	if s.diff.Bounds().X != 0 || s.diff.Bounds().Y <= s.list.Bounds().Y {
+		t.Fatal("narrow review did not stack the list and diff")
+	}
+	paint(t, host, 110, 24)
+	if s.diff.Bounds().X != x-9 {
+		t.Fatal("responsive layout lost the wide split position")
+	}
+}
+
 // The review shows every file with a check box and the selected file's diff.
 // Space ticks files, E replaces a file that changed later, and only Restore
 // applies; Cancel is focused, so a stray Enter on the action row never does.

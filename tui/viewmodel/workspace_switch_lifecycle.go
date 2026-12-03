@@ -10,6 +10,7 @@ import (
 
 	"crude/tui/editor"
 	"crude/tui/filetree"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
@@ -271,7 +272,8 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	m.gitRepository, m.gitRepositoryService = "", nil
 	m.gitRepositoryGen++
 	if m.gitPanel != nil {
-		m.gitPanel.SetLog(nil, "", false, false, nil)
+		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
+		m.gitPanel.SetLogStatus(false, false, nil)
 	}
 	m.gitReadsBoundary = m.gitRefreshGen.Load()
 	m.requestGitSnapshot(time.Now())

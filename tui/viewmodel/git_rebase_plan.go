@@ -25,16 +25,12 @@ type gitRebasePlanMsg struct {
 }
 
 // The History selection is the commit to keep as the base, not the first pick.
-func (m *App) openGitRebasePlan() tea.Cmd {
+func (m *App) openGitRebasePlan(commit workspace.GitCommitSummary) tea.Cmd {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || !m.gitLogVisible() || m.gitLog.owner != m.currentGitLogOwner() || m.gitLog.cancel != nil {
+	if !ok || !m.gitLogVisible() {
 		return nil
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); !ok {
-		return nil
-	}
-	commit, ok := m.gitPanel.SelectedCommit()
-	if !ok {
 		return nil
 	}
 	snapshot := m.gitPanel.Snapshot()
@@ -134,19 +130,23 @@ func (m *App) showGitRebasePlan(msg gitRebasePlanMsg, cursor int) tea.Cmd {
 	if !m.gitRebasePlanCurrent(msg) {
 		return nil
 	}
+	firstRow := 1
+	if msg.review {
+		firstRow = 2
+	}
 	var rows []ui.ContextMenuItem
 	for i, row := range msg.plan.Rows {
 		verb := map[workspace.GitRebaseAction]string{workspace.GitRebaseKeep: "Keep", workspace.GitRebaseDrop: "Drop", workspace.GitRebaseFixup: "Fix up", workspace.GitRebaseSquash: "Squash"}[row.Step.Action]
 		rows = append(rows, ui.ContextMenuItem{Label: fmt.Sprintf("%2d. %-6s %s  %s", i+1, verb, gitRefCommitDetail(row.Step.Commit), gitRefStashSubject(row.Subject)),
 			Action: func() {
 				if msg.review {
-					m.showGitRebasePlan(msg, i+3)
+					m.showGitRebasePlan(msg, i+firstRow)
 					return
 				}
 				m.editGitRebaseRow(msg, i)
 			}})
 	}
-	controls := []ui.ContextMenuItem{{Label: "Cancel"}}
+	controls := make([]ui.ContextMenuItem, 0, firstRow)
 	title := "Edit rebase plan"
 	if msg.review {
 		title = "Review rebase plan"
@@ -182,7 +182,7 @@ func (m *App) editGitRebaseRow(msg gitRebasePlanMsg, i int) {
 			rows := changed.plan.Rows
 			rows[i], rows[i+delta] = rows[i+delta], rows[i]
 		}
-		m.showGitRebasePlan(changed, i+delta+2)
+		m.showGitRebasePlan(changed, i+delta+1)
 	}
 	row := msg.plan.Rows[i]
 	label, action := "Drop this commit", workspace.GitRebaseDrop
@@ -190,13 +190,15 @@ func (m *App) editGitRebaseRow(msg gitRebasePlanMsg, i int) {
 		label, action = "Keep as a separate commit", workspace.GitRebaseKeep
 	}
 	canFold := slices.ContainsFunc(msg.plan.Rows[:i], func(r workspace.GitRebaseRow) bool { return r.Step.Action == workspace.GitRebaseKeep })
-	m.openGitPushMenu(gitRefStashSubject(row.Subject), []ui.ContextMenuItem{
-		{Label: "Back to plan", Action: func() { m.showGitRebasePlan(msg, i+2) }},
-		{Label: "Move earlier", Disabled: i == 0, Action: func() { revise(-1, row.Step.Action) }},
-		{Label: "Move later", Disabled: i == len(msg.plan.Rows)-1, Action: func() { revise(1, row.Step.Action) }},
-		{Label: label, Action: func() { revise(0, action) }},
-		{Label: "Fix up previous commit", Detail: "Keep its message", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseFixup) }},
-		{Label: "Squash into previous commit", Detail: "Keep both messages", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseSquash) }},
+	m.openContextMenuPlaced(ui.QuickMenu(gitRefStashSubject(row.Subject),
+		ui.ContextMenuItem{Label: "Back to plan", Action: func() { m.showGitRebasePlan(msg, i+1) }},
+		ui.ContextMenuItem{Label: "Move earlier", Disabled: i == 0, Action: func() { revise(-1, row.Step.Action) }},
+		ui.ContextMenuItem{Label: "Move later", Disabled: i == len(msg.plan.Rows)-1, Action: func() { revise(1, row.Step.Action) }},
+		ui.ContextMenuItem{Label: label, Action: func() { revise(0, action) }},
+		ui.ContextMenuItem{Label: "Fix up previous commit", Detail: "Keep its message", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseFixup) }},
+		ui.ContextMenuItem{Label: "Squash into previous commit", Detail: "Keep both messages", Disabled: !canFold, Action: func() { revise(0, workspace.GitRebaseSquash) }},
+	), func(w, h int) (int, int) {
+		return m.clampShellPopupPosition((m.width-w)/2, (m.height-h)/2, w, h)
 	})
 }
 

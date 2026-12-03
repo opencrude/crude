@@ -57,7 +57,7 @@ row; **Missing** is not in Crude.
 | Changes grouped by changelist or staging state; unversioned files separately | Merge Conflicts, Staged, Changes, Untracked sections; changelists | Done |
 | Partial commit by hunk and by line | Stage hunk; stage selected lines | Done |
 | Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit, Commit and Push and message history. Opening a blank full message editor reads `MERGE_MSG` or `commit.template`; a nonempty draft is not replaced. | Done for the full message editor |
-| Amend, Author, Sign-off, Run Git hooks off | Amend in Commit actions. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
+| Amend, Author, Sign-off, Run Git hooks off | **Amend…** in the latest commit's row menu. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
 | Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and tests; staged review warns about detached HEAD, large files, CRLF, Windows-incompatible names and additional TODO markers. No automatic reformat or fix-all step. | Partial |
 | GPG and SSH signing settings | The reviewed commit can choose OpenPGP or SSH and a key. Other commits use Git defaults. No UI for persistent repository signing configuration. | Partial |
 | Rollback, Add to VCS, Add to .gitignore | Discard with Local History; Stage; **Add to .gitignore…** previews a literal rule for the selected untracked file and refuses to overwrite a changed ignore file. | Done for individual files |
@@ -82,7 +82,7 @@ row; **Missing** is not in Crude.
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Log with graph, filters (text, branch, user, date, path), go to hash | History draws the direct parent links between loaded commits. Filters, ref/hash selection and More commits use the same list. | Implemented; painted merge, paging and filter tests |
+| Log with graph, filters (text, branch, user, date, path), go to hash | History draws direct parent links between loaded commits. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
 | Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
 | Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: reword older commits and extract or drop selected changes |
 | File history, history for selection, annotate options, show repository at revision | Line history; blame | Partial |
