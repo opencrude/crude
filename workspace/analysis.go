@@ -13,7 +13,7 @@ import (
 // here, never while a shell/actor is deriving settings.
 func (w *Workspace) InitializeAnalysisRuntime(g *governor.Governor, workspaceID, generation string) error {
 	identity, identityErr := fileio.DirectoryIdentity(w.RootPath)
-	w.analysisRootIdentity = identity
+	w.analysisRootIdentity, w.analysisRootChecked = identity, true
 	if w.LSPMgr != nil {
 		w.LSPMgr.SetWorkspaceRoot(w.RootPath)
 		if err := w.LSPMgr.SetAnalysisGovernor(g, workspaceID, generation); err != nil {
@@ -70,7 +70,8 @@ func boundAnalysis(analysis setting.WorkspaceAnalysis, overrides setting.Workspa
 // analysisBindingNeedsCheck retains a valid saved grant when startup could not
 // observe the folder. The manager owns the result of a later Retry.
 func (w *Workspace) analysisBindingNeedsCheck(choice setting.WorkspaceAnalysis, binding string) bool {
-	return choice.Trusted() && w.analysisRootIdentity == "" && validAnalysisIdentity(binding)
+	// Applying defaults before the first observation is not a failed check.
+	return w.analysisRootChecked && choice.Trusted() && w.analysisRootIdentity == "" && validAnalysisIdentity(binding)
 }
 
 func (w *Workspace) publishAnalysisPolicy() {

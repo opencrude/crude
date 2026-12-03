@@ -1656,6 +1656,8 @@ different directory at the same pathname resolves to an undecided choice and ask
 again without an error or notice. An unanswered folder check is not a changed
 identity: if metadata cannot be read, Crude blocks launches without asking for
 a new choice. Use **Retry** in Problems to check the saved identity again.
+Applying defaults before the first check does not publish a folder failure.
+An unchanged, verified folder reopens with its saved choice and no prompt.
 Typed settings reads, pushed shell settings and
 semantic field observations use this same bound effective projection; they never
 re-merge the old stored choice into execution authority.
@@ -1666,6 +1668,8 @@ execution, invalidates dependent facts and exposes repair guidance.
 Linux requires a native statx birth identity and a persistent filesystem handle
 to distinguish recycled inodes on coarse clocks. Darwin uses native birth
 identity, and Windows uses native volume/file identity plus creation time.
+Native identity checks do not require permission to list a directory to pin
+its identity or to check a reachable descendant.
 Missing native identity, unsafe path components, symlinks/reparse points or
 unsupported platforms fail closed. These metadata checks detect observed
 replacement, not every adversarial path race, and are not a filesystem sandbox. Native

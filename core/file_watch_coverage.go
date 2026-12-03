@@ -41,7 +41,7 @@ func (c watchCoverage) complete() bool { return c.usable && c.excluded == "" }
 
 func pinWatchRoot(path string) (watchRoot, error) {
 	root := watchRoot{path: filepath.Clean(path)}
-	handle, err := fileio.OpenDirectorySharedDelete(root.path)
+	handle, err := fileio.OpenDirectoryMetadata(root.path)
 	if err != nil {
 		return watchRoot{}, err
 	}

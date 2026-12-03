@@ -1,6 +1,7 @@
 package fileio
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,35 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func TestDirectoryIdentityWindowsDoesNotRequireListing(t *testing.T) {
+	dir := identityTestDirectory(t)
+	child := filepath.Join(dir, "project")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	want := requireDirectoryIdentity(t, child)
+	for _, path := range []string{dir, child} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			name, err := windows.UTF16PtrFromString(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listing, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, 0, nil,
+				windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = windows.CloseHandle(listing) }()
+			if _, err := os.ReadDir(path); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+				t.Fatalf("fixture did not block a directory listing: %v", err)
+			}
+			if got := requireDirectoryIdentity(t, child); got != want {
+				t.Fatalf("listing lock changed the observed native identity: %q, want %q", got, want)
+			}
+		})
+	}
+}
 
 func TestDirectoryIdentityWindowsShortName(t *testing.T) {
 	dir := identityTestDirectory(t)
