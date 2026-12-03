@@ -3,6 +3,7 @@ package chatprojection
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"crude/tui/theme"
 )
@@ -70,4 +71,34 @@ func TestThoughtWorkFinishesAnOpenBlockLargerThanTheInitialWindow(t *testing.T) 
 		}
 	}
 	t.Fatal("renderer did not advance past the initial parse window")
+}
+
+// Every publication copies all rows of the thought, and each frame that adopts
+// it copies them again. With a fixed slice a long thought needs more slices
+// and longer copies, so its completion grows with the square of its length;
+// on a slow or instrumented machine the copies outweigh the formatting. A
+// slice therefore lasts at least thoughtAssemblyShare times the last copy.
+func TestThoughtWorkSlicesOutlastTheirCopies(t *testing.T) {
+	req := thoughtRequest{id: "long", source: heavyThought(200_000), generation: 1, width: 90, theme: theme.DefaultDark()}
+	worker := &thoughtWork{}
+	for !worker.prepared.valid || worker.body.parsedEnd < len(worker.prepared.text) {
+		worker.render(req, time.Millisecond)
+		worker.result.Swap(nil)
+	}
+	if !worker.body.pending() {
+		t.Fatal("the thought finished before a slice could be measured")
+	}
+	const copied = 30 * time.Millisecond
+	worker.body.assembly = copied
+	began := time.Now()
+	worker.render(req, time.Millisecond)
+	if took := time.Since(began); worker.body.pending() && took < thoughtAssemblyShare*copied {
+		t.Fatalf("after a %v copy, the slice lasted only %v", copied, took)
+	}
+	for worker.body.pending() {
+		worker.render(req, time.Millisecond)
+	}
+	if got := strings.Join(worker.result.Swap(nil).rows.lines, "\n"); !strings.Contains(got, "Considering step 0") || worker.body.waiting != 0 {
+		t.Fatal("the extended slices did not finish the whole thought")
+	}
 }
