@@ -87,6 +87,10 @@ its aggregate deadline during a three-second-old bounded SSH transport test;
 the earlier app run completed in 114 seconds. Grouping retains every discovered
 case and the same per-group deadline. It does not exempt a slow or failing case.
 
+The Windows native preflight also repeats the first-save, encoding conversion
+and reload journey. It stops at the first failure. A passing local repetition
+is not a substitute for the hosted result.
+
 ### Project analysis under load
 
 Run `CRUDE_TEST_LSP_CORPUS=1 go test ./workspace -run '^TestFallbackCrudeCorpus$' -count=1 -v -timeout=17m`.

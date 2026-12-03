@@ -55,3 +55,10 @@ jobs:
           . ./scripts/libghostty_env.ps1
           go test -p 2 ./workspace/fileio ./agent/sessiondb ./agent/session ./tui/screens/launcher ./tui/viewmodel ./workspace ./core ./app -run $env:CASES -count=3 -timeout=90s
           if ($LASTEXITCODE -ne 0) { throw 'native release regressions failed' }
+      - name: Windows first save and encoding conversion
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . ./scripts/libghostty_env.ps1
+          go test -p 1 -failfast -count=100 -timeout=120s ./core -run '^TestControlUnnamedEncodingJourney$'
+          if ($LASTEXITCODE -ne 0) { throw 'encoding conversion failed' }
