@@ -76,8 +76,9 @@ type thoughtView struct {
 	row     int
 }
 
-// thoughtParseChunk is the initial source window for incremental parsing.
-const thoughtParseChunk = 32 << 10
+// Parsing and building stand-in rows both precede the next publication.
+// Keep that first window small; an unfinished block still grows past it.
+const thoughtParseChunk = 8 << 10
 
 // pending reports source or final blocks that still wait for this width's
 // rendering.

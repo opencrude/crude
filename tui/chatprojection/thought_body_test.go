@@ -77,6 +77,22 @@ func oneShotThought(source string, md *rendering.MarkdownRenderer, tokens *ui.To
 	return body.markdownBody("thought", source, md, tokens, width, -1, time.Now, thoughtView{})
 }
 
+func BenchmarkOpenCompletedThought(b *testing.B) {
+	const width = 124
+	th := theme.DefaultDark()
+	md := rendering.MakeMdRenderer(width, th)
+	tokens := ui.NewTokenSet(th)
+	source := heavyThought(300_000)
+	b.ReportAllocs()
+	for b.Loop() {
+		var body thoughtBody
+		rows := body.markdownBody("thought", source, md, tokens, width, DefaultMaterializeBudget, time.Now, thoughtView{fromRow: true})
+		if len(rows.native) == 0 || !body.pending() {
+			b.Fatal("the first frame must show rows and leave offscreen work pending")
+		}
+	}
+}
+
 // Streaming a thought chunk by chunk, with any chunking, paints exactly what
 // one rendering of the same text paints: a final block's meaning never changes
 // after it is final.
