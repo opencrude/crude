@@ -210,6 +210,45 @@ func TestHeaderActionsMatchAreaAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestDiffRowButtonsShareHoverAndExactTargets(t *testing.T) {
+	const w, h = 100, 10
+	th := theme.DefaultDark()
+	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	host := ui.NewHost(th, document)
+	host.Resize(w, h)
+	buf := surface.NewCellBuffer(w, h)
+	host.Paint(buf)
+	for _, step := range []struct {
+		label string
+		op    Op
+	}{{"[ Stage ]", OpStage}, {"[ Stage hunk ]", OpStageHunk}} {
+		x, y := -1, -1
+		for i, line := range strings.Split(paint(document, w, h), "\n") {
+			if at := strings.Index(line, step.label); at >= 0 {
+				x, y = len([]rune(line[:at])), i
+				break
+			}
+		}
+		if x < 0 {
+			t.Fatalf("no visible %s target", step.label)
+		}
+		host.Handle(tea.MouseMotionMsg{X: x + len(step.label) - 1, Y: y})
+		host.Paint(buf)
+		if c := buf.Get(x, y); c.Char != '[' || c.BG != document.tokens.Color(ui.ColorHover) {
+			t.Fatalf("%s hover does not cover its painted control: %+v", step.label, c)
+		}
+		result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		if result.Action == nil {
+			t.Fatalf("%s does not activate at its painted edge", step.label)
+		}
+		intent, ok := result.Action.Payload.(FileIntent)
+		if !ok || intent.Op != step.op || intent.Comparison.Fingerprint != document.files[0].Comparison.Fingerprint {
+			t.Fatalf("%s returned the wrong intent: %+v", step.label, result.Action)
+		}
+		host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+}
+
 func TestSplitPresentationAlignsSidesAndFallsBackWhenNarrow(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
 	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{

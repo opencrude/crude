@@ -907,6 +907,12 @@ transcript replaces Claude Code's pointer to its transcript file.
 
 ## Memory jobs and shutdown
 
+The session Memory switch applies at the next session turn. Off skips
+automatic recall for the request and its steering, action ranking, learning,
+and the turn mirror used by memory-backed search and extraction. Earlier
+records and ordinary transcript rows are unchanged. The session cancels its
+memory work at the boundary and does not backfill Off turns when turned on.
+
 Human recall and each action ranking use the full recall count and estimated
 token budget of their own; a turn has no shared total. Until 2026-11-27 the
 ranker could add only what was left of the turn's total after the human recall,

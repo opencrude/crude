@@ -61,6 +61,9 @@ func (s *Session) bindMemoryRanker(a *turnloop.Agent, owner string) {
 }
 
 func (s *Session) rankActionMemories(parent context.Context, owner, root string, round int, active, batch []provider.ChatMessage) (func() (string, error), error) {
+	if !s.memoryJobs.enabled() {
+		return nil, nil
+	}
 	s.mu.Lock()
 	settings, store, revision := s.memorySettingsLocked(), s.memoryStore, s.settingsRevision
 	s.mu.Unlock()
@@ -78,7 +81,12 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		return nil, nil
 	}
 	// Candidate lookup is local; the remote deadline starts at the request.
-	ctx, cancel := context.WithTimeout(parent, chatRankingDeadline)
+	scoped, finish, ok := s.memoryJobs.operation(parent)
+	if !ok {
+		return nil, nil
+	}
+	defer finish()
+	ctx, cancel := context.WithTimeout(scoped, chatRankingDeadline)
 	defer cancel()
 	state, paths := actionRankingState(active, batch, root, s.typedText)
 	if len(state.Actions) == 0 {
@@ -187,7 +195,12 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		if currentRevision != revision || parent.Err() != nil || !now.AutoRecallEnabled() || now.Ranker != settings.Ranker || now.RecallBudgetTokens != settings.RecallBudgetTokens || now.RecallLimit != settings.RecallLimit || liveStore != store {
 			return "", nil
 		}
-		return projectRecall(parent, store, selected, owner, "ranked")
+		ctx, done, ok := s.memoryJobs.operation(parent)
+		if !ok {
+			return "", nil
+		}
+		defer done()
+		return projectRecall(ctx, store, selected, owner, "ranked")
 	}, nil
 }
 

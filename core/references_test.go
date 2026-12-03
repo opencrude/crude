@@ -153,6 +153,10 @@ func TestPrepareReferencesFailsClosed(t *testing.T) {
 		t.Fatal("missing owner not rejected")
 	}
 	run, known = a.prepareReferences(coreprotocol.Request{Method: coreprotocol.HistoryList})
+	if known || run != nil {
+		t.Fatal("workspace claimed the application-owned history list")
+	}
+	run, known = a.prepareReferences(coreprotocol.Request{Method: coreprotocol.HistoryRecord})
 	if !known || run(context.Background()).Error.Code != "history_unavailable" {
 		t.Fatal("invented history writer")
 	}

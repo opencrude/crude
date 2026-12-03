@@ -254,13 +254,12 @@ type breadcrumbPart struct {
 
 type pickerBreadcrumb struct {
 	ui.Base
-	owner  *Screen
-	tokens *ui.TokenSet
-	icons  *filetree.IconResolver
-	path   string
-	status string
-	parts  []breadcrumbPart
-	hover  int
+	tokens  *ui.TokenSet
+	icons   *filetree.IconResolver
+	path    string
+	status  string
+	parts   []breadcrumbPart
+	actions ui.ActionSpans
 }
 
 func New(th *theme.Theme) *Screen {
@@ -294,10 +293,8 @@ func New(th *theme.Theme) *Screen {
 	s.initSaveForm()
 	s.breadcrumb = &pickerBreadcrumb{
 		Base:   ui.NewBase(BreadcrumbID),
-		owner:  s,
 		tokens: tokens,
 		icons:  filetree.NewIconResolver(),
-		hover:  -1,
 	}
 	s.breadcrumb.icons.ApplyTheme(th)
 	s.actions = ui.NewActionBar(ActionsID, tokens)
@@ -1711,10 +1708,23 @@ func (b *pickerBreadcrumb) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Siz
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: 1})
 }
 
-func (b *pickerBreadcrumb) Layout(_ ui.LayoutContext, r ui.Rect) {
+func (b *pickerBreadcrumb) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	b.SetBounds(r)
 	b.parts = b.visibleParts(r.W)
+	b.actions.Begin(b.ID(), b.tokens)
+	for i, part := range b.parts {
+		role := ui.ColorMuted
+		last := i == len(b.parts)-1
+		if last {
+			role = ui.ColorFg
+		}
+		b.actions.Place(ctx, ui.Rect{X: part.x, W: part.w, H: min(1, r.H)}, part.label,
+			"filepicker.breadcrumb.navigate", part.path, ui.SpanStyle{Ink: role, Surface: ui.ColorPopupBg, Bold: last})
+	}
+	b.actions.End()
 }
+
+func (b *pickerBreadcrumb) Children() []ui.Component { return b.actions.Children() }
 
 func (b *pickerBreadcrumb) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	if b == nil || buf == nil || b.tokens == nil {
@@ -1729,44 +1739,13 @@ func (b *pickerBreadcrumb) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Paint
 			sepX := part.x - rendering.VisibleWidth(sep)
 			buf.WriteString(ox+r.X+sepX, oy+r.Y, sep, b.tokens.Color(ui.ColorMuted), bg, 0)
 		}
-		fg := b.tokens.Color(ui.ColorMuted)
-		attr := cell.Attrs(0)
-		if i == len(b.parts)-1 {
-			fg = b.tokens.Color(ui.ColorFg)
-			attr = cell.AttrBold
-		}
-		if i == b.hover {
-			fg = b.tokens.Color(ui.ColorAccent)
-		}
-		buf.WriteString(ox+r.X+part.x, oy+r.Y, part.label, fg, bg, attr)
+
 	}
 	if b.status != "" {
 		statusW := rendering.VisibleWidth(b.status)
 		x := ox + r.X + maxInt(0, r.W-statusW)
 		buf.WriteString(x, oy+r.Y, rendering.TruncateLine(b.status, maxInt(1, statusW)), b.tokens.Color(ui.ColorMuted), bg, 0)
 	}
-}
-
-func (b *pickerBreadcrumb) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if b == nil || b.owner == nil {
-		return ui.EventResult{}
-	}
-	if evt.Kind == ui.EventMouseMotion {
-		idx := b.partAt(ctx.LocalX)
-		if idx != b.hover {
-			b.hover = idx
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		idx := b.partAt(ctx.LocalX)
-		if idx >= 0 && idx < len(b.parts) {
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "filepicker.breadcrumb.navigate", Payload: b.parts[idx].path}, Invalidate: ui.InvalidatePaint}
-		}
-		return ui.EventResult{Handled: true}
-	}
-	return ui.EventResult{}
 }
 
 func (b *pickerBreadcrumb) Semantics() ui.Semantics {
@@ -1825,15 +1804,6 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 		}
 	}
 	return parts
-}
-
-func (b *pickerBreadcrumb) partAt(x int) int {
-	for i, part := range b.parts {
-		if x >= part.x && x < part.x+part.w {
-			return i
-		}
-	}
-	return -1
 }
 
 func breadcrumbPathParts(path string, icons *filetree.IconResolver) ([]string, []string) {

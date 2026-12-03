@@ -105,16 +105,7 @@ func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 	return false
 }
 
-func (document *Document) hunkLayout(file *File, width int) []headerAction {
-	fileIndex := -1
-	for index := range document.files {
-		if &document.files[index] == file {
-			fileIndex = index
-		}
-	}
-	if fileIndex < 0 {
-		return nil
-	}
+func (document *Document) hunkLayout(fileIndex, width int) []headerAction {
 	var actions []headerAction
 	for _, candidate := range []headerAction{{op: OpStageHunk, label: "Stage hunk"}, {op: OpUnstageHunk, label: "Unstage hunk"}, {op: OpDiscardHunk, label: "Discard hunk"}} {
 		if document.hunkAllowed(fileIndex, candidate.op) {
@@ -131,30 +122,36 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 	b := document.files[r.file].blocks[r.block]
 	bg := tokens.Color(ui.ColorBg)
 	hovered := document.hovered && document.hoverRow == index
-	current := false
-	if fileIndex, blockIndex, ok := document.currentHunk(); ok && fileIndex == r.file && blockIndex == r.block {
-		current = true
-	}
 	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldStart+1, b.oldEnd-b.oldStart, b.newStart+1, b.newEnd-b.newStart)
-	actions := document.hunkLayout(&document.files[r.file], document.body.W)
+	actions := document.hunkLayout(r.file, document.body.W)
 	end := document.body.W
 	if len(actions) > 0 {
 		end = actions[0].x
 	}
-	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, end-2), "…"), tokens.Color(ui.ColorDiffHunk), bg, 0)
+	attr := cell.Attrs(0)
+	if file, block, ok := document.currentHunk(); ok && file == r.file && block == r.block {
+		attr = cell.AttrBold
+	}
+	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, end-2), "…"), tokens.Color(ui.ColorDiffHunk), bg, attr)
+	document.paintActions(buf, x, y, actions, bg, hovered)
+}
+
+func (action headerAction) button() ui.RowButton {
+	variant := ui.VariantPrimary
+	switch action.op {
+	case OpDiscard, OpDiscardHunk:
+		variant = ui.VariantDanger
+	case OpOpen:
+		variant = ui.VariantSecondary
+	}
+	return ui.RowButton{Rect: ui.Rect{X: action.x, W: action.w, H: 1}, Label: action.label, Action: string(action.op), Variant: variant}
+}
+
+func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, actions []headerAction, bg cell.Color, hovered bool) {
 	for _, action := range actions {
-		ink, fill := tokens.Color(ui.ColorMuted), bg
-		if hovered || current {
-			ink = tokens.Color(ui.ColorAccent)
-			if action.op == OpDiscardHunk {
-				ink = tokens.Color(ui.ColorError)
-			}
-		}
-		if hovered && document.hoverX >= action.x && document.hoverX < action.x+action.w {
-			fill = tokens.Color(ui.ColorSelection)
-			ink = cell.ContrastColor(fill)
-		}
-		buf.WriteString(x+action.x, y, "[ "+action.label+" ]", ink, fill, 0)
+		button := action.button()
+		state := ui.ResolveControlState(false, false, false, false, hovered && button.Contains(document.hoverX, 0))
+		button.Paint(buf, x, y, document.tokens, bg, state)
 	}
 }
 

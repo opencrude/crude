@@ -118,13 +118,13 @@ func TestPickerPaintsCompactCardsWithSwitchesAndOneSettingsButton(t *testing.T) 
 		t.Fatalf("description does not fill %d rows inside the card:\n%s\n%s", descriptionLines, row(review.Y+2), row(last))
 	}
 	// The switch knob is a square of painted cells, never a dot glyph.
-	sw := switchRect(review.W)
-	for x := sw.X; x < sw.X+sw.W; x++ {
+	sw := p.card("review").sw.Bounds()
+	for x := sw.X + 1; x < sw.X+sw.W-1; x++ {
 		if c := p.buf.Get(review.X+x, review.Y+sw.Y); c.Char != ' ' {
 			t.Fatalf("switch painted a glyph %q", c.Char)
 		}
 	}
-	knob, track := p.buf.Get(review.X+sw.X+sw.W-1, review.Y+sw.Y).BG, p.buf.Get(review.X+sw.X, review.Y+sw.Y).BG
+	knob, track := p.buf.Get(review.X+sw.X+sw.W-2, review.Y+sw.Y).BG, p.buf.Get(review.X+sw.X+1, review.Y+sw.Y).BG
 	if knob == track || track != p.screen.tokens.Color(ui.ColorSuccess) {
 		t.Fatal("on switch is not a success track with a right knob")
 	}
@@ -134,7 +134,7 @@ func TestPickerSwitchTogglesSessionAndCardClickSelects(t *testing.T) {
 	p := newHarness(t, pickerFixture(), 100, 30)
 	p.paint()
 	review := p.card("review")
-	sw := switchRect(review.Bounds().W)
+	sw := review.sw.Bounds()
 	result := p.click(t, review.ID(), sw.X+1, sw.Y)
 	if result.Action == nil || result.Action.ID != "capability-picker.toggle" || result.Action.Payload != "review" {
 		t.Fatal("switch click did not request the exact toggle", result.Action)

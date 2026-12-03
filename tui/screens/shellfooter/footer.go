@@ -16,9 +16,6 @@ import (
 
 const ScreenID ui.ComponentID = "shell/footer"
 
-// pillPad keeps each label off the edge of its background fill.
-const pillPad = " "
-
 type Segment struct {
 	Text string
 	// Role is the ink for plain text. Pills choose contrasting ink for their fill.
@@ -50,21 +47,25 @@ type ActionMsg struct {
 	TargetID string
 }
 
-type segmentHit struct {
-	start, end     int
-	action, target string
+type guideRun struct {
+	x    int
+	text string
+	role ui.SemanticColor
 }
 
 type Screen struct {
 	ui.Base
-	tokens     *ui.TokenSet
-	projection Projection
-	hits       []segmentHit
-	overflow   []Segment
-	leftFit    segmentFit
-	rightFit   segmentFit
-	ranked     []Segment
-	progress   *ui.ProgressRule
+	tokens       *ui.TokenSet
+	projection   Projection
+	actions      ui.ActionSpans
+	guides       []guideRun
+	widthProfile uint64
+	layoutDirty  bool
+	overflow     []Segment
+	leftFit      segmentFit
+	rightFit     segmentFit
+	ranked       []Segment
+	progress     *ui.ProgressRule
 }
 
 func New(th *theme.Theme, _ *ui.ActionRegistry) *Screen {
@@ -75,22 +76,44 @@ func New(th *theme.Theme, _ *ui.ActionRegistry) *Screen {
 	return &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, progress: ui.NewProgressRule("shell/footer/progress", tokens)}
 }
 
-func (s *Screen) Children() []ui.Component { return nil }
+// Children returns the actions fitted into the footer.
+func (s *Screen) Children() []ui.Component { return s.actions.Children() }
+
 func (s *Screen) SetProjection(projection Projection) bool {
 	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) || s.projection.Progress != projection.Progress
+	s.layoutDirty = s.layoutDirty || changed
 	s.projection = projection
 	s.progress.SetActive(projection.Progress)
 	return changed
 }
-func (s *Screen) SetTokens(tokens *ui.TokenSet) { s.tokens = tokens; s.progress.SetTokens(tokens) }
+
+// SetTokens updates the footer colors and progress rule.
+func (s *Screen) SetTokens(tokens *ui.TokenSet) {
+	if s.tokens != tokens {
+		s.tokens, s.layoutDirty = tokens, true
+		s.progress.SetTokens(tokens)
+	}
+}
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: 2})
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	old := s.Bounds()
 	s.SetBounds(r)
 	s.progress.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
+	generation := rendering.WidthProfileGeneration()
+	if !s.layoutDirty && old.W == r.W && old.H == r.H && generation == s.widthProfile {
+		return
+	}
+	s.layoutDirty, s.widthProfile = false, generation
+	s.actions.Begin(s.ID(), s.tokens)
+	s.guides, s.overflow = s.guides[:0], s.overflow[:0]
+	if !r.Empty() && r.H >= 2 {
+		s.layoutStrip(ctx, r.W)
+	}
+	s.actions.End()
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -101,9 +124,14 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	bg := s.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	s.progress.Paint(buf, ox+r.X, oy+r.Y, ctx)
-	leftRail, rightRail := ui.ShellContentRail(s.tokens, r.W)
-	innerW := rightRail - leftRail
-	s.hits = s.hits[:0]
+	for _, guide := range s.guides {
+		buf.WriteString(ox+r.X+guide.x, oy+r.Y+1, guide.text, s.tokens.Color(guide.role), bg, 0)
+	}
+}
+
+func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
+	leftRail, rightRail := ui.ShellContentRail(s.tokens, width)
+	innerW := max(0, rightRail-leftRail)
 	// Preserve a bounded guidance/feedback group before fitting navigation.
 	// Panel destinations can overflow into More; a transient completion notice
 	// cannot, and adding an app utility must not silently crowd it out.
@@ -121,7 +149,6 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		rightBudget = max(8, innerW/2)
 	}
 	right := s.rightFit.fit(s.projection.Right, rightBudget, rightSeparator)
-	s.overflow = s.overflow[:0]
 	if hasPills(s.projection.Right) && len(right) < len(s.projection.Right) {
 		more := Segment{Text: "More", FillRole: ui.ColorMuted, Pill: true, Action: "footer-more", Priority: 0}
 		budget := max(0, rightBudget-rendering.VisibleWidth(more.Text)-2)
@@ -153,14 +180,14 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 	rightW := paintedGroupWidth(right, rightSeparator)
 	left := s.leftFit.fit(s.projection.Left, max(0, innerW-rightW-2), " · ")
-	s.paintGroup(buf, ox+r.X+leftRail, oy+r.Y+1, left, " · ", leftRail)
+	s.layoutGroup(ctx, leftRail, left, " · ")
 	// The left budget already reserves separation when hints fit. Do not reserve
 	// a phantom gap when they collapse: a full-width strip must stay on the rail.
 	rightX := rightRail - rightW
-	s.paintGroup(buf, ox+r.X+rightX, oy+r.Y+1, right, rightSeparator, rightX)
+	s.layoutGroup(ctx, rightX, right, rightSeparator)
 }
 
-// paintedGroupWidth measures the columns paintGroup writes for a group. A pill
+// paintedGroupWidth measures the columns layoutGroup uses for a group. A pill
 // strip drops its trailing pad on the last pill so the strip's label and its
 // fill both end exactly on the shared rail instead of a column short of it.
 func paintedGroupWidth(segments []Segment, separator string) int {
@@ -180,50 +207,36 @@ func groupSeparator(segments []Segment) string {
 	return " · "
 }
 
-func (s *Screen) paintGroup(buf *surface.CellBuffer, x, y int, segments []Segment, separator string, localX int) {
-	for index, segment := range segments {
-		if index > 0 {
-			buf.WriteString(x, y, separator, s.tokens.Color(ui.ColorMuted), s.tokens.Color(ui.ColorBg), 0)
-			width := rendering.VisibleWidth(separator)
-			x, localX = x+width, localX+width
+func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, separator string) {
+	for i, segment := range segments {
+		if i > 0 && separator != "" {
+			s.guides = append(s.guides, guideRun{x, separator, ui.ColorMuted})
+			x += rendering.VisibleWidth(separator)
 		}
-		start := localX
-		text := segment.Text
-		fg, bg := s.tokens.Color(segment.Role), s.tokens.Color(ui.ColorBg)
-		attr := cell.Attrs(0)
-		leftPad, rightPad := "", ""
+		w := rendering.VisibleWidth(segment.Text)
+		pad := 0
 		if segment.Pill {
-			leftPad, rightPad = pillPad, pillPad
-			if index == len(segments)-1 {
-				// The strip's trailing edge is the rail itself: its last label
-				// ends on the shared rail instead of one padded column inside it.
-				rightPad = ""
-			}
-			fg, bg = s.tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
-			if segment.Active {
-				attr = cell.AttrBold
+			pad = 1
+			w++
+			if i != len(segments)-1 {
+				w++
 			}
 		}
-		buf.WriteString(x, y, leftPad+text+rightPad, fg, bg, attr)
-		width := rendering.VisibleWidth(leftPad + text + rightPad)
-		x, localX = x+width, localX+width
-		if segment.Action != "" {
-			s.hits = append(s.hits, segmentHit{start: start, end: localX, action: segment.Action, target: segment.TargetID})
+		if segment.Action == "" {
+			s.guides = append(s.guides, guideRun{x + pad, segment.Text, segment.Role})
+		} else {
+			style := ui.SpanStyle{Ink: segment.Role, Surface: ui.ColorBg, Fill: segment.FillRole,
+				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
+			s.actions.Place(ctx, ui.Rect{X: x, Y: 1, W: w, H: 1}, segment.Text, segment.Action, segment.TargetID, style)
 		}
+		x += w
 	}
 }
 
-func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if evt.Kind != ui.EventMouseClick || evt.MouseClick.Button != tea.MouseLeft || ctx.LocalY != 1 {
-		return ui.EventResult{}
-	}
-	for _, hit := range s.hits {
-		if ctx.LocalX >= hit.start && ctx.LocalX < hit.end {
-			msg := ActionMsg{Action: hit.action, TargetID: hit.target}
-			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
-		}
-	}
-	return ui.EventResult{}
+// HandleAction sends the mounted footer action to the shell.
+func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	target, _ := action.Payload.(string)
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: action.ID, TargetID: target} }}
 }
 
 func (s *Screen) Semantics() ui.Semantics {
@@ -234,16 +247,8 @@ func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: strings.Join(parts, " ")}
 }
 
-// SegmentBounds is the footer-local rect of the painted item for action
-// after the latest paint, so a menu can open at the item that asked for it.
-func (s *Screen) SegmentBounds(action string) (ui.Rect, bool) {
-	for _, hit := range s.hits {
-		if hit.action == action && hit.end > hit.start {
-			return ui.Rect{X: hit.start, Y: 1, W: hit.end - hit.start, H: 1}, true
-		}
-	}
-	return ui.Rect{}, false
-}
+// SegmentBounds returns the mounted control's footer-local bounds for menus.
+func (s *Screen) SegmentBounds(action string) (ui.Rect, bool) { return s.actions.Bounds(action) }
 
 func (s *Screen) Overflow() []Segment { return append([]Segment(nil), s.overflow...) }
 

@@ -626,7 +626,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	if row := activeML.MessageByID(activity.ThinkingID); row != nil {
 		activity.ThinkingExpanded = row.SubPaneID != ""
 	}
-	screen.SetActivity(activity)
+	screen.SetActivity(activity, m.SpinFrame)
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
 	var activeAgent *workspace.AgentState

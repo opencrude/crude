@@ -251,6 +251,8 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		sessionOverrides:     overrides,
 		multiAgentOverride:   cloneBoolPtr(flags.MultiAgent),
 		codeIntelOverride:    cloneBoolPtr(flags.CodeIntelligence),
+		memoryOverride:       cloneBoolPtr(flags.MemoryEnabled),
+		memoryJobs:           memoryJobState{disabled: flags.MemoryEnabled != nil && !*flags.MemoryEnabled},
 		maxSubAgentsOverride: cloneIntPtr(flags.MaxSubAgents),
 		turnLogsOverride:     cloneBoolPtr(flags.TurnLogs),
 		activeContext:        activeContext,

@@ -157,6 +157,10 @@ func cloneSettings(src setting.Settings) setting.Settings {
 		value := *src.SessionCodeIntelligence
 		dst.SessionCodeIntelligence = &value
 	}
+	if src.SessionMemoryEnabled != nil {
+		value := *src.SessionMemoryEnabled
+		dst.SessionMemoryEnabled = &value
+	}
 	if src.SessionMaxSubAgents != nil {
 		value := *src.SessionMaxSubAgents
 		dst.SessionMaxSubAgents = &value

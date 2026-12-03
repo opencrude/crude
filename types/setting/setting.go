@@ -218,6 +218,9 @@ type Settings struct {
 	// SessionCodeIntelligence lets this session's agents use language servers
 	// independently of the editor; nil follows the workspace LSP switch.
 	SessionCodeIntelligence *bool `json:"-"`
+	// SessionMemoryEnabled allows this session to use and save workspace memory.
+	// Nil leaves memory on and preserves the workspace automatic-memory choices.
+	SessionMemoryEnabled *bool `json:"-"`
 	// SessionMaxSubAgents caps this session's concurrently running sub-agents;
 	// nil follows the workspace setting.
 	SessionMaxSubAgents *int  `json:"-"`
@@ -237,13 +240,14 @@ type SessionPreferences struct {
 	Overrides        map[string]Category `json:"overrides"`
 	MultiAgent       *bool               `json:"multi_agent"`
 	CodeIntelligence *bool               `json:"code_intelligence"`
+	MemoryEnabled    *bool               `json:"memory_enabled"`
 	MaxSubAgents     *int                `json:"max_sub_agents"`
 	TurnLogs         *bool               `json:"turn_logs"`
 }
 
 func SessionPreferencesOf(s Settings) SessionPreferences {
 	return SessionPreferences{MainAgent: s.SessionMainAgent, Overrides: s.SessionOverrides, MultiAgent: s.SessionMultiAgent,
-		CodeIntelligence: s.SessionCodeIntelligence, MaxSubAgents: s.SessionMaxSubAgents, TurnLogs: s.SessionTurnLogs}
+		CodeIntelligence: s.SessionCodeIntelligence, MemoryEnabled: s.SessionMemoryEnabled, MaxSubAgents: s.SessionMaxSubAgents, TurnLogs: s.SessionTurnLogs}
 }
 
 // Entry describes runtime defaults, not preferences. A file-only actor has not

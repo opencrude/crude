@@ -94,15 +94,15 @@ func (s *statusReplica) Issues() []statuscenter.IssueSnapshot {
 
 // Notifications merges this shell's transient notices with the shared
 // history, newest first, matching the local status center's order.
-func (s *statusReplica) Notifications(includeDismissed bool) []statuscenter.NotificationRecord {
+func (s *statusReplica) Notifications(includeHistory bool) []statuscenter.NotificationRecord {
 	out := make([]statuscenter.NotificationRecord, 0, len(s.transient)+len(s.core.Notifications))
 	for i := len(s.transient) - 1; i >= 0; i-- {
-		if includeDismissed || !s.transient[i].Dismissed {
+		if includeHistory || s.transient[i].VisibleInNotices() {
 			out = append(out, s.transient[i])
 		}
 	}
 	for _, n := range s.core.Notifications {
-		if includeDismissed || !n.Dismissed {
+		if includeHistory || n.VisibleInNotices() {
 			out = append(out, n)
 		}
 	}
@@ -118,7 +118,7 @@ func (s *statusReplica) refreshFooter() {
 	}
 	s.footerVersion, s.unread, s.toast = s.version, 0, nil
 	visit := func(n *statuscenter.NotificationRecord) {
-		if n.Dismissed {
+		if !n.VisibleInNotices() {
 			return
 		}
 		if n.Transient {

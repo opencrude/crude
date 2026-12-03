@@ -59,12 +59,13 @@ type treeFilterField struct {
 
 type fileTreeView struct {
 	ui.Base
-	owner *Screen
-	tree  *ui.Tree
+	owner      *Screen
+	tree       *ui.Tree
+	breadcrumb *ui.Breadcrumbs
 }
 
 func newFileTreeView(owner *Screen, tree *ui.Tree) *fileTreeView {
-	return &fileTreeView{Base: ui.NewBase(TreeID), owner: owner, tree: tree}
+	return &fileTreeView{Base: ui.NewBase(TreeID), owner: owner, tree: tree, breadcrumb: ui.NewBreadcrumbs(ui.NewID(TreeID, "breadcrumb"))}
 }
 
 func (s *Screen) displayModel() *filetree.Model {
@@ -77,7 +78,12 @@ func (s *Screen) displayModel() *filetree.Model {
 	return s.model
 }
 
-func (v *fileTreeView) Children() []ui.Component { return nil }
+func (v *fileTreeView) Children() []ui.Component {
+	if v.breadcrumb.Bounds().Empty() {
+		return nil
+	}
+	return []ui.Component{v.breadcrumb}
+}
 
 func (v *fileTreeView) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return v.tree.Measure(ui.LayoutContext{}, cs)
@@ -86,9 +92,28 @@ func (v *fileTreeView) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (v *fileTreeView) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	v.SetBounds(r)
 	v.tree.Layout(ctx, r)
+	if v.owner.breadcrumb == "" {
+		v.breadcrumb.Layout(ctx, ui.Rect{})
+		return
+	}
+	projection := v.owner.viewportContext
+	labels, sep := projection.BreadcrumbParts()
+	v.breadcrumb.SetAppearance(v.owner.tokens, ui.ColorBg, ui.ColorMuted, true)
+	v.breadcrumb.SetTrail(labels, sep, "tree.breadcrumb.reveal", len(labels))
+	if projection.BreadcrumbPath(0) == "" {
+		v.breadcrumb.SkipParents(1)
+	}
+	v.breadcrumb.Layout(ctx, ui.Rect{W: r.W, H: min(r.H, 1)})
 }
 
 func (v *fileTreeView) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	// Hovering a breadcrumb cannot retain the previous file row's hover.
+	v.tree.SyncHover(-1)
+	if ctx.Hovered {
+		if model := v.owner.displayModel(); model != nil {
+			v.tree.SyncHover(model.Hover.Index)
+		}
+	}
 	v.tree.Paint(buf, ox, oy, ctx)
 	v.paintFilterEmptyState(buf, ox, oy)
 	v.paintDrag(buf, ox, oy)
@@ -113,6 +138,26 @@ func (v *fileTreeView) paintFilterEmptyState(buf *surface.CellBuffer, ox, oy int
 	buf.WriteString(ox+r.X+1, oy+r.Y, text, tokens.Color(ui.ColorMuted), tokens.Color(ui.ColorBg), 0)
 }
 
+func (v *fileTreeView) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	index, ok := action.Payload.(int)
+	if action.ID != "tree.breadcrumb.reveal" || !ok {
+		return ui.EventResult{}
+	}
+	path := v.owner.viewportContext.BreadcrumbPath(index)
+	if model := v.owner.displayModel(); path != "" && model != nil {
+		for i, node := range model.VisibleNodes() {
+			if node.Path == path {
+				model.Select(path)
+				model.SetScrollOffset(i)
+				v.owner.clearHover()
+				v.owner.syncFromModel()
+				return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: v.ID()}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+			}
+		}
+	}
+	return ui.EventResult{Handled: true}
+}
+
 func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if v.owner == nil || v.owner.displayModel() == nil {
 		return ui.EventResult{}
@@ -135,23 +180,13 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	// and the filter row is a sibling painted by the Screen above this rect;
 	// it is not inside the tree view's bounds. So Host-local Y 0 is already
 	// the first tree row and no filter offset may be applied. Only the
-	// breadcrumb is painted by ui.Tree inside the tree view's own rect (as its
+	// breadcrumb is mounted inside the tree view's own rect (as its
 	// first row), so that one offset translates Host-local row into the
 	// filetree model's item-row space.
 	if v.owner.breadcrumb != "" && evt.IsMouse() {
 		if localY == 0 {
 			v.owner.clearHover()
-			if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-				path := v.owner.viewportContext.PathAt(ctx.LocalX)
-				for index, node := range model.VisibleNodes() {
-					if node.Path == path {
-						model.Select(path)
-						model.SetScrollOffset(index)
-						v.owner.syncFromModel()
-						return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-					}
-				}
-			}
+
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 		localY--
@@ -506,7 +541,7 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 				s.cfg.IndentBaseDepth = context.BaseDepth
 				s.tree.tree.SetRowPainter(filetree.NewTreeRowPainter(model, s.icons, s.cfg))
 			}
-			s.tree.tree.SetBreadcrumb(s.breadcrumb)
+			s.tree.tree.SetBreadcrumb(s.breadcrumb, true)
 		}
 	}
 	s.layoutChildren(r)
@@ -609,7 +644,7 @@ func (s *Screen) syncFromModel() {
 		}
 	}
 	s.syncSearchPlaceholder()
-	s.tree.tree.SetBreadcrumb(s.breadcrumb)
+	s.tree.tree.SetBreadcrumb(s.breadcrumb, true)
 	filetree.SyncScrollModel(model, s.tree.tree.Scroll(), s.viewportHeight())
 	if s.scrollbar != nil {
 		s.scrollbar.SetScroll(s.tree.tree.Scroll())

@@ -215,6 +215,9 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, sender EventSender, l *logger.Logger) {
 	userInput := request.input
 	ctx := request.ctx
+	if !request.memoryPrepared {
+		s.applyMemoryForTurn()
+	}
 	turnGeneration := request.generation
 	sourceExecutionID := ""
 	if userInput.ControlTarget != nil {
@@ -1099,11 +1102,12 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, pendingCollaboration, "turn ended before context admission")
 	}()
 	childrenDigest := ""
-	ag.PrepareRuntimeNotices = func() []provider.ChatMessage {
+	memoryNotices := s.memoryModeNotices()
+	ag.PrepareRuntimeNotices = func(active []provider.ChatMessage) []provider.ChatMessage {
 		if ctx.Err() != nil || s.isHardCancelled() {
 			return nil
 		}
-		var notices []provider.ChatMessage
+		notices := memoryNotices(active)
 		if len(pendingCollaboration) == 0 {
 			reserved, err := s.reserveCollaboration(ctx, o.ID, o.RuntimeEpoch, 20)
 			if err != nil && !errors.Is(err, collaboration.ErrUnavailable) {

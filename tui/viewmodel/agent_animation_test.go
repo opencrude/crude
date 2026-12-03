@@ -73,18 +73,20 @@ func TestStoppedAgentPlanStripPaintRemainsStatic(t *testing.T) {
 			p := &activity.Plan{ID: "plan", Status: "active", Total: 3, Objective: "Refine the activity strip without losing the retained plan",
 				Current: []activity.Step{{Number: 1, Status: "in_progress", Text: "Smooth the light sweep"}},
 				Next:    &activity.Step{Number: 2, Text: "Check the stopped plan and goal presentation"}}
+			host := ui.NewHost(app.Theme, app.chatScreen)
+			host.Resize(width, 3)
 			paint := func(frame int) []cell.Cell {
 				// Plan is the immutable backend projection; lifecycle comes from the
 				// real cancellation path and is independent of the plan's status.
 				view := app.ws.AgentActivity("agent")
 				view.Plan = p
-				app.chatScreen.SetActivity(view)
-				app.chatScreen.Layout(ui.LayoutContext{}, ui.Rect{X: 2, Y: 1, W: width - 4, H: 3})
-				buf := surface.NewCellBuffer(width, 5)
-				app.chatScreen.Paint(buf, 0, 0, ui.PaintContext{Frame: frame})
+				app.chatScreen.SetActivity(view, frame)
+				host.RefreshLayout()
+				buf := surface.NewCellBuffer(width, 3)
+				host.Paint(buf)
 				cells := make([]cell.Cell, width)
 				for x := range cells {
-					cells[x] = buf.Get(x, 3)
+					cells[x] = buf.Get(x, 2)
 				}
 				return cells
 			}

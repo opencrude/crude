@@ -38,11 +38,12 @@ func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
 	return min(3*item.Depth, max(0, width-4-iconWidth))
 }
 
-const foldMarkerWidth = 2
-
-func foldMarkerX(item ui.ListItem, width, iconWidth int) (int, bool) {
+func foldControl(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
 	prefix := treePrefixWidth(item, width, iconWidth)
-	return 1 + prefix, item.Foldable && width-2-prefix > foldMarkerWidth+iconWidth+2
+	if !item.Foldable || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
+		return ui.DisclosureMark{}
+	}
+	return ui.DisclosureMark{Rect: ui.Rect{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1}, Expanded: !item.Folded}
 }
 
 // doubleClickWindow matches the picker screens' click-arming interval.

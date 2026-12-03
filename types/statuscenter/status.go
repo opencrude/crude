@@ -1,6 +1,8 @@
 package statuscenter
 
 import (
+	"strings"
+
 	"crude/types/activity"
 	"crude/types/reasoning"
 	"crude/types/recovery"
@@ -263,6 +265,20 @@ type NotificationRecord struct {
 	Dismissed   bool
 	Transient   bool
 	Actions     []Action
+}
+
+// VisibleInNotices reports whether an entry belongs in the user-facing list
+// and its unread badge. Keep old generic job alerts as diagnostic evidence:
+// they did not distinguish a normal process exit from a failure in Crude.
+func (n NotificationRecord) VisibleInNotices() bool {
+	if n.Dismissed {
+		return false
+	}
+	legacyJobAlert := n.Source == "background-command" && n.Owner.Kind == ResourceAgent &&
+		n.ID == n.DedupKey && len(n.ID) == len("command:")+64+len(":failed") &&
+		strings.HasPrefix(n.ID, "command:") && strings.HasSuffix(n.ID, ":failed") &&
+		n.Summary == "Background job failed" && n.Detail == "Open the agent transcript for details."
+	return !legacyJobAlert
 }
 
 type IssueSnapshot struct {

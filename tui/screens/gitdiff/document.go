@@ -499,7 +499,7 @@ func layoutTrailingActions(actions []headerAction, width, leading int) ([]header
 	total := 0
 	for index := range actions {
 		action := &actions[index]
-		action.w = rendering.VisibleWidth(action.label) + 4
+		action.w = ui.ButtonWidth(action.label)
 		if total+action.w > width-leading {
 			actions = actions[:index]
 			break
@@ -564,18 +564,17 @@ func (document *Document) paintRow(buf *surface.CellBuffer, x, y, index int) {
 	case rowHunk:
 		document.paintHunk(buf, x, y, index)
 	case rowGap:
-		fill := bg
-		ink := tokens.Color(ui.ColorMuted)
+		state := ui.StateDefault
 		if document.hovered && document.hoverRow == index {
-			fill, ink = tokens.Color(ui.ColorHover), tokens.Color(ui.ColorFg)
+			state = ui.StateHovered
 		}
-		buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
 		noun := "lines"
 		if r.count == 1 {
 			noun = "line"
 		}
-		text := fmt.Sprintf("⋯  %d unchanged %s · click to expand", r.count, noun)
-		buf.WriteString(x+document.unifiedGutterOrSplit(), y, rendering.TruncateVisual(text, max(0, width-document.unifiedGutterOrSplit()), "…"), ink, fill, 0)
+		gutter := document.unifiedGutterOrSplit()
+		link := ui.RowLink{Rect: ui.Rect{X: gutter, W: max(0, width-gutter), H: 1}, Label: fmt.Sprintf("⋯  %d unchanged %s · click to expand", r.count, noun), Ink: ui.ColorMuted}
+		link.Paint(buf, x, y, tokens, bg, state)
 	case rowNote:
 		buf.WriteString(x+3, y, rendering.TruncateVisual(document.files[r.file].Note, max(0, width-4), "…"), tokens.Color(ui.ColorMuted), bg, cell.AttrItalic)
 	case rowLine:
@@ -604,13 +603,9 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 		fill = tokens.Color(ui.ColorHover)
 	}
 	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
-	chevron := "▾"
-	if document.collapsed[file.Key] {
-		chevron = "▸"
-	}
-	col := 1
-	buf.WriteString(x+col, y, chevron, tokens.Color(ui.ColorMuted), fill, 0)
-	col += 2
+	mark := ui.DisclosureMark{Rect: ui.Rect{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1}, Expanded: !document.collapsed[file.Key]}
+	mark.Paint(buf, x, y, tokens, tokens.Color(ui.ColorMuted), fill, ui.StateDefault)
+	col := 1 + ui.DisclosureMarkWidth
 	code := file.Code()
 	buf.WriteString(x+col, y, code, tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
 	col += rendering.VisibleWidth(code) + 1
@@ -635,20 +630,7 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 		buf.WriteString(x+statsX, y, added, tokens.Color(ui.ColorDiffAddition), fill, 0)
 		buf.WriteString(x+statsX+rendering.VisibleWidth(added)+1, y, removed, tokens.Color(ui.ColorDiffDeletion), fill, 0)
 	}
-	for _, action := range actions {
-		ink, actionFill := tokens.Color(ui.ColorAccent), fill
-		if hovered && document.hoverX >= action.x && document.hoverX < action.x+action.w {
-			actionFill = tokens.Color(ui.ColorSelection)
-			ink = cell.ContrastColor(actionFill)
-		}
-		if action.op == OpDiscard {
-			ink = tokens.Color(ui.ColorError)
-			if actionFill != fill {
-				ink = cell.ContrastColor(actionFill)
-			}
-		}
-		buf.WriteString(x+action.x, y, "[ "+action.label+" ]", ink, actionFill, 0)
-	}
+	document.paintActions(buf, x, y, actions, fill, hovered)
 }
 
 func areaLabel(file *File) string {
@@ -818,17 +800,18 @@ func (document *Document) actionAt(rowIndex, localX int) Op {
 		return ""
 	}
 	var actions []headerAction
-	switch document.rows.At(rowIndex).kind {
+	row := document.rows.At(rowIndex)
+	switch row.kind {
 	case rowHeader:
-		actions, _ = document.headerLayout(&document.files[document.rows.At(rowIndex).file], document.body.W)
+		actions, _ = document.headerLayout(&document.files[row.file], document.body.W)
 	case rowHunk:
-		actions = document.hunkLayout(&document.files[document.rows.At(rowIndex).file], document.body.W)
+		actions = document.hunkLayout(row.file, document.body.W)
 	default:
 		return ""
 	}
 	for _, action := range actions {
-		if localX >= action.x && localX < action.x+action.w {
-			return action.op
+		if op := action.button().ActionAt(localX, 0); op != "" {
+			return Op(op)
 		}
 	}
 	return ""

@@ -44,6 +44,9 @@ func TestDenseNoticeFooterReads(t *testing.T) {
 	s.transient = []statuscenter.NotificationRecord{{ID: "local", Transient: true, UpdatedAt: now}}
 	s.install(statusSnapshot{Version: 2, Notifications: []statuscenter.NotificationRecord{
 		{ID: "dismissed", Dismissed: true}, {ID: "read", Read: true}, {ID: "unread"},
+		{ID: "command:" + strings.Repeat("a", 64) + ":failed", DedupKey: "command:" + strings.Repeat("a", 64) + ":failed",
+			Source: "background-command", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent},
+			Summary: "Background job failed", Detail: "Open the agent transcript for details."},
 		{ID: "core", Transient: true, UpdatedAt: now.Add(time.Second)},
 	}})
 	if toast, ok := s.LatestTransient(now.Add(time.Second), time.Second); !ok || toast.ID != "core" || s.UnreadCount() != 1 {
@@ -51,6 +54,9 @@ func TestDenseNoticeFooterReads(t *testing.T) {
 	}
 	if _, ok := s.LatestTransient(now.Add(time.Minute), time.Second); ok {
 		t.Fatal("expired toast stayed visible")
+	}
+	if len(s.Notifications(false)) != 4 || len(s.Notifications(true)) != 6 {
+		t.Fatal("shell must retain the old alert as evidence without showing it in Notices")
 	}
 }
 

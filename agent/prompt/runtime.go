@@ -162,6 +162,14 @@ func DelegationEnabledNotice() string {
 	return "The user has enabled multi-agent mode in Settings. Sub-agent launches are available again. This is a user settings change, not recovery from an agent failure."
 }
 
+// MemoryModeNotice describes the session's applied setting in hidden context.
+func MemoryModeNotice(enabled bool) string {
+	if enabled {
+		return "<memory_mode>Memory is on for this session. Workspace memory tools are available when permitted.</memory_mode>"
+	}
+	return "<memory_mode>Memory is off for this session. Do not recall, use, or save workspace memory, including earlier recalled memory blocks. Continue with the conversation and current evidence. Memory tools are still listed for request caching but cannot access memory.</memory_mode>"
+}
+
 type SubAgentWakeEntry struct {
 	ResultText    string
 	UnavailableID string

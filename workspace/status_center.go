@@ -528,8 +528,8 @@ func (c *StatusCenter) clearSession(ctx context.Context, sessionID string) error
 	return err
 }
 
-// Notifications returns the notifications, newest first.
-func (c *StatusCenter) Notifications(includeDismissed bool) []statuscenter.NotificationRecord {
+// Notifications returns notices newest first. Include history for diagnostics.
+func (c *StatusCenter) Notifications(includeHistory bool) []statuscenter.NotificationRecord {
 	if c == nil {
 		return nil
 	}
@@ -537,7 +537,7 @@ func (c *StatusCenter) Notifications(includeDismissed bool) []statuscenter.Notif
 	out := make([]statuscenter.NotificationRecord, 0, len(c.notifications))
 	for i := len(c.notifications) - 1; i >= 0; i-- {
 		n := c.notifications[i]
-		if includeDismissed || !n.Dismissed {
+		if includeHistory || n.VisibleInNotices() {
 			out = append(out, n)
 		}
 	}
@@ -554,7 +554,7 @@ func (c *StatusCenter) UnreadCount() int {
 	count := 0
 	for i := range c.notifications {
 		n := &c.notifications[i]
-		if !n.Dismissed && !n.Read && !n.Transient {
+		if n.VisibleInNotices() && !n.Read && !n.Transient {
 			count++
 		}
 	}
@@ -580,7 +580,7 @@ func (c *StatusCenter) LatestTransient(now time.Time, maxAge time.Duration) (sta
 	defer c.mu.RUnlock()
 	for i := len(c.notifications) - 1; i >= 0; i-- {
 		n := &c.notifications[i]
-		if !n.Dismissed && n.Transient && now.Sub(n.UpdatedAt) <= maxAge {
+		if n.VisibleInNotices() && n.Transient && now.Sub(n.UpdatedAt) <= maxAge {
 			return *n, true
 		}
 	}
@@ -619,7 +619,7 @@ func (c *StatusCenter) updateNotice(id string, fn func(*statuscenter.Notificatio
 		c.mu.Unlock()
 		return true
 	}
-	c.notifications[i].UpdatedAt = time.Now()
+	// Read, dismiss, and resolve do not create a new occurrence.
 	c.bumpVersionLocked()
 	n := c.notifications[i]
 	c.mu.Unlock()

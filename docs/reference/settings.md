@@ -91,9 +91,9 @@ keeps the draft and explains that the settings were saved but not refreshed.
 This is an observation boundary, never a configuration revision or conflict gate.
 
 **Save as Workspace** patches only explicit eligible session role and named-agent
-choices, including Memory, delegation and the sub-agent limit. It preserves unrelated
+choices, including the Memory Agent model, delegation and the sub-agent limit. It preserves unrelated
 workspace settings and the source session's choices. Session-only root identity,
-Code Intelligence, log preferences, invocation secrets and capability opt-outs
+Code Intelligence, the Memory switch, log preferences, invocation secrets and capability opt-outs
 are not promoted. **Reset section** removes only that workspace section and
 preserves unrelated unsaved preferences. Role Reset previews its corresponding
 parent role; session Reset removes the session preference layer, not history,
@@ -103,6 +103,16 @@ Turn logging is also an explicit session flag. It is saved with the other
 session flags in one transaction, under `session_runtime_state` key
 `settings.turn_logs/<sessionID>`. Reset removes it and updates the running
 logger; no workspace log flag is written.
+
+**Memory** in `/settings` controls workspace memory for that session. It is
+on by default. Off stops automatic recall and learning, memory-backed history
+search and memory tools, including feedback. It does not erase existing memory
+or stop the ordinary conversation transcript. It applies at the next session
+turn and cancels that session's outstanding memory jobs then. Other sessions
+and the user's workspace Memory browser are not switched off. On restores
+access subject to the workspace's automatic-memory and tool settings. Agents
+can also use `settings.set` and `settings.reset` at session scope with the path
+`memory_enabled`.
 
 **Accounts own complete connections.** Application Settings → Accounts is the
 single catalog for credentials and request configuration. There is no separate

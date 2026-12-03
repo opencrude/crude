@@ -367,16 +367,31 @@ type TreeViewportContext struct {
 	width      int
 }
 
-// PathAt resolves a breadcrumb label to its folder. Separators do not click.
-func (c TreeViewportContext) PathAt(x int) string {
+// BreadcrumbParts reports the display labels and separator for the ancestor
+// trail. Use BreadcrumbPath to resolve a selected index.
+func (c TreeViewportContext) BreadcrumbParts() ([]string, string) {
+	return c.labels, treeBreadcrumbSeparator()
+}
+
+func treeBreadcrumbSeparator() string {
 	sep := theme.DefaultGlyphs().BreadcrumbSep
 	if sep == "" {
 		sep = "▸"
 	}
-	if index := ui.BreadcrumbIndex(c.labels, " "+sep+" ", x, c.width); index >= 0 {
-		return c.paths[index]
+	return " " + sep + " "
+}
+
+// BreadcrumbPath returns an exact folder path or an empty string for elision.
+func (c TreeViewportContext) BreadcrumbPath(index int) string {
+	if index < 0 || index >= len(c.paths) {
+		return ""
 	}
-	return ""
+	return c.paths[index]
+}
+
+// PathAt resolves a breadcrumb label to its folder. Separators do not click.
+func (c TreeViewportContext) PathAt(x int) string {
+	return c.BreadcrumbPath(ui.BreadcrumbIndex(c.labels, treeBreadcrumbSeparator(), x, c.width))
 }
 
 // ViewportContext describes the ancestor rows that a scrolled tree still shows above its first row.
@@ -404,11 +419,7 @@ func ViewportContext(model *Model, rows, width int, icons *IconResolver) TreeVie
 	}
 	slices.Reverse(result.labels)
 	slices.Reverse(result.paths)
-	sep := theme.DefaultGlyphs().BreadcrumbSep
-	if sep == "" {
-		sep = "▸"
-	}
-	separator := " " + sep + " "
+	separator := treeBreadcrumbSeparator()
 	separatorW := rendering.VisibleWidth(separator)
 	used := separatorW * (len(result.labels) - 1)
 	for _, label := range result.labels {

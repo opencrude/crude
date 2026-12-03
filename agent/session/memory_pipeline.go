@@ -43,13 +43,34 @@ type memoryJobState struct {
 	cancel      context.CancelFunc
 	closed      bool
 	fenced      bool
+	disabled    bool
 	active      int
+}
+
+func (j *memoryJobState) enabled() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return !j.disabled
+}
+
+func (j *memoryJobState) apply(enabled bool) (changed bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.disabled == !enabled {
+		return false
+	}
+	j.disabled = !enabled
+	if !enabled && j.cancel != nil {
+		j.cancel()
+		j.ctx, j.cancel = nil, nil
+	}
+	return true
 }
 
 func (j *memoryJobState) begin() (context.Context, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.closed || j.fenced {
+	if j.closed || j.fenced || j.disabled {
 		return nil, false
 	}
 	if j.ctx == nil {
@@ -58,6 +79,25 @@ func (j *memoryJobState) begin() (context.Context, bool) {
 	j.wg.Add(1)
 	j.active++
 	return j.ctx, true
+}
+
+// operation keeps a request-bound store access tied to the active memory
+// generation, without cancelling the rest of the agent's turn.
+func (j *memoryJobState) operation(parent context.Context) (context.Context, func(), bool) {
+	scope, ok := j.begin()
+	if !ok {
+		return nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(parent)
+	stop := context.AfterFunc(scope, cancel)
+	if scope.Err() != nil {
+		cancel()
+	}
+	return ctx, func() {
+		stop()
+		cancel()
+		j.done()
+	}, true
 }
 
 func (j *memoryJobState) done() {
@@ -76,17 +116,29 @@ func (s *Session) afterTurnMemory(turn int, turnMsgs []provider.ChatMessage, fin
 	if store == nil || turn <= 0 || !containsHumanInput(turnMsgs) {
 		return nil
 	}
-	record := turnRecordFromMessages(s.sessionID, turn, turnMsgs, finalContent)
-	if _, ok := s.memoryJobs.begin(); !ok {
+	if !s.memoryJobs.enabled() {
+		return nil
+	}
+	parent, ok := s.memoryJobs.begin()
+	if !ok {
+		if !s.memoryJobs.enabled() {
+			return nil
+		}
 		return errors.New("session memory lifecycle is closed")
 	}
 	defer s.memoryJobs.done()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	record := turnRecordFromMessages(s.sessionID, turn, turnMsgs, finalContent)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	if err := store.RecordTurn(ctx, record); err != nil {
+		if parent.Err() != nil {
+			return nil // the ordinary transcript was committed before its memory mirror
+		}
 		return fmt.Errorf("persist completed turn mirror: %w", err)
 	}
-	s.maybeExtractMemories(turn)
+	if parent.Err() == nil {
+		s.maybeExtractMemories(turn)
+	}
 	return nil
 }
 
