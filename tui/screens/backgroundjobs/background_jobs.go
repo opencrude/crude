@@ -368,9 +368,9 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	case flex >= jobNat+statusNat:
 		c.commandW, c.statusW = jobNat, flex-jobNat
 	default:
-		// Share the shortfall: the shorter text is shown whole first.
-		c.commandW = min(jobNat, max(jobMin, flex-statusNat, flex/2))
-		c.statusW = flex - c.commandW
+		widths, floors := [2]int{jobNat, statusNat}, [2]int{jobMin, leadMax}
+		ui.FitTableWidths(widths[:], floors[:], flex)
+		c.commandW, c.statusW = widths[0], widths[1]
 	}
 	c.commandW = min(c.commandW, max(0, flex))
 	c.statusX = c.commandX + c.commandW + gap

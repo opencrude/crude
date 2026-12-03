@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -273,13 +274,33 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	ctx := context.Background()
 	namespace := draftNamespace(flags, "")
 	dial := shellDialer(home, flags)
+	localStartup := flags.SSHHost == "" && flags.CoreHandover == "" && !isFallbackShell()
+	var reportCoreWait atomic.Bool
+	if localStartup {
+		reportCoreWait.Store(true)
+		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
+			return connectCoreWaiting(ctx, home, id, func() {
+				if reportCoreWait.Swap(false) {
+					lg.Info("CORE", "waiting_for_previous_owner")
+					fmt.Fprintln(os.Stderr, "Waiting for the previous Crude process to finish.")
+				}
+			})
+		}
+	}
 	var navigation *remote.StartupClient
 	updateShown := false
 	var olderSince time.Time
 	for {
-		connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
-		navigation, err = remote.ConnectStartup(connectCtx, remote.Options{Root: root, Logger: lg, Dial: dial, Namespace: namespace, ClientID: shellClientID(drafts.attachment.ClientID, namespace)})
-		connectCancel()
+		opts := remote.Options{Root: root, Logger: lg, Dial: dial, Namespace: namespace, ClientID: shellClientID(drafts.attachment.ClientID, namespace)}
+		if localStartup {
+			// Local connection owns separate dial, owner-release and launch
+			// deadlines. Do not cut the owner wait off at the remote deadline.
+			navigation, err = remote.ConnectStartup(ctx, opts)
+		} else {
+			connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
+			navigation, err = remote.ConnectStartup(connectCtx, opts)
+			connectCancel()
+		}
 		if refused := (*coreHandoverRefusal)(nil); flags.SSHHost == "" && errors.As(err, &refused) {
 			// An older core did not stop. Wait while it closes; else open it.
 			if olderSince.IsZero() {
@@ -318,6 +339,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			return nil
 		}
 	}
+	reportCoreWait.Store(false)
 	if err != nil {
 		return fmt.Errorf("connect core: %w", err)
 	}

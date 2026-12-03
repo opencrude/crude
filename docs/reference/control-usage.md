@@ -60,6 +60,14 @@ revealing it; catalog consumers do not reselect it afterward. `VirtualList`
 reveals on explicit selection, not every layout or refresh. Keyboard navigation
 and explicit reveal still bring the selected row into view.
 
+For data tables, size compact columns from their headers and cells. Give the
+remaining room to the main text instead of reserving a fixed percentage for
+short values. Memory → Prompts fits Project to its content and gives Prompt
+the rest. At constrained widths, `ui.FitTableWidths` keeps short columns whole
+when possible and protects readable minimums. Background Jobs uses the same
+fit for Job and Status after reserving its row controls. Headers and rows use
+the same column positions, independent of scrolling and selection.
+
 | Current | Target |
 |---------|--------|
 | Command palette list | sectioned VirtualList |

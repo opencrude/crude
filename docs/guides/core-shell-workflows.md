@@ -35,7 +35,11 @@ use can grow across builds; automatic pruning is not implemented.
 The private owner record binds its generation to the exact retained helper and
 full hash. Its lifetime lock stays held through runtime shutdown. Autostart and
 crash-left reclaim require positive absence and exclusive lifetime proof, not a
-failed handshake. Explicit `--core-stop` uses a frozen minimal local stop/result
+failed handshake. When the previous Crude process is still closing, a new local
+window waits and opens as soon as the process releases its data. It does not
+require another launch. If the wait expires, check `logs/core.log` in that
+profile. Slow shutdown steps inside a session are recorded in its session log.
+Explicit `--core-stop` uses a frozen minimal local stop/result
 channel, independent of application schema/cohort. A mismatched cohort/schema
 invokes only the verified original helper's graceful `--core-stop` with exact
 `ExpectedOwner`; it never force-stops or kills the core. Retained idle workspaces
