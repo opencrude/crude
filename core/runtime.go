@@ -709,6 +709,7 @@ type actor struct {
 	// language servers, so their slow work never delays a keystroke.
 	terminalLane     *resourceLane
 	fileWatch        *coreFileWatch
+	firstSaves       firstSaveOrder
 	stopGitFetch     func()
 	documentReleases []document.Owner
 	maintenance      actorMaintenance
@@ -735,6 +736,14 @@ type actorCommand struct {
 	retire func() bool
 }
 
+func (a *actor) notifyProjectFile(ctx context.Context, path string, kind int) {
+	a.ws.LSPMgr.NotifyWatchedFilesChanged(ctx, path, kind)
+	if kind == 1 {
+		a.firstSaves.created(ctx, path)
+	}
+	a.ws.TextIndex.Changed(path)
+}
+
 func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *actor {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan workspace.AgentEvent, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]struct{}), revision: 1}
@@ -754,16 +763,13 @@ func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *act
 	index := ws.TextIndex
 	onDemand := ws.EffectiveAppSettings().Entry.DeferProjectScan()
 
-	notify := func(ctx context.Context, path string, kind int) {
-		ws.LSPMgr.NotifyWatchedFilesChanged(ctx, path, kind)
-		index.Changed(path)
-	}
 	// A watch that lost events and recovered rebuilds the index, because
 	// the changes it missed were never queued.
 	const watchIssue = "project-file-observation"
 	var watched bool // Coverage callbacks run in observation order.
 	coverage := func(c watchCoverage) {
 		ws.LSPMgr.SetProjectWatchReliable(c.complete())
+		a.firstSaves.coverage(c.complete())
 		switch {
 		case c.rootLost:
 			if index != nil {
@@ -784,7 +790,7 @@ func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *act
 			watched = true
 		}
 	}
-	feed := fileWatchFeed{publish: func(change coreprotocol.FileChange) { a.Send(change) }, notify: notify, coverage: coverage}
+	feed := fileWatchFeed{publish: func(change coreprotocol.FileChange) { a.Send(change) }, notify: a.notifyProjectFile, coverage: coverage}
 	watch, err := feed.start(ws.RootPath, onDemand, ws.AnalysisDemand(), index)
 	if err != nil {
 		if ws.Logger != nil {
@@ -1241,6 +1247,7 @@ func (a *actor) close() {
 			a.projectTools.Close()
 		}
 		a.fileWatch.Close()
+		a.firstSaves.coverage(false)
 		if a.ws.TextIndex != nil {
 			a.ws.TextIndex.Close()
 		}

@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-race-tui test-syntax test-lsp design-audit layout-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-race-tui test-syntax test-lsp design-audit layout-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -34,6 +34,11 @@ test: ensure-libghostty protocol-check
 # Full TUI test suite (all tui packages).
 test-tui: ensure-libghostty protocol-check
 	. scripts/libghostty_env.sh && go test ./tui/...
+
+# Fast pre-merge coverage: all component cases and the shell's frame-state seeds.
+test-ui-state: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/filetree ./tui/ui ./tui/compositor
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
 
 # Race-sensitive suite: the full repo is race-clean (2026-08-01).
 test-race-tui: ensure-libghostty protocol-check

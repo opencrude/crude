@@ -33,6 +33,7 @@ func FuzzAppFrameState(f *testing.F) {
 		{0, 7, 6, 20, 8, 13},
 		{1, 4, 18, 32, 46, 9, 23, 10, 24, 5, 0, 5},
 		{1, 5, 7, 6, 8, 5, 13, 11, 2, 1, 3},
+		{1, 48, 65, 55}, // A theme change invalidates dense offscreen history.
 	} {
 		f.Add(seed)
 	}
@@ -41,6 +42,8 @@ func FuzzAppFrameState(f *testing.F) {
 			return
 		}
 		app, service, info := regionTerminalFixture(t, int(data[0]%2)*80)
+		// Make budgeted history progress independent of the platform timer.
+		app.activeMessageList().MaterializeClock = steppingMaterializeClock()
 		app.termScreens[info.ID].SetControlled(true)
 		app.terminalLeases = map[string]workspace.TerminalLease{
 			info.ID: {TerminalID: info.ID, Generation: 1},
@@ -174,6 +177,17 @@ func FuzzAppFrameState(f *testing.F) {
 					check(label + " blink")
 				}
 			case 13:
+				// A clean Host can still have offscreen rows to render on the
+				// next View. Verify those frames too, then check the first idle
+				// one without forcing damage or allowing an extra publication.
+				if !app.windowManager.HasWindows() {
+					for n := 0; app.subPaneProjections.AnyMaterializing(); n++ {
+						if n >= 128 { // At most 80 fixture rows and 30 actions.
+							t.Fatalf("%s: history did not finish rendering", label)
+						}
+						check(label + " rendering history")
+					}
+				}
 				before := app.compositor.CurrentSurface().(uv.SnapshotSurface).SnapshotToken()
 				clean := !app.rootHost.NeedsPaint() && !app.windowManager.HasWindows()
 				check(label + " idle")

@@ -72,6 +72,14 @@ jobs:
           CRUDE_TEMP_DIR: ${{ runner.temp }}
           GOMAXPROCS: '2'
         run: bash scripts/protocol_fuzz.sh
+      - name: Retain failing shell frame inputs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frame-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/protocol-fuzz-*/tui-viewmodel/testdata/fuzz/FuzzAppFrameState/*
+          if-no-files-found: ignore
+          retention-days: 14
   windows:
     name: Windows native build and tests
     runs-on: windows-2022

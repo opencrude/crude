@@ -42,6 +42,7 @@ type thoughtBody struct {
 	source   string
 	body     messageLines // the assembled rows of source
 	valid    bool
+	assembly time.Duration // how long the last assembly took
 
 	// Markdown: the final blocks, then the open blocks after finalEnd, up to
 	// parsedEnd; the source after parsedEnd waits for the next frame.
@@ -76,8 +77,9 @@ type thoughtView struct {
 	row     int
 }
 
-// thoughtParseChunk is the initial source window for incremental parsing.
-const thoughtParseChunk = 32 << 10
+// Parsing and building stand-in rows both precede the next publication.
+// Keep that first window small; an unfinished block still grows past it.
+const thoughtParseChunk = 8 << 10
 
 // pending reports source or final blocks that still wait for this width's
 // rendering.
@@ -132,7 +134,9 @@ func (b *thoughtBody) markdownBody(id, source string, md *rendering.MarkdownRend
 			return b.waiting > 0
 		})
 	}
+	began := now()
 	b.assemble(source, width)
+	b.assembly = now().Sub(began)
 	b.source, b.valid = source, true
 	return b.body
 }

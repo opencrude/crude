@@ -12,8 +12,9 @@ The root `go.mod` replaces the module with this folder.
   `measured_width_test.go` covers it.
 - `terminal_reader_windows.go` converts the native VT text stream to UTF-8:
   ordinary releases do not type a second copy, and Alt-code releases can
-  carry committed UTF-16 units. `terminal_reader_windows_test.go` exercises
-  both input shapes and bracketed paste.
+  carry committed UTF-16 units. Textless Alt-code keypad digits do not
+  interrupt a pending pair. `terminal_reader_windows_test.go` exercises
+  both Alt-release shapes, ordinary key events and bracketed paste.
 - `terminal_renderer.go` can shift a row suffix only when it matches on
   whole-cell boundaries. Otherwise it overwrites the changed span. The
   [Windows emoji regression](../../docs/issues/2026-11-25-windows-emoji-input.md)
