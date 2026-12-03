@@ -63,6 +63,17 @@ func WriteAtomicNewChecked(path string, data []byte, perm os.FileMode, precommit
 	return replaceAtomic(path, data, perm, nil, precommit, false, true)
 }
 
+// Each publication attempt checks the caller's condition after preparing its
+// platform evidence, immediately before it can change the namespace.
+func checkAtomicPrecondition(check func() error) error {
+	if check != nil {
+		if err := check(); err != nil {
+			return fmt.Errorf("atomic write: precondition: %w", err)
+		}
+	}
+	return nil
+}
+
 func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger, precommit func() error, createParents, newOnly bool) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -119,17 +130,15 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("atomic write: close: %w", err)
 	}
-	if precommit != nil {
-		if err := precommit(); err != nil {
-			return fmt.Errorf("atomic write: precondition: %w", err)
-		}
-	}
 
 	commit := func(from, to string) error {
 		return commitAtomicFile(from, to, precommit)
 	}
 	if newOnly {
 		commit = func(from, to string) error {
+			if err := checkAtomicPrecondition(precommit); err != nil {
+				return err
+			}
 			if err := moveFileNoReplace(from, to); err != nil {
 				return fmt.Errorf("atomic write: create %s: %w", to, err)
 			}
