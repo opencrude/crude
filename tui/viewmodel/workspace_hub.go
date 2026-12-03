@@ -809,6 +809,49 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 	return nil, false
 }
 
+func (m *App) historyRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	panel := m.historyPanel
+	if panel == nil || !m.panelShown(termdock.PanelWorkspace) || m.hub.Active() != workspacehub.TabHistory {
+		return nil
+	}
+	rect, mounted := m.mountedRowRect(panel)
+	if !mounted || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	row, ok := panel.RowAt(mouse.X-rect.X, mouse.Y-rect.Y)
+	if !ok {
+		return nil
+	}
+	owner, gen, mode, path, agent := m.ws, m.workspaceSwitchGen.Load(), panel.Mode(), panel.Path(), panel.Agent()
+	action := func(id string) func() {
+		return func() {
+			if m.ws != owner || m.workspaceSwitchGen.Load() != gen || m.historyPanel != panel ||
+				panel.Mode() != mode || panel.Path() != path || panel.Agent() != agent {
+				return
+			}
+			result := panel.ActivateRow(row.ID, id)
+			if host := m.hostOf(historyscreen.PanelID); host != nil {
+				host.MarkLayout()
+			}
+			if result.Action != nil {
+				cmd, _ := m.handleHistoryPanelAction(result.Action)
+				m.runDetachedAsyncCmd(cmd)
+			}
+		}
+	}
+	if row.Command {
+		return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: row.Label, Action: action("")}}}}}
+	}
+	items := []ui.ContextMenuItem{{Label: "Inspect changes", Action: action("")}}
+	if event, ok := row.Payload.(localhistory.Event); ok {
+		items = append(items,
+			ui.ContextMenuItem{Label: "Review undo", Disabled: len(event.Paths) == 0, Action: action(historyscreen.ActionUndoEvent)},
+			ui.ContextMenuItem{Label: "Review restore", Action: action(historyscreen.ActionRestoreEvent)},
+		)
+	}
+	return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: items}}}
+}
+
 // focusedHistoryControl is the focused control of the host that mounts the
 // Local History tab.
 func (m *App) focusedHistoryControl() ui.ComponentID {

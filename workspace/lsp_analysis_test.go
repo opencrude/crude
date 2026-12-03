@@ -472,3 +472,28 @@ func TestAnalysisRevocationRejectsLateProbePayload(t *testing.T) {
 		t.Fatal("revoked execution remained available to editor consumers")
 	}
 }
+
+func TestTransientFolderCheckDoesNotAskForTrustAgain(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	binding := m.analysisRootIdentity
+	var unreadable atomic.Bool
+	unreadable.Store(true)
+	m.analysisIdentity = func(string) (string, error) {
+		if unreadable.Load() {
+			return "", errors.New("temporary metadata failure")
+		}
+		return binding, nil
+	}
+	editorSource(t, m, filepath.Join(root, "main.go"), "package main\n")
+	awaitLSP(t, func() bool { return !m.AnalysisPolicy().Trusted() })
+	if m.AnalysisPolicy().DecisionNeeded() || len(r.snapshot()) != 0 {
+		t.Fatal("temporary metadata failure erased trust or launched code")
+	}
+	unreadable.Store(false)
+	m.SetAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, binding)
+	if m.AnalysisPolicy().Trusted() {
+		t.Fatal("ordinary settings replay bypassed the failed check")
+	}
+	m.StartForWorkspace(root)
+	awaitLSP(t, m.ServerReady)
+}

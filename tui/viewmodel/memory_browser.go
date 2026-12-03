@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/memory"
+	"crude/agent/prompthistory"
 	"crude/core/shellport"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/termdock"
@@ -37,6 +38,7 @@ type memoryBrowserSearchResultMsg struct {
 	WorkspaceGeneration uint64
 	Records             []memory.ScoredRecord
 	Episodes            []memory.Episode
+	Prompts             []prompthistory.Entry
 	Err                 error
 }
 
@@ -186,13 +188,28 @@ func (m *App) handleMemoryBrowserSearch(msg memorybrowser.SearchMsg) tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), memoryBrowserTimeout)
 	controller.searchCancel = cancel
 	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	service := memoryBrowserWorkspace(owner)
+	var service shellport.MemoryStore
+	if msg.Mode != memorybrowser.ModePrompts {
+		service = memoryBrowserWorkspace(owner)
+	}
+	history, _ := owner.(shellport.PromptHistory)
+	prompts := m.Prompts
 	return func() tea.Msg {
 		defer cancel()
 		result := memoryBrowserSearchResultMsg{Request: msg, Owner: owner, WorkspaceGeneration: generation}
-		if msg.Mode == memorybrowser.ModeEpisodes {
+		switch msg.Mode {
+		case memorybrowser.ModePrompts:
+			switch {
+			case history != nil:
+				result.Prompts, result.Err = history.ListPromptHistory(ctx)
+			case prompts != nil:
+				result.Prompts = prompts.Entries()
+			default:
+				result.Err = errors.New("prompt history is not available")
+			}
+		case memorybrowser.ModeEpisodes:
 			result.Episodes, result.Err = service.SearchMemoryEpisodes(ctx, msg.Query, 100)
-		} else {
+		default:
 			result.Records, result.Err = service.SearchMemories(ctx, memory.ListQuery{Text: msg.Query, Status: msg.Status, Limit: 200})
 		}
 		return result
@@ -203,7 +220,13 @@ func (m *App) applyMemoryBrowserSearch(msg memoryBrowserSearchResultMsg) {
 	if !m.ownsMemoryBrowserResult(msg.Owner, msg.WorkspaceGeneration, msg.Request.Target) {
 		return
 	}
-	if m.memoryBrowser.ApplySearch(msg.Request, msg.Records, msg.Episodes, msg.Err) {
+	applied := false
+	if msg.Request.Mode == memorybrowser.ModePrompts {
+		applied = m.memoryBrowser.ApplyPrompts(msg.Request, msg.Prompts, msg.Err)
+	} else {
+		applied = m.memoryBrowser.ApplySearch(msg.Request, msg.Records, msg.Episodes, msg.Err)
+	}
+	if applied {
 		m.markMemoryBrowserDirty()
 	}
 }
@@ -263,10 +286,22 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 	controller.mutationCancel = cancel
 	owner, generation := m.ws, m.workspaceSwitchGen.Load()
 	service := memoryBrowserWorkspace(owner)
+	history, _ := owner.(shellport.PromptHistoryRemoval)
+	prompts, path := m.Prompts, m.promptHistoryPath
+	_, connected := owner.(shellport.Connection)
 	return func() tea.Msg {
 		defer cancel()
 		result := memoryBrowserMutationResultMsg{Request: msg, Owner: owner, WorkspaceGeneration: generation}
 		switch msg.Kind {
+		case memorybrowser.MutationDeletePrompt:
+			switch {
+			case history != nil:
+				result.Err = history.DeletePromptHistory(ctx, msg.ID)
+			case !connected && prompts != nil:
+				result.Err = prompts.Delete(path, msg.ID)
+			default:
+				result.Err = errors.New("prompt history is not available")
+			}
 		case memorybrowser.MutationPin:
 			result.Err = service.PinMemory(ctx, msg.ID, msg.ExpectedRevision, msg.Pinned)
 			result.Record = msg.Replacement
@@ -288,6 +323,9 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 }
 
 func (m *App) applyMemoryBrowserMutation(msg memoryBrowserMutationResultMsg) tea.Cmd {
+	if msg.Request.Kind == memorybrowser.MutationDeletePrompt && msg.Err == nil && msg.Owner == m.ws && msg.WorkspaceGeneration == m.workspaceSwitchGen.Load() {
+		m.forgetPromptReplica(func(entry prompthistory.Entry) bool { return entry.ID == msg.Request.ID })
+	}
 	if !m.ownsMemoryBrowserResult(msg.Owner, msg.WorkspaceGeneration, msg.Request.Target) {
 		return nil
 	}
@@ -298,7 +336,7 @@ func (m *App) applyMemoryBrowserMutation(msg memoryBrowserMutationResultMsg) tea
 	if msg.Err != nil {
 		return nil
 	}
-	if kind := msg.Request.Kind; kind == memorybrowser.MutationDelete || kind == memorybrowser.MutationDeleteEpisode {
+	if kind := msg.Request.Kind; kind == memorybrowser.MutationDelete || kind == memorybrowser.MutationDeleteEpisode || kind == memorybrowser.MutationDeletePrompt {
 		// The confirmation is gone: keyboard focus returns to the list, never
 		// to a Delete button that now acts on another memory.
 		if m.rootHost != nil {
@@ -307,6 +345,40 @@ func (m *App) applyMemoryBrowserMutation(msg memoryBrowserMutationResultMsg) tea
 		m.memoryBrowser.FocusList()
 	}
 	return tea.Batch(m.memoryBrowser.Refresh(), m.memoryBrowser.ReloadDetail())
+}
+
+func (m *App) memoryRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	if !m.memoryBrowserVisible() {
+		return nil
+	}
+	rect, mounted := m.screenRectOf(m.memoryBrowser.CollectionID())
+	if !mounted || !rect.Contains(mouse.X, mouse.Y) {
+		return nil
+	}
+	row, ok := m.memoryBrowser.RowMenuAt(mouse.Y - rect.Y)
+	if !ok {
+		return nil
+	}
+	return m.memoryRowMenu(row)
+}
+
+func (m *App) memoryRowMenu(row memorybrowser.RowMenuMsg) *ui.ContextMenuState {
+	if !m.memoryBrowserVisible() || row.Target != m.memoryBrowser || row.Epoch != m.memoryBrowser.Epoch() {
+		return nil
+	}
+	act := func(remove bool) func() {
+		return func() {
+			if m.memoryBrowserVisible() && row.Target == m.memoryBrowser {
+				result := row.Target.ActivateRow(row, remove)
+				m.markMemoryBrowserDirty()
+				m.runDetachedAsyncCmd(result.Cmd)
+			}
+		}
+	}
+	return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+		{Label: "Open", Detail: "Enter", Action: act(false)},
+		{Label: "Delete…", Detail: "Del", Action: act(true)},
+	}}}}
 }
 
 func (m *App) handleMemoryBrowserCancel(msg memorybrowser.CancelMsg) {

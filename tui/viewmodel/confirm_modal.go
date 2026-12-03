@@ -7,18 +7,18 @@ import (
 	"crude/tui/wm"
 )
 
-// openGitConfirm binds pointer and keyboard input to the same reviewed action.
-func (m *App) openGitConfirm(id ui.OverlayID, frame *ui.ComponentWidget, decide func(int) tea.Cmd) {
-	if m.gitConfirms == nil {
-		m.gitConfirms = make(map[ui.OverlayID]func(int) tea.Cmd)
+// openOneShotConfirm binds pointer and keyboard input to the same reviewed action.
+func (m *App) openOneShotConfirm(id ui.OverlayID, frame *ui.ComponentWidget, decide func(int) tea.Cmd) {
+	if m.oneShotConfirms == nil {
+		m.oneShotConfirms = make(map[ui.OverlayID]func(int) tea.Cmd)
 	}
 	m.openConfirmModal(id, frame, func(index int) tea.Cmd {
-		if activate := m.gitConfirms[id]; activate != nil {
+		if activate := m.oneShotConfirms[id]; activate != nil {
 			return activate(index)
 		}
 		return nil
-	}, func() { delete(m.gitConfirms, id) })
-	m.gitConfirms[id] = func(index int) tea.Cmd {
+	}, func() { delete(m.oneShotConfirms, id) })
+	m.oneShotConfirms[id] = func(index int) tea.Cmd {
 		if index < 0 {
 			return nil
 		}

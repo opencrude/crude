@@ -224,6 +224,10 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		var err error
 		created := false
 		root := filepath.Join(op.directory, "sessions")
+		if op.sessionID != "" && op.database.SettingContext(ctx, clearPendingPrefix+op.sessionID) != "" {
+			result.Err = errors.New("this session was cleared. It cannot be reopened")
+			return
+		}
 		if op.fork != nil {
 			if err := op.fork(); err != nil {
 				result.Err = err

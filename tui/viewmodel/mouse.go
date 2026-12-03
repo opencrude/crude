@@ -639,6 +639,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 				}
 				return m, nil
 			}
+			if state := m.searchRowMenuAt(hitWin, mouse); state != nil {
+				return m, m.openContextMenuState(mouse, state)
+			}
 			if hit, ok := windowTextClipboardHit(hitWin, mouse); ok {
 				return m, m.openContextMenuState(mouse, m.textClipboardMenu(hitWin.Title, hit))
 			}
@@ -663,7 +666,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	if st := m.gitRepositoryMenuAt(mouse); st != nil {
 		return m, m.openContextMenuState(mouse, st)
 	}
-	if st := m.problemsMenuAt(mouse); st != nil {
+	if st := m.panelRowMenuAt(mouse); st != nil {
 		return m, m.openContextMenuState(mouse, st)
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
@@ -839,4 +842,13 @@ func (m *App) clampShellPopupPosition(mx, my, w, h int) (int, int) {
 		y = frame.Top
 	}
 	return x, y
+}
+
+func (m *App) panelRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
+	for _, menu := range []func(tea.Mouse) *ui.ContextMenuState{m.problemsMenuAt, m.statusRowMenuAt, m.memoryRowMenuAt, m.boardRowMenuAt, m.jobsRowMenuAt, m.historyRowMenuAt} {
+		if state := menu(mouse); state != nil {
+			return state
+		}
+	}
+	return nil
 }

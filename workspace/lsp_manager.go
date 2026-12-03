@@ -26,6 +26,7 @@ type LSPManager struct {
 	analysisSettings      setting.WorkspaceAnalysis
 	analysisRootIdentity  string
 	analysisBlocked       string
+	analysisRetry         bool
 	analysisGovernor      *governor.Governor
 	analysisWorkspace     string
 	analysisGeneration    string

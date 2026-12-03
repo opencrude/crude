@@ -495,6 +495,10 @@ func failedControl(request control.Request, code control.FaultCode, message stri
 
 func (a *actor) startControlDomainJob(command *actorControlCommand, owner coreprotocol.Owner, descriptor control.Descriptor) bool {
 	in := command.request.Clone()
+	if a.clearingSession && descriptor.Effect != control.Read {
+		command.result <- failedControl(in, control.Unavailable, "A session is being cleared. Try again when it finishes.")
+		return true
+	}
 	if a.historyBusy && (in.CommandID == "session.create" || in.CommandID == "session.open" || in.CommandID == "history.apply" || in.CommandID == "git.discard_reviewed" || in.CommandID == "execution.create") {
 		command.result <- failedControl(in, control.Denied, "history restore owns admission")
 		return true
@@ -584,6 +588,9 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 	a.inFlight++
 	if lifecycle != nil {
 		a.lifecycle = true
+	}
+	if in.CommandID == "session.clear" && a.clearingSession {
+		finish = func() { a.clearingSession = false }
 	}
 	historyMutation := in.CommandID == "history.apply" || in.CommandID == "git.discard_reviewed"
 	if historyMutation {

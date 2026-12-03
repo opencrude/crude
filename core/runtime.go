@@ -387,6 +387,9 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	if result, handled := c.dispatchRemote(ctx, request); handled {
 		return finish(result)
 	}
+	if request.Method == coreprotocol.HistoryList || request.Method == coreprotocol.HistoryDelete {
+		return c.dispatchApplicationHistory(ctx, request)
+	}
 	if startupMethod(request.Method) {
 		return c.dispatchStartup(ctx, request)
 	}
@@ -606,6 +609,9 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 				}
 				initCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				initErr := ws.InitializeCoreResources(initCtx)
+				if err := ws.FinishPendingSessionClears(initCtx, r.sessionPromptCleanup(ws.RootPath)); err != nil {
+					ws.Status.Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityWarning, Source: "session-clear", Summary: "Session cleanup needs attention", Detail: err.Error()})
+				}
 				cancel()
 				if initErr != nil {
 					if ws.Logger != nil {
@@ -664,6 +670,7 @@ type actor struct {
 	// statusVersion is the status-center version last announced to shells.
 	statusVersion uint64
 	lspVersion    uint64
+	analysisTrust setting.WorkspaceAnalysis
 	// jobCancels cancels exactly one requester's in-flight job.
 	jobCancels map[string]context.CancelFunc
 	// progress delivers request-scoped output to the requesting connection.
@@ -674,32 +681,33 @@ type actor struct {
 	ws           *workspace.Workspace
 	// usage remembers what each session database contributed to the
 	// Workspace panel's cost report, for the folder in usageDir.
-	usage          *workspace.UsageReader
-	usageDir       string
-	accessDB       *workspace.DB // immutable lifetime handle; sql.DB fences concurrent close
-	receipts       *receiptJournal
-	commands       chan actorCommand
-	ingress        chan workspace.AgentEvent
-	serviceEvents  chan any
-	stop           chan struct{}
-	done           chan struct{}
-	once           sync.Once
-	subscribers    map[*Connection]struct{}
-	revision       uint64
-	ctx            context.Context
-	cancel         context.CancelFunc
-	jobs           chan actorJobResult
-	inFlight       int
-	lifecycle      bool
-	settingsBusy   bool
-	settingsHolder settingsHolder // what holds the settings lane while settingsBusy
-	historyBusy    bool           // owner-held restore exclusion through mutation and publication
-	settingsQueue  []actorCommand
-	controlQueue   []*actorControlCommand
-	resourceLane   *resourceLane
-	retiring       bool // actor-owned admission fence before off-actor shutdown
-	idleFenced     bool
-	controlWorkers atomic.Int32
+	usage           *workspace.UsageReader
+	usageDir        string
+	accessDB        *workspace.DB // immutable lifetime handle; sql.DB fences concurrent close
+	receipts        *receiptJournal
+	commands        chan actorCommand
+	ingress         chan workspace.AgentEvent
+	serviceEvents   chan any
+	stop            chan struct{}
+	done            chan struct{}
+	once            sync.Once
+	subscribers     map[*Connection]struct{}
+	revision        uint64
+	ctx             context.Context
+	cancel          context.CancelFunc
+	jobs            chan actorJobResult
+	inFlight        int
+	lifecycle       bool
+	settingsBusy    bool
+	settingsHolder  settingsHolder // what holds the settings lane while settingsBusy
+	clearingSession bool           // excludes writes while the exact session owner is joined and removed
+	historyBusy     bool           // owner-held restore exclusion through mutation and publication
+	settingsQueue   []actorCommand
+	controlQueue    []*actorControlCommand
+	resourceLane    *resourceLane
+	retiring        bool // actor-owned admission fence before off-actor shutdown
+	idleFenced      bool
+	controlWorkers  atomic.Int32
 	// Independent read admission shares this actor's existing resource lifetime.
 	// No read may retain ws services after saved-workspace retirement closes them.
 	diagnosticMu      sync.Mutex
@@ -1606,6 +1614,11 @@ func (a *actor) bindInputExecution(input *provider.UserInput, agentID string) {
 
 func (a *actor) startJob(command actorCommand) bool {
 	request := *command.request
+	if a.clearingSession {
+		command.result <- fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
+		return true
+	}
+	clearMethod := request.Method == coreprotocol.SessionClearPreview || request.Method == coreprotocol.SessionClearApply
 	historyRestore := request.Method == coreprotocol.HistoryApply
 	if a.historyBusy && (request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.SubmitInput || request.Method == coreprotocol.SteerInput || request.Method == coreprotocol.AgentRecover || request.Method == coreprotocol.AgentCompact || request.Method == coreprotocol.AgentPlanSettle) {
 		command.result <- fault(request, "restore_busy", "history restore owns admission; input and work are retained")
@@ -1653,14 +1666,14 @@ func (a *actor) startJob(command actorCommand) bool {
 	if documentSaveKnown {
 		service, serviceKnown = documentSave, true
 	}
-	if !lifecycle && !historyRestore && request.Method != coreprotocol.SubmitInput && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
+	if !lifecycle && !historyRestore && !clearMethod && request.Method != coreprotocol.SubmitInput && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
 		return false
 	}
 	if a.inFlight >= 16 || lifecycle && a.lifecycle {
 		command.result <- fault(request, "busy", "bounded workspace operation capacity is occupied; retry with a new request identity")
 		return true
 	}
-	journal := request.Method != coreprotocol.ListSessions && (request.Method == coreprotocol.ProjectToolsDecide || request.Method == coreprotocol.ReviewedEditApply || historyRestore || (!serviceKnown && !ownerKnown) || serviceMutation(request.Method) || resourceMutation(request.Method) || filesMutation(request.Method) || referenceMutation(request.Method) || settingsMutation(request.Method) || uploadMutation(request.Method) || ownerMutation(request.Method) || documentSnapshotSaveMutation(request.Method))
+	journal := request.Method != coreprotocol.ListSessions && request.Method != coreprotocol.SessionClearPreview && (request.Method == coreprotocol.ProjectToolsDecide || request.Method == coreprotocol.ReviewedEditApply || historyRestore || (!serviceKnown && !ownerKnown) || serviceMutation(request.Method) || resourceMutation(request.Method) || filesMutation(request.Method) || referenceMutation(request.Method) || settingsMutation(request.Method) || uploadMutation(request.Method) || ownerMutation(request.Method) || documentSnapshotSaveMutation(request.Method))
 	if journal {
 		prior, fresh, err := a.receipts.begin(a.ctx, request)
 		if err != nil {
@@ -1696,7 +1709,24 @@ func (a *actor) startJob(command actorCommand) bool {
 		return true
 	}
 	var run func() func() coreprotocol.Response
-	if serviceKnown {
+	if clearMethod {
+		service, finish, err := a.prepareClearService(request)
+		if err != nil {
+			return fail(fault(request, "session_clear_failed", err.Error()))
+		}
+		if finish != nil {
+			historyFinish = func() { a.clearingSession = false }
+		}
+		run = func() func() coreprotocol.Response {
+			result := service(jobCtx)
+			return func() coreprotocol.Response {
+				if finish != nil {
+					finish()
+				}
+				return result
+			}
+		}
+	} else if serviceKnown {
 		run = func() func() coreprotocol.Response {
 			result := service(jobCtx)
 			return func() coreprotocol.Response {

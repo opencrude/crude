@@ -35,6 +35,18 @@ func (s *Session) beginIdleWork() (func(), bool) {
 // Lock order: autonomous exclusion, history admission, turn gate, memory owner.
 // No caller holds the runtime registry mutex while acquiring these leases.
 func (s *Session) BeginIdleLease(ctx context.Context) (func(), error) {
+	return s.beginIdleLease(ctx, false)
+}
+
+// An explicit close can cancel and join optional memory workers. Idle core
+// handover must leave them alone, so it still waits for them to finish.
+func (s *Session) beginIdleLease(ctx context.Context, closeMemory bool) (func(), error) {
+	busy := func(a Activity) bool {
+		if closeMemory {
+			a.MemoryJobs = 0
+		}
+		return a.Any()
+	}
 	s.idle.mu.Lock()
 	if s.idle.fenced {
 		s.idle.mu.Unlock()
@@ -54,7 +66,7 @@ func (s *Session) BeginIdleLease(ctx context.Context) (func(), error) {
 		}
 	}
 	failed := func(err error) (func(), error) { release(); return nil, err }
-	if activity := s.Activity(); activity.Any() {
+	if activity := s.Activity(); busy(activity) {
 		return failed(fmt.Errorf("active work: %d turns, %d children, %d commands, %d compactions, %d memory jobs", activity.Turns, activity.Children, activity.AsyncCommands, activity.Compaction, activity.MemoryJobs))
 	}
 	if !s.goalAllowsIdleHandover() {
@@ -83,14 +95,14 @@ func (s *Session) BeginIdleLease(ctx context.Context) (func(), error) {
 		return failed(errors.New("queued input awaits admission"))
 	}
 	s.memoryJobs.mu.Lock()
-	if s.memoryJobs.active != 0 || s.memoryJobs.fenced {
+	if (!closeMemory && s.memoryJobs.active != 0) || s.memoryJobs.fenced {
 		s.memoryJobs.mu.Unlock()
 		return failed(errors.New("background memory jobs are still running"))
 	}
 	s.memoryJobs.fenced = true
 	s.memoryJobs.mu.Unlock()
 	releases = append(releases, func() { s.memoryJobs.mu.Lock(); s.memoryJobs.fenced = false; s.memoryJobs.mu.Unlock() })
-	if activity := s.Activity(); activity.Any() {
+	if activity := s.Activity(); busy(activity) {
 		return failed(fmt.Errorf("active work: %d turns, %d children, %d commands, %d compactions, %d memory jobs", activity.Turns, activity.Children, activity.AsyncCommands, activity.Compaction, activity.MemoryJobs))
 	}
 	if err := ctx.Err(); err != nil {

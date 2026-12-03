@@ -299,6 +299,12 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
   `workspace.ReferenceStore.RestorePrompt` imports session-owned media off the UI
   thread. A late result never overwrites a newer draft. Missing media fails
   closed; history eviction must not delete a session's restored attachments.
+  **Memory → Prompts** reads the application store in any project. Its Project
+  column shows the sender's project, or **Unknown** if the saved entry has no
+  origin. New entries keep additive project/session fields in the current
+  versioned file; older entries are not relabeled by guessing from text.
+  Deleting one entry updates the same store as `/history` and removes unused
+  history assets, not the original conversation or imported attachment copies.
 - Composer session activation owns reference binding and draft restoration,
   never Paint. Warm sessions retain their complete editor; cold loads are
   activation/revision-fenced and cannot overwrite explicit history recall.

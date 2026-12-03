@@ -579,7 +579,7 @@ func (m *App) confirmGitGroup(target gitGroupTarget, rows []gitGroupRow) {
 		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitGroupConfirmOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitGroupConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 {
 			return m.runGitGroup(target, rows)
 		}

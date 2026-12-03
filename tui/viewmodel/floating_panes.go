@@ -473,6 +473,9 @@ func (m *App) paneWindowContextMenu(group window.GroupID, mouse tea.Mouse) *ui.C
 		if st := m.gitRepositoryMenuAt(mouse); st != nil {
 			return st
 		}
+		if menu := m.panelRowMenuAt(mouse); menu != nil {
+			return menu
+		}
 		if id, ok := terminalIDFromPanel(tab.Resource.ID); ok {
 			return m.terminalContextMenu(id)
 		}

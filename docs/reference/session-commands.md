@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
+`/fork`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft: `/` at the start of a word opens the list for the name at
 the caret, and choosing a command (click, Enter or Tab) removes only its name
@@ -20,6 +20,31 @@ goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 There is no `/sessions`: earlier agents are listed under **Previous agents** in
 the Agents view (palette **Previous Agents**, Ctrl+Alt+S); see
 [Agents panel](interaction-matrix.md#agents-panel).
+
+## Clear a session (`/clear`)
+
+Type `/clear` in the session, or use **Clear session** on a saved session's
+row in Workspace. Review the removal list. Cancel is the default choice.
+The preview becomes stale if the session or the application choices change.
+Clear closes the conversation and removes its saved session, attachments,
+agent inventory, notices and session undo links. This includes data owned by
+the session’s child agents. It does not undo work or remove project files,
+shared restore points or other sessions' copies.
+
+In **Application settings → General → Clear session**, choose whether to
+keep this session's saved prompts, memory and learning, or Board history.
+The switches are off by default. Memory removal includes shared memories that
+cite this session in their immutable evidence; use **Keep learning**
+if you want to keep those records. Prompts saved before Crude recorded their
+origin can be removed individually in **Memory → Prompts**.
+
+Stop active work and settle stopped runs or managed worktrees first. The core
+refuses Workspace Errand. An agent uses `session.clear_preview`, then
+`session.clear` with the exact returned token and its normal tool permissions.
+Neither path can clear an active run, including the calling agent's own run.
+A committed cleanup that cannot finish on disk is reported and retried when
+the core opens the workspace again. The initiating shell removes its own
+private draft. Other shell profiles and backups are not part of this cleanup.
 
 ## Context compaction (`/compact`)
 

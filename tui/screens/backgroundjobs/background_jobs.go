@@ -798,3 +798,12 @@ func (c *rowControl) Semantics() ui.Semantics {
 	}
 	return semantics
 }
+
+// JobAtRow resolves a painted job in the viewport without selecting another job.
+func (s *Screen) JobAtRow(y int) (Job, bool) {
+	i := y - 4
+	if i < 0 || i >= len(s.statuses) {
+		return Job{}, false
+	}
+	return s.rows[i], true
+}

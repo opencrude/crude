@@ -368,6 +368,11 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 						m.runDetachedAsyncCmd(m.openPreviousAgent(id))
 					}
 				}},
+				{Label: "Clear session…", Disabled: meta.ID == "", Action: func() {
+					if valid() {
+						m.runDetachedAsyncCmd(m.previewSessionClear(id))
+					}
+				}},
 				{Label: "Copy title", Action: func() { m.copyToClipboard(title) }},
 				{Label: "Copy agent name", Disabled: name == "", Action: func() { m.copyToClipboard(name) }},
 				{Label: "Copy first prompt", Disabled: meta.FirstPrompt.String == "", Action: func() { m.copyToClipboard(meta.FirstPrompt.String) }},

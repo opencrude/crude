@@ -218,7 +218,7 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
-	m.openGitConfirm(gitCommitActionOverlay, frame, func(index int) tea.Cmd {
+	m.openOneShotConfirm(gitCommitActionOverlay, frame, func(index int) tea.Cmd {
 		if index != 0 {
 			return nil
 		}

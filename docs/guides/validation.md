@@ -21,6 +21,8 @@ explicit dispatch. On pushes and pull requests, the Conventions workflow runs
 file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 It also replays the shell's frame-state seeds against a full reference paint.
+The same gate covers folder trust checks, reviewed session cleanup,
+application-wide prompt removal, and the identity of rows used by panel menus.
 These checks do not replace the longer generated-input campaigns. If a hosted
 campaign finds a new shell frame failure, download its `frame-inputs` artifact
 within 14 days to replay the failing input locally.

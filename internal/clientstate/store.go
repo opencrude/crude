@@ -410,6 +410,27 @@ ON CONFLICT(client_id, workspace_id, session_id) DO UPDATE SET revision = exclud
 	return result, nil
 }
 
+// ForgetDraft removes one private draft and its receipts from the current
+// authorized profile. Session state in the core is deliberately not consulted.
+func (s *Store) ForgetDraft(ctx context.Context, client string, epoch uint64, key Key) error {
+	if err := validateKey(client, key); err != nil {
+		return err
+	}
+	if !validEpoch(epoch) {
+		return ErrInvalid
+	}
+	return s.transaction(ctx, func(c *sql.Conn) error {
+		if err := authorize(ctx, c, client, epoch); err != nil {
+			return err
+		}
+		if _, err := c.ExecContext(ctx, `DELETE FROM drafts WHERE client_id=? AND workspace_id=? AND session_id=?`, client, key.WorkspaceID, key.SessionID); err != nil {
+			return err
+		}
+		_, err := c.ExecContext(ctx, `DELETE FROM draft_receipts WHERE client_id=? AND workspace_id=? AND session_id=?`, client, key.WorkspaceID, key.SessionID)
+		return err
+	})
+}
+
 func readReceipt(ctx context.Context, c *sql.Conn, client, request string, payload *[]byte) (Record, error) {
 	key := Key{ClientID: client}
 	var revision uint64

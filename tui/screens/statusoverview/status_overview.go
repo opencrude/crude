@@ -336,6 +336,19 @@ func (s *Surface) Selected() (Item, bool) {
 	if !ok {
 		return Item{}, false
 	}
+	return s.itemForRow(row)
+}
+
+// ItemAtRow maps a viewport row to its original item, including expanded details.
+func (s *Surface) ItemAtRow(row int) (Item, bool) {
+	item, ok := s.list.list.ItemAtRow(row)
+	if !ok {
+		return Item{}, false
+	}
+	return s.itemForRow(item)
+}
+
+func (s *Surface) itemForRow(row ui.ListItem) (Item, bool) {
 	payload, ok := row.Payload.(statusRow)
 	if !ok {
 		return Item{}, false
@@ -970,6 +983,11 @@ func (l *listControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		return result
 	}
 	if evt.IsKey() {
+		if evt.Key.Code == tea.KeyF10 && evt.Key.Mod.Contains(tea.ModShift) {
+			if item, ok := l.owner.Selected(); ok {
+				return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return MoreMsg{Item: item} }}
+			}
+		}
 		switch evt.Key.Code {
 		case tea.KeyRight:
 			if changed, cmd := l.owner.toggleSelected(true, false); changed {

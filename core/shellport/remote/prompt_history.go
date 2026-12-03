@@ -22,7 +22,7 @@ func (w *Workspace) ImportPromptHistoryAttachment(ctx context.Context, sessionID
 func historyEntries(result coreprotocol.HistoryListResult) []prompthistory.Entry {
 	entries := make([]prompthistory.Entry, len(result.Entries))
 	for i, e := range result.Entries {
-		entries[i] = prompthistory.Entry{ID: e.ID, Text: e.Text, Count: e.Count, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen}
+		entries[i] = prompthistory.Entry{ID: e.ID, Text: e.Text, Project: e.Project, SessionID: e.SessionID, Count: e.Count, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen}
 		for _, a := range e.Attachments {
 			entries[i].Attachments = append(entries[i].Attachments, prompthistory.Attachment{Start: a.Start, End: a.End, Reference: a.Reference.Reference, Unavailable: a.Unavailable})
 		}
@@ -30,11 +30,24 @@ func historyEntries(result coreprotocol.HistoryListResult) []prompthistory.Entry
 	return entries
 }
 
-// ListPromptHistory returns the prompt history of a session.
-func (w *Workspace) ListPromptHistory(ctx context.Context, sessionID string) ([]prompthistory.Entry, error) {
+// DeletePromptHistory removes one prompt by its exact history identity.
+func (w *Workspace) DeletePromptHistory(ctx context.Context, id string) error {
+	return w.callApplicationHistory(ctx, coreprotocol.HistoryDelete, &coreprotocol.HistoryCommand{EntryID: id}, &coreprotocol.Empty{})
+}
+
+// ListPromptHistory returns the application history, regardless of session.
+func (w *Workspace) ListPromptHistory(ctx context.Context) ([]prompthistory.Entry, error) {
 	var result coreprotocol.HistoryListResult
-	err := w.call(ctx, coreprotocol.HistoryList, &coreprotocol.HistoryCommand{SessionID: sessionID}, &result)
+	err := w.callApplicationHistory(ctx, coreprotocol.HistoryList, &coreprotocol.HistoryCommand{}, &result)
 	return historyEntries(result), err
+}
+
+func (w *Workspace) callApplicationHistory(ctx context.Context, method string, input *coreprotocol.HistoryCommand, result coreprotocol.Target) error {
+	client, _ := w.conn()
+	if client == nil {
+		return errDisconnected
+	}
+	return client.Call(ctx, "", method, input, result)
 }
 
 // RecordPromptHistory stores a prompt with its exact attachments and returns the new history.
@@ -64,7 +77,8 @@ func (w *Workspace) RecordPromptHistory(ctx context.Context, sessionID, text str
 			in.Attachments = append(in.Attachments, coreprotocol.HistoryAttachment{Start: a.Start, End: a.End, Reference: exact})
 		}
 	}
-	var result coreprotocol.HistoryListResult
-	err := w.call(ctx, coreprotocol.HistoryRecord, &in, &result)
-	return historyEntries(result), err
+	if err := w.call(ctx, coreprotocol.HistoryRecord, &in, &coreprotocol.Empty{}); err != nil {
+		return nil, err
+	}
+	return w.ListPromptHistory(ctx)
 }

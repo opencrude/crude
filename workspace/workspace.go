@@ -19,6 +19,7 @@ import (
 	captypes "crude/types/capability"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/workspace/fileio"
 	"crude/workspace/folderkind"
 	"crude/workspace/localhistory"
 )
@@ -698,6 +699,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	if abs == w.RootPath {
 		return nil
 	}
+	analysisIdentity, _ := fileio.DirectoryIdentity(abs)
 	if w.HistoryService != nil && w.HistoryService.Busy() {
 		return fmt.Errorf("switch project: local history capture or restore is active")
 	}
@@ -810,7 +812,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 
 	// Rebuild around the new project.
 	w.RootPath = abs
-	w.analysisRootIdentity = ""
+	w.analysisRootIdentity = analysisIdentity
 	w.WorkspaceDir = wsDir
 	w.WorkspaceDB = wsDB
 	w.workspaceDBErr = nil
