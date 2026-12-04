@@ -20,13 +20,15 @@ type SplitDivider struct {
 	transparent  bool
 	surfaceRole  SemanticColor
 	surfaceSet   bool
+	fixed        bool
 	currentFirst int // last laid-out first-pane size; drag deltas start here
 	mainTotal    int // positive when placed by LayoutSplit
 	visibleAt    func(offset int) bool
 	wheelTarget  ComponentID
 }
 
-// NewSplitDivider creates a divider bound to model. model must be non-nil.
+// NewSplitDivider creates a divider bound to model. A nil model uses a
+// horizontal split with default sizes.
 func NewSplitDivider(id ComponentID, model *SplitModel) *SplitDivider {
 	if model == nil {
 		model = NewSplitModel(Horizontal)
@@ -40,6 +42,17 @@ func NewSplitDivider(id ComponentID, model *SplitModel) *SplitDivider {
 
 // SetTokens updates theme tokens.
 func (d *SplitDivider) SetTokens(ts *TokenSet) { d.tokens = ts }
+
+// SetResizable controls whether the divider takes input and exposes resize
+// actions. A fixed divider paints the same themed rule without taking focus.
+func (d *SplitDivider) SetResizable(resizable bool) {
+	d.fixed = !resizable
+	if d.fixed {
+		d.CancelPointerCapture()
+	}
+}
+
+func (d *SplitDivider) resizable() bool { return !d.fixed && d.model != nil }
 
 // SetColorRole selects the idle glyph color. Hover and drag use ColorAccent.
 func (d *SplitDivider) SetColorRole(role SemanticColor) { d.colorRole = role }
@@ -96,9 +109,9 @@ func (d *SplitDivider) Nudge(delta int) EventResult {
 // along the handle. Use it when full-width rows interrupt a split document.
 func (d *SplitDivider) SetVisibleAt(visible func(offset int) bool) { d.visibleAt = visible }
 
-// PointerHitAt tests the same rows or columns that Paint uses.
+// PointerHitAt restricts input to the painted parts of a resizable divider.
 func (d *SplitDivider) PointerHitAt(x, y int) bool {
-	return d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y))
+	return !d.fixed && (d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y)))
 }
 
 // SetWheelTarget passes wheel gestures over the divider to a scrolling ancestor.
@@ -234,7 +247,7 @@ func (d *SplitDivider) collapseAt(localX, localY int) SplitSide {
 }
 
 func (d *SplitDivider) paintColors(ctx PaintContext) (fg, bg cell.Color) {
-	hovered := ctx.Hovered || ctx.Focused || (d.model != nil && d.model.Dragging())
+	hovered := !d.fixed && (ctx.Hovered || ctx.Focused || d.model.Dragging())
 	if d.tokens != nil {
 		if d.surfaceSet {
 			bg = d.tokens.Color(d.surfaceRole)
@@ -277,7 +290,7 @@ func (d *SplitDivider) CancelPointerCapture() {
 // Handle starts, updates, and ends a resize drag. Keyboard arrows nudge the
 // first pane when the divider is focused.
 func (d *SplitDivider) Handle(ctx EventContext, evt Event) EventResult {
-	if d.model == nil {
+	if !d.resizable() {
 		return EventResult{}
 	}
 	switch evt.Kind {
@@ -334,6 +347,9 @@ func (d *SplitDivider) Handle(ctx EventContext, evt Event) EventResult {
 }
 
 func (d *SplitDivider) resizeTo(first int) EventResult {
+	if !d.resizable() {
+		return EventResult{}
+	}
 	if d.model.Collapsed() != SplitNone {
 		return EventResult{Handled: true}
 	}
@@ -358,8 +374,11 @@ func (d *SplitDivider) resizeResult(first int) EventResult {
 	}
 }
 
-// Semantics reports a separator role.
+// Semantics reports a separator role for an interactive divider only.
 func (d *SplitDivider) Semantics() Semantics {
+	if d.fixed {
+		return Semantics{}
+	}
 	return Semantics{Role: RoleSeparator, Label: "resize"}
 }
 

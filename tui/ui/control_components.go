@@ -242,7 +242,7 @@ func controlValue(c Component) any {
 	case *Viewport:
 		return []int{c.scrollX, c.scrollY}
 	case *SplitDivider:
-		if c.model != nil {
+		if c.resizable() {
 			return []any{c.model.first, c.model.fraction}
 		}
 	}
@@ -458,14 +458,17 @@ func (v *Viewport) HandleControl(_ EventContext, op ControlOperation) (EventResu
 	return controlResult("", nil), nil
 }
 
-// ControlActions lists the resize operation when a split model is bound.
+// ControlActions lists the resize operation for a resizable divider.
 func (d *SplitDivider) ControlActions() []control.Descriptor {
-	return controlActions(d.model != nil, ActionSplitResize)
+	if !d.resizable() {
+		return nil
+	}
+	return controlActions(true, ActionSplitResize)
 }
 
 // HandleControl resizes the split by a fraction or by a size.
 func (d *SplitDivider) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
-	if d.model == nil || op.Verb != "resize" {
+	if !d.resizable() || op.Verb != "resize" {
 		return unsupportedControl()
 	}
 	if op.Fraction != nil {

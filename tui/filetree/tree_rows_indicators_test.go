@@ -131,7 +131,7 @@ func paintIndicatorTree(t *testing.T, tree *ui.Tree, width int) *surface.CellBuf
 
 func assertIndicatorRow(t *testing.T, buf *surface.CellBuffer, width int, name, markers string) {
 	t.Helper()
-	left := "└  " + name
+	left := "└─ " + name
 	right := ""
 	if markers != "" {
 		right = markers + " "

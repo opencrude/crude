@@ -200,6 +200,7 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
 | Current | Target |
 |---------|--------|
 | File tree vs main view | `ui.SplitDivider` in `shelltree` / `activitylist` + `split.resize` → `Tree.Width` |
+| Activity icons vs sidebar or main view | Fixed toolbar border. Uses `ui.SplitDivider.SetResizable(false)` for shared paint without a hit target or resize action. |
 | Settings rail vs form | `ui.SplitModel` + `SplitDivider` on `WorkspaceSettingsSurface` |
 | Find in Files results vs preview | `SplitDivider`: side by side for a wide file picker, stacked otherwise |
 | Launcher left pane vs recent workspaces | Wide: full-width New Session, then `ui.SplitModel` + `SplitDivider`; New workspace starts the left pane and Skills/MCP split its remaining height equally after one blank row, while recent workspaces occupies the right. Cramped: actions stack with one blank row, capability pane hides, recent workspaces becomes full width. |
@@ -436,9 +437,8 @@ instead of leaving the panel loading indefinitely
   highlight — hover background and the `▌` accent marker — covers the full
   band. A one-row marker next to a multi-row hover box reads as
   misalignment. `SetPanelOpen(false)` drops the marker when the sidebar is
-  collapsed so the rail shows its toggle state. The rail keeps one blank
-  column before its panel rule so file-tree / Agents / Terminals / Git
-  left borders are not flush against the icons.
+  collapsed so the rail shows its toggle state. The fixed border stays
+  outside the hover band and is not part of any button.
 
 ## Scrollbar direct manipulation
 
