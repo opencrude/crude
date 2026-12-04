@@ -35,7 +35,7 @@ Crude.
 | Find in Files | Ctrl+Alt+F | Not Ctrl+Shift+F under tmux 3.4 |
 | Go to File | Ctrl+Alt+Y | Find project files by name. Enter a full path to open an existing file on the core host, including outside the project. Not Ctrl+Shift+N (new window in Windows Terminal). |
 | Replace in Files | Ctrl+Alt+H | Sibling of Find in Files; not Ctrl+Shift+H under tmux |
-| Toggle sidebar | Ctrl+B | Hides/shows the sidebar body; the 8-col activity rail (outer gutter plus padding before the panel left border) stays |
+| Toggle sidebar | Ctrl+B | Hides or shows the sidebar body. The activity rail and its fixed border stay visible. Drag the sidebar's outer edge to resize the pane, not its icon rail. |
 | Files / Agents / Terminals / Git | Ctrl+Shift+E / A / U, Ctrl+Alt+G | Files and Agents are rail destinations; Terminals and Git are bottom-dock destinations (footer pills). Rail and panel bodies expose destination-aware context menus |
 | Recent Workspaces | Rail below Agents; palette **Switch Workspace** | Shared sidebar icon/search/count chrome and a New workspace command row, with no Refresh row. Most recently accessed first (successful core attachment, not session creation or background activity). Single click on a name or path, or Enter, requests opening; every different-workspace route (home, rail/context menu, folder picker, cross-workspace session resume) previews the exact destination with Open workspace / Cancel and Cancel focused. Approval proceeds through dirty-file/draft safety; Esc or outside clicks never silently switch. Opening Current promotes a file-only shell in place; otherwise it is a no-op. New workspace opens the folder picker; context-menu Refresh retains usable rows on failure. Short rails keep it reachable through More and the palette. |
 | Workspace switcher | Click the workspace path in the header | **Search workspaces** starts focused. Search full paths and names with the same fuzzy match as Home and the rail. Use Up/Down, Page Up/Down, the wheel or the scrollbar to browse. Click or Enter previews the selected workspace. Esc clears the search first, then closes the popup. **New workspace** and **Refresh recent workspaces** stay below the list while it scrolls. At very short heights, scroll to the commands. The popup does not cover the shell footer. |
@@ -658,8 +658,13 @@ commands settle by receipt first, never replay. A file that changed on disk uses
   crossing branches rebases to their common ancestor. When it crosses the
   workspace root, the first visible row keeps its normal breadcrumb and ALL
   absolute guides return; do not hide the breadcrumb in that transition.
-  narrow breadcrumbs keep the nearest parents and a non-clickable `…` prefix.
+  Narrow breadcrumbs keep the nearest parents and a non-clickable `…` prefix.
   Local guides keep one column per remaining ancestor even on narrow grids;
   directory rows, disclosure, scroll and path ownership stay intact. Focus and
-  selection alone never change guide alignment. Do not replace this with
-  single-child path flattening or row-local indent math that makes rails jump.
+  selection alone never change guide alignment. A horizontal stroke joins each
+  branch joint to its row, with one blank cell before the row contents.
+  The vertical guide continues through all descendants of an ancestor that
+  has a following visible sibling. The tree projection owns that decision:
+  hidden or filtered-out rows do not leave dangling guides. Do not replace
+  this with single-child path flattening or row-local indent math that makes
+  rails jump.

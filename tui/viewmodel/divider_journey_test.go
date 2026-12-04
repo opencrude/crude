@@ -3,20 +3,95 @@ package viewmodel
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/tui/filetree"
+	"crude/tui/screens/activitybar"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitmerge"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/question"
 	"crude/tui/screens/settingspages"
+	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/localhistory"
 )
+
+func TestActivityRailBorderStaysFixedBesideFiles(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 132, Height: 34}, {Width: 76, Height: 24}} {
+		j := newDividerJourney(t, "rail")
+		j.Update(size)
+		before, origin := railFixtureRows(t, j.App)
+		x, y := origin-1, j.shellTopRow()+3
+		stroke := j.mainSurf.Buffer().Get(x, y)
+		if stroke.Char != '│' || j.rootHost.HitTest(x, y) != activitybar.ScreenID {
+			t.Fatalf("%d columns: missing fixed rail border at %d,%d", size.Width, x, y)
+		}
+		j.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		j.Update(tea.MouseMotionMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
+		if j.rootHost.HasPointerCapture() {
+			t.Fatal("the fixed border captured the pointer")
+		}
+		j.Update(tea.MouseReleaseMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
+		if rows, left := railFixtureRows(t, j.App); left != origin || !reflect.DeepEqual(before, rows) || j.mainSurf.Buffer().Get(x, y) != stroke {
+			t.Fatal("dragging the toolbar border moved or repainted the divider or tree")
+		}
+		j.ToggleSidebar()
+		j.paintShellFrame()
+		if j.mainSurf.Buffer().Get(x, y) != stroke {
+			t.Fatal("the rail lost its border when Files closed")
+		}
+		j.ToggleSidebar()
+		if rows, left := railFixtureRows(t, j.App); left != origin || !reflect.DeepEqual(before, rows) {
+			t.Fatal("reopening Files did not restore its position and contents")
+		}
+		outer, ok := j.handle()
+		if !ok {
+			t.Fatal("Files lost its resizable outer divider")
+		}
+		j.Update(tea.MouseClickMsg{X: outer.X, Y: outer.Y, Button: tea.MouseLeft})
+		j.Update(tea.MouseReleaseMsg{X: outer.X - 5, Y: outer.Y, Button: tea.MouseLeft})
+		if end, ok := j.handle(); !ok || end.X != outer.X-5 {
+			t.Fatalf("dragging the Files divider did not resize the pane: %v → %v", outer, end)
+		}
+	}
+}
+
+func railFixtureRows(t *testing.T, app *App) ([]string, int) {
+	t.Helper()
+	app.View()
+	r, ok := app.rootHost.ScreenRect(shelltree.ScreenID)
+	if !ok {
+		t.Fatal("Files sidebar is not mounted")
+	}
+	grid := app.mainSurf.Buffer()
+	// Cell widths, not byte offsets, own the clipping of icons and guides.
+	text := make([]string, 0, r.H)
+	for y := r.Y; y < r.Y+r.H; y++ {
+		var line strings.Builder
+		for x := r.X; x < r.X+r.W; x++ {
+			ink := grid.Get(x, y)
+			if ink.Content != "" {
+				line.WriteString(ink.Content)
+			} else if ink.Char != 0 {
+				line.WriteRune(ink.Char)
+			}
+		}
+		text = append(text, line.String())
+	}
+	joined := strings.Join(text, "\n")
+	if !strings.Contains(joined, "child-one") || !strings.Contains(joined, "├─ ") {
+		t.Fatalf("fixture is missing tree content or branch connectors:\n%s", joined)
+	}
+	return text, r.X
+}
 
 func TestPaneDividerJourneys(t *testing.T) {
 	for _, name := range []string{"settings", "question", "restore", "merge", "diff"} {
@@ -92,6 +167,29 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 	app, _ := setupSessionDeckApp(t)
 	j := &dividerJourney{App: app}
 	switch name {
+	case "rail":
+		j.id = shelltree.DividerID
+		root := t.TempDir()
+		for _, path := range []string{"internal/child-one", "internal/child-two", "internal/child-three", "lsp", "scripts", "site", "tools"} {
+			if err := os.MkdirAll(filepath.Join(root, path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range 40 {
+			if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("guide-%02d.txt", i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		j.setup = func() {
+			model := filetree.NewFileTreeModel(root)
+			model.Expand(filepath.Join(root, "internal"))
+			app.Tree = NewTreeState(model, 43)
+			app.Tree.Visible = true
+			app.sidebarScreen.SetModel(model)
+			app.View()
+			model.SetScrollOffset(1)
+			app.rootHost.MarkLayout()
+		}
 	case "settings":
 		j.id, j.overlay, j.footer = settingspages.WorkspaceSettingsDividerID, ui.OverlayWorkspaceSettings, true
 		j.setup = app.openApplicationSettings

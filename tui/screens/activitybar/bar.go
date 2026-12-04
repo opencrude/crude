@@ -11,7 +11,7 @@ import (
 	"crude/tui/ui"
 )
 
-// Width is the always-on left activity rail in cells:
+// Width is the fixed activity rail width in cells:
 //
 //	col 0  outer shell gutter
 //	col 1  active marker
@@ -20,7 +20,7 @@ import (
 //	col 4  icon breathing room / wide-icon continuation
 //	col 5  count on the band's top/bottom row (moves right for a wider icon)
 //	col 6  trailing padding
-//	col 7  gutter between the rail buttons and the panel
+//	col 7  toolbar border (not a pane resize handle)
 const Width = 8
 
 const (
@@ -30,7 +30,7 @@ const (
 	badgeCol       = 5
 	panelPadCol    = 5
 	afterIconCol   = 6
-	gutterCol      = 7
+	ruleCol        = Width - 1
 )
 
 // RowStride is the height of one rail entry. Entries start at the rail's
@@ -182,6 +182,7 @@ type Screen struct {
 	order              []View
 	buttons            [ViewRemotes + 1]*railDestination
 	settings, overflow *ui.RailButton
+	border             *ui.SplitDivider
 	children           []ui.Component
 }
 
@@ -202,6 +203,9 @@ func New(th *theme.Theme) *Screen {
 	}
 	s.settings = ui.NewRailButton(ui.NewID(ScreenID, "settings"), "Settings", ActionSettings)
 	s.overflow = ui.NewRailButton(ui.NewID(ScreenID, "more"), "More", ActionOverflow)
+	s.border = ui.NewSplitDivider(ui.NewID(ScreenID, "border"), nil)
+	s.border.SetResizable(false)
+	s.SetTokens(s.tokens)
 	s.applyTheme(th)
 	return s
 }
@@ -269,7 +273,12 @@ func (s *Screen) SetBadge(v View, n int) {
 	s.badges[v] = n
 }
 
-func (s *Screen) SetTokens(tokens *ui.TokenSet) { s.tokens = tokens }
+// SetTokens applies the rail and its border's theme.
+func (s *Screen) SetTokens(tokens *ui.TokenSet) {
+	s.tokens = tokens
+	s.border.SetTokens(tokens)
+	s.border.SetForeground(tokens.TreeBorderFg())
+}
 
 func (s *Screen) SetTheme(th *theme.Theme) {
 	if th == nil {
@@ -288,7 +297,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: Width, H: cs.MaxH})
 }
 
-// Children returns the visible destination and utility buttons.
+// Children returns the visible buttons and the fixed border.
 func (s *Screen) Children() []ui.Component { return s.children }
 
 // Layout places the visible rail buttons and the settings button.
@@ -298,10 +307,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if r.Empty() {
 		return
 	}
+	if r.W > ruleCol {
+		s.border.Layout(ctx, ui.Rect{X: ruleCol, W: 1, H: r.H})
+		s.children = append(s.children, s.border)
+	}
 	place := func(button *ui.RailButton, y int, icon, badge string, active bool) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, badge, active, s.panelOpen)
-		button.Layout(ctx, ui.Rect{Y: y, W: min(gutterCol, r.W), H: RowStride})
+		button.Layout(ctx, ui.Rect{Y: y, W: min(ruleCol, r.W), H: RowStride})
 	}
 	count := s.visibleCount(r.H)
 	for i, v := range s.order[:count] {
@@ -319,7 +332,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
-// Paint draws the rail surface behind its buttons.
+// Paint draws the rail surface behind its children.
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
 	if buf == nil || r.Empty() {

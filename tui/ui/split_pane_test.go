@@ -188,6 +188,43 @@ func TestSplitDivider_PaintsCenteredGlyph(t *testing.T) {
 	}
 }
 
+func TestSplitDivider_FixedModePaintsButDoesNotOfferResize(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Glyphs.BorderV = "!"
+	first := newTestBox("first", 1, 1, 'a')
+	pane := NewSplitPane("split", Horizontal, first, nil)
+	pane.SetTokens(NewTokenSet(th))
+	pane.Model().SetCollapsible(true)
+	divider := pane.Divider()
+	divider.SetResizable(false)
+	host := NewHost(th, pane)
+	host.Resize(20, 6)
+	buf := surface.NewCellBuffer(20, 6)
+	host.Handle(tea.MouseMotionMsg{X: 10, Y: 0})
+	host.Paint(buf)
+	if buf.Get(10, 0).Char != '!' || host.HitTest(10, 0) != pane.ID() {
+		t.Fatal("fixed mode must paint the themed glyph, without collapse or hit testing")
+	}
+	host.Handle(tea.MouseClickMsg{X: 10, Y: 3, Button: tea.MouseLeft})
+	if host.HasPointerCapture() {
+		t.Fatal("fixed mode captured a drag")
+	}
+	host.Handle(tea.MouseReleaseMsg{X: 15, Y: 3, Button: tea.MouseLeft})
+	host.Focus(divider.ID())
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
+	op := ControlOperation{Verb: "resize", Offset: 14}
+	if _, err := host.DescribeControl(divider.ID(), op); err == nil || len(divider.ControlActions()) != 0 {
+		t.Fatal("fixed mode offered a resize operation")
+	}
+	if _, err := divider.HandleControl(EventContext{}, op); err == nil {
+		t.Fatal("fixed mode accepted a resize operation")
+	}
+	host.Layout()
+	if first.Bounds().W != 10 {
+		t.Fatalf("fixed mode changed the pane width: %v", first.Bounds())
+	}
+}
+
 func TestSplitPane_KeyboardNudge(t *testing.T) {
 	th := theme.DefaultDark()
 	a := newTestBox("a", 1, 1, 'a')

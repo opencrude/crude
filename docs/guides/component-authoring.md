@@ -381,7 +381,9 @@ exception: viewmodel applies the payload to `Tree.Width` so
 
 Horizontal splits paint `BorderV`; vertical splits paint `BorderH`. Hover,
 focus and drag use `ColorAccent`. Do not paint another pane rule. Use spacing
-between a toolbar and its content if that toolbar has no adjustable pane.
+between a toolbar and its content by default. When fixed chrome needs a
+visible border, as on the activity rail, use `SetResizable(false)` on the
+shared divider. This mode has no pointer or resize actions.
 
 ---
 
