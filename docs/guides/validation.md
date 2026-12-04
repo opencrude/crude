@@ -46,6 +46,12 @@ startup. The test holds the prior owner's lifetime lock past both old startup
 deadlines and requires the same shell to open a file through exactly one
 successor, without touching the old owner before release. It also checks startup
 during a typed drain refusal. Run `make test-core-startup` locally.
+`make test-request-prefix` checks every registered wire and wire transition,
+including complete offered tool declarations, stored and stateless requests,
+tool-free turns, settings and guidance, blocked children of every role, and
+the cold core successor. The fixture checks actual HTTP requests, inherited
+prefixes and synthetic cache reads. It neither contacts a paid provider nor
+claims that a provider retained a real cache entry.
 These checks do not replace the longer generated-input campaigns. If a hosted
 campaign finds a new shell frame failure, download its `frame-inputs` artifact
 within 14 days to replay the failing input locally.

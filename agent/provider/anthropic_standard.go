@@ -287,16 +287,39 @@ func encodeAnthropicMessages(messages []ChatMessage) (system []any, result []ant
 			appendMessage("user", blocks)
 		}
 	}
-	retainLastAnthropicCacheControl(system)
-	var messageBlocks []any
-	for i := range result {
-		messageBlocks = append(messageBlocks, result[i].Content...)
+	cache := retainLastAnthropicCacheControl(system)
+	if cache != nil {
+		// The API searches only a limited number of blocks before each
+		// breakpoint. Keep both the newest user group and its predecessor
+		// reachable, even when a tool-free turn or a large batch follows.
+		// Never add markers to signed assistant blocks. With system and
+		// tools this uses at most the four permitted breakpoints.
+		remaining := 2
+		for i := len(result) - 1; i >= 0; i-- {
+			blocks := result[i].Content
+			for _, raw := range blocks {
+				if block, ok := raw.(map[string]any); ok {
+					delete(block, "cache_control")
+				}
+			}
+			if remaining > 0 && result[i].Role == "user" {
+				if block, ok := blocks[len(blocks)-1].(map[string]any); ok {
+					block["cache_control"] = cache
+					remaining--
+				}
+			}
+		}
+	} else {
+		var messageBlocks []any
+		for i := range result {
+			messageBlocks = append(messageBlocks, result[i].Content...)
+		}
+		retainLastAnthropicCacheControl(messageBlocks)
 	}
-	retainLastAnthropicCacheControl(messageBlocks)
 	return system, result, nil
 }
 
-func retainLastAnthropicCacheControl(blocks []any) {
+func retainLastAnthropicCacheControl(blocks []any) any {
 	var last map[string]any
 	var value any
 	for _, raw := range blocks {
@@ -313,6 +336,7 @@ func retainLastAnthropicCacheControl(blocks []any) {
 	if last != nil {
 		last["cache_control"] = value
 	}
+	return value
 }
 
 // anthropicTextAndImageBlocks encodes a message's parts. Media (images and

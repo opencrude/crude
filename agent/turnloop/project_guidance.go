@@ -2,6 +2,7 @@ package turnloop
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,15 +27,23 @@ type projectGuidance struct {
 	// supersedes is the epoch prompt a checkpoint replaced; requests built
 	// from it receive the checkpoint's prompt.
 	supersedes string
+	snapshot   *GuidanceEpoch
 }
 
 // GuidanceEpoch is the project guidance that one context generation started
 // with. Codex and Claude Code load project instructions when a context starts
 // or is compacted and send later changes as appended messages, because any
 // change to the system prompt makes the provider re-read the whole history
-// without cache. The session keeps the epoch of a finished run and gives it to
-// the next run of the same context generation.
-type GuidanceEpoch struct{ guidance projectGuidance }
+// without cache. Only the delivered projections and source identities are
+// saved. Source files are still read completely on every new attempt.
+type GuidanceEpoch struct {
+	BaseHash [32]byte
+	Root     string
+	Scopes   []string
+	Initial  string
+	Rendered string
+	Digest   string
+}
 
 // checkpointEpoch is the guidance a checkpoint is made with and starts its
 // context with: the current complete guidance, including guidance admitted as
@@ -51,58 +60,60 @@ func (g *projectGuidance) checkpointEpoch() *projectGuidance {
 // GuidanceSnapshot returns the guidance epoch this agent ended with, or nil
 // when it read no project guidance.
 func (a *Agent) GuidanceSnapshot() *GuidanceEpoch {
-	if a.guidance == nil || a.guidance.set == nil {
+	return a.guidance.epoch(a.WorkDir)
+}
+
+func (g *projectGuidance) epoch(root string) *GuidanceEpoch {
+	if g == nil || g.set == nil {
 		return nil
 	}
-	g := *a.guidance
-	g.set = a.guidance.set.Clone()
-	return &GuidanceEpoch{guidance: g}
+	initial := g.initialPrompt[len(g.basePrompt)+2:]
+	if s := g.snapshot; s != nil && s.Root == root && s.Digest == g.digest &&
+		s.Initial == initial && s.Rendered == g.rendered && len(s.Scopes) == g.set.ScopeCount() {
+		return s
+	}
+	g.snapshot = &GuidanceEpoch{
+		BaseHash: sha256.Sum256([]byte(g.basePrompt)), Root: root, Scopes: g.set.Scopes(),
+		Initial: initial, Rendered: g.rendered, Digest: g.digest,
+	}
+	return g.snapshot
 }
 
 func (a *Agent) loadProjectGuidance(ctx context.Context, systemPrompt string) (string, error) {
 	if a.WorkDir == "" {
 		return systemPrompt, nil
 	}
-	if a.guidance != nil {
-		// Guidance admitted later in this context travels as appended
-		// messages; the system prompt stays the epoch's.
-		if systemPrompt == a.guidance.basePrompt || systemPrompt == a.guidance.initialPrompt ||
-			(a.guidance.supersedes != "" && systemPrompt == a.guidance.supersedes) {
-			return a.guidance.initialPrompt, nil
+	epoch := a.GuidanceEpoch
+	if g := a.guidance; g != nil {
+		if systemPrompt == g.initialPrompt || (g.supersedes != "" && systemPrompt == g.supersedes) {
+			systemPrompt = g.basePrompt
 		}
-		rendered, err := a.renderProjectGuidance(ctx, a.guidance.set, systemPrompt)
-		if err != nil {
-			return "", err
-		}
-		a.guidance = &projectGuidance{set: a.guidance.set, digest: a.guidance.digest, basePrompt: systemPrompt, rendered: rendered,
-			initialPrompt: systemPrompt + "\n\n" + rendered}
-		return a.guidance.initialPrompt, nil
+		epoch = a.GuidanceSnapshot()
 	}
-	if epoch := a.GuidanceEpoch; epoch != nil && epoch.guidance.set != nil &&
-		(systemPrompt == epoch.guidance.basePrompt || systemPrompt == epoch.guidance.initialPrompt) {
-		g := epoch.guidance
-		g.set = epoch.guidance.set.Clone()
-		// Rereading every known scope finds edited, created and deleted files.
-		changed, err := g.set.AddPaths(ctx, append([]string{a.WorkDir}, a.GuidancePaths...))
-		if err != nil {
-			return "", err
-		}
-		if changed {
-			rendered, err := a.renderProjectGuidance(ctx, g.set, g.basePrompt)
-			if err != nil {
-				return "", err
-			}
-			g.rendered, g.digest = rendered, g.set.Digest()
-			a.pendingGuidanceUpdate = rendered
-		}
-		a.guidance = &g
-		return g.initialPrompt, nil
+	var scopes []string
+	if epoch != nil && epoch.Root == a.WorkDir {
+		scopes = epoch.Scopes
 	}
-	set, err := rootprompt.DiscoverGuidance(ctx, a.WorkDir, a.GuidancePaths)
+	set, err := rootprompt.ReadGuidanceScopes(ctx, a.WorkDir, a.GuidancePaths, scopes)
 	if err != nil {
 		return "", err
 	}
-	guidance := &projectGuidance{set: set, digest: set.Digest(), basePrompt: systemPrompt}
+	digest := set.Digest()
+	if epoch != nil && epoch.Root == a.WorkDir && epoch.BaseHash == sha256.Sum256([]byte(systemPrompt)) {
+		g := &projectGuidance{set: set, digest: epoch.Digest, basePrompt: systemPrompt,
+			initialPrompt: systemPrompt + "\n\n" + epoch.Initial, rendered: epoch.Rendered, snapshot: epoch}
+		if digest != g.digest {
+			rendered, err := a.renderProjectGuidance(ctx, set, systemPrompt)
+			if err != nil {
+				return "", err
+			}
+			g.rendered, g.digest = rendered, digest
+			a.pendingGuidanceUpdate = rendered
+		}
+		a.guidance = g
+		return g.initialPrompt, nil
+	}
+	guidance := &projectGuidance{set: set, digest: digest, basePrompt: systemPrompt}
 	guidance.rendered, err = a.renderProjectGuidance(ctx, set, systemPrompt)
 	if err != nil {
 		return "", err

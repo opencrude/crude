@@ -85,7 +85,7 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		return err
 	}
 	a.CommitCompaction = func(commit turnloop.CompactionCommit) error {
-		return s.commitRootCompaction(s.sessionID, revision, commit)
+		return s.commitRootCompaction(s.sessionID, revision, commit, nil)
 	}
 	var compacted, failures int
 	result := a.Run(t.Context(), history, "system", func(event turnloop.AgentEvent) {

@@ -45,6 +45,7 @@ type CompactResult struct {
 
 type CompactionCommit struct {
 	Messages      []provider.ChatMessage
+	Guidance      *GuidanceEpoch
 	BeforeTokens  int
 	AfterTokens   int
 	ContextWindow int

@@ -131,6 +131,7 @@ type completionRequestOptions struct {
 	maxAttempts     int
 	inputTokens     int
 	compaction      bool
+	conversationID  string // the durable context owner, not the current runtime attachment
 	// retryInterrupt ends a wait between attempts (never an attempt in
 	// flight); the request then returns provider.ErrRetryWaitInterrupted.
 	retryInterrupt <-chan struct{}
@@ -208,7 +209,7 @@ func (a *Agent) completeStreamWithOptions(
 	if requestOptions.maxAttempts > 0 {
 		maxAttempts = requestOptions.maxAttempts
 	}
-	client, err := a.newClient(onRetry, onRequestAccepted, onRequestProgress, func(body []byte) { requestBody = body }, maxAttempts, requestOptions.retryInterrupt)
+	client, err := a.newClient(onRetry, onRequestAccepted, onRequestProgress, func(body []byte) { requestBody = body }, maxAttempts, requestOptions)
 	if err != nil {
 		return completionResult{}, err
 	}
@@ -286,7 +287,7 @@ func (a *Agent) newClient(
 	onRequestProgress func(uploaded, total int64),
 	onRequestEncoded func(body []byte),
 	maxAttempts int,
-	retryInterrupt <-chan struct{},
+	requestOptions completionRequestOptions,
 ) (*provider.Client, error) {
 	opts := []provider.ClientOption{
 		provider.OnRetry(func(attempt int, delay time.Duration, err error) {
@@ -313,8 +314,11 @@ func (a *Agent) newClient(
 	if maxAttempts > 0 {
 		opts = append(opts, provider.WithMaxAttempts(maxAttempts))
 	}
-	if retryInterrupt != nil {
-		opts = append(opts, provider.InterruptRetryWait(retryInterrupt))
+	if requestOptions.retryInterrupt != nil {
+		opts = append(opts, provider.InterruptRetryWait(requestOptions.retryInterrupt))
+	}
+	if requestOptions.conversationID != "" {
+		opts = append(opts, a.Provider.ForConversation(requestOptions.conversationID))
 	}
 	return a.Provider.Client(opts...)
 }
@@ -582,7 +586,7 @@ func (a *Agent) logCompletedTurn(body []byte, result completionResult, streamSta
 	streamDuration := time.Since(streamStart).Milliseconds()
 	a.logger.Info("LLM", "response", "model", a.Model, "tool_calls", len(result.ToolCalls),
 		"prompt_tokens", result.Usage.PromptTokens, "completion_tokens", result.Usage.CompletionTokens,
-		"cached_tokens", result.Usage.PromptTokensCached, "continuation", result.ResponseContinuationReason,
+		"cached_tokens", result.Usage.PromptTokensCached, "cache_read_known", result.Usage.CacheReadKnown, "continuation", result.ResponseContinuationReason,
 		"response_id_retained", result.ResponseReference != nil, "request_bytes", len(body), "latency_ms", streamDuration)
 
 	if a.turn == nil {

@@ -311,15 +311,21 @@ func withoutTransitionCacheControls(value any) any {
 	}
 }
 
-func waitTransitionTurn(t *testing.T, sender *mockEventSender, orch *Orchestrator) {
+func waitTransitionTurn(t *testing.T, sender *mockEventSender, orch *Orchestrator, timeout ...time.Duration) {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	budget := 5 * time.Second
+	if len(timeout) != 0 {
+		budget = timeout[0]
+	}
+	deadline := time.After(budget)
+	var last agentEvent
 	for {
 		select {
 		case event := <-sender.ch:
 			if event.agentID != orch.ID {
 				continue
 			}
+			last = event
 			if event.typ == "error" {
 				t.Fatalf("agentic loop failed: %v", event.data)
 			}
@@ -339,7 +345,7 @@ func waitTransitionTurn(t *testing.T, sender *mockEventSender, orch *Orchestrato
 				}
 			}
 		case <-deadline:
-			t.Fatal("transition turn did not complete")
+			t.Fatalf("transition turn did not complete (last event: %s)", last.typ)
 		}
 	}
 }
