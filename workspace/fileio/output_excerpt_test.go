@@ -3,6 +3,7 @@ package fileio
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -61,5 +62,21 @@ func BenchmarkCommandOutputExcerpt(b *testing.B) {
 		if result.OutputDescriptor.TotalBytes == 0 {
 			b.Fatal("empty capture")
 		}
+	}
+}
+
+func BenchmarkCommandOutputTail(b *testing.B) {
+	for _, size := range []int{1 << 20, 32 << 20} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			mgr := NewAsyncCommandManager()
+			mgr.commands["build"] = &asyncCmdState{output: *bytes.NewBuffer(bytes.Repeat([]byte{'a'}, size))}
+			b.ReportAllocs()
+			for b.Loop() {
+				page, err := mgr.ReadOutputTail("build", DefaultOutputChunkBytes)
+				if err != nil || len(page.Output) != DefaultOutputChunkBytes || page.NextByte != size {
+					b.Fatalf("incorrect tail size %d, cursor %d: %v", len(page.Output), page.NextByte, err)
+				}
+			}
+		})
 	}
 }

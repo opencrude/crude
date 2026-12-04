@@ -7,17 +7,17 @@ import (
 	"crude/types/command"
 )
 
-func TestAgentShellAutoPrefersBashThenPowerShell(t *testing.T) {
+func TestAgentShellAutoPrefersNativeWindowsShells(t *testing.T) {
 	shell := func(id string) TerminalShell { return TerminalShell{ID: id, Label: id, Path: "/x/" + id} }
 	for _, tc := range []struct {
 		detected []string
 		want     string
 		syntax   command.Syntax
 	}{
-		{[]string{"pwsh", "powershell", "cmd", "git-bash", "wsl"}, "git-bash", command.SyntaxPOSIX},
-		{[]string{"pwsh", "powershell", "cmd", "wsl"}, "pwsh", command.SyntaxPowerShell},
-		{[]string{"powershell", "cmd"}, "powershell", command.SyntaxPowerShell},
-		{[]string{"cmd"}, "cmd", command.SyntaxCmd},
+		{[]string{"git-bash", "cmd", "powershell", "pwsh", "wsl"}, "pwsh", command.SyntaxPowerShell},
+		{[]string{"git-bash", "powershell", "cmd"}, "powershell", command.SyntaxPowerShell},
+		{[]string{"git-bash", "cmd"}, "cmd", command.SyntaxCmd},
+		{[]string{"wsl", "git-bash"}, "git-bash", command.SyntaxPOSIX},
 		{[]string{"zsh", "bash", "sh"}, "bash", command.SyntaxPOSIX},
 		{[]string{"wsl", "fish"}, "fish", command.SyntaxPOSIX},
 	} {

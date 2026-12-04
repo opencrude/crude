@@ -42,8 +42,11 @@
 - **One agent command shell.** Settings › Agents › Main Agent › Command shell
   (`agents.shell`; empty is Auto) chooses the shell for every agent's
   commands: blocking, background, `exec_command` and sub-agents. Auto is the
-  first installed of Git Bash → bash → PowerShell 7 → Windows PowerShell →
-  Command Prompt; WSL is never offered because it runs in a separate file
+  first installed of PowerShell 7 → Windows PowerShell → Command Prompt →
+  Git Bash on Windows; Unix keeps its Bash preference. Like
+  [Claude Code on Windows](https://code.claude.com/docs/en/setup#install-on-native-windows),
+  Crude supports both native PowerShell and Git Bash. Crude makes the native
+  shell the default even when Git is installed. WSL is never offered because it runs in a separate file
   system. `hostshell.ResolveAgent` resolves the choice for each command, so a
   settings change applies to the next command. A chosen shell that is not
   installed is never replaced: the command fails with the Settings path, and the
@@ -214,6 +217,13 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   raw-byte pages (32 KiB default, 64 KiB maximum) with an explicit next/total
   cursor; large completed synchronous output is a bounded head/tail excerpt plus
   a retained handle. Never restore an unbounded model-visible output read.
+- `tail: true` reads the latest bounded page; use its `next_byte` as `since_byte`
+  on the next read to follow new output. Use `since_byte: 0` to read from the
+  beginning. Both modes use the manager's same retained stream; it never
+  opens paths provided in arguments, commands or output. Stdout and stderr
+  share one pipe and appear in the order their bytes reach it. A program
+  can buffer writes before they reach the pipe. Output explicitly redirected
+  to another destination is not in this stream.
 - `types/command.Result` is the shared command-tool result envelope, consumed by
   one tool-layer decoder for live, batch-child and resumed display. Captured bytes
   are not normalized at process read time: byte cursors address raw bytes, while

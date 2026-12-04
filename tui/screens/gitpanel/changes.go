@@ -31,13 +31,13 @@ type entry struct {
 	change  workspace.GitChange
 }
 
-// changeList is the grouped change list: section headers with bulk actions,
-// file rows with inline stage/unstage/discard that appear on hover/selection.
+// changeList keeps the preview cursor separate from the checked file sets.
 type changeList struct {
 	ui.Base
 	owner    *Panel
 	entries  []entry
 	groups   [sectionCount][]workspace.GitChange
+	checked  [sectionCount]map[string]bool
 	folded   [sectionCount]bool
 	selected int
 	scroll   *ui.ScrollModel
@@ -79,6 +79,18 @@ func (list *changeList) setChanges(changes []workspace.GitChange) {
 		}
 	}
 	list.groups = groups
+	for sec, checked := range list.checked {
+		if len(checked) == 0 {
+			continue
+		}
+		retained := make(map[string]bool, len(checked))
+		for _, change := range groups[sec] {
+			if checked[change.Path] {
+				retained[change.Path] = true
+			}
+		}
+		list.checked[sec] = retained
+	}
 	list.rebuild(selectedKey, selectedHeader, previous)
 }
 
@@ -167,8 +179,57 @@ func (list *changeList) next(from, direction int) int {
 	return -1
 }
 
-func (list *changeList) sectionChanges(target section) []workspace.GitChange {
-	return append([]workspace.GitChange(nil), list.groups[target]...)
+func (list *changeList) stageSelection() (int, int) {
+	return len(list.checked[sectionChanges]) + len(list.checked[sectionUntracked]),
+		len(list.groups[sectionChanges]) + len(list.groups[sectionUntracked])
+}
+
+func (list *changeList) checkedChanges(sections ...section) []workspace.GitChange {
+	var changes []workspace.GitChange
+	for _, sec := range sections {
+		for _, change := range list.groups[sec] {
+			if list.checked[sec][change.Path] {
+				changes = append(changes, change)
+			}
+		}
+	}
+	return changes
+}
+
+func (list *changeList) setSectionChecked(sec section, on bool) {
+	if !on {
+		list.checked[sec] = nil
+		return
+	}
+	set := make(map[string]bool, len(list.groups[sec]))
+	for _, change := range list.groups[sec] {
+		set[change.Path] = true
+	}
+	list.checked[sec] = set
+}
+
+func (list *changeList) setStageSelection(on bool) {
+	list.setSectionChecked(sectionChanges, on)
+	list.setSectionChecked(sectionUntracked, on)
+	list.owner.syncSelection()
+}
+
+func (list *changeList) toggleCheck(index int) ui.EventResult {
+	item := list.entries[index]
+	sec := item.section
+	if item.header {
+		list.setSectionChecked(sec, len(list.checked[sec]) != item.count)
+	} else if list.checked[sec][item.change.Path] {
+		delete(list.checked[sec], item.change.Path)
+	} else {
+		if list.checked[sec] == nil {
+			list.checked[sec] = make(map[string]bool)
+		}
+		list.checked[sec][item.change.Path] = true
+	}
+	list.selected, list.lastRow = index, -1
+	list.owner.syncSelection()
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus, Action: &ui.Action{ID: actionSelect}}
 }
 
 func (list *changeList) Children() []ui.Component {
@@ -191,61 +252,51 @@ func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 
 func (list *changeList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
 
-func (list *changeList) actionsFor(index int) []ui.RowButton {
+func (list *changeList) rowAction(index int) ui.RowButton {
 	item := list.entries[index]
-	var actions []ui.RowButton
 	if item.header {
-		switch item.section {
-		case sectionStaged:
-			actions = append(actions, ui.RowButton{Action: ActionUnstage, Label: "Unstage all"})
-		case sectionChanges, sectionUntracked:
-			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "Stage all"})
-		}
-	} else {
-		switch item.change.Area {
-		case workspace.GitAreaStaged:
-			actions = append(actions, ui.RowButton{Action: ActionUnstage, Label: "−"})
-		case workspace.GitAreaWorking:
-			actions = append(actions, ui.RowButton{Action: ActionDiscard, Label: "↶"}, ui.RowButton{Action: ActionStage, Label: "+"})
-		case workspace.GitAreaUntracked:
-			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "+"})
-		case workspace.GitAreaConflict:
-			actions = append(actions, ui.RowButton{Action: ActionStage, Label: "✓"})
-		}
+		return ui.RowButton{}
+	}
+	var action ui.RowButton
+	switch item.section {
+	case sectionChanges:
+		action = ui.RowButton{Action: ActionDiscard, Label: "↶", Variant: ui.VariantDanger}
+	case sectionConflicts:
+		action = ui.RowButton{Action: ActionStage, Label: "Mark resolved", Variant: ui.VariantSecondary}
+	default:
+		return ui.RowButton{}
 	}
 	// Reserve the same trailing cells with or without overflow, so folding a
 	// section or changing the viewport height does not move row actions.
 	track := ui.Rect{X: list.Bounds().W - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
-	x := list.bar.PointerHitBounds(track).X - 1
-	for position := len(actions) - 1; position >= 0; position-- {
-		w := ui.ButtonWidth(actions[position].Label)
-		x -= w
-		if x < 3 {
-			return actions[position+1:]
-		}
-		a := &actions[position]
-		a.Rect = ui.Rect{X: x, W: w, H: 1}
-		a.Variant = ui.VariantPrimary
-		if a.Action == ActionDiscard {
-			a.Variant = ui.VariantDanger
-		} else if item.header {
-			a.Variant = ui.VariantSecondary
-		}
-		x-- // one column between buttons
+	w := ui.ButtonWidth(action.Label)
+	x := list.bar.PointerHitBounds(track).X - w - 1
+	if x < changeTextX+4 {
+		return ui.RowButton{}
 	}
-	return actions
+	action.Rect = ui.Rect{X: x, W: w, H: 1}
+	return action
 }
 
-func (list *changeList) actionAt(index, localX int) string {
-	if index < 0 || index >= len(list.entries) {
-		return ""
+const (
+	changeCheckX = 1
+	changeCodeX  = changeCheckX + ui.CheckboxWidth + 1
+	changeTextX  = changeCodeX + 3
+)
+
+func (list *changeList) checkbox(item entry) ui.RowCheckbox {
+	if item.section == sectionConflicts || list.rowWidth() < changeTextX {
+		return ui.RowCheckbox{}
 	}
-	for _, action := range list.actionsFor(index) {
-		if id := action.ActionAt(localX, 0); id != "" {
-			return id
-		}
+	box := ui.RowCheckbox{Rect: ui.Rect{X: changeCheckX, W: ui.CheckboxWidth, H: 1}}
+	checked := list.checked[item.section]
+	if item.header {
+		box.Checked = len(checked) == item.count
+		box.Mixed = len(checked) > 0 && !box.Checked
+	} else {
+		box.Checked = checked[item.change.Path]
 	}
-	return ""
+	return box
 }
 
 func (list *changeList) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
@@ -289,27 +340,29 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		state = ui.StateHovered
 	}
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	showActions := hovered || index == list.selected || item.header
-	actions := list.actionsFor(index)
+	action := list.rowAction(index)
 	limit := width
-	if len(actions) > 0 && showActions {
-		limit = actions[0].X - 1
+	if !action.Empty() {
+		limit = action.X - 1
 	}
+	box := list.checkbox(item)
+	role := ui.ColorMuted
+	if box.Checked || box.Mixed {
+		role = ui.ColorAccent
+	}
+	atCheck := hovered && box.Contains(list.hoverX, 0)
+	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, atCheck))
 	if item.header {
 		label := [...]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}[item.section]
-		chevron := tokens.Glyphs().TreeExpanded
-		if list.folded[item.section] {
-			chevron = tokens.Glyphs().TreeCollapsed
-		}
-		text := fmt.Sprintf("%s %s  %d", chevron, label, item.count)
-		buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, limit-1), "…"), muted, fill, cell.AttrBold)
+		mark := ui.DisclosureMark{Rect: ui.Rect{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1}, Expanded: !list.folded[item.section]}
+		mark.Paint(buf, x, y, tokens, muted, fill, ui.StateDefault)
+		text := fmt.Sprintf("%s  %d", label, item.count)
+		buf.WriteString(x+changeTextX, y, rendering.TruncateVisual(text, max(0, limit-changeTextX), "…"), muted, fill, cell.AttrBold)
 	} else {
-		// The status code sits under the section chevron and the file name
-		// under the section label, so the two columns line up.
 		code := item.change.Code
-		buf.WriteString(x+1, y, code, tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
+		buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 		name, dir := gitdiff.SplitPath(item.change.Path)
-		col := 1 + rendering.VisibleWidth(code) + 1
+		col := changeTextX
 		nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
 		attr := cell.Attrs(0)
 		if index == list.selected {
@@ -321,15 +374,10 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 			buf.WriteString(x+col, y, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
 		}
 	}
-	if !showActions {
-		return
-	}
-	for _, action := range actions {
-		focusedAction := index == list.selected && focused && !item.header && action.Action != ActionDiscard
+	if !action.Empty() && (hovered || index == list.selected) {
 		hoveredAction := hovered && action.ActionAt(list.hoverX, 0) != ""
-		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, focusedAction, false, false, hoveredAction))
+		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, false, false, false, hoveredAction))
 	}
-
 }
 
 func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -365,8 +413,11 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 			return ui.EventResult{Handled: true}
 		}
 		paint.Invalidate |= ui.InvalidateFocus
-		if list.entries[index].header || index == list.selected || list.hovered && index == list.hover {
-			if id := list.actionAt(index, ctx.LocalX); id != "" {
+		if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
+			return list.toggleCheck(index)
+		}
+		if index == list.selected || list.hovered && index == list.hover {
+			if id := list.rowAction(index).ActionAt(ctx.LocalX, 0); id != "" {
 				paint.Action = list.intent(id, index)
 				return paint
 			}
@@ -387,16 +438,9 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 	return ui.EventResult{}
 }
 
-// intent builds the action for a row (single file) or header (whole section).
+// intent builds an action for a single file row.
 func (list *changeList) intent(id string, index int) *ui.Action {
 	item := list.entries[index]
-	if item.header {
-		changes := list.sectionChanges(item.section)
-		if len(changes) == 0 {
-			return nil
-		}
-		return &ui.Action{ID: id, Payload: changes}
-	}
 	if id == ActionDiscard || id == ActionOpenFile {
 		return &ui.Action{ID: id, Payload: item.change}
 	}
@@ -432,7 +476,7 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 		item := list.entries[list.selected]
 		switch key.String() {
 		case "left":
-			if !item.header || !list.folded[item.section] {
+			if !list.folded[item.section] {
 				return list.toggleSection(list.selected)
 			}
 			return paint
@@ -440,9 +484,13 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 			if item.header && list.folded[item.section] {
 				return list.toggleSection(list.selected)
 			}
-		case "enter", "space":
+		case "enter":
 			if item.header {
 				return list.toggleSection(list.selected)
+			}
+		case "space":
+			if item.section != sectionConflicts {
+				return list.toggleCheck(list.selected)
 			}
 		}
 	}
@@ -474,14 +522,6 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 			}
 		}
 		paint.Action = selectAction
-	case "space":
-		if change, ok := list.selectedChange(); ok {
-			id := ActionStage
-			if change.Area == workspace.GitAreaStaged {
-				id = ActionUnstage
-			}
-			paint.Action = list.intent(id, list.selected)
-		}
 	case "enter":
 		if _, ok := list.selectedChange(); ok {
 			paint.Action = &ui.Action{ID: ActionReview, Payload: list.selectedKey()}
@@ -494,14 +534,10 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 		if change, ok := list.selectedChange(); ok && change.Area == workspace.GitAreaWorking {
 			paint.Action = list.intent(ActionDiscard, list.selected)
 		}
-	case "a", "+":
-		if changes := append(list.sectionChanges(sectionChanges), list.groups[sectionUntracked]...); len(changes) > 0 {
-			paint.Action = &ui.Action{ID: ActionStage, Payload: changes}
-		}
-	case "-":
-		if changes := list.sectionChanges(sectionStaged); len(changes) > 0 {
-			paint.Action = &ui.Action{ID: ActionUnstage, Payload: changes}
-		}
+	case "ctrl+a":
+		list.setStageSelection(true)
+	case "space":
+		return paint // Unresolved conflicts are never part of bulk staging.
 	default:
 		return ui.EventResult{}
 	}
@@ -513,5 +549,5 @@ func (list *changeList) Semantics() ui.Semantics {
 	if change, ok := list.selectedChange(); ok {
 		value = change.Path
 	}
-	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space stages or unstages, Enter opens the review, O opens the file, D discards"}
+	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space checks a row. Ctrl+A selects all unstaged files. Enter opens the review or folds a section."}
 }

@@ -98,10 +98,11 @@ guidance, not a requirement to install `sshpass` or any other tool at setup.
 
 The projection also includes the exact session-owned `temporary_directory`,
 which is exported to command processes as `CRUDE_TEMP_DIR`.
-The canonical tool contract tells agents to redirect noisy transient output there
-and inspect bounded ranges rather than injecting whole logs into model context.
-`read_async_output` enforces 32 KiB default / 64 KiB maximum pages with raw byte
-cursors; a fast synchronous command that completes with larger output returns a
+The canonical tool contract tells agents to keep both streams connected for live
+output and read only the bytes they need. Redirection to a separate file takes
+those bytes out of the capture. `read_async_output` enforces 32 KiB default /
+64 KiB maximum pages with raw byte cursors or an explicit tail read; a fast
+synchronous command that completes with larger output returns a
 bounded head/tail excerpt and retains the full capture under an async handle.
 Background command completion is an owner notification (`command_outcome`
 runtime event through the collaboration journal), not a polling contract; the

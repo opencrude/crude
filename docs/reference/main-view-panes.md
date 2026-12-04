@@ -877,8 +877,15 @@ workspace database, so its cost grows with the number of saved workspaces.
   remote operation succeeds. The moved `.git` refs reach the header and the Git
   panel through the core file watch. Both paint only non-zero `↑n`/`↓n` counts
   from the same snapshot.
-- Stage/Unstage, including section **Stage all** and **Commit all**, send exact
-  selected paths as literal NUL-delimited Git pathspecs on stdin. Large selections
+- In Changes, check files individually or use the checkbox in a section header.
+  Empty, partial, and full checks share the same column. **Select all** checks
+  working changes and untracked files, including those in folded sections.
+  **Stage selected** stages those checks; the Staged section has a separate
+  checked set for **Unstage selected**. Checking and folding never change the
+  index. Resolve conflicts separately. A refresh drops checks for disappeared
+  rows and does not check new rows; a repository switch clears all checks.
+- Stage/Unstage and **Commit all** send exact selected paths as literal
+  NUL-delimited Git pathspecs on stdin. Large selections
   do not become an oversized Windows command line, and glob-like filenames cannot
   select neighboring files. Unstage preserves working bytes and unrelated index
   entries, including before the first commit. The 400-file comparison bound limits

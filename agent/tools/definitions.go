@@ -350,9 +350,8 @@ var AgentTools = []ToolDef{
 				"When it completes, fails or times out on its own you receive a command_outcome event automatically; do not poll for completion. " +
 				"Best for: dev servers, watchers, long builds, any command you want to run while doing other work. " +
 				"Each handle must be unique — kill or wait for completion before reusing. " +
-				"RELIABILITY: chain a visible completion signal like '&& echo DONE' or '&& echo SUCCESS' " +
-				"so you can verify completion by reading output rather than relying on exit codes alone. " +
-				"Also use '|| echo FAILED' to catch errors in output.",
+				"Write the command in the configured shell's syntax. Leave stdout and stderr connected for live output. " +
+				"Programs that buffer output may need their own unbuffered or flush option.",
 			Parameters: json.RawMessage(`{
 				"type":"object",
 				"properties":{
@@ -401,14 +400,16 @@ var AgentTools = []ToolDef{
 		Type: "function",
 		Function: ToolFuncDef{
 			Name: "read_async_output",
-			Description: "Read one bounded stdout+stderr page from a running or completed background command. " +
-				"Track `since_byte` to read incrementally; the result reports the exact byte range, next_byte, total_bytes, status, and whether more remains. " +
+			Description: "Read one bounded page of combined stdout and stderr from a running or completed background command. " +
+				"Use tail=true for the latest bytes; otherwise start at since_byte=0 and pass next_byte to continue. " +
+				"The result reports the exact byte range, status, and whether more captured bytes remain. " +
 				"If a completed synchronous/native command retained a real handle, read that handle instead of rerunning the command or polling status for content. " +
-				"Do not drain huge logs into model context: redirect high-volume output to CRUDE_TEMP_DIR and inspect relevant ranges/searches instead.",
+				"For large captures, read only the bytes you need. Output redirected to a separate file is not part of this stream.",
 			Parameters: json.RawMessage(`{
 				"type":"object",
 				"properties":{
 					"handle":{"type":"string","description":"Handle of the async command to read output from"},
+					"tail":{"type":"boolean","description":"Read the latest bytes instead of reading from a cursor. Omit since_byte when true."},
 					"since_byte":{"type":"integer","description":"Raw byte offset to read from; use the previous next_byte for the next page (optional)"},
 					"max_bytes":{"type":"integer","minimum":1,"maximum":65536,"description":"Maximum raw bytes returned in this page; default 32768"}
 				},

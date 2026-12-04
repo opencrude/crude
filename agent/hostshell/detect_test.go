@@ -79,7 +79,7 @@ func TestRequestedBashIsNeverTheWSLLauncher(t *testing.T) {
 		t.Fatalf("bash = %+v, %v; want Git Bash %q", shell, err, gitBash)
 	}
 	if auto := ResolveAgent(""); auto.ID != "git-bash" {
-		t.Fatalf("Auto agent shell = %+v; want Git Bash first", auto)
+		t.Fatalf("Auto agent shell = %+v; want Git Bash when no native shell is available", auto)
 	}
 }
 

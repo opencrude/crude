@@ -220,6 +220,17 @@ fixture checks the Git result or the open review after the terminal exits.
 `browse` checks paging, fuzzy search, two filters applied together and
 clearing the filters while keeping the search.
 
+## Git Changes acceptance
+
+Use the native viewmodel test binary with
+`-test.run=^TestGitChangesCheckboxVisualAcceptance$ -test.v`. Set
+`CRUDE_GIT_CHANGES_VISUAL=layout` and a new `CRUDE_CAPTURE_EVIDENCE` path.
+Capture at 156×39 and 76×26, one at a time. The fixture writes `changes-ready`
+and the click cells. Repeat with `CRUDE_GIT_CHANGES_VISUAL=stage`: click
+**Select all**, then clear it, check `other.txt`, and click **Stage selected**.
+Capture the full, partial and staged states. `quit:F12` checks the real Git
+index after exit: `other.txt` joined `staged.txt`; the other files did not.
+
 ## Clipboard-image acceptance
 
 Windows Terminal normally owns Ctrl+V and Ctrl+Shift+V as terminal paste

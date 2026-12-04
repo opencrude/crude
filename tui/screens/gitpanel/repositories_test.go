@@ -246,7 +246,10 @@ func TestChangeRowsAlignWithSectionHeaders(t *testing.T) {
 		t.Fatalf("missing section header or row:\n%s", text)
 	}
 	runes := func(s string) []rune { return []rune(s) }
-	chevron := strings.IndexFunc(lines[header], func(r rune) bool { return r != ' ' })
+	chevron := strings.Index(lines[header], panel.tokens.Glyphs().TreeExpanded)
+	if chevron < 0 || strings.Index(lines[header], "[ ]") != strings.Index(lines[row], "[ ]") {
+		t.Fatalf("checkboxes did not share a leading column:\n%s\n%s", lines[header], lines[row])
+	}
 	label := len(runes(lines[header][:strings.Index(lines[header], "Changes")]))
 	code := len(runes(lines[row][:strings.Index(lines[row], "M")]))
 	name := len(runes(lines[row][:strings.Index(lines[row], "main.go")]))

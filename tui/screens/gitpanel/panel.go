@@ -18,29 +18,32 @@ import (
 
 // Component IDs used to route input to the mounted Git controls.
 const (
-	ScreenID         ui.ComponentID = "gitpanel"
-	TabsID           ui.ComponentID = "gitpanel/tabs"
-	ListID           ui.ComponentID = "gitpanel/changes"
-	MessageID        ui.ComponentID = "gitpanel/message"
-	CommitID         ui.ComponentID = "gitpanel/commit"
-	ReviewID         ui.ComponentID = "gitpanel/review-all"
-	PreviewID        ui.ComponentID = "gitpanel/preview"
-	HistoryID        ui.ComponentID = "gitpanel/history"
-	HistorySearchID  ui.ComponentID = "gitpanel/history-search"
-	HistoryFiltersID ui.ComponentID = "gitpanel/history-filters"
-	BranchesID       ui.ComponentID = "gitpanel/branches"
-	CommitDocID      ui.ComponentID = "gitpanel/commit-preview"
-	GenerateID       ui.ComponentID = "gitpanel/generate"
-	DividerID        ui.ComponentID = "gitpanel/divider"
-	WritingID        ui.ComponentID = "gitpanel/writing"
-	EditID           ui.ComponentID = "gitpanel/edit-message"
-	FetchID          ui.ComponentID = "gitpanel/fetch"
-	PullID           ui.ComponentID = "gitpanel/pull"
-	PushID           ui.ComponentID = "gitpanel/push"
-	StopID           ui.ComponentID = "gitpanel/stop-remote"
-	ResolveID        ui.ComponentID = "gitpanel/resolve"
-	AbortID          ui.ComponentID = "gitpanel/abort"
-	CompleteID       ui.ComponentID = "gitpanel/complete"
+	ScreenID          ui.ComponentID = "gitpanel"
+	TabsID            ui.ComponentID = "gitpanel/tabs"
+	ListID            ui.ComponentID = "gitpanel/changes"
+	MessageID         ui.ComponentID = "gitpanel/message"
+	CommitID          ui.ComponentID = "gitpanel/commit"
+	SelectAllID       ui.ComponentID = "gitpanel/select-all"
+	StageSelectedID   ui.ComponentID = "gitpanel/stage-selected"
+	UnstageSelectedID ui.ComponentID = "gitpanel/unstage-selected"
+	ReviewID          ui.ComponentID = "gitpanel/review-all"
+	PreviewID         ui.ComponentID = "gitpanel/preview"
+	HistoryID         ui.ComponentID = "gitpanel/history"
+	HistorySearchID   ui.ComponentID = "gitpanel/history-search"
+	HistoryFiltersID  ui.ComponentID = "gitpanel/history-filters"
+	BranchesID        ui.ComponentID = "gitpanel/branches"
+	CommitDocID       ui.ComponentID = "gitpanel/commit-preview"
+	GenerateID        ui.ComponentID = "gitpanel/generate"
+	DividerID         ui.ComponentID = "gitpanel/divider"
+	WritingID         ui.ComponentID = "gitpanel/writing"
+	EditID            ui.ComponentID = "gitpanel/edit-message"
+	FetchID           ui.ComponentID = "gitpanel/fetch"
+	PullID            ui.ComponentID = "gitpanel/pull"
+	PushID            ui.ComponentID = "gitpanel/push"
+	StopID            ui.ComponentID = "gitpanel/stop-remote"
+	ResolveID         ui.ComponentID = "gitpanel/resolve"
+	AbortID           ui.ComponentID = "gitpanel/abort"
+	CompleteID        ui.ComponentID = "gitpanel/complete"
 )
 
 const (
@@ -90,8 +93,11 @@ const (
 	ActionAbortOperation    = "gitpanel.abort-operation"
 	ActionContinueOperation = "gitpanel.continue-operation"
 
-	actionSelect       = "gitpanel.select"
-	actionBranchSelect = "gitpanel.branch-select"
+	actionSelect         = "gitpanel.select"
+	actionBranchSelect   = "gitpanel.branch-select"
+	actionToggleChecks   = "gitpanel.toggle-checks"
+	actionStageChecked   = "gitpanel.stage-checked"
+	actionUnstageChecked = "gitpanel.unstage-checked"
 )
 
 // Mode is the panel tab.
@@ -132,6 +138,9 @@ type Panel struct {
 	message          *ui.TextArea
 	messageBox       *messageBox
 	commit           *ui.Button
+	selectAll        *ui.ToggleButton
+	stageSelected    *ui.Button
+	unstageSelected  *ui.Button
 	reviewAll        *ui.Button
 	scope            *ui.Button
 	allList          *ui.List
@@ -208,6 +217,14 @@ func New(th *theme.Theme) *Panel {
 	panel.messageBox = &messageBox{Base: ui.NewBase(MessageID), area: panel.message, owner: panel}
 	panel.commit = ui.NewButton(CommitID, "Commit", ActionCommit)
 	panel.commit.SetVariant(ui.VariantPrimary)
+	panel.selectAll = ui.NewToggleButton(SelectAllID, "Select all", actionToggleChecks, tokens)
+	panel.selectAll.SetCheckboxChrome(true)
+	panel.selectAll.SetSwitchChrome(true)
+	panel.selectAll.SetSurfaceBackground(ui.ColorBg)
+	panel.stageSelected = ui.NewButton(StageSelectedID, "Stage selected", actionStageChecked)
+	panel.stageSelected.SetVariant(ui.VariantPrimary)
+	panel.unstageSelected = ui.NewButton(UnstageSelectedID, "Unstage selected", actionUnstageChecked)
+	panel.unstageSelected.SetVariant(ui.VariantSecondary)
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
 	panel.scope = ui.NewButton(ChangesScopeID, "All repositories", ActionToggleChangesScope)
 	panel.scope.SetVariant(ui.VariantSecondary)
@@ -320,6 +337,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.message.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
 	panel.commit.SetTokens(tokens)
 	panel.commit.SetSurfaceBackground(tokens.Color(ui.ColorBg))
+	panel.selectAll.SetTokens(tokens)
 	for _, button := range panel.secondaryButtons() {
 		button.SetTokens(tokens)
 		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
@@ -336,7 +354,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete}
+	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.stageSelected, panel.unstageSelected}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -453,6 +471,7 @@ func (panel *Panel) StatusStale() bool { return panel.statusStale }
 // SetStatusStale marks the current status out of date without replacing it.
 func (panel *Panel) SetStatusStale(stale bool) {
 	panel.statusStale = stale
+	panel.syncSelection()
 	if !panel.haveSnapshot {
 		text, _ := panel.emptyChangesText()
 		panel.preview.SetEmptyText(text)
@@ -463,6 +482,7 @@ func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
 	rootChanged := panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot
 	if rootChanged {
 		panel.list.folded = [sectionCount]bool{}
+		clear(panel.list.checked[:])
 	}
 	changed := !panel.haveSnapshot || !workspace.SameGitSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
@@ -496,6 +516,7 @@ func (panel *Panel) syncChanges() {
 		visible = panel.changeFilter(visible)
 	}
 	panel.list.setChanges(visible.Changes)
+	panel.syncSelection()
 }
 
 func (panel *Panel) SetLoading(loading bool) {
@@ -503,6 +524,7 @@ func (panel *Panel) SetLoading(loading bool) {
 	if loading {
 		panel.errText = ""
 	}
+	panel.syncSelection()
 }
 
 // SetBusy labels a running mutation; empty clears it.
@@ -818,6 +840,23 @@ func (panel *Panel) syncCommit() {
 	}
 	panel.edit.SetDisabled(panel.writing || panel.busy != "")
 	panel.syncStatusButtons()
+	panel.syncSelection()
+}
+
+func (panel *Panel) syncSelection() {
+	n, total := panel.list.stageSelection()
+	panel.selectAll.SetChecked(total > 0 && n == total)
+	if n > 0 && n < total {
+		panel.selectAll.SetMixed()
+	}
+	blocked := panel.selectionBlocked()
+	panel.selectAll.SetDisabled(total == 0)
+	panel.stageSelected.SetDisabled(blocked || n == 0)
+	panel.unstageSelected.SetDisabled(blocked || len(panel.list.checked[sectionStaged]) == 0)
+}
+
+func (panel *Panel) selectionBlocked() bool {
+	return panel.loading || panel.busy != "" || panel.writing || panel.statusStale
 }
 
 func (panel *Panel) syncStatusButtons() {
@@ -964,7 +1003,7 @@ func (panel *Panel) Children() []ui.Component {
 			add(panel.allList, panel.allBar)
 			break
 		}
-		add(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.list)
+		add(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list)
 		if panel.wide {
 			add(panel.splitter, panel.preview)
 		}
@@ -995,6 +1034,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	hide(panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.preview, panel.historyBox, panel.historyBar, panel.commitDoc, panel.branchesBox)
 	hide(panel.logSearch, panel.logFilters, panel.scope)
+	hide(panel.selectAll, panel.stageSelected, panel.unstageSelected)
 	if panel.mode != ModeChanges || !panel.allChanges {
 		hide(panel.allList, panel.allBar)
 	}
@@ -1072,10 +1112,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			break
 		}
 		inner := ui.Rect{X: contentX + 1, W: max(0, leftW-2)}
-		if bodyH >= 6 && inner.W > 0 {
+		selection, selectionRows := panel.selectionLayout(ctx, leftW-1)
+		if bodyH >= 6+selectionRows && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
 			// rows. Grow the editor for actual text, not for unused space.
-			room := bodyH - 5
+			room := bodyH - 5 - selectionRows
 			ruleH := 0
 			if panel.writing && room > 1 {
 				ruleH = 1
@@ -1102,6 +1143,15 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			y++
 		} else {
 			hide(panel.messageBox)
+		}
+		if height-y > selectionRows {
+			for _, item := range selection {
+				r := item.rect
+				r.X += contentX + 1
+				r.Y += y
+				item.control.Layout(ctx, r)
+			}
+			y += selectionRows
 		}
 		panel.list.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
 		if panel.wide {
@@ -1385,7 +1435,7 @@ func (panel *Panel) cycleFocus(direction int) {
 		if panel.allChanges {
 			add(panel.allList)
 		} else {
-			add(panel.messageBox, panel.commit, panel.list, panel.preview)
+			add(panel.messageBox, panel.commit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.preview)
 		}
 	case ModeHistory:
 		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.commitDoc)
@@ -1432,6 +1482,25 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		return result
 	case actionSelect:
 		panel.syncPreview()
+		return result
+	case actionToggleChecks:
+		if panel.mode == ModeChanges && !panel.allChanges {
+			checked, total := panel.list.stageSelection()
+			panel.list.setStageSelection(checked != total)
+		}
+		result.Invalidate = ui.InvalidatePaint
+		return result
+	case actionStageChecked, actionUnstageChecked:
+		if panel.mode != ModeChanges || panel.allChanges || panel.selectionBlocked() {
+			return result
+		}
+		id, sections := ActionStage, []section{sectionChanges, sectionUntracked}
+		if action.ID == actionUnstageChecked {
+			id, sections = ActionUnstage, []section{sectionStaged}
+		}
+		if changes := panel.list.checkedChanges(sections...); len(changes) != 0 {
+			result.Action = &ui.Action{ID: id, Payload: changes}
+		}
 		return result
 	case actionBranchSelect:
 		return result

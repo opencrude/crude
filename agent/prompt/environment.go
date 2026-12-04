@@ -12,7 +12,7 @@ import (
 	"crude/types/command"
 )
 
-func stableEnvironment(workDir, tempDir string, shell command.Shell) string {
+func stableEnvironment(workDir, tempDir string, resolvedShell command.Shell) string {
 	if workDir == "" {
 		workDir, _ = os.Getwd()
 	}
@@ -20,7 +20,11 @@ func stableEnvironment(workDir, tempDir string, shell command.Shell) string {
 		tempDir = os.TempDir()
 	}
 	home := "/unknown"
-	for _, key := range []string{"HOME", "USERPROFILE"} {
+	homeKeys := []string{"HOME", "USERPROFILE"}
+	if runtime.GOOS == "windows" && resolvedShell.Syntax != command.SyntaxPOSIX {
+		homeKeys[0], homeKeys[1] = homeKeys[1], homeKeys[0]
+	}
+	for _, key := range homeKeys {
 		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
 			home = value
 			break
@@ -43,8 +47,8 @@ func stableEnvironment(workDir, tempDir string, shell command.Shell) string {
  <temporary_directory>%s</temporary_directory>
  <temporary_directory_variable>CRUDE_TEMP_DIR</temporary_directory_variable>
 <platform_guidance>%s</platform_guidance>
-</environment>`, XMLText(fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH)), XMLText(shellName(shell)), XMLText(username),
-		XMLText(hostname), XMLText(home), XMLText(workDir), XMLText(tempDir), XMLText(shellGuidance(shell, runtime.GOOS == "windows")))
+</environment>`, XMLText(fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH)), XMLText(shellName(resolvedShell)), XMLText(username),
+		XMLText(hostname), XMLText(home), XMLText(workDir), XMLText(tempDir), XMLText(shellGuidance(resolvedShell, runtime.GOOS == "windows")))
 }
 
 // XMLText escapes value for an element or a quoted attribute of a prompt
@@ -101,7 +105,10 @@ func shellGuidance(shell command.Shell, windows bool) string {
 		if strings.EqualFold(shell.ID, "powershell") {
 			text += " Windows PowerShell 5.1 has no && or ||; use ; or if ($?) { }. It drops embedded double quotes in arguments to native programs: write them as \\\" or put the value in a file."
 		} else {
-			text += " Chain with && and || as in bash."
+			text += " Use && to run the next pipeline only on success, or || only on failure."
+		}
+		if windows {
+			text += ` Use native paths such as C:\Users\name and Get-Command to find installed tools. Do not assume Unix utilities or /c paths are available.`
 		}
 		return text + paths
 	}

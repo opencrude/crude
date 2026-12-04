@@ -115,12 +115,9 @@ func CloneTerminal(s Terminal) Terminal {
 // the same.
 const AgentShellAuto = "auto"
 
-// agentShellAutoOrder is Auto's preference for agent commands. Bash comes
-// first because models write bash most reliably and it starts fastest (Git
-// Bash about 60 ms against 300 ms or more for PowerShell). Without bash,
-// PowerShell 7 comes before Windows PowerShell 5.1, which drops embedded
-// double quotes in arguments to native programs. Command Prompt is last.
-var agentShellAutoOrder = []string{"git-bash", "bash", "pwsh", "powershell", "cmd"}
+// Native Windows shells take precedence over Git Bash. Unix inventories use
+// their existing Bash preference; they do not detect Windows shells.
+var agentShellAutoOrder = []string{"pwsh", "powershell", "cmd", "git-bash", "bash"}
 
 // AgentShellAutoChoice is the shell that Auto resolves to, if any is detected.
 func AgentShellAutoChoice(shells []TerminalShell) (TerminalShell, bool) {

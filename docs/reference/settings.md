@@ -954,8 +954,9 @@ Sub-agents start minimized in the shell; see
 
 **One command shell runs every agent's commands.** Main Agent settings hold
 **Command shell** (`agents.shell`): Auto (shown with the shell it resolves to)
-or a shell detected on the core's machine. Auto is stored as absent and
-prefers Git Bash, then PowerShell 7. A choice from another machine stays
+or a shell detected on the core's machine. Auto is stored as absent. On
+Windows it prefers PowerShell 7, Windows PowerShell, then Command Prompt.
+Select Git Bash explicitly to use Bash. A choice from another machine stays
 selected as `name (not installed)`. Role pages and Terminal settings do not
 change it; terminals keep their own shell. See
 [background commands](background-commands.md).

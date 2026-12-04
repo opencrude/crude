@@ -21,7 +21,7 @@ func (m *Model) agentShellField() *ui.FieldState {
 		current = m.agents.Shell
 	}
 	return ui.SelectFieldState(fieldAgentShell, "Command shell", current, agentShellOptions(current, m.agentShells),
-		"Runs every agent command. Auto prefers Git Bash, then PowerShell 7.")
+		"Sets the shell that runs all agent commands.")
 }
 
 func (m *Model) syncAgentShellOptions(form *ui.FormModel) {

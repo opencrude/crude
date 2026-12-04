@@ -55,6 +55,7 @@ row; **Missing** is not in Crude.
 | OpenIDEA | Crude | Status |
 |---|---|---|
 | Changes grouped by changelist or staging state; unversioned files separately | Merge Conflicts, Staged, Changes, Untracked sections; changelists | Done |
+| Select files before staging | File and tri-state section checkboxes; Select all for working/untracked files and exact Stage selected / Unstage selected actions | Done for the open worktree |
 | Partial commit by hunk and by line | Stage hunk; stage selected lines | Done |
 | Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit, Commit and Push and message history. Opening a blank full message editor reads `MERGE_MSG` or `commit.template`; a nonempty draft is not replaced. | Done for the full message editor |
 | Amend, Author, Sign-off, Run Git hooks off | **Amend…** in the latest commit's row menu. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
