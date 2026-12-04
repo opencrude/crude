@@ -61,6 +61,29 @@ func FormatCommandPage(page fileio.OutputPage) string {
 	return tools.CommandResultContent(result)
 }
 
+func readAsyncCommandOutput(mgr *fileio.AsyncCommandManager, params map[string]any) (tools.ToolResult, error) {
+	handle := getStrParam(params, "handle")
+	if handle == "" {
+		return tools.ToolResult{}, fmt.Errorf("read_async_output: missing 'handle'")
+	}
+	tail, _ := params["tail"].(bool)
+	maxBytes := tools.IntArgAny(params, "max_bytes", fileio.DefaultOutputChunkBytes)
+	var page fileio.OutputPage
+	var err error
+	if tail {
+		if _, hasCursor := params["since_byte"]; hasCursor {
+			return tools.ToolResult{}, fmt.Errorf("read_async_output: use either tail or since_byte, not both")
+		}
+		page, err = mgr.ReadOutputTail(handle, maxBytes)
+	} else {
+		page, err = mgr.ReadOutputPage(handle, tools.IntArgAny(params, "since_byte", 0), maxBytes)
+	}
+	if err != nil {
+		return tools.ToolResult{}, fmt.Errorf("read_async_output: %w", err)
+	}
+	return tools.ToolResult{Content: FormatCommandPage(page)}, nil
+}
+
 // commandOutcome renders the terminal state of an untracked command as a tool
 // result, preserving partial output on failure.
 func commandOutcome(mgr *fileio.AsyncCommandManager, uc *fileio.UntrackedCmd) (tools.ToolResult, error) {

@@ -2868,17 +2868,7 @@ func (r *SubAgentRunner) executeSubAgentAsyncCommand(handle *turnloop.SubAgentHa
 		return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] killed.", handleName)}, nil
 
 	case "read_async_output":
-		handleName := getStrParam(params, "handle")
-		if handleName == "" {
-			return tools.ToolResult{}, fmt.Errorf("read_async_output: missing 'handle'")
-		}
-		sinceByte := tools.IntArgAny(params, "since_byte", 0)
-		maxBytes := tools.IntArgAny(params, "max_bytes", fileio.DefaultOutputChunkBytes)
-		page, err := mgr.ReadOutputPage(handleName, sinceByte, maxBytes)
-		if err != nil {
-			return tools.ToolResult{}, fmt.Errorf("read_async_output: %w", err)
-		}
-		return tools.ToolResult{Content: FormatCommandPage(page)}, nil
+		return readAsyncCommandOutput(mgr, params)
 
 	default:
 		return tools.ToolResult{}, fmt.Errorf("unknown async command tool: %s", tool)

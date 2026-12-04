@@ -1537,7 +1537,7 @@ func (m *App) gitPanelHints() []ui.HintSegment {
 		}
 		return []ui.HintSegment{ui.ChordSeg("Enter", "open"), ui.ChordSeg("/", "find"), ui.ChordSeg("Alt+A", "actions"), ui.ChordSeg("Tab", "next area")}
 	}
-	return []ui.HintSegment{ui.ChordSeg("Space", "stage"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("C", "commit message"), ui.ChordSeg("Tab", "next area")}
+	return []ui.HintSegment{ui.ChordSeg("Space", "check"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("Ctrl+A", "select all"), ui.ChordSeg("Tab", "next area")}
 }
 
 // mountedRowRect uses the exact instance: different panels may mount the

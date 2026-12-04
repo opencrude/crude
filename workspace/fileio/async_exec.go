@@ -540,8 +540,9 @@ func (m *AsyncCommandManager) Start(handle, command, cwd string, timeoutSeconds 
 			StartedAt: time.Now(),
 		},
 	}
-	c.Stdout = state
-	c.Stderr = state
+	// os/exec gives equal writers one shared pipe. Capture the order bytes
+	// reach that pipe, rather than racing separate stdout and stderr readers.
+	c.Stdout, c.Stderr = state, state
 	c.Cancel = func() error { state.killGroup(); return nil }
 
 	if err := opts.checkStart(); err != nil {
@@ -692,9 +693,23 @@ func normalizeOutputLimit(maxBytes int) int {
 	return min(maxBytes, MaxOutputChunkBytes)
 }
 
-// ReadOutput reads one bounded output page. nextByte advances only through the
-// returned raw byte range; totalBytes reports the complete captured size.
+// ReadOutputPage reads one bounded page from an exact raw byte cursor.
 func (m *AsyncCommandManager) ReadOutputPage(handle string, sinceByte, maxBytes int) (OutputPage, error) {
+	if sinceByte < 0 {
+		return OutputPage{}, errors.New("async output cursor cannot be negative")
+	}
+	return m.readOutputPage(handle, sinceByte, maxBytes, false)
+}
+
+// ReadOutputTail reads the latest bounded page, without counting skipped
+// earlier bytes as read. Its next byte can be used to continue following.
+func (m *AsyncCommandManager) ReadOutputTail(handle string, maxBytes int) (OutputPage, error) {
+	return m.readOutputPage(handle, 0, maxBytes, true)
+}
+
+func (m *AsyncCommandManager) readOutputPage(handle string, sinceByte, maxBytes int, tail bool) (OutputPage, error) {
+	// A handle is only a key in this manager. Neither the handle nor the
+	// command line/output ever resolves to a path to open.
 	m.mu.Lock()
 	state, ok := m.commands[handle]
 	m.mu.Unlock()
@@ -704,28 +719,28 @@ func (m *AsyncCommandManager) ReadOutputPage(handle string, sinceByte, maxBytes 
 		}
 		return OutputPage{}, fmt.Errorf("async command handle %q not found", handle)
 	}
-	if sinceByte < 0 {
-		return OutputPage{}, errors.New("async output cursor cannot be negative")
-	}
 	maxBytes = normalizeOutputLimit(maxBytes)
+	state.mu.Lock()
+	info := state.info
 	state.outputMu.Lock()
 	total := state.output.Len()
-	end := min(total, sinceByte+maxBytes)
-	if sinceByte > total {
-		end = total
+	if tail {
+		sinceByte = max(0, total-maxBytes)
 	}
-	var raw []byte
-	if sinceByte >= total {
-		state.readCursor = max(state.readCursor, total)
-	} else {
-		raw = append([]byte(nil), state.output.Bytes()[sinceByte:end]...)
+	start := min(sinceByte, total)
+	end := start + min(maxBytes, total-start)
+	var raw string
+	if start < end {
+		raw = string(state.output.Bytes()[start:end])
+	}
+	if !tail {
 		state.readCursor = max(state.readCursor, end)
 	}
 	state.outputMu.Unlock()
-	out, encoding := commandOutputPayload(string(raw))
-	state.mu.Lock()
-	info := state.info
+	// Capture status and bytes together: a completed page must never miss a
+	// final write that raced its read.
 	state.mu.Unlock()
+	out, encoding := commandOutputPayload(raw)
 	descriptor := command.OutputDescriptor{Handle: handle, Status: info.Status, TotalBytes: total}
 	if end > sinceByte && sinceByte < total {
 		descriptor.ShownRanges = []command.OutputRange{{StartByte: sinceByte, EndByte: end}}
