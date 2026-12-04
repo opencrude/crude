@@ -1484,6 +1484,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	handle.Agent.ContextArchive = recoveryArchiveMessages(recoveryState.archive)
 	handle.Agent.FrozenPrefix = append([]provider.ChatMessage(nil), userMsgs...)
 	contextGeneration := max(uint64(1), recoveryState.contextGeneration)
+	var savedPrefix requestPrefix
 	turnGeneration := max(uint64(1), handle.Agent.TurnGeneration)
 	if resumed {
 		if err := supervisor.BeginRetry(); err != nil &&
@@ -1588,15 +1589,21 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		data["model_id"] = commit.ModelID
 		data["writer"] = commit.Writer
 		record := compactionRecordFromData(handle.SessionID, string(handle.Spec.ID), sessiondb.CompactionCompleted, data)
+		next := requestPrefix{Generation: contextGeneration + 1, Guidance: commit.Guidance}
+		prefix, err := next.update()
+		if err != nil {
+			return err
+		}
 		state, err := sessiondb.PublishContext(handle.DB, sessiondb.ContextPublication{
 			SessionID: handle.SessionID, AgentID: string(handle.Spec.ID), RuntimeAgentID: string(handle.Spec.ID), ExpectedRevision: recoveryState.contextRevisionValue(),
-			Mutation: sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: contextGeneration + 1, Reason: "automatic_compaction", Messages: canonicalContextMessages(commit.Messages)}}, Compaction: &record, ArchivePrevious: true,
+			Mutation: sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: contextGeneration + 1, Reason: "automatic_compaction", Messages: canonicalContextMessages(commit.Messages)}}, Compaction: &record, ArchivePrevious: true, RuntimeState: prefix,
 		})
 		if err == nil {
 			archive, _ := recoveryState.contexts()
 			recoveryState.snapshot(archive, state.Messages)
 			recoveryState.setContext(handle.SessionID, state.Revision, state.Generation, state.Reason)
 			contextGeneration = state.Generation
+			savedPrefix = next
 		}
 		return err
 	}
@@ -1628,7 +1635,12 @@ func (r *SubAgentRunner) runSubAgentLoop(
 			}
 			continue
 		}
-		if err := sessiondb.BeginAgentTurn(handle.DB, handle.SessionID, string(handle.Spec.ID), turnGeneration, string(provider.OriginAssignment)); err != nil {
+		var err error
+		savedPrefix, err = loadRequestPrefix(ctx, handle.DB, contextGeneration)
+		if err == nil {
+			err = sessiondb.BeginAgentTurn(handle.DB, handle.SessionID, string(handle.Spec.ID), turnGeneration, string(provider.OriginAssignment))
+		}
+		if err != nil {
 			if !supervisor.Await(ctx, turnloop.AttentionRecovery(turnloop.RecoveryFailureStorage, err)) {
 				return
 			}
@@ -1636,6 +1648,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		}
 		break
 	}
+	handle.Agent.GuidanceEpoch = savedPrefix.Guidance
 	runID, _ := handle.RunIdentity()
 	// Stop execution independently of the retained-input drain. The explicit
 	// post-run join below owns the worker's final publication boundary.
@@ -1671,6 +1684,9 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		recoveryState.contextRevision = loadContextRevision(current, found)
 		recoveryState.contextGeneration, recoveryState.contextReason = contextGeneration, "run_checkpoint"
 		recoveryState.mu.Unlock()
+		if err := recoveryState.stageRequestPrefix(requestPrefix{Generation: contextGeneration, Guidance: handle.Agent.GuidanceSnapshot()}, &savedPrefix); err != nil {
+			return err
+		}
 		return persistRecoveryBoundary(ctx, supervisor)
 	}
 	handle.Agent.CheckpointTools = func(archive, active, inFlight []provider.ChatMessage) error {

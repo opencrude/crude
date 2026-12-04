@@ -626,7 +626,7 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary)},
+				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), conversationID: sessionID},
 			)
 			if watchRuntime {
 				close(watchStop)
@@ -801,7 +801,7 @@ steps:
 				emit(AgentEvent{Type: "context_compaction_committing", Data: commitData})
 				if a.CommitCompaction != nil {
 					if err := a.CommitCompaction(CompactionCommit{
-						Messages: compacted, BeforeTokens: activeTokens, AfterTokens: after,
+						Messages: compacted, Guidance: checkpointGuidance.epoch(a.WorkDir), BeforeTokens: activeTokens, AfterTokens: after,
 						ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 						AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,
 					}); err != nil {

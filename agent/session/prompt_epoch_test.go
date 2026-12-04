@@ -3,12 +3,17 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"crude/agent/hostshell"
+	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/internal/providersim"
 	captypes "crude/types/capability"
@@ -21,9 +26,13 @@ type epochCall struct {
 }
 type epochJourney struct {
 	*Session
-	owner  *Orchestrator
-	sender *mockEventSender
-	calls  chan epochCall
+	owner            *Orchestrator
+	sender           *mockEventSender
+	calls            chan epochCall
+	cfg              *Config
+	home             string
+	dir              string
+	guidanceCompiles atomic.Int32
 }
 
 func newEpochJourney(t *testing.T) *epochJourney {
@@ -39,6 +48,13 @@ func newEpochJourneyWith(t *testing.T, configure func(*Config)) *epochJourney {
 	stop := make(chan struct{})
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
+		if strings.Contains(string(request.Raw), "You compile trusted repository instruction files") {
+			n := j.guidanceCompiles.Add(1)
+			if strings.Contains(string(request.Raw), "verify_source_chunk_json") {
+				return providersim.Text("COVERED")
+			}
+			return providersim.Text(fmt.Sprintf("Use the complete example ledger, revision %d.", n))
+		}
 		if request.Model == "epoch-extractor" {
 			return providersim.Text("<<<intent>>>\n- Retain request\n<<<work>>>\n- Reviewed earlier evidence\n<<<state>>>\n- Unchanged\n<<<continuation>>>\n- Continue current task")
 		}
@@ -73,7 +89,8 @@ func newEpochJourneyWith(t *testing.T, configure func(*Config)) *epochJourney {
 	if configure != nil {
 		configure(cfg)
 	}
-	s, err := NewWithSessionDir("prompt-epoch", cfg, t.TempDir(), t.TempDir())
+	j.cfg, j.home, j.dir = cfg, t.TempDir(), t.TempDir()
+	s, err := NewWithSessionDir("prompt-epoch", cfg, j.home, j.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +103,24 @@ func newEpochJourneyWith(t *testing.T, configure func(*Config)) *epochJourney {
 		t.Fatal(err)
 	}
 	return j
+}
+
+func (j *epochJourney) reopen(t *testing.T) {
+	t.Helper()
+	root, path := j.WorkDir(), j.dbPath
+	j.Close()
+	s, err := ResumeSessionWithDir(path, j.cfg, j.home, j.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	s.SetWorkDir(root)
+	attachDelegationTestCollaboration(t, s)
+	j.Session, j.sender = s, newMockEventSender()
+	j.owner, err = s.NewOrchestrator(j.sender)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (j *epochJourney) next(t *testing.T) epochCall {
@@ -199,6 +234,80 @@ func TestRootSettingChangesAppendContractsAcrossTurns(t *testing.T) {
 	}
 }
 
+func TestRootReopenKeepsSettingsAndGuidanceEpoch(t *testing.T) {
+	j := newEpochJourney(t)
+	guidance := filepath.Join(j.WorkDir(), "AGENTS.md")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(guidance, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("original project guidance")
+	j.finish(t, j.start(t, "Start with the original project rules."), "Ready.")
+	setEpochDelegation(t, j.Session, true)
+	write("updated project guidance")
+	before := j.start(t, "Apply updated settings and project rules.")
+	assertEpochUpdate(t, before.Messages, `type="orchestrator"`)
+	j.finish(t, before, "Updated.")
+	j.reopen(t)
+	write("project guidance changed while the core was down")
+	after := j.start(t, "Continue.")
+	assertEpochPrefix(t, before.ChatRequest, after.ChatRequest)
+	tail := after.Messages[len(before.Messages):]
+	assertEpochUpdate(t, tail)
+	updates := 0
+	for _, m := range tail {
+		if strings.Contains(m.ContentString(), "project guidance changed while the core was down") {
+			updates++
+		}
+	}
+	if updates != 1 {
+		t.Errorf("current guidance must reach the model once in the appended tail, got %d", updates)
+	}
+	j.finish(t, after, "Continued.")
+}
+
+func TestCompiledGuidanceReopenReusesAcceptedLedger(t *testing.T) {
+	j := newEpochJourney(t)
+	guidance := filepath.Join(j.WorkDir(), "AGENTS.md")
+	if err := os.WriteFile(guidance, []byte(strings.Repeat("Keep each required project rule. ", 7000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := j.start(t, "Read the full repository policy.")
+	count := j.guidanceCompiles.Load()
+	if count < 2 || !strings.Contains(before.Messages[0].ContentString(), `mode="compiled"`) {
+		t.Fatal("the fixture did not create and verify a compiled guidance ledger")
+	}
+	j.finish(t, before, "Ready.")
+	j.reopen(t)
+	after := j.start(t, "Continue with the same project policy.")
+	assertEpochPrefix(t, before.ChatRequest, after.ChatRequest)
+	if got := j.guidanceCompiles.Load(); got != count {
+		t.Fatalf("reopening paid for %d redundant guidance calls", got-count)
+	}
+	j.finish(t, after, "Done.")
+}
+
+func TestWorkspaceErrandBuildLabelUpdatesWithoutRebasing(t *testing.T) {
+	source := &Session{}
+	options := prompt.RootOptions{WorkspaceAgent: true, CrudeVersion: "1.2.3"}
+	before := source.rootBase(options)
+	// Restore the epoch exactly as a new build would restore it.
+	resumed := &Session{promptEpoch: (requestPrefix{Generation: 1, Root: source.promptEpoch.saved(nil)}).rootEpoch()}
+	options.CrudeVersion = "1.2.4"
+	if got := resumed.rootBase(options); got != before {
+		t.Fatal("a version label alone replaced the accepted system prompt")
+	}
+	update := resumed.rootSettingsUpdate(options)
+	if update == nil || !strings.Contains(update.ContentString(), `<build version="1.2.4"/>`) {
+		t.Fatal("the current build label did not reach Errand")
+	}
+	if resumed.rootSettingsUpdate(options) != nil {
+		t.Fatal("the same build label was appended twice")
+	}
+}
+
 // A model switch starts a new system prompt and hands the context off through
 // an Errand checkpoint. Neither the old history nor a prior settings update
 // reaches the new model, so nothing overrides the settings in its prompt.
@@ -281,6 +390,9 @@ func TestRootCheckpointsFoldSettingsIntoNewSystem(t *testing.T) {
 				next := j.next(t)
 				assertEpochUpdate(t, next.Messages[len(call.Messages):], `type="orchestrator"`)
 				j.finish(t, next, "Ready.")
+				if err := j.AppendWorkspaceHistoryEvent("A reviewed restore updated the workspace.", "Restore applied."); err != nil {
+					t.Fatal(err)
+				}
 				if result := j.HandleCompact(); result.Error != "" || result.Cancelled || result.After == 0 {
 					t.Fatalf("compact: %+v", result)
 				}
@@ -298,12 +410,35 @@ func TestRootCheckpointsFoldSettingsIntoNewSystem(t *testing.T) {
 			}
 			assertEpochUpdate(t, call.Messages)
 			j.finish(t, call, "Finished.")
+			if mode == "manual" {
+				generation := j.contextGeneration
+				if err := j.AppendWorkspaceHistoryEvent("A reviewed restore updated the workspace.", "Restore applied."); err != nil {
+					t.Fatal(err)
+				}
+				if j.contextGeneration != generation {
+					t.Fatal("reattaching an archived restore notice replaced the context epoch")
+				}
+			}
+			j.reopen(t)
 			later := j.start(t, "Another turn.")
 			assertEpochPrefix(t, call.ChatRequest, later.ChatRequest)
 			assertEpochUpdate(t, later.Messages)
+			if mode == "manual" {
+				if count := strings.Count(joinEpochMessages(later.Messages[len(call.Messages):]), "A reviewed restore updated the workspace."); count != 1 {
+					t.Fatalf("restore notice reached the model %d times, want one", count)
+				}
+			}
 			j.finish(t, later, "Done.")
 		})
 	}
+}
+
+func joinEpochMessages(messages []provider.ChatMessage) string {
+	var text strings.Builder
+	for _, message := range messages {
+		text.WriteString(message.ContentString())
+	}
+	return text.String()
 }
 
 type epochRuntime struct {

@@ -220,12 +220,14 @@ type ProtocolAuth interface {
 // SessionScope is implemented by protocols whose backend requires
 // per-conversation request headers derived from the session credentials
 // (e.g. the ChatGPT codex backend's originator / account-id / session-id
-// headers). The client hands the protocol a stable session ID scoped to
-// the Client instance.
+// headers). Conversation clients supply the same route identity across turns
+// and reconnects.
 type SessionScope interface {
 	// SessionHeaders returns the per-conversation headers for the given
 	// auth context and session ID.
 	SessionHeaders(auth AuthContext, sessionID string) http.Header
+	// SessionRequestExtras returns the default body routing fields, if any.
+	SessionRequestExtras(sessionID string) map[string]any
 }
 
 // AuthContext carries the resolved credentials for a request.

@@ -26,7 +26,7 @@ var forkDroppedTables = []string{
 
 // A fork inherits the reviewed evidence, not the source's pending input,
 // command consent, checkout, or receipt for delivery to that session.
-var forkDroppedRuntimeKeys = []string{"queued_inputs", "composer_draft", "scheduled_loops", "plan_investigation", "plan_handoff_receipt"}
+var forkDroppedRuntimeKeys = []string{"queued_inputs", "composer_draft", "scheduled_loops", "plan_investigation", "plan_handoff_receipt", RequestPrefixKey}
 
 // Fork writes a consistent copy of the live session database src to path
 // under identity. The copy keeps the transcript, the model context, plans,

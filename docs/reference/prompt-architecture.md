@@ -352,15 +352,16 @@ A 10 GB `AGENTS.md` is rejected; its first 64 MiB is never used as a truncated
 substitute. Only accepted sets are completely consumed.
 
 The ceiling bounds accepted source volume, not total compiler calls, elapsed
-time or monetary cost. Near-ceiling inputs can still be expensive. Streaming
-intake, durable compilation caches, or additional cost budgets are not implied
-by the current implementation.
+time or monetary cost. Near-ceiling inputs can still be expensive. This does
+not imply streaming intake or an additional cost budget.
 
 Compiled projections are cached in session memory, with at most eight entries
 and clearing on work-directory change. Keys include exact source digest,
 compiler version, target model/budget, and compiler provider/account/protocol/
-endpoint/model identity. The cache is not persisted across process restarts and
-is not evidence that files were delivered verbatim.
+endpoint/model identity. This lookup cache is in memory. Separately, the active
+context keeps the verified render already delivered to its model, including
+a compiled ledger. Reopening rereads the source but does not pay to compile
+that unchanged ledger again.
 
 Snapshot format version and content digest identify the delivered guidance.
 Directory and source order is deterministic regardless of active-path discovery
@@ -395,18 +396,20 @@ not both the startup and current copies.
 
 ### Guidance epochs
 
-The prefix also stays unchanged across turns. A root context keeps the guidance
-its system prompt was built with (its epoch) until the session starts again or
-a checkpoint replaces the context. This is how Codex and Claude Code treat
+The prefix stays unchanged across turns, retries and core restarts. A context
+keeps the guidance its system prompt was built with (its epoch) until the base
+contract changes or a checkpoint replaces the context. This follows how Codex
+and Claude Code treat
 `AGENTS.md` and `CLAUDE.md`: project instructions load when a context starts or
 is compacted, and a later change is appended as a message, because any change to
 the system prompt makes the provider re-read the whole history without cache.
 Before this rule, an `AGENTS.md` edit rebuilt the system prompt at the next run
 start; sessions re-sent up to 413k tokens uncached for a 4-character edit.
 
-The session stores the epoch (`agent.GuidanceEpoch`) of each finished root run
-with the context generation current at its end, and gives it to the next run of
-that generation. The run rereads every known scope. When the digest changed, the
+The root and each child publish the generation-qualified epoch with the context
+that uses it, not just at normal turn completion. Recovery and in-run compaction
+use the same context transaction. The next attempt rereads every known scope,
+even one no longer open in the editor. When the digest changed, the
 system prompt keeps the epoch's text and the current complete guidance arrives
 once as a context-only `GuidanceProjectionUpdate`, as a mid-run change does.
 A checkpoint (in-run, background-prepared or manual) uses the current guidance
@@ -414,12 +417,14 @@ for its request and starts a new epoch with it.
 
 The root also keeps the system prompt of its context generation across turns
 and retries. Changes to multi-agent mode, Plan mode, shell, profile instructions,
-agent name or profile catalog append one context-only `<settings_update>` at the
-next applicable request boundary. It carries only the changed named sections;
+agent name, profile catalog or Errand's build label append one context-only
+`<settings_update>` at the next applicable request boundary. It carries only
+the changed named sections;
 an empty slot removes that section. Plan mode applies from the next turn. Neither
 mode changes tool declarations; the runtime enforces both at execution. A
 checkpoint starts a new generation with the current contracts in the system
-prompt instead of replaying old updates. When a model change or session resume
+prompt instead of replaying old updates. Reopening restores the base options
+and the effective settings together. When an actual contract or model change
 keeps history from a previous prompt, one notice retires its settings updates.
 
 The session Memory switch leaves tool declarations and the accepted system
@@ -434,9 +439,11 @@ append updates rather than rewriting the prefix and keep tools declared in Plan
 mode. [Codex's context updates](https://github.com/openai/codex/blob/9a8730f3/codex-rs/core/src/context_manager/updates.rs)
 likewise compare previous and next turn settings to append developer or user
 messages. A model switch, workspace switch, a real catalog change (such as a
-new MCP connection or a changed allow/deny list), or a session restart on a new
-build can still change the prefix. Stable request bytes do not guarantee that
-the provider retained its cache.
+new MCP connection or a changed allow/deny list), or a build with changed
+instructions or adapters can still change the prefix. A passive restart does
+not reconnect external MCP servers; that is a real change to the offered tools until the
+servers are activated again. Stable request bytes do not guarantee that the
+provider retained its cache.
 
 These boundary checks are not a filesystem transaction covering external
 writers during a running tool call. A guidance mutation and other calls in the
@@ -567,7 +574,7 @@ rewrite history, restart tools, or force the user back to the producing protocol
 to make an adapter accept older messages.
 
 The destination adapter owns the wire projection. Responses and Codex preserve
-eligible native output items byte-for-byte; a canonical historical assistant
+eligible native output values; a canonical historical assistant
 without such an item uses the documented string-content input-message form,
 never user-only `input_text` blocks or invented output-message IDs. Chat,
 Anthropic and Ollama expose freeform/custom tools through one shared required
@@ -586,6 +593,13 @@ Neither cache residency nor support for a particular model/modality can be
 guaranteed against an incompatible endpoint. No schema-error string matching,
 automatic protocol fallback, JSON body replacement or alternate transcript owner
 is used to repair transitions.
+
+Before hashing accepted provider items, Crude puts their JSON in the same form
+the storage and wire encoders use. Formatting, such as a gateway's spaces
+between JSON members, cannot invalidate the proof when SQLite reloads the
+message. Values, ordering, signatures, encrypted data and call IDs remain
+unchanged. Existing incompatible proofs are not guessed or rewritten.
+See the [restart cache investigation](../issues/2026-12-03-restart-cache-continuity.md).
 
 `TestEveryWireProtocolReprojectsCanonicalHistoryWithoutMutation` and
 `TestAllWireTransitionsResumeAndContinueTheToolLoop` cover every registered
@@ -621,9 +635,16 @@ log records the encoded body size separately from provider cache-token usage.
 |---|---|
 | [Responses](https://developers.openai.com/api/docs/guides/conversation-state) | Accepted storage and an exact response anchor allow a message delta with the current tools. |
 | [Chat Completions](https://developers.openai.com/api/docs/guides/function-calling) and [Ollama chat](https://docs.ollama.com/capabilities/tool-calling) | The client supplies history and functions on each request. |
-| [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | Cache breakpoints save processing, not upload bytes. Tools precede system and messages; a real catalog change can still cost a cache hit. |
+| [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | Cache breakpoints save processing, not upload bytes. With system caching enabled, Crude marks the newest two user groups, including turns without tools, and keeps at most one marker each for system and tools. Tools precede system and messages; a real catalog change can still cost a cache hit. |
 | [Gemini generateContent](https://ai.google.dev/gemini-api/docs/caching) | Implicit caching does not replace the request. Crude does not create billable explicit caches. |
 | [Gemini Interactions](https://ai.google.dev/gemini-api/docs/interactions) and Codex HTTP | These adapters deliberately send `store:false`. No stored conversation ID is assumed. Codex WebSocket continuation is not an HTTP storage contract. |
+
+Codex HTTP uses stable `session-id`, `thread-id` and a default
+`prompt_cache_key` for the agent's conversation. The value is derived from the
+local agent and selected route, not from a temporary provider client, auth
+token or prompt text. A different agent, endpoint or account uses a different
+route. An explicit account cache key takes precedence. These fields guide cache
+routing; they do not enable server-side response storage.
 
 The first request, a changed prefix/configuration or compaction requires a
 complete upload. The anchor is the latest completed response with a stored ID.

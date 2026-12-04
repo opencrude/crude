@@ -64,10 +64,6 @@ type Client struct {
 	mediaReplayRecovery bool
 	boundary            bool
 
-	// sessionID is a stable identifier for protocols that require
-	// per-conversation headers (see SessionScope).
-	sessionID string
-
 	onRetry           func(attempt int, delay time.Duration, err error)
 	retryInterrupt    <-chan struct{}
 	onUploadProgress  func(uploaded, total int64)
@@ -196,7 +192,6 @@ func NewClient(proto Protocol, baseURL, apiKey string, dial DialConfig, opts ...
 		base:                base,
 		hc:                  hc,
 		dial:                dial,
-		sessionID:           newSessionUUID(),
 		stall:               stall,
 		mediaReplayRecovery: info.Options.MediaReplayRecovery,
 	}

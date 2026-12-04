@@ -2,8 +2,10 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -245,9 +247,30 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 		func(c *Client) { c.capacity = capacityKey(p); c.tierScope = p.tierScope() },
 		WithRequestExtras(p.requestExtras()),
 		WithMediaReplayRecovery(p.MediaReplayRecoveryEnabled()),
-		WithHeaderSource(p.headerSource(proto)),
+		WithHeaderSource(p.headerSource(proto, "")),
 	}, opts...)
 	return NewClient(proto, p.BaseURL, "", p.dial.resolve(), all...)
+}
+
+// ForConversation keeps a thread's routing stable across transport rebuilds.
+// The owner identity is local and durable; only a per-route pseudonym leaves
+// the process. Providers that do not use session routing remain unchanged.
+func (p *Provider) ForConversation(owner string) ClientOption {
+	return func(c *Client) {
+		scope, ok := c.proto.(SessionScope)
+		if !ok || owner == "" {
+			return
+		}
+		hash := sha256.Sum256([]byte("crude-route-v1\x00" + p.ReplayScope() + "\x00" + p.AccountID + "\x00" + owner))
+		hash[6] = hash[6]&0x0f | 0x80 // RFC 9562 custom UUID version
+		hash[8] = hash[8]&0x3f | 0x80
+		id := fmt.Sprintf("%x-%x-%x-%x-%x", hash[:4], hash[4:6], hash[6:8], hash[8:10], hash[10:16])
+		c.headerSource = p.headerSource(c.proto, id)
+		if extras := scope.SessionRequestExtras(id); len(extras) != 0 {
+			maps.Insert(extras, maps.All(c.requestExtras)) // the explicit account choice wins
+			c.requestExtras = extras
+		}
+	}
 }
 
 // requestExtras merges the protocol-derived extras with provider extras;
@@ -286,7 +309,7 @@ func (p *Provider) requestExtras() map[string]any {
 // headerSource resolves the complete request header set per attempt:
 // static protocol headers, credentials (refreshing OAuth when due),
 // per-session headers for protocols that require them.
-func (p *Provider) headerSource(proto Protocol) func(ctx context.Context) (http.Header, error) {
+func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context.Context) (http.Header, error) {
 	return func(ctx context.Context) (http.Header, error) {
 		authType := p.authType
 		if authType == "" {
@@ -328,8 +351,12 @@ func (p *Provider) headerSource(proto Protocol) func(ctx context.Context) (http.
 			}
 		}
 		if ss, ok := proto.(SessionScope); ok {
-			p.sessionOnce.Do(func() { p.sessionID = newSessionUUID() })
-			for key, values := range ss.SessionHeaders(auth, p.sessionID) {
+			id := routeID
+			if id == "" {
+				p.sessionOnce.Do(func() { p.sessionID = newSessionUUID() })
+				id = p.sessionID
+			}
+			for key, values := range ss.SessionHeaders(auth, id) {
 				for _, value := range values {
 					headers.Set(key, value)
 				}
@@ -343,7 +370,7 @@ func (p *Provider) headerSource(proto Protocol) func(ctx context.Context) (http.
 // provider carries, refreshing OAuth when due. The transport calls the
 // header source directly per attempt; this exists for diagnostics and tests.
 func (p *Provider) RequestHeaders(ctx context.Context) (http.Header, error) {
-	return p.headerSource(p.Protocol())(ctx)
+	return p.headerSource(p.Protocol(), "")(ctx)
 }
 
 // resolveAuth obtains a consistent bearer/session-identity pair. For bound

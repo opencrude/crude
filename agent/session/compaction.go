@@ -673,7 +673,7 @@ func compactionEventInt(data map[string]any, key string) int {
 	}
 }
 
-func (s *Session) commitRootCompaction(agentID string, revision uint64, commit turnloop.CompactionCommit) error {
+func (s *Session) commitRootCompaction(agentID string, revision uint64, commit turnloop.CompactionCommit, epoch *rootPromptEpoch) error {
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
 	generation := s.contextGeneration
@@ -688,11 +688,23 @@ func (s *Session) commitRootCompaction(agentID string, revision uint64, commit t
 	data["model_id"] = commit.ModelID
 	data["writer"] = commit.Writer
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionCompleted, data)
-	_, err := s.publishRootContext(sessiondb.ContextPublication{
+	next := requestPrefix{Generation: nextGeneration, Guidance: commit.Guidance}
+	if epoch != nil {
+		next.Root = epoch.saved(nil)
+	}
+	prefix, err := next.update()
+	if err != nil {
+		return err
+	}
+	_, err = s.publishRootContext(sessiondb.ContextPublication{
 		SessionID: s.sessionID, AgentID: s.sessionID, RuntimeAgentID: agentID, ExpectedRevision: revision,
 		Mutation:   sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: nextGeneration, Reason: "automatic_compaction", Messages: canonicalContextMessages(recoveryArchiveMessages(commit.Messages))}},
-		Compaction: &record, ArchivePrevious: true,
+		Compaction: &record, ArchivePrevious: true, RuntimeState: prefix,
 	})
+	if err == nil && epoch != nil {
+		epoch.generation = nextGeneration
+		s.promptEpoch = *epoch
+	}
 	return err
 }
 

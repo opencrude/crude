@@ -287,3 +287,8 @@ func (s *CodexStandard) SessionHeaders(auth AuthContext, sessionID string) http.
 	}
 	return headers
 }
+
+// SessionRequestExtras routes requests for one thread to the same prompt cache.
+func (s *CodexStandard) SessionRequestExtras(sessionID string) map[string]any {
+	return map[string]any{"prompt_cache_key": sessionID}
+}

@@ -954,6 +954,20 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	rootOptions := func(cfg *Config) rootprompt.RootOptions {
 		return s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), planMode, ag.Model, ag.WorkDir)
 	}
+	var savedPrefix requestPrefix
+	if !recoverStep(turnloop.RecoveryFailureStorage, func() error {
+		s.msgsMu.Lock()
+		defer s.msgsMu.Unlock()
+		var err error
+		savedPrefix, err = loadRequestPrefix(ctx, s.db, max(1, s.contextGeneration))
+		if err == nil && savedPrefix.Root != nil {
+			s.promptEpoch = savedPrefix.rootEpoch()
+		}
+		return err
+	}) {
+		return
+	}
+	ag.GuidanceEpoch = savedPrefix.Guidance
 	var checkpointEpoch rootPromptEpoch
 	ag.CheckpointBasePrompt = func() string {
 		cfg := s.runtimeProfile.EffectiveConfig(o.ID)
@@ -967,18 +981,17 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return err
 	}
 	ag.CommitCompaction = func(commit turnloop.CompactionCommit) error {
-		if err := s.commitRootCompaction(o.ID, compactionRevision, commit); err != nil {
-			return err
-		}
-		s.msgsMu.Lock()
-		checkpointEpoch.generation = s.contextGeneration
-		s.promptEpoch = checkpointEpoch
-		s.msgsMu.Unlock()
-		return nil
+		return s.commitRootCompaction(o.ID, compactionRevision, commit, &checkpointEpoch)
 	}
 	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration) }
 	ag.CompactionWake = o.compactionPending
 	ag.Checkpoint = func(archive, active []provider.ChatMessage) error {
+		s.msgsMu.Lock()
+		next := requestPrefix{Generation: max(1, s.contextGeneration), Root: s.promptEpoch.saved(savedPrefix.Root), Guidance: ag.GuidanceSnapshot()}
+		s.msgsMu.Unlock()
+		if err := recoveryState.stageRequestPrefix(next, &savedPrefix); err != nil {
+			return err
+		}
 		recoveryState.snapshot(archive, active)
 		return persistRecoveryBoundary(ctx, supervisor)
 	}
@@ -1283,11 +1296,6 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		}
 		return s.rootBase(rootOptions(current)), nil
 	}
-	s.msgsMu.Lock()
-	if s.guidanceEpoch != nil && s.guidanceEpochGeneration == s.contextGeneration {
-		ag.GuidanceEpoch = s.guidanceEpoch
-	}
-	s.msgsMu.Unlock()
 	runResult := ag.RunSupervised(
 		historyCtx, contextMsgs, prompt, emit, o.BlockResolveCh, s.sessionID, runtimeMessages,
 		turnloop.SupervisedRunOptions{
@@ -1315,9 +1323,6 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	l.Info("AGENT", "loop_end", "len", len(finalContent))
 	activeContext := runResult.Active
 	s.msgsMu.Lock()
-	// The run's system prompt belongs to the context generation current at its
-	// end: a checkpoint adopted during the run already started a new epoch.
-	s.guidanceEpoch, s.guidanceEpochGeneration = ag.GuidanceSnapshot(), s.contextGeneration
 	committed := append([]provider.ChatMessage(nil), s.activeContext...)
 	if retainsContextSource(committed, activeContext) {
 		activeContext = committed

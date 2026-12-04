@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-race-tui test-syntax test-lsp design-audit layout-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -49,6 +49,10 @@ test-ui-state: ensure-libghostty
 
 test-core-startup: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectCore|CoreLifetimeLock)' ./app
+
+# Cache continuity is a wire and storage contract, not a live vendor hit rate.
+test-request-prefix: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ProviderReplayProofSurvivesContextEncoding|ConversationRoutingIsStableAndScoped|RequestPrefixSurvivesReopenOnEveryWire|RequestPrefixPublicationAndForkOwnership|ChildRequestPrefixSurvivesParkedReopen|ResumedSessionReopensAfterInterruptedTurn|RootReopenKeepsSettingsAndGuidanceEpoch|CompiledGuidanceReopenReusesAcceptedLedger|WorkspaceErrandBuildLabelUpdatesWithoutRebasing|RootCheckpointsFoldSettingsIntoNewSystem|CoreRestartNaturalCheckpointColdSuccessorAndOneContinuation|RegisteredProtocolsResumeKeepsTheCutRequestAsPrefix|AllWireTransitionsResumeAndContinueTheToolLoop|MCPOrderedSDKActualRootChildRequestsAndResume|TaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively)$$' ./agent/provider ./agent/session ./agent/sessiondb ./agent/turnloop ./core
 
 # Race-sensitive suite: the full repo is race-clean (2026-08-01).
 test-race-tui: ensure-libghostty protocol-check

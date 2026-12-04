@@ -1,6 +1,7 @@
 package session
 
 import (
+	"crypto/sha256"
 	"slices"
 	"strings"
 
@@ -18,13 +19,15 @@ type rootPromptEpoch struct {
 	baseOptions      rootprompt.RootOptions
 	resetUpdates     bool
 	base             string
+	baseHash         [32]byte
 	effectiveOptions rootprompt.RootOptions
 	effective        []rootprompt.RootSection
 }
 
 func newRootPromptEpoch(options rootprompt.RootOptions, generation uint64) rootPromptEpoch {
 	sections := rootprompt.RootSections(options)
-	return rootPromptEpoch{generation: generation, baseOptions: options, base: rootprompt.RenderRoot(sections), effective: sections, effectiveOptions: options}
+	base := rootprompt.RenderRoot(sections)
+	return rootPromptEpoch{generation: generation, baseOptions: options, base: base, baseHash: sha256.Sum256([]byte(base)), effective: sections, effectiveOptions: options}
 }
 
 // rootOptions takes an immutable effective configuration from the same request
@@ -59,7 +62,7 @@ func (s *Session) rootBase(options rootprompt.RootOptions) string {
 	previous := epoch.baseOptions
 	if generation != epoch.generation || options.Model != previous.Model || options.WorkDir != previous.WorkDir || options.WorkspaceAgent != previous.WorkspaceAgent {
 		*epoch = newRootPromptEpoch(options, generation)
-		// Model switches and passive resume can retain messages from a different
+		// Model and policy changes can retain messages from a different
 		// system prompt. Preserve that history, but retire its settings overlays.
 		epoch.resetUpdates = slices.ContainsFunc(s.activeContext, func(m provider.ChatMessage) bool {
 			return m.EffectiveOrigin() == provider.OriginRuntimeContext && strings.HasPrefix(m.InternalID, settingsNoticePrefix)

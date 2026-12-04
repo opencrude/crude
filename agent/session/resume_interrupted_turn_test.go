@@ -2,8 +2,10 @@ package session
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,12 +19,29 @@ import (
 // transcript projection, so the next recovery checkpoint dropped provider replay
 // facts and conflicted with the immutable identities on the following restart.
 func TestResumedSessionReopensAfterInterruptedTurn(t *testing.T) {
+	for _, protocol := range provider.ProtocolList() {
+		t.Run(protocol.Info().ID, func(t *testing.T) {
+			testInterruptedTurnReopen(t, protocol.Info().ID)
+		})
+	}
+}
+
+func testInterruptedTurnReopen(t *testing.T, standard string) {
+	wire := sessionSimWire(standard)
 	gate := providersim.NewGate()
+	defer gate.Release()
 	server := providersim.New(t)
-	answerTurn := providersim.Text("accepted answer").WithoutUsage()
-	server.Script(answerTurn, answerTurn.WithGate(gate))
+	answerTurn := providersim.Text("accepted answer")
+	server.Script(answerTurn, answerTurn.WithGate(gate), providersim.Text("Recovered."))
 	home, directory, project := t.TempDir(), t.TempDir(), t.TempDir()
-	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "resume-interrupted-turn")
+	guidance := filepath.Join(project, "AGENTS.md")
+	if err := os.WriteFile(guidance, []byte("Rules before the interrupted attempt."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := modelAttributionConfig(server.BaseURL(wire), "resume-interrupted-turn")
+	account := cfg.Accounts["account"]
+	account.Connection.APIStandard = standard
+	cfg.Accounts["account"] = account
 	submit := func(s *Session, o *Orchestrator, input provider.UserInput) {
 		t.Helper()
 		intent, err := s.PrepareInputAdmission(o.ID, input, 1)
@@ -38,6 +57,7 @@ func TestResumedSessionReopensAfterInterruptedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.Close)
 	s.SetWorkDir(project)
 	sender := newMockEventSender()
 	o, err := s.NewOrchestrator(sender)
@@ -83,11 +103,16 @@ func TestResumedSessionReopensAfterInterruptedTurn(t *testing.T) {
 	if _, open, err := sessiondb.LoadRecoveryCheckpoint(resumed.db, resumed.sessionID, o.ID); err != nil || !open {
 		t.Fatalf("interrupted turn has no open recovery checkpoint: open=%v err=%v", open, err)
 	}
+	resumed.Close()
+	if err := os.WriteFile(guidance, []byte("Rules changed after the interrupted attempt."), 0600); err != nil {
+		t.Fatal(err)
+	}
 	reopened, err := ResumeSessionWithDir(crashed, cfg, home, directory)
 	if err != nil {
 		t.Fatalf("session could not be opened after interrupted turn: %v", err)
 	}
 	defer reopened.Close()
+	reopened.SetWorkDir(project)
 	rows, err := sessiondb.LoadMessagesWithMeta(reopened.db)
 	if err != nil {
 		t.Fatal(err)
@@ -98,5 +123,29 @@ func TestResumedSessionReopensAfterInterruptedTurn(t *testing.T) {
 	}
 	if len(ids) < 3 || ids[0] != "first-input" || ids[1] != answer.InternalID || !slices.Contains(ids[2:], "second-input") {
 		t.Fatalf("reopened transcript lost accepted history: %v", ids)
+	}
+	if count := len(server.Requests()); count != 2 {
+		t.Fatalf("passive recovery launched another request: %d", count)
+	}
+	sender = newMockEventSender()
+	o, err = reopened.NewOrchestrator(sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.recoveryMu.Lock()
+	status := reopened.pendingRecoveries[o.ID].Status
+	reopened.recoveryMu.Unlock()
+	if err := reopened.RetryRecoveryFor(o.ID, status.ID, status.Generation); err != nil {
+		t.Fatal(err)
+	}
+	waitControlJourneyTurn(t, sender, o, "completed")
+	requests := server.Requests()
+	if len(requests) != 3 || requests[2].Prefix.SharedTokens != requests[1].Prefix.InputTokens ||
+		!strings.Contains(string(requests[2].Raw), "Rules changed after the interrupted attempt.") {
+		t.Fatal("crash recovery replayed or discarded part of the accepted request prefix")
+	}
+	if wire == providersim.Responses && (requests[2].PreviousResponseID == "" ||
+		requests[2].PreviousResponseID != requests[1].PreviousResponseID) {
+		t.Fatal("crash recovery lost the last completed response ID")
 	}
 }

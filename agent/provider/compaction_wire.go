@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -270,7 +269,7 @@ func nativeMessage(p *Provider, model string, w nativeWindow, portable string, s
 	msg.ReplayScope = p.ReplayScope()
 	msg.ReplayPrefixHash = MessagePrefixHash([]ChatMessage{system})
 	msg.ReplaySourceModel = model
-	msg.ProviderItems = []Item{{Standard: nativeStandard(p.Protocol()), Type: nativeWindowItem, Data: bytes.Clone(w.raw), ReplayScope: p.compactionScope(model), SourceModel: model, PrefixHash: msg.ReplayPrefixHash}}
+	msg.ProviderItems = []Item{{Standard: nativeStandard(p.Protocol()), Type: nativeWindowItem, Data: replayJSON(w.raw), ReplayScope: p.compactionScope(model), SourceModel: model, PrefixHash: msg.ReplayPrefixHash}}
 	return msg
 }
 func compactRejection(err error) bool {

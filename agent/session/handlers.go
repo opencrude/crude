@@ -51,11 +51,15 @@ func (s *Session) AppendWorkspaceHistoryEventWithID(eventID, content string, sta
 				}
 			}
 			active := append(append([]provider.ChatMessage(nil), s.activeContext...), existing)
-			generation := s.contextGeneration + 1
-			if generation == 1 {
-				generation = 2
+			// This is an append of an already recorded notice. Do not start a
+			// new epoch or rewrite the prefix of this context.
+			reason := s.contextReason
+			if reason == "" {
+				reason = "workspace_restore"
 			}
-			_, err := s.publishRootContext(sessiondb.ContextPublication{Mutation: sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: generation, Reason: "workspace_restore", Messages: canonicalContextMessages(active)}}, ArchivePrevious: true})
+			_, err := s.publishRootContext(sessiondb.ContextPublication{Mutation: sessiondb.ContextMutation{
+				Replace: &sessiondb.ContextReplacement{Generation: max(1, s.contextGeneration), Reason: reason, Messages: canonicalContextMessages(active)},
+			}})
 			return err
 		}
 	}

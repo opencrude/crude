@@ -221,6 +221,7 @@ documents to read before changing each area.
 
 ### Issues (dated user reports)
 
+- [Prompt cache continuity across core restart](issues/2026-12-03-restart-cache-continuity.md) — why unchanged SQLite history lost replay proofs and how Crude keeps request prefixes and Codex routing stable.
 - [Markdown line edges and sparse tables](issues/2026-12-02-markdown-line-edges.md) — a Persian list row lost its shaping and a table column lost its text.
 
 - [Slow compaction on a long history](issues/2026-11-27-slow-compaction.md) — repeated source reads, account-wide admission, and the limits of the live timing evidence.

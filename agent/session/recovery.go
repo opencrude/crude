@@ -45,6 +45,7 @@ type recoveryRunState struct {
 	sourceRevision     uint64
 	publishedRevision  uint64
 	inFlightTools      []provider.ChatMessage
+	requestPrefix      *sessiondb.RuntimeStateUpdate // staged with the accepted context
 }
 
 func newRecoveryRunState(input provider.UserInput, checkpoint *sessiondb.RecoveryCheckpoint) *recoveryRunState {
@@ -225,7 +226,7 @@ func (s *recoveryRunState) publish(db *sql.DB, sessionID string, status recovery
 	if owner == "" {
 		return sessiondb.SaveRecoveryCheckpoint(db, sessionID, checkpoint)
 	}
-	publication := sessiondb.ContextPublication{SessionID: sessionID, AgentID: owner, RuntimeAgentID: status.AgentID, ExpectedRevision: revision, Recovery: &checkpoint}
+	publication := sessiondb.ContextPublication{SessionID: sessionID, AgentID: owner, RuntimeAgentID: status.AgentID, ExpectedRevision: revision, Recovery: &checkpoint, RuntimeState: s.requestPrefix}
 	if dirty {
 		// The active context snapshot is the canonical semantic source. Do not
 		// manufacture display metadata or timestamps for its tail: agent checkpoint
@@ -245,6 +246,7 @@ func (s *recoveryRunState) publish(db *sql.DB, sessionID string, status recovery
 		return err
 	}
 	s.contextRevision, s.contextGeneration, s.contextReason = state.Revision, state.Generation, state.Reason
+	s.requestPrefix = nil
 	s.active = append([]provider.ChatMessage(nil), state.Messages...)
 	if s.sourceRevision == sourceRevision {
 		s.publishedRevision = sourceRevision
