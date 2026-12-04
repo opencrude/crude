@@ -15,6 +15,7 @@ type ToggleButton struct {
 	actionID     string
 	cancelID     string
 	checked      bool
+	mixed        bool
 	disabled     bool
 	switchChrome bool
 	track        bool
@@ -68,7 +69,10 @@ func (b *ToggleButton) SetTrackChrome() { b.track = true }
 func (b *ToggleButton) SetBusy(busy bool) { b.busy = busy }
 
 // SetChecked updates the displayed state.
-func (b *ToggleButton) SetChecked(checked bool) { b.checked = checked }
+func (b *ToggleButton) SetChecked(checked bool) { b.checked, b.mixed = checked, false }
+
+// SetMixed displays a partial selection in checkbox chrome.
+func (b *ToggleButton) SetMixed() { b.checked, b.mixed = false, true }
 
 // Checked reports the displayed state.
 func (b *ToggleButton) Checked() bool { return b.checked }
@@ -118,7 +122,10 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 				role = b.surfaceRole
 			}
 			fg, bg = b.tokens.Color(ColorMuted), b.tokens.Color(role)
-			if b.checked {
+			if b.checkbox {
+				fg = b.tokens.Color(ColorFg)
+			}
+			if b.checked || b.mixed {
 				fg, bg = b.tokens.Color(ColorAccent), b.tokens.Color(ColorSelection)
 			}
 			switch st {
@@ -126,7 +133,7 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 				fg = b.tokens.Color(ColorMuted)
 			case StateHovered:
 				bg = b.tokens.Color(ColorHover)
-				if !b.checked {
+				if !b.checked && !b.mixed {
 					fg = b.tokens.Color(ColorFg)
 				}
 			case StateFocused:
@@ -140,12 +147,12 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	attr := cell.Attrs(0)
-	if b.switchChrome && b.checked {
+	if b.switchChrome && (b.checked || b.mixed) {
 		attr = cell.AttrBold
 	}
 	label := b.label
 	if b.checkbox {
-		label = checkboxMark(b.checked) + " " + label
+		label = checkboxMark(b.checked, b.mixed) + " " + label
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(label, r.W, ""), fg, bg, attr)
 }
@@ -153,7 +160,10 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 // CheckboxWidth is the width of one compact checkbox, without its label.
 const CheckboxWidth = 3
 
-func checkboxMark(checked bool) string {
+func checkboxMark(checked, mixed bool) string {
+	if mixed {
+		return "[-]"
+	}
 	if checked {
 		return "[x]"
 	}
@@ -165,6 +175,7 @@ func checkboxMark(checked bool) string {
 type RowCheckbox struct {
 	Rect
 	Checked bool
+	Mixed   bool
 }
 
 // Paint draws the marker and its interaction state within the row's bounds.
@@ -180,7 +191,7 @@ func (b RowCheckbox) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, 
 		bg = tokens.Color(ColorHover)
 	}
 	FillRect(buf, x, y, b.Rect, cell.BlankCell(bg))
-	buf.WriteString(x+b.X, y+b.Y, checkboxMark(b.Checked), tokens.Color(role), bg, attrs)
+	buf.WriteString(x+b.X, y+b.Y, checkboxMark(b.Checked, b.Mixed), tokens.Color(role), bg, attrs)
 }
 
 func (b *ToggleButton) paintTrack(buf *surface.CellBuffer, x, y int, r Rect, state ControlState) {
@@ -251,5 +262,9 @@ func (b *ToggleButton) Handle(_ EventContext, evt Event) EventResult {
 }
 
 func (b *ToggleButton) Semantics() Semantics {
-	return Semantics{Role: RoleButton, Label: b.label, Selected: b.checked, Disabled: b.disabled}
+	sem := Semantics{Role: RoleButton, Label: b.label, Selected: b.checked, Disabled: b.disabled}
+	if b.mixed {
+		sem.Value = "Some selected"
+	}
+	return sem
 }

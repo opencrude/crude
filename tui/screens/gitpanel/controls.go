@@ -7,6 +7,40 @@ import (
 	"crude/tui/ui"
 )
 
+type selectionPlacement struct {
+	control ui.Component
+	rect    ui.Rect
+}
+
+// Place the stage pair first. Unstage gets its own line when the list is
+// narrow, without moving any control when the checked state changes.
+func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectionPlacement, int) {
+	if width <= 0 {
+		return nil, 0
+	}
+	var controls []ui.Component
+	if _, total := panel.list.stageSelection(); total > 0 {
+		controls = append(controls, panel.selectAll, panel.stageSelected)
+	}
+	if len(panel.list.groups[sectionStaged]) > 0 {
+		controls = append(controls, panel.unstageSelected)
+	}
+	positions := make([]selectionPlacement, 0, len(controls))
+	x, y := 0, 0
+	for _, control := range controls {
+		w := control.Measure(ctx, ui.Loose(width, 1)).W
+		if x+w > width {
+			x, y = 0, y+1
+		}
+		positions = append(positions, selectionPlacement{control, ui.Rect{X: x, Y: y, W: w, H: 1}})
+		x += w + 1
+	}
+	if len(positions) == 0 {
+		return nil, 0
+	}
+	return positions, y + 1
+}
+
 // messageBox hosts the commit draft so every edit re-evaluates the Commit
 // button, and Esc returns to the change list instead of closing the dock.
 type messageBox struct {

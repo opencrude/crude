@@ -166,17 +166,7 @@ func (s *Session) buildToolFnAtRoot(multiAgent bool, turnProvider *provider.Prov
 			return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] killed.", handle)}, nil
 
 		case "read_async_output":
-			handle := getStrParam(params, "handle")
-			if handle == "" {
-				return tools.ToolResult{}, fmt.Errorf("read_async_output: missing 'handle'")
-			}
-			sinceByte := tools.IntArgAny(params, "since_byte", 0)
-			maxBytes := tools.IntArgAny(params, "max_bytes", fileio.DefaultOutputChunkBytes)
-			page, err := s.asyncMgr.ReadOutputPage(handle, sinceByte, maxBytes)
-			if err != nil {
-				return tools.ToolResult{}, fmt.Errorf("read_async_output: %w", err)
-			}
-			return tools.ToolResult{Content: FormatCommandPage(page)}, nil
+			return readAsyncCommandOutput(s.asyncMgr, params)
 
 		case "wait":
 			seconds := tools.FloatArgAny(params, "seconds", 0)

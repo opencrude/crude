@@ -83,7 +83,7 @@ func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 		Comparison: workspace.GitComparison{Path: "README.md", Area: workspace.GitAreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
-	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "Unstage all", "Stage all", "main.go", "src", "✓ Commit 1", "new title"} {
+	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Unstage selected", "Stage selected", "main.go", "src", "✓ Commit 1", "new title"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -93,17 +93,17 @@ func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 	}
 }
 
-func TestPanelSpaceStagesSelectionAndCursorStaysInPlace(t *testing.T) {
+func TestPanelSpaceChecksSelectionAndStagesOnlyOnRequest(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(working("a.go"), working("b.go"), working("c.go")))
 	host, _ := mount(t, panel, 140, 20)
 	host.Focus(ListID)
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	result := host.Handle(key(tea.KeySpace, " "))
-	changes, ok := result.Action.Payload.([]workspace.GitChange)
-	if result.Action.ID != ActionStage || !ok || len(changes) != 1 || changes[0].Path != "b.go" {
-		t.Fatalf("space=%+v", result.Action)
+	if result.Action != nil || !strings.Contains(repaint(host, 140, 20), "[-] Select all") {
+		t.Fatalf("Space did not just check the focused row: %+v", result.Action)
 	}
+	assertChangeAction(t, clickChangeControl(t, host, StageSelectedID), ActionStage, "b.go")
 	// After staging b.go the cursor lands on the next change, not the top.
 	panel.SetSnapshot(snapshot(staged("b.go"), working("a.go"), working("c.go")))
 	if change, _ := panel.SelectedChange(); change.Path != "a.go" && change.Path != "c.go" {
@@ -111,6 +111,35 @@ func TestPanelSpaceStagesSelectionAndCursorStaysInPlace(t *testing.T) {
 	}
 	if change, _ := panel.SelectedChange(); change.Path == "b.go" {
 		t.Fatal("cursor followed the staged file instead of staying in place")
+	}
+}
+
+func clickChangeControl(t *testing.T, h *ui.Host, id ui.ComponentID) ui.EventResult {
+	t.Helper()
+	r, ok := h.ScreenRect(id)
+	if !ok || r.Empty() {
+		t.Fatalf("control %s is not mounted", id)
+	}
+	return changeClick(h, r.X+r.W/2, r.Y)
+}
+
+func changeClick(h *ui.Host, x, y int) ui.EventResult {
+	result := h.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	h.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	return result
+}
+
+func assertChangeAction(t *testing.T, result ui.EventResult, action string, paths ...string) {
+	t.Helper()
+	if result.Action == nil || result.Action.ID != action {
+		t.Fatalf("expected %s, got %+v", action, result.Action)
+	}
+	var actual []string
+	for _, change := range result.Action.Payload.([]workspace.GitChange) {
+		actual = append(actual, change.Path)
+	}
+	if strings.Join(actual, ",") != strings.Join(paths, ",") {
+		t.Fatalf("%s acted on %v, want %v", action, actual, paths)
 	}
 }
 
@@ -190,7 +219,7 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	for width := 126; width >= 37; width-- {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
-		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") {
+		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") || !strings.Contains(text, "Stage selected") {
 			t.Fatalf("width %d lost the changes or draft:\n%s", width, text)
 		}
 		if width == 117 && (!strings.Contains(text, "[ Stage ]") || !strings.Contains(text, "[ Stage hunk ]")) {
@@ -201,13 +230,13 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 			t.Fatalf("at width %d the file list jumped from %d to %d columns", width, lastWidth, list.W)
 		}
 		line := strings.Split(text, "\n")[list.Y+1]
-		label, _, found := strings.Cut(line, "[ + ]")
+		label, _, found := strings.Cut(line, "[ ]")
 		if !found {
-			t.Fatalf("width %d lost the stage button: %q", width, line)
+			t.Fatalf("width %d lost the checkbox: %q", width, line)
 		}
 		action := len([]rune(label))
-		if lastAction != 0 && (action > lastAction || lastAction-action > 1) {
-			t.Fatalf("at width %d the stage button jumped from %d to %d", width, lastAction, action)
+		if lastAction != 0 && action != lastAction {
+			t.Fatalf("at width %d the checkbox jumped from %d to %d", width, lastAction, action)
 		}
 		lastWidth, lastAction = list.W, action
 		sawPreview = sawPreview || !panel.preview.Bounds().Empty()
@@ -450,17 +479,16 @@ func TestUntrackedSectionFoldsWithoutChangingStageScope(t *testing.T) {
 		t.Fatal("refresh unfolded group")
 	}
 	host.Focus(ListID)
-	stage := host.Handle(key('a', "a"))
-	if stage.Action == nil || len(stage.Action.Payload.([]workspace.GitChange)) != 3 {
-		t.Fatal("folding changed Stage all")
-	}
+	clickChangeControl(t, host, SelectAllID)
+	assertChangeAction(t, clickChangeControl(t, host, StageSelectedID), ActionStage, "existing.txt", "also.txt", "new.txt")
+	host.Focus(ListID)
 	host.Handle(key(tea.KeyEnter, ""))
 	if !strings.Contains(repaint(host, 70, 22), "new.txt") {
 		t.Fatal("keyboard did not reopen section")
 	}
 }
 
-func TestStageButtonOwnsWholePaintedTargetBesideScrollbar(t *testing.T) {
+func TestCheckboxOwnsThePaintedCellsAndLeavesScrollbarAlone(t *testing.T) {
 	p := New(theme.DefaultDark())
 	files := make([]workspace.GitChange, 40)
 	for i := range files {
@@ -473,29 +501,76 @@ func TestStageButtonOwnsWholePaintedTargetBesideScrollbar(t *testing.T) {
 	rect, _ := h.ScreenRect(ListID)
 	row := rect.Y + 1
 	line := strings.Split(text, "\n")[row]
-	prefix, _, ok := strings.Cut(line, "+")
+	prefix, _, ok := strings.Cut(line, "[ ]")
 	if !ok {
 		t.Fatal(line)
 	}
-	plus := len([]rune(prefix))
+	box := len([]rune(prefix))
 	bar, _ := h.ScreenRect(p.list.bar.ID())
-	if bar.X-plus < 4 {
-		t.Fatalf("+ at %d, scrollbar at %d", plus, bar.X)
-	}
-	h.Handle(tea.MouseMotionMsg{X: plus, Y: row})
-	buf := surface.NewCellBuffer(70, 20)
-	h.Paint(buf)
-	if buf.Get(plus, row).BG == buf.Get(rect.X+2, row).BG {
-		t.Fatal("stage button blends into the selected row")
-	}
-	for x := plus - 2; x <= plus+2; x++ {
-		r := h.Handle(tea.MouseClickMsg{X: x, Y: row, Button: tea.MouseLeft})
-		h.Handle(tea.MouseReleaseMsg{X: x, Y: row, Button: tea.MouseLeft})
-		if r.Action == nil || r.Action.ID != ActionStage || r.Action.Payload.([]workspace.GitChange)[0].Path != "file-00" {
-			t.Fatalf("stage cell %d: %+v", x, r.Action)
+	for x := box; x < box+3; x++ {
+		r := changeClick(h, x, row)
+		if r.Action != nil {
+			t.Fatalf("checkbox cell %d ran a command: %+v", x, r.Action)
+		}
+		want := "[x]"
+		if (x-box)%2 != 0 {
+			want = "[ ]"
+		}
+		if line := strings.Split(repaint(h, 70, 20), "\n")[row]; !strings.HasPrefix(line[box:], want) {
+			t.Fatalf("checkbox cell %d did not toggle: %s", x, line)
 		}
 	}
 	if h.HitTest(bar.X, row) != p.list.bar.ID() {
-		t.Fatal("stage stole the scrollbar")
+		t.Fatal("checkbox stole the scrollbar")
+	}
+}
+
+func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
+	p := New(nil)
+	fresh := working("new.txt")
+	fresh.Area, fresh.Code = workspace.GitAreaUntracked, "??"
+	conflict := working("conflict.txt")
+	conflict.Area = workspace.GitAreaConflict
+	state := snapshot(conflict, staged("same.txt"), working("same.txt"), working("other.txt"), fresh)
+	p.SetSnapshot(state)
+	h, _ := mount(t, p, 34, 20)
+	row := func(offset int) int { r, _ := h.ScreenRect(ListID); return r.Y + offset }
+	draw := func() []string { return strings.Split(repaint(h, 34, 20), "\n") }
+	for _, label := range []string{"[ ] Select all", "Stage selected", "Unstage selected"} {
+		if !strings.Contains(strings.Join(draw(), "\n"), label) {
+			t.Fatalf("missing %s at the minimum list width", label)
+		}
+	}
+	changeClick(h, 2, row(5)) // Working copy of same.txt.
+	lines := draw()
+	if !strings.HasPrefix(lines[row(4)], " [-]") || !strings.HasPrefix(lines[row(2)], " [ ]") {
+		t.Fatalf("mixed working selection affected staged selection:\n%s", strings.Join(lines, "\n"))
+	}
+	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "same.txt")
+	changeClick(h, 2, row(4)) // Mixed section becomes all.
+	if !strings.HasPrefix(draw()[row(4)], " [x]") {
+		t.Fatal("section header did not select all")
+	}
+	changeClick(h, 2, row(4)) // All becomes none.
+	if r := clickChangeControl(t, h, StageSelectedID); r.Action != nil {
+		t.Fatalf("empty selection acted: %+v", r.Action)
+	}
+	changeClick(h, 2, row(2)) // Staged section.
+	assertChangeAction(t, clickChangeControl(t, h, UnstageSelectedID), ActionUnstage, "same.txt")
+	clickChangeControl(t, h, SelectAllID)
+	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "same.txt", "other.txt", "new.txt")
+	// A refresh does not select newly added files, and switching repositories
+	// never carries over checks even for identical paths.
+	state.Changes = append(state.Changes, working("appeared.txt"))
+	p.SetSnapshot(state)
+	if !strings.Contains(strings.Join(draw(), "\n"), "[-] Select all") {
+		t.Fatal("new file was silently selected")
+	}
+	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "same.txt", "other.txt", "new.txt")
+	state.RepositoryRoot = "/other"
+	p.SetSnapshot(state)
+	draw()
+	if r := clickChangeControl(t, h, StageSelectedID); r.Action != nil {
+		t.Fatalf("repository switch carried old checks: %+v", r.Action)
 	}
 }

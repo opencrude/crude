@@ -71,3 +71,10 @@ jobs:
           . ./scripts/libghostty_env.ps1
           go test -count=1 -timeout=90s -run '^Test(AnalysisCoreReopensTrustedFolder|AnalysisCoreReplacedFolderAsksAgainWithoutNotice|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|CoreWatchDeletePendingIsNotDeniedCoverage)$' ./core ./workspace
           if ($LASTEXITCODE -ne 0) { throw 'Folder check regressions failed' }
+        - name: Windows agent shell and output
+          if: runner.os == 'Windows'
+          shell: pwsh
+          run: |
+            . ./scripts/libghostty_env.ps1
+            go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersNativeWindowsShells|ConnectedGitChangesCheckboxJourney)$' ./agent/session ./types/setting ./tui/viewmodel
+            if ($LASTEXITCODE -ne 0) { throw 'Native command and selection regressions failed' }

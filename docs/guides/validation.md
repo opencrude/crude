@@ -29,6 +29,10 @@ application-wide prompt removal, and the identity of rows used by panel menus.
 It drives Git History through the connected shell: it clicks Amend on the
 commit row and checks both the confirmation and the new Git revision. It also
 checks fuzzy search with combined filters and end-of-list paging.
+The connected Changes journey verifies that checking does not change the Git
+index and that Stage selected and Unstage selected affect only checked files.
+The command tool journey verifies ordered stdout and stderr, newest-byte
+reads, cursor paging and refusal of file paths as output handles.
 It checks mounted hover, focus and activation for shell actions, compact panel
 controls, navigation breadcrumbs and capability switches. Virtual controls
 include exact row actions and transcript links in both text directions. It
