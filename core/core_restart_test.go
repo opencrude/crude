@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -65,6 +66,10 @@ func TestCoreRestartNaturalCheckpointColdSuccessorAndOneContinuation(t *testing.
 		}},
 	}}
 	root, home := t.TempDir(), t.TempDir()
+	guidance := filepath.Join(root, "AGENTS.md")
+	if err := os.WriteFile(guidance, []byte("Rules at the original request."), 0600); err != nil {
+		t.Fatal(err)
+	}
 	factory := func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "", "checkpoint", setting.Settings{}, coreTestLogger{})
 		ws.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
@@ -257,6 +262,9 @@ func TestCoreRestartNaturalCheckpointColdSuccessorAndOneContinuation(t *testing.
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(guidance, []byte("Rules changed while the core was down."), 0600); err != nil {
+		t.Fatal(err)
+	}
 	successor := newRuntime("successor-owner")
 	next, nextWS := connect(successor)
 	callCore(t, next, "open-exact-checkpoint", nextWS, coreprotocol.OpenSession, &coreprotocol.InvocationSessionRequest{SessionID: created.SessionID})
@@ -273,6 +281,16 @@ func TestCoreRestartNaturalCheckpointColdSuccessorAndOneContinuation(t *testing.
 	case <-second:
 	case <-ctx.Done():
 		t.Fatal("successor did not activate the single permitted continuation")
+	}
+	var serving []providersim.Request
+	for _, request := range server.Requests() {
+		if request.Stream && len(request.Tools) != 0 {
+			serving = append(serving, request)
+		}
+	}
+	if len(serving) != 2 || serving[1].Prefix.SharedTokens != serving[0].Prefix.InputTokens ||
+		!strings.Contains(string(serving[1].Raw), "Rules changed while the core was down.") {
+		t.Fatal("successor did not keep the entire delivered prefix and append the current guidance")
 	}
 	if _, err := reopened.PauseGoal("Explicit user pause after the permitted turn started."); err != nil {
 		t.Fatal(err)

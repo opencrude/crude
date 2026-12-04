@@ -41,11 +41,23 @@ type GuidanceSet struct {
 }
 
 func DiscoverGuidance(ctx context.Context, workDir string, activePaths []string) (*GuidanceSet, error) {
+	return ReadGuidanceScopes(ctx, workDir, activePaths, nil)
+}
+
+// ReadGuidanceScopes rereads previously discovered directories, including
+// directories that no longer exist, and discovers any new active paths.
+func ReadGuidanceScopes(ctx context.Context, workDir string, activePaths, knownScopes []string) (*GuidanceSet, error) {
 	root, err := filepath.Abs(workDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve project root: %w", err)
 	}
 	set := &GuidanceSet{root: filepath.Clean(root), visited: make(map[string]bool)}
+	for _, scope := range knownScopes {
+		if !filepath.IsAbs(scope) || filepath.Clean(scope) != scope {
+			return nil, fmt.Errorf("invalid saved guidance directory %q", scope)
+		}
+		set.visited[scope] = true
+	}
 	paths := append([]string{set.root}, activePaths...)
 	if _, err := set.AddPaths(ctx, paths); err != nil {
 		return nil, err
@@ -53,18 +65,18 @@ func DiscoverGuidance(ctx context.Context, workDir string, activePaths []string)
 	return set, nil
 }
 
-// Clone returns an independent copy that a later run may reread without
-// changing the snapshot it came from.
-func (set *GuidanceSet) Clone() *GuidanceSet {
-	if set == nil {
-		return nil
+// Scopes returns the ordered directories known to this guidance intake.
+func (set *GuidanceSet) Scopes() []string {
+	scopes := make([]string, 0, len(set.visited))
+	for scope := range set.visited {
+		scopes = append(scopes, scope)
 	}
-	clone := &GuidanceSet{root: set.root, visited: make(map[string]bool, len(set.visited)), docs: append([]GuidanceDocument(nil), set.docs...), bytes: set.bytes}
-	for dir, seen := range set.visited {
-		clone.visited[dir] = seen
-	}
-	return clone
+	slices.Sort(scopes)
+	return scopes
 }
+
+// ScopeCount changes only when discovery adds a directory.
+func (set *GuidanceSet) ScopeCount() int { return len(set.visited) }
 
 func (set *GuidanceSet) Documents() []GuidanceDocument {
 	return append([]GuidanceDocument(nil), set.docs...)

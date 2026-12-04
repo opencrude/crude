@@ -8,6 +8,7 @@ import (
 	"hash"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 type prefixHasher struct{ state [32]byte }
@@ -60,6 +61,11 @@ func (h *prefixHasher) add(message ChatMessage) {
 }
 
 func writeHashString(digest hash.Hash, value string) {
+	// Both the JSON wire and durable message encoding replace malformed UTF-8.
+	// A process can produce such bytes in a text tool result.
+	if !utf8.ValidString(value) {
+		value = string([]rune(value))
+	}
 	writeHashUint64(digest, uint64(len(value)))
 	_, _ = io.WriteString(digest, value)
 }
@@ -168,12 +174,26 @@ func StampProviderItems(items []Item, current *Provider, model, prefixHash strin
 	}
 	result := make([]Item, len(items))
 	for index, item := range items {
-		result[index] = cloneProviderItem(item)
+		result[index] = item
+		result[index].Data = replayJSON(item.Data)
 		result[index].ReplayScope = scope
 		result[index].SourceModel = model
 		result[index].PrefixHash = prefixHash
 	}
 	return result
+}
+
+// replayJSON freezes newly accepted data in the same JSON encoding used by
+// both message storage and the request encoders. It preserves value, member
+// order, signatures and encrypted data. Hashing provider transport formatting
+// here would make SQLite's first read invalidate all later prefix proofs.
+func replayJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) != 0 {
+		if encoded, err := json.Marshal(raw); err == nil {
+			return encoded
+		}
+	}
+	return append(json.RawMessage(nil), raw...)
 }
 
 func cloneProviderItem(item Item) Item {

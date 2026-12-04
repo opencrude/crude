@@ -104,22 +104,16 @@ type Session struct {
 	// consolidation) for this session.
 	memoryJobs memoryJobState
 
-	msgs              []provider.ChatMessage
-	msgTurns          []int
-	displayMetas      []sessiondb.DisplayMeta
-	createdAts        []int64
-	msgsMu            sync.Mutex
-	promptEpoch       rootPromptEpoch // guarded by msgsMu
-	activeContext     []provider.ChatMessage
-	contextRevision   uint64
-	contextGeneration uint64
-	contextReason     string
-	// guidanceEpoch is the project guidance the root context's system prompt
-	// carries in guidanceEpochGeneration. A later run of the same generation
-	// keeps that prompt and receives guidance changes as appended context.
-	guidanceEpoch           *turnloop.GuidanceEpoch
-	guidanceEpochGeneration uint64
-
+	msgs                      []provider.ChatMessage
+	msgTurns                  []int
+	displayMetas              []sessiondb.DisplayMeta
+	createdAts                []int64
+	msgsMu                    sync.Mutex
+	promptEpoch               rootPromptEpoch // guarded by msgsMu
+	activeContext             []provider.ChatMessage
+	contextRevision           uint64
+	contextGeneration         uint64
+	contextReason             string
 	recoveredSubAgentMessages map[string][]sessiondb.MessageWithMeta
 	recoveredTurnGenerations  map[string]uint64
 

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// RequestPrefixKey stores the accepted request envelope of this session owner.
+// It belongs to the source agent and is not copied into a fork.
+const RequestPrefixKey = "request_prefix"
+
 type RuntimeStateUpdate struct {
 	Key   string
 	Value []byte
