@@ -109,7 +109,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 				remainingHOff -= colW
 				continue
 			}
-			if hasSiblingBelow(node, d) {
+			if continuesAncestorGuide(node, d) {
 				buf.Set(x, y, cell.NewCell(ui.FirstRune(tokens.Glyphs().BorderV, '│'), indentFG, bg, 0))
 			} else {
 				buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
@@ -124,13 +124,15 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// get the first branch rail (├/└) so top-level folders look like
 		// they did under the old root row.
 		if node.Depth >= 0 && remainingHOff < 4 {
-			if isLastChild(node) {
-				buf.Set(x, y, cell.NewCell('└', indentFG, bg, 0))
-			} else {
+			if node.hasVisibleSiblingAfter {
 				buf.Set(x, y, cell.NewCell('├', indentFG, bg, 0))
+			} else {
+				buf.Set(x, y, cell.NewCell('└', indentFG, bg, 0))
 			}
 			x++
-			buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
+			// Keep the connector and one gap in the existing three cells,
+			// so restoring the line never shifts disclosure, icons or names.
+			buf.Set(x, y, cell.NewCell(ui.FirstRune(tokens.Glyphs().BorderH, '─'), indentFG, bg, 0))
 			x++
 			buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
 			x++
@@ -485,44 +487,14 @@ func SidebarContentWidth(totalWidth int) int {
 	return w
 }
 
-func isLastChild(node *TreeNode) bool {
-	if node.Parent == nil {
-		return true
+// The rail at this depth joins the ancestor to its next sibling, not the
+// child on the current row to the child's next sibling.
+func continuesAncestorGuide(node *TreeNode, depth int) bool {
+	ancestor := node.Parent
+	for ancestor != nil && ancestor.Depth > depth {
+		ancestor = ancestor.Parent
 	}
-	children := node.Parent.Children
-	if len(children) == 0 {
-		return true
-	}
-	return children[len(children)-1] == node
-}
-
-func hasSiblingBelow(node *TreeNode, depth int) bool {
-	if depth >= node.Depth {
-		return false
-	}
-	childInPath := node
-	targetDepth := depth + 1
-	for childInPath.Depth > targetDepth {
-		childInPath = childInPath.Parent
-		if childInPath == nil {
-			return false
-		}
-	}
-	parent := childInPath.Parent
-	if parent == nil {
-		return false
-	}
-	found := false
-	for _, child := range parent.Children {
-		if child == childInPath {
-			found = true
-			continue
-		}
-		if found {
-			return true
-		}
-	}
-	return false
+	return ancestor != nil && ancestor.Depth == depth && ancestor.hasVisibleSiblingAfter
 }
 
 func itoa(n int) string {

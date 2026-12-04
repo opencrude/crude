@@ -81,12 +81,77 @@ func TestTopLevelRowsKeepChildConnectors(t *testing.T) {
 		painter(buf, 0, 0, 0, 30, ui.TreeItem{ID: n.Path, Label: n.Name, Depth: n.Depth, Payload: n}, ui.TreeRowState{}, tokens)
 		return rowOf(buf, 0)
 	}
-	if got := paint(nodes[0]); !strings.Contains(got, "├") {
-		t.Fatalf("first top-level row %q should keep the child-branch rail", got)
+	if got := paint(nodes[0]); !strings.HasPrefix(got, "├─▸pkg") {
+		t.Fatalf("first top-level row %q should connect to the folder without shifting its name", got)
 	}
-	if got := paint(nodes[len(nodes)-1]); !strings.Contains(got, "└") {
-		t.Fatalf("last top-level row %q should keep the child-branch rail", got)
+	if got := paint(nodes[len(nodes)-1]); !strings.HasPrefix(got, "└─main.go") {
+		t.Fatalf("last top-level row %q should connect to the file", got)
 	}
+}
+
+func TestAncestorGuideFollowsParentUntilTheNextBranch(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a/first", "a/last", "z/first", "z/last"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := NewFileTreeModel(root)
+	for _, dir := range []string{"a", "z"} {
+		model.Expand(filepath.Join(root, dir))
+	}
+	tokens := ui.NewTokenSet(theme.DefaultDark())
+	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2})
+	for _, tc := range []struct {
+		path string
+		want rune
+	}{{"a/last", '│'}, {"z/first", ' '}} {
+		node := model.NodeByPath(filepath.Join(root, tc.path))
+		buf := surface.NewCellBuffer(36, 1)
+		painter(buf, 0, 0, 0, 36, ui.TreeItem{Payload: node}, ui.TreeRowState{}, tokens)
+		if got := buf.Get(0, 0).Char; got != tc.want {
+			t.Errorf("%s: parent guide is %q, want %q; row %q", tc.path, got, tc.want, rowOf(buf, 0))
+		}
+	}
+}
+
+func TestTreeGuidesFollowVisibleSiblings(t *testing.T) {
+	root := t.TempDir()
+	library := filepath.Join(root, "library")
+	if err := os.Mkdir(library, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(library, "draft.txt"), filepath.Join(root, ".private")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := NewFileTreeModel(root)
+	model.Expand(library)
+	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2})
+	tokens := ui.NewTokenSet(theme.DefaultDark())
+	check := func(stage string, wantRows int, branch, parent rune) {
+		t.Helper()
+		items := TreeItems(model)
+		if len(items) != wantRows || items[0].Label != "library" || items[1].Label != "draft.txt" {
+			t.Fatalf("%s: wrong visible rows: %v", stage, items)
+		}
+		buf := surface.NewCellBuffer(36, 2)
+		for i, item := range items[:2] {
+			painter(buf, 0, 0, i, 36, item, ui.TreeRowState{}, tokens)
+		}
+		if buf.Get(0, 0).Char != branch || buf.Get(0, 1).Char != parent {
+			t.Errorf("%s: guides disagree with the visible rows:\n%s\n%s", stage, rowOf(buf, 0), rowOf(buf, 1))
+		}
+	}
+	check("all", 3, '├', '│')
+	model.SetShowHidden(false)
+	check("hidden file excluded", 2, '└', ' ')
+	model.SetShowHidden(true)
+	model.SetFilter("draft")
+	check("filter excludes next file", 2, '└', ' ')
+	model.SetFilter("")
+	check("filter cleared", 3, '├', '│')
 }
 
 func TestDeepTreeReclaimsGuideColumnsWithoutFlatteningAncestors(t *testing.T) {
@@ -121,8 +186,8 @@ func TestDeepTreeReclaimsGuideColumnsWithoutFlatteningAncestors(t *testing.T) {
 		if got := rowOf(buf, 0); !strings.Contains(got, item.Name) {
 			t.Fatalf("width %d spent name columns on guides: %q", tc.width, got)
 		}
-		if got := buf.Get(tc.connectorX, 0).Char; got != '└' {
-			t.Fatalf("width %d lost the leaf's depth-%d branch at %d: %q", tc.width, item.Depth, tc.connectorX, got)
+		if got := buf.Get(tc.connectorX, 0).Char; got != '└' || buf.Get(tc.connectorX+1, 0).Char != '─' {
+			t.Fatalf("width %d lost the leaf's depth-%d branch at %d: %q", tc.width, item.Depth, tc.connectorX, rowOf(buf, 0))
 		}
 	}
 	model.Update(TreeHeightMsg{Height: 2})

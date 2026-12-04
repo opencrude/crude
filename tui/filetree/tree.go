@@ -93,6 +93,9 @@ type TreeNode struct {
 	// Hidden is true for dot-files when ShowHidden is false.
 	Hidden bool
 
+	// hasVisibleSiblingAfter is set by the visible tree projection.
+	hasVisibleSiblingAfter bool
+
 	// ModTime is the file modification time, used by SortByModified.
 	ModTime time.Time
 
@@ -1050,11 +1053,7 @@ func (m *Model) rebuildVisibleNodes() {
 		m.Root.IsExpanded = true
 	}
 
-	if m.filterPattern() != "" {
-		m.filteredWalk(m.Root, false)
-	} else {
-		m.unfilteredWalk(m.Root)
-	}
+	m.walkVisible(m.Root, m.filterPattern() != "")
 
 	m.recomputeAggregateStatuses()
 	m.recomputeAggregateDiagnostics()
@@ -1190,48 +1189,38 @@ func (m *Model) clampScrollRangeLocked(vh int) {
 	}
 }
 
-// unfilteredWalk appends visible nodes depth-first with no active filter.
-// The workspace root stays in the model for git/diagnostic aggregation and
-// path operations, but it is not a painted row: the explorer search hint
-// names the workspace instead.
-func (m *Model) unfilteredWalk(node *TreeNode) {
-	if node.Hidden && !m.showHidden {
-		return
-	}
-	if node != m.Root {
-		m.visibleNodes = append(m.visibleNodes, node)
-		m.maxVisibleDepth = max(m.maxVisibleDepth, node.Depth)
-	}
-
-	if node.IsDir && node.IsExpanded {
-		for _, child := range node.Children {
-			m.unfilteredWalk(child)
-		}
-	}
-}
-
-// filteredWalk appends visible nodes depth-first with an active filter,
-// descending only into expanded directories. Visibility comes from the memo
-// maps built by applyFilterState: a node shows when it matched, an ancestor
-// matched, or its subtree contains a match. The workspace root is omitted
-// from the painted list the same way as in unfilteredWalk.
-func (m *Model) filteredWalk(node *TreeNode, ancestorMatched bool) {
+// walkVisible appends projected rows depth-first, omitting the workspace root.
+// The filter applies until a node matches, then its open subtree is visible.
+// Its return value lets each parent link only the siblings that are shown.
+func (m *Model) walkVisible(node *TreeNode, filter bool) bool {
 	if node == nil || (node.Hidden && !m.showHidden) {
-		return
+		return false
 	}
-	_, selfMatched := m.filterMatchPos[node.Path]
-	if !ancestorMatched && !selfMatched && !m.filterSubtree[node.Path] {
-		return
+	if filter {
+		if _, matched := m.filterMatchPos[node.Path]; matched {
+			filter = false
+		} else if !m.filterSubtree[node.Path] {
+			return false
+		}
 	}
+	node.hasVisibleSiblingAfter = false
 	if node != m.Root {
 		m.visibleNodes = append(m.visibleNodes, node)
 		m.maxVisibleDepth = max(m.maxVisibleDepth, node.Depth)
 	}
 	if node.IsDir && node.IsExpanded {
+		var previous *TreeNode
 		for _, child := range node.Children {
-			m.filteredWalk(child, ancestorMatched || selfMatched)
+			if !m.walkVisible(child, filter) {
+				continue
+			}
+			if previous != nil {
+				previous.hasVisibleSiblingAfter = true
+			}
+			previous = child
 		}
 	}
+	return true
 }
 
 // filterLoadBudget caps how many unloaded directories one filter application

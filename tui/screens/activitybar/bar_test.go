@@ -156,8 +156,8 @@ func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 		if got := buf.Get(afterIconCol, dy); got.Char != ' ' {
 			t.Fatalf("extra hover pad row %d is not blank: %q", dy, got.Char)
 		}
-		if got := buf.Get(gutterCol, dy); got.Char != ' ' {
-			t.Fatalf("rail gutter row %d looks like a resize handle: %q", dy, got.Char)
+		if got := buf.Get(ruleCol, dy); got.Char != '│' || host.HitTest(ruleCol, dy) != ScreenID {
+			t.Fatalf("rail boundary row %d must be visible and outside every control: %q", dy, got.Char)
 		}
 	}
 }
@@ -178,13 +178,13 @@ func TestHoverBandCoversWholeEntry(t *testing.T) {
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the hover band at row %d", y)
 		}
-		for x := markerCol; x < gutterCol; x++ {
+		for x := markerCol; x < ruleCol; x++ {
 			if !buf.Get(x, y).BG.Equal(hover) {
 				t.Fatalf("hover band gap at (%d,%d)", x, y)
 			}
 		}
-		if buf.Get(gutterCol, y).BG.Equal(hover) {
-			t.Fatalf("hover must stop before the gutter at row %d", y)
+		if buf.Get(ruleCol, y).BG.Equal(hover) {
+			t.Fatalf("button hover must stop before the divider at row %d", y)
 		}
 	}
 	if buf.Get(iconCol, 2*RowStride-1).BG.Equal(hover) {
@@ -242,7 +242,7 @@ func TestHoverPaintsOnlyWhileHostHoversRail(t *testing.T) {
 	}
 
 	buf = surface.NewCellBuffer(Width, 20)
-	host.Handle(tea.MouseMotionMsg{X: gutterCol, Y: 3})
+	host.Handle(tea.MouseMotionMsg{X: ruleCol, Y: 3})
 	host.Paint(buf)
 	if buf.Get(1, 3).BG.Equal(hover) {
 		t.Fatal("stale hover must not paint after the pointer left the rail")
@@ -327,7 +327,7 @@ func badgeLane(buf *surface.CellBuffer, y int) string {
 	return strings.TrimSpace(string(lane))
 }
 
-func TestCountBadgeNeverOverwritesWideIconOrGutter(t *testing.T) {
+func TestCountBadgeNeverOverwritesWideIconOrDivider(t *testing.T) {
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"\U000f06a9": 2}})
 	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
 	s := New(theme.DefaultDark())
@@ -350,8 +350,8 @@ func TestCountBadgeNeverOverwritesWideIconOrGutter(t *testing.T) {
 		}
 		if width == Width {
 			for y := 3; y <= 5; y++ {
-				if got := buf.Get(gutterCol, y).Char; got != ' ' {
-					t.Fatalf("badge crossed the gutter at row %d: %q", y, got)
+				if got := buf.Get(ruleCol, y).Char; got != '│' {
+					t.Fatalf("badge crossed the divider at row %d: %q", y, got)
 				}
 			}
 		}
@@ -359,7 +359,7 @@ func TestCountBadgeNeverOverwritesWideIconOrGutter(t *testing.T) {
 }
 
 // "99+" is three glyphs wide, so it backs up one column instead of hitting the
-// gutter or disappearing.
+// divider or disappearing.
 func TestOverflowCountKeepsThreeGlyphLane(t *testing.T) {
 	s := New(theme.DefaultDark())
 	s.SetBadge(ViewAgents, 120)
@@ -369,8 +369,8 @@ func TestOverflowCountKeepsThreeGlyphLane(t *testing.T) {
 	if got := badgeLane(buf, 3); got != "99+" {
 		t.Fatalf("overflow badge=%q want 99+", got)
 	}
-	if got := buf.Get(gutterCol, 3).Char; got != ' ' {
-		t.Fatalf("overflow badge crossed the gutter: %q", got)
+	if got := buf.Get(ruleCol, 3).Char; got != '│' {
+		t.Fatalf("overflow badge crossed the divider: %q", got)
 	}
 }
 
@@ -423,13 +423,13 @@ func TestSettingsHoverBandCoversWholeEntry(t *testing.T) {
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the settings hover band at row %d", y)
 		}
-		for x := markerCol; x < gutterCol; x++ {
+		for x := markerCol; x < ruleCol; x++ {
 			if !buf.Get(x, y).BG.Equal(hover) {
 				t.Fatalf("settings hover band gap at (%d,%d)", x, y)
 			}
 		}
-		if buf.Get(gutterCol, y).BG.Equal(hover) {
-			t.Fatalf("settings hover must stop before the gutter at row %d", y)
+		if buf.Get(ruleCol, y).BG.Equal(hover) {
+			t.Fatalf("settings hover must stop before the divider at row %d", y)
 		}
 	}
 }

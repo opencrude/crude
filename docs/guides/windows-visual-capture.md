@@ -268,8 +268,8 @@ shell separately.
 
 Build the native viewmodel test binary and set `CRUDE_BIN` to that binary.
 Set `CRUDE_ARGS` to `-test.run=^TestPaneDividerVisualAcceptance$ -test.v`.
-Set `CRUDE_DIVIDER_VIEW` to `settings`, `question`, `restore`, `merge`, or
-`diff`, and set `CRUDE_CAPTURE_EVIDENCE` to a new file for each run.
+Set `CRUDE_DIVIDER_VIEW` to `settings`, `question`, `restore`, `merge`,
+`diff`, or `rail`, and set `CRUDE_CAPTURE_EVIDENCE` to a new file for each run.
 
 On a wide grid, use `await:divider-ready`. Use the fixture's `cell` line for
 the start of the drag; use the measured cell, not a headless layout's column.
@@ -277,6 +277,10 @@ Capture before, during, and after the drag. Use `quit:F12` to assert that the
 divider moved. In Settings, start from the divider in the footer. In the diff,
 start on a source row and release outside it to check pointer capture. Repeat
 Settings on a narrow grid; the scope switch and Close must stay usable.
+For `rail`, first drag the border beside the icons. Verify that neither the
+border nor the tree moves. Then drag from the reported `cell`, at the outer
+edge of Files. That edge must move. Check that the branch strokes connect and
+the visible paths and scroll position stay the same.
 
 ## Native image acceptance
 

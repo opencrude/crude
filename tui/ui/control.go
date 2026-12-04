@@ -569,7 +569,7 @@ func (h *Host) DescribeControl(id ComponentID, op ControlOperation) (control.Des
 	case *Form, *ScrollbarControl, *Viewport:
 		local = op.Verb == "set_offset" || op.Verb == "scroll"
 	case *SplitDivider:
-		if op.Verb == "resize" {
+		if c.resizable() && op.Verb == "resize" {
 			action = ActionSplitResize
 		}
 	default:
