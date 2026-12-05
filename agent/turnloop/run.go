@@ -356,22 +356,6 @@ steps:
 			providerName = a.providerDisplayName()
 			l.Info("AGENT", "connection_changed", "step", step, "model", a.Model, "provider", providerName, "effort", a.Provider.ThinkingEffort())
 		}
-		if a.PrepareStep != nil {
-			var notices []provider.ChatMessage
-			a.FilteredTools, notices = a.PrepareStep()
-			a.configureModelTools()
-			allTools = toolDefsToProviderDefs(a.FilteredTools)
-			for _, notice := range notices {
-				appendWire(notice)
-			}
-		}
-		if a.Depth > 0 && !a.reportPublished && findToolDef("publish_report", a.FilteredTools) == nil {
-			err := fmt.Errorf("required child report tool publish_report is unavailable; repair the effective tool configuration")
-			a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureConfiguration)
-			a.emitError(emit, err)
-			return returnMessages()
-		}
-
 		drainRuntime := func() (int, error) {
 			if a.FlushRuntimeMessages != nil {
 				if err := a.FlushRuntimeMessages(ctx); err != nil {
@@ -470,6 +454,25 @@ steps:
 		if runtimeNoticesAccepted && a.RuntimeNoticesAccepted != nil {
 			a.RuntimeNoticesAccepted()
 		}
+		// Admit runtime deliveries before sampling request tools. A completed
+		// capability job must not be announced alongside the tool catalog from
+		// before its activation. Later deliveries belong to the next boundary.
+		if a.PrepareStep != nil {
+			var notices []provider.ChatMessage
+			a.FilteredTools, notices = a.PrepareStep()
+			a.configureModelTools()
+			allTools = toolDefsToProviderDefs(a.FilteredTools)
+			for _, notice := range notices {
+				appendWire(notice)
+			}
+		}
+		if a.Depth > 0 && !a.reportPublished && findToolDef("publish_report", a.FilteredTools) == nil {
+			err := fmt.Errorf("required child report tool publish_report is unavailable; repair the effective tool configuration")
+			a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureConfiguration)
+			a.emitError(emit, err)
+			return returnMessages()
+		}
+
 		if checkpointErr != nil {
 			a.setRunFailure(checkpointErr, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
 			a.emitError(emit, fmt.Errorf("persist admitted runtime boundary: %w", checkpointErr))

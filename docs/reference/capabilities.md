@@ -72,6 +72,11 @@ is in [settings design](settings-design.md#skills-and-mcp-store).
 
 ## Sharing within a session
 
+The turn admits background job outcomes before it reads the tool catalog for
+its next model request. This prevents a request from announcing an activation
+with an older tool list. An outcome that arrives after that admission point
+belongs to the next request and can wake an agent that is waiting.
+
 - Sub-agents may search for and acquire capabilities like their parent, but
   the session's agents are told about each other's work: a successful
   `capability_activate` queues one
