@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/insight/catalog"
+	"crude/internal/fileuri"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -54,6 +55,9 @@ type lspCatalog struct {
 	history       bool
 	filterTouched bool
 	compact       bool
+	// status is the row for notices above the actions, without the server
+	// limit when that link shares the row.
+	status ui.Rect
 	// before is the server inventory when the editor opened: Back restores
 	// it, so an abandoned Add or edit leaves nothing behind.
 	before       map[string]setting.LSPLanguage
@@ -188,12 +192,7 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.table.SetContextAction("lsp.actions")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
-	c.table.SetColumns([]ui.TableColumn{
-		{ID: "tool", Label: "Tool", Track: ui.FractionGridTrack(4)},
-		{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(3)},
-		{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(13)},
-		{ID: "project", Label: "This project", Track: ui.FixedGridTrack(13)},
-	})
+	c.table.SetColumns(c.columns(false, 13))
 	c.listScroll = ui.NewScrollbarControl("settings/language-servers/scroll", c.table.Scroll(), t)
 	c.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	c.listScroll.SetPointerTargetSize(1)
@@ -498,7 +497,11 @@ func (c *lspCatalog) showDetail() {
 			}
 			for _, server := range tool.instances(m.lspHealth) {
 				line := "Server: " + mapDefault(runtimeState([]statuscenter.LSPServerHealth{server}), "Stopped")
-				if root := strings.TrimPrefix(server.RootURI, "file://"); root != "" {
+				if root := server.RootURI; root != "" {
+					// Show the folder as the user's system writes it, not as a URI.
+					if path, err := fileuri.ToPath(root); err == nil {
+						root = path
+					}
 					line += " · " + root
 				}
 				if server.Error != "" {
@@ -997,17 +1000,32 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		return
 	}
+	// The server limit is a link that ends the last action row. The more
+	// actions wrap below the primary ones before the link leaves the row;
+	// only a page too narrow for both moves it to the status row.
 	primaryW := c.bar.Measure(ctx, ui.Loose(w, 1)).W
 	moreW := c.more.Measure(ctx, ui.Loose(w, 1)).W
+	capacityW := c.capacity.Measure(ctx, ui.Loose(w, 1)).W
 	actionRows := 1
-	if primaryW+2+moreW <= w {
+	capacityOnActions := true
+	switch {
+	case primaryW+2+moreW+2+capacityW <= w:
 		c.bar.Layout(ctx, ui.Rect{Y: h - 1, W: primaryW, H: 1})
 		c.more.Layout(ctx, ui.Rect{X: primaryW + 2, Y: h - 1, W: moreW, H: 1})
-	} else {
+	case primaryW+2+moreW <= w && moreW+2+capacityW > w:
+		c.bar.Layout(ctx, ui.Rect{Y: h - 1, W: primaryW, H: 1})
+		c.more.Layout(ctx, ui.Rect{X: primaryW + 2, Y: h - 1, W: moreW, H: 1})
+		capacityOnActions = false
+	default:
 		// Primary actions stay first when the row wraps.
 		actionRows = min(2, h)
+		capacityOnActions = moreW+2+capacityW <= w && actionRows == 2
 		c.bar.Layout(ctx, ui.Rect{Y: h - actionRows, W: w, H: 1})
-		c.more.Layout(ctx, ui.Rect{Y: h - 1, W: w, H: min(1, actionRows-1)})
+		moreRow := w
+		if capacityOnActions {
+			moreRow = moreW
+		}
+		c.more.Layout(ctx, ui.Rect{Y: h - 1, W: moreRow, H: min(1, actionRows-1)})
 	}
 	c.tabs.Layout(ctx, ui.Rect{})
 	c.form.Layout(ctx, ui.Rect{})
@@ -1038,28 +1056,27 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// reads them.
 	c.rule.SetActive(c.loading())
 	c.rule.Layout(ctx, ui.Rect{Y: row, W: w, H: 1})
-	tableY := row + 2
+	// The rule is the top edge of the table, so the captions follow it.
+	tableY := row + 1
 	compact := w < 60
 	if c.compact != compact {
 		c.compact = compact
 		c.refreshRows()
 	}
-	columns := []ui.TableColumn{{ID: "tool", Label: "Tool", Track: ui.FractionGridTrack(4)}}
-	if !compact {
-		columns = append(columns, ui.TableColumn{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(3)})
-	}
-	columns = append(columns,
-		ui.TableColumn{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(min(13, max(1, w-15)))},
-		ui.TableColumn{ID: "project", Label: "This project", Track: ui.FixedGridTrack(min(13, max(1, w-15)))})
-	c.table.SetColumns(columns)
+	c.table.SetColumns(c.columns(compact, min(13, max(1, w-15))))
 	gap := 2
 	if compact {
 		gap = 1
 	}
 	c.table.SetColumnGap(gap)
-	// The status row sits directly above the actions.
-	capacityW := c.capacity.Measure(ctx, ui.Loose(w, 1)).W
-	c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: max(0, h-actionRows-1), W: capacityW, H: 1})
+	statusY := max(0, h-actionRows-1)
+	c.status = ui.Rect{Y: statusY, W: w, H: 1}
+	if capacityOnActions {
+		c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: h - 1, W: capacityW, H: 1})
+	} else {
+		c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: statusY, W: capacityW, H: 1})
+		c.status.W = max(0, w-capacityW-1)
+	}
 	tableH := max(1, h-actionRows-1-tableY)
 	// The table spans the toolbar's width unless it needs the scrollbar.
 	tableW := w
@@ -1070,6 +1087,24 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: tableY + 1, W: ui.ScrollbarWidth, H: max(1, tableH-1)})
 	if !c.listScroll.Needed() {
 		c.listScroll.Layout(ctx, ui.Rect{})
+	}
+}
+
+// columns returns the table columns. The tool name keeps its natural width,
+// so the languages get the rest of the row instead of a fixed share.
+func (c *lspCatalog) columns(compact bool, stateW int) []ui.TableColumn {
+	if compact {
+		return []ui.TableColumn{
+			{ID: "tool", Label: "Tool", Track: ui.FractionGridTrack(1)},
+			{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(stateW)},
+			{ID: "project", Label: "This project", Track: ui.FixedGridTrack(stateW)},
+		}
+	}
+	return []ui.TableColumn{
+		{ID: "tool", Label: "Tool", Track: ui.AutoGridTrack()},
+		{ID: "languages", Label: "Languages", Track: ui.FractionGridTrack(1)},
+		{ID: "installed", Label: "Installed by", Track: ui.FixedGridTrack(stateW)},
+		{ID: "project", Label: "This project", Track: ui.FixedGridTrack(stateW)},
 	}
 }
 
@@ -1092,10 +1127,7 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 		}
 		c.owner.paintEmptyState(buf, ox+r.X, oy+r.Y+c.table.Bounds().Y+1, r.W, "No matching tools", message, bg)
 	}
-	statusY, statusW := r.H-2, r.W
-	if capacity := c.capacity.Bounds(); !capacity.Empty() {
-		statusY, statusW = capacity.Y, max(0, capacity.X-1)
-	}
+	statusY, statusW := c.status.Y, c.status.W
 	if c.notice != "" && c.draft == nil {
 		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, statusW, "…"), tokens.Color(ui.ColorError), bg, 0)
 	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil && !c.history {

@@ -198,7 +198,12 @@ artifacts; an unmatched configuration says Not checked unless the project's
 assembly reports it missing. This project, Installed and All filter the same
 collection. They are adjacent chips on the search row (wrapped below it on
 narrow panes), with the shared progress rule beneath the toolbar while the
-tools load. The three chips are one keyboard stop: Tab enters the chosen one,
+tools load. The rule is the table's top edge, so the column captions follow it
+on the row where Accounts and Agents start their tables. The tool name keeps
+its natural width and Languages takes the rest. **Server limit** is a link at
+the end of the last action row. The secondary actions wrap below the primary
+ones before the link leaves that row; only a page too narrow for both moves it
+to the end of the status row above the actions. The three chips are one keyboard stop: Tab enters the chosen one,
 Left/Right choose the neighbouring scope and hold at the ends, Up returns to
 the search and Down or Tab continues to the table. Only Enter or a click
 opens a tool; Shift+Tab from the table returns to the scope. A tool's

@@ -78,6 +78,12 @@ func TestRestoredTranscriptKeepsAddressedDeliveryOrder(t *testing.T) {
 			}
 			note := publish("Arrives after the progress reply.", relation.from, relation.to)
 			replyAt := note.CreatedAt.Add(time.Nanosecond)
+			// The reply happens between publication and admission. The Windows
+			// wall clock can advance in steps of up to 16 ms, so wait until it
+			// has passed the reply before the recipient admits the note.
+			for !time.Now().After(replyAt) {
+				time.Sleep(time.Millisecond)
+			}
 			admitted := admit(relation.to)
 			if !admitted.AdmittedAt.After(replyAt) {
 				t.Fatal("fixture did not separate publication from admission")

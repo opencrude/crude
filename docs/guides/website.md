@@ -84,8 +84,8 @@ themselves needs one.
   `sh -s --`, for example `curl -fsSL https://opencrude.github.io/linux.sh | sh -s -- --yes`.
 - `windows.ps1` is ASCII, because Windows PowerShell 5.1 reads the served file as
   Latin-1. It tries the download three times and decodes the installer as UTF-8.
-  A failed piped installation stops with its error and leaves the PowerShell
-  window open.
+  A failed download or installation prints the cause and the next step as plain
+  text, sets `$LASTEXITCODE` to 1 and leaves the PowerShell window open.
 
 The deploy also publishes the same two files as `install.sh` and `install.ps1`,
 because released builds of Crude still tell users to update with
