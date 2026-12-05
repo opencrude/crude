@@ -45,8 +45,8 @@ func TestSaveAsWorkspacePromotesAgentSettings(t *testing.T) {
 		}},
 	}, setting.Settings{}, map[string]setting.Category{"default": {Model: "gpt-5.6", ThinkingEffort: "high"}})
 	owner := &workspace.Session{SessionID: "promotion-owner"}
-	app.sessionProjections = newSessionProjectionRegistry(app.Theme, app.clipboardCopyCommand)
-	app.sessionProjections.items[owner] = &sessionProjection{settings: screen}
+	app.sessions.projections = newSessionProjectionRegistry(app.Theme, app.clipboardCopyCommand)
+	app.sessions.projections.items[owner] = &sessionProjection{settings: screen}
 
 	_, cmd := app.Update(sessionsettings.SaveAsWorkspaceMsg{
 		Target:   screen,

@@ -13,6 +13,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 func TestStartupNavigationNeverConstructsWorkspace(t *testing.T) {
@@ -67,7 +68,7 @@ func TestStartupNavigationNeverConstructsWorkspace(t *testing.T) {
 	if len(browse.Entries) != 1 || browse.Entries[0].Path != project {
 		t.Fatalf("browse: %+v", browse)
 	}
-	var catalog workspace.BrowserCatalog
+	var catalog pathbrowse.Catalog
 	result = callCore(t, c, "catalog", "", coreprotocol.StartupCatalog, coreprotocol.StartupCatalogRequest{Root: desktop})
 	if err := coreprotocol.Decode(result.Payload, &catalog); err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestStartupCatalogStopsWithinFlatDirectoryBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cat, err := startupCatalog(t.Context(), root, false)
+	cat, err := pathbrowse.ScanStartupFolders(t.Context(), root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestStartupCatalogStopsWithinFlatDirectoryBudget(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := startupCatalog(ctx, root, false); !errors.Is(err, context.Canceled) {
+	if _, err := pathbrowse.ScanStartupFolders(ctx, root, false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel=%v", err)
 	}
 }

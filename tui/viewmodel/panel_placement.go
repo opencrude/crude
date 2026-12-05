@@ -85,7 +85,7 @@ func (m *App) panelShown(id string) bool {
 		}
 		return false
 	}
-	return m.termDock != nil && m.termDock.IsOpen() && m.termDock.ActivePanel() == id
+	return m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == id
 }
 
 func preferredFocus(content ui.Component) ui.ComponentID {
@@ -115,7 +115,7 @@ func (m *App) revealPlacedPanel(id string) bool {
 }
 
 func (m *App) focusPanelContent(id string) {
-	content := m.termDock.Panel(id)
+	content := m.terminals.dock.Panel(id)
 	if content == nil || m.rootHost == nil {
 		return
 	}
@@ -137,12 +137,12 @@ func (m *App) releasePlacement(id string) {
 			m.handleTabSwitch()
 		}
 	default:
-		if m.termDock != nil && m.termDock.IsOpen() && m.termDock.ActivePanel() == id {
-			m.termDock.ClosePanel()
+		if m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == id {
+			m.terminals.dock.ClosePanel()
 			m.setTermDockFocused(false)
 		}
 	}
-	if inset, ok := m.termDock.Panel(id).(interface{ SetDockHeaderInset(int) }); ok {
+	if inset, ok := m.terminals.dock.Panel(id).(interface{ SetDockHeaderInset(int) }); ok {
 		inset.SetDockHeaderInset(0)
 	}
 }
@@ -150,7 +150,7 @@ func (m *App) releasePlacement(id string) {
 // openPanelAsTab makes the surface an ordinary main tab, like a file or an
 // agent: it can be split, moved between panes and closed back to the dock.
 func (m *App) openPanelAsTab(id string) {
-	if !movablePanel(id) || m.termDock == nil || m.termDock.Panel(id) == nil {
+	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
 		return
 	}
 	if m.placementOf(id) == placeTab && m.revealPlacedPanel(id) {
@@ -160,7 +160,7 @@ func (m *App) openPanelAsTab(id string) {
 	m.setPlacement(id, placeTab)
 	title := panelTitles[id]
 	if terminal, ok := terminalIDFromPanel(id); ok {
-		title = m.termScreens[terminal].Title()
+		title = m.terminals.screens[terminal].Title()
 	}
 	tab := m.Win.OpenResource(panelResource(id), title, true)
 	m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
@@ -174,7 +174,7 @@ func (m *App) openPanelAsTab(id string) {
 // resizable window; the window's Dock button returns the tab to the main
 // area and closing the tab returns the surface to the dock.
 func (m *App) openPanelAsWindow(id string) {
-	if !movablePanel(id) || m.termDock == nil || m.termDock.Panel(id) == nil {
+	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
 		return
 	}
 	if tab := m.panelTab(id); tab != nil && m.Win.IsFloating(tab.Group) && len(m.Win.GroupTabs(tab.Group)) == 1 {
@@ -212,7 +212,7 @@ func (m *App) preparePlacedPanel(id string) {
 	case termdock.PanelGit:
 		m.startSourceControlMutation(m.refreshSourceControl())
 	case termdock.PanelWorkspace, termdock.PanelProblems, termdock.PanelNotices:
-		m.workspacePanelLastVersion, m.workspacePanelLastSecond = 0, 0
+		m.hub.lastVersion, m.hub.lastSecond = 0, 0
 		m.syncWorkspacePanels()
 		if id == termdock.PanelWorkspace {
 			m.runDetachedAsyncCmd(m.refreshWorkspaceHub(true))
@@ -225,14 +225,14 @@ func (m *App) preparePlacedPanel(id string) {
 
 // activePanelTabContent is the surface shown by the focused group's tab.
 func (m *App) activePanelTabContent() ui.Component {
-	if m.Win == nil || m.termDock == nil {
+	if m.Win == nil || m.terminals.dock == nil {
 		return nil
 	}
 	tab := m.Win.ActiveTab()
 	if tab == nil || tab.Resource.Kind != window.ResourcePanel || m.placementOf(tab.Resource.ID) != placeTab {
 		return nil
 	}
-	return m.termDock.Panel(tab.Resource.ID)
+	return m.terminals.dock.Panel(tab.Resource.ID)
 }
 
 // panelOwnsFocus reports whether id is the surface or one of its controls.

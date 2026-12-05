@@ -28,7 +28,7 @@ func (m *App) gitSetupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 		return nil
 	}
 	current := func() bool {
-		return msg.owner == m.workspaceSwitchGen.Load() && msg.sequence == m.gitRepositoryGen && m.gitPanel != nil
+		return msg.owner == m.workspaces.switchGen.Load() && msg.sequence == m.git.repositoryGen && m.git.panel != nil
 	}
 	return []ui.ContextMenuItem{
 		{Label: "Clone repository…", Action: func() {
@@ -128,7 +128,7 @@ func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() b
 }
 
 func (m *App) applyGitSetupResult(msg gitSetupResultMsg) tea.Cmd {
-	if msg.result.workspaceGen != m.workspaceSwitchGen.Load() || msg.result.remoteSeq != m.gitRemoteSeq {
+	if msg.result.workspaceGen != m.workspaces.switchGen.Load() || msg.result.remoteSeq != m.git.remoteSeq {
 		return nil
 	}
 	next := m.applySourceControlResult(msg.result)

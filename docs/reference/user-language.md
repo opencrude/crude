@@ -42,10 +42,12 @@ Text follows ASD-STE100 (Simplified Technical English):
 4. **Be honest without hedging words.** If Crude does not know, say "Not
    checked yet" or "No results yet", and say what makes results appear. Do not
    claim that a project is clean when no checker ran.
-5. **Errors have three parts.** What failed, the reason the user can act on,
-   and what to do: "Could not start gopls. The file `gopls` was not found.
+5. **Errors have three parts when the cause is known.** What failed, the reason
+   the user can act on, and what to do: "Could not start gopls. The file `gopls` was not found.
    Install gopls or set its path in Language Tools settings." Put technical
-   detail in an expandable detail or the log, not in the headline.
+   detail in an expandable detail or the log, not in the headline. If Crude
+   cannot identify the cause, name the failed action. Do not guess, add stock
+   instructions to retry or show a Settings button that cannot fix it.
 6. **One line first, detail on demand.** A status line, pill or header segment
    has one short phrase. Longer explanations go in a tooltip, details row or
    dialog the user opens.
@@ -78,6 +80,18 @@ The owner of a state derives its user-facing status once. The editor header,
 footer pills, Problems panel and Status Overview render that status. A surface
 does not compose its own wording from raw fields, because two surfaces then
 show two different stories.
+
+For shell notices, pass the failed action and the typed error to
+`NotifyFailure`. Add the next step at the operation owner, where Crude knows
+what can safely be done. Use `NotifyErrorDetail` for a specific summary plus
+technical evidence. In an operation dialog, set a repair target only when the
+button goes to a control that can fix this problem.
+
+Run `go run ./tools/textgate -list` for the text written directly into known
+Go notice, panel, and dialog fields. `make design-audit` checks those fields
+for direct error dumps, filler, selected internal terms and sentence length.
+It does not check text assembled elsewhere, developer logs, tool output, or
+user or model content. Review the rendered result as well as running the gate.
 
 ## Review checklist
 

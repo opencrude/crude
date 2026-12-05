@@ -15,8 +15,8 @@ import (
 	"crude/tui/chatprojection"
 	"crude/tui/editor"
 	"crude/tui/window"
-	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/pathbrowse"
 )
 
 // Chat file references: an exact match opens the file; anything else opens
@@ -28,7 +28,7 @@ type chatFileResolvedMsg struct {
 	seq, generation, paneSeq uint64
 	group                    window.GroupID
 	tab                      window.TabID
-	catalog                  *workspace.BrowserCatalog
+	catalog                  *pathbrowse.Catalog
 	executionID              string
 	err                      error
 	incomplete               bool
@@ -48,7 +48,7 @@ func (m *App) openChatFile(target string) tea.Cmd {
 
 func (m *App) newChatLookup(ref filelink.Reference) chatFileResolvedMsg {
 	m.chatFileSeq++
-	msg := chatFileResolvedMsg{seq: m.chatFileSeq, paneSeq: m.paneFileOpenSeq, generation: m.workspaceSwitchGen.Load(), owner: m.ws, ref: ref, group: m.Win.ActiveGroup()}
+	msg := chatFileResolvedMsg{seq: m.chatFileSeq, paneSeq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), owner: m.ws, ref: ref, group: m.Win.ActiveGroup()}
 	if t := m.Win.ActiveTab(); t != nil {
 		msg.tab = t.ID
 	}
@@ -62,7 +62,7 @@ func (m *App) openExecutionChatFile(link chatprojection.FileReference) tea.Cmd {
 		return nil
 	}
 	port, ok := m.ws.(interface {
-		CatalogExecutionFiles(context.Context, string, bool) (workspace.BrowserCatalog, error)
+		CatalogExecutionFiles(context.Context, string, bool) (pathbrowse.Catalog, error)
 	})
 	if !ok {
 		m.Feedback.NotifyError("The checkout for this link is not available.")
@@ -109,11 +109,11 @@ func (m *App) tryChatFile(msg chatFileResolvedMsg, target string) tea.Cmd {
 			return opened
 		}
 		if msg.catalog == nil {
-			var catalog workspace.BrowserCatalog
+			var catalog pathbrowse.Catalog
 			if remote {
 				catalog, msg.err = files.CatalogFiles(ctx, false)
 			} else {
-				catalog, msg.err = workspace.ScanBrowserPaths(ctx, workspace.BrowserPathRequest{Root: root})
+				catalog, msg.err = pathbrowse.Scan(ctx, pathbrowse.Request{Root: root})
 			}
 			msg.catalog = &catalog
 		}
@@ -144,7 +144,7 @@ func chatFileQuery(reference string) string {
 // Only one component-exact suffix can land without confirmation. If a stale
 // directory prefix does not match, offer the basename rather than opening a
 // different directory just because it happens to have one such file.
-func uniqueChatFile(c workspace.BrowserCatalog, ref string) (string, string) {
+func uniqueChatFile(c pathbrowse.Catalog, ref string) (string, string) {
 	q := chatFileQuery(ref)
 	var exact string
 	count, names := 0, 0
@@ -170,7 +170,7 @@ func uniqueChatFile(c workspace.BrowserCatalog, ref string) (string, string) {
 }
 
 func (m *App) chatLookupCurrent(msg chatFileResolvedMsg) bool {
-	if msg.seq != m.chatFileSeq || msg.generation != m.workspaceSwitchGen.Load() || msg.owner != m.ws || m.Win == nil || msg.group != m.Win.ActiveGroup() || msg.paneSeq != m.paneFileOpenSeq {
+	if msg.seq != m.chatFileSeq || msg.generation != m.workspaces.switchGen.Load() || msg.owner != m.ws || m.Win == nil || msg.group != m.Win.ActiveGroup() || msg.paneSeq != m.paneFileOpenSeq {
 		return false
 	}
 	if t := m.Win.ActiveTab(); t != nil && t.ID != msg.tab || t == nil && msg.tab != 0 {

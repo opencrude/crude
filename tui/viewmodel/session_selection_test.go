@@ -51,7 +51,7 @@ func TestSelectedSettingsResultCannotOverwriteAnotherSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := selectedSessionSettingsResult{workspace: app.ws, owner: first,
-		generation: app.workspaceSwitchGen.Load(), result: operation.Run()}
+		generation: app.workspaces.switchGen.Load(), result: operation.Run()}
 	app.applySelectedSessionSettings(result)
 	if app.ModelName != "second-model" || app.LastSettings.Model != "second-model" || app.ActiveSession != second {
 		t.Fatal("background settings result replaced selected session telemetry")
@@ -59,7 +59,7 @@ func TestSelectedSettingsResultCannotOverwriteAnotherSession(t *testing.T) {
 	if notices := app.ws.Status().Notifications(false); len(notices) != 0 {
 		t.Fatalf("background settings feedback leaked into the selected session: %+v", notices)
 	}
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.ActiveSession = first
 	app.applySelectedSessionSettings(result)
 	if app.ModelName != "second-model" {

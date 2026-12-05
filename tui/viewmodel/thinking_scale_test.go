@@ -140,7 +140,7 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 		t.Fatalf("expanding a 300 KB thought took %v in one frame", took)
 	}
 	var paneID string
-	for key, pane := range app.thinkingPresentations {
+	for key, pane := range app.thinking.presentations {
 		if key.thought == thoughtID && pane.Done {
 			paneID = pane.ID
 		}
@@ -208,7 +208,7 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 		t.Fatalf("the pane does not reach the end of the thought:\n%s", painted)
 	}
 	toggle()
-	for _, pane := range app.thinkingPresentations {
+	for _, pane := range app.thinking.presentations {
 		if pane.ID == paneID {
 			t.Fatal("collapsing the thought kept its pane")
 		}
@@ -264,8 +264,8 @@ func TestManyThinkingSessionsSwitchWithoutLeftoverPanes(t *testing.T) {
 			app.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: id, Data: map[string]any{"content": "done", "reason": "completed"}})
 		}
 	}
-	if len(app.thinkingPresentations) != 0 {
-		t.Fatalf("%d thinking panes outlived their thoughts", len(app.thinkingPresentations))
+	if len(app.thinking.presentations) != 0 {
+		t.Fatalf("%d thinking panes outlived their thoughts", len(app.thinking.presentations))
 	}
 	for id := range seen {
 		if app.subPaneProjections.Has(id) {

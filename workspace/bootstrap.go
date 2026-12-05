@@ -116,7 +116,9 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 	msgs := frontend.backend.MessagesWithMeta()
 	views := ConvertMessagesForDisplay(msgs)
 	views = w.hydrateRecoveryViews(views, frontend)
-	for _, record := range frontend.backend.CompactionRecords("") {
+	compactions := frontend.backend.CompactionRecords("")
+	frontend.restoreContextCheckpoints(agentID, compactions)
+	for _, record := range compactions {
 		views = append(views, compactionRecordView(record))
 	}
 	for _, row := range frontend.backend.StatusRows() {
@@ -263,6 +265,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 			w.PaneMgr.Remove(id)
 			continue
 		}
+		frontendSession.restoreContextCheckpoints(id, snapshot.Compactions)
 		hydrated = append(hydrated, id)
 	}
 	return hydrated

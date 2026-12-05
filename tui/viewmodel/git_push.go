@@ -35,7 +35,7 @@ func (m *App) openGitSyncRemotes(operation string) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	owner, snapshot := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot()
+	owner, snapshot := m.workspaces.switchGen.Load(), m.git.panel.Snapshot()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
@@ -45,11 +45,11 @@ func (m *App) openGitSyncRemotes(operation string) tea.Cmd {
 }
 
 func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
-	if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || m.gitPanel.Snapshot().Head != msg.snapshot.Head || m.gitPanel.Snapshot().Branch != msg.snapshot.Branch {
+	if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || m.git.panel.Snapshot().Head != msg.snapshot.Head || m.git.panel.Snapshot().Branch != msg.snapshot.Branch {
 		return
 	}
 	if msg.err != nil {
-		m.gitPanel.SetError(msg.err)
+		m.git.panel.SetError(msg.err)
 		return
 	}
 	if msg.operation == "Pull" {
@@ -71,7 +71,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 			branch = tracked
 		}
 		items = append(items, ui.ContextMenuItem{Label: remote.Name + "/" + branch, Detail: remote.PushURL, Action: func() {
-			if m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) && m.gitPanel.Snapshot().Branch == msg.snapshot.Branch {
+			if m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) && m.git.panel.Snapshot().Branch == msg.snapshot.Branch {
 				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, branch, msg.snapshot.Upstream == ""))
 			}
 		}})
@@ -80,7 +80,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 				return
 			}
 			m.openTextPrompt(ui.TextPromptGeneric, "Push to "+remote.Name, "Destination branch", branch, func(value string) error {
-				current := m.gitPanel.Snapshot()
+				current := m.git.panel.Snapshot()
 				if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
 					return gitrepo.ErrReviewStale
 				}
@@ -170,7 +170,7 @@ func (m *App) readGitPushMode(remote, branch string, setUpstream, lease bool) te
 	if !ok {
 		return nil
 	}
-	owner, root := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot().RepositoryRoot
+	owner, root := m.workspaces.switchGen.Load(), m.git.panel.Snapshot().RepositoryRoot
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
@@ -205,7 +205,7 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.gitPanel.SetError(msg.err)
+		m.git.panel.SetError(msg.err)
 		return
 	}
 	preview := msg.preview
@@ -251,7 +251,7 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 }
 
 func (m *App) gitPushCurrent(owner uint64, root string) bool {
-	return owner == m.workspaceSwitchGen.Load() && m.gitPanel != nil && root == m.gitPanel.Snapshot().RepositoryRoot && root != ""
+	return owner == m.workspaces.switchGen.Load() && m.git.panel != nil && root == m.git.panel.Snapshot().RepositoryRoot && root != ""
 }
 
 func (m *App) openGitPushMenu(title string, items []ui.ContextMenuItem) {

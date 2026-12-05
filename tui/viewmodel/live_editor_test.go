@@ -408,8 +408,8 @@ func TestLiveEditorAsyncNavigationAndStaleOpenOwnership(t *testing.T) {
 	}
 	// A user selection after preparation wins; no position may leak to it.
 	shell.app.queueLiveNavigation(bPath, insight.LSPDiagnostic{Line: 0, Col: 1, EndLine: 0, EndCol: 1})
-	queued := shell.app.editorCommands
-	shell.app.editorCommands = nil
+	queued := shell.app.editor.commands
+	shell.app.editor.commands = nil
 	result := queued[0]().(paneFilesOpenedMsg)
 	shell.app.activateEditorTab(bPath)
 	runAppCommand(t, shell.app, shell.app.applyPaneFilesOpened(result))
@@ -487,7 +487,7 @@ func TestLiveEditorFormatOnSaveIsAuthorOwnedCoreGroup(t *testing.T) {
 	}
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	a, b := liveTestOpen(t, one.app, path), liveTestOpen(t, two.app, path)
-	one.app.editorSettings.FormatOnSave = true
+	one.app.editor.settings.FormatOnSave = true
 	one.app.requestEditorSave(a, docsave.Manual, false)
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	liveTestSync(t, two.app)
@@ -547,7 +547,7 @@ func TestLiveEditorLostSnapshotResponsesReattachWithoutReplay(t *testing.T) {
 			seam := &lostSnapshotResponse{lostLiveResponse: &lostLiveResponse{Workspace: port, live: port.(shellport.LiveDocuments), lost: true}, commands: port.(shellport.LiveDocumentCommands), kind: kind}
 			shell.app.ws = seam
 			ed := liveTestOpen(t, shell.app, path)
-			shell.app.editorSettings.FormatOnSave = true
+			shell.app.editor.settings.FormatOnSave = true
 			shell.app.requestEditorSaveWithFormat(ed, docsave.Manual, false, kind == "format")
 			runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
 			state := shell.app.liveEditors[ed]
@@ -648,7 +648,7 @@ func TestLiveDocumentTopicRejectedEditAlreadyPushedDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := shell.app.liveEditors[ed]
-	shell.app.applyLiveEditorResult(liveEditorResult{owner: shell.app.ws, generation: shell.app.workspaceSwitchGen.Load(), ed: ed, state: state, kind: "edit", receipt: document.Receipt{DocumentID: change.DocumentID, RequestID: change.RequestID, Before: 1, Revision: 1, Error: document.ErrRevision.Error()}})
+	shell.app.applyLiveEditorResult(liveEditorResult{owner: shell.app.ws, generation: shell.app.workspaces.switchGen.Load(), ed: ed, state: state, kind: "edit", receipt: document.Receipt{DocumentID: change.DocumentID, RequestID: change.RequestID, Before: 1, Revision: 1, Error: document.ErrRevision.Error()}})
 	if state.sync || ed.DocumentState().InFlight || ed.DocumentState().PendingEdits != 1 {
 		t.Fatalf("rejection parked retained edit: %+v %+v", state, ed.DocumentState())
 	}

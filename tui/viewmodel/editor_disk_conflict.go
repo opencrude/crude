@@ -45,14 +45,14 @@ func (m *App) openDiskConflict(ed *editor.Editor, closeAfter bool) {
 	m.overlayHost.Close(diskConflictOverlay)
 	// The question replaces a waiting unsaved-changes prompt for this file. A
 	// workspace switch waiting on it stops: the file needs a choice first.
-	if intent := m.workspaceSwitchIntent; intent != nil && intent.prompt != nil && intent.prompt.Primary() == ed {
+	if intent := m.workspaces.switchIntent; intent != nil && intent.prompt != nil && intent.prompt.Primary() == ed {
 		m.cancelRemoteWorkspaceSwitch(false)
 		m.Feedback.NotifyInfo("Workspace switch stopped. Choose which version of " + ed.BaseTitle() + " to keep.")
 	}
 	if m.DirtyPromptPath != "" {
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 	}
-	p := &diskConflictPrompt{editor: ed, owner: m.ws, generation: m.workspaceSwitchGen.Load(), closeAfter: closeAfter}
+	p := &diskConflictPrompt{editor: ed, owner: m.ws, generation: m.workspaces.switchGen.Load(), closeAfter: closeAfter}
 	m.diskConflict = p
 	m.openConfirmModal(diskConflictOverlay, ui.BuildDiskConflictFrame(m.Theme, ed.BaseTitle(), ui.DiskConflictCancel),
 		func(index int) tea.Cmd { return m.resolveDiskConflict(p, index) },
@@ -77,7 +77,7 @@ func (m *App) resolveDiskConflict(p *diskConflictPrompt, choice int) tea.Cmd {
 	}
 	m.diskConflict = nil
 	m.overlayHost.Close(diskConflictOverlay)
-	if p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
+	if p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	return m.applyDiskChoice(p.editor, choice, p.closeAfter)
@@ -212,7 +212,7 @@ func (m *App) cancelEditorClose(ed *editor.Editor) {
 	if state := m.liveEditors[ed.Primary()]; state != nil {
 		state.closeAfter, state.closeView = false, false
 	}
-	if state := m.editorSaves[ed.BufferID()]; state != nil {
+	if state := m.editor.saves[ed.BufferID()]; state != nil {
 		state.closeAfter = false
 	}
 	m.abortPendingTabClose()
@@ -257,7 +257,7 @@ func (m *App) resolveLiveDisk(ed *editor.Editor, resolve *document.Resolution, r
 	}
 	state.reload, state.resolve, state.resolveRevision = true, resolve, revision
 	state.save, state.reason = true, docsave.Manual
-	state.format = m.editorSettings.FormatOnSave
+	state.format = m.editor.settings.FormatOnSave
 	state.closeAfter, state.closeView, state.due = closeAfter, false, time.Time{}
 	if state.uncertain == nil {
 		state.err = nil
@@ -281,7 +281,7 @@ type localDiskResolvedMsg struct {
 // text replaces it.
 func (m *App) resolveLocalDisk(ed *editor.Editor, keep, closeAfter bool) tea.Cmd {
 	path := ed.FilePath()
-	msg := localDiskResolvedMsg{ed: ed, generation: m.workspaceSwitchGen.Load(), revision: ed.Revision(), keep: keep, closeAfter: closeAfter}
+	msg := localDiskResolvedMsg{ed: ed, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), keep: keep, closeAfter: closeAfter}
 	return func() tea.Msg {
 		raw, err := os.ReadFile(path)
 		msg.exists = err == nil
@@ -299,18 +299,18 @@ func (m *App) resolveLocalDisk(ed *editor.Editor, keep, closeAfter bool) tea.Cmd
 
 func (m *App) applyLocalDiskResolved(msg localDiskResolvedMsg) tea.Cmd {
 	ed := msg.ed
-	if msg.generation != m.workspaceSwitchGen.Load() || !ed.IsOpen() {
+	if msg.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not read the file. " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not read the file", msg.err)
 		return nil
 	}
 	if ed.Revision() != msg.revision {
 		m.Feedback.NotifyInfo("Your text changed. Save again to choose a version.")
 		return nil
 	}
-	delete(m.editorSaves, ed.BufferID())
+	delete(m.editor.saves, ed.BufferID())
 	if msg.keep {
 		ed.AcceptDiskBaseline(msg.data, msg.hash, msg.exists)
 		return m.requestEditorSave(ed, docsave.Manual, msg.closeAfter)

@@ -25,7 +25,7 @@ import (
 func TestGitPreparationFailureSettlesEveryWorkingView(t *testing.T) {
 	app := gitSyncApp(t, newGitRepoFixture(t))
 	app.width, app.height = 160, 44
-	change := app.gitPanel.Snapshot().Changes[0]
+	change := app.git.panel.Snapshot().Changes[0]
 	app.ws = &preparationPort{Workspace: app.ws, service: &preparationService{GitService: app.ws.Git(),
 		compare: func(context.Context, []gitrepo.Change) ([]gitrepo.ChangeComparison, error) {
 			return nil, errors.New("repository read failed")
@@ -88,7 +88,7 @@ func TestGitStageActionDoesNotWaitBehindObsoleteComparison(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.gitPanel.SetSnapshot(snapshot)
+	app.git.panel.SetSnapshot(snapshot)
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	read := app.prepareGitChanges()
 	result := make(chan tea.Msg, 1)
@@ -111,7 +111,7 @@ func TestGitStageActionDoesNotWaitBehindObsoleteComparison(t *testing.T) {
 		t.Fatalf("obsolete comparison blocked the real index action: %+v", message)
 	}
 	app.applySourceControlResult(message)
-	if app.gitPanel.Snapshot().Changes[0].Area != gitrepo.AreaStaged {
+	if app.git.panel.Snapshot().Changes[0].Area != gitrepo.AreaStaged {
 		t.Fatal("real index update did not reach the panel")
 	}
 }
@@ -123,7 +123,7 @@ func (s *preparationService) CompareChanges(ctx context.Context, changes []gitre
 func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 	app := gitSyncApp(t, newGitRepoFixture(t))
 	app.width, app.height = 160, 44
-	change := app.gitPanel.Snapshot().Changes[0]
+	change := app.git.panel.Snapshot().Changes[0]
 	pumpGit(t, app, app.openGitPanel(gitpanel.ModeChanges))
 	pumpGit(t, app, app.openGitFileReview(change))
 	var attempts atomic.Int32
@@ -146,7 +146,7 @@ func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "fresh marker") || strings.Contains(text, "deadline exceeded") {
 		t.Fatalf("retry not installed:\n%s", text)
 	}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath()))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath()))
 	if cmd := app.prepareGitChanges(); cmd != nil {
 		t.Fatal("clean state scheduled unnecessary comparison")
 	}
@@ -159,14 +159,14 @@ func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 func TestGitPreparationSupersedesWithoutPublishingOldEvidence(t *testing.T) {
 	app := newFullTestApp(t)
 	change := gitrepo.Change{Path: "a.txt", Area: gitrepo.AreaWorking}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
-	app.gitPrepareInFlight = true
-	app.gitPrepareGen = 1
-	app.gitPrepareCancel = func() {}
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
+	app.git.prepareInFlight = true
+	app.git.prepareGen = 1
+	app.git.prepareCancel = func() {}
 	app.prepareGitChanges()
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Before: []byte("old"), After: []byte("stale")}}})
-	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaceSwitchGen.Load(), generation: 1, files: files})
-	if len(app.gitPanel.PreparedList()) != 0 {
+	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: 1, files: files})
+	if len(app.git.panel.PreparedList()) != 0 {
 		t.Fatal("superseded evidence became visible")
 	}
 }
@@ -178,7 +178,7 @@ func TestComparisonShutdownJoinsQueuedAndRunningWork(t *testing.T) {
 	command := app.comparisonCommand(cancel, func() tea.Msg { runs.Add(1); <-ctx.Done(); return nil })
 	app.StopAsyncIO()
 	command()
-	if runs.Load() != 1 || len(app.comparisonWork) != 0 {
+	if runs.Load() != 1 || len(app.comparison.work) != 0 {
 		t.Fatal("queued work leaked or ran twice")
 	}
 }
@@ -189,14 +189,14 @@ func TestGitPreparationRealRepositoryReviewAndClean(t *testing.T) {
 	app.width, app.height = 160, 44
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	pumpGit(t, app, app.refreshSourceControl())
-	if len(app.gitPanel.PreparedList()) != 1 {
+	if len(app.git.panel.PreparedList()) != 1 {
 		t.Fatal("actual repository not prepared")
 	}
 	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("one\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	pumpGit(t, app, app.refreshSourceControl())
-	if len(app.gitPanel.PreparedList()) != 0 {
+	if len(app.git.panel.PreparedList()) != 0 {
 		t.Fatal("clean repository retained previous diff")
 	}
 }
@@ -237,15 +237,15 @@ func TestComparisonSearchDeliveredThroughAppAfterFocusChangeAndClose(t *testing.
 func TestGitPreparationWorkspaceBoundaryRejectsLateWork(t *testing.T) {
 	app := newFullTestApp(t)
 	change := gitrepo.Change{Path: "a.txt", Area: gitrepo.AreaWorking}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
-	app.gitPrepareGen = 5
-	app.gitPrepareInFlight = true
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
+	app.git.prepareGen = 5
+	app.git.prepareInFlight = true
 	cancelled := false
-	app.gitPrepareCancel = func() { cancelled = true }
-	old := gitChangesPreparedMsg{workspace: app.workspaceSwitchGen.Load(), generation: 5, files: gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{After: []byte("old workspace")}}})}
+	app.git.prepareCancel = func() { cancelled = true }
+	old := gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: 5, files: gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{After: []byte("old workspace")}}})}
 	app.beginWorkspaceSwitch()
 	app.applyGitChangesPrepared(old)
-	if !cancelled || app.gitPrepareInFlight || len(app.gitPanel.PreparedList()) != 0 {
+	if !cancelled || app.git.prepareInFlight || len(app.git.panel.PreparedList()) != 0 {
 		t.Fatal("workspace boundary admitted old preparation or kept worker ownership")
 	}
 }
@@ -254,17 +254,17 @@ func TestGitHistoryPreviewDoesNotShareCommitTabSequence(t *testing.T) {
 	app := newFullTestApp(t)
 	commit := gitrepo.CommitSummary{Hash: strings.Repeat("a", 40), ShortHash: "aaaaaaa"}
 	app.inspectGitCommit(commit)
-	preview := app.gitPreviewSequence
+	preview := app.git.previewSequence
 	app.openGitCommitReview(gitrepo.CommitSummary{Hash: strings.Repeat("b", 40), ShortHash: "bbbbbbb"})
-	app.applyGitEvidence(gitEvidenceMsg{workspace: app.workspaceSwitchGen.Load(), sequence: preview, err: errors.New("preview failure marker")})
-	if app.gitPreviewSequence == app.gitEvidenceSequence {
+	app.applyGitEvidence(gitEvidenceMsg{workspace: app.workspaces.switchGen.Load(), sequence: preview, err: errors.New("preview failure marker")})
+	if app.git.previewSequence == app.git.evidenceSequence {
 		t.Fatal("commit tab reused preview sequence")
 	}
-	app.gitPanel.SetMode(gitpanel.ModeHistory)
+	app.git.panel.SetMode(gitpanel.ModeHistory)
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	// Completing the preview must settle its exact pending state even while a
 	// different commit tab owns the newest request sequence.
-	if app.gitEvidenceCancel[0] != nil {
+	if app.git.evidenceCancel[0] != nil {
 		t.Fatal("preview completion lost behind commit-tab request")
 	}
 }

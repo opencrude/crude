@@ -5,10 +5,10 @@ import (
 
 	"crude/text/textencoding"
 	"crude/workspace/docsave"
+	"crude/workspace/livedoc"
 
 	"crude/core/coreprotocol"
 	"crude/text/indentation"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -41,8 +41,8 @@ type UntitledDocumentSaver interface {
 // UntitledOverwriteReviewer prepares an owner-bound preview; applying and
 // inspecting it use the shared ReviewedEdits transaction and receipt.
 type UntitledOverwriteReviewer interface {
-	PrepareUntitledOverwrite(context.Context, string, uint64, string, string, textencoding.Encoding) (workspace.ReviewedEditPreview, error)
-	ReadUntitledOverwrite(context.Context, string, string) (workspace.UntitledOverwriteComparison, error)
+	PrepareUntitledOverwrite(context.Context, string, uint64, string, string, textencoding.Encoding) (livedoc.ReviewedEditPreview, error)
+	ReadUntitledOverwrite(context.Context, string, string) (livedoc.UntitledOverwriteComparison, error)
 }
 
 // LiveDocumentFormatter formats an exact core revision as one author-owned edit

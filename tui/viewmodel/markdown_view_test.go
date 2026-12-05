@@ -203,8 +203,8 @@ func TestMarkdownPreviewFind(t *testing.T) {
 	paneJourneySize(app, 120, 30)
 	md, _ := openMarkdownFile(t, app, ws.RootPath, "find.md", markdownFixture(30))
 	paneJourneyKey(app, 'f', tea.ModCtrl)
-	if app.findChat != md.Preview() || app.findChatTitle != "find.md" {
-		t.Fatalf("Ctrl+F did not search the preview: %v %q", app.findChat == md.Preview(), app.findChatTitle)
+	if app.find.chat != md.Preview() || app.find.chatTitle != "find.md" {
+		t.Fatalf("Ctrl+F did not search the preview: %v %q", app.find.chat == md.Preview(), app.find.chatTitle)
 	}
 	app.closeFindReplace()
 }

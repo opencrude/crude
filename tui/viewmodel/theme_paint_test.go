@@ -210,7 +210,7 @@ func newPaintableThemeApp(t *testing.T) *App {
 	app.Theme = th
 	app.Tree = tree
 	app.sidebarScreen.SetModel(treeModel)
-	app.launcherScreen.SetData(t.TempDir(), nil)
+	app.launcher.screen.SetData(t.TempDir(), nil)
 	app.ChatAreaHeight = h - 6
 	app.paintShellFrame()
 	return app

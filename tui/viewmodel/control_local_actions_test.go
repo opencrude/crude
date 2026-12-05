@@ -177,7 +177,7 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 		t.Fatal("Board overflow not painted")
 	}
 	one.app.width = 120
-	one.app.capabilitySnapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"observed": {ID: "observed", Name: "Documentation"}}}, Entries: []captypes.Entry{{ID: "observed", Kind: captypes.KindMCP, Name: "Documentation", Installed: true}}}
+	one.app.capabilities.snapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"observed": {ID: "observed", Name: "Documentation"}}}, Entries: []captypes.Entry{{ID: "observed", Kind: captypes.KindMCP, Name: "Documentation", Installed: true}}}
 	one.app.openCapabilityPickerTab(captypes.KindMCP, "")
 	if r := invokeLocalControl(t, runtime, shells, one, "capability-picker/filter", ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"docu"`)}, control.Write, false); r.State != control.Applied {
 		t.Fatal(r)
@@ -195,7 +195,7 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 	if _, _, err := one.app.resolveControlHost(old.ID, one.app.ws.(shellport.ShellControl).ControlIdentity()); err == nil {
 		t.Fatal("picker reopen reused lifetime")
 	}
-	if two.app.Input.Value() != "peer board draft" || two.app.termDock.IsOpen() {
+	if two.app.Input.Value() != "peer board draft" || two.app.terminals.dock.IsOpen() {
 		t.Fatal("peer changed")
 	}
 }

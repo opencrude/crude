@@ -72,7 +72,7 @@ func TestRemotePromptHistoryLoadRejectsLateOwners(t *testing.T) {
 		t.Fatal("late workspace result installed")
 	}
 	app.ws = f
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.applyRemotePromptHistory(msg)
 	if app.Prompts.Len() != 0 {
 		t.Fatal("late generation result installed")

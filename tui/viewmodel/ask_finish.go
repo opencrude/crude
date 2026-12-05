@@ -38,7 +38,7 @@ func (m *App) runFinishChange() {
 		m.Feedback.NotifyInfo("Save this file first. Then ask Crude to finish the change.")
 		return
 	}
-	path, generation := ed.FilePath(), m.workspaceSwitchGen.Load()
+	path, generation := ed.FilePath(), m.workspaces.switchGen.Load()
 	base, _ := m.lspRequestContext()
 	m.runDetachedAsyncCmd(m.clientIOCommand(base, func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
@@ -50,11 +50,11 @@ func (m *App) runFinishChange() {
 
 // applyFinishChange sends the prepared message once the edits arrive.
 func (m *App) applyFinishChange(msg finishChangeMsg) []tea.Cmd {
-	if msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Crude could not read your recent edits: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Crude could not read your recent edits", msg.err)
 		return nil
 	}
 	diff := finishChangeDiff(msg.edits)

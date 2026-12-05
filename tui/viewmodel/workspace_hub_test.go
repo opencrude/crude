@@ -81,8 +81,8 @@ func expandHubTabsRow(app *App, id string) bool {
 		return false
 	}
 	host := app.hostOf(statusoverview.ListID)
-	for y := list.Y; y < list.Y+4 && !app.hubTabs.IsExpanded(id); y++ {
+	for y := list.Y; y < list.Y+4 && !app.hub.tabs.IsExpanded(id); y++ {
 		host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: y, Button: tea.MouseLeft})
 	}
-	return app.hubTabs.IsExpanded(id)
+	return app.hub.tabs.IsExpanded(id)
 }

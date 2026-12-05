@@ -42,7 +42,7 @@ type workspaceActivityResultMsg struct {
 }
 
 func (m *App) cancelWorkspaceActivity() {
-	s := &m.workspaceActivity
+	s := &m.workspaces.activity
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -52,7 +52,7 @@ func (m *App) cancelWorkspaceActivity() {
 }
 
 func (m *App) workspaceSwitcherVisible() bool {
-	st := m.workspaceActivity.switcher
+	st := m.workspaces.activity.switcher
 	return st != nil && st == m.LastContextMenu && m.overlayHost != nil && m.overlayHost.IsOpen(ui.OverlayContextMenu)
 }
 
@@ -62,9 +62,9 @@ func (m *App) workspaceActivityVisible() bool {
 }
 
 func (m *App) workspaceActivityCmd(now time.Time) tea.Cmd {
-	s := &m.workspaceActivity
+	s := &m.workspaces.activity
 	reader, supported := m.ws.(workspaceActivityReader)
-	if !supported || len(m.workspaceInfos) == 0 || !m.workspaceActivityVisible() || m.asyncIOStopped.Load() {
+	if !supported || len(m.workspaces.infos) == 0 || !m.workspaceActivityVisible() || m.asyncIOStopped.Load() {
 		m.cancelWorkspaceActivity()
 		if len(s.counts) > 0 {
 			m.installWorkspaceActivity(nil)
@@ -78,7 +78,7 @@ func (m *App) workspaceActivityCmd(now time.Time) tea.Cmd {
 	s.due = now.Add(time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	result := workspaceActivityResultMsg{owner: m.ws, generation: m.workspaceSwitchGen.Load(), seq: s.seq}
+	result := workspaceActivityResultMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), seq: s.seq}
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -89,8 +89,8 @@ func (m *App) workspaceActivityCmd(now time.Time) tea.Cmd {
 }
 
 func (m *App) applyWorkspaceActivityResult(msg workspaceActivityResultMsg) {
-	s := &m.workspaceActivity
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() ||
+	s := &m.workspaces.activity
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() ||
 		s.cancel == nil || msg.seq != s.seq || m.asyncIOStopped.Load() {
 		return
 	}
@@ -110,11 +110,11 @@ func (m *App) applyWorkspaceActivityResult(msg workspaceActivityResultMsg) {
 }
 
 func (m *App) installWorkspaceActivity(counts map[string]projectstore.Activity) {
-	s := &m.workspaceActivity
+	s := &m.workspaces.activity
 	s.counts = counts
 	s.rows = workspaceRowsCache{}
 	changed := false
-	if m.launcherScreen != nil && m.launcherScreen.SetWorkspaceActivity(counts) && m.launcherHostVisible() {
+	if m.launcher.screen != nil && m.launcher.screen.SetWorkspaceActivity(counts) && m.launcherHostVisible() {
 		m.rootHost.MarkComponentPaint(launcher.WorkspaceListID)
 		changed = true
 	}

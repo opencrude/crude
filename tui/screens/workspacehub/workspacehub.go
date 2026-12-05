@@ -250,6 +250,10 @@ func (h *Hub) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		current, focused := -1, h.focused()
 		for index, id := range order {
+			if focused == id {
+				current = index
+				break
+			}
 			if within(focused, id) {
 				current = index
 			}

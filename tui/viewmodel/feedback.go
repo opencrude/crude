@@ -5,6 +5,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // feedbackSink maps short presentation feedback into the typed workspace
@@ -73,7 +74,13 @@ func (s *feedbackSink) NotifyAgentTransient(agentID, message string, severity st
 }
 
 func (s *feedbackSink) NotifyError(message string) {
-	s.NotifyErrorDetail(message, message)
+	s.NotifyErrorDetail(message, "")
+}
+
+// NotifyFailure reports what failed and, when Crude knows it, the plain
+// reason. The raw error text is the notice detail, never the headline.
+func (s *feedbackSink) NotifyFailure(what string, err error) {
+	s.NotifyErrorDetail(usertext.Failure(what, err), usertext.Detail(err))
 }
 
 // NotifyErrorDetail reports a failure with a one-line summary and the full

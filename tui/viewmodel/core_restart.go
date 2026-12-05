@@ -67,7 +67,7 @@ func (m *App) ConfigureCoreRestart(host shellport.CoreRestartHost) error {
 	if host == nil {
 		return nil
 	}
-	c := &coreRestartController{host: host, owner: m.ws, generation: m.workspaceSwitchGen.Load()}
+	c := &coreRestartController{host: host, owner: m.ws, generation: m.workspaces.switchGen.Load()}
 	c.startupOperation, c.startupSession = host.StartupOperationID(), host.StartupSessionID()
 	if (c.startupOperation == "") != (c.startupSession == "") {
 		return errors.New("core restart startup requires exact operation and session")
@@ -78,7 +78,7 @@ func (m *App) ConfigureCoreRestart(host shellport.CoreRestartHost) error {
 
 // CoreRestartOperationID is read by the TUI only after its terminal Wait barrier.
 func (m *App) CoreRestartOperationID() string {
-	if m == nil || m.coreRestart == nil || m.composerDraftErr != nil {
+	if m == nil || m.coreRestart == nil || m.composer.draftErr != nil {
 		return ""
 	}
 	return m.coreRestart.exitID
@@ -86,7 +86,7 @@ func (m *App) CoreRestartOperationID() string {
 
 func (m *App) coreRestartAvailability() control.Availability {
 	if m.coreRestart == nil || m.coreRestart.host == nil || m.coreRestart.owner != m.ws ||
-		m.coreRestart.generation != m.workspaceSwitchGen.Load() || m.asyncIOStopped.Load() {
+		m.coreRestart.generation != m.workspaces.switchGen.Load() || m.asyncIOStopped.Load() {
 		return control.Availability{Reason: control.TargetUnavailable, Message: "Original local terminal restart host is unavailable"}
 	}
 	return control.Availability{Available: true}
@@ -100,17 +100,17 @@ func (m *App) coreRestartBlocked() string {
 	if m.sessionDecisionPending() {
 		return "a question or decision is waiting for your answer"
 	}
-	if m.asyncIOStopped.Load() || m.workspaceAttachPending || m.workspaceSwitchIntent != nil ||
+	if m.asyncIOStopped.Load() || m.workspaces.attachPending || m.workspaces.switchIntent != nil ||
 		(m.windowManager != nil && m.windowManager.Focused() != nil) {
 		return "a dialog or a workspace change is open in this window"
 	}
 	if m.Input.HasPendingPastes() {
 		return "a paste is still loading"
 	}
-	if m.sessionLifecyclePending || len(m.pendingInputAdmissions) > 0 || len(m.pendingFirstInputs) > 0 || len(m.pastedTextRequests) > 0 {
+	if m.sessions.lifecyclePending || len(m.pendingInputAdmissions) > 0 || len(m.pendingFirstInputs) > 0 || len(m.pastedTextRequests) > 0 {
 		return "a message or an attachment is still being sent"
 	}
-	for _, draft := range m.composerDraftOwners {
+	for _, draft := range m.composer.draftOwners {
 		if draft.loading || (draft.input != nil && draft.input.HasPendingPastes()) {
 			return "a draft is still loading"
 		}
@@ -130,8 +130,8 @@ func (m *App) coreRestartBlocked() string {
 			return "a file is still being formatted"
 		}
 	}
-	if m.shellControlPending > 0 || m.terminalBusy || m.projectReplace != nil ||
-		m.gitRemoteCancel != nil || m.gitCommitWriteCancel != nil || m.viewMemorySaving {
+	if m.shellControlPending > 0 || m.terminals.busy || m.projectReplace != nil ||
+		m.git.remoteCancel != nil || m.git.commitWriteCancel != nil || m.savedViews.saving {
 		return "a terminal, Git or search operation in this window is still running"
 	}
 	if state := m.asyncIO.Load(); state != nil {
@@ -178,7 +178,7 @@ func (m *App) handleCoreRestartControl(msg shellport.ControlRequestMsg) tea.Cmd 
 		if reason := m.coreRestartBlocked(); reason != "" {
 			return m.failShellControl(msg, control.Denied, reason)
 		}
-		op := &coreRestartOperation{owner: m.ws, generation: m.workspaceSwitchGen.Load(), sessionID: r.Target.SessionID, shell: *r.Target.Shell,
+		op := &coreRestartOperation{owner: m.ws, generation: m.workspaces.switchGen.Load(), sessionID: r.Target.SessionID, shell: *r.Target.Shell,
 			state: handover.State{GoalID: in.GoalID}, live: true}
 		c.operation = op
 		return m.coreRestartCommand(c, op, "schedule", &msg, func(ctx context.Context) (handover.State, error) {
@@ -193,7 +193,7 @@ func (m *App) handleCoreRestartControl(msg shellport.ControlRequestMsg) tea.Cmd 
 	}
 	op := c.operation
 	if in.OperationID == "" || op == nil || in.OperationID != op.state.OperationID || r.Target.SessionID != op.sessionID ||
-		op.owner != m.ws || op.generation != m.workspaceSwitchGen.Load() {
+		op.owner != m.ws || op.generation != m.workspaces.switchGen.Load() {
 		return m.failShellControl(msg, control.Unavailable, "exact restart operation is not owned by this shell session")
 	}
 	if r.CommandID == "core.restart.cancel" {
@@ -211,7 +211,7 @@ func (m *App) handleCoreRestartControl(msg shellport.ControlRequestMsg) tea.Cmd 
 }
 
 func (m *App) coreRestartCommand(c *coreRestartController, op *coreRestartOperation, kind string, request *shellport.ControlRequestMsg, run func(context.Context) (handover.State, error)) tea.Cmd {
-	result := coreRestartResultMsg{controller: c, operation: op, owner: m.ws, generation: m.workspaceSwitchGen.Load(), sequence: op.sequence, kind: kind, request: request}
+	result := coreRestartResultMsg{controller: c, operation: op, owner: m.ws, generation: m.workspaces.switchGen.Load(), sequence: op.sequence, kind: kind, request: request}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -227,7 +227,7 @@ func (m *App) coreRestartOwned(msg coreRestartResultMsg) bool {
 	port, attached := m.ws.(shellport.ShellControl)
 	return attached && port.ControlIdentity().Shell != nil && *port.ControlIdentity().Shell == msg.operation.shell &&
 		!m.asyncIOStopped.Load() && m.coreRestart == msg.controller && msg.owner == m.ws &&
-		msg.generation == m.workspaceSwitchGen.Load() && msg.controller.operation == msg.operation &&
+		msg.generation == m.workspaces.switchGen.Load() && msg.controller.operation == msg.operation &&
 		msg.sequence == msg.operation.sequence
 }
 
@@ -243,7 +243,7 @@ func (m *App) pollCoreRestart(msg coreRestartPollMsg) tea.Cmd {
 	}
 	if !op.state.ExpiresAt.IsZero() && !time.Now().Before(op.state.ExpiresAt) {
 		op.live = false
-		m.Feedback.NotifyError("Core restart expired; this terminal and drafts are retained")
+		m.Feedback.NotifyError("The restart request expired. Your drafts are kept.")
 		return nil
 	}
 	allowReady := true
@@ -286,7 +286,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 	if msg.kind == "ack" {
 		if msg.err != nil {
 			op.live = false
-			m.Feedback.NotifyError("Core restart scheduled, but acknowledgement failed; inspect or cancel the exact operation")
+			m.Feedback.NotifyError("Crude could not confirm the restart request. Check its status before you try again.")
 			return nil
 		}
 		return m.coreRestartTimer(c, op)
@@ -298,7 +298,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 		if msg.kind != "inspect" {
 			op.live = false
 		}
-		m.Feedback.NotifyError("Core restart " + msg.kind + " failed: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not restart the Crude core", msg.err)
 		if msg.kind == "continue" {
 			// The failed narrow permit never invokes broad goal resume.
 			m.offerGoalResume(c.startupAgent)
@@ -313,7 +313,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 		if msg.request != nil {
 			return m.failShellControl(*msg.request, control.Stale, "restart host returned a different operation")
 		}
-		m.Feedback.NotifyError("Core restart operation changed; terminal retained")
+		m.Feedback.NotifyError("The restart request changed. This window stays open.")
 		return nil
 	}
 	if msg.kind != "continue" && (msg.state.SourceShell != op.shell || msg.state.GoalID != op.state.GoalID) {
@@ -321,7 +321,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 		if msg.request != nil {
 			return m.failShellControl(*msg.request, control.Stale, "restart host returned a foreign shell or goal")
 		}
-		m.Feedback.NotifyError("Core restart shell or goal changed; terminal retained")
+		m.Feedback.NotifyError("The window or goal for the restart changed. This window stays open.")
 		return nil
 	}
 	if msg.kind == "schedule" && (msg.state.ExpiresAt.IsZero() || !time.Now().Before(msg.state.ExpiresAt) ||
@@ -332,7 +332,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 	if msg.kind == "continue" {
 		op.live = false
 		if msg.state.OperationID != c.startupOperation || msg.state.Phase != handover.Consumed {
-			m.Feedback.NotifyError("Core restart continuation was not consumed; goal remains passive")
+			m.Feedback.NotifyError("Crude did not resume the goal after restart. Resume it from its session.")
 			m.offerGoalResume(c.startupAgent)
 			return nil
 		}
@@ -343,14 +343,21 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 	terminal := msg.state.Phase != handover.Reserved && msg.state.Phase != handover.Ready
 	if terminal {
 		op.live = false
-		m.Feedback.NotifyInfo("Core restart " + string(msg.state.Phase) + "; terminal retained")
+		switch msg.state.Phase {
+		case handover.Cancelled:
+			m.Feedback.NotifyInfo("Restart cancelled.")
+		case handover.Expired:
+			m.Feedback.NotifyInfo("The restart request expired.")
+		case handover.Invalidated:
+			m.Feedback.NotifyInfo("The restart request is no longer valid.")
+		}
 	}
 	if msg.request != nil {
 		result := control.Result{State: control.Applied, OperationID: msg.state.OperationID}
 		result.Output, _ = json.Marshal(msg.state)
 		if msg.kind == "schedule" {
 			result.State = control.Committed
-			m.Feedback.NotifyInfo("Core restart scheduled; waiting for the source root to finish naturally")
+			m.Feedback.NotifyInfo("Crude will restart when this agent finishes.")
 			reply := m.replyShellControl(*msg.request, result)
 			msg.kind, msg.request = "ack", nil
 			return func() tea.Msg {
@@ -366,7 +373,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 		if msg.ready && msg.state.Phase == handover.Ready && m.coreRestartBlocked() == "" {
 			c.exitID = msg.state.OperationID
 			op.live = false
-			m.Feedback.NotifyInfo("Core restart ready; releasing this terminal safely")
+			m.Feedback.NotifyInfo("Restarting Crude…")
 			return nil
 		}
 		return m.coreRestartTimer(c, op)
@@ -419,7 +426,7 @@ func (m *App) drainCoreRestartStartup() tea.Cmd {
 		return nil
 	}
 	c.startupAttempted, c.startupQueued = true, false
-	op := &coreRestartOperation{owner: m.ws, generation: m.workspaceSwitchGen.Load(), sessionID: c.startupSession,
+	op := &coreRestartOperation{owner: m.ws, generation: m.workspaces.switchGen.Load(), sessionID: c.startupSession,
 		shell: *port.ControlIdentity().Shell, state: handover.State{OperationID: c.startupOperation}}
 	c.operation = op
 	return m.coreRestartCommand(c, op, "continue", nil, c.host.Continue)

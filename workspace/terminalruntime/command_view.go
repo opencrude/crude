@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -48,8 +49,10 @@ func (s *Service) OpenCommandView(ctx context.Context, owner Controller, source 
 		ID: id, Name: "Output · " + ref.Handle, Title: info.Command, CWD: info.CWD,
 		PID: ref.PID, Cols: cols, Rows: rows, Alive: true,
 	}}
-	// Command text travels with the open receipt. It is not process output
-	// and cannot be overwritten by carriage-return progress or screen clears.
+	// The whole command opens the stream as if typed at a shell prompt, so the
+	// view reads and scrolls like a real terminal. The exact command bytes
+	// also travel with the open receipt for Copy command.
+	engine.Feed(commandPrompt(info.Command))
 	if info.Status == commandrun.AsyncRunning {
 		view.info.Name += " · No output yet"
 	}
@@ -82,6 +85,31 @@ func (s *Service) OpenCommandView(ctx context.Context, owner Controller, source 
 		s.followCommand(lifetime, id, resource, source, ref, info.LogFiles)
 	}()
 	return out, nil
+}
+
+// commandPrompt shows a command as typed at a shell: "$ " before the first
+// line and "> " before each continuation line. Control characters show as
+// U+FFFD, so command text cannot act on the terminal.
+func commandPrompt(command string) []byte {
+	command = strings.TrimSuffix(strings.ReplaceAll(command, "\r\n", "\n"), "\n")
+	var b strings.Builder
+	first := true
+	for line := range strings.SplitSeq(command, "\n") {
+		if first {
+			b.WriteString("$ ")
+			first = false
+		} else {
+			b.WriteString("> ")
+		}
+		for _, r := range line {
+			if r != '\t' && (r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0) {
+				r = '\uFFFD'
+			}
+			b.WriteRune(r)
+		}
+		b.WriteString("\r\n")
+	}
+	return []byte(b.String())
 }
 
 type commandLogView struct {

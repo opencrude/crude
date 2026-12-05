@@ -165,6 +165,10 @@ documents to read before changing each area.
 
 ### Plans (active work only)
 
+- [Shell feature ownership](plans/shell-feature-ownership.md) — **blocking:**
+  give each shell feature its own state and code, then a phone layout. No other
+  development starts until it is complete.
+
 - [Stable v1](plans/stable-v1.md): the six gates that make v1 a promise
   (weak-machine smoothness, trampoline sandbox, history import, native ACP,
   bidirectional text and plugins), built on the shipped baseline they apply to.

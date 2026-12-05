@@ -587,9 +587,9 @@ func (catalog *capabilityCatalog) buildDetailForm() *ui.FormModel {
 		skill := model.capabilities.Skills[catalog.id]
 		switch catalog.detailPage {
 		case "instructions":
-			return formModel(capabilityReadOnly("preview", "Instructions", "Choose Read instructions to fetch SKILL.md. Opening this page performs no disk I/O.", "Source instructions never override runtime policy; managed bytes are read-only."))
+			return formModel(capabilityReadOnly("preview", "Instructions", "Choose Read instructions to open SKILL.md.", "Installed instructions are read-only."))
 		case "files":
-			return formModel(ui.TextFieldState("file", "Relative file", "SKILL.md", "Containment and revision checks run in the capability service."), capabilityReadOnly("preview", "File preview", "List files, select a file, then Read file. No scripts run while browsing.", "Managed artifacts require Make local copy before editing."))
+			return formModel(ui.TextFieldState("file", "Relative file", "SKILL.md", "Enter a path inside the skill folder."), capabilityReadOnly("preview", "File preview", "List files, select a file, then Read file. No scripts run while browsing.", "Managed artifacts require Make local copy before editing."))
 		case "access":
 			return formModel(ui.SelectFieldState("mode", "Invocation", mapDefault(skill.Mode, "automatic"), []ui.FormOption{{ID: "automatic", Label: "Automatic"}, {ID: "manual", Label: "Manual only"}, {ID: "disabled", Label: "Disabled"}}, "This changes the selected scope's default, not execution permission."), capabilityReadOnly("access", "Effective access", fmt.Sprintf("Scope: %s\nState: %s\nReason: %s\n\nSkills load instructions, not executable authority. Scripts still require normal command permissions. Disabling cannot remove instructions already loaded by an agent. /skills opens the searchable activation modal.", model.capabilityScope(), entry.State, entry.Reason), ""))
 		case "versions":
@@ -604,9 +604,9 @@ func (catalog *capabilityCatalog) buildDetailForm() *ui.FormModel {
 		if connection.IsBuiltinWeb() {
 			return formModel(capabilityReadOnly("connection", "Search options", catalog.builtinWebSummary(), ""))
 		}
-		fields := []*ui.FieldState{capabilityReadOnly("connection", "Saved connection", fmt.Sprintf("Transport: %s\nEndpoint: %s\nExecutable: %s\nArguments: %q\nWorking directory: %s\nAuthentication: %s\nTimeout: %d seconds\nState: %s\nCached discovery: %t\n\nOpening never connects. Test draft is detached; Save connection is still required.", connection.Transport, connection.URL, connection.Command, connection.Args, connection.Directory, connection.Auth, connection.TimeoutSeconds, state.State, state.Cached), "")}
+		fields := []*ui.FieldState{capabilityReadOnly("connection", "Saved connection", fmt.Sprintf("Transport: %s\nEndpoint: %s\nExecutable: %s\nArguments: %q\nWorking directory: %s\nAuthentication: %s\nTimeout: %d seconds\nState: %s\nCached discovery: %t\n\nChoose Test to check your changes. Choose Save connection to keep them.", connection.Transport, connection.URL, connection.Command, connection.Args, connection.Directory, connection.Auth, connection.TimeoutSeconds, state.State, state.Cached), "")}
 		if connection.Auth == "oauth" {
-			fields = append(fields, capabilityReadOnly("auth-url", "Sign-in URL", state.AuthURL, "Open this endpoint-owned URL in your browser; paste the exact return URL below."), ui.TextFieldState("auth-return", "Authorization return", "", "Consumed only by Auth return; never copied to logs or previews."))
+			fields = append(fields, capabilityReadOnly("auth-url", "Sign-in URL", state.AuthURL, "Open this link to sign in. Paste the return URL below."), ui.TextFieldState("auth-return", "Authorization return", "", "Consumed only by Auth return; never copied to logs or previews."))
 		}
 		return formModel(fields...)
 	case webSearchPage:
@@ -979,7 +979,7 @@ func (catalog *capabilityCatalog) consumeResult() {
 	if strings.HasPrefix(request.action.Operation, "preview-") {
 		var preview captypes.AcquisitionPreview
 		if json.Unmarshal([]byte(result.Content), &preview) != nil || preview.Token == "" || preview.ID != request.action.ID || catalog.id != preview.ID || preview.Scope != catalog.owner.model.capabilityScope() {
-			catalog.message = "Preview owner changed or response is invalid; review again."
+			catalog.message = "Could not show the preview. Open it again before you install."
 			return
 		}
 		catalog.saveListState()
@@ -988,7 +988,7 @@ func (catalog *capabilityCatalog) consumeResult() {
 		delete(catalog.forms, string(catalog.kind)+"/"+catalog.id+"/acquisition")
 		catalog.detailForm("acquisition")
 		catalog.focusDetailInput()
-		catalog.message = "Exact preview ready; nothing installed."
+		catalog.message = "Review the changes before you install."
 		return
 	}
 	if request.action.Operation == "install" || request.action.Operation == "update" {
@@ -999,23 +999,23 @@ func (catalog *capabilityCatalog) consumeResult() {
 			catalog.restoreFilter()
 			catalog.syncRows()
 			catalog.owner.focusID(catalog.store.ID())
-			catalog.message = "Installed. Manage opens its settings; nothing was executed."
+			catalog.message = "Installed. Choose Manage to open its settings."
 		} else {
 			catalog.detailForm("overview")
 		}
 	}
 	if request.action.Operation == "test" {
 		if request.form != catalog.owner.model.capabilityDraft || !reflect.DeepEqual(request.draft, formDraftBytes(catalog.owner.model.capabilityDraft)) {
-			catalog.message = "Detached test finished for an older draft; current edits are untested."
+			catalog.message = "The connection settings changed. Test them again."
 			return
 		}
-		catalog.message = fmt.Sprintf("Detached draft tested (request %d); Save connection is still required.", result.Sequence)
+		catalog.message = "Test passed. Choose Save connection to keep these settings."
 		return
 	}
 	if request.action.Operation == "list-files" {
 		var paths []string
 		if json.Unmarshal([]byte(result.Content), &paths) != nil {
-			catalog.message = "File listing returned an unsupported response."
+			catalog.message = "Could not show the file list."
 			return
 		}
 		sort.Strings(paths)
@@ -1025,11 +1025,11 @@ func (catalog *capabilityCatalog) consumeResult() {
 	if slices.Contains([]string{"read-file", "resource", "prompt"}, request.action.Operation) {
 		form := catalog.forms[request.key]
 		if form == nil || form != request.form || !reflect.DeepEqual(request.draft, formDraftBytes(form)) {
-			catalog.message = "Preview belongs to earlier file or argument edits; fetch again."
+			catalog.message = "The preview is for the earlier inputs. Choose Fetch preview again."
 			return
 		}
 		if request.key == catalog.viewKey() && !reflect.DeepEqual(request.entity, catalog.entityBytes()) {
-			catalog.message = "Capability revision changed; fetch a fresh preview."
+			catalog.message = "The connection or skill changed. Fetch the preview again."
 			return
 		}
 		catalog.preview[request.key] = *result
@@ -1047,9 +1047,9 @@ func (catalog *capabilityCatalog) consumeResult() {
 				}
 			}
 		}
-		catalog.message = "Preview ready; nothing was submitted."
+		catalog.message = "Preview ready."
 		if (request.action.Operation == "resource" || request.action.Operation == "prompt") && !capabilityPreviewUsable(*result) {
-			catalog.message = "Remote response is failed, unknown or unsupported; it cannot be staged."
+			catalog.message = "Crude cannot add this result to the conversation. Check the preview."
 		}
 	}
 	if slices.Contains([]string{"save-connection", "set-secrets", "save-skill", "save-source", "create-skill", "add-local", "import", "make-local-copy"}, request.action.Operation) {
@@ -1070,7 +1070,7 @@ func (catalog *capabilityCatalog) consumeResult() {
 		}
 	}
 	if request.action.Operation == "cancel" {
-		catalog.message = "Cancellation requested; completed effects and other acquisition users are unchanged."
+		catalog.message = "Stopping this request. Changes already made will stay."
 		for sequence := range catalog.requests {
 			if _, pending := catalog.owner.model.capabilityRequests[sequence]; !pending {
 				delete(catalog.requests, sequence)
@@ -1095,10 +1095,10 @@ func capabilityResultText(result CapabilityResultMsg) string {
 	}
 	var body strings.Builder
 	if response.IsError {
-		body.WriteString("Remote result reports an error; context cannot be staged.\n")
+		body.WriteString("The server returned an error. Crude cannot add this result to the conversation.\n")
 	}
 	if response.Unknown {
-		body.WriteString("Result unknown; do not blindly retry.\n")
+		body.WriteString("Crude cannot tell if the request finished. Check the result before you try again.\n")
 	}
 	for _, content := range response.Content {
 		if content.URI != "" {

@@ -9,7 +9,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/filetree"
 	filepickerscreen "crude/tui/screens/filepicker"
-	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 type pickerPathSearchResultMsg struct {
@@ -17,7 +17,7 @@ type pickerPathSearchResultMsg struct {
 	generation uint64
 	intent     filepickerscreen.IntentToken
 	query      string
-	catalog    workspace.BrowserCatalog
+	catalog    pathbrowse.Catalog
 	matches    []filetree.PathMatch
 	err        error
 }
@@ -74,11 +74,11 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	files, connected := m.ws.(shellport.ClientFiles)
 
 	return func() tea.Msg {
-		var catalog workspace.BrowserCatalog
+		var catalog pathbrowse.Catalog
 		var err error
 		if connected {
 			if folders, ok := files.(interface {
-				CatalogFolders(context.Context, string, bool) (workspace.BrowserCatalog, error)
+				CatalogFolders(context.Context, string, bool) (pathbrowse.Catalog, error)
 			}); ok && directoriesOnly {
 				catalog, err = folders.CatalogFolders(ctx, root, includeHidden)
 			} else {
@@ -94,7 +94,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 				catalog.Entries = entries
 			}
 		} else {
-			catalog, err = workspace.ScanBrowserPaths(ctx, workspace.BrowserPathRequest{Root: root, DirectoriesOnly: directoriesOnly, IncludeHidden: includeHidden})
+			catalog, err = pathbrowse.Scan(ctx, pathbrowse.Request{Root: root, DirectoriesOnly: directoriesOnly, IncludeHidden: includeHidden})
 		}
 		state.mu.Lock()
 		query := state.pathSearchQuery[msg.Target]
@@ -116,7 +116,7 @@ func rankPickerCatalogCmd(
 	generation uint64,
 	query string,
 	intent filepickerscreen.IntentToken,
-	catalog workspace.BrowserCatalog,
+	catalog pathbrowse.Catalog,
 ) tea.Cmd {
 	return func() tea.Msg {
 		return pickerPathSearchResultMsg{

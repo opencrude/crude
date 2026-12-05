@@ -226,7 +226,7 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 			if ed.CursorLine() != 3 || ed.CursorCol() != 16 {
 				return fmt.Errorf("bracket jump missed: %d:%d", ed.CursorLine(), ed.CursorCol())
 			}
-			r := v.editorRect
+			r := v.editor.rect
 			painted := v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+8, r.Y+3)
 			if !painted.Attr.Has(cell.AttrBold) {
 				return fmt.Errorf("matched opening bracket not painted: cell=%+v padding=%d frame=\n%s", painted, ed.PadL, frame)

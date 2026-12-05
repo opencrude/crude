@@ -31,18 +31,18 @@ func (m *App) ensureBoardBrowser() *boardbrowser.Screen {
 }
 
 func (m *App) openBoardBrowser() tea.Cmd {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return nil
 	}
-	m.termDock.SetPanel(termdock.PanelBoard, m.ensureBoardBrowser())
+	m.terminals.dock.SetPanel(termdock.PanelBoard, m.ensureBoardBrowser())
 	if m.revealPlacedPanel(termdock.PanelBoard) {
 		return m.boardRequestCmd(m.boardBrowser.Request("refresh"))
 	}
-	m.termDockHeight = defaultWorkspacePanelHeight(termdock.PanelBoard)
-	if height := m.workspacePanelHeights[termdock.PanelBoard]; height > 0 {
-		m.termDockHeight = height
+	m.terminals.dockHeight = defaultWorkspacePanelHeight(termdock.PanelBoard)
+	if height := m.hub.heights[termdock.PanelBoard]; height > 0 {
+		m.terminals.dockHeight = height
 	}
-	m.termDock.ShowPanel(termdock.PanelBoard)
+	m.terminals.dock.ShowPanel(termdock.PanelBoard)
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(true)
 	m.FocusStack.Clear()
@@ -50,7 +50,7 @@ func (m *App) openBoardBrowser() tea.Cmd {
 }
 
 func (m *App) toggleBoardBrowser() tea.Cmd {
-	if m.termDock != nil && m.placementOf(termdock.PanelBoard) == placeDock && m.termDock.IsOpen() && m.termDock.ActivePanel() == termdock.PanelBoard {
+	if m.terminals.dock != nil && m.placementOf(termdock.PanelBoard) == placeDock && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
 		m.hideWorkspacePanel()
 		return nil
 	}
@@ -58,7 +58,7 @@ func (m *App) toggleBoardBrowser() tea.Cmd {
 }
 
 func (m *App) boardRequestCmd(request boardbrowser.Request) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -84,7 +84,7 @@ func (m *App) handleBoardAction(action ui.Action) (tea.Cmd, bool) {
 }
 
 func (m *App) applyBoardResult(message boardResultMsg) {
-	if message.generation != m.workspaceSwitchGen.Load() || message.request.Target != m.boardBrowser {
+	if message.generation != m.workspaces.switchGen.Load() || message.request.Target != m.boardBrowser {
 		return
 	}
 	var fault *coreprotocol.Fault

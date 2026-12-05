@@ -135,7 +135,7 @@ func TestSettingsSaveProgressRepaintsTheRetainedWindow(t *testing.T) {
 	if window.IsContentDirty() {
 		t.Fatal("progress render did not settle")
 	}
-	app.Update(preferencesSavedMsg{target: model, owner: app.ws, generation: app.workspaceSwitchGen.Load(),
+	app.Update(preferencesSavedMsg{target: model, owner: app.ws, generation: app.workspaces.switchGen.Load(),
 		result: workspace.PreferencesSaveResult{Err: errors.New("account change did not finish")}, started: time.Now()})
 	if model.Saving() || model.SaveError() == "" || !window.IsContentDirty() {
 		t.Fatal("failed save stayed frozen or invisible")

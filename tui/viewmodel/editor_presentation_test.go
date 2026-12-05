@@ -48,7 +48,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			beforeWidth := ed.GutterWidth()
 			ink := func() cell.Color {
 				app.View()
-				r := app.editorRect
+				r := app.editor.rect
 				painted := app.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y)
 				if painted.Char != 'a' {
 					t.Fatalf("color sample is not the source keyword: %+v", painted)
@@ -96,7 +96,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			if body.Model().SaveError() != "" || len(body.Model().Edits()) != 0 {
 				t.Fatal("preferences did not save", body.Model().SaveError())
 			}
-			remoteJourneyUntil(t, shells, func() bool { return shells[1].app.editorSettings.SyntaxTheme == "dracula" })
+			remoteJourneyUntil(t, shells, func() bool { return shells[1].app.editor.settings.SyntaxTheme == "dracula" })
 			body.FocusActions()
 			key(tea.KeyPressMsg{Code: tea.KeyRight})
 			key(tea.KeyPressMsg{Code: tea.KeyEnter}) // Select the adjacent Close button.
@@ -105,12 +105,12 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			}
 			app.setFocusEditor()
 			if ed.GutterWidth() >= beforeWidth || linked.GutterWidth() != ed.GutterWidth() || shells[1].app.EditorState.Editor.GutterWidth() != ed.GutterWidth() {
-				t.Fatalf("saved line-number preference did not reach current views: before=%d current=%d linked=%d peer=%d settings=%+v", beforeWidth, ed.GutterWidth(), linked.GutterWidth(), shells[1].app.EditorState.Editor.GutterWidth(), app.editorSettings)
+				t.Fatalf("saved line-number preference did not reach current views: before=%d current=%d linked=%d peer=%d settings=%+v", beforeWidth, ed.GutterWidth(), linked.GutterWidth(), shells[1].app.EditorState.Editor.GutterWidth(), app.editor.settings)
 			}
 			if after := ink(); after.Equal(beforeInk) {
 				t.Fatal("saved syntax colors did not change source ink")
 			}
-			r := app.editorRect
+			r := app.editor.rect
 			x, y := r.X+ed.PadL+ed.GutterWidth(), r.Y+1
 			if got := app.mainSurf.Buffer().Get(x, y).Char; got != '→' {
 				t.Fatal("tab marker absent", got)
@@ -132,7 +132,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 			edits := []setting.Edit{{Path: []string{"editor", "line_numbers"}}, {Path: []string{"editor", "syntax_theme"}}, {Path: []string{"editor", "render_whitespace"}}}
 			runAppCommand(t, app, app.saveSettingsShortcut(setting.ScopeWorkspace, edits, "Editor settings reset.", nil, 0))
 			remoteJourneyUntil(t, shells, func() bool {
-				return shells[1].app.editorSettings.LineNumbers && shells[1].app.editorSettings.RenderWhitespace == "none"
+				return shells[1].app.editor.settings.LineNumbers && shells[1].app.editor.settings.RenderWhitespace == "none"
 			})
 			if ed.GutterWidth() != beforeWidth || linked.GutterWidth() != beforeWidth || next.GutterWidth() != beforeWidth || ed.SelectedText() != selection {
 				t.Fatal("reset did not restore inherited presentation and selection")

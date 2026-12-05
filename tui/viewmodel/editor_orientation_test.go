@@ -37,7 +37,7 @@ func openOrientationSettings(app *App) (*settingsui.WorkspaceSettingsSurface, er
 }
 func orientationInk(app *App, ed *editor.Editor) (guide bool, mapX int) {
 	app.View()
-	r := app.editorRect
+	r := app.editor.rect
 	x, y := r.X+ed.PadL+ed.GutterWidth(), r.Y
 	guide = app.mainSurf.Buffer().Get(x, y).Char == '╎'
 	mapX = -1
@@ -91,12 +91,14 @@ func TestEditorOrientationPreferencesSavePeerResetAndPointer(t *testing.T) {
 			for _, key := range []tea.KeyPressMsg{{Code: ' ', Text: " "}, {Code: tea.KeyTab}, {Code: ' ', Text: " "}} {
 				renameConnectedKey(t, shells[0], key)
 			}
-			if app.editorSettings.IndentGuides || app.editorSettings.Minimap {
+			if app.editor.settings.IndentGuides || app.editor.settings.Minimap {
 				t.Fatal("unsaved settings reached source")
 			}
 			body.FocusActions()
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEnter})
-			remoteJourneyUntil(t, shells, func() bool { return shells[1].app.editorSettings.IndentGuides && shells[1].app.editorSettings.Minimap })
+			remoteJourneyUntil(t, shells, func() bool {
+				return shells[1].app.editor.settings.IndentGuides && shells[1].app.editor.settings.Minimap
+			})
 			body.FocusActions()
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyRight})
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -108,7 +110,7 @@ func TestEditorOrientationPreferencesSavePeerResetAndPointer(t *testing.T) {
 			if g, x := orientationInk(shells[1].app, shells[1].app.EditorState.Editor); !g || x < 0 {
 				t.Fatal("peer view missed live settings")
 			}
-			r := app.editorRect
+			r := app.editor.rect
 			_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: r.Y + r.H/2, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
 			_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: r.Y + r.H/2, Button: tea.MouseLeft})
@@ -124,7 +126,7 @@ func TestEditorOrientationPreferencesSavePeerResetAndPointer(t *testing.T) {
 			remoteJourneyUntil(t, shells, func() bool { return ed.Value() == source })
 			runAppCommand(t, app, app.saveSettingsShortcut(setting.ScopeWorkspace, []setting.Edit{{Path: []string{"editor", "indent_guides"}}, {Path: []string{"editor", "minimap"}}}, "Editor settings reset.", nil, 0))
 			remoteJourneyUntil(t, shells, func() bool {
-				return !shells[1].app.editorSettings.IndentGuides && !shells[1].app.editorSettings.Minimap
+				return !shells[1].app.editor.settings.IndentGuides && !shells[1].app.editor.settings.Minimap
 			})
 			if g, x := orientationInk(app, ed); g || x >= 0 {
 				t.Fatal("Reset did not restore inherited presentation")

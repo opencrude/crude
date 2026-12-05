@@ -4,6 +4,7 @@ import (
 	"context"
 	"crude/internal/fileuri"
 	"crude/types/statuscenter"
+	"crude/workspace/livedoc"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 
 	"crude/agent/session"
 	"crude/agent/worktree"
-	"crude/workspace"
 )
 
 // preparePlanInvestigationCleanup captures the exact owners on the actor. The
@@ -49,7 +49,7 @@ func (a *actor) preparePlanInvestigationCleanup(agentID string) func(context.Con
 					Severity: statuscenter.SeverityWarning,
 					Source:   "Plan mode",
 					DedupKey: "plan-investigation-retained:" + id,
-					Summary:  "Plan investigation retained",
+					Summary:  "Crude could not remove the plan checkout",
 					Detail:   fmt.Sprintf("Checkout %s was not removed. %s Review it for discard before cleanup.", id, err),
 				})
 			}
@@ -60,7 +60,7 @@ func (a *actor) preparePlanInvestigationCleanup(agentID string) func(context.Con
 // Stopped runs and commands can still retain the checkout. These are normal
 // deferred states, not an unsafe discard. Once review begins, later changes or
 // evidence faults require an explicit new review, not a new automatic digest.
-func discardClosedPlanInvestigation(ctx context.Context, service *workspace.ExecutionService, check func(context.Context, worktree.Owner, string, string) error, sessionID, id string) error {
+func discardClosedPlanInvestigation(ctx context.Context, service *livedoc.ExecutionService, check func(context.Context, worktree.Owner, string, string) error, sessionID, id string) error {
 	c, err := service.InspectSummary(id)
 	if err != nil {
 		return err

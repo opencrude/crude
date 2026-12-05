@@ -31,6 +31,9 @@ application-wide prompt removal, and the identity of rows used by panel menus.
 It drives Git History through the connected shell: it clicks Amend on the
 commit row and checks both the confirmation and the new Git revision. It also
 checks fuzzy search with combined filters and end-of-list paging.
+The Git review and Local History journeys verify that multi-file previews
+open with just file headers and that keyboard and pointer bulk controls reveal
+or hide hunks. Local History also checks that a new point starts folded.
 The connected Changes journey verifies that checking does not change the Git
 index and that Stage selected and Unstage selected affect only checked files.
 The connected reply journey checks plain text and progress replies on OpenAI
@@ -826,7 +829,7 @@ directory is not a gap (`TestCoreFileWatchNewDirectoryIsNotAGap`).
 ### Shared language diagnostic acceptance
 
 The source-qualified language slice has independent tests in `insight/facts`,
-`workspace/insight_diagnostics_test.go`, `core/insight_diagnostics_test.go` and
+`workspace/livedoc/insight_diagnostics_test.go`, `core/insight_diagnostics_test.go` and
 the connected three-shell UTF-16 journey in `tui/viewmodel/lsp_utf16_test.go`.
 Exercise missing versus observed-empty, unversioned, limited and stale facts;
 late callbacks, equal-text undo, source/producer/context replacement; actual

@@ -40,7 +40,7 @@ func TestWorkspaceDeleteMenuPreviewCancelDeleteAndUndo(t *testing.T) {
 	wsOf(app).RootPath = t.TempDir()
 	app.width, app.height = 130, 36
 	app.Tree = &TreeState{}
-	app.launcherScreen.SetData(app.ws.RootPath(), []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project}})
+	app.launcher.screen.SetData(app.ws.RootPath(), []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project}})
 	app.paintShellFrame()
 	messages := make(chan tea.Msg, 4)
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })
@@ -106,7 +106,7 @@ func TestWorkspaceDeleteMenuPreviewCancelDeleteAndUndo(t *testing.T) {
 	_, _ = app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, deleteCmd := app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	drainLauncherCommands(app, deleteCmd)
-	if prompt.deleted.RecoveryPath == "" || app.launcherScreen.TotalItems() != 2 {
+	if prompt.deleted.RecoveryPath == "" || app.launcher.screen.TotalItems() != 2 {
 		t.Fatal("delete did not settle with recovery and remove row")
 	}
 	if _, err = os.Stat(saved); !os.IsNotExist(err) {
@@ -164,7 +164,7 @@ func TestWorkspaceDeleteFeedbackAndNarrowResize(t *testing.T) {
 
 	// Layout may disable a clipped destructive action, but widening must restore
 	// its real state rather than leave it permanently disabled.
-	p = newWorkspaceDeletePrompt(app.Theme, nil, app.workspaceSwitchGen.Load())
+	p = newWorkspaceDeletePrompt(app.Theme, nil, app.workspaces.switchGen.Load())
 	p.buttons(ui.ActionBarButton{Label: "Delete workspace", Action: "delete", Enabled: true}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true})
 	p.Layout(ui.LayoutContext{}, ui.Rect{W: 20, H: 8})
 	if p.actions.ActionEnabled("delete") {

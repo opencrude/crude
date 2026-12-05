@@ -189,8 +189,8 @@ func TestPastedTextReferencesStayOrderedAndRestoreTheSavedDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.ActiveSession = workspace.NewSession("owner", t.TempDir(), db, stubLogger{})
-	app.composerHydratedFor = app.ActiveSession
-	app.composerDraftEpoch = 1
+	app.composer.hydratedFor = app.ActiveSession
+	app.composer.draftEpoch = 1
 	app.draftOwner(app.ActiveSession).epoch = 1
 	app.Input.SetReferenceStore(app.RefStore())
 	first := strings.Repeat("first payload with its complete diagnostic context\n", 25)
@@ -221,11 +221,11 @@ func TestPastedTextReferencesStayOrderedAndRestoreTheSavedDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	configureComposerDraftTest(t, app)
-	_ = app.saveComposerDraftMsg(app.ActiveSession, app.composerDraftEpoch, raw)
+	_ = app.saveComposerDraftMsg(app.ActiveSession, app.composer.draftEpoch, raw)
 	app.Input.ClearInput()
 	app.draftOwner(app.ActiveSession).loadRevision = app.Input.DraftRevision()
 	requestRevision := app.Input.DraftRevision()
-	_, _ = app.Update(app.loadComposerDraftMsg(app.ActiveSession, app.composerDraftEpoch, requestRevision))
+	_, _ = app.Update(app.loadComposerDraftMsg(app.ActiveSession, app.composer.draftEpoch, requestRevision))
 	if len(app.Input.ReferencedIDs()) != 2 || app.Input.Value() != ref1.Label+ref2.Label {
 		t.Fatal("draft resume lost pasted-text attachment identities")
 	}
@@ -302,7 +302,7 @@ func TestPastedTextPendingOwnershipAndFailureDoNotFloodDraft(t *testing.T) {
 				app.ActiveSession = workspace.NewSession("another", t.TempDir(), nil, stubLogger{})
 				app.maybeHydrateComposerDraft()
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "typing":
 				_, _ = app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 			}
@@ -368,7 +368,7 @@ func TestLargeClipboardPasteCannotCrossDraftReplacement(t *testing.T) {
 			case "replace":
 				app.Input.SetInput("new draft")
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			}
 			before := app.Input.Value()
 			_, store := app.Update(result)

@@ -5,20 +5,20 @@ import (
 	"errors"
 
 	"crude/core/coreprotocol"
-	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 )
 
-func (v *WorkspaceView) BrowseDirectory(ctx context.Context, path string) (workspace.DirectoryListing, error) {
-	var out workspace.DirectoryListing
+func (v *WorkspaceView) BrowseDirectory(ctx context.Context, path string) (pathbrowse.DirectoryListing, error) {
+	var out pathbrowse.DirectoryListing
 	err := v.Client.Call(ctx, v.ID, coreprotocol.FilesBrowse, coreprotocol.FilePathRequest{Path: path}, &out)
 	return out, err
 }
-func (v *WorkspaceView) ScanBrowserPaths(ctx context.Context, directoriesOnly, includeHidden bool) (workspace.BrowserCatalog, error) {
-	var out workspace.BrowserCatalog
+func (v *WorkspaceView) ScanBrowserPaths(ctx context.Context, directoriesOnly, includeHidden bool) (pathbrowse.Catalog, error) {
+	var out pathbrowse.Catalog
 	err := v.Client.Call(ctx, v.ID, coreprotocol.FilesCatalog, coreprotocol.FileCatalogRequest{DirectoriesOnly: directoriesOnly, IncludeHidden: includeHidden}, &out)
 	return out, err
 }

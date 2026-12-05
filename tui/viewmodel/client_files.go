@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/workspace/gitrepo"
+	"crude/workspace/pathbrowse"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -14,7 +15,6 @@ import (
 	"crude/core/shellport"
 	"crude/text/indentation"
 	"crude/tui/filetree"
-	"crude/workspace"
 )
 
 // newClientFileTree never constructs a client Git resolver or disk watcher for
@@ -29,7 +29,7 @@ func newClientFileTree(m *App) *filetree.Model {
 	var model *filetree.Model
 	var mu sync.Mutex
 	sequences := make(map[string]uint64)
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	model = filetree.NewRemoteModel(m.ws.RootPath(), nil)
 	model.SetShowHidden(m.treeShowHidden())
 	model.SetDirectoryLoader(func(parent context.Context, path string) tea.Cmd {
@@ -58,11 +58,11 @@ func (m *App) applyTreeHiddenSetting() tea.Cmd {
 		return nil
 	}
 	show := m.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
-	if show == m.treeHiddenSetting {
+	if show == m.tree.hiddenSetting {
 		return nil
 	}
-	m.treeHiddenSetting = show
-	m.treeHiddenChoice = nil
+	m.tree.hiddenSetting = show
+	m.tree.hiddenChoice = nil
 	if m.sidebarScreen == nil {
 		return nil
 	}
@@ -76,7 +76,7 @@ type clientTreeDirectoryMsg struct {
 }
 
 func (m *App) applyClientTreeDirectory(msg clientTreeDirectoryMsg) {
-	if m.asyncIOStopped.Load() || msg.generation != m.workspaceSwitchGen.Load() || m.Tree == nil || m.Tree.Model != msg.result.Model {
+	if m.asyncIOStopped.Load() || msg.generation != m.workspaces.switchGen.Load() || m.Tree == nil || m.Tree.Model != msg.result.Model {
 		return
 	}
 	if msg.latest != nil {
@@ -151,10 +151,10 @@ func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 	return m.Tree.Model.RefreshRemoteDirectories(paths)
 }
 
-func clientDirectoryListing(path string, entries []coreprotocol.ClientDirectoryEntry) workspace.DirectoryListing {
-	listing := workspace.DirectoryListing{Path: path, Entries: make([]workspace.DirectoryEntry, len(entries))}
+func clientDirectoryListing(path string, entries []coreprotocol.ClientDirectoryEntry) pathbrowse.DirectoryListing {
+	listing := pathbrowse.DirectoryListing{Path: path, Entries: make([]pathbrowse.DirectoryEntry, len(entries))}
 	for i, e := range entries {
-		listing.Entries[i] = workspace.DirectoryEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir}
+		listing.Entries[i] = pathbrowse.DirectoryEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir}
 	}
 	return listing
 }

@@ -15,7 +15,7 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
 
@@ -26,7 +26,7 @@ type historySafetyView struct {
 	port       shellport.HistorySafety
 	generation uint64
 	screen     *historyscreen.SafetyScreen
-	page       workspace.HistorySafetyPage
+	page       livedoc.HistorySafetyPage
 	detail     bool
 	sequence   uint64
 	cancel     context.CancelFunc
@@ -35,16 +35,16 @@ type historySafetyView struct {
 
 type historySafetyConsent struct {
 	view    *historySafetyView
-	detail  workspace.HistorySafetyDetail
-	request workspace.HistorySafetyChangeRequest
+	detail  livedoc.HistorySafetyDetail
+	request livedoc.HistorySafetyChangeRequest
 }
 
 type historySafetyReadMsg struct {
 	view     *historySafetyView
 	sequence uint64
 	kind     string
-	page     workspace.HistorySafetyPage
-	detail   workspace.HistorySafetyDetail
+	page     livedoc.HistorySafetyPage
+	detail   livedoc.HistorySafetyDetail
 	plan     localhistory.RestorePlan
 	err      error
 }
@@ -53,7 +53,7 @@ type historySafetyOperation struct {
 	owner      shellport.Workspace
 	port       shellport.HistorySafety
 	generation uint64
-	request    workspace.HistorySafetyChangeRequest
+	request    livedoc.HistorySafetyChangeRequest
 	busy       bool
 	requestID  string
 	detail     string
@@ -63,12 +63,12 @@ type historySafetyOperation struct {
 
 type historySafetyResultMsg struct {
 	operation *historySafetyOperation
-	result    workspace.HistorySafetyChangeResult
+	result    livedoc.HistorySafetyChangeResult
 	err       error
 }
 
 func (m *App) historySafetyVisible(v *historySafetyView) bool {
-	if v == nil || m.historySafety != v || v.owner != m.ws || v.generation != m.workspaceSwitchGen.Load() ||
+	if v == nil || m.history.safety != v || v.owner != m.ws || v.generation != m.workspaces.switchGen.Load() ||
 		m.asyncIOStopped.Load() || m.overlayHost == nil {
 		return false
 	}
@@ -102,7 +102,7 @@ func (m *App) mountHistoryBody(body ui.Component) {
 }
 
 func (m *App) closeHistorySafetyView() {
-	if v := m.historySafety; v != nil {
+	if v := m.history.safety; v != nil {
 		v.sequence++
 		if v.cancel != nil {
 			v.cancel()
@@ -111,19 +111,19 @@ func (m *App) closeHistorySafetyView() {
 			m.overlayHost.Close(historySafetyConfirmOverlay)
 		}
 	}
-	m.historySafety = nil
+	m.history.safety = nil
 }
 
 func (m *App) openHistorySafety() tea.Cmd {
 	port, ok := m.ws.(shellport.HistorySafety)
-	if !ok || m.historyScreen == nil || m.historyOperation != nil {
+	if !ok || m.history.screen == nil || m.history.operation != nil {
 		return nil
 	}
 	m.closeHistorySafetyView()
-	v := &historySafetyView{owner: m.ws, port: port, generation: m.workspaceSwitchGen.Load(), screen: historyscreen.NewSafety(m.Theme)}
-	m.historySafety = v
+	v := &historySafetyView{owner: m.ws, port: port, generation: m.workspaces.switchGen.Load(), screen: historyscreen.NewSafety(m.Theme)}
+	m.history.safety = v
 	m.mountHistoryBody(v.screen)
-	if op := m.historySafetyOperation; op != nil && op.owner == m.ws && op.generation == v.generation {
+	if op := m.history.safetyOperation; op != nil && op.owner == m.ws && op.generation == v.generation {
 		v.screen.SetPending(op.requestID, op.detail)
 		v.screen.SetBusy(op.busy)
 		m.markHistorySafetyDirty()
@@ -145,7 +145,7 @@ func (m *App) markHistorySafetyDirty() {
 }
 
 func (m *App) historySafetyRead(v *historySafetyView, kind, key string) tea.Cmd {
-	if !m.historySafetyVisible(v) || m.historySafetyOperation != nil {
+	if !m.historySafetyVisible(v) || m.history.safetyOperation != nil {
 		return nil
 	}
 	if v.cancel != nil {
@@ -166,7 +166,7 @@ func (m *App) historySafetyRead(v *historySafetyView, kind, key string) tea.Cmd 
 		msg := historySafetyReadMsg{view: v, sequence: sequence, kind: kind}
 		switch kind {
 		case "page":
-			msg.page, msg.err = port.ListHistorySafety(ctx, workspace.HistorySafetyListRequest{Cursor: key, Limit: 100})
+			msg.page, msg.err = port.ListHistorySafety(ctx, livedoc.HistorySafetyListRequest{Cursor: key, Limit: 100})
 		case "inspect":
 			msg.detail, msg.err = port.InspectHistorySafety(ctx, key)
 		case "restore":
@@ -189,7 +189,8 @@ func (m *App) applyHistorySafetyRead(msg historySafetyReadMsg) tea.Cmd {
 	var uncertain *coreclient.UncertainError
 	knownCleanup := errors.As(msg.err, &uncertain) && uncertain.ResultKnown
 	if msg.err != nil && !knownCleanup {
-		v.screen.SetError(msg.err.Error())
+		v.screen.SetError("Could not read the review protection.")
+		m.Feedback.NotifyFailure("Could not read the review protection", msg.err)
 	} else {
 		switch msg.kind {
 		case "page":
@@ -200,9 +201,9 @@ func (m *App) applyHistorySafetyRead(msg historySafetyReadMsg) tea.Cmd {
 			v.screen.SetDetail(msg.detail)
 		case "restore":
 			m.closeHistorySafetyView()
-			m.historyScreen.Begin(historyscreen.PreviewRequest{SnapshotID: msg.plan.TargetSnapshotID, Heading: "Restore the files to this kept copy?"})
-			m.mountHistoryBody(m.historyScreen)
-			m.deliverRestoreState(historyscreen.PlanMsg{Plan: msg.plan, Generation: m.historyScreen.Request().Generation}, false)
+			m.history.screen.Begin(historyscreen.PreviewRequest{SnapshotID: msg.plan.TargetSnapshotID, Heading: "Restore the files to this kept copy?"})
+			m.mountHistoryBody(m.history.screen)
+			m.deliverRestoreState(historyscreen.PlanMsg{Plan: msg.plan, Generation: m.history.screen.Request().Generation}, false)
 		}
 		if knownCleanup {
 			m.Feedback.NotifyError("Review safety evidence was returned, but its exchange cleanup is unconfirmed.")
@@ -219,7 +220,7 @@ func (m *App) handleHistorySafetyAction(action *ui.Action) tea.Cmd {
 	if action.ID == historyscreen.ActionSafetyOpen {
 		return m.openHistorySafety()
 	}
-	v := m.historySafety
+	v := m.history.safety
 	if !m.historySafetyVisible(v) || v.confirm != nil {
 		return nil
 	}
@@ -234,7 +235,7 @@ func (m *App) handleHistorySafetyAction(action *ui.Action) tea.Cmd {
 	case historyscreen.ActionSafetyRestore:
 		return m.historySafetyRead(v, "restore", key)
 	case historyscreen.ActionSafetyBack:
-		if m.historySafetyOperation == nil && v.detail {
+		if m.history.safetyOperation == nil && v.detail {
 			v.sequence++
 			if v.cancel != nil {
 				v.cancel()
@@ -257,8 +258,8 @@ func (m *App) handleHistorySafetyAction(action *ui.Action) tea.Cmd {
 }
 
 func (m *App) confirmHistorySafety(release bool) {
-	v := m.historySafety
-	if !m.historySafetyVisible(v) || m.historySafetyOperation != nil || v.confirm != nil {
+	v := m.history.safety
+	if !m.historySafetyVisible(v) || m.history.safetyOperation != nil || v.confirm != nil {
 		return
 	}
 	detail, ok := v.screen.SelectedDetail()
@@ -272,7 +273,7 @@ func (m *App) confirmHistorySafety(release bool) {
 		action, title, label, severity = "release", "Release safety protection", "Release protection", ui.ConfirmPromptDanger
 		explanation = "This does not change files or delete the snapshot now. Ordinary retention may collect it later. Other protections still apply. Re-protection is possible only while the original snapshot remains."
 	}
-	consent := &historySafetyConsent{view: v, detail: detail, request: workspace.HistorySafetyChangeRequest{
+	consent := &historySafetyConsent{view: v, detail: detail, request: livedoc.HistorySafetyChangeRequest{
 		Reference: detail.Reference, SnapshotID: detail.SnapshotID, OperationID: detail.Preview.ID,
 		OperationDigest: detail.Preview.Digest, ExpectedRevision: detail.Revision,
 		InspectionDigest: detail.InspectionDigest, Action: action,
@@ -316,7 +317,7 @@ func (m *App) confirmHistorySafety(release bool) {
 }
 
 func (m *App) resolveHistorySafetyConsent(approve bool) tea.Cmd {
-	v := m.historySafety
+	v := m.history.safety
 	if !m.historySafetyVisible(v) || v.confirm == nil {
 		return nil
 	}
@@ -326,12 +327,12 @@ func (m *App) resolveHistorySafetyConsent(approve bool) tea.Cmd {
 	valid := ok && current.Reference == consent.detail.Reference && current.InspectionDigest == consent.detail.InspectionDigest &&
 		top != nil && top.ID == historySafetyConfirmOverlay && consent.view == v
 	m.overlayHost.Close(historySafetyConfirmOverlay)
-	if !approve || !valid || m.historySafetyOperation != nil {
+	if !approve || !valid || m.history.safetyOperation != nil {
 		return nil
 	}
 	op := &historySafetyOperation{owner: v.owner, port: v.port, generation: v.generation,
 		request: consent.request, busy: true, detail: "Changing this exact safety protection. Do not repeat."}
-	m.historySafetyOperation = op
+	m.history.safetyOperation = op
 	v.screen.SetPending("", op.detail)
 	v.screen.SetBusy(true)
 	m.markHistorySafetyDirty()
@@ -342,7 +343,7 @@ func (m *App) resolveHistorySafetyConsent(approve bool) tea.Cmd {
 }
 
 func (m *App) handleHistorySafetyConfirmInput(msg tea.Msg) (bool, tea.Cmd) {
-	v := m.historySafety
+	v := m.history.safety
 	if v == nil || v.confirm == nil || m.overlayHost == nil {
 		return false, nil
 	}
@@ -388,14 +389,14 @@ func (m *App) historySafetyCommand(op *historySafetyOperation, work func(context
 }
 
 func (m *App) historySafetyCheck(id string) tea.Cmd {
-	op := m.historySafetyOperation
+	op := m.history.safetyOperation
 	if op == nil || op.busy || id == "" || op.requestID != id || op.owner != m.ws ||
-		op.generation != m.workspaceSwitchGen.Load() {
+		op.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	op.busy = true
-	if m.historySafetyVisible(m.historySafety) {
-		m.historySafety.screen.SetBusy(true)
+	if m.historySafetyVisible(m.history.safety) {
+		m.history.safety.screen.SetBusy(true)
 		m.markHistorySafetyDirty()
 	}
 	return m.historySafetyCommand(op, func(ctx context.Context) historySafetyResultMsg {
@@ -429,7 +430,7 @@ func (m *App) historySafetyCheck(id string) tea.Cmd {
 
 func (m *App) applyHistorySafetyResult(msg historySafetyResultMsg) tea.Cmd {
 	op := msg.operation
-	if op == nil || m.historySafetyOperation != op || op.owner != m.ws || op.generation != m.workspaceSwitchGen.Load() {
+	if op == nil || m.history.safetyOperation != op || op.owner != m.ws || op.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	op.busy = false
@@ -439,17 +440,17 @@ func (m *App) applyHistorySafetyResult(msg historySafetyResultMsg) tea.Cmd {
 	committed := confirmsHistorySafetyCommit(op, result)
 	var uncertain *coreclient.UncertainError
 	if committed || exact && result.State == "refused" {
-		m.historySafetyOperation = nil
+		m.history.safetyOperation = nil
 		if result.State == "refused" {
 			m.Feedback.NotifyError(result.Error)
 		} else {
 			m.Feedback.NotifyInfo("Safety protection updated. No project files or snapshots were deleted.")
 		}
 		if msg.err != nil {
-			m.Feedback.NotifyError("The original protection result is known; exchange cleanup needs inspection: " + msg.err.Error())
+			m.Feedback.NotifyErrorDetail("Crude could not clean up after the protection change. Check the result in Local History.", msg.err.Error())
 		}
-		if m.historySafetyVisible(m.historySafety) {
-			return m.historySafetyRead(m.historySafety, "inspect", op.request.Reference)
+		if m.historySafetyVisible(m.history.safety) {
+			return m.historySafetyRead(m.history.safety, "inspect", op.request.Reference)
 		}
 		return nil
 	}
@@ -467,17 +468,17 @@ func (m *App) applyHistorySafetyResult(msg historySafetyResultMsg) tea.Cmd {
 			op.detail += " " + msg.err.Error()
 		}
 	default:
-		m.historySafetyOperation = nil
+		m.history.safetyOperation = nil
 		op.detail = "Protection was not confirmed. Inspect the reference again before a new decision."
 		if msg.err != nil {
 			op.detail += " " + msg.err.Error()
 		}
 	}
-	if m.historySafetyVisible(m.historySafety) {
+	if m.historySafetyVisible(m.history.safety) {
 		if op.requestID != "" {
-			m.historySafety.screen.SetPending(op.requestID, op.detail)
+			m.history.safety.screen.SetPending(op.requestID, op.detail)
 		} else {
-			m.historySafety.screen.SetError(op.detail)
+			m.history.safety.screen.SetError(op.detail)
 		}
 		m.markHistorySafetyDirty()
 	} else {
@@ -486,7 +487,7 @@ func (m *App) applyHistorySafetyResult(msg historySafetyResultMsg) tea.Cmd {
 	return nil
 }
 
-func confirmsHistorySafetyCommit(op *historySafetyOperation, result workspace.HistorySafetyChangeResult) bool {
+func confirmsHistorySafetyCommit(op *historySafetyOperation, result livedoc.HistorySafetyChangeResult) bool {
 	return op != nil && result.Reference == op.request.Reference && result.SnapshotID == op.request.SnapshotID &&
 		result.RequestID != "" && (op.requestID == "" || result.RequestID == op.requestID) &&
 		result.State == "committed" && !result.SnapshotDeleted && result.Event.ID != "" &&
@@ -502,7 +503,7 @@ func confirmsHistorySafetyCommit(op *historySafetyOperation, result workspace.Hi
 // original once-guarded mutation to completion, never start a replacement.
 func (m *App) stopHistorySafetyOperation() {
 	m.closeHistorySafetyView()
-	if op := m.historySafetyOperation; op != nil && op.cancel != nil {
+	if op := m.history.safetyOperation; op != nil && op.cancel != nil {
 		op.cancel()
 		if op.run != nil {
 			op.run()

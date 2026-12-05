@@ -65,18 +65,18 @@ func (m *App) maybeHydrateComposerDraft() {
 }
 
 func (m *App) hydrateComposerDraftCmd() tea.Cmd {
-	if m.ActiveSession == m.composerHydratedFor {
+	if m.ActiveSession == m.composer.hydratedFor {
 		return nil
 	}
-	if previous := m.composerHydratedFor; previous != nil {
+	if previous := m.composer.hydratedFor; previous != nil {
 		m.persistComposerDraftFor(previous)
 		m.Input.SuspendDraft()
 		retained := m.Input
 		m.draftOwner(previous).input = &retained
 	}
-	m.composerDraftEpoch++
-	epoch := m.composerDraftEpoch
-	m.composerHydratedFor = m.ActiveSession
+	m.composer.draftEpoch++
+	epoch := m.composer.draftEpoch
+	m.composer.hydratedFor = m.ActiveSession
 	sess := m.ActiveSession
 	if sess == nil {
 		m.Input = m.Input.NewDraft()
@@ -100,7 +100,7 @@ func (m *App) hydrateComposerDraftCmd() tea.Cmd {
 			m.Input.SetReferenceStore(store)
 		}
 	}
-	if m.composerDraftClient == nil {
+	if m.composer.draftClient == nil {
 		return nil
 	}
 	if owner.epoch == 0 {
@@ -109,32 +109,53 @@ func (m *App) hydrateComposerDraftCmd() tea.Cmd {
 	owner.loading = true
 	owner.loadRevision = m.Input.DraftRevision()
 	requestRevision := owner.loadRevision
-	client := m.composerDraftClient
+	client := m.composer.draftClient
 	return func() tea.Msg { return loadComposerDraft(client, owner.record, sess, epoch, requestRevision) }
 }
 
 func (m *App) draftOwner(sess *workspace.Session) *composerDraftOwner {
-	if m.composerDraftOwners == nil {
-		m.composerDraftOwners = make(map[*workspace.Session]*composerDraftOwner)
+	if m.composer.draftOwners == nil {
+		m.composer.draftOwners = make(map[string]*composerDraftOwner)
 	}
-	owner := m.composerDraftOwners[sess]
+	owner := m.composer.draftOwners[sess.SessionID]
 	if owner == nil {
 		owner = &composerDraftOwner{}
-		if m.composerDraftClient != nil {
-			owner.record = m.composerDraftClient.record(sess.SessionID)
+		if m.composer.draftClient != nil {
+			owner.record = m.composer.draftClient.record(sess.SessionID)
 		}
-		m.composerDraftOwners[sess] = owner
+		m.composer.draftOwners[sess.SessionID] = owner
 	}
 	return owner
+}
+
+// composerSession is the session whose draft m.Input holds: the hydrated
+// session, or the active session before its first hydration.
+func (m *App) composerSession() *workspace.Session {
+	if m.composer.hydratedFor != nil {
+		return m.composer.hydratedFor
+	}
+	return m.ActiveSession
+}
+
+// draftModel is the composer that holds the draft of the session with this ID:
+// m.Input for the composer session, otherwise the retained composer, if any.
+func (m *App) draftModel(sessionID string) *input.Model {
+	if current := m.composerSession(); current != nil && current.SessionID == sessionID {
+		return &m.Input
+	}
+	if owner := m.composer.draftOwners[sessionID]; owner != nil {
+		return owner.input
+	}
+	return nil
 }
 
 // loadComposerDraftMsg reads one session's persisted draft. Split from the
 // async wrapper so tests can exercise the DB round-trip synchronously.
 func (m *App) loadComposerDraftMsg(sess *workspace.Session, epoch, requestRevision uint64) tea.Msg {
-	if sess == nil || m.composerDraftClient == nil {
+	if sess == nil || m.composer.draftClient == nil {
 		return nil
 	}
-	return loadComposerDraft(m.composerDraftClient, m.draftOwner(sess).record, sess, epoch, requestRevision)
+	return loadComposerDraft(m.composer.draftClient, m.draftOwner(sess).record, sess, epoch, requestRevision)
 }
 
 func loadComposerDraft(client *composerDraftClient, record *composerDraftRecord, sess *workspace.Session, epoch, requestRevision uint64) tea.Msg {
@@ -165,7 +186,7 @@ func loadComposerDraft(client *composerDraftClient, record *composerDraftRecord,
 // applyComposerDraft restores a loaded draft for the unchanged active owner.
 // Missing references retain their exact IDs; no label-based repair is inferred.
 func (m *App) applyComposerDraft(msg composerDraftLoadedMsg) {
-	if msg.binding != m.composerDraftClient || msg.session == nil || m.ActiveSession != msg.session || msg.epoch != m.composerDraftEpoch {
+	if msg.binding != m.composer.draftClient || msg.session == nil || m.ActiveSession != msg.session || msg.epoch != m.composer.draftEpoch {
 		return
 	}
 	owner := m.draftOwner(msg.session)
@@ -173,7 +194,7 @@ func (m *App) applyComposerDraft(msg composerDraftLoadedMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.composerDraftErr = msg.err
+		m.composer.draftErr = msg.err
 		m.flushAskChips(msg.session, true)
 		return
 	}
@@ -207,16 +228,21 @@ func (m *App) persistComposerDraftIfChanged() {
 }
 
 func (m *App) persistComposerDraftFor(sess *workspace.Session) {
-	if sess == nil || m.composerDraftClient == nil {
+	if sess == nil || m.composer.draftClient == nil {
+		return
+	}
+	// Save the session's own composer, never another session's text.
+	model := m.draftModel(sess.SessionID)
+	if model == nil {
 		return
 	}
 	owner := m.draftOwner(sess)
-	if owner.loading && m.Input.DraftRevision() == owner.loadRevision {
+	if owner.loading && model.DraftRevision() == owner.loadRevision {
 		return // an unmodified loading projection is not an empty saved draft
 	}
-	snap, err := marshalComposerDraft(m.Input)
+	snap, err := marshalComposerDraft(*model)
 	if err != nil {
-		m.composerDraftErr = err
+		m.composer.draftErr = err
 		return
 	}
 	if bytes.Equal(snap, owner.persisted) || bytes.Equal(snap, owner.inFlight) {
@@ -233,15 +259,15 @@ func (m *App) persistComposerDraftFor(sess *workspace.Session) {
 }
 
 func (m *App) startComposerDraftSave(sess *workspace.Session, owner *composerDraftOwner, snap []byte) {
-	if m.composerDraftStopping.Load() {
+	if m.composer.draftStopping.Load() {
 		owner.queued = append([]byte(nil), snap...)
 		return
 	}
 	owner.inFlight = append([]byte(nil), snap...)
-	client, record, epoch := m.composerDraftClient, owner.record, owner.epoch
-	m.composerDraftWrites.Add(1)
+	client, record, epoch := m.composer.draftClient, owner.record, owner.epoch
+	m.composer.draftWrites.Add(1)
 	m.runDetachedAsyncCmd(func() tea.Msg {
-		defer m.composerDraftWrites.Done()
+		defer m.composer.draftWrites.Done()
 		return saveComposerDraft(client, record, sess, epoch, snap)
 	})
 }
@@ -249,7 +275,7 @@ func (m *App) startComposerDraftSave(sess *workspace.Session, owner *composerDra
 // saveComposerDraftMsg writes one draft snapshot. Split from the async
 // wrapper so tests can exercise the write synchronously.
 func (m *App) saveComposerDraftMsg(sess *workspace.Session, epoch uint64, snap []byte) tea.Msg {
-	return saveComposerDraft(m.composerDraftClient, m.draftOwner(sess).record, sess, epoch, snap)
+	return saveComposerDraft(m.composer.draftClient, m.draftOwner(sess).record, sess, epoch, snap)
 }
 
 func saveComposerDraft(client *composerDraftClient, record *composerDraftRecord, sess *workspace.Session, epoch uint64, snap []byte) tea.Msg {
@@ -258,12 +284,15 @@ func saveComposerDraft(client *composerDraftClient, record *composerDraftRecord,
 }
 
 func (m *App) onComposerDraftSaved(msg composerDraftSavedMsg) {
-	owner := m.composerDraftOwners[msg.session]
-	if msg.binding != m.composerDraftClient || owner == nil || owner.epoch != msg.epoch || !bytes.Equal(owner.inFlight, msg.raw) {
+	if msg.session == nil {
+		return
+	}
+	owner := m.composer.draftOwners[msg.session.SessionID]
+	if msg.binding != m.composer.draftClient || owner == nil || owner.epoch != msg.epoch || !bytes.Equal(owner.inFlight, msg.raw) {
 		return
 	}
 	owner.inFlight = nil
-	m.composerDraftErr = msg.err
+	m.composer.draftErr = msg.err
 	if msg.err != nil {
 		if len(owner.queued) == 0 {
 			owner.queued = append([]byte(nil), msg.raw...)
@@ -281,37 +310,34 @@ func (m *App) onComposerDraftSaved(msg composerDraftSavedMsg) {
 // flushComposerDraft is the teardown barrier. It waits for ordered async
 // writes, then commits the latest full editor snapshot before the DB closes.
 func (m *App) flushComposerDraft() {
-	m.composerDraftStopping.Store(true)
-	defer m.composerDraftStopping.Store(false)
-	m.composerDraftWrites.Wait()
-	if m.ActiveSession != nil {
-		m.draftOwner(m.ActiveSession)
+	m.composer.draftStopping.Store(true)
+	defer m.composer.draftStopping.Store(false)
+	m.composer.draftWrites.Wait()
+	if current := m.composerSession(); current != nil {
+		m.draftOwner(current)
 	}
-	for sess, owner := range m.composerDraftOwners {
-		model := owner.input
-		if sess == m.ActiveSession {
-			model = &m.Input
-		}
-		if m.composerDraftClient == nil || model == nil || owner.loading && model.DraftRevision() == owner.loadRevision {
+	for id, owner := range m.composer.draftOwners {
+		model := m.draftModel(id)
+		if m.composer.draftClient == nil || model == nil || owner.loading && model.DraftRevision() == owner.loadRevision {
 			continue
 		}
 		snap, err := marshalComposerDraft(*model)
 		if err != nil {
-			m.composerDraftErr = err
+			m.composer.draftErr = err
 			return
 		}
 		if bytes.Equal(snap, owner.persisted) {
 			continue
 		}
-		err = owner.record.save(m.composerDraftClient, snap)
+		err = owner.record.save(m.composer.draftClient, snap)
 		if err != nil {
-			m.composerDraftErr = err
+			m.composer.draftErr = err
 			return
 		}
 		owner.persisted = append(owner.persisted[:0], snap...)
 		owner.inFlight, owner.queued = nil, nil
 	}
-	m.composerDraftErr = nil
+	m.composer.draftErr = nil
 }
 
 func marshalComposerDraft(model input.Model) ([]byte, error) {

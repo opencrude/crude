@@ -33,7 +33,7 @@ func TestFindReplaceClosesOnTabSwitch(t *testing.T) {
 	owner := app.EditorState.Editor // b's editor (most recently opened)
 
 	app.openFindReplace(false)
-	if app.FindReplace == nil || app.windowManager.Window("find-replace") == nil {
+	if app.find.replace == nil || app.windowManager.Window("find-replace") == nil {
 		t.Fatal("find/replace popup did not open")
 	}
 
@@ -45,7 +45,7 @@ func TestFindReplaceClosesOnTabSwitch(t *testing.T) {
 	app.Win.SwitchTo(app.Win.IndexOf(tab.ID))
 	app.handleTabSwitch()
 
-	if app.FindReplace != nil {
+	if app.find.replace != nil {
 		t.Fatal("find/replace state survived an editor-tab switch")
 	}
 	if app.windowManager.Window("find-replace") != nil {
@@ -59,7 +59,7 @@ func TestFindReplaceClosesOnTabSwitch(t *testing.T) {
 
 	// Re-opening binds a fresh popup to a's editor and restores a's query.
 	app.openFindReplace(false)
-	if app.FindReplace == nil {
+	if app.find.replace == nil {
 		t.Fatal("find/replace did not reopen on the second tab")
 	}
 }
@@ -79,7 +79,7 @@ func TestFindReplaceClosesOnAgentTabSwitch(t *testing.T) {
 	}
 
 	app.openFindReplace(false)
-	if app.FindReplace == nil {
+	if app.find.replace == nil {
 		t.Fatal("find/replace popup did not open")
 	}
 
@@ -92,7 +92,7 @@ func TestFindReplaceClosesOnAgentTabSwitch(t *testing.T) {
 	app.Win.SwitchTo(app.Win.IndexOf(tab.ID))
 	app.handleTabSwitch()
 
-	if app.FindReplace != nil {
+	if app.find.replace != nil {
 		t.Fatal("find/replace state survived a switch to an agent tab")
 	}
 	if app.windowManager.Window("find-replace") != nil {
@@ -119,7 +119,7 @@ func TestFindReplaceSurvivesSameTabRederivation(t *testing.T) {
 	}
 
 	app.openFindReplace(false)
-	if app.FindReplace == nil || app.windowManager.Window("find-replace") == nil {
+	if app.find.replace == nil || app.windowManager.Window("find-replace") == nil {
 		t.Fatal("find/replace popup did not open")
 	}
 
@@ -136,7 +136,7 @@ func TestFindReplaceSurvivesSameTabRederivation(t *testing.T) {
 		},
 	} {
 		step()
-		if app.FindReplace == nil {
+		if app.find.replace == nil {
 			t.Fatalf("step %d: popup closed on same-tab re-derivation", i)
 		}
 		if app.windowManager.Window("find-replace") == nil {

@@ -80,7 +80,7 @@ func (m *planChatVisualModel) View() tea.View {
 	m.syncRenderFocus()
 	paintHoverFixture(m.App, map[string]*activity.Plan{"visual-plan": m.plan})
 	m.sawLatest = m.sawLatest || bufferContainsPlain(m.mainSurf.Buffer(), "Latest")
-	m.sawHover = m.sawHover || m.planHover != nil
+	m.sawHover = m.sawHover || m.plans.hover != nil
 	m.windowManager.Render(m.compositor.Root(), m.renderCtx)
 	m.compositor.Composite()
 	return m.newTerminalView(m.compositor.Present())

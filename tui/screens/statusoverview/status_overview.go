@@ -56,6 +56,7 @@ type Item struct {
 	Context  string
 	Subtitle string
 	Icon     string
+	FilePath string
 	Header   bool
 	Active   bool
 	Owner    statuscenter.ResourceRef
@@ -695,7 +696,14 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 	entry := s.items[payload.ItemID]
 	layout := s.headlineLayout(entry, width)
 	buf.WriteString(x, y, rendering.TruncateVisual(layout.prefix, width, ""), fg, bg, attr)
-	contentX := x + width - layout.contentW
+	contentX := x + width - layout.contentW - layout.fileIconW
+	if layout.fileIconW > 0 {
+		iconInk := cell.NoColor
+		if !s.docked && state == ui.StateFocused {
+			iconInk = fg
+		}
+		contentX += tokens.PaintFileIcon(buf, contentX, y, layout.contentW+layout.fileIconW, entry.FilePath, iconInk, bg)
+	}
 	if layout.labelW > 0 {
 		buf.WriteString(contentX, y, rendering.TruncateVisual(entry.Label, layout.labelW, "…"), fg, bg, attr)
 	}
@@ -723,6 +731,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 type headlineLayout struct {
 	prefix, metadata         string
 	contentW, labelW, stateW int
+	fileIconW                int
 }
 
 // Disclosure and paint use the same column budget, including the glyphs and
@@ -740,6 +749,12 @@ func (s *Surface) headlineLayout(item Item, width int) headlineLayout {
 		layout.prefix += item.Icon + " "
 	}
 	layout.contentW = max(0, width-rendering.VisibleWidth(layout.prefix))
+	if glyph, _ := s.tokens.FileIcon(item.FilePath); glyph != "" {
+		if advance := rendering.VisibleWidth(glyph) + 1; advance < layout.contentW {
+			layout.fileIconW = advance
+			layout.contentW -= advance
+		}
+	}
 	if layout.metadata == "" {
 		layout.metadata = item.Subtitle
 	}

@@ -65,8 +65,8 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	shells := []remoteJourneyShell{one, peer}
 	remoteJourneyUntil(t, shells, func() bool {
 		return peer.app.AgentView.ActiveID() == id && peer.app.ActiveSession != nil &&
-			peer.app.composerHydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
-			one.app.composerHydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
 	})
 	one.app.ws.(shellport.ShellControl).StartShellControl()
 	peer.app.ws.(shellport.ShellControl).StartShellControl()
@@ -109,7 +109,7 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	if !one.app.memoryBrowserVisible() || peer.app.memoryBrowserVisible() || peer.app.Input.Value() != "peer private work" {
 		t.Fatalf("read retargeted the shell or consumed peer work: submitting_memory=%v peer_memory=%v peer_draft=%q", one.app.memoryBrowserVisible(), peer.app.memoryBrowserVisible(), peer.app.Input.Value())
 	}
-	if one.app.termDock.ActivePanel() != termdock.PanelMemory {
+	if one.app.terminals.dock.ActivePanel() != termdock.PanelMemory {
 		t.Fatal("read changed original panel")
 	}
 

@@ -91,13 +91,13 @@ func TestWorkspaceSwitchStopsOldTreeAndStartsGenerationBoundReplacement(t *testi
 	if oldWatcher == nil {
 		t.Fatal("Init did not start the original file-tree watcher")
 	}
-	app.gitPanel.SetRemoteBusy("Push")
-	app.gitPanel.SetRemoteError("The old remote refused the push.")
+	app.git.panel.SetRemoteBusy("Push")
+	app.git.panel.SetRemoteError("The old remote refused the push.")
 
 	if err := app.SwitchProject(newRoot); err != nil {
 		t.Fatal(err)
 	}
-	if app.gitPanel.RemoteBusy() != "" || app.gitPanel.RemoteError() != "" {
+	if app.git.panel.RemoteBusy() != "" || app.git.panel.RemoteError() != "" {
 		t.Fatal("the new workspace inherited the old Git operation")
 	}
 
@@ -169,10 +169,10 @@ func TestWorkspaceSwitchValidationFailureRestoresOldWatcherAndGenerations(t *tes
 	if oldWatcher == nil {
 		t.Fatal("Init did not start the original file-tree watcher")
 	}
-	app.gitRefreshGen.Store(41)
-	app.editorGitGen.Store(17)
-	app.launcherLoadGen.Store(73)
-	app.workspaceSwitchGen.Store(19)
+	app.git.refreshGen.Store(41)
+	app.editor.gitGen.Store(17)
+	app.launcher.loadGen.Store(73)
+	app.workspaces.switchGen.Store(19)
 
 	blockedHome := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(blockedHome, []byte("x"), 0o600); err != nil {
@@ -195,16 +195,16 @@ func TestWorkspaceSwitchValidationFailureRestoresOldWatcherAndGenerations(t *tes
 	if replacement := oldModel.Watcher(); replacement == nil {
 		t.Fatal("failed switch did not restore a watcher on the old tree")
 	}
-	if got := app.gitRefreshGen.Load(); got != 41 {
+	if got := app.git.refreshGen.Load(); got != 41 {
 		t.Fatalf("git generation=%d, want restored 41", got)
 	}
-	if got := app.editorGitGen.Load(); got != 17 {
+	if got := app.editor.gitGen.Load(); got != 17 {
 		t.Fatalf("editor git generation=%d, want restored 17", got)
 	}
-	if got := app.launcherLoadGen.Load(); got != 73 {
+	if got := app.launcher.loadGen.Load(); got != 73 {
 		t.Fatalf("launcher generation=%d, want restored 73", got)
 	}
-	if got := app.workspaceSwitchGen.Load(); got != 19 {
+	if got := app.workspaces.switchGen.Load(); got != 19 {
 		t.Fatalf("workspace generation=%d, want restored 19", got)
 	}
 }
@@ -382,7 +382,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	oldEditorState := app.EditorState
 	oldBufferMgr := app.BufferMgr
 
-	oldSessionRegistry := app.sessionProjections
+	oldSessionRegistry := app.sessions.projections
 	oldSession := &workspace.Session{
 		SessionID: "old-session",
 		Settings:  workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil),
@@ -392,16 +392,16 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	oldSubPaneRegistry.Get("old-pane", subpane.PaneAgent)
 
 	_, _ = app.toggleFindInFiles()
-	oldSearch := app.findInFiles
-	app.findInFilesRequest = 91
-	app.findInFilesGen = 7
+	oldSearch := app.find.inFiles
+	app.find.inFilesRequest = 91
+	app.find.inFilesGen = 7
 	_, _ = app.toggleCommandPalette() // application-global overlay must survive a domain switch
 	if !app.overlayHost.IsOpen(ui.OverlayCommandPalette) {
 		t.Fatal("command palette precondition failed")
 	}
 
-	oldGitGen := app.gitRefreshGen.Add(1)
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	oldGitGen := app.git.refreshGen.Add(1)
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		RepositoryRoot: oldRoot,
 		Branch:         "old-branch",
 	})
@@ -432,10 +432,10 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 		t.Fatalf("old workspace tabs survived: %d", app.Win.TabCount())
 	}
 
-	if app.sessionProjections == oldSessionRegistry || len(app.sessionProjections.items) != 0 || len(oldSessionRegistry.items) != 0 {
+	if app.sessions.projections == oldSessionRegistry || len(app.sessions.projections.items) != 0 || len(oldSessionRegistry.items) != 0 {
 		t.Fatal("session projection registry was not cleared and recreated")
 	}
-	if owner, projection := app.sessionProjections.projectionForSettings(oldSessionProjection.settings); owner != nil || projection != nil {
+	if owner, projection := app.sessions.projections.projectionForSettings(oldSessionProjection.settings); owner != nil || projection != nil {
 		t.Fatal("stale session projection was accepted by replacement registry")
 	}
 	if app.subPaneProjections == oldSubPaneRegistry ||
@@ -444,7 +444,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 		t.Fatal("sub-pane projection registry was not cleared and recreated")
 	}
 
-	if app.findInFiles != nil || app.findInFilesRequest != 0 || app.findInFilesGen != 0 {
+	if app.find.inFiles != nil || app.find.inFilesRequest != 0 || app.find.inFilesGen != 0 {
 		t.Fatal("find-in-files identity survived workspace switch")
 	}
 	if app.overlayHost.IsOpen(ui.OverlayFindInFiles) || app.overlayHost.IsOpen(ui.OverlayReplaceInFiles) {
@@ -458,11 +458,11 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 		Generation: oldSearch.Generation(),
 		Query:      "stale",
 	})
-	if app.findInFilesRequest != 0 {
+	if app.find.inFilesRequest != 0 {
 		t.Fatal("stale project-search screen started a new-workspace request")
 	}
 
-	if app.gitRefreshGen.Load() == oldGitGen {
+	if app.git.refreshGen.Load() == oldGitGen {
 		t.Fatal("git generation was not advanced")
 	}
 	app.applySourceControlResult(sourceControlResultMsg{
@@ -472,7 +472,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 			Branch:         "stale-branch",
 		},
 	})
-	if snapshot := app.gitPanel.Snapshot(); snapshot.RepositoryRoot != "" || snapshot.Branch != "" {
+	if snapshot := app.git.panel.Snapshot(); snapshot.RepositoryRoot != "" || snapshot.Branch != "" {
 		t.Fatalf("stale git result mutated replacement projection: %+v", snapshot)
 	}
 }

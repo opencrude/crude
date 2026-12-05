@@ -40,7 +40,7 @@ type entryFolderOpenedMsg struct {
 
 func (m *App) openEntryFolder() tea.Cmd {
 	port, ok := m.ws.(shellport.FolderEntry)
-	if !ok || !port.FileOnly() || m.workspaceAttachPending || m.openingEntry == m.ws {
+	if !ok || !port.FileOnly() || m.workspaces.attachPending || m.openingEntry == m.ws {
 		return nil
 	}
 	owner := m.ws

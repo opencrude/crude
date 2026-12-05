@@ -8,6 +8,7 @@ import (
 
 	"crude/workspace/docsave"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
 
 	"crude/internal/testgit"
 	"crude/workspace/document"
@@ -32,7 +33,7 @@ func TestGitNativePatchPreservesAcceptedUnsavedText(t *testing.T) {
 	}
 	testgit.Write(t, path, "first\nold\nlast\n")
 	saves, lsp := docsave.New(), langserver.New(nil)
-	documents := NewDocumentService(root, saves, lsp)
+	documents := livedoc.New(root, saves, lsp)
 	t.Cleanup(func() { documents.Close(); lsp.Close(); saves.Close() })
 	owner := document.Owner{ClientID: "reader", Epoch: 1}
 	snap, err := documents.Open(owner, name)
@@ -75,7 +76,7 @@ func TestGitShelfLeavesDiskAloneWhenDocumentCheckFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	saves, lsp := docsave.New(), langserver.New(nil)
-	documents := NewDocumentService(root, saves, lsp)
+	documents := livedoc.New(root, saves, lsp)
 	t.Cleanup(func() { documents.Close(); lsp.Close(); saves.Close() })
 	owner := document.Owner{ClientID: "reader", Epoch: 1}
 	snap, err := documents.Open(owner, name)
@@ -105,7 +106,7 @@ func TestGitWorktreeApplyRejectsADocumentOpenedAfterReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	lsp, saves := langserver.New(nil), docsave.New()
-	docs := NewDocumentService(root, saves, lsp)
+	docs := livedoc.New(root, saves, lsp)
 	t.Cleanup(func() { docs.Close(); lsp.Close(); saves.Close() })
 	ws := &Workspace{RootPath: root, LiveDocuments: docs}
 	selection := gitrepo.WorktreeSelection{Action: gitrepo.WorktreeMove, Path: row.Path, Destination: "new checkout"}

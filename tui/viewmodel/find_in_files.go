@@ -10,15 +10,15 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
-	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/pathbrowse"
 )
 
 const findInFilesWindowID = "find-in-files"
 const replaceInFilesWindowID = "replace-in-files"
 
 func (m *App) searchRowMenuAt(window *wm.FloatingWindow, mouse tea.Mouse) *ui.ContextMenuState {
-	search := m.findInFiles
+	search := m.find.inFiles
 	if search == nil || window != m.overlayHost.Window(overlayForProjectSearch(search.Mode())) {
 		return nil
 	}
@@ -36,7 +36,7 @@ func (m *App) searchRowMenuAt(window *wm.FloatingWindow, mouse tea.Mouse) *ui.Co
 		return nil
 	}
 	current := func() bool {
-		return m.findInFiles == search && search.AcceptsSearch(open.Screen, open.Generation)
+		return m.find.inFiles == search && search.AcceptsSearch(open.Screen, open.Generation)
 	}
 	items := []ui.ContextMenuItem{
 		{Label: "Open", Action: func() {
@@ -80,18 +80,18 @@ func (m *App) toggleReplaceInFiles() (tea.Model, tea.Cmd) {
 func (m *App) openGoToFile(query string, line, column int) tea.Cmd {
 	_, cmd := m.toggleProjectSearch(findinfiles.ModeFiles)
 	m.goToFileLanding = goToFileLanding{line: line, column: column, group: m.Win.ActiveGroup()}
-	if m.findInFiles == nil {
+	if m.find.inFiles == nil {
 		return cmd
 	}
-	m.findInFiles.SetOptions(false, false, false)
-	m.findInFiles.SetQuery(query)
-	m.findInFiles.SelectQuery()
-	return tea.Batch(cmd, m.findInFiles.ScheduleSearch())
+	m.find.inFiles.SetOptions(false, false, false)
+	m.find.inFiles.SetQuery(query)
+	m.find.inFiles.SelectQuery()
+	return tea.Batch(cmd, m.find.inFiles.ScheduleSearch())
 }
 
 // goToFileLanding is the cited position Go to File results open at.
 type goToFileLanding struct {
-	catalog      *workspace.BrowserCatalog
+	catalog      *pathbrowse.Catalog
 	external     bool
 	line, column int
 	group        window.GroupID
@@ -106,7 +106,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	if root == "" {
 		root = "."
 	}
-	search := m.findInFiles
+	search := m.find.inFiles
 	inside := false
 	if fw := m.focusedPopup(); fw != nil {
 		inside = fw.ID == findInFilesWindowID || fw.ID == replaceInFilesWindowID
@@ -115,7 +115,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		// Go to File and Find in Files keep separate queries: close the other
 		// one through its normal lifecycle, which keeps the Find draft.
 		m.closeFindInFiles()
-		search = m.findInFiles
+		search = m.find.inFiles
 	}
 	if search == nil {
 		search = findinfiles.New(m.Theme)
@@ -146,7 +146,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	}
 	// A mode transition remounts the same state/edit owners, without running
 	// their close lifecycle or cancelling an otherwise valid search.
-	m.findInFiles = nil
+	m.find.inFiles = nil
 	m.closeFindInFiles()
 	search.SetMode(mode)
 
@@ -184,7 +184,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	search.FocusQuery()
 	searchCopy := search
 	m.overlayHost.Open(overlay, fw, ui.DefaultOverlayPolicy(), func() {
-		if m.findInFiles != searchCopy {
+		if m.find.inFiles != searchCopy {
 			return
 		}
 		if searchCopy.Mode() != findinfiles.ModeFiles {
@@ -193,14 +193,14 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		m.goToFileLanding = goToFileLanding{}
 		m.retireFileSearchPreview()
 		m.ws.CancelProjectSearch()
-		m.findInFilesRequest = 0
-		m.findInFilesGen = 0
+		m.find.inFilesRequest = 0
+		m.find.inFilesGen = 0
 		if searchCopy != nil {
 			searchCopy.Close()
 		}
-		m.findInFiles = nil
+		m.find.inFiles = nil
 	})
-	m.findInFiles = search
+	m.find.inFiles = search
 	var cmd tea.Cmd
 	if search.Query() != "" && (seeded || search.Generation() == 0) {
 		cmd = search.ScheduleSearch()
@@ -274,7 +274,7 @@ type catalogSearchRows struct {
 	err     error
 }
 
-func (m *App) rankGoToFiles(request findinfiles.SearchRequestMsg, catalog *workspace.BrowserCatalog) tea.Cmd {
+func (m *App) rankGoToFiles(request findinfiles.SearchRequestMsg, catalog *pathbrowse.Catalog) tea.Cmd {
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		files := make([]fileio.ProjectFile, 0, len(catalog.Entries))
 		for _, entry := range catalog.Entries {

@@ -13,24 +13,24 @@ type comparisonGeometryMsg struct {
 // Calibration changes only prepared geometry. Never redo Git I/O, diffing or
 // source-size work on Update, and never publish another workspace's result.
 func (m *App) drainComparisonGeometry() tea.Cmd {
-	if !m.comparisonReflow || m.asyncIOStopped.Load() {
+	if !m.comparison.reflow || m.asyncIOStopped.Load() {
 		return nil
 	}
-	m.comparisonReflow = false
-	if m.comparisonReflowCancel != nil {
-		m.comparisonReflowCancel()
+	m.comparison.reflow = false
+	if m.comparison.reflowCancel != nil {
+		m.comparison.reflowCancel()
 	}
 	ctx, cancel := m.sourceControlContext()
-	m.comparisonReflowCancel = cancel
-	m.comparisonGeometryGen++
-	msg := comparisonGeometryMsg{workspace: m.workspaceSwitchGen.Load(), generation: m.comparisonGeometryGen}
+	m.comparison.reflowCancel = cancel
+	m.comparison.geometryGen++
+	msg := comparisonGeometryMsg{workspace: m.workspaces.switchGen.Load(), generation: m.comparison.geometryGen}
 	var commands []tea.Cmd
-	if m.gitPanel != nil {
-		for _, doc := range m.gitPanel.ComparisonDocuments() {
+	if m.git.panel != nil {
+		for _, doc := range m.git.panel.ComparisonDocuments() {
 			doc.BeginGeometryReflow()
 		}
 	}
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		view.screen.Document().BeginGeometryReflow()
 	}
 	for _, view := range m.localDiffs {
@@ -51,11 +51,11 @@ func (m *App) drainComparisonGeometry() tea.Cmd {
 }
 
 func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
-	if m.asyncIOStopped.Load() || msg.workspace != m.workspaceSwitchGen.Load() || msg.generation != m.comparisonGeometryGen {
+	if m.asyncIOStopped.Load() || msg.workspace != m.workspaces.switchGen.Load() || msg.generation != m.comparison.geometryGen {
 		return
 	}
-	m.comparisonGeometryGen++
-	m.comparisonReflowCancel = nil
+	m.comparison.geometryGen++
+	m.comparison.reflowCancel = nil
 	// A closed/replaced reader must not publish into an orphaned source. Shared
 	// sources still retained by another review remain eligible.
 	active := m.comparisonGeometrySources()
@@ -64,15 +64,15 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 			continue
 		}
 		if _, err := result.Apply(); err != nil && m.Feedback != nil {
-			m.Feedback.NotifyError("Comparison geometry: " + err.Error())
+			m.Feedback.NotifyFailure("Could not show the comparison", err)
 		}
 	}
-	if m.gitPanel != nil {
-		for _, doc := range m.gitPanel.ComparisonDocuments() {
+	if m.git.panel != nil {
+		for _, doc := range m.git.panel.ComparisonDocuments() {
 			doc.InvalidateWidthProfile()
 		}
 	}
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		view.screen.InvalidateWidthProfile()
 	}
 	for _, view := range m.localDiffs {
@@ -85,12 +85,12 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 }
 
 func (m *App) cancelComparisonGeometry() {
-	if m.comparisonReflowCancel != nil {
-		m.comparisonReflowCancel()
-		m.comparisonReflowCancel = nil
+	if m.comparison.reflowCancel != nil {
+		m.comparison.reflowCancel()
+		m.comparison.reflowCancel = nil
 	}
-	m.comparisonGeometryGen++
-	m.comparisonReflow = false
+	m.comparison.geometryGen++
+	m.comparison.reflow = false
 }
 
 func (m *App) comparisonGeometrySources() map[diffview.SourceLines]bool {
@@ -100,15 +100,15 @@ func (m *App) comparisonGeometrySources() map[diffview.SourceLines]bool {
 			retained[source] = true
 		}
 	}
-	if m.gitPanel != nil {
-		for _, file := range m.gitPanel.PreparedList() {
+	if m.git.panel != nil {
+		for _, file := range m.git.panel.PreparedList() {
 			add(file.SourceGeometry())
 		}
-		for _, doc := range m.gitPanel.ComparisonDocuments() {
+		for _, doc := range m.git.panel.ComparisonDocuments() {
 			add(doc.SourceGeometry())
 		}
 	}
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		add(view.screen.Document().SourceGeometry())
 	}
 	for _, view := range m.localDiffs {

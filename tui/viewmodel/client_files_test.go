@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	filepickerscreen "crude/tui/screens/filepicker"
-	"crude/workspace"
 )
 
 type fakeClientFiles struct {
@@ -27,8 +27,8 @@ func (f *fakeClientFiles) BrowseDirectory(context.Context, string) ([]coreprotoc
 func (f *fakeClientFiles) BrowseExternalDirectory(ctx context.Context, path string) ([]coreprotocol.ClientDirectoryEntry, error) {
 	return f.BrowseDirectory(ctx, path)
 }
-func (f *fakeClientFiles) CatalogFiles(context.Context, bool) (workspace.BrowserCatalog, error) {
-	return workspace.BrowserCatalog{}, nil
+func (f *fakeClientFiles) CatalogFiles(context.Context, bool) (pathbrowse.Catalog, error) {
+	return pathbrowse.Catalog{}, nil
 }
 func (f *fakeClientFiles) ReadClientFile(context.Context, string) ([]byte, error) {
 	f.reads++
@@ -61,7 +61,7 @@ func TestClientFileTreeNonlocalAndStale(t *testing.T) {
 	}
 	port.entries = []coreprotocol.ClientDirectoryEntry{{Name: "wrong.go", Path: filepath.Join(root, "wrong.go")}}
 	stale := m.beginClientFileTreeLoad()().(clientTreeDirectoryMsg)
-	m.workspaceSwitchGen.Add(1)
+	m.workspaces.switchGen.Add(1)
 	m.applyClientTreeDirectory(stale)
 	if model.VisibleNodes()[0].Name != "remote.go" {
 		t.Fatal("previous workspace completion installed")

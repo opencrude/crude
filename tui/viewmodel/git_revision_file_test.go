@@ -53,7 +53,7 @@ func TestConnectedGitBranchFileReviewPinsBothTips(t *testing.T) {
 	m := shell.app
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	runAppCommand(t, m, m.openGitPanel(gitpanel.ModeBranches))
-	msg := m.compareGitBranches(m.gitPanel.Snapshot(), branch)().(gitBranchComparisonMsg)
+	msg := m.compareGitBranches(m.git.panel.Snapshot(), branch)().(gitBranchComparisonMsg)
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -97,7 +97,7 @@ func TestGitHistoryComparesSelectedCommitWithAnotherRevision(t *testing.T) {
 	results := make(chan tea.Msg, 8)
 	t.Cleanup(installDetachedMessageSinkForTest(m, func(msg tea.Msg) { results <- msg }))
 	runAppCommand(t, m, openTestGitLog(t, m))
-	base, ok := m.gitPanel.SelectedCommit()
+	base, ok := m.git.panel.SelectedCommit()
 	if !ok {
 		t.Fatal("History did not select a commit")
 	}
@@ -154,7 +154,7 @@ func TestGitDailyVisual(t *testing.T) {
 	defer db.Close()
 	wsOf(app).WorkspaceDB = db
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	openRepoActionsForTest(t, app)
 	app.closeContextMenu()
 	model := &gitDailyVisual{App: app, child: child, branch: branch}
@@ -179,7 +179,7 @@ func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 	runAppCommand(t, m, m.openGitPanel(gitpanel.ModeChanges))
 	openRepoActionsForTest(t, m)
 	m.closeContextMenu()
-	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: root, port: m.ws.(shellport.GitRepositories)}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: root, port: m.ws.(shellport.GitRepositories)}
 	m.chooseGitStashFiles(target)
 	window := m.overlayHost.Window(ui.OverlayContextMenu)
 	if window == nil {
@@ -222,11 +222,11 @@ func TestGitReviewDecisionsVisual(t *testing.T) {
 	app := gitSyncApp(t, root)
 	wsOf(app).Logger = noopLogger{}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	runAppCommand(t, app, openTestGitLog(t, app))
-	app.gitLog.query.Message = "base"
+	app.git.log.query.Message = "base"
 	runAppCommand(t, app, app.refreshGitLog())
-	commit, _ := app.gitPanel.SelectedCommit()
+	commit, _ := app.git.panel.SelectedCommit()
 	plan := app.openGitRebasePlan(commit)().(gitRebasePlanMsg)
 	if plan.err != nil || len(plan.plan.Rows) != 2 {
 		t.Fatal("could not load both commits", plan.err)
@@ -255,7 +255,7 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			for _, c := range m.gitPanel.Snapshot().Changes {
+			for _, c := range m.git.panel.Snapshot().Changes {
 				if c.Path == "invoice-export.csv" {
 					if it, ok := m.gitIgnoreItem(c); ok {
 						it.Action()
@@ -265,7 +265,7 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case tea.KeyF3:
-			target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: m.gitPanel.Snapshot().RepositoryRoot, port: m.ws.(shellport.GitRepositories)}
+			target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot, port: m.ws.(shellport.GitRepositories)}
 			m.chooseGitStashFiles(target)
 			return m, nil
 		case tea.KeyF4:
@@ -274,7 +274,7 @@ func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.closeContextMenu()
 			return m, m.readGitPushMode("origin", "billing", false, true)
 		case tea.KeyF8:
-			return m, m.compareGitBranches(m.gitPanel.Snapshot(), m.branch)
+			return m, m.compareGitBranches(m.git.panel.Snapshot(), m.branch)
 		case tea.KeyF9:
 			return m, tea.Quit
 		}

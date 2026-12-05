@@ -12,14 +12,14 @@ import (
 	"crude/tui/screens/diffview"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 const untitledOverwriteOverlay ui.OverlayID = "untitled-overwrite"
 
 type untitledOverwriteState struct {
 	owner     *untitledSaveOwner
-	preview   workspace.ReviewedEditPreview
+	preview   livedoc.ReviewedEditPreview
 	port      shellport.ReviewedEdits
 	revision  uint64
 	attempted bool
@@ -30,14 +30,14 @@ type untitledOverwriteState struct {
 type untitledOverwriteResult struct {
 	review     *untitledOverwriteState
 	action     string
-	result     workspace.ReviewedEditResult
-	comparison workspace.UntitledOverwriteComparison
+	result     livedoc.ReviewedEditResult
+	comparison livedoc.UntitledOverwriteComparison
 	err        error
 }
 
 func (m *App) currentUntitledReview(p *untitledOverwriteState) bool {
 	return p != nil && m.untitledSave == p.owner && p.owner.review == p &&
-		p.owner.workspace == m.ws && p.owner.generation == m.workspaceSwitchGen.Load()
+		p.owner.workspace == m.ws && p.owner.generation == m.workspaces.switchGen.Load()
 }
 
 func (m *App) showUntitledOverwrite() {
@@ -223,7 +223,7 @@ func (m *App) applyUntitledOverwriteResult(msg untitledOverwriteResult) tea.Cmd 
 		}
 		m.releaseUntitledReview(p)
 		p.owner.review = nil
-		if m.workspaceSwitchIntent != nil {
+		if m.workspaces.switchIntent != nil {
 			m.cancelRemoteWorkspaceSwitch(false)
 		}
 		m.overlayHost.Close(ui.OverlayDirtyClose)
@@ -263,7 +263,7 @@ func (m *App) applyUntitledOverwriteResult(msg untitledOverwriteResult) tea.Cmd 
 }
 
 func (m *App) restoreUntitledSave(owner *untitledSaveOwner) {
-	if owner == nil || owner.workspace != m.ws || owner.generation != m.workspaceSwitchGen.Load() ||
+	if owner == nil || owner.workspace != m.ws || owner.generation != m.workspaces.switchGen.Load() ||
 		!owner.editor.IsOpen() || owner.editor.FilePath() != "" || m.untitledSave != nil {
 		return
 	}

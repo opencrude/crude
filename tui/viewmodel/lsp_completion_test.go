@@ -299,7 +299,7 @@ func TestCompletionResolveUsesOriginalIdentityAndAcceptsOnlyInitialSnippet(t *te
 				completionTestKey(t, app, tea.KeyPressMsg{Code: key})
 				ed := app.EditorState.Editor
 				if ed.Value() != "print(value, value)" || !ed.SnippetActive() || ed.SelectedText() != "value" ||
-					app.completion != nil || app.editorSnippet == nil {
+					app.completion != nil || app.editor.snippet == nil {
 					t.Fatalf("acceptance did not retain initial insertion/first snippet field: %q selected=%q", ed.Value(), ed.SelectedText())
 				}
 				reads := port.reads()
@@ -456,7 +456,7 @@ func completionInvalidate(t *testing.T, app *App, port *completionTestPort, chan
 			t.Fatal(err)
 		}
 	case "workspace":
-		app.workspaceSwitchGen.Add(1)
+		app.workspaces.switchGen.Add(1)
 	case "feature":
 		port.service.feature++
 	case "off-on":

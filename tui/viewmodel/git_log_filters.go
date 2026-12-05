@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/usertext"
 )
 
 const gitLogFiltersOverlay ui.OverlayID = "git-history-filters"
@@ -24,13 +25,13 @@ type gitLogFilterDialog struct {
 }
 
 func (m *App) openGitLogFilters() tea.Cmd {
-	if !m.gitLogVisible() || m.currentGitLogOwner() != m.gitLog.owner || m.gitLog.owner.root == "" {
+	if !m.gitLogVisible() || m.currentGitLogOwner() != m.git.log.owner || m.git.log.owner.root == "" {
 		return nil
 	}
 	if _, ok := m.gitPanelService().(shellport.GitHistory); !ok {
 		return nil
 	}
-	query := m.gitLog.query
+	query := m.git.log.query
 	model := ui.NewFormModel()
 	add := func(id, label, value, hint string) {
 		model.AddField(&ui.FieldState{ID: id, Label: label, Value: ui.StringValue(value), Type: ui.FieldText, Placeholder: hint})
@@ -45,7 +46,7 @@ func (m *App) openGitLogFilters() tea.Cmd {
 	model.AddField(ui.BoolFieldState("first", "First parent only", query.FirstParent, ""))
 	body := &gitLogFilterDialog{
 		HistoryFilters: gitpanel.NewHistoryFilters(m.Theme, model, gitLogFilterCount(query) != 0),
-		model:          model, owner: m.gitLog.owner, query: query,
+		model:          model, owner: m.git.log.owner, query: query,
 	}
 	w, h := min(66, max(1, m.width-4)), min(13, max(1, m.height-4))
 	frame := ui.NewWindowFrameWidget(m.Theme, "git-history-filters/frame", ui.FrameDialog, "History filters", body, nil, false, w, h)
@@ -64,7 +65,7 @@ func (d *gitLogFilterDialog) draft() (gitrepo.LogQuery, error) {
 		AllRefs: ui.BoolFieldValue(d.model.Field("all")), FirstParent: ui.BoolFieldValue(d.model.Field("first")),
 	}
 	if next.Ref != "" && next.AllRefs {
-		return next, errors.New("clear Branch, tag or commit to search all branches and tags")
+		return next, usertext.InputError("Clear Branch, tag or commit to search all branches and tags.")
 	}
 	if next.Ref == d.query.Ref && !next.AllRefs {
 		next.ExcludeCommit = d.query.ExcludeCommit
@@ -90,7 +91,7 @@ func (m *App) applyGitLogFilters(action string) tea.Cmd {
 	}
 	frame := window.Content.(*ui.WindowFrameWidget)
 	dialog := frame.Body().(*gitLogFilterDialog)
-	if !m.gitLogVisible() || m.currentGitLogOwner() != dialog.owner || m.gitLog.query != dialog.query {
+	if !m.gitLogVisible() || m.currentGitLogOwner() != dialog.owner || m.git.log.query != dialog.query {
 		m.overlayHost.Close(gitLogFiltersOverlay)
 		m.reportGitRefError(errors.New("history changed. Open Filters and try again"))
 		return nil
@@ -99,16 +100,16 @@ func (m *App) applyGitLogFilters(action string) tea.Cmd {
 	if action == gitpanel.ActionHistoryFiltersApply {
 		draft, err := dialog.draft()
 		if err != nil {
-			dialog.SetError(err.Error())
+			dialog.SetError(usertext.Reason(err))
 			window.MarkContentDirty()
 			return nil
 		}
 		next = draft
 	}
 	m.overlayHost.Close(gitLogFiltersOverlay)
-	if next == m.gitLog.query {
+	if next == m.git.log.query {
 		return nil
 	}
-	m.gitLog.query = next
+	m.git.log.query = next
 	return m.readGitLog(false)
 }

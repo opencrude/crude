@@ -84,16 +84,16 @@ func TestConnectedShellControlWorkspacePanels(t *testing.T) {
 	shells := []remoteJourneyShell{one}
 	for _, id := range []string{termdock.PanelProblems, termdock.PanelNotices, termdock.PanelWorkspace, termdock.PanelMemory, termdock.PanelBoard} {
 		result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": id}, nil)
-		if result.State != control.Applied || !one.app.termDock.IsOpen() || one.app.termDock.ActivePanel() != id {
+		if result.State != control.Applied || !one.app.terminals.dock.IsOpen() || one.app.terminals.dock.ActivePanel() != id {
 			t.Fatalf("panel %s did not apply: %+v", id, result)
 		}
 		one.app.View()
-		if one.app.termDock.Panel(id) == nil {
+		if one.app.terminals.dock.Panel(id) == nil {
 			t.Fatal("no mounted content", id)
 		}
 	}
 	result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": "nonexistent"}, nil)
-	if result.State != control.Failed || one.app.termDock.ActivePanel() != termdock.PanelBoard {
+	if result.State != control.Failed || one.app.terminals.dock.ActivePanel() != termdock.PanelBoard {
 		t.Fatal("missing panel falsely applied", result)
 	}
 }

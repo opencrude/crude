@@ -332,7 +332,7 @@ mutable Workspace.
   detached page are resolved under the terminal service's serialization. Shells
   atomically commit complete desired viewports, not an active-grid clear followed
   by a competing history refill. See [in-app terminals](in-app-terminals.md).
-- `workspace.DocumentService` and the editor's shared-document adapter provide
+- `livedoc.Service` and the editor's shared-document adapter provide
   revision-fenced live text, safe pending edits and author-specific undo. The
   connected product editors use that authority for every open/edit/undo/save;
   shell PieceTables are optimistic projections with private cursors and no source
@@ -782,7 +782,7 @@ cancelled or superseded results cannot replace newer success or cancel a newer p
 
 ## Shared resources and private state
 
-`workspace.DocumentService` is the universal connected editor text/revision,
+`livedoc.Service` is the universal connected editor text/revision,
 savepoint, author-specific undo and LSP authority. `shellport.LiveDocuments`
 provides Open/Edit/Close/Save and optional Format/receipt/topic interfaces; Sync
 is explicit recovery/shutdown infrastructure, not a normal post-command poll.

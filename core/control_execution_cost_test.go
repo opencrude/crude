@@ -15,6 +15,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/control"
 	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 // Use the ordinary persisted artifact, not a fake execution service. Loading
@@ -50,7 +51,7 @@ func executionCostFixture(t testing.TB, size int, removed bool) (*actor, control
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &actor{ws: &workspace.Workspace{RootPath: root, Executions: &workspace.ExecutionService{Service: service}}}
+	a := &actor{ws: &workspace.Workspace{RootPath: root, Executions: &livedoc.ExecutionService{Service: service}}}
 	request := control.Request{
 		ID: "inspect", CommandID: "execution.inspect", Target: control.Target{ResourceID: id},
 		Input: json.RawMessage(`{"id":"` + id + `"}`),

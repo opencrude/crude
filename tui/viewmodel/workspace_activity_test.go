@@ -60,13 +60,13 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 		}}
 	app.ws = port
 	app.Update(tea.WindowSizeMsg{Width: 144, Height: 38})
-	app.workspaceInfos = []projectstore.Info{
+	app.workspaces.infos = []projectstore.Info{
 		{ID: "peer", ProjectName: "Project", ProjectDir: peer, DisplayPath: "~/deep/Project"},
 		{ID: "mine", ProjectName: "project", ProjectDir: root, DisplayPath: "~/deep/project"},
 		{ID: "cold", ProjectName: "cold", ProjectDir: "/srv/user/deep/cold", DisplayPath: "~/deep/cold"},
 	}
-	app.launcherScreen = launcher.New(app.Theme)
-	app.launcherScreen.SetData(root, app.workspaceInfos)
+	app.launcher.screen = launcher.New(app.Theme)
+	app.launcher.screen.SetData(root, app.workspaces.infos)
 	app.setActivity(activityWorkspaces, true)
 	app.Tree.Width = 32
 	app.setFocusTree()
@@ -155,8 +155,8 @@ func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) 
 		read: map[string]projectstore.Activity{stableID: observedActivity(1, 0, 0)}}
 	app.ws = local
 	app.bindWorkspaceCatalogOwner()
-	app.workspaceInfos = []projectstore.Info{{ID: stableID, ProjectDir: samePath, DisplayPath: "~/local/repo"}}
-	app.launcherScreen = nil
+	app.workspaces.infos = []projectstore.Info{{ID: stableID, ProjectDir: samePath, DisplayPath: "~/local/repo"}}
+	app.launcher.screen = nil
 	app.Tree.Visible = false
 	now := time.Now()
 	if app.workspaceActivityCmd(now) != nil || local.reads != 0 {
@@ -171,10 +171,10 @@ func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) 
 	app.beginWorkspaceSwitch()
 	app.ws = foreign
 	app.resetWorkspaceNavigation()
-	if len(app.workspaceInfos) != 0 {
+	if len(app.workspaces.infos) != 0 {
 		t.Fatal("a backend switch let the previous host's catalog remain actionable")
 	}
-	app.Update(launcherWorkspacesMsg{Gen: app.launcherLoadGen.Load(), Infos: []projectstore.Info{
+	app.Update(launcherWorkspacesMsg{Gen: app.launcher.loadGen.Load(), Infos: []projectstore.Info{
 		{ID: stableID, ProjectDir: samePath, DisplayPath: "~/remote/repo"},
 	}})
 	read := app.workspaceActivityCmd(now)
@@ -202,7 +202,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 		read: map[string]projectstore.Activity{"repo": observedActivity(2, 1, 0)}}
 	app.ws = port
 	app.bindWorkspaceCatalogOwner()
-	app.workspaceInfos = []projectstore.Info{{ID: "repo", ProjectDir: root, DisplayPath: "~/repo"}}
+	app.workspaces.infos = []projectstore.Info{{ID: "repo", ProjectDir: root, DisplayPath: "~/repo"}}
 	app.setActivity(activityWorkspaces, true)
 	now := time.Now()
 	app.Update(app.workspaceActivityCmd(now)())
@@ -218,7 +218,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "◈2" || seen.Trailing[1] != ">_1" {
 		t.Fatalf("a failed read erased the badges: %+v", seen)
 	}
-	if app.workspaceActivity.cancel != nil {
+	if app.workspaces.activity.cancel != nil {
 		t.Fatal("a failed read left its slot busy, so the next poll cannot start")
 	}
 	port.readErr, port.read = nil, map[string]projectstore.Activity{"repo": observedActivity(0, 0, 0)}

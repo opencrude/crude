@@ -45,7 +45,7 @@ func (m *App) confirmWebLink(target string, launch func(context.Context, string)
 	// Never start a desktop app on the far side of an SSH login.
 	remote := hostenv.SSHSession(os.Getenv)
 	open := !remote && err == nil
-	gen := m.workspaceSwitchGen.Load()
+	gen := m.workspaces.switchGen.Load()
 	p := &webLinkPrompt{target: target}
 	shown := target
 	if runes := []rune(shown); len(runes) > webLinkMaxShown {
@@ -73,7 +73,7 @@ func (m *App) confirmWebLink(target string, launch func(context.Context, string)
 	spec.FocusedIndex = len(spec.Buttons) - 1
 	buttons := spec.Buttons
 	p.activate = func(index int) tea.Cmd {
-		if index < 0 || index >= len(buttons) || m.webLink != p || gen != m.workspaceSwitchGen.Load() {
+		if index < 0 || index >= len(buttons) || m.webLink != p || gen != m.workspaces.switchGen.Load() {
 			return nil
 		}
 		m.overlayHost.Close(webLinkOverlay)
@@ -98,7 +98,7 @@ func (m *App) confirmWebLink(target string, launch func(context.Context, string)
 }
 
 func (m *App) applyWebLinkOpened(msg webLinkOpenedMsg) {
-	if msg.generation == m.workspaceSwitchGen.Load() && msg.err != nil && m.Feedback != nil {
+	if msg.generation == m.workspaces.switchGen.Load() && msg.err != nil && m.Feedback != nil {
 		m.Feedback.NotifyError("Could not open the link in a browser. Copy the link and open it yourself.")
 	}
 }

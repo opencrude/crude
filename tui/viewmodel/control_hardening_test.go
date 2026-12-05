@@ -72,7 +72,7 @@ func TestConnectedPanelNavigationCannotLaunchTerminal(t *testing.T) {
 			input = map[string]any{"id": termdock.PanelTerminal}
 		}
 		out := execute(command, command, input)
-		if out.State != control.Failed || out.Fault == nil || len(one.app.termMgr().List()) != 0 || !one.app.termDock.Empty() {
+		if out.State != control.Failed || out.Fault == nil || len(one.app.termMgr().List()) != 0 || !one.app.terminals.dock.Empty() {
 			t.Fatalf("navigation grant launched a PTY via %s: %+v", command, out)
 		}
 		if command == "panel.show" && !strings.Contains(out.Fault.Message, "terminal.open") {
@@ -80,7 +80,7 @@ func TestConnectedPanelNavigationCannotLaunchTerminal(t *testing.T) {
 		}
 	}
 	out := execute("performance", "panel.show", map[string]any{"id": termdock.PanelPerformance})
-	if out.State != control.Applied || one.app.perf.screen == nil || one.app.termDock.Panel(termdock.PanelPerformance) != one.app.perf.screen || !one.app.panelShown(termdock.PanelPerformance) {
+	if out.State != control.Applied || one.app.perf.screen == nil || one.app.terminals.dock.Panel(termdock.PanelPerformance) != one.app.perf.screen || !one.app.panelShown(termdock.PanelPerformance) {
 		t.Fatal("Performance did not reuse retained surface", out)
 	}
 	first := one.app.perf.screen

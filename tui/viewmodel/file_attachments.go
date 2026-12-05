@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/types/usertext"
 )
 
 // fileAttachmentsStoredMsg returns chosen files, stored as attachments of the
@@ -48,7 +49,7 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 		}
 		requests = append(requests, sessiondb.CreateRequest{Kind: kind, Title: filepath.Base(path), Mime: mime, FilePath: path})
 	}
-	result := fileAttachmentsStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load()}
+	result := fileAttachmentsStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load()}
 	return func() tea.Msg {
 		for _, request := range requests {
 			ref, err := store.CreateReference(request)
@@ -63,7 +64,7 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 }
 
 func (m *App) applyFileAttachments(msg fileAttachmentsStoredMsg) {
-	if msg.generation != m.workspaceSwitchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
+	if msg.generation != m.workspaces.switchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
 		// The draft is gone: remove the copies made for it.
 		store, refs := msg.store, msg.refs
 		m.runDetachedAsyncCmd(func() tea.Msg {
@@ -82,6 +83,6 @@ func (m *App) applyFileAttachments(msg fileAttachmentsStoredMsg) {
 		m.composerChanged(msg.target)
 	}
 	for _, failure := range msg.failures {
-		m.Feedback.NotifyError("Could not attach " + failure.name + ": " + failure.err.Error() + ". Choose the file again.")
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not attach "+failure.name, usertext.Reason(failure.err), "Choose the file again"), usertext.Detail(failure.err))
 	}
 }

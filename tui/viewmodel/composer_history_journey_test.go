@@ -33,7 +33,7 @@ func TestComposerSessionSwitchOwnsDraftAndReferenceLifecycle(t *testing.T) {
 	second := workspace.NewSession("second", t.TempDir(), nil, nil)
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"first": first, "second": second}
 	app.AddOrchestrator("first")
-	if app.composerHydratedFor != first {
+	if app.composer.hydratedFor != first {
 		t.Fatal("real session activation did not bind the composer lifecycle")
 	}
 	ref, err := first.RefStore.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "first exact attachment"})
@@ -82,7 +82,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { app.composerDraftWrites.Wait(); _ = db.Close() })
+	t.Cleanup(func() { app.composer.draftWrites.Wait(); _ = db.Close() })
 	if err := sessiondb.Create(db, sessiondb.SessionMeta{ID: "first", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.draftOwner(first).record.save(app.composerDraftClient, saved); err != nil {
+	if err := app.draftOwner(first).record.save(app.composer.draftClient, saved); err != nil {
 		t.Fatal(err)
 	}
 	app.ActiveSession = first
@@ -101,7 +101,7 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	app.ActiveSession = second
 	app.hydrateComposerDraftCmd()
 	app.flushComposerDraft()
-	raw, err := app.draftOwner(first).record.load(app.composerDraftClient)
+	raw, err := app.draftOwner(first).record.load(app.composer.draftClient)
 	if err != nil || !bytes.Equal(raw, saved) {
 		t.Fatal("unresolved cold load overwrote the saved draft with an empty projection")
 	}
@@ -121,13 +121,13 @@ func TestComposerColdLoadAndInactiveFlushRespectLatestDraft(t *testing.T) {
 	defer restore()
 	app.Input.SetInput("first edit")
 	app.persistComposerDraftIfChanged()
-	app.composerDraftWrites.Wait()
+	app.composer.draftWrites.Wait()
 	app.Input.SetInput("latest exact edit")
 	app.persistComposerDraftIfChanged()
 	app.ActiveSession = second
 	app.hydrateComposerDraftCmd()
 	app.flushComposerDraft()
-	raw, err = app.draftOwner(first).record.load(app.composerDraftClient)
+	raw, err = app.draftOwner(first).record.load(app.composer.draftClient)
 	var snapshot composerDraftSnapshot
 	if err != nil || json.Unmarshal(raw, &snapshot) != nil || snapshot.Text != "latest exact edit" {
 		t.Fatalf("teardown lost inactive queued edit: %s err=%v", raw, err)
@@ -195,7 +195,7 @@ func TestPromptHistoryRecallFencesPointerEditsAndColdHydration(t *testing.T) {
 			app.ActiveSession = workspace.NewSession("owner", t.TempDir(), nil, nil)
 			app.hydrateComposerDraftCmd()
 			app.Input.SetInput("original draft")
-			prior := composerDraftLoadedMsg{session: app.ActiveSession, epoch: app.composerDraftEpoch, requestRevision: app.Input.DraftRevision(), text: "old saved draft"}
+			prior := composerDraftLoadedMsg{session: app.ActiveSession, epoch: app.composer.draftEpoch, requestRevision: app.Input.DraftRevision(), text: "old saved draft"}
 			app.draftOwner(app.ActiveSession).loadRevision = prior.requestRevision
 			entry := prompthistory.Entry{Text: "[notes]", Attachments: []prompthistory.Attachment{{Start: 0, End: 7, Reference: sessiondb.Reference{ID: "notes", Kind: sessiondb.KindPastedText, Label: "[notes]", Content: "exact notes"}}}}
 			cmd := app.recallPrompt(app.Input.RecallPrompt(entry))

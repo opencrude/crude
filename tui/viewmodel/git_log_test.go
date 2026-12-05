@@ -18,7 +18,7 @@ import (
 func openTestGitLog(t *testing.T, app *App) tea.Cmd {
 	t.Helper()
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetMode(gitpanel.ModeHistory)
+	app.git.panel.SetMode(gitpanel.ModeHistory)
 	cmd, handled := app.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogEnter})
 	if !handled || cmd == nil {
 		t.Fatal("entering History did not start a log read")
@@ -36,17 +36,17 @@ func TestGitLogFilterOpensCommitEvidence(t *testing.T) {
 	}
 	app.overlayHost.Close(gitLogFiltersOverlay)
 	app.applyGitLogResult(read().(gitLogResultMsg))
-	if commit, ok := app.gitPanel.SelectedCommit(); !ok || commit.Subject != "later commit" {
+	if commit, ok := app.git.panel.SelectedCommit(); !ok || commit.Subject != "later commit" {
 		t.Fatalf("default History must start at the current tip: %+v", commit)
 	}
-	app.gitLog.query.Message = "INITIAL"
-	app.gitLog.query.Path = "tracked.txt"
+	app.git.log.query.Message = "INITIAL"
+	app.git.log.query.Path = "tracked.txt"
 	filtered := app.refreshGitLog()().(gitLogResultMsg)
 	if filtered.err != nil || len(filtered.page.Entries) != 1 {
 		t.Fatalf("expected one case-insensitive, path-scoped match: %+v", filtered)
 	}
 	preview := app.applyGitLogResult(filtered)
-	commit, ok := app.gitPanel.SelectedCommit()
+	commit, ok := app.git.panel.SelectedCommit()
 	if !ok || commit.Subject != "initial" || preview == nil {
 		t.Fatalf("filtered row was not selected for preview: %+v", commit)
 	}
@@ -81,10 +81,10 @@ func (s scriptedGitLog) CompareBranches(context.Context, gitrepo.BranchCompareQu
 func TestGitLogPagesRejectOldResults(t *testing.T) {
 	root := newGitRepoFixture(t)
 	app := gitSyncApp(t, root)
-	snapshot := app.gitPanel.Snapshot()
+	snapshot := app.git.panel.Snapshot()
 	entry := gitrepo.LogEntry{CommitSummary: snapshot.RecentCommits[0]}
 	synthetic := gitrepo.LogEntry{Hash: "page-two", Subject: "More history"}
-	app.gitRepositoryService = scriptedGitLog{GitService: app.ws.Git(), log: func(query gitrepo.LogQuery) (gitrepo.LogPage, error) {
+	app.git.repositoryService = scriptedGitLog{GitService: app.ws.Git(), log: func(query gitrepo.LogQuery) (gitrepo.LogPage, error) {
 		if query.Ref != snapshot.Head || query.Limit != gitLogPageSize {
 			t.Fatalf("pagination did not bind the observed HEAD and page size: %+v", query)
 		}
@@ -107,24 +107,24 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 	app.paintShellFrame()
 	rows, _ := app.screenRectOf(gitpanel.HistoryID)
 	_, more := app.Update(tea.MouseWheelMsg{X: rows.X + 2, Y: rows.Y, Button: tea.MouseWheelDown})
-	if more == nil || app.gitLog.cancel == nil {
+	if more == nil || app.git.log.cancel == nil {
 		t.Fatal("scrolling at the end did not request another page")
 	}
 	app.applyGitLogResult(first)
-	if app.gitLog.offset != 1 || app.gitLog.cancel == nil {
+	if app.git.log.offset != 1 || app.git.log.cancel == nil {
 		t.Fatal("an old page replaced the active request")
 	}
 	runAppCommand(t, app, more)
-	if app.gitLog.offset != 3 || len(app.gitLog.entries) != 2 || app.gitLog.hasMore {
-		t.Fatalf("append did not keep stable rows and advance by returned count: %+v", app.gitLog)
+	if app.git.log.offset != 3 || len(app.git.log.entries) != 2 || app.git.log.hasMore {
+		t.Fatalf("append did not keep stable rows and advance by returned count: %+v", app.git.log)
 	}
-	if commit, ok := app.gitPanel.SelectedCommit(); !ok || commit.Hash != entry.Hash {
+	if commit, ok := app.git.panel.SelectedCommit(); !ok || commit.Hash != entry.Hash {
 		t.Fatalf("append moved selection away from the original commit: %+v", commit)
 	}
 	refresh := app.refreshGitLog()().(gitLogResultMsg)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.applyGitLogResult(refresh)
-	if len(app.gitLog.entries) != 0 {
+	if len(app.git.log.entries) != 0 {
 		t.Fatal("an old workspace refreshed the displayed history")
 	}
 	app.cancelGitLog()
@@ -171,9 +171,9 @@ func TestGitIncomingOutgoingReaderShowsOnlyUnsharedCommits(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("range history did not load")
 		}
-		commit, ok := app.gitPanel.SelectedCommit()
-		if !ok || app.gitPanel.Mode() != gitpanel.ModeHistory || len(app.gitLog.entries) != 1 || commit.Subject != choice.want {
-			t.Fatalf("%s showed %+v, want only %s", choice.label, app.gitLog.entries, choice.want)
+		commit, ok := app.git.panel.SelectedCommit()
+		if !ok || app.git.panel.Mode() != gitpanel.ModeHistory || len(app.git.log.entries) != 1 || commit.Subject != choice.want {
+			t.Fatalf("%s showed %+v, want only %s", choice.label, app.git.log.entries, choice.want)
 		}
 	}
 }

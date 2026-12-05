@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/activitybar"
+	"crude/types/usertext"
 )
 
 // viewMemoryMarks are the cheap observations that decide whether a choice
@@ -28,11 +29,11 @@ type viewMemoryMarks struct {
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
-	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agentFoldRevision, activity: m.activityView, panes: m.paneMemoryMark()}
-	marks.gitBranchFavorites = m.gitBranchFavorites.revision
-	if m.treeHiddenChoice != nil {
+	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activityView, panes: m.paneMemoryMark()}
+	marks.gitBranchFavorites = m.git.branchFavorites.revision
+	if m.tree.hiddenChoice != nil {
 		marks.showHidden = 1
-		if *m.treeHiddenChoice {
+		if *m.tree.hiddenChoice {
 			marks.showHidden = 2
 		}
 	}
@@ -46,7 +47,7 @@ func (m *App) viewMemoryMarks() viewMemoryMarks {
 // view. It runs before inventory arrives, so agents adopt their choice the
 // first time they appear instead of flashing open and closing again.
 func (m *App) installViewMemory(memory viewstate.Memory) {
-	m.gitBranchFavorites.install(memory.GitBranchFavorites)
+	m.git.branchFavorites.install(memory.GitBranchFavorites)
 	layout := memory.Layout
 	if layout.Rail == nil {
 		layout.Rail = viewstate.DefaultToolLayout().Rail
@@ -58,17 +59,17 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 		layout.PanelHeights = make(map[string]int)
 	}
 	m.toolLayout = layout
-	m.workspacePanelHeights = maps.Clone(layout.PanelHeights)
+	m.hub.heights = maps.Clone(layout.PanelHeights)
 	if m.activityBar != nil {
 		m.activityBar.SetOrder(layout.Rail)
 	}
 	m.AgentView.Remember(memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs)
 	m.rememberedAgent = memory.SelectedAgent
-	m.agentFolded = make(map[string]bool, len(memory.FoldedAgents))
+	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents))
 	for _, id := range memory.FoldedAgents {
-		m.agentFolded[id] = true
+		m.agents.folded[id] = true
 	}
-	m.treeHiddenChoice = memory.ShowHiddenFiles
+	m.tree.hiddenChoice = memory.ShowHiddenFiles
 	if m.Tree != nil {
 		m.rememberedSidebarHidden = nil
 		m.Tree.Visible = !memory.SidebarHidden
@@ -102,22 +103,22 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 		}
 	}
 	m.restoreViewPanes(memory)
-	m.viewMemoryVersion, m.viewMemorySavedVersion = 0, 0
-	m.viewMemorySaveQueued, m.viewMemorySaving = false, false
-	m.viewMemoryMarked = m.viewMemoryMarks()
+	m.savedViews.version, m.savedViews.savedVersion = 0, 0
+	m.savedViews.saveQueued, m.savedViews.saving = false, false
+	m.savedViews.marked = m.viewMemoryMarks()
 }
 
 // loadViewMemoryNow binds and installs memory before the first frame. Call
 // off Update. A failed read shows the default view and is reported once the
 // program runs; it never blocks startup.
 func (m *App) loadViewMemoryNow() {
-	if client := m.composerDraftClient; client != nil {
-		m.viewMemory = viewstate.NewStore(client.store, client.attachment, client.workspaceID)
+	if client := m.composer.draftClient; client != nil {
+		m.savedViews.store = viewstate.NewStore(client.store, client.attachment, client.workspaceID)
 	} else {
-		m.viewMemory = nil
+		m.savedViews.store = nil
 	}
-	memory, err := m.viewMemory.Load()
-	m.viewMemoryLoadErr = err
+	memory, err := m.savedViews.store.Load()
+	m.savedViews.loadErr = err
 	m.installViewMemory(memory)
 }
 
@@ -130,18 +131,18 @@ type viewMemoryArrival struct {
 }
 
 func (m *App) reportViewMemoryLoadError() {
-	if err := m.viewMemoryLoadErr; err != nil && m.Feedback != nil {
-		m.viewMemoryLoadErr = nil
-		m.Feedback.NotifyError("Your layout and view choices could not be loaded. Crude shows the default view: " + err.Error())
+	if err := m.savedViews.loadErr; err != nil && m.Feedback != nil {
+		m.savedViews.loadErr = nil
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not load your layout and view choices", usertext.Reason(err), "Crude shows the default view"), usertext.Detail(err))
 	}
 }
 
 // treeShowHidden is this client's explicit choice, else the setting.
 func (m *App) treeShowHidden() bool {
-	if m.treeHiddenChoice != nil {
-		return *m.treeHiddenChoice
+	if m.tree.hiddenChoice != nil {
+		return *m.tree.hiddenChoice
 	}
-	return m.treeHiddenSetting
+	return m.tree.hiddenSetting
 }
 
 func (m *App) captureViewMemory() viewstate.Memory {
@@ -150,21 +151,21 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	if layout.Rail == nil {
 		layout.Rail = viewstate.DefaultToolLayout().Rail
 	}
-	layout.PanelHeights, layout.Views = maps.Clone(m.workspacePanelHeights), maps.Clone(layout.Views)
+	layout.PanelHeights, layout.Views = maps.Clone(m.hub.heights), maps.Clone(layout.Views)
 	layout.Rail = slices.Clone(layout.Rail)
 	memory := viewstate.Memory{Version: viewstate.Format, Layout: layout, Activity: m.activityView.ID()}
-	memory.GitBranchFavorites = m.gitBranchFavorites.capture()
+	memory.GitBranchFavorites = m.git.branchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
 	memory.SelectedAgent = m.AgentView.ActiveID()
 	if memory.SelectedAgent == "" {
 		memory.SelectedAgent = m.rememberedAgent
 	}
-	for id := range m.agentFolded {
+	for id := range m.agents.folded {
 		memory.FoldedAgents = append(memory.FoldedAgents, id)
 	}
 	slices.Sort(memory.FoldedAgents)
-	if m.treeHiddenChoice != nil {
-		show := *m.treeHiddenChoice
+	if m.tree.hiddenChoice != nil {
+		show := *m.tree.hiddenChoice
 		memory.ShowHiddenFiles = &show
 	}
 	memory.SidebarHidden = m.Tree != nil && !m.Tree.Visible
@@ -188,44 +189,44 @@ func (m *App) noteViewMemoryChange() tea.Cmd {
 	// the setting is this client's choice.
 	if m.Tree != nil && m.Tree.Model != nil {
 		if show := m.Tree.Model.ShowHidden(); show != m.treeShowHidden() {
-			m.treeHiddenChoice = &show
+			m.tree.hiddenChoice = &show
 		}
 	}
 	if m.Tree != nil && m.Tree.Visible {
 		m.rememberedSidebarHidden = nil
 	}
-	if marks := m.viewMemoryMarks(); marks != m.viewMemoryMarked {
-		m.viewMemoryMarked = marks
-		m.viewMemoryVersion++
+	if marks := m.viewMemoryMarks(); marks != m.savedViews.marked {
+		m.savedViews.marked = marks
+		m.savedViews.version++
 	}
 	// A shell without a client profile has nowhere to store choices.
-	if m.viewMemory != nil && m.viewMemoryVersion > m.viewMemorySavedVersion && !m.viewMemorySaving {
+	if m.savedViews.store != nil && m.savedViews.version > m.savedViews.savedVersion && !m.savedViews.saving {
 		return m.queueViewMemorySave()
 	}
 	return nil
 }
 
 func (m *App) queueViewMemorySave() tea.Cmd {
-	if m.viewMemorySaveQueued {
+	if m.savedViews.saveQueued {
 		return nil
 	}
-	m.viewMemorySaveQueued = true
-	generation := m.workspaceSwitchGen.Load()
+	m.savedViews.saveQueued = true
+	generation := m.workspaces.switchGen.Load()
 	return tea.Tick(400*time.Millisecond, func(time.Time) tea.Msg { return viewMemorySaveMsg{generation: generation} })
 }
 
 func (m *App) saveViewMemoryCmd() tea.Cmd {
 	write := m.viewMemoryWrite()
-	generation, version := m.workspaceSwitchGen.Load(), m.viewMemoryVersion
-	m.viewMemorySaving = true
+	generation, version := m.workspaces.switchGen.Load(), m.savedViews.version
+	m.savedViews.saving = true
 	return func() tea.Msg { return viewMemorySavedMsg{generation, version, write()} }
 }
 
 // viewMemoryWrite captures the snapshot on Update; the returned write runs
 // off Update and is safe to call after the App moved to another workspace.
 func (m *App) viewMemoryWrite() func() error {
-	store, version := m.viewMemory, m.viewMemoryVersion
-	if store == nil || version <= m.viewMemorySavedVersion {
+	store, version := m.savedViews.store, m.savedViews.version
+	if store == nil || version <= m.savedViews.savedVersion {
 		return func() error { return nil }
 	}
 	raw, err := json.Marshal(m.captureViewMemory())
@@ -241,6 +242,6 @@ func (m *App) viewMemoryWrite() func() error {
 // before the profile is released.
 func (m *App) flushViewMemory() {
 	if err := m.viewMemoryWrite()(); err == nil {
-		m.viewMemorySavedVersion = m.viewMemoryVersion
+		m.savedViews.savedVersion = m.savedViews.version
 	}
 }

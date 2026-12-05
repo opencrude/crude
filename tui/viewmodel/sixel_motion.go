@@ -80,11 +80,11 @@ func (m *App) updateWithPixelMotion(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if settled, ok := msg.(sixelBurstSettledMsg); ok {
 		return m, m.settleSixelBurst(settled, time.Now())
 	}
-	if m.terminalImages.protocol() != tea.ImageSixel && len(p.active) == 0 && len(p.split) == 0 && !p.burst.active {
+	if m.terminals.images.protocol() != tea.ImageSixel && len(p.active) == 0 && len(p.split) == 0 && !p.burst.active {
 		return m.update(msg)
 	}
 
-	gen := m.workspaceSwitchGen.Load()
+	gen := m.workspaces.switchGen.Load()
 	discrete := isSixelStep(msg)
 	input := m.samplePixelMotionInput(msg)
 	if discrete && len(p.active) == 0 && m.mainPanes != nil && m.windowManager != nil {
@@ -102,7 +102,7 @@ func (m *App) updateWithPixelMotion(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if len(p.probe) == 0 && len(p.active) == 0 && len(p.split) == 0 && input.moving.frame == nil && p.burst.target.file == nil {
 		return model, cmd
 	}
-	cancel := gen != m.workspaceSwitchGen.Load() || m.terminalImages.protocol() != tea.ImageSixel
+	cancel := gen != m.workspaces.switchGen.Load() || m.terminals.images.protocol() != tea.ImageSixel
 	switch msg.(type) {
 	case tea.BlurMsg, tea.WindowSizeMsg, tea.ResumeMsg:
 		cancel = true
@@ -333,7 +333,7 @@ func (m *App) sixelNativeMotion(target pixelMotionTarget) bool {
 			cells = group.body
 		}
 	}
-	cw, ch := m.terminalImages.cellWidth, m.terminalImages.cellHeight
+	cw, ch := m.terminals.images.cellWidth, m.terminals.images.cellHeight
 	return !cells.Empty() && cw > 0 && ch > 0 && cells.W*cw*cells.H*ch <= sixelNativeMotionPixels
 }
 

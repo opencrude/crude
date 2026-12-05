@@ -55,7 +55,7 @@ func TestConnectedEncodingMenuSaveReloadAndUndo(t *testing.T) {
 	app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 100000})
 	app.liveEditors[ed].due = time.Now().Add(-time.Second)
 	app.confirmEditorReload(ed)
-	if app.editorReload == nil {
+	if app.editor.reload == nil {
 		t.Fatal("reload did not ask before replacing unsaved text")
 	}
 	runAppCommand(t, app, app.drainLiveEditorCommands())

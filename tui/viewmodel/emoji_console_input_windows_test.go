@@ -146,10 +146,10 @@ func TestWindowsConsoleEmojiReachesEachFocusedControl(t *testing.T) {
 			case "find field":
 				app.View()
 				app.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-				if app.FindReplace == nil {
+				if app.find.replace == nil {
 					t.Fatal("Ctrl+F did not open the find field")
 				}
-				want, value = text, app.FindReplace.Query
+				want, value = text, app.find.replace.Query
 			}
 			for _, key := range keys {
 				app.Update(key)

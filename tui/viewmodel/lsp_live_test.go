@@ -17,9 +17,9 @@ import (
 	"crude/lsp/lspcompletion"
 	"crude/types/insight"
 	"crude/types/setting"
-	"crude/workspace"
 	"crude/workspace/document"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
 )
 
 // These acceptance tests never install servers or touch application settings.
@@ -79,7 +79,7 @@ func liveLSPExecutable(t *testing.T, ctx context.Context, name string) string {
 	return path
 }
 
-func liveLSPManager(t *testing.T, root string) (*langserver.Manager, *liveLSPRuntime, *workspace.DocumentService) {
+func liveLSPManager(t *testing.T, root string) (*langserver.Manager, *liveLSPRuntime, *livedoc.Service) {
 	t.Helper()
 	r := &liveLSPRuntime{Runtime: lspclient.NewRuntime()}
 	m := langserver.New(nil, r)
@@ -99,7 +99,7 @@ func liveLSPManager(t *testing.T, root string) (*langserver.Manager, *liveLSPRun
 	}
 	m.SetSettings(s)
 	m.StartForWorkspace(root)
-	documents := workspace.NewDocumentService(root, nil, m)
+	documents := livedoc.New(root, nil, m)
 	t.Cleanup(documents.Close)
 	t.Logf("limits: overall=45s max_servers=1 server_threads=2 server_memory_mb=%d (soft hint), GOMAXPROCS=2", s.ServerMemoryMB)
 	return m, r, documents
@@ -107,7 +107,7 @@ func liveLSPManager(t *testing.T, root string) (*langserver.Manager, *liveLSPRun
 
 var liveLSPOwner = document.Owner{ClientID: "live-lsp-editor", Epoch: 1}
 
-func liveLSPOpen(t *testing.T, documents *workspace.DocumentService, path string) document.Snapshot {
+func liveLSPOpen(t *testing.T, documents *livedoc.Service, path string) document.Snapshot {
 	t.Helper()
 	snapshot, err := documents.Open(liveLSPOwner, path)
 	if err != nil {
@@ -116,7 +116,7 @@ func liveLSPOpen(t *testing.T, documents *workspace.DocumentService, path string
 	return snapshot
 }
 
-func liveLSPReplace(t *testing.T, documents *workspace.DocumentService, snapshot document.Snapshot, text string) document.Snapshot {
+func liveLSPReplace(t *testing.T, documents *livedoc.Service, snapshot document.Snapshot, text string) document.Snapshot {
 	t.Helper()
 	_, err := documents.Apply(document.Change{
 		Owner: liveLSPOwner, DocumentID: snapshot.ID, BaseRevision: snapshot.Revision,

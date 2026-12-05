@@ -22,6 +22,7 @@ import (
 
 	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
+	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
 
 	"crude/agent/toolstore"
@@ -893,7 +894,7 @@ func (a *actor) serviceEvent(message any) {
 		}
 		a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{event}})
 		return
-	case workspace.DocumentChangedMsg:
+	case livedoc.DocumentChangedMsg:
 		return
 	case terminalruntime.ExitedMsg:
 		id = event.ID

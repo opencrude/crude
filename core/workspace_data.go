@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
 
 	"crude/agent/worktree"
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -112,7 +112,7 @@ func separateCheckouts(contexts []worktree.Context) int {
 // removeFinishedWorktrees removes the checkouts that worktree cleanup accepts:
 // settled, not kept, and integrated or unchanged. Each refusal is kept with
 // its reason, so a checkout with work in it is never lost.
-func removeFinishedWorktrees(ctx context.Context, service *workspace.ExecutionService, retention func(context.Context, worktree.Owner, string, string) error) (projectstore.CleanupResult, error) {
+func removeFinishedWorktrees(ctx context.Context, service *livedoc.ExecutionService, retention func(context.Context, worktree.Owner, string, string) error) (projectstore.CleanupResult, error) {
 	result := projectstore.CleanupResult{Kind: projectstore.StorageWorktrees}
 	if service == nil || retention == nil {
 		return result, errors.New("worktrees are not available in this workspace")

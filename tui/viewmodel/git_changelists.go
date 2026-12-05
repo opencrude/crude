@@ -28,7 +28,7 @@ func (m *App) gitChangelistKey(root string) gitChangelistKey {
 }
 
 func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) gitrepo.Snapshot {
-	state := m.gitChangelists[m.gitChangelistKey(snapshot.RepositoryRoot)]
+	state := m.git.changelists[m.gitChangelistKey(snapshot.RepositoryRoot)]
 	if state == nil || state.filter == "" && !state.unassignedOnly {
 		return snapshot
 	}
@@ -44,15 +44,15 @@ func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) gitrepo.Snapshot {
 }
 
 func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	root := m.gitPanel.Snapshot().RepositoryRoot
+	root := m.git.panel.Snapshot().RepositoryRoot
 	key := m.gitChangelistKey(root)
 	if key.repository == "" {
 		return nil
 	}
-	target := gitRefTarget{root: root, owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen}
+	target := gitRefTarget{root: root, owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen}
 	current := func() bool { return m.gitRefTargetCurrent(target) && m.gitChangelistKey(root) == key }
 	var paths []string
 	for _, change := range changes {
@@ -66,13 +66,13 @@ func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem 
 		if !current() {
 			return
 		}
-		if m.gitChangelists == nil {
-			m.gitChangelists = make(map[gitChangelistKey]*gitChangelistState)
+		if m.git.changelists == nil {
+			m.git.changelists = make(map[gitChangelistKey]*gitChangelistState)
 		}
-		state := m.gitChangelists[key]
+		state := m.git.changelists[key]
 		if state == nil {
 			state = &gitChangelistState{lists: make(map[string]bool), assignments: make(map[string]string)}
-			m.gitChangelists[key] = state
+			m.git.changelists[key] = state
 		}
 		filter := func(name string, none bool) func() {
 			return func() {

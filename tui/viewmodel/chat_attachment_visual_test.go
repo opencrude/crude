@@ -98,7 +98,7 @@ func (m *attachmentVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.(type) {
 		case tea.MouseMsg, tea.KeyPressMsg:
-			fmt.Fprintf(&m.trace, "%T %+v graphics=%+v", msg, msg, m.terminalImages)
+			fmt.Fprintf(&m.trace, "%T %+v graphics=%+v", msg, msg, m.terminals.images)
 			if mouse, ok := msg.(tea.MouseMsg); ok {
 				pointer := mouse.Mouse()
 				fmt.Fprintf(&m.trace, " pointer=%d,%d button=%d", pointer.X, pointer.Y, pointer.Button)

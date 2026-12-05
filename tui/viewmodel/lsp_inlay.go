@@ -66,8 +66,8 @@ func (m *App) inlayView(ed *editor.Editor) *inlayViewState {
 		return state
 	}
 	m.inlayViewSequence++
-	state := &inlayViewState{editor: ed, workspace: m.ws, generation: m.workspaceSwitchGen.Load(),
-		id: fmt.Sprintf("editor-inlays-%d-%d", m.workspaceSwitchGen.Load(), m.inlayViewSequence)}
+	state := &inlayViewState{editor: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(),
+		id: fmt.Sprintf("editor-inlays-%d-%d", m.workspaces.switchGen.Load(), m.inlayViewSequence)}
 	if m.inlayViews == nil {
 		m.inlayViews = make(map[*editor.Editor]*inlayViewState)
 	}
@@ -124,7 +124,7 @@ func (m *App) syncInlayHints() tea.Cmd {
 	service := m.ws.LSPMgr()
 	enabled, epoch := service.InlayHintsState()
 	port, connected := m.ws.(shellport.InlayHints)
-	if enabled && m.lspRequestCtx == nil {
+	if enabled && m.lsp.requestCtx == nil {
 		// Initialize the workspace owner before admitting any view. Its reset
 		// also retires the preceding generation's ephemeral inlay map.
 		m.lspRequestContext()
@@ -309,6 +309,6 @@ func (m *App) setInlayViewHidden(hidden bool) {
 		return
 	}
 	if enabled, _ := m.ws.LSPMgr().InlayHintsState(); !enabled {
-		m.Feedback.NotifyInfo("Enable Inlay hints in Code Intelligence settings first; Show does not change settings or workspace Trust")
+		m.Feedback.NotifyInfo("Enable Inlay hints in Code Intelligence settings.")
 	}
 }

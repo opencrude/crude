@@ -56,7 +56,7 @@ func selectionStartupIssue(err error, flags CLIFlags) statuscenter.OperationIssu
 	if flags.Account != "" || strings.Contains(err.Error(), "account") || strings.Contains(err.Error(), "credentials") {
 		target = statuscenter.RepairAccounts
 	}
-	return statuscenter.OperationIssue{Title: "Account setup required", Summary: "The selected model connection is not available.", Detail: err.Error(), Guidance: "Review the account and Main Agent selections; Crude did not choose a replacement account.", Target: target}
+	return statuscenter.OperationIssue{Title: "Account setup required", Summary: "The selected model connection is not available.", Detail: err.Error(), Guidance: "Choose an account and model in Main Agent settings.", Target: target}
 }
 
 func networkStartupIssue(err error) statuscenter.OperationIssue {
@@ -64,7 +64,7 @@ func networkStartupIssue(err error) statuscenter.OperationIssue {
 }
 
 func remoteListenerIssue(err error) statuscenter.OperationIssue {
-	return statuscenter.OperationIssue{Title: "Remote access needs attention", Summary: "The local core is available, but its remote listeners could not start.", Detail: err.Error(), Guidance: "Review Application Settings › Network › Remote access and select free reachable listen addresses. Existing work and device credentials were retained.", Target: statuscenter.RepairNetwork}
+	return statuscenter.OperationIssue{Title: "Remote access needs attention", Summary: "The local core is available, but its remote listeners could not start.", Detail: err.Error(), Guidance: "Open Application Settings › Network › Remote access. Choose an address and port that are free.", Target: statuscenter.RepairNetwork}
 }
 
 func resumeStartupIssue(id string, err error) statuscenter.OperationIssue {

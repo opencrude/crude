@@ -12,9 +12,9 @@ import (
 	"crude/tui/screens/codeactions"
 	"crude/tui/ui"
 	"crude/types/insight"
-	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
 )
 
 const codeActionsOverlay ui.OverlayID = "lsp-code-actions"
@@ -36,7 +36,7 @@ type codeActionState struct {
 	cancel               context.CancelFunc
 	deadline             time.Time
 	result               *codeActionListResultMsg
-	set                  workspace.CodeActionSet
+	set                  livedoc.CodeActionSet
 	sequence             uint64
 	preparing            bool
 }
@@ -58,14 +58,14 @@ func currentCodeActionSelection(ed *editor.Editor) codeActionSelection {
 
 type codeActionListResultMsg struct {
 	owner *codeActionState
-	set   workspace.CodeActionSet
+	set   livedoc.CodeActionSet
 	err   error
 }
 
 type codeActionPreparedMsg struct {
 	owner    *codeActionState
 	sequence uint64
-	preview  workspace.ReviewedEditPreview
+	preview  livedoc.ReviewedEditPreview
 	err      error
 }
 
@@ -80,7 +80,7 @@ type codeActionURLResultMsg struct {
 	err error
 }
 
-func (s *codeActionState) retainedSet() workspace.CodeActionSet {
+func (s *codeActionState) retainedSet() livedoc.CodeActionSet {
 	if s.set.ID != "" || s.result == nil {
 		return s.set
 	}
@@ -111,7 +111,7 @@ func (m *App) closeCodeActions() {
 	}
 }
 
-func releaseCodeActionSet(s *codeActionState, set workspace.CodeActionSet) tea.Cmd {
+func releaseCodeActionSet(s *codeActionState, set livedoc.CodeActionSet) tea.Cmd {
 	if s == nil || s.port == nil || set.ID == "" {
 		return nil
 	}
@@ -376,6 +376,6 @@ func (m *App) handleCodeActionReleased(msg codeActionReleasedMsg) {
 
 func (m *App) handleCodeActionURLResult(msg codeActionURLResultMsg) {
 	if msg.err != nil && m.Feedback != nil {
-		m.Feedback.NotifyError("Could not open the action's page: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not open the page for this action", msg.err)
 	}
 }

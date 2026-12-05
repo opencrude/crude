@@ -19,7 +19,7 @@ func TestFindReplace_FullUserJourney(t *testing.T) {
 	app.EditorState.ActiveView = "/tmp/foo.go" // editor owns focus (FocusEditor)
 	app.EditorState.Editor.ReplaceDocument("alpha beta\ngamma alpha\ndelta\n")
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}) // open Find
-	if app.FindReplace == nil {
+	if app.find.replace == nil {
 		t.Fatal("ctrl+f did not open the find popup from the editor")
 	}
 
@@ -27,14 +27,14 @@ func TestFindReplace_FullUserJourney(t *testing.T) {
 	for _, r := range "alpha" {
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	if app.FindReplace.MatchCount != 2 {
-		t.Fatalf("after typing: MatchCount=%d want 2", app.FindReplace.MatchCount)
+	if app.find.replace.MatchCount != 2 {
+		t.Fatalf("after typing: MatchCount=%d want 2", app.find.replace.MatchCount)
 	}
 
 	// Toggle case sensitivity via the keyboard chord (must not open the
 	// composer).
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModAlt})
-	if !app.FindReplace.CaseSensitive {
+	if !app.find.replace.CaseSensitive {
 		t.Fatal("alt+c did not toggle case sensitivity")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModAlt}) // off again
@@ -42,11 +42,11 @@ func TestFindReplace_FullUserJourney(t *testing.T) {
 	// Transform to Replace via Ctrl+H while the popup owns focus, then type
 	// the replacement into the (focused) find field; Tab to replace.
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if !app.FindReplace.ReplaceMode {
+	if !app.find.replace.ReplaceMode {
 		t.Fatal("ctrl+h did not transform to replace mode")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
-	if app.FindReplace.FocusedField != 1 {
+	if app.find.replace.FocusedField != 1 {
 		t.Fatal("tab did not focus the replace field")
 	}
 	for _, r := range "ALPHA" {
@@ -77,7 +77,7 @@ func TestFindReplace_FullUserJourney(t *testing.T) {
 
 	// Esc closes.
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.FindReplace != nil || app.windowManager.Window("find-replace") != nil {
+	if app.find.replace != nil || app.windowManager.Window("find-replace") != nil {
 		t.Fatal("esc did not close the popup")
 	}
 }

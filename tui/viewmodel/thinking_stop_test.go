@@ -41,7 +41,7 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 	if got := thinkingMessageCount(agent); got != 1 {
 		t.Fatalf("thinking messages before stop = %d", got)
 	}
-	sequence := app.thinkingPaneSequence
+	sequence := app.thinking.paneSequence
 
 	_, _ = app.dispatchChatKey(tea.KeyPressMsg{Code: tea.KeyEsc}, new([]tea.Cmd))
 	if !agent.Cancelling || agent.IsActive() {
@@ -61,10 +61,10 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 	if got := thinkingMessageCount(agent); got != stopped {
 		t.Fatalf("late deltas created thinking messages: %d -> %d", stopped, got)
 	}
-	if app.thinkingPaneSequence != sequence {
-		t.Fatalf("late deltas allocated %d new pane ids", app.thinkingPaneSequence-sequence)
+	if app.thinking.paneSequence != sequence {
+		t.Fatalf("late deltas allocated %d new pane ids", app.thinking.paneSequence-sequence)
 	}
-	if agent.IsActive() || len(app.thinkingPresentations) != 0 {
-		t.Fatalf("late deltas reactivated the stopped turn: active=%v panes=%d", agent.IsActive(), len(app.thinkingPresentations))
+	if agent.IsActive() || len(app.thinking.presentations) != 0 {
+		t.Fatalf("late deltas reactivated the stopped turn: active=%v panes=%d", agent.IsActive(), len(app.thinking.presentations))
 	}
 }

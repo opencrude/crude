@@ -18,7 +18,7 @@ import (
 func TestDeckFormPaintsThroughRootHost(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	session := &workspace.Session{
 		SessionID: "session",
 		Settings:  workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil),
@@ -33,7 +33,7 @@ func TestDeckFormPaintsThroughRootHost(t *testing.T) {
 	if !app.shellSlotActive(shellDeckSlot) {
 		t.Fatal("deck slot must be mounted in the root tree")
 	}
-	deck := app.sessionDeckRect
+	deck := app.sessions.deckRect
 	if deck.Empty() {
 		t.Fatal("deck rect must be reserved by layout")
 	}

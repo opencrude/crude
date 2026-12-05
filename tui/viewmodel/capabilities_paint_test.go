@@ -18,7 +18,7 @@ import (
 func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing.T) {
 	app := newFullTestApp(test)
 	app.width, app.height = 160, 40
-	app.capabilitySnapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{Skills: map[string]captypes.SkillConfig{"local:fixture": {ID: "local:fixture", Name: "Evidence fixture", Mode: "manual"}}}, Entries: []captypes.Entry{{ID: "local:fixture", Name: "Evidence fixture", Kind: captypes.KindSkill, State: "available", Installed: true}}}
+	app.capabilities.snapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{Skills: map[string]captypes.SkillConfig{"local:fixture": {ID: "local:fixture", Name: "Evidence fixture", Mode: "manual"}}}, Entries: []captypes.Entry{{ID: "local:fixture", Name: "Evidence fixture", Kind: captypes.KindSkill, State: "available", Installed: true}}}
 	app.openCapabilityManager(activitybar.ViewSkills, "", "")
 	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 	frame := window.Content.(*ui.WindowFrameWidget)

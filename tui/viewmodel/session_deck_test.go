@@ -99,18 +99,18 @@ func TestBlockingQuestionPanelCapturesInputAndKeepsSessionOwnership(t *testing.T
 func TestSessionDeckReservesNativeRegionBelowMessages(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	selectDeckSession(t, app, &workspace.Session{SessionID: "session", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}, "agent")
 	app.openSessionSettings()
 	_ = app.computeContentLayout()
 
-	if app.sessionDeckRect.Empty() {
+	if app.sessions.deckRect.Empty() {
 		t.Fatal("layout did not reserve a native session deck region")
 	}
-	if got, want := app.sessionDeckRect.Y, app.ChatAreaHeight+app.chromeTopRow(); got != want {
+	if got, want := app.sessions.deckRect.Y, app.ChatAreaHeight+app.chromeTopRow(); got != want {
 		t.Fatalf("deck Y=%d, want directly below messages at %d", got, want)
 	}
-	if region := app.classifyShellRegion(app.sessionDeckRect.X, app.sessionDeckRect.Y, false); region != regionSessionDeck {
+	if region := app.classifyShellRegion(app.sessions.deckRect.X, app.sessions.deckRect.Y, false); region != regionSessionDeck {
 		t.Fatalf("deck hit classified as %v", region)
 	}
 }
@@ -119,11 +119,11 @@ func TestSettingsProjectionLookupTargetsInactiveSession(t *testing.T) {
 	app := newFullTestApp(t)
 	first := &workspace.Session{SessionID: "first", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
 	second := &workspace.Session{SessionID: "second", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
-	firstProjection := app.sessionProjections.Get(first)
-	app.sessionProjections.Get(second)
+	firstProjection := app.sessions.projections.Get(first)
+	app.sessions.projections.Get(second)
 	selectDeckSession(t, app, second, "second-agent")
 
-	owner, projection := app.sessionProjections.projectionForSettings(firstProjection.settings)
+	owner, projection := app.sessions.projections.projectionForSettings(firstProjection.settings)
 	if owner != first || projection != firstProjection {
 		t.Fatal("async settings result was not routed to its owning inactive session")
 	}

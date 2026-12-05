@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 // ClientFiles is an optional connected read port. Calls perform remote I/O and
@@ -17,7 +17,7 @@ import (
 type ClientFiles interface {
 	BrowseDirectory(context.Context, string) ([]coreprotocol.ClientDirectoryEntry, error)
 	BrowseExternalDirectory(context.Context, string) ([]coreprotocol.ClientDirectoryEntry, error)
-	CatalogFiles(context.Context, bool) (workspace.BrowserCatalog, error)
+	CatalogFiles(context.Context, bool) (pathbrowse.Catalog, error)
 	ReadClientFile(context.Context, string) ([]byte, error)
 	ReadExternalClientFile(context.Context, string) ([]byte, error)
 	ListSavedWorkspaces(context.Context) ([]projectstore.Info, error)

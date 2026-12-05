@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/livedoc"
+)
 
 const (
 	HistorySafetyList    = "history.safety_list"
@@ -18,11 +20,11 @@ type HistorySafetyInspectRequest struct {
 }
 
 type HistorySafetyChangeRequest struct {
-	Consent workspace.HistorySafetyChangeRequest
+	Consent livedoc.HistorySafetyChangeRequest
 }
 
 type HistorySafetyReply struct {
-	Page   workspace.HistorySafetyPage
-	Detail workspace.HistorySafetyDetail
-	Result workspace.HistorySafetyChangeResult
+	Page   livedoc.HistorySafetyPage
+	Detail livedoc.HistorySafetyDetail
+	Result livedoc.HistorySafetyChangeResult
 }

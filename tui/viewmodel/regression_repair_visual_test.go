@@ -44,7 +44,7 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 	app.setActivity(activityAgents, true)
 	requireErrandAbsentFromAgentList(t, app)
 	path := filepath.Join(app.ws.RootPath(), "example.go")
-	app.lspFacts = map[string]insight.Diagnostics{path: {
+	app.lsp.facts = map[string]insight.Diagnostics{path: {
 		ID: "visual-problem",
 		Diagnostics: []insight.LSPDiagnostic{{
 			Line: 14, Col: 0, Severity: insight.DiagError, Source: "compiler",
@@ -87,7 +87,7 @@ func (m *regressionRepairVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleWorkspacePanel(termdock.PanelProblems)
 			return m, nil
 		case tea.KeyF3:
-			if m.termDock != nil && m.termDock.IsOpen() {
+			if m.terminals.dock != nil && m.terminals.dock.IsOpen() {
 				m.toggleWorkspacePanel(termdock.PanelProblems)
 			}
 			m.Input.SetInput(regressionRepairDraft)

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"crude/workspace/agentstate"
+	"crude/workspace/editorprediction"
 	"crude/workspace/eventbus"
 	"crude/workspace/fileops"
+	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
 	"crude/workspace/subpane"
 
@@ -136,13 +138,13 @@ type Workspace struct {
 	// Documents is the single scheduler and disk-commit authority for editor
 	// buffers in this workspace.
 	Documents     *docsave.Service
-	LiveDocuments *DocumentService
+	LiveDocuments *livedoc.Service
 	// TextIndex is the in-memory text index of the project. The core starts
 	// it with the file watch; Find in Files and suggestions read it.
 	TextIndex *textindex.Index
 	// suggestions owns Errand's editor suggestion requests.
-	suggestions *editorPredictionService
-	Executions  *ExecutionService
+	suggestions *editorprediction.Service
+	Executions  *livedoc.ExecutionService
 
 	// TermMgr owns in-app PTY sessions (the terminal multiplexer).
 	TermMgr *terminalruntime.Manager
@@ -381,8 +383,8 @@ func NewWorkspace(
 	if ws.Terminals != nil && wsDir != "" {
 		ws.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
 	}
-	ws.LiveDocuments = NewDocumentService(rootPath, ws.Documents, ws.LSPMgr, workspaceSQLDB(wsDB))
-	ws.ProjectContext = projectcontext.New(rootPath, ws.LiveDocuments.Insight.generation)
+	ws.LiveDocuments = livedoc.New(rootPath, ws.Documents, ws.LSPMgr, workspaceSQLDB(wsDB))
+	ws.ProjectContext = projectcontext.New(rootPath, ws.LiveDocuments.Insight.Generation())
 	ws.installSuggestions(rootPath, wsDB)
 
 	ws.queuePersistenceStartupIssues()
@@ -445,11 +447,7 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 	w.Collaboration = collaborationStore
 	w.collaborationErr = nil
 	if w.LiveDocuments != nil {
-		w.LiveDocuments.mu.Lock()
-		if w.LiveDocuments.stateDB == nil && len(w.LiveDocuments.docs) == 0 {
-			w.LiveDocuments.stateErr = w.LiveDocuments.attachState(db.DB)
-		}
-		w.LiveDocuments.mu.Unlock()
+		w.LiveDocuments.AttachStateIfEmpty(db.DB)
 	}
 	for _, frontendSession := range w.Sessions {
 		if frontendSession != nil && frontendSession.backend != nil {
@@ -860,8 +858,8 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	}
 	w.Documents = docsave.New()
 	w.Documents.SetDelivery(documentSaveDelivery(w.eventBus))
-	w.LiveDocuments = NewDocumentService(abs, w.Documents, w.LSPMgr, workspaceSQLDB(wsDB))
-	w.ProjectContext = projectcontext.New(abs, w.LiveDocuments.Insight.generation)
+	w.LiveDocuments = livedoc.New(abs, w.Documents, w.LSPMgr, workspaceSQLDB(wsDB))
+	w.ProjectContext = projectcontext.New(abs, w.LiveDocuments.Insight.Generation())
 	w.installSuggestions(abs, wsDB)
 	w.Executions = nil
 	w.LiveDocuments.SetEventBus(w.eventBus)

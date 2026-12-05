@@ -29,19 +29,19 @@ func (m *App) visitSyntaxEditors(visit func(*editor.Editor)) {
 // Every retained main editor gets its exact completion, independent of selected
 // tab/focus. Closed editors and older source generations reject their results.
 func (m *App) drainEditorSyntaxCommands() tea.Cmd {
-	for done := range m.editorSyntaxJobs {
+	for done := range m.editor.syntaxJobs {
 		select {
 		case <-done:
-			delete(m.editorSyntaxJobs, done)
+			delete(m.editor.syntaxJobs, done)
 		default:
 		}
 	}
-	for ed, r := range m.editorConfigRequests {
+	for ed, r := range m.editor.configRequests {
 		if !ed.IsOpen() || r.owner != m.ws {
 			r.invalid = true
 			r.cancel()
 			if !r.loading {
-				delete(m.editorConfigRequests, ed)
+				delete(m.editor.configRequests, ed)
 			}
 		}
 	}
@@ -61,10 +61,10 @@ func (m *App) drainEditorSyntaxCommands() tea.Cmd {
 		}
 		for _, done := range []<-chan struct{}{ed.SyntaxDone(), ed.RowsDone()} {
 			if done != nil {
-				if m.editorSyntaxJobs == nil {
-					m.editorSyntaxJobs = make(map[<-chan struct{}]*editor.Editor)
+				if m.editor.syntaxJobs == nil {
+					m.editor.syntaxJobs = make(map[<-chan struct{}]*editor.Editor)
 				}
-				m.editorSyntaxJobs[done] = ed
+				m.editor.syntaxJobs[done] = ed
 			}
 		}
 	}
@@ -102,21 +102,21 @@ func (m *App) stopEditorSyntax() {
 		}
 		for _, done := range []<-chan struct{}{ed.SyntaxDone(), ed.RowsDone()} {
 			if done != nil {
-				if m.editorSyntaxJobs == nil {
-					m.editorSyntaxJobs = make(map[<-chan struct{}]*editor.Editor)
+				if m.editor.syntaxJobs == nil {
+					m.editor.syntaxJobs = make(map[<-chan struct{}]*editor.Editor)
 				}
-				m.editorSyntaxJobs[done] = ed
+				m.editor.syntaxJobs[done] = ed
 			}
 		}
 		ed.StopRows()
 		ed.StopSyntax()
 	})
-	for _, ed := range m.editorSyntaxJobs {
+	for _, ed := range m.editor.syntaxJobs {
 		ed.StopRows()
 		ed.StopSyntax()
 	}
-	for done := range m.editorSyntaxJobs {
+	for done := range m.editor.syntaxJobs {
 		<-done
 	}
-	m.editorSyntaxJobs = nil
+	m.editor.syntaxJobs = nil
 }

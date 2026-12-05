@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
+	"crude/types/usertext"
 )
 
 // pasteFragment reproduces composer text this shell copied, with its
@@ -28,7 +29,7 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 		m.composerChanged(target)
 		return nil
 	}
-	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load(), event: attachment, fragment: &event}
+	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: attachment, fragment: &event}
 	m.pastedTextRequests = append(m.pastedTextRequests, request)
 	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
 	return func() tea.Msg {
@@ -96,7 +97,7 @@ func (m *App) attachPastedFragment(msg pastedTextStoredMsg) {
 	}
 	if msg.err != nil {
 		composer.FinishFragmentPaste(*msg.fragment, "", nil)
-		m.Feedback.NotifyError("Could not paste the attachments: " + msg.err.Error() + ". Nothing was pasted; paste again to retry.")
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not paste the attachments", usertext.Reason(msg.err), "Nothing was pasted. Paste again"), usertext.Detail(msg.err))
 		return
 	}
 	if !composer.FinishFragmentPaste(*msg.fragment, msg.text, msg.refs) {

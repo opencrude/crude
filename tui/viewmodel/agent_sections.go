@@ -61,8 +61,8 @@ var openSessionSeed = maphash.MakeSeed()
 // syncAgentSections starts a new attachment in the automatic state and makes
 // the one automatic change when a user agent first works.
 func (m *App) syncAgentSections() *agentSectionState {
-	state := &m.agentAccordion
-	if generation := m.workspaceSwitchGen.Load(); state.owner != m.ws || state.generation != generation {
+	state := &m.agents.accordion
+	if generation := m.workspaces.switchGen.Load(); state.owner != m.ws || state.generation != generation {
 		m.previousAgents = previousAgentRows{}
 		*state = agentSectionState{owner: m.ws, generation: generation, current: true, previous: true}
 	}
@@ -99,11 +99,11 @@ func (m *App) userAgentWorking() bool {
 func (m *App) agentSections() []activitylist.Section {
 	state := m.syncAgentSections()
 	previous, empty := m.previousAgentItems()
-	m.agentSectionSpecs = [2]activitylist.Section{
+	m.agents.sectionSpecs = [2]activitylist.Section{
 		{ID: agentSectionCurrent, Title: "Current agents", Items: m.agentSidebarItems(), Expanded: state.current},
 		{ID: agentSectionPrevious, Title: "Previous agents", Items: previous, Expanded: state.previous, CountRoots: true, Empty: empty},
 	}
-	return m.agentSectionSpecs[:]
+	return m.agents.sectionSpecs[:]
 }
 
 // toggleAgentSection applies a header click or key on one section.
@@ -162,7 +162,7 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 		return rows.items, previousAgentsEmpty
 	}
 	m.refreshWorkspaceSessions(false)
-	cache := &m.workspaceSessions
+	cache := &m.workspaces.sessions
 	if cache.err != nil {
 		return nil, "Could not load previous agents. Reopen the workspace to retry."
 	}
@@ -173,7 +173,7 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	for id := range open {
 		signature += maphash.String(openSessionSeed, id)
 	}
-	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == m.agentAccordion.treeRevision && rows.searching == searching && rows.minute == now.Unix()/60 {
+	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == m.agents.accordion.treeRevision && rows.searching == searching && rows.minute == now.Unix()/60 {
 		return rows.items, previousAgentsEmpty
 	}
 	items := make([]ui.ListItem, 0, len(cache.sessions))
@@ -182,7 +182,7 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 			items = m.appendPreviousFamily(items, meta, now, searching)
 		}
 	}
-	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agentAccordion.treeRevision, searching: searching, minute: now.Unix() / 60, items: items}
+	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agents.accordion.treeRevision, searching: searching, minute: now.Unix() / 60, items: items}
 	return items, previousAgentsEmpty
 }
 
@@ -246,7 +246,7 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
 func (m *App) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching bool) []ui.ListItem {
 	root := previousAgentItem(meta, now)
 	root.Foldable = len(meta.HistoryChildren) > 0 && !searching
-	root.Folded = root.Foldable && !m.agentAccordion.expandedFamilies[root.ID]
+	root.Folded = root.Foldable && !m.agents.accordion.expandedFamilies[root.ID]
 	if count := len(meta.HistoryChildren); count > 0 {
 		root.Trailing = ui.RowBadges{fmt.Sprintf("+%d", count)}
 	}
@@ -265,7 +265,7 @@ func (m *App) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMe
 			item := previousChildItem(meta.ID, child, now)
 			item.Depth, item.TreeLast = depth, i == len(children)-1
 			item.Foldable = len(byParent[child.ID]) > 0 && !searching
-			item.Folded = item.Foldable && !m.agentAccordion.expandedFamilies[item.ID]
+			item.Folded = item.Foldable && !m.agents.accordion.expandedFamilies[item.ID]
 			items = append(items, item)
 			if !item.Folded {
 				appendBranch(child.ID, depth+1)
@@ -354,8 +354,8 @@ func (m *App) openPreviousAgent(id string) tea.Cmd {
 // previousAgentMenu is the context menu of a saved agent's row.
 func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 	id := strings.TrimPrefix(item.ID, sidebarItemPreviousPrefix)
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	valid := func() bool { return m.ws == owner && generation == m.workspaceSwitchGen.Load() }
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	valid := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
 	meta, _ := m.savedSession(id)
 	name := agentLine(meta.AgentName.String)
 	title := firstNonempty(agentLine(meta.HistoryTitle), item.Label)
@@ -383,11 +383,11 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 }
 
 func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *ui.ContextMenuState {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return &ui.ContextMenuState{Title: activitybar.ViewAgents.Glyph() + " " + item.Label, Sections: []ui.ContextMenuSection{
 		{SectionLabel: "Subagent", Items: []ui.ContextMenuItem{
 			{Label: "Open parent agent", Action: func() {
-				if m.ws == owner && m.workspaceSwitchGen.Load() == generation {
+				if m.ws == owner && m.workspaces.switchGen.Load() == generation {
 					m.runDetachedAsyncCmd(m.openPreviousAgent(target.rootSession))
 				}
 			}},

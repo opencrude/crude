@@ -63,7 +63,7 @@ func (m *App) connectionHealth() connectionHealth {
 	default:
 		h.brand = shellheader.ConnectionOffline
 	}
-	if m.workspaceAttachPending {
+	if m.workspaces.attachPending {
 		h.brand = shellheader.ConnectionConnecting
 	}
 	return h
@@ -270,7 +270,7 @@ func (m *App) openConnectionHover(action string) {
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true
 	m.overlayHost.Open(ui.OverlayConnectionHealth, fw, policy, func() { m.connectionHover = nil })
-	m.connectionHover = &connectionHoverState{owner: m.ws, generation: m.workspaceSwitchGen.Load(), body: body, widget: widget, action: action, anchor: anchor, width: m.width, height: m.height}
+	m.connectionHover = &connectionHoverState{owner: m.ws, generation: m.workspaces.switchGen.Load(), body: body, widget: widget, action: action, anchor: anchor, width: m.width, height: m.height}
 }
 
 func (m *App) syncConnectionHover() {
@@ -280,7 +280,7 @@ func (m *App) syncConnectionHover() {
 	}
 	anchor := m.headerActionRect(h.action)
 	fw := m.overlayHost.Window(ui.OverlayConnectionHealth)
-	if fw == nil || h.owner != m.ws || h.generation != m.workspaceSwitchGen.Load() || anchor.Empty() ||
+	if fw == nil || h.owner != m.ws || h.generation != m.workspaces.switchGen.Load() || anchor.Empty() ||
 		m.windowManager.TopWindow() != fw || m.width < 24 || m.height-anchor.Y < 9 {
 		m.clearConnectionHover()
 		return
@@ -304,7 +304,7 @@ func (m *App) syncConnectionHover() {
 }
 
 func (m *App) handleConnectionHealthAction(msg connectionpopover.ActionMsg) tea.Cmd {
-	if h := m.connectionHover; h == nil || msg.Screen != h.body || h.owner != m.ws || h.generation != m.workspaceSwitchGen.Load() {
+	if h := m.connectionHover; h == nil || msg.Screen != h.body || h.owner != m.ws || h.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	switch msg.Action {

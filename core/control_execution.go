@@ -13,7 +13,7 @@ import (
 	"crude/agent/worktree"
 	"crude/core/coreprotocol"
 	"crude/types/control"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 // Identity comes from the admitted gateway caller, never an input owner.
@@ -219,7 +219,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 			case "execution.list":
 				output, err = executionInventoryPage(service.List(), page)
 			case "execution.integrations":
-				var statuses []workspace.IntegrationStatus
+				var statuses []livedoc.IntegrationStatus
 				statuses, err = service.Integrations()
 				if err == nil {
 					output, err = executionIntegrationsPage(statuses, page)

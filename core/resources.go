@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"crude/workspace/docsave"
+	"crude/workspace/livedoc"
 
 	"crude/workspace/terminalruntime"
 
@@ -16,7 +17,6 @@ import (
 	"crude/core/internal/rpccall"
 	"crude/core/projectpath"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -104,7 +104,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 			if err != nil {
 				a.firstSaves.Discard(input.ID, notice)
 			}
-			if errors.Is(err, workspace.ErrDocumentSaveUncertain) {
+			if errors.Is(err, livedoc.ErrDocumentSaveUncertain) {
 				return rpccall.Fault(request, "outcome_uncertain", err.Error())
 			}
 			if errors.Is(err, docsave.ErrConflict) {
@@ -211,7 +211,7 @@ func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Cont
 						return ok(nil, err)
 					}
 					value, err := docs.SaveWithEncoding(ctx, owner, input.ID, input.Revision, *input.Encoding, store, files)
-					if errors.Is(err, workspace.ErrDocumentSaveUncertain) {
+					if errors.Is(err, livedoc.ErrDocumentSaveUncertain) {
 						return rpccall.Fault(request, "outcome_uncertain", err.Error())
 					}
 					return ok(wire(value), err)

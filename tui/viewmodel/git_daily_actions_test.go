@@ -179,7 +179,7 @@ func TestGitUndoFromHistoryKeepsOriginalCommit(t *testing.T) {
 	root := gitGroupFixtureRepo(t, t.TempDir(), "project")
 	syncGit(t, root, "commit", "--allow-empty", "-m", "local change")
 	m := gitSyncApp(t, root)
-	head := m.gitPanel.Snapshot().Head
+	head := m.git.panel.Snapshot().Head
 	results := make(chan tea.Msg, 8)
 	t.Cleanup(installDetachedMessageSinkForTest(m, func(msg tea.Msg) { results <- msg }))
 	runAppCommand(t, m, openTestGitLog(t, m))

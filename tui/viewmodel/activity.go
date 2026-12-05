@@ -105,7 +105,7 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 	if view == activitySkills || view == activityMCP {
 		return m.capabilitySnapshotCmd()
 	}
-	if view == activityWorkspaces && !m.workspaceListLoading {
+	if view == activityWorkspaces && !m.workspaces.listLoading {
 		m.refreshLauncherAsync(m.ws.RootPath())
 	}
 	if view == activityRemotes {
@@ -117,7 +117,7 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 func (m *App) activityListLoading() bool {
 	switch m.activityView {
 	case activityWorkspaces:
-		return m.workspaceListLoading
+		return m.workspaces.listLoading
 	case activityRemotes:
 		return m.remotes != nil && m.remotes.loading
 	}
@@ -157,7 +157,7 @@ func (m *App) refreshActivityList() {
 	case activityWorkspaces:
 		m.activityList.SetHeading("Workspaces")
 		m.activityList.SetIcon(activityWorkspaces.Icon(nerd))
-		m.activityList.SetBadge(fmt.Sprint(len(m.workspaceInfos)))
+		m.activityList.SetBadge(fmt.Sprint(len(m.workspaces.infos)))
 		m.activityList.SetItems(m.workspaceSidebarItems())
 	case activityAgents:
 		m.activityList.SetHeading("Agents")
@@ -229,7 +229,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 			detail = "minimized"
 		}
 		foldable := len(n.Children) > 0 && !searching
-		folded := foldable && m.agentFolded[n.ID]
+		folded := foldable && m.agents.folded[n.ID]
 		tooltip := label
 		if folded {
 			// Reserve running status before the count. A child still working
@@ -296,15 +296,15 @@ func (m *App) toggleAgentFold(itemID string) {
 	if !ok || id == "" {
 		return
 	}
-	if m.agentFolded == nil {
-		m.agentFolded = map[string]bool{}
+	if m.agents.folded == nil {
+		m.agents.folded = map[string]bool{}
 	}
-	m.agentFoldRevision++
-	if m.agentFolded[id] {
-		delete(m.agentFolded, id)
+	m.agents.foldRevision++
+	if m.agents.folded[id] {
+		delete(m.agents.folded, id)
 		return
 	}
-	m.agentFolded[id] = true
+	m.agents.folded[id] = true
 }
 
 func sidebarCountBadge(items []ui.ListItem) string {
@@ -474,7 +474,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case termdock.ActionOpenAsTab:
 		if id, ok := action.Payload.(string); ok {
 			if id == termdock.PanelTerminal {
-				m.openTerminalAsTab(m.termDock.ActiveID())
+				m.openTerminalAsTab(m.terminals.dock.ActiveID())
 			} else {
 				m.openPanelAsTab(id)
 			}
@@ -599,7 +599,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		if payload.ID == activitylist.DividerID || payload.ID == shelltree.DividerID {
 			m.setSidebarWidth(payload.First)
 			m.captureToolView()
-			m.viewMemoryVersion++
+			m.savedViews.version++
 		}
 		if payload.ID == termdock.DividerID {
 			m.setTermDockHeight((m.height - m.chromeBottomRows()) - payload.First)

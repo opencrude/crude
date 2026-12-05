@@ -326,7 +326,7 @@ func TestDesktopRevealCancellationAndStaleOwnership(t *testing.T) {
 	app := newFullTestApp(t)
 	calls := recordDesktopLauncher(t, app)
 	cmd := app.revealTreePath("/must-not-open", false)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	if msg := cmd().(desktopPathOpenedMsg); !errors.Is(msg.err, context.Canceled) {
 		t.Fatalf("stale reveal started: %v", msg.err)
 	}
@@ -342,7 +342,7 @@ func TestFileTreeRevealMenuRejectsLaterWorkspace(t *testing.T) {
 	app.setActivity(activityFiles, true)
 	x, y := editorTreePoint(t, app, "stale.txt")
 	menu := app.buildSidebarContextMenu(tea.Mouse{X: x, Y: y})
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	activateMenuItem(t, menu, treeRevealLabel())
 	state := asyncIOStateFor(app)
 	state.mu.Lock()

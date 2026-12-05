@@ -109,7 +109,7 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			if node := m.Tree.Model.NodeByPath(m.path); node == nil || node.GitStatus == 0 || node.DiagErrors != 1 {
 				m.t.Error("tree Git/diagnostics were not projected")
 			}
-			if m.capabilitySnapshot.Error != "" || m.capabilitySnapshot.Generation == 0 {
+			if m.capabilities.snapshot.Error != "" || m.capabilities.snapshot.Generation == 0 {
 				m.t.Error("cold capability state failed")
 			}
 			if m.width >= 140 && (!strings.Contains(paint, "review-guide") || !strings.Contains(paint, "Documentation MCP")) {
@@ -123,7 +123,7 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.footerClick("Terminals")
 		case tea.KeyF9:
 			paint := ansi.Strip(m.App.View().RenderContent())
-			if !m.checked || !m.terminal || !m.termDock.TerminalActive() || !strings.Contains(paint, "TERMINAL_HEALTH_READY") || strings.Contains(paint, "Recovered notice") {
+			if !m.checked || !m.terminal || !m.terminals.dock.TerminalActive() || !strings.Contains(paint, "TERMINAL_HEALTH_READY") || strings.Contains(paint, "Recovered notice") {
 				m.t.Error("Notices -> Terminal journey did not replace the rendered panel")
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
@@ -137,7 +137,7 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, command := m.App.Update(message)
 	if action, ok := message.(shellfooter.ActionMsg); ok && action.Action == "notices" {
-		if m.termDock.ActivePanel() != termdock.PanelNotices || !strings.Contains(ansi.Strip(m.App.View().RenderContent()), "Recovered notice") {
+		if m.terminals.dock.ActivePanel() != termdock.PanelNotices || !strings.Contains(ansi.Strip(m.App.View().RenderContent()), "Recovered notice") {
 			m.t.Error("saved Notices not visible after footer click")
 		}
 	}

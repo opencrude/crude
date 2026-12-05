@@ -6,6 +6,7 @@ import (
 	"crude/core/shellport"
 	"crude/text/indentation"
 	"crude/tui/editor"
+	"crude/types/usertext"
 	"time"
 )
 
@@ -36,8 +37,8 @@ func (m *App) editorConfigurationCommand(ed *editor.Editor) tea.Cmd {
 	if id == "" {
 		return nil
 	}
-	old := m.editorConfigRequests[ed]
-	epoch := m.workspaceSwitchGen.Load()
+	old := m.editor.configRequests[ed]
+	epoch := m.workspaces.switchGen.Load()
 	if old != nil {
 		if old.owner != m.ws || old.id != id || old.path != path || old.epoch != epoch {
 			old.invalid = true
@@ -46,10 +47,10 @@ func (m *App) editorConfigurationCommand(ed *editor.Editor) tea.Cmd {
 		if !old.invalid || old.loading {
 			return nil
 		}
-		delete(m.editorConfigRequests, ed)
+		delete(m.editor.configRequests, ed)
 	}
 	running := 0
-	for _, r := range m.editorConfigRequests {
+	for _, r := range m.editor.configRequests {
 		if r.loading {
 			running++
 		}
@@ -63,10 +64,10 @@ func (m *App) editorConfigurationCommand(ed *editor.Editor) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	request := &editorConfigRequest{owner: m.ws, id: id, path: path, epoch: epoch, cancel: cancel, loading: true}
-	if m.editorConfigRequests == nil {
-		m.editorConfigRequests = make(map[*editor.Editor]*editorConfigRequest)
+	if m.editor.configRequests == nil {
+		m.editor.configRequests = make(map[*editor.Editor]*editorConfigRequest)
 	}
-	m.editorConfigRequests[ed] = request
+	m.editor.configRequests[ed] = request
 	run := m.clientIOCommand(ctx, func(parent context.Context) tea.Msg {
 		defer cancel()
 		ctx, stop := context.WithTimeout(parent, 10*time.Second)
@@ -84,17 +85,17 @@ func (m *App) editorConfigurationCommand(ed *editor.Editor) tea.Cmd {
 }
 func (m *App) applyEditorConfiguration(msg editorConfigResult) {
 	ed, r := msg.editor, msg.request
-	if r == nil || m.editorConfigRequests[ed] != r {
+	if r == nil || m.editor.configRequests[ed] != r {
 		return
 	}
 	r.loading = false
-	if r.invalid || r.owner != m.ws || r.epoch != m.workspaceSwitchGen.Load() || !ed.IsOpen() || r.path != ed.FilePath() || r.id != ed.DocumentState().DocumentID {
-		delete(m.editorConfigRequests, ed)
+	if r.invalid || r.owner != m.ws || r.epoch != m.workspaces.switchGen.Load() || !ed.IsOpen() || r.path != ed.FilePath() || r.id != ed.DocumentState().DocumentID {
+		delete(m.editor.configRequests, ed)
 		return
 	}
 	r.err = msg.err
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not read EditorConfig. Check the file, then reload it from the indentation menu. " + msg.err.Error())
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not read the EditorConfig file", usertext.Reason(msg.err), "Fix the file, then reload it from the indentation menu"), usertext.Detail(msg.err))
 		return
 	}
 	if msg.path != r.path {
@@ -102,36 +103,36 @@ func (m *App) applyEditorConfiguration(msg editorConfigResult) {
 	}
 	if err := ed.SetProjectIndentation(msg.choices); err != nil {
 		r.err = err
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not apply the project indentation", err)
 	}
 	m.invalidatePreparedEditor(ed)
 }
 func (m *App) invalidateEditorConfiguration() {
-	m.editorConfigGeneration++
-	for _, r := range m.editorConfigRequests {
+	m.editor.configGeneration++
+	for _, r := range m.editor.configRequests {
 		r.invalid = true
 		r.cancel()
 	}
 }
 func (m *App) cancelEditorConfiguration() {
 	m.invalidateEditorConfiguration()
-	clear(m.editorConfigRequests)
+	clear(m.editor.configRequests)
 }
 
 // A newly mounted document already has its project policy before its first key.
 // A newer watcher event or an existing live policy wins over this prepared read.
 func (m *App) installPreparedEditorConfiguration(ed *editor.Editor, file paneFilePrepared, generation uint64) {
-	if !file.configRead || generation != m.editorConfigGeneration || ed.FilePath() != file.configPath {
+	if !file.configRead || generation != m.editor.configGeneration || ed.FilePath() != file.configPath {
 		return
 	}
 	ed = ed.Primary()
-	if m.editorConfigRequests[ed] != nil {
+	if m.editor.configRequests[ed] != nil {
 		return
 	}
-	request := &editorConfigRequest{owner: m.ws, id: ed.DocumentState().DocumentID, path: ed.FilePath(), epoch: m.workspaceSwitchGen.Load(), cancel: func() {}}
-	if m.editorConfigRequests == nil {
-		m.editorConfigRequests = make(map[*editor.Editor]*editorConfigRequest)
+	request := &editorConfigRequest{owner: m.ws, id: ed.DocumentState().DocumentID, path: ed.FilePath(), epoch: m.workspaces.switchGen.Load(), cancel: func() {}}
+	if m.editor.configRequests == nil {
+		m.editor.configRequests = make(map[*editor.Editor]*editorConfigRequest)
 	}
-	m.editorConfigRequests[ed] = request
+	m.editor.configRequests[ed] = request
 	m.applyEditorConfiguration(editorConfigResult{editor: ed, request: request, path: file.configPath, choices: file.config, err: file.configErr})
 }

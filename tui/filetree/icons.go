@@ -6,14 +6,8 @@
 package filetree
 
 import (
+	"crude/tui/fileicons"
 	"image/color"
-	"os"
-	"runtime"
-	"strings"
-	"sync"
-	"time"
-
-	devicons "github.com/epilande/go-devicons"
 
 	"crude/tui/theme"
 )
@@ -43,7 +37,7 @@ type IconResult struct {
 // It supports NerdFont ("nf") icons and a Unicode/ASCII fallback set.
 //
 // NerdFont detection is automatic by default and can be overridden
-// via the UseNerdFont field or the DetectNerdFont function.
+// via the UseNerdFont field.
 type IconResolver struct {
 	// UseNerdFont controls whether NerdFont codepoints are emitted.
 	// When false, the Unicode fallback set is used instead.
@@ -72,7 +66,7 @@ type IconResolver struct {
 // callers can override by setting r.UseNerdFont after construction.
 func NewIconResolver() *IconResolver {
 	return &IconResolver{
-		UseNerdFont:  DetectNerdFont(),
+		UseNerdFont:  fileicons.NerdFont(nil),
 		Glyphs:       theme.DefaultGlyphs(),
 		DirColor:     iconColorDir,
 		FileColor:    iconColorFile,
@@ -118,11 +112,7 @@ func (r *IconResolver) ApplyTheme(th *theme.Theme) {
 	if colors.IconSymlink != nil {
 		r.SymlinkColor = colors.IconSymlink
 	}
-	if th.Tree.Config.UseNerdFont != nil {
-		r.UseNerdFont = *th.Tree.Config.UseNerdFont
-	} else {
-		r.UseNerdFont = DetectNerdFont()
-	}
+	r.UseNerdFont = fileicons.NerdFont(th.Tree.Config.UseNerdFont)
 }
 
 // ResolveIcon returns the IconResult for the given file entry.
@@ -166,111 +156,12 @@ func (r *IconResolver) symlinkIcon() IconResult {
 	return IconResult{Icon: "↗", Color: r.SymlinkColor}
 }
 
-// fileIcon delegates the filename catalogue to go-devicons (generated from
-// nvim-web-devicons), without filesystem I/O or upstream hard-coded colors.
 func (r *IconResolver) fileIcon(name string) IconResult {
-	if !r.UseNerdFont {
-		return IconResult{Icon: fallbackFileIcon, Color: r.FileColor}
+	glyph := fileicons.Fallback
+	if r.UseNerdFont {
+		glyph = fileicons.Glyph(name)
 	}
-	// The upstream catalogue mixes exact names with lowercase names. Prefer the
-	// normalized full name (LICENSE.md, Dockerfile) before extension fallback.
-	icon := devicons.IconForInfo(iconFileInfo{name: strings.ToLower(name)}).Icon
-	if icon == "\uf15b" {
-		icon = devicons.IconForInfo(iconFileInfo{name: name}).Icon
-	}
-	return IconResult{Icon: icon, Color: r.FileColor}
-}
-
-// The resolver already has file identity; IconForPath would add a stat to paint.
-// Only the basename is read by IconForInfo for these regular-file lookups.
-type iconFileInfo struct{ name string }
-
-func (i iconFileInfo) Name() string     { return i.name }
-func (iconFileInfo) Size() int64        { return 0 }
-func (iconFileInfo) Mode() os.FileMode  { return 0 }
-func (iconFileInfo) ModTime() time.Time { return time.Time{} }
-func (iconFileInfo) IsDir() bool        { return false }
-func (iconFileInfo) Sys() any           { return nil }
-
-// fallbackFileIcon is the Unicode fallback for any file (U+25CF ● BLACK CIRCLE).
-// Chosen over the 📄 emoji because emoji may not render in all Windows terminals,
-// and is outside the BMP which older terminals cannot display.
-const fallbackFileIcon = "●"
-
-// DetectNerdFont checks the terminal environment for NerdFont support.
-//
-// Detection strategy:
-//  1. Check TERM_PROGRAM env var: terminals like "iTerm2", "kitty", "WezTerm",
-//     "tmux", "Ghostty", "Warp" typically support NerdFonts with proper config.
-//  2. Check TERMINFO/TERM for common NerdFont-aware terminals.
-//  3. Check for explicit NerdFont env vars (NERD_FONT, NERD_ICONS, etc.).
-//  4. Default to true on modern terminals (macOS, most Linux terminals).
-//
-// Returns true if NerdFonts are likely supported. The terminal environment is
-// fixed for the process, so it is probed once; panels resolve it every paint
-// and each environment read allocates on Windows.
-func DetectNerdFont() bool { return detectNerdFont() }
-
-var detectNerdFont = sync.OnceValue(probeNerdFont)
-
-func probeNerdFont() bool {
-	termProgram := os.Getenv("TERM_PROGRAM")
-
-	// Known NerdFont-friendly terminal programs.
-	switch termProgram {
-	case "iTerm.app", "iTerm2", "kitty", "WezTerm", "Ghostty",
-		"warp", "tmux", "alacritty", "foot", "contour", "rio":
-		return true
-	}
-
-	// Check for NerdFont-specific environment variables set by some
-	// terminal emulators or font configurations.
-	if os.Getenv("NERD_FONT") == "1" ||
-		os.Getenv("NERD_ICONS") == "1" ||
-		os.Getenv("NERDFONT") == "1" {
-		return true
-	}
-
-	// TERM_PROGRAM_VERSION exists in many modern terminals.
-	if termProgram != "" {
-		return true
-	}
-
-	// On macOS, the default Terminal.app doesn't support NerdFonts,
-	// but most popular terminals do. Check if we're on a platform
-	// where NerdFont support is the norm.
-	if _, ok := os.LookupEnv("ITERM_SESSION_ID"); ok {
-		return true
-	}
-	if _, ok := os.LookupEnv("WEZTERM_PANE"); ok {
-		return true
-	}
-	if _, ok := os.LookupEnv("KITTY_PID"); ok {
-		return true
-	}
-	if _, ok := os.LookupEnv("ALACRITTY_LOG"); ok {
-		return true
-	}
-	if _, ok := os.LookupEnv("FOOT_TERMINFO"); ok {
-		return true
-	}
-
-	// If TERM is set to something modern, assume NerdFont.
-	// On Windows, be conservative; most users don't have NerdFonts installed
-	// even if TERM indicates modern capabilities (e.g., Windows Terminal).
-	term := os.Getenv("TERM")
-	if strings.Contains(term, "truecolor") || strings.Contains(term, "256color") {
-		return runtime.GOOS != "windows"
-	}
-
-	// On Windows, default to false to avoid rendering NerdFont codepoints
-	// that appear as "?" in the terminal.
-	if runtime.GOOS == "windows" {
-		return false
-	}
-
-	// Default to true: most modern terminals support NerdFonts.
-	return true
+	return IconResult{Icon: glyph, Color: r.FileColor}
 }
 
 // ---------------------------------------------------------------------------

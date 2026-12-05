@@ -12,6 +12,7 @@ import (
 
 	"crude/internal/clientstate"
 	"crude/tui/editor"
+	"crude/types/usertext"
 	"crude/workspace/document"
 )
 
@@ -29,7 +30,7 @@ func editorRecoveryKey(ed *editor.Editor) string {
 // prepareEditorRecovery captures the immutable private binding on Update; the
 // returned loader runs in the file-open command, never on the UI goroutine.
 func (m *App) prepareEditorRecovery() func(string) (clientstate.EditorRecoveryRecord, error) {
-	c := m.composerDraftClient
+	c := m.composer.draftClient
 	return func(path string) (clientstate.EditorRecoveryRecord, error) {
 		if c == nil {
 			return clientstate.EditorRecoveryRecord{}, nil
@@ -50,7 +51,7 @@ func (m *App) installEditorRecovery(ed *editor.Editor, record clientstate.Editor
 	if len(record.Payload) == 0 {
 		return nil
 	}
-	c := m.composerDraftClient
+	c := m.composer.draftClient
 	if c == nil || record.Epoch != c.attachment.Epoch || record.Key.ClientID != c.attachment.ClientID || record.Key.WorkspaceID != c.workspaceID || record.Key.Path != editorRecoveryKey(ed) {
 		return clientstate.ErrStaleEpoch
 	}
@@ -68,18 +69,18 @@ func (m *App) installEditorRecovery(ed *editor.Editor, record clientstate.Editor
 	}
 	if recovery.InFlight != nil {
 		if live := m.liveEditors[ed.Primary()]; live != nil {
-			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: live, kind: "edit", requestID: recovery.InFlight.RequestID}
+			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: "edit", requestID: recovery.InFlight.RequestID}
 		}
 	}
 	if recovery.CommandRequestID != "" && (recovery.CommandKind == "save" || recovery.CommandKind == "save-untitled" || recovery.CommandKind == "format") {
 		if live := m.liveEditors[ed.Primary()]; live != nil {
-			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: live, kind: recovery.CommandKind, requestID: recovery.CommandRequestID}
+			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: recovery.CommandKind, requestID: recovery.CommandRequestID}
 		}
 	}
 	if recovery.CommandRequestID != "" && recovery.CommandKind == "undo" {
 		if intent, ok := ed.PendingDocumentUndoIntent(recovery.CommandRedo); ok {
 			if live := m.liveEditors[ed.Primary()]; live != nil {
-				live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: live, kind: "undo", requestID: recovery.CommandRequestID, undo: &intent}
+				live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: "undo", requestID: recovery.CommandRequestID, undo: &intent}
 			}
 		}
 	}
@@ -91,7 +92,7 @@ func (m *App) installEditorRecovery(ed *editor.Editor, record clientstate.Editor
 	state.editorRecoveryRevisions[record.Key.WorkspaceID+"\x00"+record.Key.Path] = record.Revision
 	state.mu.Unlock()
 	if cmd := m.OpenLiveEditorConflict(ed); cmd != nil {
-		m.editorCommands = append(m.editorCommands, cmd)
+		m.editor.commands = append(m.editor.commands, cmd)
 	}
 	return nil
 }
@@ -106,7 +107,7 @@ type editorRecoveryClearedMsg struct {
 // Clear only the exact record observed on recovery. The discard backup remains
 // independently durable; a newer private record is never consumed.
 func (m *App) clearResolvedEditorRecovery(ed *editor.Editor) tea.Cmd {
-	c := m.composerDraftClient
+	c := m.composer.draftClient
 	if c == nil {
 		return nil
 	}
@@ -127,11 +128,11 @@ func (m *App) clearResolvedEditorRecovery(ed *editor.Editor) tea.Cmd {
 	}
 }
 func (m *App) applyEditorRecoveryCleared(msg editorRecoveryClearedMsg) {
-	if msg.client != m.composerDraftClient {
+	if msg.client != m.composer.draftClient {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Draft resolution completed; older private recovery retained: " + msg.err.Error())
+		m.Feedback.NotifyErrorDetail(usertext.Join("Your choice is applied", "Crude could not delete an older copy of the unsaved changes", usertext.Reason(msg.err)), usertext.Detail(msg.err))
 		return
 	}
 	state := asyncIOStateFor(m)
@@ -151,7 +152,7 @@ func (m *App) retainEditorRecovery(flushErr error) map[*editor.Editor]bool {
 	if m.ws != nil && m.ws.Logger() != nil {
 		m.ws.Logger().Warn("EDITOR", "shutdown_flush_failed", "error", flushErr.Error())
 	}
-	c := m.composerDraftClient
+	c := m.composer.draftClient
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for ed, live := range m.liveEditors {

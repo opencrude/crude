@@ -10,6 +10,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 )
 
 const (
@@ -22,9 +23,8 @@ const (
 
 // SessionSpend is the shown session's cost as this shell knows it.
 type SessionSpend struct {
-	CostUSD  float64
+	Cost     statuscenter.CostValue
 	Requests int
-	Known    bool
 }
 
 // OverviewData is what the Overview tab shows. Problem explains a report
@@ -148,8 +148,17 @@ func (o *Overview) tiles() []tile {
 		}
 	}
 	session := tile{"This session", "No cost yet", []string{"No requests yet"}}
-	if o.data.Session.Known || o.data.Session.Requests > 0 {
-		session = tile{"This session", USD(o.data.Session.CostUSD), []string{requests(o.data.Session.Requests)}}
+	if o.data.Session.Requests > 0 {
+		cost, count := o.data.Session.Cost, requests(o.data.Session.Requests)
+		session = tile{"This session", rendering.FormatUsageCost(cost), []string{count}}
+		// Say in words what the compact "≥" and "$?" marks mean. A narrow
+		// tile keeps the explanation before the request count.
+		switch {
+		case !cost.Known && cost.USD > 0:
+			session.details = []string{count + " · some have no price", "Some have no price", count}
+		case !cost.Known:
+			session.details = []string{count + " · no price", "No price", count}
+		}
 	}
 	// The workspace counts sessions when the report has them, else requests.
 	count := requests(report.Requests)

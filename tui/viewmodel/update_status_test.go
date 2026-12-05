@@ -402,7 +402,7 @@ func TestManualUpdateCheckDoesNotCrossAWorkspaceGeneration(t *testing.T) {
 	result := app.executePaletteCommand("update.check")().(updateActionMsg)
 	app.applyUpdateAction(result)
 	before := len(app.ws.Status().Notifications(true))
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	w.update.CheckSequence = result.status.CheckRequest
 	app.syncUpdate()
 	app.applyUpdateAction(result)
@@ -415,7 +415,7 @@ func TestUnrelatedUpdateFailureDoesNotCancelManualCheck(t *testing.T) {
 	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{Current: "v1.0.0", Mode: "off"})
 	result := app.executePaletteCommand("update.check")().(updateActionMsg)
 	app.applyUpdateAction(result)
-	app.applyUpdateAction(updateActionMsg{owner: app.ws, generation: app.workspaceSwitchGen.Load(), method: coreprotocol.UpdateInstallMethod, err: errors.New("install request failed")})
+	app.applyUpdateAction(updateActionMsg{owner: app.ws, generation: app.workspaces.switchGen.Load(), method: coreprotocol.UpdateInstallMethod, err: errors.New("install request failed")})
 	if !app.updateUI.checking {
 		t.Fatal("an unrelated failure cancelled the manual check")
 	}

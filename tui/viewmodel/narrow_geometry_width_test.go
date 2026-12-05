@@ -10,7 +10,7 @@ import (
 
 func TestNarrowContentLayoutNeverFabricatesInnerColumns(t *testing.T) {
 	app := newTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.Tree.Visible = false
 	app.Win.OpenTab("narrow", "", true)
 

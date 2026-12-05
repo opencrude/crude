@@ -65,16 +65,16 @@ func TestGitRepositoryMappingExcludesAndRestoresExactWorktree(t *testing.T) {
 	app.openGitRepositoryActions(a)
 	choose("Exclude repository")
 	settle()
-	if len(app.gitRepositoryCatalog.rows) != 2 {
-		t.Fatalf("excluded root still listed: %+v", app.gitRepositoryCatalog.rows)
+	if len(app.git.repositoryCatalog.rows) != 2 {
+		t.Fatalf("excluded root still listed: %+v", app.git.repositoryCatalog.rows)
 	}
-	app.gitPanel.SetMode(gitpanel.ModeChanges)
+	app.git.panel.SetMode(gitpanel.ModeChanges)
 	runAppCommand(t, app, app.toggleGitChangesScope())
 	app.paintShellFrame()
 	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "mine") {
 		t.Fatal("excluded edits still appear in All repositories")
 	}
-	app.gitPanel.SetMode(gitpanel.ModeRepositories)
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	app.openGitRepositories()
 	choose("Check out branches…")
 	for _, section := range app.LastContextMenu.Sections {
@@ -85,13 +85,13 @@ func TestGitRepositoryMappingExcludesAndRestoresExactWorktree(t *testing.T) {
 		}
 	}
 	again, choose, settle := open()
-	if len(again.gitRepositoryCatalog.rows) != 2 {
+	if len(again.git.repositoryCatalog.rows) != 2 {
 		t.Fatal("exclusion did not survive a fresh shell and database connection")
 	}
 	choose("Include excluded repository…")
 	choose("alpha")
 	settle()
-	if len(again.gitRepositoryCatalog.rows) != 3 || len(again.ws.LoadWorkspaceOverrides().GitMappings().Excluded) != 0 {
+	if len(again.git.repositoryCatalog.rows) != 3 || len(again.ws.LoadWorkspaceOverrides().GitMappings().Excluded) != 0 {
 		t.Fatal("Include did not restore discovery and clear the override")
 	}
 	if data, err := os.ReadFile(filepath.Join(a, "mine")); err != nil || string(data) != "leave me alone" {

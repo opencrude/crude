@@ -364,6 +364,11 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 		name, dir := gitdiff.SplitPath(item.change.Path)
 		col := changeTextX
+		iconInk := cell.NoColor
+		if state == ui.StateFocused {
+			iconInk = ink
+		}
+		col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, iconInk, fill)
 		nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
 		attr := cell.Attrs(0)
 		if index == list.selected {

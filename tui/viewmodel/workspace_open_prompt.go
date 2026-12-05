@@ -7,7 +7,7 @@ import (
 )
 
 func (m *App) requestWorkspaceOpen(root, resumeID string) tea.Cmd {
-	if root == "" || m.asyncIOStopped.Load() || m.workspaceAttachPending || m.preferencePrompt != nil {
+	if root == "" || m.asyncIOStopped.Load() || m.workspaces.attachPending || m.preferencePrompt != nil {
 		return nil
 	}
 	if m.workspaceRootMatches(root) {

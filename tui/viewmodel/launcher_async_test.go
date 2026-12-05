@@ -20,11 +20,11 @@ func TestLauncherOpen_PaintsWithoutWorkspaceScan(t *testing.T) {
 	if !app.shellSlotActive(shellLauncherSlot) {
 		t.Fatal("precondition: launcher slot active")
 	}
-	if app.launcherLoadGen.Load() == 0 {
+	if app.launcher.loadGen.Load() == 0 {
 		t.Fatal("openLauncher must kick an async workspace load")
 	}
-	if app.launcherScreen.TotalItems() != 2 {
-		t.Fatalf("launcher must show only fixed actions until the async listing arrives, got %d items", app.launcherScreen.TotalItems())
+	if app.launcher.screen.TotalItems() != 2 {
+		t.Fatalf("launcher must show only fixed actions until the async listing arrives, got %d items", app.launcher.screen.TotalItems())
 	}
 }
 
@@ -36,7 +36,7 @@ func TestLauncherAsyncLoad_AppliesLatestGen(t *testing.T) {
 	app.AgentView.ClearActive()
 	app.ws.AgentMgr().Remove("agent-1")
 	app.openLauncher()
-	gen := app.launcherLoadGen.Load()
+	gen := app.launcher.loadGen.Load()
 
 	infos := []projectstore.Info{
 		{ID: "w1", ProjectDir: "C:\\one", SessionCount: 2},
@@ -44,31 +44,31 @@ func TestLauncherAsyncLoad_AppliesLatestGen(t *testing.T) {
 	}
 
 	// A stale generation must be dropped.
-	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcherScreen, Cwd: ".", Infos: infos, Gen: gen - 1})
-	if app.launcherScreen.TotalItems() != 2 {
-		t.Fatalf("stale generation applied; items=%d", app.launcherScreen.TotalItems())
+	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen - 1})
+	if app.launcher.screen.TotalItems() != 2 {
+		t.Fatalf("stale generation applied; items=%d", app.launcher.screen.TotalItems())
 	}
 
 	// The current generation applies.
-	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcherScreen, Cwd: ".", Infos: infos, Gen: gen})
-	if app.launcherScreen.TotalItems() != 4 {
-		t.Fatalf("current generation not applied; items=%d", app.launcherScreen.TotalItems())
+	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen})
+	if app.launcher.screen.TotalItems() != 4 {
+		t.Fatalf("current generation not applied; items=%d", app.launcher.screen.TotalItems())
 	}
 
 	// A second kick invalidates the first: an old-gen message after a new
 	// kick must not apply.
 	app.openLauncher()
-	gen2 := app.launcherLoadGen.Load()
+	gen2 := app.launcher.loadGen.Load()
 	if gen2 == gen {
 		t.Fatal("openLauncher must bump the load generation")
 	}
-	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcherScreen, Cwd: ".", Infos: infos, Gen: gen})
-	if app.launcherScreen.TotalItems() != 4 {
-		t.Fatalf("stale generation applied after re-kick; items=%d", app.launcherScreen.TotalItems())
+	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen})
+	if app.launcher.screen.TotalItems() != 4 {
+		t.Fatalf("stale generation applied after re-kick; items=%d", app.launcher.screen.TotalItems())
 	}
-	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcherScreen, Cwd: ".", Infos: infos, Gen: gen2})
-	if app.launcherScreen.TotalItems() != 4 {
-		t.Fatalf("latest generation not applied; items=%d", app.launcherScreen.TotalItems())
+	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen2})
+	if app.launcher.screen.TotalItems() != 4 {
+		t.Fatalf("latest generation not applied; items=%d", app.launcher.screen.TotalItems())
 	}
 }
 
@@ -79,17 +79,17 @@ func TestLauncherAsyncLoad_DroppedWhenLauncherClosed(t *testing.T) {
 	app.AgentView.ClearActive()
 	app.ws.AgentMgr().Remove("agent-1")
 	app.openLauncher()
-	gen := app.launcherLoadGen.Load()
+	gen := app.launcher.loadGen.Load()
 
 	app.AgentView.ClearActive()
-	app.launcherScreen = nil // simulate AddOrchestrator replacing the launcher
+	app.launcher.screen = nil // simulate AddOrchestrator replacing the launcher
 
 	_, _ = app.Update(launcherWorkspacesMsg{
 		Cwd:   ".",
 		Infos: []projectstore.Info{{ID: "w1", ProjectDir: "C:\\one"}},
 		Gen:   gen,
 	})
-	if app.launcherScreen != nil {
+	if app.launcher.screen != nil {
 		t.Fatal("async listing resurrected the launcher screen")
 	}
 }

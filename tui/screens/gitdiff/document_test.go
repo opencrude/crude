@@ -152,14 +152,18 @@ func TestDocumentStacksFilesWithStickyHeaderAndFold(t *testing.T) {
 	if document.files[0].Key != ChangeKey(gitrepo.Change{Path: "two.txt", Area: gitrepo.AreaStaged}) {
 		t.Fatal("staged files must lead the document, matching the Git panel")
 	}
+	if !document.AllCollapsed() || document.rows.Len() != 2 {
+		t.Fatal("initial document should show only its two file headers")
+	}
+	document.SetAllCollapsed(false)
 	document.RevealFile(document.files[1].Key)
 	document.scroll.ScrollBy(3)
 	text := paint(document, 100, 6)
-	if firstLine, _, _ := strings.Cut(text, "\n"); !strings.Contains(firstLine, "one.txt") {
-		t.Fatalf("scrolled body lost its sticky file header: %q", firstLine)
+	if rows := strings.SplitN(text, "\n", 3); !strings.Contains(rows[1], "one.txt") {
+		t.Fatalf("scrolled body lost its sticky file header: %q", rows[1])
 	}
 	document.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: 'z', Text: "z"}})
-	if !document.collapsed[document.files[1].Key] {
+	if !document.fileCollapsed(1) {
 		t.Fatal("z did not fold the current file")
 	}
 	if text := paint(document, 100, 20); strings.Contains(text, "line 5") || !strings.Contains(text, "one.txt") {

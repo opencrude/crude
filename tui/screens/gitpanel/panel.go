@@ -655,10 +655,11 @@ func (panel *Panel) RequestEvidence(hash string) {
 	panel.commitDoc.SetEmptyText("Reading commit changes…")
 }
 
-func (panel *Panel) SetEvidenceError(err error) {
+// SetEvidenceError tells the user to select the commit again after a failed read.
+func (panel *Panel) SetEvidenceError() {
 	panel.evidenceLoading = ""
 	panel.commitDoc.SetFiles(nil)
-	panel.commitDoc.SetEmptyText("Commit diff unavailable: " + err.Error() + " · select the commit to retry")
+	panel.commitDoc.SetEmptyText("Could not read the changes. Select the commit again.")
 }
 
 func (panel *Panel) stagedCount() int { return len(panel.snapshot.StagedPaths()) }
@@ -1444,7 +1445,11 @@ func (panel *Panel) cycleFocus(direction int) {
 			add(panel.messageBox, panel.commit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.preview)
 		}
 	case ModeHistory:
-		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.commitDoc)
+		add(panel.logSearch, panel.logFilters, panel.historyBox)
+		if id := panel.commitDoc.FoldBarID(); id != "" {
+			order = append(order, id)
+		}
+		add(panel.commitDoc)
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:

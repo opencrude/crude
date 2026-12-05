@@ -96,7 +96,7 @@ func TestTerminalControlsNativeSignalAndRawKeysDockAndFloat(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						app.termScreens[info.ID].SetProjection(p)
+						app.terminals.screens[info.ID].SetProjection(p)
 						text = terminalProjectionText(p)
 						if strings.Contains(text, want) {
 							return
@@ -110,7 +110,7 @@ func TestTerminalControlsNativeSignalAndRawKeysDockAndFloat(t *testing.T) {
 				// child's key, not Copy; Ctrl+Shift+C is the explicit copy chord.
 				// Windows terminals copy a selection with Ctrl+C first and clear
 				// it; the next Ctrl+C reaches the child.
-				s := app.termScreens[info.ID]
+				s := app.terminals.screens[info.ID]
 				s.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl | tea.ModShift}))
 				if runtime.GOOS == "windows" {
 					_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
@@ -154,7 +154,7 @@ func TestTerminalControlsNativeSignalAndRawKeysDockAndFloat(t *testing.T) {
 
 func TestTerminalModifiedScrollChordsPassThrough(t *testing.T) {
 	app, id := newScrollingTerminalApp(t)
-	s := app.termScreens[id]
+	s := app.terminals.screens[id]
 	var commands []shellterm.Command
 	s.SetCommand(func(c shellterm.Command) tea.Cmd { commands = append(commands, c); return nil })
 	for _, code := range []rune{tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd} {

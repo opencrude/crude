@@ -119,23 +119,23 @@ func TestSearchCommandsSeedSelectedTextAndKeepModeDrafts(t *testing.T) {
 	ed.ReplaceDocument("one alpha.* two alpha.*")
 	ed.SetSelection(0, 4, 0, 11)
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	if app.FindReplace.Query() != "alpha.*" || ed.Search().Query != "alpha.*" || app.FindReplace.MatchCount != 2 {
+	if app.find.replace.Query() != "alpha.*" || ed.Search().Query != "alpha.*" || app.find.replace.MatchCount != 2 {
 		t.Fatalf("selected query not installed: %+v", ed.Search())
 	}
-	if !app.FindReplace.FindEdit().HasSelection() {
+	if !app.find.replace.FindEdit().HasSelection() {
 		t.Fatal("query not selected for immediate replacement")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'b', Text: "beta"})
-	if app.FindReplace.Query() != "beta" {
+	if app.find.replace.Query() != "beta" {
 		t.Fatal("typing appended instead of replacing seeded query")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
 	app.dispatchPasteMsg(tea.PasteMsg{Content: "replacement"})
-	findEdit, replaceEdit := app.FindReplace.FindEdit(), app.FindReplace.ReplaceEdit()
+	findEdit, replaceEdit := app.find.replace.FindEdit(), app.find.replace.ReplaceEdit()
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if app.FindReplace.Query() != "beta" || app.FindReplace.Replace() != "replacement" || app.FindReplace.FindEdit() != findEdit || app.FindReplace.ReplaceEdit() != replaceEdit {
+	if app.find.replace.Query() != "beta" || app.find.replace.Replace() != "replacement" || app.find.replace.FindEdit() != findEdit || app.find.replace.ReplaceEdit() != replaceEdit {
 		t.Fatal("find/replace transition lost retained edit owners")
 	}
 }
@@ -153,12 +153,12 @@ func TestSearchSelectedMultilineRegexIsLiteralAndInvalidQueryPaintsError(t *test
 	ed := app.EditorState.Editor
 	ed.SetSelection(0, 0, 1, 5)
 	app.openFindReplace(false)
-	if app.FindReplace.MatchCount != 1 || !app.FindReplace.Regex || !strings.Contains(app.FindReplace.Query(), `\n\t`) {
-		t.Fatalf("multiline selection=%q matches=%d", app.FindReplace.Query(), app.FindReplace.MatchCount)
+	if app.find.replace.MatchCount != 1 || !app.find.replace.Regex || !strings.Contains(app.find.replace.Query(), `\n\t`) {
+		t.Fatalf("multiline selection=%q matches=%d", app.find.replace.Query(), app.find.replace.MatchCount)
 	}
-	app.FindReplace.SetQuery("[")
-	app.FindReplace.OnChange()
-	if app.FindReplace.Error == "" || app.FindReplace.MatchCount != 0 {
+	app.find.replace.SetQuery("[")
+	app.find.replace.OnChange()
+	if app.find.replace.Error == "" || app.find.replace.MatchCount != 0 {
 		t.Fatal("invalid regex not reported")
 	}
 	if painted := app.View().RenderContent(); !strings.Contains(painted, "Invalid regex") {
@@ -169,7 +169,7 @@ func TestSearchSelectedMultilineRegexIsLiteralAndInvalidQueryPaintsError(t *test
 func TestProjectSearchModeTransitionsKeepDraftsResultsAndOptions(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
 	app.toggleFindInFiles()
-	s := app.findInFiles
+	s := app.find.inFiles
 	s.SetQuery("needle")
 	s.SetOptions(true, true, false)
 	s.ScheduleSearch()
@@ -178,7 +178,7 @@ func TestProjectSearchModeTransitionsKeepDraftsResultsAndOptions(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("mode transform reran accepted search")
 	}
-	if app.findInFiles != s || len(s.Results()) != 1 || !s.WholeWord() || !s.CaseSensitive() {
+	if app.find.inFiles != s || len(s.Results()) != 1 || !s.WholeWord() || !s.CaseSensitive() {
 		t.Fatal("mode transform lost search owner/results/options")
 	}
 	s.SetReplacement("replacement")
@@ -189,7 +189,7 @@ func TestProjectSearchModeTransitionsKeepDraftsResultsAndOptions(t *testing.T) {
 	}
 	app.closeFindInFiles()
 	app.toggleReplaceInFiles()
-	if app.findInFiles.Query() != "needle" || app.findInFiles.Replacement() != "replacement" || !app.findInFiles.WholeWord() {
+	if app.find.inFiles.Query() != "needle" || app.find.inFiles.Replacement() != "replacement" || !app.find.inFiles.WholeWord() {
 		t.Fatal("close/reopen lost retained workspace search draft")
 	}
 }
@@ -207,7 +207,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	a := liveTestOpen(t, one.app, aPath)
 	b := liveTestOpen(t, two.app, bPath)
 	one.app.toggleReplaceInFiles()
-	s := one.app.findInFiles
+	s := one.app.find.inFiles
 	s.SetQuery("alpha")
 	s.SetReplacement("omega")
 	s.ScheduleSearch()
@@ -258,7 +258,8 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	b.InsertRune('X')
 	runAppCommand(t, two.app, two.app.drainLiveEditorCommands())
 	runAppCommand(t, one.app, one.app.handleProjectReplaceAction(projectReplaceActionMsg{p, "apply"}))
-	if one.app.projectReplace == nil || !strings.Contains(p.area.Value(), "did not complete") {
+	if one.app.projectReplace == nil || !strings.Contains(p.area.Value(), "Crude could not finish replacing text") ||
+		!strings.Contains(p.area.Value(), "Check the files and Local History") {
 		t.Fatal("peer conflict not shown")
 	}
 	for _, path := range []string{aPath, bPath} {
@@ -315,12 +316,12 @@ func TestProjectSearchSeedsSelectionAndReinvocationFocuses(t *testing.T) {
 	app.EditorState.Editor.SetSelection(0, 4, 0, 12)
 	_, cmd := app.toggleFindInFiles()
 	runAppCommand(t, app, cmd)
-	if app.findInFiles.Query() != "selected" {
-		t.Fatalf("project query=%q", app.findInFiles.Query())
+	if app.find.inFiles.Query() != "selected" {
+		t.Fatalf("project query=%q", app.find.inFiles.Query())
 	}
-	owner := app.findInFiles
+	owner := app.find.inFiles
 	app.toggleFindInFiles()
-	if app.findInFiles != owner {
+	if app.find.inFiles != owner {
 		t.Fatal("search command unexpectedly closed the search surface")
 	}
 }
@@ -341,11 +342,11 @@ func TestGoToFileOpensLiteralAbsolutePathOutsideProject(t *testing.T) {
 	paneJourneySize(app, 120, 32)
 	_, cmd := app.toggleGoToFile()
 	runAppCommand(t, app, cmd)
-	app.findInFiles.SetOptions(true, true, true)
+	app.find.inFiles.SetOptions(true, true, true)
 	_, paste := app.Update(tea.PasteMsg{Content: filepath.ToSlash(external)})
 	runAppCommand(t, app, paste)
 	_ = app.View()
-	if !strings.Contains(frameText(app), "Press Enter to open this exact path.") || app.findInFilesRequest != 0 {
+	if !strings.Contains(frameText(app), "Press Enter to open this exact path.") || app.find.inFilesRequest != 0 {
 		t.Fatal("absolute path was treated as a project search")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

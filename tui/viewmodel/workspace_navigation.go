@@ -21,20 +21,20 @@ const (
 // Both workspace home and the rail consume this one asynchronously loaded
 // catalog. Opening a session may unmount home, but cannot discard navigation.
 func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
-	m.workspaceListLoading, m.workspaceListError = false, ""
-	if m.workspaceListCancel != nil {
-		m.workspaceListCancel()
-		m.workspaceListCancel = nil
+	m.workspaces.listLoading, m.workspaces.listError = false, ""
+	if m.workspaces.listCancel != nil {
+		m.workspaces.listCancel()
+		m.workspaces.listCancel = nil
 	}
 	if msg.Err != nil {
-		m.workspaceListError = launcher.LoadErrorText(msg.Err)
+		m.workspaces.listError = launcher.LoadErrorText(msg.Err)
 	} else {
-		m.workspaceInfos = append([]projectstore.Info(nil), msg.Infos...)
+		m.workspaces.infos = append([]projectstore.Info(nil), msg.Infos...)
 		m.refreshWorkspaceSwitcher()
 	}
-	if m.launcherScreen != nil && msg.Screen == m.launcherScreen {
-		m.launcherScreen.FinishLoad(msg.Cwd, msg.Infos, msg.Err)
-		m.launcherScreen.SetWorkspaceActivity(m.workspaceActivity.counts)
+	if m.launcher.screen != nil && msg.Screen == m.launcher.screen {
+		m.launcher.screen.FinishLoad(msg.Cwd, msg.Infos, msg.Err)
+		m.launcher.screen.SetWorkspaceActivity(m.workspaces.activity.counts)
 	}
 	if m.activityView == activityWorkspaces {
 		m.refreshActivityList()
@@ -63,19 +63,19 @@ func (m *App) workspaceRootMatches(path string) bool {
 }
 
 func (m *App) workspaceSidebarItems() []ui.ListItem {
-	state := &m.workspaceActivity
+	state := &m.workspaces.activity
 	root := m.ws.RootPath()
 	var first *projectstore.Info
-	if len(m.workspaceInfos) != 0 {
-		first = &m.workspaceInfos[0]
+	if len(m.workspaces.infos) != 0 {
+		first = &m.workspaces.infos[0]
 	}
-	if rows := state.rows; rows.items != nil && rows.first == first && rows.size == len(m.workspaceInfos) &&
-		rows.root == root && rows.err == m.workspaceListError && rows.loading == m.workspaceListLoading {
+	if rows := state.rows; rows.items != nil && rows.first == first && rows.size == len(m.workspaces.infos) &&
+		rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
 		return rows.items
 	}
-	items := make([]ui.ListItem, 1, len(m.workspaceInfos)+2)
+	items := make([]ui.ListItem, 1, len(m.workspaces.infos)+2)
 	items[0] = ui.ListItem{ID: sidebarItemNewWorkspace, Icon: "+", Label: "New workspace", Command: true}
-	for _, info := range m.workspaceInfos {
+	for _, info := range m.workspaces.infos {
 		if info.ProjectDir == "" {
 			continue
 		}
@@ -89,13 +89,13 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 			Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
 			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
 	}
-	if m.workspaceListError != "" {
-		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaceListError, Disabled: true})
-	} else if !m.workspaceListLoading && len(items) == 1 {
+	if m.workspaces.listError != "" {
+		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaces.listError, Disabled: true})
+	} else if !m.workspaces.listLoading && len(items) == 1 {
 		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}
-	state.rows = workspaceRowsCache{first: first, size: len(m.workspaceInfos), root: root, err: m.workspaceListError,
-		loading: m.workspaceListLoading, items: items}
+	state.rows = workspaceRowsCache{first: first, size: len(m.workspaces.infos), root: root, err: m.workspaces.listError,
+		loading: m.workspaces.listLoading, items: items}
 	return items
 }
 
@@ -103,7 +103,7 @@ func (m *App) workspaceSidebarPath(id string) (string, bool) {
 	if m.activityView != activityWorkspaces || !m.sidebarHostVisible() {
 		return "", false
 	}
-	for _, info := range m.workspaceInfos {
+	for _, info := range m.workspaces.infos {
 		if id == sidebarItemWorkspacePrefix+info.ProjectDir {
 			return info.ProjectDir, true
 		}
@@ -112,8 +112,8 @@ func (m *App) workspaceSidebarPath(id string) (string, bool) {
 }
 
 func (m *App) workspaceNavigationActions() ui.ContextMenuSection {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	valid := func() bool { return m.ws == owner && generation == m.workspaceSwitchGen.Load() }
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	valid := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
 	return ui.ContextMenuSection{SectionLabel: "Workspaces", Items: []ui.ContextMenuItem{
 		{Label: "New workspace", Action: func() {
 			if valid() {
@@ -136,15 +136,15 @@ func (m *App) openWorkspacePathSwitcher() tea.Cmd {
 		m.workspaceNavigationActions(),
 	}}
 	cmd := m.openHeaderPopup(st)
-	m.workspaceActivity.switcher = st
+	m.workspaces.activity.switcher = st
 	m.fitWorkspaceSwitcher()
 	return cmd
 }
 
 func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	items := make([]ui.ContextMenuItem, 0, len(m.workspaceInfos))
-	for _, info := range m.workspaceInfos {
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	items := make([]ui.ContextMenuItem, 0, len(m.workspaces.infos))
+	for _, info := range m.workspaces.infos {
 		path := info.ProjectDir
 		if path == "" {
 			continue
@@ -156,9 +156,9 @@ func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
 		}
 		items = append(items, ui.ContextMenuItem{
 			ID: path, Label: projectstore.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
-			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaceActivity.counts[info.ID]),
+			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaces.activity.counts[info.ID]),
 			Action: func() {
-				if m.ws == owner && m.workspaceSwitchGen.Load() == generation {
+				if m.ws == owner && m.workspaces.switchGen.Load() == generation {
 					m.runDetachedAsyncCmd(m.launcherOpenFolder(path))
 				}
 			},
@@ -174,7 +174,7 @@ func (m *App) refreshWorkspaceSwitcher() bool {
 	if !m.workspaceSwitcherVisible() {
 		return false
 	}
-	st := m.workspaceActivity.switcher
+	st := m.workspaces.activity.switcher
 	items := m.workspaceSwitcherItems()
 	if slices.EqualFunc(st.Sections[0].Items, items, func(a, b ui.ContextMenuItem) bool {
 		return a.ID == b.ID && a.Label == b.Label && a.Detail == b.Detail && a.Disabled == b.Disabled && a.Trailing == b.Trailing
@@ -215,7 +215,7 @@ func (m *App) fitWorkspaceSwitcher() {
 func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "Recent Workspaces"}
 	if item, hit := m.activityItemAtMouse(mouse); hit {
-		for _, info := range m.workspaceInfos {
+		for _, info := range m.workspaces.infos {
 			if item.ID == sidebarItemWorkspacePrefix+info.ProjectDir {
 				entry := launcher.WorkspaceEntry{ID: info.ID, Name: projectstore.DisplayName(info), Path: info.ProjectDir, SessionCount: info.SessionCount}
 				menu = m.workspaceResourceMenu(entry)
@@ -228,12 +228,12 @@ func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuS
 }
 
 func (m *App) resetWorkspaceNavigation() {
-	if m.workspaceListCancel != nil {
-		m.workspaceListCancel()
-		m.workspaceListCancel = nil
+	if m.workspaces.listCancel != nil {
+		m.workspaces.listCancel()
+		m.workspaces.listCancel = nil
 	}
 	m.cancelWorkspaceActivity()
-	s := &m.workspaceActivity
+	s := &m.workspaces.activity
 	s.switcher = nil
 	m.bindWorkspaceCatalogOwner()
 	m.installWorkspaceActivity(nil)
@@ -245,7 +245,7 @@ func (m *App) resetWorkspaceNavigation() {
 // A saved path can exist on two backends, complete with the same workspace ID.
 // Preserve metadata during a same-backend switch, not across namespaces.
 func (m *App) bindWorkspaceCatalogOwner() {
-	s := &m.workspaceActivity
+	s := &m.workspaces.activity
 	if s.catalogOwner == m.ws {
 		return
 	}
@@ -253,12 +253,12 @@ func (m *App) bindWorkspaceCatalogOwner() {
 	prev, prevOK := s.catalogOwner.(namespaceProvider)
 	next, nextOK := m.ws.(namespaceProvider)
 	if s.catalogOwner != nil && (!prevOK || !nextOK || prev.WorkspaceCatalogNamespace() != next.WorkspaceCatalogNamespace()) {
-		m.workspaceInfos = nil
-		m.workspaceListError = ""
-		m.workspaceListLoading = true
+		m.workspaces.infos = nil
+		m.workspaces.listError = ""
+		m.workspaces.listLoading = true
 		s.rows = workspaceRowsCache{}
-		if m.launcherScreen != nil {
-			m.launcherScreen.SetData("", nil)
+		if m.launcher.screen != nil {
+			m.launcher.screen.SetData("", nil)
 		}
 	}
 	s.catalogOwner = m.ws

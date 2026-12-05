@@ -27,7 +27,7 @@ func newAgentsViewApp(t *testing.T, prompts ...string) *App {
 	}
 	// The core publishes a new registry after a session changes; the shell
 	// marks its cache stale (applyReplicaChanges) and reads it once.
-	app.workspaceSessions.stale = true
+	app.workspaces.sessions.stale = true
 	app.setActivity(activityAgents, true)
 	return app
 }
@@ -80,7 +80,7 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	if err := wsOf(app).WorkspaceDB.SetAgentName("saved-a", "Ada"); err != nil {
 		t.Fatal(err)
 	}
-	app.workspaceSessions.stale = true
+	app.workspaces.sessions.stale = true
 	rows := agentsPanel(t, app)
 	current, previous := panelRow(rows, "Current agents"), panelRow(rows, "Previous agents")
 	if current < 0 || previous <= current {
@@ -300,7 +300,7 @@ func TestAgentsSearchAndHoverUseSavedSummaryAndFindFoldedChildren(t *testing.T) 
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 		runAppCommand(t, app, cmd)
 	}
-	if rows = agentsPanel(t, app); panelRow(rows, "Link flag") >= 0 || !app.agentFolded["root"] {
+	if rows = agentsPanel(t, app); panelRow(rows, "Link flag") >= 0 || !app.agents.folded["root"] {
 		t.Fatal("search changed the saved fold choice")
 	}
 }
@@ -308,7 +308,7 @@ func TestAgentsSearchAndHoverUseSavedSummaryAndFindFoldedChildren(t *testing.T) 
 func TestPreviousAgentWithoutSummaryNeverUsesPromptAsTitle(t *testing.T) {
 	app := newAgentsViewApp(t)
 	seedWorkspaceSession(t, app, "without-title", "A first prompt must stay off the row")
-	app.workspaceSessions.stale = true
+	app.workspaces.sessions.stale = true
 	rows := agentsPanel(t, app)
 	if panelRow(rows, "Untitled agent") < 0 || panelRow(rows, "A first prompt") >= 0 {
 		t.Fatalf("a prompt became a title: %v", rows)
@@ -331,7 +331,7 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app.workspaceSessions.stale = true
+	app.workspaces.sessions.stale = true
 	rows := agentsPanel(t, app)
 	if y := panelRow(rows, "Mira"); y < 0 || !strings.Contains(rows[y], "+3") || panelRow(rows, "Review API") >= 0 {
 		t.Fatalf("saved family must start folded with its count: %v", rows)

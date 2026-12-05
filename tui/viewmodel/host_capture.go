@@ -48,7 +48,7 @@ func (m *App) launcherHostVisible() bool {
 	if m.isGitReviewActive() {
 		return false
 	}
-	if m.launcherScreen == nil {
+	if m.launcher.screen == nil {
 		return false
 	}
 	// Agents and editors shown in windows do not hide the launcher; the

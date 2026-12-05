@@ -239,7 +239,7 @@ func (m *App) scheduleSuggestion(ed *editor.Editor, pause time.Duration, automat
 	due := now.Add(pause)
 	m.suggest.intent = &suggestionIntent{caret: editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}, editor: ed, revision: ed.Revision(), generation: generation,
 		began: now, due: due, deadline: due.Add(5 * time.Second), automatic: automatic, follow: follow, cancel: cancel}
-	m.editorCommands = append(m.editorCommands, func() tea.Msg {
+	m.editor.commands = append(m.editor.commands, func() tea.Msg {
 		timer := time.NewTimer(max(time.Millisecond, time.Until(due)))
 		defer timer.Stop()
 		select {
@@ -720,7 +720,7 @@ func (m *App) chooseSuggestionMode(mode setting.EditorPredictionMode) {
 		return
 	}
 	// The first time in a workspace, ask once where the code goes.
-	consent := &suggestionConsent{owner: m.ws, generation: m.workspaceSwitchGen.Load(), save: save}
+	consent := &suggestionConsent{owner: m.ws, generation: m.workspaces.switchGen.Load(), save: save}
 	m.suggest.consent = consent
 	m.openConfirmModal(suggestionConsentOverlay, m.suggestionConsentFrame(), m.activateSuggestionConsent, func() {
 		if m.suggest.consent == consent {
@@ -756,7 +756,7 @@ func (m *App) activateSuggestionConsent(choice int) tea.Cmd {
 		return nil
 	}
 	m.overlayHost.Close(suggestionConsentOverlay)
-	if choice != 1 || consent.owner != m.ws || consent.generation != m.workspaceSwitchGen.Load() {
+	if choice != 1 || consent.owner != m.ws || consent.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	return consent.save()

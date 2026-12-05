@@ -29,7 +29,7 @@ func (m *App) browsePlanEvidence() tea.Cmd {
 
 func (m *App) planEvidenceMenu(agentID string, revisions []conversation.PlanRevision) tea.Cmd {
 	menu := &ui.ContextMenuState{Title: "Investigation evidence"}
-	owner, gen := m.ws, m.workspaceSwitchGen.Load()
+	owner, gen := m.ws, m.workspaces.switchGen.Load()
 	for _, rev := range slices.Backward(revisions) {
 
 		if len(rev.Evidence) == 0 {
@@ -42,7 +42,7 @@ func (m *App) planEvidenceMenu(agentID string, revisions []conversation.PlanRevi
 		for i, ref := range rev.Evidence {
 			label := strings.Join(strings.Fields(rendering.SanitizeForTerminal(ref.Command)), " ")
 			section.Items = append(section.Items, ui.ContextMenuItem{Label: fmt.Sprintf("%d. %s", i+1, rendering.TruncateVisual(label, 72, "…")), Detail: string(ref.Status), Action: func() {
-				if owner != m.ws || gen != m.workspaceSwitchGen.Load() {
+				if owner != m.ws || gen != m.workspaces.switchGen.Load() {
 					return
 				}
 				m.runDetachedAsyncCmd(m.readPlanEvidence(agentID, rev.Number, ref.Digest))
@@ -73,7 +73,7 @@ func (m *App) readPlanEvidence(agentID string, revision int, digest string) tea.
 	m.overlayHost.Close(ui.OverlayTextOverlay)
 	screen.OpenReadOnly("plan-evidence:"+digest, fmt.Sprintf("Investigation evidence · Revision %d", revision), "Reading evidence…")
 	m.setMode(ModeTextOverlay)
-	msg := planEvidenceReadMsg{owner: m.ws, generation: m.workspaceSwitchGen.Load(), screen: screen, epoch: screen.OpenEpoch()}
+	msg := planEvidenceReadMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), screen: screen, epoch: screen.OpenEpoch()}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		msg.text, msg.err = msg.owner.ReadPlanEvidence(ctx, agentID, revision, digest)
 		return msg
@@ -81,7 +81,7 @@ func (m *App) readPlanEvidence(agentID string, revision int, digest string) tea.
 }
 
 func (m *App) applyPlanEvidenceRead(msg planEvidenceReadMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.screen != m.sessionTextOverlay() || msg.screen.OpenEpoch() != msg.epoch || !msg.screen.IsOpen() || !m.overlayHost.IsOpen(ui.OverlayTextOverlay) {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.screen != m.sessionTextOverlay() || msg.screen.OpenEpoch() != msg.epoch || !msg.screen.IsOpen() || !m.overlayHost.IsOpen(ui.OverlayTextOverlay) {
 		return
 	}
 	if msg.err != nil {

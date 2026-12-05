@@ -526,7 +526,7 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 		}
 		fresh := !reg.Has(paneID)
 		p := reg.Get(paneID, sp.Type)
-		if sp.Type == subpane.PaneThinking && m.thinkingRenderAsync {
+		if sp.Type == subpane.PaneThinking && m.thinking.renderAsync {
 			p.renderer.SetThoughtExecutor(m.tryRenderThought)
 		}
 		if fresh && sp.Type == subpane.PaneThinking && sp.Done {

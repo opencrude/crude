@@ -22,7 +22,7 @@ func openRepoActionsForTest(t *testing.T, app *App) {
 	if !app.gitPanelOpen() {
 		app.toggleWorkspacePanel(termdock.PanelGit)
 	}
-	app.gitPanel.SetMode(gitpanel.ModeRepositories)
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	if cmd := app.tickGitRepositoryCatalog(time.Now()); cmd != nil {
 		app.Update(cmd())
 	}
@@ -44,15 +44,15 @@ func TestGitRepositoryInventoryRefreshKeepsMountedSelection(t *testing.T) {
 	last := initRepo("z-last")
 	app := gitSyncApp(t, root)
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetMode(gitpanel.ModeRepositories)
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	app.paintShellFrame()
 	app.Update(app.tickGitRepositoryCatalog(time.Now())())
 	app.paintShellFrame()
 	list := repositoryList(t, app)
 	app.rootHandleFocus(gitpanel.RepositoryListID, tea.KeyPressMsg{Code: tea.KeyDown})
 	assertGitRepositorySelection(t, app, "z-last")
-	owner, selection := app.workspaceSwitchGen.Load(), app.gitRepositoryGen
-	initialRoot := app.gitPanel.Snapshot().RepositoryRoot
+	owner, selection := app.workspaces.switchGen.Load(), app.git.repositoryGen
+	initialRoot := app.git.panel.Snapshot().RepositoryRoot
 
 	initRepo("a-new")
 	now := time.Now()
@@ -77,7 +77,7 @@ func TestGitRepositoryInventoryRefreshKeepsMountedSelection(t *testing.T) {
 	if list != repositoryList(t, app) || app.rootHost.Focused() != gitpanel.RepositoryListID {
 		t.Fatal("Inventory refresh replaced the menu or its focus scope")
 	}
-	if app.workspaceSwitchGen.Load() != owner || app.gitRepositoryGen != selection || app.gitPanel.Snapshot().RepositoryRoot != initialRoot {
+	if app.workspaces.switchGen.Load() != owner || app.git.repositoryGen != selection || app.git.panel.Snapshot().RepositoryRoot != initialRoot {
 		t.Fatal("Refreshing inventory changed operation ownership or selected repository")
 	}
 
@@ -104,7 +104,7 @@ func TestGitRepositoryInventoryRefreshFencesOldMenuAndWorkspace(t *testing.T) {
 	syncGit(t, root, "init")
 	app := gitSyncApp(t, root)
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetMode(gitpanel.ModeRepositories)
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	app.paintShellFrame()
 	app.Update(app.tickGitRepositoryCatalog(time.Now())())
 	now := time.Now().Add(gitRepositoryRefreshFallback + time.Second)
@@ -140,7 +140,7 @@ func TestGitRepositoryInventoryRefreshFencesOldMenuAndWorkspace(t *testing.T) {
 	}
 	result = cmd().(gitRepositoryCatalogMsg)
 	result.rows = []gitrepo.RepositorySummary{{Root: filepath.Join(root, "stale")}}
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.Update(result)
 	assertGitRepositorySelection(t, app, filepath.Base(root))
 }
@@ -173,7 +173,7 @@ func TestFindAndSwitchRepositoryAmongTwoThousand(t *testing.T) {
 	syncGit(t, module, "branch", "feature")
 	app := gitSyncApp(t, root)
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetMode(gitpanel.ModeRepositories)
+	app.git.panel.SetMode(gitpanel.ModeRepositories)
 	app.paintShellFrame()
 	msg := app.tickGitRepositoryCatalog(time.Now())().(gitRepositoryCatalogMsg)
 	if msg.err != nil || len(msg.rows) != 2 || msg.rows[1].Root != module {
@@ -205,11 +205,11 @@ func TestFindAndSwitchRepositoryAmongTwoThousand(t *testing.T) {
 	}
 	cmd, _ := app.handleGitPanelAction(*result.Action)
 	pumpGit(t, app, cmd)
-	if got := app.gitPanel.Snapshot().RepositoryRoot; got != module {
+	if got := app.git.panel.Snapshot().RepositoryRoot; got != module {
 		t.Fatalf("selected %q, want %q", got, module)
 	}
-	if app.gitPanel.Mode() != gitpanel.ModeChanges || app.rootHost.Focused() != gitpanel.ListID {
-		t.Fatalf("opening the submodule shows %s with focus on %s, want its changes", app.gitPanel.Mode(), app.rootHost.Focused())
+	if app.git.panel.Mode() != gitpanel.ModeChanges || app.rootHost.Focused() != gitpanel.ListID {
+		t.Fatalf("opening the submodule shows %s with focus on %s, want its changes", app.git.panel.Mode(), app.rootHost.Focused())
 	}
 
 	choose := func(label string) {

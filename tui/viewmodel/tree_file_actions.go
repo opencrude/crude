@@ -131,7 +131,7 @@ func (m *App) dropTreeEntry(drop shelltree.TreeDrop) tea.Cmd {
 // confirmTreeMove asks before a pointer move: a drop is easy to make by
 // accident, a paste is not.
 func (m *App) confirmTreeMove(source, dir string) {
-	m.treeMovePending = &treeMoveRequest{owner: m.ws, generation: m.workspaceSwitchGen.Load(), source: source, dir: dir}
+	m.tree.movePending = &treeMoveRequest{owner: m.ws, generation: m.workspaces.switchGen.Load(), source: source, dir: dir}
 	name := filepath.Base(source)
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title:    "Move",
@@ -140,15 +140,15 @@ func (m *App) confirmTreeMove(source, dir string) {
 		Buttons:  []ui.ConfirmButtonSpec{{Label: "Move", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionNo}},
 		Width:    64, FocusedIndex: 0,
 	})
-	m.openConfirmModal(overlayTreeMove, frame, m.activateTreeMove, func() { m.treeMovePending = nil })
+	m.openConfirmModal(overlayTreeMove, frame, m.activateTreeMove, func() { m.tree.movePending = nil })
 }
 
 // activateTreeMove serves both the mouse and Enter. Only the exact pending
 // request of this workspace generation moves anything.
 func (m *App) activateTreeMove(choice int) tea.Cmd {
-	request := m.treeMovePending
+	request := m.tree.movePending
 	m.overlayHost.Close(overlayTreeMove)
-	if choice == 0 && request != nil && request.owner == m.ws && request.generation == m.workspaceSwitchGen.Load() {
+	if choice == 0 && request != nil && request.owner == m.ws && request.generation == m.workspaces.switchGen.Load() {
 		m.moveTreeEntry(request.source, request.dir)
 	}
 	return nil
@@ -162,24 +162,24 @@ func (m *App) treeMoveConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *App) moveTreeEntry(source, dir string) bool {
 	target := filepath.Join(dir, filepath.Base(source))
 	if err := m.relocateTreePath(source, target); err != nil {
-		m.Feedback.NotifyError("Cannot move " + filepath.Base(source) + ": " + err.Error())
+		m.Feedback.NotifyFailure("Could not move "+filepath.Base(source), err)
 		return false
 	}
-	m.treeLastMove = &treeMove{owner: m.ws, from: target, to: source}
+	m.tree.lastMove = &treeMove{owner: m.ws, from: target, to: source}
 	m.Tree.Model.Select(target)
 	m.Feedback.NotifyInfo("Moved " + filepath.Base(source) + " to " + m.treeRel(dir) + ". Press Ctrl+Z in the file tree to undo.")
 	return true
 }
 
 func (m *App) undoTreeMove() {
-	move := m.treeLastMove
+	move := m.tree.lastMove
 	if move == nil || move.owner != m.ws {
 		m.Feedback.NotifyInfo("There is no move to undo.")
 		return
 	}
-	m.treeLastMove = nil
+	m.tree.lastMove = nil
 	if err := m.relocateTreePath(move.from, move.to); err != nil {
-		m.Feedback.NotifyError("Cannot move " + filepath.Base(move.from) + " back: " + err.Error())
+		m.Feedback.NotifyFailure("Could not move "+filepath.Base(move.from)+" back", err)
 		return
 	}
 	m.Tree.Model.Select(move.to)
@@ -190,7 +190,7 @@ func (m *App) setTreeClipboard(path string, cut bool) {
 	if path == "" {
 		return
 	}
-	m.treeClip = &treeClipboard{owner: m.ws, path: path, cut: cut}
+	m.tree.clip = &treeClipboard{owner: m.ws, path: path, cut: cut}
 	verb := "Copied"
 	if cut {
 		verb = "Cut"
@@ -199,7 +199,7 @@ func (m *App) setTreeClipboard(path string, cut bool) {
 }
 
 func (m *App) treeClipboardReady() bool {
-	return m.treeClip != nil && m.treeClip.owner == m.ws
+	return m.tree.clip != nil && m.tree.clip.owner == m.ws
 }
 
 func (m *App) pasteTreeEntry(dir string) tea.Cmd {
@@ -207,7 +207,7 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 		m.Feedback.NotifyInfo("Nothing to paste. Cut or copy a file first.")
 		return nil
 	}
-	clip := *m.treeClip
+	clip := *m.tree.clip
 	if clip.cut {
 		if filepath.Dir(clip.path) == dir {
 			return nil
@@ -217,7 +217,7 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 			return nil
 		}
 		if m.moveTreeEntry(clip.path, dir) {
-			m.treeClip = nil
+			m.tree.clip = nil
 		}
 		return nil
 	}
@@ -230,19 +230,19 @@ func (m *App) copyTreeEntry(source, dir, verb string) tea.Cmd {
 		return nil
 	}
 	target := m.freeTreeName(dir, filepath.Base(source))
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		return treeCopyResultMsg{owner: owner, generation: generation, result: owner.CopyPath(source, target), verb: verb}
 	}
 }
 
 func (m *App) applyTreeCopyResult(msg treeCopyResultMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	name := filepath.Base(msg.result.OldPath)
 	if !msg.result.Succeeded() {
-		m.Feedback.NotifyError("Cannot copy " + name + ": " + msg.result.Err.Error())
+		m.Feedback.NotifyFailure("Could not copy "+name, msg.result.Err)
 		return nil
 	}
 	m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileCreated, Path: msg.result.NewPath})

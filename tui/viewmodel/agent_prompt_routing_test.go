@@ -121,7 +121,7 @@ func TestFamilyTabCloseDeliversDenyToExactChildBackend(t *testing.T) {
 	app, alpha, beta, channels := newBackendPromptFamilyApp(t)
 	emitTestPermission(app, "child-a", "a-block")
 	emitTestPermission(app, "child-b", "b-block")
-	first, second := app.agentPrompts[0], app.agentPrompts[1]
+	first, second := app.agents.prompts[0], app.agents.prompts[1]
 	first.projection.deck.Activate(second.panelID())
 	app.paintShellFrame()
 	app.closeAgentPromptTab(first.panelID())
@@ -152,7 +152,7 @@ func TestFamilyTabCloseDeliversDenyToExactChildBackend(t *testing.T) {
 	default:
 		t.Fatal("approval did not reach the remaining child backend")
 	}
-	if len(app.agentPrompts) != 0 || first.projection.deck.IsOpen() {
+	if len(app.agents.prompts) != 0 || first.projection.deck.IsOpen() {
 		t.Fatal("resolved backend requests retained tabs")
 	}
 }
@@ -200,10 +200,10 @@ func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testin
 			"block_id": block, "operation": "questions", "tool": "question", "questions_json": payload,
 		}})
 		app.paintShellFrame()
-		return app.agentPrompts[len(app.agentPrompts)-1]
+		return app.agents.prompts[len(app.agents.prompts)-1]
 	}
 	first := emit("child-a", "first-question", `[{"question":"FIRST_OWNER_QUESTION","options":["FIRST_ANSWER"]}]`)
-	questionDockClickText(t, app, app.sessionDeckRect, "FIRST_ANSWER")
+	questionDockClickText(t, app, app.sessions.deckRect, "FIRST_ANSWER")
 	if !first.question.Reviewing() {
 		t.Fatal("first owner did not retain explicit review")
 	}
@@ -211,24 +211,24 @@ func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testin
 	if first.projection != second.projection || first.projection.deck.Active().ID != first.panelID() {
 		t.Fatal("later question replaced the active owner's review")
 	}
-	questionDockClickText(t, app, app.sessionDeckRect, "child-b")
-	questionDockClickText(t, app, app.sessionDeckRect, "SECOND_ANSWER")
+	questionDockClickText(t, app, app.sessions.deckRect, "child-b")
+	questionDockClickText(t, app, app.sessions.deckRect, "SECOND_ANSWER")
 	if !second.question.Reviewing() || first.question.Answer(0) != "FIRST_ANSWER" || second.question.Answer(0) != "SECOND_ANSWER" {
 		t.Fatal("concurrent owners shared review or answer state")
 	}
 	app.switchToAgentView("beta")
 	app.paintShellFrame()
-	if !app.sessionDeckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if !app.sessions.deckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("leaving the family turned its reviewed drafts into a global modal")
 	}
 	app.switchToAgentView("child-a")
 	app.paintShellFrame()
-	questionDockClickText(t, app, app.sessionDeckRect, "child-a")
-	text := paneJourneyText(app, app.sessionDeckRect)
+	questionDockClickText(t, app, app.sessions.deckRect, "child-a")
+	text := paneJourneyText(app, app.sessions.deckRect)
 	if !first.question.Reviewing() || !second.question.Reviewing() || !strings.Contains(text, "FIRST_OWNER_QUESTION") || !strings.Contains(text, "FIRST_ANSWER") || strings.Contains(text, "SECOND_OWNER_QUESTION") {
 		t.Fatal("returning did not repaint the exact owner's retained review")
 	}
-	if app.Input.Value() != "family-private draft" || len(app.agentPrompts) != 2 {
+	if app.Input.Value() != "family-private draft" || len(app.agents.prompts) != 2 {
 		t.Fatal("family navigation consumed a draft or resolved a question")
 	}
 }
@@ -237,14 +237,14 @@ func TestFamilyPermissionTabsRetainExactOwnersAndResolveIndependently(t *testing
 	app := newPromptFamilyApp(t)
 	app.Input.SetInput("unfinished prompt with exact whitespace\n  keep this")
 	emitTestPermission(app, "child-a", "a")
-	first := app.agentPrompts[0]
+	first := app.agents.prompts[0]
 	projection := first.projection
 	app.paintShellFrame()
 	if first.confirmation.Bounds().Y != 1 {
 		t.Fatalf("single request reserves an unwanted strip: bounds=%+v", first.confirmation.Bounds())
 	}
 	emitTestPermission(app, "child-b", "b")
-	second := app.agentPrompts[1]
+	second := app.agents.prompts[1]
 	if first.confirmation == second.confirmation || projection != second.projection || projection.deck.Count() != 2 {
 		t.Fatal("family requests do not own separate screens in one deck")
 	}
@@ -268,7 +268,7 @@ func TestFamilyPermissionTabsRetainExactOwnersAndResolveIndependently(t *testing
 		t.Fatal("tab close silently discarded the request instead of routing denial")
 	}
 	app.handleHostAction(result.Action)
-	if len(app.agentPrompts) != 1 || app.agentPrompts[0] != second || projection.deck.Count() != 1 {
+	if len(app.agents.prompts) != 1 || app.agents.prompts[0] != second || projection.deck.Count() != 1 {
 		t.Fatal("closing one request removed or retained the wrong tab")
 	}
 	app.paintShellFrame()
@@ -276,7 +276,7 @@ func TestFamilyPermissionTabsRetainExactOwnersAndResolveIndependently(t *testing
 		t.Fatal("tab bar left an empty row after returning to one request")
 	}
 	app.resolvePromptConfirmation(second.confirmation, "allow")
-	if projection.deck.IsOpen() || len(app.agentPrompts) != 0 || app.OverlayState.IsBlocking() {
+	if projection.deck.IsOpen() || len(app.agents.prompts) != 0 || app.OverlayState.IsBlocking() {
 		t.Fatal("last resolved request left stale deck/blocking state")
 	}
 	if got := app.Input.Value(); got != "unfinished prompt with exact whitespace\n  keep this" {
@@ -293,13 +293,13 @@ func TestFamilyDockSurvivesParentSiblingNestedAndFamilySwitches(t *testing.T) {
 	for _, agent := range []string{"child-b", "nested", "alpha"} {
 		app.switchToAgentView(agent)
 		app.paintShellFrame()
-		if app.activeSessionDeck() != projection || projection.deck.Count() != 2 || projection.deck.Active().ID != selected || app.sessionDeckRect.Empty() {
+		if app.activeSessionDeck() != projection || projection.deck.Count() != 2 || projection.deck.Active().ID != selected || app.sessions.deckRect.Empty() {
 			t.Fatalf("family dock changed when viewing %s", agent)
 		}
 	}
 	app.switchToAgentView("beta")
 	app.paintShellFrame()
-	if app.sessionDeckBlocking() || !app.sessionDeckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || projection.deck.Count() != 2 {
+	if app.sessionDeckBlocking() || !app.sessions.deckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || projection.deck.Count() != 2 {
 		t.Fatal("leaving a family exposed, discarded, or modalized its retained dock")
 	}
 	emitTestPermission(app, "beta", "beta")
@@ -317,22 +317,22 @@ func TestBackgroundModalQueueMigratesLosslesslyToViewedFamily(t *testing.T) {
 	app := newPromptFamilyApp(t)
 	app.switchToAgentView("beta")
 	emitTestPermission(app, "child-a", "a")
-	first := app.agentPrompt
+	first := app.agents.prompt
 	emitTestPermission(app, "child-b", "b")
 	emitTestPermission(app, "nested", "nested")
-	if app.agentPrompt != first || len(app.agentPrompts) != 3 || first.request.agentID != "child-a" {
+	if app.agents.prompt != first || len(app.agents.prompts) != 3 || first.request.agentID != "child-a" {
 		t.Fatal("concurrent background requests overwrote the active FIFO modal")
 	}
-	app.resolvePromptConfirmation(app.agentPrompt.confirmation, confirmation.ChoiceDeny)
-	if len(app.agentPrompts) != 2 || app.agentPrompt.request.agentID != "child-b" {
+	app.resolvePromptConfirmation(app.agents.prompt.confirmation, confirmation.ChoiceDeny)
+	if len(app.agents.prompts) != 2 || app.agents.prompt.request.agentID != "child-b" {
 		t.Fatal("resolving a modal did not advance to the next exact owner")
 	}
 	app.switchToAgentView("alpha")
 	app.paintShellFrame()
-	if app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.activeSessionDeck().deck.Count() != 2 {
+	if app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.activeSessionDeck().deck.Count() != 2 {
 		t.Fatal("returning to the owner family lost requests or left a stale modal")
 	}
-	for _, state := range app.agentPrompts {
+	for _, state := range app.agents.prompts {
 		if !state.inline {
 			t.Fatal("queued family request did not migrate into its retained tab")
 		}
@@ -347,12 +347,12 @@ func TestTerminatedOwnerRemovesOwnSubtreeRequestsAndAdvancesOtherFamilies(t *tes
 	emitTestPermission(app, "child-b", "b")
 	app.cleanupAgent("child-a")
 	app.openNextAgentPrompt()
-	if len(app.agentPrompts) != 1 || app.agentPrompt == nil || app.agentPrompt.request.agentID != "child-b" {
+	if len(app.agents.prompts) != 1 || app.agents.prompt == nil || app.agents.prompt.request.agentID != "child-b" {
 		t.Fatal("terminating an owner retained its own/nested modal or dropped a sibling")
 	}
 	app.cleanupAgent("alpha")
 	app.openNextAgentPrompt()
-	if len(app.agentPrompts) != 0 || app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if len(app.agents.prompts) != 0 || app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("terminating a family retained descendant prompts")
 	}
 	if app.ws.AgentMgr().Node("beta") == nil {
@@ -363,17 +363,17 @@ func TestTerminatedOwnerRemovesOwnSubtreeRequestsAndAdvancesOtherFamilies(t *tes
 func TestOwnerCompletionAndLateResponsesCannotRemoveNewRequests(t *testing.T) {
 	app := newPromptFamilyApp(t)
 	emitTestPermission(app, "child-a", "old")
-	old := app.agentPrompts[0].confirmation
+	old := app.agents.prompts[0].confirmation
 	app.resolvePromptConfirmation(old, "deny")
 	emitTestPermission(app, "child-a", "new")
-	current := app.agentPrompts[0]
+	current := app.agents.prompts[0]
 	app.handleAppMessages(confirmation.ResultMsg{Target: old, Choice: "allow"})
 	app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "old"}})
-	if len(app.agentPrompts) != 1 || app.agentPrompts[0] != current || app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new" {
+	if len(app.agents.prompts) != 1 || app.agents.prompts[0] != current || app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new" {
 		t.Fatal("late result/completion discarded the newer pending request")
 	}
 	app.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child-a", "status": "cancelled"}})
-	if len(app.agentPrompts) != 0 || current.projection.deck.IsOpen() {
+	if len(app.agents.prompts) != 0 || current.projection.deck.IsOpen() {
 		t.Fatal("owner-side cancellation retained the request dock")
 	}
 }
@@ -414,8 +414,8 @@ func TestActiveAgentConfirmationUsesModalOverEditorAndPreservesDraft(t *testing.
 	app.paintShellFrame()
 
 	app.enqueueAgentConfirmation(agentPromptRequest{kind: agentPromptConfirmation, agentID: "root", blockID: "editor-block", question: "Allow write?"})
-	if app.agentPrompt == nil || app.agentPrompt.inline || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
-		t.Fatalf("editor-owned confirmation did not use modal routing: %+v", app.agentPrompt)
+	if app.agents.prompt == nil || app.agents.prompt.inline || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+		t.Fatalf("editor-owned confirmation did not use modal routing: %+v", app.agents.prompt)
 	}
 	app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "blocking_complete"})
 	if got := app.Input.Value(); got != "unfinished user prompt" {
@@ -436,8 +436,8 @@ func TestOtherSessionConfirmationUsesModalWithoutChangingActiveSession(t *testin
 	app.paintShellFrame()
 
 	app.enqueueAgentConfirmation(agentPromptRequest{kind: agentPromptConfirmation, agentID: "first", blockID: "other-session", question: "Allow write?"})
-	if app.agentPrompt == nil || app.agentPrompt.inline || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
-		t.Fatalf("other-session confirmation did not use modal routing: %+v", app.agentPrompt)
+	if app.agents.prompt == nil || app.agents.prompt.inline || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+		t.Fatalf("other-session confirmation did not use modal routing: %+v", app.agents.prompt)
 	}
 	if app.ActiveSession != second || app.AgentView.ActiveID() != "second" {
 		t.Fatal("background confirmation stole the active session")

@@ -29,6 +29,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 const requestTimeout = 20 * time.Second
@@ -411,7 +412,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.requestCancel()
 		m.requestCancel = nil
 		if v.err != nil {
-			m.picker.SetError(fmt.Errorf("search folders: %w", v.err))
+			m.picker.SetError(errors.New(usertext.Failure("Could not search the folders", v.err)))
 		} else {
 			m.picker.ApplyPathSearch(v.query, v.matches)
 			m.root.pickerNotice = v.notice

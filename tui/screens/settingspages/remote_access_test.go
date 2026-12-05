@@ -240,12 +240,14 @@ func TestRemoteAccessErrorAndRenderedPage(t *testing.T) {
 			t.Fatalf("page missing shared form/footer at %+v:\n%s", size, plain)
 		}
 	}
-	a.err = errors.New("forbidden: local host required")
+	a.err = &coreprotocol.Fault{Code: "forbidden", Message: "this operation requires an authenticated local host session"}
 	result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"})
 	m.Update(result.Cmd())
 	s.SetModel(m)
-	if m.remoteAccess.busy || !strings.Contains(strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " "), "forbidden") || !m.fieldAt(catNetworkRemoteAccess, "settings.remote.pair").Disabled {
-		t.Fatal("failed refresh did not expose forbidden state")
+	status := strings.Join(m.fieldAt(catNetworkRemoteAccess, fieldRemoteStatus).Columns, " ")
+	if m.remoteAccess.busy || !strings.Contains(status, "Open Remote access on the host computer") ||
+		strings.Contains(status, "forbidden") || !m.fieldAt(catNetworkRemoteAccess, "settings.remote.pair").Disabled {
+		t.Fatalf("failed refresh did not explain the restriction: %q", status)
 	}
 }
 

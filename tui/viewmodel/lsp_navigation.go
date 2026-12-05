@@ -199,7 +199,7 @@ func (m *App) navigationCurrent(s *navigationState) bool {
 		m.ws.LSPMgr() == nil {
 		return false
 	}
-	if m.termDockFocused || m.sessionDeckCapturesInput() || m.FocusStack != nil && m.FocusStack.Top() != s.focus {
+	if m.terminals.dockFocused || m.sessionDeckCapturesInput() || m.FocusStack != nil && m.FocusStack.Top() != s.focus {
 		return false
 	}
 	if !s.popup && !s.landing {
@@ -492,7 +492,7 @@ func (m *App) applyNavigationLanding(msg paneFilesOpenedMsg) {
 	}
 	r := n.landing.Target.Selection
 	if err := ed.SetLSPNavigationRange(r); err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not go to the location", err)
 		return
 	}
 	ed.ScrollToCursor()

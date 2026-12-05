@@ -27,7 +27,7 @@ func (m *App) FilterTerminalClipboard(_ tea.Model, msg tea.Msg) tea.Msg {
 		if state.clipboardClosed || state.terminalQuery != read || read.sent {
 			return nil
 		}
-		if read.workspace != m.workspaceSwitchGen.Load() {
+		if read.workspace != m.workspaces.switchGen.Load() {
 			state.terminalQuery = nil
 			close(read.answer)
 			return nil
@@ -65,14 +65,14 @@ func (m *App) bindClipboardOwners() {
 }
 
 func (m *App) bindEditorClipboard(ed *editor.Editor) {
-	ed.SetClipboard(&m.editorClipboard, func(text string) tea.Cmd {
+	ed.SetClipboard(&m.editor.clipboard, func(text string) tea.Cmd {
 		m.Input.PromptClipboard().Clear()
 		return m.writeClipboardCommand(text)
 	})
 }
 
 func (m *App) composerCopyCommand(text string) tea.Cmd {
-	m.editorClipboard.Clear()
+	m.editor.clipboard.Clear()
 	return m.writeClipboardCommand(text)
 }
 
@@ -119,7 +119,7 @@ func (m *App) clipboardCopyCommand(text string) tea.Cmd {
 }
 
 func (m *App) clearClipboardMetadata() {
-	m.editorClipboard.Clear()
+	m.editor.clipboard.Clear()
 	m.Input.PromptClipboard().Clear()
 }
 

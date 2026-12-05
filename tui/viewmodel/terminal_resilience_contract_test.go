@@ -22,7 +22,7 @@ func TestTerminalDockShortWindowMatrix(t *testing.T) {
 	app := newTestApp(t)
 	app.width = 80
 	screen := app.ensureTermScreen("compact-matrix", "compact")
-	app.termDock.Mount("compact-matrix", screen)
+	app.terminals.dock.Mount("compact-matrix", screen)
 	t.Cleanup(func() { app.dropTermScreen("compact-matrix") })
 
 	// The dock hides when the usable band (between the header and the status
@@ -32,7 +32,7 @@ func TestTerminalDockShortWindowMatrix(t *testing.T) {
 	for height := minSafeHeight - 1; height <= minSafeHeight+6; height++ {
 		t.Run(strconv.Itoa(height), func(t *testing.T) {
 			app.height = height
-			app.termDockHeight = defaultTermDockHeight
+			app.terminals.dockHeight = defaultTermDockHeight
 			lay := app.computeContentLayout()
 
 			if height < minSafeHeight {
@@ -59,8 +59,8 @@ func TestTerminalDockShortWindowMatrix(t *testing.T) {
 					termdock.MinRenderableHeight,
 				)
 			}
-			app.termDock.Layout(ui.LayoutContext{}, ui.Rect{W: dock.W, H: dock.H})
-			if body := app.termDock.Active().Bounds(); body.H < terminalruntime.MinRows {
+			app.terminals.dock.Layout(ui.LayoutContext{}, ui.Rect{W: dock.W, H: dock.H})
+			if body := app.terminals.dock.Active().Bounds(); body.H < terminalruntime.MinRows {
 				t.Fatalf("height=%d: terminal body=%v", height, body)
 			}
 		})
@@ -88,12 +88,12 @@ func TestTerminalOutputMaterializesScreenBeforeExplicitRegistration(t *testing.T
 		mgr.Close(info.ID)
 	})
 	app.dropTermScreen(info.ID)
-	if app.termScreens[info.ID] != nil {
+	if app.terminals.screens[info.ID] != nil {
 		t.Fatal("fixture unexpectedly registered a terminal screen")
 	}
 
 	feedAppTerminal(t, app, info.ID, []byte("startup banner\r\n\x1b]2;ready\x07"))
-	screen := app.termScreens[info.ID]
+	screen := app.terminals.screens[info.ID]
 	if screen == nil {
 		t.Fatal("first output was dropped instead of materializing the screen")
 	}
@@ -130,7 +130,7 @@ func TestFloatingTerminalBellUsesFrameAttentionIcon(t *testing.T) {
 
 	app.promoteTerminal(info.ID)
 	fw := app.overlayHost.Window(ui.TerminalOverlayID(info.ID))
-	screen := app.termScreens[info.ID]
+	screen := app.terminals.screens[info.ID]
 	if fw == nil || screen == nil {
 		t.Fatal("floating terminal projection missing")
 	}

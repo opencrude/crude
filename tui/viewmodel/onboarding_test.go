@@ -145,12 +145,12 @@ func TestOnboardingReminderDefersAndRejectsStaleReads(t *testing.T) {
 		t.Fatal("reminder displaced startup repair")
 	}
 	m.pendingOperationIssues = nil
-	m.sessionLifecyclePending = true
+	m.sessions.lifecyclePending = true
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {
 		t.Fatal("reminder interrupted startup resume")
 	}
-	m.sessionLifecyclePending = false
+	m.sessions.lifecyclePending = false
 	m.openApplicationSettings()
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {
@@ -180,7 +180,7 @@ func TestOnboardingReminderHiddenAccountsAndReadErrorsStayQuiet(t *testing.T) {
 			}
 			m.handleOnboardingMessage(msg)
 			if reason == "workspace generation" {
-				m.workspaceSwitchGen.Add(1)
+				m.workspaces.switchGen.Add(1)
 			}
 			m.maybeShowAISetupReminder()
 			if m.onboarding.prompt != nil {
@@ -304,7 +304,7 @@ func TestOnboardingOKTracksOnlyItsAccountAndForwardsMainAgentFetch(t *testing.T)
 	}
 	model := body.Model()
 	account := provider.Account{ID: "new", ProviderID: "openai", Label: "New account", APIKey: "secret", Connection: provider.DefaultTemplates()["openai"]}
-	result := settingsui.AccountChangeResultMsg{Target: model, Change: setting.AccountChange{ID: "new", ProviderID: "openai", After: &account}, Settings: setting.App{Accounts: map[string]provider.Account{"new": account}}, WorkspaceGeneration: m.workspaceSwitchGen.Load()}
+	result := settingsui.AccountChangeResultMsg{Target: model, Change: setting.AccountChange{ID: "new", ProviderID: "openai", After: &account}, Settings: setting.App{Accounts: map[string]provider.Account{"new": account}}, WorkspaceGeneration: m.workspaces.switchGen.Load()}
 	failed := result
 	failed.Err = errors.New("disk full")
 	if m.continueOnboardingAccount(failed) != nil || m.onboarding.setupModel != model {
@@ -381,7 +381,7 @@ func TestOnboardingLateSuppressionDoesNotPublishAcrossWorkspaceBoundary(t *testi
 	loadOnboarding(t, m)
 	m.maybeShowAISetupReminder()
 	cmd := m.activateAISetupReminder(0)
-	m.workspaceSwitchGen.Add(1)
+	m.workspaces.switchGen.Add(1)
 	m.overlayHost.Close(aiSetupReminderOverlay)
 	m.handleOnboardingMessage(cmd())
 	if m.ws.AppDefaults().Onboarding.AISetupReminderHidden || m.onboarding.prompt != nil {
@@ -412,7 +412,7 @@ func TestOnboardingCommittedReadFollowsWorkspaceSwitchUntilShown(t *testing.T) {
 	m.onboarding.checking = true
 	old := m.ws
 	runAppCommand(t, m, confirmWorkspaceSwitchTest(t, m, t.TempDir()))
-	if m.ws == old || m.onboarding.owner != m.ws || m.onboarding.generation != m.workspaceSwitchGen.Load() || m.onboarding.checking {
+	if m.ws == old || m.onboarding.owner != m.ws || m.onboarding.generation != m.workspaces.switchGen.Load() || m.onboarding.checking {
 		t.Fatal("successful switch did not settle old checking state and refresh the new owner")
 	}
 	// Once deferred or accepted, a workspace switch must not show it again.

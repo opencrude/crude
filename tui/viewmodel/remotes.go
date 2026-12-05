@@ -15,6 +15,7 @@ import (
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/usertext"
 )
 
 const remoteEditorOverlay ui.OverlayID = "remote-connection"
@@ -116,7 +117,7 @@ func (m *App) remoteJob(action, id string, p *remotesscreen.ConnectionEditor, wo
 	s.jobs[job] = struct{}{}
 	s.sequence++
 	sequence := s.sequence
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	s.latest[action+":"+id] = sequence
 	var once sync.Once
 	var result remoteManagerResult
@@ -248,9 +249,9 @@ func (m *App) remoteSidebarItems() []ui.ListItem {
 }
 
 func (m *App) remoteMenuAction(a remoteSidebarAction) func() {
-	s, owner, generation := m.remotes, m.ws, m.workspaceSwitchGen.Load()
+	s, owner, generation := m.remotes, m.ws, m.workspaces.switchGen.Load()
 	return func() {
-		if s == nil || m.remotes != s || s.stopped || s.manager == nil || m.ws != owner || m.workspaceSwitchGen.Load() != generation {
+		if s == nil || m.remotes != s || s.stopped || s.manager == nil || m.ws != owner || m.workspaces.switchGen.Load() != generation {
 			return
 		}
 		if a.id != "" && a.id != remoteconn.Local {
@@ -420,7 +421,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 	switch r := msg.(type) {
 	case remoteRecordUseMsg:
 		if s != nil && s.manager == r.manager {
-			m.Feedback.NotifyError("Connection recency was not saved: " + r.err.Error())
+			m.Feedback.NotifyFailure("Could not save the list of recent connections", r.err)
 		}
 		return true, nil
 	case remotesscreen.ActionMsg:
@@ -463,12 +464,12 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		draft, err := p.Draft()
 		if err != nil {
-			p.SetStatus(err.Error())
+			p.SetStatus(usertext.ReasonOr(err, "Could not check the connection settings"))
 			m.dirtyRemoteEditor()
 			return true, nil
 		}
 		if r.Action == "test" && draft.PairCode != "" {
-			p.SetStatus("Use Test & save to pair once and validate the new device. Test alone does not consume a pairing code.")
+			p.SetStatus("Choose Test & save to use this pairing code.")
 			m.dirtyRemoteEditor()
 			return true, nil
 		}
@@ -494,7 +495,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		if s == nil || s != r.state || s.stopped {
 			return true, nil
 		}
-		if r.owner != m.ws || r.generation != m.workspaceSwitchGen.Load() {
+		if r.owner != m.ws || r.generation != m.workspaces.switchGen.Load() {
 			if r.action == "snapshot" && s.latest["snapshot:"] == r.sequence {
 				s.loading = false
 				m.refreshActivityList()
@@ -576,26 +577,30 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 		return m.attachRemoteWorkspace(root, "")
 	}
 	m.pruneRemoteWorkspacePreparations()
-	if m.workspaceSwitchIntent != nil || m.workspaceAttachPending {
+	if m.workspaces.switchIntent != nil || m.workspaces.attachPending {
 		return nil
 	}
 	if _, ok := m.ws.(shellport.Connection); !ok {
-		m.showOperationFailure("Backend could not be opened", "This shell has no connected workspace attachment.")
+		m.showOperationFailure("Backend could not be opened", "Open a workspace before you connect to another computer.")
 		return nil
 	}
-	if m.DirtyPromptPath != "" || len(m.workspaceSwitchPreparations) >= 4 {
-		m.showOperationFailure("Backend could not be opened", "Finish the current editor decision or cancelled attachment cleanup first.")
+	if m.DirtyPromptPath != "" {
+		m.showOperationFailure("Could not switch connections", "Finish the open editor prompt first.")
+		return nil
+	}
+	if len(m.workspaces.switchPreparations) >= 4 {
+		m.showOperationFailure("Could not switch connections", "Earlier connection attempts are still closing. Try again in a moment.")
 		return nil
 	}
 	manager := s.manager
-	m.workspaceAttachSequence++
-	m.workspaceSwitchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaceAttachSequence, root: root, keepShared: map[*editor.Editor]workspaceSwitchEditorSeal{}, backendID: id, prepare: func(ctx context.Context) (shellport.Workspace, error) {
+	m.workspaces.attachSequence++
+	m.workspaces.switchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaces.attachSequence, root: root, keepShared: map[*editor.Editor]workspaceSwitchEditorSeal{}, backendID: id, prepare: func(ctx context.Context) (shellport.Workspace, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return manager.Attach(ctx, id, root)
 	}}
-	m.workspaceAttachPending = true
+	m.workspaces.attachPending = true
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}

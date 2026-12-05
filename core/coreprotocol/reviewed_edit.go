@@ -2,7 +2,7 @@ package coreprotocol
 
 import (
 	"crude/types/insight"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 const (
@@ -24,10 +24,10 @@ type ReviewedEditRequest struct {
 }
 
 type ReviewedEditReply struct {
-	Preview workspace.ReviewedEditPreview
-	Result  workspace.ReviewedEditResult
+	Preview livedoc.ReviewedEditPreview
+	Result  livedoc.ReviewedEditResult
 }
 
 type UntitledComparisonReply struct {
-	Comparison workspace.UntitledOverwriteComparison
+	Comparison livedoc.UntitledOverwriteComparison
 }

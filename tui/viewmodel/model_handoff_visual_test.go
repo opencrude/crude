@@ -23,7 +23,7 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	}
 	app, ws := newRealShellApp(t)
 	app.Tree.Visible = false
-	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
 	app.AddOrchestrator("root")
 	node := ws.AgentMgr.Node("root")
 	node.Model, node.Label = "gpt-6.2-sol", "Main Agent"

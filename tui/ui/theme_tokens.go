@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/theme"
 )
@@ -103,6 +104,9 @@ type TokenSet struct {
 	lastGlyphs    theme.Glyphs
 	lastFontSet   bool
 	lastNerdFont  bool
+	showFileIcons bool
+	fileIconInk   cell.Color
+	fileIcons     map[string]string
 }
 
 // NewTokenSet resolves colors from th.
@@ -124,15 +128,19 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		ts.lastSpacing = theme.Spacing{}
 		ts.lastGlyphs = theme.Glyphs{}
 		ts.lastFontSet, ts.lastNerdFont = false, false
+		ts.showFileIcons = false
 		ts.MetricVersion++
 		return
 	}
 	font := th.Tree.Config.UseNerdFont
 	fontSet, nerdFont := font != nil, font != nil && *font
+	showFileIcons := th.Tree.Config.ShowIcons && fileicons.NerdFont(font)
 	metricsChanged := th.Metrics != ts.lastMetrics || th.Spacing != ts.lastSpacing || th.Glyphs != ts.lastGlyphs ||
-		fontSet != ts.lastFontSet || nerdFont != ts.lastNerdFont
+		fontSet != ts.lastFontSet || nerdFont != ts.lastNerdFont || showFileIcons != ts.showFileIcons
 	ts.lastMetrics, ts.lastSpacing, ts.lastGlyphs = th.Metrics, th.Spacing, th.Glyphs
 	ts.lastFontSet, ts.lastNerdFont = fontSet, nerdFont
+	ts.showFileIcons = showFileIcons
+	ts.fileIconInk = rendering.ThemeColorToCell(th.Tree.Colors.IconFile)
 	if metricsChanged || ts.MetricVersion == 0 {
 		ts.MetricVersion++
 	}

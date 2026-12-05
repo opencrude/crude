@@ -122,7 +122,7 @@ func TestAutomaticSignatureAcknowledgementCannotReviveDepartedInput(t *testing.T
 					t.Fatal(err)
 				}
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "escape":
 				app.dispatchEditorKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 				if !ed.IsOpen() {
@@ -206,7 +206,7 @@ func TestAutomaticSignatureCaretCardReanchorsOnFirstResizedFrame(t *testing.T) {
 		if fw == nil {
 			t.Fatal("resizing discarded visible same-source help")
 		}
-		rect, mounted := app.screenRectOf(app.editorScreen.ID())
+		rect, mounted := app.screenRectOf(app.editor.screen.ID())
 		caretX, caretY := ed.CursorScreenPosition(rect.X, rect.Y)
 		x, y := fw.Position()
 		w, h := fw.Size()
@@ -252,7 +252,7 @@ func TestAutomaticSignatureCanBeReadAfterAnExplicitClick(t *testing.T) {
 		area.SelectedText() != area.Value() || ed.HasSelection() {
 		t.Fatal("explicit reading closed the hint or selected editor source instead")
 	}
-	rect, _ := app.screenRectOf(app.editorScreen.ID())
+	rect, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(rect.X, rect.Y)
 	_, cmd = app.Update(tea.MouseClickMsg{X: cx, Y: cy, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
@@ -284,7 +284,7 @@ func TestSignatureAndSymbolReadersAnchorAtMountedUnicodeCaret(t *testing.T) {
 				runAppCommand(t, app, app.requestSignatureHelpCmd())
 			} else {
 				line, col := ed.LSPCursorPosition()
-				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaceSwitchGen.Load(),
+				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(),
 					path: ed.FilePath(), text: "Literal symbol documentation.", line: line, col: col})
 				id = "lsp-hover"
 			}
@@ -292,7 +292,7 @@ func TestSignatureAndSymbolReadersAnchorAtMountedUnicodeCaret(t *testing.T) {
 			if fw == nil {
 				t.Fatal("explicit reader was not mounted")
 			}
-			rect, _ := app.screenRectOf(app.editorScreen.ID())
+			rect, _ := app.screenRectOf(app.editor.screen.ID())
 			cx, cy := ed.CursorScreenPosition(rect.X, rect.Y)
 			x, y := fw.Position()
 			w, h := fw.Size()
@@ -327,7 +327,7 @@ func TestSignatureFullReaderShrinksInsteadOfCoveringItsCaretOnShortGrid(t *testi
 				runAppCommand(t, app, app.requestSignatureHelpCmd())
 			} else {
 				line, col := ed.LSPCursorPosition()
-				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaceSwitchGen.Load(),
+				app.handleLSPHoverResult(lspHoverResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(),
 					path: ed.FilePath(), text: strings.Repeat("Readable symbol documentation.\n", 20), line: line, col: col})
 				id = "lsp-hover"
 			}
@@ -335,7 +335,7 @@ func TestSignatureFullReaderShrinksInsteadOfCoveringItsCaretOnShortGrid(t *testi
 			if fw == nil {
 				t.Fatal("short-grid full reader did not open")
 			}
-			rect, mounted := app.screenRectOf(app.editorScreen.ID())
+			rect, mounted := app.screenRectOf(app.editor.screen.ID())
 			cx, cy := ed.CursorScreenPosition(rect.X, rect.Y)
 			x, y := fw.Position()
 			w, h := fw.Size()

@@ -59,11 +59,11 @@ type memoryBrowserMutationResultMsg struct {
 }
 
 func (m *App) memoryBrowserController() *memoryBrowserController {
-	value, loaded := memoryBrowserControllers.LoadOrStore(m, &memoryBrowserController{owner: m.ws, generation: m.workspaceSwitchGen.Load()})
+	value, loaded := memoryBrowserControllers.LoadOrStore(m, &memoryBrowserController{owner: m.ws, generation: m.workspaces.switchGen.Load()})
 	controller := value.(*memoryBrowserController)
-	if loaded && (controller.owner != m.ws || controller.generation != m.workspaceSwitchGen.Load()) {
+	if loaded && (controller.owner != m.ws || controller.generation != m.workspaces.switchGen.Load()) {
 		controller.cancel()
-		controller.owner, controller.generation = m.ws, m.workspaceSwitchGen.Load()
+		controller.owner, controller.generation = m.ws, m.workspaces.switchGen.Load()
 	}
 	return controller
 }
@@ -79,11 +79,11 @@ func (controller *memoryBrowserController) cancel() {
 }
 
 func (m *App) memoryBrowserVisible() bool {
-	return m.memoryBrowser != nil && m.memoryBrowser.IsOpen() && m.termDock != nil && m.panelShown(termdock.PanelMemory)
+	return m.memoryBrowser != nil && m.memoryBrowser.IsOpen() && m.terminals.dock != nil && m.panelShown(termdock.PanelMemory)
 }
 
 func (m *App) toggleMemoryBrowser() (tea.Model, tea.Cmd) {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return m, nil
 	}
 	m.syncMemoryBrowserLifecycle()
@@ -95,7 +95,7 @@ func (m *App) toggleMemoryBrowser() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.memoryBrowserController()
-	if m.memoryBrowser == nil || m.termDock.Panel(termdock.PanelMemory) != m.memoryBrowser {
+	if m.memoryBrowser == nil || m.terminals.dock.Panel(termdock.PanelMemory) != m.memoryBrowser {
 		m.memoryBrowser = memorybrowser.New(m.Theme)
 		m.memoryBrowser.SetFocusHandler(func(id ui.ComponentID) {
 			if m.rootHost != nil {
@@ -106,16 +106,16 @@ func (m *App) toggleMemoryBrowser() (tea.Model, tea.Cmd) {
 			request := m.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncWriteText, text: text})
 			return m.clipboardAsyncCommand(request)
 		})
-		m.termDock.SetPanel(termdock.PanelMemory, m.memoryBrowser)
+		m.terminals.dock.SetPanel(termdock.PanelMemory, m.memoryBrowser)
 	}
 	wasVisible := m.memoryBrowserVisible()
 	if !wasVisible {
-		m.termDockHeight = defaultWorkspacePanelHeight(termdock.PanelMemory)
-		if height := m.workspacePanelHeights[termdock.PanelMemory]; height > 0 {
-			m.termDockHeight = height
+		m.terminals.dockHeight = defaultWorkspacePanelHeight(termdock.PanelMemory)
+		if height := m.hub.heights[termdock.PanelMemory]; height > 0 {
+			m.terminals.dockHeight = height
 		}
 	}
-	m.termDock.ShowPanel(termdock.PanelMemory)
+	m.terminals.dock.ShowPanel(termdock.PanelMemory)
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(true)
 	m.FocusStack.Clear()
@@ -134,7 +134,7 @@ func (m *App) closeMemoryBrowser() {
 	if value, ok := memoryBrowserControllers.Load(m); ok {
 		value.(*memoryBrowserController).cancel()
 	}
-	if m.termDock != nil {
+	if m.terminals.dock != nil {
 		m.releasePlacement(termdock.PanelMemory)
 	}
 	m.markMemoryBrowserDirty()
@@ -152,14 +152,14 @@ func (m *App) syncMemoryBrowserLifecycle() {
 	}
 	if value, ok := memoryBrowserControllers.Load(m); ok {
 		controller := value.(*memoryBrowserController)
-		if controller.owner != m.ws || controller.generation != m.workspaceSwitchGen.Load() {
+		if controller.owner != m.ws || controller.generation != m.workspaces.switchGen.Load() {
 			m.resetMemoryBrowser()
 		}
 	}
 }
 
 func (m *App) ownsMemoryBrowserResult(owner shellport.Workspace, generation uint64, target *memorybrowser.Screen) bool {
-	return owner == m.ws && generation == m.workspaceSwitchGen.Load() && target == m.memoryBrowser && m.memoryBrowserVisible()
+	return owner == m.ws && generation == m.workspaces.switchGen.Load() && target == m.memoryBrowser && m.memoryBrowserVisible()
 }
 
 func memoryBrowserWorkspace(owner shellport.Workspace) shellport.MemoryStore {
@@ -187,7 +187,7 @@ func (m *App) handleMemoryBrowserSearch(msg memorybrowser.SearchMsg) tea.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), memoryBrowserTimeout)
 	controller.searchCancel = cancel
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	var service shellport.MemoryStore
 	if msg.Mode != memorybrowser.ModePrompts {
 		service = memoryBrowserWorkspace(owner)
@@ -245,7 +245,7 @@ func (m *App) handleMemoryBrowserDetail(msg memorybrowser.DetailMsg) tea.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), memoryBrowserTimeout)
 	controller.detailCancel = cancel
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	service := memoryBrowserWorkspace(owner)
 	return func() tea.Msg {
 		defer cancel()
@@ -284,7 +284,7 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), memoryBrowserTimeout)
 	controller.mutationCancel = cancel
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	service := memoryBrowserWorkspace(owner)
 	history, _ := owner.(shellport.PromptHistoryRemoval)
 	prompts, path := m.Prompts, m.promptHistoryPath
@@ -323,7 +323,7 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 }
 
 func (m *App) applyMemoryBrowserMutation(msg memoryBrowserMutationResultMsg) tea.Cmd {
-	if msg.Request.Kind == memorybrowser.MutationDeletePrompt && msg.Err == nil && msg.Owner == m.ws && msg.WorkspaceGeneration == m.workspaceSwitchGen.Load() {
+	if msg.Request.Kind == memorybrowser.MutationDeletePrompt && msg.Err == nil && msg.Owner == m.ws && msg.WorkspaceGeneration == m.workspaces.switchGen.Load() {
 		m.forgetPromptReplica(func(entry prompthistory.Entry) bool { return entry.ID == msg.Request.ID })
 	}
 	if !m.ownsMemoryBrowserResult(msg.Owner, msg.WorkspaceGeneration, msg.Request.Target) {

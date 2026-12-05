@@ -122,8 +122,8 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	remoteJourneyUntilWithin(t, shells, 30*time.Second, func() bool { return len(app.agentPrompts) > 0 })
-	consent := app.agentPrompts[0]
+	remoteJourneyUntilWithin(t, shells, 30*time.Second, func() bool { return len(app.agents.prompts) > 0 })
+	consent := app.agents.prompts[0]
 	if consent.request.operation != conversation.PlanInvestigationHostOperation || consent.offerAutoReview {
 		t.Fatalf("wrong prompt: %+v", consent.request)
 	}
@@ -145,10 +145,10 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 		var ok bool
 		rev, ok = app.latestPlanRevision(id)
 		projection := app.activeSessionDeck()
-		return (ok && projection != nil && projection.decisionAgentID == id) || len(app.agentPrompts) > 0
+		return (ok && projection != nil && projection.decisionAgentID == id) || len(app.agents.prompts) > 0
 	})
-	if len(app.agentPrompts) > 0 {
-		t.Fatalf("unexpected second permission: %+v", app.agentPrompts[0].request)
+	if len(app.agents.prompts) > 0 {
+		t.Fatalf("unexpected second permission: %+v", app.agents.prompts[0].request)
 	}
 	if len(rev.Evidence) != 2 || rev.Evidence[0].Status != conversation.PlanEvidenceFailed || rev.Evidence[1].Status != conversation.PlanEvidencePassed {
 		t.Fatalf("test did not fail then pass: %+v", rev.Evidence)
@@ -248,7 +248,7 @@ func (m *investigationCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // observe publishes each step once, after the shell shows it.
 func (m *investigationCapture) observe() {
 	id := m.f.id
-	if len(m.agentPrompts) > 0 && m.agentPrompts[0].request.operation == conversation.PlanInvestigationHostOperation {
+	if len(m.agents.prompts) > 0 && m.agents.prompts[0].request.operation == conversation.PlanInvestigationHostOperation {
 		m.consent = true
 		m.publish("consent")
 	}

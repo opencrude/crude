@@ -542,7 +542,7 @@ LAUNCH
     if [[ -z "$version" ]]; then
         local resolved prefix
         resolved=$(download --head --output /dev/null --write-out '%{url_effective}' "https://github.com/$repository/releases/latest") ||
-            die 'cannot read the latest release. Check your network connection.'
+            die "Could not read the latest release for '$repository'. Check its Releases page on GitHub."
         prefix="https://github.com/$repository/releases/tag/"
         [[ "$resolved" == "$prefix"* ]] || die 'this repository has no published release yet'
         version=${resolved#"$prefix"}
@@ -581,7 +581,7 @@ LAUNCH
         cp -- "$from/SHA256SUMS" "$work/SHA256SUMS" || die "the folder $from has no SHA256SUMS"
     else
         download --output "$work/$asset" "$base/$asset" ||
-            die "cannot download $asset. This release may not support this platform"
+            die "Could not download $asset. Check that release '$version' has a Linux x64 build."
         download --output "$work/SHA256SUMS" "$base/SHA256SUMS" || die 'cannot download the release checksums'
     fi
     local expected actual

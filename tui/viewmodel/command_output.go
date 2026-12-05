@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"strings"
 
 	"crude/workspace/terminalruntime"
 
@@ -30,34 +29,15 @@ type commandOutputWindow struct {
 
 const copyJobCommand = "command-output.copy-command"
 
-// Keep the command visible and independently scrollable as output arrives.
-// The shared reader owns wrapping, selection and its scrollbar.
-type jobCommandReader struct{ *ui.TextReader }
-
-func (r jobCommandReader) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
-	cs.MaxH = min(cs.MaxH, 3)
-	return r.TextReader.Measure(ctx, cs)
-}
-
+// The command opens the output stream like a typed shell command, so the
+// window scrolls as one terminal. The heading keeps Copy command, which copies
+// the exact bytes.
 func (m *App) commandOutputBody(view *commandOutputWindow, output *shellterm.Screen) ui.Component {
 	id := ui.NewID(ui.RootID, "job-command-"+view.id)
-	tokens := m.rootHost.Tokens()
-	head := ui.NewNoticeBar(ui.NewID(id, "heading"), tokens)
+	head := ui.NewNoticeBar(ui.NewID(id, "heading"), m.rootHost.Tokens())
 	head.SetMark("$")
 	head.Set("Command", ui.ColorAccent2, view.id, ui.ActionBarButton{Label: "Copy command", Action: copyJobCommand, Enabled: true})
-	reader := ui.NewTextReader(ui.NewID(id, "reader"), tokens)
-	// Keep literal control characters out of the paint path. The whole-command
-	// copy action still uses the original bytes, not this display projection.
-	text := strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && (r < 0x20 || r >= 0x7f && r < 0xa0) {
-			return '�'
-		}
-		return r
-	}, strings.ReplaceAll(view.command, "\r\n", "\n"))
-	reader.TextArea().SetValue(text)
-	reader.TextArea().SetCursorFlat(0)
-	reader.TextArea().SetClipboardCopy(m.clipboardCopyCommand)
-	body := ui.NewStack(id, ui.Vertical, 0, head, jobCommandReader{reader}, output)
+	body := ui.NewStack(id, ui.Vertical, 0, head, output)
 	body.SetExpandLast(true)
 	return body
 }
@@ -65,10 +45,10 @@ func (m *App) commandOutputBody(view *commandOutputWindow, output *shellterm.Scr
 // Size the parser from the same layout that will paint it. If early output
 // arrives in a taller grid, the first layout's shrink can send it all into
 // scrollback before the shell presents a frame.
-func (m *App) commandOutputGridSize(command string, w, h int) (int, int) {
+func (m *App) commandOutputGridSize(w, h int) (int, int) {
 	output := shellterm.New(m.Theme, "measure-job-output", "")
 	frame := ui.NewWindowFrame(ui.NewID(ui.RootID, "measure-job-frame"), ui.FrameWindow, m.rootHost.Tokens())
-	frame.SetContent(m.commandOutputBody(&commandOutputWindow{command: command}, output))
+	frame.SetContent(m.commandOutputBody(&commandOutputWindow{}, output))
 	frame.Layout(ui.LayoutContext{}, ui.Rect{W: w, H: h})
 	r := output.Bounds()
 	return terminalruntime.NormalizeSize(r.W, r.H)
@@ -113,19 +93,18 @@ func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	}
 	controller := m.terminalController()
 	w, h := m.floatingTerminalSize()
-	cols, rows := m.commandOutputGridSize(job.Command, w, h)
+	cols, rows := m.commandOutputGridSize(w, h)
 	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, cols, rows)
 	if err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not open the command output", err)
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	view := &commandOutputWindow{key: key, ws: m.ws, service: service, generation: m.workspaceSwitchGen.Load(), cancel: cancel}
+	view := &commandOutputWindow{key: key, ws: m.ws, service: service, generation: m.workspaces.switchGen.Load(), cancel: cancel}
 	if m.commandOutputs == nil {
 		m.commandOutputs = make(map[string]*commandOutputWindow)
 	}
 	m.commandOutputs[key] = view
-	m.Feedback.NotifyInfo("Opening output for " + job.Handle + "…")
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		info, err := open(ctx)
 		var lease terminalruntime.Lease
@@ -147,7 +126,7 @@ func (m *App) applyCommandOutputOpened(msg commandOutputOpenedMsg) tea.Cmd {
 	if view == nil {
 		return nil
 	}
-	current := m.commandOutputs[view.key] == view && view.ws == m.ws && view.generation == m.workspaceSwitchGen.Load()
+	current := m.commandOutputs[view.key] == view && view.ws == m.ws && view.generation == m.workspaces.switchGen.Load()
 	if !current {
 		if msg.err == nil && msg.info.ID != "" {
 			m.runDetachedAsyncCmd(func() tea.Msg { view.service.Close(msg.info.ID); return nil })
@@ -157,14 +136,14 @@ func (m *App) applyCommandOutputOpened(msg commandOutputOpenedMsg) tea.Cmd {
 	if msg.err != nil {
 		delete(m.commandOutputs, view.key)
 		view.cancel()
-		m.Feedback.NotifyError("Could not open command output: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not open the command output", msg.err)
 		return nil
 	}
 	view.id, view.command = msg.info.ID, msg.info.Title
-	if m.terminalLeases == nil {
-		m.terminalLeases = make(map[string]terminalruntime.Lease)
+	if m.terminals.leases == nil {
+		m.terminals.leases = make(map[string]terminalruntime.Lease)
 	}
-	m.terminalLeases[view.id] = msg.lease
+	m.terminals.leases[view.id] = msg.lease
 	screen := m.ensureTermScreen(view.id, msg.info.DisplayName())
 	screen.SetReadOnly(true)
 	screen.SetFloating(true)

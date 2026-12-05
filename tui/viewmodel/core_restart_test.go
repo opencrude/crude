@@ -250,12 +250,12 @@ func TestCoreRestartLateDirtyStateAndStaleResultsNeverQuit(t *testing.T) {
 				restartEditor(t, m).InsertRune('x')
 			case "save":
 				ed := restartEditor(t, m)
-				m.editorSaves = map[string]*editorSaveState{ed.BufferID(): {inFlight: true}}
+				m.editor.saves = map[string]*editorSaveState{ed.BufferID(): {inFlight: true}}
 			case "paste":
 				finish := restartPendingPaste(m)
 				defer finish()
 			case "workspace":
-				m.workspaceSwitchGen.Add(1)
+				m.workspaces.switchGen.Add(1)
 			case "shell_epoch":
 				p.target.Shell = &control.ShellOwner{ClientID: "original-client", Epoch: 8}
 			case "cancel":
@@ -292,7 +292,7 @@ func TestCoreRestartRejectsUnsafeAdmissionBeforeHostIO(t *testing.T) {
 				}
 			}
 			if reason == "foreign_host" {
-				m.workspaceSwitchGen.Add(1)
+				m.workspaces.switchGen.Add(1)
 			}
 			request, result := restartEnvelope(t, m, "core.restart", restartInput())
 			switch reason {
@@ -311,7 +311,7 @@ func TestCoreRestartRejectsUnsafeAdmissionBeforeHostIO(t *testing.T) {
 				if reason == "dirty" {
 					ed.InsertRune('x')
 				} else {
-					m.editorSaves = map[string]*editorSaveState{ed.BufferID(): {inFlight: true}}
+					m.editor.saves = map[string]*editorSaveState{ed.BufferID(): {inFlight: true}}
 				}
 			case "paste":
 				finish := restartPendingPaste(m)
@@ -321,7 +321,7 @@ func TestCoreRestartRejectsUnsafeAdmissionBeforeHostIO(t *testing.T) {
 			case "draft_loading":
 				m.draftOwner(m.ActiveSession).loading = true
 			case "session_io":
-				m.sessionLifecyclePending = true
+				m.sessions.lifecyclePending = true
 			case "async_io":
 				state := asyncIOStateFor(m)
 				state.mu.Lock()
@@ -435,7 +435,7 @@ func TestCoreRestartLateScheduleRetainsCommittedEvidenceWithoutPresentation(t *t
 	msg, reply := restartEnvelope(t, m, "core.restart", restartInput())
 	_, command := m.Update(msg)
 	completion := restartCommandMessage(t, command)
-	m.workspaceSwitchGen.Add(1)
+	m.workspaces.switchGen.Add(1)
 	_, command = m.Update(completion)
 	restartCommandMessage(t, command)
 	if reply.State != control.Partial || reply.OperationID != "exact-operation" || m.CoreRestartOperationID() != "" || h.schedules != 1 {

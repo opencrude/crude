@@ -45,8 +45,8 @@ func FuzzAppFrameState(f *testing.F) {
 		app, service, info := regionTerminalFixture(t, int(data[0]%2)*80)
 		// Make budgeted history progress independent of the platform timer.
 		app.activeMessageList().MaterializeClock = steppingMaterializeClock()
-		app.termScreens[info.ID].SetControlled(true)
-		app.terminalLeases = map[string]terminalruntime.Lease{
+		app.terminals.screens[info.ID].SetControlled(true)
+		app.terminals.leases = map[string]terminalruntime.Lease{
 			info.ID: {TerminalID: info.ID, Generation: 1},
 		}
 		var expectedKeys []terminalvt.Key

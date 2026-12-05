@@ -210,7 +210,7 @@ not multi-tenant isolation.
 | CLI/core lifetime and SSH selection | `app/cli.go`, `app/shell_client.go`, `app/core_host.go`, `core/corewire/ssh.go` |
 | Typed boundary and receipts | `core/coreprotocol/`, `core/server.go`, `core/internal/receipts/`, `core/coreclient/client.go`, `core/shellport/remote/` |
 | Live editor admission and replicas | `core/shellport/live_documents.go`, `tui/viewmodel/live_editor.go`, `tui/editor/shared_document.go` |
-| Durable text/undo/rename and watching | `workspace/documents.go`, `workspace/document_state.go`, `workspace/document_delta.go`, `workspace/document_files.go`, `workspace/document_watch.go`, `core/internal/filewatch/` |
+| Durable text/undo/rename and watching | `workspace/livedoc/service.go`, `workspace/livedoc/state.go`, `workspace/livedoc/delta.go`, `workspace/livedoc/files.go`, `workspace/livedoc/watch.go`, `core/internal/filewatch/` |
 | Private drafts and decisions | `internal/clientstate/`, `tui/viewmodel/editor_recovery.go`, `tui/viewmodel/editor_conflict.go` |
 | Files and client desktop effects | `core/client_files.go`, `core/project_replace.go`, `tui/viewmodel/client_files.go`, `tui/viewmodel/attachment_desktop.go` |
 | Invocation secrecy | `core/invocation.go`, `workspace/invocation.go`, `core/coreprotocol/invocation.go` |

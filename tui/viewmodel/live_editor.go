@@ -156,7 +156,7 @@ func (m *App) installLiveEditor(s document.Snapshot) error {
 	if err := ed.InstallDocument(s); err != nil {
 		return err
 	}
-	ed.SetPresentation(m.editorSettings)
+	ed.SetPresentation(m.editor.settings)
 	if err := ed.BindDocumentOwner(live.DocumentOwner()); err != nil {
 		ed.Close()
 		return err
@@ -210,8 +210,8 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 			delete(m.pendingInsights, id)
 		}
 	}
-	commands := m.editorCommands
-	m.editorCommands = nil
+	commands := m.editor.commands
+	m.editor.commands = nil
 	live, connected := m.ws.(shellport.LiveDocuments)
 	if !connected {
 		return tea.Batch(commands...)
@@ -288,14 +288,14 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 		if ds.Conflict != nil && !errors.Is(ds.Conflict, editor.ErrDocumentPending) {
 			continue
 		}
-		reloadPrompt := m.editorReload != nil && m.editorReload.editor.Primary() == ed.Primary()
+		reloadPrompt := m.editor.reload != nil && m.editor.reload.editor.Primary() == ed.Primary()
 		// A file that changed on disk waits for the user's choice: autosave
 		// would only fail again.
-		if !reloadPrompt && !state.reload && !ed.DiskConflict() && ed.FilePath() != "" && m.editorSettings.AutoSave == setting.AutoSaveAfterDelay && !state.due.IsZero() && !time.Now().Before(state.due) && m.DirtyPromptPath != ed.FilePath() {
+		if !reloadPrompt && !state.reload && !ed.DiskConflict() && ed.FilePath() != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && !state.due.IsZero() && !time.Now().Before(state.due) && m.DirtyPromptPath != ed.FilePath() {
 			state.save, state.reason = true, docsave.AfterDelay
 			state.due = time.Time{}
 		}
-		msg := liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: state}
+		msg := liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: state}
 		var operation func(context.Context)
 		switch {
 		case ds.PendingEdits > 0 && !ds.InFlight && !ds.UndoPending:
@@ -566,7 +566,7 @@ func (m *App) liveEditorFailure(state *liveEditorState, err error) {
 	for ed, candidate := range m.liveEditors {
 		if candidate == state {
 			if cmd := m.OpenLiveEditorConflict(ed); cmd != nil {
-				m.editorCommands = append(m.editorCommands, cmd)
+				m.editor.commands = append(m.editor.commands, cmd)
 			}
 			return
 		}
@@ -575,7 +575,7 @@ func (m *App) liveEditorFailure(state *liveEditorState, err error) {
 }
 
 func (m *App) applyLiveEditorResult(msg liveEditorResult) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || m.liveEditors[msg.ed.Primary()] != msg.state || !msg.ed.IsOpen() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || m.liveEditors[msg.ed.Primary()] != msg.state || !msg.ed.IsOpen() {
 		return
 	}
 	ed, state := msg.ed, msg.state
@@ -685,7 +685,7 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			if msg.undo.Redo {
 				action = "redo"
 			}
-			m.Feedback.NotifyError("Could not " + action + ": " + err.Error())
+			m.Feedback.NotifyFailure("Could not "+action, err)
 		}
 		state.sync = true
 		if state.pushedRevision >= msg.receipt.Revision {
@@ -804,8 +804,8 @@ func (m *App) FlushLiveEditors() error {
 			execute(releasePaneDocuments(msg))
 		}
 	}
-	queued := m.editorCommands
-	m.editorCommands = nil
+	queued := m.editor.commands
+	m.editor.commands = nil
 	for _, cmd := range queued {
 		execute(cmd)
 	}
@@ -841,7 +841,7 @@ func (m *App) FlushLiveEditors() error {
 				result, err := live.SyncDocument(ctx, ed.DocumentState().DocumentID, ed.DocumentState().Revision)
 				cancel()
 				state.sync = false
-				m.applyLiveEditorResult(liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: state, kind: "sync", sync: result, err: err})
+				m.applyLiveEditorResult(liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: state, kind: "sync", sync: result, err: err})
 				if err == nil && state.err == nil && state.owner == owner && live.DocumentOwner() == owner &&
 					ed.DocumentState().Revision == result.Snapshot.Revision {
 					// Topics are fenced after program exit. The exact canonical read,

@@ -97,7 +97,7 @@ func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
 	if track("notes.txt") != nil {
 		t.Fatal("offered tracking after successful approval")
 	}
-	if app.requestLFSTrack(app.workspaceSwitchGen.Load(), root, "other.txt") == nil || app.preferencePrompt != nil {
+	if app.requestLFSTrack(app.workspaces.switchGen.Load(), root, "other.txt") == nil || app.preferencePrompt != nil {
 		t.Fatal("saved preference did not skip the next warning")
 	}
 }

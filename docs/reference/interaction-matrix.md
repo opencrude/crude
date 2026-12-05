@@ -374,7 +374,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Action | Binding / control | Notes |
 |--------|-------------------|-------|
 | Navigate | Up/Down/PgUp/PgDn/Space, `]` `[` (Alt+→/←) file, `n` `p` (Alt+↓/↑) hunk | The file navigator follows the reading position; clicking a file scrolls to it |
-| Fold | Click a file header, `z` current file, `Z` / **Collapse all** every file | Click a `⋯ N unchanged lines` gap to expand it |
+| Fold | Click a file header or press `z` for the current file. Use **Expand all**, **Collapse all**, or `Z` to toggle all. | Multi-file reviews start with only file headers. A single-file comparison opens directly. Click a `⋯ N unchanged lines` gap to expand it. |
 | Per-file actions | Header Stage / Unstage / Mark Resolved / Discard / Open; `s` `u` `d` `o` | Stage/unstage records the painted bytes and fails closed when they changed |
 | Per-hunk actions | Hunk header Stage hunk / Unstage hunk / Discard hunk; `+` (stage, or unstage when staged), `-` unstage, `x` discard | Targets the hunk at the reading position; only that hunk's lines change in the index or on disk. Discard asks first and captures Local History; any newer change fails closed |
 | Select / copy | Drag (copies on release), Shift+↑/↓ whole lines, Ctrl+A current file, Ctrl+C, Esc clears | Copies source text only: no gutters, markers or split alignment rows; split selections stay on the side they started |

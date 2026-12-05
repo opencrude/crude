@@ -230,7 +230,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			ed.SetCursorPosition(3, 8)
 			ed.SetSelection(3, 4, 3, 8)
 			v.View()
-			r := v.editorRect
+			r := v.editor.rect
 			m.originalWidth = ed.GutterWidth()
 			m.originalRevision = ed.Revision()
 			m.originalInk = v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y).FG
@@ -264,13 +264,13 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if settings.TabSize != 8 || settings.LineNumbers || settings.SyntaxTheme != "dracula" || settings.RenderWhitespace != "all" || len(body.Model().Edits()) != 4 {
 				return fmt.Errorf("native preference input missed its fields: %+v", settings)
 			}
-			if ed.TabWidth() != 4 || !v.editorSettings.LineNumbers || ed.GutterWidth() != m.originalWidth {
+			if ed.TabWidth() != 4 || !v.editor.settings.LineNumbers || ed.GutterWidth() != m.originalWidth {
 				return fmt.Errorf("unsaved preference changed editor")
 			}
 		}
 		if phase == 2 {
 			body := v.settingsSurface(v.overlayHost.Window(ui.OverlayWorkspaceSettings))
-			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editorSettings.LineNumbers || v.editorSettings.SyntaxTheme != "dracula" || v.editorSettings.RenderWhitespace != "all" {
+			if body == nil || body.Model().Saving() || len(body.Model().Edits()) != 0 || v.editor.settings.LineNumbers || v.editor.settings.SyntaxTheme != "dracula" || v.editor.settings.RenderWhitespace != "all" {
 				return fmt.Errorf("preference Save has not settled")
 			}
 		}
@@ -281,7 +281,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 			if v.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) || v.focusTarget() != FocusEditor || ed.Revision() != m.originalRevision || ed.GutterWidth() >= m.originalWidth {
 				return fmt.Errorf("saved settings/focus not applied")
 			}
-			r := v.editorRect
+			r := v.editor.rect
 			x := r.X + ed.PadL + ed.GutterWidth()
 			if v.mainSurf.Buffer().Get(x, r.Y+3).Char != '→' || v.mainSurf.Buffer().Get(x+1, r.Y).FG.Equal(m.originalInk) || !strings.Contains(frame, "call") {
 				return fmt.Errorf("source palette or whitespace not painted")

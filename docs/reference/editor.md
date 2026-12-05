@@ -71,7 +71,7 @@ The core document owns the decision state; the shell only asks.
   views of the same document never asks. The editor context menu has
   **Discard unsaved changes**, the same reload without closing.
 - An open file that changes on disk is applied at once by the core
-  (`DocumentService.reconcileLocked`), never at the next Save or close:
+  (`livedoc.Service.reconcileLocked`), never at the next Save or close:
   - Saved text follows the file with the smallest exact edits
     (`worktree.TextEdits`), so carets, selections and folds away from the
     changed lines stay where they were.
@@ -786,7 +786,7 @@ These limits are not evidence of VS Code or JetBrains parity.
   cursor, clear selection/undo, or emit synthetic text changes. Manual format
   runs on an immutable snapshot and applies as one revision-checked undo group.
   The formatter is the one the [catalog](code-intelligence-catalog.md) names
-  for the file's language (`FormatDocument` in `workspace/document_format.go`),
+  for the file's language (`FormatDocument` in `workspace/livedoc/format.go`),
   run over standard input and output; a language without one keeps its exact
   bytes. **Format Document** (Shift+Alt+F, the editor menu and the palette)
   formats the current buffer without saving it; a connected editor sends its
@@ -1868,7 +1868,7 @@ full-sync servers. A server that declines changes is not queried on unsent text.
 
 ### Shared diagnostic facts
 
-`DocumentService.Insight` owns the bounded published diagnostic store in
+`livedoc.Service.Insight` owns the bounded published diagnostic store in
 `insight/facts`. `langserver.Manager` remains the sole server/transport lifetime owner,
 not another raw diagnostic cache. A batch identifies the workspace generation,
 canonical document ID/path/revision and runtime lifetime, context generation,

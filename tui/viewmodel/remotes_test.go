@@ -127,11 +127,11 @@ func TestRemotesBackendFailureUsesExistingSwitchLifecycle(t *testing.T) {
 	manager := &fakeRemoteManager{err: errors.New("destination unavailable")}
 	app.SetRemoteManager(manager, "local")
 	cmd := app.switchRemoteBackend("other", old.RootPath())
-	if manager.attaches != 0 || app.ws != old || app.workspaceSwitchIntent == nil {
+	if manager.attaches != 0 || app.ws != old || app.workspaces.switchIntent == nil {
 		t.Fatal("switch did I/O on Update or bypassed existing intent")
 	}
 	runAppCommand(t, app, cmd)
-	if app.ws != old || app.remotes.current != "local" || app.workspaceSwitchIntent != nil || manager.attaches != 1 {
+	if app.ws != old || app.remotes.current != "local" || app.workspaces.switchIntent != nil || manager.attaches != 1 {
 		t.Fatal("failed destination disturbed current workspace")
 	}
 	app.StopRemotes()
@@ -149,7 +149,7 @@ func TestRemotesBackendDirtyCancelNeverAttaches(t *testing.T) {
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.switchRemoteBackend("other", t.TempDir()))
 	runAppCommand(t, app, app.drainLiveEditorCommands())
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.DirtyPromptPath != "" || app.workspaceSwitchIntent == nil })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.DirtyPromptPath != "" || app.workspaces.switchIntent == nil })
 	if app.DirtyPromptPath != path || manager.attaches != 0 {
 		t.Fatal("dirty decision bypassed")
 	}
@@ -189,7 +189,7 @@ func TestRemotesOpenDialogAdoptsSamePathDifferentBackendAfterConsent(t *testing.
 	frame = app.overlayHost.Window(remoteEditorOverlay).Content.(interface{ HandleEvent(tea.Msg) tea.Cmd })
 	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyLeft}))
 	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
-	if manager.attaches != 1 || app.ws == old || app.remotes.current != "other" || app.workspaceSwitchIntent != nil {
+	if manager.attaches != 1 || app.ws == old || app.remotes.current != "other" || app.workspaces.switchIntent != nil {
 		t.Fatal("confirmed backend not adopted")
 	}
 	if !strings.Contains(app.remoteBackendName(), "Development") {

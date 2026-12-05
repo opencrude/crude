@@ -44,8 +44,8 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 		app.FocusStack = NewFocusStack()
 	}
 
-	app.launcherScreen.SetData(dir, nil)
-	app.launcherScreen.SyncFocus()
+	app.launcher.screen.SetData(dir, nil)
+	app.launcher.screen.SyncFocus()
 	app.paintShellFrame()
 
 	model := filetree.NewFileTreeModel(dir)
@@ -87,11 +87,11 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 	if res.Cmd == nil {
 		// First Enter already consumed via dispatch; re-select New Session
 		// and activate through dispatch by ensuring selection is on card 0.
-		app.launcherScreen.SyncFocus()
+		app.launcher.screen.SyncFocus()
 	}
 	// Ensure selected item is still New Session after the key (dispatch routes
 	// to launcher Host which activates).
-	if got := app.launcherScreen.SelectedItem(); got == nil || got.Kind != launcher.ItemNewSession {
+	if got := app.launcher.screen.SelectedItem(); got == nil || got.Kind != launcher.ItemNewSession {
 		// After Enter activation the selection may still be New Session.
 		// What matters: tree filter stayed inactive and focus stayed launcher
 		// until we explicitly move it.
@@ -106,8 +106,8 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 
 	// Prove launcher activation path emits New Session via Host handle.
 	app.FocusStack.Clear()
-	app.launcherScreen.SetData(dir, nil)
-	app.launcherScreen.SyncFocus()
+	app.launcher.screen.SetData(dir, nil)
+	app.launcher.screen.SyncFocus()
 	activate := app.rootHandleFocus(launcher.ScreenID, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if activate.Cmd == nil {
 		t.Fatal("launcher Enter must emit ActivateMsg cmd")
@@ -160,7 +160,7 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 	if model.CursorIndex() != treeCursor {
 		t.Fatal("Down on launcher must not move the tree cursor")
 	}
-	if got := app.launcherScreen.SelectedItem(); got == nil || got.Kind != launcher.ItemOpenFolder {
+	if got := app.launcher.screen.SelectedItem(); got == nil || got.Kind != launcher.ItemOpenFolder {
 		t.Fatalf("launcher Down should select OpenFolder, got %#v", got)
 	}
 }

@@ -19,12 +19,12 @@ func TestClientIOCommandRefusesCancelledOrStaleStart(t *testing.T) {
 			case "cancel":
 				cancel()
 			case "switch":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "rollback-switch":
-				generation := app.workspaceSwitchGen.Load()
-				app.workspaceSwitchGen.Add(1)
+				generation := app.workspaces.switchGen.Load()
+				app.workspaces.switchGen.Add(1)
 				app.cancelClientIOOperations()
-				app.workspaceSwitchGen.Store(generation)
+				app.workspaces.switchGen.Store(generation)
 			case "shutdown":
 				app.StopAsyncIO()
 			}

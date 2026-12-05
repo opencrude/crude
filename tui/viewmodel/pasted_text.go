@@ -10,6 +10,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
+	"crude/types/usertext"
 )
 
 type pastedTextStoredMsg struct {
@@ -43,7 +44,7 @@ func (m *App) storePastedText(target composerTarget, event input.PasteAttachment
 	if !inline {
 		kind = sessiondb.KindPastedTextFile
 	}
-	result := pastedTextStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load(), event: event}
+	result := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: event}
 	m.pastedTextRequests = append(m.pastedTextRequests, result)
 	m.Feedback.NotifyInfo("Attaching pasted text…")
 	return func() tea.Msg {
@@ -68,7 +69,7 @@ func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 	// order while allowing typing; discard invalidated draft owners immediately.
 	for len(m.pastedTextRequests) > 0 {
 		request := m.pastedTextRequests[0]
-		sameOwner := request.generation == m.workspaceSwitchGen.Load() && m.composerLive(request.target) && request.store == request.target.store()
+		sameOwner := request.generation == m.workspaces.switchGen.Load() && m.composerLive(request.target) && request.store == request.target.store()
 		current := sameOwner && m.composerCurrent(request.target) && request.target.model.PasteCurrent(request.event)
 		if current && !request.done {
 			break
@@ -92,7 +93,7 @@ func (m *App) applyPastedText(msg pastedTextStoredMsg) {
 }
 
 func (m *App) attachPastedText(msg pastedTextStoredMsg) {
-	if msg.generation != m.workspaceSwitchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
+	if msg.generation != m.workspaces.switchGen.Load() || !m.composerLive(msg.target) || msg.target.store() != msg.store {
 		m.discardFragmentCopies(msg)
 		return
 	}
@@ -107,7 +108,7 @@ func (m *App) attachPastedText(msg pastedTextStoredMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not attach pasted text: " + msg.err.Error() + ". The draft was kept; paste again to retry.")
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not attach the pasted text", usertext.Reason(msg.err), "Your draft is kept. Paste again"), usertext.Detail(msg.err))
 		return
 	}
 	msg.target.model.InsertReference(msg.ref)

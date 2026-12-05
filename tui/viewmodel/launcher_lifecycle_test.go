@@ -28,8 +28,8 @@ func TestLauncherShellPreservesSharedPaintedEdges(t *testing.T) {
 				}
 				app.Tree.Visible = sidebar
 				app.sidebarScreen.SetModel(app.Tree.Model)
-				app.launcherScreen.SetData("/projects/current", []projectstore.Info{{ProjectName: "alpha", ProjectDir: "/projects/alpha"}})
-				app.launcherScreen.SetCapabilities(captypes.Snapshot{})
+				app.launcher.screen.SetData("/projects/current", []projectstore.Info{{ProjectName: "alpha", ProjectDir: "/projects/alpha"}})
+				app.launcher.screen.SetCapabilities(captypes.Snapshot{})
 				app.paintShellFrame()
 				rect := func(id ui.ComponentID) ui.Rect {
 					t.Helper()
@@ -69,7 +69,7 @@ func TestLauncherLoadingOwnsAnimationAndRejectsStaleCompletion(t *testing.T) {
 	app.Tree = &TreeState{}
 	app.openLauncher()
 	app.paintShellFrame()
-	screen, gen := app.launcherScreen, app.launcherLoadGen.Load()
+	screen, gen := app.launcher.screen, app.launcher.loadGen.Load()
 	if !screen.Loading() || !app.wantsFastTick() {
 		t.Fatal("initial load missing animated lifecycle")
 	}
@@ -94,7 +94,7 @@ func TestLauncherLoadingOwnsAnimationAndRejectsStaleCompletion(t *testing.T) {
 		t.Fatal("retry has no command")
 	}
 	app.Update(result.Cmd())
-	if !screen.Loading() || app.launcherLoadGen.Load() <= gen {
+	if !screen.Loading() || app.launcher.loadGen.Load() <= gen {
 		t.Fatal("retry did not start a fresh generation")
 	}
 }
@@ -107,21 +107,21 @@ func TestLauncherCapabilityResultsDoNotCrossOwnerOrWorkspace(t *testing.T) {
 		{ID: "team:review", Name: "Review skill", Kind: captypes.KindSkill, State: "available", Mode: "automatic"},
 		{ID: "git", Name: "GitHub", Kind: captypes.KindMCP, State: "connected"},
 	}, Bindings: []captypes.AgentBinding{{AgentID: "missing-agent", ID: "team:review", Kind: captypes.KindSkill}}}
-	app.launcherCapabilitySequence = 4
-	msg := launcherCapabilitiesMsg{screen: app.launcherScreen, workspace: app.workspaceSwitchGen.Load(), sequence: 4, snapshot: snapshot}
+	app.launcher.capabilitySequence = 4
+	msg := launcherCapabilitiesMsg{screen: app.launcher.screen, workspace: app.workspaces.switchGen.Load(), sequence: 4, snapshot: snapshot}
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
 	text := bufferPlain(app.mainSurf.Buffer())
 	if !strings.Contains(text, "Review skill") || !strings.Contains(text, "GitHub") || strings.Contains(text, "loaded") {
 		t.Fatal("capabilities were missing or historical binding claimed to be live: " + text)
 	}
-	app.launcherScreen = launcher.New(app.Theme)
+	app.launcher.screen = launcher.New(app.Theme)
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
 	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Review skill") {
 		t.Fatal("old owner result attached to replacement launcher")
 	}
-	msg.screen = app.launcherScreen
+	msg.screen = app.launcher.screen
 	msg.workspace++
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
@@ -147,7 +147,7 @@ func TestLauncherRefreshKeepsFocusOutsideLauncher(t *testing.T) {
 	app.FocusStack.Push(FocusTree)
 	app.syncRootFocus()
 	focus := app.rootHost.Focused()
-	app.Update(launcherWorkspacesMsg{Screen: app.launcherScreen, Cwd: app.ws.RootPath(), Gen: app.launcherLoadGen.Load(), Infos: []projectstore.Info{{ID: "other", ProjectDir: "/projects/other"}}})
+	app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: app.ws.RootPath(), Gen: app.launcher.loadGen.Load(), Infos: []projectstore.Info{{ID: "other", ProjectDir: "/projects/other"}}})
 	if app.rootHost.Focused() != focus {
 		t.Fatal("workspace completion stole sidebar focus")
 	}

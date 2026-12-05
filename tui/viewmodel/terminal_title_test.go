@@ -75,7 +75,7 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 	if got, _ := app.ws.TermMgr().Get(info.ID); got.Title != "crude-title" {
 		t.Fatalf("manager title=%q", got.Title)
 	}
-	if got := app.termScreens[info.ID].Title(); got != info.DisplayName() {
+	if got := app.terminals.screens[info.ID].Title(); got != info.DisplayName() {
 		t.Fatalf("screen title=%q", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 func TestTerminalClipboardOutputRequiresExplicitCopy(t *testing.T) {
 	app := newTestApp(t)
 	screen := app.ensureTermScreen("osc52", "cat")
-	app.terminalLeases = map[string]terminalruntime.Lease{"osc52": {TerminalID: "osc52", Owner: app.terminalController(), Generation: 1}}
+	app.terminals.leases = map[string]terminalruntime.Lease{"osc52": {TerminalID: "osc52", Owner: app.terminalController(), Generation: 1}}
 	writes := 0
 	screen.SetCopy(func(string) tea.Cmd { writes++; return func() tea.Msg { return nil } })
 	done := make(chan tea.Cmd, 1)
@@ -101,7 +101,7 @@ func TestTerminalClipboardOutputRequiresExplicitCopy(t *testing.T) {
 		if !strings.Contains(testStatusText(app), "Copy offered text") {
 			t.Fatal("clipboard offer was not explained to the user")
 		}
-		if app.terminalClipboard["osc52"] != "hello" {
+		if app.terminals.clipboard["osc52"] != "hello" {
 			t.Fatal("complete clipboard offer was not retained")
 		}
 		app.openTerminalControlMenu("osc52")

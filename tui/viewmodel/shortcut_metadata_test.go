@@ -30,7 +30,7 @@ func overrideHintKey(t *testing.T, id ui.ActionID, hint string) *ui.ActionRegist
 // overridden registry key appears and the hardcoded default does not.
 func TestStatusHelpRendersShortcutsFromRegistryMetadata(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.width = 100
 	app.height = 30
 	app.actionRegistry = overrideHintKey(t, "file.save", "Ctrl+Alt+Q")
@@ -62,7 +62,7 @@ func TestStatusHelpRendersShortcutsFromRegistryMetadata(t *testing.T) {
 // registry instead of a hardcoded "Ctrl+[ ]" chord.
 func TestStatusDeckHelpDerivesPanelNavFromRegistry(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.ActiveSession = workspace.NewSession("", "", nil, nil)
 	selectDeckSession(t, app, app.ActiveSession, "agent")
 	app.openSessionSettings()
@@ -84,7 +84,7 @@ func TestStatusDeckHelpDerivesPanelNavFromRegistry(t *testing.T) {
 // registry instead of a hardcoded "← →" chord.
 func TestStatusTabBarHelpDerivesNavFromRegistry(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.FocusStack.Push(FocusTabBar)
 
 	help := app.contextualHelpView()

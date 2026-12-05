@@ -49,16 +49,16 @@ func (m *App) handleLSPDiagnosticsUpdate(msg workspace.LSPDiagnosticsMsg) {
 
 // applyLSPDiagnostics consumes one authority-validated changed projection.
 func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
-	if m.lspFacts == nil {
-		m.lspFacts = make(map[string]insight.Diagnostics)
+	if m.lsp.facts == nil {
+		m.lsp.facts = make(map[string]insight.Diagnostics)
 	}
-	old, next := listedDiagnostics(m.lspFacts[path]), listedDiagnostics(facts)
+	old, next := listedDiagnostics(m.lsp.facts[path]), listedDiagnostics(facts)
 	m.listedErrors += next.Errors - old.Errors
 	m.listedWarnings += next.Warnings - old.Warnings
 	if facts.ID == "" {
-		delete(m.lspFacts, path)
+		delete(m.lsp.facts, path)
 	} else {
-		m.lspFacts[path] = insight.CloneDiagnostics(facts)
+		m.lsp.facts[path] = insight.CloneDiagnostics(facts)
 	}
 	m.projectTreeDiagnostic(path, facts)
 	install := func(ed *editor.Editor) {
@@ -78,10 +78,10 @@ func (m *App) applyLSPDiagnostics(path string, facts insight.Diagnostics) {
 
 // Each shell consumes its own versioned replica; no callback or shared drain.
 func (m *App) wireLSPDiagnostics() {
-	m.lspDiagnostics = shellport.LSPDiagnosticConsumer{}
-	m.lspFacts = nil
+	m.lsp.diagnostics = shellport.LSPDiagnosticConsumer{}
+	m.lsp.facts = nil
 	m.listedErrors, m.listedWarnings = 0, 0
-	m.lspTreeProjection = nil
+	m.lsp.treeProjection = nil
 }
 
 func (m *App) drainLSPDiagnostics() {
@@ -90,16 +90,16 @@ func (m *App) drainLSPDiagnostics() {
 	}
 	// The cheap clock is checked before asking for a detached complete snapshot.
 	generation, version := m.ws.LSPMgr().DiagnosticCursor()
-	if m.lspDiagnostics.NeedsSnapshot(generation, version) {
+	if m.lsp.diagnostics.NeedsSnapshot(generation, version) {
 		snapshot := m.ws.LSPMgr().DiagnosticSnapshot()
-		for path, facts := range m.lspDiagnostics.Consume(snapshot) {
+		for path, facts := range m.lsp.diagnostics.Consume(snapshot) {
 			m.applyLSPDiagnostics(path, facts)
 		}
 	}
 	showTree := m.ws.LSPMgr().ShowDiagnosticsInTree()
-	if showTree != m.lspTreeVisible {
-		m.lspTreeVisible = showTree
-		for path, facts := range m.lspFacts {
+	if showTree != m.lsp.treeVisible {
+		m.lsp.treeVisible = showTree
+		for path, facts := range m.lsp.facts {
 			m.projectTreeDiagnostic(path, facts)
 		}
 	}
@@ -110,7 +110,7 @@ func (m *App) drainLSPDiagnostics() {
 			for _, view := range tab.Editor.LinkedViews() {
 				view.RefreshDiagnostics()
 			}
-			m.projectTreeDiagnostic(tab.Editor.FilePath(), m.lspFacts[tab.Editor.FilePath()])
+			m.projectTreeDiagnostic(tab.Editor.FilePath(), m.lsp.facts[tab.Editor.FilePath()])
 		}
 	}
 }
@@ -120,7 +120,7 @@ func (m *App) syncFileTreeDiagnosticsFromLSP() {
 		return
 	}
 	// A replacement tree starts from a complete snapshot, including clears.
-	for path := range m.lspFacts {
+	for path := range m.lsp.facts {
 		m.applyLSPDiagnostics(path, insight.Diagnostics{})
 	}
 	m.wireLSPDiagnostics()
@@ -167,10 +167,10 @@ func (m *App) startLSPForWorkspace() {
 // It is the one owner of "Restart language servers" and Problems Refresh.
 func (m *App) refreshLSP() {
 	m.closeSignatureHelp()
-	if m.lspRequestCancel != nil {
-		m.lspRequestCancel()
-		m.lspRequestCancel = nil
-		m.lspRequestCtx = nil
+	if m.lsp.requestCancel != nil {
+		m.lsp.requestCancel()
+		m.lsp.requestCancel = nil
+		m.lsp.requestCtx = nil
 	}
 	if m.ws.LSPMgr() == nil {
 		return
@@ -187,10 +187,10 @@ func (m *App) refreshLSP() {
 // StopLSP shuts down all LSP server connections.
 func (m *App) StopLSP() {
 	m.closeSignatureHelp()
-	if m.lspRequestCancel != nil {
-		m.lspRequestCancel()
-		m.lspRequestCancel = nil
-		m.lspRequestCtx = nil
+	if m.lsp.requestCancel != nil {
+		m.lsp.requestCancel()
+		m.lsp.requestCancel = nil
+		m.lsp.requestCtx = nil
 	}
 	if m.ws.LSPMgr() != nil {
 		m.ws.LSPMgr().Stop()

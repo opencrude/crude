@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/promptrefs"
 
 	tea "charm.land/bubbletea/v2"
@@ -371,26 +372,26 @@ func TestAsyncDirectoryUpdateReturnsPromptlyAndDropsStaleResult(t *testing.T) {
 	var startOnce sync.Once
 	var releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(releaseSlow) })
-	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (workspace.DirectoryListing, error) {
+	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (pathbrowse.DirectoryListing, error) {
 		switch filepath.Clean(path) {
 		case slowPath:
 			startOnce.Do(func() { close(slowStarted) })
 			<-releaseSlow
-			return workspace.DirectoryListing{
+			return pathbrowse.DirectoryListing{
 				Path: slowPath,
-				Entries: []workspace.DirectoryEntry{
+				Entries: []pathbrowse.DirectoryEntry{
 					{Name: "old.go", Path: filepath.Join(slowPath, "old.go")},
 				},
 			}, nil
 		case fastPath:
-			return workspace.DirectoryListing{
+			return pathbrowse.DirectoryListing{
 				Path: fastPath,
-				Entries: []workspace.DirectoryEntry{
+				Entries: []pathbrowse.DirectoryEntry{
 					{Name: "new.go", Path: filepath.Join(fastPath, "new.go")},
 				},
 			}, nil
 		default:
-			return workspace.DirectoryListing{}, errors.New("unexpected path")
+			return pathbrowse.DirectoryListing{}, errors.New("unexpected path")
 		}
 	})
 	defer restore()
@@ -453,10 +454,10 @@ func TestAsyncDirectoryInitialOpenReturnsBeforeSlowRead(t *testing.T) {
 	var startOnce sync.Once
 	var releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(releaseRead) })
-	restoreBrowser := installAsyncDirectoryBrowserForTest(app, func(path string) (workspace.DirectoryListing, error) {
+	restoreBrowser := installAsyncDirectoryBrowserForTest(app, func(path string) (pathbrowse.DirectoryListing, error) {
 		startOnce.Do(func() { close(readStarted) })
 		<-releaseRead
-		return workspace.DirectoryListing{Path: filepath.Clean(path)}, nil
+		return pathbrowse.DirectoryListing{Path: filepath.Clean(path)}, nil
 	})
 	defer restoreBrowser()
 
@@ -518,8 +519,8 @@ func TestAsyncDirectoryErrorRestoresPreviousListing(t *testing.T) {
 		{Name: "kept.go", Path: filepath.Join(root, "kept.go")},
 	})
 
-	restore := installAsyncDirectoryBrowserForTest(app, func(string) (workspace.DirectoryListing, error) {
-		return workspace.DirectoryListing{}, errors.New("read denied")
+	restore := installAsyncDirectoryBrowserForTest(app, func(string) (pathbrowse.DirectoryListing, error) {
+		return pathbrowse.DirectoryListing{}, errors.New("read denied")
 	})
 	defer restore()
 
@@ -550,10 +551,10 @@ func TestDirectoryInvalidationReleasesBlockedRequestOwner(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	defer close(release)
-	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (workspace.DirectoryListing, error) {
+	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (pathbrowse.DirectoryListing, error) {
 		once.Do(func() { close(started) })
 		<-release
-		return workspace.DirectoryListing{Path: path}, nil
+		return pathbrowse.DirectoryListing{Path: path}, nil
 	})
 	defer restore()
 

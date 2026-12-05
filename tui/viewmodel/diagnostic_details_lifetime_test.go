@@ -43,7 +43,7 @@ func TestDiagnosticDetailExactPublicationLifecycle(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "blur":
 				app.Update(tea.BlurMsg{})
 			case "outside":
@@ -94,7 +94,7 @@ func TestDiagnosticDetailReadOnlySelectionAndFirstResize(t *testing.T) {
 		if app.overlayHost.Window(ui.OverlayDiagContext) != fw {
 			t.Fatal("resize replaced/retired same-source diagnostic reader")
 		}
-		r, mounted := app.screenRectOf(app.editorScreen.ID())
+		r, mounted := app.screenRectOf(app.editor.screen.ID())
 		ed := app.EditorState.Editor
 		cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 		x, y := fw.Position()
@@ -116,7 +116,7 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 		{Line: 0, Col: 0, EndLine: 0, EndCol: 12, Severity: editor.DiagError, Message: "ERROR_ORIGINAL\x1b]52;c;not-clipboard\a"},
 	}))
 	app.paintShellFrame()
-	r, _ := app.screenRectOf(app.editorScreen.ID())
+	r, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 	before, draft := ed.Value(), app.Input.Value()
 	_, cmd := app.Update(tea.MouseMotionMsg{X: cx, Y: cy})
@@ -163,7 +163,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 	message := strings.Repeat("Original hover evidence.\n", 30) + "HOVER_ORIGINAL_TAIL"
 	ed.SetDiagnostics(editorDiagnosticFacts(ed, []insight.LSPDiagnostic{{Line: 0, Col: 0, EndLine: 0, EndCol: 12, Severity: editor.DiagError, Message: message}}))
 	app.paintShellFrame()
-	r, _ := app.screenRectOf(app.editorScreen.ID())
+	r, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 	_, cmd := app.Update(tea.MouseMotionMsg{X: cx, Y: cy})
 	runAppCommand(t, app, cmd)
@@ -228,7 +228,7 @@ func TestDiagnosticDetailNativeMenuUsesClickedSourceWithoutConsumingSelection(t 
 	ed.SetCursorPosition(1, 10)
 	ed.SetDiagnostics(editorDiagnosticFacts(ed, []insight.LSPDiagnostic{{Line: 1, Col: 0, EndLine: 1, EndCol: 12, Severity: editor.DiagError, Source: "independent-source", Code: "independent-code", Message: "CLICKED_SOURCE_DIAGNOSTIC"}}))
 	app.paintShellFrame()
-	r, _ := app.screenRectOf(app.editorScreen.ID())
+	r, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 	ed.SetSelection(0, 0, 0, 3)
 	before := ed.SelectedText()
@@ -278,7 +278,7 @@ func TestDiagnosticDetailRejectsAReplacedPublicationWhileNativeMenuRemainsOpen(t
 	ed := app.EditorState.Editor
 	ed.SetDiagnostics(editorDiagnosticFacts(ed, []insight.LSPDiagnostic{{Line: 0, Col: 0, EndLine: 0, EndCol: 12, Severity: editor.DiagError, Message: "OLD_ORIGINAL"}}))
 	app.paintShellFrame()
-	r, _ := app.screenRectOf(app.editorScreen.ID())
+	r, _ := app.screenRectOf(app.editor.screen.ID())
 	cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 	_, cmd := app.Update(tea.MouseClickMsg{X: cx, Y: cy, Button: tea.MouseRight})
 	runAppCommand(t, app, cmd)

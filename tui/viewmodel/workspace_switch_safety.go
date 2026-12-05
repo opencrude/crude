@@ -27,7 +27,7 @@ type remoteWorkspaceSwitchIntent struct {
 	saving         bool
 	keepShared     map[*editor.Editor]workspaceSwitchEditorSeal
 	editors        map[*editor.Editor]workspaceSwitchEditorSeal
-	drafts         map[*workspace.Session]workspaceSwitchDraftSeal
+	drafts         map[string]workspaceSwitchDraftSeal
 	session        *workspace.Session
 	draftEpoch     uint64
 	preparation    *remoteWorkspacePreparation
@@ -96,27 +96,27 @@ func (p *remoteWorkspacePreparation) abandon() {
 // Cancellation is cheap on Update; only teardown joins prepared-owner cleanup.
 func (m *App) stopRemoteWorkspaceSwitch() {
 	m.cancelRemoteWorkspaceSwitch(false)
-	for preparation := range m.workspaceSwitchPreparations {
+	for preparation := range m.workspaces.switchPreparations {
 		preparation.cancel()
 	}
-	for preparation := range m.workspaceSwitchPreparations {
+	for preparation := range m.workspaces.switchPreparations {
 		// Observe the original exact command even if Bubble Tea queued it but
 		// never began it. Once admission joins an active call, never replays it.
 		preparation.start()
 		preparation.abandon()
 		<-preparation.done
 		<-preparation.released
-		delete(m.workspaceSwitchPreparations, preparation)
+		delete(m.workspaces.switchPreparations, preparation)
 	}
 }
 
 func (m *App) pruneRemoteWorkspacePreparations() {
-	for preparation := range m.workspaceSwitchPreparations {
+	for preparation := range m.workspaces.switchPreparations {
 		select {
 		case <-preparation.done:
 			select {
 			case <-preparation.released:
-				delete(m.workspaceSwitchPreparations, preparation)
+				delete(m.workspaces.switchPreparations, preparation)
 			default:
 			}
 		default:
@@ -140,7 +140,7 @@ func switchEditorSeal(ed *editor.Editor) workspaceSwitchEditorSeal {
 }
 
 func (m *App) remoteWorkspaceSwitchStatus() string {
-	intent := m.workspaceSwitchIntent
+	intent := m.workspaces.switchIntent
 	if intent == nil {
 		return ""
 	}
@@ -154,7 +154,7 @@ func (m *App) remoteWorkspaceSwitchStatus() string {
 }
 
 func (m *App) handleWorkspaceSwitchInput(msg tea.Msg) (bool, tea.Cmd) {
-	intent := m.workspaceSwitchIntent
+	intent := m.workspaces.switchIntent
 	if intent == nil {
 		return false, nil
 	}
@@ -176,29 +176,29 @@ func (m *App) handleWorkspaceSwitchInput(msg tea.Msg) (bool, tea.Cmd) {
 }
 
 func (m *App) cancelRemoteWorkspaceSwitch(notify bool) {
-	intent := m.workspaceSwitchIntent
-	if m.workspaceAttachCancel != nil {
-		m.workspaceAttachCancel()
+	intent := m.workspaces.switchIntent
+	if m.workspaces.attachCancel != nil {
+		m.workspaces.attachCancel()
 	}
 	// Cancellation is a monotonic boundary even if AttachWorkspace ignores ctx.
 	// A late result can only release its own destination connection off Update.
-	m.workspaceAttachSequence++
-	m.workspaceAttachCancel, m.workspaceAttachPending = nil, false
-	m.workspaceSwitchIntent = nil
+	m.workspaces.attachSequence++
+	m.workspaces.attachCancel, m.workspaces.attachPending = nil, false
+	m.workspaces.switchIntent = nil
 	if intent != nil && intent.prompt != nil && m.DirtyPromptPath == editorDocumentKey(intent.prompt) {
 		path := m.DirtyPromptPath
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 		m.rearmAfterDelayAutosave(path)
 	}
 	if notify && intent != nil && m.Feedback != nil {
-		m.Feedback.NotifyInfo("Workspace switch cancelled; current workspace retained")
+		m.Feedback.NotifyInfo("Workspace switch cancelled.")
 	}
 }
 
 // workspaceSwitchEditorPending deliberately checks the real coordinator, not
 // just Modified: Undo may make a buffer byte-clean with unpublished work queued.
 func (m *App) workspaceSwitchEditorPending(ed *editor.Editor) (bool, error) {
-	if state := m.editorSaves[ed.BufferID()]; state != nil {
+	if state := m.editor.saves[ed.BufferID()]; state != nil {
 		if state.inFlight || state.pending {
 			return true, nil
 		}
@@ -218,7 +218,7 @@ func (m *App) workspaceSwitchEditorPending(ed *editor.Editor) (bool, error) {
 			return false, state.err
 		}
 		if save := m.untitledSave; save != nil && save.workspace == m.ws &&
-			save.generation == m.workspaceSwitchGen.Load() && save.editor == ed.Primary() {
+			save.generation == m.workspaces.switchGen.Load() && save.editor == ed.Primary() {
 			// The save decision is not settled until the picker is cancelled
 			// or its exact first-save result has been installed.
 			return true, nil
@@ -237,7 +237,7 @@ func (m *App) workspaceSwitchEditorPending(ed *editor.Editor) (bool, error) {
 
 func (m *App) failRemoteWorkspaceSwitch(detail string) {
 	m.cancelRemoteWorkspaceSwitch(false)
-	m.showOperationFailure("Workspace switch was not applied", detail+" Your current workspace and drafts are retained.")
+	m.showOperationFailure("Workspace switch was not applied", detail+" Your workspace and drafts are unchanged.")
 }
 
 // continueRemoteWorkspaceSwitch runs only on Update. Existing asynchronous
@@ -245,11 +245,11 @@ func (m *App) failRemoteWorkspaceSwitch(detail string) {
 // observes their results and never runs an I/O barrier on the UI goroutine.
 func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 	m.pruneRemoteWorkspacePreparations()
-	intent := m.workspaceSwitchIntent
+	intent := m.workspaces.switchIntent
 	if intent == nil || intent.attaching {
 		return nil
 	}
-	if intent.owner != m.ws || intent.sequence != m.workspaceAttachSequence || m.asyncIOStopped.Load() {
+	if intent.owner != m.ws || intent.sequence != m.workspaces.attachSequence || m.asyncIOStopped.Load() {
 		m.cancelRemoteWorkspaceSwitch(false)
 		return nil
 	}
@@ -301,12 +301,12 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		m.failRemoteWorkspaceSwitch("The editor awaiting a decision changed.")
 		return nil
 	}
-	if len(m.pendingInputAdmissions) == 0 && m.sessionLifecyclePending && m.errandEnsureInFlight {
+	if len(m.pendingInputAdmissions) == 0 && m.sessions.lifecyclePending && m.errand.ensureInFlight {
 		// The automatic Errand open is background work: the switch continues
 		// on the Update that applies its reply instead of failing.
 		return nil
 	}
-	if len(m.pendingInputAdmissions) != 0 || m.sessionLifecyclePending {
+	if len(m.pendingInputAdmissions) != 0 || m.sessions.lifecyclePending {
 		m.failRemoteWorkspaceSwitch("Wait for the pending session or input acknowledgement before switching.")
 		return nil
 	}
@@ -314,9 +314,9 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		m.failRemoteWorkspaceSwitch("The composer has no owning session. Select an agent or copy this draft before switching.")
 		return nil
 	}
-	if m.composerDraftClient == nil {
+	if m.composer.draftClient == nil {
 		unsupported := switchComposerHasWork(m.Input)
-		for _, owner := range m.composerDraftOwners {
+		for _, owner := range m.composer.draftOwners {
 			unsupported = unsupported || owner.input != nil && switchComposerHasWork(*owner.input)
 		}
 		if unsupported {
@@ -324,11 +324,11 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 			return nil
 		}
 	}
-	if m.composerDraftErr != nil {
-		m.failRemoteWorkspaceSwitch("The composer draft could not be saved: " + m.composerDraftErr.Error())
+	if m.composer.draftErr != nil {
+		m.failRemoteWorkspaceSwitch("The composer draft could not be saved: " + m.composer.draftErr.Error())
 		return nil
 	}
-	for _, owner := range m.composerDraftOwners {
+	for _, owner := range m.composer.draftOwners {
 		if len(owner.inFlight) != 0 || len(owner.queued) != 0 {
 			// Await the existing ordered writer before the final immutable flush;
 			// an older command must never overwrite that flush after detachment.
@@ -343,8 +343,8 @@ func switchComposerHasWork(model input.Model) bool {
 }
 
 func (m *App) workspaceSwitchPrompt() (*remoteWorkspaceSwitchIntent, *editor.Editor) {
-	intent := m.workspaceSwitchIntent
-	if intent == nil || intent.owner != m.ws || intent.sequence != m.workspaceAttachSequence || intent.prompt == nil {
+	intent := m.workspaces.switchIntent
+	if intent == nil || intent.owner != m.ws || intent.sequence != m.workspaces.attachSequence || intent.prompt == nil {
 		return nil, nil
 	}
 	if tab := m.EditorState.Tabs[m.DirtyPromptPath]; tab != nil && tab.Editor == intent.prompt {
@@ -354,14 +354,14 @@ func (m *App) workspaceSwitchPrompt() (*remoteWorkspaceSwitchIntent, *editor.Edi
 }
 
 func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent) bool {
-	if m.historyOperation != nil || m.historySafetyOperation != nil {
+	if m.history.operation != nil || m.history.safetyOperation != nil {
 		return false
 	}
-	if intent == nil || m.workspaceSwitchIntent != intent || intent.owner != m.ws || intent.sequence != m.workspaceAttachSequence || !m.workspaceAttachPending || m.asyncIOStopped.Load() || intent.session != m.ActiveSession || intent.draftEpoch != m.composerDraftEpoch || len(intent.drafts) != len(m.composerDraftOwners) {
+	if intent == nil || m.workspaces.switchIntent != intent || intent.owner != m.ws || intent.sequence != m.workspaces.attachSequence || !m.workspaces.attachPending || m.asyncIOStopped.Load() || intent.session != m.ActiveSession || intent.draftEpoch != m.composer.draftEpoch || len(intent.drafts) != len(m.composer.draftOwners) {
 		return false
 	}
 	for session, seal := range intent.drafts {
-		owner := m.composerDraftOwners[session]
+		owner := m.composer.draftOwners[session]
 		if owner != seal.owner || owner == nil {
 			return false
 		}
@@ -381,5 +381,5 @@ func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent
 			return false
 		}
 	}
-	return count == len(intent.editors) && len(m.pendingInputAdmissions) == 0 && !m.sessionLifecyclePending
+	return count == len(intent.editors) && len(m.pendingInputAdmissions) == 0 && !m.sessions.lifecyclePending
 }

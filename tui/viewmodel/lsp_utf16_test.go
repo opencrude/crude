@@ -64,8 +64,8 @@ func TestLiveUTF16NavigationAndPrivateFocus(t *testing.T) {
 	}
 	shell.app.activateEditorTab(source)
 	shell.app.queueLiveNavigation(destination, wire)
-	queued := shell.app.editorCommands
-	shell.app.editorCommands = nil
+	queued := shell.app.editor.commands
+	shell.app.editor.commands = nil
 	result := queued[0]().(paneFilesOpenedMsg)
 	shell.app.activateEditorTab(destination)
 	b.SetCursorPosition(1, 4)
@@ -199,9 +199,9 @@ func TestLiveDiagnosticsUTF16PublicationCachedOpenThreeShells(t *testing.T) {
 			}
 			if previous.ID != "" {
 				shell.app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{
-					Generation: shell.app.workspaceSwitchGen.Load(), FilePath: path, Facts: previous,
+					Generation: shell.app.workspaces.switchGen.Load(), FilePath: path, Facts: previous,
 				})
-				if ed.DiagnosticFacts().ID != facts.ID || shell.app.lspFacts[path].ID != facts.ID {
+				if ed.DiagnosticFacts().ID != facts.ID || shell.app.lsp.facts[path].ID != facts.ID {
 					t.Fatalf("shell %d old event replaced newer replica authority", i)
 				}
 			}
@@ -256,7 +256,7 @@ func TestLiveDiagnosticsUTF16PublicationCachedOpenThreeShells(t *testing.T) {
 	}
 	for i, shell := range shells {
 		shell.app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{
-			Generation: shell.app.workspaceSwitchGen.Load(), FilePath: path, Facts: previous,
+			Generation: shell.app.workspaces.switchGen.Load(), FilePath: path, Facts: previous,
 		})
 		if editors[i].DiagnosticFacts().ID != current.ID ||
 			editors[i].DocumentSnapshot().AnalysisGeneration != current.Boundary.Source.WorkspaceGeneration {

@@ -235,7 +235,10 @@ tab where the panel already is, or open it in a window.
   the previous full snapshot, computed once per store from immutable manifests.
 - The selected point's files show beside the list in the shared Git diff
   document (`history.event_changes`, 40 files a page with **More files**).
-  Narrow panels show the list, and Enter opens the diff; Esc returns.
+  Multi-file previews start with only the file headers. Click a file to see
+  its diff, or use **Expand all** and **Collapse all** for the files shown.
+  Re-reading the same point keeps its fold choices. A different point starts
+  fresh. Narrow panels show the list, and Enter opens the diff; Esc returns.
 - An agent's file edits come from operation receipts. Each row is one edit;
   its preview shows the two recorded versions (`history.agent_receipts` with an
   exact operation and path), never the current file.
@@ -244,7 +247,8 @@ tab where the panel already is, or open it in a window.
   its row; the actions then move beside its time. Nothing in the tab changes
   files.
 - Tab walks the tab strip, the filter and **Kept for review**, the row actions
-  above a narrow list, the list, the preview heading's actions, the preview and
+  above a narrow list, the list, the preview heading's actions, the fold
+  controls, the preview and
   **Open workspace Errand**, in that order. Unavailable actions are skipped. In
   a window or a main tab the shell reads focus from the host that mounts the
   panel, so a key never resets it to the list.

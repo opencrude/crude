@@ -55,16 +55,16 @@ func TestGitHistoryVisualAcceptance(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.gitPanel.Snapshot().Head != ""
+		return app.git.panel.Snapshot().Head != ""
 	})
 	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return len(app.gitLog.entries) > 0 && app.gitLog.cancel == nil
+		return len(app.git.log.entries) > 0 && app.git.log.cancel == nil
 	})
 	if scenario == "pick" {
-		app.gitLog.query.Ref = "refs/heads/topic"
+		app.git.log.query.Ref = "refs/heads/topic"
 		runAppCommand(t, app, app.refreshGitLog())
 	}
 	model := &gitHistoryVisual{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
@@ -95,7 +95,7 @@ func TestGitHistoryVisualAcceptance(t *testing.T) {
 		}
 		findGitRefMenuItem(t, app, "tracked.txt")
 	case "checkout":
-		if snap := app.gitPanel.Snapshot(); !snap.Detached || snap.Head != base || ref("work") != head {
+		if snap := app.git.panel.Snapshot(); !snap.Detached || snap.Head != base || ref("work") != head {
 			t.Fatal("the selected older commit was not checked out with its branch unchanged")
 		}
 	case "branch":
@@ -169,11 +169,11 @@ func (m *gitHistoryVisual) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		text := fmt.Sprintf("history-ready\nrow %d,%d %dx%d\nsearch %d,%d\nfilters %d,%d\n", r.X+3, r.Y, r.W, r.H, search.X+2, search.Y, btn.X+2, btn.Y)
 		m.err = os.WriteFile(m.evidence, []byte(text), 0o600)
 	}
-	if len(m.gitLog.entries) > gitLogPageSize {
+	if len(m.git.log.entries) > gitLogPageSize {
 		m.paged = true
 	}
-	if len(m.gitLog.entries) == 1 && m.gitLog.entries[0].Subject == "Reconnect workspace" {
-		if query := m.gitLog.query; query.Search == "reconnct" {
+	if len(m.git.log.entries) == 1 && m.git.log.entries[0].Subject == "Reconnect workspace" {
+		if query := m.git.log.query; query.Search == "reconnct" {
 			m.searched = true
 			m.combined = m.combined || (query.Author == "Crude Test" && query.Path == "tracked.txt")
 			m.cleared = m.cleared || (m.combined && query.Author == "" && query.Path == "")

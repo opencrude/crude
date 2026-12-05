@@ -201,10 +201,11 @@ function Get-CrudeRelease([string] $Repository, [string] $Version, [string] $Wor
     try {
         Get-CrudeDownload "https://api.github.com/repos/$Repository/releases/$endpoint" $metadata 4194304
     } catch {
-        throw "Cannot resolve the public GitHub release for '$Repository' ($endpoint). There may be no public release, the tag may be missing, the repository may be private, or GitHub/network access may be unavailable. $(Get-CrudeReason $_.Exception)"
+        $requested = if ($Version) { "release '$Version'" } else { 'the latest release' }
+        throw "Could not read $requested for '$Repository'. Check its Releases page on GitHub.`nDetails: $(Get-CrudeReason $_.Exception)"
     }
-    try { $release = [IO.File]::ReadAllText($metadata) | ConvertFrom-Json -ErrorAction Stop } catch { throw 'GitHub returned invalid release metadata.' }
-    if (-not $release -or -not $release.tag_name) { throw 'GitHub release metadata is missing tag_name.' }
+    try { $release = [IO.File]::ReadAllText($metadata) | ConvertFrom-Json -ErrorAction Stop } catch { throw 'Could not read the release information from GitHub.' }
+    if (-not $release -or -not $release.tag_name) { throw 'GitHub did not return a release version. Check the Releases page for a published version.' }
     $tag = [string] $release.tag_name
     Assert-CrudeVersion $tag
     if ($Version -and $tag -cne $Version) { throw "GitHub returned tag '$tag', not the requested '$Version'." }

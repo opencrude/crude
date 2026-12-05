@@ -34,15 +34,15 @@ func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
 		base.AgentMgr.AddOrchestrator("errand-agent", agentstate.New("errand-agent", nil, nil))
 	}
 	cmd := app.ensureWorkspaceErrand()
-	if cmd == nil || !app.errandEnsureInFlight {
+	if cmd == nil || !app.errand.ensureInFlight {
 		t.Fatal("the workspace Errand was not ensured")
 	}
 	runAppCommand(t, app, cmd)
 	if len(port.roles) != 1 || port.roles[0] != "errand" {
 		t.Fatalf("ensure did not ask for the Errand role: %v", port.roles)
 	}
-	if app.errandEnsureInFlight || app.errandEnsureFailed {
-		t.Fatalf("ensure did not settle: inFlight=%v failed=%v", app.errandEnsureInFlight, app.errandEnsureFailed)
+	if app.errand.ensureInFlight || app.errand.ensureFailed {
+		t.Fatalf("ensure did not settle: inFlight=%v failed=%v", app.errand.ensureInFlight, app.errand.ensureFailed)
 	}
 	if app.workspaceErrandAgent() != "errand-agent" {
 		t.Fatal("the ensured Errand is not the workspace's agent")
@@ -117,12 +117,12 @@ func TestWorkspaceErrandWaitsForQuietAndRestore(t *testing.T) {
 	if cmd := app.workspaceErrandTick(due); cmd != nil {
 		t.Fatal("the workspace Errand started while the user was working")
 	}
-	app.historyOperation = &historyOperation{}
+	app.history.operation = &historyOperation{}
 	app.LastInteractionTime = now.Add(-errandEnsureQuietPeriod - time.Second)
 	if cmd := app.workspaceErrandTick(due); cmd != nil {
 		t.Fatal("the workspace Errand started during a history restore")
 	}
-	app.historyOperation = nil
+	app.history.operation = nil
 	cmd := app.workspaceErrandTick(due)
 	if cmd == nil {
 		t.Fatal("the workspace Errand did not start after the shell became quiet")
@@ -144,8 +144,8 @@ func TestWorkspaceErrandWorkWaitsThroughBusyAdmission(t *testing.T) {
 		t.Fatal("work for Errand did not start Errand")
 	}
 	runAppCommand(t, app, cmd)
-	if len(app.errandOrders) == 0 || app.errandEnsureFailed || !app.errandEnsureScheduled {
-		t.Fatalf("busy admission dropped the work: orders=%v failed=%v scheduled=%v", app.errandOrders, app.errandEnsureFailed, app.errandEnsureScheduled)
+	if len(app.errand.orders) == 0 || app.errand.ensureFailed || !app.errand.ensureScheduled {
+		t.Fatalf("busy admission dropped the work: orders=%v failed=%v scheduled=%v", app.errand.orders, app.errand.ensureFailed, app.errand.ensureScheduled)
 	}
 	if port.roles != nil {
 		t.Fatal("a busy answer opened an agent")
@@ -158,8 +158,8 @@ func TestWorkspaceErrandWorkWaitsThroughBusyAdmission(t *testing.T) {
 	}
 	runAppCommand(t, app, retry)
 	sent := app.pendingFirstInputs["errand-agent"][0]
-	if sent.Text != "<order/>" || sent.DisplayText != "Set up 1 code intelligence tool: marksman." || len(app.errandOrders) != 0 {
-		t.Fatalf("the waiting work was not delivered: sent=%+v orders=%v", sent, app.errandOrders)
+	if sent.Text != "<order/>" || sent.DisplayText != "Set up 1 code intelligence tool: marksman." || len(app.errand.orders) != 0 {
+		t.Fatalf("the waiting work was not delivered: sent=%+v orders=%v", sent, app.errand.orders)
 	}
 }
 
@@ -167,20 +167,20 @@ func TestWorkspaceErrandWorkWaitsThroughBusyAdmission(t *testing.T) {
 // Errand is reported once with the next step and is not retried in a loop.
 func TestWorkspaceErrandFailureStopsAndReportsOnlyWork(t *testing.T) {
 	app, _ := projectToolsTestApp(t, 120, 36)
-	app.errandEnsureInFlight = true
+	app.errand.ensureInFlight = true
 	if cmd := app.applyErrandEnsure(&workspace.NewSessionResult{Error: "no model", NeedsModel: true}); cmd != nil {
 		t.Fatal("a failed background open started more work")
 	}
-	if !app.errandEnsureFailed || app.errandEnsureInFlight {
+	if !app.errand.ensureFailed || app.errand.ensureInFlight {
 		t.Fatal("a failed background open did not stop")
 	}
 	if cmd := app.workspaceErrandTick(time.Now().Add(time.Hour)); cmd != nil {
 		t.Fatal("a failed background open retried in a loop")
 	}
-	app.errandOrders = []provider.UserInput{{Text: "<order/>"}}
-	app.errandEnsureInFlight = true
+	app.errand.orders = []provider.UserInput{{Text: "<order/>"}}
+	app.errand.ensureInFlight = true
 	app.applyErrandEnsure(&workspace.NewSessionResult{Error: "no model", NeedsModel: true})
-	if len(app.errandOrders) != 1 || app.errandEnsureScheduled {
+	if len(app.errand.orders) != 1 || app.errand.ensureScheduled {
 		t.Fatal("failed work was lost or started an automatic retry loop")
 	}
 	reported := false

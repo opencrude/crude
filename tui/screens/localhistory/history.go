@@ -488,7 +488,7 @@ func (s *Screen) rebuildPlan() {
 		if s.selected[c.Path] {
 			mark = "[x]"
 		}
-		items = append(items, ui.ListItem{ID: c.Path, Label: mark + " " + c.Path, Detail: changeDetail(c, s.exact[c.Path]), Disabled: c.UnsafeReason != "", Payload: c})
+		items = append(items, ui.ListItem{ID: c.Path, Label: mark + " " + c.Path, FilePath: c.Path, Detail: changeDetail(c, s.exact[c.Path]), Disabled: c.UnsafeReason != "", Payload: c})
 	}
 	s.list.SetItemsStable(items)
 }

@@ -206,7 +206,7 @@ func TestConnectedUntitledOverwriteReviewCancelAndReplace(t *testing.T) {
 			t.Fatalf("replacement review did not show %q:\n%s", want, paint)
 		}
 	}
-	if app.LSPPopup.EditPreview != nil || app.activeLocalDiff() != nil || strings.Contains(paint, "old text") {
+	if app.lsp.popup.EditPreview != nil || app.activeLocalDiff() != nil || strings.Contains(paint, "old text") {
 		t.Fatal("replacement automatically opened a diff instead of a confirmation")
 	}
 	if data, err := os.ReadFile(target); err != nil || string(data) != "old text\n" || ed.FilePath() != "" {
@@ -503,8 +503,8 @@ func TestConnectedUntitledPaneMemoryRestoresDraftAndSelection(t *testing.T) {
 	}
 	second := newRemoteJourneyShell(t, runtime, root)
 	second.app.restoreViewPanes(memory)
-	commands := second.app.editorCommands
-	second.app.editorCommands = nil
+	commands := second.app.editor.commands
+	second.app.editor.commands = nil
 	for _, command := range commands {
 		runAppCommand(t, second.app, command)
 	}
@@ -597,7 +597,7 @@ func TestConnectedUntitledReturnsAfterProfileRelease(t *testing.T) {
 	if err := store.Release(t.Context(), attachment.ClientID, attachment.Epoch); err != nil {
 		t.Fatal(err)
 	}
-	first.app.composerDraftClient, first.app.viewMemory = nil, nil
+	first.app.composer.draftClient, first.app.savedViews.store = nil, nil
 	back := newRemoteJourneyShell(t, runtime, root)
 	attachViewMemoryProfile(t, store, back, "editor-terminal")
 	remoteJourneyUntil(t, []remoteJourneyShell{back}, func() bool {
@@ -635,7 +635,7 @@ func TestConnectedWorkspaceSwitchWaitsForUntitledSaveWindow(t *testing.T) {
 		t.Fatal("switch Save did not open the file window")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !app.FilePicker.AsyncDirectoryLoading() })
-	if app.ws != old || app.workspaceSwitchIntent == nil || !app.workspaceSwitchIntent.saving {
+	if app.ws != old || app.workspaces.switchIntent == nil || !app.workspaces.switchIntent.saving {
 		t.Fatal("opening the save window consumed or completed the switch decision")
 	}
 	_, cmd = app.Update(tea.PasteMsg{Content: "saved.txt"})

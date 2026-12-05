@@ -525,8 +525,8 @@ func TestFocusRestoration_MouseClick_RoutesToClickedRegion(t *testing.T) {
 
 func TestHoverFindReplace_ToggleHover(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
-	app.FindReplace = &popup.FindReplaceState{}
-	app.FindReplace.SetQuery("x")
+	app.find.replace = &popup.FindReplaceState{}
+	app.find.replace.SetQuery("x")
 
 	// Real find/replace frame; Aa/ab/.* toggles resolve via component bounds.
 	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
@@ -550,8 +550,8 @@ func TestHoverFindReplace_ToggleHover(t *testing.T) {
 			t.Fatalf("toggle %d has no bounds", i)
 		}
 		app.hoverFindReplace(r.X+r.W/2, r.Y)
-		if app.FindReplace.HoveredToggle != want {
-			t.Fatalf("expected HoveredToggle=%d, got %d", want, app.FindReplace.HoveredToggle)
+		if app.find.replace.HoveredToggle != want {
+			t.Fatalf("expected HoveredToggle=%d, got %d", want, app.find.replace.HoveredToggle)
 		}
 	}
 	hover(0, 0)
@@ -560,19 +560,19 @@ func TestHoverFindReplace_ToggleHover(t *testing.T) {
 
 	// Hover off the toggles (title row, not a toggle).
 	app.hoverFindReplace(0, 0)
-	if app.FindReplace.HoveredToggle != -1 {
-		t.Fatalf("expected HoveredToggle=-1 after hovering away, got %d", app.FindReplace.HoveredToggle)
+	if app.find.replace.HoveredToggle != -1 {
+		t.Fatalf("expected HoveredToggle=-1 after hovering away, got %d", app.find.replace.HoveredToggle)
 	}
 }
 
 func TestClickFindReplace_FocusesFindField(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
-	app.FindReplace = &popup.FindReplaceState{
+	app.find.replace = &popup.FindReplaceState{
 		FocusedField: 1, // currently focused on replace
 		ReplaceMode:  true,
 	}
-	app.FindReplace.SetQuery("hello")
-	app.FindReplace.SetReplace("hey")
+	app.find.replace.SetQuery("hello")
+	app.find.replace.SetReplace("hey")
 
 	// Real find/replace frame so the click resolves through the Host tree
 	// against the painted field geometry.
@@ -597,14 +597,14 @@ func TestClickFindReplace_FocusesFindField(t *testing.T) {
 		t.Fatal("find field not registered in Host")
 	}
 	app.clickFindReplace(r.X+3, r.Y, nil)
-	if app.FindReplace.FocusedField != 0 {
-		t.Fatalf("expected FocusedField=0 after clicking find field, got %d", app.FindReplace.FocusedField)
+	if app.find.replace.FocusedField != 0 {
+		t.Fatalf("expected FocusedField=0 after clicking find field, got %d", app.find.replace.FocusedField)
 	}
 
 	// Click the replace field at its painted position (two content rows
 	// down: replace row + gap row). With the old fixed row math this hit
 	// the gap row and did nothing.
-	app.FindReplace.FocusedField = 0
+	app.find.replace.FocusedField = 0
 	rr, ok := cw.Host().ScreenRect(ui.FRReplaceField)
 	if !ok {
 		t.Fatal("replace field not registered in Host")
@@ -613,17 +613,17 @@ func TestClickFindReplace_FocusesFindField(t *testing.T) {
 		t.Fatalf("replace field painted on same row as find field: %+v vs %+v", rr, r)
 	}
 	app.clickFindReplace(rr.X+3, rr.Y, nil)
-	if app.FindReplace.FocusedField != 1 {
-		t.Fatalf("expected FocusedField=1 after clicking replace field, got %d", app.FindReplace.FocusedField)
+	if app.find.replace.FocusedField != 1 {
+		t.Fatalf("expected FocusedField=1 after clicking replace field, got %d", app.find.replace.FocusedField)
 	}
 }
 
 func TestClickFindReplace_TogglesCaseSensitive(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
-	app.FindReplace = &popup.FindReplaceState{
+	app.find.replace = &popup.FindReplaceState{
 		CaseSensitive: false,
 	}
-	app.FindReplace.SetQuery("x")
+	app.find.replace.SetQuery("x")
 
 	// Real find/replace frame; the Aa toggle resolves via component bounds.
 	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
@@ -647,13 +647,13 @@ func TestClickFindReplace_TogglesCaseSensitive(t *testing.T) {
 
 	// Click the Aa toggle.
 	app.clickFindReplace(lx, ly, nil)
-	if !app.FindReplace.CaseSensitive {
+	if !app.find.replace.CaseSensitive {
 		t.Fatal("CaseSensitive should be true after clicking Aa")
 	}
 
 	// Click again to toggle off.
 	app.clickFindReplace(lx, ly, nil)
-	if app.FindReplace.CaseSensitive {
+	if app.find.replace.CaseSensitive {
 		t.Fatal("CaseSensitive should be false after second click on Aa")
 	}
 }

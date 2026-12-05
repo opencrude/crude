@@ -168,7 +168,14 @@ func (m *App) requestCompletion(automatic bool, trigger insight.LSPCompletionCon
 	}
 	if !enabled || !current || source.Kind != "canonical" || automatic && editorRetainsCompletionKeys(ed) {
 		if !automatic {
-			m.Feedback.NotifyInfo("Completion waits for acknowledged source text and enabled language intelligence")
+			switch {
+			case !enabled:
+				m.Feedback.NotifyInfo("Enable completions in Code Intelligence settings.")
+			case !current:
+				m.Feedback.NotifyInfo("The language server does not have the latest text. Try again.")
+			default:
+				m.Feedback.NotifyInfo("Open the source file to get completions.")
+			}
 		}
 		m.closeCompletionPopup()
 		return nil
@@ -243,7 +250,7 @@ func (m *App) completionCurrent(s *completionState) bool {
 		m.asyncIOStopped.Load() || !m.acceptsLSPDocument(s.generation, s.source.Path, s.editor, s.revision) ||
 		!s.editor.MatchesInsightSource(s.source) || currentCodeActionSelection(s.editor) != s.selection ||
 		m.ws.LSPMgr() == nil || s.automatic && !m.ws.LSPMgr().AssistanceCapabilities(s.source.Path).Completion ||
-		m.sessionDeckCapturesInput() || m.termDockFocused || m.FocusStack != nil && m.FocusStack.Top() != s.focus {
+		m.sessionDeckCapturesInput() || m.terminals.dockFocused || m.FocusStack != nil && m.FocusStack.Top() != s.focus {
 		return false
 	}
 	enabled, feature := m.ws.LSPMgr().CompletionsState()
@@ -336,7 +343,7 @@ func (m *App) syncCompletion() tea.Cmd {
 			return nil
 		}
 		if !s.automatic {
-			m.Feedback.NotifyError("Completion: " + s.requestErr.Error())
+			m.Feedback.NotifyFailure("Could not get completions", s.requestErr)
 		}
 		m.closeCompletionPopup()
 		return nil

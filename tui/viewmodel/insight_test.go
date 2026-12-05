@@ -53,7 +53,7 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 		// Inspect the actual mounted editor region, not only its cached
 		// result. The comment's columns follow the gutter and content inset,
 		// so find its painted text on the first row instead of fixing them.
-		buf, rect := shell.app.mainSurf.Buffer(), shell.app.editorRect
+		buf, rect := shell.app.mainSurf.Buffer(), shell.app.editor.rect
 		x := -1
 		for col := rect.X + editors[i].GutterWidth(); col+2 < rect.X+rect.W; col++ {
 			if buf.Get(col, rect.Y).Char == '#' && buf.Get(col+1, rect.Y).Char == ' ' && buf.Get(col+2, rect.Y).Char == 's' {
@@ -64,7 +64,7 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 		if x < 0 {
 			t.Fatalf("shell %d did not paint the shared comment on its first row", i)
 		}
-		r, g, b, _ := theme.SyntaxPalette(shell.app.Theme, shell.app.editorSettings.SyntaxTheme).Colors.Code.Comment.RGBA()
+		r, g, b, _ := theme.SyntaxPalette(shell.app.Theme, shell.app.editor.settings.SyntaxTheme).Colors.Code.Comment.RGBA()
 		wantInk := cell.NewTrueColor(uint8(r>>8), uint8(g>>8), uint8(b>>8))
 		if got := buf.Get(x, rect.Y); !got.FG.Equal(wantInk) {
 			t.Fatalf("shell %d failed to paint shared native comment: %+v", i, got)

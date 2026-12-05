@@ -35,7 +35,7 @@ func (m *App) saveDiagnosticsReport() tea.Cmd {
 		}
 		return nil
 	}
-	owner, workspaceGen := m.ws, m.workspaceSwitchGen.Load()
+	owner, workspaceGen := m.ws, m.workspaces.switchGen.Load()
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Saving a diagnostics report…")
 	}
@@ -49,12 +49,12 @@ func (m *App) saveDiagnosticsReport() tea.Cmd {
 
 // applyDiagnosticsReportSaved tells where the report is and copies its path.
 func (m *App) applyDiagnosticsReportSaved(msg diagnosticsReportSavedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.workspaceGen != m.workspaceSwitchGen.Load() || m.Feedback == nil {
+	if msg.owner != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() || m.Feedback == nil {
 		return nil
 	}
 	if msg.err != nil {
 		m.shellLog("WARN", "DIAGNOSTICS", "report_failed", "error", msg.err.Error())
-		m.Feedback.NotifyError("Could not save the diagnostics report: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not save the diagnostics report", msg.err)
 		return nil
 	}
 	m.shellLog("INFO", "DIAGNOSTICS", "report_saved", "path", msg.path)

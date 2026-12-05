@@ -20,6 +20,11 @@ import (
 // ActionFile carries a FileIntent from a header action or document key.
 const ActionFile = "gitdiff.file"
 
+const (
+	actionExpandAll   = "gitdiff.expand-all"
+	actionCollapseAll = "gitdiff.collapse-all"
+)
+
 // Op is a per-file intent; the owner decides how (and whether) to run it.
 type Op string
 
@@ -94,8 +99,11 @@ type Document struct {
 	files         []File
 	rows          rowIndex
 	headerRows    []int // file index → row of its header
+	fileCursor    int   // explicitly selected file while the viewport stays put
+	cursorOffset  int
 	scroll        *ui.ScrollModel
 	scrollbar     *ui.ScrollbarControl
+	folds         *ui.ActionBar
 	divider       *ui.SplitDivider
 	oldPane       ui.Rect
 	newPane       ui.Rect
@@ -104,7 +112,7 @@ type Document struct {
 	preferred     Presentation
 	presented     Presentation
 	readOnly      bool
-	collapsed     map[string]bool
+	fileFolds     map[string]bool // explicit choices; absent uses the document default
 	expanded      map[string]bool
 	empty         string
 	numberW       int
@@ -124,11 +132,17 @@ func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 	document := &Document{
 		Base: ui.NewBase(id), tokens: tokens, scroll: ui.NewScrollModel(),
 		preferred: Unified, presented: Unified,
-		collapsed: make(map[string]bool), expanded: make(map[string]bool),
-		empty: "No changes", hoverRow: -1, lastClickRow: -1,
+		fileFolds: make(map[string]bool), expanded: make(map[string]bool),
+		empty: "No changes", hoverRow: -1, lastClickRow: -1, fileCursor: -1,
 	}
 	document.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), document.scroll, tokens)
 	document.scrollbar.SetSurfaceBackground(ui.ColorBg)
+	document.folds = ui.NewActionBar(ui.NewID(id, "folds"), tokens,
+		ui.ActionBarButton{Label: "Expand all", Action: actionExpandAll, Variant: ui.VariantSecondary, Enabled: true},
+		ui.ActionBarButton{Label: "Collapse all", Action: actionCollapseAll, Variant: ui.VariantSecondary, Enabled: true})
+	document.folds.SetSurfaceBackground(ui.ColorBg)
+	document.folds.SetBubbleTab(true)
+	document.folds.SetWrap(true)
 	split := ui.NewSplitModel(ui.Horizontal)
 	split.SetDefaultSize(func(w int) int { return (w - 1) / 2 })
 	document.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
@@ -141,6 +155,7 @@ func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 func (document *Document) SetTokens(tokens *ui.TokenSet) {
 	document.tokens = tokens
 	document.scrollbar.SetTokens(tokens)
+	document.folds.SetTokens(tokens)
 	document.divider.SetTokens(tokens)
 }
 
@@ -175,7 +190,22 @@ func (document *Document) SetFiles(files []File) {
 		anchorKey = document.files[current].Key
 		anchorDelta = document.scroll.Offset() - document.headerRows[current]
 	}
+	// Scope explicit choices to the retained files. Reusing the reader for a
+	// different history point (SetFiles(nil)) must not reuse its old folds.
+	if len(document.fileFolds) > 0 {
+		folds := make(map[string]bool, min(len(files), len(document.fileFolds)))
+		for _, file := range files {
+			if collapsed, ok := document.fileFolds[file.Key]; ok {
+				folds[file.Key] = collapsed
+			}
+		}
+		document.fileFolds = folds
+	}
+	if anchorKey == "" || len(files) == 0 {
+		clear(document.expanded)
+	}
 	document.files = files
+	document.fileCursor = -1
 	document.geometryState = document.sourceGeometryStatus()
 	document.maxWidth, document.numberW = 0, 3
 	for index := range files {
@@ -186,7 +216,11 @@ func (document *Document) SetFiles(files []File) {
 	if anchorKey != "" {
 		for index := range document.files {
 			if document.files[index].Key == anchorKey {
+				if document.fileCollapsed(index) {
+					anchorDelta = 0
+				}
 				document.scroll.ScrollTo(document.headerRows[index] + anchorDelta)
+				document.rememberFile(index)
 				return
 			}
 		}
@@ -265,19 +299,57 @@ func (document *Document) Stats() (files, added, removed int) {
 // AllCollapsed reports whether every file shows only its header.
 func (document *Document) AllCollapsed() bool {
 	for index := range document.files {
-		if !document.collapsed[document.files[index].Key] {
+		if !document.fileCollapsed(index) {
 			return false
 		}
 	}
 	return len(document.files) > 0
 }
 
+func (document *Document) fileCollapsed(index int) bool {
+	if collapsed, ok := document.fileFolds[document.files[index].Key]; ok {
+		return collapsed
+	}
+	// A comparison requested for one file remains a direct preview.
+	return len(document.files) > 1
+}
+
 // SetAllCollapsed folds or unfolds every file.
 func (document *Document) SetAllCollapsed(collapsed bool) {
+	current := document.currentFileIndex()
+	changed := false
 	for index := range document.files {
-		document.collapsed[document.files[index].Key] = collapsed
+		changed = changed || document.fileCollapsed(index) != collapsed
+		document.fileFolds[document.files[index].Key] = collapsed
 	}
+	if !changed {
+		return
+	}
+	document.clearSelection()
 	document.rebuild()
+	if current >= 0 {
+		document.scroll.ScrollTo(document.headerRows[current])
+		document.rememberFile(current)
+	}
+}
+
+// FoldBarID identifies the mounted group actions, or is empty when not shown.
+func (document *Document) FoldBarID() ui.ComponentID {
+	if document.folds.Bounds().Empty() {
+		return ""
+	}
+	return document.folds.ID()
+}
+
+// HandleAction applies bulk folding inside the shared document.
+func (document *Document) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	switch action.ID {
+	case actionExpandAll, actionCollapseAll:
+		document.SetAllCollapsed(action.ID == actionCollapseAll)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+	default:
+		return ui.EventResult{}
+	}
 }
 
 // RevealFile scrolls the file's header to the top.
@@ -285,6 +357,7 @@ func (document *Document) RevealFile(key string) bool {
 	for index := range document.files {
 		if document.files[index].Key == key {
 			document.scroll.ScrollTo(document.headerRows[index])
+			document.rememberFile(index)
 			return true
 		}
 	}
@@ -305,7 +378,14 @@ func (document *Document) currentFileIndex() int {
 		return -1
 	}
 	offset := min(document.scroll.Offset(), document.rows.Len()-1)
+	if document.fileCursor >= 0 && document.cursorOffset == offset {
+		return document.fileCursor
+	}
 	return document.rows.At(offset).file
+}
+
+func (document *Document) rememberFile(index int) {
+	document.fileCursor, document.cursorOffset = index, document.scroll.Offset()
 }
 
 // NavigateFile moves the next/previous file header to the top.
@@ -321,6 +401,7 @@ func (document *Document) NavigateFile(direction int) bool {
 	}
 	target = max(0, min(len(document.files)-1, target))
 	document.scroll.ScrollTo(document.headerRows[target])
+	document.rememberFile(target)
 	return true
 }
 
@@ -356,12 +437,12 @@ func (document *Document) rebuild() {
 	split := document.presented == Split
 	for fileIndex := range document.files {
 		file := &document.files[fileIndex]
-		if fileIndex > 0 {
+		if fileIndex > 0 && !document.fileCollapsed(fileIndex-1) {
 			document.rows.single(row{kind: rowSpacer, file: fileIndex - 1})
 		}
 		document.headerRows = append(document.headerRows, document.rows.Len())
 		document.rows.single(row{kind: rowHeader, file: fileIndex})
-		if document.collapsed[file.Key] {
+		if document.fileCollapsed(fileIndex) {
 			continue
 		}
 		if file.Note != "" {
@@ -406,6 +487,9 @@ func (document *Document) appendGap(fileIndex, gap, oldFrom, newFrom, oldTo int)
 
 func (document *Document) Children() []ui.Component {
 	var children []ui.Component
+	if !document.folds.Bounds().Empty() {
+		children = append(children, document.folds)
+	}
 	if !document.divider.Bounds().Empty() {
 		children = append(children, document.divider)
 	}
@@ -429,14 +513,22 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		document.presented = presented
 		document.rebuild()
 	}
-	document.scroll.SetViewport(bounds.H)
+	top := 0
+	folds := ui.Rect{}
+	if len(document.files) > 1 && bounds.H >= 2 && bounds.W >= 12 && document.geometryState == "" {
+		top = min(bounds.H-1, document.folds.PreferredHeightAtWidth(bounds.W-1))
+		folds = ui.Rect{W: bounds.W - 1, H: top}
+	}
+	document.folds.Layout(ctx, folds)
+	height := bounds.H - top
+	document.scroll.SetViewport(height)
 	document.scroll.SetContent(document.rows.Len())
 	barW := 0
-	if document.scrollbar.NeededForViewport(bounds.H) {
+	if document.scrollbar.NeededForViewport(height) {
 		barW = min(ui.ScrollbarWidth, bounds.W)
 	}
-	document.body = ui.Rect{W: max(0, bounds.W-barW), H: bounds.H}
-	document.scrollbar.Layout(ctx, ui.Rect{X: bounds.W - barW, W: barW, H: bounds.H})
+	document.body = ui.Rect{Y: top, W: max(0, bounds.W-barW), H: height}
+	document.scrollbar.Layout(ctx, ui.Rect{X: bounds.W - barW, Y: top, W: barW, H: height})
 	if document.presented == Split {
 		minimum := document.splitGutter() + 16
 		document.divider.Model().SetMinSizes(minimum, minimum)
@@ -465,7 +557,7 @@ func (document *Document) splitLineAt(y int) bool {
 	if document.geometryState != "" {
 		return false
 	}
-	row, sticky := document.rowAt(y)
+	row, sticky := document.rowAt(document.body.Y + y)
 	return !sticky && row >= 0 && document.rows.At(row).kind == rowLine
 }
 
@@ -487,6 +579,7 @@ func (document *Document) stickyFile() int {
 
 // rowAt maps a local y to a row index; sticky reports the pinned header.
 func (document *Document) rowAt(localY int) (index int, sticky bool) {
+	localY -= document.body.Y
 	if localY < 0 || localY >= document.body.H {
 		return -1, false
 	}
@@ -579,6 +672,7 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 		return
 	}
 	sticky := document.stickyFile()
+	y += document.body.Y
 	for local := 0; local < document.body.H; local++ {
 		index := document.scroll.Offset() + local
 		if local == 0 && sticky >= 0 {
@@ -643,7 +737,7 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 		fill = tokens.Color(ui.ColorHover)
 	}
 	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
-	mark := ui.DisclosureMark{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1, Expanded: !document.collapsed[file.Key]}
+	mark := ui.DisclosureMark{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1, Expanded: !document.fileCollapsed(fileIndex)}
 	mark.Paint(buf, x, y, tokens, tokens.Color(ui.ColorMuted), fill, ui.StateDefault)
 	col := 1 + ui.DisclosureMarkWidth
 	code := file.Code()
@@ -652,6 +746,7 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 	actions, statsX := document.headerLayout(file, width)
 	limit := max(col, statsX-1)
 	name, dir := SplitPath(file.Path())
+	col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, cell.NoColor, fill)
 	nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
 	buf.WriteString(x+col, y, nameText, tokens.Color(ui.ColorFg), fill, cell.AttrBold)
 	col += rendering.VisibleWidth(nameText) + 2
@@ -881,9 +976,10 @@ func (document *Document) intent(op Op, fileIndex, line int) *ui.Action {
 
 func (document *Document) toggleFile(fileIndex int) {
 	key := document.files[fileIndex].Key
-	document.collapsed[key] = !document.collapsed[key]
+	document.fileFolds[key] = !document.fileCollapsed(fileIndex)
 	document.rebuild()
 	document.scroll.ScrollTo(min(document.scroll.Offset(), document.headerRows[fileIndex]))
+	document.rememberFile(fileIndex)
 }
 
 func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -915,6 +1011,7 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		}
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
+		document.fileCursor = -1
 		switch evt.MouseWheel.Button {
 		case tea.MouseWheelLeft:
 			document.scrollHorizontal(-4)
@@ -1062,16 +1159,22 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		}
 		return paint
 	case "up", "k":
+		document.fileCursor = -1
 		document.scroll.ScrollBy(-1)
 	case "down", "j":
+		document.fileCursor = -1
 		document.scroll.ScrollBy(1)
 	case "pgup":
+		document.fileCursor = -1
 		document.scroll.ScrollBy(-max(1, document.scroll.Viewport()-2))
 	case "pgdown", "space":
+		document.fileCursor = -1
 		document.scroll.ScrollBy(max(1, document.scroll.Viewport()-2))
 	case "home", "ctrl+home", "g":
+		document.fileCursor = -1
 		document.scroll.ScrollTo(0)
 	case "end", "ctrl+end", "G":
+		document.fileCursor = -1
 		document.scroll.ScrollTo(document.scroll.MaxOffset())
 	case "left", "h":
 		document.scrollHorizontal(-4)

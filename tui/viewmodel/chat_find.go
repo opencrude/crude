@@ -43,38 +43,38 @@ func (m *App) openTranscriptFind(screen *shellchat.Screen, rect ui.Rect, title s
 	if screen == nil || m.rootHost == nil || rect.Empty() || m.windowManager == nil {
 		return
 	}
-	if m.findChat != nil && m.findChat != screen {
+	if m.find.chat != nil && m.find.chat != screen {
 		m.closeChatFind()
 	}
-	m.findChatRect, m.findChatTitle = rect, title
-	inside := m.findDomain == findInChat && m.findChat == screen &&
+	m.find.chatRect, m.find.chatTitle = rect, title
+	inside := m.find.domain == findInChat && m.find.chat == screen &&
 		m.focusedPopup() != nil && m.focusedPopup().ID == string(ui.OverlayFindReplace)
-	fr := m.FindReplace
+	fr := m.find.replace
 	if !inside {
-		if fr == nil || m.findDomain != findInChat {
+		if fr == nil || m.find.domain != findInChat {
 			fr = &popup.FindReplaceState{CurrentIdx: -1}
-			m.FindReplace = fr
+			m.find.replace = fr
 		}
-		m.findDomain, m.findChat = findInChat, screen
+		m.find.domain, m.find.chat = findInChat, screen
 		screen.OpenFind()
 		screen.SetFindChanged(func() { m.syncChatFindCounter() })
 	}
 	fr.ReplaceMode, fr.FocusedField = false, 0
 	fr.OnChange = func() {
-		if m.FindReplace != fr || m.findChat != screen {
+		if m.find.replace != fr || m.find.chat != screen {
 			return
 		}
 		m.applyChatFindQuery(fr)
 	}
 	fr.OnNext = func() {
-		if m.FindReplace != fr || m.findChat != screen {
+		if m.find.replace != fr || m.find.chat != screen {
 			return
 		}
 		screen.StepFind(1)
 		m.syncChatFindCounter()
 	}
 	fr.OnPrev = func() {
-		if m.FindReplace != fr || m.findChat != screen {
+		if m.find.replace != fr || m.find.chat != screen {
 			return
 		}
 		screen.StepFind(-1)
@@ -94,10 +94,10 @@ func (m *App) openTranscriptFind(screen *shellchat.Screen, rect ui.Rect, title s
 // applyChatFindQuery pushes the window's query and filters into the chat and
 // lets the window show the resulting count.
 func (m *App) applyChatFindQuery(fr *popup.FindReplaceState) {
-	if m.findChat == nil || m.FindReplace != fr {
+	if m.find.chat == nil || m.find.replace != fr {
 		return
 	}
-	m.findChat.SetFindQuery(fr.Query(), shellchat.FindOptions{
+	m.find.chat.SetFindQuery(fr.Query(), shellchat.FindOptions{
 		CaseSensitive: fr.CaseSensitive,
 		WholeWord:     fr.WholeWord,
 		Regex:         fr.Regex,
@@ -108,7 +108,7 @@ func (m *App) applyChatFindQuery(fr *popup.FindReplaceState) {
 // syncChatFindCounter keeps the window's counter current when the count or the
 // selected match changes without the query changing.
 func (m *App) syncChatFindCounter() {
-	if m.FindReplace == nil || m.findDomain != findInChat || m.findChat == nil {
+	if m.find.replace == nil || m.find.domain != findInChat || m.find.chat == nil {
 		return
 	}
 	m.refreshChatFindPopup()
@@ -118,11 +118,11 @@ func (m *App) syncChatFindCounter() {
 // the chat's live count and filters, and its own counter text while a pass is
 // still running.
 func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFrameSpec {
-	count, current := m.findChat.FindCounts()
+	count, current := m.find.chat.FindCounts()
 	title := "Chat"
-	if m.findChatTitle != "" {
-		title = m.findChatTitle
-	} else if node := m.ws.AgentMgr().Node(m.findChat.AgentID()); node != nil {
+	if m.find.chatTitle != "" {
+		title = m.find.chatTitle
+	} else if node := m.ws.AgentMgr().Node(m.find.chat.AgentID()); node != nil {
 		if label := m.agentLabel(node); label != "" {
 			title = label
 		}
@@ -137,8 +137,8 @@ func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFram
 		Regex:         fr.Regex,
 		MatchCount:    count,
 		CurrentIdx:    current,
-		Error:         m.findChat.FindError(),
-		StatusText:    m.findChat.FindStatusText(),
+		Error:         m.find.chat.FindError(),
+		StatusText:    m.find.chat.FindStatusText(),
 	}
 }
 
@@ -146,8 +146,8 @@ func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFram
 // frame is rebuilt from live state on every change, exactly as the editor's
 // window is, so the pills, counter and title can never drift.
 func (m *App) refreshChatFindPopup() {
-	fr := m.FindReplace
-	if fr == nil || m.findChat == nil || m.windowManager == nil || !m.findChat.FindOpen() {
+	fr := m.find.replace
+	if fr == nil || m.find.chat == nil || m.windowManager == nil || !m.find.chat.FindOpen() {
 		return
 	}
 	w := popup.FindReplacePopupWidth(fr)
@@ -180,25 +180,25 @@ func (m *App) refreshChatFindPopup() {
 	)
 	// Top-right of the transcript, one row below its first line: the editor's
 	// window sits in the same place over the buffer it searches.
-	x := m.findChatRect.X + m.findChatRect.W - w - 2
-	y := m.findChatRect.Y + 1
+	x := m.find.chatRect.X + m.find.chatRect.W - w - 2
+	y := m.find.chatRect.Y + 1
 	fw.SetPosition(x, y)
 	m.clampFindReplaceOnScreen(fw)
-	screen := m.findChat
+	screen := m.find.chat
 	m.overlayHost.Open(ui.OverlayFindReplace, fw, ui.DefaultOverlayPolicy(), func() {
 		// Detach first: closing the search must not look like new results to
 		// the owner and mount the window it is being closed with.
 		screen.SetFindChanged(nil)
 		screen.CloseFind()
-		if m.findChat == screen {
-			m.findChat = nil
-			m.findChatRect, m.findChatTitle = ui.Rect{}, ""
+		if m.find.chat == screen {
+			m.find.chat = nil
+			m.find.chatRect, m.find.chatTitle = ui.Rect{}, ""
 		}
-		if m.FindReplace == fr {
-			m.FindReplace = nil
+		if m.find.replace == fr {
+			m.find.replace = nil
 		}
-		if m.findDomain == findInChat {
-			m.findDomain = findInEditor
+		if m.find.domain == findInChat {
+			m.find.domain = findInEditor
 		}
 	})
 }
@@ -206,11 +206,11 @@ func (m *App) refreshChatFindPopup() {
 // reconcileTranscriptFind retires the find window when its Markdown preview
 // no longer owns the active document view.
 func (m *App) reconcileTranscriptFind() {
-	if m.findChat == nil || m.findChatTitle == "" {
+	if m.find.chat == nil || m.find.chatTitle == "" {
 		return
 	}
 	md := m.activeMarkdown()
-	if md == nil || !md.PreviewOwnsKeys() || m.findChat != md.Preview() {
+	if md == nil || !md.PreviewOwnsKeys() || m.find.chat != md.Preview() {
 		m.closeChatFind()
 	}
 }
@@ -218,7 +218,7 @@ func (m *App) reconcileTranscriptFind() {
 // closeChatFind drops the chat search. Closing the window runs the same cleanup
 // through its dispose callback, so both paths end in one place.
 func (m *App) closeChatFind() {
-	if m.findDomain != findInChat {
+	if m.find.domain != findInChat {
 		return
 	}
 	m.closeFindReplace()
@@ -227,5 +227,5 @@ func (m *App) closeChatFind() {
 // chatFindPending reports whether a visible chat still counts matches, so the
 // shell keeps frames coming until the count is final.
 func (m *App) chatFindPending() bool {
-	return m.findChat != nil && m.findChat.FindPending()
+	return m.find.chat != nil && m.find.chat.FindPending()
 }

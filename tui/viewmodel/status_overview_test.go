@@ -13,7 +13,9 @@ import (
 	"crude/types/statuscenter"
 )
 
-func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
+// The header has no cache label. The latest request's cache result is an
+// agent detail, and a miss stays different from a missing report.
+func TestConnectedCacheUsageDistinguishesMissFromNoReport(t *testing.T) {
 	server := simulatedChat(t,
 		providersim.Text("Cache check 1").WithUsage(providersim.Usage{Input: 4096, Output: 1, Cached: 4000, CacheWrite: 50}),
 		providersim.Text("Cache check 2").WithUsage(providersim.Usage{Input: 1024, Output: 1}),
@@ -66,14 +68,17 @@ func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
 	}
 
 	submit(1)
-	assertHeader(app, "cache 97.7%")
+	assertHeader(app, "↑", "cache")
+	assertDetail(app, "Last request cache", "97.7%")
 	submit(2)
-	assertHeader(app, "last cache 0.0%", "78.1%")
+	assertHeader(app, "↑", "cache", "78.1%")
+	assertDetail(app, "Last request cache", "0.0%")
 	assertDetail(app, "Not from cache", "1.1k")
 	assertDetail(app, "Cache read", "4.0k")
 	assertDetail(app, "Cache write", "Not reported")
 	submit(3)
-	assertHeader(app, "last cache not available", "0.0%", "65.1%")
+	assertHeader(app, "↑", "cache", "not available", "65.1%")
+	assertDetail(app, "Last request cache", "Not reported")
 	assertDetail(app, "Cache read", "Not reported")
 	assertDetail(app, "Not from cache", "Not reported")
 
@@ -83,16 +88,17 @@ func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell, viewer}, func() bool {
 		return viewer.app.AgentView.ActiveID() == id
 	})
-	assertHeader(viewer.app, "last cache not available", "0.0%")
+	assertHeader(viewer.app, "↑", "cache", "not available")
+	assertDetail(viewer.app, "Last request cache", "Not reported")
 	viewer.app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	viewer.app.hub.SetActive(workspacehub.TabTabs)
+	viewer.app.hub.screen.SetActive(workspacehub.TabTabs)
 	viewer.app.setTermDockHeight(29)
 	viewer.app.paintShellFrame()
 	if !expandHubTabsRow(viewer.app, "agent:"+id) {
 		t.Fatal("the agent usage disclosure did not open")
 	}
 	viewer.app.paintShellFrame()
-	for y := viewer.app.termDockRect.Y; y < viewer.app.height; y++ {
+	for y := viewer.app.terminals.dockRect.Y; y < viewer.app.height; y++ {
 		row := rowText(viewer.app, y)
 		if strings.Contains(row, "Not from cache") && strings.Contains(row, "Not reported") {
 			return

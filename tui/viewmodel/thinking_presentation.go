@@ -32,7 +32,7 @@ func (m *App) thinkingPaneID(agent *agentstate.State) string {
 		return ""
 	}
 	key := m.thinkingKey(agent)
-	for owner, pane := range m.thinkingPresentations {
+	for owner, pane := range m.thinking.presentations {
 		if owner.session == key.session && owner.agent == agent && !pane.Done {
 			return pane.ID
 		}
@@ -42,7 +42,7 @@ func (m *App) thinkingPaneID(agent *agentstate.State) string {
 
 // Get looks up an inline pane, including thinking panes owned by this shell.
 func (m *App) Get(id string) *subpane.SubPane {
-	for _, pane := range m.thinkingPresentations {
+	for _, pane := range m.thinking.presentations {
 		if pane.ID == id {
 			return pane
 		}
@@ -56,7 +56,7 @@ func (m *App) dropThinkingPresentation(agent *agentstate.State) {
 	if agent == nil {
 		return
 	}
-	for key, pane := range m.thinkingPresentations {
+	for key, pane := range m.thinking.presentations {
 		if key.agent == agent && !pane.Done {
 			m.dropThinkingPane(key)
 		}
@@ -64,11 +64,11 @@ func (m *App) dropThinkingPresentation(agent *agentstate.State) {
 }
 
 func (m *App) dropThinkingPane(key thinkingPresentationKey) {
-	pane := m.thinkingPresentations[key]
+	pane := m.thinking.presentations[key]
 	if pane == nil {
 		return
 	}
-	delete(m.thinkingPresentations, key)
+	delete(m.thinking.presentations, key)
 	m.subPaneProjections.Remove(pane.ID)
 	m.restoreThinkingRows(m.subPaneProjections, pane.ID)
 }
@@ -76,7 +76,7 @@ func (m *App) dropThinkingPane(key thinkingPresentationKey) {
 // clearThinkingPresentationOwner releases shell state for an exact removed
 // agent. Workspace switches can instead discard the entire local registry.
 func (m *App) clearThinkingPresentationOwner(agent *agentstate.State) {
-	for key := range m.thinkingPresentations {
+	for key := range m.thinking.presentations {
 		if key.agent == agent {
 			m.dropThinkingPane(key)
 		}
@@ -93,7 +93,7 @@ func (m *App) restoreThinkingRows(reg *subPaneProjectionRegistry, paneID string)
 }
 func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *transcript.Conversation) {
 	var panes map[string]string
-	for key, pane := range m.thinkingPresentations {
+	for key, pane := range m.thinking.presentations {
 		if key.agent.Messages == conversation {
 			if panes == nil {
 				panes = make(map[string]string)
@@ -104,7 +104,7 @@ func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *t
 	renderer.SetThinkingPanes(panes)
 }
 func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
-	for key, local := range m.thinkingPresentations {
+	for key, local := range m.thinking.presentations {
 		if local != pane {
 			continue
 		}
@@ -141,13 +141,13 @@ func (m *App) reconcileThinkingPresentation(agent *agentstate.State, renderer *c
 	if live && active.ThinkingDisplay.Kind.HasCompactPreview() {
 		if expanded, chosen := renderer.DisclosureChoice(active.InternalID); chosen {
 			live = expanded
-		} else if m.thinkingPresentations[activeKey] == nil {
+		} else if m.thinking.presentations[activeKey] == nil {
 			width := m.thinkingPreviewWidth(agent.ID)
 			live = width > 0 && chatprojection.ThinkingExceedsPreview(active.Content, active.ThinkingDisplay.Start, width)
 		}
 	}
 	expanded := renderer.ExpandedThoughts()
-	for key, pane := range m.thinkingPresentations {
+	for key, pane := range m.thinking.presentations {
 		if key.agent != agent {
 			continue
 		}
@@ -157,13 +157,13 @@ func (m *App) reconcileThinkingPresentation(agent *agentstate.State, renderer *c
 			m.dropThinkingPane(key)
 		}
 	}
-	if live && m.thinkingPresentations[activeKey] == nil {
+	if live && m.thinking.presentations[activeKey] == nil {
 		m.installThinkingPane(activeKey, active)
 	}
 	for _, id := range expanded {
 		key := owner
 		key.thought = id
-		if m.thinkingPresentations[key] == nil {
+		if m.thinking.presentations[key] == nil {
 			if thought, ok := agent.Messages.Message(id); ok && thought.Role == conversation.RoleThinking && !thought.ThinkingActive {
 				m.installThinkingPane(key, thought)
 			}
@@ -182,10 +182,10 @@ func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversat
 			pane.Status = chatprojection.ThoughtInterrupted
 		}
 	}
-	if m.thinkingPresentations == nil {
-		m.thinkingPresentations = make(map[thinkingPresentationKey]*subpane.SubPane)
+	if m.thinking.presentations == nil {
+		m.thinking.presentations = make(map[thinkingPresentationKey]*subpane.SubPane)
 	}
-	m.thinkingPresentations[key] = pane
+	m.thinking.presentations[key] = pane
 }
 
 // thinkingPreviewWidth uses the thought owner's geometry where available. A
@@ -220,11 +220,11 @@ func (m *App) thinkingPreviewWidth(id string) int {
 // the shared pending-frame path. No frame waits for the lane and no app keeps
 // a queue of obsolete thought revisions.
 func (m *App) tryRenderThought(work func()) bool {
-	if m.asyncIOStopped.Load() || !m.thinkingRenderBusy.CompareAndSwap(false, true) {
+	if m.asyncIOStopped.Load() || !m.thinking.renderBusy.CompareAndSwap(false, true) {
 		return false
 	}
 	m.runDetachedAsyncCmd(func() tea.Msg {
-		defer m.thinkingRenderBusy.Store(false)
+		defer m.thinking.renderBusy.Store(false)
 		work()
 		return nil // the pane adopts the immutable result on its next frame
 	})
