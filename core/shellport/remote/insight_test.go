@@ -14,6 +14,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/eventbus"
 )
 
 func TestInsightQueuedShellMessagesFenceResumeReopenAndDetach(t *testing.T) {
@@ -42,7 +43,7 @@ func TestInsightQueuedShellMessagesFenceResumeReopenAndDetach(t *testing.T) {
 	}
 	defer port.Close()
 	messages := make(chan any, 128)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(pushSink{messages})
 	port.SetEventBus(bus)
 	port.StartReplica()

@@ -12,6 +12,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestChildRawReasoningStaysInItsPaneWhileParentHasCompactThinking(t *testing.T) {
@@ -143,7 +144,7 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 					if child && app.thinkingPaneID(app.ws.AgentMgr().Get("parent").State) != "" {
 						t.Fatal("child changed parent's presentation")
 					}
-					projection := app.subPaneProjections.ForOwner(owner).Get(paneID, workspace.PaneThinking).renderer
+					projection := app.subPaneProjections.ForOwner(owner).Get(paneID, subpane.PaneThinking).renderer
 					// Finish pending Markdown work with a deterministic budget clock.
 					// Otherwise a loaded machine can leave a block for the next export,
 					// and its completion is mistaken for animation-triggered reflow.

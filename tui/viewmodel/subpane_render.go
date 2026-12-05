@@ -5,7 +5,7 @@ import (
 	"crude/tui/screens/shellchat"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 )
 
@@ -25,7 +25,7 @@ type subPaneProjection struct {
 	// paneType mirrors the workspace SubPane.Type. The projection needs it
 	// to decide whether the compact scrollbar or the MessageList scrollbar
 	// is the active one (for ScrollbarWidth/View/LineCount).
-	paneType workspace.PaneType
+	paneType subpane.PaneType
 
 	// compact-agent scroll state. The workspace SubPane no longer owns
 	// scrollbar/cursor state; this projection does.
@@ -105,7 +105,7 @@ func (reg *subPaneProjectionRegistry) SetTheme(th *theme.Theme) {
 // creation. On an existing projection, paneType is updated to the passed
 // value (cheap) so the registry stays correct if a pane is re-created
 // with a different type.
-func (reg *subPaneProjectionRegistry) Get(paneID string, paneType workspace.PaneType) *subPaneProjection {
+func (reg *subPaneProjectionRegistry) Get(paneID string, paneType subpane.PaneType) *subPaneProjection {
 	if p, ok := reg.projections[paneID]; ok {
 		p.paneType = paneType
 		return p
@@ -116,7 +116,7 @@ func (reg *subPaneProjectionRegistry) Get(paneID string, paneType workspace.Pane
 		renderer: chatprojection.NewRenderer(reg.theme),
 		scroll:   ui.NewScrollModel(),
 	}
-	if paneType == workspace.PaneThinking {
+	if paneType == subpane.PaneThinking {
 		p.renderer.SetThinkingBodyOnly(true)
 	}
 	p.renderer.SetUsername(reg.username)
@@ -131,7 +131,7 @@ func (reg *subPaneProjectionRegistry) Get(paneID string, paneType workspace.Pane
 // shows a slice of them. Other panes have no rows of their own to select.
 func (reg *subPaneProjectionRegistry) PaneRows(paneID string) ([]chatprojection.MessageRow, bool) {
 	p, ok := reg.projections[paneID]
-	if !ok || p.paneType != workspace.PaneThinking {
+	if !ok || p.paneType != subpane.PaneThinking {
 		return nil, false
 	}
 	return p.renderer.Rows(), true
@@ -318,7 +318,7 @@ func (reg *subPaneProjectionRegistry) SetPaneScrollbarWidth(paneID string, w int
 }
 
 // PaneGutterState returns native gutter paint/input metadata for shellchat.
-func (reg *subPaneProjectionRegistry) PaneGutterState(paneID string, sp *workspace.SubPane) shellchat.PaneGutterState {
+func (reg *subPaneProjectionRegistry) PaneGutterState(paneID string, sp *subpane.SubPane) shellchat.PaneGutterState {
 	p, ok := reg.projections[paneID]
 	if !ok || sp == nil || (sp.Done && !p.expanded) {
 		return shellchat.PaneGutterState{}
@@ -327,7 +327,7 @@ func (reg *subPaneProjectionRegistry) PaneGutterState(paneID string, sp *workspa
 		Scroll: p.scroll, TrackH: p.scroll.Viewport(),
 		// Thinking always keeps its track. Only overflow enables scrolling;
 		// a fitting thought neither moves nor captures the chat's wheel.
-		Visible: p.scroll.Viewport() > 0 && (sp.Type == workspace.PaneThinking || p.scroll.MaxOffset() > 0),
+		Visible: p.scroll.Viewport() > 0 && (sp.Type == subpane.PaneThinking || p.scroll.MaxOffset() > 0),
 	}
 }
 
@@ -340,7 +340,7 @@ func (reg *subPaneProjectionRegistry) ScrollModel(paneID string) *ui.ScrollModel
 }
 
 // ScrollbarLineCount returns the content height used by the scrollbar.
-func (reg *subPaneProjectionRegistry) ScrollbarLineCount(paneID string, sp *workspace.SubPane) int {
+func (reg *subPaneProjectionRegistry) ScrollbarLineCount(paneID string, sp *subpane.SubPane) int {
 	p, ok := reg.projections[paneID]
 	if !ok {
 		return 0
@@ -348,7 +348,7 @@ func (reg *subPaneProjectionRegistry) ScrollbarLineCount(paneID string, sp *work
 	if sp.Done && !p.expanded {
 		return 0
 	}
-	if sp.Type == workspace.PaneAgent {
+	if sp.Type == subpane.PaneAgent {
 		return p.scroll.Content()
 	}
 	return p.renderer.ContentHeight()
@@ -356,7 +356,7 @@ func (reg *subPaneProjectionRegistry) ScrollbarLineCount(paneID string, sp *work
 
 // BuildPaneGutters collects gutter state for all panes referenced in paneLineMap.
 func (reg *subPaneProjectionRegistry) BuildPaneGutters(paneLineMap []chatprojection.PaneLineInfo, paneMgr interface {
-	Get(string) *workspace.SubPane
+	Get(string) *subpane.SubPane
 }) map[string]shellchat.PaneGutterState {
 	out := make(map[string]shellchat.PaneGutterState)
 	add := func(paneID string) {
@@ -386,7 +386,7 @@ func (reg *subPaneProjectionRegistry) BuildPaneGutters(paneLineMap []chatproject
 // MessageList content (which is already native from renderThinkingMessage).
 // expanded is the chat-level disclosure state: a completed pane that is not
 // expanded collapses to its one-line summary.
-func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPane, width, maxH, spinFrame int, expanded bool) []chatprojection.SubPaneLine {
+func (reg *subPaneProjectionRegistry) Render(paneID string, sp *subpane.SubPane, width, maxH, spinFrame int, expanded bool) []chatprojection.SubPaneLine {
 	if width < 10 {
 		width = 10
 	}
@@ -395,7 +395,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	if reg.embedded && !p.localThinking {
 		reg.SyncFromWorkspace(paneID, sp.Messages, false)
 	}
-	view := workspace.SubPaneView{Header: workspace.SubPaneHeaderView{Title: sp.Title, Type: sp.Type, Elapsed: sp.Elapsed(), Done: sp.Done, Status: sp.Status, Thinking: !sp.Done}}
+	view := subpane.View{Header: subpane.HeaderView{Title: sp.Title, Type: sp.Type, Elapsed: sp.Elapsed(), Done: sp.Done, Status: sp.Status, Thinking: !sp.Done}}
 	if !p.localThinking {
 		view = sp.View()
 	}
@@ -406,7 +406,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 		return []chatprojection.SubPaneLine{line}
 	}
 
-	if sp.Type == workspace.PaneAgent {
+	if sp.Type == subpane.PaneAgent {
 		return reg.renderAgentCompact(paneID, sp, view, width, maxH, spinFrame)
 	}
 
@@ -477,7 +477,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	return lines
 }
 
-func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *workspace.SubPane, view workspace.SubPaneView, width, maxH, spinFrame int) []chatprojection.SubPaneLine {
+func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *subpane.SubPane, view subpane.View, width, maxH, spinFrame int) []chatprojection.SubPaneLine {
 	p := reg.Get(paneID, sp.Type)
 
 	rows := p.renderer.CompactRows(width)
@@ -526,10 +526,10 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 		}
 		fresh := !reg.Has(paneID)
 		p := reg.Get(paneID, sp.Type)
-		if sp.Type == workspace.PaneThinking && m.thinkingRenderAsync {
+		if sp.Type == subpane.PaneThinking && m.thinkingRenderAsync {
 			p.renderer.SetThoughtExecutor(m.tryRenderThought)
 		}
-		if fresh && sp.Type == workspace.PaneThinking && sp.Done {
+		if fresh && sp.Type == subpane.PaneThinking && sp.Done {
 			// A finished thought opens at its beginning: it is read, not
 			// followed as it grows.
 			p.scroll.SetAutoScroll(false)

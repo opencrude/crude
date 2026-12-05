@@ -6,6 +6,7 @@ import (
 
 	"crude/tui/screens/decision"
 	"crude/types/conversation"
+	"crude/workspace/subpane"
 
 	"crude/tui/ui"
 	"crude/workspace"
@@ -53,7 +54,7 @@ func TestYoloScopesToOwningRootAndCompleteDescendantTree(t *testing.T) {
 	first := addBackendTestOrchestrator(t, app)
 	second := addBackendTestOrchestrator(t, app)
 	t.Cleanup(wsOf(app).CloseAllSessions)
-	pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", first, "Child", "model", "researcher", childState)
 

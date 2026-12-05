@@ -27,6 +27,7 @@ import (
 	"crude/types/control"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/eventbus"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -180,7 +181,7 @@ func TestCapabilityHostFramedTwoShellModelJourney(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = shell.Close() }()
-		shell.SetEventBus(workspace.NewEventBus())
+		shell.SetEventBus(eventbus.New())
 		shell.StartReplica()
 	}
 	target, peer := clients[0], clients[1]

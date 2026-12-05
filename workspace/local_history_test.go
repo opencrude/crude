@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/localhistory"
 )
 
@@ -17,7 +18,7 @@ func TestWorkspaceLocalHistoryCapturePreviewApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	bus := NewEventBus()
+	bus := eventbus.New()
 	ws := &Workspace{RootPath: project, LocalHistory: store, eventBus: bus}
 	path := filepath.Join(project, "a.txt")
 	if err := os.WriteFile(path, []byte("before"), 0o644); err != nil {

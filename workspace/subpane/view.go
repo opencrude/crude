@@ -1,4 +1,4 @@
-package workspace
+package subpane
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"crude/workspace/transcript"
 )
 
-// SubPaneHeaderView is presentation-neutral subpane header data. The TUI
+// HeaderView is presentation-neutral subpane header data. The TUI
 // renders the ANSI header line from this struct.
-type SubPaneHeaderView struct {
+type HeaderView struct {
 	// ID is the pane's identity; for an agent pane it is the agent ID.
 	ID         string
 	Title      string
@@ -23,21 +23,21 @@ type SubPaneHeaderView struct {
 	Thinking bool
 }
 
-// SubPaneSummaryView is the collapsed-pane summary. Non-nil only when
+// SummaryView is the collapsed-pane summary. Non-nil only when
 // the pane is Done.
-type SubPaneSummaryView struct {
+type SummaryView struct {
 	// Text is the fully-formatted summary line (e.g. "Thinked for 5.0s ↓42K").
 	// The workspace computes this; the TUI only adds the border prefix + icon.
 	Text       string
 	TokenCount int
 }
 
-// SubPaneView is the presentation-neutral projection of a SubPane. The
+// View is the presentation-neutral projection of a SubPane. The
 // TUI reads this struct and the Messages pointer to render the pane;
 // it never reaches back into SubPane methods for rendering.
-type SubPaneView struct {
-	Header  SubPaneHeaderView
-	Summary *SubPaneSummaryView
+type View struct {
+	Header  HeaderView
+	Summary *SummaryView
 	// Messages is the canonical Conversation pointer. The TUI projection
 	// reads Messages()/Version() to synchronize its MessageList by stable
 	// ID/version, the same pattern as AgentState.Messages.
@@ -47,8 +47,8 @@ type SubPaneView struct {
 // View returns the current subpane projection. This method MUST NOT
 // import any TUI package or emit ANSI. It reads sp.Messages and the
 // compact scroll fields only.
-func (sp *SubPane) View() SubPaneView {
-	header := SubPaneHeaderView{
+func (sp *SubPane) View() View {
+	header := HeaderView{
 		ID:         sp.ID,
 		Title:      sp.Title,
 		Type:       sp.Type,
@@ -59,7 +59,7 @@ func (sp *SubPane) View() SubPaneView {
 	}
 	header.Thinking = sp.Messages.TailThinking()
 
-	view := SubPaneView{
+	view := View{
 		Header:   header,
 		Messages: sp.Messages,
 		Summary:  nil,
@@ -72,7 +72,7 @@ func (sp *SubPane) View() SubPaneView {
 	return view
 }
 
-func (sp *SubPane) buildSummaryView() *SubPaneSummaryView {
+func (sp *SubPane) buildSummaryView() *SummaryView {
 	dur := sp.Elapsed()
 	tokens := ""
 	if sp.TokenCount > 0 {
@@ -86,7 +86,7 @@ func (sp *SubPane) buildSummaryView() *SubPaneSummaryView {
 		verb = sp.Title
 	}
 	text := fmt.Sprintf("%s for %s%s", verb, formatDurationHuman(dur), tokens)
-	return &SubPaneSummaryView{
+	return &SummaryView{
 		Text:       text,
 		TokenCount: sp.TokenCount,
 	}

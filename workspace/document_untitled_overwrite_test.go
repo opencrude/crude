@@ -91,12 +91,12 @@ func TestUntitledOverwriteUnconfirmedCommitRetainsDraftAndSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.files.commitWorkspaceEdit = func(to string, publish func() error) error {
+	f.files.SetCommitHook(func(to string, publish func() error) error {
 		if err := publish(); err != nil {
 			return err
 		}
 		return errors.New("injected unknown result after the disk effect")
-	}
+	})
 	result := f.documents.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest, f.store, f.files)
 	if result.State != "unconfirmed" {
 		t.Fatalf("uncertain write was reported as settled: %+v", result)

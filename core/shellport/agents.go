@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/provider"
@@ -19,7 +20,7 @@ type Agents interface {
 	// AgentMgr is the agent tree and flat index (replicated state holder).
 	AgentMgr() *workspace.AgentManager
 	// PaneMgr is the sub-pane display state (replicated state holder).
-	PaneMgr() *workspace.PaneManager
+	PaneMgr() *subpane.PaneManager
 	// AdvanceAgentState advances domain-owned lifecycle transitions. A consumer
 	// may choose any presentation cadence without governing accepted semantic
 	// evidence.

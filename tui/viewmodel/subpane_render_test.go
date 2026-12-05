@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/tui/chatprojection"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 func TestDenseChildPanePaintRetainsSettledRows(t *testing.T) {
@@ -41,7 +41,7 @@ func TestDenseChildPanePaintRetainsSettledRows(t *testing.T) {
 }
 
 func TestCompactChildPaneUpdatesRetainUnchangedRows(t *testing.T) {
-	pane := workspace.NewSubPane("child", workspace.PaneAgent, "Child")
+	pane := subpane.New("child", subpane.PaneAgent, "Child")
 	pane.Collapse() // a fixed header duration for comparison with a fresh render
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark()).ForOwner("parent")
 	for _, name := range []string{"first", "second", "third"} {
@@ -125,7 +125,7 @@ func TestCompactChildPaneUpdatesRetainUnchangedRows(t *testing.T) {
 }
 
 func TestCompletedChildPaneRefreshesOnlyPendingDiffInk(t *testing.T) {
-	pane := workspace.NewSubPane("child", workspace.PaneAgent, "Child")
+	pane := subpane.New("child", subpane.PaneAgent, "Child")
 	pane.Collapse()
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark()).ForOwner("parent")
 	var patch strings.Builder

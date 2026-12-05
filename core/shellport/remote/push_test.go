@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/transcript"
 
 	"github.com/go-git/go-git/v5"
@@ -90,7 +91,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 			t.Fatal(err)
 		}
 		ch := make(chan any, 32)
-		bus := workspace.NewEventBus()
+		bus := eventbus.New()
 		bus.SetSink(pushSink{ch})
 		w.SetEventBus(bus)
 		w.StartReplica()

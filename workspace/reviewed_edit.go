@@ -24,6 +24,7 @@ import (
 
 	"crude/lsp/lspedit"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
@@ -73,8 +74,8 @@ type reviewedEdit struct {
 	preview ReviewedEditPreview
 	owner   document.Owner
 	expires time.Time
-	files   []workspaceEditFile
-	edits   []FileEdit
+	files   []fileops.Preimage
+	edits   []fileops.Edit
 	splices [][]document.Edit
 	check   func() error // exact provider/context fence, never I/O or a source read
 	// draftSaveID saves the exact canonical draft, including its selected disk
@@ -204,12 +205,12 @@ func (s *DocumentService) prepareReviewedEdit(ctx context.Context, owner documen
 			return ReviewedEditPreview{}, errors.New("duplicate reviewed target")
 		}
 		seen[path] = true
-		var file workspaceEditFile
+		var file fileops.Preimage
 		var before string
 		encoding := textencoding.UTF8
 		mode := os.FileMode(0o644)
 		if target.Create {
-			file, err = absentWorkspaceEditFile(path)
+			file, err = fileops.AbsentPreimage(path)
 			if err != nil {
 				return ReviewedEditPreview{}, err
 			}
@@ -222,19 +223,19 @@ func (s *DocumentService) prepareReviewedEdit(ctx context.Context, owner documen
 			if !info.Mode().IsRegular() || info.Size() > reviewedEditFileBytes {
 				return ReviewedEditPreview{}, errors.New("review requires a regular file within its 2 MiB source bound")
 			}
-			file, err = readWorkspaceEditFileBounded(path, reviewedEditFileBytes)
+			file, err = fileops.ReadPreimage(path, reviewedEditFileBytes)
 			if err != nil {
 				return ReviewedEditPreview{}, err
 			}
-			decoded, detected, err := textencoding.DecodeText(file.data)
+			decoded, detected, err := textencoding.DecodeText(file.Data)
 			if err != nil {
 				return ReviewedEditPreview{}, err
 			}
 			before, encoding = string(decoded), detected
-			mode = file.info.Mode()
+			mode = file.Info.Mode()
 		}
 		for _, previous := range plan.files {
-			if file.info != nil && previous.info != nil && os.SameFile(previous.info, file.info) {
+			if file.Info != nil && previous.Info != nil && os.SameFile(previous.Info, file.Info) {
 				return ReviewedEditPreview{}, errors.New("review contains native file aliases")
 			}
 		}
@@ -249,7 +250,7 @@ func (s *DocumentService) prepareReviewedEdit(ctx context.Context, owner documen
 		if len(encoded) > reviewedEditFileBytes {
 			return ReviewedEditPreview{}, errors.New("reviewed result exceeds its recoverable 2 MiB file bound")
 		}
-		total += len(file.data) + len(encoded)
+		total += len(file.Data) + len(encoded)
 		if total > reviewedEditMaxBytes {
 			return ReviewedEditPreview{}, errors.New("review exceeds its 16 MiB aggregate source bound")
 		}
@@ -262,8 +263,8 @@ func (s *DocumentService) prepareReviewedEdit(ctx context.Context, owner documen
 		if before == after && !target.Create {
 			continue
 		}
-		meta.Path, meta.BeforeSHA256, meta.AfterSHA256 = path, reviewedHash(string(file.data)), reviewedHash(string(encoded))
-		meta.Mode, meta.BeforeBytes, meta.AfterBytes = uint32(mode), len(file.data), len(encoded)
+		meta.Path, meta.BeforeSHA256, meta.AfterSHA256 = path, reviewedHash(string(file.Data)), reviewedHash(string(encoded))
+		meta.Mode, meta.BeforeBytes, meta.AfterBytes = uint32(mode), len(file.Data), len(encoded)
 		meta.Created = target.Create
 		displayPath, err := filepath.Rel(s.root, path)
 		if err != nil {
@@ -279,7 +280,7 @@ func (s *DocumentService) prepareReviewedEdit(ctx context.Context, owner documen
 			return ReviewedEditPreview{}, err
 		}
 		plan.files = append(plan.files, file)
-		plan.edits = append(plan.edits, FileEdit{Path: path, OldContent: string(file.data), NewContent: string(encoded), Create: target.Create})
+		plan.edits = append(plan.edits, fileops.Edit{Path: path, OldContent: string(file.Data), NewContent: string(encoded), Create: target.Create})
 		splices := make([]document.Edit, 0, len(target.Edits))
 		if !target.Create {
 			for _, edit := range target.Edits {
@@ -381,7 +382,7 @@ func (s *DocumentService) validateReviewedPlanLocked(ctx context.Context, p *rev
 			if s.documentAtPath(expected.Path) != nil {
 				return document.ErrRevision
 			}
-			if err := p.files[i].checkAbsent(); err != nil {
+			if err := p.files[i].CheckAbsent(); err != nil {
 				return err
 			}
 			continue
@@ -393,7 +394,7 @@ func (s *DocumentService) validateReviewedPlanLocked(ctx context.Context, p *rev
 			}
 			continue
 		}
-		before, _, err := textencoding.DecodeText(p.files[i].data)
+		before, _, err := textencoding.DecodeText(p.files[i].Data)
 		if err != nil || d == nil || s.analysisIdentityLocked(d) != expected.Source ||
 			d.snapshot.Dirty || d.snapshot.Conflict || d.diskIntent != nil || d.relocation != nil ||
 			!bytes.Equal(d.snapshot.Text, before) {
@@ -494,7 +495,7 @@ func (s *DocumentService) InspectReviewedEdit(ctx context.Context, owner documen
 // ApplyReviewedEdit is the canonical document/disk exclusion. It records intent
 // before snapshot/commit, keeps a durable non-agent safety reference, and uses
 // the one FileOps staging/rollback writer. A prepared journal is never replayed.
-func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.Owner, id, digest string, store *localhistory.Store, files *FileOpsService) ReviewedEditResult {
+func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.Owner, id, digest string, store *localhistory.Store, files *fileops.Service) ReviewedEditResult {
 	out := ReviewedEditResult{ID: id, Digest: digest, State: "refused"}
 	fail := func(err error) ReviewedEditResult { out.Error = err.Error(); return out }
 	if err := ctx.Err(); err != nil {
@@ -552,7 +553,7 @@ func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.
 			out.State = "refused"
 			return fail(err)
 		}
-		preimages = append(preimages, localhistory.RetainedFile{Path: filepath.ToSlash(rel), Data: p.files[i].data, Mode: p.preview.Files[i].Mode})
+		preimages = append(preimages, localhistory.RetainedFile{Path: filepath.ToSlash(rel), Data: p.files[i].Data, Mode: p.preview.Files[i].Mode})
 	}
 	var safety localhistory.Manifest
 	var effectErr error
@@ -604,7 +605,7 @@ func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.
 	if effectErr != nil {
 		out.State, out.Error = "refused", effectErr.Error()
 	} else {
-		result := files.applyWorkspaceEdit(p.edits, p.files, func() error {
+		result := files.ApplyReviewed(p.edits, p.files, func() error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -708,7 +709,7 @@ func (s *DocumentService) commitReviewedDocumentLocked(p *reviewedEdit, index in
 }
 
 // reviewedEditPaths lists the files that a reviewed edit changes.
-func reviewedEditPaths(edits []FileEdit) []string {
+func reviewedEditPaths(edits []fileops.Edit) []string {
 	paths := make([]string, len(edits))
 	for i, edit := range edits {
 		paths[i] = edit.Path

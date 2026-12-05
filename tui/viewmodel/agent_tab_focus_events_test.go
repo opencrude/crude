@@ -7,6 +7,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func assertSelectedTab(t *testing.T, app *App, title string) {
@@ -111,7 +112,7 @@ func TestBackgroundChildPromptPreservesParentTab(t *testing.T) {
 	session := &workspace.Session{SessionID: "root-family"}
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
 	app.ActiveSession = session
-	pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher",
 		workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
 	app.syncAgentWindowTabs()

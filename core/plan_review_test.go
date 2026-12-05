@@ -24,6 +24,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/eventbus"
 )
 
 type planReviewShellSink chan any
@@ -96,7 +97,7 @@ func TestCorePlanReviewMirrorsCompletionAndCanonicalEditorFeedback(t *testing.T)
 	}
 	t.Cleanup(func() { _ = port.Close() })
 	pubs := make(planReviewShellSink, 128)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(pubs)
 	port.SetEventBus(bus)
 	port.StartReplica()

@@ -15,13 +15,14 @@ import (
 	"crude/lsp/lspedit"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
 type reviewedFixture struct {
 	documents *DocumentService
 	store     *localhistory.Store
-	files     *FileOpsService
+	files     *fileops.Service
 	owner     document.Owner
 	source    insight.Source
 	path      string
@@ -54,7 +55,7 @@ func newReviewedFixture(t *testing.T) reviewedFixture {
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snapshot.ID])
 	docs.mu.Unlock()
-	return reviewedFixture{docs, store, NewFileOpsService(root, nil, nil), owner, source, path}
+	return reviewedFixture{docs, store, fileops.New(root, nil), owner, source, path}
 }
 
 func (f reviewedFixture) prepare(t *testing.T, check func() error) ReviewedEditPreview {
@@ -236,12 +237,12 @@ func TestReviewedEditDetachAtCommitGuardCannotWrite(t *testing.T) {
 func TestReviewedEditAttemptedCommitNeverClaimsNoEffect(t *testing.T) {
 	f := newReviewedFixture(t)
 	p := f.prepare(t, func() error { return nil })
-	f.files.commitWorkspaceEdit = func(to string, publish func() error) error {
+	f.files.SetCommitHook(func(to string, publish func() error) error {
 		if err := publish(); err != nil {
 			return err
 		}
 		return errors.New("injected unconfirmed result after the real writer")
-	}
+	})
 	result := f.documents.ApplyReviewedEdit(t.Context(), f.owner, p.ID, p.Digest, f.store, f.files)
 	disk, _ := os.ReadFile(f.path)
 	if result.State != "unconfirmed" || string(disk) != "var new = 1\r\nnew\r\n" {

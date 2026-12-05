@@ -7,6 +7,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 	"crude/workspace/projectstore"
 )
@@ -24,30 +25,30 @@ func (v *WorkspaceView) ScanBrowserPaths(ctx context.Context, directoriesOnly, i
 func (v *WorkspaceView) ReadClientFile(ctx context.Context, path string) ([]byte, error) {
 	return v.Client.ReadClientFile(ctx, v.ID, path, false)
 }
-func (v *WorkspaceView) fileOperation(ctx context.Context, method string, in coreprotocol.Value) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) fileOperation(ctx context.Context, method string, in coreprotocol.Value) fileops.ResultMsg {
 	var out coreprotocol.FileOperationResult
 	err := v.Client.Call(ctx, v.ID, method, in, &out)
 	if err == nil && out.Error != "" {
 		err = errors.New(out.Error)
 	}
-	return workspace.FileOperationResultMsg{Op: out.Op, Path: out.Path, OldPath: out.OldPath, NewPath: out.NewPath, IsDir: out.IsDir, Err: err, Detail: out.Detail}
+	return fileops.ResultMsg{Op: out.Op, Path: out.Path, OldPath: out.OldPath, NewPath: out.NewPath, IsDir: out.IsDir, Err: err, Detail: out.Detail}
 }
-func (v *WorkspaceView) CreateFile(ctx context.Context, path string) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) CreateFile(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCreate, coreprotocol.FilePathRequest{Path: path})
 }
-func (v *WorkspaceView) CreateFolder(ctx context.Context, path string) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) CreateFolder(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCreateFolder, coreprotocol.FilePathRequest{Path: path})
 }
-func (v *WorkspaceView) RenamePath(ctx context.Context, path, target string) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) RenamePath(ctx context.Context, path, target string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesRename, coreprotocol.FilePathRequest{Path: path, NewPath: target})
 }
-func (v *WorkspaceView) CopyPath(ctx context.Context, path, target string) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) CopyPath(ctx context.Context, path, target string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCopy, coreprotocol.FilePathRequest{Path: path, NewPath: target})
 }
-func (v *WorkspaceView) DeletePath(ctx context.Context, path string) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) DeletePath(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesDelete, coreprotocol.FilePathRequest{Path: path})
 }
-func (v *WorkspaceView) ApplyWorkspaceEdit(ctx context.Context, edits []workspace.FileEdit) workspace.FileOperationResultMsg {
+func (v *WorkspaceView) ApplyWorkspaceEdit(ctx context.Context, edits []fileops.Edit) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesEdit, &coreprotocol.FileEditsRequest{Edits: edits})
 }
 func (v *WorkspaceView) SearchProject(ctx context.Context, query string, opts fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error) {

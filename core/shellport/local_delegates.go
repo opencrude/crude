@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/eventbus"
+	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
 
 	"crude/agent/memory"
@@ -22,25 +24,25 @@ import (
 	"crude/workspace/terminalruntime"
 )
 
-func (l *local) CreateFile(path string) workspace.FileOperationResultMsg {
+func (l *local) CreateFile(path string) fileops.ResultMsg {
 	return l.ws.CreateFile(path)
 }
 
-func (l *local) CreateFolder(path string) workspace.FileOperationResultMsg {
+func (l *local) CreateFolder(path string) fileops.ResultMsg {
 	return l.ws.CreateFolder(path)
 }
 
-func (l *local) RenamePath(oldPath, newPath string) workspace.FileOperationResultMsg {
+func (l *local) RenamePath(oldPath, newPath string) fileops.ResultMsg {
 	return l.ws.RenamePath(oldPath, newPath)
 }
 
-func (l *local) CopyPath(oldPath, newPath string) workspace.FileOperationResultMsg {
+func (l *local) CopyPath(oldPath, newPath string) fileops.ResultMsg {
 	return l.ws.CopyPath(oldPath, newPath)
 }
 
-func (l *local) DeletePath(ctx context.Context, path string, progress func(string)) workspace.FileOperationResultMsg {
+func (l *local) DeletePath(ctx context.Context, path string, progress func(string)) fileops.ResultMsg {
 	if err := ctx.Err(); err != nil {
-		return workspace.FileOperationResultMsg{Op: workspace.FileOpDelete, Path: path, Err: err}
+		return fileops.ResultMsg{Op: fileops.OpDelete, Path: path, Err: err}
 	}
 	if progress != nil {
 		progress("Deleting")
@@ -48,7 +50,7 @@ func (l *local) DeletePath(ctx context.Context, path string, progress func(strin
 	return l.ws.DeletePath(path)
 }
 
-func (l *local) ApplyWorkspaceEdit(edits []workspace.FileEdit) workspace.FileOperationResultMsg {
+func (l *local) ApplyWorkspaceEdit(edits []fileops.Edit) fileops.ResultMsg {
 	return l.ws.ApplyWorkspaceEdit(edits)
 }
 
@@ -60,7 +62,7 @@ func (l *local) CancelProjectSearch() {
 	l.ws.CancelProjectSearch()
 }
 
-func (l *local) SetEventBus(bus *workspace.EventBus) {
+func (l *local) SetEventBus(bus *eventbus.Bus) {
 	l.ws.SetEventBus(bus)
 }
 

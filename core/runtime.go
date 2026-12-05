@@ -20,6 +20,7 @@ import (
 	"crude/core/internal/saveorder"
 	"crude/core/remoteaccess"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/projectstore"
 
 	"crude/agent/toolstore"
@@ -767,7 +768,7 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 	a.resourceLane = resourcelane.New(ctx, 32)
 	a.terminalLane = resourcelane.New(ctx, 32)
 	a.serviceEvents = make(chan any, 256)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(a)
 	ws.SetEventBus(bus)
 	ws.SetEventSender(a)

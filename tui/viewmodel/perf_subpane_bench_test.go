@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/tui/chatprojection"
@@ -14,14 +15,14 @@ import (
 	"crude/workspace"
 )
 
-func denseChildPanes(t testing.TB, perAgent int) (*App, []*workspace.SubPane) {
+func denseChildPanes(t testing.TB, perAgent int) (*App, []*subpane.SubPane) {
 	t.Helper()
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	panes := make([]*workspace.SubPane, 4)
+	panes := make([]*subpane.SubPane, 4)
 	for i := range panes {
 		id := "child-" + strconv.Itoa(i)
-		pane := app.ws.PaneMgr().Ensure(id, workspace.PaneAgent, id)
+		pane := app.ws.PaneMgr().Ensure(id, subpane.PaneAgent, id)
 		app.ws.AgentMgr().AddSubAgent(id, "root", id, "model", "crafter", workspace.NewAgentState(id, pane.Messages, app.ws.Logger()))
 		app.ensureAgentProjection(id)
 		for j := range perAgent {
@@ -74,7 +75,7 @@ func BenchmarkDenseChildPaneUpdate(b *testing.B) {
 		strconv.Quote(strings.Repeat("ok   example.org/project/package   0.013s\n", 512)) + `}`
 	for _, stage := range []string{"TextDelta", "ToolResult", "OffscreenToolResult"} {
 		b.Run(stage, func(b *testing.B) {
-			pane := workspace.NewSubPane("child", workspace.PaneAgent, "Child")
+			pane := subpane.New("child", subpane.PaneAgent, "Child")
 			reg := newSubPaneProjectionRegistry(theme.DefaultDark()).ForOwner("parent")
 			for i := range 200 {
 				msg := conversation.Message{Role: conversation.RoleTool, ToolStatus: conversation.ToolStatusSuccess, ToolPreviewPhase: conversation.ToolPreviewDone}
@@ -127,7 +128,7 @@ func BenchmarkDenseChildPaneUpdate(b *testing.B) {
 
 // offscreenChildExport keeps a live child above 2,000 parent messages while
 // following the bottom. Export includes the child's sync, blink and paint.
-func offscreenChildExport(b *testing.B, reg *subPaneProjectionRegistry, pane *workspace.SubPane) func() {
+func offscreenChildExport(b *testing.B, reg *subPaneProjectionRegistry, pane *subpane.SubPane) func() {
 	b.Helper()
 	parent := chatprojection.NewRenderer(theme.DefaultDark())
 	parent.SetSize(80, 24)

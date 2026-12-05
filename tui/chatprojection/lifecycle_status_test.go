@@ -8,7 +8,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestTransientLifecycleDoesNotChangeTranscriptGeometry(t *testing.T) {
@@ -268,7 +268,7 @@ func TestActivityDotSemanticColorsStayStableAcrossBlinkPhases(t *testing.T) {
 		if doing.Spans[1].Role != ui.ColorToolTitle {
 			t.Fatalf("tool doing dot role at frame %d = %v", frame, doing.Spans[1].Role)
 		}
-		header := BuildSubPaneHeaderLine(workspace.SubPaneHeaderView{Type: workspace.PaneThinking, Title: "Thinking", Thinking: true}, 80, frame)
+		header := BuildSubPaneHeaderLine(subpane.HeaderView{Type: subpane.PaneThinking, Title: "Thinking", Thinking: true}, 80, frame)
 		if header.Native == nil || !strings.Contains(header.PlainText(), "Thinking") {
 			t.Fatalf("thinking pane lost its native header at frame %d", frame)
 		}

@@ -11,6 +11,7 @@ import (
 	"crude/text/textencoding"
 
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -39,7 +40,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 		return FormatProjectResult{}, errors.New("project formatting requires file, history and document owners")
 	}
 	var result FormatProjectResult
-	var edits []FileEdit
+	var edits []fileops.Edit
 	preimages := make([]localhistory.RetainedFile, 0, formatProjectMaxFiles)
 	total := 0
 	err := fileio.WalkProjectFiles(ctx, w.RootPath, formatProjectFileBytes, func(path string, data []byte) error {
@@ -78,7 +79,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 			return err
 		}
 		key := filepath.ToSlash(rel)
-		edits = append(edits, FileEdit{Path: path, OldContent: string(data), NewContent: string(formatted)})
+		edits = append(edits, fileops.Edit{Path: path, OldContent: string(data), NewContent: string(formatted)})
 		preimages = append(preimages, localhistory.RetainedFile{Path: key, Data: append([]byte(nil), data...), Mode: uint32(info.Mode())})
 		result.Files = append(result.Files, key)
 		total += len(data) + len(formatted)
@@ -97,7 +98,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 		return result, err
 	}
 	result.SafetySnapshotID = safety.ID
-	apply := w.FileOps.applyWorkspaceEdit(edits, nil, func() error {
+	apply := w.FileOps.ApplyReviewed(edits, nil, func() error {
 		w.LiveDocuments.mu.Lock()
 		defer w.LiveDocuments.mu.Unlock()
 		for _, edit := range edits {

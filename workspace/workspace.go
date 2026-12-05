@@ -11,7 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/eventbus"
+	"crude/workspace/fileops"
 	"crude/workspace/projectstore"
+	"crude/workspace/subpane"
 
 	"crude/workspace/historyruntime"
 	"crude/workspace/projectcontext"
@@ -58,7 +61,7 @@ type NewSessionResult struct {
 // and connection lifetimes. Each shell owns its tabs, focus, and unsent drafts.
 type Workspace struct {
 	// eventBus publishes workspace-originated events to the active frontend.
-	eventBus *EventBus
+	eventBus *eventbus.Bus
 
 	// RootPath is the absolute path to the project directory this workspace
 	// is rooted at. The file tree, LSP manager, and file watcher all key
@@ -101,7 +104,7 @@ type Workspace struct {
 
 	// PaneMgr owns the sub-pane display state (thinking panes, agent panes).
 	// Sub-panes are rendered inline in the parent agent's message list.
-	PaneMgr *PaneManager
+	PaneMgr *subpane.PaneManager
 
 	// LSPMgr owns all LSP server connections for this workspace's root
 	// directory. One langserver.Manager per workspace (rooted at RootPath).
@@ -118,7 +121,7 @@ type Workspace struct {
 	// FileOps owns all filesystem mutations for this workspace.
 	// Every file creation, deletion, rename, and LSP workspace edit
 	// goes through this service. Callers own the returned operation results.
-	FileOps *FileOpsService
+	FileOps *fileops.Service
 
 	// Git owns source-control reads and mutations for this workspace.
 	// Frontends consume neutral snapshots and never execute Git directly.
@@ -246,11 +249,8 @@ type Workspace struct {
 }
 
 // SetEventBus connects workspace services to the workspace-to-frontend event path.
-func (w *Workspace) SetEventBus(bus *EventBus) {
+func (w *Workspace) SetEventBus(bus *eventbus.Bus) {
 	w.eventBus = bus
-	if w.FileOps != nil {
-		w.FileOps.eventBus = bus
-	}
 	if w.TermMgr != nil {
 		w.setTerminalEventSink(bus)
 	}
@@ -269,7 +269,7 @@ func (w *Workspace) SetEventBus(bus *EventBus) {
 	}
 }
 
-func documentSaveDelivery(bus *EventBus) func(docsave.Due) {
+func documentSaveDelivery(bus *eventbus.Bus) func(docsave.Due) {
 	if bus == nil {
 		return nil
 	}
@@ -277,7 +277,7 @@ func documentSaveDelivery(bus *EventBus) func(docsave.Due) {
 }
 
 // EnsureDocumentSaves prepares the local save owner when an attachment needs it.
-func (w *Workspace) EnsureDocumentSaves(bus *EventBus) *docsave.Service {
+func (w *Workspace) EnsureDocumentSaves(bus *eventbus.Bus) *docsave.Service {
 	if w.Documents == nil {
 		w.Documents = docsave.New()
 		w.Documents.SetDelivery(documentSaveDelivery(bus))
@@ -344,10 +344,10 @@ func NewWorkspace(
 		WorkspaceDB:        wsDB,
 		entry:              setting.Entry{FolderKind: location.Kind},
 		AgentMgr:           NewAgentManager(),
-		PaneMgr:            NewPaneManager(),
+		PaneMgr:            subpane.NewPaneManager(),
 		LSPMgr:             lspMgr,
 		ProjectSearch:      NewProjectSearchService(),
-		FileOps:            NewFileOpsService(rootPath, nil, lg),
+		FileOps:            fileops.New(rootPath, lg),
 		Git:                gitrepo.New(rootPath),
 		Collaboration:      collaborationStore,
 		collaborationErr:   collaborationErr,
@@ -641,9 +641,9 @@ func persistSessionRegistry(db *DB, root string, fs *Session, sessionDB *sql.DB,
 // CreateFile creates an empty file at the given path.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (w *Workspace) CreateFile(path string) FileOperationResultMsg {
+func (w *Workspace) CreateFile(path string) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.CreateFile(path)
 }
@@ -651,9 +651,9 @@ func (w *Workspace) CreateFile(path string) FileOperationResultMsg {
 // CreateFolder creates a directory (and parents) at the given path.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (w *Workspace) CreateFolder(path string) FileOperationResultMsg {
+func (w *Workspace) CreateFolder(path string) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.CreateFolder(path)
 }
@@ -661,9 +661,9 @@ func (w *Workspace) CreateFolder(path string) FileOperationResultMsg {
 // RenamePath renames a file or folder from oldPath to newPath.
 // Both paths must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (w *Workspace) RenamePath(oldPath, newPath string) FileOperationResultMsg {
+func (w *Workspace) RenamePath(oldPath, newPath string) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.RenamePath(oldPath, newPath)
 }
@@ -672,17 +672,17 @@ func (w *Workspace) RenamePath(oldPath, newPath string) FileOperationResultMsg {
 // Directories are removed recursively.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (w *Workspace) DeletePath(path string) FileOperationResultMsg {
+func (w *Workspace) DeletePath(path string) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.DeletePath(path)
 }
 
 // CopyPath copies a file or folder to a new path that must not exist.
-func (w *Workspace) CopyPath(oldPath, newPath string) FileOperationResultMsg {
+func (w *Workspace) CopyPath(oldPath, newPath string) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.CopyPath(oldPath, newPath)
 }
@@ -690,9 +690,9 @@ func (w *Workspace) CopyPath(oldPath, newPath string) FileOperationResultMsg {
 // ApplyWorkspaceEdit applies a set of text edits to files on disk.
 // This is used for LSP rename/refactor operations that modify multiple files.
 // The result is returned directly to the caller.
-func (w *Workspace) ApplyWorkspaceEdit(edits []FileEdit) FileOperationResultMsg {
+func (w *Workspace) ApplyWorkspaceEdit(edits []fileops.Edit) fileops.ResultMsg {
 	if w.FileOps == nil {
-		w.FileOps = NewFileOpsService(w.RootPath, w.eventBus, w.Logger)
+		w.FileOps = fileops.New(w.RootPath, w.Logger)
 	}
 	return w.FileOps.ApplyWorkspaceEdit(edits)
 }
@@ -848,11 +848,11 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.AgentMgr = NewAgentManager()
 	w.agentPrompts = nil
 	w.agentRevision++
-	w.PaneMgr = NewPaneManager()
+	w.PaneMgr = subpane.NewPaneManager()
 	if w.ProjectSearch == nil {
 		w.ProjectSearch = NewProjectSearchService()
 	}
-	w.FileOps = NewFileOpsService(abs, w.eventBus, w.Logger)
+	w.FileOps = fileops.New(abs, w.Logger)
 	w.Git = gitrepo.New(abs)
 	if w.Documents != nil {
 		w.Documents.Close()
@@ -988,7 +988,7 @@ type Logger interface {
 	Debug(tag, msg string, pairs ...any)
 }
 
-func (w *Workspace) setTerminalEventSink(bus *EventBus) {
+func (w *Workspace) setTerminalEventSink(bus *eventbus.Bus) {
 	if bus == nil {
 		w.TermMgr.SetEventSink(nil)
 		return

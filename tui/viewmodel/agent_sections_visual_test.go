@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/projectstore"
 
 	tea "charm.land/bubbletea/v2"
@@ -60,7 +61,7 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 		}
 	}
 	app.workspaceSessions.stale = true
-	app.eventBus = workspace.NewEventBus()
+	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
 	app.setActivity(activityAgents, true)
 	v := &agentsCapture{App: app}

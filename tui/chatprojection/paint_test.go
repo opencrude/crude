@@ -12,7 +12,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestNativeSelectionReadablePreservesGraphemesAndReadableSyntax(t *testing.T) {
@@ -44,8 +44,8 @@ func TestNativeSelectionReadablePreservesGraphemesAndReadableSyntax(t *testing.T
 }
 
 func TestBuildSubPaneHeaderThinkingNative(t *testing.T) {
-	header := workspace.SubPaneHeaderView{
-		Type:    workspace.PaneThinking,
+	header := subpane.HeaderView{
+		Type:    subpane.PaneThinking,
 		Title:   "Thinking",
 		Done:    false,
 		Elapsed: 3 * time.Second,
@@ -70,7 +70,7 @@ func TestSubAgentReviewPaneShowsTerminalFailureInCollapsedAndExpandedForms(t *te
 		{"cancelled", "cancelled", "●"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
-			sp := workspace.NewSubPane("child", workspace.PaneAgent, "Lily")
+			sp := subpane.New("child", subpane.PaneAgent, "Lily")
 			sp.Status = tc.status
 			sp.Collapse()
 			view := sp.View()

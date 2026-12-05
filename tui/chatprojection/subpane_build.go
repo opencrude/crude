@@ -9,7 +9,7 @@ import (
 	"crude/tui/tools"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // ThoughtInterrupted is the Status of a completed thinking pane whose thought
@@ -17,7 +17,7 @@ import (
 const ThoughtInterrupted = "interrupted"
 
 // BuildSubPaneHeaderLine builds the title bar ("│ ● agent-name 12s").
-func BuildSubPaneHeaderLine(header workspace.SubPaneHeaderView, width, spinFrame int) SubPaneLine {
+func BuildSubPaneHeaderLine(header subpane.HeaderView, width, spinFrame int) SubPaneLine {
 	controls := agentPaneControls(header, width)
 	width -= spansWidth(controls)
 	var spans []RowSpan
@@ -32,13 +32,13 @@ func BuildSubPaneHeaderLine(header workspace.SubPaneHeaderView, width, spinFrame
 		titleWidth := max(1, width-rendering.VisibleWidth("│ ")-rendering.VisibleWidth(dot)-rendering.VisibleWidth(" "+meta))
 		title := rendering.TruncateMiddleVisual(header.Title, titleWidth, "…")
 		switch header.Type {
-		case workspace.PaneThinking:
+		case subpane.PaneThinking:
 			spans = append(spans, RowSpan{Text: dot, Role: ui.ColorAccent})
 			spans = append(spans, RowSpan{Text: title, Role: ui.ColorAccent, Attr: cell.AttrBold})
 		default:
 			spans = append(spans, RowSpan{Text: dot + title, Role: ui.ColorAccent, Attr: cell.AttrBold})
 		}
-	} else if header.Type == workspace.PaneThinking {
+	} else if header.Type == subpane.PaneThinking {
 		// The same label as the thought's collapsed row.
 		label, role := "Thought", ui.ColorMuted
 		if header.Status == ThoughtInterrupted {
@@ -86,8 +86,8 @@ func BuildSubPaneHeaderLine(header workspace.SubPaneHeaderView, width, spinFrame
 // start minimized, so the pane is where the user opens one as a main tab or
 // as its own window. Thinking panes and panes too narrow to keep a readable
 // title get none.
-func agentPaneControls(header workspace.SubPaneHeaderView, width int) []RowSpan {
-	if header.Type != workspace.PaneAgent || header.ID == "" {
+func agentPaneControls(header subpane.HeaderView, width int) []RowSpan {
+	if header.Type != subpane.PaneAgent || header.ID == "" {
 		return nil
 	}
 	controls := []RowSpan{
@@ -112,7 +112,7 @@ func spansWidth(spans []RowSpan) int {
 }
 
 // BuildSubPaneSummaryLine builds the collapsed summary ("│ ● agent for 5.0s").
-func BuildSubPaneSummaryLine(view workspace.SubPaneView, width int) SubPaneLine {
+func BuildSubPaneSummaryLine(view subpane.View, width int) SubPaneLine {
 	controls := agentPaneControls(view.Header, width)
 	width -= spansWidth(controls)
 	summary := ""
@@ -122,7 +122,7 @@ func BuildSubPaneSummaryLine(view workspace.SubPaneView, width int) SubPaneLine 
 	status := ""
 	statusRole := ui.ColorMuted
 	marker := "● "
-	if view.Header.Type == workspace.PaneAgent {
+	if view.Header.Type == subpane.PaneAgent {
 		label, failed := subAgentDisplayStatus(view.Header.Status)
 		if label != "" {
 			status = " — " + label

@@ -17,6 +17,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -26,7 +27,7 @@ type blockedTreeDelete struct {
 	started chan<- struct{}
 }
 
-func (w *blockedTreeDelete) DeletePath(ctx context.Context, path string, progress func(string)) workspace.FileOperationResultMsg {
+func (w *blockedTreeDelete) DeletePath(ctx context.Context, path string, progress func(string)) fileops.ResultMsg {
 	if progress != nil {
 		progress("Keeping safety copy of")
 	}
@@ -35,7 +36,7 @@ func (w *blockedTreeDelete) DeletePath(ctx context.Context, path string, progres
 	}
 	select {
 	case <-ctx.Done():
-		return workspace.FileOperationResultMsg{Op: workspace.FileOpDelete, Path: path, Err: ctx.Err()}
+		return fileops.ResultMsg{Op: fileops.OpDelete, Path: path, Err: ctx.Err()}
 	case <-w.release:
 		return w.Workspace.DeletePath(ctx, path, progress)
 	}

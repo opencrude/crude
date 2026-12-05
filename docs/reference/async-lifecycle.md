@@ -27,9 +27,9 @@ SSH stdout uses an explicitly owned OS pipe so a fast process exit/Wait cannot
 close unread buffered output; cancellation still closes and joins that exact SSH
 subprocess rather than a process-name search.
 
-- **`EventBus.Send` is synchronous.** Never call it from a command that is
+- **`eventbus.Bus.Send` is synchronous.** Never call it from a command that is
   already executing on Bubble Tea's `Update` goroutine. File mutations return
-  `FileOperationResultMsg` directly, terminal close is command-owned, and OSC
+  `fileops.ResultMsg` directly, terminal close is command-owned, and OSC
   title publication runs from a `tea.Cmd`; reintroducing an event echo on any
   of those paths can deadlock `Program.Send`. Manual tree mutations use
   `ApplyLocalMutation`; only real background watcher events use

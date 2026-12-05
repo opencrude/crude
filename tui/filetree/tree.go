@@ -1449,7 +1449,7 @@ func (m *Model) ProcessWatcherEvent(evt FileChangeEvent) {
 	onFileChanged := m.onFileChanged
 	m.mu.Unlock()
 
-	// Never invoke external code while holding the tree lock. EventBus.Send can
+	// Never invoke external code while holding the tree lock. eventbus.Bus.Send can
 	// wait for Bubble Tea, whose render path reads this model; calling it under
 	// the write lock deadlocks the watcher and renderer against each other.
 	if onFileChanged != nil {
@@ -1472,7 +1472,7 @@ func (m *Model) ProcessWatcherEvent(evt FileChangeEvent) {
 // ApplyLocalMutation immediately updates the tree after a filesystem mutation
 // initiated by the TUI. Unlike ProcessWatcherEvent, it does not invoke the
 // external watcher callback: local mutations run inside Bubble Tea Update, so
-// synchronously publishing back through EventBus would re-enter that same
+// synchronously publishing back through the event bus would re-enter that same
 // update loop. A later fsnotify event remains responsible for notifying
 // external consumers such as the LSP.
 func (m *Model) ApplyLocalMutation(evt FileChangeEvent) {

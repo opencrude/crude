@@ -10,7 +10,7 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // Opt-in production-shell fixture for scripts/tuishot.sh. It uses no provider
@@ -32,7 +32,7 @@ func TestChatBackgroundVisualAcceptance(t *testing.T) {
 			state.Messages.AppendMessage(message)
 		}
 	}
-	pane := app.ws.PaneMgr().Ensure("visual-child", workspace.PaneAgent, "Asha · Researcher")
+	pane := app.ws.PaneMgr().Ensure("visual-child", subpane.PaneAgent, "Asha · Researcher")
 	pane.Messages.AppendMessage(conversation.Message{
 		Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: "parser.go", ToolStatus: conversation.ToolStatusSuccess,
 	})

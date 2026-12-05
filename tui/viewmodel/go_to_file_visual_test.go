@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/findinfiles"
-	"crude/workspace"
+	"crude/workspace/eventbus"
 )
 
 // The capture driver uses normal shortcut, query, Down and Enter events. F4
@@ -27,7 +27,7 @@ func TestGoToFileNativeCapture(t *testing.T) {
 	if err := os.WriteFile(other, []byte("package second\n// Second source file.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	app.eventBus = workspace.NewEventBus()
+	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
 	v := &goToFileCapture{App: app}
 	p := tea.NewProgram(v)

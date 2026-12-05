@@ -16,6 +16,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 type promptFixtureSender struct{ done chan string }
@@ -104,7 +105,7 @@ func newBackendPromptFamilyApp(t *testing.T) (*App, string, string, map[string]c
 				t.Fatal(err)
 			}
 			channels[child.id] = blockCh
-			pane := app.ws.PaneMgr().Ensure(child.id, workspace.PaneAgent, child.id)
+			pane := app.ws.PaneMgr().Ensure(child.id, subpane.PaneAgent, child.id)
 			app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "Test", "crafter", workspace.NewAgentState(child.id, pane.Messages, app.ws.Logger()))
 		}
 	}
@@ -165,7 +166,7 @@ func newPromptFamilyApp(t testing.TB) *App {
 	beta := &workspace.Session{SessionID: "beta-family", AgentID: "beta"}
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"alpha": alpha, "beta": beta}
 	for _, child := range []struct{ id, parent string }{{"child-a", "alpha"}, {"child-b", "alpha"}, {"nested", "child-a"}} {
-		pane := app.ws.PaneMgr().Ensure(child.id, workspace.PaneAgent, child.id)
+		pane := app.ws.PaneMgr().Ensure(child.id, subpane.PaneAgent, child.id)
 		app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "model", "researcher", workspace.NewAgentState(child.id, pane.Messages, app.ws.Logger()))
 	}
 	app.syncAgentWindowTabs()
@@ -383,7 +384,7 @@ func TestSubAgentConfirmationDocksInParentAndKeepsChildOwner(t *testing.T) {
 	session := &workspace.Session{SessionID: "root-session"}
 	app.ActiveSession = session
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
-	pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", childState)
 	app.switchToAgentView("root")
