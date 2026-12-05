@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 )
 
@@ -159,7 +160,7 @@ func (s *Store) prepareTree(ctx context.Context, r Request, staging string, stag
 		return "", extractStats{}, &PreparationUnverifiedError{Err: errors.New("the staging folder changed")}
 	}
 	var uncertain *PreparationUnverifiedError
-	var processUncertain *fileio.CommandTreeUnverifiedError
+	var processUncertain *commandrun.CommandTreeUnverifiedError
 	if errors.As(err, &uncertain) {
 		return "", extractStats{}, err
 	}

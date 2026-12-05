@@ -7,12 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitLogPageSize = 50
@@ -25,9 +26,9 @@ type gitLogOwner struct {
 type gitLogState struct {
 	owner    gitLogOwner
 	sequence uint64
-	query    workspace.GitLogQuery
+	query    gitrepo.LogQuery
 	cancel   context.CancelFunc
-	entries  []workspace.GitLogEntry
+	entries  []gitrepo.LogEntry
 	offset   int
 	started  bool
 	hasMore  bool
@@ -38,8 +39,8 @@ type gitLogResultMsg struct {
 	owner    gitLogOwner
 	sequence uint64
 	offset   int
-	page     workspace.GitLogPage
-	entries  []workspace.GitLogEntry
+	page     gitrepo.LogPage
+	entries  []gitrepo.LogEntry
 	graph    gitpanel.HistoryGraph
 	err      error
 }
@@ -66,7 +67,7 @@ func (m *App) syncGitLog() tea.Cmd {
 		}
 		query := state.query
 		if state.owner.workspace != owner.workspace || state.owner.root != owner.root || state.owner.source != owner.source {
-			query = workspace.GitLogQuery{}
+			query = gitrepo.LogQuery{}
 			m.cancelGitLogPreview()
 		}
 		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query}
@@ -174,11 +175,11 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 
 // Workers receive immutable slices of accepted pages; no graph walk or
 // deduplication pass over the retained history runs in Update.
-func mergeGitLogPages(prior, page []workspace.GitLogEntry) []workspace.GitLogEntry {
+func mergeGitLogPages(prior, page []gitrepo.LogEntry) []gitrepo.LogEntry {
 	if len(prior) == 0 {
 		return page
 	}
-	out := make([]workspace.GitLogEntry, len(prior), len(prior)+len(page))
+	out := make([]gitrepo.LogEntry, len(prior), len(prior)+len(page))
 	copy(out, prior)
 	seen := make(map[string]bool, len(out)+len(page))
 	for _, entry := range prior {
@@ -276,7 +277,7 @@ func (m *App) applyGitLogSearch(msg ui.SearchDebouncedMsg) tea.Cmd {
 	return m.readGitLog(false)
 }
 
-func gitLogLabel(query workspace.GitLogQuery) string {
+func gitLogLabel(query gitrepo.LogQuery) string {
 	label := "Current branch"
 	if query.AllRefs {
 		label = "All refs"
@@ -289,7 +290,7 @@ func gitLogLabel(query workspace.GitLogQuery) string {
 	return label
 }
 
-func gitLogFilterCount(query workspace.GitLogQuery) int {
+func gitLogFilterCount(query gitrepo.LogQuery) int {
 	n := 0
 	for _, active := range []bool{query.Message != "", query.Author != "", query.Path != "", query.FirstParent, !query.Since.IsZero(), !query.Until.IsZero(), query.Ref != "" || query.AllRefs} {
 		if active {
@@ -299,7 +300,7 @@ func gitLogFilterCount(query workspace.GitLogQuery) int {
 	return n
 }
 
-func setGitLogPath(query *workspace.GitLogQuery, value string) error {
+func setGitLogPath(query *gitrepo.LogQuery, value string) error {
 	if value != "" && (path.IsAbs(value) || path.Clean(value) != value || value == ".") {
 		return errors.New("enter a path from the repository root")
 	}
@@ -319,7 +320,7 @@ func gitLogDateText(value time.Time) string {
 	return value.Format(time.DateOnly)
 }
 
-func setGitLogDate(query *workspace.GitLogQuery, value string, until bool) error {
+func setGitLogDate(query *gitrepo.LogQuery, value string, until bool) error {
 	var date time.Time
 	if value = strings.TrimSpace(value); value != "" {
 		var err error

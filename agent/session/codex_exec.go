@@ -11,10 +11,10 @@ import (
 	"crude/agent/safety"
 	"crude/agent/tools"
 	"crude/types/command"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
-func executeCodexCommand(ctx context.Context, mgr *fileio.AsyncCommandManager, root, tool string, params map[string]any, policy safety.CommandPolicy, commandOptions ...*fileio.CommandOptions) (tools.ToolResult, error) {
+func executeCodexCommand(ctx context.Context, mgr *commandrun.Manager, root, tool string, params map[string]any, policy safety.CommandPolicy, commandOptions ...*commandrun.Options) (tools.ToolResult, error) {
 	if mgr == nil {
 		return tools.ToolResult{}, fmt.Errorf("command manager unavailable")
 	}
@@ -48,7 +48,7 @@ func executeCodexCommand(ctx context.Context, mgr *fileio.AsyncCommandManager, r
 		} else if !filepath.IsAbs(cwd) {
 			cwd = filepath.Join(root, cwd)
 		}
-		options := fileio.InteractiveOptions{Command: command, CWD: cwd, Login: tools.BoolArgAny(params, "login", true), TTY: tools.BoolArgAny(params, "tty", false)}
+		options := commandrun.InteractiveOptions{Command: command, CWD: cwd, Login: tools.BoolArgAny(params, "login", true), TTY: tools.BoolArgAny(params, "tty", false)}
 		if name := getStrParam(params, "shell"); name != "" {
 			if options.Shell, err = hostshell.Requested(name); err != nil {
 				return tools.ToolResult{Content: "Error: " + err.Error()}, err

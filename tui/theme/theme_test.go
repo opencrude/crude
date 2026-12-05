@@ -169,6 +169,32 @@ func TestAllPresetsReadableContrast(t *testing.T) {
 	}
 }
 
+func TestPresetEditorAndChromeHaveReadableInk(t *testing.T) {
+	for _, th := range AllPresets() {
+		t.Run(th.Name, func(t *testing.T) {
+			c := th.Colors
+			for _, pair := range []struct {
+				name   string
+				fg, bg color.Color
+			}{
+				{"menu text", c.Fg, c.PopupBg}, {"menu title", c.PopupTitle, c.PopupBg},
+				{"secondary button", c.PopupButtonFg, c.PopupButtonBg},
+				{"selected text", c.TextSelectionFg, c.TextSelection},
+				{"file tree selection", c.Tree.SelectedFg, c.Tree.SelectedBg},
+				{"file tree cursor", c.Tree.CursorFg, c.Tree.CursorBg},
+				{"code comments", c.Code.Comment, c.Code.Bg},
+			} {
+				if ratio := contrastRatio(pair.fg, pair.bg); ratio < minFgBgContrast {
+					t.Errorf("%s contrast %.2f; want %.1f", pair.name, ratio, minFgBgContrast)
+				}
+			}
+			if sameRGB(c.StatusMemory, c.Muted) {
+				t.Error("Memory shares Performance's hue")
+			}
+		})
+	}
+}
+
 func contrastRatio(a, b color.Color) float64 {
 	l1 := relativeLuminance(a)
 	l2 := relativeLuminance(b)

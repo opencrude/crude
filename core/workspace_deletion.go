@@ -7,9 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/statuscenter"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
@@ -20,7 +22,7 @@ type workspaceStorageGate struct {
 
 type workspaceDeletionPreview struct {
 	owner   coreprotocol.Owner
-	plan    workspace.Deletion
+	plan    projectstore.Deletion
 	expires time.Time
 }
 
@@ -73,7 +75,7 @@ func (c *Connection) dispatchWorkspaceDeletion(ctx context.Context, request core
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		ready <- fault(request, "closed", "core is closing")
+		ready <- rpccall.Fault(request, "closed", "core is closing")
 		return ready
 	}
 	r.factoryWG.Add(1)
@@ -88,22 +90,22 @@ func (c *Connection) dispatchWorkspaceDeletion(ctx context.Context, request core
 			ready <- c.workspaceDeletionCall(ctx, request)
 			return
 		}
-		prior, fresh, err := r.receipts.begin(ctx, request)
+		prior, fresh, err := r.receipts.Begin(ctx, request)
 		if err != nil {
-			ready <- fault(request, "receipt_failed", err.Error())
+			ready <- rpccall.Fault(request, "receipt_failed", err.Error())
 			return
 		}
 		if !fresh {
 			if prior.State == "completed" {
 				ready <- prior.Response
 			} else {
-				ready <- fault(request, "outcome_"+prior.State, "Observe the original deletion receipt; do not repeat this operation.")
+				ready <- rpccall.Fault(request, "outcome_"+prior.State, "Observe the original deletion receipt; do not repeat this operation.")
 			}
 			return
 		}
 		out := c.workspaceDeletionCall(ctx, request)
-		if err := r.receipts.complete(context.WithoutCancel(ctx), request, out); err != nil {
-			out = fault(request, "outcome_uncertain", "Workspace operation may have completed. Inspect its original receipt before trying again: "+err.Error())
+		if err := r.receipts.Complete(context.WithoutCancel(ctx), request, out); err != nil {
+			out = rpccall.Fault(request, "outcome_uncertain", "Workspace operation may have completed. Inspect its original receipt before trying again: "+err.Error())
 		}
 		ready <- out
 	}()
@@ -128,7 +130,7 @@ func (r *Runtime) retireSavedWorkspace(ctx context.Context, id string) (*statusc
 	}
 	var target *actor
 	for _, a := range r.workspaces {
-		if workspace.ID(a.ws.RootPath) == id {
+		if projectstore.ID(a.ws.RootPath) == id {
 			target = a
 			break
 		}
@@ -218,23 +220,23 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	current := c.attached[request.WorkspaceID]
 	c.mu.Unlock()
 	if current == nil || c.ctx.Err() != nil {
-		return fault(request, "not_attached", "The requesting workspace view is no longer attached.")
+		return rpccall.Fault(request, "not_attached", "The requesting workspace view is no longer attached.")
 	}
 	r := c.runtime
 	var id, project string
-	var plan workspace.Deletion
-	var deleted workspace.DeletedWorkspace
+	var plan projectstore.Deletion
+	var deleted projectstore.Deleted
 	switch request.Method {
 	case coreprotocol.WorkspaceDeletePreview:
 		var in coreprotocol.WorkspaceDeletePreviewRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		id, project = in.ID, in.ProjectDir
 	case coreprotocol.WorkspaceDelete:
 		var in coreprotocol.WorkspaceDeleteRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		r.mu.Lock()
 		preview, ok := r.deletionPreviews[in.Token]
@@ -243,25 +245,25 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.mu.Unlock()
 		if !ok || preview.owner != c.Owner || time.Now().After(preview.expires) {
-			return fault(request, "preview_expired", "This deletion preview expired or was already used. Review deletion again; no saved data was moved.")
+			return rpccall.Fault(request, "preview_expired", "This deletion preview expired or was already used. Review deletion again; no saved data was moved.")
 		}
 		plan = preview.plan
 		id, project = plan.ID, plan.ProjectDir
 	case coreprotocol.WorkspaceRestore:
-		if err := decodeRequest(request, &deleted); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &deleted); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		id, project = deleted.ID, deleted.ProjectDir
 	}
-	if id == "" || id != workspace.ID(project) {
-		return fault(request, "invalid_request", "Workspace identity does not match the selected project.")
+	if id == "" || id != projectstore.ID(project) {
+		return rpccall.Fault(request, "invalid_request", "Workspace identity does not match the selected project.")
 	}
-	if id == workspace.ID(current.ws.RootPath) {
-		return fault(request, "workspace_in_use", "This is the current workspace. Switch to another workspace before deleting its saved data.")
+	if id == projectstore.ID(current.ws.RootPath) {
+		return rpccall.Fault(request, "workspace_in_use", "This is the current workspace. Switch to another workspace before deleting its saved data.")
 	}
 	release, err := r.lockWorkspaceStorage(ctx, id)
 	if err != nil {
-		return fault(request, "workspace_busy", "Workspace storage could not be reserved: "+err.Error())
+		return rpccall.Fault(request, "workspace_busy", "Workspace storage could not be reserved: "+err.Error())
 	}
 	defer release()
 	if request.Method == coreprotocol.WorkspaceRestore {
@@ -270,38 +272,38 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		r.mu.Lock()
 		replacement := false
 		for _, a := range r.workspaces {
-			replacement = replacement || workspace.ID(a.ws.RootPath) == id
+			replacement = replacement || projectstore.ID(a.ws.RootPath) == id
 		}
 		for _, opening := range r.creating {
 			replacement = replacement || opening.savedID == id
 		}
 		r.mu.Unlock()
 		if replacement {
-			return fault(request, "workspace_replaced", "A replacement workspace exists or is opening for this project. Undo will not overwrite or close it. Recovery data was preserved at "+deleted.RecoveryPath)
+			return rpccall.Fault(request, "workspace_replaced", "A replacement workspace exists or is opening for this project. Undo will not overwrite or close it. Recovery data was preserved at "+deleted.RecoveryPath)
 		}
-		err = workspace.RestoreDeletedWorkspace(ctx, deleted)
+		err = projectstore.Restore(ctx, deleted)
 		return workspaceDeletionResponse(request, deleted, err)
 	}
 	issue, err := r.retireSavedWorkspace(ctx, id)
 	if err != nil {
-		return fault(request, "workspace_unavailable", "Workspace resources could not be released safely: "+err.Error())
+		return rpccall.Fault(request, "workspace_unavailable", "Workspace resources could not be released safely: "+err.Error())
 	}
 	if issue != nil {
 		if request.Method == coreprotocol.WorkspaceDeletePreview {
-			return response(request, workspace.Deletion{ID: id, ProjectDir: project, Issue: issue})
+			return rpccall.Respond(request, projectstore.Deletion{ID: id, ProjectDir: project, Issue: issue})
 		}
-		return fault(request, "workspace_in_use", strings.Join([]string{issue.Summary, issue.Detail, issue.Guidance}, "\n"))
+		return rpccall.Fault(request, "workspace_in_use", strings.Join([]string{issue.Summary, issue.Detail, issue.Guidance}, "\n"))
 	}
 	if request.Method == coreprotocol.WorkspaceDeletePreview {
-		plan, err := workspace.PreviewWorkspaceDeletion(ctx, id, project, current.ws.RootPath)
+		plan, err := projectstore.PreviewDeletion(ctx, id, project, current.ws.RootPath)
 		if err != nil {
-			return fault(request, "preview_failed", "Saved workspace could not be reviewed: "+err.Error())
+			return rpccall.Fault(request, "preview_failed", "Saved workspace could not be reviewed: "+err.Error())
 		}
 		plan.Token = NewClientID()
 		r.mu.Lock()
 		if ctx.Err() != nil || c.ctx.Err() != nil {
 			r.mu.Unlock()
-			return fault(request, "cancelled", "Deletion preview was cancelled; saved data is unchanged.")
+			return rpccall.Fault(request, "cancelled", "Deletion preview was cancelled; saved data is unchanged.")
 		}
 		if r.deletionPreviews == nil {
 			r.deletionPreviews = make(map[string]workspaceDeletionPreview)
@@ -313,19 +315,19 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.deletionPreviews[plan.Token] = workspaceDeletionPreview{owner: c.Owner, plan: plan, expires: time.Now().Add(10 * time.Minute)}
 		r.mu.Unlock()
-		return response(request, plan)
+		return rpccall.Respond(request, plan)
 	}
-	deleted, err = workspace.DeleteSavedWorkspace(ctx, plan)
+	deleted, err = projectstore.Delete(ctx, plan)
 	return workspaceDeletionResponse(request, deleted, err)
 }
 
-func workspaceDeletionResponse(request coreprotocol.Request, deleted workspace.DeletedWorkspace, err error) coreprotocol.Response {
+func workspaceDeletionResponse(request coreprotocol.Request, deleted projectstore.Deleted, err error) coreprotocol.Response {
 	if err != nil && !fileio.WriteCommitted(err) {
-		return fault(request, "workspace_storage_failed", "Saved workspace operation did not complete. Project files were not changed.\n"+err.Error()+"\nIf another program holds the saved data open, close that program and review the operation again. Recovery data is preserved.")
+		return rpccall.Fault(request, "workspace_storage_failed", "Saved workspace operation did not complete. Project files were not changed.\n"+err.Error()+"\nIf another program holds the saved data open, close that program and review the operation again. Recovery data is preserved.")
 	}
 	out := coreprotocol.WorkspaceDeletionResult{Deleted: deleted}
 	if err != nil {
 		out.Warning = err.Error()
 	}
-	return response(request, out)
+	return rpccall.Respond(request, out)
 }

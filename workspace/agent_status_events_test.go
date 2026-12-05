@@ -5,6 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/workstatus"
+
+	"crude/workspace/transcript"
+
 	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/types/conversation"
@@ -14,9 +18,9 @@ import (
 
 func newAgentStatusEventWorkspace(t *testing.T) (*Workspace, *AgentNode) {
 	t.Helper()
-	w := &Workspace{AgentMgr: NewAgentManager(), Status: NewStatusCenter(nil, nil), SessionsByAgent: map[string]*Session{}}
+	w := &Workspace{AgentMgr: NewAgentManager(), Status: workstatus.New(nil, nil), SessionsByAgent: map[string]*Session{}}
 	t.Cleanup(w.Status.Close)
-	node := w.AgentMgr.AddOrchestrator("root", NewAgentState("root", NewConversation(), nil))
+	node := w.AgentMgr.AddOrchestrator("root", NewAgentState("root", transcript.New(), nil))
 	w.SessionsByAgent[node.ID] = &Session{SessionID: "session", AgentID: node.ID, backend: &session.Session{}}
 	return w, node
 }
@@ -71,6 +75,22 @@ func TestApplyAgentStatusEventLifecycleAndRequestDetails(t *testing.T) {
 	for _, op := range w.Status.Operations() {
 		if op.State != statuscenter.OperationCancelled || op.EndedAt.IsZero() {
 			t.Fatalf("cancelled turn did not settle its requests as cancelled: %+v", op)
+		}
+	}
+}
+
+func TestProgressReplyKeepsTheRunningSiblingStatus(t *testing.T) {
+	w, node := newAgentStatusEventWorkspace(t)
+	node.State.Running = true
+	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "tool_call", Data: map[string]any{"name": "agent_wait"}})
+	before := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
+	for _, kind := range []string{"tool_call_streaming", "tool_call", "tool_update", "tool_result"} {
+		w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: kind, Data: map[string]any{
+			"name": "reply", "result": "I will stay here until you need me.",
+		}})
+		got := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
+		if !reflect.DeepEqual(got, before) {
+			t.Fatalf("%s changed the running sibling's status: %+v", kind, got)
 		}
 	}
 }
@@ -133,7 +153,7 @@ func TestCompletedChildDoesNotRetainBackgroundSummaryDetails(t *testing.T) {
 
 func TestApplyAgentStatusEventPermissionsUseFamilyPolicy(t *testing.T) {
 	w, root := newAgentStatusEventWorkspace(t)
-	child := w.AgentMgr.AddSubAgent("child", root.ID, "Edward", "model", "crafter", NewAgentState("child", NewConversation(), nil))
+	child := w.AgentMgr.AddSubAgent("child", root.ID, "Edward", "model", "crafter", NewAgentState("child", transcript.New(), nil))
 	apply := func(kind string, data any) {
 		w.ApplyAgentStatusEvent(AgentEvent{AgentID: child.ID, Type: kind, Data: data})
 	}

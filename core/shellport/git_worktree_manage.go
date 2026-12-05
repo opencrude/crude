@@ -4,26 +4,26 @@ import (
 	"context"
 	"errors"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitWorktreeManagement is the optional host-owned linked worktree review surface.
 type GitWorktreeManagement interface {
-	ReviewGitWorktreeAction(ctx context.Context, root string, selection workspace.GitWorktreeSelection) (workspace.GitWorktreeReview, error)
-	ApplyGitWorktreeAction(ctx context.Context, root string, selection workspace.GitWorktreeSelection, token string) error
+	ReviewGitWorktreeAction(ctx context.Context, root string, selection gitrepo.WorktreeSelection) (gitrepo.WorktreeReview, error)
+	ApplyGitWorktreeAction(ctx context.Context, root string, selection gitrepo.WorktreeSelection, token string) error
 }
 
 var _ GitWorktreeManagement = (*local)(nil)
 
-func (l *local) ReviewGitWorktreeAction(ctx context.Context, root string, selection workspace.GitWorktreeSelection) (workspace.GitWorktreeReview, error) {
+func (l *local) ReviewGitWorktreeAction(ctx context.Context, root string, selection gitrepo.WorktreeSelection) (gitrepo.WorktreeReview, error) {
 	service, err := l.gitWorktreeRepository(root)
 	if err != nil {
-		return workspace.GitWorktreeReview{}, err
+		return gitrepo.WorktreeReview{}, err
 	}
 	return l.ws.ReviewGitWorktreeAction(ctx, service, selection)
 }
 
-func (l *local) ApplyGitWorktreeAction(ctx context.Context, root string, selection workspace.GitWorktreeSelection, token string) error {
+func (l *local) ApplyGitWorktreeAction(ctx context.Context, root string, selection gitrepo.WorktreeSelection, token string) error {
 	service, err := l.gitWorktreeRepository(root)
 	if err != nil {
 		return err
@@ -31,7 +31,7 @@ func (l *local) ApplyGitWorktreeAction(ctx context.Context, root string, selecti
 	return l.ws.ApplyGitWorktreeAction(ctx, service, selection, token)
 }
 
-func (l *local) gitWorktreeRepository(root string) (*workspace.GitService, error) {
+func (l *local) gitWorktreeRepository(root string) (*gitrepo.Service, error) {
 	if root == "" {
 		return nil, errors.New("select a Git repository first")
 	}

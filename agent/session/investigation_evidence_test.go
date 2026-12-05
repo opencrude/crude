@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/agent/planevidence"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/worktree"
@@ -60,7 +62,7 @@ func startEvidenceFixtureCommand(t *testing.T, s *Session, c worktree.Context, g
 func readEvidenceFixture(t *testing.T, s *Session, revision int, ref conversation.PlanEvidenceRef) string {
 	t.Helper()
 	text, err := s.ReadPlanEvidence(revision, ref.Digest)
-	if err != nil || evidenceDigest([]byte(text)) != ref.Digest {
+	if err != nil || planevidence.Digest([]byte(text)) != ref.Digest {
 		t.Fatalf("read verified evidence: %v, digest %q for %d bytes", err, ref.Digest, len(text))
 	}
 	return text

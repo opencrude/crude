@@ -7,13 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/historyruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -21,24 +24,24 @@ import (
 // fixed reports, so a capture shows the real pages without a core.
 type hubFixtureWorkspace struct {
 	shellport.Workspace
-	usage   workspace.UsageReport
-	storage workspace.StorageReport
+	usage   projectstore.UsageReport
+	storage projectstore.StorageReport
 }
 
-func (w *hubFixtureWorkspace) WorkspaceUsage(context.Context) (workspace.UsageReport, error) {
+func (w *hubFixtureWorkspace) WorkspaceUsage(context.Context) (projectstore.UsageReport, error) {
 	return w.usage, nil
 }
 
-func (w *hubFixtureWorkspace) WorkspaceStorage(context.Context) (workspace.StorageReport, error) {
+func (w *hubFixtureWorkspace) WorkspaceStorage(context.Context) (projectstore.StorageReport, error) {
 	return w.storage, nil
 }
 
-func (w *hubFixtureWorkspace) CleanWorkspace(_ context.Context, kind string) (workspace.CleanupResult, error) {
-	return workspace.CleanupResult{Kind: kind, Removed: 3, FreedBytes: 180 << 20}, nil
+func (w *hubFixtureWorkspace) CleanWorkspace(_ context.Context, kind string) (projectstore.CleanupResult, error) {
+	return projectstore.CleanupResult{Kind: kind, Removed: 3, FreedBytes: 180 << 20}, nil
 }
 
-func hubFixtureUsage(now time.Time) workspace.UsageReport {
-	days := make([]workspace.DayCost, workspace.UsageReportDays)
+func hubFixtureUsage(now time.Time) projectstore.UsageReport {
+	days := make([]projectstore.DayCost, projectstore.UsageReportDays)
 	total, requests := 0.0, 0
 	for i := range days {
 		day := now.AddDate(0, 0, i-len(days)+1)
@@ -47,36 +50,36 @@ func hubFixtureUsage(now time.Time) workspace.UsageReport {
 			cost = 0
 		}
 		n := int(cost * 9)
-		days[i] = workspace.DayCost{Day: day.Format("2006-01-02"), Requests: n, CostUSD: cost}
+		days[i] = projectstore.DayCost{Day: day.Format("2006-01-02"), Requests: n, CostUSD: cost}
 		total, requests = total+cost, requests+n
 	}
-	return workspace.UsageReport{
+	return projectstore.UsageReport{
 		Requests: requests, CostUSD: total, UnknownCost: 14, First: now.AddDate(0, 0, -29).UnixNano(), Last: now.UnixNano(),
-		Models: []workspace.ModelCost{
+		Models: []projectstore.ModelCost{
 			{ModelID: "claude-opus-5-5", ProviderID: "anthropic", Requests: requests * 6 / 10, InputTokens: 182_400_000, CachedTokens: 171_200_000, OutputTokens: 2_310_000, CostUSD: total * 0.78},
 			{ModelID: "deepseek-v4.1-flash", ProviderID: "ollama", Requests: requests * 3 / 10, InputTokens: 41_900_000, CachedTokens: 30_100_000, OutputTokens: 820_000, CostUSD: total * 0.15},
 			{ModelID: "gpt-5.2-mini", ProviderID: "openai", Requests: requests / 10, InputTokens: 9_300_000, OutputTokens: 410_000, CostUSD: total * 0.07},
 		},
 		Days:     days,
-		Sessions: []workspace.SessionCost{{SessionID: "a", Requests: requests / 2, CostUSD: total / 2}, {SessionID: "b", Requests: requests / 4, CostUSD: total / 4}, {SessionID: "c", Requests: requests / 4, CostUSD: total / 4}},
+		Sessions: []projectstore.SessionCost{{SessionID: "a", Requests: requests / 2, CostUSD: total / 2}, {SessionID: "b", Requests: requests / 4, CostUSD: total / 4}, {SessionID: "c", Requests: requests / 4, CostUSD: total / 4}},
 	}
 }
 
-func hubFixtureStorage(now time.Time) workspace.StorageReport {
-	categories := []workspace.StorageCategory{
-		{ID: workspace.StorageSessions, Bytes: 4 << 30, Items: 221, Oldest: now.AddDate(0, -3, 0).UnixNano(), Newest: now.UnixNano()},
-		{ID: workspace.StorageSubagents, Bytes: 860 << 20, Items: 412},
-		{ID: workspace.StorageTemporary, Bytes: 410 << 20, Items: 64, Reclaimable: 380 << 20},
-		{ID: workspace.StorageHistory, Bytes: 213 << 20, Oldest: now.AddDate(0, 0, -30).UnixNano(), Newest: now.UnixNano()},
-		{ID: workspace.StorageWorktrees, Bytes: 120 << 20, Items: 2},
-		{ID: workspace.StorageIndex, Bytes: 75 << 20},
-		{ID: workspace.StorageOther, Bytes: 4 << 20},
+func hubFixtureStorage(now time.Time) projectstore.StorageReport {
+	categories := []projectstore.StorageCategory{
+		{ID: projectstore.StorageSessions, Bytes: 4 << 30, Items: 221, Oldest: now.AddDate(0, -3, 0).UnixNano(), Newest: now.UnixNano()},
+		{ID: projectstore.StorageSubagents, Bytes: 860 << 20, Items: 412},
+		{ID: projectstore.StorageTemporary, Bytes: 410 << 20, Items: 64, Reclaimable: 380 << 20},
+		{ID: projectstore.StorageHistory, Bytes: 213 << 20, Oldest: now.AddDate(0, 0, -30).UnixNano(), Newest: now.UnixNano()},
+		{ID: projectstore.StorageWorktrees, Bytes: 120 << 20, Items: 2},
+		{ID: projectstore.StorageIndex, Bytes: 75 << 20},
+		{ID: projectstore.StorageOther, Bytes: 4 << 20},
 	}
 	var bytes int64
 	for _, category := range categories {
 		bytes += category.Bytes
 	}
-	return workspace.StorageReport{Bytes: bytes, Categories: categories}
+	return projectstore.StorageReport{Bytes: bytes, Categories: categories}
 }
 
 // seedHubHistory records a baseline, an agent turn and a later outside edit
@@ -156,7 +159,7 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	ws.LocalHistory = store
-	ws.HistoryService = workspace.NewLocalHistoryService(root, store, stubLogger{})
+	ws.HistoryService = historyruntime.New(root, store, stubLogger{})
 	app.AddOrchestrator("main")
 	seedHubHistory(t, store, root, "main")
 	now := time.Now()
@@ -188,7 +191,7 @@ func (m *hubVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF4:
 			return m, m.openWorkspaceHub(workspacehub.TabStorage)
 		case tea.KeyF5:
-			m.confirmWorkspaceCleanup(workspace.StorageTemporary)
+			m.confirmWorkspaceCleanup(projectstore.StorageTemporary)
 			return m, nil
 		case tea.KeyF6:
 			if event, ok := m.historyPanel.SelectedEvent(); ok {

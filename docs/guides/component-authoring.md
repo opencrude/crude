@@ -290,11 +290,19 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 | `ColorBorder` | Separators, tree gutter |
 | `ColorPopupBg`, `ColorPopupBorder` | WindowFrame chrome |
 | `ColorError` | Diagnostics, chip close marks |
+| `ColorStatusMemory` | Memory pill hue, independent of neutral Performance ink |
 
 ### Testing theme switches
 
 - Gallery: `TestDemoGalleryRuntimeThemeSwitchPreservesState` in `tui/ui/demo_test.go`.
 - Product screens: call `SetTheme` then re-paint; assert accent FG still present.
+- Built-in presets keep distinct color families: Light uses ivory, slate and
+  ink blue; Warm uses walnut, ember and jade; Midnight uses indigo, violet
+  and ice; High Contrast keeps black and white with vivid signal colors.
+  Selection, popup and code ink are checked on their own backgrounds.
+- Contiguous footer pills keep their assigned hues. Resolve fills after
+  overflow is fitted; if touching fills match, tint the later fill and
+  recompute its ink. Do not insert gaps or change either hit area.
 
 ### Activity-dot animation contract
 
@@ -324,6 +332,8 @@ Rules:
   diagnostic rows stay cached, and only the compact header changes on ticks.
 - The bottom status bar never blinks. Healthy aggregate agent/LSP reporting is
   quiet text; `⚠` is reserved for required user action and `✕` for failures.
+- The workspace Errand header button uses the theme's filled and hollow Errand
+  glyphs on the same clock. Its hit area and ink do not move or pulse.
 - Editor, input, and terminal cursors are not activity dots. Their independent
   cursor timing and visibility contracts remain in their owning components.
 

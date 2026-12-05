@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
@@ -28,7 +30,7 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 		t.Skip("/bin/cat PTY workload")
 	}
 	app := newFullTestApp(t)
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 10, Title: "cat"})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 10, Title: "cat"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +38,10 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 	sink := &terminalJourneySink{}
 	bus := workspace.NewEventBus()
 	bus.SetSink(sink)
-	wsOf(app).TermMgr.SetEventBus(bus)
+	wsOf(app).TermMgr.SetEventSink(bus)
 	done := make(chan struct{})
 	go func() {
-		termSvc(app).Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte("\x1b]2;crude-title\x07")})
+		termSvc(app).Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte("\x1b]2;crude-title\x07")})
 		close(done)
 	}()
 	select {
@@ -51,9 +53,9 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 	messages := append([]any(nil), sink.messages...)
 	sink.mu.Unlock()
 	titles := 0
-	var title workspace.TerminalEffectsMsg
+	var title terminalruntime.EffectsMsg
 	for _, msg := range messages {
-		if fx, ok := msg.(workspace.TerminalEffectsMsg); ok && fx.Effects.TitleChanged {
+		if fx, ok := msg.(terminalruntime.EffectsMsg); ok && fx.Effects.TitleChanged {
 			titles++
 			title = fx
 		}
@@ -82,12 +84,12 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 func TestTerminalClipboardOutputRequiresExplicitCopy(t *testing.T) {
 	app := newTestApp(t)
 	screen := app.ensureTermScreen("osc52", "cat")
-	app.terminalLeases = map[string]workspace.TerminalLease{"osc52": {TerminalID: "osc52", Owner: app.terminalController(), Generation: 1}}
+	app.terminalLeases = map[string]terminalruntime.Lease{"osc52": {TerminalID: "osc52", Owner: app.terminalController(), Generation: 1}}
 	writes := 0
 	screen.SetCopy(func(string) tea.Cmd { writes++; return func() tea.Msg { return nil } })
 	done := make(chan tea.Cmd, 1)
 	go func() {
-		_, cmd := app.Update(workspace.TerminalEffectsMsg{ID: "osc52", Effects: terminalvt.Effects{Clipboard: [][]byte{[]byte("hello")}}})
+		_, cmd := app.Update(terminalruntime.EffectsMsg{ID: "osc52", Effects: terminalvt.Effects{Clipboard: [][]byte{[]byte("hello")}}})
 		done <- cmd
 	}()
 	select {
@@ -127,7 +129,7 @@ func TestWorkspaceSwitchTerminalCloseAllDoesNotReenterEventBus(t *testing.T) {
 	}
 	app := newTestApp(t)
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    40,
@@ -139,7 +141,7 @@ func TestWorkspaceSwitchTerminalCloseAllDoesNotReenterEventBus(t *testing.T) {
 	}
 
 	bus := workspace.NewEventBus()
-	mgr.SetEventBus(bus)
+	mgr.SetEventSink(bus)
 	// Never run this program. Its message channel has no receiver, exactly as
 	// when Program.Send is called recursively from the active Update pass.
 	bus.SetSink(programMessageSink{program: tea.NewProgram(noopTeaModel{})})

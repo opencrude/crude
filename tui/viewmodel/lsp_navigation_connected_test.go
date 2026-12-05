@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -64,7 +66,7 @@ type navigationConnectedClient struct {
 	startGate   <-chan struct{}
 }
 
-func (r *navigationConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *navigationConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	base := r.renameConnectedRuntime.NewClient(spec, root, admit).(*renameConnectedClient)
 	r.mu.Lock()
 	start := r.restartStart
@@ -397,7 +399,7 @@ func TestConnectedNavigationDuringRestartLanguageServers(t *testing.T) {
 	runAppCommand(t, one.app, one.app.executePaletteCommand("lsp.restart"))
 	remoteJourneyUntil(t, f.shells, func() bool {
 		_, status, _ := one.app.ws.LSPMgr().Status()
-		return status == workspace.LSPStarting
+		return status == insight.LSPStarting
 	})
 	menu := one.app.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
 	found := false

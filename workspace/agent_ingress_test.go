@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/workstatus"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/types/conversation"
@@ -16,7 +18,7 @@ import (
 
 func newIngressWorkspace(t *testing.T) *Workspace {
 	t.Helper()
-	w := &Workspace{AgentMgr: NewAgentManager(), PaneMgr: NewPaneManager(), Status: NewStatusCenter(nil, nil),
+	w := &Workspace{AgentMgr: NewAgentManager(), PaneMgr: NewPaneManager(), Status: workstatus.New(nil, nil),
 		SessionsByAgent: map[string]*Session{"root": {SessionID: "session", AgentID: "root"}}}
 	t.Cleanup(w.Status.Close)
 	w.RegisterAgentRoot("root")
@@ -120,7 +122,7 @@ func TestAgentIngressDuplicateAndLateTerminalEvidence(t *testing.T) {
 	}
 	var body string
 	for _, message := range state.Messages.Messages() {
-		if message.Role == MessageRoleAssistant {
+		if message.Role == conversation.RoleAssistant {
 			body += message.Content
 		}
 	}
@@ -170,7 +172,7 @@ func TestAgentIngressInputReceiptPublishesOnce(t *testing.T) {
 	}
 	count := 0
 	for _, message := range w.SnapshotAgents().Agents[0].Messages {
-		if message.Role == MessageRoleUser {
+		if message.Role == conversation.RoleUser {
 			count++
 			if message.Content != "Set up the requested tool." || message.Origin != provider.OriginHuman {
 				t.Fatalf("the accepted task lost its readable summary or origin: %+v", message)

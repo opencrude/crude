@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -155,7 +157,7 @@ func TestTreeMutationsDoNotReenterEventBus(t *testing.T) {
 		if app.BufferMgr.Get(oldPath) != nil || app.BufferMgr.Get(newPath) == nil {
 			t.Fatal("buffer manager retained stale rename path")
 		}
-		finishSaveCommand(t, app, app.requestEditorSave(app.EditorState.Editor, workspace.DocumentSaveManual, false))
+		finishSaveCommand(t, app, app.requestEditorSave(app.EditorState.Editor, docsave.Manual, false))
 		if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
 			t.Fatal("save recreated renamed source")
 		}

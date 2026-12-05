@@ -7,6 +7,7 @@ import (
 
 	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -20,10 +21,10 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 		return nil, nil, false
 	}
 	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return fault(request, code, message) }, nil, true
+		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
 	}
 	var in coreprotocol.SessionSettingsMutationRequest
-	if err := decodeRequest(request, &in); err != nil {
+	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return bad("invalid_request", err.Error())
 	}
 	if err := setting.ValidateEdits(setting.SessionPreferences{}, in.Edits); err != nil {
@@ -58,17 +59,17 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 		receiptMu.Lock()
 		defer receiptMu.Unlock()
 		if ctx.Err() != nil {
-			return fault(request, "cancelled", "session settings mutation cancelled")
+			return rpccall.Fault(request, "cancelled", "session settings mutation cancelled")
 		}
 		retained = op.Run()
 		completed = true
 		if errors.Is(retained.Err, session.ErrSettingsSessionClosing) {
-			return fault(request, "session_closing", "session is closing")
+			return rpccall.Fault(request, "session_closing", "session is closing")
 		}
 		if retained.Err != nil {
-			return fault(request, "settings_failed", retained.Err.Error())
+			return rpccall.Fault(request, "settings_failed", retained.Err.Error())
 		}
-		return response(request, publicSessionSet(retained.Snapshot))
+		return rpccall.Respond(request, publicSessionSet(retained.Snapshot))
 	}
 	apply := func(out coreprotocol.Response) {
 		receiptMu.Lock()

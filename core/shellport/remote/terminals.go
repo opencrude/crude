@@ -6,28 +6,29 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/core/shellport"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // terminalReplica mirrors the core's PTY inventory for synchronous shell reads.
 // The core owns every PTY and its one parser; this shell holds only a lease.
 type terminalReplica struct {
 	w           *Workspace
-	infos       []workspace.TerminalInfo
+	infos       []terminalruntime.Info
 	leaseMu     sync.Mutex
-	leases      map[string]workspace.TerminalLease
+	leases      map[string]terminalruntime.Lease
 	streamMu    sync.Mutex
 	grids       map[string]*terminalGrid
 	inputs      map[string]*coreclient.TerminalInputStream
-	inputLeases map[string]workspace.TerminalLease
+	inputLeases map[string]terminalruntime.Lease
 	modes       map[string]terminalvt.Modes
-	projections map[string]workspace.TerminalProjection
-	predicted   map[string]workspace.TerminalProjection
+	projections map[string]terminalruntime.Projection
+	predicted   map[string]terminalruntime.Projection
 	prediction  terminalPredictionPolicy
 	display     time.Duration
 }
@@ -45,7 +46,7 @@ type terminalGrid struct {
 
 type terminalInputFailure struct {
 	grid  *terminalGrid
-	lease workspace.TerminalLease
+	lease terminalruntime.Lease
 }
 
 var (
@@ -63,16 +64,16 @@ func (w *Workspace) EnsureTerminals() (shellport.TerminalService, error) {
 	return w.terminals, nil
 }
 
-func (t *terminalReplica) Get(id string) (workspace.TerminalInfo, bool) {
+func (t *terminalReplica) Get(id string) (terminalruntime.Info, bool) {
 	for _, info := range t.infos {
 		if info.ID == id {
 			return info, true
 		}
 	}
-	return workspace.TerminalInfo{}, false
+	return terminalruntime.Info{}, false
 }
 
-func (t *terminalReplica) List() []workspace.TerminalInfo { return slices.Clone(t.infos) }
+func (t *terminalReplica) List() []terminalruntime.Info { return slices.Clone(t.infos) }
 
 func (t *terminalReplica) ownsClipboard(offer coreprotocol.TerminalClipboard, owner coreprotocol.Owner) bool {
 	t.leaseMu.Lock()
@@ -84,33 +85,33 @@ func (t *terminalReplica) ownsClipboard(offer coreprotocol.TerminalClipboard, ow
 
 // install adopts a fresh inventory and derives the exit/title messages the
 // shell would have received from an in-process terminal manager.
-func (t *terminalReplica) install(infos []workspace.TerminalInfo) []any {
+func (t *terminalReplica) install(infos []terminalruntime.Info) []any {
 	var follow []any
 	for _, next := range infos {
 		previous, known := t.Get(next.ID)
 		if known && previous.Alive && !next.Alive {
-			follow = append(follow, workspace.TerminalExitedMsg{ID: next.ID, ExitCode: next.ExitCode, Err: next.ExitErr})
+			follow = append(follow, terminalruntime.ExitedMsg{ID: next.ID, ExitCode: next.ExitCode, Err: next.ExitErr})
 		}
 		if known && previous.Title != next.Title {
-			follow = append(follow, workspace.TerminalTitleMsg{ID: next.ID, Title: next.Title})
+			follow = append(follow, terminalruntime.TitleMsg{ID: next.ID, Title: next.Title})
 		}
 	}
 	// A terminal closed by another owner (a peer shell or Crude control) leaves
 	// the inventory entirely; this shell must unmount it like an exit.
 	for _, previous := range t.infos {
-		if !slices.ContainsFunc(infos, func(next workspace.TerminalInfo) bool { return next.ID == previous.ID }) {
+		if !slices.ContainsFunc(infos, func(next terminalruntime.Info) bool { return next.ID == previous.ID }) {
 			t.stopStreams(previous.ID)
 			t.leaseMu.Lock()
 			delete(t.leases, previous.ID)
 			t.leaseMu.Unlock()
-			follow = append(follow, workspace.TerminalExitedMsg{ID: previous.ID, ExitCode: previous.ExitCode, Err: previous.ExitErr})
+			follow = append(follow, terminalruntime.ExitedMsg{ID: previous.ID, ExitCode: previous.ExitCode, Err: previous.ExitErr})
 		}
 	}
 	t.infos = slices.Clone(infos)
 	return follow
 }
 
-func (t *terminalReplica) fetch(ctx context.Context) ([]workspace.TerminalInfo, error) {
+func (t *terminalReplica) fetch(ctx context.Context) ([]terminalruntime.Info, error) {
 	var infos coreprotocol.TerminalInfos
 	err := t.w.call(ctx, coreprotocol.TerminalList, &coreprotocol.Empty{}, &infos)
 	return infos, err
@@ -118,30 +119,30 @@ func (t *terminalReplica) fetch(ctx context.Context) ([]workspace.TerminalInfo, 
 
 // Acquire takes control for this connection. The core binds the lease to the
 // connection's own identity; the shell's local controller value is not trusted.
-func (t *terminalReplica) Acquire(id string, _ workspace.TerminalController) (workspace.TerminalLease, error) {
-	return t.control(id, workspace.ClaimFree)
+func (t *terminalReplica) Acquire(id string, _ terminalruntime.Controller) (terminalruntime.Lease, error) {
+	return t.control(id, terminalruntime.ClaimFree)
 }
 
 // AcquireFromAbsent claims control for input typed in this window. It also
 // replaces a controller whose window lost its connection.
-func (t *terminalReplica) AcquireFromAbsent(id string, _ workspace.TerminalController) (workspace.TerminalLease, error) {
-	return t.control(id, workspace.ClaimFromAbsent)
+func (t *terminalReplica) AcquireFromAbsent(id string, _ terminalruntime.Controller) (terminalruntime.Lease, error) {
+	return t.control(id, terminalruntime.ClaimFromAbsent)
 }
 
 // TakeOver is the explicit user choice to type here while another window
 // holds input control.
-func (t *terminalReplica) TakeOver(id string, _ workspace.TerminalController) (workspace.TerminalLease, error) {
-	return t.control(id, workspace.ClaimTakeOver)
+func (t *terminalReplica) TakeOver(id string, _ terminalruntime.Controller) (terminalruntime.Lease, error) {
+	return t.control(id, terminalruntime.ClaimTakeOver)
 }
 
-func (t *terminalReplica) control(id string, claim workspace.TerminalClaim) (workspace.TerminalLease, error) {
+func (t *terminalReplica) control(id string, claim terminalruntime.Claim) (terminalruntime.Lease, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 	lease, err := t.w.rpc().ControlTerminal(ctx, id, claim)
 	if err == nil {
 		t.leaseMu.Lock()
 		if t.leases == nil {
-			t.leases = make(map[string]workspace.TerminalLease)
+			t.leases = make(map[string]terminalruntime.Lease)
 		}
 		t.leases[id] = lease
 		t.leaseMu.Unlock()
@@ -149,7 +150,7 @@ func (t *terminalReplica) control(id string, claim workspace.TerminalClaim) (wor
 	return lease, err
 }
 
-func (t *terminalReplica) Detach(workspace.TerminalController) {
+func (t *terminalReplica) Detach(terminalruntime.Controller) {
 	t.streamMu.Lock()
 	for id := range t.grids {
 		t.stopStreamsLocked(id)
@@ -169,7 +170,7 @@ func (t *terminalReplica) Detach(workspace.TerminalController) {
 	}
 }
 
-func (t *terminalReplica) Create(opts workspace.TerminalCreateOpts) (workspace.TerminalInfo, error) {
+func (t *terminalReplica) Create(opts terminalruntime.CreateOptions) (terminalruntime.Info, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 	return t.w.rpc().CreateTerminal(ctx, opts)
@@ -198,7 +199,7 @@ func (t *terminalReplica) Close(id string) {
 	})
 }
 
-func (t *terminalReplica) Rows(id string, request terminalvt.RowRequest) (workspace.TerminalProjection, error) {
+func (t *terminalReplica) Rows(id string, request terminalvt.RowRequest) (terminalruntime.Projection, error) {
 	t.streamMu.Lock()
 	if grid := t.grids[id]; grid != nil {
 		viewport := request
@@ -213,31 +214,31 @@ func (t *terminalReplica) Rows(id string, request terminalvt.RowRequest) (worksp
 	return t.w.rpc().TerminalRows(ctx, id, request)
 }
 
-func (t *terminalReplica) Focus(lease workspace.TerminalLease, focused bool) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "focus", Focused: focused})
+func (t *terminalReplica) Focus(lease terminalruntime.Lease, focused bool) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "focus", Focused: focused})
 }
 
-func (t *terminalReplica) Key(lease workspace.TerminalLease, key terminalvt.Key) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "key", Key: key})
+func (t *terminalReplica) Key(lease terminalruntime.Lease, key terminalvt.Key) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "key", Key: key})
 }
 
-func (t *terminalReplica) Mouse(lease workspace.TerminalLease, mouse terminalvt.Mouse) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "mouse", Mouse: mouse})
+func (t *terminalReplica) Mouse(lease terminalruntime.Lease, mouse terminalvt.Mouse) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "mouse", Mouse: mouse})
 }
 
-func (t *terminalReplica) Paste(lease workspace.TerminalLease, data []byte) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "paste", Data: data})
+func (t *terminalReplica) Paste(lease terminalruntime.Lease, data []byte) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "paste", Data: data})
 }
 
-func (t *terminalReplica) Rename(lease workspace.TerminalLease, name string) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "rename", Data: []byte(name)})
+func (t *terminalReplica) Rename(lease terminalruntime.Lease, name string) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "rename", Data: []byte(name)})
 }
-func (t *terminalReplica) Clear(lease workspace.TerminalLease) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "clear"})
+func (t *terminalReplica) Clear(lease terminalruntime.Lease) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "clear"})
 }
 
-func (t *terminalReplica) Resize(lease workspace.TerminalLease, cols, rows int) error {
-	return t.SendInput(workspace.TerminalInput{Lease: lease, Kind: "resize", Cols: cols, Rows: rows})
+func (t *terminalReplica) Resize(lease terminalruntime.Lease, cols, rows int) error {
+	return t.SendInput(terminalruntime.Input{Lease: lease, Kind: "resize", Cols: cols, Rows: rows})
 }
 
 func (t *terminalReplica) StartGrid(id string) {
@@ -246,8 +247,8 @@ func (t *terminalReplica) StartGrid(id string) {
 	if t.grids == nil {
 		t.grids = make(map[string]*terminalGrid)
 		t.modes = make(map[string]terminalvt.Modes)
-		t.projections = make(map[string]workspace.TerminalProjection)
-		t.predicted = make(map[string]workspace.TerminalProjection)
+		t.projections = make(map[string]terminalruntime.Projection)
+		t.predicted = make(map[string]terminalruntime.Projection)
 	}
 	rpc := t.w.rpc()
 	if old := t.grids[id]; old != nil {
@@ -259,7 +260,7 @@ func (t *terminalReplica) StartGrid(id string) {
 	ctx, cancel := context.WithCancel(t.w.ctx)
 	grid := &terminalGrid{ctx: ctx, cancel: cancel, client: rpc.Client}
 	t.grids[id] = grid
-	grid.TerminalSubscription = rpc.Client.SubscribeTerminalApplied(ctx, rpc.ID, id, func(p workspace.TerminalProjection, err error) error {
+	grid.TerminalSubscription = rpc.Client.SubscribeTerminalApplied(ctx, rpc.ID, id, func(p terminalruntime.Projection, err error) error {
 		return t.publishTerminalFrame(grid, shellport.TerminalFrameMsg{Service: t, ID: id, Projection: p, Err: err, Frame: grid})
 	})
 	if t.display > 0 {
@@ -338,7 +339,7 @@ func (t *terminalReplica) ApplyTerminalFrame(msg *shellport.TerminalFrameMsg) er
 	return nil
 }
 
-func (t *terminalReplica) SendInput(input workspace.TerminalInput) error {
+func (t *terminalReplica) SendInput(input terminalruntime.Input) error {
 	id := input.Lease.TerminalID
 	t.streamMu.Lock()
 	defer t.streamMu.Unlock()
@@ -347,7 +348,7 @@ func (t *terminalReplica) SendInput(input workspace.TerminalInput) error {
 	}
 	if t.inputs == nil {
 		t.inputs = make(map[string]*coreclient.TerminalInputStream)
-		t.inputLeases = make(map[string]workspace.TerminalLease)
+		t.inputLeases = make(map[string]terminalruntime.Lease)
 	}
 	stream := t.inputs[id]
 	if stream != nil && t.inputLeases[id] != input.Lease {
@@ -383,7 +384,7 @@ func (t *terminalReplica) SendInput(input workspace.TerminalInput) error {
 // PredictiveKey runs on Update after successful admission, never sends to the
 // synchronous event bus. Any authoritative frame (including mismatch) replaces
 // this provisional underline; errors explicitly roll it back to the authority.
-func (t *terminalReplica) PredictiveKey(id string, key terminalvt.Key) (workspace.TerminalProjection, bool) {
+func (t *terminalReplica) PredictiveKey(id string, key terminalvt.Key) (terminalruntime.Projection, bool) {
 	carrier, rtt := t.w.rpc().Client.Carrier()
 	t.streamMu.Lock()
 	defer t.streamMu.Unlock()
@@ -426,7 +427,7 @@ func (p *terminalPredictionPolicy) update(carrier corewire.Carrier, rtt time.Dur
 	return p.show
 }
 
-func terminalPrediction(p workspace.TerminalProjection, key terminalvt.Key, flag bool) (workspace.TerminalProjection, bool) {
+func terminalPrediction(p terminalruntime.Projection, key terminalvt.Key, flag bool) (terminalruntime.Projection, bool) {
 	g := p.Grid
 	text := predictionText(key)
 	if text == "" || g.Synchronized || g.Modes.AltScreen || g.Modes.MouseTracking || !g.Cursor.Visible || g.Start != g.Total-g.GridRows {
@@ -463,7 +464,7 @@ func predictionText(key terminalvt.Key) string {
 // Keep only the unmatched suffix when the PTY confirms a prefix at the same
 // cursor. Unrelated output, reflow or different text wins immediately. Never
 // install this row in the canonical grid used for selection and copy.
-func reconcileEcho(old, predicted, next workspace.TerminalProjection) (remaining workspace.TerminalProjection, matched, compatible bool) {
+func reconcileEcho(old, predicted, next terminalruntime.Projection) (remaining terminalruntime.Projection, matched, compatible bool) {
 	a, b, p := old.Grid, next.Grid, predicted.Grid
 	y, start, end := a.Cursor.Y, a.Cursor.X, p.Cursor.X
 	x := b.Cursor.X

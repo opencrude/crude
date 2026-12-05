@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -17,7 +21,6 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -28,7 +31,7 @@ type hubReads struct {
 	usageBusy, storageBusy, eventsBusy                       bool
 	usageAt, storageAt, eventsAt                             time.Time
 	cleanup                                                  string
-	usage                                                    workspace.UsageReport
+	usage                                                    projectstore.UsageReport
 	usageRead                                                bool
 }
 
@@ -36,7 +39,7 @@ type hubUsageMsg struct {
 	owner      shellport.Workspace
 	generation uint64
 	sequence   uint64
-	report     workspace.UsageReport
+	report     projectstore.UsageReport
 	err        error
 }
 
@@ -44,7 +47,7 @@ type hubStorageMsg struct {
 	owner      shellport.Workspace
 	generation uint64
 	sequence   uint64
-	report     workspace.StorageReport
+	report     projectstore.StorageReport
 	err        error
 }
 
@@ -52,7 +55,7 @@ type hubCleanupMsg struct {
 	owner      shellport.Workspace
 	generation uint64
 	kind       string
-	result     workspace.CleanupResult
+	result     projectstore.CleanupResult
 	err        error
 }
 
@@ -355,7 +358,7 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 	if m.hubReads.cleanup != "" || m.hubCleanup != nil {
 		return
 	}
-	var category workspace.StorageCategory
+	var category projectstore.StorageCategory
 	for _, c := range m.hubStorage.Data().Report.Categories {
 		if c.ID == kind {
 			category = c
@@ -363,10 +366,10 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 	}
 	var question, detail, label string
 	switch kind {
-	case workspace.StorageTemporary:
+	case projectstore.StorageTemporary:
 		question, label = "Remove temporary files of closed sessions?", "Remove files"
 		detail = fmt.Sprintf("This frees about %s. Agents keep downloads, builds and evidence there while they work. Open sessions keep their files.", rendering.FormatBytes(category.Reclaimable))
-	case workspace.StorageHistory:
+	case projectstore.StorageHistory:
 		settings := m.ws.LoadAppSettings().LocalHistory
 		question, label = "Clean up Local History now?", "Clean up"
 		detail = "Crude keeps the copies that your Local History settings keep"
@@ -374,7 +377,7 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 			detail += fmt.Sprintf(": every copy from the last %d hours and one copy a day for %d days", settings.RetentionKeepHours, settings.RetentionKeepDaily)
 		}
 		detail += ". Copies that protect a reviewed edit or a restore stay. Older copies are removed."
-	case workspace.StorageWorktrees:
+	case projectstore.StorageWorktrees:
 		question, label = "Remove finished worktrees?", "Remove worktrees"
 		detail = "Crude removes agent checkouts that are finished and have no unsaved work. Kept checkouts, running agents and checkouts with changes stay."
 	default:
@@ -443,24 +446,24 @@ func (m *App) applyWorkspaceCleanup(msg hubCleanupMsg) tea.Cmd {
 	m.hubStorage.SetData(data)
 	m.hubReads.storageAt = time.Time{}
 	cmds := []tea.Cmd{m.readWorkspaceStorage()}
-	if msg.kind == workspace.StorageHistory && m.historyPanel != nil {
+	if msg.kind == projectstore.StorageHistory && m.historyPanel != nil {
 		cmds = append(cmds, m.readHistoryEvents())
 	}
 	return tea.Batch(cmds...)
 }
 
 // cleanupNotice reports a cleanup in one sentence, with what it kept.
-func cleanupNotice(result workspace.CleanupResult) string {
+func cleanupNotice(result projectstore.CleanupResult) string {
 	var removed string
 	switch result.Kind {
-	case workspace.StorageTemporary:
+	case projectstore.StorageTemporary:
 		removed = fmt.Sprintf("Removed temporary files of %s", countNoun(result.Removed, "session"))
-	case workspace.StorageHistory:
+	case projectstore.StorageHistory:
 		removed = fmt.Sprintf("Removed %d old copies from Local History", result.Removed)
 		if result.Removed == 1 {
 			removed = "Removed 1 old copy from Local History"
 		}
-	case workspace.StorageWorktrees:
+	case projectstore.StorageWorktrees:
 		removed = fmt.Sprintf("Removed %s", countNoun(result.Removed, "worktree"))
 	}
 	text := removed + " and freed " + rendering.FormatBytes(result.FreedBytes) + "."
@@ -648,9 +651,9 @@ func (m *App) readHistoryPreview(q localhistory.EventQuery) tea.Cmd {
 // prepareHistoryFiles diffs and highlights recorded versions off the UI
 // goroutine, as the Git History preview does.
 func prepareHistoryFiles(ctx context.Context, root string, files []localhistory.EventFile) ([]gitdiff.File, error) {
-	comparisons := make([]workspace.GitComparison, 0, len(files))
+	comparisons := make([]gitrepo.Comparison, 0, len(files))
 	for _, file := range files {
-		comparisons = append(comparisons, workspace.GitComparison{
+		comparisons = append(comparisons, gitrepo.Comparison{
 			Path: file.Path, AbsolutePath: filepath.Join(root, filepath.FromSlash(file.Path)),
 			BaseLabel: "Before", TargetLabel: "After", Before: file.Before, After: file.After,
 			BeforePresent: file.BeforePresent, AfterPresent: file.AfterPresent, Binary: file.Binary,

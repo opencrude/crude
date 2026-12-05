@@ -8,7 +8,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/types/command"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // A background command that settles on its own reaches its owning agent as a
@@ -20,14 +20,14 @@ func TestSettledBackgroundCommandIsDeliveredToItsOwner(t *testing.T) {
 	code := 254
 	output := &command.Result{Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41, WallTimeSeconds: 47, ExitCode: &code,
 		Output: "\x1b[31mFAILED\x1b[0m\r\n    retained stderr\n", OutputDescriptor: command.OutputDescriptor{Handle: "mcp_prepare", Status: command.Failed, TotalBytes: 120}}
-	s.publishCommandOutcome(nil, child.ID, fileio.AsyncCmdInfo{
+	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
 		Handle: "mcp_prepare", Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41,
-		Status: fileio.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
+		Status: commandrun.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
 		EndedAt: started.Add(47 * time.Second), Duration: 47 * time.Second,
 		SettledOutput: output,
 	})
-	s.publishCommandOutcome(nil, child.ID, fileio.AsyncCmdInfo{
-		Handle: "dev_server", Command: "npm run dev", PID: 42, Status: fileio.AsyncKilled, Error: "killed", StartedAt: started,
+	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
+		Handle: "dev_server", Command: "npm run dev", PID: 42, Status: commandrun.AsyncKilled, Error: "killed", StartedAt: started,
 	})
 	pending, err := store.ReservePending(t.Context(), collaboration.ReserveRequest{RecipientID: child.ID, RuntimeEpoch: child.RuntimeEpoch})
 	if err != nil || len(pending) != 1 {
@@ -50,7 +50,7 @@ func TestSettledBackgroundCommandIsDeliveredToItsOwner(t *testing.T) {
 	if event.Command.Output == nil || event.Command.Output.Output != output.Output {
 		t.Fatal("journal lost captured output when the agent never read it")
 	}
-	attribution := collaborationAttribution(event)
+	attribution := event.Attribution()
 	clone := cloneCollaborationAttribution(attribution)
 	if !reflect.DeepEqual(clone.Command, event.Command) {
 		t.Fatal("persisted attribution lost command evidence")
@@ -60,9 +60,9 @@ func TestSettledBackgroundCommandIsDeliveredToItsOwner(t *testing.T) {
 		t.Fatal("command evidence aliases its producer or another observer")
 	}
 	// A duplicate settle observation is idempotent, never a second wake.
-	s.publishCommandOutcome(nil, child.ID, fileio.AsyncCmdInfo{
+	s.publishCommandOutcome(nil, child.ID, commandrun.Info{
 		Handle: "mcp_prepare", Command: "npm exec --yes --package=pkg@1.0.0 --call 'exit 0'", PID: 41,
-		Status: fileio.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
+		Status: commandrun.AsyncFailed, ExitCode: 254, OutputBytes: 120, StartedAt: started,
 		EndedAt: started.Add(47 * time.Second), Duration: 47 * time.Second,
 		SettledOutput: output,
 	})
@@ -79,10 +79,10 @@ func TestControlHeavyCommandOutputFitsDurableOutcome(t *testing.T) {
 	s, store, _, child := collaborationContractFixture(t)
 	// Raw NUL output expanded to 192 KiB of JSON escapes and exceeded the
 	// event's 128 KiB limit, silently losing the only completion evidence.
-	raw := strings.Repeat("\x00", fileio.DefaultOutputChunkBytes)
+	raw := strings.Repeat("\x00", commandrun.DefaultOutputChunkBytes)
 	output := &command.Result{Command: "control producer", Output: raw,
 		OutputDescriptor: command.OutputDescriptor{Handle: "binary", Status: command.Completed, TotalBytes: len(raw)}}
-	s.publishCommandOutcome(nil, child.ID, fileio.AsyncCmdInfo{Handle: "binary", Command: "binary producer", PID: 43, Status: fileio.AsyncCompleted, OutputBytes: len(raw), SettledOutput: output})
+	s.publishCommandOutcome(nil, child.ID, commandrun.Info{Handle: "binary", Command: "binary producer", PID: 43, Status: commandrun.AsyncCompleted, OutputBytes: len(raw), SettledOutput: output})
 	page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: child.ID})
 	if err != nil || len(page.Events) != 1 || page.Events[0].Command == nil || page.Events[0].Command.Output == nil {
 		t.Fatalf("control-heavy completion output was not journalled: events=%d error=%v", len(page.Events), err)
@@ -95,10 +95,10 @@ func TestControlHeavyCommandOutputFitsDurableOutcome(t *testing.T) {
 func TestBackgroundDeliveryUsesStopFactsNotDiagnosticWords(t *testing.T) {
 	s, store, _, child := collaborationContractFixture(t)
 	started := time.Now()
-	for _, info := range []fileio.AsyncCmdInfo{
-		{Handle: "stopped", PID: 44, Status: fileio.AsyncKilled, Error: "timed out", StartedAt: started},
-		{Handle: "deadline", PID: 45, Status: fileio.AsyncKilled, TimedOut: true, Error: "killed", StartedAt: started},
-		{Handle: "unverified", PID: 46, Status: fileio.AsyncFailed, Uncertain: true, Error: "cancelled", StartedAt: started},
+	for _, info := range []commandrun.Info{
+		{Handle: "stopped", PID: 44, Status: commandrun.AsyncKilled, Error: "timed out", StartedAt: started},
+		{Handle: "deadline", PID: 45, Status: commandrun.AsyncKilled, TimedOut: true, Error: "killed", StartedAt: started},
+		{Handle: "unverified", PID: 46, Status: commandrun.AsyncFailed, Uncertain: true, Error: "cancelled", StartedAt: started},
 	} {
 		s.publishCommandOutcome(nil, child.ID, info)
 	}
@@ -120,8 +120,8 @@ func TestLongCommandOutcomeKeepsTheReadCursor(t *testing.T) {
 		{Output: strings.Repeat("line of test output\n", 2000), OutputDescriptor: command.OutputDescriptor{Handle: "long", Status: command.Completed, TotalBytes: 40000}},
 		{Output: "head ... tail", OutputDescriptor: command.OutputDescriptor{Handle: "partial", Status: command.Completed, TotalBytes: 90000, OmittedBytes: 80000}},
 	} {
-		s.publishCommandOutcome(nil, child.ID, fileio.AsyncCmdInfo{Handle: output.OutputDescriptor.Handle, PID: 50 + i,
-			Status: fileio.AsyncCompleted, OutputBytes: output.OutputDescriptor.TotalBytes, StartedAt: time.Now(), SettledOutput: output})
+		s.publishCommandOutcome(nil, child.ID, commandrun.Info{Handle: output.OutputDescriptor.Handle, PID: 50 + i,
+			Status: commandrun.AsyncCompleted, OutputBytes: output.OutputDescriptor.TotalBytes, StartedAt: time.Now(), SettledOutput: output})
 	}
 	page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: child.ID})
 	if err != nil || len(page.Events) != 2 {
@@ -150,7 +150,7 @@ func TestSettleNoticeWithCompleteOutputIsReportedInContinuity(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		snapshot := manager.ContextSnapshot()
-		if len(snapshot) == 1 && snapshot[0].Status == fileio.AsyncCompleted && snapshot[0].NoticeOutputBytes > 0 {
+		if len(snapshot) == 1 && snapshot[0].Status == commandrun.AsyncCompleted && snapshot[0].NoticeOutputBytes > 0 {
 			if snapshot[0].NoticeOutputBytes != snapshot[0].OutputBytes || *snapshot[0].ReadCursor != 0 {
 				t.Fatalf("snapshot = %+v", snapshot[0])
 			}
@@ -162,7 +162,7 @@ func TestSettleNoticeWithCompleteOutputIsReportedInContinuity(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	omitted := &command.Result{Output: "head", OutputDescriptor: command.OutputDescriptor{Handle: "long", Status: command.Completed, TotalBytes: 1 << 20, OmittedBytes: 1<<20 - 4}}
-	if _, complete := commandOutcomeBody(fileio.AsyncCmdInfo{Handle: "long", Status: fileio.AsyncCompleted, OutputBytes: 1 << 20, SettledOutput: omitted}); complete {
+	if _, complete := commandOutcomeBody(commandrun.Info{Handle: "long", Status: commandrun.AsyncCompleted, OutputBytes: 1 << 20, SettledOutput: omitted}); complete {
 		t.Fatal("a notice without the whole output was reported as complete")
 	}
 }

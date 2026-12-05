@@ -160,13 +160,14 @@ type LanguageServiceStatus struct {
 	ActionLabel string
 }
 
-// ServerAnalysis is fallback diagnostic coverage for one launch and project root.
+// ServerAnalysis is scheduled diagnostic coverage for one launch and project root.
 // Checked counts current answers, including empty reports. Unchecked counts
 // files that could not be checked, never successful answers.
 type ServerAnalysis struct {
 	ID, Server, Root          string
 	Checked, Total, Unchecked int
 	Active                    bool
+	Status                    string // short display text when a counter would mislead
 }
 
 type ProjectInsights struct {
@@ -196,7 +197,7 @@ type ProjectInsights struct {
 	DiagnosticsUnverified int
 	DiagnosticsLimited    int
 	CoverageDetail        string
-	// Analysis contains fallback servers only. ProjectCheckWait explains a pause.
+	// Analysis contains scheduled checks, not inferred native project coverage.
 	Analysis         []ServerAnalysis
 	ProjectCheckWait string
 	// ProjectCheckUnchecked counts closed files whose server gave no usable

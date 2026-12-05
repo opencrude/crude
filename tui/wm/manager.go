@@ -121,15 +121,15 @@ func (wm *WindowManager) Windows() []*FloatingWindow {
 // Callers inspecting composition requirements need not allocate a window list.
 func (wm *WindowManager) HasWindows() bool { return len(wm.windows) != 0 }
 
-// ConstrainModals keeps decisions reachable when the terminal shrinks.
-// Non-modal windows retain their user-controlled geometry. Shrinking a modal
-// retires its old drag/resize gesture, but preserves its content and focus.
-func (wm *WindowManager) ConstrainModals(screenW, screenH int) {
+// ConstrainViewport keeps modal and opted-in windows reachable when the
+// terminal shrinks. It retires obsolete gestures and keeps content and focus.
+// Other windows keep their user-controlled geometry.
+func (wm *WindowManager) ConstrainViewport(screenW, screenH int) {
 	if screenW <= 0 || screenH <= 0 {
 		return
 	}
 	for _, fw := range wm.windows {
-		if !fw.modal {
+		if !fw.modal && !fw.viewportFit {
 			continue
 		}
 		w, h := min(fw.w, screenW), min(fw.h, screenH)

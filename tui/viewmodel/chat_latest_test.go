@@ -1,6 +1,11 @@
 package viewmodel
 
 import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/rendering"
@@ -8,10 +13,6 @@ import (
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
-	"fmt"
-	"strings"
-	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 )

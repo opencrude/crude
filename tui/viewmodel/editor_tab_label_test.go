@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
@@ -119,7 +120,7 @@ func TestEditorTabPrefixesTheUnsavedMarker(t *testing.T) {
 		t.Fatalf("unsaved marker duplicated: %q", got)
 	}
 
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	if got := paintedTabStrip(t, app, 40); strings.Contains(got, "●") {
 		t.Fatalf("saved tab kept the unsaved marker: %q", got)
 	}

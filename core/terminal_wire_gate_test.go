@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 type terminalWireCounter struct {
@@ -44,9 +45,9 @@ func TestTerminalPlainFrameCompleteCarrierByteGate(t *testing.T) {
 	t.Cleanup(func() { _ = c.Close() })
 	var attached coreprotocol.AttachResult
 	resourceTopicCall(t, c, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
-	var terminal workspace.TerminalInfo
+	var terminal terminalruntime.Info
 	resourceTopicCall(t, c, attached.WorkspaceID, coreprotocol.TerminalCreate,
-		&workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"30"}, Cols: 200, Rows: 50}, &terminal)
+		&terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"30"}, Cols: 200, Rows: 50}, &terminal)
 	r.mu.Lock()
 	service := r.workspaces[attached.WorkspaceID].ws.Terminals
 	r.mu.Unlock()
@@ -59,11 +60,11 @@ func TestTerminalPlainFrameCompleteCarrierByteGate(t *testing.T) {
 			screen.WriteByte(byte('a' + (row*7+col)%26))
 		}
 	}
-	service.Send(workspace.TerminalOutputMsg{ID: terminal.ID, Data: []byte(screen.String())})
+	service.Send(terminalruntime.OutputMsg{ID: terminal.ID, Data: []byte(screen.String())})
 	start := wire.received.Load()
-	frames := make(chan workspace.TerminalProjection, 1)
+	frames := make(chan terminalruntime.Projection, 1)
 	ctx, cancel := context.WithCancel(t.Context())
-	sub := c.SubscribeTerminal(ctx, attached.WorkspaceID, terminal.ID, func(p workspace.TerminalProjection, err error) {
+	sub := c.SubscribeTerminal(ctx, attached.WorkspaceID, terminal.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			t.Error(err)
 			return

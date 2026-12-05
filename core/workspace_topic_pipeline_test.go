@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/internal/topiclog"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/workspace"
@@ -54,7 +56,7 @@ func (f workspacePipelineFixture) publish(t *testing.T, start, count int) uint64
 				return
 			}
 		}
-		seq = f.a.topic.hub.sequence()
+		seq = f.a.topic.hub.Sequence()
 	})
 	if err != nil || flushErr != nil {
 		t.Fatal(err, flushErr)
@@ -235,7 +237,7 @@ func TestWorkspaceTopicPipelineGapDrainsThenResets(t *testing.T) {
 		p.delta(t, base+uint64(i), i)
 	}
 	// Evict the immediate successor of the current send cursor while ACKs are held.
-	count := topicJournalEntries + 1
+	count := topiclog.JournalEntries + 1
 	head := f.publish(t, workspacePipelineExpectedFlight+1, count)
 	for i := 1; i < workspacePipelineExpectedFlight; i++ {
 		p.ack(t, base+uint64(i))

@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"crude/workspace/historyruntime"
+
 	"crude/agent/session"
 	"crude/types/setting"
+	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
 
@@ -252,7 +255,7 @@ func (w *Workspace) ApplyPreferencesSave(result PreferencesSaveResult) {
 		current := w.LoadWorkspaceOverrides()
 		if w.LSPMgr != nil && current.AnalysisRootIdentity == result.AnalysisRootIdentity &&
 			setting.WorkspaceAnalysisChoice(current).Trusted() {
-			w.LSPMgr.setAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, result.AnalysisRootIdentity, analysisBindingVerified)
+			w.LSPMgr.ObserveAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, result.AnalysisRootIdentity, langserver.BindingVerified)
 		}
 	}
 	if result.PredictionObserved {
@@ -261,8 +264,12 @@ func (w *Workspace) ApplyPreferencesSave(result PreferencesSaveResult) {
 	if result.history != nil {
 		w.LocalHistory = result.history
 		w.localHistoryErr = nil
-		w.HistoryService = NewLocalHistoryService(w.RootPath, result.history, w.Logger)
-		w.HistoryService.SetEventBus(w.eventBus)
+		w.HistoryService = historyruntime.New(w.RootPath, result.history, w.Logger)
+		if w.eventBus == nil {
+			w.HistoryService.SetEventSink(nil)
+		} else {
+			w.HistoryService.SetEventSink(w.eventBus.Send)
+		}
 		for _, s := range w.Sessions {
 			if s != nil && s.backend != nil {
 				w.bindSessionHistory(s.backend)

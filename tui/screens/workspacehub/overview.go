@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -31,7 +32,7 @@ type SessionSpend struct {
 type OverviewData struct {
 	Loading bool
 	Problem string
-	Report  workspace.UsageReport
+	Report  projectstore.UsageReport
 	Session SessionSpend
 	Read    time.Time
 }
@@ -136,7 +137,7 @@ type tile struct {
 
 func (o *Overview) tiles() []tile {
 	report, now := o.data.Report, o.now()
-	var today, week workspace.DayCost
+	var today, week projectstore.DayCost
 	for i, day := range report.Days {
 		if i >= len(report.Days)-7 {
 			week.CostUSD += day.CostUSD
@@ -339,15 +340,15 @@ func (o *Overview) paintModels(p pen, row, width int) {
 	}
 	type column struct {
 		title string
-		cell  func(workspace.ModelCost) string
+		cell  func(projectstore.ModelCost) string
 		width int
 	}
 	columns := []column{
-		{title: "Requests", cell: func(m workspace.ModelCost) string { return Count(int64(m.Requests)) }},
-		{title: "Input", cell: func(m workspace.ModelCost) string { return Tokens(m.InputTokens) }},
-		{title: "Cached", cell: func(m workspace.ModelCost) string { return Tokens(m.CachedTokens) }},
-		{title: "Output", cell: func(m workspace.ModelCost) string { return Tokens(m.OutputTokens) }},
-		{title: "Cost", cell: func(m workspace.ModelCost) string { return USD(m.CostUSD) }},
+		{title: "Requests", cell: func(m projectstore.ModelCost) string { return Count(int64(m.Requests)) }},
+		{title: "Input", cell: func(m projectstore.ModelCost) string { return Tokens(m.InputTokens) }},
+		{title: "Cached", cell: func(m projectstore.ModelCost) string { return Tokens(m.CachedTokens) }},
+		{title: "Output", cell: func(m projectstore.ModelCost) string { return Tokens(m.OutputTokens) }},
+		{title: "Cost", cell: func(m projectstore.ModelCost) string { return USD(m.CostUSD) }},
 	}
 	for i := range columns {
 		columns[i].width = rendering.VisibleWidth(columns[i].title)
@@ -422,7 +423,7 @@ func (o *Overview) paintModels(p pen, row, width int) {
 	}
 }
 
-func modelName(model workspace.ModelCost) string {
+func modelName(model projectstore.ModelCost) string {
 	if model.ModelID == "" {
 		return "Unknown model"
 	}

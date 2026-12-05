@@ -2,22 +2,24 @@ package core
 
 import (
 	"context"
-	"crude/agent/provider"
-	"crude/core/coreprotocol"
-	captypes "crude/types/capability"
-	"crude/types/setting"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
 	"sync"
+
+	"crude/agent/provider"
+	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
+	captypes "crude/types/capability"
+	"crude/types/setting"
 )
 
 // prepareApplicationSettings retains private committed snapshots only in this
 // closure. Responses never transport credentials or authorize publication.
 func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
 	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return fault(request, code, message) }, nil, true
+		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
 	}
 	var operation func(context.Context) (setting.App, coreprotocol.Value, error)
 	var publishApp bool
@@ -25,7 +27,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 	switch request.Method {
 	case coreprotocol.AccountChange:
 		var in coreprotocol.AccountChangeRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		before, exists := a.ws.AllAccounts()[in.ID]
@@ -65,7 +67,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		publishApp = true
 	case coreprotocol.ApplicationPreferencesSave:
 		var in coreprotocol.ApplicationPreferencesRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		before := a.ws.AppDefaults()
@@ -108,7 +110,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		appBefore := a.ws.AppDefaults()
 		appCommit := a.ws.OnAppPreferencesCommit
 		var in coreprotocol.CapabilityActionRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		overlayCommit := a.ws.PrepareCapabilityOverlayCommit(in.Action)
@@ -169,7 +171,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		}
 	case coreprotocol.SkillInput:
 		var in coreprotocol.SkillInputRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		run, err := a.ws.PrepareSkillActivation(in.AgentID, in.ID, in.Arguments)
@@ -192,7 +194,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		defer mu.Unlock()
 		once.Do(func() {
 			if ctx.Err() != nil {
-				out = fault(request, "cancelled", "settings operation cancelled")
+				out = rpccall.Fault(request, "cancelled", "settings operation cancelled")
 				return
 			}
 			var value coreprotocol.Value
@@ -200,13 +202,13 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			retained, value, err = operation(ctx)
 			if err != nil {
 				if capabilityFailure != nil {
-					out = fault(request, "capability_failed", capabilityFailure(err))
+					out = rpccall.Fault(request, "capability_failed", capabilityFailure(err))
 				} else {
-					out = fault(request, "settings_failed", err.Error())
+					out = rpccall.Fault(request, "settings_failed", err.Error())
 				}
 				return
 			}
-			out = responseValue(request, value)
+			out = rpccall.RespondValue(request, value)
 		})
 		return out
 	}

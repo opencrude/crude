@@ -115,9 +115,9 @@ func CloneTerminal(s Terminal) Terminal {
 // the same.
 const AgentShellAuto = "auto"
 
-// Native Windows shells take precedence over Git Bash. Unix inventories use
-// their existing Bash preference; they do not detect Windows shells.
-var agentShellAutoOrder = []string{"pwsh", "powershell", "cmd", "git-bash", "bash"}
+// Prefer Git Bash on Windows; use native Windows shells when it is absent.
+// This order belongs to agent commands. New terminals use their own order.
+var agentShellAutoOrder = []string{"git-bash", "pwsh", "powershell", "cmd", "bash"}
 
 // AgentShellAutoChoice is the shell that Auto resolves to, if any is detected.
 func AgentShellAutoChoice(shells []TerminalShell) (TerminalShell, bool) {

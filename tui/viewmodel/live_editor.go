@@ -2,9 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/text/textencoding"
-	"crude/types/setting"
-	"crude/types/statuscenter"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,14 +9,19 @@ import (
 	"sync"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
+	"crude/text/textencoding"
+	"crude/types/setting"
+	"crude/types/statuscenter"
+	"crude/workspace/docsave"
+
 	"math/rand/v2"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/ui"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -27,7 +29,7 @@ import (
 // immutable requests; at most one operation per document is outstanding.
 type liveEditorState struct {
 	busy, sync, save, closeAfter, closeView bool
-	reason                                  workspace.DocumentSaveReason
+	reason                                  docsave.Reason
 	undo                                    *editor.DocumentUndoIntent
 	due                                     time.Time
 	err                                     error
@@ -136,7 +138,7 @@ type liveEditorResult struct {
 	err          error
 	requestID    string
 	saveRevision uint64
-	reason       workspace.DocumentSaveReason
+	reason       docsave.Reason
 	// resend re-attaches this exact request by its identity. The core returns
 	// the outcome it recorded, or admits the request once if it never arrived.
 	// It is never sent under a new identity.
@@ -290,7 +292,7 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 		// A file that changed on disk waits for the user's choice: autosave
 		// would only fail again.
 		if !reloadPrompt && !state.reload && !ed.DiskConflict() && ed.FilePath() != "" && m.editorSettings.AutoSave == setting.AutoSaveAfterDelay && !state.due.IsZero() && !time.Now().Before(state.due) && m.DirtyPromptPath != ed.FilePath() {
-			state.save, state.reason = true, workspace.DocumentSaveAfterDelay
+			state.save, state.reason = true, docsave.AfterDelay
 			state.due = time.Time{}
 		}
 		msg := liveEditorResult{owner: m.ws, generation: m.workspaceSwitchGen.Load(), ed: ed, state: state}
@@ -615,7 +617,7 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			state.save, state.closeAfter, state.closeView = false, false, false
 			m.abortPendingTabClose()
 			if fault != nil && fault.Code == coreprotocol.FaultDocumentConflict {
-				if msg.kind == "save" && msg.reason != workspace.DocumentSaveManual {
+				if msg.kind == "save" && msg.reason != docsave.Manual {
 					// An autosave met an outside edit: the document update
 					// carries the conflict, and the disk-awareness policy
 					// shows it. Nobody asked, so nothing opens.

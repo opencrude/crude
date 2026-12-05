@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 type gitLineHistoryState struct {
@@ -24,7 +25,7 @@ type gitLineHistoryTarget struct {
 	workspace uint64
 	editor    *editor.Editor
 	token     string
-	query     workspace.GitLineHistoryQuery
+	query     gitrepo.LineHistoryQuery
 }
 
 type gitLineHistoryLoadedMsg struct {
@@ -32,7 +33,7 @@ type gitLineHistoryLoadedMsg struct {
 	target   gitLineHistoryTarget
 	root     string
 	service  shellport.GitService
-	page     workspace.GitLineHistoryPage
+	page     gitrepo.LineHistoryPage
 	err      error
 }
 
@@ -68,7 +69,7 @@ func (m *App) gitLineHistoryItem(ed *editor.Editor) (ui.ContextMenuItem, bool) {
 		last-- // the selection ends before the first byte of this line
 	}
 	target := gitLineHistoryTarget{workspace: m.workspaceSwitchGen.Load(), editor: ed, token: ed.ActionToken(),
-		query: workspace.GitLineHistoryQuery{Path: ed.FilePath(), First: first + 1, Last: last + 1}}
+		query: gitrepo.LineHistoryQuery{Path: ed.FilePath(), First: first + 1, Last: last + 1}}
 	item.Action = func() { m.runDetachedAsyncCmd(m.readGitLineHistory(target, "")) }
 	return item, true
 }
@@ -107,7 +108,7 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 		defer cancel()
 		msg := gitLineHistoryLoadedMsg{sequence: sequence, target: target}
 		if msg.target.query.Digest == "" {
-			msg.target.query.Digest = workspace.GitLineHistoryDigest(text)
+			msg.target.query.Digest = gitrepo.LineHistoryDigest(text)
 		}
 		msg.root, _, msg.err = resolveExplorerGit(ctx, resolver, target.query.Path)
 		if msg.err != nil {
@@ -153,7 +154,7 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 	for _, entry := range page.Entries {
 		items = append(items, ui.ContextMenuItem{Label: entry.ShortHash + " " + entry.Subject, Detail: entry.When.Format("2006-01-02"), Action: func() {
 			if msg.target.workspace == m.workspaceSwitchGen.Load() && msg.sequence == m.gitLineHistory.sequence {
-				m.runDetachedAsyncCmd(m.openGitLineCommitReview(msg.root, msg.service, entry.GitCommitSummary))
+				m.runDetachedAsyncCmd(m.openGitLineCommitReview(msg.root, msg.service, entry.CommitSummary))
 			}
 		}})
 	}
@@ -175,11 +176,11 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 	return nil
 }
 
-func (m *App) openGitLineCommitReview(root string, service shellport.GitService, commit workspace.GitCommitSummary) tea.Cmd {
+func (m *App) openGitLineCommitReview(root string, service shellport.GitService, commit gitrepo.CommitSummary) tea.Cmd {
 	resource := window.Resource{Kind: window.ResourceGitReview, ID: fmt.Sprintf("line-commit:%d:%s:%s", len(root), root, commit.Hash)}
 	view := m.openGitReviewTab(resource, "Commit "+commit.ShortHash)
 	view.commit, view.root, view.service = commit.Hash, root, service
-	view.screen.ShowCommit(workspace.GitCommitEvidence{Commit: commit}, nil)
+	view.screen.ShowCommit(gitrepo.CommitEvidence{Commit: commit}, nil)
 	view.screen.SetLoading(true)
 	m.activateGitReviewTab(view)
 	return m.inspectGitCommitInto(commit, view)

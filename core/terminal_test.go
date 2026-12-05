@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -89,14 +91,14 @@ func attachingEnvironmentTerminal(t *testing.T, c *coreclient.Client, workspaceI
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	var info workspace.TerminalInfo
+	var info terminalruntime.Info
 	// No command from the shell: use the normal configured-terminal entry point.
-	if err := c.Call(ctx, workspaceID, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{Cols: 120, Rows: 6}, &info); err != nil {
+	if err := c.Call(ctx, workspaceID, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{Cols: 120, Rows: 6}, &info); err != nil {
 		t.Fatal(err)
 	}
-	frames := make(chan workspace.TerminalProjection, 8)
+	frames := make(chan terminalruntime.Projection, 8)
 	failures := make(chan error, 1)
-	sub := c.SubscribeTerminal(ctx, workspaceID, info.ID, func(p workspace.TerminalProjection, err error) {
+	sub := c.SubscribeTerminal(ctx, workspaceID, info.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			select {
 			case failures <- err:
@@ -263,7 +265,7 @@ func TestAttachEnvironmentStaysOutOfReceiptsLogsAndDiagnostics(t *testing.T) {
 	if cmd.response.Error != nil {
 		t.Fatal(cmd.response.Error)
 	}
-	if _, err := r.receipts.lookup(t.Context(), c.Owner.ClientID, request.ID); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := r.receipts.Lookup(t.Context(), c.Owner.ClientID, request.ID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("attach unexpectedly used the durable receipt journal: %v", err)
 	}
 	for _, view := range []string{"summary", "requests", "workspaces", "clients"} {

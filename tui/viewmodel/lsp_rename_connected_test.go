@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -14,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -59,7 +61,7 @@ type renameConnectedClient struct {
 	docs  map[string]renameConnectedDocument // guarded by owner.mu, per client
 }
 
-func (r *renameConnectedRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) workspace.LSPClient {
+func (r *renameConnectedRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := &renameConnectedClient{noopLSPClient: noopLSPClient{admit: admit}, owner: r, docs: make(map[string]renameConnectedDocument)}

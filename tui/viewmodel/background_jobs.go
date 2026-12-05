@@ -9,7 +9,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/command"
 	"crude/types/statuscenter"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) tea.Cmd {
@@ -18,7 +18,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 	if projection == nil || projection.backgroundJobs != request.Target || job.Status != "running" {
 		return nil
 	}
-	ref := fileio.AsyncCmdRef{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}
+	ref := commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}
 	terminate, err := m.ws.PrepareAsyncCommandTermination(job.OwnerID, ref)
 	if err != nil {
 		m.Feedback.NotifyError(err.Error())

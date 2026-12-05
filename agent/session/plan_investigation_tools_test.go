@@ -17,7 +17,7 @@ import (
 	"crude/types/command"
 	"crude/types/conversation"
 	"crude/types/toolresult"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func investigationToolFixture(t *testing.T) (*Session, worktree.Context, context.Context, worktree.Owner) {
@@ -166,7 +166,7 @@ func TestPlanInvestigationCommandRoutesUseOneExactPermissionAndRealEvidence(t *t
 		t.Fatal("async experiment was not owned by the command manager")
 	}
 	terminal := waitInvestigationToolCommand(t, s, info.Ref())
-	if terminal.Status != fileio.AsyncCompleted || terminal.ExitCode != 0 {
+	if terminal.Status != commandrun.AsyncCompleted || terminal.ExitCode != 0 {
 		t.Fatalf("async experiment did not settle: %+v", terminal)
 	}
 	if res, err := call("execute_command", map[string]any{"command": "echo not-allowed", "cwd": source.Root}); err == nil || res.Outcome.State != toolresult.Denied {
@@ -187,7 +187,7 @@ func TestPlanInvestigationCommandRoutesUseOneExactPermissionAndRealEvidence(t *t
 	}
 }
 
-func waitInvestigationToolCommand(t *testing.T, s *Session, ref fileio.AsyncCmdRef) fileio.AsyncCmdInfo {
+func waitInvestigationToolCommand(t *testing.T, s *Session, ref commandrun.Ref) commandrun.Info {
 	t.Helper()
 	timeout := time.After(10 * time.Second)
 	for {
@@ -195,7 +195,7 @@ func waitInvestigationToolCommand(t *testing.T, s *Session, ref fileio.AsyncCmdR
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Status != fileio.AsyncRunning {
+		if info.Status != commandrun.AsyncRunning {
 			return info
 		}
 		select {
@@ -233,7 +233,7 @@ func TestPlanInvestigationAsyncHoldsCheckoutUntilCancellationEvidence(t *testing
 	if err := s.asyncMgr.KillRef(info.Ref()); err != nil {
 		t.Fatal(err)
 	}
-	if settled := waitInvestigationToolCommand(t, s, info.Ref()); settled.Status != fileio.AsyncKilled {
+	if settled := waitInvestigationToolCommand(t, s, info.Ref()); settled.Status != commandrun.AsyncKilled {
 		t.Fatalf("cancelled command published an incorrect terminal state: %+v", settled)
 	}
 	if _, err := s.executePlanInvestigationTool(ctx, source.ID, source.Root, owner, 1, "edit_file", edit); err != nil {

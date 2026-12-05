@@ -86,7 +86,20 @@ The stable environment projection names the resolved agent command shell in
 `<shell>` and describes that shell's syntax and runtime in `<platform_guidance>`:
 bash for Git Bash, PowerShell for PowerShell 7 or 5.1, cmd.exe for Command
 Prompt. It never describes cmd.exe while another shell runs commands. Changing the shell
-replaces the environment section in an appended settings update.
+replaces the environment section in an appended settings update. The shell app
+captures the actual launch process family and OS as evidence for
+command examples. The specific shell or target the user names wins. Without
+launch evidence, ask when syntax matters or label the assumption. This evidence
+is captured on the shell host, sent with new human input and retained in that
+input's context. Linux in WSL is distinct from native Windows. It uses the
+kernel release marker or a [WSL interop registration](https://wsl.dev/technical-documentation/interop/);
+it does not rely on inherited `WSL_*` variables. macOS uses the launcher's
+process name. Android is distinct from desktop Linux. A process observed under
+[Termux's private installation](https://github.com/termux/termux-packages/wiki/Termux-file-system-layout)
+is evidence of Termux; inherited environment variables alone do not turn a
+Linux guest into Termux. A remote core does not substitute its own shell. Tool steps,
+recovery and replay reuse the accepted bytes; launch evidence is not a new
+system prompt or an execution grant.
 On Windows, the Git Bash guidance tells agents to check which tool and helper
 executables that shell resolves before treating a failure as a task error. It
 prefers compatible installed tools and otherwise calls for a verified package

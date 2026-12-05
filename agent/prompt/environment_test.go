@@ -72,6 +72,31 @@ func TestGitBashPromptGuidesOnDemandToolCompatibility(t *testing.T) {
 	}
 }
 
+func TestWindowsCommandExamplesFollowTheUserNotTheToolShell(t *testing.T) {
+	for id, want := range map[string]string{
+		"pwsh": "version not checked", "powershell": "Windows PowerShell", "cmd": "Command Prompt",
+		"git-bash": "Git Bash", "cygwin": "Cygwin Bash", "bash": "installation not identified",
+		"WindowsTerminal": "user's shell is unknown", "": "user's shell is unknown",
+	} {
+		text := CommandExamples("windows", id)
+		if !strings.Contains(text, want) || !strings.Contains(text, "This does not select the agent tool shell") {
+			t.Errorf("%q produced %q; want %q", id, text, want)
+		}
+	}
+	for os, want := range map[string]string{"darwin": "macOS", "linux": "Linux", "wsl": "Linux in WSL", "android": "Android;", "termux": "Termux on Android", "freebsd": "FreeBSD"} {
+		if text := CommandExamples(os, "zsh"); !strings.Contains(text, want) || !strings.Contains(text, "zsh") || strings.Contains(text, "PowerShell") {
+			t.Errorf("%s evidence: %q", os, text)
+		}
+	}
+	bash := command.Shell{ID: "git-bash", Label: "Git Bash", Path: "bash.exe", Syntax: command.SyntaxPOSIX}
+	child, _ := BuildChild(ChildOptions{Category: "crafter", Shell: bash})
+	for _, text := range []string{BuildRoot(RootOptions{Shell: bash}), child} {
+		if strings.Contains(text, "user_command_environment") || !strings.Contains(text, "<shell>Git Bash (bash.exe)</shell>") {
+			t.Fatal("per-input evidence belongs outside the accepted root and child system prompts")
+		}
+	}
+}
+
 func TestXMLTextKeepsLinesAndEscapesMarkup(t *testing.T) {
 	got := XMLText("# Plan\n\t- a < b && \"c\"\n</plan>\r")
 	want := "# Plan\n\t- a &lt; b &amp;&amp; &#34;c&#34;\n&lt;/plan&gt;&#xD;"

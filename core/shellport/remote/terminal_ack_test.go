@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/shellport"
@@ -43,7 +45,7 @@ func TestTerminalFrameWaitsForUIAndFencesReopenedGrid(t *testing.T) {
 	bus.SetSink(pushSink{messages})
 	port.SetEventBus(bus)
 	port.StartReplica()
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, Cols: 8, Rows: 2}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, Cols: 8, Rows: 2}
 	if runtime.GOOS == "windows" {
 		opts.Command, opts.Args = "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"}
 	}
@@ -95,7 +97,7 @@ func TestTerminalFrameWaitsForUIAndFencesReopenedGrid(t *testing.T) {
 	if len(top.modes) != 0 || len(top.projections) != 0 {
 		t.Fatal("FIFO admission advanced UI-owned caches")
 	}
-	retained.Terminals.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte("\x1b[?1003hNEXT")})
+	retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte("\x1b[?1003hNEXT")})
 	quiet(70 * time.Millisecond)
 	if err := top.ApplyTerminalFrame(&held); err != nil {
 		t.Fatal(err)
@@ -137,10 +139,10 @@ func TestTerminalFrameWaitsForUIAndFencesReopenedGrid(t *testing.T) {
 	// An input worker's late failure cannot roll back a replacement lease. A
 	// current failure resolves the latest authority on Update, never an earlier
 	// projection captured when the asynchronous failure was emitted.
-	lease := workspace.TerminalLease{TerminalID: info.ID, Generation: 2}
-	top.inputLeases = map[string]workspace.TerminalLease{info.ID: lease}
+	lease := terminalruntime.Lease{TerminalID: info.ID, Generation: 2}
+	top.inputLeases = map[string]terminalruntime.Lease{info.ID: lease}
 	top.predicted[info.ID] = held.Projection
-	failure := shellport.TerminalFrameMsg{ID: info.ID, Err: workspace.ErrTerminalControl, Frame: terminalInputFailure{grid: top.grids[info.ID], lease: workspace.TerminalLease{TerminalID: info.ID, Generation: 1}}}
+	failure := shellport.TerminalFrameMsg{ID: info.ID, Err: terminalruntime.ErrControl, Frame: terminalInputFailure{grid: top.grids[info.ID], lease: terminalruntime.Lease{TerminalID: info.ID, Generation: 1}}}
 	if err := top.ApplyTerminalFrame(&failure); !errors.Is(err, context.Canceled) {
 		t.Fatal("replacement lease accepted old input failure", err)
 	}

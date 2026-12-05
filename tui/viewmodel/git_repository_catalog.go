@@ -9,13 +9,14 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -33,9 +34,9 @@ const (
 // reconciles it on a timer.
 type gitRepositoryCatalog struct {
 	eventAt, burstAt time.Time
-	discovered       []workspace.GitRepositorySummary
+	discovered       []gitrepo.RepositorySummary
 	excluded         map[string]bool
-	rows             []workspace.GitRepositorySummary
+	rows             []gitrepo.RepositorySummary
 	state            string
 	manualRoot       string
 	next             time.Time
@@ -56,7 +57,7 @@ type gitRepositoryCatalog struct {
 
 type gitRepositoryStateEntry struct {
 	state   gitpanel.RepositoryState
-	changes []workspace.GitChange
+	changes []gitrepo.Change
 	at      time.Time
 }
 
@@ -246,7 +247,7 @@ type gitRepositoryCatalogRequest struct {
 
 type gitRepositoryCatalogMsg struct {
 	request *gitRepositoryCatalogRequest
-	rows    []workspace.GitRepositorySummary
+	rows    []gitrepo.RepositorySummary
 	err     error
 }
 
@@ -349,7 +350,7 @@ func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
 	}
 	s.rows = s.discovered
 	if len(excluded) > 0 {
-		s.rows = make([]workspace.GitRepositorySummary, 0, len(s.discovered))
+		s.rows = make([]gitrepo.RepositorySummary, 0, len(s.discovered))
 		for _, row := range s.discovered {
 			if !s.isExcluded(row.Root) {
 				s.rows = append(s.rows, row)
@@ -402,7 +403,7 @@ func (m *App) openGitRepositoryOfActiveFile() tea.Cmd {
 }
 
 // gitRepositoryForFile is the deepest listed worktree that contains path.
-func gitRepositoryForFile(rows []workspace.GitRepositorySummary, path string) string {
+func gitRepositoryForFile(rows []gitrepo.RepositorySummary, path string) string {
 	best := ""
 	for _, row := range rows {
 		rel, err := filepath.Rel(row.Root, path)
@@ -434,7 +435,7 @@ func (m *App) projectGitRepositoryCatalog() {
 		rows = append(rows, gitpanel.RepositoryRow{Root: row.Root, Name: row.Name, Path: row.Path, Branch: row.Branch})
 	}
 	// An explicitly opened worktree can be deeper than the discovery limit.
-	if root := s.manualRoot; root != "" && root == active.RepositoryRoot && !s.isExcluded(root) && !slices.ContainsFunc(s.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {
+	if root := s.manualRoot; root != "" && root == active.RepositoryRoot && !s.isExcluded(root) && !slices.ContainsFunc(s.rows, func(row gitrepo.RepositorySummary) bool { return row.Root == root }) {
 		path, err := filepath.Rel(m.ws.RootPath(), root)
 		if err != nil || !filepath.IsLocal(path) {
 			path = root
@@ -476,7 +477,7 @@ func (m *App) selectGitRepositoryRow(root string, mode gitpanel.Mode) tea.Cmd {
 		}
 		return m.showGitPanelMode(mode)
 	}
-	if !slices.ContainsFunc(m.gitRepositoryCatalog.rows, func(row workspace.GitRepositorySummary) bool { return row.Root == root }) {
+	if !slices.ContainsFunc(m.gitRepositoryCatalog.rows, func(row gitrepo.RepositorySummary) bool { return row.Root == root }) {
 		return nil
 	}
 	if cmd := m.selectGitWorktreeIn(root, false, mode); cmd != nil {

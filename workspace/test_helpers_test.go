@@ -1,6 +1,10 @@
 package workspace
 
-import "testing"
+import (
+	"testing"
+
+	"crude/workspace/langserver"
+)
 
 func setTestHome(t *testing.T) {
 	t.Helper()
@@ -10,16 +14,14 @@ func setTestHome(t *testing.T) {
 }
 
 func TestDocumentFixtureJoinsLSPWorker(t *testing.T) {
-	var manager *LSPManager
+	var manager *langserver.Manager
 	var done <-chan struct{}
 	if !t.Run("fixture", func(t *testing.T) {
 		service, _, _, _ := documentFixture(t, "retained")
 		manager = service.lsp
 		// Opening through DocumentService starts the real manager worker even
 		// when analysis is restricted and no server process is admitted.
-		manager.mu.Lock()
-		done = manager.workerDone
-		manager.mu.Unlock()
+		done = manager.WorkerDone()
 		if done == nil {
 			t.Fatal("document fixture did not start its LSP worker")
 		}

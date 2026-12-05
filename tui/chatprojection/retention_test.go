@@ -1,11 +1,12 @@
 package chatprojection
 
 import (
-	"crude/tui/cell"
-	"crude/types/conversation"
 	"fmt"
 	"strings"
 	"testing"
+
+	"crude/tui/cell"
+	"crude/types/conversation"
 )
 
 func TestActivitySingletonRoundsKeepUsefulRecentContext(t *testing.T) {

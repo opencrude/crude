@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/session"
@@ -119,7 +121,7 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	wsOf(app).RootPath = root
 	wsOf(app).SessionsByID = make(map[string]*workspace.Session)
 	wsOf(app).SessionsByAgent = make(map[string]*workspace.Session)
-	dataDir, err := workspace.Dir(root)
+	dataDir, err := projectstore.Dir(root)
 	if err != nil {
 		t.Fatal(err)
 	}

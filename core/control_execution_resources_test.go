@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/agent/collaboration"
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
@@ -289,7 +291,7 @@ func TestControlDomainExactCheckoutAndNativeClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reviewed stage owns the isolated index, never the logical checkout index.
-	review := call("git.review", c.ID, coreprotocol.GitCompareRequest{Change: workspace.GitChange{Path: "live.txt", Area: workspace.GitAreaWorking}})
+	review := call("git.review", c.ID, coreprotocol.GitCompareRequest{Change: gitrepo.Change{Path: "live.txt", Area: gitrepo.AreaWorking}})
 	if review.Fault != nil {
 		t.Fatal(review.Fault)
 	}

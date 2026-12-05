@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -13,22 +15,21 @@ import (
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 type terminalCreatedMsg struct {
 	service    shellport.TerminalService
 	generation uint64
-	info       workspace.TerminalInfo
-	lease      workspace.TerminalLease
+	info       terminalruntime.Info
+	lease      terminalruntime.Lease
 	err        error
 }
 type terminalProjectionMsg struct {
 	service    shellport.TerminalService
 	generation uint64
 	command    shellterm.Command
-	projection workspace.TerminalProjection
-	lease      workspace.TerminalLease
+	projection terminalruntime.Projection
+	lease      terminalruntime.Lease
 	err        error
 }
 
@@ -99,7 +100,7 @@ func (m *App) applyTerminalClaim(id string, kind shellterm.CommandKind, err erro
 	if answered == claimMount {
 		return
 	}
-	if errors.Is(err, workspace.ErrTerminalControl) {
+	if errors.Is(err, terminalruntime.ErrControl) {
 		m.notifyTerminalControlElsewhere(id)
 		return
 	}
@@ -130,19 +131,19 @@ func (m *App) terminalService() shellport.TerminalService {
 	return service
 }
 
-func (m *App) terminalController() workspace.TerminalController {
+func (m *App) terminalController() terminalruntime.Controller {
 	if m.terminalClientID == "" {
 		m.terminalClientID = fmt.Sprintf("shell-%016x", rand.Uint64())
 	}
-	return workspace.TerminalController{ClientID: m.terminalClientID, Epoch: 1}
+	return terminalruntime.Controller{ClientID: m.terminalClientID, Epoch: 1}
 }
 
-func (m *App) terminalPlacement(id string) workspace.TerminalPlacement {
+func (m *App) terminalPlacement(id string) terminalruntime.Placement {
 	return m.terminalPlacements[id]
 }
-func (m *App) setTerminalPlacement(id string, value workspace.TerminalPlacement) {
+func (m *App) setTerminalPlacement(id string, value terminalruntime.Placement) {
 	if m.terminalPlacements == nil {
-		m.terminalPlacements = make(map[string]workspace.TerminalPlacement)
+		m.terminalPlacements = make(map[string]terminalruntime.Placement)
 	}
 	m.terminalPlacements[id] = value
 }
@@ -165,7 +166,7 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 	if stream, ok := service.(shellport.StreamingTerminals); ok {
 		stream.StartGrid(command.ID)
 		if command.Kind != shellterm.CommandReadRows && !claimCommand(command.Kind) {
-			input := workspace.TerminalInput{Lease: lease, Key: command.Key, Mouse: command.Mouse, Data: command.Paste, Focused: command.Focused, Cols: command.Cols, Rows: command.Rows}
+			input := terminalruntime.Input{Lease: lease, Key: command.Key, Mouse: command.Mouse, Data: command.Paste, Focused: command.Focused, Cols: command.Cols, Rows: command.Rows}
 			switch command.Kind {
 			case shellterm.CommandKey:
 				input.Kind = "key"
@@ -245,7 +246,7 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 		if screen := m.termScreens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
 			screen.ResizeFailed()
 		}
-		m.reportTerminalIOError("input", command.ID, workspace.ErrTerminalBackpressure)
+		m.reportTerminalIOError("input", command.ID, terminalruntime.ErrBackpressure)
 		return nil
 	}
 	m.terminalQueue = append(m.terminalQueue, run)
@@ -298,7 +299,7 @@ func (m *App) applyTerminalCreated(msg terminalCreatedMsg) tea.Cmd {
 		return nil
 	}
 	if m.terminalLeases == nil {
-		m.terminalLeases = make(map[string]workspace.TerminalLease)
+		m.terminalLeases = make(map[string]terminalruntime.Lease)
 	}
 	m.terminalLeases[msg.info.ID] = msg.lease
 	screen := m.ensureTermScreen(info.ID, info.Title)
@@ -338,7 +339,7 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 	}
 	if _, streaming := msg.service.(shellport.StreamingTerminals); streaming && claim && msg.err == nil {
 		if m.terminalLeases == nil {
-			m.terminalLeases = make(map[string]workspace.TerminalLease)
+			m.terminalLeases = make(map[string]terminalruntime.Lease)
 		}
 		m.terminalLeases[id] = msg.lease
 		if screen := m.termScreens[id]; screen != nil {
@@ -357,7 +358,7 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 			if msg.command.Sequence != 0 {
 				screen.RowsFailed(msg.command.Sequence)
 			}
-			if errors.Is(msg.err, workspace.ErrTerminalControl) {
+			if errors.Is(msg.err, terminalruntime.ErrControl) {
 				screen.SetControlled(false)
 				delete(m.terminalLeases, id)
 				m.notifyTerminalControlElsewhere(id)
@@ -376,7 +377,7 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 	screen := m.ensureTermScreen(id, msg.projection.Info.Title)
 	if msg.lease.Generation != 0 {
 		if m.terminalLeases == nil {
-			m.terminalLeases = make(map[string]workspace.TerminalLease)
+			m.terminalLeases = make(map[string]terminalruntime.Lease)
 		}
 		m.terminalLeases[id] = msg.lease
 		screen.SetControlled(true)
@@ -436,7 +437,7 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 				}
 			}
 		}
-		if errors.Is(msg.Err, workspace.ErrTerminalControl) {
+		if errors.Is(msg.Err, terminalruntime.ErrControl) {
 			// Another window took input control. This shell keeps showing the
 			// terminal as a viewer and says how to type here again.
 			delete(m.terminalLeases, msg.ID)
@@ -481,7 +482,7 @@ func (m *App) drainTerminalCommands() tea.Cmd {
 	return tea.Batch(commands...)
 }
 
-func (m *App) handleTerminalEffects(msg workspace.TerminalEffectsMsg) {
+func (m *App) handleTerminalEffects(msg terminalruntime.EffectsMsg) {
 	if msg.Effects.Bell {
 		m.markTerminalBell(msg.ID)
 	}
@@ -599,7 +600,7 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 				if !current() || m.terminalLeases[id] != lease {
 					return errors.New("terminal changed; open Rename terminal again")
 				}
-				if err := workspace.ValidateTerminalName(name); err != nil {
+				if err := terminalruntime.ValidateName(name); err != nil {
 					return err
 				}
 				m.runDetachedAsyncCmd(m.terminalCommand(shellterm.Command{ID: id, Kind: shellterm.CommandRename, Paste: []byte(name)}))

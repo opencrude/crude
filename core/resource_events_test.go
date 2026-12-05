@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/types/control"
@@ -93,8 +95,8 @@ func testSilentTerminalLifecycle(t *testing.T, semantic bool) {
 			}
 		}
 	}
-	var info workspace.TerminalInfo
-	lifecycle("silent-create", coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{
+	var info terminalruntime.Info
+	lifecycle("silent-create", coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{
 		Command: executable, Args: []string{"-test.run=^TestResourceEventsSilentTerminalChild$"}, CWD: root, Cols: 40, Rows: 4,
 	}, &info)
 	if info.ID == "" || info.PID <= 0 || !info.Alive {
@@ -108,7 +110,7 @@ func testSilentTerminalLifecycle(t *testing.T, semantic bool) {
 		}
 	}
 	grid := resourceGrid(t, peer, ws, info.ID)
-	projection := nextResourcePublication(t, grid, func(workspace.TerminalProjection) bool { return true })
+	projection := nextResourcePublication(t, grid, func(terminalruntime.Projection) bool { return true })
 	if !projection.Info.Alive || projection.Info.PID != info.PID || strings.TrimSpace(projectionText(projection)) != "" {
 		t.Fatalf("fixture must remain alive and silent: %+v text=%q", projection.Info, projectionText(projection))
 	}
@@ -198,13 +200,13 @@ func resourceTopic[T any](t *testing.T, c *coreclient.Client, ws, topic string) 
 	return values
 }
 
-func resourceGrid(t *testing.T, c *coreclient.Client, ws, id string) <-chan resourcePublication[workspace.TerminalProjection] {
+func resourceGrid(t *testing.T, c *coreclient.Client, ws, id string) <-chan resourcePublication[terminalruntime.Projection] {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	values := make(chan resourcePublication[workspace.TerminalProjection], 32)
-	sub := c.SubscribeTerminal(ctx, ws, id, func(p workspace.TerminalProjection, err error) {
+	values := make(chan resourcePublication[terminalruntime.Projection], 32)
+	sub := c.SubscribeTerminal(ctx, ws, id, func(p terminalruntime.Projection, err error) {
 		select {
-		case values <- resourcePublication[workspace.TerminalProjection]{value: p, err: err}:
+		case values <- resourcePublication[terminalruntime.Projection]{value: p, err: err}:
 		case <-ctx.Done():
 		}
 	})
@@ -231,9 +233,9 @@ func nextResourcePublication[T any](t *testing.T, values <-chan resourcePublicat
 	}
 }
 
-func resourceTitle(t *testing.T, updates <-chan resourcePublication[coreprotocol.WorkspaceUpdate], id, title string) workspace.TerminalEffectsMsg {
+func resourceTitle(t *testing.T, updates <-chan resourcePublication[coreprotocol.WorkspaceUpdate], id, title string) terminalruntime.EffectsMsg {
 	t.Helper()
-	var matched workspace.TerminalEffectsMsg
+	var matched terminalruntime.EffectsMsg
 	nextResourcePublication(t, updates, func(u coreprotocol.WorkspaceUpdate) bool {
 		for _, effect := range u.TerminalEffects {
 			if effect.ID == id && effect.Effects.Title == title {
@@ -253,20 +255,20 @@ func TestResourceEventsUnsolicitedOutputAndNaturalExit(t *testing.T) {
 	inventory := resourceTopic[coreprotocol.WorkspaceState](t, c, ws, coreprotocol.TopicTerminalInventory)
 	nextResourcePublication(t, updates, func(u coreprotocol.WorkspaceUpdate) bool { return u.Snapshot != nil })
 	nextResourcePublication(t, inventory, func(s coreprotocol.WorkspaceState) bool { return s.Terminals != nil })
-	var info workspace.TerminalInfo
-	resourceTopicCall(t, c, ws, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{
+	var info terminalruntime.Info
+	resourceTopicCall(t, c, ws, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{
 		Command: "/bin/sh", Args: []string{"-c", "stty -echo; printf '\033]2;ready\007'; read line; printf 'FINAL-GRID'; exit 7"}, Cols: 40, Rows: 4,
 	}, &info)
 	// Readiness is a pushed semantic fact, with no Rows or inventory polling.
 	resourceTitle(t, updates, info.ID, "ready")
 	grid := resourceGrid(t, c, ws, info.ID)
-	nextResourcePublication(t, grid, func(p workspace.TerminalProjection) bool { return p.Info.ID == info.ID && p.Info.Alive })
-	var lease workspace.TerminalLease
+	nextResourcePublication(t, grid, func(p terminalruntime.Projection) bool { return p.Info.ID == info.ID && p.Info.Alive })
+	var lease terminalruntime.Lease
 	resourceTopicCall(t, c, ws, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	resourceTopicCall(t, c, ws, coreprotocol.TerminalInput, &coreprotocol.TerminalInputRequest{Lease: lease, Kind: "paste", Data: []byte("\n")}, nil)
 	// Latest-state conflation may join output and exit. Wait for the actual final
 	// grid and independent lifecycle metadata, not a count of invalidations.
-	final := nextResourcePublication(t, grid, func(p workspace.TerminalProjection) bool { return strings.Contains(projectionText(p), "FINAL-GRID") })
+	final := nextResourcePublication(t, grid, func(p terminalruntime.Projection) bool { return strings.Contains(projectionText(p), "FINAL-GRID") })
 	if final.Info.ID != info.ID {
 		t.Fatal("final grid changed identity", final.Info)
 	}
@@ -285,7 +287,7 @@ func TestResourceEventsUnsolicitedOutputAndNaturalExit(t *testing.T) {
 		t.Fatalf("incorrect exit metadata: %+v", *exited.Terminals)
 	}
 	if final.Info.Alive {
-		final = nextResourcePublication(t, grid, func(p workspace.TerminalProjection) bool { return !p.Info.Alive })
+		final = nextResourcePublication(t, grid, func(p terminalruntime.Projection) bool { return !p.Info.Alive })
 	}
 	if final.Info.ExitCode != 7 || !strings.Contains(projectionText(final), "FINAL-GRID") {
 		t.Fatalf("exit grid lost final output: %+v text=%q", final.Info, projectionText(final))
@@ -330,14 +332,14 @@ func TestResourceEventsClipboardOnlyExactControllerAndObserverMetadata(t *testin
 		updates[c] = resourceTopic[coreprotocol.WorkspaceUpdate](t, c, ws, coreprotocol.TopicWorkspace)
 		nextResourcePublication(t, updates[c], func(u coreprotocol.WorkspaceUpdate) bool { return u.Snapshot != nil })
 	}
-	var info workspace.TerminalInfo
-	resourceTopicCall(t, a, ws, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{
+	var info terminalruntime.Info
+	resourceTopicCall(t, a, ws, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{
 		Command: "/bin/sh", Args: []string{"-c", "stty -echo; printf '\033]2;ready\007'; while read line; do printf '\033]2;offered\007\033]52;c;c2VjcmV0\007\033[5n'; done"}, Cols: 40, Rows: 4,
 	}, &info)
 	for _, c := range []*coreclient.Client{a, b} {
 		resourceTitle(t, updates[c], info.ID, "ready")
 	}
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	resourceTopicCall(t, a, ws, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	check := func(controller, observer *coreclient.Client, inputID string, titleChanged bool) {
 		t.Helper()

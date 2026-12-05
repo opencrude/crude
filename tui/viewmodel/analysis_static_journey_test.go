@@ -18,6 +18,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testing.T) {
@@ -44,8 +45,8 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 	if err := os.WriteFile(path, []byte("package main\nvar Answer = 42\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	server := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: workspace.DiagError, Message: "must never be published"}}}
-	authority := make(chan *workspace.LSPManager, 1)
+	server := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "must never be published"}}}
+	authority := make(chan *langserver.Manager, 1)
 	runtime := remoteJourneyRuntime(t, endpoint.BaseURL(providersim.Chat), func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(server)
 		authority <- w.LSPMgr

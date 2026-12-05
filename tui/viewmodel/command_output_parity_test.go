@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
@@ -37,7 +39,7 @@ func TestCommandOutputLiveEventsAndSQLiteHydration(t *testing.T) {
 				}
 				content = string(body)
 			}
-			state := &workspace.AgentState{ID: "owner", Messages: workspace.NewConversation()}
+			state := &workspace.AgentState{ID: "owner", Messages: transcript.New()}
 			state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "args": args}})
 			state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "result": content, "error": "true"}})
 			for i := 0; i < 8; i++ {

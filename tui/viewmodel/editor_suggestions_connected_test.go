@@ -168,8 +168,7 @@ func (j *suggestionJourney) until(what string, condition func() bool) {
 	}
 }
 
-// turnOn chooses a mode from the Errand footer menu and answers the consent
-// question with Enter, as the user does.
+// turnOn selects a suggestion mode and answers its native consent prompt.
 func (j *suggestionJourney) turnOn(mode setting.EditorPredictionMode) {
 	j.t.Helper()
 	j.app.chooseSuggestionMode(mode)
@@ -290,8 +289,12 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	j.key(tea.KeyPressMsg{Code: tea.KeyEnd})
 	j.typeText("x")
 	j.until("request reached the model", func() bool { return len(j.model.sim.Requests()) == 1 })
-	if paint := ansi.Strip(j.app.View().RenderContent()); !strings.Contains(paint, "Errand …") {
-		t.Fatalf("the footer does not show that Errand is working:\n%s", paint)
+	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
+	j.app.paintShellFrame()
+	anchor := j.app.headerActionRect(errandHeaderAction)
+	glyphs := j.app.rootHost.Tokens().Glyphs()
+	if anchor.Empty() || !strings.Contains(shellBufferRow(j.app, anchor.Y), glyphs.ErrandWorking) {
+		t.Fatal("the header did not paint the working Errand glyph during the request")
 	}
 	j.key(tea.KeyPressMsg{Code: tea.KeyLeft})
 	cancelled := make(chan struct{})
@@ -312,8 +315,11 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	if _, ok := j.shown(); ok {
 		t.Fatal("a cancelled request showed a suggestion")
 	}
-	if paint := ansi.Strip(j.app.View().RenderContent()); strings.Contains(paint, "Errand …") || strings.Contains(paint, "Errand !") {
-		t.Fatalf("the footer kept a working or problem state after cancel:\n%s", paint)
+	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
+	j.app.paintShellFrame()
+	if j.app.headerActionRect(errandHeaderAction) != anchor ||
+		j.app.headerScreen.NeedsAnimation() || !strings.Contains(shellBufferRow(j.app, anchor.Y), glyphs.Errand) {
+		t.Fatal("the same header control did not return to idle after cancellation")
 	}
 }
 

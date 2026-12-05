@@ -273,6 +273,12 @@ func WithComposerDrafts(store *clientstate.Store, attachment clientstate.Attachm
 	}
 }
 
+// WithCommandExampleContext captures the local user shell evidence before
+// Update starts. It accompanies new human input, not provider replay.
+func WithCommandExampleContext(context string) StartOption {
+	return func(a *viewmodel.App) error { a.SetCommandExampleContext(context); return nil }
+}
+
 // WithCoreRestart binds the original terminal's application-owned handover host.
 // Configuration happens before Update starts and performs no restart itself.
 func WithCoreRestart(host shellport.CoreRestartHost) StartOption {

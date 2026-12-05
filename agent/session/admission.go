@@ -82,6 +82,20 @@ type InputAdmissionIntent struct {
 	result         InputAdmissionResult
 }
 
+// MatchesTurnGeneration checks the exact turn reserved for an accepted input.
+// Continuing a parked run reserves that turn during Commit, not Prepare.
+func (i *InputAdmissionIntent) MatchesTurnGeneration(generation uint64) bool {
+	if i == nil || generation == 0 {
+		return false
+	}
+	if i.continued == nil {
+		return generation == i.TurnGeneration
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.committed && generation == i.result.Receipt.TurnGeneration
+}
+
 // PrepareInputAdmission reserves the exact owner generation synchronously but
 // performs no database, filesystem, provider, reference, or command I/O. Input
 // for a compacting owner, or behind already queued input, is marked for the

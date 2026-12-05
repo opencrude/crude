@@ -5,8 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/tui/ui"
-	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -15,7 +16,7 @@ func TestTerminalSummonShortcutsRestoreLastUsedAcrossDockAndWindow(t *testing.T)
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	runTerminalCommand(t, app, func() tea.Msg { return tea.WindowSizeMsg{Width: 120, Height: 40} })
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 60, Rows: 8}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 60, Rows: 8}
 	if runtime.GOOS == "windows" {
 		opts.Command = "powershell.exe"
 		opts.Args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"}

@@ -81,6 +81,11 @@ func WithModal(modal bool) WindowOption {
 	return func(fw *FloatingWindow) { fw.modal = modal }
 }
 
+// WithViewportFit keeps a non-modal window in view when the terminal shrinks.
+func WithViewportFit(fit bool) WindowOption {
+	return func(fw *FloatingWindow) { fw.viewportFit = fit }
+}
+
 // WithFocusable controls whether the window participates in focus and mouse hit-testing.
 // Non-focusable windows are still rendered, but mouse and keyboard input passes through.
 func WithFocusable(focusable bool) WindowOption {

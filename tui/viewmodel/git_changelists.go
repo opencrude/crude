@@ -6,8 +6,9 @@ import (
 	"strings"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitChangelistKey struct{ workspace, repository string }
@@ -26,15 +27,15 @@ func (m *App) gitChangelistKey(root string) gitChangelistKey {
 	return gitChangelistKey{workspace: m.ws.RootPath(), repository: root}
 }
 
-func (m *App) filterGitChangelist(snapshot workspace.GitSnapshot) workspace.GitSnapshot {
+func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) gitrepo.Snapshot {
 	state := m.gitChangelists[m.gitChangelistKey(snapshot.RepositoryRoot)]
 	if state == nil || state.filter == "" && !state.unassignedOnly {
 		return snapshot
 	}
-	visible := make([]workspace.GitChange, 0, len(snapshot.Changes))
+	visible := make([]gitrepo.Change, 0, len(snapshot.Changes))
 	for _, change := range snapshot.Changes {
 		// Conflicts must remain visible irrespective of a client grouping.
-		if change.Area == workspace.GitAreaConflict || state.assignments[change.Path] == state.filter {
+		if change.Area == gitrepo.AreaConflict || state.assignments[change.Path] == state.filter {
 			visible = append(visible, change)
 		}
 	}
@@ -42,7 +43,7 @@ func (m *App) filterGitChangelist(snapshot workspace.GitSnapshot) workspace.GitS
 	return snapshot
 }
 
-func (m *App) gitChangelistItems(changes []workspace.GitChange) []ui.ContextMenuItem {
+func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem {
 	if m.gitPanel == nil {
 		return nil
 	}
@@ -109,7 +110,7 @@ func (m *App) gitChangelistItems(changes []workspace.GitChange) []ui.ContextMenu
 				}
 				m.openTextPrompt(ui.TextPromptGeneric, "New changelist", prompt, "", func(value string) error {
 					if !current() {
-						return workspace.ErrGitReviewStale
+						return gitrepo.ErrReviewStale
 					}
 					name := strings.TrimSpace(value)
 					if name == "" || len(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {

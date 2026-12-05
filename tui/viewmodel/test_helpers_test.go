@@ -1,11 +1,20 @@
 package viewmodel
 
 import (
-	"crude/agent/turnloop"
 	"reflect"
 	"runtime"
 	"testing"
 	"time"
+
+	"crude/workspace/workstatus"
+
+	"crude/tui/agentnav"
+
+	"crude/workspace/gitrepo"
+	"crude/workspace/langserver"
+
+	"crude/agent/turnloop"
+	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -203,11 +212,11 @@ func newTestApp(t testing.TB) *App {
 		ws: shellport.Local(&workspace.Workspace{
 			AgentMgr:  workspace.NewAgentManager(),
 			PaneMgr:   workspace.NewPaneManager(),
-			Git:       workspace.NewGitService("."),
-			TermMgr:   workspace.NewTerminalManager("."),
+			Git:       gitrepo.New("."),
+			TermMgr:   terminalruntime.NewManager("."),
 			StartTime: time.Now(),
-			LSPMgr:    workspace.NewLSPManager(nil),
-			Status:    workspace.NewStatusCenter(nil, nil),
+			LSPMgr:    langserver.New(nil),
+			Status:    workstatus.New(nil, nil),
 		}),
 		FocusStack:         NewFocusStack(),
 		ActiveSession:      &workspace.Session{},
@@ -244,7 +253,7 @@ func newTestApp(t testing.TB) *App {
 		width:              80,
 		height:             24,
 	}
-	app.AgentView = NewAgentViewState(app.ws.AgentMgr())
+	app.AgentView = agentnav.New(app.ws.AgentMgr())
 
 	app.Feedback = newFeedbackSink(app)
 	app.bindClipboardOwners()
@@ -459,7 +468,7 @@ func wsOf(app *App) *workspace.Workspace { return shellport.Unwrap(app.ws) }
 
 // termSvc ensures and returns the concrete terminal service for tests that
 // drive PTY output directly.
-func termSvc(app *App) *workspace.TerminalService {
+func termSvc(app *App) *terminalruntime.Service {
 	app.terminalService()
 	return wsOf(app).Terminals
 }

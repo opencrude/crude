@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 	"crude/workspace/fileio"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,8 +26,8 @@ type workspaceDeletePrompt struct {
 	ui.Base
 	screen         *launcher.Screen
 	generation     uint64
-	plan           workspace.Deletion
-	deleted        workspace.DeletedWorkspace
+	plan           projectstore.Deletion
+	deleted        projectstore.Deleted
 	busy           bool
 	entry          launcher.WorkspaceEntry
 	cancel         context.CancelFunc
@@ -43,12 +44,12 @@ type workspaceDeleteIntent struct {
 }
 type workspaceDeletePreviewMsg struct {
 	target *workspaceDeletePrompt
-	plan   workspace.Deletion
+	plan   projectstore.Deletion
 	err    error
 }
 type workspaceDeleteResultMsg struct {
 	target   *workspaceDeletePrompt
-	deleted  workspace.DeletedWorkspace
+	deleted  projectstore.Deleted
 	restored bool
 	err      error
 }

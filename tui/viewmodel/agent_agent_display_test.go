@@ -1,14 +1,16 @@
 package viewmodel
 
 import (
-	"crude/core/shellport"
-	"crude/workspace"
 	"testing"
+
+	"crude/core/shellport"
+	"crude/tui/agentnav"
+	"crude/workspace"
 )
 
 func TestAgentTabViewsNeverExposeRawIDAsDisplayTitle(t *testing.T) {
 	manager := workspace.NewAgentManager()
-	app := &App{ws: shellport.Local(&workspace.Workspace{AgentMgr: manager}), AgentView: NewAgentViewState(manager)}
+	app := &App{ws: shellport.Local(&workspace.Workspace{AgentMgr: manager}), AgentView: agentnav.New(manager)}
 	node := manager.AddOrchestrator("2026_orch_1", workspace.NewAgentState("2026_orch_1", nil, nil))
 	node.Category = "default"
 

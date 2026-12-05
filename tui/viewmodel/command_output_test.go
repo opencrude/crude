@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -20,7 +23,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/backgroundjobs"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // A real owned process with deterministic output gates, not sleeps for ordering.
@@ -35,19 +37,31 @@ func TestCommandOutputHelper(t *testing.T) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(90 * time.Second))
-	_, _ = fmt.Print("\x1b[32mREADY\x1b[0m\n")
+	output := os.Stdout
+	if dir := os.Getenv("CRUDE_JOB_LOG_DIR"); dir != "" {
+		output, err = os.OpenFile(filepath.Join(dir, "build.log"), os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer output.Close()
+	}
+	_, _ = fmt.Fprint(output, "\x1b[32mREADY\x1b[0m\n")
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
 		switch scanner.Text() {
 		case "history":
 			for i := range 80 {
-				_, _ = fmt.Printf("output-line-%03d\n", i)
+				_, _ = fmt.Fprintf(output, "output-line-%03d\n", i)
 			}
 		case "live":
-			_, _ = fmt.Print("progress 10%\rprogress 90%\nLIVE_MARKER\n")
+			_, _ = fmt.Fprint(output, "progress 10%\rprogress 90%\nLIVE_MARKER\n")
 		case "exit":
-			_, _ = fmt.Print("FINAL_MARKER\n")
+			_, _ = fmt.Fprint(output, "FINAL_MARKER\n")
 			return
+		default:
+			if strings.HasPrefix(scanner.Text(), "LIVE_CHUNK_") {
+				_, _ = fmt.Fprintln(output, scanner.Text())
+			}
 		}
 	}
 }
@@ -66,7 +80,7 @@ func TestCommandOutputLateOpenReleasesOnlyItsOriginalService(t *testing.T) {
 	old := &commandOutputWindow{key: "same-command", ws: app.ws, service: original, generation: app.workspaceSwitchGen.Load(), cancel: func() {}}
 	newer := &commandOutputWindow{key: old.key, ws: app.ws, service: replacement, generation: old.generation, cancel: func() {}}
 	app.commandOutputs = map[string]*commandOutputWindow{old.key: newer}
-	app.applyCommandOutputOpened(commandOutputOpenedMsg{view: old, info: workspace.TerminalInfo{ID: "old-view"}})
+	app.applyCommandOutputOpened(commandOutputOpenedMsg{view: old, info: terminalruntime.Info{ID: "old-view"}})
 	select {
 	case id := <-original.closed:
 		if id != "old-view" {
@@ -85,8 +99,11 @@ func TestCommandOutputLateOpenReleasesOnlyItsOriginalService(t *testing.T) {
 	}
 }
 
-func commandOutputJourney(t *testing.T) (remoteJourneyShell, net.Conn, string) {
+func commandOutputJourney(t *testing.T, logs ...string) (remoteJourneyShell, net.Conn, string) {
 	t.Helper()
+	// The test runner may itself be a command with declared logs. Only the
+	// fixture's managed log declaration should route its output to a file.
+	t.Setenv("CRUDE_JOB_LOG_DIR", "")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +121,11 @@ func commandOutputJourney(t *testing.T) (remoteJourneyShell, net.Conn, string) {
 	server := providersim.New(t, providersim.WithModels(providersim.Chat, "test-model"))
 	server.Respond(func(providersim.Request) providersim.Turn {
 		if requests.Add(1) == 1 {
-			return simulatedTool("build-call", "async_execute_command", map[string]string{"command": fmt.Sprintf("%q -test.run=^TestCommandOutputHelper$ -test.timeout=90s", os.Args[0]), "handle": "build"})
+			params := map[string]any{"command": commandOutputFixtureScript(), "handle": "build"}
+			if len(logs) > 0 {
+				params["log_files"] = logs
+			}
+			return simulatedTool("build-call", "async_execute_command", params)
 		}
 		return simulatedAnswer("The build is running.")
 	})
@@ -135,6 +156,15 @@ func commandOutputJourney(t *testing.T) (remoteJourneyShell, net.Conn, string) {
 		t.Fatal("the real background command did not connect")
 	}
 	return shell, nil, ""
+}
+
+func commandOutputFixtureScript() string {
+	comment := "#"
+	if runtime.GOOS == "windows" {
+		comment = "rem"
+	}
+	return fmt.Sprintf("%s EXACT_COMMAND %s\n%q -test.run=^TestCommandOutputHelper$ -test.timeout=90s", comment,
+		strings.Repeat("x", 170), os.Args[0])
 }
 
 func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string) {
@@ -207,6 +237,9 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	var terminalID string
 	for _, view := range app.commandOutputs {
 		terminalID = view.id
+		if view.command != commandOutputFixtureScript() {
+			t.Fatal("the opened output did not retain the exact multiline command")
+		}
 	}
 	screen := app.termScreens[terminalID]
 	if screen == nil || !screen.ReadOnly() || len(app.ws.TermMgr().List()) != 0 {
@@ -216,7 +249,8 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return strings.Contains(rendering.StripAnsi(app.View().RenderContent()), "output-line-079")
+		frame := rendering.StripAnsi(app.View().RenderContent())
+		return strings.Contains(frame, "output-line-079") && strings.Contains(frame, "EXACT_COMMAND")
 	})
 	key := func(code rune, mod tea.KeyMod) {
 		_, cmd := app.Update(tea.KeyPressMsg{Code: code, Mod: mod})
@@ -260,5 +294,54 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return strings.Contains(rendering.StripAnsi(app.View().RenderContent()), "FINAL_MARKER")
+	})
+}
+
+func TestConnectedCommandViewFollowsDeclaredFileWhileRunning(t *testing.T) {
+	shell, process, _ := commandOutputJourney(t, "build.log")
+	app := shell.app
+	clickCommandDeck(t, shell, "Show output of build")
+	painted := func() string { return rendering.StripAnsi(app.View().RenderContent()) }
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		text := painted()
+		return strings.Contains(text, "[build.log]") && strings.Contains(text, "READY")
+	})
+	for _, view := range app.commandOutputs {
+		window := app.overlayHost.Window(ui.TerminalOverlayID(view.id))
+		if window == nil {
+			t.Fatal("output window is not mounted")
+		}
+		_, cmd := app.Update(tea.WindowSizeMsg{Width: 76, Height: 26})
+		runAppCommand(t, app, cmd)
+		x, y := window.Position()
+		w, h := window.Size()
+		if x < 0 || y < 0 || x+w > 76 || y+h > 26 {
+			t.Fatalf("output window clipped after terminal shrink: %d,%d %dx%d", x, y, w, h)
+		}
+	}
+	if _, err := fmt.Fprintln(process, "live"); err != nil {
+		t.Fatal(err)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		text := painted()
+		return strings.Contains(text, "LIVE_MARKER") && strings.Contains(text, "progress 90%")
+	})
+	for i := range 3 {
+		marker := fmt.Sprintf("LIVE_CHUNK_%d", i)
+		if _, err := fmt.Fprintln(process, marker); err != nil {
+			t.Fatal(err)
+		}
+		// Do not release the next write or exit until this one is visible.
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+			text := painted()
+			return strings.Contains(text, marker) && strings.Contains(text, "EXACT_COMMAND")
+		})
+	}
+	if _, err := fmt.Fprintln(process, "exit"); err != nil {
+		t.Fatal(err)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		text := painted()
+		return strings.Contains(text, "FINAL_MARKER") && strings.Contains(text, "Finished")
 	})
 }

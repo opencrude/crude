@@ -4,9 +4,10 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // Every cell changes color between consecutive full 200x50 frames. Short style
@@ -17,7 +18,7 @@ func terminalColorFloodFrames() []coreprotocol.TerminalFrame {
 	var encoder terminalvt.RowEncoder
 	for n := range frames {
 		frame := &frames[n]
-		frame.Projection = workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 200, GridRows: 50, Total: 50}}
+		frame.Projection = terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 200, GridRows: 50, Total: 50}}
 		for y := range 50 {
 			cells := make([]terminalvt.Cell, 200)
 			for x := range cells {
@@ -90,7 +91,7 @@ func TestTerminalGridPublicationSurvivesScrollRejectResizeAndStyleFault(t *testi
 		}
 		return terminalvt.AppendRow(nil, cells, text == "a")
 	}
-	frame := coreprotocol.TerminalFrame{Projection: workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 8, GridRows: 3, Total: 3}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("a")}, {Index: 1, Data: row("b")}, {Index: 2, Data: row("c")}}}
+	frame := coreprotocol.TerminalFrame{Projection: terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 8, GridRows: 3, Total: 3}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("a")}, {Index: 1, Data: row("b")}, {Index: 2, Data: row("c")}}}
 	var grid TerminalGrid
 	first, err := grid.Apply(coreprotocol.TopicHeader{Seq: 1, Reset: true}, frame)
 	if err != nil {
@@ -134,7 +135,7 @@ func TestTerminalGridPublicationSurvivesScrollRejectResizeAndStyleFault(t *testi
 	}
 }
 
-func cloneTerminalPublication(p workspace.TerminalProjection) workspace.TerminalProjection {
+func cloneTerminalPublication(p terminalruntime.Projection) terminalruntime.Projection {
 	p.Grid.Cells = append([][]terminalvt.Cell(nil), p.Grid.Cells...)
 	for i, row := range p.Grid.Cells {
 		p.Grid.Cells[i] = append([]terminalvt.Cell(nil), row...)

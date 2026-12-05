@@ -9,6 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/historyruntime"
+
+	"crude/workspace/docsave"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -160,7 +166,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.showNextOperationIssue()
 	if previousMode == setting.AutoSaveEditorFocusChange && m.editorSettings.AutoSave == previousMode && previousEditor != nil &&
 		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.DirtyPromptPath == "" {
-		command = tea.Batch(command, m.requestEditorSave(previousEditor, workspace.DocumentSaveFocusOut, false))
+		command = tea.Batch(command, m.requestEditorSave(previousEditor, docsave.FocusOut, false))
 	}
 	command = tea.Batch(command, m.finishCoreRestartUpdate(), m.syncImageResidency())
 	return model, command
@@ -258,7 +264,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	coalescePresentation := false
 	switch msg.(type) {
 	case tea.MouseMotionMsg, interactiveFrameMsg, TickMsg:
-	case AgentMsg, turnloop.AgentEvent, workspace.TerminalChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg:
+	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg:
 		coalescePresentation = true
 	default:
 		m.presentImmediateFrame()
@@ -541,6 +547,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleConnectionHealthAction(msg)
 	case shellheader.ActionMsg:
 		switch msg.Action {
+		case errandHeaderAction:
+			return m, m.openErrandMenu()
 		case shellheader.ConnectionAction, shellheader.ConnectionSignalAction:
 			m.openConnectionHover(msg.Action)
 		case "remotes":
@@ -589,8 +597,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
-		case suggestionFooter:
-			return m, m.openSuggestionMenu()
 		case "workspace":
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
 		case "problems":
@@ -627,7 +633,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.compositor.Resize(msg.Width, msg.Height)
 		}
 		if m.windowManager != nil {
-			m.windowManager.ConstrainModals(msg.Width, msg.Height)
+			m.windowManager.ConstrainViewport(msg.Width, msg.Height)
 			m.fitWorkspaceSwitcher()
 		}
 		if initialSize && m.ActiveSession != nil {
@@ -654,7 +660,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleHostBidiReport(msg)
 	case tea.TerminalVersionMsg:
 		m.handleTerminalVersion(msg)
-	case workspace.DocumentAutosaveDueMsg:
+	case docsave.Due:
 		return m, m.handleAutosaveDue(msg)
 	case editorSaveResultMsg:
 		return m, m.handleEditorSaveResult(msg)
@@ -695,7 +701,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var saves []tea.Cmd
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-					saves = append(saves, m.requestEditorSave(tab.Editor, workspace.DocumentSaveFocusOut, false))
+					saves = append(saves, m.requestEditorSave(tab.Editor, docsave.FocusOut, false))
 				}
 			}
 			return m, tea.Batch(saves...)
@@ -842,7 +848,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		if s := m.termScreens[msg.command.ID]; s != nil {
 			m.hostFor(s.ID()).MarkComponentPaint(s.ID())
 		}
-	case workspace.TerminalChangedMsg:
+	case terminalruntime.ChangedMsg:
 		// Only schedules the projection read; the result owns paint damage.
 	case TickMsg:
 		// Focused text controls (including the file-tree filter) own cursor
@@ -1205,13 +1211,13 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyTerminalProjection(msg))
 	case shellport.TerminalFrameMsg:
 		cmds = append(cmds, m.applyTerminalFrame(msg))
-	case workspace.TerminalChangedMsg:
+	case terminalruntime.ChangedMsg:
 		cmds = append(cmds, m.terminalRefresh(msg.ID))
-	case workspace.TerminalEffectsMsg:
+	case terminalruntime.EffectsMsg:
 		m.handleTerminalEffects(msg)
-	case workspace.TerminalExitedMsg:
+	case terminalruntime.ExitedMsg:
 		m.handleTerminalExited(msg)
-	case workspace.TerminalTitleMsg:
+	case terminalruntime.TitleMsg:
 		if info, ok := m.terminalInfo(msg.ID); ok {
 			m.applyTerminalTitle(msg.ID, info.DisplayName())
 		}
@@ -1247,10 +1253,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyMemoryBrowserMutation(msg))
 	case memorybrowser.CancelMsg:
 		m.handleMemoryBrowserCancel(msg)
-	case ConfigReloadedMsg:
-		if msg.ThemePreset != "" {
-			m.applyThemePreset(msg.ThemePreset)
-		}
 	case composer.SubmitMsg:
 		if composerScreen := m.sessionComposer(); composerScreen == nil || msg.Target != composerScreen {
 			break
@@ -1655,6 +1657,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.LanguageServerControlMsg:
 		m.controlLanguageServers(msg)
+	case settingsui.LanguageToolActionsMsg:
+		cmds = append(cmds, m.openLanguageToolActions(msg))
 	case settingsui.OpenProjectToolsMsg:
 		if m.overlayHost != nil {
 			if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil && body.ProjectToolsRequestRelevant(msg) {
@@ -1664,7 +1668,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.RemotePairingExpiredMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.ScopeMsg:
-		m.openSettings(msg.Scope)
+		m.switchSettingsScope(msg)
 	case settingsui.ResetSectionMsg:
 		if m.overlayHost == nil {
 			break
@@ -1790,7 +1794,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		} else {
 			m.Feedback.NotifyInfo(msg.Label)
 		}
-	case workspace.HistoryServiceStatus:
+	case historyruntime.Status:
 		if msg.Error != "" {
 			m.ws.Logger().Error("HISTORY", "service_error", "error", msg.Error)
 			m.Feedback.NotifyError("Local History is not recording changes: " + msg.Error)
@@ -2032,9 +2036,11 @@ func (m *App) translateToLocalMouse(msg tea.Msg, fw *wm.FloatingWindow) tea.Msg 
 // the control's handled result. The shell can honor selection dismissal before
 // its generic Escape-close rung without a second text-interaction path.
 func (m *App) forwardNativeWindowContent(fw *wm.FloatingWindow, w *ui.WindowFrameWidget, localMsg tea.Msg) (tea.Cmd, bool) {
-	if ui.IsTerminalOverlay(ui.OverlayID(fw.ID)) && w.Host() != nil {
-		if body := w.Body(); body != nil {
-			w.Host().Focus(body.ID())
+	if id, terminal := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); terminal && w.Host() != nil {
+		// PTYs get all native terminal keys. Output windows have a separate
+		// command reader and retain the focus the user puts there.
+		if screen := m.termScreens[id]; screen != nil && w.Body() == screen {
+			w.Host().Focus(screen.ID())
 		}
 	}
 	result := w.Dispatch(localMsg)
@@ -2174,7 +2180,7 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 		// running and the conversation survives. Terminating is an
 		// explicit action from the tab or Agents-panel context menu.
 		if batch {
-			m.minimizeAgentView(agentID, minimizeAgentTab)
+			m.minimizeAgentView(agentID, false)
 		} else {
 			m.minimizeAgent(agentID)
 		}

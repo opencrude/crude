@@ -4,8 +4,9 @@ import (
 	"crude/internal/terminalvt"
 	"crude/text/indentation"
 	"crude/text/textencoding"
-	"crude/workspace"
+	"crude/workspace/docsave"
 	"crude/workspace/document"
+	"crude/workspace/terminalruntime"
 )
 
 const (
@@ -56,10 +57,10 @@ type DocumentEditRequest struct {
 	Edits     []document.Edit      `json:"edits"`
 }
 type DocumentRevisionRequest struct {
-	ID       string                       `json:"id"`
-	Revision uint64                       `json:"revision"`
-	Reason   workspace.DocumentSaveReason `json:"reason,omitempty"`
-	Encoding *textencoding.Encoding       `json:"encoding,omitempty"`
+	ID       string                 `json:"id"`
+	Revision uint64                 `json:"revision"`
+	Reason   docsave.Reason         `json:"reason,omitempty"`
+	Encoding *textencoding.Encoding `json:"encoding,omitempty"`
 	// Resolve applies only to a reload: it keeps or replaces the text instead
 	// of loading the file text.
 	Resolve *document.Resolution `json:"resolve,omitempty"`
@@ -93,17 +94,17 @@ type TerminalRowsRequest struct {
 	HistoryBase   uint64 `json:"history_base"`
 }
 type TerminalResizeRequest struct {
-	Lease workspace.TerminalLease `json:"lease"`
-	Cols  int                     `json:"cols"`
-	Rows  int                     `json:"rows"`
+	Lease terminalruntime.Lease `json:"lease"`
+	Cols  int                   `json:"cols"`
+	Rows  int                   `json:"rows"`
 }
 type TerminalInputRequest struct {
-	Lease   workspace.TerminalLease `json:"lease"`
-	Kind    string                  `json:"kind"`
-	Key     terminalvt.Key          `json:"key,omitempty"`
-	Mouse   terminalvt.Mouse        `json:"mouse,omitempty"`
-	Data    []byte                  `json:"data,omitempty"`
-	Focused bool                    `json:"focused,omitempty"`
+	Lease   terminalruntime.Lease `json:"lease"`
+	Kind    string                `json:"kind"`
+	Key     terminalvt.Key        `json:"key,omitempty"`
+	Mouse   terminalvt.Mouse      `json:"mouse,omitempty"`
+	Data    []byte                `json:"data,omitempty"`
+	Focused bool                  `json:"focused,omitempty"`
 }
 
 type EditorConfigReply struct {

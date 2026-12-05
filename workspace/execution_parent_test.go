@@ -1,9 +1,10 @@
 package workspace
 
 import (
+	"testing"
+
 	"crude/agent/worktree"
 	"crude/workspace/document"
-	"testing"
 )
 
 func TestParentExecutionDoesNotOverlayLogicalDocuments(t *testing.T) {

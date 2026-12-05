@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"testing"
 
+	"crude/workspace/promptrefs"
+
+	"crude/workspace/transcript"
+
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/workspace"
@@ -35,7 +39,7 @@ func (a topicFuzzAuthority) snapshot() coreprotocol.WorkspaceSnapshot {
 }
 
 func topicFuzzMessage(row topicFuzzRow) conversation.Message {
-	return conversation.Message{InternalID: row.id, Role: workspace.MessageRoleAssistant, Content: row.text, ReferenceLabels: []string{"detached-label"}}
+	return conversation.Message{InternalID: row.id, Role: conversation.RoleAssistant, Content: row.text, ReferenceLabels: []string{"detached-label"}}
 }
 
 func topicFuzzDecode(t *testing.T, source coreprotocol.WorkspaceUpdate) coreprotocol.WorkspaceUpdate {
@@ -81,9 +85,9 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 			session      *workspace.Session
 			node         *workspace.AgentNode
 			state        *workspace.AgentState
-			conversation *workspace.Conversation
+			conversation *transcript.Conversation
 			settings     *workspace.SessionSettingsState
-			refs         workspace.SessionReferences
+			refs         promptrefs.SessionStore
 		}
 		var stable [2]identity
 		for i, v := range views {
@@ -153,13 +157,13 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 			next.rows = append([]topicFuzzRow(nil), a.rows...)
 			next.revision++
 			u := coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: next.revision}}
-			d := workspace.ConversationDelta{BaseRevision: a.rootRevision, Revision: a.rootRevision + 1}
+			d := transcript.Delta{BaseRevision: a.rootRevision, Revision: a.rootRevision + 1}
 			reset, newDomain, reject := false, false, false
 			switch b % 10 {
 			case 0:
 				text := []string{"x", "界", "e\u0301", "\n"}[int(b/10)%4]
 				j := int(b/40) % len(a.rows)
-				d.Appends = []workspace.ConversationTextAppend{{InternalID: a.rows[j].id, Offset: uint64(len(a.rows[j].text)), Text: text}}
+				d.Appends = []transcript.TextAppend{{InternalID: a.rows[j].id, Offset: uint64(len(a.rows[j].text)), Text: text}}
 				next.rows[j].text += text
 				next.rootRevision++
 			case 1:
@@ -186,7 +190,7 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 				if a.child {
 					u.Changes.Removed = []string{"child"}
 				} else {
-					u.Changes.Agents = []coreprotocol.AgentDelta{{State: workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "session", ConversationRevision: a.childRevision}, Conversation: workspace.ConversationDelta{Reset: true, Revision: a.childRevision, Order: []string{"child-message"}, Upserts: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}}}}
+					u.Changes.Agents = []coreprotocol.AgentDelta{{State: workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "session", ConversationRevision: a.childRevision}, Conversation: transcript.Delta{Reset: true, Revision: a.childRevision, Order: []string{"child-message"}, Upserts: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}}}}
 				}
 			case 4:
 				// Full snapshot resubscription at the same authority revision must
@@ -202,7 +206,7 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 				// of that candidate may commit, including session metadata.
 				sessions := coreprotocol.SessionSnapshotList{{ID: "session", AgentID: "root", ConnectionIssue: "must-not-commit"}}
 				u.Sessions = &sessions
-				d.Appends = []workspace.ConversationTextAppend{{InternalID: a.rows[0].id, Offset: uint64(len(a.rows[0].text) + 1), Text: "bad"}}
+				d.Appends = []transcript.TextAppend{{InternalID: a.rows[0].id, Offset: uint64(len(a.rows[0].text) + 1), Text: "bad"}}
 				reject = true
 			case 7:
 				u.Changes.Revision = a.revision - 1

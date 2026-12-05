@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/tui/agentnav"
+
 	"crude/core/shellport"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -357,7 +359,7 @@ func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *workspace.EventB
 
 	app := &App{
 		ws:                 shellport.Local(ws),
-		AgentView:          NewAgentViewState(ws.AgentMgr),
+		AgentView:          agentnav.New(ws.AgentMgr),
 		FocusStack:         NewFocusStack(),
 		ActiveSession:      &workspace.Session{},
 		Theme:              th,

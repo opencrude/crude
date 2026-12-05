@@ -51,7 +51,7 @@ var payloadRoots = []string{
 	"crude/workspace/localhistory.Stats",
 	"crude/workspace.DirectoryListing",
 	"crude/workspace.FormatProjectResult",
-	"crude/workspace.TerminalProjection",
+	"crude/workspace/terminalruntime.Projection",
 	"crude/internal/metrics.Query",
 	"crude/internal/metrics.Snapshot",
 	"crude/types/conversation.CompactResultMsg",
@@ -62,9 +62,9 @@ var payloadRoots = []string{
 	"crude/agent/sessiondb.NullString",
 	"crude/workspace.BrowserCatalog",
 	"crude/workspace.NewSessionResult",
-	"crude/workspace.TerminalCreateOpts",
-	"crude/workspace.TerminalInfo",
-	"crude/workspace.Deletion",
+	"crude/workspace/terminalruntime.CreateOptions",
+	"crude/workspace/terminalruntime.Info",
+	"crude/workspace/projectstore.Deletion",
 }
 
 // shims carry opaque JSON documents as their own bytes.

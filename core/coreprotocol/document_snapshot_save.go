@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"crude/workspace"
+	"crude/workspace/docsave"
 )
 
 // DocumentSnapshotSave commits a client's immutable buffer snapshot with exact
@@ -13,34 +13,36 @@ import (
 const DocumentSnapshotSave = "document.snapshot_save"
 
 type DocumentSnapshotSaveRequest struct {
-	Request workspace.DocumentSaveRequest `json:"request"`
+	Request docsave.Request `json:"request"`
 }
 
 // DocumentSnapshotSaveResult preserves domain failures in the result rather
 // than a transport fault, including successful replacement with durability errors.
 type DocumentSnapshotSaveResult struct {
-	Request   workspace.DocumentSaveRequest `json:"request"`
-	DiskHash  [sha256.Size]byte             `json:"disk_hash"`
-	Unchanged bool                          `json:"unchanged"`
-	Committed bool                          `json:"committed"`
-	Conflict  bool                          `json:"conflict"`
-	Error     string                        `json:"error,omitempty"`
+	Request   docsave.Request   `json:"request"`
+	DiskHash  [sha256.Size]byte `json:"disk_hash"`
+	Unchanged bool              `json:"unchanged"`
+	Committed bool              `json:"committed"`
+	Conflict  bool              `json:"conflict"`
+	Error     string            `json:"error,omitempty"`
 }
 
-func NewDocumentSnapshotSaveResult(result workspace.DocumentSaveResult) DocumentSnapshotSaveResult {
+// NewDocumentSnapshotSaveResult encodes a disk commit outcome for the shell.
+func NewDocumentSnapshotSaveResult(result docsave.Result) DocumentSnapshotSaveResult {
 	out := DocumentSnapshotSaveResult{Request: result.Request, DiskHash: result.DiskHash,
-		Unchanged: result.Unchanged, Committed: result.Committed, Conflict: errors.Is(result.Err, workspace.ErrDocumentConflict)}
+		Unchanged: result.Unchanged, Committed: result.Committed, Conflict: errors.Is(result.Err, docsave.ErrConflict)}
 	if result.Err != nil {
 		out.Error = result.Err.Error()
 	}
 	return out
 }
 
-func (result DocumentSnapshotSaveResult) DocumentResult() workspace.DocumentSaveResult {
-	out := workspace.DocumentSaveResult{Request: result.Request, DiskHash: result.DiskHash,
+// DocumentResult restores the disk outcome and the typed conflict signal.
+func (result DocumentSnapshotSaveResult) DocumentResult() docsave.Result {
+	out := docsave.Result{Request: result.Request, DiskHash: result.DiskHash,
 		Unchanged: result.Unchanged, Committed: result.Committed}
 	if result.Conflict {
-		out.Err = fmt.Errorf("%s: %w", result.Error, workspace.ErrDocumentConflict)
+		out.Err = fmt.Errorf("%s: %w", result.Error, docsave.ErrConflict)
 	} else if result.Error != "" {
 		out.Err = errors.New(result.Error)
 	}

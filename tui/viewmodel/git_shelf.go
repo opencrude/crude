@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitShelfConfirmOverlay ui.OverlayID = "git-shelf-confirm"
@@ -19,8 +21,8 @@ const gitShelfConfirmOverlay ui.OverlayID = "git-shelf-confirm"
 type gitShelfMsg struct {
 	target  gitRefTarget
 	port    shellport.GitShelf
-	shelves []workspace.GitShelfSummary
-	preview workspace.GitShelfPreview
+	shelves []gitrepo.ShelfSummary
+	preview gitrepo.ShelfPreview
 	name    string
 	err     error
 }
@@ -52,16 +54,16 @@ func (m *App) chooseGitShelfFiles() {
 		return
 	}
 	snapshot := m.filterGitChangelist(m.gitPanel.Snapshot())
-	var files []workspace.GitChange
+	var files []gitrepo.Change
 	for _, change := range snapshot.Changes {
-		if change.Area == workspace.GitAreaWorking && change.Code == "M" {
+		if change.Area == gitrepo.AreaWorking && change.Code == "M" {
 			files = append(files, change)
 		}
 	}
 	m.openGitFileSelection(target, "Select files to shelve", "No modified tracked files to shelve", files, m.promptGitShelf)
 }
 
-func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, files []workspace.GitChange, submit func([]workspace.GitChange)) {
+func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, files []gitrepo.Change, submit func([]gitrepo.Change)) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
@@ -71,7 +73,7 @@ func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, fil
 		if !m.gitRefTargetCurrent(target) || len(selected) == 0 {
 			return
 		}
-		var chosen []workspace.GitChange
+		var chosen []gitrepo.Change
 		for _, f := range files {
 			if selected[f.Path] {
 				chosen = append(chosen, f)
@@ -113,14 +115,14 @@ func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, fil
 	m.openMenuFor(anchor, menu)
 }
 
-func (m *App) promptGitShelf(changes []workspace.GitChange) {
+func (m *App) promptGitShelf(changes []gitrepo.Change) {
 	target, port, ok := m.gitShelfTarget()
 	if !ok || len(changes) == 0 {
 		return
 	}
 	paths := make([]string, 0, len(changes))
 	for _, change := range changes {
-		if change.Area != workspace.GitAreaWorking || change.Code != "M" {
+		if change.Area != gitrepo.AreaWorking || change.Code != "M" {
 			m.reportGitRefError(errors.New("select only modified tracked files from Working changes"))
 			return
 		}
@@ -130,7 +132,7 @@ func (m *App) promptGitShelf(changes []workspace.GitChange) {
 	paths = slices.Compact(paths)
 	m.openTextPrompt(ui.TextPromptGeneric, "Shelve selected files", "Name this set of working changes.", "", func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		name := strings.TrimSpace(value)
 		if name == "" || len(name) > 128 {

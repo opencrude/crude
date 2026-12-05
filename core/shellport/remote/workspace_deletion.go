@@ -5,21 +5,22 @@ import (
 	"errors"
 	"strings"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
 // PreviewWorkspaceDeletion reports what deleting a saved workspace would remove.
-func (w *Workspace) PreviewWorkspaceDeletion(ctx context.Context, id, projectDir string) (workspace.Deletion, error) {
-	var out workspace.Deletion
+func (w *Workspace) PreviewWorkspaceDeletion(ctx context.Context, id, projectDir string) (projectstore.Deletion, error) {
+	var out projectstore.Deletion
 	err := w.call(ctx, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: id, ProjectDir: projectDir}, &out)
 	return out, err
 }
 
 // DeleteSavedWorkspace deletes a saved workspace after a reviewed preview.
-func (w *Workspace) DeleteSavedWorkspace(ctx context.Context, plan workspace.Deletion) (workspace.DeletedWorkspace, error) {
+func (w *Workspace) DeleteSavedWorkspace(ctx context.Context, plan projectstore.Deletion) (projectstore.Deleted, error) {
 	var out coreprotocol.WorkspaceDeletionResult
 	err := w.workspaceDeletionCall(ctx, coreprotocol.WorkspaceDelete, coreprotocol.WorkspaceDeleteRequest{Token: plan.Token}, &out)
 	if err == nil && out.Warning != "" {
@@ -28,7 +29,8 @@ func (w *Workspace) DeleteSavedWorkspace(ctx context.Context, plan workspace.Del
 	return out.Deleted, err
 }
 
-func (w *Workspace) RestoreDeletedWorkspace(ctx context.Context, deleted workspace.DeletedWorkspace) error {
+// RestoreDeletedWorkspace asks the attached core to restore the exact moved data.
+func (w *Workspace) RestoreDeletedWorkspace(ctx context.Context, deleted projectstore.Deleted) error {
 	var out coreprotocol.WorkspaceDeletionResult
 	if err := w.workspaceDeletionCall(ctx, coreprotocol.WorkspaceRestore, &deleted, &out); err != nil {
 		return err

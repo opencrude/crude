@@ -1,13 +1,15 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/workspace/docsave"
 
 	"crude/text/textencoding"
 	"crude/tui/editor"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // The standard menu owns keyboard/pointer navigation and terminal bounds. A
@@ -39,7 +41,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 					return
 				}
 				state.convertEncoding = &encoding
-				state.save, state.reason, state.format = true, workspace.DocumentSaveManual, false
+				state.save, state.reason, state.format = true, docsave.Manual, false
 			},
 		})
 	}

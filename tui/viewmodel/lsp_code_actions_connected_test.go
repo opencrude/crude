@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -42,7 +44,7 @@ type actionConnectedClient struct {
 	runtime *actionConnectedRuntime
 }
 
-func (r *actionConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *actionConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	base := r.renameConnectedRuntime.NewClient(spec, root, admit).(*renameConnectedClient)
 	return &actionConnectedClient{renameConnectedClient: base, runtime: r}
 }

@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
@@ -112,10 +113,10 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 	}
 	activate(gitpanel.AllChangesID, enter)
 	change, ok := app.gitPanel.SelectedChange()
-	if !ok || change.AbsolutePath != filepath.Join(child, "same.txt") || change.Area != workspace.GitAreaStaged || app.gitPanel.AllRepositoryChanges() || app.ws.RootPath() != root {
+	if !ok || change.AbsolutePath != filepath.Join(child, "same.txt") || change.Area != gitrepo.AreaStaged || app.gitPanel.AllRepositoryChanges() || app.ws.RootPath() != root {
 		t.Fatalf("review selected the wrong same-name file: %+v", change)
 	}
-	runAppCommand(t, app, app.unstageGitChanges([]workspace.GitChange{change}))
+	runAppCommand(t, app, app.unstageGitChanges([]gitrepo.Change{change}))
 	if snapshot := gitGroupFixtureSnapshot(t, child); len(snapshot.StagedPaths()) != 0 {
 		t.Fatalf("Unstage did not apply to the selected worktree: %+v", snapshot.Changes)
 	}

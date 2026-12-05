@@ -12,6 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/agent/hostshell"
+	"crude/agent/prompt"
+	"crude/app/internal/sshclient"
+
 	"github.com/gofrs/flock"
 
 	"crude/assets"
@@ -99,7 +103,7 @@ func shellDialer(home string, flags CLIFlags) remote.Dialer {
 		}
 	}
 	options := corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity}
-	return remoteSSHDialer(home, options)
+	return sshclient.Dialer(options)
 }
 
 func draftNamespace(flags CLIFlags, workspaceID string) string {
@@ -328,7 +332,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		// then connect again.
 		carrier := localCarrier(DataDir(home))
 		if flags.SSHHost != "" {
-			carrier = sshCarrier(corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
+			carrier = sshclient.Carrier(corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
 		}
 		proceed, shown, updateErr := followDataUpdate(ctx, carrier, shellClientID(drafts.attachment.ClientID, namespace+"\x00update"))
 		if updateErr != nil {
@@ -404,7 +408,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		return fmt.Errorf("open client connection store: %w", err)
 	}
 	manager.ssh = func(c remoteconn.Connection) remote.Dialer {
-		return remoteSSHDialer(home, corewire.SSHOptions{Host: c.Host, User: c.User, Port: c.Port, IdentityFile: c.IdentityFile})
+		return sshclient.Dialer(corewire.SSHOptions{Host: c.Host, User: c.User, Port: c.Port, IdentityFile: c.IdentityFile})
 	}
 	backend, err := rememberInitialBackend(ctx, manager, flags)
 	if err != nil {
@@ -430,6 +434,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			status := ws.BackendStatus()
 			return WriteDiagnosticsReport(ctx, home, &DiagnosticsShell{Log: lg, Attachment: firstNonEmpty(status.Carrier, "an unknown"), CoreVersion: status.CoreVersion})
 		}),
+	}
+	if context := prompt.CommandExamples(hostshell.Invocation()); context != "" {
+		options = append(options, tui.WithCommandExampleContext(context))
 	}
 	var restart *coreRestartHost
 	if flags.SSHHost == "" {

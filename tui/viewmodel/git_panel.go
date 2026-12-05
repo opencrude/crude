@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -19,14 +21,13 @@ import (
 	"crude/tui/wm"
 	"crude/types/insight"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 type gitDiscardPreviewMsg struct {
 	generation uint64
 	sequence   uint64
-	change     workspace.GitChange
-	preview    workspace.GitDiscardPreview
+	change     gitrepo.Change
+	preview    gitrepo.DiscardPreview
 	err        error
 }
 
@@ -34,7 +35,7 @@ const defaultSourceControlTimeout = 30 * time.Second
 
 type sourceControlResultMsg struct {
 	gen      uint64
-	snapshot workspace.GitSnapshot
+	snapshot gitrepo.Snapshot
 	err      error
 	notice   string
 	// commit is the request a successful commit completes, so the panel
@@ -211,8 +212,8 @@ func (m *App) finishGitWithStatusError(msg sourceControlResultMsg) {
 // presentGitSnapshot publishes one repository projection to every surface that
 // derives from it: the Git panel, the header identity, the footer Git pill,
 // and the editor's gutter/blame annotation (a moved HEAD invalidates it).
-func (m *App) presentGitSnapshot(snapshot workspace.GitSnapshot) bool {
-	if m == nil || m.gitPanel == nil || workspace.OlderGitSnapshot(snapshot, m.gitPanel.Snapshot()) {
+func (m *App) presentGitSnapshot(snapshot gitrepo.Snapshot) bool {
+	if m == nil || m.gitPanel == nil || gitrepo.OlderSnapshot(snapshot, m.gitPanel.Snapshot()) {
 		return false
 	}
 	previous := m.gitPanel.Snapshot()
@@ -254,7 +255,7 @@ func (m *App) finishGitOperation(generation uint64, state statuscenter.Operation
 	m.ws.Status().FinishOperation(fmt.Sprintf("git:%d", generation), state, errorText)
 }
 
-func (m *App) discardGitChange(preview workspace.GitDiscardPreview) tea.Cmd {
+func (m *App) discardGitChange(preview gitrepo.DiscardPreview) tea.Cmd {
 	owner := m.ws
 	root := m.gitRepository
 	return m.sourceControlMutation(
@@ -270,8 +271,8 @@ func (m *App) discardGitChange(preview workspace.GitDiscardPreview) tea.Cmd {
 	)
 }
 
-func (m *App) startDiscardGitChange(change workspace.GitChange) {
-	if change.Area == workspace.GitAreaUntracked {
+func (m *App) startDiscardGitChange(change gitrepo.Change) {
+	if change.Area == gitrepo.AreaUntracked {
 		m.Feedback.NotifyError("Discard never deletes untracked files")
 		return
 	}
@@ -284,7 +285,7 @@ func (m *App) startDiscardGitChange(change workspace.GitChange) {
 	m.startSourceControlMutation(func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()
-		var preview workspace.GitDiscardPreview
+		var preview gitrepo.DiscardPreview
 		var err error
 		if root != "" {
 			preview, err = owner.(shellport.GitRepositorySafety).PreviewGitDiscardAt(ctx, root, change)
@@ -315,7 +316,7 @@ func (m *App) startDiscardGitChange(change workspace.GitChange) {
 	})
 }
 
-func (m *App) buildGitDiscardFrame(change workspace.GitChange) *ui.ComponentWidget {
+func (m *App) buildGitDiscardFrame(change gitrepo.Change) *ui.ComponentWidget {
 	detail := "Preparing an exact disk/index preview. Discard stays disabled until reviewed."
 	if m.gitDiscardPreview != nil {
 		comparison := m.gitDiscardPreview.Comparison
@@ -359,7 +360,7 @@ type gitEvidenceMsg struct {
 	workspace uint64
 	sequence  uint64
 	tab       window.TabID // review tab; zero targets the panel preview
-	evidence  workspace.GitCommitEvidence
+	evidence  gitrepo.CommitEvidence
 	files     []gitdiff.File
 	err       error
 }
@@ -452,7 +453,7 @@ func (m *App) prepareGitChanges() tea.Cmd {
 	}
 	m.gitPrepareDirty = false
 	m.ws.EnsureGit()
-	changes := append([]workspace.GitChange(nil), m.gitPanel.Snapshot().Changes...)
+	changes := append([]gitrepo.Change(nil), m.gitPanel.Snapshot().Changes...)
 	if len(changes) == 0 {
 		m.gitPanel.SetPrepared(nil)
 		m.showPreparedGitChanges(nil, m.gitPanel.Snapshot().Branch)
@@ -537,7 +538,7 @@ func (m *App) cancelGitPreparation() {
 // gitDirtyEditor names the first change whose open editor holds unsaved bytes.
 // Staging reads disk, so staging such a file would record something the user
 // is not looking at.
-func (m *App) gitDirtyEditor(changes []workspace.GitChange) string {
+func (m *App) gitDirtyEditor(changes []gitrepo.Change) string {
 	if m.EditorState == nil {
 		return ""
 	}
@@ -549,7 +550,7 @@ func (m *App) gitDirtyEditor(changes []workspace.GitChange) string {
 	return ""
 }
 
-func gitChangePaths(changes []workspace.GitChange) []string {
+func gitChangePaths(changes []gitrepo.Change) []string {
 	paths := make([]string, 0, len(changes))
 	for _, change := range changes {
 		paths = append(paths, change.Path)
@@ -564,7 +565,7 @@ func gitCountNoun(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-func (m *App) stageGitChanges(changes []workspace.GitChange) tea.Cmd {
+func (m *App) stageGitChanges(changes []gitrepo.Change) tea.Cmd {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -585,7 +586,7 @@ func (m *App) stageGitChanges(changes []workspace.GitChange) tea.Cmd {
 	})
 }
 
-func (m *App) unstageGitChanges(changes []workspace.GitChange) tea.Cmd {
+func (m *App) unstageGitChanges(changes []gitrepo.Change) tea.Cmd {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -628,7 +629,7 @@ func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 // Stage/unstage of a painted comparison records exactly the painted bytes; a
 // file that changed since it was painted fails closed and is re-read.
 func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
-	if intent.Op != gitdiff.OpOpen && !m.gitPanelOwnsChanges([]workspace.GitChange{intent.Change}) {
+	if intent.Op != gitdiff.OpOpen && !m.gitPanelOwnsChanges([]gitrepo.Change{intent.Change}) {
 		return nil
 	}
 	switch intent.Op {
@@ -656,7 +657,7 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		}
 		stage := intent.Op == gitdiff.OpStageHunk
 		if stage {
-			if path := m.gitDirtyEditor([]workspace.GitChange{intent.Change}); path != "" {
+			if path := m.gitDirtyEditor([]gitrepo.Change{intent.Change}); path != "" {
 				m.Feedback.NotifyError(path + " has unsaved edits · save it before staging")
 				return nil
 			}
@@ -689,13 +690,13 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		}
 		stage := intent.Op == gitdiff.OpStage
 		if stage {
-			if path := m.gitDirtyEditor([]workspace.GitChange{intent.Change}); path != "" {
+			if path := m.gitDirtyEditor([]gitrepo.Change{intent.Change}); path != "" {
 				m.Feedback.NotifyError(path + " has unsaved edits · save it before staging")
 				return nil
 			}
 		}
 		comparison := intent.Comparison
-		exact := comparison.Fingerprint != "" && comparison.OriginalPath == "" && intent.Change.Area != workspace.GitAreaConflict
+		exact := comparison.Fingerprint != "" && comparison.OriginalPath == "" && intent.Change.Area != gitrepo.AreaConflict
 		verb := "Unstaged "
 		if stage {
 			verb = "Staged "
@@ -734,7 +735,7 @@ func (m *App) openFileAtLine(path string, line int) {
 }
 
 // inspectGitCommit loads a commit for the panel's History preview.
-func (m *App) inspectGitCommit(commit workspace.GitCommitSummary) tea.Cmd {
+func (m *App) inspectGitCommit(commit gitrepo.CommitSummary) tea.Cmd {
 	m.gitEvidenceSequence++
 	m.gitPreviewSequence = m.gitEvidenceSequence
 	m.gitPanel.RequestEvidence(commit.Hash)
@@ -742,7 +743,7 @@ func (m *App) inspectGitCommit(commit workspace.GitCommitSummary) tea.Cmd {
 }
 
 // inspectGitCommitInto loads a commit for one review tab.
-func (m *App) inspectGitCommitInto(commit workspace.GitCommitSummary, view *gitReviewView) tea.Cmd {
+func (m *App) inspectGitCommitInto(commit gitrepo.CommitSummary, view *gitReviewView) tea.Cmd {
 	m.gitEvidenceSequence++
 	view.evidenceSequence = m.gitEvidenceSequence
 	return m.loadGitEvidence(commit.Hash, view.tab, view.evidenceSequence)
@@ -751,7 +752,7 @@ func (m *App) inspectGitCommitInto(commit workspace.GitCommitSummary, view *gitR
 func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) tea.Cmd {
 	m.ws.EnsureGit()
 	owner, service := m.workspaceSwitchGen.Load(), m.gitPanelService()
-	var revisions *workspace.GitRevisionFile
+	var revisions *gitrepo.RevisionFile
 	var root string
 	if view := m.gitReviews[tab]; view != nil && view.service != nil {
 		revisions, root = view.revisions, view.root
@@ -768,17 +769,17 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 	m.gitEvidenceCancel[tab] = cancel
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
-		var evidence workspace.GitCommitEvidence
+		var evidence gitrepo.CommitEvidence
 		var err error
 		if revisions == nil {
 			evidence, err = service.InspectCommit(ctx, hash)
 		} else if reader, ok := service.(shellport.GitRevisionFiles); ok {
-			var file workspace.GitComparison
+			var file gitrepo.Comparison
 			file, err = reader.CompareRevisionFile(ctx, *revisions)
 			if err == nil && file.RepositoryRoot != root {
-				err = workspace.ErrGitReviewStale
+				err = gitrepo.ErrReviewStale
 			}
-			evidence.Comparisons = []workspace.GitComparison{file}
+			evidence.Comparisons = []gitrepo.Comparison{file}
 		} else {
 			err = fmt.Errorf("this repository does not support branch file comparison")
 		}
@@ -866,18 +867,18 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		}
 		return tea.Batch(m.refreshSourceControl(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
-		changes, _ := action.Payload.([]workspace.GitChange)
+		changes, _ := action.Payload.([]gitrepo.Change)
 		return m.stageGitChanges(changes), true
 	case gitpanel.ActionUnstage:
-		changes, _ := action.Payload.([]workspace.GitChange)
+		changes, _ := action.Payload.([]gitrepo.Change)
 		return m.unstageGitChanges(changes), true
 	case gitpanel.ActionDiscard:
-		if change, ok := action.Payload.(workspace.GitChange); ok {
+		if change, ok := action.Payload.(gitrepo.Change); ok {
 			m.startDiscardGitChange(change)
 		}
 		return nil, true
 	case gitpanel.ActionOpenFile:
-		if change, ok := action.Payload.(workspace.GitChange); ok && change.AbsolutePath != "" {
+		if change, ok := action.Payload.(gitrepo.Change); ok && change.AbsolutePath != "" {
 			key := gitdiff.ChangeKey(change)
 			line := 1
 			if file, ok := m.gitPanel.PreparedFiles()[key]; ok {
@@ -906,17 +907,17 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		m.stopCommitMessageWriter()
 		return nil, true
 	case gitpanel.ActionInspect:
-		if commit, ok := action.Payload.(workspace.GitCommitSummary); ok {
+		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {
 			return m.inspectGitCommit(commit), true
 		}
 		return nil, true
 	case gitpanel.ActionOpenCommit:
-		if commit, ok := action.Payload.(workspace.GitCommitSummary); ok {
+		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {
 			return m.openGitCommitReview(commit), true
 		}
 		return nil, true
 	case gitpanel.ActionCheckout:
-		if branch, ok := action.Payload.(workspace.GitBranchSummary); ok {
+		if branch, ok := action.Payload.(gitrepo.BranchSummary); ok {
 			m.startGitCheckout(branch)
 		}
 		return nil, true
@@ -934,7 +935,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 
 // startGitCheckout confirms a branch switch, re-checking that HEAD and the
 // repository are still the ones the user saw.
-func (m *App) startGitCheckout(branch workspace.GitBranchSummary) {
+func (m *App) startGitCheckout(branch gitrepo.BranchSummary) {
 	snapshot := m.gitPanel.Snapshot()
 	state := &ui.ContextMenuState{Title: "Switch to " + branch.Name, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Switch branch", Action: func() {
@@ -944,7 +945,7 @@ func (m *App) startGitCheckout(branch workspace.GitBranchSummary) {
 					return err
 				}
 				if current.Head != snapshot.Head || current.RepositoryRoot != snapshot.RepositoryRoot {
-					return workspace.ErrGitReviewStale
+					return gitrepo.ErrReviewStale
 				}
 				return service.Checkout(ctx, branch.Name)
 			}))
@@ -969,7 +970,7 @@ func (m *App) startGitCheckout(branch workspace.GitBranchSummary) {
 // confirmDiscardGitHunk asks before reverting one hunk on disk. The revert is
 // recoverable through the mandatory Local History snapshot it captures.
 func (m *App) confirmDiscardGitHunk(intent gitdiff.FileIntent) {
-	if path := m.gitDirtyEditor([]workspace.GitChange{intent.Change}); path != "" {
+	if path := m.gitDirtyEditor([]gitrepo.Change{intent.Change}); path != "" {
 		m.Feedback.NotifyError(path + " has unsaved edits · save it before discarding")
 		return
 	}

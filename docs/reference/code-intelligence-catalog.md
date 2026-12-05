@@ -34,6 +34,14 @@ contain a matching regular file or directory (a directory name ends in `/`).
 `open-files` is the catalog baseline, not a veto on negotiated workspace pull.
 An empty value means unknown. The Pyright defaults request workspace analysis;
 explicit server settings win. Marksman checks recognized project folders only.
+`diagnostic_disk_pull` names catalog language IDs for a project push server
+that returns more complete reports through `textDocument/diagnostic` on disk
+files it has not opened. A matching live capability is still required.
+For example, gopls pushes type errors for its workspace but needs these
+requests for analyzer warnings in unopened packages. Its module and workspace
+manifests keep native push coverage; the server does not support document
+diagnostic pulls for them. Do not opt another server in without verifying
+both nonempty and empty answers from disk.
 
 ## Sources
 

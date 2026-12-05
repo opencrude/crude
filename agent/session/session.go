@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/agent/plan"
@@ -32,14 +34,9 @@ import (
 	"crude/types/insight"
 	recoverytypes "crude/types/recovery"
 	"crude/types/setting"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 )
-
-var ErrHistoryDisabled = errors.New("local history disabled")
-
-// ErrHistoryRecorded means Continue reuses an existing immutable message scope
-// instead of capturing a second before-image under the same human input ID.
-var ErrHistoryRecorded = errors.New("local history message already recorded")
 
 type EventSender interface {
 	SendAgentEvent(typ string, data any)
@@ -64,7 +61,7 @@ type Session struct {
 	editor       *fileio.Editor
 	logger       *logger.Logger
 	permStore    *safety.PermissionStore
-	asyncMgr     *fileio.AsyncCommandManager
+	asyncMgr     *commandrun.Manager
 	memoryStore  *memory.Store
 	capabilities captypes.Runtime
 	execution    ExecutionService
@@ -108,6 +105,7 @@ type Session struct {
 	msgTurns                  []int
 	displayMetas              []sessiondb.DisplayMeta
 	createdAts                []int64
+	firstAcceptedAt           map[string]int64 // Loaded evidence only; never written back to transcript.
 	msgsMu                    sync.Mutex
 	promptEpoch               rootPromptEpoch // guarded by msgsMu
 	activeContext             []provider.ChatMessage
@@ -243,23 +241,11 @@ type Session struct {
 	historyContinue      func(context.Context, string, string) error
 	historyContinueEnd   func(context.Context, string, string) error
 	beforeTurn           func(context.Context, string) error
-	historyMutation      func(context.Context, HistoryMutation) error
+	historyMutation      func(context.Context, localhistory.AgentMutation) error
 	workingSet           func(string) *insight.WorkingSetEvidence
 	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
-}
-
-// HistoryMutation is a successful, direct filesystem mutation reported by an
-// agent. Local History verifies these targets against immutable snapshots before
-// allowing restore; the report alone is never restore authority.
-type HistoryMutation struct {
-	SessionID string
-	MessageID string
-	AgentID   string
-	RunID     string
-	Receipt   fileio.MutationReceipt
-	Committed *bool
 }
 
 type historyScope struct {
@@ -319,7 +305,8 @@ func (s *Session) runBeforeTurn(ctx context.Context) error {
 	return hook(ctx, s.sessionID)
 }
 
-func (s *Session) SetHistoryMutationHook(record func(context.Context, HistoryMutation) error) {
+// SetHistoryMutationHook binds the workspace history owner to scoped file effects.
+func (s *Session) SetHistoryMutationHook(record func(context.Context, localhistory.AgentMutation) error) {
 	s.historyMu.Lock()
 	s.historyMutation = record
 	s.historyMu.Unlock()
@@ -365,8 +352,8 @@ func (s *Session) prepareHistoryMutation(ctx context.Context, receipt fileio.Mut
 	if identity.AgentID != scope.agentID {
 		identity.RunID = ""
 	}
-	if err := record(ctx, HistoryMutation{SessionID: scope.sessionID, MessageID: scope.messageID, AgentID: scope.agentID, RunID: identity.RunID, Receipt: receipt}); err != nil {
-		if errors.Is(err, ErrHistoryDisabled) {
+	if err := record(ctx, localhistory.AgentMutation{SessionID: scope.sessionID, MessageID: scope.messageID, AgentID: scope.agentID, RunID: identity.RunID, Receipt: receipt}); err != nil {
+		if errors.Is(err, localhistory.ErrDisabled) {
 			// Local History is off: the mutation proceeds unrecorded.
 			return nil, nil
 		}
@@ -377,7 +364,7 @@ func (s *Session) prepareHistoryMutation(ctx context.Context, receipt fileio.Mut
 	}
 	return func(operationID string, committed bool) error {
 		completion := committed
-		return record(context.Background(), HistoryMutation{
+		return record(context.Background(), localhistory.AgentMutation{
 			SessionID: scope.sessionID, MessageID: scope.messageID, AgentID: scope.agentID,
 			Receipt: fileio.MutationReceipt{OperationID: operationID, OperationName: receipt.OperationName}, Committed: &completion,
 		})
@@ -448,7 +435,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
-	asyncMgr := fileio.NewAsyncCommandManagerWithLogger(lg)
+	asyncMgr := commandrun.NewWithLogger(lg)
 	if err := asyncMgr.SetTempDir(tempDir); err != nil {
 		_ = lg.Close()
 		return nil, fmt.Errorf("command temp directory: %w", err)

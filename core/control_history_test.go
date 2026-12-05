@@ -11,6 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/historyruntime"
+
+	"crude/workspace/gitrepo"
+
+	"crude/core/internal/receipts"
+
 	"crude/agent/provider"
 	"crude/agent/worktree"
 	"crude/core/coreprotocol"
@@ -68,8 +74,8 @@ func TestControlHistoryLinkedDiscardInverse(t *testing.T) {
 		}
 		return out
 	}
-	previewResult := call("preview", "git.discard_preview", coreprotocol.GitCompareRequest{Change: workspace.GitChange{Path: "disk.txt", Area: workspace.GitAreaWorking}})
-	var preview workspace.GitDiscardPreview
+	previewResult := call("preview", "git.discard_preview", coreprotocol.GitCompareRequest{Change: gitrepo.Change{Path: "disk.txt", Area: gitrepo.AreaWorking}})
+	var preview gitrepo.DiscardPreview
 	if err := json.Unmarshal(previewResult.Output, &preview); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +117,7 @@ func TestControlHistoryLinkedDiscardInverse(t *testing.T) {
 	if err := os.WriteFile(path, []byte("newer than preview\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workspace.DiscardGitReviewedAt(ctx, workspace.NewGitService(c.Root), store, a.ws.LiveDocuments, preview); err == nil {
+	if _, err := gitrepo.DiscardReviewed(ctx, gitrepo.New(c.Root), store, a.ws.LiveDocuments.HistoryMutationGuard(), preview); err == nil {
 		t.Fatal("stale preview overwrote newer bytes")
 	}
 	if err := os.Remove(path); err != nil {
@@ -120,7 +126,7 @@ func TestControlHistoryLinkedDiscardInverse(t *testing.T) {
 	if err := os.Symlink(filepath.Join(a.ws.RootPath, "disk.txt"), path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := workspace.DiscardGitReviewedAt(ctx, workspace.NewGitService(c.Root), store, a.ws.LiveDocuments, preview); err == nil {
+	if _, err := gitrepo.DiscardReviewed(ctx, gitrepo.New(c.Root), store, a.ws.LiveDocuments.HistoryMutationGuard(), preview); err == nil {
 		t.Fatal("symlink target accepted")
 	}
 	if got, _ := os.ReadFile(filepath.Join(a.ws.RootPath, "disk.txt")); !bytes.Equal(got, logical) {
@@ -179,11 +185,11 @@ func TestHistoryLeaseAdmissionPreservesDraftAndPendingIntent(t *testing.T) {
 func TestControlHistoryLeaseOutlivesWorkerPanicUntilReceipt(t *testing.T) {
 	a := controlExecutionFixture(t)
 	ctx := t.Context()
-	journal, err := openReceipts(filepath.Join(t.TempDir(), "receipts.db"))
+	journal, err := receipts.Open(filepath.Join(t.TempDir(), "receipts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = journal.close() })
+	t.Cleanup(func() { _ = journal.Close() })
 	a.ctx, a.jobs, a.receipts = ctx, make(chan actorJobResult, 1), journal
 	var backend interface{ ValidateHistoryAdmission() error }
 	for _, info := range a.ws.ListSessions() {
@@ -204,7 +210,7 @@ func TestControlHistoryLeaseOutlivesWorkerPanicUntilReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.ws.HistoryService = &workspace.LocalHistoryService{}
+	a.ws.HistoryService = &historyruntime.Service{}
 	raw, _ := json.Marshal(coreprotocol.HistoryApplyRequest{PlanID: plan.ID, Choices: []localhistory.RestoreChoice{{Path: "disk.txt"}}})
 	in := control.Request{ID: "panicking-apply", CommandID: "history.apply", Input: raw}
 	owner := coreprotocol.Owner{ClientID: "external", Epoch: 1}
@@ -226,7 +232,7 @@ func TestControlHistoryLeaseOutlivesWorkerPanicUntilReceipt(t *testing.T) {
 	if result.Fault == nil || !strings.Contains(result.Fault.Message, "panicked") || result.State == control.Committed {
 		t.Fatalf("worker panic was not an uncertain outcome: %+v", result)
 	}
-	receipt, err := journal.lookup(ctx, owner.ClientID, in.ID)
+	receipt, err := journal.Lookup(ctx, owner.ClientID, in.ID)
 	if err != nil || receipt.State != "completed" {
 		t.Fatalf("panicked operation has no settled receipt: %+v %v", receipt, err)
 	}

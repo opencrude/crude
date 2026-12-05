@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/workstatus"
+
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/agent/sessiondb"
@@ -36,7 +38,7 @@ type sessionClearRetention struct {
 type SessionClear struct {
 	db                   *DB
 	history              *localhistory.Store
-	status               *StatusCenter
+	status               *workstatus.Center
 	root, dir, id, stamp string
 	ownedAgentIDs        []string
 	execution            *worktree.Service
@@ -93,7 +95,7 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 					return errors.New("settle the stopped run before clearing this session")
 				}
 				if node.State.Messages != nil {
-					op.stamp += fmt.Sprintf("%s:%d;", node.ID, node.State.Messages.version)
+					op.stamp += fmt.Sprintf("%s:%d;", node.ID, node.State.Messages.Version())
 				}
 			}
 			for _, child := range node.Children {
@@ -299,7 +301,7 @@ func (op *SessionClear) commit(ctx context.Context) error {
 func (op *SessionClear) finish(ctx context.Context, clearPrompts func(context.Context, string) error) error {
 	for _, id := range op.sessionIDs {
 		if op.status != nil {
-			if err := op.status.clearSession(ctx, id); err != nil {
+			if err := op.status.ClearSession(ctx, id); err != nil {
 				return err
 			}
 		}

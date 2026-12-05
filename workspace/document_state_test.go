@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/docsave"
+	"crude/workspace/langserver"
+
 	"crude/workspace/document"
 	"crude/workspace/fileio"
 )
@@ -48,14 +51,14 @@ func TestDocumentDurableRestartAuthorHistoryAndReceipts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	lsp := NewLSPManager(nil)
+	lsp := langserver.New(nil)
 	defer lsp.Close()
 	s = NewDocumentService(root, nil, lsp, db.DB)
 	defer s.Close()
 	if got := documentText(t, s, path, "finish"); !got.Dirty || string(got.Saved) != "start" || got.Revision != 3 {
 		t.Fatal(got)
 	}
-	if len(lsp.documents) != 0 || len(s.docs[path].owners) != 0 {
+	if lsp.OpenDocuments() != 0 || len(s.docs[path].owners) != 0 {
 		t.Fatal("passive restore started language view or restored ownership")
 	}
 	a.Epoch = 1 // A restarted core's fresh connection epoch is not the old process clock.
@@ -188,9 +191,7 @@ func TestDocumentStorageFailureDoesNotInstallMutation(t *testing.T) {
 	if got.Dirty || got.Revision != 1 || len(s.docs[snap.ID].journal) != 0 || len(s.docs[snap.ID].undo) != 0 || len(s.docs[snap.ID].requests) != 0 {
 		t.Fatal("storage failure changed canonical history")
 	}
-	s.lsp.mu.Lock()
-	text := s.lsp.documents[snap.Path].text
-	s.lsp.mu.Unlock()
+	text, _, _ := s.lsp.HeldDocument(snap.Path)
 	if text != "original" {
 		t.Fatalf("LSP mutated: %q", text)
 	}
@@ -205,7 +206,7 @@ func TestDocumentDetachDoesNotWaitForSaveMutationLease(t *testing.T) {
 	}
 	defer unlock()
 	done := make(chan error, 1)
-	go func() { _, err := s.Save(context.Background(), a, snap.ID, 2, DocumentSaveManual); done <- err }()
+	go func() { _, err := s.Save(context.Background(), a, snap.ID, 2, docsave.Manual); done <- err }()
 	deadline := time.Now().Add(time.Second)
 	for {
 		s.ownerMu.Lock()
@@ -335,13 +336,23 @@ func TestDocumentDiskCommitStorageFailurePreservesDurableEvidence(t *testing.T) 
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { _, err := s.Save(context.Background(), a, snap.ID, 2, DocumentSaveManual); done <- err }()
+	go func() { _, err := s.Save(context.Background(), a, snap.ID, 2, docsave.Manual); done <- err }()
 	deadline := time.Now().Add(time.Second)
 	for {
-		s.saves.mu.Lock()
-		active := len(s.saves.active) > 0
-		s.saves.mu.Unlock()
-		if active {
+		// The crash-safe intent is durable before the disk mutation can take
+		// the lease. Inject the failure after that evidence, not at a private
+		// goroutine counter in the disk writer.
+		var beforeCommit []byte
+		var state durableDocument
+		readErr := db.DB.QueryRow(`SELECT checkpoint FROM workspace_documents WHERE id=?`, snap.ID).Scan(&beforeCommit)
+		if readErr == nil {
+			readErr = gob.NewDecoder(bytes.NewReader(beforeCommit)).Decode(&state)
+		}
+		if readErr != nil {
+			unlock()
+			t.Fatal(readErr)
+		}
+		if state.DiskIntent != nil {
 			break
 		}
 		if time.Now().After(deadline) {

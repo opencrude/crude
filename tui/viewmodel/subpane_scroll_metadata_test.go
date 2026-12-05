@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
@@ -181,7 +183,7 @@ func TestRecursiveSubpaneScrollMetadataLiveAndHydrated(t *testing.T) {
 			}
 			// Replace the enclosing canonical source entirely. Retained descendant
 			// projections may survive, but no longer own any painted outer rows.
-			replacement := workspace.NewConversation()
+			replacement := transcript.New()
 			replacement.AppendMessage(conversation.Message{InternalID: "replacement", Role: conversation.RoleThinking, Content: "REPLACED-BODY"})
 			live.registry.SyncFromWorkspace("outer", replacement, false)
 			live.main.InvalidateSubPane("outer")
@@ -223,7 +225,7 @@ func TestSubpaneScrollMetadataSourceLifetimeAndCompactRows(t *testing.T) {
 	if reg.ScrollModel(pane.ID) != old || old.AutoScroll() || old.Offset() != 1 {
 		t.Fatal("ordinary source append replaced scroll lifetime or user position")
 	}
-	pane.Messages = workspace.NewConversation()
+	pane.Messages = transcript.New()
 	for row := range 9 { // same version/count as the old source, different identity
 		pane.Messages.AppendMessage(conversation.Message{InternalID: fmt.Sprintf("replacement-%d", row), Role: conversation.RoleTool,
 			ToolName: "read_file", ToolArgs: fmt.Sprintf("replacement-%d.go", row), ToolStatus: conversation.ToolStatusSuccess})

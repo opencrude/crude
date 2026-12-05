@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/workspace/langserver"
 )
 
 // The editor's own path against a real server. A search asked while the
@@ -35,7 +37,7 @@ func TestEditorNavigationWaitsForRealServerAfterStartAndRestart(t *testing.T) {
 	write("go.mod", "module probe\n\ngo 1.22\n")
 	write("lib.go", "package probe\n\nfunc Answer() int { return 42 }\n")
 	main := write("main.go", "package probe\n\nvar x int = Answer() + 1\n")
-	m := NewLSPManager(nil)
+	m := langserver.New(nil)
 	t.Cleanup(m.Close)
 	probeSources(t, m, root)
 	m.SetWorkspaceRoot(root)
@@ -79,11 +81,11 @@ func TestRealServerQuickFixWorksAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.workspace.LSPMgr
-	m.SetRuntime(defaultLSPRuntime{})
+	m.SetRuntime(lspclient.NewRuntime())
 	m.StartForWorkspace(root)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	if err := m.awaitSynchronized(ctx, f.path); err != nil {
+	if err := m.AwaitSynchronized(ctx, f.path); err != nil {
 		t.Fatal(err)
 	}
 	health := m.ServerHealthSnapshots()
@@ -135,11 +137,11 @@ func TestRealServerAddTestCommandReachesReviewedCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.workspace.LSPMgr
-	m.SetRuntime(defaultLSPRuntime{})
+	m.SetRuntime(lspclient.NewRuntime())
 	m.StartForWorkspace(root)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	if err := m.awaitSynchronized(ctx, f.path); err != nil {
+	if err := m.AwaitSynchronized(ctx, f.path); err != nil {
 		t.Fatal(err)
 	}
 	line := strings.Count(text[:strings.Index(text, "func A")], "\n") + 1

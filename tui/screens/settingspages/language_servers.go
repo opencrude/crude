@@ -57,7 +57,7 @@ func (m *Model) collectLSP(cfg *setting.LSP) {
 
 func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 	lsp = setting.NormalizeLSP(lsp)
-	description := "Use language servers for open files. Check closed files covers the rest."
+	description := "Use language servers for your files and projects."
 	if folder := m.layerBase.Entry.FolderSummary(); folder != "" {
 		description = folder + " Language servers are off by default here."
 	}
@@ -82,7 +82,7 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		ui.BoolFieldState("diagnostics", "Diagnostics", lsp.Diagnostics, "Publish errors, warnings and hints from the server."),
 		ui.SegmentedFieldState("project-check", "Check closed files", []ui.FormOption{
 			{ID: setting.ProjectCheckIdle, Label: "When idle"}, {ID: setting.ProjectCheckAlways, Label: "Always"}, {ID: setting.ProjectCheckOff, Label: "Off"},
-		}, lsp.ProjectCheckMode(), "Check files that are not open. When idle waits on battery or a busy computer."),
+		}, lsp.ProjectCheckMode(), "Check unopened files. When idle waits on battery or under load."),
 		ui.SegmentedFieldState("ask-errand", "When a server has a problem", []ui.FormOption{
 			{ID: "on", Label: "Ask Errand"}, {ID: "off", Label: "Do nothing"},
 		}, errandChoice(lsp), "Errand looks for the cause and asks you before it changes anything."),
@@ -105,7 +105,7 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		ui.BoolFieldState("diag-tree", "In the file tree", lsp.DiagInTree, "Show issue counts on files in the sidebar."),
 		ui.BoolFieldState("diag-status", "In the status bar", lsp.DiagInStatus, "Show project-wide error and warning totals."),
 		ui.SeparatorFieldState("resources", "Resources"),
-		lspNumberField("max-servers", "Running servers", "max", lsp.MaxServers, setting.MaxLanguageServers, "How many language servers may run at once. Idle ones retire first."),
+		lspNumberField("max-servers", "Server limit", "servers", lsp.MaxServers, setting.MaxLanguageServers, "How many language servers may run at once. Idle ones retire first."),
 		lspNumberField("idle-timeout", "Retire idle after", "seconds", lsp.IdleTimeoutSeconds, 86400, "Stop a server that has had no open documents for this long."),
 		lspNumberField("max-document", "Skip documents over", "MB", max(1, lsp.MaxDocumentBytes/mebibyte), 64, "Larger files open without code intelligence to keep servers responsive."),
 		lspNumberField("server-threads", "Threads per server", "threads", lsp.ServerThreads, 64, "Parallelism hint for supported servers; explicit arguments take priority."),

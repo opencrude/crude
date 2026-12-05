@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
 	"crude/types/setting"
@@ -34,7 +36,7 @@ func TestTerminalOperationsDoNotWaitBehindDocumentLane(t *testing.T) {
 		t.Fatalf("actors = %d", len(actors))
 	}
 	release := make(chan struct{})
-	if !actors[0].resourceLane.submit(func(context.Context) { <-release }) {
+	if !actors[0].resourceLane.Submit(func(context.Context) { <-release }) {
 		t.Fatal("could not occupy the document lane")
 	}
 	defer close(release)
@@ -57,15 +59,15 @@ func TestTerminalOperationsDoNotWaitBehindDocumentLane(t *testing.T) {
 			}
 		}
 	}
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty -echo; printf READY; cat"}, Cols: 40, Rows: 4}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty -echo; printf READY; cat"}, Cols: 40, Rows: 4}
 	if runtime.GOOS == "windows" {
 		// A long Windows fixture CWD wraps the prompt across more than four
 		// rows, hiding READY above the active grid before the first read.
-		opts = workspace.TerminalCreateOpts{Command: "cmd.exe", Args: []string{"/d", "/q", "/k", "prompt $G&echo READY"}, Cols: 40, Rows: 4}
+		opts = terminalruntime.CreateOptions{Command: "cmd.exe", Args: []string{"/d", "/q", "/k", "prompt $G&echo READY"}, Cols: 40, Rows: 4}
 	}
-	var info workspace.TerminalInfo
+	var info terminalruntime.Info
 	call("create", coreprotocol.TerminalCreate, opts, &info)
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	call("control", coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	reads := 0
 	waitFor := func(want string) {
@@ -73,7 +75,7 @@ func TestTerminalOperationsDoNotWaitBehindDocumentLane(t *testing.T) {
 		deadline := time.Now().Add(20 * time.Second)
 		for {
 			reads++
-			var p workspace.TerminalProjection
+			var p terminalruntime.Projection
 			call(fmt.Sprintf("rows-%d", reads), coreprotocol.TerminalRows, coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 4}, &p)
 			if strings.Contains(projectionText(p), want) {
 				return

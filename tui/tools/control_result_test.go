@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"encoding/json"
+
 	"crude/types/control"
 	"crude/types/conversation"
 	"crude/types/inspect"
-	"encoding/json"
 )
 
 func structuredText(result StructuredResult) string {

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -208,7 +210,7 @@ func TestBulkCloseResumesAfterDeferredDiscard(t *testing.T) {
 	dirty := newSaveTestEditorAt(t, app, filepath.Join(root, "dirty.go"), "dirty")
 	later := newSaveTestEditorAt(t, app, filepath.Join(root, "later.go"), "later")
 	dirty.InsertRune('x')
-	save := app.requestEditorSave(dirty, workspace.DocumentSaveAfterDelay, false)
+	save := app.requestEditorSave(dirty, docsave.AfterDelay, false)
 	if save == nil {
 		t.Fatal("missing save command")
 	}
@@ -240,7 +242,7 @@ func TestBulkCloseDeferredDiscardKeepsNewLinkedPane(t *testing.T) {
 	dirty := newSaveTestEditorAt(t, app, filepath.Join(root, "dirty.go"), "dirty")
 	later := newSaveTestEditorAt(t, app, filepath.Join(root, "later.go"), "later")
 	dirty.InsertRune('x')
-	save := app.requestEditorSave(dirty, workspace.DocumentSaveAfterDelay, false)
+	save := app.requestEditorSave(dirty, docsave.AfterDelay, false)
 	if save == nil {
 		t.Fatal("missing save command")
 	}

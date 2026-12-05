@@ -2,6 +2,10 @@ package shellport
 
 import (
 	"context"
+	"time"
+
+	"crude/workspace/gitrepo"
+
 	"crude/agent/memory"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -12,9 +16,10 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
-	"time"
+	"crude/workspace/terminalruntime"
 )
 
 func (l *local) CreateFile(path string) workspace.FileOperationResultMsg {
@@ -75,19 +80,19 @@ func (l *local) SetEventSender(sender session.EventSender) {
 	l.ws.SetEventSender(sender)
 }
 
-func (l *local) PreviewGitDiscard(ctx context.Context, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+func (l *local) PreviewGitDiscard(ctx context.Context, change gitrepo.Change) (gitrepo.DiscardPreview, error) {
 	return l.ws.PreviewGitDiscard(ctx, change)
 }
 
-func (l *local) DiscardGitReviewed(ctx context.Context, preview workspace.GitDiscardPreview) (string, error) {
+func (l *local) DiscardGitReviewed(ctx context.Context, preview gitrepo.DiscardPreview) (string, error) {
 	return l.ws.DiscardGitReviewed(ctx, preview)
 }
 
-func (l *local) DiscardGitHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+func (l *local) DiscardGitHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) (string, error) {
 	return l.ws.DiscardGitHunk(ctx, comparison, hunk)
 }
 
-func (l *local) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+func (l *local) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []gitrepo.ConflictChoice) (string, error) {
 	return l.ws.ResolveGitConflict(ctx, path, fingerprint, choices)
 }
 
@@ -301,11 +306,11 @@ func (l *local) RejectAgentRecoveryCancellation(id, incident string) {
 	l.ws.RejectAgentRecoveryCancellation(id, incident)
 }
 
-func (l *local) PrepareAsyncCommandTermination(agentID string, ref fileio.AsyncCmdRef) (func() error, error) {
+func (l *local) PrepareAsyncCommandTermination(agentID string, ref commandrun.Ref) (func() error, error) {
 	return l.ws.PrepareAsyncCommandTermination(agentID, ref)
 }
 
-func (l *local) PrepareOpenCommandView(agentID string, ref fileio.AsyncCmdRef, owner workspace.TerminalController, cols, rows int) (func(context.Context) (workspace.TerminalInfo, error), error) {
+func (l *local) PrepareOpenCommandView(agentID string, ref commandrun.Ref, owner terminalruntime.Controller, cols, rows int) (func(context.Context) (terminalruntime.Info, error), error) {
 	return l.ws.PrepareOpenCommandView(agentID, ref, owner, cols, rows)
 }
 

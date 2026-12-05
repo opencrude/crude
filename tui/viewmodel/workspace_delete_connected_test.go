@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -43,11 +45,11 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	if err := old.app.CloseWorkspaceAttachment(); err != nil {
 		t.Fatal(err)
 	}
-	root, err := workspace.Root()
+	root, err := projectstore.Root()
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := filepath.Join(root, workspace.ID(project))
+	saved := filepath.Join(root, projectstore.ID(project))
 	if err := os.WriteFile(filepath.Join(saved, "saved-evidence"), []byte("retained conversation evidence"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	}
 	app := current.app
 	app.launcherScreen = nil // The sidebar remains usable during a live workflow.
-	app.workspaceInfos = []workspace.Info{{ID: workspace.ID(project), ProjectDir: project, ProjectName: "unused"}}
+	app.workspaceInfos = []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project, ProjectName: "unused"}}
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
 	list, ok := app.rootHost.ScreenRect(activitylist.ListID)
@@ -129,7 +131,7 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	}
 	found := false
 	for _, info := range app.workspaceInfos {
-		found = found || info.ID == workspace.ID(project)
+		found = found || info.ID == projectstore.ID(project)
 	}
 	if !found {
 		t.Fatalf("completed workspace catalog omitted restored workspace %s: %+v", project, app.workspaceInfos)
@@ -173,7 +175,7 @@ func TestConnectedWorkspaceDeleteLostAcknowledgementChecksOriginalReceipt(t *tes
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	t.Cleanup(func() { app.StopAsyncIO(); _ = app.CloseWorkspaceAttachment() })
 	shell := remoteJourneyShell{app: app, fifo: fifo}
-	app.openWorkspaceDelete(launcher.WorkspaceEntry{ID: workspace.ID(project), Path: project})
+	app.openWorkspaceDelete(launcher.WorkspaceEntry{ID: projectstore.ID(project), Path: project})
 	p := app.overlayHost.Window(ui.OverlayWorkspaceDelete).Content.(*ui.WindowFrameWidget).Body().(*workspaceDeletePrompt)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return p.actions.ActionEnabled("delete") })
 	ctx, cancel := context.WithCancel(t.Context())
@@ -202,7 +204,7 @@ func TestConnectedWorkspaceDeleteLostAcknowledgementChecksOriginalReceipt(t *tes
 	if p.deleted.RecoveryPath == "" || !p.actions.ActionEnabled("undo") || p.title.Text() != "Workspace deleted" {
 		t.Fatalf("receipt observation did not recover the original result: %s: %s", p.title.Text(), p.detail.Value())
 	}
-	root, err := workspace.Root()
+	root, err := projectstore.Root()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +236,7 @@ func TestConnectedWorkspaceDeletePeerBlockerAndExplicitReview(t *testing.T) {
 	peer := newRemoteJourneyShell(t, r, project)
 	current := newRemoteJourneyShell(t, r, t.TempDir())
 	app := current.app
-	app.openWorkspaceDelete(launcher.WorkspaceEntry{ID: workspace.ID(project), Path: project})
+	app.openWorkspaceDelete(launcher.WorkspaceEntry{ID: projectstore.ID(project), Path: project})
 	p := app.overlayHost.Window(ui.OverlayWorkspaceDelete).Content.(*ui.WindowFrameWidget).Body().(*workspaceDeletePrompt)
 	remoteJourneyUntil(t, []remoteJourneyShell{peer, current}, func() bool { return p.actions.ActionEnabled("review") })
 	if p.actions.ActionEnabled("delete") || !strings.Contains(p.detail.Value(), "open in 1 view(s)") || !strings.Contains(p.detail.Value(), "Switch those views") {

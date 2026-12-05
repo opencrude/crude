@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
@@ -125,7 +127,7 @@ type promptHistorySavedMsg struct {
 
 type promptHistoryRestoredMsg struct {
 	session    *workspace.Session
-	store      workspace.SessionReferences
+	store      promptrefs.SessionStore
 	generation uint64
 	revision   uint64
 	draft      string

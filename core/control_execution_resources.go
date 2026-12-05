@@ -8,12 +8,16 @@ import (
 	"slices"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/collaboration"
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
-	"crude/workspace"
 )
 
 // A checkout is resolved from immutable request identity and the artifact
@@ -95,7 +99,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		// the exact identity and attachment before it creates or opens a view.
 	case coreprotocol.DocumentSaveUntitled:
 		var in coreprotocol.DocumentSaveUntitledRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		directory, err := check(in.Directory, false)
@@ -113,7 +117,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 	case coreprotocol.DocumentOpen:
 		var in coreprotocol.DocumentOpenRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		path, err := check(in.Path, false)
@@ -152,7 +156,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 	case coreprotocol.FilesBrowse, coreprotocol.FilesCreate, coreprotocol.FilesRename, coreprotocol.FilesDelete:
 		var in coreprotocol.FilePathRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		path, err := check(in.Path, request.Method == coreprotocol.FilesCreate)
@@ -176,7 +180,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 	case coreprotocol.FilesRead:
 		var in coreprotocol.FileReadRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		path, err := check(in.Path, false)
@@ -188,8 +192,8 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 			return request, nil, err
 		}
 	case coreprotocol.TerminalCreate:
-		var in workspace.TerminalCreateOpts
-		if err := decodeRequest(request, &in); err != nil {
+		var in terminalruntime.CreateOptions
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		path, err := check(in.CWD, false)
@@ -202,7 +206,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 	case coreprotocol.GitLFS:
 		var in coreprotocol.GitLFSRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		switch in.Operation {
@@ -240,7 +244,7 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 	case coreprotocol.GitCompare, coreprotocol.PreviewGitDiscard:
 		var in coreprotocol.GitCompareRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return request, nil, err
 		}
 		path := in.Change.Path
@@ -251,16 +255,16 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 			return request, nil, err
 		}
 	case coreprotocol.GitStageReviewed, coreprotocol.DiscardGitReviewed:
-		var comparison workspace.GitComparison
+		var comparison gitrepo.Comparison
 		if request.Method == coreprotocol.GitStageReviewed {
 			var in coreprotocol.GitStageReviewedRequest
-			if err := decodeRequest(request, &in); err != nil {
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
 				return request, nil, err
 			}
 			comparison = in.Comparison
 		} else {
 			var in coreprotocol.DiscardGitReviewedRequest
-			if err := decodeRequest(request, &in); err != nil {
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
 				return request, nil, err
 			}
 			comparison = in.Preview.Comparison

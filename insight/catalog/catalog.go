@@ -88,6 +88,7 @@ type Server struct {
 	Hints                 Hints
 	DiagnosticScope       string
 	DiagnosticRootMarkers []string
+	DiagnosticDiskPull    []string
 	Note                  string
 	Provenance            []Provenance
 }
@@ -336,6 +337,7 @@ func (c *Catalog) Server(id string) (Server, bool) {
 		Environment: cloneStrings(record.Environment), Settings: cloneObject(record.Settings),
 		InitializationOptions: cloneObject(record.InitializationOptions), Package: record.Package,
 		DiagnosticScope: record.DiagnosticScope, DiagnosticRootMarkers: slices.Clone(record.DiagnosticRootMarkers), Note: record.Note, Provenance: c.provenance(record.Sources),
+		DiagnosticDiskPull: slices.Clone(record.DiagnosticDiskPull),
 	}
 	if h := record.Hints; h != nil {
 		server.Hints = Hints{

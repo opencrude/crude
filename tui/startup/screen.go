@@ -3,6 +3,8 @@ package startup
 import (
 	"strings"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 const (
@@ -91,7 +92,7 @@ func newScreen(th *theme.Theme, picker *filepicker.Screen, initial coreprotocol.
 	items := make([]ui.ListItem, 0, len(initial.Workspaces))
 	for _, info := range initial.Workspaces {
 		if info.ProjectDir != "" {
-			items = append(items, ui.ListItem{ID: info.ProjectDir, Label: workspace.DisplayName(info), Detail: info.ShortPath(), Trailing: launcher.WorkspaceBadges(info.Activity), Payload: info.ProjectDir})
+			items = append(items, ui.ListItem{ID: info.ProjectDir, Label: projectstore.DisplayName(info), Detail: info.ShortPath(), Trailing: launcher.WorkspaceBadges(info.Activity), Payload: info.ProjectDir})
 		}
 	}
 	if len(items) == 0 {

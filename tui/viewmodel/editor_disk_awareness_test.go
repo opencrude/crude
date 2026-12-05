@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/screens/diffview"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // diskNotices returns the editor's disk-change notices in the status center.
@@ -74,7 +75,7 @@ func TestOutsideEditMergesIntoUnsavedTextAndSaysSoOnce(t *testing.T) {
 	}
 
 	// Saving ends the session; the file follows silently while saved.
-	runAppCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	runAppCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	settleLive(t, app)
 	writeFile(t, path, "ONE!\nTWO\nTHREE\n")
 	liveTestPump(t, []*App{app}, func() bool { return ed.Value() == "ONE!\nTWO\nTHREE\n" })

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/types/conversation"
+
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -130,7 +132,7 @@ func FuzzCoreInputAdmissionReceipts(f *testing.F) {
 			for _, delta := range changes.Agents {
 				if delta.State.ID == created.OrchID {
 					for _, message := range delta.Conversation.Upserts {
-						if message.Role == workspace.MessageRoleUser {
+						if message.Role == conversation.RoleUser {
 							gotText[message.Content]++
 						}
 					}

@@ -6,13 +6,15 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func (w *Workspace) AgentMgr() *workspace.AgentManager { return w.view.AgentMgr }
@@ -453,7 +455,8 @@ func (w *Workspace) RejectAgentRecoveryCancellation(id, incident string) {
 	}
 }
 
-func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref fileio.AsyncCmdRef) (func() error, error) {
+// PrepareAsyncCommandTermination returns the request that stops the exact command in this attachment.
+func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref commandrun.Ref) (func() error, error) {
 	if w.view.AgentMgr.Get(agentID) == nil {
 		return nil, errors.New("command owner is unavailable")
 	}
@@ -474,10 +477,10 @@ func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref fileio.As
 
 // PrepareOpenCommandView captures the payload on Update; the core binds it
 // to this connection's attachment, never the shell's supplied controller.
-func (w *Workspace) PrepareOpenCommandView(agentID string, ref fileio.AsyncCmdRef, _ workspace.TerminalController, cols, rows int) (func(context.Context) (workspace.TerminalInfo, error), error) {
+func (w *Workspace) PrepareOpenCommandView(agentID string, ref commandrun.Ref, _ terminalruntime.Controller, cols, rows int) (func(context.Context) (terminalruntime.Info, error), error) {
 	request := coreprotocol.CommandViewOpenRequest{AgentID: agentID, Ref: ref, Cols: cols, Rows: rows}
-	return func(ctx context.Context) (workspace.TerminalInfo, error) {
-		var out workspace.TerminalInfo
+	return func(ctx context.Context) (terminalruntime.Info, error) {
+		var out terminalruntime.Info
 		err := w.callCancellable(ctx, coreprotocol.CommandViewOpen, &request, &out)
 		if err != nil && out.ID != "" {
 			w.terminals.Close(out.ID)

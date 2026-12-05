@@ -9,6 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/rendering"
@@ -87,7 +91,7 @@ func gitChangesIcon() string { return "✎" }
 // branch segment: changed files plus ahead/behind tracking. It is its own
 // header segment so clicking the counts opens Git while clicking the branch
 // keeps the branch picker. Like the Git panel, only non-zero counts paint.
-func headerGitChanges(changesIcon string, snapshot workspace.GitSnapshot) string {
+func headerGitChanges(changesIcon string, snapshot gitrepo.Snapshot) string {
 	var parts []string
 	if count := len(snapshot.Changes); count > 0 {
 		parts = append(parts, fmt.Sprintf("%s %d", changesIcon, count))
@@ -154,6 +158,23 @@ func (m *App) configureFooterScreen() {
 	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Progress: progress}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
+}
+
+func (m *App) headerActionRect(action string) ui.Rect {
+	if m.headerScreen == nil || m.rootHost == nil {
+		return ui.Rect{}
+	}
+	r, ok := m.screenRectOf(m.headerScreen.ID())
+	if !ok || r.Empty() {
+		return ui.Rect{}
+	}
+	local := m.headerScreen.ActionBounds(action)
+	if local.Empty() {
+		return ui.Rect{}
+	}
+	local.X += r.X
+	local.Y += r.Y
+	return local
 }
 
 func (m *App) statusHeaderRightSegments() []shellheader.Segment {
@@ -479,12 +500,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		{Text: terminalText, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
 		{Text: "Git", FillRole: ui.ColorDiffFile, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
 		{Text: "Board", FillRole: ui.ColorAccent2, Pill: true, Active: active == termdock.PanelBoard, Action: "board", Priority: 0},
-		{Text: "Memory", FillRole: ui.ColorMuted, Pill: true, Active: active == termdock.PanelMemory, Action: "memory", Priority: 0},
+		{Text: "Memory", FillRole: ui.ColorStatusMemory, Pill: true, Active: active == termdock.PanelMemory, Action: "memory", Priority: 0},
 	}...)
 	segments = append(segments, m.performanceFooterSegment(active))
-	if errand, ok := m.suggestionFooterSegment(); ok {
-		segments = append(segments, errand)
-	}
 	return append(segments, shellfooter.Segment{Text: "Workspace", FillRole: workspaceHue, Attention: needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
 }
 
@@ -857,7 +875,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 				state = fmt.Sprintf("Exited %d", terminal.ExitCode)
 			}
 			placement := "Docked"
-			if m.terminalPlacement(terminal.ID) == workspace.TerminalFloating {
+			if m.terminalPlacement(terminal.ID) == terminalruntime.Floating {
 				placement = "Floating"
 			}
 			items = append(items, statusoverview.Item{
@@ -1384,9 +1402,9 @@ func diagnosticCount(count int, noun string) string {
 func editorDiagnosticCounts(diags []insight.LSPDiagnostic) (errors, warnings int) {
 	for _, diagnostic := range diags {
 		switch diagnostic.Severity {
-		case workspace.DiagError:
+		case insight.DiagError:
 			errors++
-		case workspace.DiagWarning:
+		case insight.DiagWarning:
 			warnings++
 		}
 	}

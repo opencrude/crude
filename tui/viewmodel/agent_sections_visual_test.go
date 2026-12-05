@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/collaboration"
@@ -97,9 +99,9 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return v, nil
 		case tea.KeyF6:
 			root := v.ws.RootPath()
-			v.workspaceInfos = []workspace.Info{{ProjectDir: root, ProjectName: "Current project"}}
+			v.workspaceInfos = []projectstore.Info{{ProjectDir: root, ProjectName: "Current project"}}
 			for i := 1; i <= 42; i++ {
-				v.workspaceInfos = append(v.workspaceInfos, workspace.Info{
+				v.workspaceInfos = append(v.workspaceInfos, projectstore.Info{
 					ID: fmt.Sprint(i), ProjectName: fmt.Sprintf("Project %02d", i),
 					ProjectDir: filepath.Join("D:/repos", "workspace-projects", fmt.Sprintf("location-%02d", i)),
 				})

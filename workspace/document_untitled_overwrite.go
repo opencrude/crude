@@ -3,8 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
-	"crude/types/insight"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,6 +10,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"time"
+
+	"crude/text/textencoding"
+	"crude/types/insight"
+	"crude/workspace/docsave"
 
 	"crude/internal/fileuri"
 	"crude/workspace/document"
@@ -37,7 +39,7 @@ func (s *DocumentService) SaveWithEncoding(ctx context.Context, owner document.O
 		return snap, errors.New("choose a destination for this unnamed file")
 	}
 	if encoding == snap.Encoding {
-		return s.save(ctx, owner, id, revision, DocumentSaveManual, &encoding)
+		return s.save(ctx, owner, id, revision, docsave.Manual, &encoding)
 	}
 	preview, err := s.prepareDraftOverwrite(ctx, owner, id, revision, snap.Path, encoding, true)
 	if err != nil {
@@ -92,7 +94,7 @@ func (s *DocumentService) prepareDraftOverwrite(ctx context.Context, owner docum
 		return ReviewedEditPreview{}, err
 	}
 	if named && (!d.snapshot.DiskExists || sha256.Sum256(file.data) != d.snapshot.DiskHash) {
-		return ReviewedEditPreview{}, ErrDocumentConflict
+		return ReviewedEditPreview{}, docsave.ErrConflict
 	}
 	before, after := string(file.data), string(encoded)
 	rel, err := filepath.Rel(s.root, path)

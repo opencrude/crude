@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -22,7 +24,7 @@ type editorSaveState struct {
 	inFlight   bool
 	pending    bool
 	closeAfter bool
-	reason     workspace.DocumentSaveReason
+	reason     docsave.Reason
 	cancel     context.CancelFunc
 	discard    bool
 	err        error
@@ -31,7 +33,7 @@ type editorSaveState struct {
 }
 
 type editorSaveResultMsg struct {
-	result              workspace.DocumentSaveResult
+	result              docsave.Result
 	text                []byte
 	workspaceGeneration uint64
 	state               *editorSaveState
@@ -208,7 +210,7 @@ func (m *App) handleEditorFormatResult(msg editorFormatResultMsg) tea.Cmd {
 	} else if m.Feedback != nil {
 		m.Feedback.NotifyError("Formatting skipped; saving current text without formatting")
 	}
-	return m.requestEditorSaveWithFormat(ed, workspace.DocumentSaveManual, state.closeAfter, false)
+	return m.requestEditorSaveWithFormat(ed, docsave.Manual, state.closeAfter, false)
 }
 
 type editorDiskResultMsg struct {
@@ -282,7 +284,7 @@ func (m *App) markEditorDiskConflict(ed *editor.Editor, removed bool) {
 	if state != nil && state.err != nil {
 		return
 	}
-	m.editorSaves[ed.BufferID()] = &editorSaveState{err: workspace.ErrDocumentConflict, removed: removed}
+	m.editorSaves[ed.BufferID()] = &editorSaveState{err: docsave.ErrConflict, removed: removed}
 	m.observeDiskState(ed, false, false)
 }
 
@@ -322,9 +324,9 @@ func (m *App) onEditorContentChanged(ed *editor.Editor, filePath, text string) {
 	}
 }
 
-func (m *App) requestActiveEditorSave(reason workspace.DocumentSaveReason) tea.Cmd {
+func (m *App) requestActiveEditorSave(reason docsave.Reason) tea.Cmd {
 	if m.EditorState == nil || m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() {
-		if m.Feedback != nil && reason == workspace.DocumentSaveManual {
+		if m.Feedback != nil && reason == docsave.Manual {
 			m.Feedback.NotifyInfo("No file open to save")
 		}
 		return nil
@@ -332,34 +334,34 @@ func (m *App) requestActiveEditorSave(reason workspace.DocumentSaveReason) tea.C
 	return m.requestEditorSave(m.EditorState.Editor, reason, false)
 }
 
-func (m *App) requestEditorSave(ed *editor.Editor, reason workspace.DocumentSaveReason, closeAfter bool) tea.Cmd {
+func (m *App) requestEditorSave(ed *editor.Editor, reason docsave.Reason, closeAfter bool) tea.Cmd {
 	return m.requestEditorSaveWithFormat(ed, reason, closeAfter, true)
 }
 
-func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason workspace.DocumentSaveReason, closeAfter, format bool) tea.Cmd {
+func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reason, closeAfter, format bool) tea.Cmd {
 	if ed == nil {
 		return nil
 	}
 	if ed.FilePath() == "" {
-		if reason == workspace.DocumentSaveManual {
+		if reason == docsave.Manual {
 			m.openUntitledSave(ed, closeAfter)
 		}
 		return nil
 	}
 	if state := m.liveEditors[ed.Primary()]; state != nil {
-		if reason != workspace.DocumentSaveManual && (state.reload || m.editorReload != nil && m.editorReload.editor.Primary() == ed.Primary()) {
+		if reason != docsave.Manual && (state.reload || m.editorReload != nil && m.editorReload.editor.Primary() == ed.Primary()) {
 			return nil
 		}
 		if ed.DiskConflict() {
 			// The file changed on disk: ask which version to keep instead of
 			// sending a save the core refuses.
-			if reason == workspace.DocumentSaveManual {
+			if reason == docsave.Manual {
 				m.openDiskConflict(ed, closeAfter)
 			}
 			return nil
 		}
 		state.save, state.reason, state.closeAfter = true, reason, closeAfter
-		state.format = format && reason == workspace.DocumentSaveManual && m.editorSettings.FormatOnSave
+		state.format = format && reason == docsave.Manual && m.editorSettings.FormatOnSave
 		if state.uncertain == nil {
 			state.err = nil
 		}
@@ -374,7 +376,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason workspace.Do
 	}
 	snapshot := ed.BufferSnapshot()
 	if snapshot.ID == "" || snapshot.Path == "" {
-		if m.Feedback != nil && reason == workspace.DocumentSaveManual {
+		if m.Feedback != nil && reason == docsave.Manual {
 			m.Feedback.NotifyError("Save failed: file has no path")
 		}
 		return nil
@@ -391,10 +393,10 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason workspace.Do
 		state.reason = reason
 		return nil
 	}
-	if state.err != nil && reason != workspace.DocumentSaveManual {
+	if state.err != nil && reason != docsave.Manual {
 		return nil
 	}
-	shouldFormat := format && reason == workspace.DocumentSaveManual && m.editorSettings.FormatOnSave
+	shouldFormat := format && reason == docsave.Manual && m.editorSettings.FormatOnSave
 	if !ed.Modified() && !shouldFormat {
 		if closeAfter {
 			m.overlayHost.Close(ui.OverlayDirtyClose)
@@ -419,7 +421,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason workspace.Do
 			return editorFormatResultMsg{ed: ed, revision: snapshot.Revision, state: state, generation: generation, data: data, err: err}
 		}
 	}
-	request := workspace.DocumentSaveRequest{
+	request := docsave.Request{
 		BufferID: snapshot.ID, Path: snapshot.Path, Data: snapshot.Data, Revision: snapshot.Revision,
 		ExpectedHash: snapshot.ExpectedHash, ExpectedExist: snapshot.ExpectedExists, Reason: reason,
 	}
@@ -429,7 +431,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason workspace.Do
 		defer cancel()
 		encoded, err := textencoding.EncodeText(snapshot.Data, snapshot.Encoding)
 		request.Data = encoded
-		result := workspace.DocumentSaveResult{Request: request, Err: err}
+		result := docsave.Result{Request: request, Err: err}
 		if err == nil {
 			result = service.Save(ctx, request)
 		}
@@ -475,8 +477,8 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 			delete(m.editorSaves, id)
 			return nil
 		}
-		if errors.Is(result.Err, workspace.ErrDocumentConflict) {
-			if result.Request.Reason == workspace.DocumentSaveManual {
+		if errors.Is(result.Err, docsave.ErrConflict) {
+			if result.Request.Reason == docsave.Manual {
 				m.openDiskConflict(tab.Editor, state.closeAfter)
 			} else {
 				// Autosave met an outside edit: the disk-awareness policy
@@ -501,7 +503,7 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 		m.continuePendingTabClose()
 		return nil
 	}
-	if result.Request.Reason == workspace.DocumentSaveManual && m.Feedback != nil {
+	if result.Request.Reason == docsave.Manual && m.Feedback != nil {
 		m.Feedback.NotifyInfo("Saved")
 	}
 	if state.pending {
@@ -513,7 +515,7 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	return nil
 }
 
-func (m *App) handleAutosaveDue(msg workspace.DocumentAutosaveDueMsg) tea.Cmd {
+func (m *App) handleAutosaveDue(msg docsave.Due) tea.Cmd {
 	if m.editorSettings.AutoSave != setting.AutoSaveAfterDelay || m.ws.Documents() == nil || !m.ws.Documents().AcceptDue(msg) {
 		return nil
 	}
@@ -523,7 +525,7 @@ func (m *App) handleAutosaveDue(msg workspace.DocumentAutosaveDueMsg) tea.Cmd {
 	if tab == nil || tab.Editor.Revision() != msg.Revision || !tab.Editor.Modified() {
 		return nil
 	}
-	return m.requestEditorSave(tab.Editor, workspace.DocumentSaveAfterDelay, false)
+	return m.requestEditorSave(tab.Editor, docsave.AfterDelay, false)
 }
 
 func (m *App) applyEditorSettings(settings setting.Editor) {
@@ -542,7 +544,7 @@ func (m *App) applyEditorSettings(settings setting.Editor) {
 			continue
 		}
 		m.ws.Documents().Cancel(ed.BufferID())
-		if state := m.editorSaves[ed.BufferID()]; state != nil && state.inFlight && state.reason != workspace.DocumentSaveManual {
+		if state := m.editorSaves[ed.BufferID()]; state != nil && state.inFlight && state.reason != docsave.Manual {
 			state.pending = false
 			state.cancel()
 		}

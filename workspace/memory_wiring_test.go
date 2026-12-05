@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/workstatus"
+
 	"crude/agent/memory"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -30,10 +34,10 @@ func TestCurrentWorkspaceReopensWithSessionsMemoryAndCapabilities(t *testing.T) 
 	if err := wdb.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SessionDir(project, id); err != nil {
+	if _, err := projectstore.SessionDir(project, id); err != nil {
 		t.Fatal(err)
 	}
-	path, err := SessionDBPath(project, id)
+	path, err := projectstore.SessionDBPath(project, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +96,7 @@ func TestCreateSessionRecoversWorkspaceMemoryAfterInitialDBFailure(t *testing.T)
 	if ws.Status != nil {
 		ws.Status.Close()
 	}
-	ws.Status = NewStatusCenter(nil, nopLogger{})
+	ws.Status = workstatus.New(nil, nopLogger{})
 	if ws.WorkspaceDB != nil {
 		_ = ws.WorkspaceDB.Close()
 	}

@@ -76,7 +76,7 @@ func (s *Store) Usage() Usage {
 	return Usage{len(s.documents), s.maxDocuments, s.diagnosticCount, s.maxDiagnostics, s.retainedBytes}
 }
 
-// CanPublishWithReserve checks the exact replacement weight without changing
+// CanPublishWithReserve checks the exact publication weight without changing
 // the store. The coordinator serializes its background publication with other
 // writers; this observation is not a reservation or an authority grant.
 func (s *Store) CanPublishWithReserve(p insight.DiagnosticPublication, documents, diagnostics, bytes int) bool {
@@ -84,7 +84,9 @@ func (s *Store) CanPublishWithReserve(p insight.DiagnosticPublication, documents
 	defer s.mu.RUnlock()
 	e := s.documents[p.Boundary.Source.DocumentID]
 	if e == nil {
-		return false
+		return validateBoundary(p.Boundary) == nil && len(s.documents)+1 <= s.maxDocuments-documents &&
+			s.diagnosticCount+len(p.Diagnostics) <= s.maxDiagnostics-diagnostics &&
+			s.retainedBytes+boundaryWeight(p.Boundary)+publicationWeight(p) <= MaxRetainedBytes-bytes
 	}
 	return len(s.documents) <= s.maxDocuments-documents &&
 		s.diagnosticCount-len(e.answer.Diagnostics)+len(p.Diagnostics) <= s.maxDiagnostics-diagnostics &&
@@ -419,16 +421,17 @@ func usableAnswer(e *entry) bool {
 	return e.answer.ID != "" && !e.answer.Limited && e.answer.State != insight.Stale && e.answer.State != insight.Limited
 }
 
-// CountCurrent returns current file counts for the supplied path-to-launch inventory.
+// CountCurrent returns current file counts for the supplied path-to-launch inventory
+// and coverage filter. The filter must not call the store.
 // It reads provenance only; it never exports diagnostic payloads.
-func (s *Store) CountCurrent(owners map[string]string) (uint64, map[string]int) {
+func (s *Store) CountCurrent(owners map[string]string, covers func(insight.Boundary) bool) (uint64, map[string]int) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	counts := make(map[string]int)
 	seen := make(map[string]bool, len(s.documents))
 	for _, e := range s.documents {
 		b := e.answer.Boundary
-		if usableAnswer(e) && b.Context.ID != "" && owners[b.Source.Path] == b.Context.ID && !seen[b.Source.Path] {
+		if usableAnswer(e) && b.Context.ID != "" && owners[b.Source.Path] == b.Context.ID && !seen[b.Source.Path] && covers(b) {
 			seen[b.Source.Path] = true
 			counts[b.Context.ID]++
 		}

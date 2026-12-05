@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // FuzzTerminalInputAdmissionOrdering exercises the public admission boundary and
@@ -22,7 +23,7 @@ func FuzzTerminalInputAdmissionOrdering(f *testing.F) {
 			data = data[:4096]
 		}
 		s := &TerminalInputStream{wake: make(chan struct{}, 1)}
-		var want, got []workspace.TerminalInput
+		var want, got []terminalruntime.Input
 		now := time.Unix(0, 0)
 		drain := func() {
 			now = now.Add(20 * time.Millisecond)
@@ -34,7 +35,7 @@ func FuzzTerminalInputAdmissionOrdering(f *testing.F) {
 			}
 		}
 		for i, b := range data {
-			item := workspace.TerminalInput{}
+			item := terminalruntime.Input{}
 			switch b % 8 {
 			case 0:
 				item.Kind, item.Mouse = "mouse", terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}
@@ -59,7 +60,7 @@ func FuzzTerminalInputAdmissionOrdering(f *testing.F) {
 				owned := item
 				owned.Data = append([]byte(nil), item.Data...)
 				want = append(want, owned)
-			} else if err != nil && !errors.Is(err, workspace.ErrTerminalBackpressure) {
+			} else if err != nil && !errors.Is(err, terminalruntime.ErrBackpressure) {
 				t.Fatal(err)
 			}
 			// The caller may reuse the paste buffer immediately after admission.
@@ -76,7 +77,7 @@ func FuzzTerminalInputAdmissionOrdering(f *testing.F) {
 		}
 		if len(data) > 0 {
 			for i := 0; i < 300; i++ {
-				if err := s.Submit(workspace.TerminalInput{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
+				if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
 					t.Fatal(err)
 				}
 			}

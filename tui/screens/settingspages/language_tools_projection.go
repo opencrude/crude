@@ -52,6 +52,9 @@ func (r languageToolRow) projectState(plan insight.AssemblyPlan) (string, bool) 
 			// version as the executable selected by the assembly. A workspace
 			// override may select a different command from the visible draft.
 			switch {
+			case language.Status == insight.ToolOff:
+				// Disabled languages no longer resolve a command. Keep
+				// their configuration reachable in This project.
 			case language.Status == insight.ToolReady && r.managed != nil:
 				if language.Executable != r.managed.Executable {
 					continue

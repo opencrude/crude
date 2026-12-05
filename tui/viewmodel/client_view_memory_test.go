@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/tui/viewstate"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -92,7 +94,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var memory viewMemory
+	var memory viewstate.Memory
 	if err := json.Unmarshal(raw, &memory); err != nil {
 		t.Fatal(err)
 	}

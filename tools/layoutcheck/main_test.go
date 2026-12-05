@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -38,6 +39,7 @@ func TestTreeRulesReportTheFileAndTheRule(t *testing.T) {
 		"main.go",
 		"widgets/widget.go",                     // not a top-level entry
 		"agent/helper.go",                       // file in a group folder
+		"core/internal/worker.go",               // private packages also need a named owner
 		"tui/desktopnotify/toast.go.5086887",    // editor copy
 		"tui/ui/findReplace.go",                 // mixedCaps file name
 		"third_party/upstream/CRUDE.md",         // fine
@@ -56,6 +58,7 @@ func TestTreeRulesReportTheFileAndTheRule(t *testing.T) {
 	for _, want := range []string{
 		"LAYOUT-TOP widgets",
 		"LAYOUT-GROUP agent/helper.go",
+		"LAYOUT-GROUP core/internal/worker.go",
 		"FILE-STRAY tui/desktopnotify/toast.go.5086887",
 		"FILE-NAME tui/ui/findReplace.go",
 		"THIRD-PARTY third_party/fork",
@@ -165,12 +168,109 @@ func TestChildPackagesBelongToTheirParent(t *testing.T) {
 	}
 }
 
-func TestInternalPackagesNeverImportARuntimeLayer(t *testing.T) {
-	c := newChecker(".")
-	c.checkInternal(&pkg{ImportPath: "crude/internal/retry", Imports: []string{"crude/internal/logger", "context"}}, "internal/retry")
-	c.checkInternal(&pkg{ImportPath: "crude/internal/bad", Imports: []string{"crude/core/corewire"}}, "internal/bad")
-	if got := strings.Join(rules(c), "\n"); got != "LAYOUT-INTERNAL internal/bad" {
-		t.Fatalf("findings:\n%s", got)
+func TestDependencyDirectionIncludesInactivePlatformFiles(t *testing.T) {
+	for _, tt := range []struct {
+		path, dep, rule string
+	}{
+		{"internal/retry", "internal/logger", ""},
+		{"internal/bad", "core/corewire", "LAYOUT-INTERNAL"},
+		{"app/internal/releaseupdate", "core/coreprotocol", ""},
+		{"app/internal/releaseupdate", "core", "LAYOUT-OWNER"},
+		{"app/internal/releaseupdate", "workspace/fileio", "LAYOUT-OWNER"},
+		{"app/internal/sshclient", "core/coreclient", ""},
+		{"app/internal/sshclient", "core/shellport/remote", "LAYOUT-OWNER"},
+		{"app/internal/sshclient", "internal/testssh", "LAYOUT-OWNER"},
+		{"core/internal/filewatch", "workspace/fileio", ""},
+		{"core/internal/filewatch", "workspace", "LAYOUT-OWNER"},
+		{"core/internal/receipts", "core/shellport", "LAYOUT-OWNER"},
+		{"core/internal/gitservice", "workspace/gitrepo", ""},
+		{"core/internal/gitservice", "workspace", "LAYOUT-OWNER"},
+		{"core/internal/rpccall", "core/corewire", ""},
+		{"core/internal/rpccall", "core", "LAYOUT-OWNER"},
+		{"core", "tui/viewmodel", "LAYOUT-OWNER"},
+		{"workspace/terminalruntime", "workspace/commandrun", ""},
+		{"workspace/terminalruntime", "tui/screens/shellterm", "LAYOUT-OWNER"},
+		{"workspace/commandrun", "core/coreprotocol", "LAYOUT-OWNER"},
+		{"workspace/gitrepo", "workspace/fileio", ""},
+		{"workspace/gitrepo", "workspace", "LAYOUT-OWNER"},
+		{"workspace/gitrepo", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/docsave", "workspace/fileio", ""},
+		{"workspace/docsave", "workspace", "LAYOUT-OWNER"},
+		{"workspace/docsave", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/transcript", "agent/tools", ""},
+		{"workspace/transcript", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/transcript", "workspace", "LAYOUT-OWNER"},
+		{"workspace/historyruntime", "workspace/localhistory", ""},
+		{"workspace/historyruntime", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/projectcontext", "workspace", "LAYOUT-OWNER"},
+		{"workspace/projectstore", "workspace/fileio", ""},
+		{"workspace/projectstore", "workspace", "LAYOUT-OWNER"},
+		{"workspace/workstatus", "workspace/commandrun", ""},
+		{"workspace/workstatus", "workspace", "LAYOUT-OWNER"},
+		{"core/remoteaccess", "core/corewire", ""},
+		{"core/remoteaccess", "core", "LAYOUT-OWNER"},
+		{"tui/viewstate", "tui/viewmodel", "LAYOUT-OWNER"},
+		{"tui/placenav", "tui/window", ""},
+		{"tui/placenav", "core/coreclient", "LAYOUT-OWNER"},
+		{"agent/planevidence", "agent/worktree", ""},
+		{"agent/planevidence", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/langserver", "lsp/lspclient", ""},
+		{"workspace/langserver", "workspace", "LAYOUT-OWNER"},
+		{"workspace/langserver", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/langserver", "app", "LAYOUT-OWNER"},
+		{"workspace/promptrefs", "agent/sessiondb", ""},
+		{"workspace/promptrefs", "workspace", "LAYOUT-OWNER"},
+		{"workspace/promptrefs", "agent/session", "LAYOUT-OWNER"},
+		{"workspace/langserver", "lsp/lspclient/lspclienttest", "LAYOUT-OWNER"},
+		{"lsp/lspclient/lspclienttest", "lsp/lspclient", ""},
+		{"lsp/lspclient/lspclienttest", "workspace/langserver", "LAYOUT-OWNER"},
+		{"tui/agentnav", "workspace", ""},
+		{"tui/agentnav", "core/shellport", "LAYOUT-OWNER"},
+	} {
+		t.Run(tt.path+"→"+tt.dep, func(t *testing.T) {
+			dir := t.TempDir()
+			name := path.Base(tt.path)
+			// A GoFiles/Imports-only check never sees this variant.
+			const platform = "backend_windows.go"
+			src := "// Package " + name + " is a fixture.\npackage " + name + "\nimport _ \"crude/" + tt.dep + "\"\n"
+			if err := os.WriteFile(filepath.Join(dir, platform), []byte(src), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c := newChecker(dir)
+			c.checkFiles(&pkg{Name: name, Dir: dir, IgnoredGoFiles: []string{platform}}, tt.path, name)
+			if tt.rule == "" {
+				if len(c.findings) != 0 {
+					t.Fatalf("allowed dependency: %v", c.findings)
+				}
+			} else if len(c.findings) != 1 || c.findings[0].rule != tt.rule ||
+				c.findings[0].place != tt.path+"/"+platform+":3" || c.findings[0].name != tt.dep {
+				t.Fatalf("want %s at the import of %s, got %v", tt.rule, tt.dep, c.findings)
+			}
+		})
+	}
+}
+
+func TestNativePseudoConsoleHasOneOwner(t *testing.T) {
+	dir := t.TempDir()
+	src := `package p
+import win "golang.org/x/sys/windows"
+func spawn() { _ = win.CreatePseudoConsole; _ = win.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE }
+`
+	c := newChecker(dir)
+	c.files = []string{"internal/conpty/console_windows.go", "tools/shellprobe/main_windows.go"}
+	for _, file := range c.files {
+		p := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.checkNativeOwners()
+	want := "LAYOUT-NATIVE tools/shellprobe/main_windows.go:3\nLAYOUT-NATIVE tools/shellprobe/main_windows.go:3"
+	if got := strings.Join(rules(c), "\n"); got != want {
+		t.Fatalf("findings:\n%s\nwant:\n%s", got, want)
 	}
 }
 

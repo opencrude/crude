@@ -12,10 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 // referenceCallTimeout bounds one reference request; content transfers are
@@ -44,7 +45,7 @@ func newSessionReferences(view *WorkspaceView, sessionID string) *References {
 	return r
 }
 
-var _ workspace.SessionReferences = (*References)(nil)
+var _ promptrefs.SessionStore = (*References)(nil)
 
 var errReferencesDetached = errors.New("references are not attached to a core session")
 
@@ -275,7 +276,7 @@ func (r *References) ImportReference(old sessiondb.Reference) (sessiondb.Referen
 // ImportReferenceFrom copies an attachment of another session of this
 // workspace into this session, for a prompt copied in one session and pasted
 // in another. The same session reuses ImportReference.
-func (r *References) ImportReferenceFrom(source workspace.SessionReferences, old sessiondb.Reference) (sessiondb.Reference, error) {
+func (r *References) ImportReferenceFrom(source promptrefs.SessionStore, old sessiondb.Reference) (sessiondb.Reference, error) {
 	src, ok := source.(*References)
 	if !ok || src == r {
 		return r.ImportReference(old)

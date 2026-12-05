@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -14,7 +16,6 @@ import (
 	"crude/tui/screens/gitreview"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 // gitReviewView owns a review screen and its repository. Working tabs share
@@ -24,7 +25,7 @@ type gitReviewView struct {
 	returnTab     window.TabID
 	screen        *gitreview.Screen
 	commit        string // full hash for commit tabs; "" for working changes
-	revisions     *workspace.GitRevisionFile
+	revisions     *gitrepo.RevisionFile
 	revisionNames string
 	reveal        string // change key to reveal once its diff is prepared
 	root, scope   string
@@ -285,22 +286,22 @@ func (m *App) showGitReviewChanges(view *gitReviewView, files []gitdiff.File, br
 }
 
 // openGitFileReview opens one changed file in its own tab.
-func (m *App) openGitFileReview(change workspace.GitChange) tea.Cmd {
+func (m *App) openGitFileReview(change gitrepo.Change) tea.Cmd {
 	return m.openGitReview(change.Path, gitdiff.ChangeKey(change))
 }
 
 // openGitCommitReview opens one commit, read-only, in its own tab.
-func (m *App) openGitCommitReview(commit workspace.GitCommitSummary) tea.Cmd {
+func (m *App) openGitCommitReview(commit gitrepo.CommitSummary) tea.Cmd {
 	return m.openGitCommitReviewAt(m.gitPanelService(), m.gitPanel.Snapshot().RepositoryRoot, commit)
 }
 
-func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, commit workspace.GitCommitSummary) tea.Cmd {
+func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, commit gitrepo.CommitSummary) tea.Cmd {
 	resource := gitReviewResource("", commit.Hash)
 	resource.ID += "\x00" + root
 	view := m.openGitReviewTab(resource, "Commit "+commit.ShortHash)
 	view.commit = commit.Hash
 	view.root, view.service = root, service
-	view.screen.ShowCommit(workspace.GitCommitEvidence{Commit: commit}, nil)
+	view.screen.ShowCommit(gitrepo.CommitEvidence{Commit: commit}, nil)
 	view.screen.SetLoading(true)
 	m.activateGitReviewTab(view)
 	return m.inspectGitCommitInto(commit, view)
@@ -404,7 +405,7 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 		return m.openGitReviewAt(view.service, view.root, "", "", false, !m.gitReviewFollowsPanel(view)), true
 	case gitreview.ActionRefresh:
 		if view.revisions != nil || view.commit != "" {
-			return m.inspectGitCommitInto(workspace.GitCommitSummary{Hash: view.commit, ShortHash: shortHash(view.commit)}, view), true
+			return m.inspectGitCommitInto(gitrepo.CommitSummary{Hash: view.commit, ShortHash: shortHash(view.commit)}, view), true
 		}
 		if m.gitReviewFollowsPanel(view) {
 			return m.refreshSourceControl(), true

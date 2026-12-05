@@ -5,11 +5,12 @@ import (
 	"errors"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/text/textdiff"
 	"crude/tui/editor"
-	"crude/workspace"
 )
 
 type editorGitAnnotationMsg struct {
@@ -17,7 +18,7 @@ type editorGitAnnotationMsg struct {
 	workspace  uint64
 	path       string
 	revision   uint64
-	annotation workspace.GitFileAnnotation
+	annotation gitrepo.FileAnnotation
 	err        error
 }
 

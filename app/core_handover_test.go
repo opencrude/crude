@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/corefiles"
+
+	"crude/workspace/terminalruntime"
+
 	"github.com/tinylib/msgp/msgp"
 
 	"crude/agent/provider"
@@ -258,16 +262,16 @@ func TestConnectCoreWaitsForClosingOwner(t *testing.T) {
 	if err := os.WriteFile(path, []byte(marker), 0600); err != nil {
 		t.Fatal(err)
 	}
-	term, err := workspace.NewTerminalService(workspace.NewTerminalManager(t.TempDir()))
+	term, err := terminalruntime.NewService(terminalruntime.NewManager(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer term.CloseAll()
-	pane, err := term.Create(workspace.TerminalCreateOpts{Command: os.Args[0], Args: []string{"--client-profile", "closing-core", "--", path}, Cols: 120, Rows: 35})
+	pane, err := term.Create(terminalruntime.CreateOptions{Command: os.Args[0], Args: []string{"--client-profile", "closing-core", "--", path}, Cols: 120, Rows: 35})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := term.Acquire(pane.ID, workspace.TerminalController{ClientID: "test", Epoch: 1})
+	lease, err := term.Acquire(pane.ID, terminalruntime.Controller{ClientID: "test", Epoch: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +457,7 @@ func TestConnectCoreTransportFailureNeverStagesOrSpawns(t *testing.T) {
 	if _, err := ConnectCore(context.Background(), home, core.NewClientID()); err == nil {
 		t.Fatal("invalid endpoint accepted")
 	}
-	if _, err := os.Lstat(CoreImageDir(home)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(corefiles.ImageDir(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("transport failure staged executable: %v", err)
 	}
 	if raw, err := os.ReadFile(addr); err != nil || string(raw) != "not a socket" {
@@ -530,7 +534,7 @@ func connectCoreMismatchWithoutOwner(t *testing.T, encode func([]byte) ([]byte, 
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(CoreImageDir(home)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(corefiles.ImageDir(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("mismatch staged an executable: %v", err)
 	}
 }
@@ -570,7 +574,7 @@ func TestConnectCoreSameCohortDifferentImageKeepsOwner(t *testing.T) {
 	if err := client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &status); err != nil || status.BuildID != "different-native-image" {
 		t.Fatalf("same-cohort owner was not retained: %+v %v", status, err)
 	}
-	if _, err := os.Lstat(CoreImageDir(home)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(corefiles.ImageDir(home)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("matching cohort staged a replacement image: %v", err)
 	}
 }
@@ -585,10 +589,10 @@ func TestCoreHandoverRunningHelperTimeoutPreservesDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Close() }()
-	if err := os.MkdirAll(CoreImageDir(home), 0o700); err != nil {
+	if err := os.MkdirAll(corefiles.ImageDir(home), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	image := filepath.Join(CoreImageDir(home), "crude-core-timeout")
+	image := filepath.Join(corefiles.ImageDir(home), "crude-core-timeout")
 	// exec avoids an orphan descendant when CommandContext stops this helper.
 	if err := os.WriteFile(image, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -597,7 +601,7 @@ func TestCoreHandoverRunningHelperTimeoutPreservesDescriptor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := coreImageDigest(f)
+	digest, err := corefiles.Digest(f)
 	_ = f.Close()
 	if err != nil {
 		t.Fatal(err)

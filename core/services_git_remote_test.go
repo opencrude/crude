@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/types/setting"
@@ -142,7 +144,7 @@ func TestGitRemoteAndConflictServicesOverCore(t *testing.T) {
 	ws := workspace.NewWorkspace(ours, "", "tester", setting.Settings{}, coreTestLogger{})
 	defer ws.Close()
 	if ws.Git == nil {
-		ws.Git = workspace.NewGitService(ours)
+		ws.Git = gitrepo.New(ours)
 	}
 	if ws.LocalHistory == nil {
 		t.Skip("Local History is not configured for this workspace")
@@ -175,7 +177,7 @@ func TestGitRemoteAndConflictServicesOverCore(t *testing.T) {
 	}
 	var file coreprotocol.GitConflictFileResult
 	call(coreprotocol.GitConflictFile, coreprotocol.GitConflictFileRequest{Path: "a.txt"}, &file)
-	call(coreprotocol.ResolveGitConflict, coreprotocol.ResolveGitConflictRequest{Path: "a.txt", Fingerprint: file.File.Fingerprint, Choices: []workspace.GitConflictChoice{workspace.GitChooseIncoming}}, nil)
+	call(coreprotocol.ResolveGitConflict, coreprotocol.ResolveGitConflictRequest{Path: "a.txt", Fingerprint: file.File.Fingerprint, Choices: []gitrepo.ConflictChoice{gitrepo.ChooseIncoming}}, nil)
 	call(coreprotocol.GitContinueOperation, coreprotocol.GitRemoteRequest{}, nil)
 	call(coreprotocol.GitPush, coreprotocol.GitRemoteRequest{}, nil)
 	if data, _ := os.ReadFile(filepath.Join(ours, "a.txt")); strings.TrimSpace(string(data)) != "theirs" {

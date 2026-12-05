@@ -5,26 +5,27 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/diffview"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
-func conflictFile(t *testing.T) workspace.GitConflictFile {
+func conflictFile(t *testing.T) gitrepo.ConflictFile {
 	t.Helper()
 	var text strings.Builder
 	for i := 1; i <= 10; i++ {
 		text.WriteString("context line\n")
 	}
 	text.WriteString("<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> feature\nmiddle\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> feature\nend\n")
-	segments, err := workspace.ParseGitConflicts(text.String())
+	segments, err := gitrepo.ParseConflicts(text.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return workspace.GitConflictFile{Path: "a.go", Fingerprint: "f1", Segments: segments}
+	return gitrepo.ConflictFile{Path: "a.go", Fingerprint: "f1", Segments: segments}
 }
 
 func newTestResolver(t *testing.T) (*Resolver, *ui.Host, *[]Decision) {
@@ -34,7 +35,7 @@ func newTestResolver(t *testing.T) (*Resolver, *ui.Host, *[]Decision) {
 		decisions = append(decisions, d)
 		return nil
 	})
-	r.SetConflicts(workspace.GitOperationMerge, []string{"a.go", "b.go"})
+	r.SetConflicts(gitrepo.OperationMerge, []string{"a.go", "b.go"})
 	file := conflictFile(t)
 	prepared, err := Prepare(context.Background(), file)
 	if err != nil {
@@ -94,7 +95,7 @@ func TestResolverKeyboardDecidesAndSaves(t *testing.T) {
 	key(host, "1")
 	key(host, "n")
 	key(host, "3")
-	if got := r.Choices(); got[0] != workspace.GitChooseCurrent || got[1] != workspace.GitChooseBoth {
+	if got := r.Choices(); got[0] != gitrepo.ChooseCurrent || got[1] != gitrepo.ChooseBoth {
 		t.Fatalf("choices = %v", got)
 	}
 	key(host, "ctrl+s")
@@ -114,7 +115,7 @@ func TestResolverKeepsChoicesForTheSameFile(t *testing.T) {
 	file := conflictFile(t)
 	prepared, _ := Prepare(context.Background(), file)
 	r.SetFile(file, prepared)
-	if got := r.Choices(); got[0] != workspace.GitChooseIncoming {
+	if got := r.Choices(); got[0] != gitrepo.ChooseIncoming {
 		t.Fatalf("choices lost: %v", got)
 	}
 	file.Fingerprint = "f2"
@@ -128,7 +129,7 @@ func TestResolverKeepsChoicesForTheSameFile(t *testing.T) {
 // completing action is offered.
 func TestResolverFollowsResolvedFiles(t *testing.T) {
 	r, _, decisions := newTestResolver(t)
-	r.SetConflicts(workspace.GitOperationMerge, []string{"b.go"})
+	r.SetConflicts(gitrepo.OperationMerge, []string{"b.go"})
 	if _, loaded := r.File(); loaded {
 		t.Fatal("a resolved file stayed loaded")
 	}
@@ -136,7 +137,7 @@ func TestResolverFollowsResolvedFiles(t *testing.T) {
 	if len(*decisions) != 0 {
 		t.Fatal("completion offered with a conflict left")
 	}
-	r.SetConflicts(workspace.GitOperationMerge, nil)
+	r.SetConflicts(gitrepo.OperationMerge, nil)
 	r.act(actionComplete)
 	if len(*decisions) != 1 || (*decisions)[0].Kind != DecideComplete {
 		t.Fatalf("decisions = %+v", *decisions)

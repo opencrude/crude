@@ -136,6 +136,9 @@ BenchmarkOpenIndexedHistory 460000 11000
 BenchmarkOpenIndexedHistory windows 600000 14000
 BenchmarkProjectInsightsCached10kDiagnostics 0 0
 BenchmarkUsageSummaryCached1000Requests 0 0
+# Assembly of 2,048 custom languages (Windows: 2.58 MB and 4,164 allocations).
+BenchmarkResolveAssemblyManyCustomLanguages 3200000 5200
+
 # Original LSP completion normalization; 20% above measured Go allocations.
 BenchmarkCompletionNormalization/empty 850 11
 BenchmarkCompletionNormalization/short 6600 81

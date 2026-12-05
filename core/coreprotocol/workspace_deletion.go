@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/projectstore"
+)
 
 // Saved-workspace operations run on the selected core host. They do not attach
 // the workspace being removed, and never operate on a shell-local data root.
@@ -22,6 +24,6 @@ type WorkspaceDeleteRequest struct {
 // A committed move may have a durability warning. Keep its recovery identity
 // even then, so the shell can offer Undo rather than claim nothing happened.
 type WorkspaceDeletionResult struct {
-	Deleted workspace.DeletedWorkspace `json:"deleted"`
-	Warning string                     `json:"warning,omitempty"`
+	Deleted projectstore.Deleted `json:"deleted"`
+	Warning string               `json:"warning,omitempty"`
 }

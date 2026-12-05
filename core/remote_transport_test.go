@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/remoteaccess"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -22,7 +24,7 @@ import (
 
 type remoteJourney struct {
 	r                   *Runtime
-	access              *RemoteAccess
+	access              *remoteaccess.Authority
 	localDir, tls, quic string
 	clock               atomic.Int64
 	created             atomic.Int32
@@ -44,7 +46,7 @@ func remoteJourneyFixture(t *testing.T) *remoteJourney {
 	if r.buildID() != buildinfo.ExecutableID() {
 		t.Fatal("runtime default build identity differs from the running SDK image")
 	}
-	access, err := OpenRemoteAccess(remotePrivateTestDir(t), RemoteAccessOptions{Config: remoteTestConfig(), Now: func() time.Time { return time.Unix(0, f.clock.Load()) }})
+	access, err := remoteaccess.Open(remotePrivateTestDir(t), remoteaccess.Options{Config: remoteTestConfig(), Now: func() time.Time { return time.Unix(0, f.clock.Load()) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +82,7 @@ func remoteJourneyFixture(t *testing.T) *remoteJourney {
 	}
 	f.tls, f.quic = tls.Addr().String(), quic.Addr().String()
 	cfg := remoteTestConfig()
-	if err := r.ConfigureRemoteAccess(cfg, SSHUpgradeEndpoints{TLSAddress: f.tls, QUICAddress: f.quic}); err != nil {
+	if err := r.ConfigureRemoteAccess(cfg, remoteaccess.Endpoints{TLSAddress: f.tls, QUICAddress: f.quic}); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -323,7 +325,9 @@ func TestRemoteTransportRejectsNetworkAuthorityClaims(t *testing.T) {
 	server := corewire.NewMux(b, corewire.CarrierTCP, false)
 	done := make(chan error, 1)
 	go func() {
-		done <- ServeCarrier(ctx, f.r, server, func(context.Context, coreprotocol.Hello) (RemotePrincipal, error) { return RemotePrincipal{}, nil })
+		done <- ServeCarrier(ctx, f.r, server, func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error) {
+			return remoteaccess.Principal{}, nil
+		})
 	}()
 	c := corewire.NewMux(a, corewire.CarrierTCP, true)
 	defer c.Close()
@@ -456,4 +460,17 @@ func TestRemoteSSHRelayBootstrapUpgradeAndCompressedRPC(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("relay cancellation failed to join active streams")
 	}
+}
+
+func remotePrivateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func remoteTestConfig() coreprotocol.RemoteAccessConfig {
+	return coreprotocol.RemoteAccessConfig{Enabled: true, QUICAddress: "127.0.0.1:7340", TLSAddress: "127.0.0.1:7340"}
 }

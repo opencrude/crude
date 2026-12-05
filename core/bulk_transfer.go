@@ -11,9 +11,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
@@ -57,7 +58,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 		return
 	}
 	var root string
-	var store workspace.SessionReferences
+	var store promptrefs.SessionStore
 	admitted := false
 	var sessionID string
 	switch open.Method {
@@ -283,7 +284,7 @@ func (f *checkedFile) verify() error {
 	return nil
 }
 
-func readBulkReference(store workspace.SessionReferences, method string, in coreprotocol.ReferenceCommand) (coreprotocol.ReferenceContentResult, error) {
+func readBulkReference(store promptrefs.SessionStore, method string, in coreprotocol.ReferenceCommand) (coreprotocol.ReferenceContentResult, error) {
 	referenceCommandMu.Lock()
 	defer referenceCommandMu.Unlock()
 	var out coreprotocol.ReferenceContentResult
@@ -371,7 +372,7 @@ func readCheckedAttachment(path string) ([]byte, error) {
 	return data, nil
 }
 
-func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, start coreprotocol.BulkStart, store workspace.SessionReferences) {
+func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, start coreprotocol.BulkStart, store promptrefs.SessionStore) {
 	var in coreprotocol.ReferenceUploadCommand
 	_ = coreprotocol.Decode(start.Metadata, &in)
 	m := c.runtime.uploads

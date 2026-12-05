@@ -1,0 +1,32 @@
+package commandrun
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os/exec"
+	"sync"
+)
+
+type asyncCmdState struct {
+	cmd              *exec.Cmd
+	output           bytes.Buffer
+	cancel           context.CancelFunc
+	info             Info
+	logs             *jobLogs
+	done             chan struct{}
+	cleanup          func()
+	mu               sync.Mutex
+	outputMu         sync.Mutex
+	outputChanged    chan struct{} // closed once on the next output/status/removal change
+	input            io.WriteCloser
+	interactionLease chan struct{}
+	outputCursor     int
+	readCursor       int
+	// noticeBytes is the output the owner already received in full with its
+	// settle notice. It is not a read cursor; read_async_output never moves it.
+	noticeBytes    int
+	tree           *ownedCommandTree
+	settleOnce     sync.Once
+	processSettled bool
+}

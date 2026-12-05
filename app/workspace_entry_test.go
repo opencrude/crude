@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 func TestPositionalEditorPathReachesStartup(t *testing.T) {
@@ -74,7 +75,7 @@ func TestWireEntryAdmissionAndSharedLanguageDemand(t *testing.T) {
 		if effective.LSP.Enabled || effective.LocalHistory.EnabledValue() {
 			t.Fatal("home started with project defaults")
 		}
-		dir, err := workspace.Dir(home)
+		dir, err := projectstore.Dir(home)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitPreviewPushURL previews an independent push URL change.
@@ -22,13 +24,13 @@ type GitPreviewPushURLRequest struct {
 
 // GitPreviewPushURLResult contains the push URL review evidence.
 type GitPreviewPushURLResult struct {
-	Preview workspace.GitPushURLPreview `json:"preview"`
+	Preview gitrepo.PushURLPreview `json:"preview"`
 }
 
 // GitSetPushURLReviewedRequest binds the push URL change to its preview.
 type GitSetPushURLReviewedRequest struct {
-	RepositoryRoot string                      `json:"repository_root,omitempty"`
-	Preview        workspace.GitPushURLPreview `json:"preview"`
+	RepositoryRoot string                 `json:"repository_root,omitempty"`
+	Preview        gitrepo.PushURLPreview `json:"preview"`
 }
 
 // GitPreviewTagPushRequest selects one named remote and local tag.
@@ -40,11 +42,11 @@ type GitPreviewTagPushRequest struct {
 
 // GitPreviewTagPushResult contains the tag push review evidence.
 type GitPreviewTagPushResult struct {
-	Preview workspace.GitTagPushPreview `json:"preview"`
+	Preview gitrepo.TagPushPreview `json:"preview"`
 }
 
 // GitPushTagReviewedRequest binds one exact tag push to its preview.
 type GitPushTagReviewedRequest struct {
-	RepositoryRoot string                      `json:"repository_root,omitempty"`
-	Preview        workspace.GitTagPushPreview `json:"preview"`
+	RepositoryRoot string                 `json:"repository_root,omitempty"`
+	Preview        gitrepo.TagPushPreview `json:"preview"`
 }

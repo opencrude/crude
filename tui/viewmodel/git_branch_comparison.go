@@ -6,31 +6,32 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 type gitBranchComparisonMsg struct {
 	owner, selection                 uint64
 	root, head, baseName, targetName string
-	comparison                       workspace.GitBranchComparison
+	comparison                       gitrepo.BranchComparison
 	err                              error
 }
 
-func (m *App) compareGitBranches(snapshot workspace.GitSnapshot, branch workspace.GitBranchSummary) tea.Cmd {
-	query := workspace.GitBranchCompareQuery{Base: snapshot.Head, Target: "refs/heads/" + branch.Name}
+func (m *App) compareGitBranches(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) tea.Cmd {
+	query := gitrepo.BranchCompareQuery{Base: snapshot.Head, Target: "refs/heads/" + branch.Name}
 	if branch.Remote {
 		query.Target = "refs/remotes/" + branch.Name
 	}
 	return m.readGitComparison(snapshot, query, snapshot.Branch, branch.Name)
 }
 
-func (m *App) promptGitCommitComparison(target gitRefTarget, snapshot workspace.GitSnapshot, base string) {
+func (m *App) promptGitCommitComparison(target gitRefTarget, snapshot gitrepo.Snapshot, base string) {
 	first := gitRefCommitDetail(base)
 	m.openTextPrompt(ui.TextPromptGeneric, "Compare with "+first, "Enter the second revision: a branch, tag or commit.", "HEAD", func(value string) error {
 		ref := strings.TrimSpace(value)
@@ -38,15 +39,15 @@ func (m *App) promptGitCommitComparison(target gitRefTarget, snapshot workspace.
 			return errors.New("enter a branch, tag or commit")
 		}
 		if !m.gitRefTargetCurrent(target) || snapshot.Head != m.gitPanel.Snapshot().Head {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
-		query := workspace.GitBranchCompareQuery{Base: base, Target: ref}
+		query := gitrepo.BranchCompareQuery{Base: base, Target: ref}
 		m.runDetachedAsyncCmd(m.readGitComparison(snapshot, query, first, ref))
 		return nil
 	})
 }
 
-func (m *App) readGitComparison(snapshot workspace.GitSnapshot, query workspace.GitBranchCompareQuery, first, second string) tea.Cmd {
+func (m *App) readGitComparison(snapshot gitrepo.Snapshot, query gitrepo.BranchCompareQuery, first, second string) tea.Cmd {
 	service, ok := m.gitPanelService().(shellport.GitHistory)
 	if !ok || query.Base == "" {
 		return nil
@@ -71,7 +72,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	}
 	comparison := msg.comparison
 	if comparison.RepositoryRoot != msg.root {
-		m.gitPanel.SetError(workspace.ErrGitReviewStale)
+		m.gitPanel.SetError(gitrepo.ErrReviewStale)
 		return
 	}
 	if msg.targetName == comparison.TargetHash {
@@ -90,7 +91,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 		if change.OriginalPath != "" {
 			detail += " · " + gitRefStashSubject(change.OriginalPath)
 		}
-		file := workspace.GitRevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, Change: change}
+		file := gitrepo.RevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, Change: change}
 		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Action: func() {
 			if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.gitRepositoryGen {
 				return
@@ -104,7 +105,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file", Sections: []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}, {SectionLabel: "Commit history", Items: history}}})
 }
 
-func (m *App) openGitRevisionFile(root, versions string, file workspace.GitRevisionFile) tea.Cmd {
+func (m *App) openGitRevisionFile(root, versions string, file gitrepo.RevisionFile) tea.Cmd {
 	resource := window.Resource{Kind: window.ResourceGitReview, ID: strings.Join([]string{"revisions", root, file.Base, file.Target, file.Change.OriginalPath, file.Change.Path}, "\x00")}
 	view := m.openGitReviewTab(resource, gitRefStashSubject(filepath.Base(file.Change.Path))+" (revision diff)")
 	view.revisionNames = versions
@@ -114,7 +115,7 @@ func (m *App) openGitRevisionFile(root, versions string, file workspace.GitRevis
 	view.screen.ShowRevisionFile(view.revisionLabel(), nil)
 	view.screen.SetLoading(true)
 	m.activateGitReviewTab(view)
-	return m.inspectGitCommitInto(workspace.GitCommitSummary{}, view)
+	return m.inspectGitCommitInto(gitrepo.CommitSummary{}, view)
 }
 
 func (v *gitReviewView) revisionLabel() string {
@@ -131,7 +132,7 @@ func (m *App) gitLogRangeItem(label string, owner, seq uint64, root, include, ex
 		m.gitPanel.SetMode(gitpanel.ModeHistory)
 		m.gitPanel.TakePendingFocus()
 		m.focusGitPanelControl(m.gitPanel.PreferredFocus())
-		m.gitLog = gitLogState{owner: m.currentGitLogOwner(), sequence: m.gitLog.sequence + 1, query: workspace.GitLogQuery{Ref: include, ExcludeCommit: exclude}}
+		m.gitLog = gitLogState{owner: m.currentGitLogOwner(), sequence: m.gitLog.sequence + 1, query: gitrepo.LogQuery{Ref: include, ExcludeCommit: exclude}}
 		m.runDetachedAsyncCmd(m.readGitLog(false))
 	}}
 }

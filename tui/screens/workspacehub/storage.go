@@ -5,11 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 type StorageData struct {
 	Loading    bool
 	Problem    string
-	Report     workspace.StorageReport
+	Report     projectstore.StorageReport
 	Busy       string
 	Notice     string
 	NoticeRole ui.SemanticColor
@@ -44,13 +45,13 @@ type category struct {
 }
 
 var categories = map[string]category{
-	workspace.StorageSessions:  {"Sessions", ui.ColorAccent, ""},
-	workspace.StorageSubagents: {"Sub-agents", ui.ColorAccent2, ""},
-	workspace.StorageTemporary: {"Temporary files", ui.ColorWarning, "Remove…"},
-	workspace.StorageHistory:   {"Local History", ui.ColorSuccess, "Clean up…"},
-	workspace.StorageWorktrees: {"Worktrees", ui.ColorDiffFile, "Remove finished…"},
-	workspace.StorageIndex:     {"Workspace index", ui.ColorDiffHunk, ""},
-	workspace.StorageOther:     {"Other", ui.ColorMuted, ""},
+	projectstore.StorageSessions:  {"Sessions", ui.ColorAccent, ""},
+	projectstore.StorageSubagents: {"Sub-agents", ui.ColorAccent2, ""},
+	projectstore.StorageTemporary: {"Temporary files", ui.ColorWarning, "Remove…"},
+	projectstore.StorageHistory:   {"Local History", ui.ColorSuccess, "Clean up…"},
+	projectstore.StorageWorktrees: {"Worktrees", ui.ColorDiffFile, "Remove finished…"},
+	projectstore.StorageIndex:     {"Workspace index", ui.ColorDiffHunk, ""},
+	projectstore.StorageOther:     {"Other", ui.ColorMuted, ""},
 }
 
 // Storage shows how much space Crude keeps for this workspace and offers the
@@ -105,7 +106,7 @@ func (s *Storage) buttons() []*ui.Button {
 	return out
 }
 
-var cleanupOrder = []string{workspace.StorageTemporary, workspace.StorageHistory, workspace.StorageWorktrees}
+var cleanupOrder = []string{projectstore.StorageTemporary, projectstore.StorageHistory, projectstore.StorageWorktrees}
 
 // SetData replaces what the tab shows.
 func (s *Storage) SetData(data StorageData) {
@@ -115,7 +116,7 @@ func (s *Storage) SetData(data StorageData) {
 	for id, button := range s.clean {
 		c := s.category(id)
 		enabled := !busy && c.Bytes > 0
-		if id == workspace.StorageTemporary {
+		if id == projectstore.StorageTemporary {
 			enabled = enabled && c.Reclaimable > 0
 		}
 		button.SetDisabled(!enabled)
@@ -130,13 +131,13 @@ func (s *Storage) SetData(data StorageData) {
 // Data is what the tab shows now.
 func (s *Storage) Data() StorageData { return s.data }
 
-func (s *Storage) category(id string) workspace.StorageCategory {
+func (s *Storage) category(id string) projectstore.StorageCategory {
 	for _, c := range s.data.Report.Categories {
 		if c.ID == id {
 			return c
 		}
 	}
-	return workspace.StorageCategory{ID: id}
+	return projectstore.StorageCategory{ID: id}
 }
 
 // PreferredFocus is the page itself, so the keyboard can scroll it.
@@ -299,14 +300,14 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 }
 
 // detail is the second line of a category: what it holds and when.
-func (s *Storage) detail(c workspace.StorageCategory, now time.Time) string {
+func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 	dates := DateRange(c.Oldest, c.Newest, now)
 	switch c.ID {
-	case workspace.StorageSessions:
+	case projectstore.StorageSessions:
 		return join(plural(c.Items, "session"), dates)
-	case workspace.StorageSubagents:
+	case projectstore.StorageSubagents:
 		return join(plural(c.Items, "sub-agent"), dates)
-	case workspace.StorageTemporary:
+	case projectstore.StorageTemporary:
 		if c.Reclaimable > 0 {
 			return rendering.FormatBytes(c.Reclaimable) + " in closed sessions can be removed. Open sessions keep theirs."
 		}
@@ -314,14 +315,14 @@ func (s *Storage) detail(c workspace.StorageCategory, now time.Time) string {
 			return "Only open sessions have temporary files now."
 		}
 		return "No temporary files."
-	case workspace.StorageHistory:
+	case projectstore.StorageHistory:
 		return join("Copies of your files before and after each change", dates)
-	case workspace.StorageWorktrees:
+	case projectstore.StorageWorktrees:
 		if c.Items == 0 {
 			return "No separate checkouts."
 		}
 		return join(plural(c.Items, "agent checkout"), "finished ones without unsaved work can be removed")
-	case workspace.StorageIndex:
+	case projectstore.StorageIndex:
 		return "Session list, settings and notices"
 	}
 	return "Locks and other small files"

@@ -15,6 +15,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func TestConnectedWorkspaceTrustStartsServerAndClosesPeerPrompt(t *testing.T) {
@@ -28,7 +29,7 @@ func TestConnectedWorkspaceTrustStartsServerAndClosesPeerPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := &immediateTreeDiagRuntime{filePath: path}
-	authority := make(chan *workspace.LSPManager, 1)
+	authority := make(chan *langserver.Manager, 1)
 	runtime := remoteJourneyRuntime(t, "", func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(server)
 		settings := w.AppDefaults()

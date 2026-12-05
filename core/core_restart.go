@@ -8,6 +8,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
 	"crude/types/control"
@@ -48,7 +49,9 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 		return nil, false
 	}
 	fail := func(err error) (func(context.Context) coreprotocol.Response, bool) {
-		return func(context.Context) coreprotocol.Response { return fault(request, "handover_refused", err.Error()) }, true
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "handover_refused", err.Error())
+		}, true
 	}
 	client, err := a.coreRestartClient(request)
 	if err != nil {
@@ -60,7 +63,7 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 	switch request.Method {
 	case coreprotocol.CoreRestartReserve:
 		var in coreprotocol.CoreRestartReservationRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return fail(err)
 		}
 		sessionID, operationID, reservation = in.SessionID, in.Reservation.OperationID, in.Reservation
@@ -90,13 +93,13 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 		original = admitted
 	case coreprotocol.CoreRestartInspect:
 		var in coreprotocol.CoreRestartStateRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return fail(err)
 		}
 		sessionID, operationID = in.SessionID, in.OperationID
 	default:
 		var in coreprotocol.CoreRestartPermitRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return fail(err)
 		}
 		sessionID, operationID, token = in.SessionID, in.OperationID, in.Token
@@ -133,29 +136,29 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 		var state handover.State
 		var err error
 		if !a.coreRestartConnectionCurrent(client) {
-			return fault(request, "handover_refused", "restart shell detached before the effect")
+			return rpccall.Fault(request, "handover_refused", "restart shell detached before the effect")
 		}
 		switch request.Method {
 		case coreprotocol.CoreRestartReserve:
 			if _, pending := client.ControlAdmission(operationID, a.id); !pending {
-				return fault(request, "handover_refused", "restart control settled before reservation")
+				return rpccall.Fault(request, "handover_refused", "restart control settled before reservation")
 			}
 			if _, err := a.controlCallerContext(ctx, original.Caller, original.Target); err != nil {
-				return fault(request, "handover_refused", err.Error())
+				return rpccall.Fault(request, "handover_refused", err.Error())
 			}
 			member, memberErr := a.ws.Collaboration.Agent(ctx, original.Caller.AgentID)
 			if memberErr != nil || member.Presence != collaboration.RuntimeAttached || member.CurrentRunID != original.Caller.RunID {
-				return fault(request, "handover_refused", "restart root run is no longer current")
+				return rpccall.Fault(request, "handover_refused", "restart root run is no longer current")
 			}
 			reservation.SourceRuntimeEpoch = member.RuntimeEpoch
 			reservation.SourceTurnGeneration = 0 // the session fills its actual current turn
 			status, statusErr := a.runtime.Status(ctx)
 			if statusErr != nil || status.Partial || status.Opening != 0 || status.Draining || status.Clients != 1 {
-				return fault(request, "handover_refused", "core ownership or peer activity is not exclusively available")
+				return rpccall.Fault(request, "handover_refused", "core ownership or peer activity is not exclusively available")
 			}
 			for _, other := range status.Workspaces {
 				if other.ID != a.id && other.Busy() {
-					return fault(request, "handover_refused", "another workspace still owns work: "+other.Root)
+					return rpccall.Fault(request, "handover_refused", "another workspace still owns work: "+other.Root)
 				}
 			}
 			state, err = backend.ReserveGoalHandover(reservation)
@@ -204,9 +207,9 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 			}
 		}
 		if err != nil {
-			return fault(request, "handover_refused", err.Error())
+			return rpccall.Fault(request, "handover_refused", err.Error())
 		}
-		return response(request, coreprotocol.CoreRestartResult{State: state})
+		return rpccall.Respond(request, coreprotocol.CoreRestartResult{State: state})
 	}
 	return run, true
 }

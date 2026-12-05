@@ -55,10 +55,23 @@ func CloneLSPServerSpec(spec LSPServerSpec) LSPServerSpec {
 // user's explicit choices. AutoDetect gates only catalog selection; explicit
 // definitions remain usable when it is off.
 func (s LSP) ResolveServer(path string) (LSPServerSpec, bool) {
-	if !s.Enabled || s.Validate() != nil {
+	c := catalog.Current()
+	if !s.Enabled || s.validateCatalog(c) != nil {
 		return LSPServerSpec{}, false
 	}
-	id, language, builtin := s.languageForPath(path)
+	return s.resolveServer(c, path, s.customLanguage)
+}
+
+// ResolveServer uses the validated batch without rechecking unrelated languages.
+func (r LSPResolver) ResolveServer(path string) (LSPServerSpec, bool) {
+	if !r.canLaunch {
+		return LSPServerSpec{}, false
+	}
+	return r.settings.resolveServer(r.catalog, path, r.customLanguage)
+}
+
+func (s LSP) resolveServer(c *catalog.Catalog, path string, custom func(string) string) (LSPServerSpec, bool) {
+	id, language, builtin := languageForPath(c, path, custom)
 	if id == "" {
 		return LSPServerSpec{}, false
 	}
@@ -69,10 +82,10 @@ func (s LSP) ResolveServer(path string) (LSPServerSpec, bool) {
 	var server catalog.Server
 	if builtin {
 		var ok bool
-		if server, ok = defaultServer(language, cfg.Command); !ok && cfg.Command == "" {
+		if server, ok = defaultServer(c, language, cfg.Command); !ok && cfg.Command == "" {
 			return LSPServerSpec{}, false
 		}
-		first, _ := defaultServer(language, "")
+		first, _ := defaultServer(c, language, "")
 		explicit := cfg.Command != "" && (cfg.Command != first.Command || cfg.Args != nil && !equalStrings(cfg.Args, first.Args))
 		if !explicit && !s.AutoDetect {
 			return LSPServerSpec{}, false

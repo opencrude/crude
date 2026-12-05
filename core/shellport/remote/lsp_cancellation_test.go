@@ -15,15 +15,17 @@ import (
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 // Only the semantic provider is fake. The entry point under test is the actual
 // remote LSPService, not a direct call to the transport helper it should use.
 type cancelledPortProvider struct {
-	workspace.LSPClient
+	lspclient.Client
 	admit   func() error
 	mu      sync.Mutex
 	publish func(insight.DiagnosticPublication)
@@ -79,7 +81,7 @@ func (p *cancelledPortProvider) RequestSignatureHelp(ctx context.Context, _ stri
 
 type cancelledPortRuntime struct{ provider *cancelledPortProvider }
 
-func (r cancelledPortRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) workspace.LSPClient {
+func (r cancelledPortRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	r.provider.admit = admit
 	return r.provider
 }
@@ -90,7 +92,7 @@ func TestSignatureRemoteServiceCancellationRetiresProviderAndKeepsAttachment(t *
 		t.Fatal(err)
 	}
 	provider := &cancelledPortProvider{entered: make(chan chan struct{}, 1)}
-	managers := make(chan *workspace.LSPManager, 1)
+	managers := make(chan *langserver.Manager, 1)
 	retained, err := core.New(func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "", "test", setting.Settings{}, nil)
 		ws.LSPMgr.SetRuntime(cancelledPortRuntime{provider})

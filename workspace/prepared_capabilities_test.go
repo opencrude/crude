@@ -2,12 +2,13 @@ package workspace
 
 import (
 	"context"
-	captypes "crude/types/capability"
-	"crude/types/setting"
 	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
+
+	captypes "crude/types/capability"
+	"crude/types/setting"
 )
 
 func TestProjectToolDecisionConcurrentPreferenceSaves(t *testing.T) {

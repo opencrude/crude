@@ -3,9 +3,9 @@ package viewmodel
 import (
 	"time"
 
-	tea "charm.land/bubbletea/v2"
+	"crude/workspace/gitrepo"
 
-	"crude/workspace"
+	tea "charm.land/bubbletea/v2"
 )
 
 const (
@@ -88,6 +88,6 @@ func (m *App) startGitSnapshotRead() tea.Cmd {
 // identity and Git panel. A silent reconciliation that finds no
 // change must not rebuild the panel list or invalidate the editor's gutter
 // annotation (a Git read of its own) on every fallback pass.
-func sameGitSnapshot(a, b workspace.GitSnapshot) bool {
-	return workspace.SameGitSnapshot(a, b)
+func sameGitSnapshot(a, b gitrepo.Snapshot) bool {
+	return gitrepo.SameSnapshot(a, b)
 }

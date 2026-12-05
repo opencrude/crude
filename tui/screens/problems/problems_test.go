@@ -258,6 +258,7 @@ func TestEmptyStatesSpeakPlainly(t *testing.T) {
 	}{
 		{Model{}, "No results yet."},
 		{Model{Checked: true}, "No problems."},
+		{Model{Checked: true, Incomplete: true}, "No problems reported."},
 	} {
 		_, host := mount(t, 100, 6, tc.model)
 		if header := paint(host, 100, 6)[0]; !strings.Contains(header, tc.want) {

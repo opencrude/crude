@@ -76,6 +76,11 @@ never takes the thinking rail and keeps the blank lines between paragraphs.
 | Separate rows (message open, details closed) | `agent_send`, `agent_respond`, `publish_report` |
 | Separate rows (settled results closed) | `delete_file`, `move_file`, `copy_file`, `agent_start`, `agent_control`, `kill_async_command`, `remember`, `update_memory`, `forget_memory`, cancelled or failed `question`, `reply` |
 
+A progress `reply` appears in the transcript as soon as its result and the
+results before it in the provider batch are accepted. A later tool can keep
+running or wait for input without hiding that reply. The joined result batch
+still reaches the next provider request in its original order.
+
 A `question` is never an activity-tree leaf, live or hydrated, in the main
 transcript and in compact agent panes alike. Its answered row always shows the
 exchange in the transcript's own vocabulary, with no color or border of its
@@ -1158,6 +1163,21 @@ reflow, materialization and frame-sensitive rows retain their existing local
 generation rules; no full-conversation export or JSON parsing is added to Paint.
 
 ## Data and parity
+
+The time stored in a new assistant, thinking, or tool snapshot comes from its
+first visible event, not the turn's final save. Progress replies are visible
+when their result is published, not when the tool begins. The execution
+checkpoint retains that timing with the matching response or internal tool ID.
+It is not provider input. For an older output row stamped at the final save,
+reopen uses an earlier durable acceptance only if the immutable message ID
+matches. This does not rewrite the saved record. If no earlier evidence
+exists, keep the recorded time.
+
+Cold reopen merges Board messages by the exact recipient's admitted delivery.
+Their send time and attribution stay unchanged. Pending or unrelated
+deliveries do not enter the chat. Human steering already has a transcript row
+with its input identity and attachments, so the Board does not add a second
+copy.
 
 User attachment links retain exact reference IDs and rune source spans alongside
 their send-time labels. Rendering protects those source spans through Markdown

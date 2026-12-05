@@ -1667,11 +1667,12 @@
   },
   "servers": {
     "gopls": {
-      "note": "Staticcheck stays off on cold large workspaces. Semantic tokens are enabled because this server returns an empty result by default; explicit user settings win. Server configuration: https://github.com/golang/tools/blob/master/gopls/doc/settings.md#semantictokens. Diagnostic scope: https://github.com/golang/tools/blob/master/gopls/doc/features/diagnostics.md",
+      "note": "gopls pushes workspace type errors. Its analyzers normally run only in packages with an open file. It accepts document pulls for unopened Go files and runs the analyzers for their package; it does not support these pulls for go.mod or go.work. See https://go.dev/gopls/features/diagnostics and golang.org/x/tools/gopls/internal/server/diagnostics.go. Staticcheck stays off on cold large workspaces. Explicit user settings win.",
       "launch": {
         "command": "gopls"
       },
       "diagnostic_scope": "project",
+      "diagnostic_disk_pull": ["go"],
       "hints": {
         "environment": {
           "GOMAXPROCS": "{threads}",
@@ -1681,6 +1682,7 @@
           "gopls": {
             "staticcheck": false,
             "diagnosticsDelay": "1s",
+            "pullDiagnostics": true,
             "semanticTokens": true
           }
         },

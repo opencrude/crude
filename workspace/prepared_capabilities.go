@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"sync"
+
 	"crude/agent/capability"
 	"crude/agent/mcpclient"
 	"crude/agent/provider"
@@ -15,7 +17,6 @@ import (
 	captypes "crude/types/capability"
 	"crude/types/setting"
 	"crude/workspace/fileio"
-	"sync"
 )
 
 // PreparedCapabilities is captured on the domain owner. Its workers never read

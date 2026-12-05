@@ -1,13 +1,17 @@
 package workspace
 
-import "time"
+import (
+	"time"
+
+	"crude/workspace/transcript"
+)
 
 type SubPane struct {
 	ID    string
 	Title string
 	Type  PaneType
 	// Messages is canonical workspace data.
-	Messages   *Conversation
+	Messages   *transcript.Conversation
 	Done       bool
 	StartTime  time.Time
 	EndTime    time.Time
@@ -25,7 +29,7 @@ func NewSubPane(id string, paneType PaneType, title string) *SubPane {
 		ID:                id,
 		Title:             title,
 		Type:              paneType,
-		Messages:          NewConversation(),
+		Messages:          transcript.New(),
 		Done:              false,
 		StartTime:         time.Now(),
 		compactAutoScroll: true,

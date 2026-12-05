@@ -9,17 +9,17 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/tools"
 	"crude/types/command"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // observeCommandOutcomes routes a background command manager's settled commands
 // to the agent that owns it, so agents are told work finished instead of
 // polling check_async_command or blocking on wait.
-func (s *Session) observeCommandOutcomes(manager *fileio.AsyncCommandManager, agentID string) {
+func (s *Session) observeCommandOutcomes(manager *commandrun.Manager, agentID string) {
 	if manager == nil || agentID == "" {
 		return
 	}
-	manager.SetSettleObserver(func(info fileio.AsyncCmdInfo) { s.publishCommandOutcome(manager, agentID, info) })
+	manager.SetSettleObserver(func(info commandrun.Info) { s.publishCommandOutcome(manager, agentID, info) })
 }
 
 // publishCommandOutcome delivers one settled background command through the
@@ -27,8 +27,8 @@ func (s *Session) observeCommandOutcomes(manager *fileio.AsyncCommandManager, ag
 // boundary and an idle agent is woken by it. An explicit kill is not reported;
 // whoever stopped the command already knows, and a human Terminate must not
 // restart autonomous work. Completion, failure and timeout are reported.
-func (s *Session) publishCommandOutcome(manager *fileio.AsyncCommandManager, agentID string, info fileio.AsyncCmdInfo) {
-	if info.Status == fileio.AsyncRunning || info.Status == fileio.AsyncKilled && !info.TimedOut && !info.Uncertain {
+func (s *Session) publishCommandOutcome(manager *commandrun.Manager, agentID string, info commandrun.Info) {
+	if info.Status == commandrun.AsyncRunning || info.Status == commandrun.AsyncKilled && !info.TimedOut && !info.Uncertain {
 		return
 	}
 	if atomic.LoadInt32(&s.closing) != 0 {
@@ -78,7 +78,7 @@ const commandOutcomeInlineBytes = 16 << 10
 // it, so the agent need not spend a turn on read_async_output. Longer or
 // partial output keeps the status and the exact read cursor. complete reports
 // whether the body carries the whole output.
-func commandOutcomeBody(info fileio.AsyncCmdInfo) (body string, complete bool) {
+func commandOutcomeBody(info commandrun.Info) (body string, complete bool) {
 	prefix := fmt.Sprintf("Background command %q settled.\n", info.Handle)
 	if info.TaskID != "" {
 		// An activation is in-process work, not a shell command: name it.

@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
@@ -209,7 +211,7 @@ func TestTerminalGateWriterExcludesIdleAndDuplicateOutput(t *testing.T) {
 
 type terminalGateModel struct {
 	*App
-	ready        chan workspace.TerminalInfo
+	ready        chan terminalruntime.Info
 	id           string
 	once         bool
 	terminalRect [4]int
@@ -350,7 +352,7 @@ func TestTerminalNativeGate(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	model := &terminalGateModel{App: app, ready: make(chan workspace.TerminalInfo, 1)}
+	model := &terminalGateModel{App: app, ready: make(chan terminalruntime.Info, 1)}
 	output := io.Writer(io.Discard)
 	var programOptions []tea.ProgramOption
 	native := os.Getenv("CRUDE_TERMINAL_GATE_NATIVE_OUTPUT") == "1"
@@ -371,7 +373,7 @@ func TestTerminalNativeGate(t *testing.T) {
 		Boundary: "content-bearing distinct renderer writer flushes; NOT outer-emulator displayed fps; key origin is immediately before Program.Send"}
 	done := make(chan error, 1)
 	go func() {
-		var info workspace.TerminalInfo
+		var info terminalruntime.Info
 		select {
 		case info = <-model.ready:
 		case <-time.After(15 * time.Second):

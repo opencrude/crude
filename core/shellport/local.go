@@ -4,6 +4,10 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/sessiondb"
 	"crude/types/setting"
 	"crude/workspace"
@@ -80,18 +84,14 @@ func (l *local) Documents() DocumentService {
 }
 
 func (l *local) EnsureDocuments(bus *workspace.EventBus) DocumentService {
-	if l.ws.Documents == nil {
-		l.ws.Documents = workspace.NewDocumentSaveService()
-		l.ws.Documents.SetEventBus(bus)
-	}
-	return l.ws.Documents
+	return l.ws.EnsureDocumentSaves(bus)
 }
 
 func (l *local) LSPMgr() LSPService {
 	if l.ws.LSPMgr == nil {
 		return nil
 	}
-	return &localLSP{LSPManager: l.ws.LSPMgr}
+	return &localLSP{Manager: l.ws.LSPMgr}
 }
 
 func (l *local) Git() GitService {
@@ -103,16 +103,16 @@ func (l *local) Git() GitService {
 
 func (l *local) EnsureGit() GitService {
 	if l.ws.Git == nil {
-		l.ws.Git = workspace.NewGitService(l.ws.RootPath)
+		l.ws.Git = gitrepo.New(l.ws.RootPath)
 	}
 	return l.ws.Git
 }
 
 func (l *local) Repositories(ctx context.Context) ([]string, error) {
-	return workspace.FindGitRepositories(ctx, l.ws.RootPath)
+	return gitrepo.FindRepositories(ctx, l.ws.RootPath)
 }
 
-func (l *local) CreateGitRepository(ctx context.Context, setup workspace.GitRepositorySetup) (string, error) {
+func (l *local) CreateGitRepository(ctx context.Context, setup gitrepo.Setup) (string, error) {
 	return l.ws.CreateGitRepository(ctx, setup)
 }
 
@@ -120,8 +120,8 @@ func (l *local) CommonLocalBranches(ctx context.Context, roots []string) ([]stri
 	return l.ws.Git.CommonLocalBranches(ctx, roots)
 }
 
-func (l *local) RepositorySummaries(ctx context.Context) ([]workspace.GitRepositorySummary, error) {
-	return workspace.ListGitRepositories(ctx, l.ws.RootPath)
+func (l *local) RepositorySummaries(ctx context.Context) ([]gitrepo.RepositorySummary, error) {
+	return gitrepo.ListRepositories(ctx, l.ws.RootPath)
 }
 
 func (l *local) FileLFS(ctx context.Context, path string) (string, bool, error) {
@@ -139,15 +139,15 @@ func (l *local) ResolveGitRepository(root string) (GitService, error) {
 	return l.ws.Git.Repository(root)
 }
 
-func (l *local) PreviewGitDiscardAt(ctx context.Context, root string, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+func (l *local) PreviewGitDiscardAt(ctx context.Context, root string, change gitrepo.Change) (gitrepo.DiscardPreview, error) {
 	git, err := l.ws.Git.Repository(root)
 	if err != nil {
-		return workspace.GitDiscardPreview{}, err
+		return gitrepo.DiscardPreview{}, err
 	}
 	return l.ws.PreviewGitDiscardFor(ctx, git, change)
 }
 
-func (l *local) DiscardGitReviewedAt(ctx context.Context, root string, preview workspace.GitDiscardPreview) (string, error) {
+func (l *local) DiscardGitReviewedAt(ctx context.Context, root string, preview gitrepo.DiscardPreview) (string, error) {
 	git, err := l.ws.Git.Repository(root)
 	if err != nil {
 		return "", err
@@ -155,7 +155,7 @@ func (l *local) DiscardGitReviewedAt(ctx context.Context, root string, preview w
 	return l.ws.DiscardGitReviewedFor(ctx, git, preview)
 }
 
-func (l *local) DiscardGitHunkAt(ctx context.Context, root string, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+func (l *local) DiscardGitHunkAt(ctx context.Context, root string, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) (string, error) {
 	git, err := l.ws.Git.Repository(root)
 	if err != nil {
 		return "", err
@@ -163,7 +163,7 @@ func (l *local) DiscardGitHunkAt(ctx context.Context, root string, comparison wo
 	return l.ws.DiscardGitHunkFor(ctx, git, comparison, hunk)
 }
 
-func (l *local) ResolveGitConflictAt(ctx context.Context, root, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+func (l *local) ResolveGitConflictAt(ctx context.Context, root, path, fingerprint string, choices []gitrepo.ConflictChoice) (string, error) {
 	git, err := l.ws.Git.Repository(root)
 	if err != nil {
 		return "", err
@@ -181,7 +181,7 @@ func (l *local) PrepareCommitMessageWriterAt(root string) (CommitMessageWriter, 
 
 type localRepositoryWriter struct {
 	writer workspace.CommitMessageWriter
-	owner  *workspace.GitService
+	owner  *gitrepo.Service
 	root   string
 }
 
@@ -216,7 +216,7 @@ func (l *local) Terminals() TerminalService {
 
 func (l *local) EnsureTerminals() (TerminalService, error) {
 	if l.ws.Terminals == nil && l.ws.TermMgr != nil {
-		service, err := workspace.NewTerminalService(l.ws.TermMgr)
+		service, err := terminalruntime.NewService(l.ws.TermMgr)
 		if err != nil {
 			return nil, err
 		}

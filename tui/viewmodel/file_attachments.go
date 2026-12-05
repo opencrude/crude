@@ -3,18 +3,19 @@ package viewmodel
 import (
 	"path/filepath"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
-	"crude/workspace"
 )
 
 // fileAttachmentsStoredMsg returns chosen files, stored as attachments of the
 // target composer's session off Update, in the order they were chosen.
 type fileAttachmentsStoredMsg struct {
 	target     composerTarget
-	store      workspace.SessionReferences
+	store      promptrefs.SessionStore
 	generation uint64
 	refs       []sessiondb.Reference
 	failures   []fileAttachmentFailure

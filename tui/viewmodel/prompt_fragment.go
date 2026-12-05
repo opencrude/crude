@@ -3,11 +3,12 @@ package viewmodel
 import (
 	"strings"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
 	"crude/tui/input"
-	"crude/workspace"
 )
 
 // pasteFragment reproduces composer text this shell copied, with its
@@ -29,7 +30,7 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 	}
 	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaceSwitchGen.Load(), event: attachment, fragment: &event}
 	m.pastedTextRequests = append(m.pastedTextRequests, request)
-	source, _ := event.Fragment.Store.(workspace.SessionReferences)
+	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
 	return func() tea.Msg {
 		request.text, request.refs, request.created, request.err = reproduceFragment(source, store, event.Fragment)
 		request.done = true
@@ -40,7 +41,7 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 // reproduceFragment rebuilds fragment text with attachments owned by dst.
 // Labels can differ between sessions, so each span takes its new label.
 // A failure removes every copy it made and pastes nothing.
-func reproduceFragment(source, dst workspace.SessionReferences, fragment input.PromptFragment) (string, []sessiondb.Reference, []string, error) {
+func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.PromptFragment) (string, []sessiondb.Reference, []string, error) {
 	runes := []rune(fragment.Text)
 	copies := make(map[string]sessiondb.Reference, len(fragment.Attachments))
 	var text strings.Builder
@@ -77,7 +78,7 @@ func reproduceFragment(source, dst workspace.SessionReferences, fragment input.P
 
 // reproduceReference returns dst's attachment for ref. The same session keeps
 // the very same attachment; another session receives its own copy.
-func reproduceReference(source, dst workspace.SessionReferences, ref sessiondb.Reference) (sessiondb.Reference, error) {
+func reproduceReference(source, dst promptrefs.SessionStore, ref sessiondb.Reference) (sessiondb.Reference, error) {
 	if source == dst {
 		if current, ok := dst.Reference(ref.ID); ok && current.Active() {
 			return current, nil

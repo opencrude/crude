@@ -4,19 +4,20 @@ import (
 	"context"
 	"path/filepath"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func (m *App) gitLargeFiles(operation string, paths ...string) tea.Cmd {
 	label := "Set up Git LFS"
 	switch operation {
 	case "pull":
-		return m.runGitRemote("Downloading large files", "Downloaded large files", func(ctx context.Context, git shellport.GitService) (workspace.GitSyncResult, error) {
-			return workspace.GitSyncResult{}, git.LFS(ctx, operation)
+		return m.runGitRemote("Downloading large files", "Downloaded large files", func(ctx context.Context, git shellport.GitService) (gitrepo.SyncResult, error) {
+			return gitrepo.SyncResult{}, git.LFS(ctx, operation)
 		})
 	case "track":
 		label = "Added Git LFS tracking"

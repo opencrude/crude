@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
@@ -37,7 +38,7 @@ type highlightConnectedClient struct {
 	engine *highlightConnectedRuntime
 }
 
-func (r *highlightConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *highlightConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	base := r.renameConnectedRuntime.NewClient(spec, root, admit).(*renameConnectedClient)
 	return &highlightConnectedClient{renameConnectedClient: base, engine: r}
 }

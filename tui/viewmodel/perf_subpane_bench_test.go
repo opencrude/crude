@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	"crude/tui/chatprojection"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -101,7 +103,7 @@ func BenchmarkDenseChildPaneUpdate(b *testing.B) {
 			render()
 			install := func(message conversation.Message) {
 				base := pane.Messages.Version()
-				if err := pane.Messages.InstallDelta(workspace.ConversationDelta{BaseRevision: base, Revision: base + 1, Upserts: []conversation.Message{message}}); err != nil {
+				if err := pane.Messages.InstallDelta(transcript.Delta{BaseRevision: base, Revision: base + 1, Upserts: []conversation.Message{message}}); err != nil {
 					b.Fatal(err)
 				}
 			}

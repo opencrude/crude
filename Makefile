@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-lsp design-audit layout-check workflow-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -37,19 +37,27 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/agentnav ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/activitybar ./tui/screens/activitylist ./tui/screens/capabilitypicker ./tui/screens/diffview ./tui/screens/filepicker ./tui/screens/gitdiff ./tui/screens/gitpanel ./tui/screens/launcher ./tui/screens/perfdash ./tui/screens/problems ./tui/screens/sessionsettings ./tui/screens/shellchat ./tui/screens/shellfooter ./tui/screens/shellheader ./tui/screens/shelltabs ./tui/screens/shelltree ./tui/screens/statusoverview
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/findinfiles ./tui/screens/gitmerge ./tui/screens/gitreview ./tui/screens/localhistory ./tui/screens/markdownview ./tui/screens/question ./tui/screens/settingspages
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ActivityRailBorderStaysFixedBesideFiles|PaneDividerJourneys|MainPaneJourneyNestedDividersAndCompactKeyboard|SidebarSplitDividerDrag.*)$$' ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ActivityRailBorderStaysFixedBesideFiles|PaneDividerJourneys|MainPaneJourneyNestedDividersAndCompactKeyboard|SidebarSplitDividerDrag.*|ComparisonTabPlusHoverUsesTheSharedHitTarget|ApplyThemePreset_PreservesExplicitNerdFontPreference|SettingsScopeKeepsTheOpenPageAndViewport|RemoteShellShowsWarningsAndHintsForAnUnopenedFile)$$' ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(CodeToolsMountedSettingsJourneyAndSafeConfirmation|ConnectedCommandOutputAndChatReveal|ConnectedCommandViewFollowsDeclaredFileWhileRunning|ErrandHeaderChangesMenuWithVisibleSource|ConnectedSuggestionCaretMoveCancelsTheRunningRequest)$$' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites|SessionMemoryOffSurvivesResume|SessionMemoryNoticesFollowAcceptedContext|ResponsesDeltaSessionToolsTurnsAndPassiveResume|PrepareReferencesFailsClosed|ControlSessionMemoryFieldSetAndReset|ConnectedSessionMemorySettingsJourney|HistoricalJobAlertsStayInEvidenceNotNotices|DenseNoticeFooterReads|ThinkingStripClickOpensAndClosesHiddenLiveTrace)$$' ./agent/session ./core ./workspace ./core/shellport/remote ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectedGitChangesCheckboxJourney|ConnectedGitHistory(Amend|SearchAndFilters)|GitHistoryMenuTargetsPaintedRowAcrossPlacements|GitLog(FuzzyPagesAndScope|PagesRejectOldResults)|GitCommitActionsAmendPreviewDoesNotWalkWorktree|GitUndoFromHistoryKeepsOriginalCommit)$$' ./tui/viewmodel ./workspace
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^(TestProgressReply|TestConnectedReplyIsVisibleBeforeWaitFinishes|TestConnectedPromptAppearsWhenContinuingParkedRun|TestConnectedTranscriptKeepsLiveOrderAfterColdReopen|TestRestoredTranscriptKeepsAddressedDeliveryOrder|TestRestoredLegacyReplyUsesExactAcceptanceEvidence|TestDisplayEvidenceSurvivesOlderBuildUpgrades|TestDisplayTimingRetainsFirstAppearanceAcrossRecovery)' ./agent/turnloop ./agent/session ./agent/sessiondb ./workspace ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectedGitChangesCheckboxJourney|ConnectedGitHistory(Amend|SearchAndFilters)|GitHistoryMenuTargetsPaintedRowAcrossPlacements|GitLogPagesRejectOldResults|GitUndoFromHistoryKeepsOriginalCommit|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails|AgentViewIndependentShellNavigationPreservesSharedLifecycle)$$' ./tui/viewmodel ./workspace
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile|CapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
 	go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AsyncCommandToolCaptureOnUnix|AgentShellAutoPrefersNativeWindowsShells)$$' ./agent/session ./types/setting
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentCommandsFollowShellChangesOnUnix|AsyncCommandToolCaptureOnUnix|AgentShellAutoPrefersGitBashOnWindows|AgentAutoDoesNotChangeNewTerminalShell|WindowsCommandExamplesFollowTheUserNotTheToolShell|WindowsLaunchEvidenceDoesNotGuessFromInstalledShells|InvokingWindowsShellProcess|InvokingUnixShellProcess|LinuxPlatformDistinguishesTermuxAndGuests|WSLCustomKernelUsesInteropEvidence|UserCommandShellEvidenceAppendsWithoutRebasing|InstallerGitBashIsDetected|MainAgentChoosesTheAgentCommandShell)$$' ./agent/session ./agent/prompt ./agent/hostshell ./types/setting ./tui/screens/settingspages
 
 test-core-startup: ensure-libghostty
-	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectCore|CoreLifetimeLock)' ./app
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectCore|CoreLifetimeLock|DataUpdate|DetachedCoreUpdates)' ./app
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^TestControlGatewayReadRevisionAndBoundedMutationReceipt$$' ./core
+
+# Private service suites and their native backends.
+test-runtime-owners: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./workspace/terminalruntime ./workspace/transcript
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=8m ./workspace/gitrepo ./workspace/langserver
 
 # Cache continuity is a wire and storage contract, not a live vendor hit rate.
 test-request-prefix: ensure-libghostty
@@ -79,7 +87,7 @@ design-audit: layout-check
 
 # Folder, package, file and exported-name rules (docs/reference/code-layout.md).
 layout-check:
-	go run ./tools/layoutcheck
+	go test -count=1 ./tools/layoutcheck
 
 lint: ensure-libghostty
 	. scripts/libghostty_env.sh && golangci-lint run ./...
@@ -91,8 +99,13 @@ DOC_BASE ?= $(shell git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 
 lint-new: ensure-libghostty
 	. scripts/libghostty_env.sh && golangci-lint run -c scripts/golangci-new-code.yml --new-from-rev=$(DOC_BASE) ./...
 
-# The pre-push hook runs the same design, naming and lint gates as CI.
-conventions: design-audit lint lint-new
+# Use the Actions schema as well as YAML syntax. Keep checks identical on hosts
+# with or without optional external shell and Python linters.
+workflow-check:
+	go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false -shellcheck= -pyflakes=
+
+# The pre-push hook validates workflows before GitHub can reject their syntax.
+conventions: workflow-check design-audit lint lint-new
 
 # Run the conventions gate before every git push in this clone.
 hooks:

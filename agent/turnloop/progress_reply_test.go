@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/tools"
@@ -76,5 +77,66 @@ func TestProgressReplyInParallelToolBatchUsesProviderOrder(t *testing.T) {
 	}
 	if progressEvents != 1 {
 		t.Fatalf("progress events = %d want 1", progressEvents)
+	}
+}
+
+func TestProgressReplyBeforeSlowSiblingDoesNotWaitForBatch(t *testing.T) {
+	server := providersim.New(t)
+	server.Script(providersim.CallTools(
+		providersim.ToolCall{ID: "progress-first", Name: "reply", Arguments: `{"content":"I am waiting for the result."}`},
+		providersim.ToolCall{ID: "slow-second", Name: "read_file", Arguments: `{"path":"one.go"}`},
+	), providersim.Text("Done."))
+	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
+	p.Model = "test-model"
+	a := newTestAgent(t, p, p.Model)
+	ctx, cancel := context.WithCancel(t.Context())
+	release := make(chan struct{})
+	started, replied := make(chan struct{}), make(chan string, 2)
+	done := make(chan []provider.ChatMessage, 1)
+	joined := make(chan struct{})
+	a.ToolFn = func(ctx context.Context, name string, _ map[string]any) (tools.ToolResult, error) {
+		if name == "read_file" {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return tools.ToolResult{}, ctx.Err()
+			}
+		}
+		return tools.ToolResult{Content: "package one"}, nil
+	}
+	go func() {
+		defer close(joined)
+		done <- a.Run(ctx, nil, "system", func(evt AgentEvent) {
+			if data, ok := evt.Data.(map[string]any); ok && evt.Type == "tool_result" && data["tool_id"] == "progress-first" {
+				replied <- data["result"].(string)
+			}
+		}, nil, "", nil)
+	}()
+	defer func() { cancel(); <-joined }()
+	deadline := time.After(5 * time.Second)
+	select {
+	case <-started:
+	case <-deadline:
+		t.Fatal("slow sibling did not start")
+	}
+	select {
+	case text := <-replied:
+		if text != "I am waiting for the result." {
+			t.Fatalf("wrong reply: %q", text)
+		}
+	case <-deadline:
+		t.Fatal("the completed reply is still hidden behind the later tool")
+	}
+	close(release)
+	wire := <-done
+	var ids []string
+	for _, msg := range wire {
+		if msg.Role == "tool" {
+			ids = append(ids, msg.ToolCallID)
+		}
+	}
+	if len(ids) != 2 || ids[0] != "progress-first" || ids[1] != "slow-second" || len(replied) != 0 {
+		t.Fatalf("tool order changed or reply was sent twice: %v", ids)
 	}
 }

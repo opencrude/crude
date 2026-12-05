@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/gitdiff"
@@ -11,7 +13,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // ScreenPrefix starts every review component ID; each tab's screen has its
@@ -58,7 +59,7 @@ type Screen struct {
 	source    Source
 	all       []gitdiff.File
 	scope     string // repository-relative folder or file prefix; "" = all
-	commit    workspace.GitCommitSummary
+	commit    gitrepo.CommitSummary
 	branch    string
 	loading   bool
 	errText   string
@@ -138,7 +139,7 @@ func (screen *Screen) SetTheme(th *theme.Theme) {
 func (screen *Screen) Source() Source { return screen.source }
 
 // Commit is the commit shown in SourceCommit.
-func (screen *Screen) Commit() workspace.GitCommitSummary { return screen.commit }
+func (screen *Screen) Commit() gitrepo.CommitSummary { return screen.commit }
 
 // Scope is the active path filter ("" = every change).
 func (screen *Screen) Scope() string { return screen.scope }
@@ -165,7 +166,7 @@ func (screen *Screen) ShowChanges(files []gitdiff.File, branch string) {
 		screen.document.SetFiles(nil)
 	}
 	screen.source, screen.branch = SourceChanges, branch
-	screen.commit = workspace.GitCommitSummary{}
+	screen.commit = gitrepo.CommitSummary{}
 	screen.loading, screen.errText = false, ""
 	screen.all = files
 	screen.document.SetReadOnly(false)
@@ -173,7 +174,7 @@ func (screen *Screen) ShowChanges(files []gitdiff.File, branch string) {
 }
 
 // ShowCommit installs one commit's files, read-only.
-func (screen *Screen) ShowCommit(evidence workspace.GitCommitEvidence, files []gitdiff.File) {
+func (screen *Screen) ShowCommit(evidence gitrepo.CommitEvidence, files []gitdiff.File) {
 	screen.source, screen.commit, screen.scope = SourceCommit, evidence.Commit, ""
 	screen.loading, screen.errText = false, ""
 	screen.all = files
@@ -185,7 +186,7 @@ func (screen *Screen) ShowCommit(evidence workspace.GitCommitEvidence, files []g
 // ShowRevisionFile installs one immutable two-tree diff, independent of HEAD.
 func (screen *Screen) ShowRevisionFile(label string, files []gitdiff.File) {
 	screen.source, screen.branch, screen.scope = SourceRevisions, label, ""
-	screen.commit = workspace.GitCommitSummary{}
+	screen.commit = gitrepo.CommitSummary{}
 	screen.all = files
 	screen.loading, screen.errText = false, ""
 	screen.document.SetReadOnly(true)

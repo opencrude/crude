@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/viewstate"
+
 	"crude/tui/editor"
 	"crude/tui/ui"
 )
@@ -26,7 +28,7 @@ func TestExplicitFileOpensBeyondSavedPanePathLimit(t *testing.T) {
 	root := t.TempDir()
 	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: app.ws.LSPMgr(), root: root}
 	other := writePaneFile(t, root, "other.txt", "remember this tab")
-	target := filepath.Join(root, strings.Repeat("directory/", maxRememberedPanePath/10+1), "selected.txt")
+	target := filepath.Join(root, strings.Repeat("directory/", viewstate.MaxPathBytes/10+1), "selected.txt")
 	// Supply the admitted document in memory. The shell must not impose its
 	// own OS path limit on a file from a different host.
 	buf := editor.NewBufferManager().CreateScratch()
@@ -34,13 +36,13 @@ func TestExplicitFileOpensBeyondSavedPanePathLimit(t *testing.T) {
 	buf.ReplaceContents("text from the selected host")
 	app.BufferMgr.InstallPrepared(buf)
 	app.SetLaunchFile(target, false)
-	app.installViewMemory(viewMemory{Panes: []viewMemoryPane{{Files: []string{other}, Active: other}}, PaneLayout: &viewMemoryPaneNode{}})
+	app.installViewMemory(viewstate.Memory{Panes: []viewstate.Pane{{Files: []string{other}, Active: other}}, PaneLayout: &viewstate.PaneNode{}})
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	if app.EditorState.ActiveView != target || app.EditorState.Editor.LineText(0) != "text from the selected host" {
 		t.Fatal("the explicit file did not become the active editor")
 	}
 	saved := app.captureViewMemory()
-	if !validViewPanes(saved) || len(saved.Panes) != 1 || !slices.Equal(saved.Panes[0].Files, []string{other}) {
+	if !viewstate.ValidPanes(saved) || len(saved.Panes) != 1 || !slices.Equal(saved.Panes[0].Files, []string{other}) {
 		t.Fatal("one long path invalidated the saved layout or hid another open file")
 	}
 }
@@ -80,11 +82,11 @@ func TestRememberedPaneLayoutRestoresOpenEditors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reloaded viewMemory
+	var reloaded viewstate.Memory
 	if err := json.Unmarshal(raw, &reloaded); err != nil {
 		t.Fatal(err)
 	}
-	if !validViewPanes(reloaded) {
+	if !viewstate.ValidPanes(reloaded) {
 		t.Fatalf("persisted pane record is not usable: %s", raw)
 	}
 	if len(reloaded.Panes) != 2 || reloaded.Panes[0].Active != first || reloaded.ActivePane != 1 {

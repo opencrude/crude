@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/internal/fileuri"
 	"database/sql"
 	"fmt"
 	"os"
@@ -11,6 +10,10 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"crude/workspace/projectstore"
+
+	"crude/internal/fileuri"
 
 	"crude/internal/buildinfo"
 )
@@ -43,8 +46,8 @@ func TestWorkspaceCatalogBriefBusyPreservesCommittedMetadata(t *testing.T) {
 	defer func() { _, _ = writer.Exec("ROLLBACK") }()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	read := make(chan *Info, 1)
-	go func() { read <- readWorkspaceMetaBounded(ctx, path, 150*time.Millisecond) }()
+	read := make(chan *projectstore.Info, 1)
+	go func() { read <- projectstore.ReadInfo(ctx, path, 150*time.Millisecond) }()
 	select {
 	case info := <-read:
 		t.Fatalf("brief SQLite contention erased committed catalog metadata: %+v", info)
@@ -59,7 +62,7 @@ func TestWorkspaceCatalogBriefBusyPreservesCommittedMetadata(t *testing.T) {
 	}
 	select {
 	case info := <-read:
-		if info == nil || info.ProjectDir != canonicalizePath(project) || info.LastAccessed != 123 || info.SessionCount != 1 {
+		if info == nil || info.ProjectDir != projectstore.CanonicalPath(project) || info.LastAccessed != 123 || info.SessionCount != 1 {
 			t.Fatalf("catalog lost identity, recency or count after a bounded read-only retry: %+v", info)
 		}
 	case <-ctx.Done():
@@ -86,7 +89,7 @@ func denseCatalogFixture(tb testing.TB) []string {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	projects := []string{canonicalizePath(project)}
+	projects := []string{projectstore.CanonicalPath(project)}
 	// Independent saved projects exercise read contention; no one fast database
 	// may stand in for the identities whose bounded reads were lost.
 	for i := range 31 {
@@ -117,7 +120,7 @@ func denseCatalogFixture(tb testing.TB) []string {
 
 func TestWorkspaceCatalogDenseReadDoesNotHideKnownProjects(t *testing.T) {
 	projects := denseCatalogFixture(t)
-	infos, err := ListWorkspaceInfos()
+	infos, err := projectstore.ListRecent()
 	if err != nil || len(infos) != len(projects) {
 		t.Fatalf("bounded parallel reads hid committed catalog metadata: %+v, %v", infos, err)
 	}
@@ -139,7 +142,7 @@ func BenchmarkWorkspaceCatalogDenseRead(b *testing.B) {
 	projects := denseCatalogFixture(b)
 	b.ResetTimer()
 	for b.Loop() {
-		infos, err := ListWorkspaceInfos()
+		infos, err := projectstore.ListRecent()
 		if err != nil || len(infos) != len(projects) {
 			b.Fatalf("catalog lost committed project: %+v, %v", infos, err)
 		}
@@ -170,17 +173,16 @@ func TestWorkspaceCatalogEscapesProfilePathWithoutWriting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, read := range []func() *Info{
-				func() *Info { return readWorkspaceMeta(t.Context(), path) },
-				func() *Info { return readWorkspaceMetaLight(t.Context(), path) },
+			for _, read := range []func() *projectstore.Info{
+				func() *projectstore.Info { return projectstore.ReadInfo(t.Context(), path, time.Second) },
 			} {
 				info := read()
-				if info == nil || info.ProjectDir != canonicalizePath(project) || info.LastAccessed != 123 {
+				if info == nil || info.ProjectDir != projectstore.CanonicalPath(project) || info.LastAccessed != 123 {
 					t.Fatalf("catalog lost literal-path identity/recency: %+v", info)
 				}
 			}
-			infos, err := ListWorkspaceInfos()
-			if err != nil || len(infos) != 1 || infos[0].ProjectDir != canonicalizePath(project) {
+			infos, err := projectstore.ListRecent()
+			if err != nil || len(infos) != 1 || infos[0].ProjectDir != projectstore.CanonicalPath(project) {
 				t.Fatalf("catalog omitted saved workspace: %+v, %v", infos, err)
 			}
 			after, err := os.ReadFile(path)
@@ -217,18 +219,15 @@ func TestRecentWorkspacesOrderByAccessNotSessionsOrCatalogReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		infos, err := ListWorkspaceInfos()
+		infos, err := projectstore.ListRecent()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(infos) != 2 || infos[0].ProjectDir != canonicalizePath(a) || infos[0].LastAccessed != 300 || infos[1].ProjectDir != canonicalizePath(b) || infos[1].LastAccessed != 200 {
+		if len(infos) != 2 || infos[0].ProjectDir != projectstore.CanonicalPath(a) || infos[0].LastAccessed != 300 || infos[1].ProjectDir != projectstore.CanonicalPath(b) || infos[1].LastAccessed != 200 {
 			t.Fatalf("wrong access order: %+v", infos)
 		}
 	}
-	light := readWorkspaceMetaLight(t.Context(), filepath.Join(db.Dir, "workspace.db"))
-	if light == nil || light.LastAccessed != 200 {
-		t.Fatalf("light metadata lost recency: %+v", light)
-	}
+
 }
 
 func TestWorkspaceCatalogAbbreviatesHostHomeNotProfileDirectory(t *testing.T) {
@@ -253,15 +252,15 @@ func TestWorkspaceCatalogAbbreviatesHostHomeNotProfileDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	infos, err := ListWorkspaceInfosContext(t.Context())
+	infos, err := projectstore.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make(map[string]Info, len(infos))
+	got := make(map[string]projectstore.Info, len(infos))
 	for _, info := range infos {
 		got[info.ProjectDir] = info
 	}
-	if info := got[inside]; info.ID != ID(inside) || info.ShortPath() != filepath.Join("~", "deep", "project") || info.ProjectDir != inside {
+	if info := got[inside]; info.ID != projectstore.ID(inside) || info.ShortPath() != filepath.Join("~", "deep", "project") || info.ProjectDir != inside {
 		t.Fatalf("home-relative label changed catalog identity: %+v", info)
 	}
 	if info := got[outside]; info.ShortPath() != outside || info.DisplayPath != "" {

@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/internal/terminalvt"
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
@@ -31,13 +33,13 @@ func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
 	defer s.Close()
 	s.Layout(ui.LayoutContext{}, ui.Rect{W: 24, H: 6})
 	var gen uint64 = 1
-	read := func(c Command) workspace.TerminalProjection {
+	read := func(c Command) terminalruntime.Projection {
 		t.Helper()
 		g, err := e.Rows(terminalvt.RowRequest{Start: c.Start, Count: c.Count, ViewportStart: c.ViewportStart, HistoryEpoch: c.HistoryEpoch, HistoryBase: c.HistoryBase})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "stream", Alive: true}, Grid: g, Generation: gen}
+		return terminalruntime.Projection{Info: terminalruntime.Info{ID: "stream", Alive: true}, Grid: g, Generation: gen}
 	}
 	s.SetProjection(read(Command{Start: -1}))
 	settle := func() {
@@ -165,7 +167,7 @@ func TestCopyPageResetRaceRecoversDesiredViewportWithoutRetryOrCopy(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.SetProjection(workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "copy-race", Alive: true}, Grid: g, Generation: 1})
+	s.SetProjection(terminalruntime.Projection{Info: terminalruntime.Info{ID: "copy-race", Alive: true}, Grid: g, Generation: 1})
 	s.SetCopy(func(string) tea.Cmd { t.Fatal("stale reset selection copied"); return nil })
 	s.Handle(ui.EventContext{}, keyEvent('a', tea.ModCtrl|tea.ModShift, ""))
 	s.Handle(ui.EventContext{}, keyEvent('c', tea.ModCtrl|tea.ModShift, ""))
@@ -179,7 +181,7 @@ func TestCopyPageResetRaceRecoversDesiredViewportWithoutRetryOrCopy(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.SetRows(c.Sequence, workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "copy-race", Alive: true}, Grid: g, Generation: 2}) {
+	if !s.SetRows(c.Sequence, terminalruntime.Projection{Info: terminalruntime.Info{ID: "copy-race", Alive: true}, Grid: g, Generation: 2}) {
 		t.Fatal("whole recovery viewport rejected")
 	}
 	if s.view.HasSelection() || s.TakePendingCopy() != nil || len(s.TakePendingCommands()) != 0 {

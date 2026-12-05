@@ -7,6 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/tui/agentnav"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shellterm"
@@ -27,7 +31,7 @@ func TestTerminalPickerUsesMatchingSuffixNumbersAndNamedPlacement(t *testing.T) 
 		manager.CloseAll()
 	})
 	for range 16 {
-		terminal, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 8, Title: "Terminal"})
+		terminal, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 8, Title: "Terminal"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +102,7 @@ func TestTerminalPickerActionsKeepRealIDsAfterRenumbering(t *testing.T) {
 	})
 	var ids []string
 	for range 3 {
-		terminal, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 8, Title: "Terminal"})
+		terminal, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 40, Rows: 8, Title: "Terminal"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +142,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 	if mgr == nil {
 		t.Fatal("TermMgr missing")
 	}
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    40,
@@ -177,7 +181,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 	if app.termDock.Contains(info.ID) {
 		t.Fatal("promoted terminal must leave the dock")
 	}
-	if got := app.terminalPlacement(info.ID); got != workspace.TerminalFloating {
+	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
 		t.Fatalf("placement=%v want floating", got)
 	}
 
@@ -201,7 +205,7 @@ func TestFloatingTerminalBlinkInvalidatesRetainedWindow(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    40,
@@ -251,11 +255,11 @@ func TestPromoteTwoTerminalsStacksByZOrder(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	first, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	first, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
-	second, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	second, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -283,10 +287,10 @@ func TestTerminalDockAvailableWithoutAISession(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	wsOf(app).AgentMgr = workspace.NewAgentManager()
-	app.AgentView = NewAgentViewState(app.ws.AgentMgr())
+	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.ActiveSession = nil
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -315,11 +319,11 @@ func TestTerminalDockTabsAndClose(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	a, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8, Title: "one"})
+	a, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8, Title: "one"})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
-	b, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8, Title: "two"})
+	b, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8, Title: "two"})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -391,7 +395,7 @@ func TestTerminalDockFocusSendsKeysToPTYNotQuit(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -413,7 +417,7 @@ func TestTerminalDockFocusStaysOnVTAndHasNoActionBar(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -446,7 +450,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}
@@ -468,7 +472,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	}
 	model, _ := app.dispatchMouseClick(tea.MouseClickMsg{X: floatX, Y: iconRow, Button: tea.MouseLeft})
 	app = model.(*App)
-	if got := app.terminalPlacement(info.ID); got != workspace.TerminalFloating {
+	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
 		t.Fatalf("placement=%v want floating after clicking the ⇱ header icon", got)
 	}
 	if app.termDock.Contains(info.ID) {
@@ -509,7 +513,7 @@ func TestTermDockLayoutSitsRightOfSidebar(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: "/bin/cat", CWD: t.TempDir(), Cols: 20, Rows: 8})
 	if err != nil {
 		t.Fatalf("pty create: %v", err)
 	}

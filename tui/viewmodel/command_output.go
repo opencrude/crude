@@ -2,15 +2,18 @@ package viewmodel
 
 import (
 	"context"
+	"strings"
+
+	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/backgroundjobs"
+	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
 	"crude/types/command"
-	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // Only opening/closing is command-specific. Mounted output uses the same
@@ -22,12 +25,56 @@ type commandOutputWindow struct {
 	generation uint64
 	cancel     context.CancelFunc
 	id         string
+	command    string
+}
+
+const copyJobCommand = "command-output.copy-command"
+
+// Keep the command visible and independently scrollable as output arrives.
+// The shared reader owns wrapping, selection and its scrollbar.
+type jobCommandReader struct{ *ui.TextReader }
+
+func (r jobCommandReader) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
+	cs.MaxH = min(cs.MaxH, 3)
+	return r.TextReader.Measure(ctx, cs)
+}
+
+func (m *App) commandOutputBody(view *commandOutputWindow, output *shellterm.Screen) ui.Component {
+	id := ui.NewID(ui.RootID, "job-command-"+view.id)
+	tokens := m.rootHost.Tokens()
+	head := ui.NewNoticeBar(ui.NewID(id, "heading"), tokens)
+	head.SetMark("$")
+	head.Set("Command", ui.ColorAccent2, view.id, ui.ActionBarButton{Label: "Copy command", Action: copyJobCommand, Enabled: true})
+	reader := ui.NewTextReader(ui.NewID(id, "reader"), tokens)
+	// Keep literal control characters out of the paint path. The whole-command
+	// copy action still uses the original bytes, not this display projection.
+	text := strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (r < 0x20 || r >= 0x7f && r < 0xa0) {
+			return '�'
+		}
+		return r
+	}, strings.ReplaceAll(view.command, "\r\n", "\n"))
+	reader.TextArea().SetValue(text)
+	reader.TextArea().SetCursorFlat(0)
+	reader.TextArea().SetClipboardCopy(m.clipboardCopyCommand)
+	body := ui.NewStack(id, ui.Vertical, 0, head, jobCommandReader{reader}, output)
+	body.SetExpandLast(true)
+	return body
+}
+
+func (m *App) commandOutputForTerminal(id string) *commandOutputWindow {
+	for _, view := range m.commandOutputs {
+		if view.id == id {
+			return view
+		}
+	}
+	return nil
 }
 
 type commandOutputOpenedMsg struct {
 	view  *commandOutputWindow
-	info  workspace.TerminalInfo
-	lease workspace.TerminalLease
+	info  terminalruntime.Info
+	lease terminalruntime.Lease
 	err   error
 }
 
@@ -54,7 +101,7 @@ func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	}
 	controller := m.terminalController()
 	w, h := m.floatingTerminalSize()
-	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, fileio.AsyncCmdRef{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, max(8, w-2), max(2, h-2))
+	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, max(8, w-2), max(2, h-2))
 	if err != nil {
 		m.Feedback.NotifyError(err.Error())
 		return nil
@@ -68,7 +115,7 @@ func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	m.Feedback.NotifyInfo("Opening output for " + job.Handle + "…")
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		info, err := open(ctx)
-		var lease workspace.TerminalLease
+		var lease terminalruntime.Lease
 		if err == nil {
 			lease, err = service.Acquire(info.ID, controller)
 		}
@@ -100,9 +147,9 @@ func (m *App) applyCommandOutputOpened(msg commandOutputOpenedMsg) tea.Cmd {
 		m.Feedback.NotifyError("Could not open command output: " + msg.err.Error())
 		return nil
 	}
-	view.id = msg.info.ID
+	view.id, view.command = msg.info.ID, msg.info.Title
 	if m.terminalLeases == nil {
-		m.terminalLeases = make(map[string]workspace.TerminalLease)
+		m.terminalLeases = make(map[string]terminalruntime.Lease)
 	}
 	m.terminalLeases[view.id] = msg.lease
 	screen := m.ensureTermScreen(view.id, msg.info.DisplayName())

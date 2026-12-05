@@ -5,19 +5,20 @@ import (
 	"errors"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitPushConfigMsg struct {
 	target  gitRefTarget
-	tag     workspace.GitTag
-	remotes []workspace.GitRemote
-	url     *workspace.GitPushURLPreview
-	push    *workspace.GitTagPushPreview
+	tag     gitrepo.Tag
+	remotes []gitrepo.Remote
+	url     *gitrepo.PushURLPreview
+	push    *gitrepo.TagPushPreview
 	err     error
 }
 
@@ -29,7 +30,7 @@ func (m *App) promptGitPushURL(owner uint64, root, remote string) {
 	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.gitRepositoryGen, port: port}
 	m.openTextPrompt(ui.TextPromptGeneric, "Edit push URL: "+remote, "Enter the new push URL without credentials. The fetch URL stays the same.", "", func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		value = strings.TrimSpace(value)
 		if value == "" {
@@ -65,7 +66,7 @@ func (m *App) readGitPushConfig(target gitRefTarget, run func(context.Context, s
 	})
 }
 
-func (m *App) readGitTagRemotes(target gitRefTarget, tag workspace.GitTag) tea.Cmd {
+func (m *App) readGitTagRemotes(target gitRefTarget, tag gitrepo.Tag) tea.Cmd {
 	return m.readGitPushConfig(target, func(ctx context.Context, service shellport.GitService, msg *gitPushConfigMsg) error {
 		remotes, ok := service.(shellport.GitRemoteSelection)
 		if !ok {
@@ -120,16 +121,16 @@ func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
 				if !m.gitRefTargetCurrent(msg.target) {
 					return
 				}
-				m.runDetachedAsyncCmd(m.runGitRemote("Push tag", "Pushed tag "+preview.Tag, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+				m.runDetachedAsyncCmd(m.runGitRemote("Push tag", "Pushed tag "+preview.Tag, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 					service, err := msg.target.port.ResolveGitRepository(msg.target.root)
 					if err != nil {
-						return workspace.GitSyncResult{}, err
+						return gitrepo.SyncResult{}, err
 					}
 					config, ok := service.(shellport.GitPushConfig)
 					if !ok {
-						return workspace.GitSyncResult{}, errors.New("tag push is unavailable")
+						return gitrepo.SyncResult{}, errors.New("tag push is unavailable")
 					}
-					return workspace.GitSyncResult{}, config.PushTagReviewed(ctx, preview)
+					return gitrepo.SyncResult{}, config.PushTagReviewed(ctx, preview)
 				}))
 			}},
 		})
@@ -145,7 +146,7 @@ func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
 				}
 				preview, err := config.PreviewTagPush(ctx, remote.Name, msg.tag.Name)
 				if err == nil && preview.Hash != msg.tag.Hash {
-					return workspace.ErrGitReviewStale
+					return gitrepo.ErrReviewStale
 				}
 				out.push = &preview
 				return err

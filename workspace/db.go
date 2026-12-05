@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/memory"
 	"crude/agent/sessiondb"
 )
@@ -49,7 +51,7 @@ type DB struct {
 //
 // If the database doesn't exist, it's created and the schema is migrated.
 func OpenWorkspaceDB(projectDir string) (*DB, error) {
-	dbPath, err := DBPath(projectDir)
+	dbPath, err := projectstore.DBPath(projectDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve workspace db path: %w", err)
 	}
@@ -58,7 +60,7 @@ func OpenWorkspaceDB(projectDir string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	projectDir = canonicalizePath(projectDir)
+	projectDir = projectstore.CanonicalPath(projectDir)
 	wdb.ProjectDir = projectDir
 	// Persist project_dir so the workspace selector can display a name.
 	_ = wdb.SetSetting("project_dir", projectDir)
@@ -249,7 +251,7 @@ func (wdb *DB) RegisterSession(sessionID, projectPath, projectName, model, provi
 	if wdb == nil || wdb.DB == nil {
 		return fmt.Errorf("workspace db not open")
 	}
-	projectPath = canonicalizePath(projectPath)
+	projectPath = projectstore.CanonicalPath(projectPath)
 	if projectName == "" && projectPath != "" {
 		projectName = filepath.Base(projectPath)
 	}
@@ -391,7 +393,7 @@ func (wdb *DB) SyncSessionMeta(projectDir, sessionID string) error {
 	if wdb == nil || wdb.DB == nil {
 		return nil
 	}
-	dbPath, err := SessionDBPath(projectDir, sessionID)
+	dbPath, err := projectstore.SessionDBPath(projectDir, sessionID)
 	if err != nil {
 		return err
 	}

@@ -29,6 +29,7 @@ type RecoveryCheckpoint struct {
 	OwnerData          []byte
 	TerminalSettlement json.RawMessage
 	InFlightTools      []provider.ChatMessage
+	DisplayTimes       map[string]DisplayTimes
 }
 
 // settledRecoveryStates are the states of an incident that owns no
@@ -37,9 +38,10 @@ var settledRecoveryStates = [4]string{string(recovery.Recovered), string(recover
 
 type recoveryInput struct {
 	provider.UserInput
-	PlanningCycle      *string                `json:"planning_cycle,omitempty"`
-	TerminalSettlement json.RawMessage        `json:"terminal_settlement,omitempty"`
-	InFlightTools      []provider.ChatMessage `json:"in_flight_tools,omitempty"`
+	PlanningCycle      *string                 `json:"planning_cycle,omitempty"`
+	TerminalSettlement json.RawMessage         `json:"terminal_settlement,omitempty"`
+	InFlightTools      []provider.ChatMessage  `json:"in_flight_tools,omitempty"`
+	DisplayTimes       map[string]DisplayTimes `json:"display_times,omitempty"`
 }
 
 // SaveRecoveryCheckpoint atomically persists the exact incident status,
@@ -97,6 +99,7 @@ func saveRecoveryCheckpointTx(tx *sql.Tx, db *sql.DB, sessionID string, checkpoi
 	pending, err := json.Marshal(recoveryInput{
 		UserInput: checkpoint.PendingInput, PlanningCycle: checkpoint.PlanningCycle,
 		TerminalSettlement: checkpoint.TerminalSettlement, InFlightTools: checkpoint.InFlightTools,
+		DisplayTimes: checkpoint.DisplayTimes,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: encode recovery input: %w", err)
@@ -502,6 +505,7 @@ func scanRecoveryCheckpoint(scanner recoveryScanner) (RecoveryCheckpoint, []byte
 	checkpoint.PendingInput, checkpoint.TerminalSettlement = input.UserInput, input.TerminalSettlement
 	checkpoint.PlanningCycle = input.PlanningCycle
 	checkpoint.InFlightTools = input.InFlightTools
+	checkpoint.DisplayTimes = input.DisplayTimes
 	return checkpoint, archive, active, nil
 }
 

@@ -43,6 +43,7 @@ type lspCatalog struct {
 	formScroll    *ui.ScrollbarControl
 	bar           *ui.ActionBar
 	more          *ui.ActionBar
+	capacity      *ui.ActionLink
 	draft         *ui.FormModel
 	editing       string
 	notice        string
@@ -184,6 +185,7 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.rule.SetSurfaceBackground(ui.ColorPopupBg)
 	c.table = ui.NewTable("settings/language-servers/table", t)
 	c.table.SetActivateAction("lsp.open")
+	c.table.SetContextAction("lsp.actions")
 	c.table.SetShowHeader(true)
 	c.table.SetColumnGap(2)
 	c.table.SetColumns([]ui.TableColumn{
@@ -209,6 +211,9 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.more.SetAlignEnd(false)
 	c.more.SetExitActions("lsp.more.forward", "lsp.more.backward")
 	c.more.SetCancelAction("lsp.cancel")
+	c.capacity = ui.NewActionLink("settings/language-tools/capacity", "Server limit", "lsp.capacity")
+	c.capacity.SetTokens(t)
+	c.capacity.SetInline(true)
 	return c
 }
 
@@ -363,7 +368,11 @@ func (c *lspCatalog) rebuildBar() {
 		// from when the editor opened.
 		buttons := []ui.ActionBarButton{{Label: "Restore default", Action: "lsp.reset", Enabled: true}}
 		if !server.builtin {
-			buttons = []ui.ActionBarButton{{Label: "Remove server", Action: "lsp.remove", Variant: ui.VariantDanger, Enabled: true}}
+			label := "Remove"
+			if c.inheritsConfiguration(c.editing) {
+				label = "Use app defaults"
+			}
+			buttons = []ui.ActionBarButton{{Label: label, Action: "lsp.remove", Variant: ui.VariantDanger, Enabled: true}}
 		}
 		c.bar.SetButtons(append(buttons,
 			ui.ActionBarButton{Label: "Save", Action: "lsp.save", Variant: ui.VariantPrimary, Enabled: true},
@@ -400,8 +409,9 @@ func (c *lspCatalog) rebuildBar() {
 		{Label: "Add server", Action: "lsp.add", Enabled: true},
 	}
 	c.bar.SetButtons(buttons...)
+	c.capacity.SetLabel(c.serverLimitCaption())
 	c.more.SetButtons(
-		ui.ActionBarButton{Label: "Restart all", Action: "lsp.server.restart-all", Enabled: len(c.model().lspHealth) > 0},
+		ui.ActionBarButton{Label: "Actions", Action: "lsp.actions", Enabled: len(c.table.Rows()) > 0},
 		ui.ActionBarButton{Label: "History", Action: "lsp.history", Enabled: r.service != nil},
 		ui.ActionBarButton{Label: "Refresh", Action: "settings.code-tools.refresh", Enabled: !r.busy && r.service != nil},
 	)
@@ -545,7 +555,11 @@ func (c *lspCatalog) openTool() ui.EventResult {
 	if !ok {
 		return c.changed()
 	}
-	c.detail, c.history, c.detailPage = &tool, false, "overview"
+	return c.openToolRow(tool, "overview")
+}
+
+func (c *lspCatalog) openToolRow(tool languageToolRow, page string) ui.EventResult {
+	c.detail, c.history, c.detailPage = &tool, false, page
 	c.detailFields = nil
 	c.model().codeTools.detail = ""
 	if tool.managed != nil {
@@ -827,21 +841,21 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 		return c.changed()
 	case "lsp.toggle":
 		if server, ok := c.selected(); ok {
-			// Store only the switch: the command keeps following the
-			// catalog unless the user chose another one.
-			c.mutate(func(m *Model) {
-				cfg := m.lspLanguages[server.id]
-				if !server.builtin {
-					cfg = server.cfg
-				}
-				cfg.Enabled = !server.cfg.Enabled
-				if m.lspLanguages == nil {
-					m.lspLanguages = map[string]setting.LSPLanguage{}
-				}
-				m.lspLanguages[server.id] = cfg
-			})
+			c.setEnabled([]lspServer{server}, !server.cfg.Enabled)
 		}
 		return c.changed()
+	case "lsp.actions":
+		row, ok := c.table.Selected()
+		if exact, explicit := action.Payload.(ui.TableRow); explicit {
+			row, ok = exact, true
+		}
+		if !ok || c.inDetail() {
+			return c.changed()
+		}
+		msg := LanguageToolActionsMsg{Target: m, ToolID: row.ID}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
+	case "lsp.capacity":
+		return c.owner.openServerLimit()
 	case "lsp.reset":
 		id := c.editing
 		if id == "" {
@@ -874,7 +888,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 			c.closeEditor()
 			c.detail, c.history = nil, false
 			m.codeTools.detail = ""
-			c.mutate(func(m *Model) { delete(m.lspLanguages, id) })
+			c.removeConfiguration(id)
 			c.owner.focusID(c.table.ID())
 		}
 		return c.changed()
@@ -938,7 +952,7 @@ func (c *lspCatalog) Children() []ui.Component {
 	if c.Bounds().Empty() {
 		return children
 	}
-	children = append(children, c.bar, c.more)
+	children = append(children, c.bar, c.more, c.capacity)
 	if (c.draft != nil || c.detail != nil || c.history || c.model().codeTools.preview != nil) && c.formScroll.Needed() {
 		children = append(children, c.formScroll)
 	} else if c.draft == nil && c.detail == nil && !c.history && c.model().codeTools.preview == nil && c.listScroll.Needed() {
@@ -954,7 +968,7 @@ func (c *lspCatalog) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.SetBounds(r)
 	if r.Empty() {
-		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.tabs, c.form, c.formScroll, c.bar, c.more} {
+		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.tabs, c.form, c.formScroll, c.bar, c.more, c.capacity} {
 			child.Layout(ctx, ui.Rect{})
 		}
 		return
@@ -969,6 +983,7 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.table.Layout(ctx, ui.Rect{})
 		c.listScroll.Layout(ctx, ui.Rect{})
 		c.more.Layout(ctx, ui.Rect{})
+		c.capacity.Layout(ctx, ui.Rect{})
 		tabH := 0
 		if c.detail != nil && c.draft == nil && !c.history && c.model().codeTools.preview == nil {
 			tabH = min(ui.StripHeight, h)
@@ -1043,6 +1058,8 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	c.table.SetColumnGap(gap)
 	// The status row sits directly above the actions.
+	capacityW := c.capacity.Measure(ctx, ui.Loose(w, 1)).W
+	c.capacity.Layout(ctx, ui.Rect{X: w - capacityW, Y: max(0, h-actionRows-1), W: capacityW, H: 1})
 	tableH := max(1, h-actionRows-1-tableY)
 	// The table spans the toolbar's width unless it needs the scrollbar.
 	tableW := w
@@ -1075,17 +1092,17 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 		}
 		c.owner.paintEmptyState(buf, ox+r.X, oy+r.Y+c.table.Bounds().Y+1, r.W, "No matching tools", message, bg)
 	}
-	statusY := r.H - 2
-	if c.more.Bounds().Y > c.bar.Bounds().Y && !c.more.Bounds().Empty() {
-		statusY--
+	statusY, statusW := r.H-2, r.W
+	if capacity := c.capacity.Bounds(); !capacity.Empty() {
+		statusY, statusW = capacity.Y, max(0, capacity.X-1)
 	}
 	if c.notice != "" && c.draft == nil {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, r.W, "…"), tokens.Color(ui.ColorError), bg, 0)
+		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, statusW, "…"), tokens.Color(ui.ColorError), bg, 0)
 	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil && !c.history {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(notice, r.W, "…"), tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(notice, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	} else if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 && c.draft == nil && c.detail == nil && !c.history {
 		text := "Crude tools use " + codeToolSize(inventory.TotalBytes) + "."
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(text, r.W, "…"), tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(text, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
 
@@ -1126,4 +1143,5 @@ func (c *lspCatalog) SetTokens(tokens *ui.TokenSet) {
 	c.formScroll.SetTokens(tokens)
 	c.bar.SetTokens(tokens)
 	c.more.SetTokens(tokens)
+	c.capacity.SetTokens(tokens)
 }

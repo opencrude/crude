@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -31,7 +33,7 @@ func TestPrivateClipboardPresentationFencesWorkspaceConnectionAndLease(t *testin
 	}
 	defer client.Close()
 	w := &Workspace{client: client, id: "ws", ctx: context.Background()}
-	w.terminals = &terminalReplica{w: w, leases: map[string]workspace.TerminalLease{"term": {TerminalID: "term", Generation: 7, Owner: workspace.TerminalController{ClientID: client.Owner().ClientID, Epoch: client.Owner().Epoch}}}}
+	w.terminals = &terminalReplica{w: w, leases: map[string]terminalruntime.Lease{"term": {TerminalID: "term", Generation: 7, Owner: terminalruntime.Controller{ClientID: client.Owner().ClientID, Epoch: client.Owner().Epoch}}}}
 	base := coreclient.PrivateEffect{WorkspaceID: "ws", TerminalClipboard: &coreprotocol.TerminalClipboard{TerminalID: "term", Generation: 7, Clipboard: [][]byte{[]byte("explicit copy offer")}}}
 	apply := func(client *coreclient.Client, effect coreclient.PrivateEffect) shellport.ReplicaApplied {
 		return w.ApplyReplicaChanges(shellport.ReplicaChangesMsg{Owner: w, Batch: privateEffectsBatch{client: client, effect: effect}})
@@ -40,7 +42,7 @@ func TestPrivateClipboardPresentationFencesWorkspaceConnectionAndLease(t *testin
 	if len(accepted.Follow) != 1 {
 		t.Fatal("controller-local offer not presented", accepted)
 	}
-	message, ok := accepted.Follow[0].(workspace.TerminalEffectsMsg)
+	message, ok := accepted.Follow[0].(terminalruntime.EffectsMsg)
 	if !ok || message.ID != "term" || string(message.Effects.Clipboard[0]) != "explicit copy offer" || len(message.Effects.Replies) != 0 {
 		t.Fatal("wrong private presentation", accepted)
 	}

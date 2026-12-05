@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/app/internal/corefiles"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
@@ -67,7 +69,7 @@ func prepareCoreLifetimeLock(home string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := secureOwnerPath(dir, true); err != nil {
+	if err := corefiles.SecurePath(dir, true); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, "lifetime.lock")
@@ -84,10 +86,10 @@ func prepareCoreLifetimeLock(home string) (string, error) {
 }
 
 func tryCoreLifetimeLock(path string) (*flock.Flock, error) {
-	if err := validateOwnerPath(filepath.Dir(path), true); err != nil {
+	if err := corefiles.ValidatePath(filepath.Dir(path), true); err != nil {
 		return nil, err
 	}
-	if err := validateOwnerPath(path, false); err != nil {
+	if err := corefiles.ValidatePath(path, false); err != nil {
 		return nil, err
 	}
 	lock := flock.New(path)
@@ -201,7 +203,7 @@ func installCoreOwner(home string) (coreOwner, error) {
 	var owner coreOwner
 	// Direct --core invocations also retain an immutable helper, independent of
 	// the original installation being rebuilt or removed.
-	image, err := stageRunningCoreImage(home)
+	image, err := corefiles.StageRunningImage(home)
 	if err != nil {
 		return owner, err
 	}
@@ -214,7 +216,7 @@ func installCoreOwner(home string) (coreOwner, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return owner, err
 	}
-	if err := secureOwnerPath(filepath.Dir(path), true); err != nil {
+	if err := corefiles.SecurePath(filepath.Dir(path), true); err != nil {
 		return owner, err
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -245,7 +247,7 @@ func publishCorePrivateFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := secureOwnerPath(f.Name(), false); err != nil {
+	if err := corefiles.SecurePath(f.Name(), false); err != nil {
 		return err
 	}
 	// No replacement: a prior lock inode or descriptor is never displaced.
@@ -264,10 +266,10 @@ func openCoreOwner(path string) (*os.File, error) {
 func readCoreOwner(home string) (coreOwner, error) {
 	var owner coreOwner
 	path := coreOwnerPath(home)
-	if err := validateOwnerPath(filepath.Dir(path), true); err != nil {
+	if err := corefiles.ValidatePath(filepath.Dir(path), true); err != nil {
 		return owner, err
 	}
-	if err := validateOwnerPath(path, false); err != nil {
+	if err := corefiles.ValidatePath(path, false); err != nil {
 		return owner, err
 	}
 	before, err := os.Lstat(path)
@@ -299,18 +301,13 @@ func readCoreOwner(home string) (coreOwner, error) {
 	if !after.Mode().IsRegular() || !os.SameFile(opened, after) {
 		return owner, errors.New("endpoint owner changed while reading")
 	}
-	if !digestToken(owner.Generation) || !digestToken(owner.Digest) || owner.Cohort == "" || owner.Schema == "" || !filepath.IsAbs(owner.Executable) {
+	if !corefiles.ValidDigest(owner.Generation) || !corefiles.ValidDigest(owner.Digest) || owner.Cohort == "" || owner.Schema == "" || !filepath.IsAbs(owner.Executable) {
 		return owner, errors.New("incomplete endpoint owner record")
 	}
-	if filepath.Dir(owner.Executable) != CoreImageDir(home) || !strings.HasPrefix(filepath.Base(owner.Executable), coreImagePrefix) {
+	if !corefiles.OwnsImage(home, owner.Executable) {
 		return owner, errors.New("endpoint owner executable is not a retained core image")
 	}
 	return owner, nil
-}
-
-func digestToken(s string) bool {
-	b, err := hex.DecodeString(s)
-	return err == nil && len(b) == 32
 }
 
 func removeCoreOwner(home, generation string) error {
@@ -383,13 +380,13 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting fu
 	if current != owner {
 		return &CoreHandoverError{errors.New("endpoint owner changed before the scheduled handover")}
 	}
-	if err := validateOwnerPath(CoreImageDir(home), true); err != nil {
+	if err := corefiles.ValidatePath(corefiles.ImageDir(home), true); err != nil {
 		return &CoreHandoverError{err}
 	}
-	if err := validateOwnerPath(owner.Executable, false); err != nil {
+	if err := corefiles.ValidatePath(owner.Executable, false); err != nil {
 		return &CoreHandoverError{err}
 	}
-	if err := verifyCoreImage(owner.Executable, owner.Digest); err != nil {
+	if err := corefiles.VerifyImage(owner.Executable, owner.Digest); err != nil {
 		return &CoreHandoverError{err}
 	}
 	if err := request.Err(); err != nil {

@@ -6,7 +6,7 @@ func (a *actor) enqueuePlanInvestigationCleanup(agentID string) {
 	if a.resourceLane == nil || agentID == "" {
 		return
 	}
-	if job := a.preparePlanInvestigationCleanup(agentID); job != nil && !a.resourceLane.submit(job) && a.ws.Logger != nil {
+	if job := a.preparePlanInvestigationCleanup(agentID); job != nil && !a.resourceLane.Submit(job) && a.ws.Logger != nil {
 		a.ws.Logger.Warn("PLAN", "investigation_retained", "agent_id", agentID, "reason", "workspace cleanup worker unavailable")
 	}
 }

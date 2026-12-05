@@ -103,6 +103,7 @@ func TestInstallerGitBashIsDetected(t *testing.T) {
 	}
 	local := t.TempDir()
 	t.Setenv("LOCALAPPDATA", local)
+	fakeExecutable(t, dir, "pwsh.exe")
 	bin := filepath.Join(local, "Crude", "git", "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)

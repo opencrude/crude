@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/app/internal/corefiles"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
@@ -210,7 +212,7 @@ func (h *coreRestartHost) withLock(ctx context.Context, fn func() error) error {
 	if err == nil {
 		err = errors.Join(f.Sync(), f.Close())
 		if err == nil {
-			err = secureOwnerPath(path, false)
+			err = corefiles.SecurePath(path, false)
 		}
 	} else if errors.Is(err, os.ErrExist) {
 		err = nil
@@ -218,7 +220,7 @@ func (h *coreRestartHost) withLock(ctx context.Context, fn func() error) error {
 	if err != nil {
 		return err
 	}
-	if err := validateOwnerPath(path, false); err != nil {
+	if err := corefiles.ValidatePath(path, false); err != nil {
 		return err
 	}
 	before, err := os.Lstat(path)
@@ -267,7 +269,7 @@ func (h *coreRestartHost) Schedule(ctx context.Context, req control.Request) (st
 			return errors.New("invalid restart input")
 		}
 		if !filepath.IsAbs(input.Executable) || filepath.Clean(input.Executable) != input.Executable ||
-			!digestToken(input.SHA256) || strings.ToLower(input.SHA256) != input.SHA256 ||
+			!corefiles.ValidDigest(input.SHA256) || strings.ToLower(input.SHA256) != input.SHA256 ||
 			input.GoalID == "" || len(input.GoalID) > 4096 || input.DelaySeconds < 0 || input.DelaySeconds > 300 {
 			return errors.New("restart requires an exact executable digest, goal, and delay of 0..300 seconds")
 		}
@@ -300,11 +302,11 @@ func (h *coreRestartHost) Schedule(ctx context.Context, req control.Request) (st
 		if err != nil || actual != input.SHA256 {
 			return errors.New("restart candidate digest or file validation failed")
 		}
-		image, err := stageCoreImage(h.home, input.Executable, actual)
+		image, err := corefiles.StageImage(h.home, input.Executable, actual)
 		if err != nil {
 			return errors.New("restart candidate staging failed")
 		}
-		if err := validateCoreImage(image, size); err != nil {
+		if err := corefiles.CheckImageSize(image, size); err != nil {
 			return errors.New("restart staged image size or mode mismatch")
 		}
 		identity, err := h.identity(ctx, image)
@@ -322,7 +324,7 @@ func (h *coreRestartHost) Schedule(ctx context.Context, req control.Request) (st
 		if err != nil || !os.SameFile(before, afterInfo) {
 			return errors.New("restart candidate inode changed during verification")
 		}
-		if err := verifyCoreImage(image, actual); err != nil {
+		if err := corefiles.VerifyImage(image, actual); err != nil {
 			return errors.New("restart staged image changed during verification")
 		}
 		current, err := readCoreOwner(h.home)
@@ -342,7 +344,7 @@ func (h *coreRestartHost) Schedule(ctx context.Context, req control.Request) (st
 		if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
 			return errors.New("restart intent already exists or cannot be created")
 		}
-		if err := secureOwnerPath(filepath.Dir(path), true); err != nil {
+		if err := corefiles.SecurePath(filepath.Dir(path), true); err != nil {
 			return err
 		}
 		if err := syncRestartDirectory(h.dir); err != nil {
@@ -392,7 +394,7 @@ func (h *coreRestartHost) checkNoPending() error {
 		if entry.Name() == "host.lock" {
 			continue
 		}
-		if !entry.IsDir() || !digestToken(entry.Name()) {
+		if !entry.IsDir() || !corefiles.ValidDigest(entry.Name()) {
 			return errors.New("unrecognized restart intent; manual inspection required")
 		}
 		_, r, _, err := readRestartManifest(h.home, filepath.Join(h.dir, entry.Name(), "manifest.json"))
@@ -501,13 +503,13 @@ func (h *coreRestartHost) validateReady(m coreRestartManifest, r coreRestartRece
 	if err != nil || current != m.OldOwner {
 		return errors.New("original core owner changed before handover")
 	}
-	if err := validateOwnerPath(CoreImageDir(h.home), true); err != nil {
+	if err := corefiles.ValidatePath(corefiles.ImageDir(h.home), true); err != nil {
 		return err
 	}
-	if err := validateOwnerPath(m.Image, false); err != nil {
+	if err := corefiles.ValidatePath(m.Image, false); err != nil {
 		return err
 	}
-	if err := verifyCoreImage(m.Image, m.Identity.SHA256); err != nil {
+	if err := corefiles.VerifyImage(m.Image, m.Identity.SHA256); err != nil {
 		return errors.New("restart staged image changed")
 	}
 	return nil
@@ -587,7 +589,7 @@ func (h *coreRestartHost) RunReady(ctx context.Context, operationID string) erro
 		if !h.now().Before(m.ExpiresAt) {
 			return h.recordFailure(path, &r, "restart authorization expired after core settlement")
 		}
-		if err := verifyCoreImage(m.Image, m.Identity.SHA256); err != nil {
+		if err := corefiles.VerifyImage(m.Image, m.Identity.SHA256); err != nil {
 			return h.recordFailure(path, &r, "successor image changed after core settlement")
 		}
 		r.LaunchRequested, r.Event = true, "successor_launch_requested"
@@ -648,7 +650,7 @@ func (h *coreRestartHost) Continue(ctx context.Context) (state handover.State, e
 			owner.Cohort != m.Identity.Cohort || owner.Schema != m.Identity.Schema {
 			return errors.New("successor core is not the authorized new image owner")
 		}
-		if err := verifyCoreImage(owner.Executable, m.Identity.SHA256); err != nil {
+		if err := corefiles.VerifyImage(owner.Executable, m.Identity.SHA256); err != nil {
 			return errors.New("successor core owner image failed verification")
 		}
 		if r.ContinueRequested || restartTerminal(r.State.Phase) {
@@ -688,8 +690,8 @@ func restartValidateState(m coreRestartManifest, s handover.State) error {
 }
 
 func restartValidIdentity(i CoreRestartIdentity, digest string) bool {
-	return i.ManifestVersion == restartManifestVersion && i.SHA256 == digest && digestToken(i.SHA256) && i.BuildID == digest[:16] &&
-		digestToken(i.Cohort) && i.Schema != "" && len(i.Schema) <= 256 &&
+	return i.ManifestVersion == restartManifestVersion && i.SHA256 == digest && corefiles.ValidDigest(i.SHA256) && i.BuildID == digest[:16] &&
+		corefiles.ValidDigest(i.Cohort) && i.Schema != "" && len(i.Schema) <= 256 &&
 		i.GOOS == runtime.GOOS && i.GOARCH == runtime.GOARCH
 }
 
@@ -711,7 +713,7 @@ func restartImageDigest(path string) (string, int64, error) {
 	if err != nil || !os.SameFile(before, opened) {
 		return "", 0, errors.New("candidate changed while opening")
 	}
-	digest, err := coreImageDigest(f)
+	digest, err := corefiles.Digest(f)
 	if err != nil {
 		return "", 0, err
 	}
@@ -854,7 +856,7 @@ func restartPrivateDirs(home, path string) error {
 	}
 	for _, dir := range parts {
 		if err := os.Mkdir(dir, 0o700); err == nil {
-			if err := secureOwnerPath(dir, true); err != nil {
+			if err := corefiles.SecurePath(dir, true); err != nil {
 				return err
 			}
 			if err := syncRestartDirectory(filepath.Dir(dir)); err != nil {
@@ -863,7 +865,7 @@ func restartPrivateDirs(home, path string) error {
 		} else if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		if err := validateOwnerPath(dir, true); err != nil {
+		if err := corefiles.ValidatePath(dir, true); err != nil {
 			return err
 		}
 	}
@@ -875,7 +877,7 @@ func publishRestartFile(path string, data []byte) error {
 		return errors.New("restart record exceeds bound")
 	}
 	dir := filepath.Dir(path)
-	if err := validateOwnerPath(dir, true); err != nil {
+	if err := corefiles.ValidatePath(dir, true); err != nil {
 		return err
 	}
 	before, err := os.Lstat(dir)
@@ -887,7 +889,7 @@ func publishRestartFile(path string, data []byte) error {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
-	if err := secureOwnerPath(f.Name(), false); err != nil {
+	if err := corefiles.SecurePath(f.Name(), false); err != nil {
 		_ = f.Close()
 		return err
 	}
@@ -919,7 +921,7 @@ func syncRestartDirectory(dir string) error {
 }
 
 func readRestartFile(path string) ([]byte, error) {
-	if err := validateOwnerPath(path, false); err != nil {
+	if err := corefiles.ValidatePath(path, false); err != nil {
 		return nil, err
 	}
 	before, err := os.Lstat(path)
@@ -961,7 +963,7 @@ func readRestartManifest(home, path string) (m coreRestartManifest, r coreRestar
 	}
 	// Check ancestor types before opening any nonce-bearing file.
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if err := validateOwnerPath(dir, true); err != nil {
+		if err := corefiles.ValidatePath(dir, true); err != nil {
 			return m, r, "", err
 		}
 		if dir == DataDir(home) {
@@ -980,8 +982,8 @@ func readRestartManifest(home, path string) (m coreRestartManifest, r coreRestar
 	if path != expected || m.Version != restartManifestVersion || m.Entry == nil || m.Home != home || m.ControlID == "" ||
 		!filepath.IsAbs(m.Root) || m.Profile == "" || m.Target.SessionID == "" || m.Target.WorkspaceID == "" ||
 		m.Target.Shell == nil || m.Target.Shell.ClientID == "" || m.Target.Shell.Epoch == 0 ||
-		!digestToken(m.Token) || !digestToken(m.OldOwner.Generation) ||
-		m.Image != filepath.Join(CoreImageDir(home), coreImagePrefix+m.Identity.BuildID+filepath.Ext(m.Input.Executable)) ||
+		!corefiles.ValidDigest(m.Token) || !corefiles.ValidDigest(m.OldOwner.Generation) ||
+		m.Image != corefiles.ImagePath(home, m.Identity.BuildID, filepath.Ext(m.Input.Executable)) ||
 		!restartValidIdentity(m.Identity, m.Input.SHA256) || m.Input.GoalID == "" ||
 		m.Input.DelaySeconds < 0 || m.Input.DelaySeconds > 300 ||
 		m.NotBefore.IsZero() || m.ExpiresAt.IsZero() || !m.ExpiresAt.After(m.NotBefore) ||

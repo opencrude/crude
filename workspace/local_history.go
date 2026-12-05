@@ -8,9 +8,21 @@ import (
 	"path/filepath"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/types/conversation"
+	"crude/workspace/gitrepo"
 	"crude/workspace/localhistory"
 )
+
+// HistoryMutationGuard returns the guard for this retained document owner, or
+// nil when the caller's root has no live document service.
+func (s *DocumentService) HistoryMutationGuard() gitrepo.FileMutation {
+	if s == nil {
+		return nil
+	}
+	return s.WithHistoryMutation
+}
 
 // WithHistoryMutation uses the actual retained document owner. Dirty/conflicted
 // documents fail closed rather than discarding accepted unsaved work. Clean
@@ -64,7 +76,7 @@ type HistoryRestored struct {
 func openLocalHistory(projectDir, workspaceDir string) (*localhistory.Store, error) {
 	if workspaceDir == "" {
 		var err error
-		workspaceDir, err = Dir(projectDir)
+		workspaceDir, err = projectstore.Dir(projectDir)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +160,7 @@ func (w *Workspace) AppendHistoryRestoreEvent(result localhistory.RestoreResult)
 	}
 	display := fmt.Sprintf("Restored %d file(s) from Local History · safety snapshot %s", len(result.Paths), shortHistory(result.SafetySnapshotID))
 	hidden := fmt.Sprintf("<workspace_history_event>\nRestored %d paths to snapshot %s. Restore plan: %s. Safety snapshot: %s.\n</workspace_history_event>", len(result.Paths), result.TargetSnapshotID, result.PlanID, result.SafetySnapshotID)
-	status := conversation.Message{InternalID: "history-status-" + result.PlanID, Role: MessageRoleStatus, Content: display, Time: time.Now(),
+	status := conversation.Message{InternalID: "history-status-" + result.PlanID, Role: conversation.RoleStatus, Content: display, Time: time.Now(),
 		LifecyclePhase: "history_restored", LifecycleOperationID: result.PlanID, HistoryPathCount: len(result.Paths),
 		HistoryTargetSnapshot: result.TargetSnapshotID, HistorySafetySnapshot: result.SafetySnapshotID}
 	agentState := frontend.AgentState

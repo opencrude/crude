@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/theme"
-	"crude/workspace"
 )
 
 // Opt-in native tuishot fixture: F2 starts a pending catalog refresh, F3
@@ -23,7 +24,7 @@ func TestSidebarControlsVisualAcceptance(t *testing.T) {
 	app := newEditorPaintApp(t, root)
 	wsOf(app).RootPath = root
 	app.launcherScreen = nil
-	app.workspaceInfos = []workspace.Info{
+	app.workspaceInfos = []projectstore.Info{
 		{ProjectDir: root, ProjectName: "ox"},
 		{ProjectDir: filepath.Join(filepath.Dir(root), "crude"), ProjectName: "crude"},
 	}

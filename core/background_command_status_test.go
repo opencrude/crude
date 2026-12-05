@@ -10,7 +10,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestBackgroundCommandStatusCanonicalAcrossShellsAndReconnect(t *testing.T) {
@@ -49,13 +49,13 @@ func TestBackgroundCommandStatusCanonicalAcrossShellsAndReconnect(t *testing.T) 
 	a := r.workspaces[id]
 	r.mu.Unlock()
 	now := time.Now()
-	command := fileio.AsyncCmdInfo{Handle: "same-handle", PID: 123, StartedAt: now.Add(-time.Second), EndedAt: now,
-		Status: fileio.AsyncFailed, Command: "TestAppFixtureClosesOriginalWorkspaceAfterPortReplacement", Error: "exit status 1"}
+	command := commandrun.Info{Handle: "same-handle", PID: 123, StartedAt: now.Add(-time.Second), EndedAt: now,
+		Status: commandrun.AsyncFailed, Command: "TestAppFixtureClosesOriginalWorkspaceAfterPortReplacement", Error: "exit status 1"}
 	publish := func(count int) {
 		t.Helper()
 		if err := a.inspect(t.Context(), func() {
 			for range count {
-				notice, ok := workspace.NoticeFromEvent(workspace.AgentEvent{Type: workspace.NoticeAsyncCommandStatus, AgentID: "agent", Data: []fileio.AsyncCmdInfo{command}})
+				notice, ok := workspace.NoticeFromEvent(workspace.AgentEvent{Type: workspace.NoticeAsyncCommandStatus, AgentID: "agent", Data: []commandrun.Info{command}})
 				if !ok {
 					t.Error("command status did not produce a typed notice")
 					return

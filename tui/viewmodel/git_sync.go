@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreclient"
@@ -18,7 +20,6 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 const (
@@ -38,7 +39,7 @@ func (m *App) cancelGitRemote() {
 // runGitRemote runs one fetch, pull, push or merge with a Stop the user can
 // press. Its completion is identified by its own sequence, so a refresh the
 // user starts meanwhile never strands the busy label.
-func (m *App) runGitRemote(label, done string, op func(context.Context, shellport.GitService) (workspace.GitSyncResult, error)) tea.Cmd {
+func (m *App) runGitRemote(label, done string, op func(context.Context, shellport.GitService) (gitrepo.SyncResult, error)) tea.Cmd {
 	if m.gitPanel == nil || m.gitPanel.RemoteBusy() != "" {
 		return nil
 	}
@@ -203,22 +204,22 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 		if m.gitRepository != "" {
 			return m.openGitSyncRemotes("Fetch"), true
 		}
-		return m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
-			return workspace.GitSyncResult{}, service.Fetch(ctx)
+		return m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+			return gitrepo.SyncResult{}, service.Fetch(ctx)
 		}), true
 	case gitpanel.ActionPull:
 		if m.gitRepository != "" {
 			return m.openGitSyncRemotes("Pull"), true
 		}
-		return m.runGitRemote("Pull", "Pulled from "+m.gitPanel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+		return m.runGitRemote("Pull", "Pulled from "+m.gitPanel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return service.Pull(ctx)
 		}), true
 	case gitpanel.ActionPush:
 		if m.gitRepository != "" {
 			return m.openGitSyncRemotes("Push"), true
 		}
-		return m.runGitRemote("Push", "Pushed "+m.gitPanel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
-			return workspace.GitSyncResult{}, service.Push(ctx)
+		return m.runGitRemote("Push", "Pushed "+m.gitPanel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+			return gitrepo.SyncResult{}, service.Push(ctx)
 		}), true
 	case gitpanel.ActionStopRemote:
 		m.cancelGitRemote()
@@ -247,7 +248,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 		m.openGitMessageEditor(text)
 		return nil, true
 	case gitpanel.ActionBranchMenu:
-		if branch, ok := action.Payload.(workspace.GitBranchSummary); ok {
+		if branch, ok := action.Payload.(gitrepo.BranchSummary); ok {
 			m.openGitBranchMenu(branch)
 		}
 		return nil, true
@@ -257,7 +258,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 
 // openGitBranchMenu offers what a branch row can do: switch to it, or merge
 // it into the current branch.
-func (m *App) openGitBranchMenu(branch workspace.GitBranchSummary) {
+func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
 	snapshot := m.gitPanel.Snapshot()
 	items := []ui.ContextMenuItem{
 		{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
@@ -296,11 +297,11 @@ func (m *App) confirmAbortGitOperation() {
 
 func gitOperationName(operation string) string {
 	switch operation {
-	case workspace.GitOperationRebase:
+	case gitrepo.OperationRebase:
 		return "Rebase"
-	case workspace.GitOperationCherryPick:
+	case gitrepo.OperationCherryPick:
 		return "Cherry-pick"
-	case workspace.GitOperationRevert:
+	case gitrepo.OperationRevert:
 		return "Revert"
 	}
 	return "Merge"
@@ -378,7 +379,7 @@ type gitMergeDecisionMsg struct {
 type gitConflictLoadedMsg struct {
 	dialog   *gitMergeDialog
 	sequence uint64
-	file     workspace.GitConflictFile
+	file     gitrepo.ConflictFile
 	prepared diffview.Prepared
 	err      error
 }
@@ -386,7 +387,7 @@ type gitConflictLoadedMsg struct {
 type gitConflictSavedMsg struct {
 	dialog   *gitMergeDialog
 	path     string
-	snapshot workspace.GitSnapshot
+	snapshot gitrepo.Snapshot
 	err      error
 }
 
@@ -437,7 +438,7 @@ func (m *App) openGitMergeDialog() tea.Cmd {
 
 // syncGitMergeDialog follows a new snapshot: the operation's end closes the
 // dialog, and a resolver without a loaded file reads the first conflict.
-func (m *App) syncGitMergeDialog(snapshot workspace.GitSnapshot) tea.Cmd {
+func (m *App) syncGitMergeDialog(snapshot gitrepo.Snapshot) tea.Cmd {
 	dialog := m.gitMerge
 	if !m.liveGitMerge(dialog) {
 		return nil
@@ -518,7 +519,7 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 	case gitmerge.DecideComplete:
 		return m.continueGitOperation()
 	case gitmerge.DecideSave:
-		if path := m.gitDirtyEditor([]workspace.GitChange{{Path: decision.Path, AbsolutePath: filepath.Join(m.gitPanel.Snapshot().RepositoryRoot, filepath.FromSlash(decision.Path))}}); path != "" {
+		if path := m.gitDirtyEditor([]gitrepo.Change{{Path: decision.Path, AbsolutePath: filepath.Join(m.gitPanel.Snapshot().RepositoryRoot, filepath.FromSlash(decision.Path))}}); path != "" {
 			dialog.resolver.SetError(fmt.Errorf("%s has unsaved edits in the editor; save or close them first", path))
 			m.markGitMergeDirty()
 			return nil
@@ -536,7 +537,7 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 			} else {
 				_, err = owner.ResolveGitConflict(ctx, decision.Path, decision.Fingerprint, decision.Choices)
 			}
-			var snapshot workspace.GitSnapshot
+			var snapshot gitrepo.Snapshot
 			if err == nil {
 				snapshot, err = service.Snapshot(ctx)
 			}
@@ -553,7 +554,7 @@ func (m *App) applyGitConflictSaved(msg gitConflictSavedMsg) tea.Cmd {
 	}
 	resolver := msg.dialog.resolver
 	if msg.err != nil {
-		if errors.Is(msg.err, workspace.ErrGitReviewStale) {
+		if errors.Is(msg.err, gitrepo.ErrReviewStale) {
 			resolver.SetError(fmt.Errorf("%s changed after Crude read it. Crude read it again; choose the changes again", msg.path))
 			m.markGitMergeDirty()
 			return m.loadGitConflict(msg.dialog, msg.path)

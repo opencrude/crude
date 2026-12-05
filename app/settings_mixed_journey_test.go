@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
@@ -185,7 +187,7 @@ func TestSettingsMixedScopesExplicitChoicesRestartAndRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ordinary schema leftovers are inert, not migrated or rewritten on read.
-	path, err := workspace.SessionDBPath(root, sid)
+	path, err := projectstore.SessionDBPath(root, sid)
 	if err != nil {
 		t.Fatal(err)
 	}

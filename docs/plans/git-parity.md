@@ -117,7 +117,7 @@ To reproduce, use a fresh destination on the same filesystem:
 ```sh
 python scripts/git_submodule_fixture.py "$CRUDE_TEMP_DIR/git-fixture"
 CRUDE_GIT_SCALE_ROOT="$CRUDE_TEMP_DIR/git-fixture/parent" \
-  go test ./workspace -run '^$' -bench '^BenchmarkGitSubmoduleStatus$' -benchtime=1x -count=3
+  go test ./workspace/gitrepo -run '^$' -bench '^BenchmarkGitSubmoduleStatus$' -benchtime=1x -count=3
 ```
 
 The fixture has 2,000 initialized gitlinks, a dirty parent file and dirty

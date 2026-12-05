@@ -10,13 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
 	"crude/workspace"
 )
 
 func TestReferenceBridgeContentAndPreimages(t *testing.T) {
-	store := workspace.NewReferenceStore("session", t.TempDir(), nil)
+	store := promptrefs.New("session", t.TempDir(), nil)
 	value, err := runReferenceCommand(t.Context(), store, coreprotocol.ReferenceCreate, coreprotocol.ReferenceCommand{SessionID: "session", Create: &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindPastedTextFile, Data: []byte("complete original"), Mime: "text/plain"}})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +68,7 @@ func TestReferenceBridgeContentAndPreimages(t *testing.T) {
 }
 
 func TestReferenceBridgeChunkedMediaAndIsolation(t *testing.T) {
-	store := workspace.NewReferenceStore("session", t.TempDir(), nil)
+	store := promptrefs.New("session", t.TempDir(), nil)
 	var encoded bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
 	if err := encoder.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1024, 1024))); err != nil {
@@ -129,7 +131,7 @@ func TestReferenceBridgeChunkedMediaAndIsolation(t *testing.T) {
 }
 
 func TestReferenceBridgeRejectsEncodedTextAsImage(t *testing.T) {
-	store := workspace.NewReferenceStore("session", t.TempDir(), nil)
+	store := promptrefs.New("session", t.TempDir(), nil)
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)

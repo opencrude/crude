@@ -4,13 +4,14 @@ import (
 	"errors"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 const gitLogFiltersOverlay ui.OverlayID = "git-history-filters"
@@ -19,7 +20,7 @@ type gitLogFilterDialog struct {
 	*gitpanel.HistoryFilters
 	model *ui.FormModel
 	owner gitLogOwner
-	query workspace.GitLogQuery
+	query gitrepo.LogQuery
 }
 
 func (m *App) openGitLogFilters() tea.Cmd {
@@ -56,9 +57,9 @@ func (m *App) openGitLogFilters() tea.Cmd {
 	return nil
 }
 
-func (d *gitLogFilterDialog) draft() (workspace.GitLogQuery, error) {
+func (d *gitLogFilterDialog) draft() (gitrepo.LogQuery, error) {
 	value := func(id string) string { return strings.TrimSpace(d.model.Field(id).Value.String()) }
-	next := workspace.GitLogQuery{
+	next := gitrepo.LogQuery{
 		Search: d.query.Search, Author: value("author"), Message: value("message"), Ref: value("ref"),
 		AllRefs: ui.BoolFieldValue(d.model.Field("all")), FirstParent: ui.BoolFieldValue(d.model.Field("first")),
 	}
@@ -94,7 +95,7 @@ func (m *App) applyGitLogFilters(action string) tea.Cmd {
 		m.reportGitRefError(errors.New("history changed. Open Filters and try again"))
 		return nil
 	}
-	next := workspace.GitLogQuery{Search: dialog.query.Search}
+	next := gitrepo.LogQuery{Search: dialog.query.Search}
 	if action == gitpanel.ActionHistoryFiltersApply {
 		draft, err := dialog.draft()
 		if err != nil {

@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/types/setting"
 )
 
@@ -28,8 +26,8 @@ func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 64)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 64)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}

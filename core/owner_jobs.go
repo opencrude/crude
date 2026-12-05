@@ -6,7 +6,13 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/gitservice"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
 	"crude/workspace/document"
 )
@@ -19,14 +25,16 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 	}
 	ws := a.ws
 	bad := func(err error) (func(context.Context) coreprotocol.Response, bool) {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, true
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, true
 	}
 	done := func(value coreprotocol.Value) (func(context.Context) coreprotocol.Response, bool) {
-		return func(context.Context) coreprotocol.Response { return responseValue(request, value) }, true
+		return func(context.Context) coreprotocol.Response { return rpccall.RespondValue(request, value) }, true
 	}
 	switch request.Method {
 	case coreprotocol.WorkspaceOpenFolder:
-		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return bad(err)
 		}
 		a.openProjectFolder()
@@ -34,11 +42,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		owner := document.Owner{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
 		return func(context.Context) coreprotocol.Response {
 			docs.OpenFolder(owner)
-			return response(request, coreprotocol.Empty{})
+			return rpccall.Respond(request, coreprotocol.Empty{})
 		}, true
 	case coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel:
 		var in coreprotocol.RecoveryRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run := ws.PrepareAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
@@ -53,13 +61,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return response(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.AgentPlanMode:
 		var in coreprotocol.AgentPlanModeRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareSetPlanMode(in.AgentID, in.Enabled)
@@ -68,13 +76,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return response(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.AgentPlanEvidence:
 		var in coreprotocol.AgentPlanEvidenceRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareReadPlanEvidence(in.AgentID, in.Revision, in.Digest)
@@ -83,17 +91,17 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := ctx.Err(); err != nil {
-				return fault(request, "cancelled", err.Error())
+				return rpccall.Fault(request, "cancelled", err.Error())
 			}
 			text, err := run()
 			if err != nil {
-				return response(request, coreprotocol.AgentPlanEvidenceResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.AgentPlanEvidenceResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.AgentPlanEvidenceResult{Text: text})
+			return rpccall.Respond(request, coreprotocol.AgentPlanEvidenceResult{Text: text})
 		}, true
 	case coreprotocol.AgentPlanReviewOpen:
 		var in coreprotocol.AgentPlanReviewOpenRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareOpenPlanRevision(in.AgentID, in.Revision)
@@ -103,13 +111,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(context.Context) coreprotocol.Response {
 			path, err := run()
 			if err != nil {
-				return response(request, coreprotocol.AgentPlanReviewOpenResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.AgentPlanReviewOpenResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.AgentPlanReviewOpenResult{Path: path})
+			return rpccall.Respond(request, coreprotocol.AgentPlanReviewOpenResult{Path: path})
 		}, true
 	case coreprotocol.AgentPlanComment:
 		var in coreprotocol.AgentPlanCommentRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareEditPlanComment(in.AgentID, in.Edit)
@@ -118,13 +126,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return response(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.AgentPlanSettle:
 		var in coreprotocol.AgentPlanSettleRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		input := humanInput(request, coreprotocol.InputRequest{AgentID: in.AgentID})
@@ -136,13 +144,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(ctx context.Context) coreprotocol.Response {
 			settlement, err := run(ctx)
 			if err != nil {
-				return response(request, coreprotocol.AgentPlanSettleResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.AgentPlanSettleResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.AgentPlanSettleResult{Settlement: settlement})
+			return rpccall.Respond(request, coreprotocol.AgentPlanSettleResult{Settlement: settlement})
 		}, true
 	case coreprotocol.AgentGoal:
 		var in coreprotocol.AgentGoalRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareGoalAction(in.AgentID, in.Action, in.Objective)
@@ -152,17 +160,17 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(context.Context) coreprotocol.Response {
 			goal, present, err := run()
 			if err != nil {
-				return response(request, coreprotocol.AgentGoalResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.AgentGoalResult{Error: err.Error()})
 			}
 			out := coreprotocol.AgentGoalResult{}
 			if present {
 				out.Goal = &goal
 			}
-			return response(request, out)
+			return rpccall.Respond(request, out)
 		}, true
 	case coreprotocol.AgentLoop:
 		var in coreprotocol.AgentLoopRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		run, err := ws.PrepareLoopAction(in.AgentID, in.Action, in.ID, in.Prompt, time.Duration(in.Interval))
@@ -171,13 +179,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return response(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.AgentStopCommand:
 		var in coreprotocol.StopCommandRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		stop, err := ws.PrepareAsyncCommandTermination(in.AgentID, in.Ref)
@@ -186,13 +194,13 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := stop(); err != nil {
-				return response(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.AgentCompact:
 		var in coreprotocol.AgentIDRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		// The owning session alone decides admission: it compacts now, after
@@ -211,14 +219,14 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			// joining workers must not wait forever for a provider extraction.
 			stop := context.AfterFunc(ctx, prepared.Cancel)
 			defer stop()
-			return response(request, prepared.Run())
+			return rpccall.Respond(request, prepared.Run())
 		}, true
 	case coreprotocol.CommandViewOpen:
 		var in coreprotocol.CommandViewOpenRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
-		owner := workspace.TerminalController{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
+		owner := terminalruntime.Controller{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
 		open, err := ws.PrepareOpenCommandView(in.AgentID, in.Ref, owner, in.Cols, in.Rows)
 		if err != nil {
 			return bad(err)
@@ -226,44 +234,44 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(ctx context.Context) coreprotocol.Response {
 			value, err := open(ctx)
 			if err != nil {
-				return fault(request, "unavailable", err.Error())
+				return rpccall.Fault(request, "unavailable", err.Error())
 			}
 			if err := ctx.Err(); err != nil {
 				ws.Terminals.Close(value.ID)
-				return fault(request, "cancelled", err.Error())
+				return rpccall.Fault(request, "cancelled", err.Error())
 			}
-			return response(request, value)
+			return rpccall.Respond(request, value)
 		}, true
 	case coreprotocol.HistoryUndoScopes:
 		var in coreprotocol.UndoScopesRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		service := ws.HistoryService
 		return func(context.Context) coreprotocol.Response {
 			if service == nil {
-				return fault(request, "unavailable", "local history is unavailable")
+				return rpccall.Fault(request, "unavailable", "local history is unavailable")
 			}
 			scopes, err := service.AgentUndoableScopes(in.SessionID, in.AgentID)
 			if err != nil {
-				return fault(request, "history_failed", err.Error())
+				return rpccall.Fault(request, "history_failed", err.Error())
 			}
-			return response(request, coreprotocol.UndoScopesResult{Scopes: scopes})
+			return rpccall.Respond(request, coreprotocol.UndoScopesResult{Scopes: scopes})
 		}, true
 	case coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths:
 		var in coreprotocol.GitPathsRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		if ws.Git == nil {
-			ws.Git = workspace.NewGitService(ws.RootPath)
+			ws.Git = gitrepo.New(ws.RootPath)
 		}
 		git := ws.Git
 		stage := request.Method == coreprotocol.GitStagePaths
 		return func(ctx context.Context) coreprotocol.Response {
-			git, err := resolveGitRepository(ctx, git, in.RepositoryRoot, true)
+			git, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, true)
 			if err != nil {
-				return fault(request, "git_failed", err.Error())
+				return rpccall.Fault(request, "git_failed", err.Error())
 			}
 			if stage {
 				err = git.Stage(ctx, in.Paths...)
@@ -271,44 +279,44 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 				err = git.Unstage(ctx, in.Paths...)
 			}
 			if err != nil {
-				return fault(request, "git_failed", err.Error())
+				return rpccall.Fault(request, "git_failed", err.Error())
 			}
-			return response(request, coreprotocol.BoolResult{OK: true})
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.GitCommitModel:
 		writer, err := ws.PrepareCommitMessageWriter()
 		if err != nil {
-			return func(context.Context) coreprotocol.Response { return fault(request, "unavailable", err.Error()) }, true
+			return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, "unavailable", err.Error()) }, true
 		}
 		return done(coreprotocol.CommitModelResult{Model: writer.Model})
 	case coreprotocol.GitCommitMessage:
 		var in coreprotocol.CommitMessageRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
 		writer, err := ws.PrepareCommitMessageWriter()
 		if err != nil {
-			return func(context.Context) coreprotocol.Response { return fault(request, "unavailable", err.Error()) }, true
+			return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, "unavailable", err.Error()) }, true
 		}
 		git := ws.Git
 		progress := a.progressSink(request)
 		return func(ctx context.Context) coreprotocol.Response {
 			draft := writer
 			if in.RepositoryRoot != "" {
-				service, err := resolveGitRepository(ctx, git, in.RepositoryRoot, true)
+				service, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, true)
 				if err != nil {
-					return fault(request, "git_failed", err.Error())
+					return rpccall.Fault(request, "git_failed", err.Error())
 				}
 				draft = writer.ForRepository(service)
 			}
 			message, err := draft.Write(ctx, in.StageAll, progress)
 			if err != nil {
 				if errors.Is(err, workspace.ErrGitNoChanges) {
-					return fault(request, "git_no_changes", err.Error())
+					return rpccall.Fault(request, "git_no_changes", err.Error())
 				}
-				return fault(request, "generation_failed", err.Error())
+				return rpccall.Fault(request, "generation_failed", err.Error())
 			}
-			return response(request, coreprotocol.CommitMessageResult{Message: message})
+			return rpccall.Respond(request, coreprotocol.CommitMessageResult{Message: message})
 		}, true
 	}
 	return nil, false

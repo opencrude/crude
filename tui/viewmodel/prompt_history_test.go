@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
@@ -164,7 +166,7 @@ func TestPromptHistoryRecallBindsDestinationStoreBeforeSubmitting(t *testing.T) 
 	app.ActiveSession = workspace.NewSession("destination", t.TempDir(), nil, stubLogger{})
 	// A fresh session or launcher-to-session transition can still have the
 	// shell input bound to the previous projection when recall begins.
-	app.Input.SetReferenceStore(workspace.NewReferenceStore("previous", t.TempDir(), nil))
+	app.Input.SetReferenceStore(promptrefs.New("previous", t.TempDir(), nil))
 	path := filepath.Join(t.TempDir(), "image.png")
 	if err := os.WriteFile(path, []byte("image bytes"), 0600); err != nil {
 		t.Fatal(err)
@@ -284,7 +286,7 @@ func TestPromptHistoryRecallDoesNotRebindStaleOrFailedOwner(t *testing.T) {
 			app := newFullTestApp(t)
 			owner := workspace.NewSession("owner", t.TempDir(), nil, stubLogger{})
 			app.ActiveSession = owner
-			previous := workspace.NewReferenceStore("previous", t.TempDir(), nil)
+			previous := promptrefs.New("previous", t.TempDir(), nil)
 			ref, err := previous.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "keep"})
 			if err != nil {
 				t.Fatal(err)

@@ -3,15 +3,15 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitPushConfig exposes reviewed push URL edits and single-tag pushes.
 type GitPushConfig interface {
-	PreviewPushURL(ctx context.Context, remote, url string) (workspace.GitPushURLPreview, error)
-	SetPushURLReviewed(ctx context.Context, preview workspace.GitPushURLPreview) error
-	PreviewTagPush(ctx context.Context, remote, tag string) (workspace.GitTagPushPreview, error)
-	PushTagReviewed(ctx context.Context, preview workspace.GitTagPushPreview) error
+	PreviewPushURL(ctx context.Context, remote, url string) (gitrepo.PushURLPreview, error)
+	SetPushURLReviewed(ctx context.Context, preview gitrepo.PushURLPreview) error
+	PreviewTagPush(ctx context.Context, remote, tag string) (gitrepo.TagPushPreview, error)
+	PushTagReviewed(ctx context.Context, preview gitrepo.TagPushPreview) error
 }
 
-var _ GitPushConfig = (*workspace.GitService)(nil)
+var _ GitPushConfig = (*gitrepo.Service)(nil)

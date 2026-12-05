@@ -14,6 +14,7 @@ import (
 
 	"crude/agent/toolstore"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/insight"
 )
 
@@ -166,7 +167,7 @@ func (a *actor) prepareCodeTools(request coreprotocol.Request) (func(context.Con
 	}
 	if request.JSON || request.Owner.ClientID == "" || request.Owner.Epoch == 0 {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "native_shell_required", "Review tool removal in Settings.")
+			return rpccall.Fault(request, "native_shell_required", "Review tool removal in Settings.")
 		}, true
 	}
 	key := codeToolsOwner{request.Owner, a.id}

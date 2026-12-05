@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 const (
@@ -23,8 +24,8 @@ const (
 type gitCommitActionPreviewMsg struct {
 	target    gitRefTarget
 	sequence  uint64
-	selection workspace.GitCommitSelection
-	preview   workspace.GitCommitActionPreview
+	selection gitrepo.CommitSelection
+	preview   gitrepo.CommitActionPreview
 	subject   string
 	decision  string
 	message   string
@@ -61,7 +62,7 @@ func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	return m.gitCommitMenu(commit)
 }
 
-func (m *App) gitCommitMenu(commit workspace.GitCommitSummary) *ui.ContextMenuState {
+func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	snapshot := m.gitPanel.Snapshot()
 	if snapshot.RepositoryRoot == "" || snapshot.Head == "" {
 		return nil
@@ -69,11 +70,11 @@ func (m *App) gitCommitMenu(commit workspace.GitCommitSummary) *ui.ContextMenuSt
 	port, canResolve := m.ws.(shellport.GitRepositories)
 	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port}
 	base := gitCommitActionPreviewMsg{target: target, subject: commit.Subject,
-		selection: workspace.GitCommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
+		selection: gitrepo.CommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
 	run := func(action func()) func() {
 		return func() {
 			if !m.gitLogVisible() || !m.gitRefTargetCurrent(target) {
-				m.reportGitRefError(workspace.ErrGitCommitActionStale)
+				m.reportGitRefError(gitrepo.ErrCommitActionStale)
 				return
 			}
 			action()
@@ -105,9 +106,9 @@ func (m *App) gitCommitMenu(commit workspace.GitCommitSummary) *ui.ContextMenuSt
 	}
 	var edits []ui.ContextMenuItem
 	if _, ok := m.gitPanelService().(shellport.GitCommitActions); ok {
-		for _, kind := range []workspace.GitCommitAction{workspace.GitCommitAmend, workspace.GitCommitUndo, workspace.GitCommitCherryPick, workspace.GitCommitRevert} {
+		for _, kind := range []gitrepo.CommitAction{gitrepo.CommitAmend, gitrepo.CommitUndo, gitrepo.CommitCherryPick, gitrepo.CommitRevert} {
 			detail := ""
-			if commit.Hash != snapshot.Head && (kind == workspace.GitCommitAmend || kind == workspace.GitCommitUndo) {
+			if commit.Hash != snapshot.Head && (kind == gitrepo.CommitAmend || kind == gitrepo.CommitUndo) {
 				detail = "Latest commit only"
 			}
 			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() {
@@ -133,13 +134,13 @@ func (m *App) gitCommitMenu(commit workspace.GitCommitSummary) *ui.ContextMenuSt
 	return menu
 }
 
-func gitCommitActionLabel(action workspace.GitCommitAction) string {
+func gitCommitActionLabel(action gitrepo.CommitAction) string {
 	switch action {
-	case workspace.GitCommitUndo:
+	case gitrepo.CommitUndo:
 		return "Undo last commit"
-	case workspace.GitCommitCherryPick:
+	case gitrepo.CommitCherryPick:
 		return "Cherry-pick"
-	case workspace.GitCommitRevert:
+	case gitrepo.CommitRevert:
 		return "Revert"
 	default:
 		return "Amend"
@@ -156,7 +157,7 @@ func (m *App) gitCommitActionCurrent(msg gitCommitActionPreviewMsg) bool {
 
 func (m *App) gitCommitActionReady(msg gitCommitActionPreviewMsg) error {
 	if !m.gitCommitActionCurrent(msg) || !m.gitLogVisible() {
-		return workspace.ErrGitCommitActionStale
+		return gitrepo.ErrCommitActionStale
 	}
 	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" {
 		return errors.New("finish the current Git action and try again")
@@ -210,7 +211,7 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 		return nil
 	}
 	if !m.gitCommitActionCurrent(msg) {
-		m.reportGitRefError(workspace.ErrGitCommitActionStale)
+		m.reportGitRefError(gitrepo.ErrCommitActionStale)
 		return nil
 	}
 	if msg.err != nil {
@@ -218,10 +219,10 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 		return nil
 	}
 	if msg.preview.RepositoryRoot != msg.target.root || msg.preview.Token == "" {
-		m.reportGitRefError(workspace.ErrGitCommitActionStale)
+		m.reportGitRefError(gitrepo.ErrCommitActionStale)
 		return nil
 	}
-	if msg.selection.Action == workspace.GitCommitAmend {
+	if msg.selection.Action == gitrepo.CommitAmend {
 		if msg.decision == "" {
 			m.editGitAmendMessage(msg)
 			return nil
@@ -260,13 +261,13 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 	detail := gitRefCommitDetail(msg.selection.Commit) + " " + gitRefStashSubject(msg.subject)
 	severity := ui.ConfirmPromptQuestion
 	switch msg.selection.Action {
-	case workspace.GitCommitUndo:
+	case gitrepo.CommitUndo:
 		question = "Move " + msg.selection.Branch + " back to " + gitRefCommitDetail(msg.preview.Parent) + "?"
 		detail += "\nFiles and the index stay unchanged. The original commit stays on " + msg.preview.RecoveryBranch + "."
 		severity = ui.ConfirmPromptWarning
-	case workspace.GitCommitRevert:
+	case gitrepo.CommitRevert:
 		question = "Create a commit that reverses these changes on " + msg.selection.Branch + "?"
-	case workspace.GitCommitAmend:
+	case gitrepo.CommitAmend:
 		question = "Replace the latest commit on " + msg.selection.Branch + "?"
 		severity = ui.ConfirmPromptWarning
 		detail += "\nThis changes the commit ID. Do not amend a commit others are using."
@@ -286,13 +287,13 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 			m.reportGitRefError(err)
 			return nil
 		}
-		return m.runGitRemote(label, "Updated "+msg.selection.Branch, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		return m.runGitRemote(label, "Updated "+msg.selection.Branch, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 			if msg.target.owner != m.workspaceSwitchGen.Load() {
-				return workspace.GitSyncResult{}, context.Canceled
+				return gitrepo.SyncResult{}, context.Canceled
 			}
 			service, err := resolveGitCommitActions(msg.target)
 			if err != nil {
-				return workspace.GitSyncResult{}, err
+				return gitrepo.SyncResult{}, err
 			}
 			return service.ApplyCommitAction(ctx, msg.selection, msg.preview.Token, msg.message)
 		})

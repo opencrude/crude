@@ -11,6 +11,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/lsp/lspclient"
 	"crude/tui/ui"
 	"crude/types/control"
 	"crude/types/insight"
@@ -32,7 +34,7 @@ type completionConnectedClient struct {
 	owner *completionConnectedRuntime
 }
 
-func (r *completionConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *completionConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &completionConnectedClient{r.base.NewClient(spec, root, admit).(*renameConnectedClient), r}
 }
 

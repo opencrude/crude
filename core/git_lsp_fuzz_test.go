@@ -2,9 +2,6 @@ package core
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/insight"
-	"crude/types/setting"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -15,6 +12,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
+	"crude/types/insight"
+	"crude/types/setting"
+	"crude/workspace/gitrepo"
+	"crude/workspace/langserver"
 
 	"crude/core/coreprotocol"
 	"crude/insight/governor"
@@ -116,13 +120,13 @@ func FuzzCoreGitReviewedMutations(f *testing.F) {
 				t.Error(err)
 			}
 		}()
-		a := &actor{ws: &workspace.Workspace{RootPath: root, Git: workspace.NewGitService(root), LocalHistory: store}}
-		compare := func(area workspace.GitChangeArea) workspace.GitComparison {
+		a := &actor{ws: &workspace.Workspace{RootPath: root, Git: gitrepo.New(root), LocalHistory: store}}
+		compare := func(area gitrepo.ChangeArea) gitrepo.Comparison {
 			t.Helper()
 			var out coreprotocol.GitCompareResult
-			gitLSPCommand(t, a, coreprotocol.GitCompare, coreprotocol.GitCompareRequest{Change: workspace.GitChange{Path: "tracked.txt", Area: area}}, &out)
+			gitLSPCommand(t, a, coreprotocol.GitCompare, coreprotocol.GitCompareRequest{Change: gitrepo.Change{Path: "tracked.txt", Area: area}}, &out)
 			before, after := indexText, diskText
-			if area == workspace.GitAreaStaged {
+			if area == gitrepo.AreaStaged {
 				before, after = "HEAD\n", indexText
 			}
 			c := out.Comparison
@@ -169,9 +173,9 @@ func FuzzCoreGitReviewedMutations(f *testing.F) {
 				diskText = fmt.Sprintf("content-%c\n", 'a'+value%26)
 				write(diskText)
 			case 1, 2, 3, 4, 7:
-				area, method := workspace.GitAreaWorking, coreprotocol.GitStageReviewed
+				area, method := gitrepo.AreaWorking, coreprotocol.GitStageReviewed
 				if action == 2 {
-					area, method = workspace.GitAreaStaged, coreprotocol.GitUnstageReviewed
+					area, method = gitrepo.AreaStaged, coreprotocol.GitUnstageReviewed
 				}
 				c := compare(area)
 				switch action {
@@ -202,7 +206,7 @@ func FuzzCoreGitReviewedMutations(f *testing.F) {
 				}
 			case 5, 6:
 				var preview coreprotocol.PreviewGitDiscardResult
-				gitLSPCommand(t, a, coreprotocol.PreviewGitDiscard, coreprotocol.PreviewGitDiscardRequest{Change: workspace.GitChange{Path: "tracked.txt", Area: workspace.GitAreaWorking}}, &preview)
+				gitLSPCommand(t, a, coreprotocol.PreviewGitDiscard, coreprotocol.PreviewGitDiscardRequest{Change: gitrepo.Change{Path: "tracked.txt", Area: gitrepo.AreaWorking}}, &preview)
 				check() // merely opening a preview has no effect
 				if action == 6 {
 					diskText += "external\n"
@@ -284,7 +288,7 @@ func semanticLSPFixtureSettings(t testing.TB) setting.LSP {
 	return settings
 }
 
-func (r semanticLSPRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) workspace.LSPClient {
+func (r semanticLSPRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	r.client.mu.Lock()
 	r.client.admit = admit
 	r.client.mu.Unlock()
@@ -395,7 +399,7 @@ func FuzzCoreLSPRequests(f *testing.F) {
 		}
 		targetURI := fileuri.FromPath(filepath.Join(t.TempDir(), "definition.go"))
 		client := &semanticLSPClient{targetURI: targetURI}
-		manager := workspace.NewLSPManager(nil, semanticLSPRuntime{client})
+		manager := langserver.New(nil, semanticLSPRuntime{client})
 		defer manager.Close()
 		manager.SetSettings(semanticLSPFixtureSettings(t))
 		manager.SetWorkspaceRoot(root)

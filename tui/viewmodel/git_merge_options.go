@@ -5,29 +5,30 @@ import (
 	"errors"
 	"slices"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitIntegrationChoice struct {
 	label string
-	value workspace.GitPullStrategy
+	value gitrepo.PullStrategy
 }
 
 func gitIntegrationChoices(pull bool) []gitIntegrationChoice {
 	choices := []gitIntegrationChoice{
-		{"Merge", workspace.GitPullMerge}, {"Fast-forward only", workspace.GitPullFastForward},
-		{"Always create a merge commit", workspace.GitMergeAlways}, {"Squash into staged changes", workspace.GitMergeSquash},
-		{"Stop before the merge commit", workspace.GitMergeReview},
+		{"Merge", gitrepo.PullMerge}, {"Fast-forward only", gitrepo.PullFastForward},
+		{"Always create a merge commit", gitrepo.MergeAlways}, {"Squash into staged changes", gitrepo.MergeSquash},
+		{"Stop before the merge commit", gitrepo.MergeReview},
 	}
 	if pull {
-		choices = append(choices, gitIntegrationChoice{"Rebase", workspace.GitPullRebase}, gitIntegrationChoice{"Merge and restore local edits", workspace.GitPullMergeStash}, gitIntegrationChoice{"Rebase and restore local edits", workspace.GitPullRebaseStash})
+		choices = append(choices, gitIntegrationChoice{"Rebase", gitrepo.PullRebase}, gitIntegrationChoice{"Merge and restore local edits", gitrepo.PullMergeStash}, gitIntegrationChoice{"Rebase and restore local edits", gitrepo.PullRebaseStash})
 	}
 	return choices
 }
 
-func (m *App) openGitMergeOptions(snapshot workspace.GitSnapshot, branch workspace.GitBranchSummary) {
+func (m *App) openGitMergeOptions(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) {
 	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
 	var items []ui.ContextMenuItem
 	for _, choice := range gitIntegrationChoices(false) {
@@ -35,17 +36,17 @@ func (m *App) openGitMergeOptions(snapshot workspace.GitSnapshot, branch workspa
 			if !m.gitPushCurrent(owner, snapshot.RepositoryRoot) || seq != m.gitRepositoryGen {
 				return
 			}
-			m.runDetachedAsyncCmd(m.runGitRemote("Merge", "Finished merge step for "+branch.Name, func(ctx context.Context, s shellport.GitService) (workspace.GitSyncResult, error) {
+			m.runDetachedAsyncCmd(m.runGitRemote("Merge", "Finished merge step for "+branch.Name, func(ctx context.Context, s shellport.GitService) (gitrepo.SyncResult, error) {
 				service, ok := s.(shellport.GitMergeOptions)
 				if !ok {
-					return workspace.GitSyncResult{}, errors.New("merge options are unavailable")
+					return gitrepo.SyncResult{}, errors.New("merge options are unavailable")
 				}
 				current, err := s.Snapshot(ctx)
 				if err != nil {
-					return workspace.GitSyncResult{}, err
+					return gitrepo.SyncResult{}, err
 				}
 				if current.RepositoryRoot != snapshot.RepositoryRoot || current.Head != snapshot.Head || current.Branch != snapshot.Branch || current.Operation != "" || branch.Tip == "" || !slices.Contains(current.Branches, branch) {
-					return workspace.GitSyncResult{}, workspace.ErrGitReviewStale
+					return gitrepo.SyncResult{}, gitrepo.ErrReviewStale
 				}
 				return service.MergeWithStrategy(ctx, branch.Tip, choice.value)
 			}))

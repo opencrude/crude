@@ -22,7 +22,9 @@ It is not a reason to disable setup choices or block unrelated development.
 - Keep workspace trust separate from downloading and executing tools. Selecting
   a setup task is not blanket permission for its later commands or new sources.
 - Every uniquely identified tool is selectable; Errand can research tools without
-  a direct catalog download. Details explain the actual source/prerequisites.
+  a direct catalog download. Details explain the actual source and prerequisites.
+  The offer and Errand work order put tools that serve more discovered files
+  first. Ranking does not change an installation identity or a saved decision.
 - X and Escape close without a decision; Not now records a refusal. Reopening is
   an explicit new review, not replay of an old approval. Preserve the user's draft.
 - Show a lasting, deduplicated notice for later missing-tool sets, not a transient

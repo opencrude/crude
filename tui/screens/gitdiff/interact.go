@@ -1,16 +1,18 @@
 package gitdiff
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"fmt"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/workspace/gitrepo"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/diffview"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Text sides of a line row: one stream in unified, two columns in split.
@@ -52,7 +54,7 @@ func (document *Document) selectedHunkIntent() *ui.Action {
 	}
 	file := &document.files[first.file]
 	op := OpStageHunk
-	if file.Change.Area == workspace.GitAreaStaged {
+	if file.Change.Area == gitrepo.AreaStaged {
 		op = OpUnstageHunk
 	}
 	if !document.hunkAllowed(first.file, op) {
@@ -67,7 +69,7 @@ func (document *Document) selectedHunkIntent() *ui.Action {
 		}
 		old, next = max(old, r.old), max(next, r.new)
 	}
-	selected := workspace.GitHunkRange{OldStart: old, OldEnd: old, NewStart: next, NewEnd: next}
+	selected := gitrepo.HunkRange{OldStart: old, OldEnd: old, NewStart: next, NewEnd: next}
 	changed := false
 	for i := start.row; i <= end.row; i++ {
 		r := document.rows.At(i)
@@ -96,11 +98,11 @@ func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 	}
 	switch op {
 	case OpStageHunk:
-		return file.Change.Area == workspace.GitAreaWorking || file.Change.Area == workspace.GitAreaUntracked
+		return file.Change.Area == gitrepo.AreaWorking || file.Change.Area == gitrepo.AreaUntracked
 	case OpUnstageHunk:
-		return file.Change.Area == workspace.GitAreaStaged
+		return file.Change.Area == gitrepo.AreaStaged
 	case OpDiscardHunk:
-		return file.Change.Area == workspace.GitAreaWorking && file.Comparison.BeforePresent && file.Comparison.AfterPresent
+		return file.Change.Area == gitrepo.AreaWorking && file.Comparison.BeforePresent && file.Comparison.AfterPresent
 	}
 	return false
 }

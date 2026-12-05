@@ -1,13 +1,15 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"crude/types/insight"
-	"crude/types/setting"
-	"crude/workspace"
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/types/insight"
+	"crude/types/setting"
+	"crude/workspace/docsave"
 )
 
 func TestSoleVisibleCompletionAcceptsTabWithoutChoosing(t *testing.T) {
@@ -63,7 +65,7 @@ func TestSoleCompletionSnippetsImportsAuthorUndoAndSave(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == initial+"i" && eds[1].Value() == initial+"i" })
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == want && eds[1].Value() == want })
-	app.requestEditorSaveWithFormat(eds[0], workspace.DocumentSaveManual, false, false)
+	app.requestEditorSaveWithFormat(eds[0], docsave.Manual, false, false)
 	liveTestSync(t, app)
 	if eds[0].Modified() {
 		t.Fatal("accepted suggestion did not save through the document owner", path)

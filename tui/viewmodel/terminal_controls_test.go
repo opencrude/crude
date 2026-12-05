@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
@@ -18,7 +20,6 @@ import (
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Re-exec the native test binary inside the real PTY, not a shell with its own
@@ -74,7 +75,7 @@ func TestTerminalControlsNativeSignalAndRawKeysDockAndFloat(t *testing.T) {
 					t.Fatal(err)
 				}
 				cwd := t.TempDir()
-				info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: bin, Args: []string{"-test.run=^TestTerminalControlChild$", "--", "crude-control-child", mode}, CWD: cwd, Cols: 100, Rows: 10})
+				info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: bin, Args: []string{"-test.run=^TestTerminalControlChild$", "--", "crude-control-child", mode}, CWD: cwd, Cols: 100, Rows: 10})
 				if err != nil {
 					t.Fatal(err)
 				}

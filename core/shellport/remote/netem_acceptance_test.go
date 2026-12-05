@@ -19,10 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/remoteaccess"
 	"crude/core/shellport"
 	"crude/internal/terminalvt"
 	"crude/types/setting"
@@ -66,7 +69,7 @@ func TestNetemCoreRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := coreprotocol.RemoteAccessConfig{Enabled: true, QUICAddress: listen, TLSAddress: listen}
-	access, err := core.OpenRemoteAccess(private, core.RemoteAccessOptions{Config: cfg})
+	access, err := remoteaccess.Open(private, remoteaccess.Options{Config: cfg})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +80,7 @@ func TestNetemCoreRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := server.ConfigureRemoteAccess(cfg, core.SSHUpgradeEndpoints{QUICAddress: l.Addr().String()}); err != nil {
+	if err := server.ConfigureRemoteAccess(cfg, remoteaccess.Endpoints{QUICAddress: l.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -173,7 +176,7 @@ func (s *netemShell) wait(t *testing.T, id string, within time.Duration, ok func
 	}
 }
 
-func netemText(p workspace.TerminalProjection) string {
+func netemText(p terminalruntime.Projection) string {
 	var b strings.Builder
 	for _, row := range p.Grid.Cells {
 		for _, c := range row {
@@ -241,12 +244,12 @@ func TestNetemClientRole(t *testing.T) {
 	if carrier != corewire.CarrierQUIC {
 		t.Fatalf("carrier %q, want quic", carrier)
 	}
-	openEcho := func(label string) (workspace.TerminalInfo, workspace.TerminalLease) {
-		info, err := port.terminals.Create(workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; exec cat"}, Cols: 200, Rows: 50})
+	openEcho := func(label string) (terminalruntime.Info, terminalruntime.Lease) {
+		info, err := port.terminals.Create(terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; exec cat"}, Cols: 200, Rows: 50})
 		if err != nil {
 			t.Fatal(label, err)
 		}
-		lease, err := port.terminals.Acquire(info.ID, workspace.TerminalController{})
+		lease, err := port.terminals.Acquire(info.ID, terminalruntime.Controller{})
 		if err != nil {
 			t.Fatal(label, err)
 		}
@@ -306,9 +309,9 @@ func TestNetemClientRole(t *testing.T) {
 		ph := &phases[i]
 		loadCtx, stopLoad := context.WithCancel(ctx)
 		var loadWG sync.WaitGroup
-		var flood workspace.TerminalInfo
+		var flood terminalruntime.Info
 		if ph.flood {
-			flood, err = port.terminals.Create(workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "exec yes 'netem flood 0123456789 abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ'"}, Cols: 200, Rows: 50})
+			flood, err = port.terminals.Create(terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "exec yes 'netem flood 0123456789 abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ'"}, Cols: 200, Rows: 50})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,8 +2,10 @@ package viewmodel
 
 import (
 	"context"
-	"crude/text/textencoding"
 	"time"
+
+	"crude/text/textencoding"
+	"crude/workspace/docsave"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -60,7 +62,7 @@ func (m *App) submitUntitledSave(msg filepicker.SelectMsg) {
 		m.failUntitledSave(owner.editor, "Resolve the shared draft before saving.")
 		return
 	}
-	state.save, state.reason, state.closeAfter = true, workspace.DocumentSaveManual, false
+	state.save, state.reason, state.closeAfter = true, docsave.Manual, false
 	state.format = false
 	state.saveDirectory, state.saveName, state.saveEncoding = msg.Path, msg.Name, msg.Encoding
 	owner.directory, owner.name, owner.encoding = msg.Path, msg.Name, msg.Encoding

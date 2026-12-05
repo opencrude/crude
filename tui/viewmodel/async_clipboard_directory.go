@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -87,7 +89,7 @@ type clipboardAsyncJob struct {
 
 type clipboardAsyncImageStoredMsg struct {
 	target     composerTarget
-	store      workspace.SessionReferences
+	store      promptrefs.SessionStore
 	ref        sessiondb.Reference
 	imageBytes int
 	err        error

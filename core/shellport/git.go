@@ -3,7 +3,7 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitRepositories exposes exact worktree selection without changing the
@@ -15,7 +15,7 @@ type GitRepositories interface {
 
 // GitRepositoryCatalog provides the worktree identities for the Git panel.
 type GitRepositoryCatalog interface {
-	RepositorySummaries(context.Context) ([]workspace.GitRepositorySummary, error)
+	RepositorySummaries(context.Context) ([]gitrepo.RepositorySummary, error)
 }
 
 // GitBranchCatalog reads branch names independently of detailed checkout reviews.
@@ -25,7 +25,7 @@ type GitBranchCatalog interface {
 
 // GitRepositoryCreator initializes or clones a worktree on the workspace host.
 type GitRepositoryCreator interface {
-	CreateGitRepository(context.Context, workspace.GitRepositorySetup) (string, error)
+	CreateGitRepository(context.Context, gitrepo.Setup) (string, error)
 }
 
 // GitFullHistory downloads missing ancestors of a shallow checkout.
@@ -35,25 +35,25 @@ type GitFullHistory interface {
 
 // GitReviewedSwitch switches exact branch tips and preserves reviewed local edits.
 type GitReviewedSwitch interface {
-	ReviewSwitchChanges(context.Context, []workspace.GitChange) (string, error)
-	SwitchReviewed(context.Context, workspace.GitBranchSwitch) (string, error)
-	RestoreSwitchChanges(context.Context, workspace.GitBranchSwitch, string) error
+	ReviewSwitchChanges(context.Context, []gitrepo.Change) (string, error)
+	SwitchReviewed(context.Context, gitrepo.BranchSwitch) (string, error)
+	RestoreSwitchChanges(context.Context, gitrepo.BranchSwitch, string) error
 }
 
 // GitReviewedCommit checks the staged content and HEAD before committing.
 type GitReviewedCommit interface {
 	CommitMessageSeed(context.Context) (string, error)
-	ReviewCommit(context.Context) (workspace.GitCommitReview, error)
-	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options workspace.GitCommitOptions) error
+	ReviewCommit(context.Context) (gitrepo.CommitReview, error)
+	CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options gitrepo.CommitOptions) error
 }
 
 // GitRepositorySafety applies the existing recovery and drafting contracts to
 // an explicit worktree without changing the workspace default.
 type GitRepositorySafety interface {
-	PreviewGitDiscardAt(context.Context, string, workspace.GitChange) (workspace.GitDiscardPreview, error)
-	DiscardGitReviewedAt(context.Context, string, workspace.GitDiscardPreview) (string, error)
-	DiscardGitHunkAt(context.Context, string, workspace.GitComparison, workspace.GitHunkRange) (string, error)
-	ResolveGitConflictAt(context.Context, string, string, string, []workspace.GitConflictChoice) (string, error)
+	PreviewGitDiscardAt(context.Context, string, gitrepo.Change) (gitrepo.DiscardPreview, error)
+	DiscardGitReviewedAt(context.Context, string, gitrepo.DiscardPreview) (string, error)
+	DiscardGitHunkAt(context.Context, string, gitrepo.Comparison, gitrepo.HunkRange) (string, error)
+	ResolveGitConflictAt(context.Context, string, string, string, []gitrepo.ConflictChoice) (string, error)
 	PrepareCommitMessageWriterAt(string) (CommitMessageWriter, error)
 }
 
@@ -63,15 +63,15 @@ type SourceControl interface {
 	Git() GitService
 	// EnsureGit creates the source-control service on first use.
 	EnsureGit() GitService
-	PreviewGitDiscard(ctx context.Context, change workspace.GitChange) (workspace.GitDiscardPreview, error)
-	DiscardGitReviewed(ctx context.Context, preview workspace.GitDiscardPreview) (string, error)
+	PreviewGitDiscard(ctx context.Context, change gitrepo.Change) (gitrepo.DiscardPreview, error)
+	DiscardGitReviewed(ctx context.Context, preview gitrepo.DiscardPreview) (string, error)
 	// DiscardGitHunk reverts one hunk of a tracked working-tree file on disk after
 	// capturing a mandatory Local History snapshot. Any newer change aborts.
-	DiscardGitHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error)
+	DiscardGitHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) (string, error)
 	// ResolveGitConflict writes one choice per conflict region of a conflicted
 	// file after a mandatory Local History snapshot, then marks it resolved.
 	// A file that changed since fingerprint was read is left alone.
-	ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error)
+	ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []gitrepo.ConflictChoice) (string, error)
 	// PrepareCommitMessageWriter captures a writer without performing I/O. A
 	// connected writer resolves the core-owned Errand configuration in Write.
 	PrepareCommitMessageWriter() (CommitMessageWriter, error)
@@ -91,7 +91,7 @@ type GitService interface {
 	// AnnotateFile reads blame and HEAD-vs-content line edits for absPath.
 	// content is the editor buffer (unsaved text included). Results are
 	// presentation-neutral; the TUI owns gutter paint and hover.
-	AnnotateFile(ctx context.Context, absPath, content string) (workspace.GitFileAnnotation, error)
+	AnnotateFile(ctx context.Context, absPath, content string) (gitrepo.FileAnnotation, error)
 	// Checkout switches to an existing local branch, or creates and switches to
 	// a local tracking branch when given a remote-tracking name (origin/foo).
 	// This is the go-git equivalent of `git switch <branch>`: passing "origin/x"
@@ -105,34 +105,34 @@ type GitService interface {
 	// CompareChanges reads repository state once and compares every requested
 	// change against it, so a multi-file review is one consistent snapshot rather
 	// than N independently timed reads.
-	CompareChanges(ctx context.Context, changes []workspace.GitChange) ([]workspace.GitChangeComparison, error)
-	InspectCommit(ctx context.Context, hash string) (workspace.GitCommitEvidence, error)
+	CompareChanges(ctx context.Context, changes []gitrepo.Change) ([]gitrepo.ChangeComparison, error)
+	InspectCommit(ctx context.Context, hash string) (gitrepo.CommitEvidence, error)
 	// Snapshot reads status, branch, and recent history without mutating the repo.
-	Snapshot(ctx context.Context) (workspace.GitSnapshot, error)
+	Snapshot(ctx context.Context) (gitrepo.Snapshot, error)
 	// Stage adds the provided repository-relative paths to the index.
 	Stage(ctx context.Context, paths ...string) error
 	// StageHunk records one hunk of a working-tree comparison in the index; the
 	// rest of the file keeps its index bytes. Fails closed on any newer change.
-	StageHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) error
-	StageReviewed(ctx context.Context, comparison workspace.GitComparison) error
+	StageHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) error
+	StageReviewed(ctx context.Context, comparison gitrepo.Comparison) error
 	// Unstage restores the provided paths in the index while preserving working
 	// tree edits. The reset fallback supports repositories without restore.
 	Unstage(ctx context.Context, paths ...string) error
 	// UnstageHunk restores one hunk of a staged comparison to its HEAD bytes in
 	// the index; the working tree is untouched.
-	UnstageHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) error
-	UnstageReviewed(ctx context.Context, comparison workspace.GitComparison) error
+	UnstageHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) error
+	UnstageReviewed(ctx context.Context, comparison gitrepo.Comparison) error
 	// Fetch updates remote-tracking branches; Pull merges the upstream (never
 	// rebases) and Merge merges a ref, both reporting conflicts as a result.
 	// Push never forces and publishes a new branch to its only remote.
 	Fetch(ctx context.Context) error
-	Pull(ctx context.Context) (workspace.GitSyncResult, error)
-	Merge(ctx context.Context, ref string) (workspace.GitSyncResult, error)
+	Pull(ctx context.Context) (gitrepo.SyncResult, error)
+	Merge(ctx context.Context, ref string) (gitrepo.SyncResult, error)
 	Push(ctx context.Context) error
 	// AbortOperation and ContinueOperation end the merge, rebase, cherry-pick
 	// or revert waiting for conflict resolution.
 	AbortOperation(ctx context.Context) error
 	ContinueOperation(ctx context.Context) error
 	// ConflictFile parses one conflicted working file for resolution.
-	ConflictFile(ctx context.Context, path string) (workspace.GitConflictFile, error)
+	ConflictFile(ctx context.Context, path string) (gitrepo.ConflictFile, error)
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
 )
 
@@ -195,43 +196,43 @@ func (c *Connection) controlMethod(request coreprotocol.Request) coreprotocol.Re
 	defer c.mu.Unlock()
 	select {
 	case <-c.done:
-		return fault(request, "detached", "control shell disconnected")
+		return rpccall.Fault(request, "detached", "control shell disconnected")
 	default:
 	}
 	if c.attached[request.WorkspaceID] == nil {
-		return fault(request, "not_attached", "control workspace is not attached")
+		return rpccall.Fault(request, "not_attached", "control workspace is not attached")
 	}
 	if request.Method == coreprotocol.ControlShellRegister {
 		var empty coreprotocol.Empty
-		if err := decodeRequest(request, &empty); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &empty); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		c.controlRegistered[request.WorkspaceID] = true
-		return response(request, coreprotocol.Empty{})
+		return rpccall.Respond(request, coreprotocol.Empty{})
 	}
 	var result control.Result
-	if err := decodeRequest(request, &result); err != nil {
-		return fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &result); err != nil {
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
 	p := c.controlReceipts[result.RequestID]
 	if !c.controlRegistered[request.WorkspaceID] || p == nil || p.workspace != request.WorkspaceID {
-		return fault(request, "stale_control", "reply does not own an admitted control request")
+		return rpccall.Fault(request, "stale_control", "reply does not own an admitted control request")
 	}
 	raw, _ := coreprotocol.Marshal(&result)
 	replyDigest := sha256.Sum256(raw)
 	if p.finished {
 		if p.replyDigest != ([32]byte{}) {
 			if p.replyDigest != replyDigest {
-				return fault(request, "stale_control", "control result is immutable")
+				return rpccall.Fault(request, "stale_control", "control result is immutable")
 			}
-			return response(request, coreprotocol.Empty{})
+			return rpccall.Respond(request, coreprotocol.Empty{})
 		}
 		old, _ := json.Marshal(p.result)
 		next, _ := json.Marshal(result)
 		if string(old) != string(next) {
-			return fault(request, "stale_control", "control result is immutable")
+			return rpccall.Fault(request, "stale_control", "control result is immutable")
 		}
-		return response(request, coreprotocol.Empty{})
+		return rpccall.Respond(request, coreprotocol.Empty{})
 	}
 	// A decoded reply from the exact admitted owner is a terminal outcome, even
 	// if its presentation data is invalid. Rejecting it without completing the
@@ -248,5 +249,5 @@ func (c *Connection) controlMethod(request coreprotocol.Request) coreprotocol.Re
 	}
 	p.replyDigest = replyDigest
 	c.finishControlLocked(p, result)
-	return response(request, coreprotocol.Empty{})
+	return rpccall.Respond(request, coreprotocol.Empty{})
 }

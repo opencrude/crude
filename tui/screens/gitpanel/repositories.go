@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charlievieth/strcase"
 
@@ -14,7 +16,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // RepositoryRow describes a worktree. Root is its exact identity; the other
@@ -130,7 +131,7 @@ type RepositoryState struct {
 }
 
 // RepositoryStateOf is a row's view of a status snapshot.
-func RepositoryStateOf(snapshot workspace.GitSnapshot) RepositoryState {
+func RepositoryStateOf(snapshot gitrepo.Snapshot) RepositoryState {
 	paths := make(map[string]bool, len(snapshot.Changes))
 	for _, change := range snapshot.Changes {
 		paths[change.Path] = true

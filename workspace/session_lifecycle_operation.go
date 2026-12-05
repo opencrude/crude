@@ -9,6 +9,13 @@ import (
 	"path/filepath"
 	"sync"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/historyruntime"
+
+	"crude/workspace/gitrepo"
+	"crude/workspace/langserver"
+
 	"crude/agent/capability"
 	"crude/agent/collaboration"
 	"crude/agent/session"
@@ -31,12 +38,12 @@ type SessionLifecycleOperation struct {
 	collaboration                                *collaboration.Store
 	capabilities                                 *capability.Service
 	executions                                   *ExecutionService
-	lsp                                          *LSPManager
+	lsp                                          *langserver.Manager
 	documents                                    *DocumentService
-	git                                          *GitService
+	git                                          *gitrepo.Service
 	claims                                       *turnloop.FileOwnership
 	sender                                       session.EventSender
-	history                                      *LocalHistoryService
+	history                                      *historyruntime.Service
 	historyErr                                   error
 	historyEnabled                               bool
 	existing                                     *Session
@@ -185,7 +192,7 @@ func (w *Workspace) PrepareForkSession(sourceID string) (*SessionLifecycleOperat
 		return nil, errors.New("Session event transport is unavailable")
 	}
 	id := logger.NewSessionID()
-	path, err := SessionDBPath(w.RootPath, id)
+	path, err := projectstore.SessionDBPath(w.RootPath, id)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +244,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		create := op.sessionID == ""
 		resumed := false
 		if !create {
-			path, pathErr := SessionDBPath(op.root, op.sessionID)
+			path, pathErr := projectstore.SessionDBPath(op.root, op.sessionID)
 			if pathErr != nil {
 				result.Err = pathErr
 				return
@@ -298,7 +305,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 			backend.SetWorkingSet(op.documents.workingSetBrief)
 		}
 		if op.git != nil {
-			backend.SetWorkingTree(op.git.workingTreeBrief)
+			backend.SetWorkingTree(op.git.WorkingTreeBrief)
 		}
 		if op.lsp != nil {
 			backend.SetCodeIntelligence(op.lsp)
@@ -310,7 +317,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		} else {
 			backend.SetHistoryHooks(func(context.Context, string, string) error {
 				if !op.historyEnabled {
-					return session.ErrHistoryDisabled
+					return localhistory.ErrDisabled
 				}
 				if op.historyErr != nil {
 					return fmt.Errorf("local history is required but unavailable: %w", op.historyErr)
@@ -371,10 +378,10 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		if result.cold && op.sessionID != "" {
 			// The temporary reader owns no shared collections or lifecycle state.
 			reader := &Workspace{Logger: op.logger}
-			result.views = reader.prepareSessionHydration(owner)
+			result.views = reader.prepareSessionHydration(ctx, owner, result.agentID)
 			children := owner.backend.CompletedSubAgentSnapshots()
 			children = append(children, owner.backend.PendingSubAgentSnapshots()...)
-			result.children = prepareSubAgentViews(children)
+			result.children = prepareSubAgentViews(ctx, children, backend.CollaborationStore(), op.logger)
 		}
 	}
 	if err := ctx.Err(); err != nil {

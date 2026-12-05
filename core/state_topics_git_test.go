@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/workspace"
 )
@@ -44,7 +46,7 @@ func TestGitTopicWaitDoesNotUseTheReadDeadline(t *testing.T) {
 	stateTopicReadTimeout = 1500 * time.Millisecond
 	t.Cleanup(func() { stateTopicReadTimeout = previous })
 	ctx, cancel := context.WithCancel(t.Context())
-	service := workspace.NewGitService(root)
+	service := gitrepo.New(root)
 	a := &actor{ctx: ctx, ws: &workspace.Workspace{Git: service}}
 	a.startStateTopics()
 	defer func() {
@@ -85,15 +87,15 @@ func TestGitTopicWaitDoesNotUseTheReadDeadline(t *testing.T) {
 	}
 
 	slot := a.states.slots[coreprotocol.TopicGit]
-	_, wake := slot.hub.latest()
+	_, wake := slot.hub.Latest()
 	a.queueState(coreprotocol.TopicGit)
 	observation := time.NewTimer(2 * stateTopicReadTimeout)
 	defer observation.Stop()
 	select {
 	case <-wake:
-		entry, _ := slot.hub.latest()
+		entry, _ := slot.hub.Latest()
 		var state coreprotocol.WorkspaceState
-		if err := coreprotocol.Decode(entry.body, &state); err != nil {
+		if err := coreprotocol.Decode(entry.Body, &state); err != nil {
 			t.Fatal(err)
 		}
 		t.Fatalf("Git topic published before the repository lane was released: fault=%v", state.Fault)
@@ -118,9 +120,9 @@ func TestGitTopicWaitDoesNotUseTheReadDeadline(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Git topic did not publish after the repository lane was released")
 	}
-	entry, _ := slot.hub.latest()
+	entry, _ := slot.hub.Latest()
 	var state coreprotocol.WorkspaceState
-	if err := coreprotocol.Decode(entry.body, &state); err != nil {
+	if err := coreprotocol.Decode(entry.Body, &state); err != nil {
 		t.Fatal(err)
 	}
 	if state.Fault != nil || state.Git == nil || state.Git.Snapshot.Branch != "main" || state.Git.Snapshot.Head == "" {

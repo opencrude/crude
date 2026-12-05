@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 
 	"golang.org/x/sys/windows"
 )
@@ -56,7 +57,7 @@ func TestDetachedCorePTYInterruptsNativeForegroundCommand(t *testing.T) {
 	}
 	defer func() { _ = client.Close() }()
 	attached := attach(t, client, root)
-	var info workspace.TerminalInfo
+	var info terminalruntime.Info
 	// This automated foreground-command fixture must not request interactive
 	// PowerShell input from a headless runner.
 	// A file in the private project distinguishes a slow shell startup from
@@ -68,26 +69,26 @@ Write-Output DETACHED_CONTROL_READY
 [IO.File]::WriteAllText($phase, 'wrote output')
 Start-Sleep -Seconds 30
 Write-Output MUST_NOT_COMPLETE`
-	opts := workspace.TerminalCreateOpts{Command: "powershell.exe", Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, CWD: root, Cols: 100, Rows: 10}
+	opts := terminalruntime.CreateOptions{Command: "powershell.exe", Args: []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script}, CWD: root, Cols: 100, Rows: 10}
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &opts, &info); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
 		_ = client.Call(context.Background(), attached.WorkspaceID, coreprotocol.TerminalClose, coreprotocol.TerminalIDRequest{ID: info.ID}, nil)
 	}()
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &lease); err != nil {
 		t.Fatal(err)
 	}
-	read := func() workspace.TerminalProjection {
+	read := func() terminalruntime.Projection {
 		t.Helper()
-		var p workspace.TerminalProjection
+		var p terminalruntime.Projection
 		if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalRows, &coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1}, &p); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	text := func(p workspace.TerminalProjection) string {
+	text := func(p terminalruntime.Projection) string {
 		var b strings.Builder
 		for _, row := range p.Grid.Cells {
 			for _, c := range row {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -18,7 +20,6 @@ import (
 	"crude/internal/testterminal"
 	"crude/tui/cell"
 	"crude/tui/screens/shellterm"
-	"crude/workspace"
 )
 
 // Driven sequentially by scripts/tuishot.ps1. The owned native child prints
@@ -75,7 +76,7 @@ type terminalUsabilityVisualModel struct {
 	command          string
 	args             []string
 	terminal         string
-	latest           workspace.TerminalProjection
+	latest           terminalruntime.Projection
 	failures         []string
 	finished         bool
 	sampleAnimation  bool
@@ -90,7 +91,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		case tea.KeyF2:
 			service, generation, controller := m.terminalService(), m.workspaceSwitchGen.Load(), m.terminalController()
 			return m, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
-				info, err := service.Create(workspace.TerminalCreateOpts{Command: m.command, Args: m.args, Cols: 80, Rows: 24})
+				info, err := service.Create(terminalruntime.CreateOptions{Command: m.command, Args: m.args, Cols: 80, Rows: 24})
 				if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
 					err = barrier.AwaitInventory(ctx)
 				}

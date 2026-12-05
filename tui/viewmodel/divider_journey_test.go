@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -20,7 +22,6 @@ import (
 	"crude/tui/screens/settingspages"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -218,17 +219,17 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 	case "merge":
 		j.id, j.overlay = ui.NewID(gitmerge.ScreenID, "divider"), gitMergeOverlay
 		j.setup = func() {
-			snapshot := workspace.GitSnapshot{Operation: workspace.GitOperationMerge, Changes: []workspace.GitChange{
-				{Path: "guide.txt", Area: workspace.GitAreaConflict},
-				{Path: "notes.txt", Area: workspace.GitAreaConflict},
+			snapshot := gitrepo.Snapshot{Operation: gitrepo.OperationMerge, Changes: []gitrepo.Change{
+				{Path: "guide.txt", Area: gitrepo.AreaConflict},
+				{Path: "notes.txt", Area: gitrepo.AreaConflict},
 			}}
 			app.gitPanel.SetSnapshot(snapshot)
 			app.openGitMergeDialog() // The prepared fixture below supplies the read result.
-			segments, err := workspace.ParseGitConflicts("<<<<<<< HEAD\ncurrent draft\n=======\nincoming draft\n>>>>>>> topic\n")
+			segments, err := gitrepo.ParseConflicts("<<<<<<< HEAD\ncurrent draft\n=======\nincoming draft\n>>>>>>> topic\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			file := workspace.GitConflictFile{Path: "guide.txt", Fingerprint: "review", Segments: segments}
+			file := gitrepo.ConflictFile{Path: "guide.txt", Fingerprint: "review", Segments: segments}
 			prepared, err := gitmerge.Prepare(t.Context(), file)
 			if err != nil {
 				t.Fatal(err)
@@ -239,9 +240,9 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 		j.setup = func() {
 			view := app.openGitReviewTab(gitReviewResource("guide.txt", ""), "Compare drafts")
 			j.id = ui.NewID(view.screen.Document().ID(), "divider")
-			app.showGitReviewChanges(view, gitdiff.PrepareChanges([]workspace.GitChangeComparison{{
-				Change: workspace.GitChange{Path: "guide.txt", Code: "M", Area: workspace.GitAreaWorking},
-				Comparison: workspace.GitComparison{Path: "guide.txt", Before: []byte("first line\nold draft\nlast line\n"),
+			app.showGitReviewChanges(view, gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
+				Change: gitrepo.Change{Path: "guide.txt", Code: "M", Area: gitrepo.AreaWorking},
+				Comparison: gitrepo.Comparison{Path: "guide.txt", Before: []byte("first line\nold draft\nlast line\n"),
 					After: []byte("first line\nnew draft\nlast line\n"), BeforePresent: true, AfterPresent: true},
 			}}), "work")
 			view.screen.SetPresentation(gitdiff.Split)

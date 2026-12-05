@@ -7,16 +7,17 @@ import (
 	"crude/types/command"
 )
 
-func TestAgentShellAutoPrefersNativeWindowsShells(t *testing.T) {
+func TestAgentShellAutoPrefersGitBashOnWindows(t *testing.T) {
 	shell := func(id string) TerminalShell { return TerminalShell{ID: id, Label: id, Path: "/x/" + id} }
 	for _, tc := range []struct {
 		detected []string
 		want     string
 		syntax   command.Syntax
 	}{
-		{[]string{"git-bash", "cmd", "powershell", "pwsh", "wsl"}, "pwsh", command.SyntaxPowerShell},
-		{[]string{"git-bash", "powershell", "cmd"}, "powershell", command.SyntaxPowerShell},
-		{[]string{"git-bash", "cmd"}, "cmd", command.SyntaxCmd},
+		{[]string{"cmd", "powershell", "pwsh", "git-bash", "wsl"}, "git-bash", command.SyntaxPOSIX},
+		{[]string{"cmd", "powershell", "pwsh", "wsl"}, "pwsh", command.SyntaxPowerShell},
+		{[]string{"powershell", "cmd"}, "powershell", command.SyntaxPowerShell},
+		{[]string{"cmd"}, "cmd", command.SyntaxCmd},
 		{[]string{"wsl", "git-bash"}, "git-bash", command.SyntaxPOSIX},
 		{[]string{"zsh", "bash", "sh"}, "bash", command.SyntaxPOSIX},
 		{[]string{"wsl", "fish"}, "fish", command.SyntaxPOSIX},
@@ -32,6 +33,20 @@ func TestAgentShellAutoPrefersNativeWindowsShells(t *testing.T) {
 		if empty := ResolveAgentShell("", shells); empty != got {
 			t.Errorf("empty choice %+v differs from Auto %+v", empty, got)
 		}
+	}
+}
+
+func TestAgentAutoDoesNotChangeNewTerminalShell(t *testing.T) {
+	shells := []TerminalShell{
+		{ID: "pwsh", Label: "PowerShell 7", Path: `C:\PowerShell\pwsh.exe`},
+		{ID: "git-bash", Label: "Git Bash", Path: `C:\Git\bin\bash.exe`},
+	}
+	if agent := ResolveAgentShell(AgentShellAuto, shells); agent.ID != "git-bash" {
+		t.Fatal("agent Auto did not select Git Bash", agent)
+	}
+	terminal, _, err := ResolveTerminalLaunch(Terminal{Shell: TerminalShellAuto}, shells)
+	if err != nil || terminal != shells[0].Path {
+		t.Fatalf("new terminal shell = %q, %v; want %q", terminal, err, shells[0].Path)
 	}
 }
 

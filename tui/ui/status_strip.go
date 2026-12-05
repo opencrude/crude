@@ -17,3 +17,13 @@ func (ts *TokenSet) StatusStripColors(hue SemanticColor, active, attention bool)
 	bg = ts.Color(ColorBg).Blend(ts.Color(hue), weight)
 	return cell.ContrastInk(bg), bg
 }
+
+// StatusStripFillBeside keeps touching controls distinct even when fitting
+// puts two equal attention hues next to one another.
+func (ts *TokenSet) StatusStripFillBeside(hue SemanticColor, active, attention bool, previous cell.Color) cell.Color {
+	ink, fill := ts.StatusStripColors(hue, active, attention)
+	if fill.Equal(previous) {
+		fill = fill.Blend(ink, 0.24)
+	}
+	return fill
+}

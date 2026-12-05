@@ -157,32 +157,6 @@ func (s *DocumentService) commitIntegration(j IntegrationStatus, docs []*liveDoc
 	return nil
 }
 
-// integrationPath rejects symlinks in every component and captures an existing
-// ancestor identity. This bounds same-process races; it is not hostile same-user
-// universal atomicity against rename races between syscalls.
-func integrationPath(root, rel string) (string, error) {
-	if rel == "" || filepath.IsAbs(rel) || filepath.ToSlash(filepath.Clean(rel)) != rel || strings.Contains(rel, "\\") {
-		return "", errors.New("unsafe integration path")
-	}
-	p := root
-	for _, part := range strings.Split(rel, "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
-			return "", errors.New("unsafe integration path")
-		}
-		p = filepath.Join(p, part)
-		fi, err := os.Lstat(p)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return "", errors.New("integration symlink conflict")
-		}
-	}
-	return p, nil
-}
 func sameExecutionFile(a, b *worktree.File) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -190,7 +164,7 @@ func sameExecutionFile(a, b *worktree.File) bool {
 	return a.Type == b.Type && a.Mode == b.Mode && bytes.Equal(a.Data, b.Data)
 }
 func writeExecutionFile(root string, service *worktree.Service, ch worktree.Change) error {
-	path, err := integrationPath(root, ch.Path)
+	path, err := fileio.ReviewedPath(root, ch.Path)
 	if err != nil {
 		return err
 	}
@@ -200,7 +174,7 @@ func writeExecutionFile(root string, service *worktree.Service, ch worktree.Chan
 		return err
 	}
 	check := func() error {
-		if _, err := integrationPath(root, ch.Path); err != nil {
+		if _, err := fileio.ReviewedPath(root, ch.Path); err != nil {
 			return err
 		}
 		now, err := os.Stat(parent)
@@ -273,7 +247,7 @@ func (s *DocumentService) rollbackIntegration(service *worktree.Service, j Integ
 		}
 	}
 	for i := len(j.Directories) - 1; i >= 0; i-- {
-		p, err := integrationPath(s.root, j.Directories[i])
+		p, err := fileio.ReviewedPath(s.root, j.Directories[i])
 		if err != nil {
 			return err
 		}
@@ -284,7 +258,7 @@ func (s *DocumentService) rollbackIntegration(service *worktree.Service, j Integ
 	j.State = "rolled_back"
 	return s.saveIntegration(j)
 }
-func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.Service, history *LocalHistoryService, plan worktree.PlanDelta) (worktree.Receipt, error) {
+func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.Service, history *localhistory.Store, plan worktree.PlanDelta) (worktree.Receipt, error) {
 	s.mu.Lock()
 	var changed []string
 	defer func() {
@@ -355,7 +329,7 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 		return &localhistory.OperationState{Type: localhistory.EntryFile, Mode: f.Mode, Data: bytes.Clone(f.Data)}
 	}
 	for _, ch := range plan.Changes {
-		path, err := integrationPath(s.root, ch.Path)
+		path, err := fileio.ReviewedPath(s.root, ch.Path)
 		if err != nil {
 			return worktree.Receipt{}, err
 		}
@@ -414,7 +388,7 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 			paths = append(paths, localhistory.OperationPath{Path: ch.Path, Before: state(actual), After: state(ch.After)})
 			if ch.After != nil {
 				for p := filepath.Dir(ch.Path); p != "."; p = filepath.Dir(p) {
-					abs, err := integrationPath(s.root, filepath.ToSlash(p))
+					abs, err := fileio.ReviewedPath(s.root, filepath.ToSlash(p))
 					if err != nil {
 						return worktree.Receipt{}, err
 					}
@@ -436,12 +410,12 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 		paths = append(paths, localhistory.OperationPath{Path: p, After: &localhistory.OperationState{Type: localhistory.EntryDirectory, Mode: 0755}})
 	}
 	sessionID := "execution/" + plan.Owner.AgentID
-	safety, err := history.store.SnapshotMessageScope(ctx, sessionID, id, localhistory.SnapshotOptions{Kind: "safety", Label: "Before integration " + plan.ContextID, DisableGitIgnore: true, IncludePaths: include})
+	safety, err := history.SnapshotMessageScope(ctx, sessionID, id, localhistory.SnapshotOptions{Kind: "safety", Label: "Before integration " + plan.ContextID, DisableGitIgnore: true, IncludePaths: include})
 	if err != nil {
 		return worktree.Receipt{}, err
 	}
 	j.Receipt.SafetySnapshotID = safety.ID
-	if err = history.store.RecordAgentOperation(ctx, localhistory.AgentOperation{ID: id, SessionID: sessionID, MessageID: id, AgentID: plan.Owner.AgentID, Source: "execution_apply", Paths: paths}); err != nil {
+	if err = history.RecordAgentOperation(ctx, localhistory.AgentOperation{ID: id, SessionID: sessionID, MessageID: id, AgentID: plan.Owner.AgentID, Source: "execution_apply", Paths: paths}); err != nil {
 		return worktree.Receipt{}, err
 	}
 	documents, err = s.executionDocumentsLocked()
@@ -449,7 +423,7 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 		return worktree.Receipt{}, err
 	}
 	if err = service.ValidateDestination(ctx, plan, documents); err != nil {
-		_ = history.store.CompleteAgentOperation(id, false)
+		_ = history.CompleteAgentOperation(id, false)
 		return worktree.Receipt{}, err
 	}
 	for _, d := range beforeDocs {
@@ -462,23 +436,23 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 			return worktree.Receipt{}, e
 		}
 		if (actual != nil) != d.snapshot.DiskExists || (actual != nil && sha256.Sum256(actual.Data) != d.snapshot.DiskHash) {
-			_ = history.store.CompleteAgentOperation(id, false)
+			_ = history.CompleteAgentOperation(id, false)
 			return worktree.Receipt{}, fmt.Errorf("accepted document disk changed during backup: %s", rel)
 		}
 	}
 	if err = s.saveIntegration(j); err != nil {
-		_ = history.store.CompleteAgentOperation(id, false)
+		_ = history.CompleteAgentOperation(id, false)
 		return worktree.Receipt{}, err
 	}
 	rollback := func(cause error) (worktree.Receipt, error) {
 		rerr := s.rollbackIntegration(service, j)
 		if rerr == nil {
-			rerr = history.store.CompleteAgentOperation(id, false)
+			rerr = history.CompleteAgentOperation(id, false)
 		}
 		return worktree.Receipt{}, errors.Join(cause, rerr)
 	}
 	for _, p := range j.Directories {
-		abs, e := integrationPath(s.root, p)
+		abs, e := fileio.ReviewedPath(s.root, p)
 		if e != nil {
 			return rollback(e)
 		}
@@ -505,13 +479,13 @@ func (s *DocumentService) applyExecution(ctx context.Context, service *worktree.
 	}
 	// Everything below is metadata publication, never grounds to roll back an
 	// already accepted group. The durable receipt recovers lost replies exactly.
-	err = history.store.CompleteAgentOperation(id, true)
+	err = history.CompleteAgentOperation(id, true)
 	documents, encodeErr := s.executionDocumentsLocked()
 	err = errors.Join(err, encodeErr)
 	if encodeErr == nil {
 		err = errors.Join(err, service.RecordIntegration(ctx, plan, j.Receipt, documents))
 	}
-	err = errors.Join(err, history.store.CloseMessageScope(sessionID, id, safety.ID, include, nil, time.Now()))
+	err = errors.Join(err, history.CloseMessageScope(sessionID, id, safety.ID, include, nil, time.Now()))
 	return j.Receipt, err
 }
 
@@ -541,7 +515,7 @@ func (s *DocumentService) recoverExecution(ctx context.Context, service *worktre
 
 // undoExecution derives exact inverse deltas against current accepted bytes.
 // Nonoverlapping later text is preserved; overlap/binary changes fail closed.
-func (s *DocumentService) undoExecution(ctx context.Context, service *worktree.Service, history *LocalHistoryService, id string) (worktree.Receipt, error) {
+func (s *DocumentService) undoExecution(ctx context.Context, service *worktree.Service, history *localhistory.Store, id string) (worktree.Receipt, error) {
 	s.mu.Lock()
 	var changed []string
 	defer func() {
@@ -582,7 +556,7 @@ func (s *DocumentService) undoExecution(ctx context.Context, service *worktree.S
 		return &localhistory.OperationState{Type: localhistory.EntryFile, Mode: f.Mode, Data: bytes.Clone(f.Data)}
 	}
 	for _, ch := range j.Plan.Changes {
-		path, err := integrationPath(s.root, ch.Path)
+		path, err := fileio.ReviewedPath(s.root, ch.Path)
 		if err != nil {
 			return worktree.Receipt{}, err
 		}
@@ -648,12 +622,12 @@ func (s *DocumentService) undoExecution(ctx context.Context, service *worktree.S
 		paths = append(paths, localhistory.OperationPath{Path: ch.Path, Before: toState(current), After: toState(target)})
 	}
 	sessionID := "execution/" + j.Plan.Owner.AgentID
-	safety, err := history.store.SnapshotMessageScope(ctx, sessionID, inverse.Receipt.OperationID, localhistory.SnapshotOptions{Kind: "safety", Label: "Before integration undo", DisableGitIgnore: true})
+	safety, err := history.SnapshotMessageScope(ctx, sessionID, inverse.Receipt.OperationID, localhistory.SnapshotOptions{Kind: "safety", Label: "Before integration undo", DisableGitIgnore: true})
 	if err != nil {
 		return worktree.Receipt{}, err
 	}
 	inverse.Receipt.SafetySnapshotID = safety.ID
-	if err = history.store.RecordAgentOperation(ctx, localhistory.AgentOperation{ID: inverse.Receipt.OperationID, SessionID: sessionID, MessageID: inverse.Receipt.OperationID, AgentID: j.Plan.Owner.AgentID, Source: "execution_undo", Paths: paths}); err != nil {
+	if err = history.RecordAgentOperation(ctx, localhistory.AgentOperation{ID: inverse.Receipt.OperationID, SessionID: sessionID, MessageID: inverse.Receipt.OperationID, AgentID: j.Plan.Owner.AgentID, Source: "execution_undo", Paths: paths}); err != nil {
 		return worktree.Receipt{}, err
 	}
 	if err = s.saveIntegration(inverse); err != nil {
@@ -675,7 +649,7 @@ func (s *DocumentService) undoExecution(ctx context.Context, service *worktree.S
 		s.observeAnalysisLocked(live[i])
 		changed = append(changed, d.snapshot.ID)
 	}
-	err = history.store.CompleteAgentOperation(inverse.Receipt.OperationID, true)
-	err = errors.Join(err, history.store.CloseMessageScope(sessionID, inverse.Receipt.OperationID, safety.ID, nil, nil, time.Now()))
+	err = history.CompleteAgentOperation(inverse.Receipt.OperationID, true)
+	err = errors.Join(err, history.CloseMessageScope(sessionID, inverse.Receipt.OperationID, safety.ID, nil, nil, time.Now()))
 	return inverse.Receipt, err
 }

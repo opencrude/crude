@@ -20,7 +20,6 @@ import (
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
 	captypes "crude/types/capability"
-	"crude/types/command"
 	"crude/types/setting"
 	"crude/types/toolresult"
 )
@@ -220,48 +219,11 @@ func collaborationInput(delivery collaboration.PendingDelivery) provider.UserInp
 	if event.Body != "" {
 		display += "\n" + event.Body
 	}
-	attribution := collaborationAttribution(event)
+	attribution := event.Attribution()
 	return provider.UserInput{
 		InternalID: event.ID, Text: text, DisplayText: display, Origin: provider.OriginPeer,
 		Collaboration: attribution,
 	}
-}
-
-func collaborationAttribution(event collaboration.Event) *provider.CollaborationAttribution {
-	attribution := &provider.CollaborationAttribution{
-		EventID: event.ID, ThreadID: event.ThreadID, SenderID: event.SenderID,
-		SenderName: event.SenderName, Kind: string(event.Kind),
-		RequestID: event.RequestID, RequestRevision: event.RequestRevision, RunID: event.RunID,
-		Broadcast:      event.Broadcast,
-		Command:        command.Clone(event.Command),
-		RecipientIDs:   collaborationRecipientIDs(event.Recipients),
-		RecipientNames: collaborationRecipientNames(event.Recipients),
-	}
-	for _, reference := range event.References {
-		switch reference.Kind {
-		case "history_message":
-			attribution.HistoryMessageID = reference.ID
-		case "report":
-			attribution.ArtifactID, attribution.ArtifactRevision = reference.ID, reference.Revision
-		}
-	}
-	return attribution
-}
-
-func collaborationRecipientNames(recipients []collaboration.Recipient) []string {
-	result := make([]string, 0, len(recipients))
-	for _, recipient := range recipients {
-		result = append(result, recipient.Name)
-	}
-	return result
-}
-
-func collaborationRecipientIDs(recipients []collaboration.Recipient) []string {
-	result := make([]string, 0, len(recipients))
-	for _, recipient := range recipients {
-		result = append(result, recipient.ID)
-	}
-	return result
 }
 
 func collaborationMessage(delivery collaboration.PendingDelivery) provider.ChatMessage {
@@ -325,7 +287,7 @@ func (s *Session) humanSteeringMessage(ctx context.Context, delivery collaborati
 	input := provider.InputWithRefs(event.Body, collaborationPromptReferences(event))
 	input.InternalID = collaborationHistoryMessageID(event)
 	input.Origin = provider.OriginHumanSteering
-	input.Collaboration = collaborationAttribution(event)
+	input.Collaboration = event.Attribution()
 	prepared, prepareErr := s.prepareInput(ctx, input, cfg, nil, retained...)
 	steeringText := rootprompt.HumanSteeringPrefix() + rootprompt.CollaborationEvent(rootprompt.CollaborationEventData{
 		Origin: string(event.Origin), EventID: event.ID, ThreadID: event.ThreadID,

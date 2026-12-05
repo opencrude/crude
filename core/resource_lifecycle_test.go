@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
@@ -134,7 +136,7 @@ func resourceRuntime(t *testing.T) (*Runtime, string) {
 	return r, root
 }
 
-func projectionText(p workspace.TerminalProjection) string {
+func projectionText(p terminalruntime.Projection) string {
 	var b strings.Builder
 	for _, row := range p.Grid.Cells {
 		for _, c := range row {
@@ -150,9 +152,9 @@ func TestResourceWireTerminalInputPreservesFrameOrder(t *testing.T) {
 	w := newResourceWire(t, r, "input-order")
 	var attached coreprotocol.AttachResult
 	w.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
-	var info workspace.TerminalInfo
-	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 120, Rows: 4}, &info)
-	var lease workspace.TerminalLease
+	var info terminalruntime.Info
+	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 120, Rows: 4}, &info)
+	var lease terminalruntime.Lease
 	w.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	inputContext, cancelInput := context.WithCancel(t.Context())
 	defer cancelInput()
@@ -166,7 +168,7 @@ func TestResourceWireTerminalInputPreservesFrameOrder(t *testing.T) {
 	defer inputStream.Close()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		var p workspace.TerminalProjection
+		var p terminalruntime.Projection
 		w.call(t, attached.WorkspaceID, coreprotocol.TerminalRows, coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 4}, &p)
 		if strings.Contains(projectionText(p), "READY") {
 			break
@@ -179,7 +181,7 @@ func TestResourceWireTerminalInputPreservesFrameOrder(t *testing.T) {
 	const want = "AbCdEfGhIjKl"
 	for round := 0; round < 5; round++ {
 		for i, ch := range want {
-			input := workspace.TerminalInput{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}
+			input := terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}
 			if i%2 == 1 {
 				input.Kind = "paste"
 				input.Data = []byte(string(ch))
@@ -196,7 +198,7 @@ func TestResourceWireTerminalInputPreservesFrameOrder(t *testing.T) {
 			t.Fatal("ordered input rejected", err)
 		default:
 		}
-		var p workspace.TerminalProjection
+		var p terminalruntime.Projection
 		w.call(t, attached.WorkspaceID, coreprotocol.TerminalRows, coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 4}, &p)
 		text := projectionText(p)
 		if strings.Contains(text, "READY"+strings.Repeat(want, 5)) {
@@ -216,8 +218,8 @@ func TestResourceWireDetachCannotRetainQueuedAcquire(t *testing.T) {
 	var attached coreprotocol.AttachResult
 	a.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
 	b.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, nil)
-	var info workspace.TerminalInfo
-	a.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{Command: "/bin/cat", Cols: 30, Rows: 4}, &info)
+	var info terminalruntime.Info
+	a.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{Command: "/bin/cat", Cols: 30, Rows: 4}, &info)
 	// Hold the real terminal lane, not a substitute queue. A snapshot response
 	// proves the actor admitted Acquire while its service effect is still delayed.
 	r.mu.Lock()
@@ -227,7 +229,7 @@ func TestResourceWireDetachCannotRetainQueuedAcquire(t *testing.T) {
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	if !actor.terminalLane.submit(func(context.Context) { close(entered); <-release }) {
+	if !actor.terminalLane.Submit(func(context.Context) { close(entered); <-release }) {
 		t.Fatal("could not hold terminal lane")
 	}
 	<-entered
@@ -245,12 +247,12 @@ func TestResourceWireDetachCannotRetainQueuedAcquire(t *testing.T) {
 	if result := a.receive(t, 1)[acquire]; result.Error == nil {
 		t.Fatal("delayed acquisition revived detached owner")
 	}
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	b.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	if lease.Owner.ClientID != b.owner.ClientID {
 		t.Fatalf("old owner survived detach: %+v", lease)
 	}
-	var p workspace.TerminalProjection
+	var p terminalruntime.Projection
 	b.call(t, attached.WorkspaceID, coreprotocol.TerminalRows, coreprotocol.TerminalRowsRequest{ID: info.ID, Start: -1, Count: 4}, &p)
 	if !p.Info.Alive {
 		t.Fatal("detach killed shared PTY")
@@ -262,7 +264,7 @@ func TestResourceWireDetachCannotRetainQueuedAcquire(t *testing.T) {
 		t.Fatal("connection epoch was reused")
 	}
 	reconnected.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, nil)
-	var replacement workspace.TerminalLease
+	var replacement terminalruntime.Lease
 	reconnected.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &replacement)
 	if replacement.Owner.Epoch != reconnected.owner.Epoch || replacement.Generation == lease.Generation {
 		t.Fatalf("reconnect reused stale lease: %+v", replacement)

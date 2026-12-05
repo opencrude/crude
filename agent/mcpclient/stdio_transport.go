@@ -2,7 +2,6 @@ package mcpclient
 
 import (
 	"context"
-	"crude/workspace/fileio"
 	"errors"
 	"io"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"crude/workspace/commandrun"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -107,7 +108,7 @@ func (t *boundedCommandTransport) Connect(ctx context.Context) (mcp.Connection, 
 		}
 		t.command.Stderr = stderrWrite
 	}
-	stop, wait, err := fileio.StartPipeCommand(t.command)
+	stop, wait, err := commandrun.StartPipeCommand(t.command)
 	if err != nil {
 		_ = stdout.Close()
 		_ = stdin.Close()
@@ -172,7 +173,7 @@ func (p *commandPipeOwner) Close() error {
 		close(exited)
 		<-timerDone
 		if stopErr != nil && !errors.Is(stopErr, os.ErrProcessDone) {
-			p.err = errors.Join(p.err, &fileio.CommandTreeUnverifiedError{Err: stopErr})
+			p.err = errors.Join(p.err, &commandrun.CommandTreeUnverifiedError{Err: stopErr})
 		}
 	})
 	return p.err

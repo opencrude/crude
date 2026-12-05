@@ -2,9 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/text/textencoding"
-	"crude/workspace"
-	"crude/workspace/document"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -12,6 +9,10 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"crude/text/textencoding"
+	"crude/workspace/docsave"
+	"crude/workspace/document"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -421,7 +422,7 @@ func (m *App) saveLocalDiffResolution(view *localDiffView) tea.Cmd {
 		ed.ApplyFormatted(text)
 		m.closeLocalDiff(view.tab)
 		m.returnToEditor(ed)
-		return m.requestEditorSave(ed, workspace.DocumentSaveManual, false)
+		return m.requestEditorSave(ed, docsave.Manual, false)
 	}
 	m.closeLocalDiff(view.tab)
 	m.returnToEditor(ed)

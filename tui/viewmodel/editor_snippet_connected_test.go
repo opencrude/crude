@@ -7,14 +7,16 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"crude/core/shellport"
 	"crude/text/snippet"
 	"crude/tui/ui"
 	"crude/types/control"
 	"crude/types/insight"
-	"crude/workspace"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // This fixture applies a parsed insertion through the editor command, not a fake
@@ -96,7 +98,7 @@ func TestConnectedSnippetSparseMirrorsPrivateNavigationAuthorUndoAndResume(t *te
 	if !a.SnippetActive() {
 		t.Fatal("native choice or its own acknowledgment retired navigation")
 	}
-	one.app.requestEditorSaveWithFormat(a, workspace.DocumentSaveManual, false, false)
+	one.app.requestEditorSaveWithFormat(a, docsave.Manual, false, false)
 	sync("!A pair(x, blue, x) Z")
 	if a.Modified() || b.Modified() || !a.SnippetActive() {
 		t.Fatal("savepoint changed text, dirty state or private interaction")

@@ -10,8 +10,11 @@ import (
 	"time"
 
 	"crude/agent/toolstore"
+	"crude/agent/toolstore/toolstoretest"
 	"crude/insight/governor"
 	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
 	"crude/types/setting"
 )
@@ -19,7 +22,7 @@ import (
 func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 	for _, mode := range []string{"passed", "cancelled", "revoked", "start_failed", "unverified"} {
 		t.Run(mode, func(t *testing.T) {
-			store, tool := managedLSPFixture(t)
+			store, tool := toolstoretest.ManagedFixture(t)
 			g := analysisGovernor(t, 2)
 			stopGate := make(chan struct{})
 			defer func() {
@@ -29,15 +32,15 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 					close(stopGate)
 				}
 			}()
-			r := &lifecycleRuntime{stopGate: stopGate}
+			r := &lspclienttest.Runtime{StopGate: stopGate}
 			if mode == "cancelled" {
-				r.startGate = make(chan struct{})
+				r.StartGate = make(chan struct{})
 			}
 			if mode == "start_failed" {
-				r.startErrs = []error{errors.New("initialize failed")}
+				r.StartErrs = []error{errors.New("initialize failed")}
 			}
 			if mode == "unverified" {
-				r.stopErr = errors.New("the process is still owned")
+				r.StopErr = errors.New("the process is still owned")
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -59,17 +62,17 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 					})
 				done <- outcome{status, retained, err}
 			}()
-			awaitLSP(t, func() bool { return len(r.snapshot()) == 1 })
+			awaitLSP(t, func() bool { return len(r.Snapshot()) == 1 })
 			if mode == "revoked" {
 				// Revoke after initialize, while the exact Stop still cannot join.
 				awaitLSP(t, func() bool {
-					c := r.snapshot()[0]
-					c.mu.Lock()
-					defer c.mu.Unlock()
-					return c.started
+					c := r.Snapshot()[0]
+					c.Mu.Lock()
+					defer c.Mu.Unlock()
+					return c.Started
 				})
 			}
-			requireManagedRemovalBlocked(t, store, tool)
+			toolstoretest.RequireRemovalBlocked(t, store, tool)
 			if reserved := g.Snapshot().Counts.Reserved(); reserved != 1 {
 				t.Fatalf("check bypassed shared process admission: %d", reserved)
 			}
@@ -84,7 +87,7 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 				t.Fatalf("check returned before exact Stop joined: %+v", result)
 			default:
 			}
-			requireManagedRemovalBlocked(t, store, tool)
+			toolstoretest.RequireRemovalBlocked(t, store, tool)
 			close(stopGate)
 			var result outcome
 			select {
@@ -92,9 +95,9 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("check did not join")
 			}
-			r.mu.Lock()
-			root, err := fileuri.ToPath(r.roots[0])
-			r.mu.Unlock()
+			r.Mu.Lock()
+			root, err := fileuri.ToPath(r.Roots[0])
+			r.Mu.Unlock()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,15 +106,15 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 					g.Snapshot().Counts.Unverified != 1 {
 					t.Fatalf("uncertain teardown released ownership: %+v %+v", result, g.Snapshot())
 				}
-				requireManagedRemovalBlocked(t, store, tool)
+				toolstoretest.RequireRemovalBlocked(t, store, tool)
 				if _, err := os.Stat(root); err != nil {
 					t.Fatalf("uncertain process root was removed: %v", err)
 				}
 				// Exact retained owner can release only after positive verification.
-				c := r.snapshot()[0]
-				c.mu.Lock()
-				c.stopErr = nil
-				c.mu.Unlock()
+				c := r.Snapshot()[0]
+				c.Mu.Lock()
+				c.StopErr = nil
+				c.Mu.Unlock()
 				if err := result.retained.client.Stop(); err != nil {
 					t.Fatal(err)
 				}
@@ -137,7 +140,7 @@ func TestProjectToolEvaluationPinsExactExecutableUntilJoinedStop(t *testing.T) {
 			if reserved := g.Snapshot().Counts.Reserved(); reserved != 0 {
 				t.Fatalf("joined check leaked admission: %d", reserved)
 			}
-			removeManagedFixture(t, store, tool)
+			toolstoretest.RemoveFixture(t, store, tool)
 		})
 	}
 }
@@ -146,7 +149,7 @@ func TestProjectToolSetupOperationalFailureNeverPublishesOrActivates(t *testing.
 	for _, mode := range []string{"fail_initialize", "stall_initialize"} {
 		t.Run(mode, func(t *testing.T) {
 			w, o, _, owner := setupServiceFixture(t)
-			w.LSPMgr.SetRuntime(NewLSPRuntime())
+			w.LSPMgr.SetRuntime(lspclient.NewRuntime())
 			trace := filepath.Join(t.TempDir(), "initialize.txt")
 			settings := w.LSPMgr.Settings()
 			settings.Languages["a"] = setting.LSPLanguage{Enabled: true,
@@ -278,7 +281,7 @@ func TestProjectToolSetupOperationalFailureNeverPublishesOrActivates(t *testing.
 func TestProjectToolSetupUnverifiedStagedCheckKeepsExactOwnerAndBytes(t *testing.T) {
 	root := temporaryToolStore(t)
 	w, o, _, owner := setupServiceFixture(t)
-	runtime := &lifecycleRuntime{stopErr: errors.New("exact process teardown is unverified")}
+	runtime := &lspclienttest.Runtime{StopErr: errors.New("exact process teardown is unverified")}
 	w.LSPMgr.SetRuntime(runtime)
 	serveSetupCatalogArtifact(t)
 	store, err := toolstore.Open(root)
@@ -310,9 +313,9 @@ func TestProjectToolSetupUnverifiedStagedCheckKeepsExactOwnerAndBytes(t *testing
 	if len(retained) != 1 {
 		t.Fatalf("lost exact staged process owner: %d", len(retained))
 	}
-	runtime.mu.Lock()
-	executable := runtime.specs[0].Command
-	runtime.mu.Unlock()
+	runtime.Mu.Lock()
+	executable := runtime.Specs[0].Command
+	runtime.Mu.Unlock()
 	if _, err := os.Stat(executable); err != nil {
 		t.Fatalf("uncertain process bytes were removed: %v", err)
 	}
@@ -331,17 +334,15 @@ func TestProjectToolSetupUnverifiedStagedCheckKeepsExactOwnerAndBytes(t *testing
 		t.Fatalf("reopen pruned possibly live executable bytes: %v", err)
 	}
 	m := w.LSPMgr
-	m.mu.Lock()
-	g := m.analysisGovernor
-	m.mu.Unlock()
+	g := m.AnalysisGovernor()
 	if g.Snapshot().Counts.Unverified != 1 {
 		t.Fatal("uncertain staged check released its process slot")
 	}
 	// Test-only positive teardown, using the exact retained transport owner.
-	client := runtime.snapshot()[0]
-	client.mu.Lock()
-	client.stopErr = nil
-	client.mu.Unlock()
+	client := runtime.Snapshot()[0]
+	client.Mu.Lock()
+	client.StopErr = nil
+	client.Mu.Unlock()
 	if err := retained[0].client.Stop(); err != nil {
 		t.Fatal(err)
 	}

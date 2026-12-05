@@ -3,6 +3,9 @@ package workspace
 import (
 	"testing"
 
+	"crude/types/conversation"
+	"crude/workspace/transcript"
+
 	"crude/types/reasoning"
 )
 
@@ -11,7 +14,7 @@ import (
 // Whitespace continues an open message but never opens one: a message made of
 // it is a blank row that splits the calls around it out of their group.
 func TestWhitespaceStreamTextNeverOpensMessage(t *testing.T) {
-	state := NewAgentState("agent", NewConversation(), nil)
+	state := NewAgentState("agent", transcript.New(), nil)
 	apply := func(typ string, data any) { state.ApplyEvent(AgentEvent{Type: typ, Data: data}) }
 	apply("thinking", reasoning.Delta{Text: "Plan the reads.", Kind: reasoning.Raw})
 	apply("stream_token", "Let me check")
@@ -26,7 +29,7 @@ func TestWhitespaceStreamTextNeverOpensMessage(t *testing.T) {
 	for _, message := range state.Messages.Messages() {
 		roles = append(roles, message.Role)
 	}
-	want := []string{MessageRoleThinking, MessageRoleAssistant, MessageRoleTool, MessageRoleTool, MessageRoleTool}
+	want := []string{conversation.RoleThinking, conversation.RoleAssistant, conversation.RoleTool, conversation.RoleTool, conversation.RoleTool}
 	if len(roles) != len(want) {
 		t.Fatalf("messages %v, want %v", roles, want)
 	}
@@ -40,7 +43,7 @@ func TestWhitespaceStreamTextNeverOpensMessage(t *testing.T) {
 	}
 
 	// Whitespace still continues a live thought.
-	thought := NewAgentState("thought", NewConversation(), nil)
+	thought := NewAgentState("thought", transcript.New(), nil)
 	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "First.", Kind: reasoning.Raw}})
 	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "\n\n", Kind: reasoning.Raw}})
 	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "Second.", Kind: reasoning.Raw}})

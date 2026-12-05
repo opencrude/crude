@@ -18,6 +18,7 @@ type integrationCodeToolsHost struct {
 	shellport.Workspace
 	reads, previews, removes int
 	tool                     insight.CodeTool
+	targets                  []string
 }
 
 func (h *integrationCodeToolsHost) ReadCodeToolInventory(context.Context, int, int) (insight.CodeToolInventory, error) {
@@ -28,8 +29,9 @@ func (h *integrationCodeToolsHost) ReadCodeToolInventory(context.Context, int, i
 	}
 	return out, nil
 }
-func (h *integrationCodeToolsHost) PreviewCodeToolRemoval(context.Context, []string, bool) (insight.CodeToolRemovalPreview, error) {
+func (h *integrationCodeToolsHost) PreviewCodeToolRemoval(_ context.Context, ids []string, _ bool) (insight.CodeToolRemovalPreview, error) {
 	h.previews++
+	h.targets = ids
 	return insight.CodeToolRemovalPreview{Tools: []insight.CodeTool{h.tool}, Paths: []string{h.tool.Dir}, Bytes: 128, Token: "one-native-preview"}, nil
 }
 func (h *integrationCodeToolsHost) RemoveCodeTools(context.Context, insight.CodeToolRemovalPreview) error {
@@ -76,15 +78,37 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 			if !strings.Contains(paint, "Language Tools") || !strings.Contains(paint, "fixture v1") || !strings.Contains(paint, "Crude") {
 				t.Fatalf("mounted inventory unavailable:\n%s", paint)
 			}
-			runAppCommand(t, app, body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.code-tools.remove-unused"}).Cmd)
-			if host.removes != 0 || host.previews != 1 {
-				t.Fatal("preview changed files")
+			win := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
+			frame := win.Content.(*ui.WindowFrameWidget)
+			r, mounted := body.LanguageToolsTableBounds(frame.Host())
+			if !mounted || r.H < 2 {
+				t.Fatal("tool row is not mounted")
+			}
+			x, y := win.Position()
+			_, cmd := app.Update(tea.MouseClickMsg{X: x + r.X + 1, Y: y + r.Y + 1, Button: tea.MouseRight})
+			runAppCommand(t, app, cmd)
+			if app.LastContextMenu == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Review removal") {
+				t.Fatal("right click did not offer the exact installation review")
+			}
+			menu := app.LastContextMenu
+			for range menu.FlatItems {
+				i, j, ok := menu.FlatItemAt(menu.Cursor)
+				if ok && menu.Sections[i].Items[j].Label == "Review removal…" {
+					break
+				}
+				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+				runAppCommand(t, app, cmd)
+			}
+			_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			runAppCommand(t, app, cmd)
+			if host.removes != 0 || host.previews != 1 || len(host.targets) != 1 || host.targets[0] != host.tool.ID {
+				t.Fatalf("menu should only preview %q; previews=%d removals=%d targets=%v", host.tool.ID, host.previews, host.removes, host.targets)
 			}
 			runAppCommand(t, app, body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.code-tools.remove"}).Cmd)
 			if app.settingsPrompt == nil {
 				t.Fatal("native confirmation not mounted")
 			}
-			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			runAppCommand(t, app, cmd)
 			if host.removes != 0 {
 				t.Fatal("safe default removed tools")

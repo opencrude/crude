@@ -5,36 +5,37 @@ import (
 	"errors"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/shellport"
 	"crude/internal/terminalvt"
 	"crude/tui/screens/shellterm"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type streamTestService struct {
 	shellport.TerminalService
-	inputs      []workspace.TerminalInput
+	inputs      []terminalruntime.Input
 	starts      int
 	reads       int
 	predictions int
-	prediction  func() (workspace.TerminalProjection, bool)
+	prediction  func() (terminalruntime.Projection, bool)
 	apply       func(*shellport.TerminalFrameMsg) error
 }
 
-func (s *streamTestService) PredictiveKey(string, terminalvt.Key) (workspace.TerminalProjection, bool) {
+func (s *streamTestService) PredictiveKey(string, terminalvt.Key) (terminalruntime.Projection, bool) {
 	s.predictions++
 	if s.prediction != nil {
 		return s.prediction()
 	}
-	return workspace.TerminalProjection{}, false
+	return terminalruntime.Projection{}, false
 }
 
 // Mounting a terminal claims free input control; this fake has another
 // window holding it, so screens mounted without a lease remain viewers.
-func (s *streamTestService) Acquire(string, workspace.TerminalController) (workspace.TerminalLease, error) {
-	return workspace.TerminalLease{}, workspace.ErrTerminalControl
+func (s *streamTestService) Acquire(string, terminalruntime.Controller) (terminalruntime.Lease, error) {
+	return terminalruntime.Lease{}, terminalruntime.ErrControl
 }
 func (s *streamTestService) StartGrid(string)                          { s.starts++ }
 func (s *streamTestService) SetViewport(string, terminalvt.RowRequest) {}
@@ -44,13 +45,13 @@ func (s *streamTestService) ApplyTerminalFrame(msg *shellport.TerminalFrameMsg) 
 	}
 	return nil
 }
-func (s *streamTestService) SendInput(input workspace.TerminalInput) error {
+func (s *streamTestService) SendInput(input terminalruntime.Input) error {
 	s.inputs = append(s.inputs, input)
 	return nil
 }
-func (s *streamTestService) Rows(string, terminalvt.RowRequest) (workspace.TerminalProjection, error) {
+func (s *streamTestService) Rows(string, terminalvt.RowRequest) (terminalruntime.Projection, error) {
 	s.reads++
-	return workspace.TerminalProjection{}, nil
+	return terminalruntime.Projection{}, nil
 }
 
 type streamTestWorkspace struct {
@@ -67,7 +68,7 @@ func TestTerminalStreamingAdmissionDoesNotQueueGridReadsAfterInput(t *testing.T)
 	app := newFullTestApp(t)
 	service := &streamTestService{}
 	app.ws = &streamTestWorkspace{Workspace: app.ws, terminal: service}
-	app.terminalLeases = map[string]workspace.TerminalLease{"stream": {TerminalID: "stream", Generation: 1}}
+	app.terminalLeases = map[string]terminalruntime.Lease{"stream": {TerminalID: "stream", Generation: 1}}
 	for i := range 300 {
 		if cmd := app.terminalCommand(shellterm.Command{ID: "stream", Kind: shellterm.CommandMouse, Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); cmd != nil {
 			t.Fatal("motion admitted to command/RPC worker")
@@ -92,7 +93,7 @@ func TestTerminalFrameReceiptFollowsUICommitAndRejectsStaleOwners(t *testing.T) 
 	for i := range row {
 		row[i] = terminalvt.Cell{Text: "X", Width: 1}
 	}
-	p := workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "stream", Name: "committed", Title: "application title", Alive: true}, Generation: 1, Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2, Cells: [][]terminalvt.Cell{row, row}, Wrapped: make([]bool, 2)}}
+	p := terminalruntime.Projection{Info: terminalruntime.Info{ID: "stream", Name: "committed", Title: "application title", Alive: true}, Generation: 1, Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2, Cells: [][]terminalvt.Cell{row, row}, Wrapped: make([]bool, 2)}}
 	done := make(chan error, 1)
 	service.apply = func(*shellport.TerminalFrameMsg) error {
 		if app.termScreens["stream"] != nil {

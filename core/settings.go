@@ -12,13 +12,15 @@ import (
 	"slices"
 	"strings"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/hostshell"
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	captypes "crude/types/capability"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 // A keyed entity digest is opaque even for low-entropy credentials. Revisions
@@ -290,7 +292,7 @@ func (a *actor) captureSettings() (coreprotocol.SettingsFetchResult, setting.Age
 	return out, defaults
 }
 
-func observeSettingsShells(out *coreprotocol.SettingsFetchResult, manager *workspace.TerminalManager) {
+func observeSettingsShells(out *coreprotocol.SettingsFetchResult, manager *terminalruntime.Manager) {
 	out.TerminalShells = manager.DetectShells()
 	out.AgentShells = hostshell.Detect()
 }
@@ -300,29 +302,29 @@ func observeSettingsShells(out *coreprotocol.SettingsFetchResult, manager *works
 // callbacks. The parent owns startJob/journal integration.
 func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
 	result := func(value coreprotocol.Value) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return responseValue(request, value) }, nil, true
+		return func(context.Context) coreprotocol.Response { return rpccall.RespondValue(request, value) }, nil, true
 	}
 	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return fault(request, code, message) }, nil, true
+		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
 	}
 	switch request.Method {
 	case coreprotocol.SettingsFetch:
-		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		out, _ := a.captureSettings()
 		manager := a.ws.TermMgr
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
-				return fault(request, "cancelled", "settings observation cancelled")
+				return rpccall.Fault(request, "cancelled", "settings observation cancelled")
 			}
 			observed := out
 			observeSettingsShells(&observed, manager)
-			return response(request, observed)
+			return rpccall.Respond(request, observed)
 		}, nil, true
 	case coreprotocol.SessionSettingsRead:
 		var in coreprotocol.SessionSettingsRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		backend := a.ws.BackendSession(in.SessionID)
@@ -332,7 +334,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		return result(wire(publicSessionSet(backend.SettingsSnapshots())))
 	case coreprotocol.AccountModels:
 		var in coreprotocol.AccountModelsRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		before, exists := a.ws.AllAccounts()[in.AccountID]
@@ -354,17 +356,17 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
-				return fault(request, "cancelled", "model query cancelled")
+				return rpccall.Fault(request, "cancelled", "model query cancelled")
 			}
 			models, err := operation()
 			if err != nil {
-				return fault(request, "models_failed", "Cannot fetch models. Check the account connection.")
+				return rpccall.Fault(request, "models_failed", "Cannot fetch models. Check the account connection.")
 			}
-			return response(request, coreprotocol.AccountModelsResult{Models: models})
+			return rpccall.Respond(request, coreprotocol.AccountModelsResult{Models: models})
 		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
@@ -373,17 +375,17 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		operation := a.ws.PreparePlanUsage(in.AccountID)
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
-				return fault(request, "cancelled", "plan usage read cancelled")
+				return rpccall.Fault(request, "cancelled", "plan usage read cancelled")
 			}
 			usage, err := operation(ctx)
 			if err != nil {
-				return fault(request, "plan_usage_failed", planProblem(err, "Cannot read plan usage. Check the account connection."))
+				return rpccall.Fault(request, "plan_usage_failed", planProblem(err, "Cannot read plan usage. Check the account connection."))
 			}
-			return response(request, coreprotocol.AccountPlanUsageResult{Usage: usage})
+			return rpccall.Respond(request, coreprotocol.AccountPlanUsageResult{Usage: usage})
 		}, nil, true
 	case coreprotocol.AccountPlanReset:
 		var in coreprotocol.AccountPlanResetRequest
-		if err := decodeRequest(request, &in); err != nil {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
@@ -395,28 +397,28 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		operation := a.ws.PreparePlanReset(in.AccountID, in.RequestID, in.OfferID)
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
-				return fault(request, "cancelled", "usage reset cancelled before it was sent")
+				return rpccall.Fault(request, "cancelled", "usage reset cancelled before it was sent")
 			}
 			result, err := operation(ctx)
 			if err != nil {
-				return fault(request, "plan_reset_failed", planProblem(err, "Cannot use the usage reset. Check plan usage before you try again."))
+				return rpccall.Fault(request, "plan_reset_failed", planProblem(err, "Cannot use the usage reset. Check plan usage before you try again."))
 			}
-			return response(request, coreprotocol.AccountPlanResetResult{Result: result})
+			return rpccall.Respond(request, coreprotocol.AccountPlanResetResult{Result: result})
 		}, nil, true
 	case coreprotocol.CapabilityRuntime:
-		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		service := a.ws.Capabilities
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
-				return fault(request, "cancelled", "capability observation cancelled")
+				return rpccall.Fault(request, "cancelled", "capability observation cancelled")
 			}
 			var snapshot captypes.Snapshot
 			if service != nil {
 				snapshot = service.Snapshot()
 			}
-			return response(request, publicCapabilityResult(snapshot, nil, ""))
+			return rpccall.Respond(request, publicCapabilityResult(snapshot, nil, ""))
 		}, nil, true
 	case coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
 		return a.prepareSessionSettings(request)

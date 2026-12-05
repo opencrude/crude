@@ -3,11 +3,12 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // openBranchSwitcher opens the header's branch dropdown: local branches,
@@ -19,7 +20,7 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 		return nil
 	}
 	snapshot := m.gitPanel.Snapshot()
-	var local, remote []workspace.GitBranchSummary
+	var local, remote []gitrepo.BranchSummary
 	for _, branch := range snapshot.Branches {
 		if branch.Remote {
 			remote = append(remote, branch)
@@ -130,7 +131,7 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 // branchMenuItems renders one branch group, deduplicated and sorted. The
 // current branch shows a "current" detail and is disabled so Enter never
 // re-checkouts it.
-func (m *App) branchMenuItems(branches []workspace.GitBranchSummary, current string) []ui.ContextMenuItem {
+func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
 	root := m.gitPanel.Snapshot().RepositoryRoot
 	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/collaboration"
 	"crude/agent/safety"
 	"crude/agent/tools"
@@ -35,8 +37,8 @@ func TestNativePatchSessionHistoryAndChildOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var receipts []HistoryMutation
-	s.SetHistoryMutationHook(func(_ context.Context, m HistoryMutation) error {
+	var receipts []localhistory.AgentMutation
+	s.SetHistoryMutationHook(func(_ context.Context, m localhistory.AgentMutation) error {
 		if m.Committed == nil {
 			receipts = append(receipts, m)
 		}

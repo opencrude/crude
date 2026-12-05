@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestScreenSelectionThemeSwitchPreservesChildInk(t *testing.T) {
@@ -71,7 +72,7 @@ func fixture(s *Screen, text string, total int, modes terminalvt.Modes) {
 			}
 		}
 	}
-	s.SetProjection(workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "t1", Title: "Terminal", Alive: true}, Generation: s.view.Generation + 1, Grid: terminalvt.Projection{Cols: 40, GridRows: 11, Total: total, Cells: cells, Modes: modes, Cursor: terminalvt.Cursor{Visible: true, Blink: true}}})
+	s.SetProjection(terminalruntime.Projection{Info: terminalruntime.Info{ID: "t1", Title: "Terminal", Alive: true}, Generation: s.view.Generation + 1, Grid: terminalvt.Projection{Cols: 40, GridRows: 11, Total: total, Cells: cells, Modes: modes, Cursor: terminalvt.Cursor{Visible: true, Blink: true}}})
 }
 func newTestScreen(t *testing.T) (*Screen, *[]Command) {
 	t.Helper()
