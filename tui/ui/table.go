@@ -334,10 +334,11 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	}
 }
 
+// paintHeader paints the column captions on the table's own fill. A filled
+// band would sit directly above the first row and, in themes whose subtle
+// fill equals the selection fill, read as a second selected row.
 func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
-	headBG := t.color(ColorPopupSubtleBg)
 	headFG := t.color(ColorMuted)
-	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: t.Bounds().W, H: 1}, cell.BlankCell(headBG))
 	for c := range t.cols {
 		col := t.cols[c]
 		w := t.widths[c]
@@ -345,7 +346,7 @@ func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 			continue
 		}
 		text := rendering.TruncateLine(col.Label, w)
-		t.paintCell(buf, x+t.colX[c], y, w, text, col.Align, headFG, headBG, cell.AttrBold)
+		t.paintCell(buf, x+t.colX[c], y, w, text, col.Align, headFG, bg, cell.AttrBold)
 	}
 }
 
