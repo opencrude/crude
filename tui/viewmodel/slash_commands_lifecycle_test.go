@@ -15,7 +15,7 @@ func TestSlashMutationsRejectActiveTurnWithoutStartingAsyncWork(t *testing.T) {
 	app.AddOrchestrator(
 		"agent")
 
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	node.State.Running = true
 	node.State.Thinking = true
 
@@ -36,7 +36,7 @@ func TestYoloSlashRemainsAvailableDuringActiveTurn(t *testing.T) {
 	app.AddOrchestrator(
 		"agent")
 
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	node.State.Running = true
 	node.State.Thinking = true
 

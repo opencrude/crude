@@ -28,8 +28,8 @@ func TestThinkingOverflowPromotionIsSharedByMainAndSubAgents(t *testing.T) {
 	app.handleAgentEvent(AgentEventMsg{AgentID: "main", Type: "thinking", Data: reasoning.Delta{Text: trace, Kind: reasoning.Summary}})
 	app.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: trace, Kind: reasoning.Summary}})
 
-	main := app.ws.AgentMgr().Get("main").State
-	child := app.ws.AgentMgr().Get("child").State
+	main := app.ws.AgentMgr().Node("main").State
+	child := app.ws.AgentMgr().Node("child").State
 	if app.thinkingPaneID(main) == "" || app.thinkingPaneID(child) == "" {
 		t.Fatalf("overflow did not promote both owners: main=%q child=%q", app.thinkingPaneID(main), app.thinkingPaneID(child))
 	}

@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -46,7 +47,7 @@ func TestFocusTarget_Launcher(t *testing.T) {
 
 func TestFocusTarget_InputWithAgent(t *testing.T) {
 	app := newTestApp(t)
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{})
 
 	target := app.focusTarget()
 	if target != FocusInput {
@@ -69,7 +70,7 @@ func TestActiveMsgList_WithAgent(t *testing.T) {
 	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
 	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")
 
 	result := app.activeMsgList()
@@ -85,7 +86,7 @@ func TestActiveMessageList_Fallback(t *testing.T) {
 	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
 	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")
 	// The fixture selects the shell explicitly; clear it so activeMessageList falls back
 	app.AgentView.ClearActive()
@@ -114,7 +115,7 @@ func TestAgentForView_NoAgents(t *testing.T) {
 
 func TestAgentForView_WithActiveAgentView(t *testing.T) {
 	app := newTestApp(t)
-	agent := &workspace.AgentState{Streaming: true}
+	agent := &agentstate.State{Streaming: true}
 	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", agent)
 
 	a := app.agentForView()
@@ -135,7 +136,7 @@ func TestComputeContentLayout_NilActiveML(t *testing.T) {
 
 	// Add an agent with nil MsgList. Select the shell explicitly,
 	// so activeMsgList() returns nil (the node exists but MsgList is nil).
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: nil})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{Messages: nil})
 
 	// This should not panic: the nil activeML guard in computeContentLayout
 	// should produce a chat layout instead of dereferencing nil.
@@ -265,7 +266,7 @@ func TestHandleQuit_TwoAgentTabs_ClosesActiveOnly(t *testing.T) {
 	if !app.AgentView.IsHidden(activeID) {
 		t.Fatalf("active agent %q must be minimized, not terminated", activeID)
 	}
-	if app.ws.AgentMgr().Get(activeID) == nil {
+	if app.ws.AgentMgr().Node(activeID) == nil {
 		t.Fatal("closing a tab must keep the agent alive for restore")
 	}
 	if !app.Win.IsOpen() || app.Win.TabCount() != 1 {
@@ -441,7 +442,7 @@ func TestHandleAgentTabClose_AgentTab(t *testing.T) {
 	if app.AgentView.VisibleCount() != 0 {
 		t.Fatal("expected no surfaced agents after closing last tab")
 	}
-	if app.ws.AgentMgr().Get("ses_1_orch_1") == nil {
+	if app.ws.AgentMgr().Node("ses_1_orch_1") == nil {
 		t.Fatal("closing a tab must keep the agent alive for restore")
 	}
 }
@@ -466,7 +467,7 @@ func TestSubmitInputRejectsAgentWithoutBackendOwner(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("direct rejected admission should not return a command")
 	}
-	if got := app.ws.AgentMgr().Get("ses_1_orch_1").State.Messages.Messages(); len(got) != 0 {
+	if got := app.ws.AgentMgr().Node("ses_1_orch_1").State.Messages.Messages(); len(got) != 0 {
 		t.Fatalf("rejected input leaked into live conversation: %+v", got)
 	}
 }
@@ -486,7 +487,7 @@ func TestSubmitInputUsesWorkspaceTurnAdmission(t *testing.T) {
 		t.Fatalf("admission returned %T", cmd())
 	}
 	_ = app.applyInputAdmission(msg)
-	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	if len(messages) != 2 || messages[0].Content != "hello" || messages[1].Role != conversation.RoleStatus {
 		t.Fatalf("admitted conversation=%+v", messages)
 	}
@@ -532,12 +533,12 @@ func TestPreparedInputStopCommitsOnceWithoutClearingNewDraft(t *testing.T) {
 		len(app.Input.SnapshotReferenceIDs()) != 1 || app.Input.SnapshotReferenceIDs()[0] != ref.ID {
 		t.Fatal("late receipt changed newer text, references, cursor, selection or scroll")
 	}
-	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	if len(messages) != 1 || messages[0].InternalID != message.result.Receipt.InputID || messages[0].Content != "original input" {
 		t.Fatalf("saved input projection=%+v receipt=%+v", messages, message.result.Receipt)
 	}
 	_ = app.applyInputAdmission(message)
-	messages = app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages = app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	if len(messages) != 1 {
 		t.Fatalf("duplicate receipt appended another user row: %+v", messages)
 	}
@@ -596,7 +597,7 @@ func TestPreparedInputStopRejectsForeignOrStaleReceipt(t *testing.T) {
 				app.workspaceSwitchGen.Add(1)
 			}
 			app.applyInputAdmission(message)
-			if app.Input.Value() != "exact submitted draft" || len(app.ws.AgentMgr().Get(agentID).State.Messages.Messages()) != 0 {
+			if app.Input.Value() != "exact submitted draft" || len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 0 {
 				t.Fatal("foreign/stale receipt changed the composer or conversation")
 			}
 		})
@@ -614,14 +615,14 @@ func TestPreparedInputStopReceiptCannotClearSiblingAgentDraft(t *testing.T) {
 	}
 	app.ws.CancelAgent(agentID)
 	message := command().(inputAdmissionMsg)
-	app.ws.AgentMgr().AddSubAgent("sibling", agentID, "Sibling", "test", "researcher", workspace.NewAgentState("sibling", nil, nil))
+	app.ws.AgentMgr().AddSubAgent("sibling", agentID, "Sibling", "test", "researcher", agentstate.New("sibling", nil, nil))
 	app.AgentView.SetHidden("sibling", false)
 	app.AgentView.SetActive("sibling")
 	app.applyInputAdmission(message)
 	if app.Input.Value() != "submitted draft" {
 		t.Fatal("receipt cleared a different agent's composer in the same session")
 	}
-	if len(app.ws.AgentMgr().Get(agentID).State.Messages.Messages()) != 1 || len(app.ws.AgentMgr().Get("sibling").State.Messages.Messages()) != 0 {
+	if len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 1 || len(app.ws.AgentMgr().Node("sibling").State.Messages.Messages()) != 0 {
 		t.Fatal("receipt did not project into its exact owning agent")
 	}
 }
@@ -639,7 +640,7 @@ func TestPreparedInputStopLateAcceptedReceiptCannotReactivate(t *testing.T) {
 	message := command().(inputAdmissionMsg)
 	// Dispatch acceptance may precede Stop while its UI acknowledgement is queued.
 	message.result.Status = workspace.InputAdmissionAccepted
-	state := app.ws.AgentMgr().Get(agentID).State
+	state := app.ws.AgentMgr().Node(agentID).State
 	state.BeginCancellation()
 	app.applyInputAdmission(message)
 	count := 0
@@ -671,7 +672,7 @@ func TestPreparedInputStopReceiptCannotClearRestoredDraftWithSameRevision(t *tes
 	if app.Input.Value() != "restored unsubmitted draft" {
 		t.Fatal("receipt consumed a different draft lifetime with a restored revision")
 	}
-	if rows := app.ws.AgentMgr().Get(agentID).State.Messages.Messages(); len(rows) != 1 || rows[0].Content != "submitted draft" {
+	if rows := app.ws.AgentMgr().Node(agentID).State.Messages.Messages(); len(rows) != 1 || rows[0].Content != "submitted draft" {
 		t.Fatalf("receipt lost its accepted input: %+v", rows)
 	}
 }
@@ -757,7 +758,7 @@ func TestRejectedSteeringKeepsDraftAndDoesNotFabricateHumanEvidence(t *testing.T
 		app.Input.CursorFlat() != cursor || from != 1 || to != 5 {
 		t.Fatal("rejected steering changed the unsubmitted editor state")
 	}
-	if rows := app.ws.AgentMgr().Get("unbound").State.Messages.Messages(); len(rows) != 0 {
+	if rows := app.ws.AgentMgr().Node("unbound").State.Messages.Messages(); len(rows) != 0 {
 		t.Fatalf("rejected steering fabricated human evidence: %+v", rows)
 	}
 }
@@ -767,12 +768,12 @@ func TestCollaborationDeliverySettlementClearsPendingStatus(t *testing.T) {
 	transcript := transcript.New()
 	first := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "first"})
 	second := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "second"})
-	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
-	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_admitted", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
+	app.ws.AgentMgr().AddOrchestrator("agent", agentstate.New("agent", transcript, nil))
+	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_admitted", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
 	if got := transcript.PendingSteeringCount(); got != 1 {
 		t.Fatalf("pending human steering count=%d want 1", got)
 	}
-	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": second}})
+	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": second}})
 	if got := transcript.PendingSteeringCount(); got != 0 {
 		t.Fatalf("pending human steering count=%d want 0", got)
 	}
@@ -787,10 +788,10 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 	transcript := transcript.New()
 	first := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "first note"})
 	second := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "second note"})
-	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
+	app.ws.AgentMgr().AddOrchestrator("agent", agentstate.New("agent", transcript, nil))
 	app.Input.SetInput("newer draft")
-	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
-	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": second}})
+	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
+	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": second}})
 	if got := app.Input.Value(); got != "newer draft" {
 		t.Fatalf("stopped delivery changed newer draft = %q", got)
 	}
@@ -801,7 +802,7 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 	third := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "background note"})
 	app.ActiveSession = other
 	app.Input.SetInput("other session draft")
-	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": third}})
+	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": third}})
 	if got := app.Input.Value(); got != "other session draft" {
 		t.Fatalf("failed note leaked into wrong session: %q", got)
 	}
@@ -819,9 +820,9 @@ func TestCancelledPendingSteeringSettlesInPlaceAndIsIdempotent(t *testing.T) {
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": owner}
 	transcript := transcript.New()
 	id := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "cancel me"})
-	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
+	app.ws.AgentMgr().AddOrchestrator("agent", agentstate.New("agent", transcript, nil))
 	app.Input.SetInput("typed while waiting")
-	clear := workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": id}}
+	clear := agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": id}}
 	app.handleAgentDomainEvent(clear)
 	app.handleAgentDomainEvent(clear)
 	if got := app.Input.Value(); got != "typed while waiting" {
@@ -836,12 +837,12 @@ func TestCancelledPendingSteeringSettlesInPlaceAndIsIdempotent(t *testing.T) {
 
 func TestRemoveOrchestrator_CleansUp(t *testing.T) {
 	app := newTestApp(t)
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{})
 	app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 
 	app.RemoveOrchestrator("ses_1_orch_1")
 
-	if n := app.ws.AgentMgr().Get("ses_1_orch_1"); n != nil {
+	if n := app.ws.AgentMgr().Node("ses_1_orch_1"); n != nil {
 		t.Fatal("agent should be removed from agentMgr")
 	}
 	if p := app.ws.PaneMgr().Get("ses_1_orch_1"); p != nil {
@@ -858,7 +859,7 @@ func TestAddOrchestratorKeepsExistingSessionReachable(t *testing.T) {
 	app.AddOrchestrator("first")
 	app.AddOrchestrator("second")
 
-	if app.ws.AgentMgr().Get("first") == nil || app.ws.AgentMgr().Get("second") == nil {
+	if app.ws.AgentMgr().Node("first") == nil || app.ws.AgentMgr().Node("second") == nil {
 		t.Fatal("adding a second session hid the first orchestrator")
 	}
 	if got := app.ws.AgentMgr().Count(); got != 2 {
@@ -869,7 +870,7 @@ func TestAddOrchestratorKeepsExistingSessionReachable(t *testing.T) {
 func TestHandleAgentEventDropsUnknownOrchestrator(t *testing.T) {
 	app := newFullTestApp(t)
 	app.handleAgentEvent(AgentEventMsg{Type: "done", AgentID: "stale", Data: "done"})
-	if app.ws.AgentMgr().Get("stale") != nil {
+	if app.ws.AgentMgr().Node("stale") != nil {
 		t.Fatal("stale event created an orchestrator without live channels")
 	}
 }
@@ -882,7 +883,7 @@ func TestHandleSubPaneCompletionIgnoresRemovedAgent(t *testing.T) {
 func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T) {
 	app := newFullTestApp(t)
 	selectDeckSession(t, app, app.ActiveSession, "agent")
-	state := app.ws.AgentMgr().Get("agent").State
+	state := app.ws.AgentMgr().Node("agent").State
 	projection := app.activeSessionProjection()
 	openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Continue?"})
 	projection.deckHost.Resize(80, 12)
@@ -1044,7 +1045,7 @@ func TestHandleInputEvent_SteeringSubmit(t *testing.T) {
 		t.Fatalf("unbound steering must not schedule a history write, got %v", cmds)
 	}
 	if app.Input.Value() != "keep this unsubmitted draft" || app.Input.DraftRevision() != revision ||
-		len(app.ws.AgentMgr().Get("ses_1_orch_1").State.Messages.Messages()) != 0 {
+		len(app.ws.AgentMgr().Node("ses_1_orch_1").State.Messages.Messages()) != 0 {
 		t.Fatal("rejected steering consumed the draft or fabricated chat evidence")
 	}
 	if app.Prompts != nil && len(app.Prompts.Entries()) != historyCount {

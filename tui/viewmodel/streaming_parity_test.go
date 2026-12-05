@@ -16,7 +16,7 @@ import (
 	"crude/tui/chatprojection"
 	"crude/types/conversation"
 	"crude/types/recovery"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 const streamParityAnswer = "Original pixels stay sharp in supported terminals.\n\n### What changed\n- ALPHA pixels stay original.\n- BRAVO support is detected.\n- CHARLIE windows move and resize.\n\nSettings select where attachments open.\n\n### Verified\nDELTA desktop and narrow terminals.\n\nFor tmux:\n```tmux\nset -g allow-passthrough on\n```\n\nECHO rebuild and restart."
@@ -99,10 +99,10 @@ func TestStreamingAssistantRetainedPaintMatchesSource(t *testing.T) {
 				app.Tree.Visible = false
 				app.width, app.height = width, 60
 				app.AddOrchestrator("root")
-				state := app.ws.AgentMgr().Get("root").State
+				state := app.ws.AgentMgr().Node("root").State
 				emit := func(kind string, data any) {
 					t.Helper()
-					app.handleAgentDomainEvent(workspace.AgentEvent{AgentID: "root", Type: kind, Data: data})
+					app.handleAgentDomainEvent(agentstate.Event{AgentID: "root", Type: kind, Data: data})
 					app.paintShellFrame()
 				}
 				emit("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})

@@ -5,6 +5,7 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
@@ -40,7 +41,7 @@ type AgentNotice struct {
 
 // NoticeFromEvent recognizes a service notice. It reports false for every
 // semantic event, which must enter ApplyAgentEvent instead.
-func NoticeFromEvent(evt AgentEvent) (AgentNotice, bool) {
+func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 	notice := AgentNotice{Type: evt.Type, AgentID: evt.AgentID, Identity: evt.Identity}
 	switch evt.Type {
 	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute:
@@ -71,12 +72,12 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 		return
 	}
 	owner := statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: w.RootPath}
-	var node *AgentNode
+	var node *agentstate.Node
 	if notice.AgentID != "" {
 		if w.AgentMgr == nil {
 			return
 		}
-		node = w.AgentMgr.Get(notice.AgentID)
+		node = w.AgentMgr.Node(notice.AgentID)
 		session := w.SessionForAgent(notice.AgentID)
 		if node == nil || session == nil {
 			return

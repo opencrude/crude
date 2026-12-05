@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
@@ -244,11 +245,11 @@ func (l *local) SetYoloForAgent(agentID string, enabled bool) bool {
 	return l.ws.SetYoloForAgent(agentID, enabled)
 }
 
-func (l *local) ApplyAgentEvent(evt workspace.AgentEvent) workspace.AgentReduction {
+func (l *local) ApplyAgentEvent(evt agentstate.Event) workspace.AgentReduction {
 	return l.ws.ApplyAgentEvent(evt)
 }
 
-func (l *local) ApplyAgentStatusEvent(evt workspace.AgentEvent) {
+func (l *local) ApplyAgentStatusEvent(evt agentstate.Event) {
 	l.ws.ApplyAgentStatusEvent(evt)
 }
 
@@ -256,7 +257,7 @@ func (l *local) AppendAgentMessages(id string, messages []conversation.Message, 
 	return l.ws.AppendAgentMessages(id, messages, stopped)
 }
 
-func (l *local) RegisterAgentRoot(id string) *workspace.AgentNode {
+func (l *local) RegisterAgentRoot(id string) *agentstate.Node {
 	return l.ws.RegisterAgentRoot(id)
 }
 

@@ -29,7 +29,7 @@ func TestPromotedThoughtsJoinActivityAcrossRequests(t *testing.T) {
 			app.width, app.height = width, 40
 			app.AddOrchestrator("activity-owner")
 			app.AddOrchestrator("other-tab") // completion must target the owner, not the selected tab
-			state := app.ws.AgentMgr().Get("activity-owner").State
+			state := app.ws.AgentMgr().Node("activity-owner").State
 			renderer := app.subPaneProjections.Existing(state.ID).renderer
 			renderer.SetSize(width, 40)
 			renderer.SetChatAreaBounds(0, 30)
@@ -103,7 +103,7 @@ func TestPromotedThoughtsJoinActivityAcrossRequests(t *testing.T) {
 			other.width, other.height = width, 40
 			other.AddOrchestrator(state.ID)
 			for _, message := range workspace.ConvertMessagesForDisplay(loaded) {
-				other.ws.AgentMgr().Get(state.ID).State.Messages.AppendMessage(message)
+				other.ws.AgentMgr().Node(state.ID).State.Messages.AppendMessage(message)
 			}
 			other.syncAgentMessages(state.ID, false)
 			recovered := other.activeMessageList()
@@ -160,7 +160,7 @@ func TestPromotedThinkingSettlesOnEveryLifecyclePath(t *testing.T) {
 			app := newFullTestApp(t)
 			app.AddOrchestrator("parent")
 			app.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "start", Data: map[string]string{"parent_id": "parent", "agent_name": "Child"}})
-			state := app.ws.AgentMgr().Get("child").State
+			state := app.ws.AgentMgr().Node("child").State
 			app.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: thinkingLines(40)}})
 			paneID := app.thinkingPaneID(state)
 			if paneID == "" {
@@ -188,7 +188,7 @@ func TestCompletedPaneAndActivityShareOneSpacer(t *testing.T) {
 	child := app.ws.PaneMgr().Ensure("finished-child", subpane.PaneAgent, "Finished child")
 	app.subPaneProjections.Get(child.ID, child.Type)
 	child.Collapse()
-	state := app.ws.AgentMgr().Get("root").State
+	state := app.ws.AgentMgr().Node("root").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool, SubPaneID: child.ID})
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant})
 	for _, id := range []string{"one", "two"} {

@@ -50,7 +50,7 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 		t.Helper()
 		var ids []string
 		lastWork, lastFault, next := -1, -1, -1
-		for i, row := range app.ws.AgentMgr().Get(agentID).State.Messages.Messages() {
+		for i, row := range app.ws.AgentMgr().Node(agentID).State.Messages.Messages() {
 			if row.ToolName == "get_plan" && row.ToolStatus == "success" {
 				lastWork = i
 			}
@@ -86,7 +86,7 @@ func TestRemoteQuotaFailureIsVisibleAfterRecoveryAndOnFirstRequest(t *testing.T)
 			}
 			// The incomplete-response acknowledgement is applied by the terminal
 			// event, not by the preceding recovery record.
-			for _, row := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+			for _, row := range app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 				if row.TurnGeneration == status.TurnGeneration && row.IncompleteReason == "failed" {
 					return true
 				}

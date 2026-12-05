@@ -321,7 +321,7 @@ func (m *App) agentTooltip(agentID string) string {
 	if m.ws == nil || m.ws.AgentMgr() == nil {
 		return ""
 	}
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil {
 		return ""
 	}

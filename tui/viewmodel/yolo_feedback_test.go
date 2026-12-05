@@ -6,10 +6,10 @@ import (
 
 	"crude/tui/screens/decision"
 	"crude/types/conversation"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestYoloTransitionsUseOnePathAndDoNotImpersonateAssistant(t *testing.T) {
@@ -19,7 +19,7 @@ func TestYoloTransitionsUseOnePathAndDoNotImpersonateAssistant(t *testing.T) {
 	t.Cleanup(wsOf(app).CloseAllSessions)
 	app.ActiveSession = app.ws.SessionsByAgent()[id]
 	app.AgentView.SetActive(id)
-	state := app.ws.AgentMgr().Get(id).State
+	state := app.ws.AgentMgr().Node(id).State
 	app.executeSlashCommand("/yolo")
 	projection := app.activeSessionProjection()
 	app.resolveSessionDecision(decision.ResultMsg{Target: projection.decision, Purpose: "yolo", Confirmed: true})
@@ -55,7 +55,7 @@ func TestYoloScopesToOwningRootAndCompleteDescendantTree(t *testing.T) {
 	second := addBackendTestOrchestrator(t, app)
 	t.Cleanup(wsOf(app).CloseAllSessions)
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
+	childState := agentstate.New("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", first, "Child", "model", "researcher", childState)
 
 	if !app.ws.SetYoloForAgent("child", true) {
@@ -79,7 +79,7 @@ func TestYoloScopesToOwningRootAndCompleteDescendantTree(t *testing.T) {
 func TestAgentFailurePublishesOneNoticeForItsActualOwner(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("background")
-	app.ws.AgentMgr().Get("background").State.Running = true
+	app.ws.AgentMgr().Node("background").State.Running = true
 	app.AddOrchestrator("foreground")
 	cmd := app.handleAgentEvent(AgentEventMsg{AgentID: "background", Type: "error", Data: "history sync failed"})
 	if cmd != nil {
@@ -89,7 +89,7 @@ func TestAgentFailurePublishesOneNoticeForItsActualOwner(t *testing.T) {
 	if len(notices) != 1 || notices[0].Owner.ID != "background" || strings.Contains(notices[0].Detail, "history sync failed") || len(notices[0].Actions) != 1 || notices[0].Actions[0].ID != "status.switch" {
 		t.Fatalf("diagnostic was duplicated or attributed to foreground: %+v", notices)
 	}
-	messages := app.ws.AgentMgr().Get("background").State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node("background").State.Messages.Messages()
 	if len(messages) == 0 || messages[len(messages)-1].Content != "history sync failed" {
 		t.Fatal("the canonical transcript lost the original diagnostic")
 	}

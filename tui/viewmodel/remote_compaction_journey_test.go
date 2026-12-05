@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/types/conversation"
@@ -25,7 +26,6 @@ import (
 	"crude/internal/providersim"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // Restore the committed database of a turn that did not get to shut down.
@@ -62,7 +62,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 	}
 	runAppCommand(t, first.app, send(first, "Keep this interrupted work.\n"+strings.Repeat("source evidence\n", 4_000)))
 	remoteJourneyUntil(t, []remoteJourneyShell{first}, func() bool {
-		return first.app.ws.AgentMgr().Get(id).State.Streaming
+		return first.app.ws.AgentMgr().Node(id).State.Streaming
 	})
 	sessionID := first.app.ActiveSession.SessionID
 	path, err := projectstore.SessionDBPath(root, sessionID)
@@ -105,7 +105,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
-	state := func(shell remoteJourneyShell) *workspace.AgentState { return shell.app.ws.AgentMgr().Get(id).State }
+	state := func(shell remoteJourneyShell) *agentstate.State { return shell.app.ws.AgentMgr().Node(id).State }
 	incident := state(one).RecoveryStatus()
 	if incident.State != recovery.Interrupted || normal.Load() != 1 {
 		t.Fatalf("reopening did not expose a passive interrupted run: %+v", incident)
@@ -223,7 +223,7 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return extraction.Load() > 0 })
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
-			node := shell.app.ws.AgentMgr().Get(id)
+			node := shell.app.ws.AgentMgr().Node(id)
 			if node.State.ActiveCompaction.Phase == "" ||
 				!strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Compacting context (Manual - Errand)") {
 				return false
@@ -282,7 +282,7 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 		for _, text := range []string{"queued prompt one", "queued prompt two"} {
 			count := 0
 			answers := 0
-			for _, message := range shell.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+			for _, message := range shell.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 				if message.Role == conversation.RoleAssistant && message.Content == "ANSWER TO "+text {
 					answers++
 				}
@@ -334,7 +334,7 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 	compactDone := make(chan tea.Msg, 1)
 	go func() { compactDone <- cmd() }()
 	remoteJourneyUntil(t, shells, func() bool {
-		return extraction.Load() != 0 && two.app.ws.AgentMgr().Get(id).State.ActiveCompaction.Phase != ""
+		return extraction.Load() != 0 && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != ""
 	})
 	two.app.Input.SetInput("queued prompt survives Stop")
 	_, cmd = two.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -350,7 +350,7 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 		t.Fatal("Stop did not cancel the extraction request")
 	}
 	remoteJourneyUntil(t, shells, func() bool {
-		return one.app.ws.AgentMgr().Get(id).State.ActiveCompaction.Phase == "" && two.app.ws.AgentMgr().Get(id).State.ActiveCompaction.Phase == ""
+		return one.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "" && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == ""
 	})
 	if normal.Load() != 1 || !pendingJourneyPrompt(two.app, id, "queued prompt survives Stop") || two.app.Input.Value() != "newer private draft" {
 		t.Fatal("Stop started queued work or consumed accepted input/private draft")
@@ -414,7 +414,7 @@ func requirePaintedCompactionTitle(t *testing.T, app *App, title string) string 
 }
 
 func pendingJourneyPrompt(app *App, id, text string) bool {
-	for _, message := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, message := range app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		if message.Role == conversation.RoleUser && message.Content == text && message.PendingSteering {
 			return strings.Contains(ansi.Strip(app.View().RenderContent()), text)
 		}
@@ -502,7 +502,7 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 			strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Compacted context")
 	})
 	liveRow := requirePaintedCompactionTitle(t, shell.app, "Compacted context (Manual - Errand) ")
-	for _, message := range shell.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, message := range shell.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		if message.LifecyclePhase == "compaction_completed" && message.LifecycleTrigger == wantTrigger {
 			wantTrigger = ""
 			break

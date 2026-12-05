@@ -176,7 +176,7 @@ func (w *Workspace) AppendHistoryRestoreEvent(result localhistory.RestoreResult)
 		}
 	}
 	if result.AgentID != "" && w.AgentMgr != nil {
-		if node := w.AgentMgr.Get(result.AgentID); node != nil && node.State != nil {
+		if node := w.AgentMgr.Node(result.AgentID); node != nil && node.State != nil {
 			agentState = node.State
 		} else if childPersisted {
 			agentState = nil

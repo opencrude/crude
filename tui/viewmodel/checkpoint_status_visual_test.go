@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // scripts/tuishot.sh drives the real header and agent disclosure without a
@@ -21,13 +21,13 @@ func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	app.Tree.Visible = false
 	app.AddOrchestrator("root")
-	node := ws.AgentMgr.Get("root")
+	node := ws.AgentMgr.Node("root")
 	node.Model, node.Label = "gpt-6.1-sol", "Main Agent"
 	node.State.Messages.AppendMessage(conversation.Message{
 		Role: conversation.RoleAssistant, Content: "Background context preparation does not block agent work. Its explanation belongs in agent details, not the telemetry header.",
 	})
 	app.syncAgentMessages(node.ID, false)
-	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "visual-summary"}})
+	ws.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "visual-summary"}})
 	model := &checkpointStatusVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -48,11 +48,11 @@ func (m *checkpointStatusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.forceFrame()
 			return m, cmd
 		case tea.KeyF7:
-			m.ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "ready", "request_id": "visual-summary"}})
+			m.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "ready", "request_id": "visual-summary"}})
 			m.forceFrame()
 			return m, nil
 		case tea.KeyF8:
-			m.ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "discarded", "request_id": "visual-summary"}})
+			m.ws.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": "discarded", "request_id": "visual-summary"}})
 			m.forceFrame()
 			return m, nil
 		case tea.KeyF9:

@@ -1,29 +1,29 @@
-package workspace
+package agentstate
 
 import (
 	"crude/types/conversation"
 )
 
-// AgentEffects describes notifications produced by one event reduction. Changed
+// Effects describes notifications produced by one event reduction. Changed
 // flags distinguish an explicit reset from an event that leaves a value alone.
 // The caller owns presentation and scheduling; these values contain no commands
 // or callbacks.
-type AgentEffects struct {
+type Effects struct {
 	Status          string
 	StatusChanged   bool
 	ThinkingChanged bool
 	Thinking        bool
 	Streaming       bool
 	Blocking        bool
-	Prompt          *AgentPrompt
+	Prompt          *Prompt
 	DismissBlockID  string
 	DismissPrompt   bool
-	Done            *AgentDoneResult
-	Error           *AgentErrorResult
+	Done            *DoneResult
+	Error           *ErrorResult
 }
 
-// AgentPrompt retains the exact pending block identity and prompt payload.
-type AgentPrompt struct {
+// Prompt retains the exact pending block identity and prompt payload.
+type Prompt struct {
 	BlockID           string
 	Question          string
 	Operation         string
@@ -42,7 +42,7 @@ type AgentPrompt struct {
 
 // AcceptsConfirmation keeps plan-scoped host consent distinct from a normal
 // tool approval, including one automatically granted by a shell.
-func (p AgentPrompt) AcceptsConfirmation(blockID, choice string) bool {
+func (p Prompt) AcceptsConfirmation(blockID, choice string) bool {
 	if p.IsQuestion || p.BlockID != blockID || blockID == "" {
 		return false
 	}
@@ -55,21 +55,23 @@ func (p AgentPrompt) AcceptsConfirmation(blockID, choice string) bool {
 	return choice == "allow" || (choice == "always" && !p.InvestigationPath) || choice == "deny"
 }
 
-type AgentDoneResult struct {
+// DoneResult describes terminal acknowledgement and its reason.
+type DoneResult struct {
 	AgentID string
 	Reason  string
 }
 
-type AgentErrorResult struct {
+// ErrorResult carries the error text to present when a turn fails.
+type ErrorResult struct {
 	AgentID string
 	Err     string
 }
 
-func (e *AgentEffects) setStatus(status string) {
+func (e *Effects) setStatus(status string) {
 	e.Status, e.StatusChanged = status, true
 }
 
-func (e *AgentEffects) setThinking(thinking, streaming, blocking bool) {
+func (e *Effects) setThinking(thinking, streaming, blocking bool) {
 	e.ThinkingChanged = true
 	e.Thinking, e.Streaming, e.Blocking = thinking, streaming, blocking
 }

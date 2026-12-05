@@ -53,7 +53,7 @@ func (m *compactResultVisualModel) install(messages []conversation.ChatMessage, 
 			renderer.ToggleDisclosure(row.ID)
 		}
 	}
-	state := m.ws.AgentMgr().Get("result-visual").State
+	state := m.ws.AgentMgr().Node("result-visual").State
 	snapshots := []conversation.Message{{InternalID: "visual-request", Role: conversation.RoleUser, Content: title}}
 	order := []string{"visual-request"}
 	for _, message := range messages {

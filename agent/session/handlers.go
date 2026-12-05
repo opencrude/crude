@@ -253,17 +253,16 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 	s.maxSubAgentsOverride = cloneIntPtr(tuiSettings.SessionMaxSubAgents)
 	s.turnLogsOverride = cloneBoolPtr(tuiSettings.SessionTurnLogs)
 	s.applySubAgentLimitLocked()
-	// Update the runtime profile's base config so per-orchestrator overrides
-	// continue to work on top of the new saved config.
-	if s.runtimeProfile != nil {
-		s.runtimeProfile.UpdateBase(s.cfg)
-	}
-
 	s.provider = configuredProvider
 	provider.MergeModelCap(mainCat.Model, slices.Contains(mainCat.ModelModalities, provider.ModalityImage), mainCat.ModelSupportsTools)
 	provider.MergeModelModalities(mainCat.Model, mainCat.ModelModalities)
 	if s.turnLogsOverride != nil {
 		s.cfg.TurnLogsEnabled = *s.turnLogsOverride
+	}
+	// Publish the saved config after setting all of its fields. A route change
+	// can wake a live retry as soon as the runtime profile sees it.
+	if s.runtimeProfile != nil {
+		s.runtimeProfile.UpdateBase(s.cfg)
 	}
 	s.logger.SetTurnEnabled(s.cfg.TurnLogsEnabled)
 

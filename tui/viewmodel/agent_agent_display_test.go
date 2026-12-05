@@ -6,12 +6,13 @@ import (
 	"crude/core/shellport"
 	"crude/tui/agentnav"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func TestAgentTabViewsNeverExposeRawIDAsDisplayTitle(t *testing.T) {
-	manager := workspace.NewAgentManager()
+	manager := agentstate.NewManager()
 	app := &App{ws: shellport.Local(&workspace.Workspace{AgentMgr: manager}), AgentView: agentnav.New(manager)}
-	node := manager.AddOrchestrator("2026_orch_1", workspace.NewAgentState("2026_orch_1", nil, nil))
+	node := manager.AddOrchestrator("2026_orch_1", agentstate.New("2026_orch_1", nil, nil))
 	node.Category = "default"
 
 	views := app.AgentTabViews()

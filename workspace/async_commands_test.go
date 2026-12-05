@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"crude/agent/session"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
 func TestAsyncCommandTerminationRequiresExactLiveOwner(t *testing.T) {
-	manager := NewAgentManager()
-	manager.AddOrchestrator("root", &AgentState{})
-	manager.AddSubAgent("child", "root", "Child", "", "", &AgentState{})
+	manager := agentstate.NewManager()
+	manager.AddOrchestrator("root", &agentstate.State{})
+	manager.AddSubAgent("child", "root", "Child", "", "", &agentstate.State{})
 	workspace := &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": {backend: &session.Session{}}}}
 	ref := commandrun.Ref{Handle: "job", PID: 123, StartedAt: time.Now()}
 	for _, id := range []string{"", "missing", "child"} {

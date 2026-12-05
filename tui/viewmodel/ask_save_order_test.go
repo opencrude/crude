@@ -159,7 +159,7 @@ func TestAskPreparedPromptsSubmitOnceAfterTheConnectedSave(t *testing.T) {
 			app := j.shell.app
 			runAppCommand(t, app, save)
 			remoteJourneyUntil(t, []remoteJourneyShell{j.shell}, func() bool {
-				node := app.ws.AgentMgr().Get(agentID)
+				node := app.ws.AgentMgr().Node(agentID)
 				if node == nil || node.State == nil {
 					return false
 				}
@@ -280,7 +280,7 @@ func (j *askOrderJourney) checkDisk(t *testing.T, want string) {
 
 func (j *askOrderJourney) userMessages(agentID string) []string {
 	var messages []string
-	if node := j.shell.app.ws.AgentMgr().Get(agentID); node != nil && node.State != nil {
+	if node := j.shell.app.ws.AgentMgr().Node(agentID); node != nil && node.State != nil {
 		for _, msg := range node.State.Messages.Messages() {
 			if msg.Role == "user" {
 				messages = append(messages, msg.Content)

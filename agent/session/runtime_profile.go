@@ -26,6 +26,14 @@ type RuntimeProfile struct {
 	// defaultCategoryOverrides holds any runtime changes that should apply
 	// to all orchestrators not having their own explicit override.
 	defaultCategoryOverrides map[string]CategoryConfig
+
+	// Each in-flight root turn observes its own model/account selection.
+	routeWatches map[string]rootRouteWatch
+}
+
+type rootRouteWatch struct {
+	account, model string
+	changed        chan struct{}
 }
 
 // OrchestratorOverride holds ephemeral overrides for a single orchestrator.
@@ -80,6 +88,7 @@ func (rp *RuntimeProfile) RemoveOverride(orchID string) {
 	rp.mu.Lock()
 	defer rp.mu.Unlock()
 	delete(rp.overrides, orchID)
+	rp.notifyRouteChangesLocked()
 }
 
 // HasOverride reports whether an orchestrator has any active overrides.
@@ -109,6 +118,7 @@ func (rp *RuntimeProfile) SetCategoryOverride(orchID, category string, cat Categ
 		}
 		oo.CategoryOverrides[category] = cat
 	}
+	rp.notifyRouteChangesLocked()
 	rp.mu.Unlock()
 }
 
@@ -123,6 +133,7 @@ func (rp *RuntimeProfile) SetOrchestratorModel(orchID, model string) {
 	cat := oo.CategoryOverrides[CategoryDefault]
 	cat.Model = model
 	oo.CategoryOverrides[CategoryDefault] = cat
+	rp.notifyRouteChangesLocked()
 	rp.mu.Unlock()
 }
 
@@ -136,6 +147,7 @@ func (rp *RuntimeProfile) SetOrchestratorAccount(orchID, accountID string) {
 	cat := oo.CategoryOverrides[CategoryDefault]
 	cat.AccountID = accountID
 	oo.CategoryOverrides[CategoryDefault] = cat
+	rp.notifyRouteChangesLocked()
 	rp.mu.Unlock()
 }
 
@@ -144,22 +156,50 @@ func (rp *RuntimeProfile) SetOrchestratorAccount(orchID, accountID string) {
 // The returned Config is safe to use for a single turn.
 func (rp *RuntimeProfile) EffectiveConfig(orchID string) *Config {
 	rp.mu.RLock()
-	base := rp.base
-	oo := rp.overrides[orchID]
-	rp.mu.RUnlock()
-
-	// Deep-copy the base config.
-	cfg := copyConfig(base)
-
-	if oo == nil {
-		return cfg
-	}
-
-	rp.mu.RLock()
 	defer rp.mu.RUnlock()
+	return rp.effectiveConfigLocked(orchID)
+}
 
-	_ = rp.applyOverrideToCategories(cfg, oo)
+func (rp *RuntimeProfile) effectiveConfigLocked(orchID string) *Config {
+	cfg := copyConfig(rp.base)
+	if oo := rp.overrides[orchID]; oo != nil {
+		rp.applyOverrideToCategories(cfg, oo)
+	}
 	return cfg
+}
+
+// configAndRouteWake reads the effective route and subscribes under the same
+// lock, so a save cannot fall between selection and registration.
+func (rp *RuntimeProfile) configAndRouteWake(orchID string) (*Config, <-chan struct{}) {
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	cfg := rp.effectiveConfigLocked(orchID)
+	main := cfg.ActiveDefaultCategory()
+	watch, ok := rp.routeWatches[orchID]
+	if !ok {
+		watch = rootRouteWatch{account: main.AccountID, model: main.Model, changed: make(chan struct{})}
+		if rp.routeWatches == nil {
+			rp.routeWatches = make(map[string]rootRouteWatch)
+		}
+		rp.routeWatches[orchID] = watch
+	}
+	return cfg, watch.changed
+}
+
+func (rp *RuntimeProfile) endRouteWatch(orchID string) {
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	delete(rp.routeWatches, orchID)
+}
+
+func (rp *RuntimeProfile) notifyRouteChangesLocked() {
+	for id, watch := range rp.routeWatches {
+		main := rp.effectiveConfigLocked(id).ActiveDefaultCategory()
+		if main.AccountID != watch.account || main.Model != watch.model {
+			close(watch.changed)
+			delete(rp.routeWatches, id)
+		}
+	}
 }
 
 // applyOverrideToCategories merges orchestrator overrides into a config's
@@ -391,6 +431,7 @@ func (rp *RuntimeProfile) Reset() {
 	defer rp.mu.Unlock()
 	rp.overrides = make(map[string]*OrchestratorOverride)
 	rp.defaultCategoryOverrides = make(map[string]CategoryConfig)
+	rp.notifyRouteChangesLocked()
 }
 
 // UpdateBase replaces the base config reference. Called when settings are
@@ -399,6 +440,7 @@ func (rp *RuntimeProfile) UpdateBase(base *Config) {
 	rp.mu.Lock()
 	defer rp.mu.Unlock()
 	rp.base = base
+	rp.notifyRouteChangesLocked()
 }
 
 // AllOrchestratorIDs returns a copy of all tracked orchestrator IDs.

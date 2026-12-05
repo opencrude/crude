@@ -1,4 +1,4 @@
-package workspace
+package agentstate
 
 import (
 	"fmt"
@@ -14,7 +14,7 @@ import (
 	"crude/types/toolresult"
 )
 
-func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversation, effects *Effects) {
 	origData, ok := evt.Data.(map[string]any)
 	if !ok {
 		return
@@ -170,7 +170,7 @@ func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *transcript.
 	}
 }
 
-func (a *AgentState) handleToolCall(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effects *Effects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -215,7 +215,7 @@ func (a *AgentState) handleToolCall(evt AgentEvent, target *transcript.Conversat
 	}
 }
 
-func (a *AgentState) handleToolProgress(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleToolProgress(evt Event, target *transcript.Conversation, effects *Effects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -241,7 +241,7 @@ func (a *AgentState) handleToolProgress(evt AgentEvent, target *transcript.Conve
 	}
 }
 
-func (a *AgentState) handleToolResult(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleToolResult(evt Event, target *transcript.Conversation, effects *Effects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -321,7 +321,7 @@ func toolOperationStatus(name, phase string) string {
 	return PascalCaseTool(name) + " done"
 }
 
-func (a *AgentState) handlePermissionResolved(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handlePermissionResolved(evt Event, target *transcript.Conversation, effects *Effects) {
 	data, ok := evt.Data.(map[string]any)
 	if !ok {
 		return
@@ -351,7 +351,7 @@ func (a *AgentState) handlePermissionResolved(evt AgentEvent, target *transcript
 	}
 }
 
-func (a *AgentState) handleBlocking(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleBlocking(evt Event, target *transcript.Conversation, effects *Effects) {
 	var data map[string]string
 	questionsJSON := ""
 	if d, ok := evt.Data.(map[string]any); ok {
@@ -384,9 +384,9 @@ func (a *AgentState) handleBlocking(evt AgentEvent, target *transcript.Conversat
 	target.MarkAllThinkingDone()
 
 	if operation == "questions" || operation == "question" {
-		effects.Prompt = &AgentPrompt{BlockID: a.PendingBlockID, QuestionsJSON: questionsJSON, IsQuestion: true}
+		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, QuestionsJSON: questionsJSON, IsQuestion: true}
 	} else {
-		effects.Prompt = &AgentPrompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"]}
+		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"]}
 	}
 
 	a.PendingPermTool = tool
@@ -397,7 +397,7 @@ func (a *AgentState) handleBlocking(evt AgentEvent, target *transcript.Conversat
 // previously chose "Always Allow". It stores a compact permission tag that will
 // be applied to the next matching tool_call message, instead of showing a
 // separate verbose message.
-func (a *AgentState) handleBlockingAuto(evt AgentEvent, target *transcript.Conversation) {
+func (a *State) handleBlockingAuto(evt Event, target *transcript.Conversation) {
 	var data map[string]string
 	if d, ok := evt.Data.(map[string]any); ok {
 		data = make(map[string]string, len(d))
@@ -416,7 +416,7 @@ func (a *AgentState) handleBlockingAuto(evt AgentEvent, target *transcript.Conve
 	a.PendingPermTool = tool
 }
 
-func (a *AgentState) handleDone(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
+func (a *State) handleDone(evt Event, target *transcript.Conversation, effects *Effects) {
 	var content, reason string
 	switch d := evt.Data.(type) {
 	case string:
@@ -455,9 +455,10 @@ func (a *AgentState) handleDone(evt AgentEvent, target *transcript.Conversation,
 	}
 	target.Finish(content, reason, boundaryID)
 
-	effects.Done = &AgentDoneResult{AgentID: a.ID, Reason: reason}
+	effects.Done = &DoneResult{AgentID: a.ID, Reason: reason}
 }
 
+// FormatErr renders the diagnostic carried by a runtime error event.
 func FormatErr(data any) string {
 	return fmt.Sprintf("%v", data)
 }

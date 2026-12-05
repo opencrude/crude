@@ -54,7 +54,7 @@ func TestRemoteRecoveredStreamCompletionMatchesColdResume(t *testing.T) {
 	runAppCommand(t, one.app, cmd)
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
-			state := shell.app.ws.AgentMgr().Get(id).State
+			state := shell.app.ws.AgentMgr().Node(id).State
 			if !state.Streaming {
 				return false
 			}
@@ -75,7 +75,7 @@ func TestRemoteRecoveredStreamCompletionMatchesColdResume(t *testing.T) {
 	})
 	check := func(app *App, agentID string) {
 		t.Helper()
-		state := app.ws.AgentMgr().Get(agentID).State
+		state := app.ws.AgentMgr().Node(agentID).State
 		var answers []string
 		for _, row := range state.Messages.Messages() {
 			if row.Role == conversation.RoleAssistant {
@@ -94,7 +94,7 @@ func TestRemoteRecoveredStreamCompletionMatchesColdResume(t *testing.T) {
 	}
 	for _, shell := range shells {
 		check(shell.app, id)
-		if status := shell.app.ws.AgentMgr().Get(id).State.RecoveryStatus(); status.State != recovery.Recovered || status.Attempt == 0 {
+		if status := shell.app.ws.AgentMgr().Node(id).State.RecoveryStatus(); status.State != recovery.Recovered || status.Attempt == 0 {
 			t.Fatalf("journey did not settle real recovery: %+v", status)
 		}
 	}

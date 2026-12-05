@@ -20,7 +20,7 @@ func TestActivityStripShowsUploadThenOwningThinkingInsteadOfPrompt(t *testing.T)
 		app := newFullTestApp(t)
 		app.width, app.height = width, 40
 		app.AddOrchestrator("first")
-		app.ws.AgentMgr().Get("first").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "check grep without echoing my prompt"})
+		app.ws.AgentMgr().Node("first").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "check grep without echoing my prompt"})
 		app.paintShellFrame()
 		activityY := app.chatRect.Y + app.chatRect.H - 1
 
@@ -128,7 +128,7 @@ func TestActivityStripDoesNotCompactRawOrUnclassifiedThinking(t *testing.T) {
 	app.handleAgentEvent(AgentEventMsg{AgentID: "first", Type: "thinking", Data: reasoning.Delta{
 		Text: strings.Repeat("**Investigating grep**\n\n", 28), Kind: reasoning.Raw,
 	}})
-	if app.thinkingPaneID(app.ws.AgentMgr().Get("first").State) == "" {
+	if app.thinkingPaneID(app.ws.AgentMgr().Node("first").State) == "" {
 		t.Fatal("fixture did not promote the raw thinking pane")
 	}
 	app.handleAgentEvent(AgentEventMsg{AgentID: "first", Type: "thinking", Data: reasoning.Delta{
@@ -145,7 +145,7 @@ func TestActivityStripDoesNotCompactRawOrUnclassifiedThinking(t *testing.T) {
 	if strings.Contains(line, "Clarifying hidden file behavior") || strings.Contains(line, "Investigating grep") {
 		t.Fatalf("raw thinking incorrectly received summary treatment: %q", line)
 	}
-	if pane := app.Get(app.thinkingPaneID(app.ws.AgentMgr().Get("first").State)); pane == nil || !strings.Contains(pane.Messages.Messages()[0].Content, "Investigating grep") {
+	if pane := app.Get(app.thinkingPaneID(app.ws.AgentMgr().Node("first").State)); pane == nil || !strings.Contains(pane.Messages.Messages()[0].Content, "Investigating grep") {
 		t.Fatal("full thinking train was lost from the promoted pane")
 	}
 	app.handleAgentEvent(AgentEventMsg{AgentID: "first", Type: "thinking", Data: reasoning.Delta{Text: " unknown gateway trace"}})
@@ -158,7 +158,7 @@ func TestActivityStripDoesNotCompactRawOrUnclassifiedThinking(t *testing.T) {
 func TestAgentActivityStripHasStableGeometryAndPaintOnlyTide(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("agent")
-	state := app.ws.AgentMgr().Get("agent").State
+	state := app.ws.AgentMgr().Node("agent").State
 	state.Messages.AppendMessage(conversation.Message{InternalID: "static", Role: conversation.RoleAssistant, Content: "static body"})
 	state.Messages.AppendReasoning(reasoning.Delta{Text: "Inspecting the actual state", Kind: reasoning.Summary})
 	state.Running = true

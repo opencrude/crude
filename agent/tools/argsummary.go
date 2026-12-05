@@ -10,7 +10,7 @@ import (
 
 // This file is the single authority for turning a tool call's arguments into the
 // compact label every projection shows. Both producers of a transcript row call
-// it: the live path (agent events → workspace.AgentState → the conversation) and
+// it: the live path (agent events → agentstate.State → the conversation) and
 // the resumed path (the persisted tool snapshot → workspace.ConvertMessagesForDisplay).
 // Keeping one implementation is the point: a second copy drifted before, and
 // duplicated label logic is how live and hydrated rows start disagreeing.

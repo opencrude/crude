@@ -1061,11 +1061,15 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	// turn loop then applies the user's context choice before the new route's
 	// first request.
 	installed := connectionSelection(activeCfg)
+	displayTracker := &displayMetaTracker{
+		metas:    make(map[string]*sessiondb.DisplayMeta),
+		recovery: recoveryState,
+	}
+	displayTracker.observeRoute(turnProvider)
+	defer s.runtimeProfile.endRouteWatch(o.ID)
 	ag.RequestBoundary = func() bool {
-		cfg := s.runtimeProfile.EffectiveConfig(o.ID)
-		if cfg == nil {
-			return false
-		}
+		cfg, changed := s.runtimeProfile.configAndRouteWake(o.ID)
+		ag.RetryRouteChanged = changed
 		next := cfg.ActiveDefaultCategory()
 		if connectionSelection(next) == installed {
 			return false
@@ -1076,6 +1080,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return false
 		}
 		installed = connectionSelection(next)
+		displayTracker.observeRoute(p)
 		ag.Provider, ag.Model, ag.MaxOutputTokens = p, p.Model, next.ModelMaxOutput
 		ag.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(next.ModelModalities)}
 		ag.ReasoningContentKind = s.inferredReasoningKind(o.ID, p.ID, p.AccountID, p.Model)
@@ -1164,11 +1169,6 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	}
 	var finalContent string
 	prompt := s.rootBase(rootOptions(effectiveCfg))
-
-	displayTracker := &displayMetaTracker{
-		metas:    make(map[string]*sessiondb.DisplayMeta),
-		recovery: recoveryState,
-	}
 
 	ag.Ctx = historyCtx
 	activeCfg = effectiveCfg.ActiveDefaultCategory()
@@ -1289,6 +1289,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return "", err
 		}
 		activeCfg = category
+		displayTracker.observeRoute(currentProvider)
 		ag.Provider, ag.Model = currentProvider, currentProvider.Model
 		ag.MaxOutputTokens = category.ModelMaxOutput
 		ag.CompactionProvider = currentCompactionProvider
@@ -1763,9 +1764,11 @@ func (s *Session) finalizeTurnLocked(
 	additions = sanitizeMessages(additions)
 	rawToolArgs := toolCallArgsIndex(returned)
 	toolNames := make(map[string]string)
+	toolProducers := make(map[string]conversation.TurnIdentity)
 	for _, earlier := range returned {
 		for _, call := range earlier.ToolCalls {
 			toolNames[call.ID] = call.Function.Name
+			toolProducers[toolCallKey(call.ID, call.InternalID)] = tracker.producer(earlier, turnIdentity)
 			if call.InternalID != "" {
 				toolNames[call.InternalID] = call.Function.Name
 			}
@@ -1819,11 +1822,15 @@ func (s *Session) finalizeTurnLocked(
 			}
 		}
 		if m.Role == "assistant" || m.Role == "tool" {
+			producer := tracker.producer(m, turnIdentity)
+			if route, ok := toolProducers[toolResultKey(m)]; m.Role == "tool" && ok {
+				producer = route
+			}
 			dm.RunID = runID
 			dm.TurnGeneration = turnIdentity.Generation
-			dm.ProviderID = turnIdentity.ProviderID
-			dm.AccountID = turnIdentity.AccountID
-			dm.ModelID = turnIdentity.ModelID
+			dm.ProviderID = producer.ProviderID
+			dm.AccountID = producer.AccountID
+			dm.ModelID = producer.ModelID
 			dm.ExecutionID = turnIdentity.ExecutionID
 		}
 		if m.Role != "system" {

@@ -66,7 +66,7 @@ func streamTokenAllocs(t *testing.T, rounds int) float64 {
 		app.paintShellFrame()
 	}
 	runtime.ReadMemStats(&after)
-	if got := app.ws.AgentMgr().Get("root").State.Messages.Messages(); !strings.Contains(got[len(got)-1].Content, "word39") {
+	if got := app.ws.AgentMgr().Node("root").State.Messages.Messages(); !strings.Contains(got[len(got)-1].Content, "word39") {
 		t.Fatal("streamed tokens did not reach the transcript")
 	}
 	return float64(after.Mallocs-before.Mallocs) / tokens

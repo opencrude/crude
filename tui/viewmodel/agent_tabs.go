@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"crude/tui/agentnav"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,7 +18,7 @@ import (
 )
 
 func (m *App) AddOrchestrator(orchID string) {
-	if _, remote := m.ws.(shellport.Replica); remote && m.ws.AgentMgr().Get(orchID) == nil {
+	if _, remote := m.ws.(shellport.Replica); remote && m.ws.AgentMgr().Node(orchID) == nil {
 		if m.pendingOrchestrators == nil {
 			m.pendingOrchestrators = make(map[string]bool)
 		}
@@ -39,7 +40,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	}
 	if !activate {
 		m.ensureAgentProjection(orchID)
-		for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
+		for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Node(orchID)) {
 			if childID == orchID {
 				continue
 			}
@@ -60,7 +61,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	m.ws.HydrateSubAgents(orchID)
 	// Cold lifecycle preparation may have installed child inventory before the
 	// shell sees it. Sync its transcript without creating a tab choice.
-	for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
+	for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Node(orchID)) {
 		if childID == orchID {
 			continue
 		}
@@ -80,7 +81,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 // ensureAgentProjection binds a local renderer to existing canonical inventory.
 // It never constructs another AgentState or replaces a live conversation.
 func (m *App) ensureAgentProjection(id string) {
-	node := m.ws.AgentMgr().Get(id)
+	node := m.ws.AgentMgr().Node(id)
 	if node == nil || node.State == nil || m.subPaneProjections == nil {
 		return
 	}
@@ -127,7 +128,7 @@ func (m *App) minimizeAgentView(agentID string, family bool) {
 // terminateAgent stops the runtime and releases its live views. The core
 // keeps the saved conversation. Closing a tab only minimizes it.
 func (m *App) terminateAgent(agentID string) tea.Cmd {
-	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(agentID) == nil {
+	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(agentID) == nil {
 		return nil
 	}
 	defer m.releaseTabBarFocus()
@@ -143,7 +144,7 @@ func (m *App) terminateAgent(agentID string) tea.Cmd {
 
 // restoreAgent re-surfaces a minimized agent and focuses its tab.
 func (m *App) restoreAgent(agentID string) {
-	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(agentID) == nil {
+	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(agentID) == nil {
 		return
 	}
 	// The launcher only exists while nothing is surfaced; a restored agent
@@ -161,7 +162,7 @@ func (m *App) restoreAgent(agentID string) {
 func (m *App) cleanupAgent(agentID string) {
 	ids := []string{agentID}
 	if m.ws.AgentMgr() != nil {
-		if node := m.ws.AgentMgr().Get(agentID); node != nil {
+		if node := m.ws.AgentMgr().Node(agentID); node != nil {
 			ids = agentnav.SubtreeIDs(node)
 		}
 	}
@@ -179,13 +180,13 @@ func (m *App) cleanupAgent(agentID string) {
 		}
 	}
 	for _, id := range ids {
-		if node := m.ws.AgentMgr().Get(id); node != nil && node.State != nil {
+		if node := m.ws.AgentMgr().Node(id); node != nil && node.State != nil {
 			m.clearThinkingPresentationOwner(node.State)
 		}
 	}
 	m.ws.CloseAgent(agentID)
 	if m.ws.AgentMgr() != nil {
-		m.AgentView.ForgetSubtree(m.ws.AgentMgr().Get(agentID))
+		m.AgentView.ForgetSubtree(m.ws.AgentMgr().Node(agentID))
 		m.ws.ForgetAgentInventory(agentID)
 	}
 
@@ -223,7 +224,7 @@ func (m *App) activeMsgList() *chatprojection.Renderer {
 }
 
 func (m *App) completeSubAgent(agentID string) {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil || node.State == nil || node.Parent == nil {
 		return
 	}
@@ -231,7 +232,7 @@ func (m *App) completeSubAgent(agentID string) {
 	if status == "" || status == "running" {
 		status = "completed"
 	}
-	change := m.ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: agentID, Type: "sub_agent_completed", Data: map[string]string{"agent_id": agentID, "status": status}})
+	change := m.ws.ApplyAgentEvent(agentstate.Event{AgentID: agentID, Type: "sub_agent_completed", Data: map[string]string{"agent_id": agentID, "status": status}})
 	if change.Accepted {
 		m.archiveSubAgentTab(agentID)
 	}
@@ -239,7 +240,7 @@ func (m *App) completeSubAgent(agentID string) {
 
 // archiveSubAgentTab is this shell's completion policy, not runtime settlement.
 func (m *App) archiveSubAgentTab(agentID string) {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil {
 		return
 	}
@@ -304,7 +305,7 @@ func (m *App) activeMessageList() *chatprojection.Renderer {
 	return nil
 }
 
-func (m *App) agentForView() *workspace.AgentState {
+func (m *App) agentForView() *agentstate.State {
 	if n := m.AgentView.ActiveNode(); n != nil && n.State != nil {
 		return n.State
 	}
@@ -319,7 +320,7 @@ func (m *App) agentForView() *workspace.AgentState {
 func (m *App) switchToAgentView(agentID string) {
 	if agentID == "" {
 		m.AgentView.ClearActive()
-	} else if n := m.ws.AgentMgr().Get(agentID); n != nil && n.State != nil {
+	} else if n := m.ws.AgentMgr().Node(agentID); n != nil && n.State != nil {
 		// Selecting a minimized agent is how the user brings it back.
 		if m.AgentView.IsHidden(n.ID) {
 			m.RestoreAgent(agentID)
@@ -433,7 +434,7 @@ func (m *App) syncAgentWindowTabs() {
 	// previously left selectable agents without tabs and stale tabs without a
 	// prompt target.
 	for _, id := range m.AgentView.TabOrder() {
-		n := m.ws.AgentMgr().Get(id)
+		n := m.ws.AgentMgr().Node(id)
 		if n == nil || m.AgentView.IsHidden(n.ID) {
 			continue
 		}
@@ -526,7 +527,7 @@ func (m *App) activeAgentTabID() string {
 		return ""
 	}
 	id := m.agentIDFromTabTitle(tab.Title)
-	if node := m.ws.AgentMgr().Get(id); node != nil && !m.AgentView.IsHidden(node.ID) {
+	if node := m.ws.AgentMgr().Node(id); node != nil && !m.AgentView.IsHidden(node.ID) {
 		return id
 	}
 	return ""
@@ -571,7 +572,7 @@ func (m *App) purgeStaleAgentTabs() {
 		}
 		if m.isAgentTabTitle(tabs[i].Title) {
 			agentID := m.agentIDFromTabTitle(tabs[i].Title)
-			n := m.ws.AgentMgr().Get(agentID)
+			n := m.ws.AgentMgr().Node(agentID)
 			if n == nil || m.AgentView.IsHidden(n.ID) {
 				m.Win.CloseTabByID(tabs[i].ID)
 			}

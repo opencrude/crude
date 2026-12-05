@@ -158,6 +158,9 @@ type Agent struct {
 	// model, thinking effort) strictly between requests, before the step reads
 	// the provider. It reports whether the connection changed.
 	RequestBoundary func() bool
+	// RetryRouteChanged is set by the request boundary. It closes when the
+	// owner saves a new route and wakes only a cooldown, not an active attempt.
+	RetryRouteChanged <-chan struct{}
 	// ModelSwitchContext reads the application's handoff choice at the boundary.
 	ModelSwitchContext func() setting.ModelSwitchMode
 	// FlushRuntimeMessages fences the durable inbox before an empty lane can

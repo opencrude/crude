@@ -73,7 +73,8 @@ type FileEditsRequest struct {
 	Edits []fileops.Edit `json:"edits"`
 }
 
-// Errors are strings on the wire, reconstructed as fileops.ResultMsg by the client.
+// FileOperationResult carries the outcome of a core file mutation.
+// Errors are strings on the wire, converted to errors by the client.
 type FileOperationResult struct {
 	Op      fileops.Operation `json:"op"`
 	Path    string            `json:"path"`

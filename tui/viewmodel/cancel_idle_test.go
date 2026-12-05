@@ -24,7 +24,7 @@ func cancelNotices(app *App) []string {
 // no 60 Hz repaint while nothing runs.
 func TestCancelOnIdleAgentIsGraceful(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	if node == nil || node.State == nil {
 		t.Fatal("test setup: no agent state")
 	}
@@ -48,7 +48,7 @@ func TestCancelOnIdleAgentIsGraceful(t *testing.T) {
 // A running turn is stopped once; further presses while it stops are no-ops.
 func TestCancelRunningTurnOnceThenQuiet(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	node.State.Running = true
 	if !app.wantsFastTick() {
 		t.Fatal("a running agent must repaint at frame rate")
@@ -71,7 +71,7 @@ func TestCancelRunningTurnOnceThenQuiet(t *testing.T) {
 
 func TestOnlyPlainEscapeStopsRunningAgent(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	node.State.Running = true
 	decoder := uv.EventDecoder{}
 	press := func(sequence string) {
@@ -112,7 +112,7 @@ func TestEscStopsOnlyTheFocusedAgent(t *testing.T) {
 	app := setupChatInputApp(t, 120, 30, false)
 	app.AddOrchestrator("second")
 	app.AddOrchestrator("idle")
-	focused, other, idle := app.ws.AgentMgr().Get("agent"), app.ws.AgentMgr().Get("second"), app.ws.AgentMgr().Get("idle")
+	focused, other, idle := app.ws.AgentMgr().Node("agent"), app.ws.AgentMgr().Node("second"), app.ws.AgentMgr().Node("idle")
 	focused.State.Running, other.State.Running = true, true
 	app.switchToAgentView("agent")
 	for range 3 {

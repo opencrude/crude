@@ -13,6 +13,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -20,10 +21,10 @@ import (
 // Exercise the live agent event entry point against a real persisted DB load,
 // not a second renderer initialized with the same in-memory messages.
 func TestActivityReadStormSurvivesDBRecoveryAndDisclosure(t *testing.T) {
-	state := workspace.NewAgentState("root", nil, nil)
+	state := agentstate.New("root", nil, nil)
 	event := func(typ string, data any) {
 		t.Helper()
-		state.ApplyEvent(workspace.AgentEvent{Type: typ, Data: data})
+		state.ApplyEvent(agentstate.Event{Type: typ, Data: data})
 	}
 	for i, path := range []string{"first.go", "second.go"} {
 		id := []string{"read-one", "read-two"}[i]

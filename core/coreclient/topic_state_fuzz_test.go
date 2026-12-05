@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/promptrefs"
 
 	"crude/workspace/transcript"
@@ -31,9 +32,9 @@ func (a topicFuzzAuthority) snapshot() coreprotocol.WorkspaceSnapshot {
 	}
 	s := coreprotocol.WorkspaceSnapshot{ID: "fuzz-workspace", Root: "/fuzz-project", Revision: a.revision,
 		Sessions: []coreprotocol.SessionSnapshot{{ID: "session", AgentID: "root"}},
-		Agents:   []workspace.AgentSnapshot{{ID: "root", SessionID: "session", Label: "Root", ConversationRevision: a.rootRevision, Messages: messages}}}
+		Agents:   []agentstate.Snapshot{{ID: "root", SessionID: "session", Label: "Root", ConversationRevision: a.rootRevision, Messages: messages}}}
 	if a.child {
-		s.Agents = append(s.Agents, workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "session", Label: "Child", ConversationRevision: a.childRevision, Messages: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}})
+		s.Agents = append(s.Agents, agentstate.Snapshot{ID: "child", ParentID: "root", SessionID: "session", Label: "Child", ConversationRevision: a.childRevision, Messages: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}})
 	}
 	return s
 }
@@ -83,22 +84,22 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 		views := []*WorkspaceView{first, second}
 		type identity struct {
 			session      *workspace.Session
-			node         *workspace.AgentNode
-			state        *workspace.AgentState
+			node         *agentstate.Node
+			state        *agentstate.State
 			conversation *transcript.Conversation
 			settings     *workspace.SessionSettingsState
 			refs         promptrefs.SessionStore
 		}
 		var stable [2]identity
 		for i, v := range views {
-			n := v.AgentMgr.Get("root")
+			n := v.AgentMgr.Node("root")
 			s := v.SessionsByID["session"]
 			stable[i] = identity{s, n, n.State, n.State.Messages, s.Settings, s.RefStore}
 		}
 		check := func() {
 			t.Helper()
 			for i, v := range views {
-				n, saved := v.AgentMgr.Get("root"), stable[i]
+				n, saved := v.AgentMgr.Node("root"), stable[i]
 				if v.ID != "fuzz-workspace" || v.Revision() != a.revision || n == nil || n != saved.node || n.State != saved.state || n.State.Messages != saved.conversation || v.SessionsByID["session"] != saved.session {
 					t.Fatal("publication lost identity or workspace revision")
 				}
@@ -118,7 +119,7 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 					}
 				}
 				wantCount := 1
-				child := v.AgentMgr.Get("child")
+				child := v.AgentMgr.Node("child")
 				if a.child {
 					wantCount++
 					if child == nil || child.Parent != n || v.SessionForAgent("child") != saved.session || child.State.Messages.Version() != a.childRevision {
@@ -143,8 +144,8 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 			}
 			// Test nested decoded ownership, not merely top-level pointers. Restore
 			// the first client's private mutation before the next publication.
-			left := first.AgentMgr.Get("root").State.Messages.Messages()
-			right := second.AgentMgr.Get("root").State.Messages.Messages()
+			left := first.AgentMgr.Node("root").State.Messages.Messages()
+			right := second.AgentMgr.Node("root").State.Messages.Messages()
 			left[0].ReferenceLabels[0] = "private-client-only"
 			if right[0].ReferenceLabels[0] != "detached-label" {
 				t.Fatal("clients share decoded message storage")
@@ -190,7 +191,7 @@ func FuzzWorkspaceTopicReplicaState(f *testing.F) {
 				if a.child {
 					u.Changes.Removed = []string{"child"}
 				} else {
-					u.Changes.Agents = []coreprotocol.AgentDelta{{State: workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "session", ConversationRevision: a.childRevision}, Conversation: transcript.Delta{Reset: true, Revision: a.childRevision, Order: []string{"child-message"}, Upserts: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}}}}
+					u.Changes.Agents = []coreprotocol.AgentDelta{{State: agentstate.Snapshot{ID: "child", ParentID: "root", SessionID: "session", ConversationRevision: a.childRevision}, Conversation: transcript.Delta{Reset: true, Revision: a.childRevision, Order: []string{"child-message"}, Upserts: []conversation.Message{topicFuzzMessage(topicFuzzRow{"child-message", "child text"})}}}}
 				}
 			case 4:
 				// Full snapshot resubscription at the same authority revision must

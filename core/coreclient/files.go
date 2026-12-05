@@ -33,21 +33,33 @@ func (v *WorkspaceView) fileOperation(ctx context.Context, method string, in cor
 	}
 	return fileops.ResultMsg{Op: out.Op, Path: out.Path, OldPath: out.OldPath, NewPath: out.NewPath, IsDir: out.IsDir, Err: err, Detail: out.Detail}
 }
+
+// CreateFile asks the core to create an empty file.
 func (v *WorkspaceView) CreateFile(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCreate, coreprotocol.FilePathRequest{Path: path})
 }
+
+// CreateFolder asks the core to create a folder.
 func (v *WorkspaceView) CreateFolder(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCreateFolder, coreprotocol.FilePathRequest{Path: path})
 }
+
+// RenamePath asks the core to move a file or folder to target.
 func (v *WorkspaceView) RenamePath(ctx context.Context, path, target string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesRename, coreprotocol.FilePathRequest{Path: path, NewPath: target})
 }
+
+// CopyPath asks the core to copy a file or folder to target.
 func (v *WorkspaceView) CopyPath(ctx context.Context, path, target string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesCopy, coreprotocol.FilePathRequest{Path: path, NewPath: target})
 }
+
+// DeletePath asks the core to delete a file or folder.
 func (v *WorkspaceView) DeletePath(ctx context.Context, path string) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesDelete, coreprotocol.FilePathRequest{Path: path})
 }
+
+// ApplyWorkspaceEdit submits a checked batch of edits to the core.
 func (v *WorkspaceView) ApplyWorkspaceEdit(ctx context.Context, edits []fileops.Edit) fileops.ResultMsg {
 	return v.fileOperation(ctx, coreprotocol.FilesEdit, &coreprotocol.FileEditsRequest{Edits: edits})
 }

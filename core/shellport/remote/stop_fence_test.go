@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/core/coreclient"
@@ -25,9 +26,9 @@ type stopFixture struct {
 func newStopFixture(t *testing.T) *stopFixture {
 	t.Helper()
 	turn := conversation.TurnIdentity{Generation: 3, ModelID: "m"}
-	running := workspace.AgentSnapshot{ID: "root", Running: true, Thinking: true, TurnIdentity: turn, ConversationRevision: 1,
+	running := agentstate.Snapshot{ID: "root", Running: true, Thinking: true, TurnIdentity: turn, ConversationRevision: 1,
 		Activity: statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking, Detail: "Thinking"}}}
-	view, err := coreclient.NewWorkspaceView(nil, coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []workspace.AgentSnapshot{running}})
+	view, err := coreclient.NewWorkspaceView(nil, coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []agentstate.Snapshot{running}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func newStopFixture(t *testing.T) *stopFixture {
 
 // publish installs one core publication of the agent's metadata through the
 // shell's real replica commit path.
-func (f *stopFixture) publish(state workspace.AgentSnapshot) {
+func (f *stopFixture) publish(state agentstate.Snapshot) {
 	f.t.Helper()
 	f.seq++
 	state.ID, state.ConversationRevision = "root", 1
@@ -62,8 +63,8 @@ func (f *stopFixture) publishUnrelated() {
 	}
 }
 
-func (f *stopFixture) running() workspace.AgentSnapshot {
-	return workspace.AgentSnapshot{Running: true, Thinking: true, TurnIdentity: f.turn,
+func (f *stopFixture) running() agentstate.Snapshot {
+	return agentstate.Snapshot{Running: true, Thinking: true, TurnIdentity: f.turn,
 		Activity: statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking, Detail: "Thinking"}}}
 }
 
@@ -71,7 +72,7 @@ func (f *stopFixture) running() workspace.AgentSnapshot {
 // activity strip's phase.
 func (f *stopFixture) stopping() bool {
 	f.t.Helper()
-	state := f.w.view.AgentMgr.Get("root").State
+	state := f.w.view.AgentMgr.Node("root").State
 	activity := f.w.AgentActivity("root")
 	shown := state.Cancelling && !state.IsActive() && activity.Status.Phase == statuscenter.AgentCancelling && !activity.Active
 	if !shown && (state.Cancelling || activity.Status.Phase == statuscenter.AgentCancelling) && state.IsActive() {
@@ -112,9 +113,9 @@ func TestStopStaysVisibleUntilCoreAcknowledges(t *testing.T) {
 	if !f.stopping() || f.held() {
 		t.Fatal("core acknowledgement did not take over the stopping boundary")
 	}
-	idle := workspace.AgentSnapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCancelled}}}
+	idle := agentstate.Snapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCancelled}}}
 	f.publish(idle)
-	if state := f.w.view.AgentMgr.Get("root").State; state.Cancelling || f.w.AgentActivity("root").Status.Phase != statuscenter.AgentCancelled {
+	if state := f.w.view.AgentMgr.Node("root").State; state.Cancelling || f.w.AgentActivity("root").Status.Phase != statuscenter.AgentCancelled {
 		t.Fatal("finished agent still shows Stopping")
 	}
 }
@@ -124,14 +125,14 @@ func TestStopStaysVisibleUntilCoreAcknowledges(t *testing.T) {
 func TestStopRefusedAfterTurnEndedShowsIdle(t *testing.T) {
 	f := newStopFixture(t)
 	f.w.BeginAgentCancellation("root")
-	f.publish(workspace.AgentSnapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCompleted}}})
-	if f.stopping() || f.w.view.AgentMgr.Get("root").State.Cancelling || f.held() {
+	f.publish(agentstate.Snapshot{TurnIdentity: f.turn, Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentCompleted}}})
+	if f.stopping() || f.w.view.AgentMgr.Node("root").State.Cancelling || f.held() {
 		t.Fatal("finished agent stays at Stopping")
 	}
 	next := f.running()
 	next.TurnIdentity.Generation++
 	f.publish(next)
-	if f.stopping() || !f.w.view.AgentMgr.Get("root").State.IsActive() {
+	if f.stopping() || !f.w.view.AgentMgr.Node("root").State.IsActive() {
 		t.Fatal("old Stop leaked into the next turn")
 	}
 }

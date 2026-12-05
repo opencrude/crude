@@ -134,7 +134,8 @@ type completionRequestOptions struct {
 	conversationID  string // the durable context owner, not the current runtime attachment
 	// retryInterrupt ends a wait between attempts (never an attempt in
 	// flight); the request then returns provider.ErrRetryWaitInterrupted.
-	retryInterrupt <-chan struct{}
+	retryInterrupt    <-chan struct{}
+	retryRouteChanged <-chan struct{}
 }
 
 func (a *Agent) completeStreamWithOptions(
@@ -309,6 +310,9 @@ func (a *Agent) newClient(
 	}
 	if requestOptions.retryInterrupt != nil {
 		opts = append(opts, provider.InterruptRetryWait(requestOptions.retryInterrupt))
+	}
+	if requestOptions.retryRouteChanged != nil {
+		opts = append(opts, provider.OnRetryRouteChange(requestOptions.retryRouteChanged))
 	}
 	if requestOptions.conversationID != "" {
 		opts = append(opts, a.Provider.ForConversation(requestOptions.conversationID))

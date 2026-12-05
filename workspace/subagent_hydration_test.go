@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
@@ -130,7 +131,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 	frontend := NewSession("parent", backend.SessionDir(), backend.DB(), nopLogger{})
 	frontend.AgentID = "root"
 	frontend.attachBackend(backend)
-	manager := NewAgentManager()
+	manager := agentstate.NewManager()
 	panes := subpane.NewPaneManager()
 	ws := &Workspace{
 		RootPath: root, AgentMgr: manager, PaneMgr: panes, Status: workstatus.New(nil, nil),
@@ -138,7 +139,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 		SessionsByAgent: map[string]*Session{"root": frontend}, Logger: nopLogger{},
 	}
 	t.Cleanup(ws.Status.Close)
-	manager.AddOrchestrator("root", NewAgentState("root", transcript.New(), nopLogger{}))
+	manager.AddOrchestrator("root", agentstate.New("root", transcript.New(), nopLogger{}))
 	ws.HydrateSession(frontend.SessionID)
 	if usage, ok := ws.UsageSummary("root", statuscenter.UsageSession); !ok || usage.InputTotal.Value != 110 || usage.Output.Value != 29 || usage.CacheRead.Value != 2 {
 		t.Fatalf("hydrated request usage = %#v ok=%v", usage, ok)
@@ -155,7 +156,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 			t.Fatalf("cold terminal outcome changed: id=%s status=%+v", id, status)
 		}
 	}
-	child := manager.Get("child")
+	child := manager.Node("child")
 	pane := panes.Get("child")
 	if child == nil || pane == nil || !child.IsCompleted() || child.Label != "full-child-review-name" || child.Model != "child-model" {
 		t.Fatalf("hydrated child = %#v pane=%#v", child, pane)
@@ -164,7 +165,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 	if len(views) != 2 || views[0].Role != conversation.RoleAssignment || views[0].Content != "# Assignment\n- Description: preserve me" {
 		t.Fatalf("hydrated child transcript = %+v", views)
 	}
-	pendingNode := manager.Get("pending-child")
+	pendingNode := manager.Node("pending-child")
 	if pendingNode == nil || pendingNode.State.Completed || pendingNode.State.RecoveryStatus().ID != pending.Status.ID {
 		t.Fatalf("pending child disappeared or became completed: %+v", pendingNode)
 	}
@@ -175,7 +176,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 	if len(pendingViews) != 3 || pendingViews[1].Content != "accepted child work" || pendingViews[2].Recovery == nil {
 		t.Fatalf("pending child lost accepted transcript or recovery row: %+v", pendingViews)
 	}
-	for _, view := range manager.Get("root").State.Messages.Messages() {
+	for _, view := range manager.Node("root").State.Messages.Messages() {
 		if view.Recovery != nil && view.Recovery.AgentID == "pending-child" {
 			t.Fatal("child incident was incorrectly attributed to root chat")
 		}

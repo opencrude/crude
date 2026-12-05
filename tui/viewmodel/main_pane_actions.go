@@ -463,7 +463,7 @@ func (m *App) splitWithFile(dir ui.Direction, before bool) {
 // lastAgentID is the visible or minimized agent the user focused most
 // recently, or the first agent tab.
 func (m *App) lastAgentID() string {
-	if id := m.lastFocusedAgent; id != "" && m.ws.AgentMgr().Get(id) != nil {
+	if id := m.lastFocusedAgent; id != "" && m.ws.AgentMgr().Node(id) != nil {
 		return id
 	}
 	for _, tab := range m.Win.Tabs() {

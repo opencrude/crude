@@ -29,7 +29,7 @@ func TestConnectedRootAgentControlsOnlySubmittingShell(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	one.app.ws.SetYoloForAgent(id, true)
 	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.YoloForAgent(id) })
 	one.app.ws.(shellport.ShellControl).StartShellControl()

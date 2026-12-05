@@ -1,4 +1,4 @@
-package workspace
+package agentstate
 
 import (
 	"strings"
@@ -14,8 +14,8 @@ func TestLiveCommandTitleShowsRealOperators(t *testing.T) {
 	args := `{"command":"cd /home/example/project \u0026\u0026 golangci-lint run ./tui/settings/... 2\u003e\u00261 | tail -20","timeout_seconds":600}`
 	want := "cd /home/example/project && golangci-lint run ./tui/settings/... 2>&1 | tail -20"
 
-	state := NewAgentState("agent", nil, nil)
-	state.ApplyEvent(AgentEvent{Type: "tool_call", Data: map[string]any{
+	state := New("agent", nil, nil)
+	state.ApplyEvent(Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "message", "tool_id": "call", "name": "execute_command", "args": args,
 	}})
 

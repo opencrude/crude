@@ -73,13 +73,3 @@ func (w *Workspace) GoalAction(agentID, action, objective string) (conversation.
 	}
 	return run()
 }
-
-// applyGoalEvent records the goal the session last published. Its transcript
-// row arrives separately as a status_row the session stored.
-func (a *AgentState) applyGoalEvent(data any) {
-	if goal, ok := data.(conversation.Goal); ok {
-		a.Goal = &goal
-		return
-	}
-	a.Goal = nil
-}

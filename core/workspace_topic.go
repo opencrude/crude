@@ -9,12 +9,12 @@ import (
 
 	"crude/core/internal/topiclog"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/terminalruntime"
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // workspaceTopicState belongs to the actor. It materializes only changed
@@ -28,7 +28,7 @@ type workspaceTopicState struct {
 	timer   *time.Timer
 	ready   <-chan time.Time
 	cursors map[string]uint64
-	states  map[string]workspace.AgentSnapshot
+	states  map[string]agentstate.Snapshot
 	effects []terminalruntime.EffectsMsg
 }
 
@@ -95,7 +95,7 @@ func (a *actor) stopTopicPublication() {
 	a.topic.ready = nil
 }
 
-func stateMetadata(s workspace.AgentSnapshot) workspace.AgentSnapshot {
+func stateMetadata(s agentstate.Snapshot) agentstate.Snapshot {
 	s.Messages = nil
 	s.ConversationRevision, s.LastTokenTime, s.RuntimeIdentity = 0, time.Time{}, conversation.RuntimeEventIdentity{}
 	// The independently published Status Center owns observation timestamps.
@@ -113,12 +113,12 @@ func (a *actor) flushTopic() error {
 	p := a.topic.pending
 	if a.topic.cursors == nil {
 		a.topic.cursors = make(map[string]uint64)
-		a.topic.states = make(map[string]workspace.AgentSnapshot)
+		a.topic.states = make(map[string]agentstate.Snapshot)
 	}
 	type publicationCursor struct {
 		id       string
 		revision uint64
-		metadata *workspace.AgentSnapshot
+		metadata *agentstate.Snapshot
 		removed  bool
 	}
 	next := make([]publicationCursor, 0, len(p.Agents))
@@ -137,7 +137,7 @@ func (a *actor) flushTopic() error {
 			next = append(next, publicationCursor{id: id, removed: true})
 			continue
 		}
-		conversation := a.ws.AgentMgr.Get(id).State.Messages
+		conversation := a.ws.AgentMgr.Node(id).State.Messages
 		delta := conversation.ChangesSince(a.topic.cursors[id])
 		meta := stateMetadata(state)
 		prior, known := a.topic.states[id]

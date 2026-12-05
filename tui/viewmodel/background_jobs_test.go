@@ -19,6 +19,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
@@ -137,7 +138,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 			t.Fatal("selected command was not terminated")
 		}
 	}
-	if commands["neighbor-job"].Status != commandrun.AsyncRunning || app.ws.AgentMgr().Get(orchestrator.ID) == nil {
+	if commands["neighbor-job"].Status != commandrun.AsyncRunning || app.ws.AgentMgr().Node(orchestrator.ID) == nil {
 		t.Fatal("termination killed another command or its session")
 	}
 	app.forceFrame()
@@ -169,7 +170,7 @@ func TestBackgroundJobCommandHelperProcess(t *testing.T) {
 func TestBackgroundJobRejectsWrongProjectionOrSettledRow(t *testing.T) {
 	app := newFullTestApp(t)
 	owner := &workspace.Session{SessionID: "session"}
-	app.ws.AgentMgr().AddOrchestrator("root", &workspace.AgentState{})
+	app.ws.AgentMgr().AddOrchestrator("root", &agentstate.State{})
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": owner}
 	app.ActiveSession = owner
 	projection := app.activeSessionProjection()
@@ -190,7 +191,7 @@ func TestBackgroundJobRejectsWrongProjectionOrSettledRow(t *testing.T) {
 func TestBackgroundJobNoticesOnlyUpdateShellProjection(t *testing.T) {
 	app := newFullTestApp(t)
 	owner := &workspace.Session{SessionID: "session"}
-	app.ws.AgentMgr().AddOrchestrator("root", &workspace.AgentState{})
+	app.ws.AgentMgr().AddOrchestrator("root", &agentstate.State{})
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": owner}
 	app.ActiveSession = owner
 	now := time.Now()

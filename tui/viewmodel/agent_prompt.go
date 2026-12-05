@@ -76,7 +76,7 @@ func (m *App) enqueueAgentQuestions(req agentPromptRequest) {
 }
 
 func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
-	if m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(req.agentID) == nil || req.blockID == "" {
+	if m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(req.agentID) == nil || req.blockID == "" {
 		return
 	}
 	for _, state := range m.agentPrompts {
@@ -157,7 +157,7 @@ func (m *App) openNextAgentPrompt() {
 	// Errand starts in a modal, even on its own tab. Only an explicit
 	// Inspect agent action moves that exact request into the ordinary deck.
 	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
-		if m.ws.AgentMgr().Get(state.request.agentID) == nil {
+		if m.ws.AgentMgr().Node(state.request.agentID) == nil {
 			m.removeAgentPrompt(state)
 			continue
 		}
@@ -246,7 +246,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState) {
 	}
 	state.setFloating(false)
 	name := state.request.agentID
-	if node := m.ws.AgentMgr().Get(name); node != nil && node.Label != "" {
+	if node := m.ws.AgentMgr().Node(name); node != nil && node.Label != "" {
 		name = node.Label
 	}
 	projection.deck.Open(ui.PanelEntry{
@@ -345,7 +345,7 @@ func (m *App) handleAgentPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 // inspectPromptAgent is navigation, not an answer or permission decision. Keep
 // the exact request alive and move its existing screen into its family's deck.
 func (m *App) inspectPromptAgent(state *agentPromptState) {
-	if state == nil || m.ws.AgentMgr().Get(state.request.agentID) == nil || state.projection == nil {
+	if state == nil || m.ws.AgentMgr().Node(state.request.agentID) == nil || state.projection == nil {
 		return
 	}
 	state.inspected = true
@@ -408,7 +408,7 @@ func (m *App) openAutoReviewSetup(state *agentPromptState) {
 // promptOwnerLabel names the asking agent in the request window title. It is
 // the agent's display name only: the internal agent ID is not user text.
 func (m *App) promptOwnerLabel(agentID string) string {
-	if label := m.agentLabel(m.ws.AgentMgr().Get(agentID)); label != "" {
+	if label := m.agentLabel(m.ws.AgentMgr().Node(agentID)); label != "" {
 		return label
 	}
 	return "Agent"

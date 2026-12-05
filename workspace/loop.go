@@ -10,7 +10,7 @@ import (
 
 // LoopsForAgent returns the main agent's session-owned schedules.
 func (w *Workspace) LoopsForAgent(agentID string) []conversation.Loop {
-	if node := w.AgentMgr.Get(agentID); node == nil || node.Parent != nil {
+	if node := w.AgentMgr.Node(agentID); node == nil || node.Parent != nil {
 		return nil
 	}
 	sess := w.SessionsByAgent[agentID]
@@ -23,7 +23,7 @@ func (w *Workspace) LoopsForAgent(agentID string) []conversation.Loop {
 // PrepareLoopAction resolves the exact session on the workspace owner; the
 // returned operation persists on a worker.
 func (w *Workspace) PrepareLoopAction(agentID, action, id, task string, interval time.Duration) (func() error, error) {
-	if node := w.AgentMgr.Get(agentID); node == nil || node.Parent != nil {
+	if node := w.AgentMgr.Node(agentID); node == nil || node.Parent != nil {
 		return nil, errors.New("loops belong to a session's main agent")
 	}
 	sess := w.SessionsByAgent[agentID]

@@ -213,7 +213,7 @@ func cloneRecovery(status *recovery.Status) *recovery.Status {
 }
 
 func (m *App) syncAgentMessages(agentID string, scroll bool) {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil || node.State == nil {
 		return
 	}
@@ -235,7 +235,7 @@ func (m *App) syncAgentMessages(agentID string, scroll bool) {
 // presentAgentThoughts installs the thinking panes the agent's transcript
 // shows now, based on the canonical kind and the renderer's disclosure state.
 func (m *App) presentAgentThoughts(agentID string) {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	proj := m.subPaneProjections.Existing(agentID)
 	if node == nil || node.State == nil || node.State.Messages == nil || proj == nil {
 		return

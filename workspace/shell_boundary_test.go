@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"crude/workspace/agentstate"
 )
 
 func TestWorkspaceDoesNotOwnShellSelectionOrTerminalRuntime(t *testing.T) {
@@ -19,7 +21,7 @@ func TestWorkspaceDoesNotOwnShellSelectionOrTerminalRuntime(t *testing.T) {
 	for _, owner := range []struct {
 		typeOf reflect.Type
 		field  string
-	}{{reflect.TypeFor[AgentManager](), "active"}, {reflect.TypeFor[AgentNode](), "Hidden"}, {reflect.TypeFor[AgentState](), "ThinkingPaneID"}} {
+	}{{reflect.TypeFor[agentstate.Manager](), "active"}, {reflect.TypeFor[agentstate.Node](), "Hidden"}, {reflect.TypeFor[agentstate.State](), "ThinkingPaneID"}} {
 		if _, exists := owner.typeOf.FieldByName(owner.field); exists {
 			t.Errorf("%s regained shell-specific %s authority", owner.typeOf.Name(), owner.field)
 		}

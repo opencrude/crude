@@ -42,7 +42,7 @@ func markdownCopyCoordinates(app *App) (markdownCopyTargets, error) {
 	return target, nil
 }
 func seedMarkdownCopy(app *App) {
-	state := app.ws.AgentMgr().Get(app.AgentView.ActiveID()).State
+	state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: markdownCopyFixture})
 	app.syncAgentMessages(state.ID, false)
 	app.Input.SetInput("Keep this draft.")

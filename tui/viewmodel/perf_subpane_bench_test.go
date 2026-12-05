@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -12,7 +13,6 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 func denseChildPanes(t testing.TB, perAgent int) (*App, []*subpane.SubPane) {
@@ -23,7 +23,7 @@ func denseChildPanes(t testing.TB, perAgent int) (*App, []*subpane.SubPane) {
 	for i := range panes {
 		id := "child-" + strconv.Itoa(i)
 		pane := app.ws.PaneMgr().Ensure(id, subpane.PaneAgent, id)
-		app.ws.AgentMgr().AddSubAgent(id, "root", id, "model", "crafter", workspace.NewAgentState(id, pane.Messages, app.ws.Logger()))
+		app.ws.AgentMgr().AddSubAgent(id, "root", id, "model", "crafter", agentstate.New(id, pane.Messages, app.ws.Logger()))
 		app.ensureAgentProjection(id)
 		for j := range perAgent {
 			msg := conversation.Message{Role: conversation.RoleAssistant, Content: "Read the evidence and check the result."}

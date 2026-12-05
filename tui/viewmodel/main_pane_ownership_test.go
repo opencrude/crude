@@ -18,6 +18,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func paneOwnershipSessions(t *testing.T) (*App, *workspace.Session, *workspace.Session, window.GroupID, window.GroupID) {
@@ -90,7 +91,7 @@ func TestMainPaneOwnershipCompletedChildKeepsSingleFamilyChrome(t *testing.T) {
 	app, first, _, left, right := paneOwnershipSessions(t)
 	app.switchToAgentView("first")
 	app.Input.SetInput("ROOT_DRAFT_MARKER")
-	child := app.ws.AgentMgr().AddSubAgent("completed-child", "first", "Completed", "model", "crafter", workspace.NewAgentState("completed-child", nil, nil))
+	child := app.ws.AgentMgr().AddSubAgent("completed-child", "first", "Completed", "model", "crafter", agentstate.New("completed-child", nil, nil))
 	child.State.Completed = true
 	app.AgentView.SetHidden(child.ID, false) // opened for review
 	app.syncAgentWindowTabs()

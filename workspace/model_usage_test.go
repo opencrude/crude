@@ -6,11 +6,12 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 func TestModelUsageCountsSuccessfulCallsNotActorGenerations(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("root", NewAgentState("root", nil, nil))
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("root", agentstate.New("root", nil, nil))
 	sess := NewSession("session", "", nil, nil)
 	w := &Workspace{AgentMgr: mgr, SessionsByAgent: map[string]*Session{"root": sess}}
 	events := []map[string]any{

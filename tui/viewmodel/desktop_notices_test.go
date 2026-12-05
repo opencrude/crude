@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +14,6 @@ import (
 	"crude/tui/desktopnotify"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 type recordingNotifier struct {
@@ -468,7 +468,7 @@ func TestDesktopNoticeUsesErrandRoleForAQuestion(t *testing.T) {
 	w := shellport.Unwrap(h.ws.Workspace)
 	parent := w.AgentMgr.AddOrchestrator("parent", nil)
 	child := w.AgentMgr.AddSubAgent("errand-child", parent.ID, "RetainedPersonalName", "model", setting.ErrandRoleID, nil)
-	w.ApplyAgentStatusEvent(workspace.AgentEvent{AgentID: child.ID, Type: "blocking", Data: map[string]any{"operation": "question"}})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: child.ID, Type: "blocking", Data: map[string]any{"operation": "question"}})
 	if h.observe() == nil {
 		t.Fatal("Errand's question did not reach the desktop notification owner")
 	}

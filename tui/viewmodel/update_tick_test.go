@@ -9,6 +9,7 @@ import (
 	"crude/types/command"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
@@ -52,7 +53,7 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	}
 	onBoundary := time.UnixMilli(1600)
 	show()
-	if app.wantsFastTick() || app.nextTickDelay(onBoundary) != workspace.IdleTickInterval {
+	if app.wantsFastTick() || app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("an ordinary shell command should use the shared blink cadence")
 	}
 	job.TaskID, job.Handle, job.Command = "fixture", "auto-1", "Tool"
@@ -70,7 +71,7 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	}
 	job.Progress = command.Progress{Phase: "Verifying skill files"}
 	show()
-	if app.nextTickDelay(onBoundary) != workspace.IdleTickInterval {
+	if app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("verification kept the download cadence")
 	}
 	job.Progress = command.Progress{Phase: "Connecting"}
@@ -81,7 +82,7 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	app.openSessionSettings()
 	app.forceFrame()
 	app.View()
-	if app.nextTickDelay(onBoundary) != workspace.IdleTickInterval {
+	if app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("hidden job kept the arc clock")
 	}
 }

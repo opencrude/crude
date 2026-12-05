@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -24,21 +25,21 @@ type WorkspaceView struct {
 	ID, RootPath, Username, InitialModelName string
 	StartTime                                time.Time
 	Logger                                   workspace.Logger
-	AgentMgr                                 *workspace.AgentManager
+	AgentMgr                                 *agentstate.Manager
 	PaneMgr                                  *subpane.PaneManager
 	Sessions                                 []*workspace.Session
 	SessionsByID, SessionsByAgent            map[string]*workspace.Session
 	InitialSettings                          setting.Settings
 	revision                                 uint64
-	agents                                   map[string]workspace.AgentSnapshot
+	agents                                   map[string]agentstate.Snapshot
 	appSettings                              setting.App
 	connectionIssues                         map[string]string
 }
 
 func NewWorkspaceView(client *Client, snapshot coreprotocol.WorkspaceSnapshot) (*WorkspaceView, error) {
-	v := &WorkspaceView{Client: client, AgentMgr: workspace.NewAgentManager(), PaneMgr: subpane.NewPaneManager(),
+	v := &WorkspaceView{Client: client, AgentMgr: agentstate.NewManager(), PaneMgr: subpane.NewPaneManager(),
 		SessionsByID: make(map[string]*workspace.Session), SessionsByAgent: make(map[string]*workspace.Session),
-		agents: make(map[string]workspace.AgentSnapshot)}
+		agents: make(map[string]agentstate.Snapshot)}
 	if err := v.InstallSnapshot(snapshot); err != nil {
 		return nil, err
 	}
@@ -156,7 +157,7 @@ func (v *WorkspaceView) installSessions(snapshots []coreprotocol.SessionSnapshot
 	v.Sessions = sessions
 	for _, s := range sessions {
 		s.AgentState = nil
-		if node := v.AgentMgr.Get(s.AgentID); node != nil {
+		if node := v.AgentMgr.Node(s.AgentID); node != nil {
 			s.AgentState = node.State
 		}
 	}
@@ -194,8 +195,8 @@ func (v *WorkspaceView) ApplyChanges(changes coreprotocol.AgentChangesResult) ([
 
 func (v *WorkspaceView) expandRemoved(ids []string) []string {
 	removed := make(map[string]bool)
-	var visit func(*workspace.AgentNode)
-	visit = func(node *workspace.AgentNode) {
+	var visit func(*agentstate.Node)
+	visit = func(node *agentstate.Node) {
 		if node == nil || removed[node.ID] {
 			return
 		}
@@ -205,7 +206,7 @@ func (v *WorkspaceView) expandRemoved(ids []string) []string {
 		}
 	}
 	for _, id := range ids {
-		visit(v.AgentMgr.Get(id))
+		visit(v.AgentMgr.Node(id))
 		removed[id] = true
 	}
 	result := make([]string, 0, len(removed))
@@ -239,14 +240,14 @@ func (v *WorkspaceView) validateChanges(changes coreprotocol.AgentChangesResult)
 		parents[a.ID] = a.ParentID
 		d := delta.Conversation
 		current := uint64(0)
-		if node := v.AgentMgr.Get(a.ID); node != nil {
+		if node := v.AgentMgr.Node(a.ID); node != nil {
 			current = node.State.Messages.Version()
 		}
 		if d.Revision != a.ConversationRevision || d.Revision < current || !d.Reset && d.BaseRevision != current || d.Reset && d.Order == nil {
 			return fmt.Errorf("%w: conversation revision for %s", ErrResync, a.ID)
 		}
 		conversation := transcript.New()
-		if node := v.AgentMgr.Get(a.ID); node != nil {
+		if node := v.AgentMgr.Node(a.ID); node != nil {
 			conversation = node.State.Messages
 		}
 		if err := conversation.ValidateDelta(d); err != nil {
@@ -291,13 +292,13 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 		next := pending[:0]
 		for _, delta := range pending {
 			a := delta.State
-			if a.ParentID != "" && v.AgentMgr.Get(a.ParentID) == nil {
+			if a.ParentID != "" && v.AgentMgr.Node(a.ParentID) == nil {
 				next = append(next, delta)
 				continue
 			}
-			node := v.AgentMgr.Get(a.ID)
+			node := v.AgentMgr.Node(a.ID)
 			if node == nil {
-				state := workspace.NewAgentState(a.ID, nil, v.Logger)
+				state := agentstate.New(a.ID, nil, v.Logger)
 				if a.ParentID == "" {
 					node = v.AgentMgr.AddOrchestrator(a.ID, state)
 				} else {
@@ -331,7 +332,7 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 	}
 	for _, session := range v.Sessions {
 		session.AgentState = nil
-		if node := v.AgentMgr.Get(session.AgentID); node != nil {
+		if node := v.AgentMgr.Node(session.AgentID); node != nil {
 			session.AgentState = node.State
 		}
 	}
@@ -393,7 +394,7 @@ func (v *WorkspaceView) AgentModelIdentity(id string) conversation.TurnIdentity 
 	return identity
 }
 func (v *WorkspaceView) AgentTurnActive(id string) bool {
-	node := v.AgentMgr.Get(id)
+	node := v.AgentMgr.Node(id)
 	return node != nil && node.IsActive()
 }
 func (v *WorkspaceView) YoloForAgent(id string) bool { return v.agents[id].Yolo }
@@ -438,8 +439,8 @@ func (v *WorkspaceView) SetYolo(id string, enabled bool) {
 	if root == nil {
 		return
 	}
-	var visit func(*workspace.AgentNode)
-	visit = func(node *workspace.AgentNode) {
+	var visit func(*agentstate.Node)
+	visit = func(node *agentstate.Node) {
 		if snapshot, ok := v.agents[node.ID]; ok {
 			snapshot.Yolo = enabled
 			v.agents[node.ID] = snapshot

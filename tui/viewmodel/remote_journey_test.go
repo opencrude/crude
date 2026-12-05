@@ -204,7 +204,7 @@ func remoteJourneyCreate(t *testing.T, shell remoteJourneyShell) string {
 		t.Fatalf("create: %+v", msg.result)
 	}
 	// Deliberately apply the receipt before reading the replica FIFO.
-	if shell.app.ws.AgentMgr().Get(msg.result.OrchID) != nil {
+	if shell.app.ws.AgentMgr().Node(msg.result.OrchID) != nil {
 		t.Fatal("command installed inventory outside Update")
 	}
 	shell.app.Update(msg)
@@ -308,7 +308,7 @@ func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
 	_, cmd := owner.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, owner.app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{owner}, func() bool {
-		state := owner.app.ws.AgentMgr().Get(id).State
+		state := owner.app.ws.AgentMgr().Node(id).State
 		thought, active := state.Messages.ActiveThinking()
 		return active && strings.Contains(thought.Content, tail)
 	})
@@ -317,7 +317,7 @@ func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
 	// messages before the user opens it: this is the order that lost gutters.
 	reader := newRemoteJourneyShell(t, runtime, root)
 	app := reader.app
-	if app.ws.AgentMgr().Get(id) == nil || app.subPaneProjections.Existing(id) != nil {
+	if app.ws.AgentMgr().Node(id) == nil || app.subPaneProjections.Existing(id) != nil {
 		t.Fatal("warm attach must expose inventory before installing its conversation projection")
 	}
 	app.restoreAgent(id)
@@ -328,7 +328,7 @@ func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
 		app.paintShellFrame()
 		return strings.Contains(chatAreaText(app), tail)
 	})
-	paneID := app.thinkingPaneID(app.ws.AgentMgr().Get(id).State)
+	paneID := app.thinkingPaneID(app.ws.AgentMgr().Node(id).State)
 	if paneID == "" {
 		t.Fatal("the live thought is not in a pane")
 	}
@@ -373,7 +373,7 @@ func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	two.app.setFocusEditor()
 	before := two.app.focusTarget()
 	id := remoteJourneyCreate(t, one)
-	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	assertEditorStillPainted(t, two.app, path)
 	if two.app.focusTarget() != before {
 		t.Fatal("peer-created root stole editor focus")
@@ -399,7 +399,7 @@ func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	if one.app.ws == old || one.app.ws.RootPath() != next {
 		t.Fatal("switch did not attach destination")
 	}
-	if two.app.ws.RootPath() != root || two.app.ws.AgentMgr().Get(id) == nil {
+	if two.app.ws.RootPath() != root || two.app.ws.AgentMgr().Node(id) == nil {
 		t.Fatal("switch destroyed peer workspace/root")
 	}
 	assertEditorStillPainted(t, two.app, path)

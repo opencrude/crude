@@ -16,6 +16,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -76,7 +77,7 @@ func newBackendPromptFamilyApp(t *testing.T) (*App, string, string, map[string]c
 			t.Fatal(err)
 		}
 		app.AddOrchestrator(orch.ID)
-		app.ws.AgentMgr().Get(orch.ID).Label = label
+		app.ws.AgentMgr().Node(orch.ID).Label = label
 		roots = append(roots, orch.ID)
 		channels[orch.ID] = orch.BlockResolveCh
 		if label != "Alpha" {
@@ -106,7 +107,7 @@ func newBackendPromptFamilyApp(t *testing.T) (*App, string, string, map[string]c
 			}
 			channels[child.id] = blockCh
 			pane := app.ws.PaneMgr().Ensure(child.id, subpane.PaneAgent, child.id)
-			app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "Test", "crafter", workspace.NewAgentState(child.id, pane.Messages, app.ws.Logger()))
+			app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "Test", "crafter", agentstate.New(child.id, pane.Messages, app.ws.Logger()))
 		}
 	}
 	app.syncAgentWindowTabs()
@@ -167,7 +168,7 @@ func newPromptFamilyApp(t testing.TB) *App {
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"alpha": alpha, "beta": beta}
 	for _, child := range []struct{ id, parent string }{{"child-a", "alpha"}, {"child-b", "alpha"}, {"nested", "child-a"}} {
 		pane := app.ws.PaneMgr().Ensure(child.id, subpane.PaneAgent, child.id)
-		app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "model", "researcher", workspace.NewAgentState(child.id, pane.Messages, app.ws.Logger()))
+		app.ws.AgentMgr().AddSubAgent(child.id, child.parent, child.id, "model", "researcher", agentstate.New(child.id, pane.Messages, app.ws.Logger()))
 	}
 	app.syncAgentWindowTabs()
 	app.switchToAgentView("alpha")
@@ -176,7 +177,7 @@ func newPromptFamilyApp(t testing.TB) *App {
 }
 
 func emitTestPermission(app *App, owner, block string) {
-	if app.ws.AgentMgr().Get(owner) == nil {
+	if app.ws.AgentMgr().Node(owner) == nil {
 		for _, node := range app.ws.AgentMgr().AllNodes() {
 			if node.Label == owner {
 				owner = node.ID
@@ -354,7 +355,7 @@ func TestTerminatedOwnerRemovesOwnSubtreeRequestsAndAdvancesOtherFamilies(t *tes
 	if len(app.agentPrompts) != 0 || app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("terminating a family retained descendant prompts")
 	}
-	if app.ws.AgentMgr().Get("beta") == nil {
+	if app.ws.AgentMgr().Node("beta") == nil {
 		t.Fatal("terminating one family removed another root")
 	}
 }
@@ -368,10 +369,10 @@ func TestOwnerCompletionAndLateResponsesCannotRemoveNewRequests(t *testing.T) {
 	current := app.agentPrompts[0]
 	app.handleAppMessages(confirmation.ResultMsg{Target: old, Choice: "allow"})
 	app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "old"}})
-	if len(app.agentPrompts) != 1 || app.agentPrompts[0] != current || app.ws.AgentMgr().Get("child-a").State.PendingBlockID != "new" {
+	if len(app.agentPrompts) != 1 || app.agentPrompts[0] != current || app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new" {
 		t.Fatal("late result/completion discarded the newer pending request")
 	}
-	app.handleSubAgentCompleted(workspace.AgentEvent{Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child-a", "status": "cancelled"}})
+	app.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child-a", "status": "cancelled"}})
 	if len(app.agentPrompts) != 0 || current.projection.deck.IsOpen() {
 		t.Fatal("owner-side cancellation retained the request dock")
 	}
@@ -385,7 +386,7 @@ func TestSubAgentConfirmationDocksInParentAndKeepsChildOwner(t *testing.T) {
 	app.ActiveSession = session
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
+	childState := agentstate.New("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", childState)
 	app.switchToAgentView("root")
 	app.paintShellFrame()

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 	"crude/workspace/subpane"
 
@@ -119,7 +120,7 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 		views = append(views, compactionRecordView(record))
 	}
 	for _, row := range frontend.backend.StatusRows() {
-		views = append(views, statusRowView(row))
+		views = append(views, agentstate.StatusRow(row))
 	}
 
 	if db := frontend.DB; db != nil {
@@ -151,7 +152,7 @@ func (w *Workspace) installSessionHydration(frontend *Session, views []conversat
 	}
 	if len(views) > 0 {
 		for _, view := range views {
-			node.State.Messages.AppendMessage(messageFromView(view))
+			node.State.Messages.AppendMessage(conversation.CloneMessage(view))
 		}
 		node.State.Messages.MarkStreamingToolsCancelled()
 		node.State.Messages.MarkAllThinkingInterrupted()
@@ -170,7 +171,7 @@ func (w *Workspace) installSessionHydration(frontend *Session, views []conversat
 // HydrateSubAgents rebuilds completed review and unfinished recovery surfaces
 // under the root. Hydration never revives execution.
 func (w *Workspace) HydrateSubAgents(parentID string) []string {
-	if w == nil || w.AgentMgr == nil || w.PaneMgr == nil || w.AgentMgr.Get(parentID) == nil {
+	if w == nil || w.AgentMgr == nil || w.PaneMgr == nil || w.AgentMgr.Node(parentID) == nil {
 		return nil
 	}
 	frontendSession := w.sessionForAgent(parentID)
@@ -208,7 +209,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 
 		result := snapshot.Result
 		id := string(result.AgentID)
-		if id == "" || w.AgentMgr.Get(id) != nil {
+		if id == "" || w.AgentMgr.Node(id) != nil {
 			continue
 		}
 		label := result.Name
@@ -221,7 +222,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 		pane := w.PaneMgr.Ensure(id, subpane.PaneAgent, label)
 		paneViews := item.views
 		for _, view := range paneViews {
-			pane.Messages.AppendMessage(messageFromView(view))
+			pane.Messages.AppendMessage(conversation.CloneMessage(view))
 		}
 		if len(pane.Messages.Messages()) == 0 && (result.SummaryGist != "" || result.ReportID != "") {
 			content := result.SummaryGist
@@ -240,7 +241,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 		pane.Status = string(result.Status)
 		pane.Collapse()
 
-		state := NewAgentState(id, pane.Messages, w.Logger)
+		state := agentstate.New(id, pane.Messages, w.Logger)
 		state.Completed = true
 		state.Status = string(result.Status)
 		if state.Status == "" {
@@ -330,7 +331,7 @@ func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedComp
 	if w == nil || w.AgentMgr == nil {
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
 	}
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if node == nil {
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
 	}
@@ -402,7 +403,7 @@ func (w *Workspace) AgentTurnActive(agentID string) bool {
 		return sess.backend.IsTurnActive()
 	}
 	if w.AgentMgr != nil {
-		if node := w.AgentMgr.Get(agentID); node != nil && node.State != nil {
+		if node := w.AgentMgr.Node(agentID); node != nil && node.State != nil {
 			return node.State.IsActive()
 		}
 	}
@@ -439,12 +440,12 @@ func (w *Workspace) CancelAgent(agentID string) {
 // session compaction is independent of the model turn. Turn-owned compaction
 // stops with the turn, and an accepted request waiting for that turn may follow it.
 func (w *Workspace) CancelAgentWork(agentID string) bool {
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if node == nil || node.State == nil {
 		return false
 	}
 	active := node.State.ActiveCompaction
-	if active.OperationID != "" && isSessionCompactionTrigger(active.Trigger) {
+	if active.OperationID != "" && agentstate.IsSessionCompactionTrigger(active.Trigger) {
 		owner := w.SessionsByAgent[agentID]
 		return owner != nil && owner.backend != nil && owner.backend.CancelCompactionOperation(agentID, active.OperationID)
 	}
@@ -599,7 +600,7 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 		}
 		return session.InputAdmissionReceipt{}, false, err
 	}
-	if node := w.AgentMgr.Get(agentID); node != nil && node.State != nil {
+	if node := w.AgentMgr.Node(agentID); node != nil && node.State != nil {
 		var labels []string
 		if owner := w.SessionForAgent(agentID); owner != nil && owner.RefStore != nil {
 			for _, id := range input.ReferenceIDs {
@@ -641,7 +642,7 @@ type AgentCloseOperation struct {
 // PrepareAgentClose captures ownership before stopping the agent. The core
 // keeps session opens fenced until ApplyAgentClose releases the old owner.
 func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if node == nil {
 		return nil
 	}
@@ -676,7 +677,7 @@ func (op *AgentCloseOperation) Run() {
 // ApplyAgentClose removes the exact closed session from the live inventory.
 // Reopening its saved row must hydrate from disk, not reuse the stopped owner.
 func (w *Workspace) ApplyAgentClose(op *AgentCloseOperation) bool {
-	node := w.AgentMgr.Get(op.agentID)
+	node := w.AgentMgr.Node(op.agentID)
 	if node == nil {
 		return false
 	}
@@ -804,7 +805,7 @@ func (w *Workspace) resolveAgentBlock(agentID string, response conversation.Bloc
 	}
 	// The exact backend decision is already accepted. Publish its semantic
 	// acknowledgement now; a later event cannot clear a replacement block.
-	w.ApplyAgentEvent(AgentEvent{AgentID: agentID, Type: "blocking_complete", Data: map[string]string{"block_id": response.RequestID}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: agentID, Type: "blocking_complete", Data: map[string]string{"block_id": response.RequestID}})
 	return true
 }
 
@@ -1034,7 +1035,7 @@ func canonicalizeToolSnapshotForDisplay(snapshot *conversation.Message) {
 	if tools.RetainsStructuredToolInput(snapshot.ToolName) && snapshot.ToolInput == "" {
 		snapshot.ToolInput = snapshot.ToolArgs
 	}
-	snapshot.ToolArgs = SummarizeToolArgs(snapshot.ToolName, snapshot.ToolArgs)
+	snapshot.ToolArgs = agentstate.SummarizeToolArgs(snapshot.ToolName, snapshot.ToolArgs)
 }
 
 // ConvertMessagesForDisplay converts persisted backend messages into the

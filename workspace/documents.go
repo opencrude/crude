@@ -980,6 +980,7 @@ func (s *DocumentService) syncDocumentLocked(d *liveDocument, after uint64) docu
 
 type DocumentChangedMsg struct{ ID string }
 
+// SetEventBus replaces the recipient of document change notifications.
 func (s *DocumentService) SetEventBus(bus *eventbus.Bus) { s.mu.Lock(); s.bus = bus; s.mu.Unlock() }
 func (s *DocumentService) changed(id string)             { s.notifyDocument(id); s.watch.changed(id) }
 

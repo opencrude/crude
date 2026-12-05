@@ -1,14 +1,16 @@
 package viewmodel
 
 import (
-	"crude/agent/turnloop"
-	"crude/internal/providersim"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"crude/agent/turnloop"
+	"crude/internal/providersim"
+	"crude/workspace/agentstate"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -131,7 +133,7 @@ func TestRecoveryActivityHonorsExplicitStopWhileIncidentIsPending(t *testing.T) 
 		ID: "incident", AgentID: "owner", Generation: 1, State: recovery.Recovering,
 		RetryAt: time.Now().Add(time.Minute),
 	}})
-	app.ws.AgentMgr().Get("owner").State.BeginCancellation()
+	app.ws.AgentMgr().Node("owner").State.BeginCancellation()
 	app.syncAgentStatusInventory()
 	_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "owner", Data: recovery.Status{
 		ID: "incident", AgentID: "owner", Generation: 1, State: recovery.NeedsAttention,
@@ -379,7 +381,7 @@ func TestParkedRecoveryEnterSendsNewMessage(t *testing.T) {
 	t.Run("child", func(t *testing.T) {
 		app := newFullTestApp(t)
 		app.AddOrchestrator("root")
-		app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", workspace.NewAgentState("child", nil, nil))
+		app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", agentstate.New("child", nil, nil))
 		app.switchToAgentView("child")
 		_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "child", Data: recovery.Status{
 			ID: "incident", AgentID: "child", Generation: 1, State: recovery.Interrupted, UpdatedAt: time.Now(),

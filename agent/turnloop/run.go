@@ -534,6 +534,11 @@ steps:
 			if boundary != nil {
 				uploadController.cancel = nil
 			}
+			// A threshold request has its own checkpoint/replay policy.
+			var routeWake <-chan struct{}
+			if boundary == nil {
+				routeWake = a.RetryRouteChanged
+			}
 			watchRuntime := runtimeInput != nil
 			watchStop := make(chan struct{})
 			watchDone := make(chan bool, 1)
@@ -637,7 +642,7 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), conversationID: sessionID},
+				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID},
 			)
 			if watchRuntime {
 				close(watchStop)
@@ -1075,11 +1080,10 @@ steps:
 			completion, err = sendStep(ctx, nil)
 		}
 		if ctx.Err() == nil && !completion.hasOutput() && errors.Is(err, provider.ErrRetryWaitInterrupted) {
-			// A human /compact arrived while the request waited to retry after
-			// a provider failure. No attempt is in flight: the next step
-			// compacts first and then sends the request again.
+			// A route change or manual compaction ended a cooldown. No attempt
+			// is in flight. Re-enter the normal boundary before sending again.
 			clearUnsentRuntimeNotices()
-			l.Info("COMPACT", "retry_wait_interrupted", "step", step)
+			l.Info("AGENT", "retry_wait_interrupted", "step", step)
 			continue
 		}
 		if restartUpload && ctx.Err() == nil && errors.Is(err, context.Canceled) {
@@ -1224,7 +1228,7 @@ steps:
 				continuation.Origin = provider.OriginContinuation
 				continuation.Visibility = provider.VisibilityContextOnly
 				appendWire(continuation)
-				if waitErr := retry.Wait(ctx, delay); waitErr != nil {
+				if waitErr := retry.WaitInterruptible(ctx, delay, a.RetryRouteChanged, nil); waitErr != nil && !errors.Is(waitErr, retry.ErrInterrupted) {
 					emit(AgentEvent{Type: "done", Data: map[string]any{"content": "Cancelled.", "reason": "cancelled"}})
 					return returnMessages()
 				}

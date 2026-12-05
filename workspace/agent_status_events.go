@@ -8,6 +8,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 // StoppingStatus is the one presentation of an agent whose Stop is in
@@ -20,12 +21,12 @@ func StoppingStatus(status statuscenter.AgentStatusSnapshot) statuscenter.AgentS
 // ApplyAgentStatusEvent reduces an accepted agent event into workspace status.
 // Call after applying the event to the owning agent state; ingress owns identity
 // and stale-upload rejection. Like AgentManager, it requires serialized admission.
-func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
+func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 	if w == nil || w.Status == nil || w.AgentMgr == nil || evt.AgentID == "" {
 		return
 	}
 	center := w.Status
-	node := w.AgentMgr.Get(evt.AgentID)
+	node := w.AgentMgr.Node(evt.AgentID)
 	if node == nil {
 		return
 	}
@@ -52,8 +53,8 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 	// Background checkpoint preparation outlives runs and never changes the
 	// agent's lifecycle phase.
 	if evt.Type == "context_precompaction" {
-		id := agentEventString(evt.Data, "request_id")
-		phase := agentEventString(evt.Data, "phase")
+		id := agentstate.EventString(evt.Data, "request_id")
+		phase := agentstate.EventString(evt.Data, "phase")
 		if id == "" {
 			return
 		}
@@ -72,7 +73,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 			if snapshot.Checkpoint != "preparing" {
 				return
 			}
-			if stage := agentEventString(evt.Data, "stage_label"); stage != "" {
+			if stage := agentstate.EventString(evt.Data, "stage_label"); stage != "" {
 				snapshot.CheckpointDetail = "Preparing a context summary in the background: " + stage + ". Agent work is not blocked."
 			}
 		case "ready":
@@ -92,8 +93,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 	// reactivate status before a later inventory repaint repairs it.
 	if state := node.State; state != nil && evt.Type != "done" && evt.Type != "error" &&
 		evt.Type != "sub_agent_completed" && evt.Type != "safety_alert" && evt.Type != "recovery" &&
-		(state.Cancelling || state.terminal || state.Completed) &&
-		(!state.terminal || state.Cancelling || state.Completed || !isManualCompactionEvent(evt)) {
+		!state.AllowsStatusProgress(evt) {
 		if state.Cancelling {
 			center.SetAgent(StoppingStatus(snapshot))
 		}
@@ -118,6 +118,13 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 		if identity, ok := evt.Data.(conversation.TurnIdentity); ok && identity.Generation == snapshot.TurnGeneration {
 			snapshot.ProviderID, snapshot.ModelID = identity.ProviderID, identity.ModelID
 			snapshot.AccountID = identity.AccountID
+			if snapshot.Phase == statuscenter.AgentRetrying {
+				center.FinishOperation(snapshot.RequestID, statuscenter.OperationCancelled, "")
+				snapshot.Phase, snapshot.Detail = statuscenter.AgentPreparing, "Preparing context"
+				snapshot.RetryAt, snapshot.RequestID = time.Time{}, ""
+				snapshot.Progress = 0
+				snapshot.UploadedBytes, snapshot.TotalBytes, snapshot.ProgressKnown = 0, 0, false
+			}
 		}
 	case "turn_started":
 		snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentPreparing, "Preparing context", false
@@ -130,7 +137,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 			snapshot.AccountID = identity.AccountID
 		}
 	case "phase":
-		phase, ok := ParseAgentPhase(evt.Data)
+		phase, ok := agentstate.ParseAgentPhase(evt.Data)
 		if !ok {
 			return
 		}
@@ -163,7 +170,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt AgentEvent) {
 	case "tool_call_streaming", "tool_call", "tool_update", "tool_result":
 		// A reply is transcript content, not a tool activity. In a parallel
 		// batch the running sibling still owns the status strip.
-		if agentEventString(evt.Data, "name") == "reply" {
+		if agentstate.EventString(evt.Data, "name") == "reply" {
 			return
 		}
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentTool, AgentToolDetail(evt.Data)

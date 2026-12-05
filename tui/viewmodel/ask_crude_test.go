@@ -188,7 +188,7 @@ func TestAskCrudeExplainSendsThePreparedPromptToANewChat(t *testing.T) {
 
 	chat := askChat(t, app)
 	agentID := app.agentIDFromTabTitle(chat.Title)
-	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	if len(messages) == 0 || !strings.Contains(messages[0].Content, "Explain [explain.go:1].") {
 		t.Fatalf("first message = %+v", messages)
 	}

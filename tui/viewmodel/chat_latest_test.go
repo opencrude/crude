@@ -102,7 +102,7 @@ func TestLatestRemainsPaintedAcrossLiveTicks(t *testing.T) {
 	defer ws.Close()
 	app.Tree.Visible = false
 	app.AddOrchestrator("owner")
-	app.ws.AgentMgr().Get("owner").State.Running = true
+	app.ws.AgentMgr().Node("owner").State.Running = true
 	for i := range 12 {
 		app.appendAgentMessage("owner", conversation.ChatMessage{Role: conversation.RoleAssistant, Content: fmt.Sprintf("### Accepted result %d\n\nChecked state ownership and retained completed work. The draft stays untouched while browsing the plan and older messages.", i+1), Time: time.Now()})
 	}

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // One shell clock, with a slower cadence for a discrete glyph than for
@@ -28,7 +28,7 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 			}
 		}
 	}
-	delay := workspace.IdleTickInterval
+	delay := agentstate.IdleTickInterval
 	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() {
 		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
 		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)

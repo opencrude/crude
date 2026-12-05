@@ -9,6 +9,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 // openTestWorkspaceDB creates a workspace DB in a temp dir and returns it.
@@ -225,8 +226,8 @@ func TestRecordAgentUsagePushesCostToRegistry(t *testing.T) {
 		t.Fatalf("RegisterSession: %v", err)
 	}
 
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("orch", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("orch", &agentstate.State{})
 	sess := &Session{SessionID: sid, AgentID: "orch"}
 	ws := &Workspace{
 		AgentMgr:        mgr,
@@ -283,8 +284,8 @@ func waitRegistryCost(t *testing.T, db *DB, sessionID string, want float64) floa
 // is a no-op when the workspace has no DB (e.g., in unit tests, or if the DB
 // failed to open). Must not panic and must still return the usage snapshot.
 func TestRecordAgentUsageWithoutWorkspaceDBDoesNotPanic(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("orch", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("orch", &agentstate.State{})
 	sess := &Session{SessionID: "sess-x", AgentID: "orch"}
 	ws := &Workspace{
 		AgentMgr:        mgr,
