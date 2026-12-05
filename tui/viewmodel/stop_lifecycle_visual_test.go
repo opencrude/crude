@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -38,8 +39,8 @@ func TestStopLifecycleVisualAcceptance(t *testing.T) {
 			return answer
 		}
 		normal.Add(1)
-		for i := len(request.Messages) - 1; i >= 0; i-- {
-			message := request.Messages[i]
+		for _, message := range slices.Backward(request.Messages) {
+
 			if message.Role != "user" {
 				continue
 			}
@@ -106,7 +107,7 @@ func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.Input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path, []byte(fmt.Sprintf("stop/steering/compaction visual acceptance; failed=%v normal=%d extraction=%d\n", m.t.Failed(), m.normal.Load(), m.extraction.Load())), 0600); err != nil {
+				if err := os.WriteFile(path, fmt.Appendf(nil, "stop/steering/compaction visual acceptance; failed=%v normal=%d extraction=%d\n", m.t.Failed(), m.normal.Load(), m.extraction.Load()), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}

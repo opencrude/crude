@@ -251,7 +251,7 @@ func TestVisualBaseline_WindowFrame_CloseGlyph(t *testing.T) {
 
 	// Look for ✕ glyph in the first row (title bar).
 	found := false
-	for x := 0; x < 30; x++ {
+	for x := range 30 {
 		c := buf.Get(x, 0)
 		if c.Char == '✕' {
 			found = true
@@ -409,7 +409,7 @@ func TestVisualBaseline_Button_Disabled(t *testing.T) {
 
 	// At least one cell should differ between enabled and disabled.
 	differ := false
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		ce := bufEn.Get(x, 0)
 		cd := bufDis.Get(x, 0)
 		if !ce.FG.Equal(cd.FG) || !ce.BG.Equal(cd.BG) {
@@ -503,7 +503,7 @@ func TestVisualBaseline_ContinuationCellIntegrity(t *testing.T) {
 	label.Paint(buf, 0, 0, PaintContext{Theme: th})
 
 	// Check that wide chars are followed by continuation cells.
-	for x := 0; x < 19; x++ {
+	for x := range 19 {
 		c := buf.Get(x, 0)
 		if c.Width > 1 {
 			for offset := 1; offset < int(c.Width); offset++ {

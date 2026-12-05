@@ -397,11 +397,11 @@ func TestDocumentResetKeepsManagedBufferAndQueuedUndo(t *testing.T) {
 
 func TestComposeDocumentEditsRandomSequential(t *testing.T) {
 	rng := rand.New(rand.NewSource(42))
-	for trial := 0; trial < 500; trial++ {
+	for trial := range 500 {
 		base := []byte("abcdefghijklmnopqrstuvwxyz")
 		value := bytes.Clone(base)
 		var sequential []document.Edit
-		for i := 0; i < 30; i++ {
+		for range 30 {
 			a := rng.Intn(len(value) + 1)
 			b := a + rng.Intn(len(value)-a+1)
 			text := strings.Repeat("X", rng.Intn(4))

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -173,8 +174,7 @@ func execRemoteAtRoot(ctx context.Context, root string, env []string, args ...st
 	if err == nil {
 		return text, nil
 	}
-	var unverified *commandrun.CommandTreeUnverifiedError
-	if errors.As(err, &unverified) {
+	if unverified, ok := errors.AsType[*commandrun.CommandTreeUnverifiedError](err); ok {
 		return text, gitRemoteFailure(args[0], strings.TrimSpace(unverified.Error()+"\n"+text))
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -243,7 +243,7 @@ func gitPushRejectedBehind(output string) bool {
 // gitParenthesized returns the last parenthesized text on the first line
 // that contains marker.
 func gitParenthesized(output, marker string) string {
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		if !strings.Contains(line, marker) {
 			continue
 		}
@@ -258,7 +258,7 @@ func gitParenthesized(output, marker string) string {
 // gitErrorLine is Git's first "fatal:" or "error:" line without its prefix,
 // or the last output line when Git printed neither.
 func gitErrorLine(output string) string {
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		for _, prefix := range []string{"fatal:", "error:"} {
 			if rest, ok := strings.CutPrefix(line, prefix); ok {
@@ -385,7 +385,7 @@ func (s *Service) conflictedPaths(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var paths []string
-	for _, path := range strings.Split(string(out), "\x00") {
+	for path := range strings.SplitSeq(string(out), "\x00") {
 		if path != "" {
 			paths = append(paths, path)
 		}
@@ -454,12 +454,7 @@ func (s *Service) planPush(ctx context.Context) (gitPushPlan, error) {
 }
 
 func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, want)
 }
 
 // AbortOperation abandons the merge, rebase, cherry-pick or revert in

@@ -453,8 +453,7 @@ func serializedSettings(method string) bool {
 // planProblem passes a provider's complete user sentence through; any other
 // failure keeps its diagnostic in the log and shows the fallback.
 func planProblem(err error, fallback string) string {
-	var problem provider.PlanUsageError
-	if errors.As(err, &problem) {
+	if problem, ok := errors.AsType[provider.PlanUsageError](err); ok {
 		return problem.Error()
 	}
 	return fallback

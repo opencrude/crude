@@ -13,7 +13,7 @@ import (
 
 func tableRowText(buf *surface.CellBuffer, y, x, w int) string {
 	var b strings.Builder
-	for i := 0; i < w; i++ {
+	for i := range w {
 		c := buf.Get(x+i, y)
 		if c.Char == 0 {
 			break

@@ -133,14 +133,8 @@ func (m *App) computeLayout() LayoutInfo {
 
 	contentW := m.width - frame.Right - sidebarW
 	padLR := m.Theme.Spacing.PadLR
-	innerW := contentW - padLR*2
-	if innerW < 20 {
-		innerW = 20
-	}
-	editorW := contentW - padLR*2
-	if editorW < 20 {
-		editorW = 20
-	}
+	innerW := max(contentW-padLR*2, 20)
+	editorW := max(contentW-padLR*2, 20)
 
 	chatAreaTop := m.chromeTopRow()
 	// Editor popovers/cursor navigation use the focused pane, not the whole

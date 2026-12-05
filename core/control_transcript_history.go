@@ -18,7 +18,7 @@ import (
 )
 
 type transcriptHistoryQuery struct {
-	Page       inspect.Request `json:"page,omitempty,omitzero"`
+	Page       inspect.Request `json:"page,omitzero"`
 	AgentID    string          `json:"agent_id,omitempty"`
 	Query      string          `json:"query,omitempty"`
 	Before     int64           `json:"before,omitempty"`

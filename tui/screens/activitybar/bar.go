@@ -43,10 +43,6 @@ const (
 // hanging below a top-aligned glyph.
 const RowStride = 3
 
-// iconRow is the band-local row carrying the icon. Badges use the row above
-// or below it, keeping their raised/lowered position without tiny script glyphs.
-const iconRow = RowStride / 2
-
 const ScreenID ui.ComponentID = "activitybar"
 
 const (
@@ -382,10 +378,6 @@ func settingsBandTop(height int) int {
 		return -1
 	}
 	return top
-}
-
-func visibleViewCount(height int) int {
-	return visibleCount(height, len(views))
 }
 
 func (s *Screen) visibleCount(height int) int { return visibleCount(height, len(s.order)) }

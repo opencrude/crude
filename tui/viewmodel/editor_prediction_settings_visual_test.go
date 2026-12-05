@@ -331,7 +331,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		// Require readable status on the actual footer row, never accept the
 		// unrelated category-rail marker as evidence that Save is unsaved.
 		visible := false
-		for _, line := range strings.Split(paint, "\n") {
+		for line := range strings.SplitSeq(paint, "\n") {
 			if strings.Contains(line, "Save") && strings.Contains(line, "Close") &&
 				strings.Contains(line, "● Unsaved") {
 				visible = true

@@ -259,8 +259,8 @@ func BenchmarkLauncherDenseFrame(b *testing.B) {
 	h.Paint(buf)
 	revision := s.list.list.StructureRevision()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		s.SetAnimation(i*400, 0)
 		h.MarkLayout()
 		h.Paint(buf)

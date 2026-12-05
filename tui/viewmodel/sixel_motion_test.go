@@ -439,7 +439,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		marker := []byte(fmt.Sprintf("sixel-motion-frame-%d!", i+2))
+		marker := fmt.Appendf(nil, "sixel-motion-frame-%d!", i+2)
 		started := time.Now()
 		program.Send(tea.MouseMotionMsg{X: x + 7 + i, Y: y, Button: tea.MouseLeft})
 		preview := await(func(w pacedSixelWrite) bool {

@@ -181,9 +181,7 @@ func blackholeTCPProxy(t *testing.T, upstream string, blackhole *atomic.Bool) (s
 	var connections []net.Conn
 	var workers sync.WaitGroup
 	acceptDone := make(chan struct{})
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		defer close(acceptDone)
 		for {
 			client, err := listener.Accept()
@@ -218,7 +216,7 @@ func blackholeTCPProxy(t *testing.T, upstream string, blackhole *atomic.Bool) (s
 				}(pair[0], pair[1])
 			}
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = listener.Close()
 		<-acceptDone

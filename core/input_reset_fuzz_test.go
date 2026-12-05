@@ -34,7 +34,7 @@ func inputResetConfig(url string) (setting.App, *session.Config) {
 			Connection: provider.Template{Name: "Fixture", ProviderURL: url, APIStandard: "openai", AuthType: provider.AuthProtocol},
 		}},
 		Agents: setting.Agents{ActiveProfile: "default", Categories: map[string]setting.Category{
-			"default": {AccountID: "fixture", Model: "parent-0", ContextRetentionTokens: coreprotocol.Ptr(1000)},
+			"default": {AccountID: "fixture", Model: "parent-0", ContextRetentionTokens: new(1000)},
 		}},
 	}
 	agents := session.DefaultAgentsConfig()

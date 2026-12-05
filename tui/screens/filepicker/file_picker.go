@@ -1783,10 +1783,7 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 	if measure(parts) > available && len(parts) > 2 {
 		collapsed := make([]breadcrumbPart, 0, len(parts))
 		collapsed = append(collapsed, parts[0])
-		lastStart := len(parts) - 3
-		if lastStart < 1 {
-			lastStart = 1
-		}
+		lastStart := max(len(parts)-3, 1)
 		collapsed = append(collapsed, breadcrumbPart{path: parts[lastStart].path, label: "…"})
 		collapsed = append(collapsed, parts[lastStart+1:]...)
 		parts = collapsed

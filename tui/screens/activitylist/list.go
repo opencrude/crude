@@ -43,7 +43,7 @@ func foldControl(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
 	if !item.Foldable || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
 		return ui.DisclosureMark{}
 	}
-	return ui.DisclosureMark{Rect: ui.Rect{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1}, Expanded: !item.Folded}
+	return ui.DisclosureMark{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1, Expanded: !item.Folded}
 }
 
 // doubleClickWindow matches the picker screens' click-arming interval.
@@ -273,8 +273,8 @@ func (s *Screen) applyFilter() {
 func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListItem {
 	items := make([]ui.ListItem, 0, len(source))
 	needDepth := -1
-	for i := len(source) - 1; i >= 0; i-- {
-		item := source[i]
+	for _, item := range slices.Backward(source) {
+
 		needed := needDepth >= 0 && item.Depth < needDepth
 		if item.Selectable() && (needed || matches(item, query)) {
 			items = append(items, item)
@@ -556,11 +556,4 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.heading}
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

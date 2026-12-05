@@ -30,7 +30,7 @@ func persianChat(t *testing.T, content string, width int) (*shellchat.Screen, *s
 	screen.SyncScrollMetrics(height, height)
 	buf := screen.PaintTestBuffer(width, height)
 	probe := []rune(content)[:3]
-	for y := 0; y < height; y++ {
+	for y := range height {
 		if strings.Contains(surface.ReadLogical(buf.Row(y)), string(probe)) {
 			return screen, buf, y
 		}

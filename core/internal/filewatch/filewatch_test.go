@@ -141,7 +141,7 @@ func TestCoreFileWatchConcurrentCloseJoinsCallbacks(t *testing.T) {
 		t.Fatal("callback did not start")
 	}
 	var group sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		group.Go(w.Close)
 	}
 	done := make(chan struct{})
@@ -422,7 +422,7 @@ func TestCoreFileWatchVanishedDirectoryKeepsObservation(t *testing.T) {
 	if first, second := <-gaps, <-gaps; first || !second {
 		t.Fatalf("startup reliability = %v, %v", first, second)
 	}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		transient := filepath.Join(root, fmt.Sprintf("transient-%d", i))
 		if err := os.Mkdir(transient, 0700); err != nil {
 			t.Fatal(err)
@@ -457,7 +457,7 @@ func TestCoreFileWatchQueueSaturationRequestsRecovery(t *testing.T) {
 	if first, second := <-states, <-states; first || !second {
 		t.Fatalf("startup states: %v %v", first, second)
 	}
-	for i := 0; i < queueSize*3; i++ {
+	for i := range queueSize * 3 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f-%04d", i)), []byte("x"), 0600); err != nil {
 			t.Fatal(err)
 		}

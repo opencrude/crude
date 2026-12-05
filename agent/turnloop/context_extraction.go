@@ -434,7 +434,7 @@ type extractionNote struct {
 	text        string
 }
 
-func newExtractionShared(a *Agent) *extractionShared {
+func newExtractionShared() *extractionShared {
 	return &extractionShared{notes: make(map[sourceKey]*sourceNotes), turns: make(map[sourceKey]*prefixTurn)}
 }
 
@@ -465,7 +465,7 @@ type compactionExtractor struct {
 
 func (x *compactionExtractor) state() *extractionShared {
 	if x.shared == nil {
-		x.shared = newExtractionShared(x.agent)
+		x.shared = newExtractionShared()
 	}
 	return x.shared
 }
@@ -622,9 +622,7 @@ func extractSections(ctx context.Context, source []provider.ChatMessage, missing
 		var wg sync.WaitGroup
 		for i, index := range missing {
 			x := extractor(stageCtx, index, budget(index))
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				text, err := work(x, index)
 				mu.Lock()
 				texts[index] = text
@@ -632,7 +630,7 @@ func extractSections(ctx context.Context, source []provider.ChatMessage, missing
 				if errs[i] = err; err != nil {
 					cancel()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if err := ctx.Err(); err != nil {
@@ -733,9 +731,7 @@ func (x *compactionExtractor) readParts(cursor extractionCursor, directive strin
 	errs := make([]error, len(parts))
 	var wg sync.WaitGroup
 	for i, part := range parts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			reader := x.fork(ctx, x.stage, x.outputBudget)
 			first, last := part.span()
 			text, err := reader.send(reader.messages(nil, part.block, rootprompt.CompactionPartDirective(first, last, directive), reader.outputBudget))
@@ -753,7 +749,7 @@ func (x *compactionExtractor) readParts(cursor extractionCursor, directive strin
 				errs[i] = err
 				cancel()
 			}
-		}()
+		})
 		if i == 0 && x.limits.probing() {
 			// Smaller attempts after a refusal without a cause go one at a
 			// time until one is accepted; the others would be refused too.
@@ -876,13 +872,11 @@ func (x *compactionExtractor) mergeGroups(notes []extractionNote, directive stri
 		errs := make([]error, count)
 		var wg sync.WaitGroup
 		for i := range count {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if errs[i] = work(i); errs[i] != nil {
 					cancel()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if err := x.ctx.Err(); err != nil {

@@ -93,7 +93,7 @@ func TestMeasuredProgressUsesOnlyReportedFraction(t *testing.T) {
 	if r.NeedsFrame() {
 		t.Fatal("measured transfer requested animation")
 	}
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		if buf.Get(x, 0).Attr.Has(cell.AttrBold) != (x < 5) {
 			t.Fatalf("incorrect fill at %d", x)
 		}

@@ -101,7 +101,7 @@ func TestControlExecutionLiveDocumentTopicApplyAndUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := control.Request{ID: fmt.Sprintf("execution-topic-%d", sequence), CommandID: command, Target: control.Target{WorkspaceID: attached.WorkspaceID, ResourceID: resource}, Input: raw}
-		payload, err := coreprotocol.Marshal(coreprotocol.Ptr(request))
+		payload, err := coreprotocol.Marshal(new(request))
 		if err != nil {
 			t.Fatal(err)
 		}

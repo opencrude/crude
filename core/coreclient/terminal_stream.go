@@ -144,9 +144,7 @@ func (c *Client) SubscribeTerminal(ctx context.Context, workspaceID, id string, 
 func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id string, handle func(terminalruntime.Projection, error) error) *TerminalSubscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &TerminalSubscription{viewport: terminalvt.RowRequest{Start: -1}, display: 16 * time.Millisecond, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
+	c.wg.Go(func() {
 		defer close(sub.done)
 		grid := &TerminalGrid{}
 		for {
@@ -247,7 +245,7 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 				return
 			}
 		}
-	}()
+	})
 	return sub
 }
 
@@ -339,9 +337,7 @@ func (s *TerminalInputStream) Close()  { s.Cancel(); <-s.done }
 func (c *Client) OpenTerminalInput(ctx context.Context, workspaceID, id string, failed func(error)) *TerminalInputStream {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &TerminalInputStream{wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
+	c.wg.Go(func() {
 		defer close(s.done)
 		err := c.runTerminalInput(ctx, workspaceID, id, s, failed)
 		if err == nil {
@@ -353,7 +349,7 @@ func (c *Client) OpenTerminalInput(ctx context.Context, workspaceID, id string, 
 		if ctx.Err() == nil && failed != nil {
 			failed(err)
 		}
-	}()
+	})
 	return s
 }
 

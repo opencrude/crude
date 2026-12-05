@@ -15,7 +15,7 @@ import (
 
 func assertNoPickerRow(t *testing.T, screen *Screen, host *ui.Host) {
 	t.Helper()
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		screen.sync()
 		host.Resize(80+i, 14)
 		host.Layout()

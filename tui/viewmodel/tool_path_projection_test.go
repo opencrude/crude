@@ -172,19 +172,19 @@ func TestRelativeToolTitlesMatchLiveAndHydratedEvidence(t *testing.T) {
 		projectionCase
 		want, evidence string
 	}{
-		{projectionCase: projectionCase{tool: "read_file", rawArgs: `{"path":"/project with spaces/src/a.go"}`, content: "exact file contents /project with spaces/src/a.go"},
+		{tool: "read_file", rawArgs: `{"path":"/project with spaces/src/a.go"}`, content: "exact file contents /project with spaces/src/a.go",
 			want: "Read src/a.go", evidence: "exact file contents /project with spaces/src/a.go"},
-		{projectionCase: projectionCase{tool: "grep_files", rawArgs: `{"pattern":"in /project with spaces","path":"/project with spaces/src"}`, operands: map[string]any{"pattern": "in /project with spaces", "path": "/project with spaces/src"}, content: "1 match\nsrc/a.go:1: exact evidence"},
+		{tool: "grep_files", rawArgs: `{"pattern":"in /project with spaces","path":"/project with spaces/src"}`, operands: map[string]any{"pattern": "in /project with spaces", "path": "/project with spaces/src"}, content: "1 match\nsrc/a.go:1: exact evidence",
 			want: `Searched "in /project with spaces" in src`, evidence: "src/a.go:1: exact evidence"},
-		{projectionCase: projectionCase{tool: "move_file", rawArgs: `{"source":"/project with spaces/src/a.go","destination":"/elsewhere/a.go"}`, content: "Moved /project with spaces/src/a.go to /elsewhere/a.go"},
+		{tool: "move_file", rawArgs: `{"source":"/project with spaces/src/a.go","destination":"/elsewhere/a.go"}`, content: "Moved /project with spaces/src/a.go to /elsewhere/a.go",
 			want: "Moved src/a.go → /elsewhere/a.go", evidence: "Moved /project with spaces/src/a.go to /elsewhere/a.go"},
-		{projectionCase: projectionCase{tool: "apply_patch", rawArgs: patch, content: "Success. Updated files\n```diff\n--- a/src/a.go\n+++ b/src/a.go\n@@ -1 +1 @@\n-old\n+new\n```"},
+		{tool: "apply_patch", rawArgs: patch, content: "Success. Updated files\n```diff\n--- a/src/a.go\n+++ b/src/a.go\n@@ -1 +1 @@\n-old\n+new\n```",
 			want: "Edited src/a.go, src/b.go", evidence: "new"},
-		{projectionCase: projectionCase{tool: "lsp", rawArgs: `{"operation":"definition","symbol":"main","path":"/project with spaces/src/a.go"}`, content: "definition found"},
+		{tool: "lsp", rawArgs: `{"operation":"definition","symbol":"main","path":"/project with spaces/src/a.go"}`, content: "definition found",
 			want: "Language server definition · main · src/a.go", evidence: "definition found"},
-		{projectionCase: projectionCase{tool: "read_file", rawArgs: `{"path":"/project with spaces-old/file.go"}`, content: "outside contents"},
+		{tool: "read_file", rawArgs: `{"path":"/project with spaces-old/file.go"}`, content: "outside contents",
 			want: "Read /project with spaces-old/file.go", evidence: "outside contents"},
-		{projectionCase: projectionCase{tool: "execute_command", rawArgs: `{"command":"cat '/project with spaces/src/a.go'"}`, operands: map[string]any{"command": "cat '/project with spaces/src/a.go'"}, content: `{"exit_code":0,"output":"literal /project with spaces/src/a.go\n"}`},
+		{tool: "execute_command", rawArgs: `{"command":"cat '/project with spaces/src/a.go'"}`, operands: map[string]any{"command": "cat '/project with spaces/src/a.go'"}, content: `{"exit_code":0,"output":"literal /project with spaces/src/a.go\n"}`,
 			want: "Ran cat '/project with spaces/src/a.go'", evidence: "literal /project with spaces/src/a.go"},
 	} {
 		t.Run(tc.tool+"/"+tc.want, func(t *testing.T) {

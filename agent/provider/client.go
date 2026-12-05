@@ -491,8 +491,7 @@ func (s *ChatStream) Next() (StreamUpdate, error) {
 				// That is the transport breaking the stream, whatever sentinel
 				// the HTTP stack uses ("http2: client connection lost", a peer
 				// RST_STREAM, a reset socket, ...).
-				var interrupted *StreamInterruptionError
-				if !errors.As(err, &interrupted) {
+				if _, ok := errors.AsType[*StreamInterruptionError](err); !ok {
 					err = &StreamInterruptionError{Protocol: s.client.proto.Info().ID, Kind: StreamInterruptionTransport, Cause: err}
 				}
 			}
@@ -525,8 +524,7 @@ func (s *ChatStream) Next() (StreamUpdate, error) {
 			// In-band refusals use the same account capacity as HTTP errors.
 			// Never mark a stream for replay once it delivered model output.
 			if body, ok := s.resp.Body.(*modelResponseBody); ok && !s.yielded && s.ctx.Err() == nil {
-				var api *APIError
-				if errors.As(err, &api) {
+				if api, ok := errors.AsType[*APIError](err); ok {
 					api.capacityAdjusted = body.slot.refused(err)
 				}
 			}
@@ -1016,8 +1014,7 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 	if err != nil {
 		cause := context.Cause(attemptCtx)
 		watch.stop()
-		var stalled *ProgressStallError
-		if errors.As(cause, &stalled) {
+		if stalled, ok := errors.AsType[*ProgressStallError](cause); ok {
 			return nil, stalled
 		}
 		return nil, fmt.Errorf("resolve request headers: %w", err)
@@ -1035,8 +1032,7 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 	if err != nil {
 		cause := context.Cause(attemptCtx)
 		watch.stop()
-		var stalled *ProgressStallError
-		if errors.As(cause, &stalled) {
+		if stalled, ok := errors.AsType[*ProgressStallError](cause); ok {
 			return nil, stalled
 		}
 		return nil, err
@@ -1212,7 +1208,7 @@ func sseErrorPayload(body []byte) []byte {
 	if !bytes.HasPrefix(trimmed, []byte("event:")) && !bytes.HasPrefix(trimmed, []byte("data:")) {
 		return body
 	}
-	for _, line := range bytes.Split(trimmed, []byte("\n")) {
+	for line := range bytes.SplitSeq(trimmed, []byte("\n")) {
 		if data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); ok {
 			return bytes.TrimSpace(data)
 		}

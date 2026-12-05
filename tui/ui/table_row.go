@@ -121,10 +121,7 @@ func paintMenuDetail(buf *surface.CellBuffer, x, y, width int, label, detail str
 		return
 	}
 	detailW := rendering.VisibleWidth(detail)
-	labelMax := width - TableMinGap - 1
-	if labelMax < 1 {
-		labelMax = 1
-	}
+	labelMax := max(width-TableMinGap-1, 1)
 	label = rendering.TruncateVisual(label, labelMax, "…")
 	buf.WriteString(x, y, label, fg, bg, attr)
 	used := rendering.VisibleWidth(label)

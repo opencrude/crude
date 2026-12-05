@@ -114,7 +114,7 @@ func TestDecodeRealFormats(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Kitty input is not valid PNG: %v", err)
 			}
-			for x := 0; x < 2; x++ {
+			for x := range 2 {
 				if color.NRGBA64Model.Convert(roundTrip.At(x, 0)) != color.NRGBA64Model.Convert(img.At(x, 0)) {
 					t.Fatalf("Kitty PNG pixel %d differs from fallback pixels", x)
 				}

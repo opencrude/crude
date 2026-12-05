@@ -440,7 +440,7 @@ func (p *pane) choiceBoxes(y, change int) (boxes [2]ui.RowCheckbox, count int) {
 		if w < ui.CheckboxWidth {
 			return boxes, i
 		}
-		boxes[i] = ui.RowCheckbox{Rect: ui.Rect{X: x, Y: y, W: w, H: 1}, Checked: p.owner.kept(change, p.choiceSide(i)) && p.owner.resolve.choices[change] != ChoiceNone}
+		boxes[i] = ui.RowCheckbox{X: x, Y: y, W: w, H: 1, Checked: p.owner.kept(change, p.choiceSide(i)) && p.owner.resolve.choices[change] != ChoiceNone}
 	}
 	return boxes, count
 }

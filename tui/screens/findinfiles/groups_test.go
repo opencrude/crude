@@ -53,7 +53,7 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 		t.Fatalf("headers missing:\n%s", painted)
 	}
 	aRow := ""
-	for _, row := range strings.Split(painted, "\n") {
+	for row := range strings.SplitSeq(painted, "\n") {
 		if strings.Contains(row, "a.go") && !strings.Contains(row, ":") {
 			aRow = row
 			break
@@ -257,7 +257,7 @@ func TestQueryHistoryStoreDedupesAndCaps(t *testing.T) {
 	if h.Len() != 2 || h.At(0) != "alpha" || h.At(1) != "beta" {
 		t.Fatalf("dedupe/move-to-front broken: %v", h.entries)
 	}
-	for i := 0; i < queryHistoryLimit+5; i++ {
+	for i := range queryHistoryLimit + 5 {
 		h.Add("q" + itoa(i))
 	}
 	if h.Len() != queryHistoryLimit {

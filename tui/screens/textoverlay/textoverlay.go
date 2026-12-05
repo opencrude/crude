@@ -371,10 +371,3 @@ func isReadingKey(key tea.KeyPressMsg) bool {
 
 func (o *overlayInput) Semantics() ui.Semantics       { return o.area.Semantics() }
 func (o *overlayInput) SetTokens(tokens *ui.TokenSet) { o.area.SetTokens(tokens) }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

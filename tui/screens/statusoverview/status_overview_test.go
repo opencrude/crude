@@ -264,7 +264,7 @@ func TestExpandedAgentShowsAllUsageScopes(t *testing.T) {
 
 func PlainRow(buf *surface.CellBuffer, y, width int) string {
 	var out strings.Builder
-	for x := 0; x < width; x++ {
+	for x := range width {
 		out.WriteRune(buf.Get(x, y).Char)
 	}
 	return out.String()
@@ -272,7 +272,7 @@ func PlainRow(buf *surface.CellBuffer, y, width int) string {
 
 func bufferText(buf *surface.CellBuffer, width, height int) string {
 	var out strings.Builder
-	for y := 0; y < height; y++ {
+	for y := range height {
 		out.WriteString(PlainRow(buf, y, width))
 		out.WriteByte('\n')
 	}

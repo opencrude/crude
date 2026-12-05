@@ -82,9 +82,17 @@ func structuredPlain(result StructuredResult) string {
 	var text strings.Builder
 	text.WriteString(result.Summary)
 	for _, section := range result.Sections {
-		text.WriteString("\n" + section.Title + "\n" + section.Metadata + "\n" + section.Body)
+		text.WriteString("\n")
+		text.WriteString(section.Title)
+		text.WriteString("\n")
+		text.WriteString(section.Metadata)
+		text.WriteString("\n")
+		text.WriteString(section.Body)
 		for _, field := range section.Details {
-			text.WriteString("\n" + field.Label + ": " + field.Value)
+			text.WriteString("\n")
+			text.WriteString(field.Label)
+			text.WriteString(": ")
+			text.WriteString(field.Value)
 		}
 	}
 	return text.String()

@@ -11,7 +11,7 @@ func TestConversationStreamImmediateIndependentReaders(t *testing.T) {
 	c := w.AgentMgr.Get("root").State.Messages
 	readers := []*transcript.Conversation{transcript.New(), transcript.New(), transcript.New()}
 	want := ""
-	for i := 0; i < 600; i++ {
+	for i := range 600 {
 		text := []string{"hello ", "world\n", "界🌍", "some more text "}[i%4]
 		want += text
 		if !w.ApplyAgentEvent(ingressEnvelope("root", "session", "stream_token", uint64(i+1), text)).Accepted {

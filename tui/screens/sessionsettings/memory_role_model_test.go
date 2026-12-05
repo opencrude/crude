@@ -1,6 +1,7 @@
 package sessionsettings
 
 import (
+	"maps"
 	"testing"
 
 	"crude/agent/provider"
@@ -47,9 +48,7 @@ func applyOverrides(base *session.Config, overrides map[string]setting.Category)
 	out.Agents.Profiles = make(map[string]session.ProfileConfig, len(base.Agents.Profiles))
 	for name, prof := range base.Agents.Profiles {
 		pc := session.ProfileConfig{Categories: make(map[string]session.CategoryConfig, len(prof.Categories))}
-		for k, v := range prof.Categories {
-			pc.Categories[k] = v
-		}
+		maps.Copy(pc.Categories, prof.Categories)
 		out.Agents.Profiles[name] = pc
 	}
 	profileName := out.Agents.ActiveProfile

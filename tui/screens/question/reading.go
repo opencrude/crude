@@ -1,6 +1,7 @@
 package question
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -146,7 +147,7 @@ func (a *answerList) reflow(width int) {
 func wrapAnswer(text string, width int) []string {
 	text = rendering.ExpandTabs(rendering.SanitizeForTerminal(text), 4)
 	var rows []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		rows = append(rows, rendering.WordWrap(line, width)...)
 	}
 	return rows
@@ -235,8 +236,8 @@ delegate:
 }
 
 func (a *answerList) lastSelectable() int {
-	for index := len(a.items) - 1; index >= 0; index-- {
-		if a.items[index].Selectable() {
+	for index, v := range slices.Backward(a.items) {
+		if v.Selectable() {
 			return index
 		}
 	}

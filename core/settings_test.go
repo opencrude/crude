@@ -128,7 +128,7 @@ func TestDraftModelsChecksIdentityWithoutConfigRevision(t *testing.T) {
 	defer ws.Close()
 	ws.SetAppDefaults(setting.App{Accounts: map[string]provider.Account{"one": {ID: "one", APIKey: "secret"}}})
 	a := &actor{ws: ws}
-	raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AccountModelsRequest{AccountID: "one", Draft: &coreprotocol.AccountDraft{ID: "another"}}))
+	raw, err := coreprotocol.Marshal(new(coreprotocol.AccountModelsRequest{AccountID: "one", Draft: &coreprotocol.AccountDraft{ID: "another"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestCapabilityFullJSONProjectionRemovesDiagnosticsAndPreviewCredentials(t *
 func TestConfigProfilesProduceStableSettingsRevision(t *testing.T) {
 	cfg := &session.Config{Agents: session.AgentsConfig{ActiveProfile: "alpha", Profiles: map[string]session.ProfileConfig{"zeta": {}, "alpha": {}, "middle": {}}}}
 	first := entityRevision(session.ConfigToSettings(cfg))
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		value := session.ConfigToSettings(cfg)
 		if value.Agents.ActiveProfile != "alpha" || entityRevision(value) != first {
 			t.Fatal("profile order or revision unstable")

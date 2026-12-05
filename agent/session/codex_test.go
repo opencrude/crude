@@ -47,7 +47,7 @@ func TestNativePatchSessionHistoryAndChildOwnership(t *testing.T) {
 	r := NewSubAgentRunner(s, 2)
 	r.SetParentToolFn(s.newToolFn(true))
 	spec := turnloop.SubAgentSpec{ID: "codex-child", Name: "child", Policy: safety.DefaultPolicy()}
-	tool := r.buildProxiedToolFn(spec, nil, nil)
+	tool := r.buildProxiedToolFn(spec, nil)
 	input := "*** Begin Patch\n*** Add File: original\n+old\n*** Update File: original\n*** Move to: nested/renamed\n-old\n+new\n*** End Patch"
 	ctx := withHistoryScope(t.Context(), "session", "message", "root-agent")
 	missingRun := context.WithValue(ctx, tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: "codex-child", ToolCallID: "unbound-patch-effect"})
@@ -77,7 +77,7 @@ func TestNativePatchSessionHistoryAndChildOwnership(t *testing.T) {
 	if receipts[2].Receipt.Paths[0].After.Kind != fileio.MutationAbsent {
 		t.Fatal("source removal missing")
 	}
-	other := r.buildProxiedToolFn(turnloop.SubAgentSpec{ID: "other", Name: "other", Policy: safety.DefaultPolicy()}, nil, nil)
+	other := r.buildProxiedToolFn(turnloop.SubAgentSpec{ID: "other", Name: "other", Policy: safety.DefaultPolicy()}, nil)
 	_, err = other(ctx, "apply_patch", map[string]any{"input": "*** Begin Patch\n*** Update File: nested/renamed\n-new\n+bad\n*** End Patch"})
 	if err == nil {
 		t.Fatal("patch bypassed ownership")

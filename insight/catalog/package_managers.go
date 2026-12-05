@@ -50,7 +50,7 @@ func safePackagePath(value string) bool {
 	if value == "" || path.IsAbs(value) || path.Clean(value) != value || strings.ContainsAny(value, "\\:") {
 		return false
 	}
-	for _, part := range strings.Split(value, "/") {
+	for part := range strings.SplitSeq(value, "/") {
 		if !packagePart.MatchString(part) {
 			return false
 		}
@@ -78,7 +78,7 @@ func safePackageName(value, form string) bool {
 func safePackageQualifier(value, form string) bool {
 	switch form {
 	case "names":
-		for _, part := range strings.Split(value, ",") {
+		for part := range strings.SplitSeq(value, ",") {
 			if !packagePart.MatchString(part) {
 				return false
 			}

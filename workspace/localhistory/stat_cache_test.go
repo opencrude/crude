@@ -105,14 +105,14 @@ func BenchmarkSnapshotIfChangedUnchangedTree(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer store.Close()
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		agedFile(b, workspace, fmt.Sprintf("src/%02d/%04d.go", i%40, i), fmt.Sprintf("package p\n// %d %s\n", i, string(make([]byte, 4096))), time.Hour)
 	}
 	if _, _, err := store.SnapshotIfChanged(context.Background(), SnapshotOptions{}); err != nil {
 		b.Fatal(err)
 	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		if _, changed, err := store.SnapshotIfChanged(context.Background(), SnapshotOptions{}); err != nil || changed {
 			b.Fatalf("changed=%v err=%v", changed, err)
 		}

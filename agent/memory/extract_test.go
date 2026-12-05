@@ -209,7 +209,7 @@ func TestTruncateMiddleKeepsBothEndsWithinBound(t *testing.T) {
 
 func TestSelectObservationsKeepsProvingEvidenceInOrder(t *testing.T) {
 	observation := func(id, kind, outcome string) Observation {
-		return Observation{Evidence: Evidence{SessionID: "s", ToolCallID: id, Kind: kind, Summary: id, Outcome: outcome}, Turn: 1}
+		return Observation{SessionID: "s", ToolCallID: id, Kind: kind, Summary: id, Outcome: outcome, Turn: 1}
 	}
 	observations := []Observation{observation("human", EvidenceUser, OutcomeUnmeasured), observation("failed", EvidenceTool, OutcomeFailed),
 		observation("edit", EvidenceChange, OutcomeSucceeded)}

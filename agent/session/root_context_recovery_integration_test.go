@@ -351,7 +351,7 @@ func TestPassiveRootResumeReconcilesSemanticArchiveByID(t *testing.T) {
 	path := s.dbPath
 	s.Close()
 	var restoredIDs []string
-	for restart := 0; restart < 2; restart++ {
+	for restart := range 2 {
 		resumed, err := ResumeSessionWithDir(path, cfg, home, directory)
 		if err != nil {
 			t.Fatalf("passive restart %d: %v", restart, err)
@@ -564,8 +564,7 @@ func TestPassiveRootResumeRejectsIdentityAndTranscriptConflicts(t *testing.T) {
 			if resumed != nil {
 				resumed.Close()
 			}
-			var conflict *sessiondb.ContextMessageConflictError
-			if !errors.As(err, &conflict) {
+			if _, ok := errors.AsType[*sessiondb.ContextMessageConflictError](err); !ok {
 				t.Fatalf("changed full identity was not rejected: %v", err)
 			}
 			db, err := sessiondb.OpenAndMigrate(path)

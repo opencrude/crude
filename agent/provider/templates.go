@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -91,9 +92,7 @@ func CloneTemplates(src map[string]Template) map[string]Template {
 func CloneTemplate(template Template) Template {
 	if template.Headers != nil {
 		headers := make(map[string]string, len(template.Headers))
-		for key, value := range template.Headers {
-			headers[key] = value
-		}
+		maps.Copy(headers, template.Headers)
 		template.Headers = headers
 	}
 	if template.Dialer != nil {

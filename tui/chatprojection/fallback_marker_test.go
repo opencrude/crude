@@ -80,7 +80,7 @@ func TestBlankNativeSpacerIsPaintable(t *testing.T) {
 	tokens := ui.NewTokenSet(th)
 	buf := surface.NewCellBuffer(20, 1)
 	PaintLineAt(buf, 0, 0, 20, blank, tokens, 0, 0, false)
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		c := buf.Get(x, 0)
 		if strings.ContainsRune(string(c.Char), '\x1b') {
 			t.Fatalf("blank native painted escape at col %d", x)

@@ -180,7 +180,7 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 
 	// Build a chat long enough to overflow the viewport.
 	longBody := strings.Repeat("line of the long message body that wraps across the chat width over and over again. ", 8)
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		app.appendActiveMessage(conversation.ChatMessage{
 			Role:    conversation.RoleAssistant,
 			Content: longBody + " message-" + string(rune('A'+i)),
@@ -244,7 +244,7 @@ func TestAgentView_ResumeContextOnlyMessagesDoNotCreateBlankTail(t *testing.T) {
 			}
 			var messages []provider.ChatMessage
 			var metas []sessiondb.DisplayMeta
-			for turn := 0; turn < turns; turn++ {
+			for turn := range turns {
 				runtimeContext := provider.NewTextMessage("user", "<turn_context>private recalled memory</turn_context>")
 				runtimeContext.Origin = provider.OriginRuntimeContext
 				runtimeContext.Visibility = provider.VisibilityContextOnly
@@ -276,7 +276,7 @@ func TestAgentView_ResumeContextOnlyMessagesDoNotCreateBlankTail(t *testing.T) {
 			app.hydrateActiveMessages(ChatMessagesFromViews(views))
 			for _, width := range []int{120, 80} {
 				_, _ = app.Update(tea.WindowSizeMsg{Width: width, Height: 40})
-				for frame := 0; frame < 2; frame++ {
+				for frame := range 2 {
 					app.paintShellFrame()
 					bottom := rowText(app, app.chatRect.Y+app.chatScreen.ScrollModel().Viewport()-1)
 					if !strings.Contains(bottom, "END-OF-CHAT") {

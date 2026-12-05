@@ -126,10 +126,7 @@ func (t *TextArea) SetPlaceholder(s string) { t.placeholder = s }
 func (t *TextArea) SetPrompt(s string) {
 	t.prompt = s
 	if bounds := t.Bounds(); !bounds.Empty() {
-		t.textWidth = bounds.W - t.promptPrefixWidth()
-		if t.textWidth < 1 {
-			t.textWidth = 1
-		}
+		t.textWidth = max(bounds.W-t.promptPrefixWidth(), 1)
 		t.edit.SetTextWidth(t.textWidth)
 		t.clampScroll()
 		t.EnsureCursorVisible()
@@ -466,10 +463,7 @@ func (t *TextArea) MouseToFlatPos(localX, localY int) int {
 	}
 	// Mouse coordinates are relative to the whole control; the editor
 	// text starts after the prompt/continuation prefix.
-	textX := localX - t.promptPrefixWidth()
-	if textX < 0 {
-		textX = 0
-	}
+	textX := max(localX-t.promptPrefixWidth(), 0)
 	return t.edit.visualToFlat(t.textWidth, textX, localY+t.ScrollOffset())
 }
 
@@ -477,14 +471,8 @@ func (t *TextArea) MouseToFlatPos(localX, localY int) int {
 // column after the prompt prefix. This must not rely on a previous Layout
 // pass: component hosts measure before they assign final bounds.
 func (t *TextArea) Measure(_ LayoutContext, cs Constraints) Size {
-	tw := cs.MaxW - t.promptPrefixWidth()
-	if tw < 1 {
-		tw = 1
-	}
-	h := t.edit.VisualLineCount(tw)
-	if h < 1 {
-		h = 1
-	}
+	tw := max(cs.MaxW-t.promptPrefixWidth(), 1)
+	h := max(t.edit.VisualLineCount(tw), 1)
 	return cs.ClampSize(Size{W: cs.MaxW, H: h})
 }
 
@@ -499,10 +487,7 @@ func (t *TextArea) Layout(_ LayoutContext, r Rect) {
 	previousHeight := t.viewH
 	t.SetBounds(r)
 	prefW := t.promptPrefixWidth()
-	tw := r.W - prefW
-	if tw < 1 {
-		tw = 1
-	}
+	tw := max(r.W-prefW, 1)
 	t.textWidth = tw
 	t.viewH = r.H
 	t.edit.SetTextWidth(tw)
@@ -565,10 +550,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 		FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	}
 
-	textW := t.textWidth
-	if textW < 1 {
-		textW = 1
-	}
+	textW := max(t.textWidth, 1)
 	prefW := t.promptPrefixWidth()
 	textX := ox + prefW
 	cursorVisible := ctx.Focused && t.cursor.Visible(ctx.Frame)
@@ -1321,10 +1303,7 @@ func (e *textAreaEngine) handleKey(msg tea.KeyPressMsg) {
 	case tea.KeyEnd:
 		e.beginSelectionIfShift(msg.Mod)
 		if primary {
-			e.curLine = len(e.buf) - 1
-			if e.curLine < 0 {
-				e.curLine = 0
-			}
+			e.curLine = max(len(e.buf)-1, 0)
 		}
 		e.curCol = len(e.buf[e.curLine])
 		e.lastVisCol = -1
@@ -1421,10 +1400,7 @@ func (e *textAreaEngine) SetValue(s string) {
 	if len(e.buf) == 0 {
 		e.buf = [][]rune{{}}
 	}
-	e.curLine = len(e.buf) - 1
-	if e.curLine < 0 {
-		e.curLine = 0
-	}
+	e.curLine = max(len(e.buf)-1, 0)
 	e.curCol = len(e.buf[e.curLine])
 	e.selActive = false
 	e.selAnchor, e.selEnd = 0, 0
@@ -1995,10 +1971,7 @@ func (e *textAreaEngine) cursorDownVisual() {
 	}
 	total := e.visualLineCount()
 	if visLine >= total-1 {
-		last := len(e.buf) - 1
-		if last < 0 {
-			last = 0
-		}
+		last := max(len(e.buf)-1, 0)
 		e.curCol = len(e.buf[last])
 		e.lastVisCol = -1
 		return

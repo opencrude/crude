@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -229,8 +230,8 @@ func TestConcurrentCommandsAndHandshake(t *testing.T) {
 		ready := len(waiting) == 8
 		mu.Unlock()
 		if ready {
-			for i := len(waiting) - 1; i >= 0; i-- {
-				waiting[i]()
+			for _, w := range slices.Backward(waiting) {
+				w()
 			}
 		}
 	}
@@ -240,9 +241,7 @@ func TestConcurrentCommandsAndHandshake(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for i := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			want := fmt.Sprint(i)
 			var got coreprotocol.ReceiptRequest
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -252,7 +251,7 @@ func TestConcurrentCommandsAndHandshake(t *testing.T) {
 			} else if got.RequestID != want {
 				t.Errorf("result %q want %q", got.RequestID, want)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

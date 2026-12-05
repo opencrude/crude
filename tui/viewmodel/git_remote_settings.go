@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -82,10 +83,8 @@ func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote gitrepo.R
 			if err != nil {
 				return err
 			}
-			for _, candidate := range current {
-				if candidate == remote {
-					return service.RemoveRemote(ctx, remote.Name)
-				}
+			if slices.Contains(current, remote) {
+				return service.RemoveRemote(ctx, remote.Name)
 			}
 			return errors.New("the remote changed. Open Remotes and try again")
 		})

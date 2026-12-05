@@ -338,8 +338,7 @@ func (c *ModelCatalog) recordFailure(source ModelSource, failure error) time.Dur
 	var failures int
 	_ = c.db.QueryRowContext(c.ctx, `SELECT failures FROM sources WHERE id=?`, source.ID).Scan(&failures)
 	delay := retry.Exponential(failures+1, 30*time.Second, retry.MaxCooldown)
-	var status *StatusError
-	if errors.As(failure, &status) {
+	if status, ok := errors.AsType[*StatusError](failure); ok {
 		delay = max(delay, retry.Clamp(status.RetryAfter))
 	}
 	_, _ = c.db.ExecContext(c.ctx, `INSERT INTO sources(id,url,format,checked_at,next_refresh,failures,last_error)

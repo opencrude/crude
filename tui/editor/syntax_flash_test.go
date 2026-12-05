@@ -126,7 +126,7 @@ func (f *flashFixture) acknowledge() {
 func changedInk(e *Editor, before, after *surface.CellBuffer, first, last, delta int) int {
 	changed := 0
 	w, h := before.Width(), before.Height()
-	for y := 0; y < h; y++ {
+	for y := range h {
 		if y >= first && y <= last {
 			continue
 		}

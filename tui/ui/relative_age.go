@@ -12,10 +12,7 @@ func RelativeAge(when, now time.Time) string {
 	if when.IsZero() {
 		return ""
 	}
-	elapsed := now.Sub(when)
-	if elapsed < 0 {
-		elapsed = 0
-	}
+	elapsed := max(now.Sub(when), 0)
 	switch {
 	case elapsed < time.Minute:
 		return "now"

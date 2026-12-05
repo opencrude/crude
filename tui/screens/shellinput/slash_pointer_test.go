@@ -60,7 +60,7 @@ func TestSlashPointerActivatesRenderedSuggestion(t *testing.T) {
 				if !found {
 					t.Fatal("initial slash suggestions were not painted")
 				}
-				for i := 0; i < 2; i++ {
+				for range 2 {
 					result := host.Handle(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 					if !result.Handled || result.Action != nil {
 						t.Fatalf("wheel must only browse suggestions: %+v", result)
@@ -87,7 +87,7 @@ func TestSlashPointerActivatesRenderedSuggestion(t *testing.T) {
 			if model.DraftRevision() <= before {
 				t.Fatal("activation did not fence the consumed draft")
 			}
-			for i := 0; i < 2; i++ {
+			for range 2 {
 				result = host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 				if result.Action != nil {
 					t.Fatalf("release activated the command again: %+v", result)

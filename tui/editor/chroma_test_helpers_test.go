@@ -9,7 +9,7 @@ import (
 // production Render block on syntax or maintaining a test-only lexer.
 func settleSyntax(tb testing.TB, e *Editor) {
 	tb.Helper()
-	for attempts := 0; attempts < 4; attempts++ {
+	for range 4 {
 		command := e.SyntaxCommand()
 		if command == nil {
 			if e.syntaxJob == nil {

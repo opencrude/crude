@@ -449,7 +449,7 @@ func (st *Store) FeedbackForMemory(ctx context.Context, id string, limit int) ([
 	defer func() { _ = rows.Close() }()
 	var result []Feedback
 	for rows.Next() {
-		item := Feedback{RevisionRef: RevisionRef{ID: id}}
+		item := Feedback{ID: id}
 		var payload string
 		if err := rows.Scan(&item.Revision, &item.SessionID, &item.Actor, &item.Kind, &payload, &item.At); err != nil {
 			return nil, err
@@ -473,7 +473,7 @@ func (st *Store) ExposuresForMemory(ctx context.Context, id string, limit int) (
 	defer func() { _ = rows.Close() }()
 	var result []Exposure
 	for rows.Next() {
-		item := Exposure{RevisionRef: RevisionRef{ID: id}}
+		item := Exposure{ID: id}
 		if err := rows.Scan(&item.Revision, &item.SessionID, &item.Kind, &item.At); err != nil {
 			return nil, err
 		}

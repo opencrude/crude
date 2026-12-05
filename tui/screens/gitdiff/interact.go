@@ -146,7 +146,7 @@ func (action headerAction) button() ui.RowButton {
 	case OpOpen:
 		variant = ui.VariantSecondary
 	}
-	return ui.RowButton{Rect: ui.Rect{X: action.x, W: action.w, H: 1}, Label: action.label, Action: string(action.op), Variant: variant}
+	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant}
 }
 
 func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, actions []headerAction, bg cell.Color, hovered bool) {

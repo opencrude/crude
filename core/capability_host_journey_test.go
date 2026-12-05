@@ -81,7 +81,7 @@ func journeyActivation(dialog providersim.Conversation, id string) (captypes.Act
 		if json.NewDecoder(strings.NewReader(text[start:])).Decode(&outcome) != nil {
 			continue
 		}
-		for _, line := range strings.Split(outcome.Output, "\n") {
+		for line := range strings.SplitSeq(outcome.Output, "\n") {
 			var activation captypes.ActivationResult
 			if json.Unmarshal([]byte(line), &activation) == nil && activation.ConnectionID == id {
 				return activation, true
@@ -222,7 +222,7 @@ func TestCapabilityHostFramedTwoShellModelJourney(t *testing.T) {
 		t.Fatal("actual root runtime unavailable", err)
 	}
 	request := captypes.HostRequest{WorkspaceID: attached.WorkspaceID, Actor: captypes.RuntimeActor{ID: created.OrchID, SessionID: created.SessionID, RunID: participant.CurrentRunID, RuntimeEpoch: participant.RuntimeEpoch, TurnGeneration: 1, ExecutionRoot: root, WorkspaceID: attached.WorkspaceID, ShellOwner: &owner, Effects: []captypes.Effect{captypes.EffectRead}}, Connection: connection, Operation: "prepare"}
-	for i := 0; i < 300; i++ {
+	for i := range 300 {
 		request.ID = fmt.Sprintf("host-prepare-%d", i)
 		reply, err := runtime.DispatchHost(ctx, request)
 		if err != nil || reply.Error != "" {

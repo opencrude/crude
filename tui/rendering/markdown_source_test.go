@@ -20,7 +20,7 @@ func TestMappedMarkdownKeepsLiteralCodeAndSourceWhitespace(t *testing.T) {
 		}
 		parser := p.Parser()
 		var code *CopyText
-		for _, line := range strings.Split(p.ANSI, "\n") {
+		for line := range strings.SplitSeq(p.ANSI, "\n") {
 			for _, run := range parser.ParseLine(line) {
 				if run.Copy.Text != nil && !run.Copy.Valid() {
 					t.Fatalf("invalid source range: %+v", run.Copy)
@@ -43,7 +43,7 @@ func TestMappedMarkdownDoesNotTreatSourceControlsAsCopyMetadata(t *testing.T) {
 	}
 	parser := p.Parser()
 	actions := 0
-	for _, line := range strings.Split(p.ANSI, "\n") {
+	for line := range strings.SplitSeq(p.ANSI, "\n") {
 		for _, run := range parser.ParseLine(line) {
 			if strings.ContainsRune(run.Text, '\x1b') {
 				t.Fatal("control reached visible text")

@@ -242,8 +242,8 @@ func BenchmarkCompletionLeadingStopsDense(b *testing.B) {
 	}
 	style := indentStyle{size: 2, tabSize: 2}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		completionLeadingStops(text, plan, []byte("  "), style)
 	}
 }

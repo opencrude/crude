@@ -71,7 +71,7 @@ func TestComparisonShowsOnlyVersionsAndDecisions(t *testing.T) {
 	h.Layout()
 	narrow := surface.NewCellBuffer(48, 16)
 	h.Paint(narrow)
-	first := strings.Split(paintedText(narrow), "\n")[0]
+	first, _, _ := strings.Cut(paintedText(narrow), "\n")
 	for _, want := range []string{"[ On disk ]", "[ Your text ]", "[ Both ]", "Save"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("narrow bar lost %q: %q", want, first)

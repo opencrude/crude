@@ -418,8 +418,7 @@ func Main() int {
 		clientProfile: flags.ClientProfile, invocation: flags}
 
 	if err := application.Run(); err != nil {
-		var exit *relaunchExit
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*relaunchExit](err); ok {
 			return exit.ExitCode()
 		}
 		fmt.Fprintf(os.Stderr, "%v\n", err)

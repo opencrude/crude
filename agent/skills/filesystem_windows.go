@@ -60,8 +60,7 @@ func publishDirectory(parent *os.Root, from, to string) error {
 }
 
 func windowsError(err error) error {
-	var status windows.NTStatus
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[windows.NTStatus](err); ok {
 		return status.Errno()
 	}
 	return err

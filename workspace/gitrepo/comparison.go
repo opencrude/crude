@@ -325,7 +325,7 @@ func gitReviewPath(root, rel, absolute string) (string, error) {
 	if rel == "" || rel == "." || !filepath.IsLocal(filepath.FromSlash(rel)) || path.Clean(rel) != rel {
 		return "", errors.New("comparison requires an exact repository-relative file path")
 	}
-	for _, segment := range strings.Split(rel, "/") {
+	for segment := range strings.SplitSeq(rel, "/") {
 		if segment == ".." || strings.EqualFold(segment, ".git") || strings.ContainsRune(segment, '\x00') {
 			return "", errors.New("git review path is outside repository file content")
 		}

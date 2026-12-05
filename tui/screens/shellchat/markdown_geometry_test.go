@@ -59,7 +59,7 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 				buffer := surface.NewCellBuffer(width, height)
 				host.Paint(buffer)
 				var visual []string
-				for y := 0; y < height; y++ {
+				for y := range height {
 					var line strings.Builder
 					for _, c := range buffer.Row(y) {
 						if c.Width == 0 {
@@ -76,8 +76,8 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 				}
 				find := func(marker string) (int, int) {
 					for y, line := range visual {
-						if at := strings.Index(line, marker); at >= 0 {
-							return y, rendering.VisibleWidth(line[:at])
+						if before, _, ok := strings.Cut(line, marker); ok {
+							return y, rendering.VisibleWidth(before)
 						}
 					}
 					t.Errorf("missing visible marker %q", marker)
@@ -105,7 +105,7 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 				}
 				if header >= 0 && lastRow > header {
 					var rails []int
-					for col := 0; col < width; col++ {
+					for col := range width {
 						if buffer.Get(col, header+1).Char == '┼' {
 							rails = append(rails, col)
 						}

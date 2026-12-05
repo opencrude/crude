@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +27,8 @@ func leadingBlanks(lines []string) int {
 // trailingBlanks counts blank rows at the end of a message's lines.
 func trailingBlanks(lines []string) int {
 	c := 0
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.TrimSpace(lines[i]) == "" {
+	for _, line := range slices.Backward(lines) {
+		if strings.TrimSpace(line) == "" {
 			c++
 		} else {
 			break
@@ -190,8 +191,12 @@ func TestSearchHistoryRealBackendShape(t *testing.T) {
 // Command output is literal audit evidence, not a second search-result parser.
 func TestCommandResultKeepsExactPathPrefixes(t *testing.T) {
 	var sb strings.Builder
-	for i := 0; i < 5; i++ {
-		sb.WriteString("/home/u/projects/crude/tui/ui/panel_" + string(rune('0'+i)) + ".go:28" + string(rune('0'+i)) + ":applyRuleBleed(args)\n")
+	for i := range 5 {
+		sb.WriteString("/home/u/projects/crude/tui/ui/panel_")
+		sb.WriteString(string(rune('0' + i)))
+		sb.WriteString(".go:28")
+		sb.WriteString(string(rune('0' + i)))
+		sb.WriteString(":applyRuleBleed(args)\n")
 	}
 	r := NewRenderer(theme.DefaultDark())
 	r.SetSize(120, 40)

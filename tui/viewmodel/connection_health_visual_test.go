@@ -80,7 +80,7 @@ func (m *connectionHealthVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error("native journey did not open details from both header indicators")
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path, []byte(fmt.Sprintf("connection-health native journey: wordmark=%t signal=%t failed=%t\n", m.sawWordmark, m.sawSignal, m.t.Failed())), 0600); err != nil {
+				if err := os.WriteFile(path, fmt.Appendf(nil, "connection-health native journey: wordmark=%t signal=%t failed=%t\n", m.sawWordmark, m.sawSignal, m.t.Failed()), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}

@@ -82,7 +82,7 @@ func TestDevelopmentBuildUsesConnectionActionRow(t *testing.T) {
 		app.width = width
 		app.syncConnectionHover()
 		text := connectionPopoverText(app)
-		for _, line := range strings.Split(text, "\n") {
+		for line := range strings.SplitSeq(text, "\n") {
 			if strings.Contains(line, "Dev build") && (!strings.Contains(line, "Connections") || !strings.Contains(line, "Close")) {
 				t.Fatalf("development label is not on the action row at width %d:\n%s", width, text)
 			}

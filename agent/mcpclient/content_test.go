@@ -128,7 +128,7 @@ func TestContentProjectionBoundsAndMalformed(t *testing.T) {
 	if err := projection.structured(map[string]any{"oversized": strings.Repeat("z", maxResultBytes)}); !errors.Is(err, errContentBudget) {
 		t.Fatalf("oversized structured content: %v", err)
 	}
-	for index := 0; index < 3; index++ {
+	for index := range 3 {
 		err := projection.appendContent(&mcp.ImageContent{Data: make([]byte, maxResultBytes/3), MIMEType: "image/png"})
 		if index < 2 && err != nil || index == 2 && !errors.Is(err, errContentBudget) {
 			t.Fatalf("aggregate bound at block %d: %v", index, err)

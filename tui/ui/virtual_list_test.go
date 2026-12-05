@@ -57,7 +57,7 @@ func TestVirtualListPaintsMultiRowLocalRows(t *testing.T) {
 			t.Fatalf("localRow[%d]=%d", i, lr)
 		}
 	}
-	for y := 0; y < 3; y++ {
+	for y := range 3 {
 		c := buf.Get(0, y)
 		want := rune('0' + y)
 		if c.Char != want {

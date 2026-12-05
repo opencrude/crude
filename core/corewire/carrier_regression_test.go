@@ -104,7 +104,7 @@ func bareMux() *Mux {
 
 func TestMuxSchedulerFairnessAndPriority(t *testing.T) {
 	m := bareMux()
-	for c := ClassControl; c < classCount; c++ {
+	for c := range classCount {
 		s := m.newStream(uint64(c+1), c)
 		s.out = []byte{1}
 		m.schedule(s)
@@ -237,16 +237,14 @@ func BenchmarkMuxInputUnderBulk(b *testing.B) {
 	bulkPeer := accept(b, server)
 	go func() { _, _ = io.Copy(io.Discard, bulkPeer) }()
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		data := make([]byte, 1<<20)
 		for {
 			if _, err := bulk.Write(data); err != nil {
 				return
 			}
 		}
-	}()
+	})
 	input, _ := client.OpenStream(context.Background(), ClassInput)
 	peer := accept(b, server)
 	go func() { _, _ = io.Copy(peer, peer) }()

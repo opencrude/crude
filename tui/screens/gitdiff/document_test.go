@@ -26,8 +26,8 @@ func TestGitDiffDragKeepsReadableSyntax(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 12)
 	document.Paint(buf, 0, 0, ui.PaintContext{})
 	x, y := -1, -1
-	for row := 0; row < 12; row++ {
-		for col := 0; col < 60; col++ {
+	for row := range 12 {
+		for col := range 60 {
 			if buf.Get(col, row).Char == 'v' && buf.Get(col+1, row).Char == 'a' && buf.Get(col+2, row).Char == 'r' {
 				x, y = col, row
 			}
@@ -57,7 +57,8 @@ func lines(n int, replace map[int]string) string {
 	var text strings.Builder
 	for line := 1; line <= n; line++ {
 		if value, ok := replace[line]; ok {
-			text.WriteString(value + "\n")
+			text.WriteString(value)
+			text.WriteString("\n")
 			continue
 		}
 		fmt.Fprintf(&text, "line %d\n", line)
@@ -78,8 +79,8 @@ func paint(document *Document, width, height int) string {
 	buf := surface.NewCellBuffer(width, height)
 	document.Paint(buf, 0, 0, ui.PaintContext{})
 	var text strings.Builder
-	for row := 0; row < height; row++ {
-		for column := 0; column < width; column++ {
+	for row := range height {
+		for column := range width {
 			current := buf.Get(column, row)
 			switch {
 			case current.Content != "":
@@ -154,7 +155,7 @@ func TestDocumentStacksFilesWithStickyHeaderAndFold(t *testing.T) {
 	document.RevealFile(document.files[1].Key)
 	document.scroll.ScrollBy(3)
 	text := paint(document, 100, 6)
-	if firstLine := strings.SplitN(text, "\n", 2)[0]; !strings.Contains(firstLine, "one.txt") {
+	if firstLine, _, _ := strings.Cut(text, "\n"); !strings.Contains(firstLine, "one.txt") {
 		t.Fatalf("scrolled body lost its sticky file header: %q", firstLine)
 	}
 	document.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: 'z', Text: "z"}})
@@ -260,7 +261,7 @@ func TestSplitPresentationAlignsSidesAndFallsBackWhenNarrow(t *testing.T) {
 	if document.Presented() != Split {
 		t.Fatal("wide document did not split")
 	}
-	for _, row := range strings.Split(text, "\n") {
+	for row := range strings.SplitSeq(text, "\n") {
 		if strings.Contains(row, "five") && !strings.Contains(row, "line 5") {
 			t.Fatalf("split row does not pair old and new: %q", row)
 		}
@@ -285,7 +286,7 @@ func TestSplitDocumentDividerMovesPaintAndHitTestingTogether(t *testing.T) {
 	host.Paint(buf)
 	x, y := -1, -1
 	for row := 0; row < height && y < 0; row++ {
-		for col := 0; col < width; col++ {
+		for col := range width {
 			if buf.Get(col, row).Char == '│' {
 				x, y = col, row
 				break

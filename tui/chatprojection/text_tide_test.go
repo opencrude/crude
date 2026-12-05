@@ -56,7 +56,7 @@ func TestTextTidePreservesGraphemesGeometryAndSelection(t *testing.T) {
 			pl.TideCenter = motion.Advance(frame, pl.VisibleWidth(), true)
 			PaintLineAt(buf, 0, 0, 50, pl, tokens, 1, 3, false)
 			if previous != nil {
-				for x := 0; x < 50; x++ {
+				for x := range 50 {
 					a, b := previous.Get(x, 0), buf.Get(x, 0)
 					if a.Char != b.Char || a.Content != b.Content || a.Width != b.Width || a.BG != b.BG {
 						t.Fatalf("frame %d moved a grapheme at %d", frame, x)
@@ -82,7 +82,7 @@ func BenchmarkTextTidePaint(b *testing.B) {
 	var motion ui.TextTideMotion
 	width := pl.VisibleWidth()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		pl.TideCenter = motion.Advance(i*16, width, true)
 		PaintLineAt(buf, 0, 0, 120, pl, tokens, 0, 0, false)
 	}

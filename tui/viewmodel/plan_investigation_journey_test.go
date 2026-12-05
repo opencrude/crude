@@ -301,7 +301,7 @@ func (m *investigationCapture) finish() {
 		m.t.Error(err)
 	}
 	if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-		if err := os.WriteFile(path, []byte(fmt.Sprintf("evidence=%v outcome=%s passed=%t\n", statuses, rev.Outcome, !m.t.Failed())), 0600); err != nil {
+		if err := os.WriteFile(path, fmt.Appendf(nil, "evidence=%v outcome=%s passed=%t\n", statuses, rev.Outcome, !m.t.Failed()), 0600); err != nil {
 			m.t.Error(err)
 		}
 	}

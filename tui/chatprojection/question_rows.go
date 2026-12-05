@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -126,7 +127,7 @@ func answeredQuestionRows(msg conversation.ChatMessage, width int, preview bool)
 			if last.VisibleWidth() < rows[limit-1].VisibleWidth() {
 				ellipsis = "…"
 			}
-			last.Spans = append(last.Spans[:len(last.Spans):len(last.Spans)], RowSpan{Text: ellipsis, Role: ui.ColorMuted})
+			last.Spans = append(slices.Clip(last.Spans), RowSpan{Text: ellipsis, Role: ui.ColorMuted})
 			rows = append(rows[:limit-1:limit-1], last)
 		}
 		for _, row := range rows {
@@ -139,7 +140,7 @@ func answeredQuestionRows(msg conversation.ChatMessage, width int, preview bool)
 		}
 		var question []PaintLine
 		if text := strings.TrimSpace(pair.question); text != "" {
-			for _, logical := range strings.Split(text, "\n") {
+			for logical := range strings.SplitSeq(text, "\n") {
 				line := PaintLine{Spans: []RowSpan{{Text: rendering.ExpandTabs(logical, 4), Role: ui.ColorMuted}}}
 				question = append(question, wrapPaintLine(line, body)...)
 			}
@@ -155,7 +156,7 @@ func answeredQuestionRows(msg conversation.ChatMessage, width int, preview bool)
 		offsets := make(map[rune]attachmentCopyOffset)
 		available := max(1, body-rendering.VisibleWidth(answerBranch))
 		var answer []PaintLine
-		for _, logical := range strings.Split(source, "\n") {
+		for logical := range strings.SplitSeq(source, "\n") {
 			line := PaintLine{Spans: []RowSpan{{Text: rendering.ExpandTabs(logical, 4), Role: ui.ColorFg}}}
 			for _, row := range wrapPaintLine(line, available) {
 				row = restoreAttachmentSpans(row, msg.InternalID, markers, offsets)

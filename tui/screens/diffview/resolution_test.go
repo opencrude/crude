@@ -32,8 +32,8 @@ func paintText(host *ui.Host, w, h int) string {
 	buf := surface.NewCellBuffer(w, h)
 	host.Paint(buf)
 	var out strings.Builder
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if c := buf.Get(x, y); c.Char != 0 && c.Width != 0 {
 				out.WriteRune(c.Char)
 			}

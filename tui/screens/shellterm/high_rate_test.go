@@ -49,7 +49,7 @@ func TestHighRateSynchronizedOutputNeverPresentsPartialFrame(t *testing.T) {
 	}
 	frame := func(n int) string {
 		var out strings.Builder
-		for y := 0; y < 11; y++ {
+		for y := range 11 {
 			fmt.Fprintf(&out, "\x1b[%d;1Hframe-%03d-row-%02d", y+1, n, y)
 		}
 		out.WriteString("\x1b[H\x1b[2 q\x1b[?25h")

@@ -108,7 +108,7 @@ func TestSettingsConcurrentOperationsBothApply(t *testing.T) {
 			before := s.SettingsSnapshots()
 			start := make(chan struct{})
 			results := make(chan error, 2)
-			for i := 0; i < 2; i++ {
+			for range 2 {
 				go func() {
 					<-start
 					var err error
@@ -124,7 +124,7 @@ func TestSettingsConcurrentOperationsBothApply(t *testing.T) {
 				}()
 			}
 			close(start)
-			for i := 0; i < 2; i++ {
+			for range 2 {
 				if err := <-results; err != nil {
 					t.Fatal(err)
 				}
@@ -224,7 +224,7 @@ func TestSettingsOperationsConcurrentSaveToggleClose(t *testing.T) {
 	settings.SessionOverrides[CategoryDefault] = setting.Category{AccountID: "account", Model: "concurrent-model"}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		wg.Add(1)
 		go func(toggle bool) {
 			defer wg.Done()
@@ -240,8 +240,7 @@ func TestSettingsOperationsConcurrentSaveToggleClose(t *testing.T) {
 			}
 		}(i%2 == 0)
 	}
-	wg.Add(1)
-	go func() { defer wg.Done(); <-start; s.Close() }()
+	wg.Go(func() { ; <-start; s.Close() })
 	close(start)
 	wg.Wait()
 	before := s.SettingsSnapshot()

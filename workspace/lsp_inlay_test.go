@@ -100,9 +100,8 @@ type inlayAcceptanceFixture struct {
 func newInlayAcceptanceFixture(t *testing.T, text string) *inlayAcceptanceFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &inlayAcceptanceClient{Client: lspclienttest.Client{
-		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
-	}, raw: "[]"}
+	c := &inlayAcceptanceClient{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(), raw: "[]"}
 	m := langserver.New(nil, inlayAcceptanceRuntime{c})
 	trustAnalysis(t, m, root)
 	settings := m.Settings()
@@ -777,14 +776,14 @@ func TestInlayReleaseCancelsPendingTooltipResolve(t *testing.T) {
 func TestInlayActiveViewsAndSequenceTombstonesHaveSeparateBounds(t *testing.T) {
 	f := newInlayAcceptanceFixture(t, "abc\n")
 	span := inlayAcceptanceRange(0, 0, 1, 0)
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		f.request(t, "[]", fmt.Sprintf("active-%d", i), 1, span)
 	}
 	if set, err := f.w.RequestLSPInlayHints(t.Context(), f.owner, f.source, "seventeenth", 1, span); err == nil ||
 		!reflect.DeepEqual(set, insight.LSPInlaySet{}) {
 		t.Fatal("seventeenth active view exceeded cap16", set, err)
 	}
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		if err := f.w.LiveDocuments.ReleaseLSPInlayHints(f.owner, fmt.Sprintf("active-%d", i), 1); err != nil {
 			t.Fatal(err)
 		}

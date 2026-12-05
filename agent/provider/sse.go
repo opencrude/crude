@@ -129,13 +129,13 @@ func (r *SSEReader) readLine() ([]byte, error) {
 }
 
 func splitSSEField(line []byte) (field, value string) {
-	idx := bytes.IndexByte(line, ':')
-	if idx < 0 {
+	before, after, ok := bytes.Cut(line, []byte{':'})
+	if !ok {
 		return string(line), ""
 	}
-	rawValue := line[idx+1:]
+	rawValue := after
 	if len(rawValue) > 0 && rawValue[0] == ' ' {
 		rawValue = rawValue[1:]
 	}
-	return string(line[:idx]), string(rawValue)
+	return string(before), string(rawValue)
 }

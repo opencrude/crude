@@ -40,7 +40,7 @@ func TestFindInFilesResultLandingBeforeFirstPaint(t *testing.T) {
 	surf := surface.NewSurface("result", 80, 15, cell.TransparentBlank())
 	ed.Render(surf, ui.PaintContext{})
 	var row string
-	for x := 0; x < 80; x++ {
+	for x := range 80 {
 		row += string(surf.Buffer().Get(x, 0).Char)
 	}
 	if !strings.Contains(row, "first") {

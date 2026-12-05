@@ -219,9 +219,7 @@ func RunCore(opts CoreOptions) (result error) {
 		default:
 		}
 	}
-	background.Add(1)
-	go func() {
-		defer background.Done()
+	background.Go(func() {
 		for {
 			select {
 			case <-ctx.Done():
@@ -245,19 +243,15 @@ func RunCore(opts CoreOptions) (result error) {
 			}
 			updates.SettingsChanged()
 		}
-	}()
-	background.Add(1)
-	go func() {
-		defer background.Done()
+	})
+	background.Go(func() {
 		// Old core images and update backups go first, so the updater
 		// never adds to them.
 		pruneUpdateLeftovers(opts.Home, lg)
 		updates.Run(ctx)
-	}()
+	})
 	if catalog != nil {
-		background.Add(1)
-		go func() {
-			defer background.Done()
+		background.Go(func() {
 			for {
 				select {
 				case <-ctx.Done():
@@ -268,15 +262,13 @@ func RunCore(opts CoreOptions) (result error) {
 					}
 				}
 			}
-		}()
+		})
 		catalog.Start()
 	}
 	if !opts.Server {
-		background.Add(1)
-		go func() {
-			defer background.Done()
+		background.Go(func() {
 			superviseIdleCore(ctx, runtime, opts.Grace, cancel, lg)
-		}()
+		})
 	}
 
 	serveErr := core.Serve(ctx, runtime, endpoint)

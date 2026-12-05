@@ -3,6 +3,7 @@ package editor
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,8 +56,8 @@ func snippetStateMirrored(t testing.TB, text string, state *snippetSession) (str
 			t.Fatalf("mirror batch was overlapping/ambiguous: %+v", changes)
 		}
 	}
-	for i := len(changes) - 1; i >= 0; i-- {
-		edit := changes[i]
+	for _, edit := range slices.Backward(changes) {
+
 		text = text[:edit.start] + edit.text + text[edit.end:]
 	}
 	if next.start < 0 || next.end > len(text) {
@@ -184,8 +185,8 @@ func TestSnippetStateUnicodeCRLFAnchorsRemainBytesAndUnrelatedSourceIsNotExporte
 	if err != nil || next == nil || len(changes) != 1 {
 		t.Fatal(err)
 	}
-	for i := len(changes) - 1; i >= 0; i-- {
-		edit := changes[i]
+	for _, edit := range slices.Backward(changes) {
+
 		text = text[:edit.start] + edit.text + text[edit.end:]
 	}
 	if text != prefix+"👩‍💻e\u0301\r\nZ / 👩‍💻e\u0301\r\nZ suffix" {

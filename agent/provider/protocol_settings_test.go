@@ -69,7 +69,7 @@ func TestResponsesMediaReplayRecoverySetting(t *testing.T) {
 
 func TestResponsesExtrasTruncationAndTier(t *testing.T) {
 	extras := (&OpenAIResponsesStandard{}).RequestExtras("gpt-5.6", "", ProtocolSettings{
-		Truncation:  boolPtr(true),
+		Truncation:  new(true),
 		ServiceTier: "flex",
 	})
 	if got := extras["truncation"]; got != "auto" {
@@ -236,5 +236,3 @@ func encodeToMap(t *testing.T, proto Protocol, req *ChatRequest) map[string]any 
 	}
 	return wire
 }
-
-func boolPtr(v bool) *bool { return &v }

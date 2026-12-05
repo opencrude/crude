@@ -247,7 +247,7 @@ func safeRelative(path string) error {
 	if path == "" || strings.Contains(path, "\\") || strings.ContainsRune(path, 0) || filepath.IsAbs(path) || filepath.ToSlash(filepath.Clean(path)) != path {
 		return fmt.Errorf("unsafe repository path %q", path)
 	}
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		if part == "." || part == ".." || strings.EqualFold(part, ".git") {
 			return fmt.Errorf("git administration or unsafe path %q", path)
 		}
@@ -819,7 +819,7 @@ func safePath(root, path string) (string, error) {
 		return "", err
 	}
 	p := root
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		p = filepath.Join(p, part)
 		fi, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
@@ -898,7 +898,7 @@ func (s *Service) capture(ctx context.Context, root, common string, docs map[str
 			if err != nil {
 				return nil, err
 			}
-			for _, line := range strings.Split(string(data), "\n") {
+			for line := range strings.SplitSeq(string(data), "\n") {
 				if strings.HasPrefix(line, "160000 ") || strings.HasPrefix(line, "120000 ") {
 					return nil, errors.New("submodule and symlink baselines unsupported")
 				}

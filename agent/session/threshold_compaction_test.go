@@ -109,7 +109,7 @@ func checkResponsesThresholdMixedReopen(t *testing.T, store bool) {
 				r.Index, r.Path, bytes.Contains(r.Raw, []byte(`"compact_threshold"`)), isReadBack(r), r.Stream, r.PreviousResponseID, items, r.Violation))
 		}
 		if log, err := os.ReadFile(filepath.Join(s.SessionDir(), "session.log")); err == nil {
-			for _, line := range strings.Split(string(log), "\n") {
+			for line := range strings.SplitSeq(string(log), "\n") {
 				if strings.Contains(line, "COMPACT") || strings.Contains(line, "checkpoint") {
 					t.Log(line)
 				}

@@ -16,7 +16,7 @@ import (
 // through Screen.Handle and asserts the tree content scrolls (both directions).
 func TestTreeScrollbarDrag(t *testing.T) {
 	dir := t.TempDir()
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		name := filepath.Join(dir, "file"+string(rune('a'+i%26))+string(rune('a'+i/26))+".go")
 		if err := os.WriteFile(name, []byte("package x\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -59,8 +59,8 @@ func TestTreeScrollbarDrag(t *testing.T) {
 		t.Fatal("paint-time sync yanked the scroll offset back to 0 (EnsureVisible re-anchor)")
 	}
 	changed := false
-	for y := 0; y < h; y++ {
-		for x := 0; x < w-2; x++ {
+	for y := range h {
+		for x := range w - 2 {
 			if buf.Get(x, y).Char != buf2.Get(x, y).Char {
 				changed = true
 			}

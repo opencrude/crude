@@ -16,7 +16,7 @@ import (
 // execution, and acceptance without corrupting request identity.
 func TestProjectSearchServiceConcurrentBeginExecuteAccept(t *testing.T) {
 	root := t.TempDir()
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		name := fmt.Sprintf("file_%d.go", i)
 		body := fmt.Sprintf("package sample\nvar Target%d = %d\n", i, i)
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
@@ -28,7 +28,7 @@ func TestProjectSearchServiceConcurrentBeginExecuteAccept(t *testing.T) {
 	const workers = 16
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
 			query := fmt.Sprintf("Target%d", id%8)
@@ -57,7 +57,7 @@ func TestWorkspaceProjectSearchConcurrentPublish(t *testing.T) {
 	const rounds = 24
 	var wg sync.WaitGroup
 	wg.Add(rounds)
-	for i := 0; i < rounds; i++ {
+	for i := range rounds {
 		go func(n int) {
 			defer wg.Done()
 			query := "Needle"

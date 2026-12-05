@@ -159,12 +159,10 @@ func (s *Store) prepareTree(ctx context.Context, r Request, staging string, stag
 	if !sameStagingFolder(staging, stageIdentity) {
 		return "", extractStats{}, &PreparationUnverifiedError{Err: errors.New("the staging folder changed")}
 	}
-	var uncertain *PreparationUnverifiedError
-	var processUncertain *commandrun.CommandTreeUnverifiedError
-	if errors.As(err, &uncertain) {
+	if _, ok := errors.AsType[*PreparationUnverifiedError](err); ok {
 		return "", extractStats{}, err
 	}
-	if errors.As(err, &processUncertain) {
+	if _, ok := errors.AsType[*commandrun.CommandTreeUnverifiedError](err); ok {
 		return "", extractStats{}, &PreparationUnverifiedError{Err: err}
 	}
 	// Callback return without an uncertain error positively verifies that its

@@ -13,6 +13,10 @@ import (
 	"crude/tui/ui"
 )
 
+// iconRow is the band-local row that carries the icon: the middle of each
+// RowStride band, so a badge can sit on the row above or below it.
+const iconRow = RowStride / 2
+
 func mountRail(s *Screen, width, height int) *ui.Host {
 	host := ui.NewHost(s.th, s)
 	host.Resize(width, height)
@@ -138,7 +142,7 @@ func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 	}
 
 	accent := ui.NewTokenSet(th).Color(ui.ColorAccent)
-	for dy := 0; dy < RowStride; dy++ {
+	for dy := range RowStride {
 		if got := buf.Get(outerGutterCol, dy); got.Char != ' ' {
 			t.Fatalf("outer gutter row %d is not blank: %q", dy, got.Char)
 		}
@@ -149,7 +153,7 @@ func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 	if buf.Get(markerCol, RowStride).Char == '▌' {
 		t.Fatal("active marker must stop at its own band")
 	}
-	for dy := 0; dy < RowStride; dy++ {
+	for dy := range RowStride {
 		if got := buf.Get(panelPadCol, dy); got.Char != ' ' {
 			t.Fatalf("panel padding row %d is not blank: %q", dy, got.Char)
 		}
@@ -173,7 +177,7 @@ func TestHoverBandCoversWholeEntry(t *testing.T) {
 	buf := surface.NewCellBuffer(Width, len(views)*RowStride+2)
 	host.Paint(buf)
 	hover := ui.NewTokenSet(th).Color(ui.ColorHover)
-	for dy := 0; dy < RowStride; dy++ {
+	for dy := range RowStride {
 		y := 2*RowStride + dy
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the hover band at row %d", y)
@@ -418,7 +422,7 @@ func TestSettingsHoverBandCoversWholeEntry(t *testing.T) {
 	buf := surface.NewCellBuffer(Width, h)
 	host.Paint(buf)
 	hover := ui.NewTokenSet(th).Color(ui.ColorHover)
-	for dy := 0; dy < RowStride; dy++ {
+	for dy := range RowStride {
 		y := top + dy
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the settings hover band at row %d", y)
@@ -445,7 +449,7 @@ func TestShortRailKeepsSettingsAndOverflow(t *testing.T) {
 	if res.Action == nil || res.Action.ID != ActionSettings {
 		t.Fatal("bottom band must activate Settings")
 	}
-	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: visibleViewCount(h)*RowStride + iconRow, Button: tea.MouseLeft})
+	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: s.visibleCount(h)*RowStride + iconRow, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != ActionOverflow {
 		t.Fatal("hidden destinations must remain reachable through More")
 	}

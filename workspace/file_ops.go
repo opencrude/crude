@@ -70,14 +70,6 @@ func (o FileOperation) String() string {
 	}
 }
 
-// Error implements the error interface for failed operations.
-func (m FileOperationResultMsg) Error() string {
-	if m.Err == nil {
-		return ""
-	}
-	return fmt.Sprintf("%s %s: %s", m.Op, filepath.Base(m.Path), m.Err)
-}
-
 // Succeeded reports whether the operation completed without error.
 func (m FileOperationResultMsg) Succeeded() bool {
 	return m.Err == nil
@@ -399,7 +391,7 @@ type workspaceEditResult struct {
 // shares the ordinary staging/commit/rollback writer, but does not rebind equal
 // bytes to a replacement inode, parent or mode between review and approval.
 func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspaceEditFile, beforeCommit func() error, lsp *langserver.Manager, watch *langserver.WatchTx) workspaceEditResult {
-	msg := workspaceEditResult{FileOperationResultMsg: FileOperationResultMsg{Op: FileOpApplyEdit, Path: "(workspace edit)"}, NoEffect: true}
+	msg := workspaceEditResult{Op: FileOpApplyEdit, Path: "(workspace edit)", NoEffect: true}
 	if len(edits) == 0 {
 		msg.Err = fmt.Errorf("no edits provided")
 		return msg

@@ -845,8 +845,7 @@ steps:
 			}
 			stopOnCompaction := func(err error) {
 				clearUnsentRuntimeNotices()
-				var storage *compactionStorageError
-				if errors.As(err, &storage) {
+				if storage, ok := errors.AsType[*compactionStorageError](err); ok {
 					a.setRunFailure(storage.err, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
 					a.emitError(emit, fmt.Errorf("context compaction commit failed; original context kept: %w", storage.err))
 					return
@@ -1239,8 +1238,7 @@ steps:
 				}
 			}
 			a.setRunFailure(err, kind)
-			var streamFailure *streamPanicError
-			if errors.As(err, &streamFailure) {
+			if _, ok := errors.AsType[*streamPanicError](err); ok {
 				a.setRunFailure(err, rootprompt.RecoveryUncertain, RecoveryFailurePanic)
 			}
 			a.emitError(emit, err)

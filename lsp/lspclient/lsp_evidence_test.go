@@ -61,7 +61,7 @@ func TestLSPServerEvidenceIsBoundedDetachedAndLaunchOwned(t *testing.T) {
 	}
 	e.stderr([]byte("\n"))
 	for i := range 100 {
-		e.stderr([]byte(fmt.Sprintf("line %d %s\n", i, strings.Repeat("😀", 600))))
+		e.stderr(fmt.Appendf(nil, "line %d %s\n", i, strings.Repeat("😀", 600)))
 	}
 	e.stderr([]byte(strings.Repeat("x", 100_000)))
 	got := e.snapshot()

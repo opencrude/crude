@@ -211,7 +211,7 @@ func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
 				active = append(active, provider.ChatMessage{Role: "user", Origin: provider.OriginRuntimeContext, Visibility: provider.VisibilityContextOnly, Content: provider.TextContent(recallBlock([]memory.ScoredRecord{{Record: rec}}))})
 			}
 			if tc == "feedback" {
-				err := store.Feedback(ctx, []memory.Feedback{{RevisionRef: memory.RevisionRef{ID: rec.ID, Revision: rec.Revision}, Kind: memory.FeedbackContradicted, SessionID: "prior", Evidence: []memory.Evidence{{SessionID: "prior", MessageID: "user", Kind: memory.EvidenceUser, Outcome: memory.OutcomeUnmeasured, Summary: "Inspection found wear"}}}})
+				err := store.Feedback(ctx, []memory.Feedback{{ID: rec.ID, Revision: rec.Revision, Kind: memory.FeedbackContradicted, SessionID: "prior", Evidence: []memory.Evidence{{SessionID: "prior", MessageID: "user", Kind: memory.EvidenceUser, Outcome: memory.OutcomeUnmeasured, Summary: "Inspection found wear"}}}})
 				if err != nil {
 					t.Fatal(err)
 				}

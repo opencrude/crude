@@ -180,7 +180,7 @@ func settingsTree(v reflect.Value) any {
 		out := make(map[string]any)
 		for i := 0; i < v.NumField(); i++ {
 			f := v.Type().Field(i)
-			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if f.PkgPath != "" || name == "-" {
 				continue
 			}
@@ -251,7 +251,7 @@ func decodeStoredValue(tree any, dst reflect.Value) {
 		case reflect.Struct:
 			for i := 0; i < dst.NumField(); i++ {
 				field := dst.Type().Field(i)
-				name := strings.Split(field.Tag.Get("json"), ",")[0]
+				name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 				if field.PkgPath != "" || name == "-" {
 					continue
 				}
@@ -305,9 +305,8 @@ func ValidateEdits(schema any, edits []Edit) error {
 				return fmt.Errorf("unknown settings field %s", strings.Join(edit.Path, "."))
 			}
 			found := false
-			for i := 0; i < t.NumField(); i++ {
-				f := t.Field(i)
-				name := strings.Split(f.Tag.Get("json"), ",")[0]
+			for f := range t.Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 				if name == "" {
 					name = f.Name
 				}

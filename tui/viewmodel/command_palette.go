@@ -242,32 +242,11 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 
 func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.Model, tea.Cmd) {
 	// Labels and shortcuts are short; half the screen, clamped to [52, 72].
-	palW := m.width / 2
-	if palW < 52 {
-		palW = 52
-	}
-	if palW > 72 {
-		palW = 72
-	}
-	if palW > m.width-4 {
-		palW = m.width - 4
-	}
+	palW := min(min(max(m.width/2, 52), 72), m.width-4)
 
 	// Height scales with the command count; chrome eats 4 rows (title,
 	// search, divider and a breath of margin).
-	palH := 12 + len(model.items)
-	if palH < 16 {
-		palH = 16
-	}
-	if palH > 28 {
-		palH = 28
-	}
-	if palH > m.height-6 {
-		palH = m.height - 6
-	}
-	if palH < 6 {
-		palH = 6
-	}
+	palH := max(min(min(max(12+len(model.items), 16), 28), m.height-6), 6)
 	model.width = palW
 	model.height = palH
 

@@ -78,7 +78,7 @@ func (store *capabilityRegistrationStore) CommitRegistration(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	overrides, err := loadWorkspaceOverridesTx(ctx, tx, defaults)
+	overrides, err := loadWorkspaceOverridesTx(ctx, tx)
 	if err != nil {
 		return captypes.Settings{}, err
 	}
@@ -180,7 +180,7 @@ func selectedRegistration(id string, settings captypes.Settings) (captypes.Kind,
 	return captypes.KindMCP, captypes.SkillConfig{}, connection, nil
 }
 
-func loadWorkspaceOverridesTx(ctx context.Context, tx *sql.Tx, defaults setting.App) (setting.WorkspaceOverrides, error) {
+func loadWorkspaceOverridesTx(ctx context.Context, tx *sql.Tx) (setting.WorkspaceOverrides, error) {
 	raw, err := settingValueTx(ctx, tx, workspaceSettingsKey)
 	if err != nil {
 		return setting.WorkspaceOverrides{}, fmt.Errorf("load workspace capability settings: %w", err)

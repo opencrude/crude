@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"crude/agent/session"
@@ -107,13 +108,7 @@ func (w *Workspace) AddStartupIssues(issues []statuscenter.OperationIssue) {
 			w.Status().Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityWarning, Source: "startup", Summary: issue.Title, Detail: issue.Detail, Transient: true})
 			continue
 		}
-		found := false
-		for _, prior := range w.startup.Issues {
-			if prior == issue {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(w.startup.Issues, issue)
 		if !found {
 			w.startup.Issues = append(w.startup.Issues, issue)
 		}

@@ -43,7 +43,7 @@ func FuzzVirtualListItemAtRow(f *testing.F) {
 		}
 
 		// Every content row maps to exactly one item index.
-		for row := 0; row < total; row++ {
+		for row := range total {
 			idx := list.ItemIndexAtRow(row)
 			if idx < 0 || idx >= len(items) {
 				t.Fatalf("row %d → idx=%d out of range", row, idx)

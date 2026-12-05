@@ -39,7 +39,7 @@ func TestFallbackCrudeCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range bytes.Split(bytes.TrimSuffix(list, []byte{0}), []byte{0}) {
+	for name := range bytes.SplitSeq(bytes.TrimSuffix(list, []byte{0}), []byte{0}) {
 		path := string(name)
 		info, err := os.Lstat(filepath.Join(repo, path))
 		if os.IsNotExist(err) {

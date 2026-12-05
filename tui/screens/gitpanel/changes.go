@@ -289,7 +289,7 @@ func (list *changeList) checkbox(item entry) ui.RowCheckbox {
 	if item.section == sectionConflicts || list.rowWidth() < changeTextX {
 		return ui.RowCheckbox{}
 	}
-	box := ui.RowCheckbox{Rect: ui.Rect{X: changeCheckX, W: ui.CheckboxWidth, H: 1}}
+	box := ui.RowCheckbox{X: changeCheckX, W: ui.CheckboxWidth, H: 1}
 	checked := list.checked[item.section]
 	if item.header {
 		box.Checked = len(checked) == item.count
@@ -355,7 +355,7 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, atCheck))
 	if item.header {
 		label := [...]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}[item.section]
-		mark := ui.DisclosureMark{Rect: ui.Rect{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1}, Expanded: !list.folded[item.section]}
+		mark := ui.DisclosureMark{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1, Expanded: !list.folded[item.section]}
 		mark.Paint(buf, x, y, tokens, muted, fill, ui.StateDefault)
 		text := fmt.Sprintf("%s  %d", label, item.count)
 		buf.WriteString(x+changeTextX, y, rendering.TruncateVisual(text, max(0, limit-changeTextX), "…"), muted, fill, cell.AttrBold)

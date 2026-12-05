@@ -57,8 +57,7 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	defer workers.Wait()
 	dial := func(ctx context.Context, id string) (*coreclient.Client, error) {
 		server, client := net.Pipe()
-		workers.Add(1)
-		go func() { defer workers.Done(); _ = core.ServeConnection(ctx, runtime, server) }()
+		workers.Go(func() { ; _ = core.ServeConnection(ctx, runtime, server) })
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(client), id)
 	}
 	w, err := Attach(ctx, Options{Root: root, Dial: dial})

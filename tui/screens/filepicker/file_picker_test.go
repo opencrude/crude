@@ -265,7 +265,7 @@ func TestFilePickerChildExpansionUsesLoadMessage(t *testing.T) {
 func TestFilePickerTreeUsesPopupSurfaceAndInitialScrollbarGeometry(t *testing.T) {
 	root := pickerPath("")
 	entries := make([]Entry, 0, 32)
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		name := "folder-" + strconv.Itoa(i)
 		entries = append(entries, Entry{Name: name, Path: filepath.Join(root, name), IsDir: true})
 	}

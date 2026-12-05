@@ -86,7 +86,7 @@ func TestConnectedCapabilityReviewedInstallRejectsChangedBinding(t *testing.T) {
 		t.Fatal("approved exact binding did not publish")
 	}
 	// The old exact installation review cannot authorize a replacement binding.
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.CapabilityActionRequest{Action: action}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.CapabilityActionRequest{Action: action}))
 	refused := client.Call(t.Context(), coreprotocol.Request{ID: "old-preview", Owner: client.Owner, WorkspaceID: wsID, Method: coreprotocol.CapabilityAction, Payload: raw})
 	if refused.Error == nil {
 		t.Fatal("changed binding accepted old preview")

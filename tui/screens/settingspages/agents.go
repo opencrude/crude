@@ -227,8 +227,8 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 			c.profile.Category = role.key
 		}
 	}
-	if strings.HasPrefix(key, "profile/") {
-		c.id = strings.TrimPrefix(key, "profile/")
+	if after, ok := strings.CutPrefix(key, "profile/"); ok {
+		c.id = after
 		c.profile = settings.AgentProfiles[c.id]
 		p := c.profile
 		c.base = setting.Category{
@@ -850,8 +850,8 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.save"}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 		}
 	case "agents.remove":
-		if strings.HasPrefix(row.ID, "profile/") {
-			c.id = strings.TrimPrefix(row.ID, "profile/")
+		if after, ok := strings.CutPrefix(row.ID, "profile/"); ok {
+			c.id = after
 			c.confirm = "remove"
 			c.notice = fmt.Sprintf("Remove %s? Running agents are not stopped.", c.id)
 			c.rebuildBar()

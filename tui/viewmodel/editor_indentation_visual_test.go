@@ -247,12 +247,12 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 		}
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 0 {
-			header := strings.Split(frame, "\n")[0]
-			i := strings.Index(header, "Spaces: 2")
-			if i < 0 {
+			header, _, _ := strings.Cut(frame, "\n")
+			before, _, ok := strings.Cut(header, "Spaces: 2")
+			if !ok {
 				return fmt.Errorf("indentation status not visible")
 			}
-			m.headerX = rendering.VisibleWidth(header[:i]) + 2
+			m.headerX = rendering.VisibleWidth(before) + 2
 			hit = fmt.Sprintf("INDENT_CLICK col=%d row=0", m.headerX)
 		}
 		switch phase {

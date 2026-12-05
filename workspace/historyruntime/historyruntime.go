@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -230,14 +231,8 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 	if emit != nil {
 		emit(Status{Ready: true})
 	}
-	debounce := time.Duration(settings.DebounceMS) * time.Millisecond
-	if debounce < 100*time.Millisecond {
-		debounce = 100 * time.Millisecond
-	}
-	reconcile := time.Duration(settings.ReconcileIntervalSeconds) * time.Second
-	if reconcile < 5*time.Second {
-		reconcile = 5 * time.Second
-	}
+	debounce := max(time.Duration(settings.DebounceMS)*time.Millisecond, 100*time.Millisecond)
+	reconcile := max(time.Duration(settings.ReconcileIntervalSeconds)*time.Second, 5*time.Second)
 	ticker := time.NewTicker(reconcile)
 	defer ticker.Stop()
 	pruneDue := true
@@ -746,8 +741,8 @@ func resolveOperationParent(parent string) (string, error) {
 	for {
 		resolved, err := filepath.EvalSymlinks(parent)
 		if err == nil {
-			for index := len(missing) - 1; index >= 0; index-- {
-				resolved = filepath.Join(resolved, missing[index])
+			for _, m := range slices.Backward(missing) {
+				resolved = filepath.Join(resolved, m)
 			}
 			return resolved, nil
 		}

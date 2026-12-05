@@ -79,7 +79,7 @@ func controlCheckedPath(root, raw string, missing bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, component := range strings.Split(filepath.ToSlash(rel), "/") {
+	for component := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if strings.EqualFold(component, ".git") {
 			return "", errors.New("git administrative paths are protected")
 		}

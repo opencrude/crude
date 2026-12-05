@@ -144,10 +144,8 @@ func (s *Surface) sortChildren() {
 // this is a no-op to prevent duplicates.
 func (s *Surface) AddChild(child *Surface) {
 	// Prevent duplicate addition
-	for _, existing := range s.children {
-		if existing == child {
-			return // Already a child
-		}
+	if slices.Contains(s.children, child) {
+		return // Already a child
 	}
 	child.parent = s
 	s.children = append(s.children, child)
@@ -326,8 +324,8 @@ func (s *Surface) HitTest(screenX, screenY int) *Surface {
 	}
 
 	// Check children in reverse z-order (topmost first)
-	for i := len(s.children) - 1; i >= 0; i-- {
-		child := s.children[i]
+	for _, child := range slices.Backward(s.children) {
+
 		if !child.visible {
 			continue
 		}

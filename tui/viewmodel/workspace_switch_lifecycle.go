@@ -153,7 +153,7 @@ func (state workspaceSwitchState) restore(m *App) {
 // finishWorkspaceSwitch releases every project-owned TUI projection before
 // constructing replacements. Theme, compositor, root Host, action registry,
 // history, and application-global overlays stay alive.
-func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
+func (m *App) finishWorkspaceSwitch() {
 	m.FocusStack = NewFocusStack()
 	m.ActiveSession = nil
 	for len(m.agentPrompts) > 0 {

@@ -170,8 +170,8 @@ type sourceCursor struct {
 }
 
 func newSourceCursor(text string, from, to int, start sourcePoint) sourceCursor {
-	if strings.HasSuffix(text, "\r\n") {
-		text = strings.TrimSuffix(text, "\r\n")
+	if before, ok := strings.CutSuffix(text, "\r\n"); ok {
+		text = before
 	} else {
 		text = strings.TrimSuffix(text, "\n")
 	}

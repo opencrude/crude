@@ -142,8 +142,8 @@ func (c *agentCatalog) refreshCapabilityLimits() {
 	}
 	custom := c.draft.Field("agent-tool-mode").Value.String() == "Custom selection"
 	for _, field := range c.draft.Fields() {
-		if strings.HasPrefix(field.ID, "agent-tool/") {
-			name := strings.TrimPrefix(field.ID, "agent-tool/")
+		if after, ok := strings.CutPrefix(field.ID, "agent-tool/"); ok {
+			name := after
 			reason := ""
 			allowed := native[name]
 			if tool, exists := dynamic[name]; exists {
@@ -195,8 +195,8 @@ func (c *agentCatalog) refreshCapabilityLimits() {
 			}
 			field.Description = reason
 		}
-		if strings.HasPrefix(field.ID, "agent-skill/") {
-			id := strings.TrimPrefix(field.ID, "agent-skill/")
+		if after, ok := strings.CutPrefix(field.ID, "agent-skill/"); ok {
+			id := after
 			skill, exists := c.model.capabilities.Skills[id]
 			field.Description = "Inherit " + mapDefault(skill.Mode, "automatic") + "; scripts still need execution permission"
 			field.DescriptionImportant = false

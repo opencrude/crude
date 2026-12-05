@@ -58,7 +58,7 @@ func TestResumeLatencyArchive(t *testing.T) {
 	t.Logf("first paint: %s", time.Since(start))
 	start = time.Now()
 	for range 10 {
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 	t.Logf("ten settled frames: %s", time.Since(start))
@@ -70,7 +70,7 @@ func TestResumeLatencyArchive(t *testing.T) {
 	}
 	start = time.Now()
 	for range 200 {
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 	t.Logf("200 provider-wait frames: %s", time.Since(start))
@@ -90,7 +90,7 @@ func TestProviderWaitWithLargeDiffRemainsResponsive(t *testing.T) {
 	}
 	for range 20 {
 		start = time.Now()
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 		if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
 			t.Fatalf("provider-wait tick froze: %s", elapsed)

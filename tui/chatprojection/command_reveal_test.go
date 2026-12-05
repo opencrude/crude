@@ -113,8 +113,8 @@ func BenchmarkDenseCommandReveal(b *testing.B) {
 	r.SyncMessages(messages, 1, 0)
 	r.ExportMessageRows(100)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		id, _ := r.RevealCommand(execution)
 		r.ExportMessageRows(100)
 		r.ToggleDisclosure(id)

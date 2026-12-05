@@ -3,6 +3,7 @@ package transcript
 import (
 	"crude/types/conversation"
 	"crude/types/reasoning"
+	"slices"
 )
 
 // Delta is a detached publication at Revision. Reset replaces all
@@ -126,8 +127,8 @@ func (c *Conversation) ChangesSince(revision uint64) Delta {
 		records = append(records, changedRecord{id, offset, upsert})
 	}
 	structural := false
-	for index := len(chain) - 1; index >= 0; index-- {
-		change := chain[index]
+	for _, change := range slices.Backward(chain) {
+
 		structural = structural || change.structural
 		for _, id := range change.ids {
 			add(id, 0, true)

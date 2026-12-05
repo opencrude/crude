@@ -29,7 +29,7 @@ func TargetPath(root, raw string) (string, error) {
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", errors.New("reviewed target is outside the workspace")
 	}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if strings.EqualFold(part, ".git") {
 			return "", errors.New("reviewed edits cannot target Git administration data")
 		}

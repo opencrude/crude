@@ -711,24 +711,15 @@ func (a *AgentState) logIfInvalidUTF8(eventType, s string) {
 			if badOff == -1 {
 				badOff = i
 			}
-			end := i + 8
-			if end > len(s) {
-				end = len(s)
-			}
+			end := min(i+8, len(s))
 			badBytes = append(badBytes, s[i:end]...)
 		}
 		i += size
 	}
 	ctx := ""
 	if badOff >= 0 {
-		start := badOff - 16
-		if start < 0 {
-			start = 0
-		}
-		end := badOff + 32
-		if end > len(s) {
-			end = len(s)
-		}
+		start := max(badOff-16, 0)
+		end := min(badOff+32, len(s))
 		ctx = s[start:end]
 	}
 	a.Logger.Warn("UTF8", "invalid_runes_in_event", "event_type", eventType, "agent_id", a.ID, "string_len", len(s), "first_bad_offset", badOff, "bad_bytes_hex", hex.EncodeToString(badBytes), "context", ctx)

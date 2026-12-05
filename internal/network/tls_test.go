@@ -163,7 +163,7 @@ func TestClientCertificateIsNeverSentToHTTPSProxy(t *testing.T) {
 			http.Error(writer, "CONNECT required", http.StatusMethodNotAllowed)
 			return
 		}
-		tunnelHTTPConnect(t, writer, request, request.Host)
+		tunnelHTTPConnect(t, writer, request.Host)
 	}))
 	defer proxy.Close()
 
@@ -235,7 +235,7 @@ func TestCertificatePinIsNeverAppliedToHTTPSProxy(t *testing.T) {
 	var proxyRequests atomic.Int32
 	proxy := startTestTLSServer(t, certificate.tlsCertificate, nil, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		proxyRequests.Add(1)
-		tunnelHTTPConnect(t, writer, request, request.Host)
+		tunnelHTTPConnect(t, writer, request.Host)
 	}))
 	defer proxy.Close()
 

@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -241,9 +242,9 @@ func (e *Editor) NextChange(line, direction int) (int, bool) {
 		}
 		return min(hunks[0].NewStart, e.LineCount()-1), true
 	}
-	for i := len(hunks) - 1; i >= 0; i-- {
-		if hunks[i].NewStart < line {
-			return min(hunks[i].NewStart, e.LineCount()-1), true
+	for _, hunk := range slices.Backward(hunks) {
+		if hunk.NewStart < line {
+			return min(hunk.NewStart, e.LineCount()-1), true
 		}
 	}
 	return min(hunks[len(hunks)-1].NewStart, e.LineCount()-1), true

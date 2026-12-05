@@ -21,7 +21,7 @@ func TestSettingsRailDeepLinkStillRevealsSelection(t *testing.T) {
 	rail, _ := host.ScreenRect(WorkspaceSettingsListID)
 
 	// Scroll hard toward the bottom so a top-of-rail page is out of view.
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		host.Handle(tea.MouseWheelMsg{X: rail.X + 2, Y: rail.Y + 2, Button: tea.MouseWheelDown})
 	}
 	railIndex := func(category int) int {

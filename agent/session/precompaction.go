@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
@@ -58,9 +59,9 @@ func (s *Session) closePrecompaction(agentID string) {
 // lastCheckpointTokens is the size after this agent's most recent completed
 // compaction, the starting estimate for the next checkpoint.
 func lastCheckpointTokens(records []sessiondb.CompactionRecord) int {
-	for index := len(records) - 1; index >= 0; index-- {
-		if records[index].State == sessiondb.CompactionCompleted && records[index].AfterTokens > 0 {
-			return records[index].AfterTokens
+	for _, record := range slices.Backward(records) {
+		if record.State == sessiondb.CompactionCompleted && record.AfterTokens > 0 {
+			return record.AfterTokens
 		}
 	}
 	return 0

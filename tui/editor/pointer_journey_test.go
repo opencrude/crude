@@ -118,7 +118,7 @@ func TestPointerShiftGutterUsesCurrentSelectionAnchor(t *testing.T) {
 
 func pointerRows(n int) string {
 	var text strings.Builder
-	for i := 0; i < n; i++ {
+	for i := range n {
 		fmt.Fprintf(&text, "row %03d alpha beta gamma\n", i)
 	}
 	return text.String()
@@ -146,7 +146,7 @@ func TestPointerStationaryEdgeScrollsAndKeepsSelection(t *testing.T) {
 			}
 			ed.HandleEvent(tea.MouseClickMsg{X: x, Y: 2, Button: tea.MouseLeft})
 			cmd := ed.HandleEvent(tea.MouseMotionMsg{X: x, Y: 10, Button: tea.MouseLeft})
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				cmd = pointerTick(t, ed, cmd)
 				if ed.scrollY != (i+1)*2 {
 					t.Fatalf("stationary edge scroll after %d ticks=%d, want %d", i+1, ed.scrollY, (i+1)*2)
@@ -267,7 +267,7 @@ func TestPointerTimerDoesNotMultiplyWithMotion(t *testing.T) {
 	x := ed.gutterWidth() + 4
 	ed.HandleEvent(tea.MouseClickMsg{X: x, Y: 2, Button: tea.MouseLeft})
 	cmd := ed.HandleEvent(tea.MouseMotionMsg{X: x, Y: 10, Button: tea.MouseLeft})
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		if next := ed.HandleEvent(tea.MouseMotionMsg{X: x, Y: 10, Button: tea.MouseLeft}); next != nil {
 			t.Fatal("motion scheduled duplicate timer")
 		}
@@ -292,7 +292,7 @@ func TestPointerWordDragAnchorsFollowPeerDelta(t *testing.T) {
 	ed.SetStatusChrome(false)
 	ed.Render(surface.NewSurface("peer", 40, 8, cell.TransparentBlank()), ui.PaintContext{})
 	x := ed.gutterWidth()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		ed.HandleEvent(tea.MouseClickMsg{X: x + 7, Y: 1, Button: tea.MouseLeft})
 	}
 	c := document.Change{DocumentID: s.ID, BaseRevision: 1, Owner: document.Owner{ClientID: "peer", Epoch: 1}, Edits: []document.Edit{{Start: 0, End: 0, Text: "peer added\n"}}}
@@ -310,7 +310,7 @@ func TestPointerWordDragAnchorsFollowPeerDelta(t *testing.T) {
 func TestPointerWordSelectionKeepsUnicodeClusters(t *testing.T) {
 	ed := newPointerTestEditor(t, "cafe\u0301 👩‍💻 good\n", 40, 8)
 	x := ed.gutterWidth()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		ed.HandleEvent(tea.MouseClickMsg{X: x + 3, Y: 0, Button: tea.MouseLeft})
 	}
 	if got := ed.SelectedText(); got != "cafe\u0301" {

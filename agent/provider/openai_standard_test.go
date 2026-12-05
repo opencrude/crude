@@ -303,7 +303,7 @@ func TestOpenAIChatPreservesRepeatedReasoningDetails(t *testing.T) {
 	event := StreamEvent{Data: []byte(`{
 		"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"same"}]}}]
 	}`)}
-	for index := 0; index < 2; index++ {
+	for index := range 2 {
 		update, err := decoder.Decode(event)
 		if err != nil {
 			t.Fatalf("Decode %d: %v", index, err)
@@ -388,7 +388,7 @@ func TestOpenAIStandardMergesFragmentedReasoningDetailsOnReplay(t *testing.T) {
 func TestCanonicalizeProviderItemsCollapsesReasoningFragments(t *testing.T) {
 	const fragments = 37884
 	items := make([]Item, 0, fragments)
-	for index := 0; index < fragments; index++ {
+	for range fragments {
 		items = append(items, Item{
 			Standard: "openai",
 			Type:     "openai.reasoning_detail",

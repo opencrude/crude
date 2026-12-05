@@ -146,23 +146,19 @@ func installReviewedProjectToolsWithCatalog(ctx context.Context, installer proje
 		results[i].Tool, results[i].Err = tool, err
 		if err != nil {
 			results[i].Message = fmt.Sprintf("Crude could not install %s. Check the details, then try again.", item.Package)
-			var unconfirmed *toolstore.PublicationUnconfirmedError
-			if errors.As(err, &unconfirmed) {
+			if _, ok := errors.AsType[*toolstore.PublicationUnconfirmedError](err); ok {
 				results[i].Message = fmt.Sprintf("Crude cannot confirm that %s was installed. Check the tools before you try again.", item.Package)
 				return results, errors.Join(failures, err)
 			}
-			var unverified *toolstore.EvaluationUnverifiedError
-			if errors.As(err, &unverified) {
+			if _, ok := errors.AsType[*toolstore.EvaluationUnverifiedError](err); ok {
 				results[i].Message = "Crude could not stop the tool check. Check the tools before you try again."
 				return results, errors.Join(failures, err)
 			}
-			var preparationUnverified *toolstore.PreparationUnverifiedError
-			if errors.As(err, &preparationUnverified) {
+			if _, ok := errors.AsType[*toolstore.PreparationUnverifiedError](err); ok {
 				results[i].Message = "Crude cannot confirm the tool setup. Check the tools before you try again."
 				return results, errors.Join(failures, err)
 			}
-			var authorityError *projectToolAuthorityError
-			if errors.As(err, &authorityError) {
+			if _, ok := errors.AsType[*projectToolAuthorityError](err); ok {
 				results[i].Message = fmt.Sprintf("Crude cannot finish setting up %s. Review the tools again.", item.Package)
 				return results, errors.Join(failures, err)
 			}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,7 +92,7 @@ func (s *Service) CreateWorktree(ctx context.Context, branch, path string) (Work
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !filepath.IsLocal(filepath.Base(path)) {
 		return Worktree{}, errors.New("enter an absolute path for a new worktree folder")
 	}
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
 		if strings.EqualFold(part, ".git") {
 			return Worktree{}, errors.New("the worktree folder cannot be in Git administration")
 		}
@@ -215,12 +216,7 @@ func gitNativeFilters(ctx context.Context, root string) ([]string, error) {
 }
 
 func containsGitDriver(drivers []string, name string) bool {
-	for _, driver := range drivers {
-		if driver == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(drivers, name)
 }
 
 func disableGitNativeFilters(drivers []string) []string {

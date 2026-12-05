@@ -24,7 +24,7 @@ func TestFindRevealsExactPaintedSubstringAndClearsStaleQuery(t *testing.T) {
 		t.Fatal("find did not reveal horizontal target")
 	}
 	x := s.after.Bounds().X + s.after.gutter() + 91 - s.after.horizontal.Offset()
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		c := buf.Get(x+i, 1)
 		if c.BG != s.tokens.Color(ui.ColorAccent) || cell.ContrastRatio(c.FG, c.BG) < 4.5 {
 			t.Fatalf("active match cell=%+v", c)
@@ -81,7 +81,7 @@ func TestSyntaxImmutablePreparationAndRuntimeTheme(t *testing.T) {
 	if light == dark || light == s.tokens.Color(ui.ColorDiffAddition) || prepared != &s.prepared.afterSyntax[0][0] {
 		t.Fatal("theme re-lexed or retained stale syntax")
 	}
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		h.Paint(buf)
 	}
 	if prepared != &s.prepared.afterSyntax[0][0] {
@@ -128,8 +128,8 @@ func TestSourceGeometryControlSafetyAndKeyboardSelection(t *testing.T) {
 	if c := buf.Get(x+4, 1); c.Content != "界" {
 		t.Fatalf("tab/CJK paint=%+v", c)
 	}
-	for y := 0; y < 12; y++ {
-		for x := 0; x < 100; x++ {
+	for y := range 12 {
+		for x := range 100 {
 			c := buf.Get(x, y)
 			if c.Char == '\r' || c.Char == '\x1b' {
 				t.Fatal("raw control painted")
@@ -137,7 +137,7 @@ func TestSourceGeometryControlSafetyAndKeyboardSelection(t *testing.T) {
 		}
 	}
 	h.Focus(s.after.ID())
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		h.Handle(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
 	}
 	if got := s.after.SelectedText(); got != "\t界é" {
@@ -162,8 +162,8 @@ func BenchmarkDenseSyntaxDiffPaint(b *testing.B) {
 	h := host(s, 160, 40)
 	buf := surface.NewCellBuffer(160, 40)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		h.Paint(buf)
 	}
 }

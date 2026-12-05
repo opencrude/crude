@@ -24,7 +24,7 @@ func TestSidebarScrollbarDrag(t *testing.T) {
 	}
 	// Build a deep tree so the sidebar overflows.
 	base := t.TempDir()
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		if err := os.MkdirAll(filepath.Join(base, "d"+string(rune('a'+i%26))+string(rune('a'+i/26))), 0o755); err != nil {
 			t.Fatal(err)
 		}

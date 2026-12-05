@@ -378,7 +378,7 @@ func TestPreviousWorkspaceNativeListKeyboard(t *testing.T) {
 func TestPagedFolderMoreRetainsRowsAndBounds(t *testing.T) {
 	f := &fakeStartup{browse: func(_ context.Context, r coreprotocol.StartupBrowseRequest) (coreprotocol.StartupBrowseResult, error) {
 		page := coreprotocol.StartupBrowseResult{Path: r.Path, NextOffset: r.Offset + 512, Truncated: true}
-		for i := 0; i < 512; i++ {
+		for i := range 512 {
 			name := fmt.Sprintf("folder-%04d", r.Offset+i)
 			page.Entries = append(page.Entries, coreprotocol.ClientDirectoryEntry{Name: name, Path: filepath.Join(r.Path, name), IsDir: true})
 		}
@@ -391,7 +391,7 @@ func TestPagedFolderMoreRetainsRowsAndBounds(t *testing.T) {
 	if !strings.Contains(paths, "folder-0000") || !strings.Contains(paths, "folder-1023") {
 		t.Fatal("More replaced instead of extending folder page")
 	}
-	for i := 0; i < 7; i++ {
+	for range 7 {
 		click(t, m, moreID)
 	}
 	if len(m.pageEntries) > retainedEntryLimit || m.nextOffset != -1 || !strings.Contains(paintText(m), "display limit") {
@@ -702,7 +702,7 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 		t.Fatalf("long error escaped its viewport\n%s", text)
 	}
 	// Focus the mounted native reader through the same keyboard cycle as users.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		send(t, m, key(tea.KeyTab))
 	}
 	if m.host.Focused() != issuesID {
@@ -718,7 +718,7 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 	send(t, m, key(tea.KeyEnter))
 	// Filter -> tree -> Open Workspace -> Cancel -> issue reader. The
 	// action bar must retain both keyboard-accessible decisions.
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		send(t, m, key(tea.KeyTab))
 	}
 	if m.host.Focused() != issuesID {

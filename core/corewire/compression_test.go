@@ -8,7 +8,7 @@ import (
 	"io"
 	"math/rand"
 	"net"
-	"sort"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -363,7 +363,7 @@ func BenchmarkCompressedMuxInputUnderBulk(b *testing.B) {
 				}
 				samples = append(samples, time.Since(start))
 			}
-			sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+			slices.Sort(samples)
 			if len(samples) > 0 {
 				b.ReportMetric(float64(samples[(len(samples)-1)*99/100].Nanoseconds()), "p99-ns")
 			}

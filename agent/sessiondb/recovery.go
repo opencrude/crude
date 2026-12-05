@@ -450,6 +450,10 @@ func DeleteRecoveryCheckpoint(db *sql.DB, incidentID string) error {
 			}
 			mirrored = append(mirrored, listID)
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
 		if err := rows.Close(); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -825,8 +826,8 @@ func (r *Renderer) SetStreaming(s bool) {
 		// Live streaming is expected work in the perf sentinel's eyes.
 		perf.NoteActivity()
 	}
-	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
-		message := r.sync.Messages[i]
+	for _, message := range slices.Backward(r.sync.Messages) {
+
 		if message.PendingSteering {
 			continue
 		}
@@ -1100,8 +1101,8 @@ func (r *Renderer) Update(_ tea.Msg) (*Renderer, tea.Cmd) {
 // assistant message, or "" if there isn't one. Used by the
 // right-click "Copy last assistant" item.
 func (r *Renderer) LastAssistantText() string {
-	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
-		msg := r.sync.Messages[i]
+	for _, msg := range slices.Backward(r.sync.Messages) {
+
 		if msg.Role == "assistant" && msg.Content != "" {
 			return msg.Content
 		}
@@ -1394,8 +1395,8 @@ func (r *Renderer) prepareRender(width int) {
 }
 
 func (r *Renderer) streamingCursorOwnerID() string {
-	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
-		message := r.sync.Messages[i]
+	for _, message := range slices.Backward(r.sync.Messages) {
+
 		if message.PendingSteering {
 			continue
 		}
@@ -1545,7 +1546,7 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 		// Row snapshots are borrowed owner data. Update just the header;
 		// do not allocate/copy an expanded diagnostic's entire row array on
 		// every blink/countdown phase.
-		header := recoveryHeader(*msg, r.buildRenderContext(msg, false))
+		header := recoveryHeader(*msg, r.buildRenderContext(msg))
 		item.Native[1] = header
 		item.Rendered[1] = header.PlainText()
 		return item.Rendered
@@ -1563,7 +1564,7 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 			if msg.Recovery != nil && len(native) > 1 {
 				// Only the compact header changes on clock phases. Expanded
 				// evidence stays cached; no diagnostic wrapping on ticks.
-				native[1] = recoveryHeader(*msg, r.buildRenderContext(msg, false))
+				native[1] = recoveryHeader(*msg, r.buildRenderContext(msg))
 				result[1] = native[1].PlainText()
 			}
 		} else {
@@ -1637,7 +1638,7 @@ func (r *Renderer) availableMessageWidths() (contentWidth, innerW int) {
 	return contentWidth, innerW
 }
 
-func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage, suppressHeader bool) renderContext {
+func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderContext {
 	contentWidth, innerW := r.availableMessageWidths()
 	// Ordinary Markdown owns the full document box; a header timestamp is
 	// on another row. Reserve only chrome that is actually beside this body.
@@ -1728,8 +1729,8 @@ func (r *Renderer) derivePlanSupersession() {
 	superseded := make(map[*conversation.ChatMessage]bool)
 	supersededIDs := make(map[string]bool)
 	seen := make(map[string]bool)
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
+	for _, msg := range slices.Backward(messages) {
+
 		if !livePlanMessage(msg) {
 			continue
 		}
@@ -1773,7 +1774,7 @@ func (r *Renderer) renderSingleMessage(msg *conversation.ChatMessage) ([]string,
 	msgIdx := r.messageIndexOf(origMsg)
 	suppressHeader := r.shouldSuppressHeader(msgIdx)
 
-	ctx := r.buildRenderContext(origMsg, suppressHeader)
+	ctx := r.buildRenderContext(origMsg)
 	ctx.sourceMessage = origMsg
 	if r.sync.MsgByID[origMsg.InternalID] == origMsg {
 		ctx.markdownReflow = &r.markdownReflow
@@ -1867,8 +1868,8 @@ func (r *Renderer) isLastMessage(msg *conversation.ChatMessage) bool {
 	if !r.streaming || msg.Role != conversation.RoleAssistant {
 		return false
 	}
-	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
-		candidate := r.sync.Messages[i]
+	for _, candidate := range slices.Backward(r.sync.Messages) {
+
 		if candidate.PendingSteering {
 			continue
 		}
@@ -2039,7 +2040,7 @@ func (r *Renderer) materializeOffscreen(width int) {
 	// The visible range is never budgeted: render it at the final scroll
 	// position (following the bottom can move it as real heights replace
 	// estimates), settling in a few passes.
-	for pass := 0; pass < 4; pass++ {
+	for range 4 {
 		before := r.vl.Revision()
 		_ = r.vl.RenderVisible(r.renderItem, width)
 		if r.autoScroll() {

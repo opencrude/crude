@@ -171,7 +171,7 @@ func (b *CellBuffer) Resize(w, h int) {
 	// Copy existing content, row by row
 	copyW := min(b.width, w)
 	copyH := min(b.height, h)
-	for y := 0; y < copyH; y++ {
+	for y := range copyH {
 		srcStart := y * b.width
 		dstStart := y * w
 		copy(newCells[dstStart:dstStart+copyW], b.cells[srcStart:srcStart+copyW])

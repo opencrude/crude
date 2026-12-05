@@ -392,7 +392,7 @@ func (store *Store) readTransaction(ctx context.Context, operation func(*sql.Tx)
 func newID(prefix string) string {
 	var value [16]byte
 	if _, err := rand.Read(value[:]); err != nil {
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", prefix, time.Now().UnixNano())))
+		sum := sha256.Sum256(fmt.Appendf(nil, "%s:%d", prefix, time.Now().UnixNano()))
 		return prefix + "_" + hex.EncodeToString(sum[:16])
 	}
 	return prefix + "_" + hex.EncodeToString(value[:])

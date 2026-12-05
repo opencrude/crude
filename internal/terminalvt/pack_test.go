@@ -54,7 +54,7 @@ func TestPackedRowsRoundTripAndBounds(t *testing.T) {
 	if err != nil || !wrapped || len(rest) != 0 || !reflect.DeepEqual(got, cells) {
 		t.Fatalf("round trip: %#v wrapped=%t rest=%x err=%v", got, wrapped, rest, err)
 	}
-	for n := 0; n < len(packed); n++ {
+	for n := range packed {
 		if _, _, _, err := DecodeRow(nil, packed[:n]); err == nil {
 			t.Fatalf("accepted truncation %d", n)
 		}

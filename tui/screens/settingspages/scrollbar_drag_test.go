@@ -13,7 +13,7 @@ import (
 
 func diffContentRows(bufA, bufB *surface.CellBuffer, x0, x1, w, h int) int {
 	diff := 0
-	for y := 0; y < h; y++ {
+	for y := range h {
 		for x := x0; x < x1 && x < w; x++ {
 			if bufA.Get(x, y).Char != bufB.Get(x, y).Char {
 				diff++

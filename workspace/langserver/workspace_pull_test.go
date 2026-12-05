@@ -3,6 +3,7 @@ package langserver
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,9 +46,7 @@ func (c *workspacePullClient) PullWorkspaceDiagnostics(ctx context.Context) erro
 	c.runtime.active++
 	failure := c.runtime.failure
 	reports := make(map[string]string, len(c.runtime.reports))
-	for path, message := range c.runtime.reports {
-		reports[path] = message
-	}
+	maps.Copy(reports, c.runtime.reports)
 	c.runtime.mu.Unlock()
 	defer func() {
 		c.runtime.mu.Lock()

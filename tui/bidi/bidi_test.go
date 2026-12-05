@@ -81,7 +81,7 @@ func TestConformanceBidiCharacterTestOrdering(t *testing.T) {
 		}
 		fields := strings.Split(text, ";")
 		var runes []rune
-		for _, f := range strings.Fields(fields[0]) {
+		for f := range strings.FieldsSeq(fields[0]) {
 			v, _ := strconv.ParseInt(f, 16, 32)
 			runes = append(runes, rune(v))
 		}
@@ -98,7 +98,7 @@ func TestConformanceBidiCharacterTestOrdering(t *testing.T) {
 			removed[i] = lv == "x"
 		}
 		var want []int
-		for _, f := range strings.Fields(fields[4]) {
+		for f := range strings.FieldsSeq(fields[4]) {
 			v, _ := strconv.Atoi(f)
 			want = append(want, v)
 		}
@@ -136,7 +136,7 @@ func TestConformanceBidiTestOrdering(t *testing.T) {
 			continue
 		case strings.HasPrefix(text, "@Reorder:"):
 			reorder = reorder[:0]
-			for _, f := range strings.Fields(strings.TrimPrefix(text, "@Reorder:")) {
+			for f := range strings.FieldsSeq(strings.TrimPrefix(text, "@Reorder:")) {
 				v, _ := strconv.Atoi(f)
 				reorder = append(reorder, v)
 			}
@@ -346,7 +346,7 @@ func TestStepMovesOnScreen(t *testing.T) {
 func TestLogicalOrderInvertsLineOrder(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	alphabet := []rune{'a', 'b', 'א', 'ב', 'ب', '1', '٣', ' ', '(', ')', '\u202b', '\u202a', '\u202c', '\u2067', '\u2069', '.'}
-	for trial := 0; trial < 3000; trial++ {
+	for trial := range 3000 {
 		n := 1 + rng.Intn(14)
 		units := make([]Unit, n)
 		for i := range units {

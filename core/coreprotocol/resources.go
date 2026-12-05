@@ -101,8 +101,8 @@ type TerminalResizeRequest struct {
 type TerminalInputRequest struct {
 	Lease   terminalruntime.Lease `json:"lease"`
 	Kind    string                `json:"kind"`
-	Key     terminalvt.Key        `json:"key,omitempty"`
-	Mouse   terminalvt.Mouse      `json:"mouse,omitempty"`
+	Key     terminalvt.Key        `json:"key"`
+	Mouse   terminalvt.Mouse      `json:"mouse"`
 	Data    []byte                `json:"data,omitempty"`
 	Focused bool                  `json:"focused,omitempty"`
 }

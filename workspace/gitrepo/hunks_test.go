@@ -19,7 +19,8 @@ func hunkText(changed map[int]string) string {
 	var text strings.Builder
 	for line := 1; line <= 30; line++ {
 		if value, ok := changed[line]; ok {
-			text.WriteString(value + "\n")
+			text.WriteString(value)
+			text.WriteString("\n")
 			continue
 		}
 		fmt.Fprintf(&text, "line %d\n", line)

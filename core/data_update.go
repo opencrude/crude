@@ -101,11 +101,9 @@ func (s *DataUpdateServer) Serve(ctx context.Context, listener *HandoffListener)
 			}
 			return err
 		}
-		carriers.Add(1)
-		go func() {
-			defer carriers.Done()
+		carriers.Go(func() {
 			s.serveCarrier(ctx, corewire.NewMux(conn, corewire.CarrierLocal, false))
-		}()
+		})
 	}
 }
 

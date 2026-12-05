@@ -330,10 +330,7 @@ func (s *Screen) listLayoutRect(r ui.Rect) ui.Rect {
 	if sb.W <= 0 || sb.X <= 0 || r.W <= 1 {
 		return list
 	}
-	list.W = sb.X
-	if list.W < 0 {
-		list.W = 0
-	}
+	list.W = max(sb.X, 0)
 	return list
 }
 
@@ -353,10 +350,7 @@ func (s *Screen) scrollbarLayoutRect(r ui.Rect) ui.Rect {
 }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	h := s.list.Scroll().Content()
-	if h < 1 {
-		h = 1
-	}
+	h := max(s.list.Scroll().Content(), 1)
 	if cs.MaxH > 0 && h > cs.MaxH {
 		h = cs.MaxH
 	}
@@ -450,7 +444,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		return s.handleSelectionClick(ctx, evt.MouseClick)
 	case ui.EventMouseMotion:
 		if s.selection.selecting {
-			return s.handleSelectionMotion(ctx, evt.MouseMotion)
+			return s.handleSelectionMotion(ctx)
 		}
 		oldGutter := s.paneHover
 		s.updatePaneGutterHover(ctx)
@@ -474,7 +468,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if s.selection.selecting {
 			// The wheel moved other text under the held pointer: the drag
 			// now ends there, as it does after a pointer motion.
-			follow := s.handleSelectionMotion(ctx, tea.MouseMotionMsg{})
+			follow := s.handleSelectionMotion(ctx)
 			res.Cmd = tea.Batch(res.Cmd, follow.Cmd)
 		} else if s.paneHover == "" {
 			res.Invalidate |= s.setTranscriptHover(s.transcriptTargetAt(ctx))

@@ -107,7 +107,7 @@ func (b *codexBackend) handler() http.Handler {
 
 func parseForm(s string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, pair := range strings.Split(s, "&") {
+	for pair := range strings.SplitSeq(s, "&") {
 		kv := strings.SplitN(pair, "=", 2)
 		if len(kv) == 2 {
 			out[kv[0]] = kv[1]

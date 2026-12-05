@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -209,9 +210,7 @@ func cloneModelMeta(meta ModelMeta) ModelMeta {
 	meta.ConflictingModalities = slices.Clone(meta.ConflictingModalities)
 	if meta.ModalitySupport != nil {
 		values := make(map[string]bool, len(meta.ModalitySupport))
-		for key, value := range meta.ModalitySupport {
-			values[key] = value
-		}
+		maps.Copy(values, meta.ModalitySupport)
 		meta.ModalitySupport = values
 	}
 	return meta

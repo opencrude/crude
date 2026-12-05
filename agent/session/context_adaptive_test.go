@@ -269,7 +269,7 @@ func TestSessionCompactionLearnsOutputLimitAcrossNewSessions(t *testing.T) {
 		}
 		return providersim.Text("- original evidence, correction and ownership preserved").WithoutUsage()
 	})
-	for run := 0; run < 2; run++ {
+	for run := range 2 {
 		history := adaptiveCompactionMessages(t, "assistant")
 		original := adaptiveMessageBytes(t, history)
 		s, _ := newAdaptiveCompactionSession(t, server.BaseURL(providersim.Chat), 1_050_000, history)

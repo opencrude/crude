@@ -89,9 +89,7 @@ func TestLSPInteractionNativeCapture(t *testing.T) {
 	program := tea.NewProgram(model)
 	ctx, cancel := context.WithCancel(t.Context())
 	var pump sync.WaitGroup
-	pump.Add(1)
-	go func() {
-		defer pump.Done()
+	pump.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -100,7 +98,7 @@ func TestLSPInteractionNativeCapture(t *testing.T) {
 				return
 			}
 		}
-	}()
+	})
 	_, runErr := program.Run()
 	cancel()
 	pump.Wait()

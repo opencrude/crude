@@ -114,7 +114,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	group := tab.Group
 	app.paintShellFrame()
 	pw := app.mainPanes.windows[group]
-	if first := strings.SplitN(paneWindowText(t, app, group), "\n", 2)[0]; !strings.Contains(first, "⧉") || !strings.Contains(first, "⇲") {
+	if first, _, _ := strings.Cut(paneWindowText(t, app, group), "\n"); !strings.Contains(first, "⧉") || !strings.Contains(first, "⇲") {
 		t.Fatalf("a surface window offers no move to the main tabs: %q", first)
 	}
 	x, y := pw.fw.Position()

@@ -186,7 +186,7 @@ func TestPointerWholeUnitAnchorsKeepReversing(t *testing.T) {
 	t.Run("word", func(t *testing.T) {
 		ed := newPointerTestEditor(t, "alpha beta gamma", 40, 8)
 		x := ed.gutterWidth()
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			ed.HandleEvent(tea.MouseClickMsg{X: x + 7, Y: 0, Button: tea.MouseLeft})
 			if i == 0 {
 				ed.HandleEvent(tea.MouseReleaseMsg{X: x + 7, Y: 0, Button: tea.MouseLeft})

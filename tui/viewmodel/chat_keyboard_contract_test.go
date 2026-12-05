@@ -33,10 +33,7 @@ func setupChatRoutingApp(t *testing.T, viewportH int, rows []chatprojection.Mess
 	})
 	contentH := 0
 	for _, row := range rows {
-		h := len(row.Lines)
-		if h < 1 {
-			h = 1
-		}
+		h := max(len(row.Lines), 1)
 		contentH += h
 	}
 	if contentH < viewportH {

@@ -1177,10 +1177,7 @@ func (m *Model) clampScrollRangeLocked(vh int) {
 	if vh <= 0 {
 		vh = 10
 	}
-	maxOffset := len(m.visibleNodes) - vh
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
+	maxOffset := max(len(m.visibleNodes)-vh, 0)
 	if m.scrollOffset < 0 {
 		m.scrollOffset = 0
 	}
@@ -1713,7 +1710,7 @@ func (m *Model) ExpandToPath(path string) bool {
 		}
 		node := m.Root
 		current := m.rootPath
-		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 			if !node.IsDir {
 				return false
 			}

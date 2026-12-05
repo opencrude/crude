@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -161,9 +162,9 @@ func (c *Conversation) ClearTurnStatus() {
 }
 
 func (c *Conversation) activeTurnStatus(operationID string) *conversation.Message {
-	for index := len(c.messages) - 1; index >= 0; index-- {
-		if c.messages[index].Role == conversation.RoleStatus && c.messages[index].LifecycleOperationID == operationID {
-			return c.messages[index]
+	for _, v := range slices.Backward(c.messages) {
+		if v.Role == conversation.RoleStatus && v.LifecycleOperationID == operationID {
+			return v
 		}
 	}
 	return nil

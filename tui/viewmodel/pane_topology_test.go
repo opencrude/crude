@@ -396,7 +396,7 @@ func TestPaneContextLargeScopeMenuScrollAndCompactRestore(t *testing.T) {
 	paneJourneySize(app, 180, 50)
 	app.AddOrchestrator("source")
 	source := app.Win.ActiveTab().ID
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		ids := app.Win.GroupIDs()
 		app.Win.SplitGroup(ids[i%len(ids)], ui.Direction(i%2), false)
 		app.AddOrchestrator(fmt.Sprintf("leaf-%02d", i))

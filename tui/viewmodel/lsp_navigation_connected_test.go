@@ -137,8 +137,8 @@ func newNavigationConnectedFixtureTarget(t *testing.T, answer, targetText, targe
 	t.Helper()
 	root := t.TempDir()
 	engine := &navigationConnectedRuntime{
-		renameConnectedRuntime: renameConnectedRuntime{main: filepath.Join(root, "main.go")},
-		target:                 filepath.Join(root, targetName), external: filepath.Join(t.TempDir(), "external.go"), answer: answer,
+		main:   filepath.Join(root, "main.go"),
+		target: filepath.Join(root, targetName), external: filepath.Join(t.TempDir(), "external.go"), answer: answer,
 		targetStart: targetStart,
 	}
 	for path, text := range map[string]string{

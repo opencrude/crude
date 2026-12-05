@@ -109,13 +109,11 @@ func TestConnectCoreAutostartConvergesOnOneOwner(t *testing.T) {
 	errs := make([]error, shells)
 	var wg sync.WaitGroup
 	for i := range shells {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			clients[i], errs[i] = ConnectCore(ctx, home, core.NewClientID())
-		}()
+		})
 	}
 	wg.Wait()
 	for i, err := range errs {

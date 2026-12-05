@@ -57,10 +57,7 @@ func TestInlineModeHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	}
 
 	inputLines := app.Input.ShellHeight(app.width)
-	wantHeight := app.height - app.chromeBottomRows() - app.chromeTopRow() - app.sessionDeckRect.H - inputLines
-	if wantHeight < 1 {
-		wantHeight = 1
-	}
+	wantHeight := max(app.height-app.chromeBottomRows()-app.chromeTopRow()-app.sessionDeckRect.H-inputLines, 1)
 	if app.ChatAreaHeight != wantHeight {
 		t.Fatalf("inline mode should reclaim help separator and row: height=%d, want %d", app.ChatAreaHeight, wantHeight)
 	}

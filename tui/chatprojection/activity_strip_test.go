@@ -277,8 +277,8 @@ func BenchmarkActivityStripRetainedFrame(b *testing.B) {
 	view := statuscenter.AgentActivityView{Active: true, Thinking: "**Inspecting** `shared` state", ThinkingDisplay: reasoning.Display{Kind: reasoning.Summary}, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking}}
 	strip.Update(view, 100, th, tokens)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		strip.Update(view, 100, th, tokens)
 		_ = strip.Line(i * 16)
 	}

@@ -191,7 +191,7 @@ func run() error {
 	}
 	var outputs []output
 	for _, path := range paths {
-		out, err := generate(path, files[path], reach.byPkg[path])
+		out, err := generate(files[path], reach.byPkg[path])
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -290,8 +290,7 @@ func (r *reach) named(t *types.Named) {
 // hasCodec reports a hand-written MessagePack codec (an opaque document such
 // as jsondoc.Object); codecs this tool generated earlier do not count.
 func hasCodec(fset *token.FileSet, t *types.Named) bool {
-	for i := range t.NumMethods() {
-		m := t.Method(i)
+	for m := range t.Methods() {
 		if m.Name() == "MarshalMsg" {
 			return filepath.Base(fset.Position(m.Pos()).Filename) != "wire_gen.go"
 		}
@@ -333,7 +332,7 @@ func (r *reach) walk(t types.Type, at string) {
 	}
 }
 
-func generate(path string, sources []string, wanted map[string]*types.Named) ([]byte, error) {
+func generate(sources []string, wanted map[string]*types.Named) ([]byte, error) {
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("no sources")
 	}

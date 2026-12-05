@@ -134,16 +134,16 @@ func TestSaveFileEncodingDropdownOpensOverBrowser(t *testing.T) {
 	row := pickerBufferText(buf)
 	lines := strings.Split(row, "\n")
 	encodingLine := lines[encodingY]
-	x := strings.Index(encodingLine, "UTF-8")
-	arrow := strings.Index(encodingLine, "▾")
-	if x < 0 || arrow < 0 {
+	found := strings.Contains(encodingLine, "UTF-8")
+	before0, _, ok0 := strings.Cut(encodingLine, "▾")
+	if !found || !ok0 {
 		t.Fatalf("encoding dropdown not painted on its row:\n%s", row)
 	}
 	// Byte offsets: count cells, not bytes, to measure the box.
-	if cells := len([]rune(encodingLine[:arrow])); cells > formRect.X+40 {
+	if cells := len([]rune(before0)); cells > formRect.X+40 {
 		t.Fatalf("encoding box spans %d cells; want a compact dropdown:\n%s", cells, row)
 	}
-	arrowX := len([]rune(encodingLine[:arrow]))
+	arrowX := len([]rune(before0))
 	click := func(x, y int) {
 		host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 		host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -153,7 +153,7 @@ func TestSaveFileEncodingDropdownOpensOverBrowser(t *testing.T) {
 	host.Paint(buf)
 	opened := strings.Split(pickerBufferText(buf), "\n")
 	optionY, panelTop := -1, -1
-	for y := 0; y < encodingY; y++ {
+	for y := range encodingY {
 		if strings.Contains(opened[y], "UTF-16 BE") {
 			optionY = y
 		}

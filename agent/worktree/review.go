@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -355,10 +356,8 @@ func (s *Service) pin(c Context, owner Owner) error {
 	if !validOwner(owner) {
 		return errors.New("exact pin owner required")
 	}
-	for _, p := range c.Pins {
-		if p == owner {
-			return nil
-		}
+	if slices.Contains(c.Pins, owner) {
+		return nil
 	}
 	c.Pins = append(c.Pins, owner)
 	return s.save(c)

@@ -41,10 +41,10 @@ var categoryFieldRole = map[string]string{
 }
 
 func TestEveryCategorySettingIsClassifiedForChildProviders(t *testing.T) {
-	fields := reflect.TypeOf(CategoryConfig{})
+	fields := reflect.TypeFor[CategoryConfig]()
 	seen := make(map[string]bool, fields.NumField())
-	for i := 0; i < fields.NumField(); i++ {
-		name := fields.Field(i).Name
+	for field := range fields.Fields() {
+		name := field.Name
 		seen[name] = true
 		if _, ok := categoryFieldRole[name]; !ok {
 			t.Errorf("CategoryConfig.%s is unclassified: decide whether child providers must carry it (childProviderConfig) and record its role here", name)

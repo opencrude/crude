@@ -36,8 +36,8 @@ func setAttachmentDestination(t *testing.T, app *App, destination string) {
 func attachmentImageBytes(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, 8, 4))
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 8; x++ {
+	for y := range 4 {
+		for x := range 8 {
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 30), G: uint8(y * 60), A: 255})
 		}
 	}
@@ -229,7 +229,7 @@ func TestForeignAttachmentUsesOriginalMediaNeverLocalPath(t *testing.T) {
 	store := &foreignAttachmentMedia{SessionStore: app.RefStore(), data: attachmentImageBytes(t)}
 	store.AddExisting(ref)
 	app.ActiveSession.RefStore = store
-	app.ws = &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws}}
+	app.ws = &desktopFilesPort{Workspace: app.ws}
 	runAppCommand(t, app, app.openAttachment(ref.ID, false))
 	path := desktopAttachmentFile(t, calls, false)
 	data, err := os.ReadFile(path)

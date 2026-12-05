@@ -64,7 +64,6 @@ const (
 	DefaultRequestTimeout         = 0 // streaming turns may legitimately run for minutes
 	DefaultMaxResponseBytes       = 64 << 20
 	listingRequestTimeout         = 30 * time.Second
-	defaultHTTPClientTimeout      = 0 // overall timeout is enforced via context, not transport
 )
 
 // DefaultDialConfig returns the built-in transport configuration.

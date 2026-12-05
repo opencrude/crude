@@ -169,8 +169,7 @@ func TestUpdaterAsksFirstAndFollowsAModeChange(t *testing.T) {
 	if status := u.Status(); status.State != coreprotocol.UpdateAvailable || status.Latest != "v99.2.0" || u.installCount() != 0 {
 		t.Fatalf("ask first installed or did not show the release: %+v", status)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go u.Run(ctx)
 	u.setMode(setting.UpdatesAutomatic)
 	u.SettingsChanged()
@@ -446,9 +445,7 @@ func TestUpdaterCoalescesConcurrentRequestsWithoutLosingKinds(t *testing.T) {
 	u.setMode(setting.UpdatesOff)
 	var requests sync.WaitGroup
 	for i := range 90 {
-		requests.Add(1)
-		go func() {
-			defer requests.Done()
+		requests.Go(func() {
 			switch i % 3 {
 			case 0:
 				u.Check()
@@ -457,7 +454,7 @@ func TestUpdaterCoalescesConcurrentRequestsWithoutLosingKinds(t *testing.T) {
 			case 2:
 				u.SettingsChanged()
 			}
-		}()
+		})
 	}
 	requests.Wait()
 	release()

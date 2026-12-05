@@ -293,7 +293,7 @@ func (t *markdownTrace) Mark(styled, text string) string {
 			end = p.end
 			j++
 		}
-		marker := copyAtom{CopyRange: CopyRange{Text: block.text, Start: first.start, End: end}, atomic: first.atomic}
+		marker := copyAtom{Text: block.text, Start: first.start, End: end, atomic: first.atomic}
 		out.WriteString(t.atom(marker))
 		for ; i < j; i++ {
 			out.WriteString(parts[i].style)
@@ -308,7 +308,7 @@ func (t *markdownTrace) Code(styled, text, language string) string {
 	block.text.Code = true
 	block.text.Language = language
 	marked := t.Mark(styled, text)
-	action := t.atom(copyAtom{CopyRange: CopyRange{Text: block.text}, action: true})
+	action := t.atom(copyAtom{Text: block.text, action: true})
 	t.Begin("\n\n")
 	// This is a source-qualified action from the actual parsed code node, not
 	// a text marker found by a second fence scanner.

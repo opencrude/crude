@@ -52,7 +52,7 @@ func TestEditorRecoveryListingBoundedPrivateAndStageCAS(t *testing.T) {
 	if _, err = s.StageEditorRecovery(ctx, a, backup, source, staged.Revision+1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale backup: %v", err)
 	}
-	for i := 0; i < 130; i++ {
+	for i := range 130 {
 		save(a, "workspace", fmt.Sprintf("/limit/%03d", i))
 	}
 	items, err = s.ListEditorRecoveries(ctx, a, "workspace")

@@ -76,7 +76,7 @@ func (p *cliProcess) join(t *testing.T, wantSuccess bool) {
 	// Session.Close requests reader shutdown, but the SDK may finish a final
 	// pipe read concurrently. The recording itself owns its synchronization.
 	_ = p.session.Close()
-	for _, line := range strings.Split(strings.TrimSpace(p.out.recording()), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(p.out.recording()), "\n") {
 		var msg struct {
 			JSONRPC string `json:"jsonrpc"`
 		}

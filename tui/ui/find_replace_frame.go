@@ -108,13 +108,7 @@ func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *Componen
 	}
 	tokens := NewTokenSet(th)
 
-	w := spec.Width
-	if w < 38 {
-		w = 38
-	}
-	if w > 90 {
-		w = 90
-	}
+	w := min(max(spec.Width, 38), 90)
 
 	// Shared width floor: the replace-mode action bar is the widest
 	// natural row of either form; both forms share it so the transform
@@ -204,16 +198,7 @@ func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *Componen
 	if m := frame.Measure(LayoutContext{Theme: th}, Constraints{MinW: w, MaxW: w, MinH: 0, MaxH: 24}); m.H > 0 {
 		measured = m
 	}
-	h := measured.H
-	if spec.Height > h {
-		h = spec.Height
-	}
-	if h < 5 {
-		h = 5
-	}
-	if h > 12 {
-		h = 12
-	}
+	h := min(max(max(spec.Height, measured.H), 5), 12)
 
 	cw := NewComponentWidget(th, frame, w, h)
 	// Focus the find field by default
@@ -409,17 +394,11 @@ func (f *frButtonsRow) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
 	barW := 0
 	if f.bar != nil {
-		barW = f.bar.Measure(ctx, Loose(r.W, 1)).W
-		if barW > r.W {
-			barW = r.W
-		}
+		barW = min(f.bar.Measure(ctx, Loose(r.W, 1)).W, r.W)
 		f.bar.Layout(ctx, Rect{X: r.W - barW, Y: 0, W: barW, H: 1})
 	}
 	if f.status != nil {
-		sw := r.W - barW - minGapFR
-		if sw < 0 {
-			sw = 0
-		}
+		sw := max(r.W-barW-minGapFR, 0)
 		f.status.Layout(ctx, Rect{X: 0, Y: 0, W: sw, H: 1})
 	}
 }

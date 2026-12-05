@@ -265,13 +265,11 @@ func TestConcurrentWritersAcrossStoresOnlyOneWinsCAS(t *testing.T) {
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			r, err := stores[i%2].Save(context.Background(), putFor(a, fmt.Sprintf("request-%d", i), 0, Draft{Text: fmt.Sprintf("writer-%d", i)}))
 			out <- outcome{r, err}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -304,8 +302,7 @@ func TestConcurrentIdenticalRequestsCommitOnce(t *testing.T) {
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
 	for _, store := range []*Store{s, other} {
-		wg.Add(1)
-		go func() { defer wg.Done(); r, err := store.Save(context.Background(), p); results <- r; errs <- err }()
+		wg.Go(func() { ; r, err := store.Save(context.Background(), p); results <- r; errs <- err })
 	}
 	wg.Wait()
 	for range 2 {

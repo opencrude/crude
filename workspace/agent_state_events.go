@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -151,9 +152,7 @@ func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *transcript.
 	}
 
 	data := make(map[string]any, len(origData)+4)
-	for k, v := range origData {
-		data[k] = v
-	}
+	maps.Copy(data, origData)
 	data["target"] = tgt
 	data["content_lines_int"] = int(contentLines)
 	data["old_lines_int"] = int(oldLines)

@@ -200,9 +200,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 		stopPump()
 		workers.Wait()
 	}()
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -211,14 +209,12 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 				return
 			}
 		}
-	}()
+	})
 	m.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			m.driveNavigationVisual(pumpCtx)
-		}()
+		})
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
@@ -307,7 +303,7 @@ func (m *navigationVisualModel) driveNavigationVisual(ctx context.Context) {
 	if !observe(tea.KeyF4) {
 		return
 	}
-	for invocation := 0; invocation < 3; invocation++ {
+	for invocation := range 3 {
 		alt('m')
 		if !observe(tea.KeyF4) {
 			return

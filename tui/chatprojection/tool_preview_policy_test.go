@@ -11,7 +11,7 @@ import (
 
 func TestCommandPreviewPreservesIndentationAndTail(t *testing.T) {
 	var lines []string
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		text := fmt.Sprintf("line-%02d", i)
 		if i == 1 {
 			text = "    indented detail"

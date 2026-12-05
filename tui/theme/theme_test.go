@@ -123,7 +123,7 @@ func assertColorsComplete(t *testing.T, v reflect.Value, path string) {
 			t.Fatalf("%s is nil", path)
 			return
 		}
-		c, ok := v.Interface().(color.Color)
+		c, ok := reflect.TypeAssert[color.Color](v)
 		if !ok {
 			t.Fatalf("%s is not color.Color", path)
 			return

@@ -251,6 +251,9 @@ func TestTerminalShellPathFixtureProcess(t *testing.T) {
 	for in.Scan() {
 		fmt.Println("REPLIED=" + installation)
 	}
+	if err := in.Err(); err != nil {
+		t.Fatalf("read terminal input: %v", err)
+	}
 }
 
 func TestTerminalReattachUsesNewShellPathWithoutRebindingExistingPTY(t *testing.T) {

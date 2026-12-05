@@ -6,7 +6,7 @@ func TestStreamingReplacementCallHasOneRowNotOnePerDelta(t *testing.T) {
 	c := New()
 	c.UpdateToolCall("old-call", "_tc1", "apply_patch", "old.go")
 	c.findTool("_tc1", "old-call").ToolStatus = "success"
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		c.UpdateToolStreaming("replacement-call", "_tc1", "apply_patch", map[string]any{"target": "new.go", "new_lines_int": i + 1})
 	}
 	if len(c.Messages()) != 2 {

@@ -95,7 +95,7 @@ func TestShellChatPadColumnsMatchShellBackground(t *testing.T) {
 	tokens := ui.NewTokenSet(th)
 	popup := tokens.Color(ui.ColorPopupBg)
 	selection := tokens.Color(ui.ColorSelection)
-	for y := 0; y < 2; y++ {
+	for y := range 2 {
 		left := buf.Get(0, y)
 		right := buf.Get(w-1, y)
 		if left.BG.Equal(popup) || left.BG.Equal(selection) {
@@ -350,7 +350,7 @@ func TestShellChatMainScrollbarSinglePaintPath(t *testing.T) {
 	sbX := w - padLR - 1
 	trackCols := 0
 	thumbCols := 0
-	for y := 0; y < h; y++ {
+	for y := range h {
 		c := buf.Get(sbX, y)
 		if c.Char == '│' {
 			trackCols++
@@ -367,8 +367,8 @@ func TestShellChatMainScrollbarSinglePaintPath(t *testing.T) {
 	}
 
 	// Row text must not embed legacy main scrollbar glyphs (check content area only).
-	for y := 0; y < h; y++ {
-		for x := 0; x < sbX; x++ {
+	for y := range h {
+		for x := range sbX {
 			ch := buf.Get(x, y).Char
 			if ch == '│' || ch == '┃' || ch == '█' {
 				t.Fatalf("legacy main gutter glyph %q at (%d,%d) inside row text", ch, x, y)
@@ -398,7 +398,7 @@ func TestShellChatMainScrollbarThemedNoScrollFill(t *testing.T) {
 
 	sbX := w - padLR - 1
 	filled := 0
-	for y := 0; y < 3; y++ {
+	for y := range 3 {
 		c := buf.Get(sbX, y)
 		if !c.Transparent && !c.BG.IsDefault() {
 			filled++
@@ -407,7 +407,7 @@ func TestShellChatMainScrollbarThemedNoScrollFill(t *testing.T) {
 	if filled != 3 {
 		t.Fatalf("expected themed gutter fill on all rows when not scrollable, got %d/3", filled)
 	}
-	for y := 0; y < 3; y++ {
+	for y := range 3 {
 		if ch := buf.Get(sbX, y).Char; ch == '│' || ch == '┃' || ch == '█' {
 			t.Fatalf("no-scroll gutter should not paint track/thumb at row %d", y)
 		}
@@ -438,7 +438,7 @@ func TestShellChatMainScrollbarThumbAlignsAcrossRows(t *testing.T) {
 
 	sbX := w - padLR - 1
 	thumbRows := 0
-	for y := 0; y < viewportH; y++ {
+	for y := range viewportH {
 		if ch := buf.Get(sbX, y).Char; ch == '┃' || ch == '█' {
 			thumbRows++
 		}

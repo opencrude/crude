@@ -15,7 +15,7 @@ func ReviewedPath(root, rel string) (string, error) {
 		return "", errors.New("unsafe integration path")
 	}
 	p := root
-	for _, part := range strings.Split(rel, "/") {
+	for part := range strings.SplitSeq(rel, "/") {
 		if part == ".." || strings.EqualFold(part, ".git") {
 			return "", errors.New("unsafe integration path")
 		}

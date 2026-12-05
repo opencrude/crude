@@ -40,7 +40,7 @@ const (
 
 func openClipboardWithRetry() error {
 	const maxRetries = 10
-	for i := 0; i < maxRetries; i++ {
+	for range maxRetries {
 		r, _, _ := openClipboard.Call(0)
 		if r != 0 {
 			return nil

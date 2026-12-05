@@ -144,13 +144,11 @@ func TestStartupOwnerConcurrentEditsPreserveCurrentFile(t *testing.T) {
 	var wg sync.WaitGroup
 	for i, a := range []*App{first, second} {
 		field := []string{"introduction_completed", "ai_setup_reminder_hidden"}[i]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			_, err := a.SaveStartup(context.Background(), []setting.Edit{startupChoice(field, "true")})
 			errs <- err
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

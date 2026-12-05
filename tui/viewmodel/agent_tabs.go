@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"slices"
 	"time"
 
 	"crude/tui/agentnav"
@@ -164,22 +165,16 @@ func (m *App) cleanupAgent(agentID string) {
 		}
 	}
 	for intent := range m.pendingInputAdmissions {
-		for _, id := range ids {
-			if intent.AgentID == id {
-				delete(m.pendingInputAdmissions, intent)
-				break
-			}
+		if slices.Contains(ids, intent.AgentID) {
+			delete(m.pendingInputAdmissions, intent)
 		}
 	}
 
 	// Workspace.CloseAgent needs the tree and session ownership maps intact
 	// to route backend cancellation and persist a recoverable session row.
 	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
-		for _, id := range ids {
-			if state.request.agentID == id {
-				m.removeAgentPrompt(state)
-				break
-			}
+		if slices.Contains(ids, state.request.agentID) {
+			m.removeAgentPrompt(state)
 		}
 	}
 	for _, id := range ids {

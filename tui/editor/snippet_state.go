@@ -133,8 +133,8 @@ func (s *snippetSession) preparePeer(edits []snippetSplice) (*snippetSession, er
 		}
 	}
 	next := s.clone()
-	for i := len(edits) - 1; i >= 0; i-- {
-		edit := edits[i]
+	for _, edit := range slices.Backward(edits) {
+
 		delta := len(edit.text) - (edit.end - edit.start)
 		for _, o := range next.occurrences {
 			if o.live && edit.start <= o.end && edit.end >= o.start {

@@ -36,9 +36,9 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 					var cmd tea.Cmd
 					for y := range app.height {
 						line := shellBufferRow(app, y)
-						if index := strings.Index(line, "Deny"); index >= 0 {
+						if before, _, ok := strings.Cut(line, "Deny"); ok {
 							_, cmd = app.dispatchMouseClick(tea.MouseClickMsg{
-								X: rendering.VisibleWidth(line[:index]), Y: y, Button: tea.MouseLeft,
+								X: rendering.VisibleWidth(before), Y: y, Button: tea.MouseLeft,
 							})
 							break
 						}

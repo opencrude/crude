@@ -58,6 +58,9 @@ func historyShape(t *testing.T, db *sql.DB) string {
 		}
 		lines = append(lines, fmt.Sprint(table, column, kind, notNull, value.String, pk))
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	sort.Strings(lines)
 	return strings.Join(lines, "\n")
 }
@@ -130,8 +133,13 @@ func TestFormatIndexesEverySnapshotOfAFormatOneStore(t *testing.T) {
 		var ids []string
 		for rows.Next() {
 			var id string
-			_ = rows.Scan(&id)
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
 			ids = append(ids, names[id])
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		sort.Strings(ids)
 		return ids

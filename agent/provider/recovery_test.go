@@ -287,7 +287,6 @@ func TestRegisteredProtocolsTypeMissingTerminalAfterAcceptedSemanticOutput(t *te
 		t.Fatalf("fixture matrix does not cover registered protocols: %v", ids)
 	}
 	for _, protocol := range protocols {
-		protocol := protocol
 		fixture, ok := fixtures[protocol.Info().ID]
 		if !ok {
 			t.Fatalf("missing fixture for registered protocol %q", protocol.Info().ID)

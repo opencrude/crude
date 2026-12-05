@@ -18,7 +18,7 @@ import (
 
 func orientationSource() string {
 	var out strings.Builder
-	for i := 0; i < 400; i++ {
+	for i := range 400 {
 		fmt.Fprintf(&out, "    alpha 界é = value; // %03d\r\n", i)
 	}
 	return out.String()

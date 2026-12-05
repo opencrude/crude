@@ -65,7 +65,7 @@ func TestPlanInvestigationToolsKeepSourceAndRejectAllOutsideOperands(t *testing.
 	sourceFile := filepath.Join(source.Root, file)
 	assertBytes(sourceFile, original)
 	assertBytes(filepath.Join(checkout.Root, file), "experiment\n")
-	read := s.buildToolFnAtRoot(false, nil, nil, source.Root)
+	read := s.buildToolFnAtRoot(nil, nil, source.Root)
 	if got, err := read(ctx, "read_file", map[string]any{"path": file}); err != nil || !strings.Contains(got.Content, "preserved baseline") {
 		t.Fatalf("default read changed roots: %+v, %v", got, err)
 	}

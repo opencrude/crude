@@ -12,7 +12,7 @@ func TestContextMeterPrefersProviderBaselineOverReplayWrappers(t *testing.T) {
 	requestMessages := len(messages)
 	response := provider.NewTextMessage("assistant", "answer")
 	response.ReasoningContent = "reasoning"
-	for index := 0; index < 4000; index++ {
+	for range 4000 {
 		response.ProviderItems = append(response.ProviderItems, provider.Item{
 			Standard: "openai", Type: "openai.reasoning_detail",
 			Data: json.RawMessage(`{"type":"reasoning.text","text":"word","index":0}`),

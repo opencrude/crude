@@ -33,9 +33,9 @@ func TestMarkdownDragCopiesSourceWithoutLayoutSpacing(t *testing.T) {
 			line := -1
 			start, end := 0, 0
 			for y, text := range flat {
-				if at := strings.Index(text, "alpha beta"); at >= 0 {
+				if before, _, ok := strings.Cut(text, "alpha beta"); ok {
 					line = y
-					start = rendering.VisibleWidth(text[:at])
+					start = rendering.VisibleWidth(before)
 					end = start + 10
 					break
 				}
@@ -222,8 +222,8 @@ func TestMarkdownPartialSelectionAfterExpandedTabCopiesOnlyCrossedSource(t *test
 	r.AppendMessage(conversation.ChatMessage{InternalID: "partial", Role: conversation.RoleAssistant, Content: "```text\n\talpha beta\n```"})
 	rows, _, _ := r.ExportMessageRows(80)
 	for y, text := range flattenMessageLines(rows) {
-		if at := strings.Index(text, "beta"); at >= 0 {
-			start := rendering.VisibleWidth(text[:at])
+		if before, _, ok := strings.Cut(text, "beta"); ok {
+			start := rendering.VisibleWidth(before)
 			s, host := newShellChatHost(t, rows, ComposeParams{InnerW: 80, PadLR: th.Spacing.PadLR, Theme: th}, len(flattenMessageLines(rows)))
 			host.Handle(tea.MouseClickMsg{X: start + 4 + th.Spacing.PadLR, Y: y, Button: tea.MouseLeft})
 			host.Handle(tea.MouseMotionMsg{X: start + th.Spacing.PadLR, Y: y, Button: tea.MouseLeft})
@@ -247,13 +247,13 @@ func TestMarkdownDragWithinWrappedTableCellCopiesItsSourceNotNeighbors(t *testin
 	flat := flattenMessageLines(rows)
 	first, last, start, end := -1, -1, 0, 0
 	for y, line := range flat {
-		if at := strings.Index(line, "alpha"); at >= 0 {
+		if before, _, ok := strings.Cut(line, "alpha"); ok {
 			first = y
-			start = rendering.VisibleWidth(line[:at])
+			start = rendering.VisibleWidth(before)
 		}
-		if at := strings.Index(line, "epsilon"); at >= 0 {
+		if before, _, ok := strings.Cut(line, "epsilon"); ok {
 			last = y
-			end = rendering.VisibleWidth(line[:at]) + len("epsilon")
+			end = rendering.VisibleWidth(before) + len("epsilon")
 		}
 	}
 	if first < 0 || last <= first {

@@ -19,7 +19,7 @@ func TestGitPanelWheelScrollingSurvivesShellFrame(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
 	changes := make([]gitrepo.Change, 0, 60)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		changes = append(changes, gitrepo.Change{Path: fmt.Sprintf("f%02d.go", i), Area: gitrepo.AreaWorking, Code: "M"})
 	}
 	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Changes: changes})

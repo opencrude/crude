@@ -126,7 +126,7 @@ func settingsTextCell(t *testing.T, parent *wm.FloatingWindow, label string) (in
 	w, h := parent.Size()
 	buf := surface.NewCellBuffer(w, h)
 	frame.Host().Paint(buf)
-	for y := 0; y < h; y++ {
+	for y := range h {
 		for x := 0; x <= w-len(label); x++ {
 			match := true
 			for i, char := range label {

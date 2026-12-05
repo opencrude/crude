@@ -126,7 +126,7 @@ func TestIdleShutdownCancellationRollback(t *testing.T) {
 }
 
 func TestIdleShutdownRacesConnectionAdmission(t *testing.T) {
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		r, err := New(func(string) (*workspace.Workspace, error) { t.Error("factory unexpectedly called"); return nil, nil }, filepath.Join(t.TempDir(), "receipts.db"))
 		if err != nil {
 			t.Fatal(err)

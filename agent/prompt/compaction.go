@@ -104,7 +104,7 @@ func ParseCombinedCompaction(text string) (map[string]string, []string) {
 		}
 		body.Reset()
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if name, marker := markers[strings.TrimSpace(line)]; marker {
 			flush()
 			current = name

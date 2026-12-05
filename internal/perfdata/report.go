@@ -715,7 +715,9 @@ func (w *reportWriter) line(format string, args ...any) {
 }
 
 func (w *reportWriter) table(header []string, rows [][]string) {
-	w.WriteString("| " + strings.Join(header, " | ") + " |\n|")
+	w.WriteString("| ")
+	w.WriteString(strings.Join(header, " | "))
+	w.WriteString(" |\n|")
 	for range header {
 		w.WriteString("---|")
 	}
@@ -727,6 +729,8 @@ func (w *reportWriter) table(header []string, rows [][]string) {
 				cells[i] = cell(row[i])
 			}
 		}
-		w.WriteString("| " + strings.Join(cells, " | ") + " |\n")
+		w.WriteString("| ")
+		w.WriteString(strings.Join(cells, " | "))
+		w.WriteString(" |\n")
 	}
 }

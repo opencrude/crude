@@ -64,7 +64,7 @@ type renameConnectedClient struct {
 func (r *renameConnectedRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c := &renameConnectedClient{noopLSPClient: noopLSPClient{admit: admit}, owner: r, docs: make(map[string]renameConnectedDocument)}
+	c := &renameConnectedClient{admit: admit, owner: r, docs: make(map[string]renameConnectedDocument)}
 	r.clients = append(r.clients, c)
 	return c
 }

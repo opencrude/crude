@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -202,9 +203,7 @@ func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 	before := setting.SessionPreferencesOf(settings)
 	before.Overrides = owner.Settings.Overrides
 	overrides := make(map[string]setting.Category, len(owner.Settings.Overrides)+1)
-	for key, value := range owner.Settings.Overrides {
-		overrides[key] = value
-	}
+	maps.Copy(overrides, owner.Settings.Overrides)
 	key := "default"
 	if settings.SessionMainAgent != "" {
 		key = "root/" + settings.SessionMainAgent

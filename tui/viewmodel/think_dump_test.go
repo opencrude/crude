@@ -22,7 +22,7 @@ func TestDumpThinkingPaneFullScreen(t *testing.T) {
 	if app.thinkingPaneID(agent) == "" {
 		t.Fatal("not promoted")
 	}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "dump-agent", Data: reasoning.Delta{Text: thinkingLines(5)}})
 	}
 	app.paintShellFrame()

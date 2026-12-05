@@ -111,7 +111,7 @@ func TestOptionalCacheReadsSurviveWireProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 				check(response.Usage.Normalized())
-				update, err := tc.proto.NewStreamDecoder().Decode(StreamEvent{Event: tc.event, Data: []byte(fmt.Sprintf(tc.stream, body))})
+				update, err := tc.proto.NewStreamDecoder().Decode(StreamEvent{Event: tc.event, Data: fmt.Appendf(nil, tc.stream, body)})
 				if err != nil || update.Usage == nil {
 					t.Fatalf("stream usage: %v, %v", update, err)
 				}

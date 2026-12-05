@@ -97,9 +97,9 @@ func (s *statusReplica) Issues() []statuscenter.IssueSnapshot {
 // history, newest first, matching the local status center's order.
 func (s *statusReplica) Notifications(includeHistory bool) []statuscenter.NotificationRecord {
 	out := make([]statuscenter.NotificationRecord, 0, len(s.transient)+len(s.core.Notifications))
-	for i := len(s.transient) - 1; i >= 0; i-- {
-		if includeHistory || s.transient[i].VisibleInNotices() {
-			out = append(out, s.transient[i])
+	for _, v := range slices.Backward(s.transient) {
+		if includeHistory || v.VisibleInNotices() {
+			out = append(out, v)
 		}
 	}
 	for _, n := range s.core.Notifications {

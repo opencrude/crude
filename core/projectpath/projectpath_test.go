@@ -75,7 +75,7 @@ func TestInspectAndBrowseAliases(t *testing.T) {
 func TestBrowsePages(t *testing.T) {
 	base := t.TempDir()
 	const count = 1037
-	for i := 0; i < count; i++ {
+	for i := range count {
 		mkdir(t, filepath.Join(base, fmt.Sprintf("d%04d", i)))
 	}
 	seen := map[string]bool{}
@@ -115,7 +115,7 @@ func TestBrowsePages(t *testing.T) {
 
 func TestBrowseMixedOffsetAndInvalidPaths(t *testing.T) {
 	base := t.TempDir()
-	for i := 0; i < 400; i++ {
+	for i := range 400 {
 		path := filepath.Join(base, fmt.Sprintf("entry-%04d", i))
 		if i%3 == 0 {
 			mkdir(t, path)
@@ -166,7 +166,7 @@ func TestBrowseMixedOffsetAndInvalidPaths(t *testing.T) {
 
 func TestBrowseHugeFlatDirectoryAndOffset(t *testing.T) {
 	base := t.TempDir()
-	for i := 0; i < 100003; i++ {
+	for i := range 100003 {
 		write(t, filepath.Join(base, fmt.Sprintf("f%06d", i)), "")
 	}
 	for _, offset := range []int{0, 99999, 100000} {
@@ -192,7 +192,7 @@ func TestBrowseCancellation(t *testing.T) {
 		t.Fatalf("pre-canceled Browse: %v", err)
 	}
 	base := t.TempDir()
-	for i := 0; i < 300; i++ {
+	for i := range 300 {
 		write(t, filepath.Join(base, fmt.Sprint(i)), "")
 	}
 	// A deterministic context cancels during iteration rather than racing a fast

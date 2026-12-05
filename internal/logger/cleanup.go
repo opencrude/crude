@@ -69,7 +69,7 @@ func CleanOldSessions(sessionsDir string, maxAge time.Duration, maxCount int) (i
 
 	if len(kept) > maxCount {
 		excess := len(kept) - maxCount
-		for i := 0; i < excess; i++ {
+		for i := range excess {
 			if os.RemoveAll(filepath.Join(sessionsDir, kept[i].name)) == nil {
 				removed++
 			}

@@ -607,7 +607,7 @@ func getStrSliceParam(params map[string]any, key string) []string {
 		return out
 	case string:
 		var out []string
-		for _, part := range strings.Split(v, ",") {
+		for part := range strings.SplitSeq(v, ",") {
 			if part = strings.TrimSpace(part); part != "" {
 				out = append(out, part)
 			}

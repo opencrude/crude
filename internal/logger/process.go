@@ -91,7 +91,7 @@ func (l *ProcessLog) run(file *os.File) {
 	}
 	write := func(text string) {
 		if written+int64(len(text)) > ProcessLogRotateAbove {
-			if err := rotateActiveLog(file, l.path); err != nil {
+			if err := rotateActiveLog(l.path); err != nil {
 				l.recordError(err)
 				return
 			}
@@ -121,7 +121,7 @@ func (l *ProcessLog) run(file *os.File) {
 
 // rotateActiveLog keeps the descriptor's inode so a spawned core's stderr
 // keeps writing to core.log too. Only the writer goroutine does this disk I/O.
-func rotateActiveLog(file *os.File, path string) error {
+func rotateActiveLog(path string) error {
 	before, err := os.Open(path)
 	if err != nil {
 		return err
@@ -283,8 +283,8 @@ func PruneProcessLogs(dir, prefix, current string, keep int, maxAge time.Duratio
 		// A process can outlive many newer shells. Never unlink its active
 		// log on Unix, where removing an open file would otherwise succeed.
 		stem := strings.TrimSuffix(name, ".log")
-		if last := strings.LastIndexByte(stem, '-'); last >= 0 {
-			if pid, err := strconv.Atoi(stem[last+1:]); err == nil && crashlog.ProcessRunning(pid) {
+		if _, after, ok := strings.CutLast(stem, "-"); ok {
+			if pid, err := strconv.Atoi(after); err == nil && crashlog.ProcessRunning(pid) {
 				continue
 			}
 		}

@@ -106,7 +106,7 @@ func validateProjectArtifact(ctx context.Context, root, path string, stamp proje
 func projectArtifactParents(root *os.Root, path string) ([]os.FileInfo, error) {
 	var parents []os.FileInfo
 	current := "."
-	for _, component := range strings.Split(filepath.Dir(path), string(filepath.Separator)) {
+	for component := range strings.SplitSeq(filepath.Dir(path), string(filepath.Separator)) {
 		current = filepath.Join(current, component)
 		info, err := root.Lstat(current)
 		if err != nil {

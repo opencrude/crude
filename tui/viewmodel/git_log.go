@@ -304,7 +304,7 @@ func setGitLogPath(query *gitrepo.LogQuery, value string) error {
 	if value != "" && (path.IsAbs(value) || path.Clean(value) != value || value == ".") {
 		return errors.New("enter a path from the repository root")
 	}
-	for _, part := range strings.Split(value, "/") {
+	for part := range strings.SplitSeq(value, "/") {
 		if part == ".." || strings.EqualFold(part, ".git") || strings.ContainsRune(part, 0) {
 			return errors.New("enter a path within the repository")
 		}

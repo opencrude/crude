@@ -1,6 +1,7 @@
 package activitylist
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -88,8 +89,8 @@ func (sec *section) firstSelectable() int {
 
 func (sec *section) lastSelectable() int {
 	items := sec.list.Items()
-	for index := len(items) - 1; index >= 0; index-- {
-		if !items[index].Disabled {
+	for index, item := range slices.Backward(items) {
+		if !item.Disabled {
 			return index
 		}
 	}
@@ -300,8 +301,8 @@ func (l *sidebarList) place(height int) {
 				continue
 			}
 			extra := remaining - share*left
-			for index := len(l.sections) - 1; index >= 0; index-- {
-				if sec := l.sections[index]; sec.open && sec.bodyH < 0 {
+			for _, v := range slices.Backward(l.sections) {
+				if sec := v; sec.open && sec.bodyH < 0 {
 					sec.bodyH, extra = share+extra, 0
 				}
 			}
@@ -396,7 +397,7 @@ func (l *sidebarList) sectionHeader(sec *section) ui.DisclosureRow {
 	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
 		return ui.DisclosureRow{}
 	}
-	return ui.DisclosureRow{Rect: ui.Rect{Y: sec.headerY, W: r.W, H: 1}, Label: sec.title, Count: sec.count, Expanded: sec.open}
+	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Label: sec.title, Count: sec.count, Expanded: sec.open}
 }
 
 func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
@@ -540,7 +541,8 @@ func rowPrefix(item ui.ListItem) string {
 		prefix.WriteString("  ")
 	}
 	if item.Icon != "" {
-		prefix.WriteString(item.Icon + " ")
+		prefix.WriteString(item.Icon)
+		prefix.WriteString(" ")
 	}
 	return prefix.String()
 }

@@ -175,13 +175,11 @@ func TestConcurrentDuplicateHandleStartsOnlyOneProcess(t *testing.T) {
 	results := make(chan error, 2)
 	start := make(chan struct{})
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			_, err := manager.Start("same", asyncHelperCommand(), t.TempDir(), 0)
 			results <- err
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

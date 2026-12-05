@@ -222,7 +222,9 @@ func TestFoldToggleKeepsTheViewportStill(t *testing.T) {
 	var text strings.Builder
 	text.WriteString("package p\n")
 	for i := range 60 {
-		text.WriteString("func f" + strings.Repeat("x", i%3) + "() {\n    a()\n    b()\n    c()\n}\n")
+		text.WriteString("func f")
+		text.WriteString(strings.Repeat("x", i%3))
+		text.WriteString("() {\n    a()\n    b()\n    c()\n}\n")
 	}
 	e := loadEditorText(t, "many.go", text.String())
 	const w, h = 80, 20

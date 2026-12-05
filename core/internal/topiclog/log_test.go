@@ -8,7 +8,7 @@ import (
 func TestTopicJournalEvictionRequiresResetAndRetainsCoveredOrder(t *testing.T) {
 	var log Log
 	for i := 1; i <= JournalEntries+10; i++ {
-		log.Publish([]byte(fmt.Sprint(i)))
+		log.Publish(fmt.Append(nil, i))
 	}
 	if _, _, covered := log.Next(1); covered {
 		t.Fatal("evicted cursor presented as a plausible delta")

@@ -22,10 +22,7 @@ func (w *WheelAccelState) WheelLines(sign int) int {
 		w.velocity = 1.0
 	}
 	w.lastWheelTime = now
-	lines := int(math.Ceil(w.velocity))
-	if lines < 1 {
-		lines = 1
-	}
+	lines := max(int(math.Ceil(w.velocity)), 1)
 	return lines * sign
 }
 

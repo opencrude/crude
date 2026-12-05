@@ -194,7 +194,7 @@ func TestGhostProjectionDoesNotOfferASuggestionWithTwoCarets(t *testing.T) {
 	if e.Value() != baseline.Value() || !e.Modified() {
 		t.Fatalf("Tab with two carets = %q, ordinary Tab=%q", e.Value(), baseline.Value())
 	}
-	for _, line := range strings.Split(e.Value(), "\n") {
+	for line := range strings.SplitSeq(e.Value(), "\n") {
 		if !strings.ContainsAny(line, " \t") {
 			t.Fatalf("ordinary Tab edited only one of the two carets: %q", e.Value())
 		}
@@ -214,7 +214,7 @@ func TestGhostProjectionMarksReplacedTextAndPaintsTheNewTextBesideIt(t *testing.
 	b := renderTestInlays(e, 46, 8, false)
 	requireGhostProjectionRows(t, e, b, "call(oldfresh)", "next()")
 	x := e.GutterWidth()
-	for i := 0; i < len("call(oldfresh)"); i++ {
+	for i := range len("call(oldfresh)") {
 		got := b.Get(x+i, 0)
 		if got.Attr.Has(cell.AttrStrikethrough) != (i >= 5 && i < 8) {
 			t.Errorf("only replaced source must be struck: column %d, cell %+v", i, got)

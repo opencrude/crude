@@ -37,8 +37,8 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, 80, 40))
-	for y := 0; y < 40; y++ {
-		for x := 0; x < 80; x++ {
+	for y := range 40 {
+		for x := range 80 {
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 3), G: uint8(y * 6), B: uint8(255 - x*2), A: 255})
 		}
 	}

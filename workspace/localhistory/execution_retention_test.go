@@ -248,7 +248,7 @@ func TestExecutionRetentionCaptureScopeUnderContention(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		for i := 0; i < captures; i++ {
+		for i := range captures {
 			message := fmt.Sprintf("capture-%d", i)
 			manifest, err := store.SnapshotMessageScope(ctx, "execution/agent", message, SnapshotOptions{Kind: "safety"})
 			if err != nil {
@@ -264,7 +264,7 @@ func TestExecutionRetentionCaptureScopeUnderContention(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		for i := 0; i < captures; i++ {
+		for range captures {
 			// Advance newest before pruning so it cannot accidentally protect
 			// an unregistered capture in place of the scope lock.
 			if _, err := store.Snapshot(ctx, SnapshotOptions{Kind: "timeline"}); err != nil {
@@ -283,7 +283,7 @@ func TestExecutionRetentionCaptureScopeUnderContention(t *testing.T) {
 	for err := range results {
 		t.Error(err)
 	}
-	for i := 0; i < captures; i++ {
+	for i := range captures {
 		scope, ok, err := store.MessageScope("execution/agent", fmt.Sprintf("capture-%d", i))
 		if err != nil || !ok {
 			t.Fatalf("capture %d missing scope: exists=%v err=%v", i, ok, err)

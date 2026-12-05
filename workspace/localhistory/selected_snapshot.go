@@ -43,7 +43,7 @@ func validSelectedPath(path string) bool {
 	if !ok || clean != path {
 		return false
 	}
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		if strings.EqualFold(part, ".git") {
 			return false
 		}
@@ -75,7 +75,7 @@ func validateRetainedFiles(reference, label string, files []RetainedFile) error 
 		if total > selectedMaxBytes {
 			return errors.New("localhistory: selected snapshot exceeds 16 MiB")
 		}
-		for j := 0; j < i; j++ {
+		for j := range i {
 			if files[j].Path == file.Path {
 				return errors.New("localhistory: duplicate selected file path")
 			}
@@ -188,7 +188,7 @@ func validSubtreePath(path string) bool {
 	if !ok || clean != path {
 		return false
 	}
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		if strings.EqualFold(part, ".git") {
 			return false
 		}

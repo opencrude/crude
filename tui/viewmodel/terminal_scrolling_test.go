@@ -46,7 +46,7 @@ func newScrollingTerminalApp(t *testing.T) (*App, string) {
 		time.Sleep(300 * time.Millisecond) // ConPTY's initial size/erase publication.
 	}
 	var source strings.Builder
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		fmt.Fprintf(&source, "scroll-line-%05d\r\n", i)
 	}
 	feedAppTerminal(t, app, info.ID, []byte("\x1bc"+source.String()))
@@ -76,7 +76,7 @@ func TestTerminalStreamingScrollViewportNeverClearsBetweenAsyncPages(t *testing.
 		// Install only the invalidation refresh first. Deliberately hold any
 		// secondary page commands, as happens over RPC while output keeps arriving.
 		service := app.terminalService()
-		termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: []byte(fmt.Sprintf("scroll-line-%05d\r\n", n))})
+		termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: fmt.Appendf(nil, "scroll-line-%05d\r\n", n)})
 		cmd := app.terminalRefresh(id)
 		if cmd == nil {
 			t.Fatal("refresh unexpectedly pending")

@@ -2,6 +2,7 @@ package diffview
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"crude/text/textdiff"
@@ -239,10 +240,8 @@ func (s *Screen) Decisions() map[ChangeKey]Choice {
 
 // Decided reports whether every change has a choice.
 func (s *Screen) Decided() bool {
-	for _, choice := range s.resolve.choices {
-		if choice == ChoiceNone {
-			return false
-		}
+	if slices.Contains(s.resolve.choices, ChoiceNone) {
+		return false
 	}
 	return s.resolve.enabled
 }

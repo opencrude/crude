@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -100,12 +101,7 @@ func uniqueStoreValues(entries []captypes.Entry, value func(captypes.Entry) stri
 }
 
 func slicesContain(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, wanted)
 }
 
 func storeShowMatches(show string, entry captypes.Entry) bool {
@@ -474,7 +470,7 @@ func (catalog *capabilityCatalog) storeButton(entry captypes.Entry, width int) u
 		disabled = catalog.owner.model.capabilityPending != nil
 	}
 	w := min(max(0, width-2), ui.ButtonWidth(label))
-	return ui.RowButton{Rect: ui.Rect{X: max(0, width-1-w), W: w, H: 1}, Label: label, Action: action, Variant: variant, Disabled: disabled}
+	return ui.RowButton{X: max(0, width-1-w), W: w, H: 1, Label: label, Action: action, Variant: variant, Disabled: disabled}
 }
 
 func (catalog *capabilityCatalog) enabledStoreSources() []string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -400,8 +401,8 @@ func (pt *PieceTable) applyOffsets(edits []document.Edit) ([]document.Edit, erro
 	pt.invalidateCache()
 	pt.remapLinked(linked, changed)
 	pt.remapCarets(changed)
-	for i := len(changed) - 1; i >= 0; i-- {
-		pt.observeMutation(changed[i])
+	for _, c := range slices.Backward(changed) {
+		pt.observeMutation(c)
 	}
 	return changed, nil
 }

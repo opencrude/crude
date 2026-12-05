@@ -36,8 +36,8 @@ func DemoGallery(th *theme.Theme) *Host {
 	btnDisabled.SetDisabled(true)
 
 	// ── List states ──
-	listDefault := newDemoList(tokens, 0, false)
-	listSelected := newDemoList(tokens, 2, false)
+	listDefault := newDemoList(tokens, 0)
+	listSelected := newDemoList(tokens, 2)
 
 	// ── Collection states (Table, Menu) ──
 	tableDefault := newDemoTable(tokens, 1)
@@ -209,7 +209,7 @@ func newDemoButton(tokens *TokenSet, label string) *Button {
 	return btn
 }
 
-func newDemoList(tokens *TokenSet, selectedIdx int, hover bool) *List {
+func newDemoList(tokens *TokenSet, selectedIdx int) *List {
 	id := NewID(RootID, "list")
 	list := NewList(id, tokens)
 	list.SetItems([]ListItem{

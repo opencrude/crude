@@ -120,12 +120,12 @@ func drivePath(value string) bool {
 }
 
 func cutNumber(value string) (string, int, bool) {
-	i := strings.LastIndexByte(value, ':')
-	if i < 0 {
+	before, after, ok0 := strings.CutLast(value, ":")
+	if !ok0 {
 		return value, 0, false
 	}
-	n, ok := positive(value[i+1:])
-	return value[:i], n, ok
+	n, ok := positive(after)
+	return before, n, ok
 }
 
 func positive(value string) (int, bool) {

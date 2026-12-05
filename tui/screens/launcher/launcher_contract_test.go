@@ -149,7 +149,7 @@ func TestLauncherHostKeyboardContractTable(t *testing.T) {
 	t.Run("enter_activates_exactly_once", func(t *testing.T) {
 		s, h := launcherContractHost(t, 100, 24, nil)
 		activations := 0
-		for i := 0; i < 2; i++ {
+		for range 2 {
 			res := h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 			if res.Cmd == nil {
 				t.Fatal("Enter should emit ActivateMsg cmd")

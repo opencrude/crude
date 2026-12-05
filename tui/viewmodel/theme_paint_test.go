@@ -259,8 +259,8 @@ func capturePaintedShell(t *testing.T, app *App) *surface.CellBuffer {
 				tmp := surface.NewCellBuffer(hw, hh)
 				host.Paint(tmp)
 				x, y := fw.Position()
-				for yy := 0; yy < hh; yy++ {
-					for xx := 0; xx < hw; xx++ {
+				for yy := range hh {
+					for xx := range hw {
 						c := tmp.Get(xx, yy)
 						if c.Transparent {
 							continue

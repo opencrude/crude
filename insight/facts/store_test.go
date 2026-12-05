@@ -378,7 +378,7 @@ func TestDetachedInputsOutputsAndConcurrentAccess(t *testing.T) {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 200; i++ {
+		for range 200 {
 			a, _ := s.Snapshot("doc-1")
 			a.Diagnostics[0].Message = "private mutation"
 			a.Boundary.Context.UnknownInputs[0] = "private mutation"
@@ -387,7 +387,7 @@ func TestDetachedInputsOutputsAndConcurrentAccess(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			a := s.All()[0]
 			if a.Diagnostics[0].Message != "undefined: missing" || *a.ReportedVersion != 7 {
 				t.Error("concurrent reader saw caller mutation")

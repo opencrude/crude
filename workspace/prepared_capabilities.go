@@ -442,7 +442,7 @@ func (w *Workspace) PrepareCapabilityOverlayCommit(action captypes.Action) func(
 			return setting.App{}, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		current, err := loadWorkspaceOverridesTx(ctx, tx, defaults)
+		current, err := loadWorkspaceOverridesTx(ctx, tx)
 		if err != nil {
 			return setting.App{}, err
 		}

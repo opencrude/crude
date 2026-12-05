@@ -70,7 +70,7 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 					{"tool_call", map[string]any{"name": "read_async_output", "tool_id": "resumed-tool", "args": `{"handle":"owned-command"}`}, statuscenter.AgentTool, "Running read_async_output"},
 				} {
 					emit(event.typ, event.data)
-					for frame := 0; frame < 3; frame++ {
+					for frame := range 3 {
 						// Inventory reconciliation used to overwrite the new
 						// request's event-owned phase on the very next tick.
 						if frame == 2 {
@@ -274,7 +274,8 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 				app.paintShellFrame()
 				var transcript strings.Builder
 				for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H; row++ {
-					transcript.WriteString(rowText(app, row) + "\n")
+					transcript.WriteString(rowText(app, row))
+					transcript.WriteString("\n")
 				}
 				painted := transcript.String()
 				if !strings.Contains(painted, "Turn failed") || !strings.Contains(painted, "401") || strings.Contains(painted, "Retry now") || strings.Contains(painted, "/retry") {
@@ -351,7 +352,10 @@ func TestParkedRecoveryEnterSendsNewMessage(t *testing.T) {
 	notices := func(app *App) string {
 		var text strings.Builder
 		for _, record := range app.ws.Status().Notifications(true) {
-			text.WriteString(record.Summary + " " + record.Detail + "\n")
+			text.WriteString(record.Summary)
+			text.WriteString(" ")
+			text.WriteString(record.Detail)
+			text.WriteString("\n")
 		}
 		return text.String()
 	}

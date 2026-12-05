@@ -765,10 +765,7 @@ func (m *Model) LayoutShell(width, height int) {
 	m.input.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: y, W: innerW, H: inputH})
 	if m.slashActive {
 		slashY := y + inputH
-		slashH := max(0, height-slashY)
-		if slashH > slashPageSize {
-			slashH = slashPageSize
-		}
+		slashH := min(max(0, height-slashY), slashPageSize)
 		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: slashY, W: innerW, H: slashH})
 	} else {
 		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{})
@@ -807,10 +804,7 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	m.input.Paint(buf, ox, oy, ui.PaintContext{Focused: ctx.Focused, Frame: m.spinFrame})
 	y += inputH
 	if m.slashActive && y < height {
-		slashH := height - y
-		if slashH > slashPageSize {
-			slashH = slashPageSize
-		}
+		slashH := min(height-y, slashPageSize)
 		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: y, W: innerW, H: slashH})
 		m.slashList.Paint(buf, ox, oy, ctx)
 	}
@@ -867,11 +861,4 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	}
 	return ui.EventResult{}
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

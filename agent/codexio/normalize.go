@@ -4,6 +4,8 @@
 
 package codexio
 
+import "slices"
+
 import "strings"
 
 // applyNormalized preserves the upstream NormalizeToLf algorithm, including
@@ -17,8 +19,8 @@ func applyNormalized(contents string, chunks []*codexChunk, path string) (string
 	if err != nil {
 		return "", err
 	}
-	for i := len(replacements) - 1; i >= 0; i-- {
-		r := replacements[i]
+	for _, r := range slices.Backward(replacements) {
+
 		end := min(r.start+r.oldLen, len(lines))
 		next := make([]string, 0, len(lines)-(end-r.start)+len(r.lines))
 		next = append(next, lines[:r.start]...)

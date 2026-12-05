@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,13 +94,7 @@ func TestApplyThemePreset_UpdatesAllRegisteredConsumers(t *testing.T) {
 		}
 	}
 	for name := range holderNames {
-		found := false
-		for _, n := range structHosts {
-			if n == name {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(structHosts, name)
 		if !found {
 			t.Errorf("appHostHolders lists %q but App has no such *ui.Host field — update the helper", name)
 		}
@@ -171,7 +166,7 @@ func hostFieldNames(app *App) []string {
 	var names []string
 	v := reflect.ValueOf(app).Elem()
 	ty := v.Type()
-	hostType := reflect.TypeOf((*ui.Host)(nil))
+	hostType := reflect.TypeFor[*ui.Host]()
 	for i := 0; i < v.NumField(); i++ {
 		if ty.Field(i).Type == hostType {
 			names = append(names, ty.Field(i).Name)

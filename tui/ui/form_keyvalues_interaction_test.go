@@ -61,8 +61,8 @@ func (h *keyValuesFormHarness) paintBuffer() *surface.CellBuffer {
 func (h *keyValuesFormHarness) at(text string) (int, int) {
 	h.t.Helper()
 	for y, line := range strings.Split(h.paint(), "\n") {
-		if x := strings.Index(line, text); x >= 0 {
-			return len([]rune(line[:x])), y
+		if before, _, ok := strings.Cut(line, text); ok {
+			return len([]rune(before)), y
 		}
 	}
 	h.t.Fatalf("%q is not painted:\n%s", text, h.paint())

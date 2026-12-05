@@ -23,10 +23,7 @@ func newShellChatHost(t *testing.T, rows []chatprojection.MessageRow, compose Co
 	s.SetMessages(rows, PaintParams{Compose: compose, PaneLineMap: compose.PaneLineMap})
 	contentH := 0
 	for _, row := range rows {
-		h := len(row.Lines)
-		if h < 1 {
-			h = 1
-		}
+		h := max(len(row.Lines), 1)
 		contentH += h
 	}
 	s.SyncScrollMetrics(viewportH, contentH)

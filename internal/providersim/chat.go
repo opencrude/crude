@@ -10,9 +10,6 @@ import (
 const (
 	chatRequestSchema    = "CreateChatCompletionRequest"
 	chatResponseSchema   = "CreateChatCompletionResponse"
-	chatStreamSchema     = "CreateChatCompletionStreamResponse"
-	chatErrorSchema      = "ErrorResponse"
-	chatModelsSchema     = "ListModelsResponse"
 	chatSyntheticCreated = 1735689600
 )
 

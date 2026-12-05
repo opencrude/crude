@@ -216,16 +216,14 @@ func TestGoalHandoverOwnerReadyConsumeDestinationAndConcurrentRepeat(t *testing.
 	}
 	var wg sync.WaitGroup
 	results := make(chan handover.State, 12)
-	for i := 0; i < 12; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 12 {
+		wg.Go(func() {
 			state, err := f.s.ContinueGoalHandover(f.r.OperationID, handoverTestToken, "successor", "schema", f.target())
 			if err != nil {
 				t.Error(err)
 			}
 			results <- state
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)
@@ -662,7 +660,7 @@ ready:
 	if text := goalRequestText(continuation.request); !strings.Contains(text, "<goal_continuation>") || !strings.Contains(text, "source completed naturally") {
 		t.Fatalf("continuation lost committed source or standard goal input: %s", text)
 	}
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		if _, err := s.ContinueGoalHandover(r.OperationID, handoverTestToken, "next", "schema", target); err != nil {
 			t.Fatal(err)
 		}

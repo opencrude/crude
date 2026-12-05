@@ -352,7 +352,7 @@ func ollamaLines(t *testing.T, res *http.Response) ([]map[string]any, error) {
 		t.Fatalf("stream does not use LF-delimited JSON lines: %q", raw)
 	}
 	var events []map[string]any
-	for _, line := range bytes.Split(raw, []byte("\n")) {
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
 		// Error lines have a different native wire schema from chat frames.
 		value, parseErr := decodeJSON(line)
 		if parseErr != nil {

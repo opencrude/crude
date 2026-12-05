@@ -146,7 +146,7 @@ func TestReferenceBridgeRejectsEncodedTextAsImage(t *testing.T) {
 
 func TestPrepareReferencesFailsClosed(t *testing.T) {
 	a := &actor{ws: &workspace.Workspace{}}
-	raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.ReferenceCommand{SessionID: "missing"}))
+	raw, err := coreprotocol.Marshal(new(coreprotocol.ReferenceCommand{SessionID: "missing"}))
 	if err != nil {
 		t.Fatal(err)
 	}

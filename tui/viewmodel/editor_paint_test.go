@@ -105,7 +105,7 @@ func TestOpenFile_RepeatedFramesKeepPainting(t *testing.T) {
 	// Chrome-only frames (tree hover, cursor blink ticks, status ticks)
 	// previously relied on the contentDirty cache gate; painting is now
 	// unconditional, so repeated frames must keep the file visible.
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		_ = app.View()
 		if countNonBlankGlyphs(app.mainSurf.Buffer()) < 5 {
 			t.Fatalf("frame %d: repeated View() dropped editor glyphs", i)

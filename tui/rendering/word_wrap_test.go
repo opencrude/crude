@@ -59,9 +59,9 @@ func TestWordWrapRuneRangesMatchWordWrapBoundaries(t *testing.T) {
 	// Deterministic pseudo-random word/space lines catch boundary differences
 	// between the single-pass walk and WordWrap's own segment loop.
 	seed := uint64(1)
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		var line strings.Builder
-		for j := 0; j < 60; j++ {
+		for range 60 {
 			seed = seed*6364136223846793005 + 1442695040888963407
 			switch seed % 5 {
 			case 0:
@@ -99,7 +99,7 @@ func TestWordWrapRuneRangesMatchWordWrapBoundaries(t *testing.T) {
 
 func BenchmarkWordWrapLong(b *testing.B) {
 	source := strings.Repeat("A very long question about deployment choices and safe defaults. ", 1024)
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = WordWrap(source, 47)
 	}
 }

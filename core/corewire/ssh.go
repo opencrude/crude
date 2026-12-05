@@ -212,11 +212,15 @@ func sshHelperArgs(o SSHOptions, script string, operands ...string) ([]string, e
 		return nil, err
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	command := "sh -c " + quote(script) + " sh"
+	var command strings.Builder
+	command.WriteString("sh -c ")
+	command.WriteString(quote(script))
+	command.WriteString(" sh")
 	for _, operand := range operands {
-		command += " " + quote(operand)
+		command.WriteString(" ")
+		command.WriteString(quote(operand))
 	}
-	args[len(args)-1] = command
+	args[len(args)-1] = command.String()
 	return args, nil
 }
 

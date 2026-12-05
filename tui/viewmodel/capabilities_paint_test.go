@@ -29,8 +29,8 @@ func TestCapabilityDeepLinkReflowsRetainedSettingsBeforeFirstPaint(test *testing
 		buffer := surface.NewCellBuffer(width, height)
 		frame.Host().Paint(buffer)
 		var text strings.Builder
-		for row := 0; row < height; row++ {
-			for column := 0; column < width; column++ {
+		for row := range height {
+			for column := range width {
 				text.WriteRune(buffer.Get(column, row).Char)
 			}
 			text.WriteByte('\n')

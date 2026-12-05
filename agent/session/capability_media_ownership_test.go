@@ -72,13 +72,13 @@ func TestChildNativeMediaDispatchPreservesExplicitDisabledSnapshot(t *testing.T)
 	handle := &turnloop.SubAgentHandle{Agent: turnloop.NewAgent(p, p.Model, s.logger)}
 	// The parent's image-capable result proves the fixture is real and admissible;
 	// the child must still use its own immutable, explicit-empty role snapshot.
-	parent, err := s.buildToolFnAtRoot(false, p, []string{provider.ModalityImage}, root)(t.Context(), "read_file", map[string]any{"path": "child.png"})
+	parent, err := s.buildToolFnAtRoot(p, []string{provider.ModalityImage}, root)(t.Context(), "read_file", map[string]any{"path": "child.png"})
 	if err != nil || len(parent.Attachments) != 1 {
 		t.Fatalf("image-capable native parent read=%#v err=%v", parent, err)
 	}
 	for _, modalities := range [][]string{{provider.ModalityImage}, {}} {
 		spec := turnloop.SubAgentSpec{ID: "child", Policy: safety.ReadOnlyPolicy(), ModelModalities: modalities}
-		result, err := runner.buildProxiedToolFn(spec, nil, handle)(t.Context(), "read_file", map[string]any{"path": "child.png"})
+		result, err := runner.buildProxiedToolFn(spec, handle)(t.Context(), "read_file", map[string]any{"path": "child.png"})
 		if len(modalities) == 0 {
 			if err == nil || len(result.Attachments) != 0 || !strings.Contains(result.Content, `model "child-proxy" does not advertise image input`) {
 				t.Fatalf("explicit-empty child media selection inherited parent: result=%#v err=%v", result, err)

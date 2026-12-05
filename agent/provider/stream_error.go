@@ -77,7 +77,7 @@ func streamDisconnectEvidence(api *APIError) bool {
 	if api == nil || api.Param != "" {
 		return false
 	}
-	for _, code := range strings.Fields(strings.ToLower(api.codes())) {
+	for code := range strings.FieldsSeq(strings.ToLower(api.codes())) {
 		if code != "invalid_request" && code != "invalid_request_error" && permanentAPIError(code) {
 			return false
 		}

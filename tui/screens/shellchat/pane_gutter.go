@@ -1,6 +1,8 @@
 package shellchat
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 	"time"
 
@@ -58,14 +60,8 @@ func (s *Screen) paneTrackLocalY(paneID string, viewportY int) (localY int, trac
 	if trackH < 1 {
 		trackH = 1
 	}
-	span := end - start + 1
-	if span < 1 {
-		span = 1
-	}
-	localY = viewportY - start
-	if localY < 0 {
-		localY = 0
-	}
+	span := max(end-start+1, 1)
+	localY = max(viewportY-start, 0)
 	if localY >= span {
 		localY = span - 1
 	}
@@ -102,10 +98,7 @@ func (s *Screen) paintNestedGutter(buf *surface.CellBuffer, x, y int, paneInfo c
 	if !ok {
 		return
 	}
-	trackRow := paneInfo.LineIdx
-	if trackRow < 0 {
-		trackRow = 0
-	}
+	trackRow := max(paneInfo.LineIdx, 0)
 	if st.TrackH <= 0 {
 		st.TrackH = st.Scroll.Viewport()
 	}
@@ -227,9 +220,9 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, msg tea.MouseWheelMsg) u
 		if info.LineIdx >= 0 {
 			chain = append(chain, info.PaneID)
 		}
-		for i := len(chain) - 1; i >= 0; i-- {
-			if gutter, visible := s.paneGutterState(chain[i]); visible && gutter.Scroll.MaxOffset() > 0 {
-				candidate = "pane/" + chain[i]
+		for _, c := range slices.Backward(chain) {
+			if gutter, visible := s.paneGutterState(c); visible && gutter.Scroll.MaxOffset() > 0 {
+				candidate = "pane/" + c
 				explicit = s.isNestedGutterHit(ctx.LocalX)
 				break
 			}

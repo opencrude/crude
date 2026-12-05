@@ -78,7 +78,7 @@ type semanticFixture struct {
 func newSemanticFixture(t *testing.T, text string) *semanticFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &semanticTestClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub()}, support: insight.LSPSemanticSupport{Types: []string{"variable", "parameter"}, Modifiers: []string{"declaration"}, Full: true, Delta: true, Range: true}, full: `{"resultId":"first","data":[0,0,1,0,0]}`, delta: `{"resultId":"second","edits":[]}`, rangeResult: `{"data":[0,0,1,0,0]}`}
+	c := &semanticTestClient{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(), support: insight.LSPSemanticSupport{Types: []string{"variable", "parameter"}, Modifiers: []string{"declaration"}, Full: true, Delta: true, Range: true}, full: `{"resultId":"first","data":[0,0,1,0,0]}`, delta: `{"resultId":"second","edits":[]}`, rangeResult: `{"data":[0,0,1,0,0]}`}
 	m := langserver.New(nil, semanticTestRuntime{c})
 	trustAnalysis(t, m, root)
 	t.Cleanup(m.Close)
@@ -217,8 +217,7 @@ func TestSemanticReplacementKeepsRunningRequestsBounded(t *testing.T) {
 	defer func() { unblock(); workers.Wait() }()
 	done := make(chan error, 32)
 	launch := func(seq uint64) {
-		workers.Add(1)
-		go func() { defer workers.Done(); _, err := f.request(t, seq); done <- err }()
+		workers.Go(func() { ; _, err := f.request(t, seq); done <- err })
 	}
 	for seq := uint64(1); seq <= 16; seq++ {
 		launch(seq)
@@ -355,7 +354,7 @@ func TestSemanticPeerEditRejectsLateProviderAnswer(t *testing.T) {
 // otherwise the unchanged editor never gets another chance to show colors.
 func TestSemanticReleasedViewCapacityRecovers(t *testing.T) {
 	f := newSemanticFixture(t, "abc\n")
-	for i := 0; i < inlayMaxSequences; i++ {
+	for i := range inlayMaxSequences {
 		if err := f.w.LiveDocuments.ReleaseLSPSemantic(f.owner, fmt.Sprintf("retired-%d", i), 1); err != nil {
 			t.Fatal(err)
 		}

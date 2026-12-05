@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -399,8 +400,8 @@ func (s *Store) operationRestoreChanges(ctx context.Context, sessionID, messageI
 		autoMerged := false
 		conflict := ""
 		exactAllowed := true
-		for index := len(targetOps) - 1; index >= 0; index-- {
-			operation := targetOps[index]
+		for _, operation := range slices.Backward(targetOps) {
+
 			laterAny, laterForeign, laterHistorical, err := s.hasLaterUnselectedOperation(path, operation.Sequence, sessionID, messageID, agentID)
 			if err != nil {
 				return nil, err
@@ -615,10 +616,8 @@ func (s *Store) operationPathWasRestored(sessionID, messageID, agentID, path str
 		if err := json.Unmarshal([]byte(pathsJSON), &paths); err != nil {
 			return false, err
 		}
-		for _, restored := range paths {
-			if restored == path {
-				return true, nil
-			}
+		if slices.Contains(paths, path) {
+			return true, nil
 		}
 	}
 	return false, rows.Err()

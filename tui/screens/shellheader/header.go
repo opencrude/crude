@@ -194,10 +194,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		})
 	}
 	leftRail, rightRail := ui.ShellContentRail(s.tokens, width)
-	innerW := rightRail - leftRail
-	if innerW < 1 {
-		innerW = 1
-	}
+	innerW := max(rightRail-leftRail, 1)
 
 	if len(s.proj.LeftSegments) > 0 || len(s.proj.RightSegments) > 0 {
 		for _, run := range s.runs {
@@ -495,10 +492,7 @@ func PlainLine(p Projection) string {
 	s := New(theme.DefaultDark())
 	s.SetProjection(p)
 	pad := s.th.Spacing.PadLR
-	innerW := p.Width - pad*2
-	if innerW < 1 {
-		innerW = 1
-	}
+	innerW := max(p.Width-pad*2, 1)
 	left, right := s.buildRuns(innerW)
 	var lb, rb strings.Builder
 	for _, r := range left {
@@ -507,16 +501,6 @@ func PlainLine(p Projection) string {
 	for _, r := range right {
 		rb.WriteString(r.text)
 	}
-	spacer := innerW - rendering.VisibleWidth(lb.String()) - rendering.VisibleWidth(rb.String())
-	if spacer < 0 {
-		spacer = 0
-	}
+	spacer := max(innerW-rendering.VisibleWidth(lb.String())-rendering.VisibleWidth(rb.String()), 0)
 	return lb.String() + strings.Repeat(" ", spacer) + rb.String()
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

@@ -161,7 +161,7 @@ func TestSubPaneProjectionCompactScrollModel(t *testing.T) {
 	app := newFullTestApp(t)
 	sp := app.ws.PaneMgr().Ensure("scroll-1", workspace.PaneAgent, "agent")
 	app.subPaneProjections.Get("scroll-1", workspace.PaneAgent)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		sp.Messages.AppendMessage(conversation.Message{
 			Role:             conversation.RoleTool,
 			ToolName:         "read_file",
@@ -320,7 +320,7 @@ func TestThinkingSubpaneNativeRowsPreserveScrollPad(t *testing.T) {
 	spOverflow := app.ws.PaneMgr().Ensure("think-scroll", workspace.PaneThinking, "Thinking")
 	app.subPaneProjections.Get("think-scroll", workspace.PaneThinking)
 	var b strings.Builder
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
@@ -421,7 +421,7 @@ func TestSubPaneEmbeddingOwnersRetainIndependentPresentation(t *testing.T) {
 	app := newTestApp(t)
 	root := app.subPaneProjections
 	sp := app.ws.PaneMgr().Ensure("shared-child", workspace.PaneAgent, "child")
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		sp.Messages.AppendMessage(conversation.Message{
 			Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: string(rune('a'+i)) + ".go",
 			ToolStatus: "success", ToolPreviewPhase: "done",

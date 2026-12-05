@@ -89,7 +89,7 @@ func TestGraphicsFitZoomCropAndResetThroughHost(t *testing.T) {
 	if s.Status() != "320 × 160 · 100% · Fit" || strings.Contains(text(buf), "320 × 160") {
 		t.Fatalf("dimensions, scale or zoom control absent:\n%s", text(buf))
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if !key(host, '+').Handled {
 			t.Fatal("zoom shortcut not handled")
 		}
@@ -110,7 +110,7 @@ func TestGraphicsFitZoomCropAndResetThroughHost(t *testing.T) {
 	if buf.Get(0, 1).Content != want {
 		t.Fatal("right arrow did not reveal pixels to the right")
 	}
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		key(host, tea.KeyRight)
 	}
 	buf = paint(host, 40, 21)
@@ -206,7 +206,7 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 				if start-gap != right {
 					t.Fatalf("toolbar end=%d, want right rail %d", start-gap, right)
 				}
-				row := strings.Split(text(buf), "\n")[0]
+				row, _, _ := strings.Cut(text(buf), "\n")
 				if strings.Contains(row, "Zoom") || strings.Contains(row, "Fit") {
 					t.Fatalf("text labels remain in icon-only toolbar: %q", row)
 				}
@@ -454,7 +454,7 @@ func TestNativeButtonsKeyboardAndReadOnlyBehavior(t *testing.T) {
 func TestDragWheelAndCaptureCancellation(t *testing.T) {
 	s, host := mount(40, 21)
 	s.SetImage(image.NewNRGBA(image.Rect(0, 0, 80, 80)), nil)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		key(host, '+')
 	}
 	before := s.virtual
@@ -583,15 +583,15 @@ func TestFallbackSamplesSourceAlphaNonzeroBoundsAndPan(t *testing.T) {
 	if got := buf.Get(7, 1); got.FG.B != 255 {
 		t.Fatalf("fallback did not show actual right-hand pixels: %+v", got)
 	}
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		key(host, '+')
 	}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		key(host, tea.KeyRight)
 	}
 	buf = paint(host, 8, 5)
 	for y := 1; y < 5; y++ {
-		for x := 0; x < 8; x++ {
+		for x := range 8 {
 			if got := buf.Get(x, y); got.Char != '▀' || got.FG.B != 255 || got.BG.B != 255 {
 				t.Fatalf("fallback crop did not reveal the blue image edge at %d,%d: %+v", x, y, got)
 			}
@@ -749,7 +749,7 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 	res := resource(t, img)
 	s.SetImage(img, res)
 	s.SetImageGraphics(tea.ImageKitty, 8, 16)
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		key(host, '+') // stops at the largest zoom, 16 terminal pixels per image pixel
 	}
 	if s.virtual.W != 640 || s.virtual.H != 160 {
@@ -767,8 +767,8 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 		if strings.Contains(text(buf), "Reduced detail") || len(s.placeholders) != 40*20 {
 			t.Fatal("representable high zoom did not use viewport-bounded graphics")
 		}
-		for y := 0; y < 20; y++ {
-			for x := 0; x < 40; x++ {
+		for y := range 20 {
+			for x := range 40 {
 				c := buf.Get(x, 1+y)
 				row, col := 1+y-s.placementGrid.Y, x-s.placementGrid.X
 				want := string([]rune{kitty.Placeholder, kitty.Diacritic(row), kitty.Diacritic(col), kitty.Diacritic(int(res.ID() >> 24))})
@@ -799,12 +799,12 @@ func TestHighZoomKeepsOriginalSourceAndCellStepPan(t *testing.T) {
 	if pixel.B != 255 || pixel.A != 128 {
 		t.Fatalf("source crop did not reveal original transparent blue landmark: %+v", pixel)
 	}
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		key(host, tea.KeyRight)
 		key(host, tea.KeyDown)
 	}
 	check(300.25, 140.5)
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		key(host, tea.KeyLeft)
 		key(host, tea.KeyUp)
 	}
@@ -821,7 +821,7 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 	res := resource(t, img)
 	s.SetImage(img, res)
 	s.SetImageGraphics(tea.ImageKitty, 8, 16)
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		key(host, '+') // 8× fit, 320 × 80 virtual grid
 	}
 	if p := s.ImagePlacement(); p.Image != res || p.Columns != 40 || p.Rows != 20 ||
@@ -853,7 +853,7 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 	s.SetImage(odd, resource(t, odd))
 	host.Resize(40, 21)
 	host.Layout()
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		key(host, '+')
 	}
 	if s.virtual.W != 320 || s.virtual.H != 160 || s.ImagePlacement().Image != nil {
@@ -861,7 +861,7 @@ func TestHighZoomResizeAndExactCropLimits(t *testing.T) {
 	}
 	// Rounded c/r aspect must not introduce different letterboxing in a crop.
 	s.SetImage(img, res)
-	for i := 0; i < 7; i++ {
+	for range 7 {
 		key(host, '+')
 	}
 	if s.virtual.W <= 297 || s.ImagePlacement().Image != nil {
@@ -875,7 +875,7 @@ func TestHighZoomCropSurvivesCompositorOcclusion(t *testing.T) {
 	res := resource(t, img)
 	s.SetImage(img, res)
 	s.SetImageGraphics(tea.ImageKitty, 8, 16)
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		key(host, '+')
 	}
 	base := surface.NewSurface("image", 40, 22, cell.TransparentBlank())
@@ -940,7 +940,7 @@ func TestHighZoomGraphicsDoesNotReadOrReencodePixels(t *testing.T) {
 	res := tea.NewTerminalImage([]byte("loader-owned immutable PNG"), nil)
 	s.SetImage(img, res)
 	s.SetImageGraphics(tea.ImageKitty, 8, 16)
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		key(host, '+')
 	}
 	key(host, tea.KeyRight)

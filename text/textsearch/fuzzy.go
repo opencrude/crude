@@ -44,7 +44,7 @@ type FuzzyMatcher struct {
 
 func CompileFuzzy(query string, caseSensitive bool) *FuzzyMatcher {
 	m := &FuzzyMatcher{caseSensitive: caseSensitive, valid: !strings.ContainsRune(query, 0)}
-	for _, term := range strings.Fields(query) {
+	for term := range strings.FieldsSeq(query) {
 		pattern := []rune(term)
 		foldPattern(pattern, caseSensitive)
 		m.patterns = append(m.patterns, pattern)

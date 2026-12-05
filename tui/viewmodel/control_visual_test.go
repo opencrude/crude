@@ -280,7 +280,7 @@ func (m *controlVisualModel) execute(id string, input any, adjust func(*control.
 	if adjust != nil {
 		adjust(&r)
 	}
-	payload, err := coreprotocol.Marshal(coreprotocol.Ptr(r))
+	payload, err := coreprotocol.Marshal(new(r))
 	if err != nil {
 		return control.Result{}, err
 	}

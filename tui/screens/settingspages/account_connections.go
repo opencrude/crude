@@ -215,7 +215,7 @@ func formatHeaders(headers map[string]string) string {
 }
 func parseHeaderLines(value string) map[string]string {
 	headers := map[string]string{}
-	for _, line := range strings.Split(value, "\n") {
+	for line := range strings.SplitSeq(value, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

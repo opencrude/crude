@@ -39,10 +39,7 @@ func TerminalResultHeight(height int) int {
 	// Show up to two-thirds of the visible chat area: a grep or command output
 	// is content the user wants to read, not a footer. Floor of 6 keeps small
 	// terminals usable.
-	h := height * 2 / 3
-	if h < 6 {
-		h = 6
-	}
+	h := max(height*2/3, 6)
 	return h
 }
 
@@ -55,8 +52,8 @@ func TerminalResultHeight(height int) int {
 // summary function. Returns "" when no summary is available
 // (letting the default title handle display).
 func resultSummary(tool, content, target, dur string) string {
-	if strings.HasPrefix(strings.TrimSpace(content), "Error:") {
-		summary := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(content), "Error:"))
+	if after, ok := strings.CutPrefix(strings.TrimSpace(content), "Error:"); ok {
+		summary := strings.TrimSpace(after)
 		if len(summary) > 60 {
 			summary = summary[:59] + "…"
 		}
@@ -79,15 +76,15 @@ func resultSummary(tool, content, target, dur string) string {
 	case "web_fetch":
 		return webFetchResultSummary(content, target, dur)
 	case "kill_async_command":
-		return killAsyncResultSummary(content, target, dur)
+		return killAsyncResultSummary(target, dur)
 	case "wait":
-		return waitResultSummary(content, target, dur)
+		return waitResultSummary(target, dur)
 	case "delete_file":
-		return deleteResultSummary(content, target, dur)
+		return deleteResultSummary(target, dur)
 	case "move_file":
-		return moveResultSummary(content, target, dur)
+		return moveResultSummary(target, dur)
 	case "copy_file":
-		return copyResultSummary(content, target, dur)
+		return copyResultSummary(target, dur)
 	default:
 		return ""
 	}
@@ -256,7 +253,7 @@ func webSearchResultSummary(content, target, duration string) string {
 	count := strings.Count(content, "\n") + 1
 	// Count numbered entries like "1. ", "2. ", etc.
 	resultCount := 0
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if len(trimmed) >= 3 && trimmed[0] >= '0' && trimmed[0] <= '9' && trimmed[1] == '.' && trimmed[2] == ' ' {
 			resultCount++
@@ -340,7 +337,7 @@ func webFetchResultSummary(content, target, duration string) string {
 
 // ── kill_async_command ──────────────────────────────────────
 
-func killAsyncResultSummary(content, target, duration string) string {
+func killAsyncResultSummary(target, duration string) string {
 	label := "Killed " + target
 	if duration != "" {
 		label += " " + duration
@@ -350,7 +347,7 @@ func killAsyncResultSummary(content, target, duration string) string {
 
 // ── wait ────────────────────────────────────────────────────
 
-func waitResultSummary(content, target, duration string) string {
+func waitResultSummary(target, duration string) string {
 	label := "Waited " + target
 	if duration != "" {
 		label += " " + duration
@@ -360,7 +357,7 @@ func waitResultSummary(content, target, duration string) string {
 
 // ── delete_file ─────────────────────────────────────────────
 
-func deleteResultSummary(content, target, duration string) string {
+func deleteResultSummary(target, duration string) string {
 	label := "Deleted " + target
 	if duration != "" {
 		label += " " + duration
@@ -370,7 +367,7 @@ func deleteResultSummary(content, target, duration string) string {
 
 // ── move_file ───────────────────────────────────────────────
 
-func moveResultSummary(content, target, duration string) string {
+func moveResultSummary(target, duration string) string {
 	label := "Moved " + target
 	if duration != "" {
 		label += " " + duration
@@ -380,7 +377,7 @@ func moveResultSummary(content, target, duration string) string {
 
 // ── copy_file ───────────────────────────────────────────────
 
-func copyResultSummary(content, target, duration string) string {
+func copyResultSummary(target, duration string) string {
 	label := "Copied " + target
 	if duration != "" {
 		label += " " + duration

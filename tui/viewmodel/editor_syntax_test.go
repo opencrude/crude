@@ -34,8 +34,8 @@ func TestEditorSyntaxCompletionFollowsOwnerAcrossTabChange(t *testing.T) {
 	ed.Render(buf, ui.PaintContext{Theme: app.Theme})
 	want := rendering.ThemeColorToCell(theme.SyntaxPalette(app.Theme, app.editorSettings.SyntaxTheme).Colors.Code.String)
 	found := false
-	for y := 0; y < 12; y++ {
-		for x := 0; x < 80; x++ {
+	for y := range 12 {
+		for x := range 80 {
 			c := buf.Buffer().Get(x, y)
 			if c.Char == 'd' && c.FG.Equal(want) {
 				found = true

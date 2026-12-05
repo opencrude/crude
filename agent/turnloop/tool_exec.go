@@ -840,9 +840,8 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		}})
 	}
 
-	var panicErr *toolPanicError
 	var failure error
-	if errors.As(toolErr, &panicErr) {
+	if panicErr, ok := errors.AsType[*toolPanicError](toolErr); ok {
 		failure = panicErr
 	}
 	return execResult{id: tc.ID, params: params, name: tc.Function.Name, result: result, toolError: toolFailed, failure: failure, duration: time.Duration(toolDur) * time.Millisecond}

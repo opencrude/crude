@@ -18,9 +18,9 @@ type topicObservation struct {
 	Active            bool      `json:"active"`
 	Sent              uint64    `json:"sent_sequence"`
 	Ack               uint64    `json:"acked_sequence"`
-	SentAt            time.Time `json:"sent_at,omitempty"`
-	AckAt             time.Time `json:"acked_at,omitempty"`
-	PendingSince      time.Time `json:"pending_since,omitempty"`
+	SentAt            time.Time `json:"sent_at"`
+	AckAt             time.Time `json:"acked_at"`
+	PendingSince      time.Time `json:"pending_since"`
 	PendingAgeMS      int64     `json:"pending_ack_age_ms"`
 	Resets            uint64    `json:"resets"`
 	ResetReason       string    `json:"reset_reason,omitempty"`

@@ -25,7 +25,7 @@ func normalizeCapabilityQuery(text string) string {
 func newCapabilityQuery(text string) capabilityQuery {
 	query := capabilityQuery{phrase: normalizeCapabilityQuery(text)}
 	seen := make(map[string]bool)
-	for _, term := range strings.Fields(query.phrase) {
+	for term := range strings.FieldsSeq(query.phrase) {
 		if !seen[term] {
 			query.terms = append(query.terms, term)
 			seen[term] = true

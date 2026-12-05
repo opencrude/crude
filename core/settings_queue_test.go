@@ -109,8 +109,8 @@ func TestModelListOfASilentEndpointDoesNotBlockSettingsSave(t *testing.T) {
 	c, ws := settingsQueueRuntime(t, coreTestLogger{}, nil)
 	draft := coreprotocol.AccountDraft{ID: "custom-agent", ProviderID: "custom", Label: "Custom",
 		Connection: provider.Template{Name: "Gateway", ProviderURL: server.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer},
-		Endpoint:   coreprotocol.SecretString{Value: coreprotocol.Ptr(server.URL + "/v1")},
-		APIKey:     coreprotocol.SecretString{Value: coreprotocol.Ptr("key")}}
+		Endpoint:   coreprotocol.SecretString{Value: new(server.URL + "/v1")},
+		APIKey:     coreprotocol.SecretString{Value: new("key")}}
 	models := dispatchCore(t, c, "models", ws, coreprotocol.AccountModels, coreprotocol.AccountModelsRequest{AccountID: "custom-agent", Draft: &draft})
 	select {
 	case <-reached:

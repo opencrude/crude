@@ -26,8 +26,8 @@ func remotesPaint(t *testing.T, s *ConnectionEditor, w, h int) (*ui.Host, string
 
 func remotesText(buf *surface.CellBuffer, w, h int) string {
 	var text strings.Builder
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			text.WriteRune(buf.Get(x, y).Char)
 		}
 		text.WriteByte('\n')

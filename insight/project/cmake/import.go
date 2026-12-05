@@ -41,7 +41,7 @@ func Import(ctx context.Context, index string, inputs []Artifact, limits Limits)
 	if len(inputs) > l.MaxArtifacts {
 		return Observation{}, ErrLimit
 	}
-	d := decoder{budget: budget{ctx: ctx, limits: l}, docs: make(map[string]map[string]any), roles: make(map[string]string)}
+	d := decoder{ctx: ctx, limits: l, docs: make(map[string]map[string]any), roles: make(map[string]string)}
 	var result Observation
 	total := 0
 	for _, in := range inputs {
@@ -342,7 +342,7 @@ func (d *decoder) configuration(o map[string]any, version Version) Configuration
 	for _, v := range dirs {
 		m := d.obj(v)
 		dir := Directory{
-			Paths:         Paths{Source: d.text(m, "source", true), Build: d.text(m, "build", true)},
+			Source: d.text(m, "source", true), Build: d.text(m, "build", true),
 			ProjectIndex:  d.index(m, "projectIndex", len(mods)),
 			ParentIndex:   d.optionalIndex(m, "parentIndex", len(dirs)),
 			ChildIndexes:  d.indexes(m, "childIndexes", len(dirs), false),

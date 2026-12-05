@@ -598,8 +598,7 @@ func compactionModelUnavailable(err error) bool {
 	if provider.RejectedAccount(err) != nil {
 		return true
 	}
-	var status *provider.StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*provider.StatusError](err); ok {
 		switch {
 		case status.StatusCode == 401, status.StatusCode == 403, status.StatusCode == 404,
 			status.StatusCode == 408, status.StatusCode == 429, status.StatusCode >= 500:
@@ -607,8 +606,7 @@ func compactionModelUnavailable(err error) bool {
 		}
 		return false
 	}
-	var api *provider.APIError
-	if errors.As(err, &api) {
+	if api, ok := errors.AsType[*provider.APIError](err); ok {
 		kind := strings.ToLower(api.Type + " " + api.Code)
 		return strings.Contains(kind, "auth") || strings.Contains(kind, "permission") || strings.Contains(kind, "not_found") ||
 			strings.Contains(kind, "overload") || strings.Contains(kind, "rate") || strings.Contains(kind, "unavailable")

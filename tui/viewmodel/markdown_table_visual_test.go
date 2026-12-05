@@ -59,11 +59,11 @@ func tableTargets(app *App) (tablePointerTargets, error) {
 	pts.linkY = -1
 	for y := 0; y < app.height; y++ {
 		line := rowText(app, y)
-		if i := strings.Index(line, "active loop closure"); i >= 0 {
-			pts.wordX, pts.wordY = rendering.VisibleWidth(line[:i]), y
+		if before, _, ok := strings.Cut(line, "active loop closure"); ok {
+			pts.wordX, pts.wordY = rendering.VisibleWidth(before), y
 		}
-		if i := strings.Index(line, "notes.md"); pts.linkY < 0 && i >= 0 {
-			pts.linkX, pts.linkY = rendering.VisibleWidth(line[:i])+2, y
+		if before, _, ok := strings.Cut(line, "notes.md"); pts.linkY < 0 && ok {
+			pts.linkX, pts.linkY = rendering.VisibleWidth(before)+2, y
 		}
 	}
 	if pts.wordY < 0 || pts.linkY < 0 {
@@ -153,7 +153,7 @@ func (m *tableCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error(err)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path+".positions", []byte(fmt.Sprintf("%dx%d drag:%d,%d,%d,%d click:%d,%d\n", m.width, m.height, p.wordX, p.wordY, p.wordX+19, p.wordY, p.linkX, p.linkY)), 0600); err != nil {
+				if err := os.WriteFile(path+".positions", fmt.Appendf(nil, "%dx%d drag:%d,%d,%d,%d click:%d,%d\n", m.width, m.height, p.wordX, p.wordY, p.wordX+19, p.wordY, p.linkX, p.linkY), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}
@@ -167,7 +167,7 @@ func (m *tableCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Errorf("native clipboard=%q; opened file=%q", m.copied, actual)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path, []byte(fmt.Sprintf("copied=%q open=%s passed=%t\n", m.copied, filepath.Base(actual), !m.t.Failed())), 0600); err != nil {
+				if err := os.WriteFile(path, fmt.Appendf(nil, "copied=%q open=%s passed=%t\n", m.copied, filepath.Base(actual), !m.t.Failed()), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}

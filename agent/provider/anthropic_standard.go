@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -295,14 +296,14 @@ func encodeAnthropicMessages(messages []ChatMessage) (system []any, result []ant
 		// Never add markers to signed assistant blocks. With system and
 		// tools this uses at most the four permitted breakpoints.
 		remaining := 2
-		for i := len(result) - 1; i >= 0; i-- {
-			blocks := result[i].Content
+		for _, r := range slices.Backward(result) {
+			blocks := r.Content
 			for _, raw := range blocks {
 				if block, ok := raw.(map[string]any); ok {
 					delete(block, "cache_control")
 				}
 			}
-			if remaining > 0 && result[i].Role == "user" {
+			if remaining > 0 && r.Role == "user" {
 				if block, ok := blocks[len(blocks)-1].(map[string]any); ok {
 					block["cache_control"] = cache
 					remaining--

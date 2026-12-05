@@ -93,8 +93,8 @@ func assertRegionFrame(t *testing.T, app *App, view tea.View) {
 	comp.Composite()
 	want := uv.NewScreenBuffer(w, h)
 	comp.PresentSurface().Draw(want, want.Bounds())
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if !got.CellAt(x, y).Equal(want.CellAt(x, y)) {
 				t.Fatalf("frame cell (%d,%d): got %+v want %+v (paint %+v)", x, y, got.CellAt(x, y), want.CellAt(x, y), app.rootHost.LastPaintStats())
 			}
@@ -104,7 +104,7 @@ func assertRegionFrame(t *testing.T, app *App, view tea.View) {
 
 func TestRegionTerminalPublicationRetainsDenseChat(t *testing.T) {
 	app, service, info := regionTerminalFixture(t, 200)
-	for n := 0; n < 12; n++ {
+	for n := range 12 {
 		app.frameGate.lastPresented = time.Time{}
 		app.Update(regionTerminalFrame(service, info, n))
 		view := app.View()
@@ -243,7 +243,7 @@ func BenchmarkRegionCleanTerminalKey(b *testing.B) {
 func TestRegionFrameRandomProductEquivalence(t *testing.T) {
 	app, service, info := regionTerminalFixture(t, 80)
 	rng := rand.New(rand.NewSource(941))
-	for n := 0; n < 80; n++ {
+	for n := range 80 {
 		app.frameGate.lastPresented = time.Time{}
 		switch rng.Intn(9) {
 		case 0, 1:

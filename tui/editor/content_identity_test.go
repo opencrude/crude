@@ -81,7 +81,7 @@ func TestGitProjectionGroupedUndoAndSharedViews(t *testing.T) {
 	first.SetGitAnnotation(first.Revision(), head, nil, nil, false)
 	second.SetGitAnnotation(second.Revision(), head, nil, nil, false)
 	first.beginUndoGroup()
-	for i := 0; i < 80; i++ {
+	for range 80 {
 		first.InsertRune('x')
 	}
 	first.endUndoGroup()
@@ -106,8 +106,8 @@ func BenchmarkBufferSavepointManualRoundTripLargeFile(b *testing.B) {
 	pt.add = []byte("x")
 	changed := []piece{{buffer: addBuffer, length: 1}, {buffer: originalBuffer, length: len(pt.original)}}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		pt.pieces = changed
 		buffer.NoteEdit()
 		if !buffer.IsDirty() {
@@ -130,7 +130,7 @@ func TestIncrementalGitHunksAlwaysReconstructLiveBytes(t *testing.T) {
 			prefix := text[:offset]
 			return Position{Line: strings.Count(prefix, "\n"), Col: len(prefix) - strings.LastIndex(prefix, "\n") - 1}
 		}
-		for step := 0; step < 500; step++ {
+		for step := range 500 {
 			current := ed.Value()
 			offset := rng.IntN(len(current) + 1)
 			if step%41 == 0 {
@@ -176,7 +176,7 @@ func BenchmarkImmediateGitGutterLargeFile(b *testing.B) {
 	for _, mode := range []string{"baseline", "tracked", "untracked"} {
 		b.Run(mode, func(b *testing.B) {
 			var text strings.Builder
-			for i := 0; i < 20_000; i++ {
+			for i := range 20_000 {
 				fmt.Fprintf(&text, "source line %06d remains unchanged\n", i)
 			}
 			ed := contentIdentityEditor(text.String())

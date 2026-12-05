@@ -929,7 +929,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	s.goalMu.Unlock()
 	ag := s.newAgent(turnProvider, effectiveCfg.IsMultiAgentEnabled(), activeCfg.ModelModalities)
 	ag.WorkDir = executionRoot
-	ag.ToolFn = s.buildToolFnAtRoot(effectiveCfg.IsMultiAgentEnabled(), turnProvider, activeCfg.ModelModalities, executionRoot)
+	ag.ToolFn = s.buildToolFnAtRoot(turnProvider, activeCfg.ModelModalities, executionRoot)
 	investigationOwner := worktree.Owner{AgentID: o.ID, RunID: collaborationRun.ID}
 	if planMode {
 		ag.Policy = safety.ReadOnlyPolicy()
@@ -1014,8 +1014,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	// the first one: local estimates can be off by half for dense content. The
 	// new human turn is already admitted after that request's final reply.
 	lastReply := -1
-	for index := len(frozenPrefix) - 1; index >= 0; index-- {
-		if frozenPrefix[index].Role == "assistant" {
+	for index, f := range slices.Backward(frozenPrefix) {
+		if f.Role == "assistant" {
 			lastReply = index
 			break
 		}
@@ -1079,7 +1079,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		ag.Provider, ag.Model, ag.MaxOutputTokens = p, p.Model, next.ModelMaxOutput
 		ag.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(next.ModelModalities)}
 		ag.ReasoningContentKind = s.inferredReasoningKind(o.ID, p.ID, p.AccountID, p.Model)
-		routeTools := toolFunc(s.buildToolFnAtRoot(cfg.IsMultiAgentEnabled(), p, next.ModelModalities, executionRoot))
+		routeTools := toolFunc(s.buildToolFnAtRoot(p, next.ModelModalities, executionRoot))
 		baseTools.Store(&routeTools)
 		identity := turnIdentity
 		identity.ProviderID, identity.AccountID, identity.ModelID = p.ID, p.AccountID, p.Model

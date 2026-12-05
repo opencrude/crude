@@ -53,9 +53,7 @@ func (w *Workspace) startCapabilityHostLocked(client *coreclient.Client, id stri
 	owner := client.Owner()
 	// Shell paths are shell-owned; do not treat remote workspace paths as local.
 	worker := capability.NewHostWorker(ctx, control.ShellOwner{ClientID: owner.ClientID, Epoch: owner.Epoch}, id, "")
-	w.wg.Add(1)
-	go func() {
-		defer w.wg.Done()
+	w.wg.Go(func() {
 		defer cancel()
 		defer worker.Close()
 		defer capabilityHostReaders.CompareAndDelete(w, reader)
@@ -75,15 +73,13 @@ func (w *Workspace) startCapabilityHostLocked(client *coreclient.Client, id stri
 				cancel()
 				return
 			case request := <-client.CapabilityHostRequests():
-				calls.Add(1)
-				go func() {
-					defer calls.Done()
+				calls.Go(func() {
 					reply := worker.Handle(ctx, request)
 					replyCtx, stop := context.WithTimeout(ctx, callTimeout)
 					defer stop()
 					_ = client.ReplyCapabilityHost(replyCtx, id, reply)
-				}()
+				})
 			}
 		}
-	}()
+	})
 }

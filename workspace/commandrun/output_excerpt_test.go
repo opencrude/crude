@@ -56,8 +56,8 @@ func TestCommandOutputPayloadOnlyEncodesNonUTF8Bytes(t *testing.T) {
 func BenchmarkCommandOutputExcerpt(b *testing.B) {
 	state := &asyncCmdState{output: *bytes.NewBufferString(strings.Repeat("build output\n", 1<<18))}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		result := state.outputExcerpt(Info{Handle: "build", Status: command.Completed})
 		if result.OutputDescriptor.TotalBytes == 0 {
 			b.Fatal("empty capture")

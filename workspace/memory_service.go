@@ -49,11 +49,17 @@ func (w *Workspace) SearchMemoryEpisodes(ctx context.Context, query string, limi
 	}
 	filtered := make([]memory.Episode, 0, len(episodes))
 	for _, episode := range episodes {
-		text := strings.Join([]string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}, " ")
+		var text strings.Builder
+		text.WriteString(strings.Join([]string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}, " "))
 		for _, evidence := range episode.Evidence {
-			text += " " + evidence.Summary + " " + evidence.MessageID + " " + evidence.ToolCallID
+			text.WriteString(" ")
+			text.WriteString(evidence.Summary)
+			text.WriteString(" ")
+			text.WriteString(evidence.MessageID)
+			text.WriteString(" ")
+			text.WriteString(evidence.ToolCallID)
 		}
-		if strings.Contains(strings.ToLower(text), query) {
+		if strings.Contains(strings.ToLower(text.String()), query) {
 			filtered = append(filtered, episode)
 		}
 	}

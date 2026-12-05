@@ -24,10 +24,9 @@ func vsSetSelections(t *testing.T, e *Editor, selections ...vsSelection) {
 	t.Helper()
 	spans := make([]selectionSpan, len(selections))
 	for i, s := range selections {
-		spans[i] = selectionSpan{SourceSelection: SourceSelection{
+		spans[i] = selectionSpan{
 			Anchor: e.buf.positionToOffset(Position{Line: s.startLine - 1, Col: s.startColumn - 1}),
-			Cursor: e.buf.positionToOffset(Position{Line: s.endLine - 1, Col: s.endColumn - 1}),
-		}, primary: i == 0}
+			Cursor: e.buf.positionToOffset(Position{Line: s.endLine - 1, Col: s.endColumn - 1}), primary: i == 0}
 	}
 	if err := e.setSelections(spans); err != nil {
 		t.Fatal(err)

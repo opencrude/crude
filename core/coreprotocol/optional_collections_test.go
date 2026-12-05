@@ -55,7 +55,7 @@ func testOptionalPublicationCollection[S ~[]E, E any, P publicationValue](t *tes
 	}{
 		{"absent", nil},
 		{"present-nil", new(S)},
-		{"present-empty", coreprotocol.Ptr(make(S, 0))},
+		{"present-empty", new(make(S, 0))},
 		{"present-populated", &populated},
 	}
 	for _, tc := range cases {
@@ -87,7 +87,7 @@ func testOptionalPublicationCollection[S ~[]E, E any, P publicationValue](t *tes
 				t.Run(map[bool]string{false: "fresh", true: "reused"}[stale], func(t *testing.T) {
 					target := wrap(nil)
 					if stale {
-						target = wrap(coreprotocol.Ptr(append(slices.Clone(populated), populated...)))
+						target = wrap(new(append(slices.Clone(populated), populated...)))
 					}
 					if err := coreprotocol.Decode(encoded, target); err != nil {
 						t.Fatal(err)
@@ -105,7 +105,7 @@ func testOptionalPublicationCollection[S ~[]E, E any, P publicationValue](t *tes
 			// Decode may use its target as scratch on error; no malformed or partial
 			// publication may be accepted as success by the public entry point.
 			for cut := range len(encoded) {
-				if err := coreprotocol.Decode(encoded[:cut], wrap(coreprotocol.Ptr(slices.Clone(populated)))); err == nil {
+				if err := coreprotocol.Decode(encoded[:cut], wrap(new(slices.Clone(populated)))); err == nil {
 					t.Fatalf("accepted truncated publication at %d/%d", cut, len(encoded))
 				}
 			}
@@ -154,7 +154,7 @@ func publicationTupleField(t *testing.T, encoded []byte, field int) []byte {
 // critical absent/present-empty distinction in either comparison direction.
 func TestWireComparisonsRequirePointerPresence(t *testing.T) {
 	var absent *coreprotocol.SessionRegistry
-	for _, present := range []*coreprotocol.SessionRegistry{new(coreprotocol.SessionRegistry), coreprotocol.Ptr(coreprotocol.SessionRegistry{})} {
+	for _, present := range []*coreprotocol.SessionRegistry{new(coreprotocol.SessionRegistry), new(coreprotocol.SessionRegistry{})} {
 		for _, pair := range [][2]*coreprotocol.SessionRegistry{{absent, present}, {present, absent}} {
 			a, b := reflect.ValueOf(pair[0]), reflect.ValueOf(pair[1])
 			if exact(a, b, "Registry", true) == "" {

@@ -12,14 +12,14 @@ import (
 
 func TestWorkspaceDoesNotOwnShellSelectionOrTerminalRuntime(t *testing.T) {
 	for _, name := range []string{"ActiveSession", "FocusStack", "ModelName"} {
-		if _, exists := reflect.TypeOf(Workspace{}).FieldByName(name); exists {
+		if _, exists := reflect.TypeFor[Workspace]().FieldByName(name); exists {
 			t.Errorf("workspace regained client-specific %s authority", name)
 		}
 	}
 	for _, owner := range []struct {
 		typeOf reflect.Type
 		field  string
-	}{{reflect.TypeOf(AgentManager{}), "active"}, {reflect.TypeOf(AgentNode{}), "Hidden"}, {reflect.TypeOf(AgentState{}), "ThinkingPaneID"}} {
+	}{{reflect.TypeFor[AgentManager](), "active"}, {reflect.TypeFor[AgentNode](), "Hidden"}, {reflect.TypeFor[AgentState](), "ThinkingPaneID"}} {
 		if _, exists := owner.typeOf.FieldByName(owner.field); exists {
 			t.Errorf("%s regained shell-specific %s authority", owner.typeOf.Name(), owner.field)
 		}

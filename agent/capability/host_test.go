@@ -65,7 +65,7 @@ func TestShellWorkerSDKExactOwnerMediaAndPassiveReconnect(t *testing.T) {
 		t.Fatalf("lost ordered media: %+v", reply.Result)
 	}
 	// Read-only request boundaries release both request and response budgets.
-	for i := 0; i < 300; i++ {
+	for i := range 300 {
 		prepared := r
 		prepared.ID = fmt.Sprintf("prepare-%d", i)
 		prepared.Operation = "prepare"

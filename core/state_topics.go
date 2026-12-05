@@ -43,9 +43,7 @@ func (a *actor) startStateTopics() {
 	for _, topic := range workspaceStateTopics {
 		slot := &stateSlot{wake: make(chan struct{}, 1), hub: topiclog.LatestState(corewire.MaxMessage)}
 		a.states.slots[topic] = slot
-		a.states.wg.Add(1)
-		go func() {
-			defer a.states.wg.Done()
+		a.states.wg.Go(func() {
 			for {
 				select {
 				case <-a.ctx.Done():
@@ -87,13 +85,11 @@ func (a *actor) startStateTopics() {
 					a.ws.Logger.Warn("CORE", "state_encode_failed", "error", err.Error())
 				}
 			}
-		}()
+		})
 	}
 	if board := a.ws.Collaboration; board != nil {
 		changed, unsubscribe := board.Subscribe()
-		a.states.wg.Add(1)
-		go func() {
-			defer a.states.wg.Done()
+		a.states.wg.Go(func() {
 			defer unsubscribe()
 			for {
 				select {
@@ -111,7 +107,7 @@ func (a *actor) startStateTopics() {
 					}
 				}
 			}
-		}()
+		})
 	}
 }
 

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,9 +110,7 @@ func (s *DocumentService) commitIntegration(j IntegrationStatus, docs []*liveDoc
 	payloads := map[string][]byte{}
 	total := 0
 	sizes := map[string]int{}
-	for id, size := range s.stateSizes {
-		sizes[id] = size
-	}
+	maps.Copy(sizes, s.stateSizes)
 	for _, d := range docs {
 		b, err := encodeDocument(d)
 		if err != nil {
@@ -233,8 +233,8 @@ func (s *DocumentService) rollbackIntegration(service *worktree.Service, j Integ
 			return fmt.Errorf("recovery comparison required: %s", ch.Path)
 		}
 	}
-	for i := len(j.Disk) - 1; i >= 0; i-- {
-		ch := j.Disk[i]
+	for _, ch := range slices.Backward(j.Disk) {
+
 		f, err := service.DestinationFile(ch.Path)
 		if err != nil {
 			return err
@@ -246,8 +246,8 @@ func (s *DocumentService) rollbackIntegration(service *worktree.Service, j Integ
 			return err
 		}
 	}
-	for i := len(j.Directories) - 1; i >= 0; i-- {
-		p, err := fileio.ReviewedPath(s.root, j.Directories[i])
+	for _, v := range slices.Backward(j.Directories) {
+		p, err := fileio.ReviewedPath(s.root, v)
 		if err != nil {
 			return err
 		}

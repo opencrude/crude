@@ -88,7 +88,7 @@ func (m *App) installEditorBuffer(buf *editor.Buffer) {
 	ed.SetPresentation(m.editorSettings)
 
 	// Wire content changes to LSP manager.
-	ed.SetOnContentChanged(func(fp, text string) { m.onEditorContentChanged(ed, fp, text) })
+	ed.SetOnContentChanged(func(fp, text string) { m.onEditorContentChanged(ed, fp) })
 	ed.SetOnTyping(func(key tea.KeyPressMsg) { m.onEditorTyping(ed, key) })
 	ed.SetOnGhostOutcome(func(owner string, outcome editor.GhostOutcome) { m.onSuggestionOutcome(ed, owner, outcome) })
 

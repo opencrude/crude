@@ -22,7 +22,7 @@ type caretEdit struct {
 }
 
 func replacement(a, b int, text string) caretEdit {
-	return caretEdit{Edit: document.Edit{Start: a, End: b, Text: text}, anchor: len(text), cursor: len(text)}
+	return caretEdit{Start: a, End: b, Text: text, anchor: len(text), cursor: len(text)}
 }
 func selectionNotice(err error) tea.Cmd {
 	if err == nil {

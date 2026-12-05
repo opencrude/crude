@@ -17,7 +17,7 @@ func TestGitGutterIgnoresCheckoutLineEndings(t *testing.T) {
 	}
 	// A stale source revision forces the editor's own full re-diff.
 	ed.SetGitAnnotation(ed.Revision()+1, head, nil, blame, false)
-	for line := 0; line < 5; line++ {
+	for line := range 5 {
 		if kind := ed.gitKindAt(line); kind != GitLineUnchanged {
 			t.Fatalf("committed line %d marked %v", line, kind)
 		}
@@ -30,7 +30,7 @@ func TestGitGutterIgnoresCheckoutLineEndings(t *testing.T) {
 		t.Fatalf("committed line blame = %q", got)
 	}
 	ed.InsertRune('x')
-	for line := 0; line < 5; line++ {
+	for line := range 5 {
 		want := GitLineUnchanged
 		if line == 3 {
 			want = GitLineModified

@@ -74,7 +74,7 @@ type Agents struct {
 	MaxWaitMinutes int `json:"max_wait_minutes,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions. It is
 	// application-wide; each workspace keeps its own mode and hourly cap.
-	Suggestions Suggestion `json:"suggestions,omitempty"`
+	Suggestions Suggestion `json:"suggestions"`
 }
 
 // DefaultMaxWaitMinutes is the Auto bound on one agent wait; MaxWaitMinutesLimit
@@ -207,10 +207,10 @@ type Settings struct {
 	Speed            Speed `json:"speed,omitzero"`
 	TurnLogsEnabled  string
 	Agents           Agents
-	Memory           Memory              `json:"memory,omitempty"`
-	Capabilities     captypes.Settings   `json:"capabilities,omitempty"`
-	Safety           Safety              `json:"safety,omitempty"`
-	LocalHistory     LocalHistory        `json:"local_history,omitempty"`
+	Memory           Memory              `json:"memory"`
+	Capabilities     captypes.Settings   `json:"capabilities"`
+	Safety           Safety              `json:"safety"`
+	LocalHistory     LocalHistory        `json:"local_history"`
 	SessionOverrides map[string]Category `json:"-"`
 	// SessionMultiAgent is the explicit session override for sub-agent
 	// spawning. nil means inherit the workspace/profile default.
@@ -228,10 +228,10 @@ type Settings struct {
 	// SessionDisabledCapabilities lists installed skill/MCP IDs this session
 	// and every agent it runs have turned off. Sorted; nil means none.
 	SessionDisabledCapabilities []string `json:"-"`
-	Theme                       Theme    `json:"theme,omitempty"`
-	Editor                      Editor   `json:"editor,omitempty"`
-	LSP                         LSP      `json:"lsp,omitempty"`
-	UI                          UI       `json:"ui,omitempty"`
+	Theme                       Theme    `json:"theme"`
+	Editor                      Editor   `json:"editor"`
+	LSP                         LSP      `json:"lsp"`
+	UI                          UI       `json:"ui"`
 }
 
 // SessionPreferences is the session's explicit layer, never its resolved view.
@@ -278,22 +278,22 @@ type App struct {
 	Entry Entry `json:"-"`
 	// Git lists the repository mappings owned by this workspace.
 	Git        GitMappings `json:"git,omitzero"`
-	Onboarding Onboarding  `json:"onboarding,omitempty"`
-	Theme      Theme       `json:"theme,omitempty"`
-	Editor     Editor      `json:"editor,omitempty"`
-	LSP        LSP         `json:"lsp,omitempty"`
+	Onboarding Onboarding  `json:"onboarding"`
+	Theme      Theme       `json:"theme"`
+	Editor     Editor      `json:"editor"`
+	LSP        LSP         `json:"lsp"`
 	// Analysis is workspace-owned despite sharing this effective/schema carrier.
-	Analysis WorkspaceAnalysis `json:"analysis,omitempty"`
+	Analysis WorkspaceAnalysis `json:"analysis"`
 	// Prediction is workspace-only egress authority, never an application/session default.
-	Prediction   WorkspacePrediction         `json:"prediction,omitempty"`
-	UI           UI                          `json:"ui,omitempty"`
+	Prediction   WorkspacePrediction         `json:"prediction"`
+	UI           UI                          `json:"ui"`
 	Accounts     map[string]provider.Account `json:"accounts,omitempty"`
-	Agents       Agents                      `json:"agents,omitempty"`
-	Memory       Memory                      `json:"memory,omitempty"`
-	Capabilities captypes.Settings           `json:"capabilities,omitempty"`
-	Safety       Safety                      `json:"safety,omitempty"`
-	LocalHistory LocalHistory                `json:"local_history,omitempty"`
-	Terminal     Terminal                    `json:"terminal,omitempty"`
+	Agents       Agents                      `json:"agents"`
+	Memory       Memory                      `json:"memory"`
+	Capabilities captypes.Settings           `json:"capabilities"`
+	Safety       Safety                      `json:"safety"`
+	LocalHistory LocalHistory                `json:"local_history"`
+	Terminal     Terminal                    `json:"terminal"`
 	// Shells are observations on the core host, never persisted choices. A local
 	// attachment may supply a different search environment for new terminals.
 	CompactionChecks []provider.CompactionObservation `json:"-"`
@@ -301,10 +301,10 @@ type App struct {
 	AgentShells      []TerminalShell                  `json:"-"`
 	// Network is application-owned: trust, proxy credentials and client
 	// identities must never be promoted by a project's settings overlay.
-	Network network.Settings `json:"network,omitempty"`
+	Network network.Settings `json:"network"`
 	// Updates is application-owned: a workspace cannot change how Crude
 	// updates itself.
-	Updates Updates `json:"updates,omitempty"`
+	Updates Updates `json:"updates"`
 }
 
 // GitMappings controls automatic repository inclusion, not file access.
@@ -324,7 +324,7 @@ type Safety struct {
 	ScriptExecutionRisk string                `json:"script_execution_risk,omitempty"`
 	CommandRules        []CommandSeverityRule `json:"command_rules,omitempty"`
 	NotifyDangerous     string                `json:"notify_dangerous,omitempty"`
-	AutoPermission      AutoPermission        `json:"auto_permission,omitempty"`
+	AutoPermission      AutoPermission        `json:"auto_permission"`
 }
 
 // AutoPermissionSettings configures the permission reviewer used independently
@@ -423,10 +423,7 @@ func (s AutoPermission) Normalized() AutoPermission {
 	s.TimeoutSeconds = min(120, max(1, s.TimeoutSeconds))
 	s.MaxOutputTokens = min(4096, max(16, s.MaxOutputTokens))
 	s.MaxAttempts = min(6, max(1, s.MaxAttempts))
-	s.MaxRetryOutputTokens = min(8192, max(16, s.MaxRetryOutputTokens))
-	if s.MaxRetryOutputTokens < s.MaxOutputTokens {
-		s.MaxRetryOutputTokens = s.MaxOutputTokens
-	}
+	s.MaxRetryOutputTokens = max(min(8192, max(16, s.MaxRetryOutputTokens)), s.MaxOutputTokens)
 	s.MaxInputBytes = min(1<<20, max(64<<10, s.MaxInputBytes))
 	return s
 }
@@ -513,7 +510,7 @@ type Memory struct {
 	// MemoryCategory configures the independent memory agent. Only a missing
 	// account and model follow Errand; its instructions and request settings
 	// remain its own.
-	MemoryCategory Category `json:"memory_category,omitempty"`
+	MemoryCategory Category `json:"memory_category"`
 }
 
 // AutoRecallEnabled reports whether recall injection is active (default on).
@@ -562,7 +559,7 @@ type Session struct {
 	APIStandard     string `json:"api_standard,omitempty"`
 	ThinkingEffort  string `json:"thinking_effort,omitempty"`
 	TurnLogsEnabled string `json:"turn_logs_enabled,omitempty"`
-	Agents          Agents `json:"agents,omitempty"`
+	Agents          Agents `json:"agents"`
 }
 
 // AppPart returns the application part of the settings.

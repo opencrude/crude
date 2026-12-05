@@ -3,6 +3,7 @@ package langserver
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -589,9 +590,7 @@ func (m *Manager) AllDocumentSymbols() map[string][]insight.LSPSymbol {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make(map[string][]insight.LSPSymbol, len(m.docSymbols))
-	for k, v := range m.docSymbols {
-		out[k] = v
-	}
+	maps.Copy(out, m.docSymbols)
 	return out
 }
 

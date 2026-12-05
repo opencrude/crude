@@ -54,8 +54,8 @@ func (p *pickerHarness) paint() string {
 	p.buf = surface.NewCellBuffer(w, h)
 	p.host.Paint(p.buf)
 	var text strings.Builder
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if c := p.buf.Get(x, y); c.Width != 0 {
 				text.WriteRune(c.Char)
 			}
@@ -222,7 +222,7 @@ func TestPickerSwitchesAreReadOnlyWithoutSessionOrRegistration(t *testing.T) {
 // that swallows the name, and no card paints outside its own bounds.
 func TestPickerFocusKeepsColorsAndCardsStayInBounds(t *testing.T) {
 	snapshot := pickerFixture()
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		id := fmt.Sprintf("skill-%02d", i)
 		snapshot.Settings.Skills[id] = captypes.SkillConfig{ID: id, Name: id}
 	}
@@ -255,15 +255,15 @@ func TestPickerFocusKeepsColorsAndCardsStayInBounds(t *testing.T) {
 		list := p.screen.list
 		return y < list.Y || y >= list.Y+list.H || x >= list.X+list.W-ui.ScrollbarWidth-1
 	}
-	for y := 0; y < 24; y++ {
-		for x := 0; x < 90; x++ {
+	for y := range 24 {
+		for x := range 90 {
 			if !occupied(x, y) && p.buf.Get(x, y).Char != ' ' && p.buf.Get(x, y).Char != 0 {
 				t.Fatalf("stray glyph %q at %d,%d", p.buf.Get(x, y).Char, x, y)
 			}
 		}
 	}
 	// Arrow navigation scrolls the grid and keeps focus visible.
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		p.host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		p.paint()
 	}
@@ -357,7 +357,7 @@ func TestPickerEmptyStateGuidesWhereToStart(t *testing.T) {
 // Expanding a card near the bottom scrolls just enough to show it whole.
 func TestPickerExpandedCardStaysInView(t *testing.T) {
 	snapshot := pickerFixture()
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		id := fmt.Sprintf("skill-%02d", i)
 		snapshot.Settings.Skills[id] = captypes.SkillConfig{ID: id, Name: id, Version: "v1", Path: "/skills/" + id}
 		snapshot.Entries = append(snapshot.Entries, captypes.Entry{ID: id, Kind: captypes.KindSkill, Description: strings.Repeat("long description ", 20)})

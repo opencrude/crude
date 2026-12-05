@@ -239,7 +239,9 @@ func normalizeUnicodeEscapes(pattern string) string {
 			width = 8
 		}
 		if width > 0 && i+2+width <= len(pattern) && isHexDigits(pattern[i+2:i+2+width]) {
-			b.WriteString(`\x{` + pattern[i+2:i+2+width] + `}`)
+			b.WriteString(`\x{`)
+			b.WriteString(pattern[i+2 : i+2+width])
+			b.WriteString(`}`)
 			i += 1 + width
 			continue
 		}

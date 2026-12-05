@@ -52,7 +52,7 @@ func (m *App) openStagedCommitReview(msg gitCommitWorkflowMsg) {
 		label, detail = "Commit and review Push", "Push requires a separate review."
 	}
 	items := []ui.ContextMenuItem{{Label: msg.target.root, Disabled: true}}
-	for _, line := range strings.Split(msg.request.Message, "\n") {
+	for line := range strings.SplitSeq(msg.request.Message, "\n") {
 		if line != "" {
 			items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(line), Disabled: true})
 		}

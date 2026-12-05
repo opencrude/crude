@@ -17,7 +17,7 @@ func TestWorkspacePreferencesWorkerPersistsBeforeActorPublishes(t *testing.T) {
 	ws.SetAppDefaults(setting.App{})
 	a := &actor{ws: ws}
 	request := coreprotocol.WorkspacePreferencesRequest{Edits: setting.Edits(ws.LoadWorkspaceOverrides(), setting.WorkspaceOverrides{LSP: json.RawMessage(`{"enabled":false}`)})}
-	payload, err := coreprotocol.Marshal(coreprotocol.Ptr(request))
+	payload, err := coreprotocol.Marshal(new(request))
 	if err != nil {
 		t.Fatal(err)
 	}

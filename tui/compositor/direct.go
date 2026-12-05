@@ -103,7 +103,7 @@ func (s cellSurface) DrawSince(dst uv.Screen, area uv.Rectangle, held uv.Snapsho
 		return false
 	}
 	var conv directConverter
-	for y := 0; y < h; y++ {
+	for y := range h {
 		row := s.buffer.Row(y)
 		if slices.Equal(row, s.previous.Row(y)) {
 			continue

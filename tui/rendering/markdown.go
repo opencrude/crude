@@ -93,7 +93,7 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 	}
 	ink := func(value color.Color) *string {
 		r, g, b, _ := value.RGBA()
-		return strPtr(fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8))
+		return new(fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8))
 	}
 	style.Document.Color = ink(c.Fg)
 	// Retain Glamour's established heading/link/inline-code hierarchy. A
@@ -104,8 +104,8 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 		style.Image.Color, style.ImageText.Color = ink(c.Code.Function), ink(c.Muted)
 		style.HorizontalRule.Color = ink(c.Border)
 	}
-	style.Document.Margin = uintPtr(0)
-	style.CodeBlock.Margin = uintPtr(0)
+	style.Document.Margin = new(uint(0))
+	style.CodeBlock.Margin = new(uint(0))
 	style.CodeBlock.Chroma = &ansi.Chroma{
 		Text:                ansi.StylePrimitive{Color: ink(c.Fg)},
 		Error:               ansi.StylePrimitive{Color: ink(c.Error)},
@@ -136,13 +136,10 @@ func MakeMdRenderer(width int, th *theme.Theme) *MarkdownRenderer {
 	style.CodeBlock.Color = ink(c.Fg)
 	style.CodeBlock.BackgroundColor = ink(c.Code.Bg)
 	style.CodeBlock.BlockPrefix = ""
-	style.Paragraph.Margin = uintPtr(0)
-	style.Heading.Margin = uintPtr(0)
-	style.List.Margin = uintPtr(0)
-	style.Table.Margin = uintPtr(0)
+	style.Paragraph.Margin = new(uint(0))
+	style.Heading.Margin = new(uint(0))
+	style.List.Margin = new(uint(0))
+	style.Table.Margin = new(uint(0))
 
 	return newMarkdownRenderer(ansi.Options{WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
-
-func uintPtr(u uint) *uint    { return &u }
-func strPtr(s string) *string { return &s }

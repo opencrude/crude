@@ -122,9 +122,7 @@ func TestSettingsProjectionConcurrentCommitsPreserveSparseNeighbors(t *testing.T
 	var wg sync.WaitGroup
 	var readers sync.WaitGroup
 	stopReading := make(chan struct{})
-	readers.Add(1)
-	go func() {
-		defer readers.Done()
+	readers.Go(func() {
 		for {
 			select {
 			case <-stopReading:
@@ -137,14 +135,12 @@ func TestSettingsProjectionConcurrentCommitsPreserveSparseNeighbors(t *testing.T
 				}
 			}
 		}
-	}()
+	})
 	errs := make(chan error, writers)
 	for i := range writers {
 		id := fmt.Sprintf("entry-%d", i)
 		commit := w.PrepareCapabilityOverlayCommit(captypes.Action{})
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var err error
 			switch i % 3 {
 			case 0:
@@ -159,7 +155,7 @@ func TestSettingsProjectionConcurrentCommitsPreserveSparseNeighbors(t *testing.T
 				_, err = store.CommitRegistration(t.Context(), id, base.Capabilities, after)
 			}
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(stopReading)
@@ -187,13 +183,11 @@ func TestSettingsProjectionConcurrentCommitsPreserveSparseNeighbors(t *testing.T
 	}
 	// Direct writes participate in the same commit/publication ordering.
 	for i := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := db.SetSetting(workspaceSettingsKey, fmt.Sprintf(`{"editor":{"tab_size":%d}}`, i+1)); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	assertSettingsRowMatchesSQL(t, db)

@@ -32,7 +32,7 @@ func TestStatusCenterKeepsActivityAndIssueCountersIndependent(t *testing.T) {
 func TestStatusCenterBoundsNotificationHistory(t *testing.T) {
 	center := New(nil, nil)
 	defer center.Close()
-	for i := 0; i < statusNotificationLimit+100; i++ {
+	for i := range statusNotificationLimit + 100 {
 		center.Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityError, Summary: fmt.Sprintf("failure %d", i)})
 	}
 	notices := center.Notifications(false)

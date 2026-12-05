@@ -76,7 +76,7 @@ func FuzzTerminalInputAdmissionOrdering(f *testing.F) {
 			t.Fatalf("retained byte credit after drain: %d", s.bytes)
 		}
 		if len(data) > 0 {
-			for i := 0; i < 300; i++ {
+			for i := range 300 {
 				if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
 					t.Fatal(err)
 				}

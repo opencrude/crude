@@ -140,7 +140,7 @@ func TestRestoreRootPreservesArchivedChildrenAndRootTabOrder(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	app.AddOrchestrator("root")
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		id := fmt.Sprintf("archived-%d", i)
 		child := app.ws.AgentMgr().AddSubAgent(id, "root", "Review", "model", "researcher",
 			workspace.NewAgentState(id, nil, nil))
@@ -164,7 +164,7 @@ func TestRestoreRootPreservesArchivedChildrenAndRootTabOrder(t *testing.T) {
 	if tabs[0].Title != app.agentTabTitle("root") || tabs[1].Title != app.agentTabTitle("live") {
 		t.Fatalf("main agent must precede its live child: %+v", tabs)
 	}
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		id := fmt.Sprintf("archived-%d", i)
 		if !app.AgentView.IsHidden(id) || app.Win.TabByTitle(app.agentTabTitle(id)) != nil {
 			t.Fatalf("archived review %q was reopened", id)
@@ -241,7 +241,7 @@ func TestResumeSessionWithManyCompletedChildrenOnlyOpensMainAgent(t *testing.T) 
 	if err := app.ws.BackendSession(owner.SessionID).AppendWorkspaceHistoryEvent("Fixture continuity", "Continuity saved"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		id := fmt.Sprintf("archived-%d", i)
 		if err := sessiondb.InsertSubAgentResult(owner.DB, sessiondb.SubAgentResultRow{
 			ParentSessionID: sessionID, ChildSessionID: id, AgentID: id,
@@ -270,7 +270,7 @@ func TestResumeSessionWithManyCompletedChildrenOnlyOpensMainAgent(t *testing.T) 
 	if app.ws.AgentMgr().Count() != 41 {
 		t.Fatalf("lost child reviews on resume: count=%d", app.ws.AgentMgr().Count())
 	}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		id := fmt.Sprintf("archived-%d", i)
 		if !app.AgentView.IsHidden(id) || app.Win.TabByTitle(app.agentTabTitle(id)) != nil {
 			t.Fatalf("resumed child %q opened a tab", id)
@@ -294,7 +294,7 @@ func TestTabSyncDoesNotResurrectMinimizedAgents(t *testing.T) {
 	newMinimizeTestAgent(t, app, "orch-1")
 	app.minimizeAgent("orch-1")
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		app.syncAgentWindowTabs()
 		app.paintShellFrame()
 	}

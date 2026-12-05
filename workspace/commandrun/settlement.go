@@ -59,8 +59,7 @@ func finishStartFailure(complete func(command.Result) error, line, cwd string, r
 // settle maps exec.ErrWaitDelay, which Wait returns only when the command
 // otherwise succeeded, to success and records why output stopped.
 func (st *asyncCmdState) settle(err error) error {
-	var unverified *CommandTreeUnverifiedError
-	if errors.As(err, &unverified) {
+	if _, ok := errors.AsType[*CommandTreeUnverifiedError](err); ok {
 		return err
 	}
 	if !errors.Is(err, exec.ErrWaitDelay) {
@@ -97,8 +96,7 @@ func (info *Info) finishOutcome(ctxErr, waitErr error) {
 	}
 	info.Status, info.Error = AsyncFailed, waitErr.Error()
 	info.Uncertain = unverified != nil
-	var exitErr *exec.ExitError
-	if errors.As(waitErr, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 		info.ExitCode = exitErr.ExitCode()
 	}
 }

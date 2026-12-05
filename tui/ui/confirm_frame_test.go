@@ -23,7 +23,7 @@ func TestBuildDirtyCloseFrame_PaintsAndFocusesCancel(t *testing.T) {
 	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
 	buf := surf.Buffer()
 	nonBlank := 0
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, 0)
 		if c.Char != 0 && c.Char != ' ' {
 			nonBlank++
@@ -48,8 +48,8 @@ func TestBuildTreeDeleteFrame_DefaultNo(t *testing.T) {
 	cw.Host().Resize(w, h)
 	cw.Host().Layout()
 	found := false
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if ConfirmButtonIndexFromID(cw.Host().HitTest(x, y)) == 0 {
 				found = true
 				break

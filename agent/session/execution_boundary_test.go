@@ -45,7 +45,7 @@ func TestManagedChildNativeWritesCannotEscapeCheckout(t *testing.T) {
 				}
 			}
 			ctx := context.WithValue(t.Context(), tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: child.ID, RunID: run.ID, ToolCallID: "effect"})
-			fn := r.buildProxiedToolFn(spec, nil, nil)
+			fn := r.buildProxiedToolFn(spec, nil)
 			outside := filepath.Join(logical, "victim")
 			inside := filepath.Join(checkout, "source")
 			if err := os.WriteFile(outside, []byte("original\n"), 0600); err != nil {
@@ -106,7 +106,7 @@ func TestManagedChildNativeWritesCannotEscapeCheckout(t *testing.T) {
 			sharedSpec := spec
 			sharedSpec.Isolation, sharedSpec.ExecutionRoot, sharedSpec.FileOwnership = string(worktree.Shared), logical, nil
 			external := filepath.Join(t.TempDir(), "explicit-shared")
-			if _, err := r.buildProxiedToolFn(sharedSpec, nil, nil)(ctx, "write_file", map[string]any{"path": external, "content": "shared"}); err != nil {
+			if _, err := r.buildProxiedToolFn(sharedSpec, nil)(ctx, "write_file", map[string]any{"path": external, "content": "shared"}); err != nil {
 				t.Fatalf("explicit shared execution lost external-path authority: %v", err)
 			}
 		})

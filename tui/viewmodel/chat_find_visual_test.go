@@ -47,7 +47,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("find-audit")
 	state := app.ws.AgentMgr().Get("find-audit").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why does the chat jump when I scroll a long history?"})
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		body := fmt.Sprintf("Reply %d keeps **the transcript** steady while the history grows.\n\n- item with `inline code` number %d\n- the scroll model owns the offset", i, i)
 		if i == 17 {
 			body = "The virtual list measures only the viewport and trusts the cached height of every row above it, so the scroll model and the renderer must agree about wrapping when a very long sentence reaches the edge of a narrow column."

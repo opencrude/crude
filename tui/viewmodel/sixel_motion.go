@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -360,10 +361,8 @@ func (m *App) applyPixelMotionLayout() {
 
 func (m *App) startPixelMotion(target pixelMotionTarget) {
 	m.setPixelMotionPreview(target, true)
-	for _, active := range m.pixelMotion.active {
-		if active == target {
-			return
-		}
+	if slices.Contains(m.pixelMotion.active, target) {
+		return
 	}
 	m.pixelMotion.active = append(m.pixelMotion.active, target)
 }

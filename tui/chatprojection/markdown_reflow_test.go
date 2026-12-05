@@ -43,7 +43,7 @@ func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 				}
 				PaintLineAt(gotGrid, 0, y, width, row, r.Tokens(), 0, 0, false)
 				PaintLineAt(wantGrid, 0, y, width, want[y], r.Tokens(), 0, 0, false)
-				for x := 0; x < width; x++ {
+				for x := range width {
 					a, b := gotGrid.Get(x, y), wantGrid.Get(x, y)
 					if a.Char != b.Char || a.Attr != b.Attr || !a.FG.Equal(b.FG) || !a.BG.Equal(b.BG) || !a.Link.Equal(b.Link) {
 						t.Fatalf("different cell (%d,%d): got %+v, want %+v", x, y, a, b)

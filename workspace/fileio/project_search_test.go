@@ -186,7 +186,7 @@ func TestFileNameSearchFiltersAndLateExactMatch(t *testing.T) {
 		}
 	}
 	files = nil
-	for i := 0; i < 2*maxProjectSearchResults; i++ {
+	for i := range 2 * maxProjectSearchResults {
 		files = append(files, ProjectFile{Rel: fmt.Sprintf("000%d/foooo.go", i)})
 	}
 	files = append(files, ProjectFile{Rel: "z/foo.go"})

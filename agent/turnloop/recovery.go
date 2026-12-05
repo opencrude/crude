@@ -8,6 +8,7 @@ import (
 	"fmt"
 	rand2 "math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,8 +119,7 @@ func AttentionRecovery(kind RecoveryFailureKind, err error) RecoveryFailure {
 			failure.Action = rejection.Action()
 			break
 		}
-		var status *provider.StatusError
-		if errors.As(err, &status) {
+		if status, ok := errors.AsType[*provider.StatusError](err); ok {
 			switch status.StatusCode {
 			case 401, 403:
 				failure.Action = "Reconnect or update the account in Settings → Accounts, then Continue"
@@ -526,8 +526,7 @@ func recoveryDiagnostic(err error) string {
 	if err == nil {
 		return ""
 	}
-	var rejection *provider.AccountRejection
-	if errors.As(err, &rejection) {
+	if rejection, ok := errors.AsType[*provider.AccountRejection](err); ok {
 		err = rejection.Unwrap() // The summary and action already describe the account decision.
 	}
 	text := err.Error()
@@ -538,14 +537,12 @@ func recoveryDiagnostic(err error) string {
 	if !errors.As(err, &status) || status.StatusCode <= 0 {
 		return hiddenDiagnostic
 	}
-	head := fmt.Sprintf("API %d", status.StatusCode)
-	for _, code := range []string{status.APICode, status.Code, status.APIType} {
-		if code == "invalid_api_key" {
-			head += " (invalid_api_key)"
-			break
-		}
+	var head strings.Builder
+	fmt.Fprintf(&head, "API %d", status.StatusCode)
+	if slices.Contains([]string{status.APICode, status.Code, status.APIType}, "invalid_api_key") {
+		head.WriteString(" (invalid_api_key)")
 	}
-	return head + ". " + hiddenDiagnostic
+	return head.String() + ". " + hiddenDiagnostic
 }
 
 func credentialLike(text string) bool {
@@ -614,8 +611,7 @@ func classifyRecordedRecovery(kind RecoveryFailureKind, err error) RecoveryFailu
 		// Compaction already retried internally. A provider outage heals like
 		// any request; a local fault (for example a checkpoint that still does
 		// not fit) would only repeat an expensive multi-stage pipeline.
-		var rejection *provider.AccountRejection
-		if errors.As(err, &rejection) {
+		if _, ok := errors.AsType[*provider.AccountRejection](err); ok {
 			// The serving turn has not been answered. Keep the run repairable
 			// instead of ending it as a rejected ordinary model request.
 			failure := classifyRecoveryError(err)

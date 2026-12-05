@@ -84,7 +84,7 @@ func TestCoreCompactionReceiptsFenceReplayAndShutdownCancelsExtraction(t *testin
 		}
 		time.Sleep(time.Millisecond)
 	}
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AgentIDRequest{AgentID: created.OrchID}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.AgentIDRequest{AgentID: created.OrchID}))
 	request := coreprotocol.Request{ID: "compact-once", Owner: c.Owner, WorkspaceID: attached.WorkspaceID, Method: coreprotocol.AgentCompact, Payload: raw}
 	done := make(chan coreprotocol.Response, 1)
 	go func() { done <- c.Call(t.Context(), request) }()
@@ -94,7 +94,7 @@ func TestCoreCompactionReceiptsFenceReplayAndShutdownCancelsExtraction(t *testin
 		t.Fatal("extraction did not start")
 	}
 	view := snapshot()
-	badStop, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AgentRequest{AgentID: created.OrchID, Generation: view.Agents[0].TurnIdentity.Generation, OperationID: "replaced-operation"}))
+	badStop, _ := coreprotocol.Marshal(new(coreprotocol.AgentRequest{AgentID: created.OrchID, Generation: view.Agents[0].TurnIdentity.Generation, OperationID: "replaced-operation"}))
 	if response := c.Call(t.Context(), coreprotocol.Request{ID: "stale-stop", Owner: c.Owner, WorkspaceID: attached.WorkspaceID, Method: coreprotocol.CancelAgent, Payload: badStop}); response.Error == nil || response.Error.Code != "stale_operation" {
 		t.Fatalf("stale compaction Stop was accepted: %+v", response)
 	}

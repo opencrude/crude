@@ -27,7 +27,7 @@ func testRendererWithDualScroll(t *testing.T) (*Renderer, *ui.ScrollModel, *ui.S
 func seedScrollableMessages(r *Renderer, count int) {
 	now := time.Unix(1, 0)
 	messages := make([]conversation.ChatMessage, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		messages = append(messages, conversation.ChatMessage{
 			InternalID: "m-" + string(rune('a'+i)),
 			Role:       conversation.RoleAssistant,
@@ -272,7 +272,7 @@ func TestExportMessageRowsRendersEveryDirtyItem(t *testing.T) {
 	r := NewRenderer(theme.DefaultDark())
 	r.SetSize(48, 3)
 	r.SetChatAreaBounds(0, 3)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		r.AppendMessage(conversation.ChatMessage{
 			InternalID: fmt.Sprintf("message-%d", i),
 			Role:       conversation.RoleAssistant,

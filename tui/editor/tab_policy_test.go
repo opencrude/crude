@@ -149,8 +149,8 @@ func BenchmarkTabPolicyStableNavigation(b *testing.B) {
 	e.SetCursorPosition(0, 1000000)
 	e.Caret()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		e.Caret()
 	}
 }

@@ -47,8 +47,8 @@ func fakeLSPMain() {
 			if line == "" {
 				break
 			}
-			if strings.HasPrefix(line, "Content-Length:") {
-				length, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "Content-Length:")))
+			if after, ok := strings.CutPrefix(line, "Content-Length:"); ok {
+				length, _ = strconv.Atoi(strings.TrimSpace(after))
 			}
 		}
 		if length < 0 {

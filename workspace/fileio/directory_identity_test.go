@@ -48,7 +48,7 @@ func requireDirectoryIdentity(t *testing.T, dir string) string {
 func TestDirectoryIdentityStableAfterMutationAndReopen(t *testing.T) {
 	dir := identityTestDirectory(t)
 	before := requireDirectoryIdentity(t, dir)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		child := filepath.Join(dir, "child")
 		if err := os.Mkdir(child, 0700); err != nil {
 			t.Fatal(err)
@@ -122,7 +122,7 @@ func TestDirectoryIdentitySamePathReplacement(t *testing.T) {
 		t.Fatalf("same-path replacement retained identity %q", before)
 	}
 	seen := map[string]bool{before: true, replacement: true}
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		if err := os.Remove(dir); err != nil {
 			t.Fatal(err)
 		}

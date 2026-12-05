@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -480,8 +481,8 @@ func DeleteSession(home, projectDir, sessionID string) (resultErr error) {
 	committed := false
 	defer func() {
 		if !committed {
-			for i := len(moved) - 1; i >= 0; i-- {
-				name := moved[i]
+			for _, name := range slices.Backward(moved) {
+
 				if err := os.Rename(filepath.Join(quarantine, name), filepath.Join(store.sessionsDir, name)); err != nil {
 					resultErr = errors.Join(resultErr, fmt.Errorf("restore %s failed; preserved at %s: %w", name, quarantine, err))
 				}

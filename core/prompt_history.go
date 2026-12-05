@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -244,8 +245,8 @@ func (a *actor) prepareSavedPromptControl(in control.Request) (func(context.Cont
 		page := make([]coreprotocol.HistoryEntry, 0, 20)
 		query := strings.ToLower(strings.TrimSpace(input.Query))
 		seen, next := 0, 0
-		for i := len(entries) - 1; i >= 0; i-- {
-			e := entries[i]
+		for _, e := range slices.Backward(entries) {
+
 			if query != "" && !strings.Contains(strings.ToLower(e.Text), query) && !strings.Contains(strings.ToLower(e.Project), query) {
 				continue
 			}

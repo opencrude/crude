@@ -115,8 +115,8 @@ func newCodeActionFixture(t *testing.T, text string) codeActionFixture {
 	t.Helper()
 	root := t.TempDir()
 	client := &codeActionClient{
-		Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub()},
-		list:   []byte("[]"),
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
+		list: []byte("[]"),
 	}
 	manager := langserver.New(nil, codeActionRuntime{client})
 	trustAnalysis(t, manager, root)
@@ -774,9 +774,9 @@ func TestCodeActionCommandEditRunsOnceAndReviewsCreate(t *testing.T) {
 	f.client.commandSupported = true
 	target := filepath.Join(filepath.Dir(f.path), "generated.go")
 	uri := fileuri.FromPath(target)
-	f.client.commandResponse = insight.LSPCommandResponse{WorkspaceEdits: [][]byte{[]byte(fmt.Sprintf(
+	f.client.commandResponse = insight.LSPCommandResponse{WorkspaceEdits: [][]byte{fmt.Appendf(nil,
 		`{"documentChanges":[{"kind":"create","uri":%q},{"textDocument":{"uri":%q,"version":0},"edits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"package generated\n"}]}]}`,
-		uri, uri))}}
+		uri, uri)}}
 	f.client.actionMu.Unlock()
 	raw := `{"title":"Generate file","kind":"refactor.extract.toNewFile","command":{"title":"Generate","command":"provider.generate","arguments":[{"uri":"file:///main.go"}]}}`
 	set := f.list(t, "["+raw+"]", false)

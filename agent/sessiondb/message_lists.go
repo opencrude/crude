@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -184,11 +185,11 @@ func takeContextSpace(key contextCacheKey, current ContextState) []provider.Chat
 		entry := &elem.Value.(*byteLRUItem[contextCacheKey, contextCacheEntry]).value
 		buf := entry.list.messages
 		if entry.revision == current.Revision && cap(buf) > len(buf) && sameMessageArray(buf, current.Messages) {
-			entry.list.messages = buf[:len(buf):len(buf)]
+			entry.list.messages = slices.Clip(buf)
 			return buf
 		}
 	}
-	return current.Messages[:len(current.Messages):len(current.Messages)]
+	return slices.Clip(current.Messages)
 }
 
 func loadContextTailTx(tx *sql.Tx, key contextCacheKey) ([][]byte, error) {
@@ -386,6 +387,10 @@ func planStoredListWriteTx(tx *sql.Tx, target recoveryListTarget, next []provide
 			break
 		}
 		keep++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fail(err)
 	}
 	if err := rows.Close(); err != nil {
 		return fail(err)

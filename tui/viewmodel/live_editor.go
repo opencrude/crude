@@ -167,8 +167,8 @@ func (m *App) installLiveEditor(s document.Snapshot) error {
 	state := &liveEditorState{owner: live.DocumentOwner()}
 	m.liveEditors[ed] = state
 	ed.SetOnDocumentUndo(func(intent editor.DocumentUndoIntent) { state.undo = &intent })
-	ed.SetOnDocumentEdited(func() { m.onEditorContentChanged(ed, ed.FilePath(), "") })
-	ed.SetOnContentChanged(func(path, text string) { m.onEditorContentChanged(ed, path, text) })
+	ed.SetOnDocumentEdited(func() { m.onEditorContentChanged(ed, ed.FilePath()) })
+	ed.SetOnContentChanged(func(path, text string) { m.onEditorContentChanged(ed, path) })
 	ed.SetOnTyping(func(key tea.KeyPressMsg) { m.onEditorTyping(ed, key) })
 	ed.SetOnGhostOutcome(func(owner string, outcome editor.GhostOutcome) { m.onSuggestionOutcome(ed, owner, outcome) })
 	m.BufferMgr.InstallPrepared(ed.DocumentBuffer())

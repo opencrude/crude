@@ -43,7 +43,7 @@ func TestDockedCommandRowDoesNotDisclose(t *testing.T) {
 	}
 	buf := surface.NewCellBuffer(80, 16)
 	host.Paint(buf)
-	for y := 0; y < 16; y++ {
+	for y := range 16 {
 		row := PlainRow(buf, y, 80)
 		if strings.Contains(row, "Fix compiler warnings") && strings.Contains(row, screen.tokens.Glyphs().TreeCollapsed) {
 			t.Fatalf("command row painted a disclosure chevron: %q", row)
@@ -76,7 +76,7 @@ func TestDockedItemActionsAreCommandRows(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 16)
 	host.Paint(buf)
 	retryY := -1
-	for y := 0; y < 16; y++ {
+	for y := range 16 {
 		row := PlainRow(buf, y, 80)
 		if strings.Contains(row, "[ Retry ]") {
 			retryY = y

@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -204,9 +205,9 @@ func (c *Conversation) insertMessage(message *conversation.Message) {
 }
 
 func (c *Conversation) lastNonPending() *conversation.Message {
-	for i := len(c.messages) - 1; i >= 0; i-- {
-		if !c.messages[i].PendingSteering {
-			return c.messages[i]
+	for _, v := range slices.Backward(c.messages) {
+		if !v.PendingSteering {
+			return v
 		}
 	}
 	return nil
@@ -225,8 +226,8 @@ func (c *Conversation) AcceptsStreamText(role, text string) bool {
 	if strings.TrimSpace(text) != "" {
 		return true
 	}
-	for i := len(c.messages) - 1; i >= 0; i-- {
-		message := c.messages[i]
+	for _, message := range slices.Backward(c.messages) {
+
 		if message.PendingSteering || message.Role == conversation.RoleStatus && message.LifecycleOperationID == "" {
 			continue // queued steering and transient turn status are not content
 		}
@@ -253,8 +254,8 @@ func (c *Conversation) SetLatestThinkingKind(kind reasoning.Kind) bool {
 	if c == nil || kind == reasoning.Unknown || kind == reasoning.Provisional {
 		return false
 	}
-	for i := len(c.messages) - 1; i >= 0; i-- {
-		message := c.messages[i]
+	for _, message := range slices.Backward(c.messages) {
+
 		if message.TurnGeneration != c.turnIdentity.Generation {
 			break
 		}
@@ -560,8 +561,8 @@ func (c *Conversation) Finish(content, reason, boundaryID string) {
 		return
 	}
 	label := reason
-	for i := len(c.messages) - 1; i >= 0; i-- {
-		message := c.messages[i]
+	for _, message := range slices.Backward(c.messages) {
+
 		if message.Role == conversation.RoleUser {
 			break
 		}

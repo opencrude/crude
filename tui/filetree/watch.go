@@ -245,7 +245,7 @@ func (w *Watcher) eventLoop() {
 // handleRawEvent processes a single raw fsnotify event, applying debouncing.
 func (w *Watcher) handleRawEvent(rawEvent fsnotify.Event) {
 	// Skip irrelevant events (Chmod).
-	eventType := determineEventType(rawEvent.Op, rawEvent.Name)
+	eventType := determineEventType(rawEvent.Op)
 	if eventType == -1 {
 		return
 	}
@@ -315,7 +315,7 @@ func (w *Watcher) flushPendingEvents() {
 
 // determineEventType maps an fsnotify.Op to a FileEvent.
 // Returns -1 for events that should be ignored (e.g. Chmod).
-func determineEventType(op fsnotify.Op, path string) FileEvent {
+func determineEventType(op fsnotify.Op) FileEvent {
 	// fsnotify v1 uses Op constants that are bitflags.
 	// Check the operation bits in order of priority.
 	switch {

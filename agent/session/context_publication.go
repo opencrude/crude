@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,7 +134,7 @@ func retainChildCheckpointSource(run *recoveryRunState, archive, active []provid
 func publishChildRecovery(db *sql.DB, sessionID string, run *recoveryRunState, status recoverytypes.Status) error {
 	// Another exact-owner control may commit between load and publication. Rebase
 	// only those admitted facts, with bounded revision retry and no effect replay.
-	for attempt := 0; attempt < 8; attempt++ {
+	for range 8 {
 		run.mu.Lock()
 		owner, revision := run.contextOwnerID, run.contextRevision
 		run.mu.Unlock()
@@ -157,8 +158,7 @@ func publishChildRecovery(db *sql.DB, sessionID string, run *recoveryRunState, s
 			run.mu.Unlock()
 		}
 		err = run.publish(db, sessionID, status)
-		var conflict *sessiondb.ContextRevisionConflictError
-		if !errors.As(err, &conflict) {
+		if _, ok := errors.AsType[*sessiondb.ContextRevisionConflictError](err); !ok {
 			return err
 		}
 	}
@@ -285,8 +285,8 @@ func retainCommittedArchiveMessages(archive, source []provider.ChatMessage) ([]p
 	before := make(map[string][]provider.ChatMessage)
 	anchor := ""
 	seen := make(map[string]bool, len(source))
-	for i := len(source) - 1; i >= 0; i-- {
-		message := source[i]
+	for _, message := range slices.Backward(source) {
+
 		identity, err := key(message)
 		if err != nil {
 			return nil, err
@@ -308,8 +308,8 @@ func retainCommittedArchiveMessages(archive, source []provider.ChatMessage) ([]p
 	result := make([]provider.ChatMessage, 0, len(archive)+len(source))
 	appendBefore := func(anchor string) {
 		pending := before[anchor]
-		for i := len(pending) - 1; i >= 0; i-- {
-			result = append(result, pending[i])
+		for _, p := range slices.Backward(pending) {
+			result = append(result, p)
 		}
 		delete(before, anchor)
 	}

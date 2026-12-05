@@ -72,8 +72,8 @@ func TestEngineNeutralEffectsAndGrid(t *testing.T) {
 }
 func TestEngineBoundedHistoryReadersAreIsolated(t *testing.T) {
 	e := newTestEngine(t, Options{Cols: 12, Rows: 3, ScrollbackLines: 20})
-	for i := 0; i < 50; i++ {
-		e.Feed([]byte(fmt.Sprintf("row%02d\r\n", i)))
+	for i := range 50 {
+		e.Feed(fmt.Appendf(nil, "row%02d\r\n", i))
 	}
 	active, err := e.Rows(RowRequest{Start: -1, Count: 3})
 	if err != nil {
@@ -138,7 +138,7 @@ func TestHistoryIdentityTracksEvictionNotIdenticalText(t *testing.T) {
 	if err != nil || unchanged.HistoryEpoch != q.HistoryEpoch {
 		t.Fatal("same-size resize changed identity", err)
 	}
-	for i := 0; i < 800; i++ {
+	for range 800 {
 		e.Feed([]byte("same\r\n"))
 	}
 	r, err := e.Rows(RowRequest{Start: 0, Count: 0})

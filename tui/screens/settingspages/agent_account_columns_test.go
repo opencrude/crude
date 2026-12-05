@@ -122,7 +122,7 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 // a vertical list on hover, with a scrollbar when the list is long.
 func TestAccountsUsedByCountOpensTheAgentNamesOnHover(t *testing.T) {
 	app := agentBindingFixture()
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		app.Agents.AgentProfiles[fmt.Sprintf("agent-%02d", i)] = setting.AgentProfile{Category: "researcher"}
 	}
 	th := theme.DefaultDark()
@@ -173,7 +173,7 @@ func TestAccountsUsedByCountOpensTheAgentNamesOnHover(t *testing.T) {
 		t.Fatalf("a long list shows every name without scrolling:\n%s", plain)
 	}
 	// The wheel over the open list scrolls its names, not the accounts.
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		host.Handle(tea.MouseWheelMsg{X: x, Y: y + 2, Button: tea.MouseWheelDown})
 	}
 	buf = surface.NewCellBuffer(130, 30)

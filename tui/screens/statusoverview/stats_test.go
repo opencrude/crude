@@ -41,7 +41,7 @@ func TestStatsSingleLineAndKeyboardDisclosure(t *testing.T) {
 		t.Fatalf("compact identity and state must share a row: %q", row)
 	}
 	x, y := -1, -1
-	for row := 0; row < 24; row++ {
+	for row := range 24 {
 		if col := strings.Index(PlainRow(buf, row, 108), "One"); col >= 0 {
 			x, y = col, row
 			break

@@ -115,7 +115,7 @@ type EntryIntent struct {
 }
 
 type AttachRequest struct {
-	Entry EntryIntent `json:"entry,omitempty"`
+	Entry EntryIntent `json:"entry"`
 	Root  string      `json:"root"`
 	// Environment is the same-host shell's initialized environment. Nil means
 	// absent; an empty, non-nil slice is an explicitly empty environment. Only

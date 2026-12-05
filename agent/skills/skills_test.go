@@ -247,7 +247,7 @@ func TestLoadBudgets(t *testing.T) {
 	})
 	t.Run("file-count", func(t *testing.T) {
 		directory := fixture(t, "test-skill", "name: test-skill\ndescription: Good.\n", "Body\n")
-		for number := 0; number < skills.MaxFiles; number++ {
+		for number := range skills.MaxFiles {
 			writeFile(t, filepath.Join(directory, fmt.Sprintf("resource-%04d", number)), nil, 0644)
 		}
 		if _, err := skills.Load(directory); !errors.Is(err, skills.ErrLimit) {
@@ -256,7 +256,7 @@ func TestLoadBudgets(t *testing.T) {
 	})
 	t.Run("entry-count", func(t *testing.T) {
 		directory := fixture(t, "test-skill", "name: test-skill\ndescription: Good.\n", "Body\n")
-		for number := 0; number < skills.MaxEntries; number++ {
+		for number := range skills.MaxEntries {
 			if err := os.Mkdir(filepath.Join(directory, fmt.Sprintf("directory-%04d", number)), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -504,12 +504,10 @@ func TestConcurrentCreationPublishesOnlyOne(t *testing.T) {
 	var workers sync.WaitGroup
 	results := make(chan error, 8)
 	for attempt := 0; attempt < cap(results); attempt++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			_, err := skills.Create(target, "test-skill", "Good.")
 			results <- err
-		}()
+		})
 	}
 	workers.Wait()
 	close(results)

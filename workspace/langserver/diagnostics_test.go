@@ -180,7 +180,7 @@ func (r earlyPublicationRuntime) NewClient(setting.LSPServerSpec, string, func()
 }
 
 func TestInsightDiagnosticsStageCallbackBeforeSendReceiptExactlyOnce(t *testing.T) {
-	c := &earlyPublicationClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}},
+	c := &earlyPublicationClient{Owner: &lspclienttest.Runtime{},
 		entered: make(chan struct{}), release: make(chan struct{})}
 	root := t.TempDir()
 	m := New(nil, earlyPublicationRuntime{c})

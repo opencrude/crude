@@ -23,7 +23,7 @@ func TestBuildTextPromptFrame_PaintFillsSurface(t *testing.T) {
 	// Title bar should have non-blank cells
 	buf := surf.Buffer()
 	nonBlank := 0
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, 0)
 		if c.Char != 0 && c.Char != ' ' {
 			nonBlank++

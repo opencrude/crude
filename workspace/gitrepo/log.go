@@ -201,8 +201,8 @@ func parseGitLogEntry(fields []string) (LogEntry, error) {
 		return LogEntry{}, errors.New("could not read a log entry from Git")
 	}
 	return LogEntry{
-		CommitSummary: CommitSummary{Hash: fields[0], ShortHash: shortGitHash(fields[0]), Author: fields[2], When: when, Subject: fields[4]},
-		Parents:       strings.Fields(fields[1]), Refs: gitLogRefs(fields[5]),
+		Hash: fields[0], ShortHash: shortGitHash(fields[0]), Author: fields[2], When: when, Subject: fields[4],
+		Parents: strings.Fields(fields[1]), Refs: gitLogRefs(fields[5]),
 	}, nil
 }
 
@@ -313,7 +313,7 @@ func splitGitLogRecord(data []byte, atEOF bool) (int, []byte, error) {
 
 func gitLogRefs(decorations string) []string {
 	var refs []string
-	for _, name := range strings.Split(decorations, ", ") {
+	for name := range strings.SplitSeq(decorations, ", ") {
 		if name == "" {
 			continue
 		}

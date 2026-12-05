@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -210,13 +211,7 @@ func (m *Model) finish() Selection {
 
 func (m *Model) addIssues(issues ...statuscenter.OperationIssue) {
 	for _, issue := range issues {
-		duplicate := false
-		for _, existing := range m.issues {
-			if existing == issue {
-				duplicate = true
-				break
-			}
-		}
+		duplicate := slices.Contains(m.issues, issue)
 		if !duplicate {
 			m.issues = append(m.issues, issue)
 		}

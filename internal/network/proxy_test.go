@@ -109,7 +109,7 @@ func TestHTTPConnectProxyTunnelsHTTPSAndAuthenticates(t *testing.T) {
 			return
 		}
 		authorization <- request.Header.Get("Proxy-Authorization")
-		tunnelHTTPConnect(t, writer, request, request.Host)
+		tunnelHTTPConnect(t, writer, request.Host)
 	}))
 	defer proxy.Close()
 
@@ -335,7 +335,7 @@ func writeCertificateFile(t *testing.T, certificate *x509.Certificate) string {
 	return path
 }
 
-func tunnelHTTPConnect(t *testing.T, writer http.ResponseWriter, request *http.Request, targetAddress string) {
+func tunnelHTTPConnect(t *testing.T, writer http.ResponseWriter, targetAddress string) {
 	t.Helper()
 	target, err := net.DialTimeout("tcp", targetAddress, 2*time.Second)
 	if err != nil {

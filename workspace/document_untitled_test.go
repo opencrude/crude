@@ -220,7 +220,7 @@ func TestClosingEmptyUntitledReleasesCapacityButDirtyWorkSurvives(t *testing.T) 
 	s := NewDocumentService(root, nil, nil, db.DB)
 	defer s.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
-	for i := 0; i < documentCountLimit+10; i++ {
+	for i := range documentCountLimit + 10 {
 		snap, err := s.CreateUntitled(owner, textencoding.UTF8)
 		if err != nil {
 			t.Fatalf("empty close leaked document capacity at %d: %v", i, err)

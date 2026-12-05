@@ -238,7 +238,7 @@ func findMatches(contentLines, searchLines []string, eq func(a, b string) bool) 
 	var hits []int
 	for i := 0; i <= len(contentLines)-n; i++ {
 		ok := true
-		for j := 0; j < n; j++ {
+		for j := range n {
 			if !eq(contentLines[i+j], searchLines[j]) {
 				ok = false
 				break
@@ -261,7 +261,7 @@ func findSubstringMatches(contentLines, searchLines []string) []int {
 	var hits []int
 	for i := 0; i <= len(contentLines)-sn; i++ {
 		ok := true
-		for j := 0; j < sn; j++ {
+		for j := range sn {
 			jSearch := searchLines[j]
 			jContent := contentLines[i+j]
 			// If search part first/last chars are word-ish, use word-aware check
@@ -318,11 +318,11 @@ func substringReplaceInLine(contentLine, searchLine string, replaceLines []strin
 	if len(replaceLines) != 1 {
 		return "", false
 	}
-	idx := strings.Index(contentLine, searchLine)
-	if idx == -1 {
+	before, after, ok := strings.Cut(contentLine, searchLine)
+	if !ok {
 		return "", false
 	}
-	return contentLine[:idx] + replaceLines[0] + contentLine[idx+len(searchLine):], true
+	return before + replaceLines[0] + after, true
 }
 
 // spliceFragment replaces a search block that starts and ends inside content
@@ -642,10 +642,7 @@ func reindentLineByContent(line string, contentLines []string, matchStart, match
 		if len(fileUnit) == 0 {
 			return line
 		}
-		targetDepth := baseDepth + depthRel
-		if targetDepth < 0 {
-			targetDepth = 0
-		}
+		targetDepth := max(baseDepth+depthRel, 0)
 		return strings.Repeat(fileUnit, targetDepth) + body
 	}
 	return mi + body

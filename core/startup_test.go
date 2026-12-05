@@ -53,7 +53,7 @@ func TestStartupNavigationNeverConstructsWorkspace(t *testing.T) {
 		if root == knownDesktop && snapshot.FolderKind != "personal" {
 			t.Fatalf("known Desktop not classified personal: %+v", snapshot)
 		}
-		raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AttachRequest{Root: root}))
+		raw, _ := coreprotocol.Marshal(new(coreprotocol.AttachRequest{Root: root}))
 		attached := c.Call(t.Context(), coreprotocol.Request{ID: "forbidden-attach", Owner: c.Owner, Method: coreprotocol.Attach, Payload: raw})
 		if attached.Error == nil || attached.Error.Code != "project_folder_required" {
 			t.Fatalf("top-level attached: %+v", attached)
@@ -95,7 +95,7 @@ func TestStartupProjectAndLinkAdmission(t *testing.T) {
 	c, _ := r.Connect("project-admission")
 	defer c.Close()
 	for _, root := range []string{project, filepath.Join(project, "missing")} {
-		raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AttachRequest{Root: root}))
+		raw, _ := coreprotocol.Marshal(new(coreprotocol.AttachRequest{Root: root}))
 		result := c.Call(t.Context(), coreprotocol.Request{ID: "attach", Owner: c.Owner, Method: coreprotocol.Attach, Payload: raw})
 		if result.Error == nil {
 			t.Fatal("fixture unexpectedly attached")
@@ -119,7 +119,7 @@ func TestStartupProjectAndLinkAdmission(t *testing.T) {
 
 func TestStartupCatalogStopsWithinFlatDirectoryBudget(t *testing.T) {
 	root := t.TempDir()
-	for i := 0; i < 10020; i++ {
+	for i := range 10020 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("file-%05d", i)), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,7 @@ func TestStartupCloseCancelsAndJoinsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := r.Connect("closing-startup")
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.StartupInspectRequest{Root: t.TempDir()}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.StartupInspectRequest{Root: t.TempDir()}))
 	result := c.Dispatch(context.Background(), coreprotocol.Request{ID: "read", Owner: c.Owner, Method: coreprotocol.StartupInspect, Payload: raw})
 	<-owner.started
 	done := make(chan error, 1)

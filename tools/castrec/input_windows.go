@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,10 +108,10 @@ func (r *recorder) key(spec string) {
 	}
 	b.WriteString(keyRecord(vk, uc, true, state))
 	b.WriteString(keyRecord(vk, uc, false, state))
-	for i := len(mods) - 1; i >= 0; i-- {
-		if state&mods[i].flag != 0 {
-			held &^= mods[i].flag
-			b.WriteString(keyRecord(mods[i].vk, 0, false, held))
+	for _, mod := range slices.Backward(mods) {
+		if state&mod.flag != 0 {
+			held &^= mod.flag
+			b.WriteString(keyRecord(mod.vk, 0, false, held))
 		}
 	}
 	r.send(b.String())
@@ -145,7 +146,7 @@ func (r *recorder) typeText(text string, gap time.Duration) {
 // Coordinates are zero-based cells.
 func (r *recorder) mouse(op, arg string) {
 	var n []int
-	for _, p := range strings.Split(arg, ",") {
+	for p := range strings.SplitSeq(arg, ",") {
 		v, _ := strconv.Atoi(strings.TrimSpace(p))
 		n = append(n, v)
 	}

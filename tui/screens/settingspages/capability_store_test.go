@@ -198,7 +198,7 @@ func TestCapabilityStoreChromeIsBoundedAndAbsentOnOtherSettingsPages(t *testing.
 
 func TestCapabilityStoreWheelAndThumbMovePaintedCardsWithoutSnapback(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
-	for index := 0; index < 40; index++ {
+	for index := range 40 {
 		model.capabilitySnapshot.Entries = append(model.capabilitySnapshot.Entries, captypes.Entry{ID: fmt.Sprint(index), Name: fmt.Sprintf("Skill card %02d", index), Kind: captypes.KindSkill, Installed: true})
 	}
 	model.capabilityRevision++

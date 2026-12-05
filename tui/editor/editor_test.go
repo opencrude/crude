@@ -275,12 +275,12 @@ func TestSetDiagnostics_ThreadSafety(t *testing.T) {
 	facts := testDiagnosticFacts(e, []insight.LSPDiagnostic{{Line: 0, EndCol: 0, Severity: DiagError, Message: "race"}})
 	done := make(chan bool)
 	go func() {
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			e.SetDiagnostics(facts)
 		}
 		done <- true
 	}()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		e.DiagnosticCounts()
 		e.lineDiagnostics(0)
 	}

@@ -63,7 +63,7 @@ func responseEvents(t *testing.T, res *http.Response, codex bool) ([]responseObj
 	}
 	raw, err := io.ReadAll(res.Body)
 	var events []responseObject
-	for _, f := range strings.Split(strings.TrimSuffix(string(raw), "\n\n"), "\n\n") {
+	for f := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\n\n"), "\n\n") {
 		if f == "" {
 			continue
 		}

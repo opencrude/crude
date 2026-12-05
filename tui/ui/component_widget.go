@@ -159,8 +159,8 @@ func (c *ComponentWidget) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	}
 	buf := surf.Buffer()
 	if !bg.IsDefault() {
-		for y := 0; y < h; y++ {
-			for x := 0; x < w; x++ {
+		for y := range h {
+			for x := range w {
 				buf.Set(x, y, cell.BlankCell(bg))
 			}
 		}

@@ -129,8 +129,8 @@ func (s *indentFoldScan) compute(lineCount int, line func(int) (indent, marker i
 // indentation here, which is the indent each range was collected with.
 func indentRangesWithin(out, collected []FoldRange, indents, occurrences []int, limit int) []FoldRange {
 	if len(collected) <= limit {
-		for i := len(collected) - 1; i >= 0; i-- {
-			out = append(out, collected[i])
+		for _, c := range slices.Backward(collected) {
+			out = append(out, c)
 		}
 		return out
 	}

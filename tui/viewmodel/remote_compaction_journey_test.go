@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,8 +175,8 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 			return simulatedAnswer("<<<intent>>>\nPreserve the accepted request.\n<<<work>>>\nEvidence retained.\n<<<state>>>\nClean.\n<<<continuation>>>\nContinue with the next human input.").WithGate(gate)
 		} else {
 			normal.Add(1)
-			for i := len(request.Messages) - 1; i >= 0; i-- {
-				message := request.Messages[i]
+			for _, message := range slices.Backward(request.Messages) {
+
 				if message.Role == "user" && !strings.Contains(simulatedText(message.Parts), "<") {
 					mu.Lock()
 					prompts = append(prompts, simulatedText(message.Parts))

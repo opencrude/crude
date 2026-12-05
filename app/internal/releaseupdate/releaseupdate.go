@@ -548,7 +548,7 @@ func (u *Service) download(ctx context.Context, release updateRelease, stage str
 		return err
 	}
 	expected := ""
-	for _, line := range strings.Split(string(sums), "\n") {
+	for line := range strings.SplitSeq(string(sums), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == release.Archive {
 			if expected != "" {

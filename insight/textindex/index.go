@@ -397,7 +397,7 @@ func readIgnore(root, dir string) []gitignore.Pattern {
 		domain = strings.Split(filepath.ToSlash(rel), "/")
 	}
 	var out []gitignore.Pattern
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimRight(line, "\r")
 		if !strings.HasPrefix(line, "#") && strings.TrimSpace(line) != "" {
 			out = append(out, gitignore.ParsePattern(line, domain))

@@ -13,7 +13,7 @@ type EditorAction struct {
 }
 
 func editorAction(id ActionID, label string, mutate bool, keys ...string) EditorAction {
-	a := EditorAction{ActionDef: ActionDef{ID: id, Label: label, Category: "Edit", FocusContext: "editor"}, MutatesText: mutate}
+	a := EditorAction{ID: id, Label: label, Category: "Edit", FocusContext: "editor", MutatesText: mutate}
 	for _, key := range keys {
 		a.Bindings = append(a.Bindings, KeyBinding{Key: key})
 	}

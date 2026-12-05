@@ -269,9 +269,14 @@ func (catalog *capabilityCatalog) layoutDetailBody(ctx ui.LayoutContext, rect ui
 			if body.Len() > 0 {
 				body.WriteString("\n")
 			}
-			body.WriteString(field.Label + "\n\n" + alignKeyValues(field.Value.String()) + "\n")
+			body.WriteString(field.Label)
+			body.WriteString("\n\n")
+			body.WriteString(alignKeyValues(field.Value.String()))
+			body.WriteString("\n")
 			if field.Description != "" {
-				body.WriteString("\n" + field.Description + "\n")
+				body.WriteString("\n")
+				body.WriteString(field.Description)
+				body.WriteString("\n")
 			}
 		} else {
 			inputs = append(inputs, field)
@@ -857,8 +862,8 @@ func (catalog *capabilityCatalog) detailOperation(operation string) ui.EventResu
 				return catalog.changed()
 			}
 			for _, field := range form.Fields() {
-				if strings.HasPrefix(field.ID, "argument/") {
-					request.Arguments[strings.TrimPrefix(field.ID, "argument/")] = field.Value.String()
+				if after, ok := strings.CutPrefix(field.ID, "argument/"); ok {
+					request.Arguments[after] = field.Value.String()
 				}
 			}
 		}

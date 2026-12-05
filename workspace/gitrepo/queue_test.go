@@ -32,7 +32,7 @@ func TestGitReadCancellationIncludesRepositoryQueue(t *testing.T) {
 func TestCompareChangesReportsEveryOmittedPath(t *testing.T) {
 	_, _, service, root := reviewRepository(t, false)
 	var changes []Change
-	for i := 0; i < ChangesLimit+3; i++ {
+	for i := range ChangesLimit + 3 {
 		name := fmt.Sprintf("%03d.txt", i)
 		reviewWrite(t, root, name, "")
 		changes = append(changes, Change{Path: name, Area: AreaUntracked})

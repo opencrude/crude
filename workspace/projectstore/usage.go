@@ -187,9 +187,7 @@ func (u *UsageSampler) resolveProjects(root string, all []metrics.WorkspaceDisk)
 	jobs := make(chan string)
 	var wg sync.WaitGroup
 	for range min(8, len(missing)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for id := range jobs {
 				project := ""
 				if info := ReadInfo(ctx, filepath.Join(root, id, "workspace.db"), 150*time.Millisecond); info != nil {
@@ -199,7 +197,7 @@ func (u *UsageSampler) resolveProjects(root string, all []metrics.WorkspaceDisk)
 				u.projects[id] = project
 				u.mu.Unlock()
 			}
-		}()
+		})
 	}
 	for _, id := range missing {
 		jobs <- id

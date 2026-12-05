@@ -19,14 +19,14 @@ func TestEventBusConcurrentSendAndRecentEventsDuringTeardown(t *testing.T) {
 	wg.Add(workers + 1)
 	go func() {
 		defer wg.Done()
-		for i := 0; i < perWorker; i++ {
+		for range perWorker {
 			bus.SetSink(nil)
 		}
 	}()
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
-			for i := 0; i < perWorker; i++ {
+			for i := range perWorker {
 				bus.Send(workspace.FileWatcherMsg{
 					FilePath:   fmt.Sprintf("/tmp/vm-%d-%d.go", id, i),
 					ChangeType: i % 3,

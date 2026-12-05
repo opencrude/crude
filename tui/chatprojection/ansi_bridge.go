@@ -183,7 +183,7 @@ func BridgeSourceRows(p rendering.TextProjection, tokens *ui.TokenSet, messageID
 	var paragraphs map[*rendering.MarkdownCell]*proseParagraph
 	var prose proseBuilder
 	value := strings.TrimRight(strings.TrimPrefix(p.ANSI, "\n"), "\n")
-	for _, line := range strings.Split(value, "\n") {
+	for line := range strings.SplitSeq(value, "\n") {
 		row := bridgeAnsiRuns(parser.ParseLine(line), state)
 		row.SourceAware = true
 		geometry := parser.MarkdownGeometry()

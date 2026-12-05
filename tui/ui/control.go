@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -136,7 +136,7 @@ func (h *Host) syncControlMounts(refresh bool) {
 					break
 				}
 				if source, ok := mounted.component.(interface{ ControlEditGeneration() uint64 }); ok {
-					digest = sha256.Sum256([]byte(fmt.Sprintf("%x:%d", digest, source.ControlEditGeneration())))
+					digest = sha256.Sum256(fmt.Appendf(nil, "%x:%d", digest, source.ControlEditGeneration()))
 				}
 				ancestor = mounted.parent
 			}
@@ -214,7 +214,7 @@ func (h *Host) InspectControlsProjected(target control.Target, req control.PageR
 	for id := range h.controls {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	slices.Sort(ids)
 	hash := sha256.New()
 	total := 0
 	for _, id := range ids {

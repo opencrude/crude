@@ -77,8 +77,8 @@ func TestFormHideDescriptionsPreservesTextareaAndErrors(t *testing.T) {
 	buf := surface.NewCellBuffer(40, 12)
 	form.Paint(buf, 0, 0, PaintContext{})
 	var painted strings.Builder
-	for y := 0; y < 12; y++ {
-		for x := 0; x < 40; x++ {
+	for y := range 12 {
+		for x := range 40 {
 			painted.WriteRune(buf.Get(x, y).Char)
 		}
 	}
@@ -101,8 +101,8 @@ func TestImportantDescriptionSurvivesNarrowHelpPolicyWithoutBlockingSave(t *test
 	buf := surface.NewCellBuffer(38, 5)
 	form.Paint(buf, 0, 0, PaintContext{})
 	var painted strings.Builder
-	for y := 0; y < 5; y++ {
-		for x := 0; x < 38; x++ {
+	for y := range 5 {
+		for x := range 38 {
 			painted.WriteRune(buf.Get(x, y).Char)
 		}
 	}
@@ -158,8 +158,8 @@ func TestFormFieldPaintsDirtyMarkerOnModifiedLabel(t *testing.T) {
 		buf := surface.NewCellBuffer(60, 8)
 		host.Paint(buf)
 		var b strings.Builder
-		for y := 0; y < 8; y++ {
-			for x := 0; x < 60; x++ {
+		for y := range 8 {
+			for x := range 60 {
 				if c := buf.Get(x, y); c.Char != 0 {
 					b.WriteRune(c.Char)
 				}
@@ -279,7 +279,7 @@ func TestFormPaintClipsFieldsToViewport(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	on := BoolValue(true)
 	model := NewFormModel()
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		model.AddField(&FieldState{
 			ID:          fmt.Sprintf("f%d", i),
 			Label:       fmt.Sprintf("Field %d", i),
@@ -405,9 +405,9 @@ func TestDockedFormIsSingleLineRows(t *testing.T) {
 	buf := surface.NewCellBuffer(72, 4)
 	form.Paint(buf, 0, 0, PaintContext{Focused: true})
 	var rows []string
-	for y := 0; y < 4; y++ {
+	for y := range 4 {
 		var b strings.Builder
-		for x := 0; x < 72; x++ {
+		for x := range 72 {
 			if c := buf.Get(x, y); c.Char != 0 {
 				b.WriteRune(c.Char)
 			}
@@ -459,8 +459,8 @@ func TestFormNavRowPaintsChevronNotPrompt(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 4)
 	form.Paint(buf, 0, 0, PaintContext{Focused: true})
 	var b strings.Builder
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 80; x++ {
+	for y := range 4 {
+		for x := range 80 {
 			if c := buf.Get(x, y); c.Char != 0 {
 				b.WriteRune(c.Char)
 			}
@@ -501,7 +501,7 @@ func TestCompactTableUsesSharedInkAndDynamicGaps(t *testing.T) {
 	form.Paint(buf, 0, 0, PaintContext{})
 
 	mainY, craftY := -1, -1
-	for y := 0; y < 6; y++ {
+	for y := range 6 {
 		row := formRowText(buf, y)
 		if strings.Contains(row, "Main Agent") {
 			mainY = y
@@ -667,7 +667,7 @@ func TestCompactTextEditorAlignsWithSharedValueColumn(t *testing.T) {
 	form.Paint(buf, 0, 0, PaintContext{})
 
 	navY, thinkY, textY := -1, -1, -1
-	for y := 0; y < 8; y++ {
+	for y := range 8 {
 		row := formRowText(buf, y)
 		if strings.Contains(row, "Main Agent") {
 			navY = y
@@ -726,7 +726,7 @@ func TestCycleControlAlignsWithSharedValueColumn(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 8)
 	form.Paint(buf, 0, 0, PaintContext{})
 	navY, cycleY := -1, -1
-	for y := 0; y < 8; y++ {
+	for y := range 8 {
 		row := formRowText(buf, y)
 		if strings.Contains(row, "Main Agent") {
 			navY = y
@@ -844,10 +844,10 @@ func TestReadOnlyFieldPaintsSharedProgressBar(t *testing.T) {
 		buf := surface.NewCellBuffer(80, 4)
 		form.Paint(buf, 0, 0, PaintContext{})
 		bar := FirstRune(tokens.Glyphs().ProgressBar, '━')
-		for y := 0; y < 4; y++ {
+		for y := range 4 {
 			row := []rune{}
 			filled, track := 0, 0
-			for x := 0; x < 80; x++ {
+			for x := range 80 {
 				c := buf.Get(x, y)
 				row = append(row, c.Char)
 				if c.Char == bar {

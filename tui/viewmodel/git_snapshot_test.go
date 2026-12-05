@@ -94,7 +94,7 @@ func TestHeaderGitReconcileBurstTiming(t *testing.T) {
 		t.Fatal("reconcile never followed the settled burst")
 	}
 
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		app.requestGitSnapshot(base.Add(time.Duration(i) * 100 * time.Millisecond))
 	}
 	if app.gitSnapshotReady(base.Add(1500 * time.Millisecond)) {

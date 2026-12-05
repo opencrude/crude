@@ -234,7 +234,7 @@ func TestPrivateClipboardAdmissionRefusesWithoutEvictingAcceptedEffects(t *testi
 		t.Fatal(err)
 	}
 	for i := range coreprotocol.SessionPrivateMaxOutstanding {
-		value := []byte(fmt.Sprint(i))
+		value := fmt.Append(nil, i)
 		if !c.offerClipboard("ws", coreprotocol.TerminalClipboard{TerminalID: "term", Generation: 1, Clipboard: [][]byte{value}}) {
 			t.Fatal("bounded offer refused before capacity")
 		}
@@ -302,7 +302,7 @@ func TestFactoryIODoesNotHoldRegistryLock(t *testing.T) {
 	}
 	defer c.Close()
 	result := make(chan coreprotocol.Response, 1)
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AttachRequest{Root: t.TempDir()}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.AttachRequest{Root: t.TempDir()}))
 	go func() {
 		result <- c.Call(context.Background(), coreprotocol.Request{ID: "attach", Owner: c.Owner, Method: coreprotocol.Attach, Payload: raw})
 	}()
@@ -344,7 +344,7 @@ func TestActorRejectsQueuedDetachedOwnerAndStaleDecision(t *testing.T) {
 	if err := coreprotocol.Decode(result.Payload, &attached); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DecisionRequest{AgentID: "missing", BlockID: "old", Choice: "allow"}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.DecisionRequest{AgentID: "missing", BlockID: "old", Choice: "allow"}))
 	decision := c.Call(context.Background(), coreprotocol.Request{ID: "decision", Owner: c.Owner, WorkspaceID: attached.WorkspaceID, Method: coreprotocol.Decide, Payload: raw})
 	if decision.Error == nil || decision.Error.Code != "stale_decision" {
 		t.Fatal("stale decision accepted")

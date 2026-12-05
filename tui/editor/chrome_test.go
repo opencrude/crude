@@ -19,7 +19,7 @@ import (
 func TestRenderPaintsSharedScrollbarChrome(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "many.go")
 	var b []byte
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		b = append(b, []byte("line\n")...)
 	}
 	if err := os.WriteFile(path, b, 0o600); err != nil {
@@ -40,7 +40,7 @@ func TestRenderPaintsSharedScrollbarChrome(t *testing.T) {
 		t.Fatal("expected scrollable content")
 	}
 	foundThumb := false
-	for y := 0; y < 10; y++ {
+	for y := range 10 {
 		c := surf.Buffer().Get(39, y)
 		if c.Char == '┃' || c.Char == '█' {
 			foundThumb = true
@@ -450,7 +450,7 @@ func TestTypingMarksAnUnchangedLineImmediately(t *testing.T) {
 		t.Fatalf("first keystroke did not mark its line: %q", got)
 	}
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		ed.InsertRune('y')
 		if got := gutterRailCharAt(t, ed, 5); got != '▌' {
 			t.Fatalf("keystroke %d dropped the mark: %q", i+2, got)
@@ -642,8 +642,8 @@ func TestGutterHasExplicitBackgroundOnEveryBodyRow(t *testing.T) {
 		t.Fatal("gutter fill must differ from the text area")
 	}
 	buf := surf.Buffer()
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 50; x++ {
+	for y := range 8 {
+		for x := range 50 {
 			c := buf.Get(x, y)
 			if c.Transparent {
 				t.Fatalf("cell %d,%d left transparent", x, y)

@@ -450,8 +450,7 @@ func TestJoinedAfterFuncJoinsRunningCallback(t *testing.T) {
 	cancel()
 	<-entered
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { defer wg.Done(); stop(); close(returned) }()
+	wg.Go(func() { ; stop(); close(returned) })
 	select {
 	case <-returned:
 		t.Fatal("returned with a live cancellation callback")

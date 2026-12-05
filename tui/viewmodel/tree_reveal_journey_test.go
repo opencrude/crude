@@ -205,7 +205,7 @@ func TestTreeInteractionCancelsRevealRead(t *testing.T) {
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
 	}
-	port := &blockingRevealFiles{fakeClientFiles: fakeClientFiles{Workspace: app.ws, root: root},
+	port := &blockingRevealFiles{Workspace: app.ws, root: root,
 		started: make(chan struct{}), canceled: make(chan struct{})}
 	app.ws = port
 	model := newClientFileTree(app)
@@ -262,10 +262,10 @@ func TestCancelledRevealKeepsDisplacedTreeRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := &displacedRevealFiles{
-		fakeClientFiles: fakeClientFiles{Workspace: app.ws, root: root, entries: []coreprotocol.ClientDirectoryEntry{
+		Workspace: app.ws, root: root, entries: []coreprotocol.ClientDirectoryEntry{
 			{Name: "other.txt", Path: filepath.Join(root, "other.txt")},
 			{Name: "target.txt", Path: target},
-		}},
+		},
 		started: make(chan struct{}), release: make(chan struct{}),
 	}
 	app.ws = port

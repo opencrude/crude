@@ -655,8 +655,7 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 		}
 		err := handler.Authorize(ctx, request, response)
 		// A token response can echo access credentials. Never publish its text.
-		var rejected *oauth2.RetrieveError
-		if errors.As(err, &rejected) {
+		if _, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
 			return errors.New("OAuth token request was rejected; check MCP settings and use Sign in again")
 		}
 		return err

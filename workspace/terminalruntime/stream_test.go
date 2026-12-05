@@ -153,9 +153,7 @@ func TestTerminalConcurrentInputReceiptIsAtomicWithGridExport(t *testing.T) {
 	start := make(chan struct{})
 	var workers sync.WaitGroup
 	for range 16 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			<-start
 			for range 8 {
 				if _, err := s.StreamRows(info.ID, terminalvt.RowRequest{Start: -1}); err != nil {
@@ -165,7 +163,7 @@ func TestTerminalConcurrentInputReceiptIsAtomicWithGridExport(t *testing.T) {
 			if err := s.ApplyInput("same-stream", 1, 0, Input{Lease: lease, Kind: "paste", Data: []byte("EXACTLY-ONCE")}); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	close(start)
 	workers.Wait()

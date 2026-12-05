@@ -138,9 +138,11 @@ func goalDetails(goal conversation.Goal, planMode bool) string {
 	} else if goal.TokensUsed > 0 {
 		fmt.Fprintf(&text, "Tokens: %s\n", tools.FormatGoalTokens(goal.TokensUsed))
 	}
-	text.WriteString("\nObjective\n" + goal.Objective)
+	text.WriteString("\nObjective\n")
+	text.WriteString(goal.Objective)
 	if goal.Reason != "" {
-		text.WriteString("\n\n" + goal.Reason)
+		text.WriteString("\n\n")
+		text.WriteString(goal.Reason)
 	}
 	text.WriteString("\n\n" + goalUsage)
 	return text.String()

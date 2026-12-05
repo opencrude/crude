@@ -92,7 +92,7 @@ func TestLiveOllamaCloudPrefixReuse(t *testing.T) {
 	}
 
 	timings := make([]time.Duration, 0, 4)
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := range 4 {
 		started := time.Now()
 		usage, content := liveOllamaRequest(t, client, request)
 		wall := time.Since(started)

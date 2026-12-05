@@ -50,7 +50,7 @@ func TestNewSessionButtonNativeHostBoundsAndOverflow(t *testing.T) {
 				if got := buf.Get(r.X+(r.W-1)/2, 0).Char; got != '+' {
 					t.Fatalf("plus missing: %q bounds=%+v", got, r)
 				}
-				for x := 0; x < width; x++ {
+				for x := range width {
 					if c := buf.Get(x, 1).Char; c != '─' && c != '━' {
 						t.Fatalf("baseline broken at %d: %q", x, c)
 					}

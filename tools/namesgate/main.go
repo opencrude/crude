@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,10 +121,8 @@ func run(root string) ([]finding, []string, error) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			for _, skip := range skipped {
-				if rel == skip {
-					return filepath.SkipDir
-				}
+			if slices.Contains(skipped, rel) {
+				return filepath.SkipDir
 			}
 			return nil
 		}

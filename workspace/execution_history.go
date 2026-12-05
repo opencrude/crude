@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"crude/workspace/localhistory"
@@ -80,8 +81,8 @@ func CloseExecutionHistory(w *Workspace) error {
 func (w *Workspace) BeginHistoryRestoreLease(ctx context.Context) (func(), error) {
 	var releases []func()
 	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		for _, release := range slices.Backward(releases) {
+			release()
 		}
 	}
 	for _, frontend := range w.Sessions {

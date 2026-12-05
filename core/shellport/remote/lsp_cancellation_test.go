@@ -129,11 +129,9 @@ func TestSignatureRemoteServiceCancellationRetiresProviderAndKeepsAttachment(t *
 	t.Cleanup(func() { stopServer(); servers.Wait() })
 	port, err := Attach(ctx, Options{Root: root, Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
 		server, client := net.Pipe()
-		servers.Add(1)
-		go func() {
-			defer servers.Done()
+		servers.Go(func() {
 			_ = core.ServeConnection(serverCtx, retained, server)
-		}()
+		})
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(client), id)
 	}})
 	if err != nil {

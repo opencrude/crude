@@ -113,7 +113,7 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	app.AddOrchestrator("history")
 	agent := app.ws.AgentMgr().Get("history").State
 	long := markdownThinking(300_000) + "The last sentence of the long thought."
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		content := markdownThinking(2_000)
 		if i == 30 {
 			content = long
@@ -238,14 +238,14 @@ func TestManyThinkingSessionsSwitchWithoutLeftoverPanes(t *testing.T) {
 	app.width, app.height = 160, 44
 	const sessions = 12
 	var ids []string
-	for i := 0; i < sessions; i++ {
+	for i := range sessions {
 		id := fmt.Sprintf("session-%02d", i)
 		ids = append(ids, id)
 		app.AddOrchestrator(id)
 	}
 	seen := make(map[string]bool)
 	var frames []time.Duration
-	for turn := 0; turn < 120; turn++ {
+	for turn := range 120 {
 		for i, id := range ids {
 			app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: id, Data: conversation.TurnIdentity{Generation: uint64(turn + 1), ModelID: "open-model"}})
 			app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: id, Data: reasoning.Delta{Text: markdownThinking(1_500 + 40*i), Kind: reasoning.Provisional}})

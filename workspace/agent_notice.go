@@ -25,7 +25,7 @@ type AgentNotice struct {
 	AgentID string `json:"agent_id,omitempty"`
 	// Identity preserves exact source-event identity when the producer has one.
 	// Bare service events are admitted once by the canonical actor, not shells.
-	Identity conversation.RuntimeEventIdentity `json:"identity,omitempty"`
+	Identity conversation.RuntimeEventIdentity `json:"identity"`
 	// Reason explains an unavailable Responses continuation.
 	Reason string `json:"reason,omitempty"`
 	// Count and Titles describe memories saved from the session.

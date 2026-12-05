@@ -175,7 +175,7 @@ func (set *GuidanceSet) scopeDirectories(path string) ([]string, error) {
 		return directories, nil
 	}
 	current := set.root
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
 		if part == "" || part == "." {
 			continue
 		}

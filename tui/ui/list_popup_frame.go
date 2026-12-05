@@ -29,17 +29,8 @@ func BuildListPopupFrame(th *theme.Theme, spec ListPopupSpec) *ComponentWidget {
 	}
 	tokens := NewTokenSet(th)
 
-	w := spec.Width
-	if w < 28 {
-		w = 28
-	}
-	if w > 80 {
-		w = 80
-	}
-	h := spec.Height
-	if h < 6 {
-		h = 6
-	}
+	w := min(max(spec.Width, 28), 80)
+	h := max(spec.Height, 6)
 
 	listID := ComponentID(ListPopupListID)
 	if spec.ID != "" {

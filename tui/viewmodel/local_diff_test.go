@@ -208,7 +208,7 @@ func TestComparisonTabPlusHoverUsesTheSharedHitTarget(t *testing.T) {
 	// A comparison mounts the same New session control as other panes.
 	// Only its hit target highlights; the line below stays passive.
 	tokens := app.rootHost.Tokens()
-	for row := 0; row < ui.StripHeight; row++ {
+	for row := range ui.StripHeight {
 		_, _ = app.Update(tea.MouseMotionMsg{X: strip.X + button.X, Y: strip.Y + row})
 		app.forceFrame()
 		_ = app.View()

@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"crude/workspace/gitrepo"
 
@@ -65,8 +66,8 @@ func switchGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroupR
 		recovery, cancel = context.WithTimeout(context.WithoutCancel(ctx), defaultSourceControlTimeout)
 		defer cancel()
 	}
-	for i := len(completed) - 1; i >= 0; i-- {
-		step := completed[i]
+	for _, step := range slices.Backward(completed) {
+
 		row := &outcomes[step.index]
 		plan := step.plan
 		cleanup, cancel := context.WithTimeout(recovery, defaultSourceControlTimeout)

@@ -310,7 +310,7 @@ func commandActionOutcome(response insight.LSPCommandResponse) (message, url str
 	if url == "" {
 		for _, candidate := range response.Messages {
 			// A message names a page inside prose; take only the one word.
-			for _, word := range strings.Fields(candidate) {
+			for word := range strings.FieldsSeq(candidate) {
 				word = strings.TrimLeft(strings.TrimRight(word, ".,;:)]}>\"'"), "([{<\"'")
 				if isBrowserURL(word) {
 					url = word

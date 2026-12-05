@@ -210,10 +210,3 @@ func (c *composerInput) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 
 func (c *composerInput) Semantics() ui.Semantics       { return c.area.Semantics() }
 func (c *composerInput) SetTokens(tokens *ui.TokenSet) { c.area.SetTokens(tokens) }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

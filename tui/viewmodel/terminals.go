@@ -135,13 +135,7 @@ func (m *App) termDockHeightClamped() int {
 	if maxH > availableH {
 		maxH = availableH
 	}
-	minH := minTermDockHeight
-	if minH < termdock.MinRenderableHeight {
-		minH = termdock.MinRenderableHeight
-	}
-	if minH > maxH {
-		minH = maxH
-	}
+	minH := min(max(minTermDockHeight, termdock.MinRenderableHeight), maxH)
 	if h < minH {
 		h = minH
 	}

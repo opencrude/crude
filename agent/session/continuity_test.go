@@ -76,7 +76,7 @@ func TestSessionContinuityTracksConcurrentLiveSettings(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		enabled := i%2 == 0
 		settings := s.SettingsSnapshot()
 		settings.SessionMultiAgent = &enabled

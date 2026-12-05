@@ -201,7 +201,7 @@ type PlanReviewSettlement struct {
 func ProposedPlan(reply string) (string, bool) {
 	var plan, current []string
 	open, found := false, false
-	for _, line := range strings.Split(reply, "\n") {
+	for line := range strings.SplitSeq(reply, "\n") {
 		switch strings.TrimSpace(line) {
 		case "<proposed_plan>":
 			open, current = true, nil
@@ -223,7 +223,7 @@ func ProposedPlan(reply string) (string, bool) {
 // PlanTitle is the plan's first Markdown heading, or its first line.
 func PlanTitle(plan string) string {
 	first := ""
-	for _, line := range strings.Split(plan, "\n") {
+	for line := range strings.SplitSeq(plan, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

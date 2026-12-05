@@ -113,8 +113,7 @@ var outputParameters = []string{
 // the output token allowance of the rejected request; an output ceiling is
 // accepted only when the provider names that parameter.
 func RequestTooLarge(err error, sent int) (RequestRejection, bool) {
-	var local *ContextWindowError
-	if errors.As(err, &local) {
+	if local, ok := errors.AsType[*ContextWindowError](err); ok {
 		return RequestRejection{Limit: RejectedContext, Maximum: local.ContextWindow, Counted: local.InputTokens}, true
 	}
 	status, text, param, ok := rejectionText(err)
@@ -180,8 +179,7 @@ func TimedOut(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		// 524 is the de facto proxy status for an origin that did not answer in time.
 		return status.StatusCode == http.StatusRequestTimeout || status.StatusCode == http.StatusGatewayTimeout || status.StatusCode == 524
 	}

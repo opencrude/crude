@@ -219,8 +219,8 @@ func paintCapabilitySettings(t *testing.T, app *App) string {
 	buffer := surface.NewCellBuffer(width, height)
 	frame.Host().Paint(buffer)
 	var painted strings.Builder
-	for row := 0; row < height; row++ {
-		for column := 0; column < width; column++ {
+	for row := range height {
+		for column := range width {
 			painted.WriteRune(buffer.Get(column, row).Char)
 		}
 		painted.WriteByte('\n')

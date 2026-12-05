@@ -19,14 +19,14 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 	const sessionID = "retained-session"
 	issue := statuscenter.OperationIssue{Title: "Check workspace settings"}
 	answers := map[string]coreprotocol.Value{
-		coreprotocol.ListSessions:       coreprotocol.Ptr(coreprotocol.SessionRegistry{{ID: sessionID}}),
+		coreprotocol.ListSessions:       new(coreprotocol.SessionRegistry{{ID: sessionID}}),
 		coreprotocol.SettingsFetch:      &coreprotocol.SettingsFetchResult{WorkspaceRevision: "settings-revision"},
 		coreprotocol.WorkspaceOverrides: &coreprotocol.OverridesResult{},
 		coreprotocol.WorkspaceStartup:   &coreprotocol.StartupResult{Issues: []statuscenter.OperationIssue{issue}},
 		coreprotocol.StatusSnapshotMethod: &coreprotocol.StatusSnapshot{
 			Version: 5,
 		},
-		coreprotocol.TerminalList:      coreprotocol.Ptr(coreprotocol.TerminalInfos{{ID: "terminal", Alive: true}}),
+		coreprotocol.TerminalList:      new(coreprotocol.TerminalInfos{{ID: "terminal", Alive: true}}),
 		coreprotocol.LSPSnapshotMethod: &coreprotocol.LSPSnapshot{Version: 7},
 	}
 

@@ -107,8 +107,7 @@ func TestSessionCoreCloseIsConsumedAndConcurrentCloseJoins(t *testing.T) {
 	r.mu.Unlock()
 	var joined sync.WaitGroup
 	for range 8 {
-		joined.Add(1)
-		go func() { defer joined.Done(); retained.Close() }()
+		joined.Go(func() { ; retained.Close() })
 	}
 	joined.Wait()
 	// The client reads the core's ending on its own goroutine. Wait for it

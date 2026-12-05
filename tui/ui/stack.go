@@ -91,10 +91,7 @@ func (s *Stack) Layout(ctx LayoutContext, r Rect) {
 			if i > 0 {
 				x += s.gap
 			}
-			remain := r.W - x
-			if remain < 0 {
-				remain = 0
-			}
+			remain := max(r.W-x, 0)
 			sz := ch.Measure(ctx, Constraints{MinW: 0, MaxW: remain, MinH: 0, MaxH: r.H})
 			if s.expandLast && i == len(s.children)-1 && remain > sz.W {
 				sz.W = remain // opt-in: last child takes remaining
@@ -109,10 +106,7 @@ func (s *Stack) Layout(ctx LayoutContext, r Rect) {
 		if i > 0 {
 			y += s.gap
 		}
-		remain := r.H - y
-		if remain < 0 {
-			remain = 0
-		}
+		remain := max(r.H-y, 0)
 		sz := ch.Measure(ctx, Constraints{MinW: 0, MaxW: r.W, MinH: 0, MaxH: remain})
 		if s.expandLast && i == len(s.children)-1 && remain > sz.H {
 			sz.H = remain

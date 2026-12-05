@@ -101,11 +101,9 @@ func TestPreparedSessionSettingsRaceWithCloseDoesNotReadWorkspaceMaps(t *testing
 	}
 	var result SessionSettingsResult
 	var joined sync.WaitGroup
-	joined.Add(1)
-	go func() {
-		defer joined.Done()
+	joined.Go(func() {
 		result = operation.Run()
-	}()
+	})
 	// Closing replaces maps and joins admitted backend mutations. The prepared
 	// command must hold no reference to mutable workspace maps or UI settings.
 	w.CloseAllSessions()

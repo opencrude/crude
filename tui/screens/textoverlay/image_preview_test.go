@@ -85,8 +85,8 @@ func TestImagePreviewGraphicsCompositesAsClippedCells(t *testing.T) {
 	out := uv.NewScreenBuffer(46, 18)
 	c.PresentSurface().Draw(out, out.Bounds())
 	visible := 0
-	for y := 0; y < 18; y++ {
-		for x := 0; x < 46; x++ {
+	for y := range 18 {
+		for x := range 46 {
 			got := out.CellAt(x, y)
 			if x >= 8 && x < 16 && y >= 6 && y < 10 && got.Content != "X" {
 				t.Fatal("terminal image painted over an ordinary later popup")

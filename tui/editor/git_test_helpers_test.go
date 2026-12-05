@@ -2,13 +2,14 @@ package editor
 
 import (
 	"crude/text/textdiff"
+	"slices"
 	"strings"
 )
 
 func setEditorAnnotationForTest(ed *Editor, revision uint64, hunks []textdiff.Hunk, blame []GitBlameLine, conflicted bool) {
 	lines := textdiff.Lines(ed.Value())
-	for i := len(hunks) - 1; i >= 0; i-- {
-		h := hunks[i]
+	for _, h := range slices.Backward(hunks) {
+
 		start := min(h.NewStart, len(lines))
 		end := min(start+len(h.NewLines), len(lines))
 		next := append([]string(nil), lines[:start]...)

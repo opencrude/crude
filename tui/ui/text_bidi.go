@@ -33,7 +33,7 @@ func analyzeTextLine(runes []rune, flatStart int, atoms []AtomicRange, fallbackR
 	for pos < len(runes) {
 		if n, width, ok := atomAt(atoms, flatStart+pos, flatStart+len(runes), runes[pos:]); ok {
 			units = append(units, bidi.Unit{Text: string(runes[pos : pos+n]), Width: width, Object: true})
-			for k := 0; k < n; k++ {
+			for k := range n {
 				runeCol[pos+k] = int32(col)
 				off += utf8.RuneLen(runes[pos+k])
 			}

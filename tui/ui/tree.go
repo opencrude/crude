@@ -271,17 +271,14 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 	}
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	cx, remain := x, width
-	indent := row.Depth * 2
-	if indent > remain {
-		indent = remain
-	}
+	indent := min(row.Depth*2, remain)
 	if indent > 0 {
 		buf.WriteString(cx, y, stringsRepeat(" ", indent), muted, bg, 0)
 		cx += indent
 		remain -= indent
 	}
 	if row.IsDir && remain > DisclosureMarkWidth {
-		mark := DisclosureMark{Rect: Rect{W: DisclosureMarkWidth, H: 1}, Expanded: row.Expanded, Loading: row.Loading}
+		mark := DisclosureMark{W: DisclosureMarkWidth, H: 1, Expanded: row.Expanded, Loading: row.Loading}
 		mark.Paint(buf, cx, y, t.tokens, muted, bg, StateDefault)
 		cx += DisclosureMarkWidth
 		remain -= DisclosureMarkWidth
@@ -308,10 +305,7 @@ func (t *Tree) paintTreeRow(buf *surface.CellBuffer, x, y, width int, row TreeRo
 	if row.GitGlyph != "" {
 		gitW = rendering.VisibleWidth(row.GitGlyph) + 1
 	}
-	labelBudget := remain - diagW - gitW
-	if labelBudget < 1 {
-		labelBudget = 1
-	}
+	labelBudget := max(remain-diagW-gitW, 1)
 	label := rendering.TruncateVisual(row.Label, labelBudget, "…")
 	buf.WriteString(cx, y, label, fg, bg, attr)
 	cx += rendering.VisibleWidth(label)
@@ -379,10 +373,7 @@ func (t *Tree) paintDefaultRow(buf *surface.CellBuffer, x, y, width int, item Tr
 		bg = t.color(ColorHover)
 	}
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
-	indent := item.Depth * 2
-	if indent > width {
-		indent = width
-	}
+	indent := min(item.Depth*2, width)
 	if indent > 0 {
 		buf.WriteString(x, y, stringsRepeat(" ", indent), muted, bg, 0)
 	}
@@ -494,7 +485,7 @@ func stringsRepeat(s string, n int) string {
 		return ""
 	}
 	out := make([]byte, 0, len(s)*n)
-	for i := 0; i < n; i++ {
+	for range n {
 		out = append(out, s...)
 	}
 	return string(out)

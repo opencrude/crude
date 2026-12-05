@@ -91,8 +91,7 @@ func remoteJourneyFixture(t *testing.T) *remoteJourney {
 		func() error { return ServeTLS(ctx, r, tls, r.RemoteAuthenticator()) },
 		func() error { return ServeQUIC(ctx, r, quic, r.RemoteAuthenticator()) },
 	} {
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = serve() }()
+		wg.Go(func() { ; _ = serve() })
 	}
 	t.Cleanup(func() { cancel(); _ = l.Close(); _ = tls.Close(); _ = quic.Close(); wg.Wait() })
 	return f

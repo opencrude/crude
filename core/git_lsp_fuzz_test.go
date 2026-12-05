@@ -328,7 +328,7 @@ func (c *semanticLSPClient) AwaitDiagnostics(context.Context, string) (insight.D
 	v := c.version
 	return insight.DiagnosticPublication{Boundary: c.boundary, Sequence: 1, WireVersion: v, ReportedVersion: &v, Diagnostics: append([]insight.LSPDiagnostic{}, c.diagnostics...)}, true
 }
-func (c *semanticLSPClient) record(path string, line, col int, name string, include bool) {
+func (c *semanticLSPClient) record(path string, line, col int, include bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, semanticLSPCall{Path: path, Line: line, Col: col, IncludeDeclaration: include})
@@ -339,23 +339,23 @@ func (c *semanticLSPClient) count() int {
 	return len(c.calls)
 }
 func (c *semanticLSPClient) RequestNavigation(_ context.Context, path, kind string, line, col int, include bool) (insight.LSPNavigationResponse, error) {
-	c.record(path, line, col, "", include)
+	c.record(path, line, col, include)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return insight.LSPNavigationResponse{Kind: kind, WireVersion: c.version,
-		JSON: []byte(fmt.Sprintf(`[{"uri":%q,"range":{"start":{"line":2,"character":3},"end":{"line":4,"character":5}}}]`, c.targetURI))}, nil
+		JSON: fmt.Appendf(nil, `[{"uri":%q,"range":{"start":{"line":2,"character":3},"end":{"line":4,"character":5}}}]`, c.targetURI)}, nil
 }
 func (c *semanticLSPClient) RequestHover(_ context.Context, path string, line, col int) (string, error) {
-	c.record(path, line, col, "", false)
+	c.record(path, line, col, false)
 	return "hover **symbol**\nsecond line", nil
 }
 func (c *semanticLSPClient) RequestSignatureHelp(_ context.Context, path string, line, col int, trigger insight.LSPSignatureContext) (insight.LSPSignatureHelp, error) {
-	c.record(path, line, col, "", false)
+	c.record(path, line, col, false)
 	return insight.LSPSignatureHelp{Signatures: []insight.LSPSignature{{Label: "call(value int)", ActiveParameter: 0,
 		Parameters: []insight.LSPSignatureParameter{{Label: "value int"}}}}}, nil
 }
 func (c *semanticLSPClient) RequestRename(_ context.Context, path string, line, col int, name string) (insight.LSPRenameEdit, error) {
-	c.record(path, line, col, name, false)
+	c.record(path, line, col, false)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return insight.LSPRenameEdit{JSON: append([]byte(nil), c.edit...), WireVersion: c.version}, nil
@@ -373,7 +373,7 @@ func (c *semanticLSPClient) ResolveInlayHint(context.Context, string, int, []byt
 	return insight.LSPInlayResponse{}, context.Canceled
 }
 func (c *semanticLSPClient) RequestCompletions(_ context.Context, path string, line, col int, trigger insight.LSPCompletionContext) (insight.LSPCompletionResponse, error) {
-	c.record(path, line, col, "", false)
+	c.record(path, line, col, false)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return insight.LSPCompletionResponse{WireVersion: c.version, JSON: []byte(`[{"label":"complete","detail":"detail","documentation":"docs","kind":3,"insertText":"insert"}]`)}, nil
@@ -382,7 +382,7 @@ func (c *semanticLSPClient) ResolveCompletion(context.Context, string, int, []by
 	return insight.LSPCompletionResponse{}, context.Canceled
 }
 func (c *semanticLSPClient) RequestDocumentSymbols(_ context.Context, path string) []insight.LSPSymbol {
-	c.record(path, 0, 0, "", false)
+	c.record(path, 0, 0, false)
 	return []insight.LSPSymbol{{Name: "parent", Detail: "outline", Kind: 12, KindName: "function", Line: 1, Col: 2, EndLine: 9, EndCol: 10, Children: []insight.LSPSymbol{{Name: "child", Line: 3, Col: 4, EndLine: 5, EndCol: 6}}}}
 }
 

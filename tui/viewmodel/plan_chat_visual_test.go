@@ -111,7 +111,7 @@ func (m *planChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF8:
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
 				s := m.chatScreen.ScrollModel()
-				if err := os.WriteFile(path+".state", []byte(fmt.Sprintf("scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.chatScreen.Bounds(), paneJourneyText(m.App, m.chatRect))), 0600); err != nil {
+				if err := os.WriteFile(path+".state", fmt.Appendf(nil, "scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.chatScreen.Bounds(), paneJourneyText(m.App, m.chatRect)), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}
@@ -124,7 +124,7 @@ func (m *planChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error("redundant stop notice painted")
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path, []byte(fmt.Sprintf("plan-chat visual journey completed; failed=%v latest=%v hover=%v\n", m.t.Failed(), m.sawLatest, m.sawHover)), 0600); err != nil {
+				if err := os.WriteFile(path, fmt.Appendf(nil, "plan-chat visual journey completed; failed=%v latest=%v hover=%v\n", m.t.Failed(), m.sawLatest, m.sawHover), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}

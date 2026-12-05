@@ -46,7 +46,7 @@ func TestNoticeBarClickCarriesOwnerPayload(t *testing.T) {
 
 func noticeRow(buf *surface.CellBuffer, w int) string {
 	var b strings.Builder
-	for x := 0; x < w; x++ {
+	for x := range w {
 		if c := buf.Get(x, 0).Content; c != "" {
 			b.WriteString(c)
 		} else {

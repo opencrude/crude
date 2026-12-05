@@ -331,7 +331,7 @@ func TestTerminalStreamHistoricalViewportStaysAnchoredDuringOutput(t *testing.T)
 	p := wait("history-0016")
 	want := projectionText(p)
 	for i := range 8 {
-		service.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("output-%04d\r\n", i))})
+		service.Send(terminalruntime.OutputMsg{ID: info.ID, Data: fmt.Appendf(nil, "output-%04d\r\n", i)})
 		q := wait("history-0016")
 		if q.Grid.Start != p.Grid.Start || q.Grid.HistoryEpoch != p.Grid.HistoryEpoch || projectionText(q) != want {
 			t.Fatal("pushed output displaced historical viewport", projectionText(q))

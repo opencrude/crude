@@ -189,10 +189,9 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	if spec.Option != nil {
 		contentH += 2
 	}
-	h := contentH + 2 // frame chrome: title row + borders
-	if h < 6 {
-		h = 6
-	}
+	h := max(
+		// frame chrome: title row + borders
+		contentH+2, 6)
 
 	frame := NewWindowFrame(NewID(RootID, "confirm"), FrameDialog, tokens)
 	frame.SetTitle(spec.Title)
@@ -218,7 +217,7 @@ func wrapDetailLines(detail string, width int, maxLines int) []string {
 		width = 12
 	}
 	var out []string
-	for _, para := range strings.Split(detail, "\n") {
+	for para := range strings.SplitSeq(detail, "\n") {
 		words := strings.Fields(para)
 		if len(words) == 0 {
 			out = append(out, "")
@@ -405,10 +404,7 @@ func MoveConfirmFocus(cw *ComponentWidget, delta int, count int) int {
 		if cw == nil || cw.Host() == nil || count <= 0 {
 			return false
 		}
-		cur := ConfirmButtonIndexFromID(cw.Host().Focused())
-		if cur < 0 {
-			cur = 0
-		}
+		cur := max(ConfirmButtonIndexFromID(cw.Host().Focused()), 0)
 		next = ((cur+delta)%count + count) % count
 		return cw.Host().Focus(ConfirmButtonID(next))
 	})

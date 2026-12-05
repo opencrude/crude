@@ -849,7 +849,7 @@ func restartPrivateDirs(home, path string) error {
 		return errors.New("restart path escapes profile")
 	}
 	parts := []string{base}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if part != "." {
 			parts = append(parts, filepath.Join(parts[len(parts)-1], part))
 		}

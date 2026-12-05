@@ -318,8 +318,8 @@ func nameOnlyRowText(r fileio.ProjectSearchMatch) (string, []int) {
 
 // baseName returns the final element of a slash-normalized relative path.
 func baseName(rel string) string {
-	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
-		return rel[i+1:]
+	if _, after, ok := strings.CutLast(rel, "/"); ok {
+		return after
 	}
 	return rel
 }

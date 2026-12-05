@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func (c *checkpointBench) message() provider.ChatMessage {
 func (c *checkpointBench) appendRound() {
 	c.created++
 	delta := ContextMessageDelta{Message: c.message(), Turn: 200 + c.round, CreatedAt: c.created, AgentID: "root"}
-	archive := append(c.state.Messages[:len(c.state.Messages):len(c.state.Messages)], delta.Message)
+	archive := append(slices.Clip(c.state.Messages), delta.Message)
 	state, err := PublishContext(c.db, ContextPublication{SessionID: "session", AgentID: "root", RuntimeAgentID: "root", ExpectedRevision: c.state.Revision,
 		Mutation: ContextMutation{Append: []ContextMessageDelta{delta}}, Recovery: c.checkpoint(archive)})
 	if err != nil {
@@ -70,7 +71,7 @@ func (c *checkpointBench) appendRound() {
 // recoveryRound publishes a round as the supervised run does: its whole active
 // context as a revision-fenced replacement extending the committed one.
 func (c *checkpointBench) recoveryRound() {
-	active := append(c.state.Messages[:len(c.state.Messages):len(c.state.Messages)], c.message())
+	active := append(slices.Clip(c.state.Messages), c.message())
 	state, err := PublishContext(c.db, ContextPublication{SessionID: "session", AgentID: "root", RuntimeAgentID: "root", ExpectedRevision: c.state.Revision,
 		Mutation: ContextMutation{Replace: &ContextReplacement{Generation: c.state.Generation, Reason: c.state.Reason, Messages: active}}, Recovery: c.checkpoint(active)})
 	if err != nil {
@@ -117,7 +118,7 @@ func (c *checkpointBench) newTurn() {
 	c.created++
 	c.round++
 	delta := ContextMessageDelta{Message: provider.ChatMessage{InternalID: fmt.Sprintf("t%d", c.round), Role: "user", Content: provider.TextContent("next request")}, Turn: 200 + c.round, CreatedAt: c.created, AgentID: "root"}
-	archive := append(c.state.Messages[:len(c.state.Messages):len(c.state.Messages)], delta.Message)
+	archive := append(slices.Clip(c.state.Messages), delta.Message)
 	checkpoint := c.checkpoint(archive)
 	checkpoint.Status.ID = fmt.Sprintf("incident-%d", c.round)
 	state, err := PublishContext(c.db, ContextPublication{SessionID: "session", AgentID: "root", RuntimeAgentID: "root", ExpectedRevision: c.state.Revision,

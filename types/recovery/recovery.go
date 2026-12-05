@@ -32,7 +32,7 @@ type Status struct {
 	Generation uint64    `json:"generation"`
 	State      State     `json:"state"`
 	Attempt    int       `json:"attempt"`
-	RetryAt    time.Time `json:"retry_at,omitempty"`
+	RetryAt    time.Time `json:"retry_at"`
 	StartedAt  time.Time `json:"started_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	Summary    string    `json:"summary"`

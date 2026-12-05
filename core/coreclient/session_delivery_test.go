@@ -112,7 +112,7 @@ func TestExactHostDuplicateReconcilesReceiptWithoutEffect(t *testing.T) {
 	}
 	delivered := <-c.hosts.requests
 	delivered.Connection.SecretRefs["A"] = "consumer-owned"
-	for i := 0; i < 16; i++ {
+	for range 16 {
 		if err := c.receiveCapabilityHost("ws", r); err != nil {
 			t.Fatal(err)
 		}

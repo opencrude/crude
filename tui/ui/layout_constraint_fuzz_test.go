@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"testing"
 
@@ -82,7 +83,7 @@ func FuzzGridConstraints(f *testing.F) {
 		}
 		root.SetColSizes(colSizes)
 		rowSizes := make([]GridTrack, 0, rows)
-		for r := 0; r < rows; r++ {
+		for range rows {
 			rowSizes = append(rowSizes, fuzzTrack(rng, trackKind))
 		}
 		root.SetRowSizes(rowSizes)
@@ -192,9 +193,7 @@ func fuzzTrack(rng *rand.Rand, kind int) GridTrack {
 
 func cloneScreen(m map[ComponentID]Rect) map[ComponentID]Rect {
 	out := make(map[ComponentID]Rect, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 
@@ -470,7 +469,7 @@ func (b *nestedBuilder) build(depth int) Component {
 		cols := 1 + b.rng.IntN(4)
 		g := NewGrid(id, cols, b.rng.IntN(3))
 		colSizes := make([]GridTrack, 0, cols)
-		for c := 0; c < cols; c++ {
+		for range cols {
 			colSizes = append(colSizes, b.randomTrack())
 		}
 		g.SetColSizes(colSizes)

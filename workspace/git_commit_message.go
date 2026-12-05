@@ -143,8 +143,8 @@ func commitMessageDiff(comparisons []gitrepo.Comparison) string {
 // message and normalizes surrounding whitespace.
 func CleanCommitMessage(text string) string {
 	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```")
+	if after, ok := strings.CutPrefix(text, "```"); ok {
+		text = after
 		if newline := strings.IndexByte(text, '\n'); newline >= 0 && !strings.Contains(text[:newline], " ") {
 			text = text[newline+1:]
 		}

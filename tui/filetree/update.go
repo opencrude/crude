@@ -394,17 +394,14 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 			}
 		}
 		m.mu.Unlock()
-		for i := 0; i < scrollLines; i++ {
+		for range scrollLines {
 			m.MoveUp()
 		}
 
 	case tea.MouseWheelDown:
 		nodes := m.VisibleNodes()
 		m.mu.Lock()
-		maxOffset := len(nodes) - m.visibleHeight
-		if maxOffset < 0 {
-			maxOffset = 0
-		}
+		maxOffset := max(len(nodes)-m.visibleHeight, 0)
 		if m.scrollOffset < maxOffset {
 			m.scrollOffset += scrollLines
 			if m.scrollOffset > maxOffset {
@@ -412,7 +409,7 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 			}
 		}
 		m.mu.Unlock()
-		for i := 0; i < scrollLines; i++ {
+		for range scrollLines {
 			m.MoveDown()
 		}
 	}
@@ -426,10 +423,7 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 
 // MovePageUp moves the cursor up by one page (visibleHeight rows).
 func (m *Model) MovePageUp() {
-	pageSize := m.pageSize()
-	if pageSize < 1 {
-		pageSize = 1
-	}
+	pageSize := max(m.pageSize(), 1)
 	idx := m.CursorIndex() - pageSize
 	m.SetCursorIndex(idx)
 	m.updateScrollOffset()
@@ -437,10 +431,7 @@ func (m *Model) MovePageUp() {
 
 // MovePageDown moves the cursor down by one page (visibleHeight rows).
 func (m *Model) MovePageDown() {
-	pageSize := m.pageSize()
-	if pageSize < 1 {
-		pageSize = 1
-	}
+	pageSize := max(m.pageSize(), 1)
 	idx := m.CursorIndex() + pageSize
 	m.SetCursorIndex(idx)
 	m.updateScrollOffset()

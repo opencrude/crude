@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/text/indentation"
 )
 
 func TestSourceByteRangeLiteralSelections(t *testing.T) {
@@ -165,13 +167,35 @@ func TestSourceByteRangeIsPureWithColdAndWarmCaches(t *testing.T) {
 					e.historyID, e.contentChangePending, e.buf, e.buffer, e.documentProjection,
 				}
 			}
-			beforeEditor, beforeSource := editorState(), *e.buf
-			beforeSource.original = bytes.Clone(e.buf.original)
-			beforeSource.add = bytes.Clone(e.buf.add)
-			beforeSource.pieces = slices.Clone(e.buf.pieces)
-			beforeSource.cachedBytes = bytes.Clone(e.buf.cachedBytes)
-			beforeSource.lineOffsets = slices.Clone(e.buf.lineOffsets)
-			for i := 0; i < 2; i++ {
+			// The table's own values, copied. Its views and owner are
+			// pointers, compared by identity through editorState above.
+			sourceState := func() any {
+				pt := e.buf
+				return struct {
+					Indent                             [3]indentation.Choices
+					IndentGeneration, ChoiceGeneration uint64
+					TabSize                            int
+					Indentation                        indentStyle
+					IndentationRevision, Revision      uint64
+					LineChanges                        [32]bufferLineChange
+					Original, Add, Cached              []byte
+					Pieces                             []piece
+					LineOffsets                        []int
+					FilePath                           string
+					CacheValid                         bool
+					Owner, LinkActor                   *Editor
+					Views                              []*Editor
+				}{
+					[3]indentation.Choices{pt.indentSettings, pt.indentProject, pt.indentFile},
+					pt.indentGeneration, pt.indentChoiceGeneration, pt.tabSize, pt.indentation,
+					pt.indentationRevision, pt.revision, pt.lineChanges,
+					bytes.Clone(pt.original), bytes.Clone(pt.add), bytes.Clone(pt.cachedBytes),
+					slices.Clone(pt.pieces), slices.Clone(pt.lineOffsets), pt.filePath, pt.cacheValid,
+					pt.editOwner, pt.linkActor, slices.Clone(pt.views),
+				}
+			}
+			beforeEditor, beforeSource := editorState(), sourceState()
+			for range 2 {
 				start, end, ok := e.SourceByteRange()
 				if invalid {
 					if ok || start != 0 || end != 0 {
@@ -181,7 +205,7 @@ func TestSourceByteRangeIsPureWithColdAndWarmCaches(t *testing.T) {
 					t.Fatalf("source range=(%d,%d,%v), want (1,8,true)", start, end, ok)
 				}
 			}
-			if !reflect.DeepEqual(beforeEditor, editorState()) || !reflect.DeepEqual(beforeSource, *e.buf) {
+			if !reflect.DeepEqual(beforeEditor, editorState()) || !reflect.DeepEqual(beforeSource, sourceState()) {
 				t.Fatalf("query mutated editor/source state (warm=%v, invalid=%v)", warm, invalid)
 			}
 		}

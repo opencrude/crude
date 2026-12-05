@@ -97,7 +97,7 @@ func TestSlashPointerThroughAppActivatesExactRenderedCommand(t *testing.T) {
 				if !found {
 					t.Fatal("initial suggestions were not rendered")
 				}
-				for i := 0; i < 2; i++ {
+				for range 2 {
 					slashAppEvent(t, app, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 					app.paintShellFrame()
 				}

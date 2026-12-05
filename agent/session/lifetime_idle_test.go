@@ -107,7 +107,7 @@ func TestIdleLeaseRefusesPendingQueuedMemoryAndAutonomousWorkWithoutMutation(t *
 }
 
 func TestIdleLeaseRacesTurnAndMemoryReservations(t *testing.T) {
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		s := idleSession()
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -136,7 +136,7 @@ func TestIdleLeaseRacesTurnAndMemoryReservations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		s := idleSession()
 		start := make(chan struct{})
 		var wg sync.WaitGroup

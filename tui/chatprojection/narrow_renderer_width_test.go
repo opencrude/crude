@@ -31,7 +31,7 @@ func TestRendererDerivesNarrowWidthsFromActualBounds(t *testing.T) {
 				width, contentW, innerW, wantContent, wantInner,
 			)
 		}
-		if innerW < minimumMarkdownBodyWidth && r.buildRenderContext(&conversation.ChatMessage{Role: conversation.RoleAssistant}, false).mdRenderer != nil {
+		if innerW < minimumMarkdownBodyWidth && r.buildRenderContext(&conversation.ChatMessage{Role: conversation.RoleAssistant}).mdRenderer != nil {
 			t.Fatalf("width=%d content=%d unexpectedly enabled minimum-20 markdown renderer", width, contentW)
 		}
 	}

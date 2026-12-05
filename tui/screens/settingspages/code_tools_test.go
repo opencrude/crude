@@ -83,7 +83,7 @@ func TestLanguageToolsManagedDetailsScrollInMountedSettings(t *testing.T) {
 	x := formRect.X + fieldRect.X + areaRect.X + 1
 	y := formRect.Y + fieldRect.Y + areaRect.Y
 	seen := false
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		host.Handle(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 		// Inventory refreshes retain the same page; they must not throw away
 		// the reader's position while it is being browsed.
@@ -884,7 +884,7 @@ func TestLanguageToolsScopeIsOneToolbarStop(t *testing.T) {
 	lsp := h.surface.lsp
 	plain := bufferPlain(paintAccountSurface(t, h.surface, 140, 40))
 	toolbar := ""
-	for _, line := range strings.Split(plain, "\n") {
+	for line := range strings.SplitSeq(plain, "\n") {
 		if strings.Contains(line, "Search tools") {
 			toolbar = line
 		}

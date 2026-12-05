@@ -46,7 +46,7 @@ func TestEditorWatcherCanRestartRepeatedly(t *testing.T) {
 	}
 	ed := New(theme.DefaultDark())
 	ed.filePath = path
-	for i := 0; i < 25; i++ {
+	for range 25 {
 		ed.startWatching()
 		ed.stopWatching()
 	}

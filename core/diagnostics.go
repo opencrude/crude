@@ -106,7 +106,7 @@ type clientDiagnostic struct {
 	CarrierPresent           bool               `json:"carrier_present"`
 	Carrier                  string             `json:"carrier,omitempty"`
 	RTTNS                    int64              `json:"rtt_ns"`
-	GraceDeadline            time.Time          `json:"grace_deadline,omitempty"`
+	GraceDeadline            time.Time          `json:"grace_deadline"`
 	Closing                  bool               `json:"closing"`
 	Attachments              int                `json:"attachment_count"`
 	CurrentWorkspaceAttached bool               `json:"current_workspace_attached"`
@@ -312,13 +312,11 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		defer cancel()
 		var wg sync.WaitGroup
 		for range min(4, len(actors)) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for i := range jobs {
 					values[i] = diagnosticWorkspace(bounded, actors[i])
 				}
-			}()
+			})
 		}
 		for i := range actors {
 			jobs <- i
@@ -399,7 +397,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 				Method    string    `json:"method"`
 				State     string    `json:"state"`
 				Admitted  time.Time `json:"admitted_at"`
-				Completed time.Time `json:"completed_at,omitempty"`
+				Completed time.Time `json:"completed_at"`
 				Bytes     int       `json:"preimage_bytes"`
 			}{diagnosticMethod(cmd.request.Method), state, cmd.admitted, completed, len(cmd.request.Payload)})
 		}

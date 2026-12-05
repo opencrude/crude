@@ -105,7 +105,7 @@ func TestSettingsFooterHasNoBlankRowBetweenScopeAndActions(t *testing.T) {
 			t.Fatalf("scope=%s toggle=%+v actions=%+v not on same footer row", scope, strip, surfaceRoot.actions.Bounds())
 		}
 		labelsRow := -1
-		for y := 0; y < 28; y++ {
+		for y := range 28 {
 			if strings.Contains(settingsRow(buf, y, 104), "Application") {
 				labelsRow = y
 				break
@@ -141,7 +141,7 @@ func TestSettingsFooterHasNoBlankRowBetweenScopeAndActions(t *testing.T) {
 
 func settingsRow(buf *surface.CellBuffer, y, w int) string {
 	var b strings.Builder
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, y)
 		if c.Char != 0 && c.Width != 0 {
 			b.WriteRune(c.Char)

@@ -84,10 +84,9 @@ func (c *Console) Start(spec Process) (windows.ProcessInformation, error) {
 	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, *(*unsafe.Pointer)(unsafe.Pointer(&h)), unsafe.Sizeof(h)); err != nil {
 		return info, fmt.Errorf("set ConPTY attribute: %w", err)
 	}
-	startup := windows.StartupInfoEx{StartupInfo: windows.StartupInfo{
+	startup := windows.StartupInfoEx{
 		Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{})), Flags: windows.STARTF_USESTDHANDLES,
-		StdInput: windows.InvalidHandle, StdOutput: windows.InvalidHandle, StdErr: windows.InvalidHandle,
-	}, ProcThreadAttributeList: attrs.List()}
+		StdInput: windows.InvalidHandle, StdOutput: windows.InvalidHandle, StdErr: windows.InvalidHandle, ProcThreadAttributeList: attrs.List()}
 	flags := uint32(windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT)
 	if spec.Suspended {
 		flags |= windows.CREATE_SUSPENDED

@@ -305,10 +305,7 @@ func setupOverlayDispatchApp(t *testing.T) (*App, int, int) {
 		t.Fatal("file tab did not open")
 	}
 	layout := app.computeLayout()
-	app.ChatAreaHeight = app.height - layout.ChatAreaTop - 2
-	if app.ChatAreaHeight < 10 {
-		app.ChatAreaHeight = 10
-	}
+	app.ChatAreaHeight = max(app.height-layout.ChatAreaTop-2, 10)
 	layout = layoutEditorForMouse(app)
 	clickX := layout.SidebarW + layout.PadLR + 10
 	clickY := layout.ChatAreaTop + 2
@@ -326,14 +323,8 @@ func layoutEditorForMouse(app *App) LayoutInfo {
 	if app.renderCtx == nil {
 		app.renderCtx = wm.NewRenderContext(app.Theme)
 	}
-	edH := app.height - layout.ChatAreaTop - 2
-	if edH < 8 {
-		edH = 8
-	}
-	w := layout.ContentW
-	if w < 40 {
-		w = 40
-	}
+	edH := max(app.height-layout.ChatAreaTop-2, 8)
+	w := max(layout.ContentW, 40)
 	surf := surface.NewSurface("test-editor", w, edH, cell.TransparentBlank())
 	app.EditorState.Editor.Render(surf, ui.PaintContext{Theme: app.Theme})
 	return layout

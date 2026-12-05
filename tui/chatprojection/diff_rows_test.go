@@ -175,7 +175,7 @@ func TestBuildDiffRowsPaintedCells(t *testing.T) {
 	}
 	// Ensure no escape codes leak into cells.
 	for y := range rows {
-		for x := 0; x < 80; x++ {
+		for x := range 80 {
 			c := buf.Get(x, y)
 			if strings.ContainsRune(string(c.Char), '\x1b') {
 				t.Fatalf("escape at (%d,%d)", x, y)

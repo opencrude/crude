@@ -179,9 +179,9 @@ func TestHostControlOffscreenPagesAndPaint(t *testing.T) {
 	buf := surface.NewCellBuffer(50, 10)
 	h.Paint(buf)
 	found := false
-	for y := 0; y < 10; y++ {
+	for y := range 10 {
 		line := ""
-		for x := 0; x < 50; x++ {
+		for x := range 50 {
 			line += string(buf.Get(x, y).Char)
 		}
 		found = found || strings.Contains(line, "row-350")

@@ -25,7 +25,7 @@ func TestAccountConnectionChangesAreAtomicAndIndependent(t *testing.T) {
 	before := provider.CloneAccount(fc.Accounts["work"])
 	after := provider.CloneAccount(before)
 	after.Connection.ProviderURL = "https://new.example/v1"
-	after.Connection.Protocol = &provider.ProtocolSettings{Store: boolPtr(false)}
+	after.Connection.Protocol = &provider.ProtocolSettings{Store: new(false)}
 	if err := ws.SaveAccountChange(setting.AccountChange{ID: after.ID, ProviderID: after.ProviderID, Before: &before, After: &after}); err != nil {
 		t.Fatal(err)
 	}

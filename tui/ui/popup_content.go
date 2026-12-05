@@ -50,8 +50,8 @@ func (p *PopupContent) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	// transparent, creating visible holes in the popup.
 	bg := rendering.ThemeColorToCell(ctx.Theme.Colors.Code.Bg)
 	buf := surf.Buffer()
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			c := buf.Get(x, y)
 			if c.BG.Type == cell.ColorDefault && c.IsBlank() {
 				buf.Set(x, y, cell.Cell{Char: c.Char, Width: c.Width, FG: c.FG, BG: bg, Attr: c.Attr})

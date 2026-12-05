@@ -300,7 +300,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 
 	off := t.scroll.Offset()
 	vh := min(t.scroll.Viewport(), r.H-contentY)
-	for row := 0; row < vh; row++ {
+	for row := range vh {
 		idx := off + row
 		if idx >= len(t.rows) {
 			break
@@ -376,10 +376,7 @@ func (t *Table) paintRowCells(buf *surface.CellBuffer, x, y int, fg, bg cell.Col
 
 func (t *Table) paintCell(buf *surface.CellBuffer, x, y, width int, text string, align TableColumnAlign, fg, bg cell.Color, attr cell.Attrs) {
 	text = rendering.TruncateLine(text, width)
-	tw := rendering.VisibleWidth(text)
-	if tw > width {
-		tw = width
-	}
+	tw := min(rendering.VisibleWidth(text), width)
 	var cx int
 	switch align {
 	case TableAlignRight:

@@ -45,8 +45,8 @@ func BenchmarkPlanInvestigationPinCycle(b *testing.B) {
 	}
 	owner := Owner{AgentID: testOwner.AgentID, RunID: "next-run"}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		if _, err := s.PinInvestigation(b.Context(), c.ID, binding, "", owner); err != nil {
 			b.Fatal(err)
 		}

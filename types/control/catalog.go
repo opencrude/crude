@@ -23,8 +23,7 @@ func StructSchema(t reflect.Type) map[string]any {
 		}
 		props := map[string]any{}
 		var required []string
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
+		for f := range t.Fields() {
 			tag := strings.Split(f.Tag.Get("json"), ",")
 			name := tag[0]
 			if f.PkgPath != "" || name == "-" {
@@ -148,11 +147,13 @@ func catalogText(d Descriptor) string {
 			return
 		}
 		if description, ok := object["description"].(string); ok {
-			text.WriteString(" " + description)
+			text.WriteString(" ")
+			text.WriteString(description)
 		}
 		if properties, ok := object["properties"].(map[string]any); ok {
 			for name, property := range properties {
-				text.WriteString(" " + name)
+				text.WriteString(" ")
+				text.WriteString(name)
 				walk(property)
 			}
 		}
@@ -223,7 +224,7 @@ var commandCatalog = func() []Descriptor {
 			props = `{"mode":{"type":"string","enum":["auto","shared","worktree"]},"base_commit":{"type":"string"},"independent":{"type":"boolean"},"include_ignored":{"type":"array","items":{"type":"string"}}}`
 			required = []string{"mode"}
 		case "execution.apply":
-			raw, _ := json.Marshal(map[string]any{"plan": StructSchema(reflect.TypeOf(worktree.PlanDelta{}))})
+			raw, _ := json.Marshal(map[string]any{"plan": StructSchema(reflect.TypeFor[worktree.PlanDelta]())})
 			props, required, effect = string(raw), []string{"plan"}, Write
 		case "execution.undo", "execution.recover":
 			props, required, effect = `{"operation_id":{"type":"string"}}`, []string{"operation_id"}, Write

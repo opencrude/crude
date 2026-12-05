@@ -120,7 +120,7 @@ type inlayConnectedFixture struct {
 func newInlayConnectedFixture(t *testing.T, enabled bool, answer string) inlayConnectedFixture {
 	t.Helper()
 	root := t.TempDir()
-	engine := &inlayConnectedRuntime{renameConnectedRuntime: renameConnectedRuntime{main: filepath.Join(root, "source.go")},
+	engine := &inlayConnectedRuntime{main: filepath.Join(root, "source.go"),
 		answer: answer, resolveSupported: true}
 	for path, text := range map[string]string{engine.main: inlayConnectedSource, filepath.Join(root, "go.mod"): "module journey\n\ngo 1.22\n"} {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {

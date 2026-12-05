@@ -140,7 +140,7 @@ func TestCoreFileWatchWindowsSiblingDescendantsStayOutsideKernelScope(t *testing
 	defer w.Close()
 	// Do not drain events while generating enough sibling records to exhaust
 	// a recursive parent's kernel buffer. None belongs to this observation.
-	for i := 0; i < 1200; i++ {
+	for i := range 1200 {
 		if err := os.WriteFile(filepath.Join(sibling, fmt.Sprintf("%04d-%s", i, strings.Repeat("x", 80))), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -177,7 +177,7 @@ func TestCoreFileWatchWindowsRootKernelOverflowIsReportedAndCloseJoins(t *testin
 	defer w.Close()
 	// Keep the public channel undrained so its reader cannot re-arm while
 	// the root's native 64-KiB queue receives a much larger name burst.
-	for i := 0; i < 1200; i++ {
+	for i := range 1200 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("%04d-%s", i, strings.Repeat("x", 80))), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +319,7 @@ func TestCoreWatchWalkRejectsNonlocalNames(t *testing.T) {
 func TestCoreWatchWalkVisitsLongWindowsPaths(t *testing.T) {
 	root := t.TempDir()
 	dir := root
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		dir = filepath.Join(dir, strings.Repeat("a", 50))
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {

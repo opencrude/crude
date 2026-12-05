@@ -376,7 +376,7 @@ func formatEnvironment(env map[string]string) string {
 
 func parseEnvironment(text string) map[string]string {
 	env := map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		name, value, ok := strings.Cut(line, ":")
 		if name = strings.TrimSpace(name); ok && name != "" {
 			env[name] = strings.TrimSpace(value)

@@ -52,7 +52,7 @@ func TestInvocationTypedCoreJourney(t *testing.T) {
 		t.Fatal("typed selector ignored")
 	}
 	callCore(t, c, "warm", attached.WorkspaceID, coreprotocol.OpenSession, coreprotocol.InvocationSessionRequest{SessionID: identity.SessionID})
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.InvocationSessionRequest{SessionID: identity.SessionID, Selection: workspace.InvocationSelection{Model: "other"}}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.InvocationSessionRequest{SessionID: identity.SessionID, Selection: workspace.InvocationSelection{Model: "other"}}))
 	refused := c.Call(t.Context(), coreprotocol.Request{ID: "incompatible", Owner: c.Owner, WorkspaceID: attached.WorkspaceID, Method: coreprotocol.OpenSession, Payload: raw})
 	if refused.Error == nil {
 		t.Fatal("live selection mutated peer backend")

@@ -120,7 +120,7 @@ func (m *App) showDocument(path string, group window.GroupID, activate bool) *Ed
 			source = active
 		}
 		ed = source.NewLinkedView()
-		ed.SetOnContentChanged(func(fp, text string) { m.onEditorContentChanged(ed.Primary(), fp, text) })
+		ed.SetOnContentChanged(func(fp, text string) { m.onEditorContentChanged(ed.Primary(), fp) })
 		ed.SetOnTyping(func(key tea.KeyPressMsg) { m.onEditorTyping(ed, key) })
 		ed.SetOnGhostOutcome(func(owner string, outcome editor.GhostOutcome) { m.onSuggestionOutcome(ed, owner, outcome) })
 	}

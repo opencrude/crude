@@ -35,7 +35,7 @@ func gestureFixture(t *testing.T) (*Screen, *ui.Host, *ui.ScrollModel, *time.Tim
 }
 func TestOuterWheelContinuesWhenPaneMovesUnderStationaryPointer(t *testing.T) {
 	s, host, pane, now := gestureFixture(t)
-	for i := 0; i < 7; i++ {
+	for range 7 {
 		*now = now.Add(40 * time.Millisecond)
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 2, Button: tea.MouseWheelUp})
 		host.MarkLayout()
@@ -97,7 +97,7 @@ func TestDeliberatePaneWheelAndBoundaryChainRemainEasy(t *testing.T) {
 func TestRestingPointerNeverEntersAPaneAfterAPause(t *testing.T) {
 	s, host, pane, now := gestureFixture(t)
 	start := s.ScrollModel().Offset()
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		*now = now.Add(2 * time.Second)
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 2, Button: tea.MouseWheelUp})
 		host.MarkLayout()
@@ -115,7 +115,7 @@ func TestRestingPointerNeverEntersAPaneAfterAPause(t *testing.T) {
 	s.ScrollModel().ScrollTo(18)
 	host.MarkLayout()
 	host.Layout()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		*now = now.Add(2 * time.Second)
 		host.Handle(tea.MouseWheelMsg{X: gx, Y: 2, Button: tea.MouseWheelUp})
 	}
@@ -147,7 +147,7 @@ func TestDirectGuttersAndSourceReplacementResetGesture(t *testing.T) {
 func TestStationaryGutterAndSlowNotchesDoNotHijackOuter(t *testing.T) {
 	s, host, pane, now := gestureFixture(t)
 	gx := s.nestedGutterX()
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		*now = now.Add(180 * time.Millisecond)
 		host.Handle(tea.MouseWheelMsg{X: gx, Y: 2, Button: tea.MouseWheelUp})
 		host.MarkLayout()

@@ -430,7 +430,7 @@ func canonicalHost(value string) (string, error) {
 	if len(ascii) > 253 {
 		return "", errors.New("hostname is too long")
 	}
-	for _, label := range strings.Split(ascii, ".") {
+	for label := range strings.SplitSeq(ascii, ".") {
 		if label == "" || len(label) > 63 {
 			return "", errors.New("hostname contains an invalid label")
 		}

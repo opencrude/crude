@@ -64,15 +64,13 @@ func TestStdioIngressBoundAndOwnedShutdown(t *testing.T) {
 			}
 			cancel()
 			var closers sync.WaitGroup
-			for i := 0; i < 3; i++ {
-				closers.Add(1)
-				go func() {
-					defer closers.Done()
+			for range 3 {
+				closers.Go(func() {
 					err := connection.Close()
 					if mode == "graceful" && err != nil {
 						t.Errorf("graceful cancellation raced process exit: %v", err)
 					}
-				}()
+				})
 			}
 			closed := make(chan struct{})
 			go func() { closers.Wait(); close(closed) }()

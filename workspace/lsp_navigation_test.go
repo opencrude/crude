@@ -89,9 +89,8 @@ type navigationFixture struct {
 func newNavigationFixture(t *testing.T, text string) *navigationFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &navigationClient{Client: lspclienttest.Client{
-		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
-	}, raw: "[]"}
+	c := &navigationClient{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(), raw: "[]"}
 	m := langserver.New(nil, navigationRuntime{c})
 	trustAnalysis(t, m, root)
 	t.Cleanup(m.Close)

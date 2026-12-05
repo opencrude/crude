@@ -13,7 +13,7 @@ import (
 
 func TestImmediateCancellationCannotMissAdmittedTurn(t *testing.T) {
 	orchestrator := NewOrchestrator("agent", nil)
-	for i := 0; i < 250; i++ {
+	for i := range 250 {
 		if !orchestrator.SubmitInput(provider.PlainInput(fmt.Sprintf("turn-%d", i))) {
 			t.Fatalf("turn %d was not admitted", i)
 		}

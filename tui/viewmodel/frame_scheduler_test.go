@@ -67,7 +67,7 @@ func TestPointerBurstCoalescesPresentationWithoutBufferingGeometry(t *testing.T)
 	app.forceFrame()
 	_ = app.View()
 	baseFrames := app.frameGate.presented
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		x := dividerX + (i % 20)
 		_, _ = app.Update(tea.MouseMotionMsg{X: x, Y: 8, Button: tea.MouseLeft})
 		_ = app.View()

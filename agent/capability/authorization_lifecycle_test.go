@@ -86,13 +86,11 @@ func TestConcurrentExpiredPreparationCannotRestoreTaskAuthority(t *testing.T) {
 	service.RevokeRun(actor)
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if _, err := service.Prepare(t.Context(), actor); err == nil {
 				t.Error("expired concurrent preparation succeeded")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	service.mu.RLock()

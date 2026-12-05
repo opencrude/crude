@@ -190,7 +190,7 @@ func TestMetadataKeepsOnlyEarliestBaselineClassification(t *testing.T) {
 func TestRetentionBoundsClosedMessageSnapshots(t *testing.T) {
 	store, workspace := newTestStore(t)
 	var snapshots []Manifest
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		writeTestFile(t, workspace, "a", []byte{byte('a' + i)}, 0o644)
 		snapshot, err := store.Snapshot(context.Background(), SnapshotOptions{Kind: "timeline"})
 		if err != nil {
@@ -770,7 +770,7 @@ func TestInternalTimelineScanIsNotCappedAtTenThousand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for index := 0; index < 10001; index++ {
+	for index := range 10001 {
 		if _, err := stmt.Exec(fmt.Sprintf("%064x", index+1), "", int64(index+1), "test", "", 0); err != nil {
 			t.Fatal(err)
 		}
@@ -796,7 +796,7 @@ func TestInternalTimelineScanIsNotCappedAtTenThousand(t *testing.T) {
 func TestBudgetRetentionRemovesOldestHistoryFirst(t *testing.T) {
 	store, workspace := newTestStore(t)
 	var snapshots []Manifest
-	for index := 0; index < 6; index++ {
+	for index := range 6 {
 		writeTestFile(t, workspace, fmt.Sprintf("file-%d.txt", index), bytes.Repeat([]byte{byte('a' + index)}, 4096), 0o644)
 		snapshot, err := store.Snapshot(context.Background(), SnapshotOptions{Kind: "timeline"})
 		if err != nil {

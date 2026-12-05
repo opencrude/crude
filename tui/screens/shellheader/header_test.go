@@ -156,7 +156,7 @@ func TestScreenPaintsBrandAndSep(t *testing.T) {
 
 func readRow(buf *surface.CellBuffer, y, w int) string {
 	var b strings.Builder
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, y)
 		if c.Char != 0 && c.Width != 0 {
 			b.WriteRune(c.Char)

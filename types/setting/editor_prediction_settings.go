@@ -241,7 +241,7 @@ func predictionEndpointPath(path string) bool {
 		strings.ContainsAny(path, "\\%?#:@") || strings.HasPrefix(path, "//") {
 		return false
 	}
-	for _, segment := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+	for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 		if segment == "" || segment == "." || segment == ".." {
 			return false
 		}

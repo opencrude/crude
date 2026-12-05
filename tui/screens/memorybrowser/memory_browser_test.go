@@ -20,21 +20,19 @@ import (
 func testRecords() []memory.ScoredRecord {
 	now := time.Now().UnixNano()
 	return []memory.ScoredRecord{
-		{Record: memory.Record{
+		{
 			ID: "mem-1", Revision: 1, Kind: memory.KindConvention, Title: "Validation gate",
 			Content: "Run go test ./... and golangci-lint before handoff.",
 			Pinned:  true, Importance: 80, UseCount: 4, Status: memory.StatusActive,
 			Source: memory.SourceTool, Provenance: "session:s1 turn:3",
 			AppliesWhen: "Before handing off a Go change", ScopePaths: []string{"tui/**"},
 			Evidence:  []memory.Evidence{{SessionID: "s1", ToolCallID: "tool-test", Kind: memory.EvidenceValidation, Outcome: memory.OutcomeSucceeded, Summary: "Focused test succeeded"}},
-			UpdatedAt: now, CreatedAt: now,
-		}},
-		{Record: memory.Record{
+			UpdatedAt: now, CreatedAt: now},
+		{
 			ID: "mem-2", Revision: 2, Kind: memory.KindLesson, Title: "moveWordLeft climbs blank lines",
 			Content: "A swallowed continue parks the cursor on blank lines.",
 			Status:  memory.StatusActive, Importance: 55, Source: memory.SourceAuto,
-			UpdatedAt: now, CreatedAt: now,
-		}},
+			UpdatedAt: now, CreatedAt: now},
 	}
 }
 
@@ -50,7 +48,7 @@ func TestPromptTableUsesSpaceLeftByShortProjects(t *testing.T) {
 	}
 	for _, width := range []int{120, 88, 120} {
 		var header, latest, earlier string
-		for _, line := range strings.Split(bufferText(paintHost(host, width, 16)), "\n") {
+		for line := range strings.SplitSeq(bufferText(paintHost(host, width, 16)), "\n") {
 			switch {
 			case strings.Contains(line, "Prompt") && strings.Contains(line, "Project"):
 				header = line
@@ -339,7 +337,7 @@ func TestBrowserFullDetailScrollAndCopy(t *testing.T) {
 	screen, host := browserHost(t, testRecords())
 	request := commandMessage[DetailMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	record := testRecords()[0].Record
-	detail := DetailData{Record: record, Revisions: []memory.Revision{{Record: record, Op: "remember"}}, Feedback: []memory.Feedback{{RevisionRef: memory.RevisionRef{ID: record.ID, Revision: 1}, Kind: memory.FeedbackUseful, Evidence: record.Evidence}}, Exposures: []memory.Exposure{{RevisionRef: memory.RevisionRef{ID: record.ID, Revision: 1}, Kind: "automatic", SessionID: "s2"}}}
+	detail := DetailData{Record: record, Revisions: []memory.Revision{{Record: record, Op: "remember"}}, Feedback: []memory.Feedback{{ID: record.ID, Revision: 1, Kind: memory.FeedbackUseful, Evidence: record.Evidence}}, Exposures: []memory.Exposure{{ID: record.ID, Revision: 1, Kind: "automatic", SessionID: "s2"}}}
 	screen.ApplyDetail(request, detail, nil)
 	screen.HandleAction(ui.EventContext{}, ui.Action{ID: "memorybrowser.details"})
 	host.MarkLayout()
@@ -621,7 +619,7 @@ func TestBrowserEditorUsesPanelWidthAndCompactEvidence(t *testing.T) {
 	host.MarkLayout()
 	text := bufferText(paintHost(host, 150, 30))
 	widest := 0
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		widest = max(widest, strings.Count(line, "alpha"))
 	}
 	if widest < 15 {

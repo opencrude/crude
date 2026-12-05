@@ -26,7 +26,7 @@ func findChatApp(t *testing.T) (*App, *shellchat.Screen) {
 	app, screen := setupChatRoutingApp(t, 10, rows)
 	app.Input.ClearInput()
 	app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: "the Needle is in the haystack", Time: time.Unix(2, 0)})
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: fmt.Sprintf("filler reply %d", i), Time: time.Unix(3+int64(i), 0)})
 	}
 	app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: "one more needle at the end", Time: time.Unix(100, 0)})
@@ -289,7 +289,7 @@ func TestChatFindFinishesHistoryThatAResizeLeftUndrawn(t *testing.T) {
 	renderer := app.activeMessageList()
 	renderer.MaterializeBudget = time.Nanosecond // history draws slower than the first frames
 	renderer.MaterializeClock = steppingMaterializeClock()
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		text := fmt.Sprintf("reply %d about the viewport and the scroll model", i)
 		app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: text, Time: time.Unix(10+int64(i), 0)})
 	}

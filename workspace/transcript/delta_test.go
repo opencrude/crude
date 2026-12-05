@@ -207,7 +207,7 @@ func TestConversationDeltaJournalGapAndEmptyOrder(t *testing.T) {
 	c := New()
 	c.EnsureAssistant()
 	base := c.Version()
-	for i := 0; i < conversationJournalLimit; i++ {
+	for range conversationJournalLimit {
 		c.AppendToken("x")
 	}
 	if d := c.ChangesSince(base); d.Reset || len(d.Appends) != 1 || len(d.Upserts) != 0 || d.Order != nil {
@@ -232,13 +232,13 @@ func TestConversationDeltaJournalGapAndEmptyOrder(t *testing.T) {
 
 func BenchmarkConversationDeltaDenseUpdate(b *testing.B) {
 	c := New()
-	for i := 0; i < 10000; i++ {
+	for range 10000 {
 		c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "dense accepted transcript"})
 	}
 	c.UpdateToolCall("tool", "internal", "read_file", "file")
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		base := c.Version()
 		c.SetToolCommand("tool", "internal", "command")
 		d := c.ChangesSince(base)
@@ -250,7 +250,7 @@ func BenchmarkConversationDeltaDenseUpdate(b *testing.B) {
 
 func TestConversationDeltaDenseStreamAllocations(t *testing.T) {
 	c := New()
-	for i := 0; i < 10000; i++ {
+	for range 10000 {
 		c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "dense accepted transcript"})
 	}
 	c.EnsureAssistant()

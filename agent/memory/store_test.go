@@ -84,7 +84,7 @@ func TestCurrentSchemaReopenPreservesKnowledge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		reopened, err := Attach(store.DB())
 		if err != nil {
 			t.Fatal(err)

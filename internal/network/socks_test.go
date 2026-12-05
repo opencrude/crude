@@ -229,9 +229,7 @@ func (p *socksTestProxy) accept() {
 		p.mu.Lock()
 		p.connections[conn] = struct{}{}
 		p.mu.Unlock()
-		p.wg.Add(1)
-		go func() {
-			defer p.wg.Done()
+		p.wg.Go(func() {
 			defer func() {
 				p.mu.Lock()
 				delete(p.connections, conn)
@@ -239,7 +237,7 @@ func (p *socksTestProxy) accept() {
 				conn.Close()
 			}()
 			p.handle(conn)
-		}()
+		})
 	}
 }
 

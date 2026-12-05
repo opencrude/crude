@@ -119,7 +119,7 @@ func TestLiveOllamaWaitLatency(t *testing.T) {
 			finished = event.Type == "done"
 		case <-tick.C:
 			update = time.Now()
-			app.handleTick(TickMsg(update))
+			app.handleTick()
 		case <-ctx.Done():
 			t.Fatal("live provider deadline expired")
 		}

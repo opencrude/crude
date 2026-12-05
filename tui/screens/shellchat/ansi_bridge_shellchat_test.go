@@ -54,8 +54,8 @@ func TestShellchatPaintsMarkdownWithoutANSIPath(t *testing.T) {
 		t.Fatal("nil paint buffer")
 	}
 	var painted strings.Builder
-	for y := 0; y < 24; y++ {
-		for x := 0; x < 80; x++ {
+	for y := range 24 {
+		for x := range 80 {
 			c := buf.Get(x, y)
 			painted.WriteRune(c.Char)
 			if strings.ContainsRune(string(c.Char), '\x1b') {
@@ -107,8 +107,8 @@ func TestShellchatPaintsDiffToolBodyNative(t *testing.T) {
 
 	foundAdd := false
 	foundDel := false
-	for y := 0; y < 24; y++ {
-		for x := 0; x < 80; x++ {
+	for y := range 24 {
+		for x := range 80 {
 			c := buf.Get(x, y)
 			if c.FG.Equal(addCell) {
 				foundAdd = true

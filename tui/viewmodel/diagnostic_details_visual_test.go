@@ -82,7 +82,7 @@ const diagnosticVisualMessageTail = "in argument to consume"
 func diagnosticVisualLibrary() string {
 	var source strings.Builder
 	source.WriteString("package journey\n\nfunc consume(value struct {\n")
-	for i := 0; i < 96; i++ {
+	for i := range 96 {
 		name := fmt.Sprintf("DiagnosticOriginalField%03d", i)
 		if i == 95 {
 			name = diagnosticVisualLastField
@@ -242,9 +242,7 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.SetProgram(program)
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -253,11 +251,10 @@ func runDiagnosticDetailsVisual(t *testing.T, headless bool, width, height int) 
 				return
 			}
 		}
-	}()
+	})
 	m.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
-		workers.Add(1)
-		go func() { defer workers.Done(); m.driveDiagnosticDetails(ctx) }()
+		workers.Go(func() { ; m.driveDiagnosticDetails(ctx) })
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
@@ -329,7 +326,7 @@ func (m *diagnosticDetailsVisualModel) driveDiagnosticDetails(ctx context.Contex
 	send(tea.KeyEnd, tea.ModCtrl)
 	send(tea.KeyUp, 0)
 	send(tea.KeyEnd, 0)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		send(tea.KeyLeft, 0)
 	}
 	if !observe(tea.KeyF4) {
@@ -351,7 +348,7 @@ func (m *diagnosticDetailsVisualModel) driveDiagnosticDetails(ctx context.Contex
 	}
 	// Deliberate overshoot exercises clamping too. Every page is observed; tail
 	// evidence may occur before trailing provenance, never inferred from bottom.
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		send(tea.KeyPgDown, 0)
 		if !observe(tea.KeyF4) {
 			return

@@ -709,7 +709,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case TickMsg:
-		model, cmd := m.handleTick(msg)
+		model, cmd := func() (tea.Model, tea.Cmd) { _ = msg; return m.handleTick() }()
 		return model, tea.Batch(cmd, onboardingCmd, projectToolsCmd)
 	case editor.PointerScrollMsg:
 		return m, m.deliverPointerScroll(msg)
@@ -868,7 +868,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 	}
 }
 
-func (m *App) handleTick(msg TickMsg) (tea.Model, tea.Cmd) {
+func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	var diskSyncCmd tea.Cmd
 	now := time.Now()
 	spinFrame := int(now.UnixMilli())
@@ -2384,12 +2384,10 @@ func clockTickCmd(delay time.Duration) tea.Cmd {
 // planUsageProblem is the user sentence of a failed plan usage read or
 // reset. The core sends a complete sentence; a transport failure does not.
 func planUsageProblem(err error) string {
-	var fault *coreprotocol.Fault
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		return fault.Message
 	}
-	var problem provider.PlanUsageError
-	if errors.As(err, &problem) {
+	if problem, ok := errors.AsType[provider.PlanUsageError](err); ok {
 		return problem.Error()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -2399,8 +2397,7 @@ func planUsageProblem(err error) string {
 }
 
 func modelListProblem(err error) string {
-	var fault *coreprotocol.Fault
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		return fault.Message
 	}
 	return err.Error()

@@ -158,7 +158,7 @@ func TestOnboardingConnectedAccountModelSaveAndExplicitSession(t *testing.T) {
 	owner.mu.Lock()
 	owner.failSave = true
 	owner.mu.Unlock()
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		save := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.save"})
 		if save.Cmd == nil {
 			t.Fatal("native Settings Save did not emit preferences")

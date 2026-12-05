@@ -42,7 +42,7 @@ func TestCommandOutputLiveEventsAndSQLiteHydration(t *testing.T) {
 			state := &workspace.AgentState{ID: "owner", Messages: transcript.New()}
 			state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "args": args}})
 			state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "result": content, "error": "true"}})
-			for i := 0; i < 8; i++ {
+			for i := range 8 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 			}
 			messages := state.Messages.Messages()

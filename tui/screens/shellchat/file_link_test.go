@@ -30,8 +30,8 @@ func TestFileReferenceClickAndSelectionUsePaintedCells(t *testing.T) {
 				screen.SyncScrollMetrics(height, height)
 				buf := screen.PaintTestBuffer(width, height)
 				x, y := -1, -1
-				for row := 0; row < height; row++ {
-					for col := 0; col < width; col++ {
+				for row := range height {
+					for col := range width {
 						if buf.Get(col, row).Link.File() {
 							x, y = col, row
 							break

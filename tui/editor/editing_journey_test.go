@@ -190,7 +190,7 @@ func TestEditingJourneySelectionCollapseAndTypingBoundaries(t *testing.T) {
 // inverses. Mix actual key and paste commands, then traverse the entire history
 // repeatedly; an incorrect recorded span cannot satisfy the literal snapshots.
 func TestEditingJourneyRandomCommandsUndoAllRedoAll(t *testing.T) {
-	for seed := int64(0); seed < 12; seed++ {
+	for seed := range int64(12) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			e := opsEditor(t, "sample.go", "\talpha é👩‍💻\n    beta\n\ngamma\r\n")
 			rng := rand.New(rand.NewSource(seed))

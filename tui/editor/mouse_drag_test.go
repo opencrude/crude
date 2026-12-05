@@ -36,7 +36,7 @@ func TestKeyboardSelection_BareMouseMotionDoesNotExtend(t *testing.T) {
 	ed := newMotionTestEditor(t)
 
 	// Shift+Down × 3 from (0,0) → selection (0,0)-(3,0)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_ = ed.HandleEvent(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift})
 	}
 	sLine, sCol, eLine, eCol, has := selectionSnapshot(ed)
@@ -86,7 +86,7 @@ func TestCancelPointerCapture_ClearsMouseDragKeepsKeyboardSelection(t *testing.T
 	ed := newMotionTestEditor(t)
 
 	// Keyboard selection survives CancelPointerCapture (no mouse drag).
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		_ = ed.HandleEvent(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift})
 	}
 	sLine, sCol, eLine, eCol, has := selectionSnapshot(ed)

@@ -94,7 +94,7 @@ func TestUnicodeApocalypse(t *testing.T) {
 		}
 		var zalgo strings.Builder
 		zalgo.WriteString(`"Z`)
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			zalgo.WriteRune(combining[i%len(combining)])
 		}
 		zalgo.WriteString(`"`)
@@ -159,7 +159,6 @@ func TestUnicodeApocalypse(t *testing.T) {
 			`"ω"`,          // Greek omega (different code point)
 		}
 		for _, c := range cases {
-			c := c
 			t.Run(c, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(c)
@@ -230,7 +229,6 @@ func TestNumericApocalypse(t *testing.T) {
 			{"1E-324", "min positive float64 exponent"},
 			{strings.Repeat("1", 1000) + "e" + strings.Repeat("1", 1000), "v long mantissa and exponent"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -267,7 +265,6 @@ func TestNumericApocalypse(t *testing.T) {
 			{"0.123456789", "0.123456789"},
 			{"-0123", `"-0123"`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -293,7 +290,6 @@ func TestNumericApocalypse(t *testing.T) {
 			{"1.2.3", "semver-like"},
 			{"1.2.3-beta.1", "semver with tag"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -315,7 +311,6 @@ func TestNumericApocalypse(t *testing.T) {
 			{"1..", `"1.."`},
 			{"...", `"..."`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -333,7 +328,6 @@ func TestNumericApocalypse(t *testing.T) {
 			{"-1-1", `"-1-1"`},
 			{"-.", "-0"},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -398,7 +392,6 @@ func TestStringEscapeHell(t *testing.T) {
 			{`"\"\"\"\"\"`, "five escaped quotes"},
 			{`"hello\\\"world"`, "backslash then escaped quote"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -423,7 +416,6 @@ func TestStringEscapeHell(t *testing.T) {
 			{`"\u000G"`, "partially invalid"},
 			{`"\u000g"`, "lowercase partially invalid"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -446,7 +438,6 @@ func TestStringEscapeHell(t *testing.T) {
 			{"\"hello\fworld\"", "unescaped form feed"},
 			{"\"multi\nline\rstring\twith\bweird\fstuff\"", "all ctrl chars mixed"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -492,7 +483,6 @@ func TestQuoteCombinatorics(t *testing.T) {
 		t.Parallel()
 		inputs := testAllPairQuoteCombinations()
 		for i, input := range inputs {
-			i, input := i, input
 			t.Run(fmt.Sprintf("pair_%d", i), func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -517,7 +507,6 @@ func TestQuoteCombinatorics(t *testing.T) {
 			"\u201C\u201C\u201D\u201C\u201D\u201D",    // curly double chaos
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -544,7 +533,6 @@ func TestQuoteCombinatorics(t *testing.T) {
 			`'hello"world'`, // double inside singles
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -575,7 +563,6 @@ func TestCommentChaos(t *testing.T) {
 			"{// /* */ \n\"a\":1}", // block comment inside line comment
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -594,7 +581,6 @@ func TestCommentChaos(t *testing.T) {
 			"{\"a\":/* unterminated 1}",
 			"/*1\n2\n3",
 		} {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -613,7 +599,6 @@ func TestCommentChaos(t *testing.T) {
 			`"*/"`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -632,7 +617,6 @@ func TestCommentChaos(t *testing.T) {
 			`{ "url": "http://foo.com/bar" }`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				assertRepairEqual(t, input)
@@ -649,15 +633,14 @@ func TestNestingDepthAnxiety(t *testing.T) {
 	t.Parallel()
 
 	for _, depth := range []int{50, 100, 500, 1000, 5000} {
-		depth := depth
 		t.Run(fmt.Sprintf("nested_objects_depth_%d", depth), func(t *testing.T) {
 			t.Parallel()
 			var input strings.Builder
-			for i := 0; i < depth; i++ {
+			for range depth {
 				input.WriteString(`{"a":`)
 			}
 			input.WriteString(`1`)
-			for i := 0; i < depth; i++ {
+			for range depth {
 				input.WriteRune('}')
 			}
 			result, err := Repair(input.String())
@@ -672,11 +655,10 @@ func TestNestingDepthAnxiety(t *testing.T) {
 	t.Run("alternating_brackets_depth", func(t *testing.T) {
 		t.Parallel()
 		for _, depth := range []int{10, 100, 1000} {
-			depth := depth
 			t.Run(fmt.Sprintf("alternating_depth_%d", depth), func(t *testing.T) {
 				t.Parallel()
 				var input strings.Builder
-				for i := 0; i < depth; i++ {
+				for i := range depth {
 					if i%2 == 0 {
 						input.WriteString(`{"a":{`)
 					} else {
@@ -684,7 +666,7 @@ func TestNestingDepthAnxiety(t *testing.T) {
 					}
 				}
 				input.WriteString(`1`)
-				for i := 0; i < depth; i++ {
+				for i := range depth {
 					if i%2 == 0 {
 						input.WriteString(`}}`)
 					} else {
@@ -726,16 +708,14 @@ func TestConcurrentRepairStress(t *testing.T) {
 		var wg sync.WaitGroup
 		errs := make(chan error, 1000)
 		for range 1000 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for _, input := range inputs {
 					_, err := Repair(input)
 					if err != nil {
 						errs <- err
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		close(errs)
@@ -748,14 +728,12 @@ func TestConcurrentRepairStress(t *testing.T) {
 		startGoroutines := runtime.NumGoroutine()
 		var wg sync.WaitGroup
 		for range 100 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				_, _ = Repair(`{"a":1}`)
 				_, _ = Repair(`{bad json`)
 				_, _ = Repair(`[1,2`)
 				_, _ = Repair("/* comment */")
-			}()
+			})
 		}
 		wg.Wait()
 
@@ -822,7 +800,6 @@ func TestMongoDBApocalypse(t *testing.T) {
 			{`{ _id: ObjectId(ObjectId("123")) }`, "objectid in objectid"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -850,7 +827,6 @@ func TestMongoDBApocalypse(t *testing.T) {
 			`C(2)`, // just C(2) could be function-like but it's tested elsewhere
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -875,7 +851,6 @@ func TestMongoDBApocalypse(t *testing.T) {
 			`a({"a":1})`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -919,7 +894,6 @@ func TestWhitespaceObscura(t *testing.T) {
 			0xFEFF, // ZWNBSP / BOM
 		}
 		for _, ws := range wsChars {
-			ws := ws
 			t.Run(fmt.Sprintf("ws_U+%04X", ws), func(t *testing.T) {
 				t.Parallel()
 				input := fmt.Sprintf("{%c\"a\"%c:%c1%c}", ws, ws, ws, ws)
@@ -943,7 +917,6 @@ func TestWhitespaceObscura(t *testing.T) {
 			"\"\uFEFF\"", // BOM inside string
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1037,7 +1010,6 @@ func TestMinimalAndEmptyInputs(t *testing.T) {
 			`true`, `false`, `null`,
 			`[null]`, `{"":""}`,
 		} {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				assertRepairEqual(t, input)
@@ -1048,7 +1020,6 @@ func TestMinimalAndEmptyInputs(t *testing.T) {
 	t.Run("whitespace_only", func(t *testing.T) {
 		t.Parallel()
 		for _, input := range []string{" ", "  ", "\t", "\n", "\r\n", " \t\n\r "} {
-			input := input
 			t.Run(fmt.Sprintf("%q", input), func(t *testing.T) {
 				t.Parallel()
 				_, err := Repair(input)
@@ -1078,7 +1049,6 @@ func TestXSSCodeInjectionPatterns(t *testing.T) {
 	}
 
 	for _, payload := range payloads {
-		payload := payload
 		t.Run(payload[:min(len(payload), 30)], func(t *testing.T) {
 			t.Parallel()
 			repaired, err := Repair(payload)
@@ -1120,7 +1090,6 @@ func TestMixedProblems(t *testing.T) {
 		"```\n// comment\n{a: True, 'b': /* weird */ None, \"c\": https://x.com/,\"d\":\"hello\n```",
 	}
 	for _, input := range inputs {
-		input := input
 		t.Run(input[:min(len(input), 40)], func(t *testing.T) {
 			t.Parallel()
 			result, err := Repair(input)
@@ -1154,7 +1123,6 @@ func TestCommaPlacementMadness(t *testing.T) {
 			{"[1\n,\n2\n,\n3\n,]", "commas on new lines"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1176,7 +1144,6 @@ func TestCommaPlacementMadness(t *testing.T) {
 			{"{,\"a\":1,\"b\":2,}", "leading and trailing"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1202,7 +1169,6 @@ func TestEllipsisOverload(t *testing.T) {
 			"[..., ... , ...]", "[1, 2, ..., 3, ... , 4]",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1223,7 +1189,6 @@ func TestEllipsisOverload(t *testing.T) {
 			"{\"a\": 1, ..., ..., \"b\": 2}",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1259,7 +1224,6 @@ func TestKeywordFuzzing(t *testing.T) {
 			{"nulltruefalse", "triple keywords"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				// These may or may not error depending on how parser handles
@@ -1288,7 +1252,6 @@ func TestKeywordFuzzing(t *testing.T) {
 			{"nulL", `"nulL"`},
 			{"TRUe", `"TRUe"`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -1320,7 +1283,6 @@ func TestRegexAbuse(t *testing.T) {
 			{`/\u0000/`, "unicode null in regex"},
 			{`/[\u0000-\u001F]/`, "control char range regex"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1341,7 +1303,6 @@ func TestRegexAbuse(t *testing.T) {
 			`/foo/;console.log(1)/`,
 		}
 		for _, payload := range payloads {
-			payload := payload
 			t.Run(payload[:min(len(payload), 25)], func(t *testing.T) {
 				t.Parallel()
 				repaired, err := Repair(payload)
@@ -1371,7 +1332,7 @@ func TestLargeInputs(t *testing.T) {
 		t.Parallel()
 		var sb strings.Builder
 		sb.WriteRune('[')
-		for i := 0; i < 1000; i++ {
+		for i := range 1000 {
 			if i > 0 {
 				sb.WriteRune(',')
 			}
@@ -1387,7 +1348,7 @@ func TestLargeInputs(t *testing.T) {
 		t.Parallel()
 		var sb strings.Builder
 		sb.WriteRune('{')
-		for i := 0; i < 500; i++ {
+		for i := range 500 {
 			if i > 0 {
 				sb.WriteRune(',')
 			}
@@ -1403,7 +1364,7 @@ func TestLargeInputs(t *testing.T) {
 		t.Parallel()
 		var sb strings.Builder
 		sb.WriteRune('[')
-		for i := 0; i < 500; i++ {
+		for i := range 500 {
 			if i > 0 {
 				sb.WriteRune(',')
 			}
@@ -1439,7 +1400,6 @@ func TestPathDetectionCraziness(t *testing.T) {
 			{`"C:\Users\name\AppData\Local\Temp\"`, "temp path"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1460,7 +1420,6 @@ func TestPathDetectionCraziness(t *testing.T) {
 			{`"/"` + strings.Repeat("a", 100) + `"/file"`, "very long dir name"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1477,7 +1436,6 @@ func TestPathDetectionCraziness(t *testing.T) {
 			{`{path:/usr/local/bin}`, "unix path unquoted value"},
 			{`{path:C:\Users\name}`, "windows path unquoted"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1507,7 +1465,6 @@ func TestNDJSONNightmares(t *testing.T) {
 			{"/*c1*/\n{}\n/*c2*/\n{}\n/*c3*/\n{}", "commented ndjson"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1537,7 +1494,6 @@ func TestMultiByteMismatch(t *testing.T) {
 			"{\"a\u0300\u0301\u0302b\": \"combining key\"}",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1580,7 +1536,6 @@ func TestJSONPVariations(t *testing.T) {
 			"jQuery1234567890({})",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 25)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1597,7 +1552,6 @@ func TestJSONPVariations(t *testing.T) {
 			`cb([cb({})])`,
 			`cb(cb(cb({})))`,
 		} {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1622,7 +1576,6 @@ func TestStringConcatenationExtremes(t *testing.T) {
 			{`"a" + "b" + "c" + "d" + "e"`, `"abcde"`},
 			{`"hello " + "world" + "!"`, `"hello world!"`},
 		} {
-			tc := tc
 			t.Run(tc.input[:min(len(tc.input), 20)], func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -1638,7 +1591,6 @@ func TestStringConcatenationExtremes(t *testing.T) {
 			{"\"hello\" +\n \"world\"", "newline between concat"},
 			{`"a" + "b" + "c"`, "simple chain"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1670,7 +1622,6 @@ func TestMarkdownCodeBlockOverload(t *testing.T) {
 			"```\n```\n```\n```",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1754,7 +1705,6 @@ func TestPartialKeywords(t *testing.T) {
 			{"undef", "undefined half"},
 			{"undefi", "undefined almost"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1788,7 +1738,6 @@ func TestSpecialCharsInUnquotedStrings(t *testing.T) {
 			{`a~b`, "tilde"},
 			{`a@b`, "at sign"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1808,7 +1757,6 @@ func TestControlCharsOutsideStrings(t *testing.T) {
 
 	for _, c := range []rune{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0E, 0x0F,
 		0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F} {
-		c := c
 		t.Run(fmt.Sprintf("ctrl_0x%02X_outside", c), func(t *testing.T) {
 			t.Parallel()
 			input := fmt.Sprintf("{%c\"a\":1}", c)
@@ -1842,7 +1790,6 @@ func TestFailingEdgeCases(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := Repair(tc.input)
@@ -1875,7 +1822,6 @@ func TestNegativeAndZeroEdgeCases(t *testing.T) {
 			{"-0.0e0", "-0.0e0"},
 			{"-.0", `"-.0"`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -1898,7 +1844,6 @@ func TestNegativeAndZeroEdgeCases(t *testing.T) {
 			{"0.00", "0.00"},
 			{"00.00", `"00.00"`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -1924,7 +1869,6 @@ func TestArrayWithAllNilVariants(t *testing.T) {
 			{"[1,,2,,3]", "mixed slots"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -1951,7 +1895,6 @@ func TestSelfReferentialPatterns(t *testing.T) {
 			`[{"id":1,"children":[{"id":2,"children":[]}]}]`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 25)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -1990,7 +1933,6 @@ func TestRandomFuzzCases(t *testing.T) {
 			strings.Repeat("{", 1000),
 		}
 		for i, input := range cases {
-			input := input
 			t.Run(fmt.Sprintf("fuzz_%d", i), func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2070,7 +2012,6 @@ func TestExtraClosingBrackets(t *testing.T) {
 			{`[{"a":1}]]]`, `[{"a":1}]`},
 			{`{"a":1}  }  ]  }  `, `{"a":1}        `},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -2100,7 +2041,6 @@ func TestColonKeyPatterns(t *testing.T) {
 			{`{a {}}`, "unquoted key, object value"},
 			{`{a []}`, "unquoted key, array value"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -2118,7 +2058,6 @@ func TestColonKeyPatterns(t *testing.T) {
 			`{"a": "b"::"c"}`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2179,7 +2118,6 @@ func TestStringContentLooksLikeJSON(t *testing.T) {
 			`"nested \"quotes\" inside"`,
 			`"{[({})]}"`,
 		} {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2211,7 +2149,6 @@ func TestEscapedVsRawUnicode(t *testing.T) {
 			`"\u2605 ★ \u2605"`,                // mixed stars
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2237,7 +2174,6 @@ func TestMultipleBackslashInFilePaths(t *testing.T) {
 			{`"path\\\\to\\\\file"`, "double escaped rel path"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -2321,7 +2257,6 @@ func TestMixedNewlineStyles(t *testing.T) {
 			"{\"a\":1\r}\n{\"b\":2\r\n}",
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 20)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2353,7 +2288,6 @@ func TestUnicodeIdentifiersInKeys(t *testing.T) {
 			`{≠: true}`,
 			`{∈: [1,2,3]}`,
 		} {
-			input := input
 			t.Run(input[:min(len(input), 10)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2381,7 +2315,6 @@ func TestZeroWidthJoinersInStrings(t *testing.T) {
 			"\"\u200C\"",               // just ZWNJ
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(fmt.Sprintf("%q", input), func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2409,7 +2342,6 @@ func TestTemplateLiteralLike(t *testing.T) {
 			`"${}"`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 15)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2434,7 +2366,6 @@ func TestAllUnicodeSeparatorCategory(t *testing.T) {
 	}
 
 	for _, sep := range spaceSeparators {
-		sep := sep
 		t.Run(fmt.Sprintf("Z_U+%04X", sep), func(t *testing.T) {
 			t.Parallel()
 			input := fmt.Sprintf("{%c\"a\"%c:%c1%c}", sep, sep, sep, sep)
@@ -2468,7 +2399,6 @@ func TestBackslashAtEndOfInput(t *testing.T) {
 			{`"\\\\\\\\\`, "many backslashes end"},
 		}
 		for _, tc := range inputs {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -2494,7 +2424,6 @@ func TestQuotesAndCommasWeird(t *testing.T) {
 			{`[1,"hello,2]`, `[1,"hello",2]`},
 			{`["a,"b","c,"d"]`, `["a","b","c","d"]`},
 		} {
-			tc := tc
 			t.Run(tc.input, func(t *testing.T) {
 				t.Parallel()
 				assertRepair(t, tc.input, tc.expected)
@@ -2512,7 +2441,6 @@ func TestQuotesAndCommasWeird(t *testing.T) {
 			{`""""`, "four quotes"},
 			{`""""""`, "six quotes"},
 		} {
-			tc := tc
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(tc.input)
@@ -2544,7 +2472,6 @@ func TestNestedStringSpecialStructure(t *testing.T) {
 			`"\"\"\"\"\"\""`,
 		}
 		for _, input := range inputs {
-			input := input
 			t.Run(input[:min(len(input), 12)], func(t *testing.T) {
 				t.Parallel()
 				result, err := Repair(input)
@@ -2572,7 +2499,6 @@ func TestDestructiveInvalidUTF8(t *testing.T) {
 	}
 
 	for _, inv := range invalidSequences {
-		inv := inv
 		t.Run(fmt.Sprintf("bytes_%x", []byte(inv)), func(t *testing.T) {
 			t.Parallel()
 			input := fmt.Sprintf("\"before%safter\"", inv)
@@ -2624,7 +2550,7 @@ func BenchmarkRepairPathological(b *testing.B) {
 			input: func() string {
 				var sb strings.Builder
 				sb.WriteString("[")
-				for i := 0; i < 500; i++ {
+				for i := range 500 {
 					fmt.Fprintf(&sb, "/* comment %d */", i)
 				}
 				sb.WriteString("1,2,3]")
@@ -2636,7 +2562,7 @@ func BenchmarkRepairPathological(b *testing.B) {
 			input: func() string {
 				var sb strings.Builder
 				sb.WriteString(`"`)
-				for i := 0; i < 1000; i++ {
+				for i := range 1000 {
 					fmt.Fprintf(&sb, "\\u%04X", 0x2600+i%100)
 				}
 				sb.WriteString(`"`)

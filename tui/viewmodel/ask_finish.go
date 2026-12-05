@@ -96,14 +96,18 @@ func finishChangeDiff(edits []insight.RecentEdit) string {
 	var b strings.Builder
 	for _, e := range own {
 		fmt.Fprintf(&b, "@@ line %d\n", e.Line)
-		for _, line := range strings.Split(strings.TrimSuffix(e.Removed, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(e.Removed, "\n"), "\n") {
 			if e.Removed != "" {
-				b.WriteString("-" + line + "\n")
+				b.WriteString("-")
+				b.WriteString(line)
+				b.WriteString("\n")
 			}
 		}
-		for _, line := range strings.Split(strings.TrimSuffix(e.Inserted, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(e.Inserted, "\n"), "\n") {
 			if e.Inserted != "" {
-				b.WriteString("+" + line + "\n")
+				b.WriteString("+")
+				b.WriteString(line)
+				b.WriteString("\n")
 			}
 		}
 	}

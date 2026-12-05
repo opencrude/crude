@@ -246,7 +246,7 @@ func TestHubErrandLinkOnEveryTab(t *testing.T) {
 	for _, tab := range []Tab{TabOverview, TabStorage} {
 		hub.SetActive(tab)
 		screen := paint(t, hub, 140, 20)
-		if first := strings.Split(screen, "\n")[0]; !strings.HasSuffix(strings.TrimRight(first, " "), "Open workspace Errand") {
+		if first, _, _ := strings.Cut(screen, "\n"); !strings.HasSuffix(strings.TrimRight(first, " "), "Open workspace Errand") {
 			t.Fatalf("%s: the link is not at the strip's right end:\n%s", tab, screen)
 		}
 	}
@@ -296,7 +296,7 @@ func TestHubErrandLinkOnEveryTab(t *testing.T) {
 	if !found {
 		t.Fatal("the link is absent from semantic control inspection")
 	}
-	if narrow := strings.Split(paint(t, hub, 70, 20), "\n")[0]; !strings.HasSuffix(strings.TrimRight(narrow, " "), "Errand") || strings.Contains(narrow, "Open workspace") {
+	if narrow, _, _ := strings.Cut(paint(t, hub, 70, 20), "\n"); !strings.HasSuffix(strings.TrimRight(narrow, " "), "Errand") || strings.Contains(narrow, "Open workspace") {
 		t.Fatalf("narrow strip row: %q", narrow)
 	}
 }

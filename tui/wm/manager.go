@@ -3,6 +3,7 @@ package wm
 import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -158,8 +159,8 @@ func (wm *WindowManager) ConstrainViewport(screenW, screenH int) {
 // Input policy and tab menus must use the same z-order and modal boundary as
 // normal mouse dispatch, never creation order or a consumer's window map.
 func (wm *WindowManager) WindowAt(x, y int) *FloatingWindow {
-	for i := len(wm.zOrder) - 1; i >= 0; i-- {
-		fw := wm.zOrder[i]
+	for _, fw := range slices.Backward(wm.zOrder) {
+
 		if !fw.Visible() {
 			continue
 		}
@@ -430,31 +431,6 @@ func (wm *WindowManager) HandleMouseRelease(msg tea.MouseMsg) *FloatingWindow {
 // or nil if no window was hit.
 func (wm *WindowManager) HandleMouseWheel(msg tea.MouseWheelMsg) *FloatingWindow {
 	return wm.WindowAt(msg.X, msg.Y)
-}
-
-// isBlockedByModal reports whether a window is blocked by a modal window
-// above it in the z-order. A window is blocked if there is any visible
-// modal window with a higher z-order position.
-func (wm *WindowManager) isBlockedByModal(fw *FloatingWindow) bool {
-	fwIdx := -1
-	for i, w := range wm.zOrder {
-		if w.ID == fw.ID {
-			fwIdx = i
-			break
-		}
-	}
-	if fwIdx < 0 {
-		return false
-	}
-
-	// Check if any window above (higher index) this one is modal and visible.
-	for i := fwIdx + 1; i < len(wm.zOrder); i++ {
-		above := wm.zOrder[i]
-		if above.Visible() && above.Modal() {
-			return true
-		}
-	}
-	return false
 }
 
 // Render renders the background and all floating windows into the

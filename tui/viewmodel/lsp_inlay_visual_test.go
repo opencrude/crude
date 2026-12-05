@@ -229,9 +229,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 		stopPump()
 		workers.Wait()
 	}()
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -240,14 +238,12 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 				return
 			}
 		}
-	}()
+	})
 	m.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			m.driveInlayVisual(pumpCtx)
-		}()
+		})
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
@@ -764,8 +760,8 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			row := rowText(v.App, countY)
 			// The shell gutter contains multi-byte icons. A terminal cell
 			// coordinate must never be used as a UTF-8 string byte offset.
-			labelByte := strings.Index(row, "count:")
-			if labelByte < 0 || rendering.VisibleWidth(row[:labelByte]) != countX {
+			before, _, ok := strings.Cut(row, "count:")
+			if !ok || rendering.VisibleWidth(before) != countX {
 				return fmt.Errorf("literal count label click cell does not identify actual paint: x=%d row=%q", countX, row)
 			}
 			hintIndex, hit := ed.InlayHintAt(ed.GutterWidth()+42, 5)

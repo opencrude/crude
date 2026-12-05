@@ -39,7 +39,7 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	}
 	app.AddOrchestrator("open")
 	agent := app.ws.AgentMgr().Get("open").State
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: fmt.Sprintf("Question %d about the scroll owner", i), Time: time.Now()})
 		agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking, Content: markdownThinking(3_000), Time: time.Now(),
 			ThinkingDuration: 42 * time.Second, ThinkingDisplay: reasoning.Display{Kind: reasoning.Provisional}})

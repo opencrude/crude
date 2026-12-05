@@ -118,12 +118,10 @@ func TestCompletionReplacementCountsProviderWorkUntilReturn(t *testing.T) {
 			t.Fatal("provider did not receive request", seq)
 		}
 	}
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		_, err := f.w.RequestLSPCompletions(t.Context(), f.owner, f.source, "one-view", completionMaxViews+1, 0, 1, insight.LSPCompletionContext{})
 		done <- err
-	}()
+	})
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrCompletionBusy) {
@@ -169,12 +167,10 @@ func TestInlayReplacementCountsProviderWorkUntilReturn(t *testing.T) {
 			t.Fatal("provider did not receive request", seq)
 		}
 	}
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		_, err := f.w.RequestLSPInlayHints(t.Context(), f.owner, f.source, "one-view", inlayMaxViews+1, span)
 		done <- err
-	}()
+	})
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrInlayBusy) {
@@ -200,7 +196,7 @@ func TestInlayReplacementCountsProviderWorkUntilReturn(t *testing.T) {
 func TestCompletionReleasedSequenceCapacityIsRetryable(t *testing.T) {
 	f := newCompletionAcceptanceFixture(t, "abc\n")
 	s := f.w.LiveDocuments
-	for i := 0; i < completionMaxSequences; i++ {
+	for i := range completionMaxSequences {
 		if err := s.ReleaseLSPCompletions(f.owner, fmt.Sprintf("view-%d", i), 1); err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +224,7 @@ func TestInlayReleasedSequenceCapacityIsRetryable(t *testing.T) {
 	f := newInlayAcceptanceFixture(t, "abc\n")
 	s := f.w.LiveDocuments
 	span := inlayAcceptanceRange(0, 0, 0, 3)
-	for i := 0; i < inlayMaxSequences; i++ {
+	for i := range inlayMaxSequences {
 		if err := s.ReleaseLSPInlayHints(f.owner, fmt.Sprintf("view-%d", i), 1); err != nil {
 			t.Fatal(err)
 		}

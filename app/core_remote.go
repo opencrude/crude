@@ -285,9 +285,7 @@ func (c *remoteListenerChange) Commit() error {
 }
 
 func (h *coreRemote) startLocked(endpoint *remoteEndpoint) {
-	h.workers.Add(1)
-	go func() {
-		defer h.workers.Done()
+	h.workers.Go(func() {
 		for {
 			conn, err := endpoint.listener.Accept(h.ctx)
 			h.mu.Lock()
@@ -312,7 +310,7 @@ func (h *coreRemote) startLocked(endpoint *remoteEndpoint) {
 				_ = core.ServeCarrier(h.ctx, h.runtime, conn, h.runtime.RemoteAuthenticator())
 			}()
 		}
-	}()
+	})
 }
 
 func (e *remoteEndpoint) upgradeEndpoints() remoteaccess.Endpoints {
