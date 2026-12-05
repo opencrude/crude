@@ -250,8 +250,7 @@ func (a *Agent) completeStreamWithOptions(
 				Cause:   consumeErr,
 			}
 		}
-		var exhausted *provider.ExhaustedError
-		if errors.As(consumeErr, &exhausted) {
+		if exhausted, ok := errors.AsType[*provider.ExhaustedError](consumeErr); ok {
 			return completionResult{Usage: result.Usage}, &apiCallError{
 				Message:          consumeErr.Error(),
 				RetriesExhausted: true,
@@ -269,13 +268,7 @@ func maxOutputTokensForContext(ctxWindow int) int {
 	if ctxWindow <= 0 {
 		return 0
 	}
-	maxOut := ctxWindow / 4
-	if maxOut < 8192 {
-		maxOut = 8192
-	}
-	if maxOut > 65536 {
-		maxOut = 65536
-	}
+	maxOut := min(max(ctxWindow/4, 8192), 65536)
 	return maxOut
 }
 
@@ -629,10 +622,9 @@ func (a *Agent) emitError(emit func(AgentEvent), err error) {
 	a.setRunFailure(err, "")
 
 	display := err.Error()
-	var apiErr *apiCallError
 	if rejection := provider.RejectedAccount(err); rejection != nil {
 		display = rejection.Error()
-	} else if errors.As(err, &apiErr) {
+	} else if apiErr, ok := errors.AsType[*apiCallError](err); ok {
 		display = provider.ErrorSummary(apiErr.Cause)
 		switch apiErr.StatusCode {
 		case http.StatusTooManyRequests:
@@ -648,8 +640,7 @@ func (a *Agent) emitError(emit func(AgentEvent), err error) {
 		default:
 			switch apiErr.StatusCode {
 			case 400, 422:
-				var status *provider.StatusError
-				if errors.As(apiErr.Cause, &status) {
+				if status, ok := errors.AsType[*provider.StatusError](apiErr.Cause); ok {
 					detail := status.Message
 					if len([]rune(detail)) > 140 {
 						detail = string([]rune(detail)[:140]) + "..."

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"crude/agent/provider"
@@ -82,7 +83,7 @@ func (f *recoveryListFixture) expectLists(incident string, archive, active []pro
 func extend(messages []provider.ChatMessage, id string) []provider.ChatMessage {
 	message := provider.NewTextMessage("user", "new input "+id)
 	message.InternalID = id
-	return append(messages[:len(messages):len(messages)], message)
+	return append(slices.Clip(messages), message)
 }
 
 // A turn starts a new incident whose archive is the whole history plus the new

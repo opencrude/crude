@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -60,8 +61,8 @@ func directoryIdentity(path string, openRoot directoryIdentityOpener) (result st
 	// unlinked inode cannot be recycled underneath the first observation.
 	var retained []directoryIdentityHandle
 	defer func() {
-		for i := len(retained) - 1; i >= 0; i-- {
-			if closeErr := retained[i].close(); closeErr != nil {
+		for _, r := range slices.Backward(retained) {
+			if closeErr := r.close(); closeErr != nil {
 				err = errors.Join(err, fmt.Errorf("close directory identity handle: %w", closeErr))
 				result = ""
 			}

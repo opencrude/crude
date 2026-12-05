@@ -184,7 +184,7 @@ func TestWorkspacePeerReferencesPreserveThreeActiveRoots(t *testing.T) {
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
 		index := -1
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			for _, text := range simConversationTexts(request.Conversation) {
 				if text == fmt.Sprintf("original-%d", i) {
 					index = i

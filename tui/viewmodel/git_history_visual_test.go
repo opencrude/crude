@@ -39,7 +39,9 @@ func TestGitHistoryVisualAcceptance(t *testing.T) {
 	if scenario == "browse" {
 		// One Git process populates a real history longer than the first page.
 		var script strings.Builder
-		script.WriteString("reset refs/heads/work\nfrom " + head + "\n\n")
+		script.WriteString("reset refs/heads/work\nfrom ")
+		script.WriteString(head)
+		script.WriteString("\n\n")
 		for i := 1; i <= 56; i++ {
 			message := fmt.Sprintf("Routine history %02d\n", i)
 			fmt.Fprintf(&script, "commit refs/heads/work\ncommitter Crude Test <crude@example.test> %d +0000\ndata %d\n%s\n", 1770000000+i, len(message), message)

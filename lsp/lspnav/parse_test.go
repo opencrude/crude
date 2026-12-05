@@ -196,7 +196,7 @@ func TestParseRejectsNoncanonicalCoordinates(t *testing.T) {
 		t.Run(token, func(t *testing.T) {
 			// Exercise every coordinate, not just the first start-line slot.
 			for _, original := range []string{`"line":2`, `"character":3`, `"line":4`, `"character":1`} {
-				key := strings.Split(original, ":")[0]
+				key, _, _ := strings.Cut(original, ":")
 				raw := strings.Replace(locationJSON, original, key+":"+token, 1)
 				requireRejected(t, Definition, raw)
 			}

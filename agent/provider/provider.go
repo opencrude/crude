@@ -283,9 +283,7 @@ func (p *Provider) requestExtras() map[string]any {
 		if p.protocolSettings != nil {
 			settings = *p.protocolSettings
 		}
-		for key, value := range re.RequestExtras(p.Model, p.thinkingEffort, settings) {
-			merged[key] = value
-		}
+		maps.Copy(merged, re.RequestExtras(p.Model, p.thinkingEffort, settings))
 	}
 	mergeExtras(merged, p.extraBody, nestedExtraKeys(proto))
 	// An explicit threshold is boundary policy, not a second server schedule.
@@ -538,9 +536,7 @@ func cloneAnyValue(value any) any {
 		return cloneAnyMap(typed)
 	case map[string]string:
 		out := make(map[string]string, len(typed))
-		for key, item := range typed {
-			out[key] = item
-		}
+		maps.Copy(out, typed)
 		return out
 	case []any:
 		out := make([]any, len(typed))

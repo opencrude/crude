@@ -74,7 +74,7 @@ func TestSettingsNavigation_TabOrderFromEveryRegion(t *testing.T) {
 		for step := 1; step < len(order); step++ {
 			want := order[(startIdx+step)%len(order)]
 			reached := false
-			for attempt := 0; attempt < 24; attempt++ {
+			for range 24 {
 				res := host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 				if res.Action != nil {
 					_ = surfaceRoot.HandleAction(ui.EventContext{Theme: th}, *res.Action)
@@ -89,7 +89,7 @@ func TestSettingsNavigation_TabOrderFromEveryRegion(t *testing.T) {
 			}
 		}
 		wrapped := false
-		for attempt := 0; attempt < 24; attempt++ {
+		for range 24 {
 			res := host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 			if res.Action != nil {
 				_ = surfaceRoot.HandleAction(ui.EventContext{Theme: th}, *res.Action)

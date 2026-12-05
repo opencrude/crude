@@ -47,7 +47,7 @@ func TestEditorPointerMountedJourney(t *testing.T) {
 			paneJourneySize(app, 160, 40)
 			path := filepath.Join(ws.RootPath, "pointer.txt")
 			var text strings.Builder
-			for i := 0; i < 160; i++ {
+			for i := range 160 {
 				fmt.Fprintf(&text, "marker %03d alpha beta gamma\n", i)
 			}
 			if err := os.WriteFile(path, []byte(text.String()), 0600); err != nil {
@@ -67,7 +67,7 @@ func TestEditorPointerMountedJourney(t *testing.T) {
 			x, y := rect.X+22, rect.Y+2
 			_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			_, cmd := app.Update(tea.MouseMotionMsg{X: x, Y: rect.Y + rect.H + 2, Button: tea.MouseLeft})
-			for i := 0; i < 3; i++ {
+			for range 3 {
 				msg := pointerScrollMessage(t, cmd)
 				_, cmd = app.Update(msg)
 				_ = app.View()

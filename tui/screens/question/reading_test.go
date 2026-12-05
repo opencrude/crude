@@ -97,7 +97,7 @@ func TestQuestionLongContentIsFullyReachableAndBounded(t *testing.T) {
 				}
 				// Every visible source row stays strictly above the input/hint/actions.
 				for y := screen.actions.Bounds().Y; y < 12; y++ {
-					for x := 0; x < width; x++ {
+					for x := range width {
 						if buf.Get(x, y).Char == 'Q' {
 							t.Fatal("question painted into the action bar")
 						}
@@ -259,7 +259,7 @@ func TestQuestionReaderUnicodeResizeScrollAndNativeGutter(t *testing.T) {
 
 func TestQuestionTinyBoundsNeverPaintOutsideScreen(t *testing.T) {
 	for width := 1; width < 70; width++ {
-		for height := 0; height < 14; height++ {
+		for height := range 14 {
 			screen, _ := questionHost(t, []Item{{Question: "Long body", Options: []string{"Long answer", "No"}}}, width, height)
 			screen.Layout(ui.LayoutContext{}, ui.Rect{X: 3, Y: 2, W: width, H: height})
 			buf := surface.NewCellBuffer(width+6, height+4)
@@ -299,7 +299,7 @@ func TestQuestionMultipleOwnAnswerFollowsItsText(t *testing.T) {
 
 func TestQuestionKeyboardMultiSelectCanVisitEveryOptionOnce(t *testing.T) {
 	s, host := questionHost(t, []Item{{Question: "Pick several", Options: []string{"Alpha", "Beta", "Gamma"}, Multiple: true}}, 80, 14)
-	for index := 0; index < 3; index++ {
+	for index := range 3 {
 		if index > 0 {
 			host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		}
@@ -461,8 +461,8 @@ func BenchmarkQuestionLongReflow(b *testing.B) {
 	raw, _ := json.Marshal([]Item{{Question: text, Options: []string{text, "Short"}}})
 	s := New(theme.DefaultDark())
 	s.Reset(string(raw))
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		s.Layout(ui.LayoutContext{}, ui.Rect{W: 48 + i%2, H: 16})
 	}
 }
@@ -476,8 +476,8 @@ func BenchmarkQuestionLongPaint(b *testing.B) {
 	host.Resize(80, 16)
 	buf := surface.NewCellBuffer(80, 16)
 	host.Paint(buf)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		host.MarkLayout()
 		host.Paint(buf)
 	}

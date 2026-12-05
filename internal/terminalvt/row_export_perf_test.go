@@ -16,9 +16,9 @@ import (
 // pixel workload. Feed is deliberately outside the measured export stage.
 func rowExportFrame(cols, rows, phase int, rgb bool) []byte {
 	var frame strings.Builder
-	for y := 0; y < rows; y++ {
+	for y := range rows {
 		fmt.Fprintf(&frame, "\x1b[%d;1H", y+1)
-		for x := 0; x < cols; x++ {
+		for x := range cols {
 			if rgb {
 				fmt.Fprintf(&frame, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm", (x+phase)%256, (y+phase)%256, (x+y+phase)%256, (x+phase+1)%256, (y+phase+2)%256, (x+y+phase+3)%256)
 			}

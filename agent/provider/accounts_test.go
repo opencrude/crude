@@ -39,16 +39,14 @@ func TestAccountBindingIndependentHeadersAndSnapshots(t *testing.T) {
 		p          *Provider
 		token, org string
 	}{{work, "work-token", "org-work"}, {home, "home-token", "org-home"}} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < 20; i++ {
+		wg.Go(func() {
+			for range 20 {
 				h, err := tc.p.RequestHeaders(context.Background())
 				if err != nil || h.Get("Authorization") != "Bearer "+tc.token || h.Get("chatgpt-account-id") != tc.org || h.Get("session-id") == "" || h.Get("session-id") != h.Get("thread-id") {
 					t.Errorf("account %q headers %v, err %v", tc.p.AccountID, h, err)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if err := m.Bind(FromPreset("openai", "", ""), "work"); err == nil {
@@ -129,14 +127,12 @@ func TestAccountRefreshSerializedDurableAndRevoked(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, instance := range []*Provider{p, q} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			h, err := instance.RequestHeaders(context.Background())
 			if err != nil || h.Get("Authorization") != "Bearer new-access" || h.Get("chatgpt-account-id") != "old-org" {
 				t.Errorf("headers %v: %v", h, err)
 			}
-		}()
+		})
 	}
 	<-started
 	close(release)

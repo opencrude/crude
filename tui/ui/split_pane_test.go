@@ -181,7 +181,7 @@ func TestSplitDivider_PaintsCenteredGlyph(t *testing.T) {
 	host.Resize(10, 3)
 	buf := surface.NewCellBuffer(10, 3)
 	host.Paint(buf)
-	for y := 0; y < 3; y++ {
+	for y := range 3 {
 		if c := buf.Get(5, y).Char; c != '!' {
 			t.Fatalf("divider col 5 row %d char=%q want '!'", y, string(c))
 		}

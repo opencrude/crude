@@ -41,7 +41,7 @@ func TestPaintMenuDetailUsesMinimumGap(t *testing.T) {
 	paintMenuDetail(buf, 0, 0, 20, "Save", "Ctrl+S", cell.White, cell.GrayMid, cell.NoColor, 0)
 	labelEnd := rendering.VisibleWidth("Save")
 	detailStart := -1
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		if buf.Get(x, 0).Char == 'C' {
 			detailStart = x
 			break

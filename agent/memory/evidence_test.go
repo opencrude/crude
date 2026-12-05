@@ -25,14 +25,14 @@ func userEvidence(t *testing.T, store *Store, sessionID string) []Evidence {
 
 func lessonObservations() []Observation {
 	return []Observation{
-		{Evidence: Evidence{SessionID: "s1", ToolCallID: "fail", Kind: EvidenceValidation,
-			Summary: "TestMoveWordLeft failed across blank lines", Outcome: OutcomeFailed}, Turn: 1,
+		{SessionID: "s1", ToolCallID: "fail", Kind: EvidenceValidation,
+			Summary: "TestMoveWordLeft failed across blank lines", Outcome: OutcomeFailed, Turn: 1,
 			Method: "go test ./tui/editor -run TestMoveWordLeft", Conditions: "project", Paths: []string{"tui/editor/movement.go"}},
-		{Evidence: Evidence{SessionID: "s1", ToolCallID: "fix", Kind: EvidenceChange,
-			Summary: "Replaced early return with continue", Outcome: OutcomeSucceeded}, Turn: 1,
+		{SessionID: "s1", ToolCallID: "fix", Kind: EvidenceChange,
+			Summary: "Replaced early return with continue", Outcome: OutcomeSucceeded, Turn: 1,
 			Method: "edit_file tui/editor/movement.go", Conditions: "project", Paths: []string{"tui/editor/movement.go"}},
-		{Evidence: Evidence{SessionID: "s1", ToolCallID: "pass", Kind: EvidenceValidation,
-			Summary: "ok crude/tui/editor TestMoveWordLeft", Outcome: OutcomeSucceeded}, Turn: 1,
+		{SessionID: "s1", ToolCallID: "pass", Kind: EvidenceValidation,
+			Summary: "ok crude/tui/editor TestMoveWordLeft", Outcome: OutcomeSucceeded, Turn: 1,
 			Method: "go test ./tui/editor -run TestMoveWordLeft", Conditions: "project", Paths: []string{"tui/editor/movement.go"}},
 	}
 }
@@ -84,7 +84,7 @@ func TestConcurrentUpdatesOnlyOneExpectedRevisionWins(t *testing.T) {
 	}
 	var group sync.WaitGroup
 	results := make(chan error, 2)
-	for index := 0; index < 2; index++ {
+	for index := range 2 {
 		group.Add(1)
 		go func(content string) {
 			defer group.Done()
@@ -178,8 +178,8 @@ func TestFailedUnmeasuredCancelledAttemptsRemainEpisodes(t *testing.T) {
 	store := openTestStore(t)
 	var observations []Observation
 	for index, outcome := range []string{OutcomeFailed, OutcomeUnmeasured, OutcomeCancelled} {
-		observations = append(observations, Observation{Evidence: Evidence{SessionID: "attempts", ToolCallID: fmt.Sprintf("call-%d", index),
-			Kind: EvidenceTool, Summary: "Attempt did not establish a fix", Outcome: outcome}, Turn: 1, Method: "measure resize", Conditions: "dense resumed session"})
+		observations = append(observations, Observation{SessionID: "attempts", ToolCallID: fmt.Sprintf("call-%d", index),
+			Kind: EvidenceTool, Summary: "Attempt did not establish a fix", Outcome: outcome, Turn: 1, Method: "measure resize", Conditions: "dense resumed session"})
 	}
 	turn := TurnRecord{SessionID: "attempts", Turn: 1, UserText: "Diagnose the slow resize", Observations: observations}
 	if err := store.RecordTurn(t.Context(), turn); err != nil {
@@ -258,13 +258,13 @@ func TestFeedbackIsRevisionSpecificAtomicAndNotRanking(t *testing.T) {
 	}
 	evidence := userEvidence(t, store, "review")
 	for _, kind := range []string{FeedbackUseful, FeedbackMisleading, FeedbackContradicted, FeedbackNotApplicable} {
-		if err := store.Feedback(t.Context(), []Feedback{{RevisionRef: RevisionRef{ID: record.ID, Revision: 1}, Kind: kind, Evidence: evidence, Actor: ActorUser}}); err != nil {
+		if err := store.Feedback(t.Context(), []Feedback{{ID: record.ID, Revision: 1, Kind: kind, Evidence: evidence, Actor: ActorUser}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := store.Feedback(t.Context(), []Feedback{
-		{RevisionRef: RevisionRef{ID: record.ID, Revision: 1}, Kind: FeedbackUseful, Evidence: evidence},
-		{RevisionRef: RevisionRef{ID: record.ID, Revision: 99}, Kind: FeedbackUseful, Evidence: evidence}}); !errors.Is(err, ErrRevisionConflict) {
+		{ID: record.ID, Revision: 1, Kind: FeedbackUseful, Evidence: evidence},
+		{ID: record.ID, Revision: 99, Kind: FeedbackUseful, Evidence: evidence}}); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatalf("invalid batch accepted: %v", err)
 	}
 	feedback, err := store.FeedbackForMemory(t.Context(), record.ID, 20)
@@ -300,7 +300,7 @@ func TestExposureCannotImproveScoreOrPreventDecay(t *testing.T) {
 	if err != nil || len(before) != 1 {
 		t.Fatal(err)
 	}
-	for index := 0; index < 3; index++ {
+	for range 3 {
 		if err := store.Expose(t.Context(), []RevisionRef{{ID: record.ID, Revision: 1}}, "consumer", "automatic"); err != nil {
 			t.Fatal(err)
 		}
@@ -348,8 +348,8 @@ func TestConsolidationRejectsStaleAndScopedContradictions(t *testing.T) {
 
 func TestRedactedBoundedObservationsRetainOrigin(t *testing.T) {
 	store := openTestStore(t)
-	observation := Observation{Evidence: Evidence{SessionID: "redacted", MessageID: "human", Kind: EvidenceUser,
-		Summary: `Use API_KEY="do-not-store-me" and password=hunter2`, Outcome: OutcomeUnmeasured}, Turn: 1}
+	observation := Observation{SessionID: "redacted", MessageID: "human", Kind: EvidenceUser,
+		Summary: `Use API_KEY="do-not-store-me" and password=hunter2`, Outcome: OutcomeUnmeasured, Turn: 1}
 	if err := store.RecordTurn(t.Context(), TurnRecord{SessionID: "redacted", Turn: 1, UserText: observation.Summary, Observations: []Observation{observation}}); err != nil {
 		t.Fatal(err)
 	}

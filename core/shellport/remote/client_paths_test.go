@@ -60,8 +60,7 @@ func TestBrowseDirectoryAtAttachedVolumeRoot(t *testing.T) {
 	defer func() { cancel(); workers.Wait() }()
 	dial := func(callCtx context.Context, id string) (*coreclient.Client, error) {
 		a, b := net.Pipe()
-		workers.Add(1)
-		go func() { defer workers.Done(); _ = core.ServeConnection(ctx, server, a) }()
+		workers.Go(func() { ; _ = core.ServeConnection(ctx, server, a) })
 		return coreclient.Dial(callCtx, coreclient.SingleCarrier(b), id)
 	}
 	w, err := Attach(t.Context(), Options{Root: root, Dial: dial, Entry: coreprotocol.EntryIntent{Explicit: true}})

@@ -31,7 +31,7 @@ const TooltipChrome = 6
 // frame, limited to maxW. Longer lines wrap in the frame's text area.
 func TooltipFrameWidth(text string, maxW int) int {
 	w := 0
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		w = max(w, rendering.VisibleWidth(line))
 	}
 	return min(max(1, maxW), w+TooltipChrome)

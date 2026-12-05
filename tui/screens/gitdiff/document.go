@@ -582,7 +582,8 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 	for local := 0; local < document.body.H; local++ {
 		index := document.scroll.Offset() + local
 		if local == 0 && sticky >= 0 {
-			document.paintHeader(buf, x, y, sticky, document.headerRows[sticky], true)
+			fileIndex, rowIndex := sticky, document.headerRows[sticky]
+			document.paintHeader(buf, x, y, fileIndex, rowIndex)
 			continue
 		}
 		if index >= document.rows.Len() {
@@ -599,7 +600,7 @@ func (document *Document) paintRow(buf *surface.CellBuffer, x, y, index int) {
 	width := document.body.W
 	switch r.kind {
 	case rowHeader:
-		document.paintHeader(buf, x, y, r.file, index, false)
+		document.paintHeader(buf, x, y, r.file, index)
 	case rowHunk:
 		document.paintHunk(buf, x, y, index)
 	case rowGap:
@@ -612,7 +613,7 @@ func (document *Document) paintRow(buf *surface.CellBuffer, x, y, index int) {
 			noun = "line"
 		}
 		gutter := document.unifiedGutterOrSplit()
-		link := ui.RowLink{Rect: ui.Rect{X: gutter, W: max(0, width-gutter), H: 1}, Label: fmt.Sprintf("⋯  %d unchanged %s · click to expand", r.count, noun), Ink: ui.ColorMuted}
+		link := ui.RowLink{X: gutter, W: max(0, width-gutter), H: 1, Label: fmt.Sprintf("⋯  %d unchanged %s · click to expand", r.count, noun), Ink: ui.ColorMuted}
 		link.Paint(buf, x, y, tokens, bg, state)
 	case rowNote:
 		buf.WriteString(x+3, y, rendering.TruncateVisual(document.files[r.file].Note, max(0, width-4), "…"), tokens.Color(ui.ColorMuted), bg, cell.AttrItalic)
@@ -632,7 +633,7 @@ func (document *Document) unifiedGutterOrSplit() int {
 	return document.unifiedGutter()
 }
 
-func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, rowIndex int, sticky bool) {
+func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, rowIndex int) {
 	tokens := document.tokens
 	file := &document.files[fileIndex]
 	width := document.body.W
@@ -642,7 +643,7 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 		fill = tokens.Color(ui.ColorHover)
 	}
 	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
-	mark := ui.DisclosureMark{Rect: ui.Rect{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1}, Expanded: !document.collapsed[file.Key]}
+	mark := ui.DisclosureMark{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1, Expanded: !document.collapsed[file.Key]}
 	mark.Paint(buf, x, y, tokens, tokens.Color(ui.ColorMuted), fill, ui.StateDefault)
 	col := 1 + ui.DisclosureMarkWidth
 	code := file.Code()

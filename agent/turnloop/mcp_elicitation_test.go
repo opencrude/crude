@@ -126,7 +126,7 @@ func TestMCPFormCompletesLargeHumanApprovedWorkflow(t *testing.T) {
 		"palette":    map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"a, b", "c"}}},
 		"region":     map[string]any{"type": "string", "enum": []string{"one", "two", "three", "four", "five", "six"}},
 	}
-	for i := 0; i < 17; i++ {
+	for i := range 17 {
 		props[fmt.Sprint("note", i)] = map[string]string{"type": "string"}
 	}
 	props["note0"] = map[string]string{"type": "string", "description": strings.Repeat("Public note. ", 1400)}

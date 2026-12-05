@@ -332,7 +332,7 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 				a.CompactionProvider.SetContextWindow(100_000)
 			}
 			history := []provider.ChatMessage{}
-			for turn := 0; turn < 8; turn++ {
+			for turn := range 8 {
 				history = append(history,
 					provider.NewTextMessage("user", fmt.Sprintf("request %d", turn)),
 					provider.NewTextMessage("assistant", strings.Repeat("analysis ", 1_500)),
@@ -472,7 +472,7 @@ func TestUnusableBackgroundCheckpointSettlesItsAnnouncedBoundary(t *testing.T) {
 	endpoint := server.start(t)
 	a := precompactionAgent(t, endpoint.BaseURL(providersim.Chat), "unusable-background-model")
 	history := []provider.ChatMessage{}
-	for turn := 0; turn < 8; turn++ {
+	for turn := range 8 {
 		user := provider.NewTextMessage("user", fmt.Sprintf("request %d", turn))
 		user.InternalID = fmt.Sprintf("user-%d", turn)
 		reply := provider.NewTextMessage("assistant", strings.Repeat("analysis ", 1_500))

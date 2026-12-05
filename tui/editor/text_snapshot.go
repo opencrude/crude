@@ -99,7 +99,7 @@ func (s textSnapshot) matchingEdges(other textSnapshot) (prefix, suffix int) {
 				y = y[:n]
 			}
 			if !bytes.Equal(x, y) {
-				for i := 0; i < n; i++ {
+				for i := range n {
 					j := i
 					if reverse {
 						j = n - 1 - i

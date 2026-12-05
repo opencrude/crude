@@ -20,7 +20,7 @@ func TestFormKeyValuesFieldCommitsThroughModel(t *testing.T) {
 	changed := ""
 	model.OnChanged(func(id string) { changed = id })
 	model.AddField(&FieldState{ID: "headers", Label: "Extra headers", Type: FieldKeyValues, Value: initial, Initial: initial, Description: "Sent with every request.", Validator: func(v FieldValue) []string {
-		for _, line := range strings.Split(v.String(), "\n") {
+		for line := range strings.SplitSeq(v.String(), "\n") {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
@@ -106,8 +106,8 @@ func TestFormKeyValuesFieldCommitsThroughModel(t *testing.T) {
 
 func plainGrid(buf *surface.CellBuffer, w, h int) string {
 	var b strings.Builder
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			c := buf.Get(x, y)
 			if c.Char == 0 {
 				b.WriteByte(' ')

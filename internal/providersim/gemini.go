@@ -7,6 +7,7 @@ import (
 	"iter"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -422,8 +423,8 @@ func (g *geminiWire) validateSignatures(model string, history []any) error {
 	}
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	for i := len(history) - 1; i >= 0; i-- {
-		content, _ := history[i].(googleObject)
+	for i, h := range slices.Backward(history) {
+		content, _ := h.(googleObject)
 		role := googleString(content, "role")
 		if (role == "user" || role == "") && geminiStartsTurn(content) {
 			break

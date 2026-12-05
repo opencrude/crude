@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-func number(v uint64) *uint64 { return &v }
-
 func fixture() (Descriptor, Request, Current) {
 	d := Descriptor{ID: "tree.set_visible", Scope: Shell, Effect: Write,
 		Input:        Schema{ID: "tree.input", Revision: 1, Document: json.RawMessage(`{"type":"object"}`)},
@@ -17,7 +15,7 @@ func fixture() (Descriptor, Request, Current) {
 		Availability: Availability{Available: true}}
 	r := Request{ID: "request-1", CommandID: "tree.set_visible", Caller: Caller{Kind: AgentCaller, AgentID: "agent-1", RunID: "run-1"},
 		Target:        Target{WorkspaceID: "workspace-1", ExecutionID: "execution-1", SessionID: "session-1", ResourceID: "tree-1", Shell: &ShellOwner{ClientID: "shell-1", Epoch: 7}},
-		Preconditions: Preconditions{Revision: number(0), OpenEpoch: number(3)}, Input: json.RawMessage(`{"visible":false}`)}
+		Preconditions: Preconditions{Revision: new(uint64(0)), OpenEpoch: new(uint64(3))}, Input: json.RawMessage(`{"visible":false}`)}
 	return d, r, Current{Target: r.Target.Clone(), Preconditions: r.Preconditions.Clone()}
 }
 
@@ -47,11 +45,11 @@ func TestExactTargetsAndPreconditions(t *testing.T) {
 		{"required execution", func(d *Descriptor, r *Request, _ *Current) { d.Requires.Execution = true; r.Target.ExecutionID = "" }, Invalid, "execution_id"},
 		{"required session", func(d *Descriptor, r *Request, _ *Current) { d.Requires.Session = true; r.Target.SessionID = "" }, Invalid, "session_id"},
 		{"missing revision", func(_ *Descriptor, r *Request, _ *Current) { r.Preconditions.Revision = nil }, Invalid, "revision"},
-		{"changed revision", func(_ *Descriptor, _ *Request, c *Current) { c.Preconditions.Revision = number(1) }, Stale, "revision"},
+		{"changed revision", func(_ *Descriptor, _ *Request, c *Current) { c.Preconditions.Revision = new(uint64(1)) }, Stale, "revision"},
 		{"unavailable revision", func(_ *Descriptor, _ *Request, c *Current) { c.Preconditions.Revision = nil }, Unavailable, "revision"},
 		{"missing open epoch", func(_ *Descriptor, r *Request, _ *Current) { r.Preconditions.OpenEpoch = nil }, Invalid, "open_epoch"},
-		{"zero open epoch", func(_ *Descriptor, r *Request, _ *Current) { r.Preconditions.OpenEpoch = number(0) }, Invalid, "open_epoch"},
-		{"stale open epoch", func(_ *Descriptor, _ *Request, c *Current) { c.Preconditions.OpenEpoch = number(4) }, Stale, "open_epoch"},
+		{"zero open epoch", func(_ *Descriptor, r *Request, _ *Current) { r.Preconditions.OpenEpoch = new(uint64(0)) }, Invalid, "open_epoch"},
+		{"stale open epoch", func(_ *Descriptor, _ *Request, c *Current) { c.Preconditions.OpenEpoch = new(uint64(4)) }, Stale, "open_epoch"},
 		{"missing caller run", func(_ *Descriptor, r *Request, _ *Current) { r.Caller.RunID = "" }, Invalid, "caller.run_id"},
 		{"different command", func(_ *Descriptor, r *Request, _ *Current) { r.CommandID = "terminal.input" }, Invalid, "command_id"},
 	}
@@ -73,7 +71,7 @@ func TestExactTargetsAndPreconditions(t *testing.T) {
 		t.Fatal(f)
 	}
 	d.Requires.Revision = false
-	c.Preconditions.Revision = number(10)
+	c.Preconditions.Revision = new(uint64(10))
 	if f := r.ValidateAgainst(d, c); f == nil || f.Code != Stale {
 		t.Fatalf("optional supplied fence ignored: %#v", f)
 	}
@@ -192,7 +190,7 @@ func TestRoundtripAndDetachedClones(t *testing.T) {
 	if p.Nodes[0].Target.Shell.Epoch != 7 || p.Nodes[0].Bounds.Width != 20 || string(n.Value) != `"filter"` || string(d.Input.Document) != `{"type":"object"}` || string(d.Output.Document) != `true` {
 		t.Fatal("nested page clone aliases source")
 	}
-	result := Result{RequestID: "request-1", OperationID: "operation-1", State: Partial, ResourceIDs: []string{"terminal-1"}, Revision: number(4), FrameRevision: number(5), Output: json.RawMessage(`{"mounted":false}`), Fault: &Fault{Code: Unavailable, Message: "Shell detached"}}
+	result := Result{RequestID: "request-1", OperationID: "operation-1", State: Partial, ResourceIDs: []string{"terminal-1"}, Revision: new(uint64(4)), FrameRevision: new(uint64(5)), Output: json.RawMessage(`{"mounted":false}`), Fault: &Fault{Code: Unavailable, Message: "Shell detached"}}
 	rc := result.Clone()
 	rc.ResourceIDs[0] = "other"
 	*rc.Revision = 20

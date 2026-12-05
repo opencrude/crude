@@ -19,7 +19,7 @@ type renderItem struct {
 	Rendered  []string
 	Native    []PaintLine
 	PaneLines []PaneLineInfo // exact per-row scroll metadata, parallel to Rendered
-	Data      interface{}
+	Data      any
 	// ToggleRow is the row index within Rendered (including any leading
 	// spacer) that owns the disclosure affordance; -1 means none.
 	ToggleRow int
@@ -34,10 +34,7 @@ func (hi *heightIndex) Rebuild(items []renderItem) {
 	n := len(items)
 	hi.prefixSums = make([]int, n+1)
 	for i, item := range items {
-		h := item.Height
-		if h < 1 {
-			h = 1
-		}
+		h := max(item.Height, 1)
 		hi.prefixSums[i+1] = hi.prefixSums[i] + h
 	}
 	hi.total = hi.prefixSums[n]
@@ -322,10 +319,7 @@ func (vl *itemList) VisibleRange() (firstItem, lastItem, skipLines int) {
 	accum := 0
 	lastItem = firstItem
 	for i := firstItem; i < len(vl.items); i++ {
-		h := vl.items[i].Height
-		if h < 1 {
-			h = 1
-		}
+		h := max(vl.items[i].Height, 1)
 		accum += h
 		if accum-localLine > vl.viewportH {
 			lastItem = i
@@ -338,10 +332,7 @@ func (vl *itemList) VisibleRange() (firstItem, lastItem, skipLines int) {
 
 func (vl *itemList) RenderRange() (firstItem, lastItem, skipLines int) {
 	first, last, skip := vl.VisibleRange()
-	firstAdj := first - vl.overscan
-	if firstAdj < 0 {
-		firstAdj = 0
-	}
+	firstAdj := max(first-vl.overscan, 0)
 	lastAdj := last + vl.overscan
 	if lastAdj >= len(vl.items) {
 		lastAdj = len(vl.items) - 1
@@ -441,10 +432,7 @@ func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width
 
 	heightsChanged := false
 	for i := renderFirst; i <= renderLast; i++ {
-		h := vl.items[i].Height
-		if h < 1 {
-			h = 1
-		}
+		h := max(vl.items[i].Height, 1)
 		idxH := vl.index.prefixSums[i+1] - vl.index.prefixSums[i]
 		if h != idxH {
 			heightsChanged = true
@@ -556,7 +544,7 @@ done:
 		if totalContent > vl.viewportH {
 			// Overscroll: scrolled past content end (bottom padding area).
 			// Append empty lines at the bottom.
-			for i := 0; i < needed; i++ {
+			for range needed {
 				output = append(output, "")
 			}
 		} else {
@@ -607,7 +595,7 @@ done:
 		needed := vl.viewportH - accumulated
 		blank := buildPlainBodyLine("")
 		if totalContent > vl.viewportH {
-			for i := 0; i < needed; i++ {
+			for range needed {
 				output = append(output, blank)
 			}
 		} else {
@@ -629,11 +617,4 @@ func clamp(v, lo, hi int) int {
 		return hi
 	}
 	return v
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

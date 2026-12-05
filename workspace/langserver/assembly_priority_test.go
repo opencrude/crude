@@ -180,7 +180,7 @@ func BenchmarkResolveAssemblyManyCustomLanguages(b *testing.B) {
 	config := setting.DefaultLSP()
 	config.Languages = make(map[string]setting.LSPLanguage, count)
 	discovery := &assemblyDiscovery{root: root, languages: make(map[string]*discoveredLanguage, count), seen: count}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		id := fmt.Sprintf("language%04d", i)
 		ext := "." + id
 		config.Languages[id] = setting.LSPLanguage{Enabled: true, LanguageID: id, Extensions: []string{ext}, Command: "fixture-project"}

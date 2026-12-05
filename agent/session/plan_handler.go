@@ -84,8 +84,7 @@ func updatePlanTool(ctx context.Context, store *plan.Store, params map[string]an
 
 	updatedPlan, _, err := store.Update(ctx, req)
 	if err != nil {
-		var conflict *plan.RevisionConflictError
-		if errors.As(err, &conflict) {
+		if conflict, ok := errors.AsType[*plan.RevisionConflictError](err); ok {
 			return ccrude.ToolResult{Content: mustJSON(map[string]any{
 				"error":        "plan_changed",
 				"message":      "The plan changed while this update was applied. Compare current_plan with your update and send it again.",
@@ -257,7 +256,7 @@ func normalizeStepEntries(raw any) ([]any, error) {
 // fails the update: the first few meaningful words, lowercased and hyphenated.
 func slugStepID(description string, index int) string {
 	var parts []string
-	for _, word := range strings.Fields(description) {
+	for word := range strings.FieldsSeq(description) {
 		clean := strings.Map(func(r rune) rune {
 			switch {
 			case r >= 'a' && r <= 'z', r >= '0' && r <= '9':

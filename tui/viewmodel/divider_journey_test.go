@@ -267,7 +267,7 @@ func (j *dividerJourney) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if j.evidence != "" {
 			j.start, j.ready = j.handle()
 			if j.ready {
-				j.err = os.WriteFile(j.evidence, []byte(fmt.Sprintf("divider-ready\ncell %d,%d\n", j.start.X, j.start.Y)), 0o600)
+				j.err = os.WriteFile(j.evidence, fmt.Appendf(nil, "divider-ready\ncell %d,%d\n", j.start.X, j.start.Y), 0o600)
 			}
 		}
 	}

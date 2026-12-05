@@ -83,7 +83,7 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 	app := gitSyncApp(t, root)
 	snapshot := app.gitPanel.Snapshot()
 	entry := gitrepo.LogEntry{CommitSummary: snapshot.RecentCommits[0]}
-	synthetic := gitrepo.LogEntry{CommitSummary: gitrepo.CommitSummary{Hash: "page-two", Subject: "More history"}}
+	synthetic := gitrepo.LogEntry{Hash: "page-two", Subject: "More history"}
 	app.gitRepositoryService = scriptedGitLog{GitService: app.ws.Git(), log: func(query gitrepo.LogQuery) (gitrepo.LogPage, error) {
 		if query.Ref != snapshot.Head || query.Limit != gitLogPageSize {
 			t.Fatalf("pagination did not bind the observed HEAD and page size: %+v", query)

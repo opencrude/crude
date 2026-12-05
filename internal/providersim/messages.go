@@ -76,8 +76,7 @@ func (s *messageState) reject(w http.ResponseWriter, req Request, err error) {
 	s.server.observe(req)
 	s.server.report("simulate %s %s: %s", req.Wire, req.Path, req.Violation)
 	msg, code := req.Violation, ""
-	var v messageViolation
-	if errors.As(err, &v) {
+	if v, ok := errors.AsType[messageViolation](err); ok {
 		msg = strings.ReplaceAll(strings.TrimPrefix(v.path, "/"), "/", ".") + ": " + v.message
 		code = v.code
 	}

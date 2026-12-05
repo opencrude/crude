@@ -87,12 +87,13 @@ func (s *Session) bindGuidanceCache(a *turnloop.Agent) {
 // buildToolFn constructs the actual tool dispatch closure. It reads session
 // state (yolo, multiAgent) at call time so it stays correct across turns.
 func (s *Session) buildToolFn(multiAgent bool, turnProvider *provider.Provider, modalities []string) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
-	return s.buildToolFnAtRoot(multiAgent, turnProvider, modalities, s.WorkDir())
+	root := s.WorkDir()
+	return s.buildToolFnAtRoot(turnProvider, modalities, root)
 }
 
 // buildToolFnAtRoot captures execution geometry without moving logical session
 // settings, collaboration or history to another checkout.
-func (s *Session) buildToolFnAtRoot(multiAgent bool, turnProvider *provider.Provider, modalities []string, root string) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
+func (s *Session) buildToolFnAtRoot(turnProvider *provider.Provider, modalities []string, root string) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 	return func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 		if ctx != nil {
 			if err := ctx.Err(); err != nil {

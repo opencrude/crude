@@ -44,8 +44,7 @@ func TestClientTreeCollapsedListingsSurviveReconnect(t *testing.T) {
 		if first == nil {
 			first = server
 		}
-		servers.Add(1)
-		go func() { defer servers.Done(); _ = core.ServeConnection(serverCtx, runtime, server) }()
+		servers.Go(func() { ; _ = core.ServeConnection(serverCtx, runtime, server) })
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(client), id)
 	}
 	port, err := remote.Attach(t.Context(), remote.Options{Root: root, Entry: coreprotocol.EntryIntent{Explicit: true}, Dial: dial})

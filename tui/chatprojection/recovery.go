@@ -171,7 +171,7 @@ func (s turnErrorStyle) appendBody(rows *messageLines, ctx renderContext, diagno
 	}
 	width := max(1, ctx.innerW-leadW)
 	add := func(text string, role ui.SemanticColor) {
-		for _, paragraph := range strings.Split(rendering.SanitizeForTerminal(text), "\n") {
+		for paragraph := range strings.SplitSeq(rendering.SanitizeForTerminal(text), "\n") {
 			for _, part := range rendering.WordWrap(paragraph, width) {
 				native := PaintLine{Spans: append(append([]RowSpan(nil), lead...), RowSpan{Text: part, Role: role})}
 				if s.band && lead != nil {

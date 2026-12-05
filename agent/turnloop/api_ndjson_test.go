@@ -59,7 +59,7 @@ func TestConfiguredAgentCompactsWithCurrentModelAtThreshold(t *testing.T) {
 	a := newTestAgent(t, p, p.Model)
 	a.ContextCompactionPercent = 40
 	var largeHistory []provider.ChatMessage
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		largeHistory = append(largeHistory,
 			provider.NewTextMessage("user", fmt.Sprintf("request %d %s", i, strings.Repeat("context ", 1000))),
 			provider.NewTextMessage("assistant", fmt.Sprintf("answer %d %s", i, strings.Repeat("analysis ", 1000))),

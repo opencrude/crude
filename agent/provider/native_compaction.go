@@ -423,8 +423,7 @@ func (*nativeCooldown) Temporary() bool { return true }
 // automatically; a portable checkpoint is written instead. A recorded failure
 // already told the user; a marker left by a stopped core did not.
 func (p *Provider) earlierAttempt(err error, fallback func(string, bool) (NativeCheckpointResult, error), unreported bool) (NativeCheckpointResult, error) {
-	var earlier *earlierAttemptError
-	if !errors.As(err, &earlier) {
+	if _, ok := errors.AsType[*earlierAttemptError](err); !ok {
 		return NativeCheckpointResult{}, err
 	}
 	return fallback("An earlier native compaction request for this conversation did not finish.", unreported)

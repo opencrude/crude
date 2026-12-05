@@ -66,10 +66,7 @@ func (sp *SubPane) ScrollCompactUp() {
 }
 
 func (sp *SubPane) ScrollCompactDown() {
-	maxScroll := sp.compactContentH - sp.compactVisibleH
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
+	maxScroll := max(sp.compactContentH-sp.compactVisibleH, 0)
 	if sp.compactScrollY < maxScroll {
 		sp.compactScrollY++
 	}

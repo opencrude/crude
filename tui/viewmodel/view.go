@@ -247,10 +247,7 @@ func (m *App) configureShell() {
 
 	// Activity bar: always-on left rail below the global application header.
 	activityW := m.activityChromeWidth()
-	sidebarH := (m.height - m.chromeBottomRows()) - m.shellTopRow()
-	if sidebarH < 1 {
-		sidebarH = 1
-	}
+	sidebarH := max((m.height-m.chromeBottomRows())-m.shellTopRow(), 1)
 	m.shell.setSlot(shellActivitySlot, activityW > 0, ui.Rect{
 		X: frame.Left, Y: m.shellTopRow(), W: activityW, H: sidebarH,
 	})
@@ -545,17 +542,11 @@ func (m *App) configureHeaderScreen() {
 
 func (m *App) configureSidebarScreen() {
 	if m.sidebarScreen != nil {
-		maxW := m.width / 2
-		if maxW < 12 {
-			maxW = 12
-		}
+		maxW := max(m.width/2, 12)
 		m.sidebarScreen.SetSplitMaxFirst(maxW)
 	}
 	if m.activityList != nil {
-		maxW := m.width / 2
-		if maxW < 12 {
-			maxW = 12
-		}
+		maxW := max(m.width/2, 12)
 		m.activityList.SetSplitMaxFirst(maxW)
 	}
 }

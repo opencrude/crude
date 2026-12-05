@@ -96,7 +96,7 @@ func (ml *messageLines) appendStructuredText(text string, role ui.SemanticColor,
 	gutter := structuredGutter(width)
 	bodyWidth := max(1, width-rendering.VisibleWidth(gutter))
 	count := 0
-	for _, paragraph := range strings.Split(rendering.SanitizeForTerminal(text), "\n") {
+	for paragraph := range strings.SplitSeq(rendering.SanitizeForTerminal(text), "\n") {
 		for _, part := range rendering.WordWrap(paragraph, bodyWidth) {
 			if limit > 0 && count >= limit {
 				return true

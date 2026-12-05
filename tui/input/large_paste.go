@@ -56,7 +56,7 @@ func (m Model) promotePastedText(content string) bool {
 	// because a very narrow terminal/pane makes a few words wrap many times.
 	textWidth := max(40, m.textWidthFor(width))
 	rows := 0
-	for _, line := range strings.Split(logical, "\n") {
+	for line := range strings.SplitSeq(logical, "\n") {
 		rows += len(rendering.WordWrap(line, textWidth))
 		if rows >= pasteWrappedThreshold {
 			return true

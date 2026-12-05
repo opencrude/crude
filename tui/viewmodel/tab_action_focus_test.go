@@ -384,7 +384,7 @@ func assertMainTabContentFocus(t *testing.T, app *App, want FocusTarget) {
 	if app.FocusStack.Top() == FocusTabBar {
 		t.Fatal("tab operation retained strip focus on the policy stack")
 	}
-	for frame := 0; frame < 2; frame++ {
+	for frame := range 2 {
 		app.forceFrame()
 		_ = app.View()
 		if app.rootHost.Focused() == app.tabScreen.TabsControl().ID() {

@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,11 +26,11 @@ var errSuggestionOutput = errors.New("the model's answer was not a usable rewrit
 // end marker is incomplete (for example cut by the output limit) and is never
 // read as a deletion of the rest of the region.
 func parseSuggestionRewrite(raw, region string) (string, error) {
-	end := strings.Index(raw, prompt.SuggestionRegionEnd)
-	if end < 0 {
+	before, _, ok := strings.Cut(raw, prompt.SuggestionRegionEnd)
+	if !ok {
 		return "", errSuggestionOutput
 	}
-	body := raw[:end]
+	body := before
 	if start := strings.LastIndex(body, prompt.SuggestionRegionStart); start >= 0 {
 		body = body[start+len(prompt.SuggestionRegionStart):]
 	} else if fence := strings.LastIndex(body, "```"); fence >= 0 {
@@ -67,9 +68,9 @@ func suggestionHunks(c predictioncontext.Context, rewrite string) []suggestionHu
 	for i := range lcs {
 		lcs[i] = make([]int, len(newLines)+1)
 	}
-	for i := len(oldLines) - 1; i >= 0; i-- {
+	for i, oldLine := range slices.Backward(oldLines) {
 		for j := len(newLines) - 1; j >= 0; j-- {
-			if oldLines[i] == newLines[j] {
+			if oldLine == newLines[j] {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
@@ -172,7 +173,7 @@ func classifySuggestion(text []byte, caret int, h suggestionHunk) insight.Editor
 // checkSuggestion drops hunks that the user would not want to see: invalid
 // text, a repeat of the code after the caret, or a reversal of the user's
 // own latest edit in this file.
-func checkSuggestion(text []byte, caret int, h suggestionHunk, own []insight.RecentEdit) bool {
+func checkSuggestion(text []byte, h suggestionHunk, own []insight.RecentEdit) bool {
 	if h.start < 0 || h.end < h.start || h.end > len(text) || !insight.ValidEditorPredictionText(h.text) {
 		return false
 	}

@@ -50,8 +50,7 @@ func (s *Store) Install(ctx context.Context, r Request) (Tool, error) {
 
 func (s *Store) installFailure(ctx context.Context, r Request, tool Tool, cause error) (Tool, error) {
 	err := errors.Join(cause, s.recordFailure(ctx, r, cause))
-	var unconfirmed *PublicationUnconfirmedError
-	if errors.As(cause, &unconfirmed) {
+	if unconfirmed, ok := errors.AsType[*PublicationUnconfirmedError](cause); ok {
 		// Failure-history I/O can itself change or lose the pending record.
 		// Re-establish the refusal after that I/O, without overwriting a
 		// replacement record made by another writer.
@@ -303,8 +302,7 @@ func (s *Store) install(ctx context.Context, r Request) (Tool, error) {
 			return Tool{}, err
 		}
 		err := r.Evaluate(ctx, toolFromManifest(tree, m))
-		var unverified *EvaluationUnverifiedError
-		if errors.As(err, &unverified) {
+		if _, ok := errors.AsType[*EvaluationUnverifiedError](err); ok {
 			return Tool{}, err
 		}
 		// Callback return now positively verifies joined teardown, even on failure.

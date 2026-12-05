@@ -10,7 +10,7 @@ import (
 
 func TestSelectionInkIsBoundedAndRebuildsWithTheme(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
-	for i := 0; i < 300; i++ {
+	for i := range 300 {
 		ink := cell.NewTrueColor(uint8(i), uint8(i>>1), uint8(i>>2))
 		fg, bg := tokens.TextSelectionColors(ink)
 		if cell.ContrastRatio(fg, bg) < 4.5 {
@@ -38,8 +38,8 @@ func BenchmarkSelectionInkWarm(b *testing.B) {
 		tokens.TextSelectionColors(ink)
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		tokens.TextSelectionColors(inks[i%len(inks)])
 	}
 }

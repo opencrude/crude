@@ -45,7 +45,7 @@ func TestComposerScrollSurvivesUnchangedLayoutAndMapsPaintedText(t *testing.T) {
 		t.Fatal("fixture did not scroll away from the end")
 	}
 	offset := model.input.ScrollOffset()
-	for frame := 0; frame < 2; frame++ {
+	for range 2 {
 		model.LayoutShell(80, 5)
 		buf := surface.NewCellBuffer(80, 5)
 		model.PaintShell(buf, 0, 0, 80, 5, ui.PaintContext{Focused: true})

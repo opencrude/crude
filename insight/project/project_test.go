@@ -213,7 +213,7 @@ func TestMalformedAndUnsafeShapesFailAtomically(t *testing.T) {
 		})
 	}
 	// Every proper prefix of a nonempty database is incomplete, not successful.
-	for i := 0; i < len(single); i++ {
+	for i := range len(single) {
 		d, err := project.ParseCompilationDatabase(context.Background(), strings.NewReader(single[:i]), project.Limits{})
 		if !errors.Is(err, project.ErrInvalid) {
 			t.Fatalf("prefix %d: %v", i, err)

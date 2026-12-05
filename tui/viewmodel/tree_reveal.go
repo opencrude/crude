@@ -41,7 +41,7 @@ func newTreeRevealTraversal(model *filetree.Model, screen *shelltree.Screen, pat
 		}
 		c.paths = append(c.paths, path)
 		parent := root
-		for _, segment := range strings.Split(filepath.Dir(rel), string(filepath.Separator)) {
+		for segment := range strings.SplitSeq(filepath.Dir(rel), string(filepath.Separator)) {
 			if !seen[parent] {
 				c.directories = append(c.directories, parent)
 				seen[parent] = true
@@ -74,7 +74,7 @@ func (c *treeRevealTraversal) selectPaths(showHidden, allowLinks, markPaths bool
 		root := c.model.RootPath()
 		for _, path := range c.paths {
 			rel, _ := filepath.Rel(root, path)
-			for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 				if strings.HasPrefix(part, ".") {
 					c.model.SetShowHidden(true)
 					break

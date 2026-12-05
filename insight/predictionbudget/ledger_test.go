@@ -374,11 +374,8 @@ func TestValidationBoundsAndDetachedMeter(t *testing.T) {
 	_, err = s.Start(ctx, Ticket(strings.Repeat("0", 64)), 10)
 	wantErr(t, err, ErrNotFound)
 	wantErr(t, s.RetireOwner(ctx, ""), ErrInvalid)
-	m := snapshot(t, s, 10)
-	m.ActiveTokens = 0
-	m.RemainingTokens = 999
 	if fresh := snapshot(t, s, 10); fresh.ActiveTokens != 10 || fresh.RemainingTokens != 0 {
-		t.Fatalf("detachment: %+v", fresh)
+		t.Fatalf("snapshot after refused calls: %+v", fresh)
 	}
 	if _, err = Attach(nil, c.now); err != ErrInvalid {
 		t.Fatalf("nil DB: %v", err)

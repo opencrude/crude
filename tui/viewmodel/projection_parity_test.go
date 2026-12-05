@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -366,7 +367,7 @@ func TestLiveAndHydratedActivityGroupsAreIdentical(t *testing.T) {
 		conv.UpdateToolCall(id, "persisted-"+id, c.tool, workspace.SummarizeToolArgs(c.tool, c.rawArgs))
 		conv.UpdateToolResult(id, "persisted-"+id, c.content, transcript.ToolResult{})
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if !conv.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second)) {
 			break
 		}
@@ -465,9 +466,7 @@ func liveToolMessages(t *testing.T, toolID string, c projectionCase) []conversat
 	conv := transcript.New()
 	internalID := "live-1"
 	data := map[string]any{"name": c.tool, "args": c.rawArgs}
-	for key, value := range c.operands {
-		data[key] = value
-	}
+	maps.Copy(data, c.operands)
 	conv.UpdateToolStreaming(toolID, internalID, c.tool, data)
 	conv.UpdateToolCall(toolID, internalID, c.tool, workspace.SummarizeToolArgs(c.tool, c.rawArgs))
 	if c.pathLabel != "" {
@@ -476,7 +475,7 @@ func liveToolMessages(t *testing.T, toolID string, c projectionCase) []conversat
 	conv.UpdateToolResult(toolID, internalID, c.content, transcript.ToolResult{Failed: c.isError, Tokens: c.estTokens, LinesAdded: c.added, LinesRemoved: c.removed})
 	// Phase transitions are ticked rather than applied inline: drain them until
 	// the row reaches its terminal state, exactly as the running app does.
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if !conv.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second)) {
 			break
 		}

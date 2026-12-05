@@ -1,6 +1,7 @@
 package gitpanel
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -104,11 +105,8 @@ func (g *HistoryGraph) prefix(hash string, width int) string {
 				ch = '-'
 			}
 		}
-		for _, to := range n.joins {
-			if lane == to {
-				ch = '+'
-				break
-			}
+		if slices.Contains(n.joins, lane) {
+			ch = '+'
 		}
 		if lane == n.lane {
 			ch = 'o'

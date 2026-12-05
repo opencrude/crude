@@ -130,7 +130,7 @@ func TestHostRegionPaintRandomFullEquivalence(t *testing.T) {
 	h, root, a, b, buf := regionHostFixture()
 	bg := cell.BlankCell(cell.NewPaletteColor(0))
 	rng := rand.New(rand.NewSource(417))
-	for i := 0; i < 300; i++ {
+	for range 300 {
 		switch rng.Intn(9) {
 		case 0:
 			a.text = []string{"", "x", "界é", "changed source"}[rng.Intn(4)]

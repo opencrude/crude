@@ -43,10 +43,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 	gutterBlank := cell.NewCell(' ', gutterBg, gutterBg, 0)
 	sw := e.gutterWidth()
 	sbW := e.scrollbarColWidth()
-	textW := w - sw - sbW
-	if textW < 1 {
-		textW = 1
-	}
+	textW := max(w-sw-sbW, 1)
 	bodyH := h
 	if e.statusChrome {
 		bodyH = h - 1
@@ -177,7 +174,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			gitKind = 0
 		}
 
-		for x := 0; x < sbX; x++ {
+		for x := range sbX {
 			if x == gutter.diagX {
 				// Diagnostic icon column.
 				if lineSev > 0 {
@@ -446,7 +443,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		gutterEnd = h - 1
 	}
 	for y := bodyH; y < gutterEnd; y++ {
-		for x := 0; x < sw; x++ {
+		for x := range sw {
 			buf.Set(x, y, gutterBlank)
 		}
 	}
@@ -458,7 +455,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		if statusY >= 0 {
 			statusStr := e.renderStatusLine(w)
 			statusRunes := []rune(statusStr)
-			for x := 0; x < w; x++ {
+			for x := range w {
 				if x < len(statusRunes) {
 					buf.Set(x, statusY, cell.NewCell(statusRunes[x], e.cellColor(e.th.Colors.Muted), e.cellColor(e.th.Colors.Border), 0))
 				} else {
@@ -547,10 +544,7 @@ func (e *Editor) renderStatusLine(w int) string {
 		left += "  " + strings.Join(parts, " ")
 	}
 	right := strconv.Itoa(e.cursor.Line+1) + ":" + strconv.Itoa(e.cursor.Col+1) + "  " + strconv.Itoa(lc) + "L"
-	padding := w - rendering.VisibleWidth(left) - rendering.VisibleWidth(right) - 2
-	if padding < 1 {
-		padding = 1
-	}
+	padding := max(w-rendering.VisibleWidth(left)-rendering.VisibleWidth(right)-2, 1)
 	return " " + left + strings.Repeat(" ", padding) + right + " "
 }
 
@@ -696,19 +690,10 @@ func (e *Editor) ensureCursorVisible() {
 	e.unfoldSource(e.cursor.Line, false)
 	sw := e.gutterWidth()
 	sbW := e.scrollbarColWidth()
-	availW := e.viewW - sw - sbW
-	if availW < 1 {
-		availW = 1
-	}
+	availW := max(e.viewW-sw-sbW, 1)
 	availH := e.bodyHeight()
 
-	margin := scrollMargin
-	if margin > availH/2 {
-		margin = availH / 2
-	}
-	if margin < 1 {
-		margin = 1
-	}
+	margin := max(min(scrollMargin, availH/2), 1)
 
 	row, col := e.visualPosition(e.cursor, e.wrapBefore)
 	top := e.scrollRow()
@@ -725,13 +710,7 @@ func (e *Editor) ensureCursorVisible() {
 		return
 	}
 
-	hMargin := 5
-	if hMargin > availW/2 {
-		hMargin = availW / 2
-	}
-	if hMargin < 1 {
-		hMargin = 1
-	}
+	hMargin := max(min(5, availW/2), 1)
 
 	if col < e.scrollX+hMargin {
 		e.scrollX = col - hMargin
@@ -750,7 +729,7 @@ func (e *Editor) ensureCursorVisible() {
 // line, or the muted "+N lines" marker. The gutter stays blank: the row is
 // not source.
 func (e *Editor) paintGhostRow(buf *surface.CellBuffer, y, sw, sbX int, row visibleRow, gutterBlank, blankCell cell.Cell, bg cell.Color) {
-	for x := 0; x < sw; x++ {
+	for x := range sw {
 		buf.Set(x, y, gutterBlank)
 	}
 	for x := sw; x < sbX; x++ {

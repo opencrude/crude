@@ -362,7 +362,7 @@ func predictionPathAllowed(root, path string) bool {
 	if err != nil {
 		return false
 	}
-	for _, part := range strings.Split(filepath.ToSlash(strings.ToLower(rel)), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(strings.ToLower(rel)), "/") {
 		switch part {
 		case ".git", ".crude", ".ssh", ".aws", ".azure", ".kube":
 			return false
@@ -557,7 +557,7 @@ func (p *editorPredictionService) Request(ctx context.Context, owner document.Ow
 	var kept []suggestionHunk
 	now := time.Now()
 	for _, h := range orderHunks(hunks, request.Caret) {
-		if checkSuggestion(text, request.Caret, h, own) && !agentBusy(text, h, rel, edits, now) {
+		if checkSuggestion(text, h, own) && !agentBusy(text, h, rel, edits, now) {
 			kept = append(kept, h)
 		}
 	}

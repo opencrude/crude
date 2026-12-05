@@ -24,10 +24,7 @@ func (e *Editor) moveDown() {
 		e.moveVisualRows(1)
 		return
 	}
-	maxLine := e.buf.LineCount() - 1
-	if maxLine < 0 {
-		maxLine = 0
-	}
+	maxLine := max(e.buf.LineCount()-1, 0)
 	if e.cursor.Line >= maxLine {
 		return
 	}
@@ -271,10 +268,7 @@ func (e *Editor) pageUp() {
 		return
 	}
 	e.setGoal()
-	pageSize := e.viewH - 2
-	if pageSize < 1 {
-		pageSize = 1
-	}
+	pageSize := max(e.viewH-2, 1)
 	e.cursor.Line -= pageSize
 	if e.cursor.Line < 0 {
 		e.cursor.Line = 0
@@ -289,15 +283,9 @@ func (e *Editor) pageDown() {
 		return
 	}
 	e.setGoal()
-	pageSize := e.viewH - 2
-	if pageSize < 1 {
-		pageSize = 1
-	}
+	pageSize := max(e.viewH-2, 1)
 	e.cursor.Line += pageSize
-	lastLine := e.buf.LineCount() - 1
-	if lastLine < 0 {
-		lastLine = 0
-	}
+	lastLine := max(e.buf.LineCount()-1, 0)
 	if e.cursor.Line >= lastLine {
 		e.cursor.Line = lastLine
 	}
@@ -315,10 +303,7 @@ func (e *Editor) goToDocStart() {
 func (e *Editor) goToDocEnd() {
 	e.wrapBefore = false
 	e.clearGoal()
-	lastLine := e.buf.LineCount() - 1
-	if lastLine < 0 {
-		lastLine = 0
-	}
+	lastLine := max(e.buf.LineCount()-1, 0)
 	e.cursor = Position{Line: lastLine, Col: e.lineVisualWidth(lastLine)}
 	e.ensureCursorVisible()
 }

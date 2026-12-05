@@ -152,8 +152,7 @@ func TestRecoveryOnlyPublicationDoesNotRewriteImmutableContext(t *testing.T) {
 		t.Fatalf("recovery lost image bytes or exact context revision: found=%v error=%v", found, err)
 	}
 	_, err = PublishContext(db, ContextPublication{SessionID: "session", AgentID: "root", RuntimeAgentID: "root", ExpectedRevision: state.Revision, Recovery: &checkpoint})
-	var conflict *ContextRevisionConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*ContextRevisionConflictError](err); !ok {
 		t.Fatalf("status-only publication bypassed revision fence: %v", err)
 	}
 	if _, err := db.Exec(`CREATE TRIGGER reject_recovery_bookkeeping BEFORE INSERT ON agent_recoveries BEGIN SELECT RAISE(ABORT,'recovery unavailable'); END`); err != nil {
@@ -292,8 +291,7 @@ func TestPublishContextExactIdentityAndTranscriptOnlyAdoption(t *testing.T) {
 		changed := delta
 		mutate(&changed)
 		_, err := PublishContext(db, ContextPublication{SessionID: "session", AgentID: "agent", ExpectedRevision: 1, Mutation: ContextMutation{Append: []ContextMessageDelta{changed}}})
-		var conflict *ContextMessageConflictError
-		if !errors.As(err, &conflict) {
+		if _, ok := errors.AsType[*ContextMessageConflictError](err); !ok {
 			t.Fatalf("case %d err=%v", i, err)
 		}
 		if after := publicationBytes(t, db); !reflect.DeepEqual(before, after) {
@@ -349,8 +347,7 @@ func TestPublishContextConcurrentExactRevisionOneWinner(t *testing.T) {
 		if err == nil {
 			success++
 		} else {
-			var conflict *ContextRevisionConflictError
-			if errors.As(err, &conflict) {
+			if _, ok := errors.AsType[*ContextRevisionConflictError](err); ok {
 				conflicts++
 			} else {
 				t.Fatal(err)
@@ -550,6 +547,9 @@ func publicationBytes(t *testing.T, db *sql.DB) []byte {
 			}
 			result[table] = append(result[table], row)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		if err := rows.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -733,8 +733,7 @@ func TestPublishContextTranscriptConflictRollsBackReplacement(t *testing.T) {
 	changed := seed
 	changed.Meta.ProviderID = "changed"
 	_, err = PublishContext(db, ContextPublication{SessionID: "session", AgentID: "agent", ExpectedRevision: state.Revision, Mutation: ContextMutation{Replace: &ContextReplacement{Generation: 2, Reason: "compacted", Messages: []provider.ChatMessage{{InternalID: "checkpoint", Role: "system", Content: provider.TextContent("new")}}}}, TranscriptAppend: []ContextMessageDelta{changed}, ArchivePrevious: true})
-	var conflict *ContextMessageConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*ContextMessageConflictError](err); !ok {
 		t.Fatalf("err=%v", err)
 	}
 	if after := publicationBytes(t, db); !reflect.DeepEqual(before, after) {
@@ -850,7 +849,7 @@ func BenchmarkPublishContextReplaceUnrelatedArchiveHistory(b *testing.B) {
 			if err := CreateSessionRow(db, "target"); err != nil {
 				b.Fatal(err)
 			}
-			for i := 0; i < unrelated; i++ {
+			for i := range unrelated {
 				payload, err := json.Marshal([]provider.ChatMessage{{InternalID: fmt.Sprintf("other-%d", i), Role: "user", Content: provider.TextContent("unrelated archived content")}})
 				if err != nil {
 					b.Fatal(err)

@@ -13,8 +13,8 @@ func BenchmarkBufferDirtyCheckLargeFile(b *testing.B) {
 	buffer := newBuffer(pt, "large.txt", true)
 	buffer.NoteEdit()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		dirtyBenchmarkSink = buffer.IsDirty()
 	}
 }

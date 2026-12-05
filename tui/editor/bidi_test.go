@@ -362,7 +362,7 @@ func TestEditorBidiBlockCaretTraversesViewportAndRowEdges(t *testing.T) {
 			t.Fatalf("step %d: visual caret %d scroll %d", i, got, ed.scrollX)
 		}
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		ed.HandleEvent(tea.KeyPressMsg{Code: tea.KeyRight})
 	}
 	if ed.cursor != (Position{2, 0}) {
@@ -536,7 +536,7 @@ func TestEditorRectangleSelectsOnlyPaintedBidiCells(t *testing.T) {
 	b := paintEditor(ed, 42, 6)
 	_, bg := ed.tokens.TextSelectionColors(ed.cellColor(ed.th.Colors.Fg))
 	for y := range 2 {
-		for i := 0; i < 10; i++ {
+		for i := range 10 {
 			if b.Get(x+i, y).BG.Equal(bg) != (1 <= i && i < 5) {
 				t.Fatalf("rectangle cell %d,%d: unexpected selection %q", i, y, ed.SelectedText())
 			}

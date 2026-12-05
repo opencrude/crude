@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -764,7 +765,7 @@ func (s *Store) currentEntryExpected(rel string, expected *Entry) (*Entry, error
 
 func exactRelativePathExists(root, rel string) (bool, error) {
 	current := root
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		entries, err := os.ReadDir(current)
 		if os.IsNotExist(err) {
 			return false, nil
@@ -846,7 +847,7 @@ func validateAbsolutePathParents(path string) error {
 	volume := filepath.VolumeName(parent)
 	relative := strings.TrimPrefix(parent, volume)
 	current := volume + string(filepath.Separator)
-	for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(relative), "/") {
 		if part == "" || part == "." {
 			continue
 		}
@@ -887,8 +888,8 @@ func resolveExistingPath(path string) (string, error) {
 	for {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err == nil {
-			for index := len(suffix) - 1; index >= 0; index-- {
-				resolved = filepath.Join(resolved, suffix[index])
+			for _, s := range slices.Backward(suffix) {
+				resolved = filepath.Join(resolved, s)
 			}
 			return resolved, nil
 		}
@@ -1120,8 +1121,7 @@ func restoreApplyMutated(err error) bool {
 }
 
 func restoreAppliedChanges(err error) []Change {
-	var failure restoreApplyFailure
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[restoreApplyFailure](err); ok {
 		return append([]Change(nil), failure.applied...)
 	}
 	return nil

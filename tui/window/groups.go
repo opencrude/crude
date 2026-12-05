@@ -1,6 +1,7 @@
 package window
 
 import (
+	"maps"
 	"sync/atomic"
 
 	"crude/tui/ui"
@@ -76,9 +77,7 @@ func (w *Window) layoutCopy() *Window {
 	copy.absorbed = nil
 	copy.tabs = append([]Tab(nil), w.tabs...)
 	copy.groupActive = make(map[GroupID]TabID, len(w.groupActive))
-	for id, tab := range w.groupActive {
-		copy.groupActive[id] = tab
-	}
+	maps.Copy(copy.groupActive, w.groupActive)
 	var clone func(*PaneNode) *PaneNode
 	clone = func(n *PaneNode) *PaneNode {
 		if n == nil {

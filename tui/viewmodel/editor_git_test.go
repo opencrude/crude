@@ -160,7 +160,7 @@ func TestGutterRefreshWaitsForTypingToPause(t *testing.T) {
 func TestGutterRefreshHoldsBoundedDuringContinuousTyping(t *testing.T) {
 	app := newFullTestApp(t)
 	base := time.Now()
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		app.markEditorGitDirty(base.Add(time.Duration(i) * 100 * time.Millisecond))
 	}
 	if app.editorGitDue(base.Add(1 * time.Second)) {
@@ -334,7 +334,7 @@ func TestTypingBurstKeepsThePaintedMarkerAndDefersTheRefresh(t *testing.T) {
 	}
 
 	app.editorGitStale.Store(false)
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 		if got := gitGutterChar(t, ed, 0); got != '▌' {
 			t.Fatalf("keystroke %d cleared the gutter marker: %q", i+1, got)

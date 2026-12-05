@@ -343,16 +343,14 @@ func BenchmarkQUICInputUnderBulk(b *testing.B) {
 	bulkPeer := accept(b, server)
 	go func() { _, _ = io.Copy(io.Discard, bulkPeer) }()
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		data := make([]byte, 1<<20)
 		for {
 			if _, err := bulk.Write(data); err != nil {
 				return
 			}
 		}
-	}()
+	})
 	input, _ := client.OpenStream(context.Background(), ClassInput)
 	peer := accept(b, server)
 	go func() { _, _ = io.Copy(peer, peer) }()
@@ -376,16 +374,14 @@ func TestQUICIdentityConcurrentPublicationAndPartialFailure(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make(chan Identity, 8)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			id, err := LoadIdentity(dir)
 			if err != nil {
 				t.Error(err)
 				return
 			}
 			results <- id
-		}()
+		})
 	}
 	wg.Wait()
 	close(results)

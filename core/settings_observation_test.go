@@ -43,7 +43,7 @@ func TestCapabilityObservationDoesNotWaitForSettingsWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.Application.Accounts = nil
-	raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.ApplicationPreferencesRequest{Edits: []setting.Edit{}, ProxyURL: coreprotocol.SecretString{Keep: true}}))
+	raw, err := coreprotocol.Marshal(new(coreprotocol.ApplicationPreferencesRequest{Edits: []setting.Edit{}, ProxyURL: coreprotocol.SecretString{Keep: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}

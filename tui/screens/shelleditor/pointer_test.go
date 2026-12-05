@@ -68,7 +68,7 @@ func TestMountedEditorBackwardDragIncludesPressedCharacterAndRetainsPaint(t *tes
 			if res.Cmd != nil || host.HasPointerCapture() || ed.IsMouseDragging() || ed.SelectedText() != "bcd" {
 				t.Fatalf("release lost retained editable range/capture: selected=%q, captured=%v", ed.SelectedText(), host.HasPointerCapture())
 			}
-			for col := 0; col < 6; col++ {
+			for col := range 6 {
 				if got, want := buf.Get(textX+col, 0).BG == selectionBG, col >= 1 && col < 4; got != want {
 					t.Errorf("mounted cell %d selection fill=%v, want %v", col, got, want)
 				}
@@ -103,7 +103,7 @@ func TestMountedEditorPointerScrollUsesCaptureAndPaintsScrolledRows(t *testing.T
 		t.Fatal("mounted edge drag lost capture/timer")
 	}
 	msg := res.Cmd()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		res = host.Deliver(screen.ID(), msg)
 		if res.Cmd == nil {
 			t.Fatal("stationary mounted drag did not repeat")

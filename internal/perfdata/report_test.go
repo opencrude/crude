@@ -27,7 +27,7 @@ func TestArchiveSavesOnlyCodeDefinedStallLabels(t *testing.T) {
 	private := metrics.NewLatency(metrics.Meta{Name: "report.fixture.private", Group: metrics.GroupFiles, Title: "Fixture files", Stall: 10})
 	named.Observe("workspace.open", 40*time.Millisecond)
 	private.ObserveLabeled(50*time.Millisecond, `C:\Users\someone\secret.txt`)
-	src := ArchiveSource{ArchiveProcess: metrics.ArchiveProcess{Incarnation: "label-test"}, Role: "shell", Build: "label-build", BucketUpperUS: metrics.BucketUpperMicros()}
+	src := ArchiveSource{Incarnation: "label-test", Role: "shell", Build: "label-build", BucketUpperUS: metrics.BucketUpperMicros()}
 	if err := storeArchiveWindow(ctx, db, src, metrics.CaptureArchiveWindow(at.Unix(), at.Unix()+1)); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestReportIsCategorizedAndShareable(t *testing.T) {
 	for range 50 {
 		update.Observe(2 * time.Millisecond)
 	}
-	src := ArchiveSource{ArchiveProcess: metrics.ArchiveProcess{Incarnation: "report-test"}, Role: "shell", Build: "build-new", Version: "1.2.3",
+	src := ArchiveSource{Incarnation: "report-test", Role: "shell", Build: "build-new", Version: "1.2.3",
 		BucketUpperUS: metrics.BucketUpperMicros()}
 	if err := storeArchiveWindow(ctx, db, src, metrics.CaptureArchiveWindow(at.Unix(), at.Unix()+1)); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestReportIsCategorizedAndShareable(t *testing.T) {
 	}
 	// Every table row has the cells of its header.
 	cells := 0
-	for _, line := range strings.Split(report, "\n") {
+	for line := range strings.SplitSeq(report, "\n") {
 		if !strings.HasPrefix(line, "|") {
 			cells = 0
 			continue
@@ -173,7 +173,7 @@ func TestArchivedStallReportKeepsProducerAndTimedContext(t *testing.T) {
 	archived := metrics.ArchiveStall{At: at, Series: "ui.update", Micros: 80_000, WatchdogSampled: true, WatchdogDelayMicros: 17_000,
 		Context: &metrics.StallContext{From: at.Add(-time.Second), Until: at, ProcessCPUPercent: -1, HostCPUPercent: 78,
 			SchedulerMaxMicros: 16_000, GCPauseMaxMicros: 11_000, GCAssistCPUMicros: 2_000}}
-	source := ArchiveSource{ArchiveProcess: metrics.ArchiveProcess{Incarnation: "old-shell"}, Role: "shell", Build: "old-build", BucketUpperUS: metrics.BucketUpperMicros()}
+	source := ArchiveSource{Incarnation: "old-shell", Role: "shell", Build: "old-build", BucketUpperUS: metrics.BucketUpperMicros()}
 	if err := storeArchiveWindow(t.Context(), db, source, metrics.ArchiveWindow{From: at.Unix(), Until: at.Unix() + 1, Stalls: []metrics.ArchiveStall{archived}}); err != nil {
 		t.Fatal(err)
 	}

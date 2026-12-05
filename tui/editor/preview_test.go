@@ -41,7 +41,7 @@ func TestPreviewUsesSourceLineNumbersAndChroma(t *testing.T) {
 		t.Fatalf("preview first line=%q", plain)
 	}
 	foundHL := false
-	for x := 0; x < 59; x++ {
+	for x := range 59 {
 		c := buf.Get(x, 0)
 		if c.Char == 'f' && !c.FG.IsDefault() {
 			foundHL = true
@@ -65,7 +65,7 @@ func TestRenderWideGlyphsKeepScrollbarColumn(t *testing.T) {
 	ed.Render(surf, ui.PaintContext{Theme: ed.th, Focused: true})
 	buf := surf.Buffer()
 	foundCheck := false
-	for y := 0; y < 4; y++ {
+	for y := range 4 {
 		scrollbarAt := -1
 		for x := width - 1; x >= 0; x-- {
 			ch := buf.Get(x, y).Char
@@ -80,7 +80,7 @@ func TestRenderWideGlyphsKeepScrollbarColumn(t *testing.T) {
 		if scrollbarAt != width-1 {
 			t.Fatalf("line %d scrollbar column = %d, want %d", y, scrollbarAt, width-1)
 		}
-		for x := 0; x < width; x++ {
+		for x := range width {
 			if c := buf.Get(x, y); c.Content == "✅" {
 				foundCheck = true
 				if c.Width != uint8(ansi.GraphemeWidth.StringWidth("✅")) {
@@ -99,7 +99,7 @@ func TestRenderWideGlyphsKeepScrollbarColumn(t *testing.T) {
 	uvBuffer := uv.NewScreenBuffer(width, 4)
 	uvBuffer.Method = ansi.GraphemeWidth
 	uv.NewStyledString(emitted).Draw(uvBuffer, uv.Rect(0, 0, width, 4))
-	for y := 0; y < 4; y++ {
+	for y := range 4 {
 		cellAt := uvBuffer.CellAt(width-1, y)
 		if cellAt == nil || (cellAt.Content != "│" && cellAt.Content != "┃" && cellAt.Content != "█") {
 			t.Fatalf("UV scrollbar row %d displaced from right edge: %#v", y, cellAt)

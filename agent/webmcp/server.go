@@ -105,7 +105,7 @@ func NewWithSearchMethods(lookup func(string) string, maxResultBytes int, method
 		run := definition.run
 		server.AddTool(&mcp.Tool{
 			Name: definition.name, Description: definition.description, InputSchema: schema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(true)},
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(true)},
 		}, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := map[string]any{}
 			if len(request.Params.Arguments) > 0 {
@@ -146,8 +146,6 @@ func ToolNames() []string {
 func errorResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: true}
 }
-
-func boolPointer(value bool) *bool { return &value }
 
 func stringArg(args map[string]any, name string) string {
 	value, _ := args[name].(string)

@@ -101,12 +101,12 @@ func BlitOpaque(dst *CellBuffer, dstX, dstY int, src *CellBuffer) {
 	srcW, srcH := src.Width(), src.Height()
 	dstW, dstH := dst.Width(), dst.Height()
 
-	for sy := 0; sy < srcH; sy++ {
+	for sy := range srcH {
 		dy := dstY + sy
 		if dy < 0 || dy >= dstH {
 			continue
 		}
-		for sx := 0; sx < srcW; sx++ {
+		for sx := range srcW {
 			dx := dstX + sx
 			if dx < 0 || dx >= dstW {
 				continue
@@ -131,12 +131,12 @@ func BlendAlpha(dst *CellBuffer, dstX, dstY int, src *CellBuffer, alpha float32)
 	srcW, srcH := src.Width(), src.Height()
 	dstW, dstH := dst.Width(), dst.Height()
 
-	for sy := 0; sy < srcH; sy++ {
+	for sy := range srcH {
 		dy := dstY + sy
 		if dy < 0 || dy >= dstH {
 			continue
 		}
-		for sx := 0; sx < srcW; sx++ {
+		for sx := range srcW {
 			dx := dstX + sx
 			if dx < 0 || dx >= dstW {
 				continue
@@ -180,12 +180,12 @@ func MergeDown(dst *CellBuffer, dstX, dstY int, src *CellBuffer) {
 	srcW, srcH := src.Width(), src.Height()
 	dstW, dstH := dst.Width(), dst.Height()
 
-	for sy := 0; sy < srcH; sy++ {
+	for sy := range srcH {
 		dy := dstY + sy
 		if dy < 0 || dy >= dstH {
 			continue
 		}
-		for sx := 0; sx < srcW; sx++ {
+		for sx := range srcW {
 			dx := dstX + sx
 			if dx < 0 || dx >= dstW {
 				continue
@@ -217,7 +217,7 @@ func spanInsideClip(clip *ClipStack, x, y, width int) bool {
 	if clip == nil {
 		return true
 	}
-	for offset := 0; offset < width; offset++ {
+	for offset := range width {
 		if !clip.Contains(x+offset, y) {
 			return false
 		}

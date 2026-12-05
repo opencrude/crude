@@ -126,8 +126,7 @@ func (c *Config) SuggestionCompleter() (EditorPredictionCompleter, error) {
 }
 
 func suggestionConnectionIdentity(account provider.Account, model string, settings setting.Suggestion) (string, error) {
-	connection := provider.CloneTemplate(account.Connection)
-	connection.Name, connection.HelpText = "", ""
+	connection := account.Connection
 	raw, err := json.Marshal(struct {
 		AccountID  string            `json:"account_id"`
 		ProviderID string            `json:"provider_id"`

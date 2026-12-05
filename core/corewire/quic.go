@@ -459,15 +459,13 @@ func quicError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var reset *quic.StreamError
-	if errors.As(err, &reset) {
+	if reset, ok := errors.AsType[*quic.StreamError](err); ok {
 		if reset.Remote {
 			return ErrReset
 		}
 		return ErrClosed
 	}
-	var idle *quic.IdleTimeoutError
-	if errors.As(err, &idle) {
+	if _, ok := errors.AsType[*quic.IdleTimeoutError](err); ok {
 		return fmt.Errorf("%w: %v", ErrTimeout, err)
 	}
 	return err

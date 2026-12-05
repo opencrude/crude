@@ -181,8 +181,8 @@ func TestPostedAttachmentDragLiteralForeignAndStaleOwners(t *testing.T) {
 func TestHistoricalImageRenderedClickUsesNativePixels(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	img := image.NewNRGBA(image.Rect(0, 0, 4, 2))
-	for y := 0; y < 2; y++ {
-		for x := 0; x < 4; x++ {
+	for y := range 2 {
+		for x := range 4 {
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(40 + x*50), G: uint8(y * 240), B: 120, A: 255})
 		}
 	}

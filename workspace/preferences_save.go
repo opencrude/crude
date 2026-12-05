@@ -176,7 +176,7 @@ func saveWorkspacePreferences(database *DB, defaults setting.App, edits []settin
 		return setting.WorkspaceOverrides{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	currentOverrides, err := loadWorkspaceOverridesTx(ctx, tx, defaults)
+	currentOverrides, err := loadWorkspaceOverridesTx(ctx, tx)
 	if err != nil {
 		return setting.WorkspaceOverrides{}, err
 	}

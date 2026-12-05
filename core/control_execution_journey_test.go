@@ -114,7 +114,7 @@ func TestControlExecutionConnectedSelectionAndChildIntegration(t *testing.T) {
 		raw, _ := json.Marshal(input)
 		request := control.Request{ID: fmt.Sprintf("execution-wire-%d", next), CommandID: command, Target: control.Target{WorkspaceID: attached.WorkspaceID, SessionID: created.SessionID, ResourceID: id}, Input: raw}
 		var result control.Result
-		payload, _ := coreprotocol.Marshal(coreprotocol.Ptr(request))
+		payload, _ := coreprotocol.Marshal(new(request))
 		response, err := c.CallRequest(ctx, coreprotocol.Request{ID: request.ID, Owner: c.Owner(), WorkspaceID: attached.WorkspaceID, Method: coreprotocol.ControlExecute, Payload: payload})
 		if err != nil || response.Error != nil {
 			t.Fatal(err, response.Error)

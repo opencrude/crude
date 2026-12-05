@@ -335,9 +335,7 @@ func (m *Manager) ProbeDiagnosticsBatch(ctx context.Context, paths []string) []i
 		if probe == nil {
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			err := m.runProbe(ctx, probe, func(ctx context.Context, client lspclient.Client, path string, view insight.LSPProbeView) error {
 				results[i].Diagnostics, results[i].Settled = m.awaitProbeDiagnostics(ctx, client, path, view)
 				return nil
@@ -345,7 +343,7 @@ func (m *Manager) ProbeDiagnosticsBatch(ctx context.Context, paths []string) []i
 			if err != nil {
 				results[i].Diagnostics, results[i].Settled, results[i].Error = insight.Diagnostics{}, false, err.Error()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	for i, original := range originals {

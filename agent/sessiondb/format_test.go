@@ -62,6 +62,9 @@ func schemaShape(t *testing.T, db *sql.DB) map[string]string {
 		}
 		tables = append(tables, name)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +86,9 @@ func schemaShape(t *testing.T, db *sql.DB) map[string]string {
 				t.Fatal(err)
 			}
 			lines = append(lines, fmt.Sprint(values...))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		sort.Strings(lines)
 		return strings.Join(lines, "\n")

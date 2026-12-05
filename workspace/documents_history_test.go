@@ -86,7 +86,7 @@ func TestDocumentHistoryUndoAllRedoAllMixedCommands(t *testing.T) {
 	j.edit(a, "", 7, 12, "", "alpha! gamma")
 	j.edit(a, "replace", 7, 12, "G", "alpha! G")
 	j.edit(a, "replace", 7, 8, "OMEGA", "alpha! OMEGA")
-	for cycle := 0; cycle < 3; cycle++ {
+	for range 3 {
 		j.history(a, false, "alpha! gamma")
 		j.history(a, false, "alpha! beta gamma")
 		j.history(a, false, "alpha beta gamma")
@@ -103,7 +103,7 @@ func TestDocumentHistoryGroupedDisjointPeerAndCancellationChains(t *testing.T) {
 	j.edit(a, "command", 0, 3, "AAAA", "AAAA bbb ccc")
 	j.edit(a, "command", 0, 4, "AAAAA", "AAAAA bbb ccc")
 	j.edit(b, "", 10, 13, "CCCC", "AAAAA bbb CCCC")
-	for cycle := 0; cycle < 3; cycle++ {
+	for range 3 {
 		j.history(a, false, "aaa bbb CCCC")
 		j.history(a, true, "AAAAA bbb CCCC")
 	}
@@ -154,7 +154,7 @@ func TestDocumentHistoryMultiEditUnicodeAcrossPeerShift(t *testing.T) {
 	j.check(r, err, "é AAAA 🙂 B end")
 	j.edit(b, "", 0, 2, "éé", "éé AAAA 🙂 B end")
 	j.edit(a, "", 5, 9, "a", "éé a 🙂 B end")
-	for cycle := 0; cycle < 2; cycle++ {
+	for range 2 {
 		j.history(a, false, "éé AAAA 🙂 B end")
 		j.history(a, false, "éé aa 🙂 bb end")
 		j.history(a, true, "éé AAAA 🙂 B end")
@@ -201,7 +201,7 @@ func TestDocumentHistoryDurableCancellationProvenance(t *testing.T) {
 
 func TestDocumentHistoryUndoRedoRollsWithoutExhaustion(t *testing.T) {
 	j, a, _ := newDocumentHistoryJourney(t, "x")
-	for i := 0; i < documentHistoryLimit+20; i++ {
+	for range documentHistoryLimit + 20 {
 		j.edit(a, "", 0, 1, "y", "y")
 		j.history(a, false, "x")
 		j.history(a, true, "y")
@@ -256,7 +256,7 @@ func TestDocumentHistoryDenseGroupedUndoAllRedoAll(t *testing.T) {
 		j.edit(a, group, 0, len(before), middle, middle)
 		j.edit(a, group, 0, len(middle), after, after)
 	}
-	for cycle := 0; cycle < 3; cycle++ {
+	for range 3 {
 		for i := 79; i >= 0; i-- {
 			j.history(a, false, fmt.Sprintf("state-%d", i))
 		}
@@ -272,7 +272,7 @@ func TestDocumentHistorySyncPreservesLogicalGroupAcrossUndoRedo(t *testing.T) {
 	j, a, b := newDocumentHistoryJourney(t, "start")
 	j.edit(a, "logical-command", 0, 5, "middle", "middle")
 	j.edit(a, "logical-command", 0, 6, "finish", "finish")
-	for cycle := 0; cycle < 2; cycle++ {
+	for range 2 {
 		j.history(a, false, "start")
 		j.history(a, true, "finish")
 	}

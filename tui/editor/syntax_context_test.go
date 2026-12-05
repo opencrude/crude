@@ -61,8 +61,8 @@ func BenchmarkSyntaxLongPythonViewport(b *testing.B) {
 	settleSyntax(b, ed)
 	ed.ensureChromaColors(15_000, 15_040)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		ed.ensureChromaColors(15_000, 15_040)
 	}
 }

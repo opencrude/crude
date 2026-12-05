@@ -101,7 +101,7 @@ func TestCapabilityConfigAttentionIsNotHiddenByIdleTransport(t *testing.T) {
 func TestCapabilityOverflowScrollsWithoutMovingWorkspaceResults(t *testing.T) {
 	s, h, buf := testScreen(t, 120, 30, manyWorkspaces(25))
 	var snapshot captypes.Snapshot
-	for i := 0; i < 15; i++ {
+	for i := range 15 {
 		snapshot.Entries = append(snapshot.Entries, captypes.Entry{ID: fmt.Sprint(i), Name: fmt.Sprintf("Skill %02d", i), Kind: captypes.KindSkill, State: "available"})
 	}
 	s.SetCapabilities(snapshot)

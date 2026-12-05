@@ -124,8 +124,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 			m.finishGitWithStatusError(msg)
 			return nil
 		}
-		var uncertain *coreclient.UncertainError
-		if errors.As(msg.err, &uncertain) {
+		if uncertain, ok := errors.AsType[*coreclient.UncertainError](msg.err); ok {
 			summary := msg.remoteLabel + " outcome unknown. Check the remote before you try again."
 			// The status operation could not confirm the result; do not
 			// report that the Git effect failed or that Stop took effect.

@@ -32,24 +32,15 @@ func logInvalidUTF8(source string, s string) {
 			if badOff == -1 {
 				badOff = i
 			}
-			end := i + 8
-			if end > len(s) {
-				end = len(s)
-			}
+			end := min(i+8, len(s))
 			badBytes = append(badBytes, s[i:end]...)
 		}
 		i += size - 1
 	}
 	ctx := ""
 	if badOff >= 0 {
-		start := badOff - 16
-		if start < 0 {
-			start = 0
-		}
-		end := badOff + 32
-		if end > len(s) {
-			end = len(s)
-		}
+		start := max(badOff-16, 0)
+		end := min(badOff+32, len(s))
 		ctx = s[start:end]
 	}
 	(*fn)("UTF8", "invalid_runes_in_render", "source", source, "string_len", len(s), "first_bad_offset", badOff, "bad_bytes_hex", hex.EncodeToString(badBytes), "context", ctx)
@@ -201,10 +192,7 @@ func TruncateVisual(s string, maxW int, tail string) string {
 		return s
 	}
 	tailW := VisibleWidth(tail)
-	target := maxW - tailW
-	if target < 0 {
-		target = 0
-	}
+	target := max(maxW-tailW, 0)
 	rest := plain
 	var result strings.Builder
 	w := 0

@@ -453,7 +453,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_ContentMismatch(t *testing.T) {
 	if msg.Succeeded() {
 		t.Fatal("expected failure for content mismatch")
 	}
-	if !strings.Contains(msg.Error(), "content mismatch") {
+	if msg.Err == nil || !strings.Contains(msg.Err.Error(), "content mismatch") {
 		t.Fatalf("expected 'content mismatch' error, got: %v", msg.Err)
 	}
 }

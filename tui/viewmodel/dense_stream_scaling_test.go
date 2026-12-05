@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"crude/types/conversation"
 )
@@ -45,7 +44,7 @@ func streamTokenAllocs(t *testing.T, rounds int) float64 {
 	app.paintShellFrame()
 	for i := range 30 {
 		app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "stream_token", Data: fmt.Sprintf("warm%d ", i)})
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 	// Offscreen history materializes within a fixed per-frame budget; that is
@@ -55,7 +54,7 @@ func streamTokenAllocs(t *testing.T, rounds int) float64 {
 		if i > 5000 {
 			t.Fatal("offscreen materialization never settled")
 		}
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 	const tokens = 40

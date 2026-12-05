@@ -7,6 +7,7 @@ package filetree
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,9 +272,7 @@ func (r *GitStatusResolver) AllStatuses() map[string]GitStatus {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	result := make(map[string]GitStatus, len(r.statuses))
-	for k, v := range r.statuses {
-		result[k] = v
-	}
+	maps.Copy(result, r.statuses)
 	return result
 }
 

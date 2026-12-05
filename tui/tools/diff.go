@@ -69,7 +69,7 @@ func parseUnifiedDiff(raw string) []diffFile {
 	var current *diffFile
 	var currentHunk *diffHunk
 
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimRight(line, "\r")
 
 		// File headers: extract the path and start a new file block
@@ -86,8 +86,8 @@ func parseUnifiedDiff(raw string) []diffFile {
 			current = &diffFile{Path: path}
 			continue
 		}
-		if strings.HasPrefix(line, "+++ ") {
-			path := strings.TrimPrefix(line, "+++ ")
+		if after, ok := strings.CutPrefix(line, "+++ "); ok {
+			path := after
 			path = strings.TrimPrefix(path, "b/")
 			if current != nil {
 				current.Path = path
@@ -352,10 +352,7 @@ func renderDiff(raw string, maxLines int, maxWidth int, th *theme.Theme, skipHea
 			// Content with word-wrapping
 			content := rl.content
 			gutterWidth := maxNumWidth + 3 + 2 // numStr + " │ " + "IND "
-			contentWidth := maxWidth - gutterWidth
-			if contentWidth < 10 {
-				contentWidth = 10
-			}
+			contentWidth := max(maxWidth-gutterWidth, 10)
 
 			if rendering.VisibleWidth(content) <= contentWidth {
 				sb.WriteString(mutedStyle.Render(paddedNum))
@@ -503,7 +500,7 @@ func IsDiffContent(content string) bool {
 	hasMinus := false
 	hasPlus := false
 	hasHunk := false
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(line, "--- ") {
 			hasMinus = true
 		}

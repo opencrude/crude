@@ -43,7 +43,7 @@ func newSaveTestEditorAt(t *testing.T, app *App, path, content string) *editor.E
 	}
 	t.Cleanup(ed.Close)
 	app.EditorState.Tabs[path] = NewEditorTab(path, ed)
-	ed.SetOnContentChanged(func(path, text string) { app.onEditorContentChanged(ed, path, text) })
+	ed.SetOnContentChanged(func(path, text string) { app.onEditorContentChanged(ed, path) })
 	app.showDocument(path, app.Win.ActiveGroup(), true)
 	return ed
 }

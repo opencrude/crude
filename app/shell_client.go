@@ -110,7 +110,7 @@ func draftNamespace(flags CLIFlags, workspaceID string) string {
 	if flags.SSHHost == "" {
 		return workspaceID
 	}
-	return fmt.Sprintf("ssh-%x:%s", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", flags.SSHHost, flags.SSHUser, flags.SSHPort))), workspaceID)
+	return fmt.Sprintf("ssh-%x:%s", sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", flags.SSHHost, flags.SSHUser, flags.SSHPort)), workspaceID)
 }
 
 func shellClientID(profile, namespace string) string {

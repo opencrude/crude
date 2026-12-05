@@ -145,13 +145,7 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 // ContextMenuPopupWidth returns the floating window total width.
 func ContextMenuPopupWidth(st *ContextMenuState) int {
 	_, _, cw := st.contentWidth()
-	w := cw + 6
-	if w < 26 {
-		w = 26
-	}
-	if w > 60 {
-		w = 60
-	}
+	w := min(max(cw+6, 26), 60)
 	return w
 }
 

@@ -117,7 +117,7 @@ func TestShellTabsInteractionContractTable(t *testing.T) {
 }
 
 func tabBodyX(s *Screen, tabIndex int) int {
-	for x := 0; x < 48; x++ {
+	for x := range 48 {
 		idx, closeHit := s.HitTest(x)
 		if idx == tabIndex && !closeHit {
 			return x
@@ -127,7 +127,7 @@ func tabBodyX(s *Screen, tabIndex int) int {
 }
 
 func tabCloseX(s *Screen, tabIndex int) int {
-	for x := 0; x < 48; x++ {
+	for x := range 48 {
 		idx, closeHit := s.HitTest(x)
 		if idx == tabIndex && closeHit {
 			return x

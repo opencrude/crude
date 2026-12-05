@@ -167,8 +167,8 @@ func TestRenderDiffCompactMode(t *testing.T) {
 	}
 
 	// Should NOT start with an ellipsis (leading ellipsis is redundant)
-	resultLines := strings.Split(result, "\n")
-	for _, line := range resultLines {
+	resultLines := strings.SplitSeq(result, "\n")
+	for line := range resultLines {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" {
 			if strings.Contains(trimmed, "···") {

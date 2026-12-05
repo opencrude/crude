@@ -127,7 +127,7 @@ func TestDirectSnapshotRowsMatchIndividualWrites(t *testing.T) {
 			want := uv.NewScreenBuffer(12, 3)
 			// Start with old wide cells and links: whole-row replacement must
 			// erase them, while clipped writes retain the same UV behavior.
-			for y := 0; y < 3; y++ {
+			for y := range 3 {
 				old := &uv.Cell{Content: "界", Width: 2, Link: uv.Link{URL: "https://example.org"}}
 				got.Buffer.SetCell(3, y, old)
 				want.Buffer.SetCell(3, y, old)
@@ -194,7 +194,7 @@ func FuzzDirectSurfaceResize(f *testing.F) {
 			reference.Method = ansi.GraphemeWidth
 			uv.NewStyledString(GenerateANSI(c.back)).Draw(reference, reference.Bounds())
 			c.PresentSurface()
-			for repeat := 0; repeat < 2; repeat++ {
+			for range 2 {
 				direct := uv.NewScreenBuffer(w, h)
 				c.CurrentSurface().Draw(direct, direct.Bounds())
 				assertCellGrids(t, direct, reference)
@@ -259,7 +259,7 @@ func TestArrangedCellsReachTheTerminalWithoutAppliedControls(t *testing.T) {
 	direct.Method = ansi.GraphemeWidth
 	c.PresentSurface().Draw(direct, direct.Bounds())
 	sent := ""
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		if cl := direct.CellAt(x, 0); cl != nil {
 			sent += cl.Content
 		}
@@ -286,7 +286,7 @@ func TestDirectDeltaConvertsOnlyChangedRows(t *testing.T) {
 		c.BeginFrame()
 		root := c.Root().Buffer()
 		root.Fill(cell.BlankCell(cell.Blue))
-		for y := 0; y < 6; y++ {
+		for y := range 6 {
 			root.WriteString(0, y, fmt.Sprintf("row %d 界 é", y), cell.White, cell.Blue, 0)
 		}
 		root.WriteString(0, 3, status, cell.Red, cell.Blue, cell.AttrBold)
@@ -358,7 +358,7 @@ func BenchmarkDirectAnimationFrame(b *testing.B) {
 				c.BeginFrame()
 				root := c.Root().Buffer()
 				root.Fill(cell.BlankCell(cell.Blue))
-				for y := 0; y < 60; y++ {
+				for y := range 60 {
 					root.WriteString(0, y, "Dense styled text 界 é ♻️ 🧑‍🌾 sentinel", cell.White, cell.Blue, cell.AttrBold)
 				}
 				root.WriteString(0, 59, strings.Repeat("·", i%40), cell.Red, cell.Blue, 0)

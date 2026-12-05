@@ -77,8 +77,8 @@ func (c *Catalog) extensionCandidates(base string) []string {
 			}
 		}
 	}
-	for i := len(dots) - 1; i >= 0; i-- {
-		if ids := c.byExtension[lower[dots[i]:]]; len(ids) > 0 {
+	for _, dot := range slices.Backward(dots) {
+		if ids := c.byExtension[lower[dot:]]; len(ids) > 0 {
 			return slices.Clone(ids)
 		}
 	}

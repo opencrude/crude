@@ -69,7 +69,7 @@ func (d DisclosureRow) Paint(buf *surface.CellBuffer, ox, oy int, tokens *TokenS
 	if end-cx < DisclosureMarkWidth {
 		return
 	}
-	DisclosureMark{Rect: Rect{W: DisclosureMarkWidth, H: 1}, Expanded: d.Expanded}.Paint(buf, cx, y, tokens, muted, bg, StateDefault)
+	DisclosureMark{W: DisclosureMarkWidth, H: 1, Expanded: d.Expanded}.Paint(buf, cx, y, tokens, muted, bg, StateDefault)
 	cx += DisclosureMarkWidth
 	right := end
 	if d.Count > 0 {

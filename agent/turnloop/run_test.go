@@ -75,10 +75,7 @@ func TestRunRestartsUploadToCoalesceQueuedHumanSteering(t *testing.T) {
 	secondMessages := make(chan []provider.ChatMessage, 1)
 	transport := agentRoundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if requests.Add(1) == 1 {
-			partialBytes := request.ContentLength / 2
-			if partialBytes < 1 {
-				partialBytes = 1
-			}
+			partialBytes := max(request.ContentLength/2, 1)
 			if _, err := io.CopyN(io.Discard, request.Body, partialBytes); err != nil {
 				return nil, fmt.Errorf("read partial request body: %w", err)
 			}

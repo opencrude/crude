@@ -67,8 +67,8 @@ func (c *actionConnectedClient) RequestCodeActions(_ context.Context, path strin
 func newActionConnectedFixture(t *testing.T, raw string) (renameConnectedFixture, *actionConnectedRuntime) {
 	t.Helper()
 	root := t.TempDir()
-	engine := &actionConnectedRuntime{renameConnectedRuntime: renameConnectedRuntime{
-		main: filepath.Join(root, "main.go"), peer: filepath.Join(root, "peer.go")}, actions: raw}
+	engine := &actionConnectedRuntime{
+		main: filepath.Join(root, "main.go"), peer: filepath.Join(root, "peer.go"), actions: raw}
 	for path, text := range map[string]string{
 		engine.main: renameConnectedMain, engine.peer: renameConnectedPeer,
 		filepath.Join(root, "go.mod"): "module journey\n\ngo 1.22\n",

@@ -187,9 +187,7 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 		stopPump()
 		workers.Wait()
 	}()
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -198,14 +196,12 @@ func runCodeActionVisual(t *testing.T, headless bool, width, height int) {
 				return
 			}
 		}
-	}()
+	})
 	m.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			m.driveCodeActionVisual(pumpCtx)
-		}()
+		})
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
@@ -276,7 +272,7 @@ func (m *codeActionVisualModel) driveCodeActionVisual(ctx context.Context) {
 	if !observe(tea.KeyF3) {
 		return
 	}
-	for invocation := 0; invocation < 3; invocation++ {
+	for invocation := range 3 {
 		m.program.Send(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
 		if !observe(tea.KeyF4) {
 			return

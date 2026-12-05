@@ -65,17 +65,15 @@ func TestReferenceStore_CreateReferenceConcurrent(t *testing.T) {
 	const count = 32
 	var wg sync.WaitGroup
 	errs := make(chan error, count)
-	for i := 0; i < count; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range count {
+		wg.Go(func() {
 			_, err := store.CreateReference(sessiondb.CreateRequest{
 				Kind: sessiondb.KindPastedImage,
 				Mime: "image/png",
 				Data: data,
 			})
 			errs <- err
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

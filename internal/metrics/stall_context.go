@@ -95,8 +95,8 @@ func histogramIntervalMax(sample metrics.Value, last *[]uint64) int64 {
 		return -1
 	}
 	var upper float64
-	for i := len(h.Counts) - 1; i >= 0; i-- {
-		if h.Counts[i] > (*last)[i] {
+	for i, v := range slices.Backward(h.Counts) {
+		if v > (*last)[i] {
 			upper = h.Buckets[i+1]
 			if math.IsInf(upper, 1) {
 				upper = h.Buckets[i]

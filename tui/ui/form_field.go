@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -539,10 +540,7 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 	if ff.selectFilter != nil {
 		ff.selectFilter.Layout(ctx, Rect{X: innerX, Y: ff.overlayY + selectOverlayChrome, W: innerW, H: 1})
 	}
-	listH := ff.selectRows() - 1
-	if listH < 1 {
-		listH = 1
-	}
+	listH := max(ff.selectRows()-1, 1)
 	ff.selectList.Layout(ctx, Rect{X: innerX, Y: ff.overlayY + selectOverlayChrome + 1, W: innerW, H: listH})
 }
 
@@ -695,7 +693,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 	buf.WriteString(labelX, y, label, labelFG, labelBG, labelAttr)
 
 	if ff.field.Type == FieldTextArea {
-		ff.paintTextAreaBody(buf, x, y, r, ctx, valueFG, mutedFG, errorFG, focusedRow, rowBG, bg)
+		ff.paintTextAreaBody(buf, x, y, r, ctx, mutedFG, errorFG, focusedRow, rowBG, bg)
 		return
 	}
 	if ff.field.Type == FieldKeyValues {
@@ -745,7 +743,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 			buf.WriteString(contentX, y, rendering.TruncateVisual(text, contentW, "…"), valueFG, controlBG, 0)
 		}
 	} else {
-		ff.paintChoice(buf, contentX, y, contentW, ctx, valueFG, mutedFG, controlBG)
+		ff.paintChoice(buf, contentX, y, contentW, valueFG, mutedFG, controlBG)
 	}
 
 	line := 1
@@ -838,7 +836,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	case FieldSelect, FieldMultiSelect:
 		ff.paintSelectBox(buf, vx, y, boxW, focused, valueFG, muted, accent, box)
 	case FieldCycle:
-		ff.paintSpaciousCycle(buf, vx, y, boxW, r.W, focused, hovered, valueFG, muted, accent, box, bg)
+		ff.paintSpaciousCycle(buf, vx, y, boxW, r.W, focused, hovered, valueFG, muted, accent, box)
 	case FieldToggle, FieldCheckbox:
 		text := "Off"
 		if ff.field.Value.Bool() {
@@ -964,7 +962,7 @@ func (ff *FormField) paintNavBox(buf *surface.CellBuffer, x, y, w int, focused b
 
 // paintSpaciousCycle draws a switch, a segmented pill, or a fixed-width
 // ‹ value › stepper whose arrows hold their columns as values change.
-func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW int, focused, hovered bool, fg, muted, accent, box, bg cell.Color) {
+func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW int, focused, hovered bool, fg, muted, accent, box cell.Color) {
 	if ff.field.Disabled {
 		accent = muted
 	}
@@ -1032,7 +1030,7 @@ func (ff *FormField) paintArrowBox(buf *surface.CellBuffer, x, y, w int, value s
 
 // paintTextAreaBody renders the multi-line editor below the label row plus
 // the description and validation errors underneath it.
-func (ff *FormField) paintTextAreaBody(buf *surface.CellBuffer, x, y int, r Rect, ctx PaintContext, valueFG, mutedFG, errorFG cell.Color, focusedRow bool, rowBG, bg cell.Color) {
+func (ff *FormField) paintTextAreaBody(buf *surface.CellBuffer, x, y int, r Rect, ctx PaintContext, mutedFG, errorFG cell.Color, focusedRow bool, rowBG, bg cell.Color) {
 	if ff.area == nil {
 		return
 	}
@@ -1192,7 +1190,7 @@ func (ff *FormField) paintSelectFrame(buf *surface.CellBuffer, panel Rect, borde
 	}
 }
 
-func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, ctx PaintContext, fg, muted, bg cell.Color) {
+func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, muted, bg cell.Color) {
 	if width < 1 {
 		return
 	}
@@ -2091,11 +2089,8 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 		icon := ""
 		if ff.field.Type == FieldMultiSelect {
 			icon = "[ ]"
-			for _, selectedID := range ff.field.Value.Strings() {
-				if selectedID == option.ID {
-					icon = "[x]"
-					break
-				}
+			if slices.Contains(ff.field.Value.Strings(), option.ID) {
+				icon = "[x]"
 			}
 		}
 		items = append(items, ListItem{ID: option.ID, Label: option.Label, Detail: option.Detail, Icon: icon, Disabled: option.Disabled, Payload: option.ID})
@@ -2193,11 +2188,4 @@ func (ff *FormField) selectContext(ctx EventContext) EventContext {
 	ctx.LocalX -= r.X
 	ctx.LocalY -= r.Y
 	return ctx
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

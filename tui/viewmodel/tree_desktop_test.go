@@ -224,7 +224,7 @@ func TestConnectedRevealNeverPassesForeignPathToDesktop(t *testing.T) {
 	for _, source := range []string{"/foreign/project/foreign-only.txt", `C:\foreign\project\foreign-only.txt`} {
 		app := newFullTestApp(t)
 		calls := recordDesktopLauncher(t, app)
-		port := &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws}}
+		port := &desktopFilesPort{Workspace: app.ws}
 		reads := 0
 		port.read = func(_ context.Context, requested string) ([]byte, error) {
 			reads++
@@ -257,7 +257,7 @@ func TestConnectedLocalRevealUsesOriginalPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("source"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	port := &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws}, local: true}
+	port := &desktopFilesPort{Workspace: app.ws, local: true}
 	port.read = func(context.Context, string) ([]byte, error) {
 		t.Error("local reveal downloaded a copy")
 		return nil, errors.New("unexpected")
@@ -274,7 +274,7 @@ func TestConnectedLocalRevealUsesOriginalPath(t *testing.T) {
 func TestRemoteFolderRevealIsExplicitLocalPreview(t *testing.T) {
 	app := newFullTestApp(t)
 	calls := recordDesktopLauncher(t, app)
-	port := &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws, entries: []coreprotocol.ClientDirectoryEntry{{Name: "file.txt"}, {Name: "subdir", IsDir: true}}}}
+	port := &desktopFilesPort{Workspace: app.ws, entries: []coreprotocol.ClientDirectoryEntry{{Name: "file.txt"}, {Name: "subdir", IsDir: true}}}
 	port.read = func(context.Context, string) ([]byte, error) {
 		t.Error("folder reveal tried to read a file")
 		return nil, nil
@@ -296,7 +296,7 @@ func TestDesktopRevealCancellationAndStaleOwnership(t *testing.T) {
 			app := newFullTestApp(t)
 			calls := recordDesktopLauncher(t, app)
 			started := make(chan struct{})
-			port := &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws}}
+			port := &desktopFilesPort{Workspace: app.ws}
 			port.read = func(ctx context.Context, _ string) ([]byte, error) {
 				close(started)
 				<-ctx.Done()

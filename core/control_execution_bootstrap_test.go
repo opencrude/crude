@@ -50,7 +50,7 @@ func TestControlExecutionBootstrap(t *testing.T) {
 				}
 				invoke = func(request control.Request) control.Result {
 					request.Target.WorkspaceID = attached.WorkspaceID
-					payload, err := coreprotocol.Marshal(coreprotocol.Ptr(request))
+					payload, err := coreprotocol.Marshal(new(request))
 					if err != nil {
 						t.Fatal(err)
 					}

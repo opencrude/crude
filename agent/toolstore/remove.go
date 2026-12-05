@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"hash"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -211,12 +213,12 @@ func (s *Store) Remove(ctx context.Context, p RemovalPreview, actor string) erro
 	var moved []move
 	rollback := func() error {
 		var failed error
-		for i := len(moved) - 1; i >= 0; i-- {
-			if err := os.Rename(moved[i].to, moved[i].from); err != nil {
+		for _, m := range slices.Backward(moved) {
+			if err := os.Rename(m.to, m.from); err != nil {
 				failed = errors.Join(failed, err)
 				continue
 			}
-			failed = errors.Join(failed, sealDir(moved[i].from))
+			failed = errors.Join(failed, sealDir(m.from))
 		}
 		if failed == nil {
 			failed = os.Remove(trash)
@@ -250,9 +252,7 @@ func (s *Store) Remove(ctx context.Context, p RemovalPreview, actor string) erro
 		}
 	}
 	if err := s.writeUsageLocked(); err != nil {
-		for id, entry := range previousUsage {
-			s.usage.Tools[id] = entry
-		}
+		maps.Copy(s.usage.Tools, previousUsage)
 		return errors.Join(err, rollback())
 	}
 

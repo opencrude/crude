@@ -52,8 +52,7 @@ func (w *Workspace) workspaceDeletionCall(ctx context.Context, method string, in
 	defer stop()
 	requestID := randomID()
 	_, err := client.CallWith(ctx, id, method, input, output, coreclient.CallOptions{ID: requestID})
-	var fault *coreprotocol.Fault
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		if strings.HasPrefix(fault.Code, "outcome_") {
 			return &coreclient.UncertainError{RequestID: requestID, Cause: fault}
 		}

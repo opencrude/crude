@@ -199,8 +199,8 @@ func (m *App) renderPromptHistory() {
 	}
 	entries := m.Prompts.Entries()
 	items := make([]statusoverview.Item, 0, len(entries))
-	for i := len(entries) - 1; i >= 0; i-- {
-		entry := entries[i]
+	for _, entry := range slices.Backward(entries) {
+
 		attachmentIDs := make(map[string]bool)
 		unavailable := false
 		lines := []statusoverview.DetailLine{{Label: "Prompt", Value: entry.Text}}

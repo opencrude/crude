@@ -123,8 +123,7 @@ func (p *workspaceDeletePrompt) Semantics() ui.Semantics {
 }
 
 func workspaceDeleteErrorText(err error) string {
-	var fault *coreprotocol.Fault
-	if errors.As(err, &fault) {
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		return fault.Message
 	}
 	return err.Error()

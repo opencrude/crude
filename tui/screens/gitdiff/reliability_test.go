@@ -55,8 +55,8 @@ func BenchmarkGitDiffLongLineFarRightPaint(b *testing.B) {
 	buf := surface.NewCellBuffer(120, 12)
 	doc.Paint(buf, 0, 0, ui.PaintContext{})
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		doc.Paint(buf, 0, 0, ui.PaintContext{})
 	}
 }

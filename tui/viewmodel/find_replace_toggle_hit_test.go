@@ -30,7 +30,7 @@ func TestFindReplaceToggleHitTargets(t *testing.T) {
 
 	// The Aa/ab/.* toggles sit right-aligned in one 4-cell pill each; a
 	// click at each pill's PAINTED center must resolve to that toggle.
-	for want := 0; want < 3; want++ {
+	for want := range 3 {
 		r, ok := ui.FindReplaceFrameToggleBounds(cw, want)
 		if !ok {
 			t.Fatalf("toggle %d has no bounds", want)

@@ -507,7 +507,8 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	// finishWorkspaceSwitch queues the destination's remembered file opens.
 	m.editorSaves = make(map[string]*editorSaveState)
 	m.liveEditors, m.liveOpenRefs, m.editorCommands = nil, nil, nil
-	m.finishWorkspaceSwitch(state)
+	_ = state
+	m.finishWorkspaceSwitch()
 	m.reportViewMemoryLoadError()
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)

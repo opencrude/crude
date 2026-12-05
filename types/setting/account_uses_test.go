@@ -12,7 +12,7 @@ import (
 
 // accountField reports whether a settings field names an account by ID.
 func accountField(field reflect.StructField) bool {
-	name := strings.Split(field.Tag.Get("json"), ",")[0]
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 	return field.Type.Kind() == reflect.String && (name == "account_id" || name == "account")
 }
 

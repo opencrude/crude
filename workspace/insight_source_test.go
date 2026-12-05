@@ -159,7 +159,7 @@ func TestInsightProbeNeverReturnsPayloadForReplacedSource(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "main.go")
 			createFile(t, path, "package initial\n")
-			client := &lspclienttest.HeldClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}}, Entered: make(chan struct{}), Release: make(chan struct{})}
+			client := &lspclienttest.HeldClient{Owner: &lspclienttest.Runtime{}, Entered: make(chan struct{}), Release: make(chan struct{})}
 			manager := langserver.New(nil, lspclienttest.HeldRuntime{Client: client})
 			t.Cleanup(manager.Close)
 			manager.SetWorkspaceRoot(root)

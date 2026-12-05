@@ -312,7 +312,7 @@ func TestBuildContextMenuFrame_AllLinesSameWidth(t *testing.T) {
 	for y := 0; y < surf.Bounds().H; y++ {
 		// Count non-transparent cells.
 		visible := 0
-		for x := 0; x < w; x++ {
+		for x := range w {
 			c := buf.Get(x, y)
 			if !c.Transparent && c.Char != 0 {
 				visible++

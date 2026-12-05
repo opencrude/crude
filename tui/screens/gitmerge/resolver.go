@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -168,12 +169,7 @@ func (r *Resolver) SetConflicts(operation string, paths []string) {
 }
 
 func containsPath(paths []string, want string) bool {
-	for _, path := range paths {
-		if path == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(paths, want)
 }
 
 func (r *Resolver) selectListPath(path string) {

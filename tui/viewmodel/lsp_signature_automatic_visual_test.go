@@ -215,9 +215,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 		stopPump()
 		workers.Wait()
 	}()
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -226,14 +224,12 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 				return
 			}
 		}
-	}()
+	})
 	m.ws.(shellport.ShellControl).StartShellControl()
 	if headless {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			m.driveAutomaticSignatureVisual(pumpCtx)
-		}()
+		})
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

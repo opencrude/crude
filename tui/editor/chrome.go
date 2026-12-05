@@ -101,7 +101,7 @@ func (e *Editor) sourceDocumentVisualWidth() int {
 	if e.hWidthAllDirty || len(e.hLineWidths) != count {
 		e.hLineWidths = make([]int, count)
 		e.hDocumentWidth = 0
-		for line := 0; line < count; line++ {
+		for line := range count {
 			width := e.measureDocumentLineWidth(line)
 			e.hLineWidths[line] = width
 			e.hDocumentWidth = max(e.hDocumentWidth, width)

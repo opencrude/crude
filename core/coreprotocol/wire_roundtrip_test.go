@@ -90,16 +90,16 @@ func publicationJSONInput(value any) any {
 	case *coreprotocol.WorkspaceState:
 		copy := *v
 		if v.Registry != nil && *v.Registry == nil {
-			copy.Registry = coreprotocol.Ptr(coreprotocol.SessionRegistry{})
+			copy.Registry = new(coreprotocol.SessionRegistry{})
 		}
 		if v.Terminals != nil && *v.Terminals == nil {
-			copy.Terminals = coreprotocol.Ptr(coreprotocol.TerminalInfos{})
+			copy.Terminals = new(coreprotocol.TerminalInfos{})
 		}
 		return &copy
 	case *coreprotocol.WorkspaceUpdate:
 		copy := *v
 		if v.Sessions != nil && *v.Sessions == nil {
-			copy.Sessions = coreprotocol.Ptr(coreprotocol.SessionSnapshotList{})
+			copy.Sessions = new(coreprotocol.SessionSnapshotList{})
 		}
 		return &copy
 	default:
@@ -234,7 +234,7 @@ func fill(v reflect.Value, rng *rand.Rand, depth int) {
 	switch v.Type() {
 	case rawJSONType:
 		if rng.IntN(2) == 0 {
-			v.SetBytes([]byte(fmt.Sprintf(`{"n":%d,"s":"x"}`, rng.IntN(100))))
+			v.SetBytes(fmt.Appendf(nil, `{"n":%d,"s":"x"}`, rng.IntN(100)))
 		}
 		return
 	case objectType:

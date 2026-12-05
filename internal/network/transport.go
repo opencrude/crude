@@ -196,10 +196,7 @@ func (t *Transport) buildTransport(scheme, host string, profile tlsProfile, prox
 	if err != nil {
 		return nil, err
 	}
-	maxIdleConnections := t.settings.MaxIdleConnsPerHost * 4
-	if maxIdleConnections < 100 {
-		maxIdleConnections = 100
-	}
+	maxIdleConnections := max(t.settings.MaxIdleConnsPerHost*4, 100)
 	transport := &http.Transport{
 		DialContext:           t.dialer.DialContext,
 		ForceAttemptHTTP2:     !t.settings.DisableHTTP2,

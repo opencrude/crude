@@ -228,8 +228,8 @@ func (r *Renderer) pruneExpanded() {
 		if r.activityMessages[id] != nil {
 			continue
 		}
-		if strings.HasPrefix(id, "activity:") {
-			if r.activityMessages[strings.TrimPrefix(id, "activity:")] != nil {
+		if after, ok := strings.CutPrefix(id, "activity:"); ok {
+			if r.activityMessages[after] != nil {
 				continue
 			}
 		}
@@ -240,8 +240,8 @@ func (r *Renderer) pruneExpanded() {
 // ToggleLastDisclosure toggles the most recent message that owns a disclosure
 // affordance (the keyboard shortcut path).
 func (r *Renderer) ToggleLastDisclosure() {
-	for i := len(r.sync.Messages) - 1; i >= 0; i-- {
-		msg := r.sync.Messages[i]
+	for _, msg := range slices.Backward(r.sync.Messages) {
+
 		thought := msg
 		if original, ok := r.thinkingOriginal[msg.InternalID]; ok {
 			thought = &original

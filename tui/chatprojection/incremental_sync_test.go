@@ -110,15 +110,20 @@ func activitySignature(r *Renderer) string {
 		if group, ok := item.Data.(*activityGroup); ok {
 			b.WriteString("[")
 			for _, member := range group.messages {
-				b.WriteString(member.InternalID + ",")
+				b.WriteString(member.InternalID)
+				b.WriteString(",")
 			}
 			b.WriteString("|")
 			for _, member := range group.visible {
-				b.WriteString(member.InternalID + ",")
+				b.WriteString(member.InternalID)
+				b.WriteString(",")
 			}
-			b.WriteString("]" + group.label)
+			b.WriteString("]")
+			b.WriteString(group.label)
 		} else if message, ok := item.Data.(*conversation.ChatMessage); ok {
-			b.WriteString("{" + message.Content + "}")
+			b.WriteString("{")
+			b.WriteString(message.Content)
+			b.WriteString("}")
 		}
 		b.WriteString("\n")
 	}

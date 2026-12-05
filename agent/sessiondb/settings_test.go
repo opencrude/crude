@@ -26,7 +26,7 @@ func TestCurrentSchemaReopenPreservesAgentSettings(t *testing.T) {
 	}
 	compact := 65
 	want := map[string]AgentSettingOverride{"default": {Provider: "openai", AccountID: "work", Model: "existing-model", ThinkingEffort: "high", ContextCompactionPercent: &compact, Inherit: "workspace"}}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		if err := Migrate(db); err != nil {
 			t.Fatal(err)
 		}

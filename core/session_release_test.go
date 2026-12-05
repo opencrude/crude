@@ -135,11 +135,9 @@ func TestAbandonedCommandsReleaseRetainedResults(t *testing.T) {
 	var wg sync.WaitGroup
 	client, err := coreclient.Dial(ctx, func(context.Context) (corewire.Conn, error) {
 		a, b := net.Pipe()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = ServeCarrier(ctx, r, &gatedCarrier{Conn: corewire.NewMux(b, corewire.CarrierLocal, false), gate: &gate}, nil)
-		}()
+		})
 		return &admissionSignal{Conn: corewire.NewMux(a, corewire.CarrierLocal, true), admitted: admitted}, nil
 	}, "abandoning-client")
 	if err != nil {
@@ -192,11 +190,9 @@ func TestCommandBurstWaitsForCapacityInsteadOfBusy(t *testing.T) {
 	var wg sync.WaitGroup
 	client, err := coreclient.Dial(ctx, func(context.Context) (corewire.Conn, error) {
 		a, b := net.Pipe()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = ServeCarrier(ctx, r, &gatedCarrier{Conn: corewire.NewMux(b, corewire.CarrierLocal, false), gate: &gate}, nil)
-		}()
+		})
 		return &admissionSignal{Conn: corewire.NewMux(a, corewire.CarrierLocal, true), admitted: admitted}, nil
 	}, "bursting-client")
 	if err != nil {

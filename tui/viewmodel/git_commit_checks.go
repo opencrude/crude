@@ -132,7 +132,7 @@ func (m *App) startGitCommitTest(target gitRefTarget, args []string) tea.Cmd {
 	m.gitTestRun = run
 	controller := m.terminalController()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
-		msg := gitCommitTestCreatedMsg{run: run, terminalCreatedMsg: terminalCreatedMsg{service: service, generation: target.owner}}
+		msg := gitCommitTestCreatedMsg{run: run, service: service, generation: target.owner}
 		if msg.err = validateGitCommitTestRoot(ctx, target); msg.err != nil {
 			return msg
 		}

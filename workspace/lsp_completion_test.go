@@ -97,9 +97,8 @@ type completionAcceptanceFixture struct {
 func newCompletionAcceptanceFixture(t *testing.T, text string) *completionAcceptanceFixture {
 	t.Helper()
 	root := t.TempDir()
-	client := &completionAcceptanceClient{Client: lspclienttest.Client{
-		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
-	}, raw: "[]"}
+	client := &completionAcceptanceClient{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(), raw: "[]"}
 	manager := langserver.New(nil, completionAcceptanceRuntime{client})
 	trustAnalysis(t, manager, root)
 	settings := manager.Settings()
@@ -851,14 +850,14 @@ func TestCompletionLateResolveCannotPublishOrCacheAfterRetirement(t *testing.T) 
 
 func TestCompletionActiveViewsAndReplayTrackingHaveConstantSeparateCaps(t *testing.T) {
 	f := newCompletionAcceptanceFixture(t, "abc\n")
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		f.request(t, "[]", fmt.Sprintf("view-%d", i), 1, 0, 1)
 	}
 	if set, err := f.w.RequestLSPCompletions(t.Context(), f.owner, f.source, "active-17", 1, 0, 1, insight.LSPCompletionContext{}); err == nil ||
 		!reflect.DeepEqual(set, insight.LSPCompletionSet{}) {
 		t.Fatal("seventeenth active view exceeded cap16", set, err)
 	}
-	for i := 0; i < 128; i++ {
+	for i := range 128 {
 		view := fmt.Sprintf("view-%d", i)
 		if i >= 16 {
 			f.request(t, "[]", view, 1, 0, 1)
@@ -912,7 +911,7 @@ func TestCompletionRawAndRetainedByteBoundsReleaseAndCloseReclaimEvidence(t *tes
 		return total, len(s.completionViews)
 	}
 	accepted, rejected := 0, false
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		set, err := f.w.RequestLSPCompletions(t.Context(), f.owner, f.source, fmt.Sprintf("bytes-%d", i), 1, 0, 1, insight.LSPCompletionContext{})
 		if err != nil {
 			if !reflect.DeepEqual(set, insight.LSPCompletionSet{}) || !strings.Contains(err.Error(), "16 MiB") {

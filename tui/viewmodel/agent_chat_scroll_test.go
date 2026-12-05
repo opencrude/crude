@@ -31,7 +31,7 @@ func fillAgentChat(app *App, agentID string, count int, prefix string) {
 	if node == nil || node.State == nil || node.State.Messages == nil {
 		panic("agent missing for fillAgentChat")
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		node.State.Messages.AppendMessage(conversation.Message{
 			Role:    conversation.RoleAssistant,
 			Content: fmt.Sprintf("%s-%d\n%s", prefix, i, strings.Repeat("body line\n", 8)),
@@ -127,7 +127,7 @@ func TestAgentChatScrollStreamingDoesNotAlterSavedSnapshot(t *testing.T) {
 	nodeB.State.Streaming = true
 	projB := app.subPaneProjections.Existing("agent-b")
 	projB.renderer.SetStreaming(true)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		nodeB.State.Messages.AppendMessage(conversation.Message{
 			Role:    conversation.RoleAssistant,
 			Content: fmt.Sprintf("stream chunk %d\n", i),

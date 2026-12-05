@@ -270,8 +270,7 @@ func (c commitWriter) Write(ctx context.Context, stageAll bool, emit func(string
 	}
 	var out coreprotocol.CommitMessageResult
 	err := c.w.callWithProgress(ctx, coreprotocol.GitCommitMessage, coreprotocol.CommitMessageRequest{RepositoryRoot: c.root, StageAll: stageAll}, &out, progress)
-	var failure *coreprotocol.Fault
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		if failure.Code == "git_no_changes" {
 			return "", workspace.ErrGitNoChanges
 		}

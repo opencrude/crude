@@ -18,7 +18,7 @@ func DefaultLight() *Theme {
 		Warning:            lipgloss.Color("#775010"),
 		Border:             lipgloss.Color("#bbb3c4"),
 		Selection:          lipgloss.Color("#dce4ff"),
-		TextSelection:      lipgloss.Color("#cad7f6"),
+		TextSelection:      lipgloss.Color("#c2d1f5"),
 		TextSelectionFg:    lipgloss.Color("#252839"),
 		ReviewCommentRange: lipgloss.Color("#f6e2d5"),
 		Hover:              lipgloss.Color("#eee7e0"),

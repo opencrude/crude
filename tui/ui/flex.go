@@ -221,7 +221,7 @@ func (f *Flex) compute(ctx LayoutContext, mainTotal, crossTotal int) ([]flexChil
 	}
 
 	// Flex grow/shrink per line.
-	for l := 0; l < lineCount; l++ {
+	for l := range lineCount {
 		free := mainTotal - stats[l].baseMain
 		if free > 0 && stats[l].grow > 0 {
 			left := free
@@ -245,10 +245,7 @@ func (f *Flex) compute(ctx LayoutContext, mainTotal, crossTotal int) ([]flexChil
 				if lineOf[i] != l || geoms[i].child.FlexShrink <= 0 {
 					continue
 				}
-				loss := over * geoms[i].child.FlexShrink / stats[l].shrink
-				if loss > geoms[i].main {
-					loss = geoms[i].main
-				}
+				loss := min(over*geoms[i].child.FlexShrink/stats[l].shrink, geoms[i].main)
 				geoms[i].main -= loss
 			}
 		}
@@ -266,7 +263,7 @@ func (f *Flex) compute(ctx LayoutContext, mainTotal, crossTotal int) ([]flexChil
 	// Stack lines along the cross axis.
 	lineY := make([]int, lineCount)
 	crossCursor := 0
-	for l := 0; l < lineCount; l++ {
+	for l := range lineCount {
 		lineY[l] = crossCursor
 		crossCursor += lineCross[l]
 		if l < lineCount-1 {
@@ -275,7 +272,7 @@ func (f *Flex) compute(ctx LayoutContext, mainTotal, crossTotal int) ([]flexChil
 	}
 
 	// Per-line main positioning and per-child cross alignment.
-	for l := 0; l < lineCount; l++ {
+	for l := range lineCount {
 		free := mainTotal - lineMain[l]
 		lead := 0
 		gapB := f.gap
@@ -342,13 +339,13 @@ func (f *Flex) compute(ctx LayoutContext, mainTotal, crossTotal int) ([]flexChil
 	}
 
 	totalMain := 0
-	for l := 0; l < lineCount; l++ {
+	for l := range lineCount {
 		if lineMain[l] > totalMain {
 			totalMain = lineMain[l]
 		}
 	}
 	totalCross := 0
-	for l := 0; l < lineCount; l++ {
+	for l := range lineCount {
 		if totalCross > 0 {
 			totalCross += f.gap
 		}

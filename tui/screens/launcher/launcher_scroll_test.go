@@ -45,7 +45,7 @@ func TestLauncherListOffsetSurvivesRelayout(t *testing.T) {
 func TestLauncherKeyboardNavRevealsSelection(t *testing.T) {
 	s, h := launcherContractHost(t, 110, 16, manyWorkspaces(30))
 	// 30 workspaces in a short viewport: walking down must scroll.
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if it := s.SelectedItem(); it == nil || it.Workspace == nil {

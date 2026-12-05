@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -187,12 +188,7 @@ func externalMatchesServer(tool insight.UnmanagedCodeTool, server lspServer) boo
 	if !ok {
 		return false
 	}
-	for _, id := range language.Servers {
-		if id == tool.Name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(language.Servers, tool.Name)
 }
 
 func languageToolRows(servers []lspServer, inventory insight.CodeToolInventory) []languageToolRow {

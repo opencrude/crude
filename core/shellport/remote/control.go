@@ -54,9 +54,7 @@ func (w *Workspace) startControlLocked(client *coreclient.Client, id string) {
 	readerCtx, stop := context.WithCancel(w.ctx)
 	reader := &controlReader{cancel: stop}
 	controlReaders.Store(w, reader)
-	w.wg.Add(1)
-	go func() {
-		defer w.wg.Done()
+	w.wg.Go(func() {
 		defer stop()
 		defer controlReaders.CompareAndDelete(w, reader)
 		select {
@@ -88,7 +86,7 @@ func (w *Workspace) startControlLocked(client *coreclient.Client, id string) {
 				}})
 			}
 		}
-	}()
+	})
 }
 
 func (w *Workspace) ReplyShellControl(ctx context.Context, result control.Result) error {

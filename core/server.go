@@ -43,11 +43,9 @@ func Serve(ctx context.Context, runtime *Runtime, listener net.Listener) error {
 			}
 			return err
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = ServeCarrier(ctx, runtime, corewire.NewMux(conn, corewire.CarrierLocal, false), nil)
-		}()
+		})
 	}
 }
 
@@ -75,8 +73,7 @@ func ServeQUIC(ctx context.Context, runtime *Runtime, listener *corewire.QUICLis
 			}
 			return err
 		}
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = ServeCarrier(ctx, runtime, conn, auth) }()
+		wg.Go(func() { ; _ = ServeCarrier(ctx, runtime, conn, auth) })
 	}
 }
 
@@ -134,8 +131,7 @@ func ServeCarrier(ctx context.Context, runtime *Runtime, conn corewire.Conn, aut
 		if err != nil {
 			return err
 		}
-		streams.Add(1)
-		go func() { defer streams.Done(); c.serveStream(ctx, s) }()
+		streams.Go(func() { ; c.serveStream(ctx, s) })
 	}
 }
 

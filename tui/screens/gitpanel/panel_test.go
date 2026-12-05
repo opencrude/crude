@@ -24,10 +24,9 @@ func snapshot(changes ...gitrepo.Change) gitrepo.Snapshot {
 func TestHistoryKeepsSubjectsReadableBeforeDates(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetMode(ModeHistory)
-	rows := []gitrepo.LogEntry{{CommitSummary: gitrepo.CommitSummary{
+	rows := []gitrepo.LogEntry{{
 		Hash: "abcdef012345", ShortHash: "abcdef01", Subject: "Routine history 56",
-		When: time.Date(2024, 2, 2, 0, 0, 0, 0, time.UTC),
-	}}}
+		When: time.Date(2024, 2, 2, 0, 0, 0, 0, time.UTC)}}
 	panel.SetLog(rows, PrepareHistoryGraph(rows), "Current branch", false)
 	host, _ := mount(t, panel, 33, 12)
 	if paint := repaint(host, 33, 12); !strings.Contains(paint, "Routine history 56") || !strings.Contains(paint, "abcdef01") {
@@ -57,8 +56,8 @@ func repaint(host *ui.Host, width, height int) string {
 	buf := surface.NewCellBuffer(width, height)
 	host.Paint(buf)
 	var text strings.Builder
-	for row := 0; row < height; row++ {
-		for column := 0; column < width; column++ {
+	for row := range height {
+		for column := range width {
 			current := buf.Get(column, row)
 			switch {
 			case current.Content != "":
@@ -417,7 +416,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	panel.SetSnapshot(snapshot())
 	panel.SetMode(ModeHistory)
 	row := func(hash string, parents ...string) gitrepo.LogEntry {
-		return gitrepo.LogEntry{CommitSummary: gitrepo.CommitSummary{Hash: hash, Subject: hash}, Parents: parents}
+		return gitrepo.LogEntry{Hash: hash, Subject: hash, Parents: parents}
 	}
 	entries := []gitrepo.LogEntry{row("Merge topic", "Main change", "Topic change"), row("Main change", "Base"), row("Topic change", "Base"), row("Base")}
 	panel.SetLog(entries[:2], PrepareHistoryGraph(entries[:2]), "Current branch", false)
@@ -461,9 +460,9 @@ func TestUntrackedSectionFoldsWithoutChangingStageScope(t *testing.T) {
 	rows := strings.Split(text, "\n")
 	row, col := -1, -1
 	for y, line := range rows {
-		if x := strings.Index(line, "Untracked"); x >= 0 {
+		if before, _, ok := strings.Cut(line, "Untracked"); ok {
 			row = y
-			col = len([]rune(line[:x]))
+			col = len([]rune(before))
 			break
 		}
 	}

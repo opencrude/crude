@@ -97,7 +97,7 @@ func TestControlInputCapturesSelectedExecutionForFreshSend(t *testing.T) {
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		select {
 		case got := <-requests:
 			if !simConversationContains(got.Conversation, execution.Root) || i == 1 && !simConversationContains(got.Conversation, "selected-only evidence") {

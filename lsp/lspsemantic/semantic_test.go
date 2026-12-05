@@ -152,7 +152,7 @@ func BenchmarkSemanticDecodeDense(b *testing.B) {
 	const lines = 20000
 	source := strings.Repeat("name value\n", lines)
 	data := make([]uint32, 0, lines*5)
-	for i := 0; i < lines; i++ {
+	for i := range lines {
 		delta := uint32(1)
 		if i == 0 {
 			delta = 0
@@ -171,7 +171,7 @@ func BenchmarkSemanticDecodeDense(b *testing.B) {
 }
 func BenchmarkSemanticParseDense(b *testing.B) {
 	data := make([]uint32, 0, 100000)
-	for i := 0; i < 20000; i++ {
+	for range 20000 {
 		data = append(data, 1, 0, 4, 0, 0)
 	}
 	raw, err := json.Marshal(struct {

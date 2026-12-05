@@ -49,6 +49,9 @@ func TestSubAgentResultChildIDIsExternalTranscriptLocator(t *testing.T) {
 			t.Fatal("child_session_id still has an invalid same-database foreign key")
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (d *DB) Close() error {
@@ -423,7 +426,7 @@ func TestListSessions(t *testing.T) {
 func TestListSessionsPaginated(t *testing.T) {
 	root := t.TempDir()
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		name := fmt.Sprintf("sess%d", i+1)
 		dbPath := filepath.Join(root, name+".db")
 		db, err := OpenAndMigrate(dbPath)
@@ -587,6 +590,9 @@ func TestReplaceMessagesMultipartRoundtrip(t *testing.T) {
 			t.Fatalf("scan content_type: %v", err)
 		}
 		contentTypes = append(contentTypes, ct)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read content_type: %v", err)
 	}
 	if len(contentTypes) != 2 {
 		t.Fatalf("expected 2 content_type rows, got %d", len(contentTypes))

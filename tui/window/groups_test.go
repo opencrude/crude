@@ -22,7 +22,7 @@ func TestGroupsNestedSplitAndNarrowSizes(t *testing.T) {
 	}
 	root.Split.SetFirstSize(100)
 	for _, split := range []*ui.SplitModel{root.Split, root.Second.Split} {
-		for size := 0; size < 5; size++ {
+		for size := range 5 {
 			first, divider, second := split.Resolve(size)
 			if first < 0 || divider < 0 || second < 0 || first+divider+second != size {
 				t.Fatalf("split exceeds narrow size %d: %d/%d/%d", size, first, divider, second)

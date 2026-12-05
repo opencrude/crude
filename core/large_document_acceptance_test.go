@@ -106,7 +106,7 @@ func TestLargeDocumentAcceptanceRuntimeWireSnapshotReceipt(t *testing.T) {
 	if err := call("", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached); err != nil {
 		t.Fatal(err)
 	}
-	openPayload, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentOpenRequest{Path: path}))
+	openPayload, err := coreprotocol.Marshal(new(coreprotocol.DocumentOpenRequest{Path: path}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestLargeDocumentAcceptanceRuntimeWireSnapshotReceipt(t *testing.T) {
 	if !bytes.Equal(synced.Snapshot.Text, want) || !bytes.Equal(synced.Snapshot.Saved, want) {
 		t.Fatal("16 MiB sync lost byte identity")
 	}
-	payload, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentEditRequest{ID: opened.ID, Revision: opened.Revision, Group: "acceptance", Edits: []document.Edit{{Start: 0, End: 1, Text: "X"}}}))
+	payload, err := coreprotocol.Marshal(new(coreprotocol.DocumentEditRequest{ID: opened.ID, Revision: opened.Revision, Group: "acceptance", Edits: []document.Edit{{Start: 0, End: 1, Text: "X"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestLargeDocumentAcceptanceRuntimeWireSnapshotReceipt(t *testing.T) {
 	}
 	// A request beyond the message limit fails in the client BEFORE anything
 	// is sent, preserving the live document and leaving the session usable.
-	oversize, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentEditRequest{ID: edited.ID, Revision: edited.Revision, Edits: []document.Edit{{Text: strings.Repeat("p", corewire.MaxMessage)}}}))
+	oversize, err := coreprotocol.Marshal(new(coreprotocol.DocumentEditRequest{ID: edited.ID, Revision: edited.Revision, Edits: []document.Edit{{Text: strings.Repeat("p", corewire.MaxMessage)}}}))
 	if err != nil {
 		t.Fatal(err)
 	}

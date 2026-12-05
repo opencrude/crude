@@ -123,7 +123,7 @@ func TestStreamingCaretPaintsAfterTheLastToken(t *testing.T) {
 	buf := app.mainSurf.Buffer()
 	for y := 0; y < buf.Height(); y++ {
 		row := shellBufferRow(app, y)
-		if i := strings.Index(row, "set it aside."); i >= 0 {
+		if found := strings.Contains(row, "set it aside."); found {
 			if !strings.Contains(row, "set it aside.\u2588") {
 				t.Fatalf("caret is not after the last token: %q", row)
 			}

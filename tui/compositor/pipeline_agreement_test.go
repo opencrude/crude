@@ -96,7 +96,7 @@ func TestFloatingBorderOccludesEmojiWithoutHalfGrapheme(t *testing.T) {
 		uvBuffer.Method = ansi.GraphemeWidth
 		uv.NewStyledString(emitted).Draw(uvBuffer, uv.Rect(0, 0, 6, 1))
 
-		for column := 0; column < 6; column++ {
+		for column := range 6 {
 			cellAt := uvBuffer.CellAt(column, 0)
 			if cellAt != nil && cellAt.Content == "😀" {
 				t.Fatalf("border x=%d left underlying emoji at column %d", borderX, column)

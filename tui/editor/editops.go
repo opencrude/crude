@@ -3,6 +3,7 @@ package editor
 import (
 	"crude/insight/catalog"
 	"crude/workspace/document"
+	"slices"
 )
 
 // This file implements modern-IDE editing operations: auto-closing pairs,
@@ -104,8 +105,8 @@ func (e *Editor) spliceRecordedBatch(edits []document.Edit, cursorBefore Positio
 	if standalone {
 		after = e.captureViewState()
 	}
-	for i := len(edits) - 1; i >= 0; i-- {
-		edit := edits[i]
+	for i, edit := range slices.Backward(edits) {
+
 		if deleted[i] == edit.Text {
 			continue
 		}

@@ -186,9 +186,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	program := tea.NewProgram(m, options...)
 	m.program = program
 	app.SetProgram(program)
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -197,11 +195,9 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 				return
 			}
 		}
-	}()
+	})
 	if headless {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			if err := m.await(func(v *controlVisualModel) error {
 				if v.width != width || v.height != height {
 					return fmt.Errorf("initial terminal size not applied")
@@ -212,7 +208,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 				return
 			}
 			m.driveFileFlow(ctx)
-		}()
+		})
 	}
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

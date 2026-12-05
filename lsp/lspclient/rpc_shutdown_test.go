@@ -43,7 +43,7 @@ var _ io.ReadWriteCloser = (*bufferedShutdownStream)(nil)
 func TestLSPShutdownSettlesBufferedResponseBeforeDisconnect(t *testing.T) {
 	response := `{"jsonrpc":"2.0","id":0,"result":42}`
 	stream := &bufferedShutdownStream{
-		reader: bytes.NewReader([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(response), response))),
+		reader: bytes.NewReader(fmt.Appendf(nil, "Content-Length: %d\r\n\r\n%s", len(response), response)),
 		wrote:  make(chan struct{}), closed: make(chan struct{}),
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

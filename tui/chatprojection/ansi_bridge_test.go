@@ -59,8 +59,8 @@ func TestMarkdownBridgedToNativeGoldenCellBuffer(t *testing.T) {
 	for y, pl := range native {
 		chatprojection.PaintLineAt(buf, 0, y, 80, pl, tokens, 0, 0, false)
 	}
-	for y := 0; y < len(native); y++ {
-		for x := 0; x < 80; x++ {
+	for y := range native {
+		for x := range 80 {
 			c := buf.Get(x, y)
 			if strings.ContainsRune(string(c.Char), '\x1b') {
 				t.Fatalf("escape at (%d,%d)", x, y)

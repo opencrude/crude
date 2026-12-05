@@ -145,7 +145,7 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 			Command       string                `json:"command"`
 			Arguments     json.RawMessage       `json:"arguments"`
 			Target        *control.Target       `json:"target,omitempty"`
-			Preconditions control.Preconditions `json:"preconditions,omitempty"`
+			Preconditions control.Preconditions `json:"preconditions"`
 		}
 		if err := strictControlJSON(raw, &input); err != nil {
 			return tools.ToolResult{}, err

@@ -56,11 +56,11 @@ func GenerateANSI(buf *surface.CellBuffer) string {
 
 	cur := cellStyleState{} // default state: default fg, default bg, no attrs
 
-	for y := 0; y < h; y++ {
+	for y := range h {
 		if y > 0 {
 			sb.WriteByte('\n')
 		}
-		for x := 0; x < w; x++ {
+		for x := range w {
 			c := buf.Get(x, y)
 
 			// Skip continuation cells: they're rendered as part of their

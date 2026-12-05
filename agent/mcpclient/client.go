@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -812,8 +813,8 @@ func (manager *Manager) diagnosed(id string, epoch uint64, err error) error {
 func exitReason(text string) string {
 	lines := strings.Split(text, "\n")
 	reason := ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
+	for _, line := range slices.Backward(lines) {
+		line := strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}

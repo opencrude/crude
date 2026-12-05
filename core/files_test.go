@@ -182,7 +182,7 @@ func TestFilesBridgeMutationsAndCapturedOwner(t *testing.T) {
 	if err != nil || string(data) != "hello" {
 		t.Fatal("failed edit changed bytes", err)
 	}
-	raw, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.FileReadRequest{Path: "dir/file"}))
+	raw, _ := coreprotocol.Marshal(new(coreprotocol.FileReadRequest{Path: "dir/file"}))
 	run, _ := a.prepareFiles(coreprotocol.Request{Method: coreprotocol.FilesRead, Payload: raw})
 	ws.RootPath = t.TempDir()
 	if result := run(context.Background()); result.Error != nil {
@@ -260,7 +260,7 @@ func TestFilesSearchCancellationDoesNotInvalidateNeighbor(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &actor{ws: ws}
-	raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.FileSearchRequest{Query: "needle"}))
+	raw, err := coreprotocol.Marshal(new(coreprotocol.FileSearchRequest{Query: "needle"}))
 	if err != nil {
 		t.Fatal(err)
 	}

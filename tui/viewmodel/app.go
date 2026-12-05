@@ -697,7 +697,7 @@ func (m *App) SwitchProject(projectDir string) error {
 	// Workspace.SwitchProject has loaded the target workspace overrides. Apply
 	// its effective palette before constructing any target-owned projections.
 	m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
-	m.finishWorkspaceSwitch(state)
+	m.finishWorkspaceSwitch()
 	m.editorSaves = make(map[string]*editorSaveState)
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
@@ -871,7 +871,7 @@ func (m *App) openTextOverlayWindow() {
 		// 30 rows. Long facts retain the same scrollable reader and height cap.
 		w, _ = fitFloatingSize(m.width, m.height, 80, 30, 32, 8)
 		rows := 0
-		for _, line := range strings.Split(p.textOverlay.Value(), "\n") {
+		for line := range strings.SplitSeq(p.textOverlay.Value(), "\n") {
 			rows += len(rendering.WordWrap(line, max(1, w-4)))
 		}
 		w, h = fitFloatingSize(m.width, m.height, w, min(30, rows+4), 32, 8)
@@ -1458,7 +1458,7 @@ func (m *App) registerOverlayHandlers() {
 		return m.clickOutline(localX, localY)
 	})
 	oh.RegisterHoverHandler(ui.OverlayOutline, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, button tea.MouseButton) {
-		m.hoverOutline(localX, localY)
+		m.hoverOutline(localY)
 	})
 
 	oh.RegisterContentHandler(ui.OverlayCommandPalette, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {

@@ -55,15 +55,14 @@ func (c *OAuthCredentials) expiredSoon() bool {
 // codex backend at chatgpt.com/backend-api/codex is an undocumented endpoint;
 // it may change without notice.
 const (
-	openAIAuthorizeURL  = "https://auth.openai.com/oauth/authorize"
-	openAIClientID      = "app_EMoamEEZ73f0CkXaXp7hrann"
-	openAIScopes        = "openid profile email offline_access"
-	openAIOAuthOrigin   = "crude"
-	openAIAuthCallback  = "/auth/callback"
-	openAIAuthPort      = 1455
-	openAIAuthPortAlt   = 1457
-	openAIAuthHost      = "localhost"
-	openAITokenSkewSecs = 60
+	openAIAuthorizeURL = "https://auth.openai.com/oauth/authorize"
+	openAIClientID     = "app_EMoamEEZ73f0CkXaXp7hrann"
+	openAIScopes       = "openid profile email offline_access"
+	openAIOAuthOrigin  = "crude"
+	openAIAuthCallback = "/auth/callback"
+	openAIAuthPort     = 1455
+	openAIAuthPortAlt  = 1457
+	openAIAuthHost     = "localhost"
 )
 
 // openAITokenURL is a var (not a const) so tests can point it at an httptest

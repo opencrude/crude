@@ -104,9 +104,7 @@ func (m *Manager) requestAssemblyLocked() {
 		m.assembly.State, m.assembly.Message = insight.AssemblyScanning, "Crude is looking at the project files."
 		m.bumpVersionLocked()
 	}
-	m.assemblyWG.Add(1)
-	go func() {
-		defer m.assemblyWG.Done()
+	m.assemblyWG.Go(func() {
 		defer cancel()
 		if discovery == nil || discovery.root != root {
 			discovery = discoverProjectLanguages(ctx, root, settings)
@@ -116,7 +114,7 @@ func (m *Manager) requestAssemblyLocked() {
 		})
 		plan.Generation = generation
 		m.publishAssembly(ctx, discovery, plan)
-	}()
+	})
 }
 
 // publishAssembly installs a finished plan unless a newer one was requested

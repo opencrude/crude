@@ -94,7 +94,8 @@ func capabilityMediaResult(result captypes.Result, original error, policy *tools
 		reason := strings.TrimSpace(text.String())
 		if len(result.Content) != 1 || result.Content[0].Type != "text" || reason == "" || len(result.Structured) != 0 || result.Unknown {
 			reason = "MCP server reported a tool failure."
-			blockText.WriteString("\n" + reason)
+			blockText.WriteString("\n")
+			blockText.WriteString(reason)
 		}
 		original = errors.New(reason)
 	}

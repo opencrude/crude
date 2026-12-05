@@ -196,7 +196,7 @@ func TestConPTYCloseKillsChild(t *testing.T) {
 func TestConPTYManagerCloseAllReapsChildren(t *testing.T) {
 	mgr := NewManager(t.TempDir())
 	pids := make([]uint32, 0, 2)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		info, err := mgr.Create(CreateOptions{
 			CWD: t.TempDir(), Cols: 40, Rows: 10,
 		})

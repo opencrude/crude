@@ -136,7 +136,7 @@ func TestList_Paint(t *testing.T) {
 	l.Paint(buf, 0, 0, PaintContext{Focused: true})
 	// look for 'H'
 	found := false
-	for x := 0; x < 20; x++ {
+	for x := range 20 {
 		if buf.Get(x, 0).Char == 'H' {
 			found = true
 		}

@@ -454,7 +454,7 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	}
 
 	text := paneWindowText(t, app, group)
-	if first := strings.SplitN(text, "\n", 2)[0]; !strings.Contains(first, "+") || !strings.Contains(first, "⇲") {
+	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "+") || !strings.Contains(first, "⇲") {
 		t.Fatalf("title bar lacks + and ⇲: %q", first)
 	}
 	x, y := pw.fw.Position()

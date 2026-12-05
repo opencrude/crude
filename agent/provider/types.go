@@ -299,8 +299,8 @@ func (c MessageContent) MultipartJSON() string {
 
 func extractMimeFromDataURL(dataURL string) string {
 	// data:image/png;base64,... → image/png
-	if idx := strings.Index(dataURL, ":"); idx >= 0 {
-		rest := dataURL[idx+1:]
+	if _, after, ok := strings.Cut(dataURL, ":"); ok {
+		rest := after
 		if end := strings.Index(rest, ";"); end > 0 {
 			return rest[:end]
 		}
@@ -423,7 +423,7 @@ type ChatMessage struct {
 	CacheControl      *CacheControl       `json:"cache_control,omitempty"`
 	ReasoningDetails  []json.RawMessage   `json:"reasoning_details,omitempty"`
 	ReasoningDuration time.Duration       `json:"reasoning_duration,omitempty"`
-	ReasoningDisplay  reasoning.Display   `json:"reasoning_display,omitempty"`
+	ReasoningDisplay  reasoning.Display   `json:"reasoning_display"`
 	ProviderItems     []Item              `json:"provider_items,omitempty"`
 	ReplayScope       string              `json:"replay_scope,omitempty"`
 	ReplaySourceModel string              `json:"replay_source_model,omitempty"`

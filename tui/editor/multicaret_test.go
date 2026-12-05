@@ -123,7 +123,7 @@ func TestMultipleRectangularSourcePaintAndCapture(t *testing.T) {
 		t.Fatal("rectangle did not select source columns", e.SelectedText(), e.CaretCount())
 	}
 	b = paintEditor(e, 48, 10)
-	for row := 0; row < 3; row++ {
+	for row := range 3 {
 		if !b.Get(left+2, row).BG.Equal(b.Get(left+3, row).BG) || b.Get(left+2, row).BG.Equal(b.Get(left+1, row).BG) {
 			t.Fatal("secondary selection not painted", row)
 		}
@@ -211,7 +211,7 @@ func BenchmarkMultipleCaretWorkload(b *testing.B) {
 			defer e.Close()
 			e.readOnly = false
 			var ranges []selectionSpan
-			for line := 0; line < count; line++ {
+			for line := range count {
 				off := e.buf.positionToOffset(Position{Line: line, Col: 4})
 				ranges = append(ranges, selectionSpan{SourceSelection: SourceSelection{off, off}, primary: line == count-1})
 			}
@@ -396,7 +396,7 @@ func BenchmarkMultipleCaretStages(b *testing.B) {
 				defer closeSyntax(e)
 				e.readOnly = false
 				var spans []selectionSpan
-				for line := 0; line < count; line++ {
+				for line := range count {
 					off := e.buf.positionToOffset(Position{Line: line, Col: 4})
 					spans = append(spans, selectionSpan{SourceSelection: SourceSelection{off, off}, primary: line == count-1})
 				}
@@ -455,7 +455,7 @@ func TestMultipleFoldHidesOnlyCaretInkAndEditRevealsItsSource(t *testing.T) {
 	surf := surface.NewSurface("fold", 60, 12, cell.TransparentBlank())
 	e.Render(surf, ui.PaintContext{Theme: e.th, Focused: true, Frame: 0})
 	count := 0
-	for y := 0; y < 12; y++ {
+	for y := range 12 {
 		for x := e.GutterWidth(); x < 59; x++ {
 			if surf.Buffer().Get(x, y).Attr.Has(cell.AttrReverse) {
 				count++

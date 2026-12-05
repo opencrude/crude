@@ -43,11 +43,11 @@ func ExtractArg(str, key string) string {
 		return "" // an unfinished envelope is not a key/value summary
 	}
 	for _, prefix := range []string{key + ": ", key + ":"} {
-		idx := strings.Index(str, prefix)
-		if idx == -1 {
+		_, after, ok := strings.Cut(str, prefix)
+		if !ok {
 			continue
 		}
-		rest := strings.TrimLeft(str[idx+len(prefix):], " \t")
+		rest := strings.TrimLeft(after, " \t")
 		if rest == "" {
 			continue
 		}

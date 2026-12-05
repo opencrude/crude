@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"crude/agent/provider"
@@ -217,7 +218,7 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 		checkpoint := *p.Recovery
 		checkpoint.ContextOwnerID, checkpoint.ContextRevision = p.AgentID, next.Revision
 		checkpoint.ContextGeneration, checkpoint.ContextReason = next.Generation, next.Reason
-		checkpoint.ActiveContext = next.Messages[:len(next.Messages):len(next.Messages)]
+		checkpoint.ActiveContext = slices.Clip(next.Messages)
 		archive := checkpoint.Archive
 		if len(archive) != 0 && len(archive) == len(next.Messages) &&
 			((p.Mutation.Replace != nil && sameMessageArray(archive, p.Mutation.Replace.Messages)) ||
@@ -371,7 +372,7 @@ func loadContextStateTx(tx *sql.Tx, key contextCacheKey) (ContextState, storedLi
 		rememberContext(key, entry)
 	}
 	messages := entry.list.messages
-	state.Messages = messages[:len(messages):len(messages)]
+	state.Messages = slices.Clip(messages)
 	return state, storedList{messages: state.Messages, base: entry.list.base}, true, nil
 }
 

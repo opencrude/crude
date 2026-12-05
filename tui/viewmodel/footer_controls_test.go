@@ -9,6 +9,7 @@ import (
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
+	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
@@ -28,10 +29,19 @@ func TestFooterControlsContainOnlyPanelToggles(t *testing.T) {
 			t.Fatalf("footer control %d=%+v want action %q", index, segment, wantActions[index])
 		}
 	}
-	wantFills := []ui.SemanticColor{ui.ColorAccent2, ui.ColorAccent, ui.ColorDiffHunk, ui.ColorDiffFile, ui.ColorAccent2, ui.ColorMuted, ui.ColorMuted, ui.ColorAccent}
+	wantFills := []ui.SemanticColor{ui.ColorAccent2, ui.ColorAccent, ui.ColorDiffHunk, ui.ColorDiffFile, ui.ColorAccent2, ui.ColorStatusMemory, ui.ColorMuted, ui.ColorAccent}
 	for index, segment := range segments {
 		if segment.FillRole != wantFills[index] {
 			t.Fatalf("control %s lost its vivid hue: %v", segment.Text, segment.FillRole)
+		}
+	}
+	// Two neighbouring controls never share a fill, in any theme.
+	for _, th := range theme.AllPresets() {
+		tokens := ui.NewTokenSet(th)
+		for index := 1; index < len(segments); index++ {
+			if tokens.Color(segments[index].FillRole) == tokens.Color(segments[index-1].FillRole) {
+				t.Fatalf("%s: %s and %s share one fill", th.Name, segments[index-1].Text, segments[index].Text)
+			}
 		}
 	}
 	if segments[len(segments)-1].Priority >= segments[0].Priority {

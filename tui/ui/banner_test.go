@@ -21,7 +21,7 @@ func TestPaintBannerOwnsWordmarkIdentity(t *testing.T) {
 	accent := tokens.Color(ColorAccent)
 	for y, want := range rows {
 		var got strings.Builder
-		for x := 0; x < 60; x++ {
+		for x := range 60 {
 			c := buf.Get(x, y)
 			if c.Width == 0 {
 				continue
@@ -44,9 +44,9 @@ func TestPaintBannerTruncatesWithoutLeaking(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	buf := surface.NewCellBuffer(20, BannerHeight)
 	PaintBanner(buf, 0, 0, 10, tokens, cell.NoColor)
-	for y := 0; y < BannerHeight; y++ {
+	for y := range BannerHeight {
 		var got strings.Builder
-		for x := 0; x < 20; x++ {
+		for x := range 20 {
 			if c := buf.Get(x, y); c.Width > 0 {
 				got.WriteRune(c.Char)
 			}

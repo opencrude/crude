@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -434,12 +435,7 @@ func TestHeaderChangeGlyphClickOpensGitWindow(t *testing.T) {
 }
 
 func containsLabel(labels []string, want string) bool {
-	for _, label := range labels {
-		if label == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(labels, want)
 }
 
 // runBranchSwitcherCmd drains the openBranchSwitcher command. The command is

@@ -449,7 +449,7 @@ func (ts *TokenSet) TextSelectionColors(fg cell.Color) (cell.Color, cell.Color) 
 			target = cell.ContrastInk(bg)
 		}
 		lo, hi := float32(0), float32(1)
-		for i := 0; i < 12; i++ {
+		for range 12 {
 			mid := (lo + hi) / 2
 			if cell.ContrastRatio(fg.Blend(target, mid), bg) >= 4.5 {
 				hi = mid

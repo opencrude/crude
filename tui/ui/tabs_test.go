@@ -130,7 +130,7 @@ func TestTabsContentSizedAndCloseAdjacentToLabel(t *testing.T) {
 	if got, want := tabs.ranges[1].end-tabs.ranges[1].start, len("main.go")+2; got != want {
 		t.Fatalf("tab width = %d want %d", got, want)
 	}
-	for tabIdx := 0; tabIdx < 2; tabIdx++ {
+	for tabIdx := range 2 {
 		closeX := tabs.CloseLocalX(tabIdx)
 		if closeX < 0 {
 			t.Fatalf("tab %d missing close geometry", tabIdx)
@@ -312,7 +312,7 @@ func TestTabsChromeSelectsBackgroundOnly(t *testing.T) {
 
 func stripRow(buf *surface.CellBuffer, y, w int) string {
 	var b strings.Builder
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, y)
 		if c.Char != 0 && c.Width != 0 {
 			b.WriteRune(c.Char)

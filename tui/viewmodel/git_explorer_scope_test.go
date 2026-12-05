@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,10 +72,8 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 			app.Update(msg)
 			return true
 		case tea.BatchMsg:
-			for _, next := range msg {
-				if complete(next) {
-					return true
-				}
+			if slices.ContainsFunc(msg, complete) {
+				return true
 			}
 		}
 		return false

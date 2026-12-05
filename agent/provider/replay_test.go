@@ -95,7 +95,7 @@ func BenchmarkFilterReplayMessagesDense(b *testing.B) {
 
 	history := make([]ChatMessage, 0, 1000)
 	hasher := newPrefixHasher()
-	for index := 0; index < 1000; index++ {
+	for range 1000 {
 		message := NewTextMessage("assistant", "stable visible response")
 		prefix := hasher.value()
 		message.ProviderItems = StampProviderItems([]Item{{Standard: "openai-responses", Type: "reasoning", Data: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)}}, providerConfig, "gpt-family", prefix)
@@ -103,8 +103,8 @@ func BenchmarkFilterReplayMessagesDense(b *testing.B) {
 		history = append(history, message)
 		hasher.add(message)
 	}
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		_ = FilterReplayMessages(history, providerConfig)
 	}
 }

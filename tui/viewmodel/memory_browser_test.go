@@ -145,7 +145,7 @@ func TestMemoryBrowserResultsRequireOwnerSequenceEpochAndWorkspaceGeneration(t *
 	app.closeMemoryBrowser()
 	_, command := app.toggleMemoryBrowser()
 	_ = memoryBrowserCommandMessage[memorybrowser.SearchMsg](t, command)
-	current.Records = []memory.ScoredRecord{{Record: memory.Record{ID: "stale"}}}
+	current.Records = []memory.ScoredRecord{{ID: "stale"}}
 	app.applyMemoryBrowserSearch(current)
 	selected, _ = app.memoryBrowser.Selected()
 	if selected.ID != record.ID {

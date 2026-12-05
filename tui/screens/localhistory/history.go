@@ -642,7 +642,7 @@ func (d *diffText) SetTokens(tokens *ui.TokenSet) {
 // without text.
 func (d *diffText) SetText(diff, empty string) {
 	d.lines, d.empty = nil, empty
-	for _, line := range strings.Split(strings.TrimRight(diff, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(diff, "\n"), "\n") {
 		if strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ") || line == "" && len(d.lines) == 0 {
 			continue
 		}

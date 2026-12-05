@@ -171,7 +171,7 @@ func permuteBelow(value, size *big.Int, key []byte, tier int) *big.Int {
 	for {
 		left := new(big.Int).Rsh(current, uint(half))
 		right := new(big.Int).And(current, mask)
-		for step := 0; step < 4; step++ {
+		for step := range 4 {
 			left, right = right, new(big.Int).Xor(left, round(right, step))
 		}
 		current = new(big.Int).Or(new(big.Int).Lsh(left, uint(half)), right)

@@ -96,7 +96,7 @@ func TestReviewerDenialModeHasNoConcurrentLifetimeCap(t *testing.T) {
 	review := s.permissionReviewer(a)
 	var denials atomic.Int32
 	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
+	for range 16 {
 		wg.Go(func() {
 			if got := review(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision == "deny" {
 				denials.Add(1)

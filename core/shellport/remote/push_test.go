@@ -115,7 +115,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 	}
 	// Hold the slow shell's initial snapshot uncommitted while the peer and core
 	// continue beyond the retained journal. This must recover by a pushed reset.
-	for i := 0; i < 280; i++ {
+	for i := range 280 {
 		text := fmt.Sprintf("entry-%03d", i)
 		var out coreprotocol.BoolResult
 		if err := fast.call(t.Context(), coreprotocol.AgentAppendMessages, &coreprotocol.AppendMessagesRequest{AgentID: "root", Messages: []conversation.Message{{InternalID: text, Role: conversation.RoleAssistant, Content: strings.Repeat("x", 30)}}}, &out); err != nil || !out.OK {

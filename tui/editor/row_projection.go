@@ -461,7 +461,7 @@ func (p *editorRows) prepareUnwrapped(e *Editor, review *reviewLayout) {
 	}
 	p.reset(count)
 	p.review = nil
-	for line := 0; line < count; line++ {
+	for line := range count {
 		rows := 1
 		layout := rowLine{}
 		if _, hidden := e.hiddenFold(line); hidden {

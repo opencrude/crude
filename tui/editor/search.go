@@ -2,6 +2,7 @@ package editor
 
 import (
 	"crude/text/textsearch"
+	"slices"
 	"time"
 )
 
@@ -298,8 +299,8 @@ func (e *Editor) ReplaceAll() int {
 	source := e.Value()
 	// Iterate from the end so earlier offsets stay valid as we
 	// mutate the buffer.
-	for i := len(e.search.Matches) - 1; i >= 0; i-- {
-		m := e.search.Matches[i]
+	for _, m := range slices.Backward(e.search.Matches) {
+
 		repl := e.search.matcher.Expand(source, m.sourceMatch, e.search.Replace)
 		e.replaceSearchMatch(m, repl, cursor)
 		count++

@@ -73,7 +73,7 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	if app.thinkingPaneID(agent) == "" {
 		t.Fatal("thinking was not promoted")
 	}
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "repro-agent", Data: reasoning.Delta{Text: thinkingLines(5)}})
 	}
 
@@ -164,7 +164,7 @@ func TestThinkingScrolledWindowStable(t *testing.T) {
 	if app.thinkingPaneID(agent) == "" {
 		t.Fatal("thinking was not promoted")
 	}
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "scro-agent", Data: reasoning.Delta{Text: thinkingLines(5)}})
 	}
 	app.paintShellFrame()
@@ -192,7 +192,7 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	state := node.State
 
 	var uniqueThinking strings.Builder
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		fmt.Fprintf(&uniqueThinking, "reasoning-row-%02d %s\n", i, strings.Repeat("x", 35))
 	}
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "done-scroll", Data: reasoning.Delta{Text: uniqueThinking.String()}})

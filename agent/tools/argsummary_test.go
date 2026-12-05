@@ -106,7 +106,7 @@ func TestSummarizeArgsLabelsOperands(t *testing.T) {
 // summary budget. The renderer owns wrapping at the actual terminal width.
 func TestSummarizeArgsPreservesKnownOperands(t *testing.T) {
 	long := ""
-	for i := 0; i < 90; i++ {
+	for range 90 {
 		long += "x"
 	}
 	if got := SummarizeArgs("execute_command", `command: "`+long+`"`); got != long {

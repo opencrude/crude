@@ -45,8 +45,8 @@ func BenchmarkFrameBufferFill(b *testing.B) {
 	buf := surface.NewCellBuffer(160, 48)
 	bg := cell.BlankCell(cell.NewTrueColor(13, 17, 23))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		buf.Clear()
 		buf.Fill(bg)
 	}
@@ -60,8 +60,8 @@ func BenchmarkFullRender_80x24(b *testing.B) {
 	layer := surface.NewSurface("main", 80, 24, cell.BlankCell(cell.NewTrueColor(13, 17, 23)))
 	layer.Buffer().WriteString(0, 0, "crude compositor benchmark line", cell.NewTrueColor(230, 237, 243), cell.NoColor, 0)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		c.BeginFrame()
 		c.Root().AddChild(layer)
 		c.Composite()
@@ -71,12 +71,12 @@ func BenchmarkFullRender_80x24(b *testing.B) {
 
 func BenchmarkGenerateANSI_80x24(b *testing.B) {
 	buf := surface.NewCellBuffer(80, 24)
-	for y := 0; y < 24; y++ {
+	for y := range 24 {
 		buf.WriteString(0, y, "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ----------", cell.Red, cell.Blue, cell.AttrBold)
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		_ = GenerateANSI(buf)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -336,9 +337,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	}
 	current.Agents.AgentProfiles = setting.CloneAgentProfiles(current.Agents.AgentProfiles)
 	categories := make(map[string]setting.Category, len(current.Agents.Categories))
-	for id, value := range current.Agents.Categories {
-		categories[id] = value
-	}
+	maps.Copy(categories, current.Agents.Categories)
 	current.Agents.Categories = categories
 	appearance := current.Theme
 	editor := current.Editor
@@ -522,8 +521,7 @@ func (m *Model) FinishSave(err error) {
 	m.saving = false
 	m.saveProgress = ""
 	if err != nil {
-		var fault *coreprotocol.Fault
-		if errors.As(err, &fault) {
+		if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 			m.saveError = fault.Message
 		} else {
 			m.saveError = err.Error()
@@ -1784,17 +1782,17 @@ func formatCommandRules(rules []setting.CommandSeverityRule) string {
 }
 
 func splitCommandRule(line string) (string, string, bool) {
-	index := strings.LastIndex(line, ":")
-	if index < 0 {
+	before, after, ok := strings.CutLast(line, ":")
+	if !ok {
 		return "", "", false
 	}
-	pattern, risk := strings.TrimSpace(line[:index]), strings.TrimSpace(line[index+1:])
+	pattern, risk := strings.TrimSpace(before), strings.TrimSpace(after)
 	return pattern, risk, pattern != "" && risk != ""
 }
 
 func parseCommandRules(value string) []setting.CommandSeverityRule {
 	var rules []setting.CommandSeverityRule
-	for _, line := range strings.Split(value, "\n") {
+	for line := range strings.SplitSeq(value, "\n") {
 		if pattern, risk, ok := splitCommandRule(line); ok {
 			rules = append(rules, setting.CommandSeverityRule{Pattern: pattern, Risk: risk})
 		}
@@ -1804,7 +1802,7 @@ func parseCommandRules(value string) []setting.CommandSeverityRule {
 
 func commandRulesValidator(value ui.FieldValue) []string {
 	validRisk := map[string]bool{"unknown": true, "safe": true, "project-write": true, "network": true, "destructive": true, "blocked": true}
-	for _, line := range strings.Split(value.String(), "\n") {
+	for line := range strings.SplitSeq(value.String(), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -2462,10 +2460,7 @@ func (m *Model) MoveCategory(delta int) bool {
 			break
 		}
 	}
-	next := pos + delta
-	if next < 0 {
-		next = 0
-	}
+	next := max(pos+delta, 0)
 	if next >= len(visible) {
 		next = len(visible) - 1
 	}
@@ -2652,10 +2647,8 @@ func (m *Model) ensureVisibleSelection() {
 	if len(visible) == 0 {
 		return
 	}
-	for _, index := range visible {
-		if index == m.selected {
-			return
-		}
+	if slices.Contains(visible, m.selected) {
+		return
 	}
 	m.selected = visible[0]
 }

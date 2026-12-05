@@ -428,7 +428,7 @@ func TestTextArea_AtomicChipPaintsAsFilledPill(t *testing.T) {
 	ta.Paint(buf, 0, 0, PaintContext{Theme: theme.DefaultDark(), Focused: false})
 
 	pillBG := tokens.Color(ColorSelection)
-	for i := 0; i < 7; i++ {
+	for i := range 7 {
 		if !buf.Get(i, 0).BG.Equal(pillBG) {
 			t.Fatalf("pill cell %d bg=%v want %v", i, buf.Get(i, 0).BG, pillBG)
 		}

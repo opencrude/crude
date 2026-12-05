@@ -137,7 +137,8 @@ func TestMultilineCommandKeepsExactReadableInputInDisclosure(t *testing.T) {
 func TestCommandCompactHidesAllOutputAndDisclosureRestoresEveryRow(t *testing.T) {
 	var content strings.Builder
 	for _, line := range []string{"first", "setup", "middle-1", "middle-2", "middle-3", "middle-4", "middle-5", "middle-6", "result", "last"} {
-		content.WriteString(line + "\n")
+		content.WriteString(line)
+		content.WriteString("\n")
 	}
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "execute_command", ToolStatus: conversation.ToolStatusSuccess, Content: content.String()}
 	collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 84, 0, 30, "done", DisclosureCollapsed)
@@ -146,7 +147,7 @@ func TestCommandCompactHidesAllOutputAndDisclosureRestoresEveryRow(t *testing.T)
 		t.Fatalf("compact command contains output teasers: %s", text)
 	}
 	expanded := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 84, 0, 30, "done", DisclosureExpanded)
-	for _, line := range strings.Split(strings.TrimSpace(content.String()), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(content.String()), "\n") {
 		if !strings.Contains(strings.Join(expanded.lines, "\n"), line) {
 			t.Fatalf("disclosure lost retained output row %q", line)
 		}

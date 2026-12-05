@@ -39,10 +39,7 @@ func seedBudgetSession(count, statusCount int) []conversation.ChatMessage {
 	msgs := make([]conversation.ChatMessage, 0, count)
 	statusAt := map[int]bool{}
 	if statusCount > 0 {
-		step := count / statusCount
-		if step < 1 {
-			step = 1
-		}
+		step := max(count/statusCount, 1)
 		for i := 0; i < statusCount && i*step < count; i++ {
 			statusAt[i*step] = true
 		}
@@ -105,7 +102,7 @@ func idleWindowWork(t *testing.T, app *App, ticks int) perf.Stats {
 	settleHistory(t, app)
 	base := perf.Snapshot()
 	for range ticks {
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 	return perf.Snapshot().Sub(base)
@@ -132,7 +129,6 @@ func settleHistory(t testing.TB, app *App) {
 // of lines over the same window.
 const (
 	pumpTicks         = 25
-	itemBudgetPerTick = uint64(4)
 	lineBudgetPerTick = uint64(32)
 )
 
@@ -363,7 +359,7 @@ func TestSidebarResizeDefersChatReflowUntilRelease(t *testing.T) {
 	_ = app.View()
 	initialSnapshot := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
 	base := perf.Snapshot()
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		before := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
 		_, _ = app.dispatchMouseMotion(tea.MouseMotionMsg{X: divider + (i % 10), Y: 8, Button: tea.MouseLeft})
 		app.forceFrame()

@@ -66,7 +66,7 @@ func TestLSPMutationsQueueWithoutRPC(t *testing.T) {
 	l.SetActiveFile("a.go")
 	l.Stop()
 	l.Refresh("root")
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		if fn, ok := w.services.pop(); !ok || fn == nil {
 			t.Fatal("mutation not queued", i)
 		}

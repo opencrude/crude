@@ -37,8 +37,8 @@ func BenchmarkChatFindCount_20000Rows(b *testing.B) {
 		b.Fatal("initial count lost matches")
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		f.setQuery(fmt.Sprintf("needle%d", i&1), FindOptions{}, -1)
 		f.observe(rows, 1, false)
 		if f.pending(len(rows)) {
@@ -52,8 +52,8 @@ func BenchmarkChatFindCount_20000Rows(b *testing.B) {
 func BenchmarkChatFindFirstCount_20000Rows(b *testing.B) {
 	rows := denseChat(20000, 4)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		f := chatFind{limit: time.Hour}
 		f.setQuery("needle", FindOptions{}, -1)
 		f.observe(rows, 1, false)
@@ -73,8 +73,8 @@ func BenchmarkChatFindStreamFrame_20000Rows(b *testing.B) {
 	f.observe(rows, 1, false)
 	last := len(rows) - 1
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		rows[last] = findRow(rows[last].ID, uint64(100000+i), "the streamed reply mentions a needle", "and keeps growing")
 		f.observe(rows, 1, true)
 	}

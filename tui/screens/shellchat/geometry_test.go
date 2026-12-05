@@ -63,10 +63,7 @@ func TestMainChatLayoutTinyWidthNoOverlap(t *testing.T) {
 		s.Layout(ui.LayoutContext{}, ui.Rect{W: w, H: 3})
 		list := s.list.Bounds()
 		if !s.mainScrollbarVisible() {
-			want := w
-			if want < 0 {
-				want = 0
-			}
+			want := max(w, 0)
 			if list.W != want {
 				t.Fatalf("w=%d hidden sb list.W=%d want %d", w, list.W, want)
 			}

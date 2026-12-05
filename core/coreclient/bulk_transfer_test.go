@@ -177,8 +177,8 @@ func BenchmarkBulkVerified8MiB(b *testing.B) {
 	bulkMessage(b, &wire, coreprotocol.BulkHeader{Seq: seq + 1, Offset: int64(len(data)), Final: true, Digest: hex.EncodeToString(hash[:])}, nil)
 	b.SetBytes(int64(len(data)))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		if _, _, err := receiveBulk(corewire.NewReader(bytes.NewReader(wire.Bytes()), coreprotocol.BulkMessageBytes), int64(len(data))); err != nil {
 			b.Fatal(err)
 		}

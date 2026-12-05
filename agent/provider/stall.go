@@ -141,8 +141,7 @@ func (w *progressWatch) run() {
 			w.mu.Unlock()
 			if silence >= timeout {
 				w.cancel(&ProgressStallError{Phase: phase, Bytes: bytes, Silence: silence})
-				var stalled *ProgressStallError
-				if !errors.As(context.Cause(w.ctx), &stalled) {
+				if _, ok := errors.AsType[*ProgressStallError](context.Cause(w.ctx)); !ok {
 					return // explicit cancellation or overall deadline won
 				}
 				// HTTP/2 cancellation resets a stream, but leaves a blackholed
@@ -178,8 +177,7 @@ func (w *progressWatch) gotConn(conn net.Conn) {
 	w.conn = conn
 	w.mu.Unlock()
 	// Connection acquisition can race with expiry of the startup watchdog.
-	var stalled *ProgressStallError
-	if errors.As(context.Cause(w.ctx), &stalled) {
+	if _, ok := errors.AsType[*ProgressStallError](context.Cause(w.ctx)); ok {
 		_ = conn.Close()
 	}
 }
@@ -274,8 +272,7 @@ func (r *watchedReadCloser) Read(buffer []byte) (int, error) {
 		r.watch.progressInPhase("download", r.read)
 	}
 	if err != nil {
-		var stalled *ProgressStallError
-		if errors.As(context.Cause(r.ctx), &stalled) {
+		if stalled, ok := errors.AsType[*ProgressStallError](context.Cause(r.ctx)); ok {
 			return n, stalled
 		}
 	}

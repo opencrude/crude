@@ -407,7 +407,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	}
 
 	if sp.Type == workspace.PaneAgent {
-		return reg.renderAgentCompact(paneID, sp, view, width, maxH, spinFrame, expanded)
+		return reg.renderAgentCompact(paneID, sp, view, width, maxH, spinFrame)
 	}
 
 	// PaneThinking: delegate to the MessageList projection, same as the
@@ -422,10 +422,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	contentLines, contentNative := p.renderer.RenderVisible(width)
 	contentPaneMap := p.renderer.PaneLineMap()
 	actualH := p.renderer.ContentHeight()
-	visibleH := actualH
-	if visibleH > maxH {
-		visibleH = maxH
-	}
+	visibleH := min(actualH, maxH)
 	p.scroll.SetContent(actualH)
 	p.scroll.SetViewport(visibleH)
 	if p.scroll.AutoScroll() {
@@ -480,15 +477,12 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *workspace.SubPan
 	return lines
 }
 
-func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *workspace.SubPane, view workspace.SubPaneView, width, maxH, spinFrame int, expanded bool) []chatprojection.SubPaneLine {
+func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *workspace.SubPane, view workspace.SubPaneView, width, maxH, spinFrame int) []chatprojection.SubPaneLine {
 	p := reg.Get(paneID, sp.Type)
 
 	rows := p.renderer.CompactRows(width)
 
-	visibleH := maxH - 1
-	if visibleH < 1 {
-		visibleH = 1
-	}
+	visibleH := max(maxH-1, 1)
 
 	contentH := rows.Height()
 	p.scroll.SetContent(contentH)

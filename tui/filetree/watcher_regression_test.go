@@ -14,7 +14,7 @@ import (
 
 func TestTreeScrollbarHasContentGutter(t *testing.T) {
 	dir := t.TempDir()
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		path := filepath.Join(dir, fmt.Sprintf("file-%02d.go", i))
 		if err := os.WriteFile(path, []byte("package sample\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -41,7 +41,7 @@ func TestTreeScrollbarHasContentGutter(t *testing.T) {
 	tree.Paint(buf, 0, 0, ui.PaintContext{Focused: true})
 	scroll.Paint(buf, 0, 0, ui.PaintContext{})
 
-	for y := 0; y < 4; y++ {
+	for y := range 4 {
 		gutter := buf.Get(contentW, y)
 		if gutter.Char != ' ' && gutter.Char != 0 {
 			t.Fatalf("row %d gutter col=%q, want blank", y, string(gutter.Char))

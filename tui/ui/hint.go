@@ -125,14 +125,14 @@ func (h *Hint) PlainText() string {
 	if sep == "" {
 		sep = defaultHintSep
 	}
-	out := ""
+	var out strings.Builder
 	for i, p := range parts {
 		if i > 0 {
-			out += sep
+			out.WriteString(sep)
 		}
-		out += p
+		out.WriteString(p)
 	}
-	return out
+	return out.String()
 }
 
 // VisibleWidth returns the display width of PlainText().

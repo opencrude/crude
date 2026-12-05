@@ -332,10 +332,7 @@ func (s *ScrollbarControl) dragTo(coordinate int) {
 		return
 	}
 	_, th := s.scroll.ThumbBounds(trackLen)
-	adjusted := coordinate - s.dragOffset
-	if adjusted < 0 {
-		adjusted = 0
-	}
+	adjusted := max(coordinate-s.dragOffset, 0)
 	available := trackLen - th
 	if available <= 0 {
 		s.scroll.ScrollTo(0)

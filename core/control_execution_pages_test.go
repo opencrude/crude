@@ -44,7 +44,7 @@ func framedExecutionControl(t *testing.T, a *actor, ctx context.Context) func(co
 			t.Fatal(err)
 		}
 		request := control.Request{ID: fmt.Sprintf("pages-%d", sequence), CommandID: command, Target: control.Target{WorkspaceID: attached.WorkspaceID, ResourceID: id}, Input: raw}
-		payload, err := coreprotocol.Marshal(coreprotocol.Ptr(request))
+		payload, err := coreprotocol.Marshal(new(request))
 		if err != nil {
 			t.Fatal(err)
 		}

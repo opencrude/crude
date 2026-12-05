@@ -179,7 +179,7 @@ func runTerminalCommand(t *testing.T, app *App, command tea.Cmd) {
 		// Bubble Tea's sequenceMsg is intentionally private, but is a slice of
 		// exported Cmd values. Preserve its order without decoding product data.
 		value := reflect.ValueOf(msg)
-		if value.Kind() == reflect.Slice && value.Type().Elem() == reflect.TypeOf(tea.Cmd(nil)) {
+		if value.Kind() == reflect.Slice && value.Type().Elem() == reflect.TypeFor[tea.Cmd]() {
 			for i := 0; i < value.Len(); i++ {
 				queue = append(queue, value.Index(i).Interface().(tea.Cmd))
 			}

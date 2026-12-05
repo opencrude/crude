@@ -127,7 +127,7 @@ func TestExplicitStopProtectsBackgroundShellWork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, line := range strings.Split(terminalText(page), "\n") {
+			for line := range strings.SplitSeq(terminalText(page), "\n") {
 				if strings.TrimSpace(line) == marker {
 					return
 				}

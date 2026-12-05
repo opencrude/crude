@@ -281,8 +281,8 @@ func TestRepositoryRowsShowStatusUnderAlignedTitles(t *testing.T) {
 	lines := strings.Split(text, "\n")
 	find := func(want string) (int, int) {
 		for i, line := range lines {
-			if col := strings.Index(line, want); col >= 0 {
-				return i, len([]rune(line[:col]))
+			if before, _, ok := strings.Cut(line, want); ok {
+				return i, len([]rune(before))
 			}
 		}
 		t.Fatalf("missing %q:\n%s", want, text)

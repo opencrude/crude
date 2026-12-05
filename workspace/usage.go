@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -68,9 +69,7 @@ func (w *Workspace) UsageSummary(agentID string, scope statuscenter.UsageScope) 
 		return cached, cached.Requests > 0
 	}
 	records := make(map[string]sessiondb.UsageRecord, len(sess.usageRecords))
-	for id, record := range sess.usageRecords {
-		records[id] = record
-	}
+	maps.Copy(records, sess.usageRecords)
 	sess.usageMu.RUnlock()
 	selected := make(map[string]bool)
 	switch scope {

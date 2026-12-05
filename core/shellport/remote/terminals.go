@@ -473,7 +473,7 @@ func reconcileEcho(old, predicted, next terminalruntime.Projection) (remaining t
 	}
 	// A resize can repaint the same prompt at the same cursor before an echo
 	// arrives. Compare the actual prompt and target span, not frame generations.
-	for i := 0; i < end; i++ {
+	for i := range end {
 		c := b.Cells[y][i]
 		if i >= start && i < x {
 			if c.Text != p.Cells[y][i].Text || c.Width != 1 {

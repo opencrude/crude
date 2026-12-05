@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func TestMoveWord_UnicodeLetters(t *testing.T) {
 func TestPageUpDown_PreservesGoalColumn(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("abcdefghij\n")
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		b.WriteString("ab\n")
 	}
 	b.WriteString("abcdefghij\n")
@@ -130,7 +131,7 @@ func TestScrollToCursor_UsesViewportWidth(t *testing.T) {
 func TestLineVisualWidth_MotionDoesNotTokenise(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("package main\n")
-	for i := 0; i < 400; i++ {
+	for i := range 400 {
 		fmt.Fprintf(&b, "func f%d() int { return %d }\n", i, i)
 	}
 	ed := loadEditorText(t, "big.go", b.String())
@@ -143,7 +144,7 @@ func TestLineVisualWidth_MotionDoesNotTokenise(t *testing.T) {
 	}
 	ed.cursor = Position{Line: 10, Col: 0}
 	start := time.Now()
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		ed.moveDown()
 		ed.moveUp()
 	}
@@ -164,7 +165,7 @@ func BenchmarkCursorMotionGeom(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "bench.go")
 	var buf strings.Builder
 	buf.WriteString("package main\n")
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		fmt.Fprintf(&buf, "func f%d() int { return %d /* comment */ }\n", i, i)
 	}
 	if err := os.WriteFile(path, []byte(buf.String()), 0o600); err != nil {
@@ -178,8 +179,8 @@ func BenchmarkCursorMotionGeom(b *testing.B) {
 	ed.viewW = 120
 	ed.viewH = 40
 	ed.cursor = Position{Line: 100, Col: 5}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		ed.moveDown()
 		ed.moveUp()
 	}
@@ -205,13 +206,7 @@ func TestChroma_MultilineBlockComment(t *testing.T) {
 	if cm == nil {
 		t.Fatal("expected color map for interior comment line")
 	}
-	found := false
-	for _, c := range cm {
-		if c == commentClr {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(cm, commentClr)
 	if !found {
 		t.Fatalf("interior comment line colours=%v missing comment %s", cm, commentClr)
 	}
@@ -283,7 +278,7 @@ func TestChroma_MidConstructViewport(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("package main\n")
 	b.WriteString("/*\n")
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		fmt.Fprintf(&b, "comment body %d\n", i)
 	}
 	b.WriteString("*/\n")
@@ -301,13 +296,7 @@ func TestChroma_MidConstructViewport(t *testing.T) {
 	if cm == nil {
 		t.Fatal("nil color map at mid-construct viewport")
 	}
-	found := false
-	for _, c := range cm {
-		if c == commentClr {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(cm, commentClr)
 	if !found {
 		t.Fatalf("mid-viewport comment line not coloured as comment: %v", cm)
 	}

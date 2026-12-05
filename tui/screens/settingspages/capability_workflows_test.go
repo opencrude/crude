@@ -374,7 +374,7 @@ func TestCapabilityCatalogInstalledDiscoverOperationsAndScroll(t *testing.T) {
 		}
 		completeCapability(model, catalog, request, "")
 	}
-	for index := 0; index < 40; index++ {
+	for index := range 40 {
 		model.capabilitySnapshot.Entries = append(model.capabilitySnapshot.Entries, captypes.Entry{ID: fmt.Sprintf("local:%02d", index), Name: fmt.Sprintf("Local %02d", index), Kind: captypes.KindSkill, Installed: true})
 	}
 	model.capabilityRevision++

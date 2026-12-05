@@ -78,7 +78,7 @@ func TestAlignedSourceMappingAndExactCopy(t *testing.T) {
 }
 func dense(n int) Comparison {
 	var a, b strings.Builder
-	for i := 0; i < n; i++ {
+	for i := range n {
 		fmt.Fprintf(&a, "old line %04d\n", i)
 		fmt.Fprintf(&b, "new line %04d\n", i)
 	}
@@ -152,7 +152,7 @@ func TestThemeSwitchRecolorsSelectionAndDiff(t *testing.T) {
 func BenchmarkDenseDiffPrepare(b *testing.B) {
 	c := dense(10000)
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		Prepare(c)
 	}
 }
@@ -162,8 +162,8 @@ func BenchmarkDenseDiffPaint(b *testing.B) {
 	h := host(s, 160, 40)
 	buf := surface.NewCellBuffer(160, 40)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		h.Paint(buf)
 	}
 }
@@ -200,8 +200,8 @@ func TestNestedNonzeroOriginPointerAndPaint(t *testing.T) {
 		t.Fatal("nested capture geometry")
 	}
 	h.Paint(buf)
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 132; x++ {
+	for y := range 4 {
+		for x := range 132 {
 			if c := buf.Get(x, y); c.Char != 0 && c.Char != ' ' {
 				t.Fatalf("paint escaped above slot at %d,%d", x, y)
 			}

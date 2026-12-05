@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -61,8 +62,8 @@ func (s *Session) beginIdleLease(ctx context.Context, closeMemory bool) (func(),
 	var releases []func()
 	releases = append(releases, func() { s.idle.mu.Lock(); s.idle.fenced = false; s.idle.mu.Unlock() })
 	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		for _, release := range slices.Backward(releases) {
+			release()
 		}
 	}
 	failed := func(err error) (func(), error) { release(); return nil, err }

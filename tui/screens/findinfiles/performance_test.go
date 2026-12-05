@@ -69,7 +69,7 @@ func BenchmarkProjectSearchSelection(b *testing.B) {
 
 // Measure the mounted source, not an empty list or a result snippet.
 func BenchmarkWholeFilePreviewViewport(b *testing.B) {
-	screen, host := searchHostForBench(b)
+	screen, host := searchHostForBench()
 	defer screen.Close()
 	source := strings.Repeat("needle and source bytes\n", 100000)
 	hits := make([]fileio.ProjectSearchMatch, 1000)
@@ -86,7 +86,7 @@ func BenchmarkWholeFilePreviewViewport(b *testing.B) {
 		host.Paint(frame)
 	}
 }
-func searchHostForBench(b *testing.B) (*Screen, *ui.Host) {
+func searchHostForBench() (*Screen, *ui.Host) {
 	th := theme.DefaultDark()
 	s := New(th)
 	s.Open(".")

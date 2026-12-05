@@ -14,19 +14,13 @@ func ClampPosition(fw *FloatingWindow, screenW, screenH int) {
 	minVisibleH := 3
 
 	// Ensure at least minVisibleW columns are visible from the left.
-	maxX := screenW - minVisibleW
-	if maxX < -fw.w+minVisibleW {
-		maxX = -fw.w + minVisibleW
-	}
+	maxX := max(screenW-minVisibleW, -fw.w+minVisibleW)
 	if fw.x > maxX {
 		fw.x = maxX
 	}
 
 	// Ensure at least minVisibleH rows are visible from the top.
-	maxY := screenH - minVisibleH
-	if maxY < -fw.h+minVisibleH {
-		maxY = -fw.h + minVisibleH
-	}
+	maxY := max(screenH-minVisibleH, -fw.h+minVisibleH)
 	if fw.y > maxY {
 		fw.y = maxY
 	}

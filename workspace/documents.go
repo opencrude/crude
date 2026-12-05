@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 
@@ -550,8 +551,8 @@ func (s *DocumentService) history(redo bool, owner document.Owner, id, requestID
 		// capacity failure cannot partially undo a group.
 		trial := &liveDocument{snapshot: d.snapshot, journal: append([]documentOperation(nil), d.journal...), historyBytes: d.historyBytes}
 		result := documentUndoUnit{}
-		for i := len(unit) - 1; i >= 0; i-- {
-			index := unit[i]
+		for _, index := range slices.Backward(unit) {
+
 			edits := trial.journal[index].inverse
 			later, err := effectiveDocumentHistory(trial.journal[index+1:])
 			if err != nil {
@@ -606,8 +607,8 @@ func effectiveDocumentHistory(journal []documentOperation) ([]documentOperation,
 	for _, op := range journal {
 		index := -1
 		if op.inverseOf != 0 {
-			for i := len(effective) - 1; i >= 0; i-- {
-				if effective[i].revision == op.inverseOf {
+			for i, e := range slices.Backward(effective) {
+				if e.revision == op.inverseOf {
 					index = i
 					break
 				}

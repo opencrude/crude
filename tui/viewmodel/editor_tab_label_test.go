@@ -90,7 +90,7 @@ func paintedTabStrip(t *testing.T, app *App, width int) string {
 	buf := surface.NewCellBuffer(width, ui.StripHeight)
 	tabs.Paint(buf, 0, 0, ui.PaintContext{})
 	var b strings.Builder
-	for x := 0; x < width; x++ {
+	for x := range width {
 		b.WriteRune(buf.Get(x, 0).Char)
 	}
 	return b.String()

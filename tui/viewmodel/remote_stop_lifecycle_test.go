@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -130,8 +131,8 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		normal.Add(1)
 		latest := ""
 		hasSteering := false
-		for i := len(request.Messages) - 1; i >= 0; i-- {
-			message := request.Messages[i]
+		for _, message := range slices.Backward(request.Messages) {
+
 			if message.Role != "user" {
 				continue
 			}

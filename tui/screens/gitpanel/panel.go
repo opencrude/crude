@@ -1099,13 +1099,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			}
 			buttons = buttons[1:]
 		}
-		for i := len(buttons) - 1; i >= 0; i-- {
-			w := buttons[i].Measure(ctx, ui.Loose(30, 1)).W
+		for _, button := range slices.Backward(buttons) {
+			w := button.Measure(ctx, ui.Loose(30, 1)).W
 			if end-w-1 < panel.statusRow.X+minText {
 				break
 			}
 			end -= w
-			buttons[i].Layout(ctx, ui.Rect{X: end, Y: top, W: w, H: 1})
+			button.Layout(ctx, ui.Rect{X: end, Y: top, W: w, H: 1})
 			end--
 		}
 		panel.statusRow.W = max(0, end-panel.statusRow.X)

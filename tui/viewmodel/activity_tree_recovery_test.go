@@ -306,11 +306,11 @@ func TestCompactToolStyleAndBlinkUseSharedTitles(t *testing.T) {
 	p := reg.Get(sp.ID, sp.Type)
 	messages := []conversation.ChatMessage{{InternalID: "tool", Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: "main.go", ToolStatus: conversation.ToolStatusCalling, ToolPreviewPhase: conversation.ToolPreviewStreaming}}
 	p.renderer.SyncMessages(messages, 1, 0)
-	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, 0, false)
+	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, 0)
 	if !strings.Contains(p.compactToolLines[0].PlainText(), "●") {
 		t.Fatal("active compact tool has no shared activity dot")
 	}
-	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, ui.ActivityBlinkPhaseMillis, false)
+	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, ui.ActivityBlinkPhaseMillis)
 	if !strings.Contains(p.compactToolLines[0].PlainText(), "○") {
 		t.Fatal("compact cache froze the active dot")
 	}
@@ -320,9 +320,9 @@ func TestCompactToolStyleAndBlinkUseSharedTitles(t *testing.T) {
 	messages[0].ToolStatus = conversation.ToolStatusSuccess
 	messages[0].ToolPreviewPhase = conversation.ToolPreviewDone
 	p.renderer.SyncMessages(messages, 2, 0)
-	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, 0, false)
+	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, 0)
 	cached := &p.compactToolLines[0]
-	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, ui.ActivityBlinkPhaseMillis, false)
+	reg.renderAgentCompact(sp.ID, sp, sp.View(), 48, 6, ui.ActivityBlinkPhaseMillis)
 	if &p.compactToolLines[0] != cached {
 		t.Fatal("completed compact tools recomputed on animation tick")
 	}

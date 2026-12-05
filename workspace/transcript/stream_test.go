@@ -212,7 +212,7 @@ func BenchmarkConversationPacedStreamWire(b *testing.B) {
 func TestConversationRandomStructuralStream(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	c, replica := New(), New()
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		switch random.IntN(5) {
 		case 0:
 			c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "next"})
@@ -240,7 +240,7 @@ func TestConversationReplicaJournalFeedsExactLocalReaders(t *testing.T) {
 	random := rand.New(rand.NewPCG(3, 4))
 	c, replica, reader := New(), New(), New()
 	resets := 0
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		switch random.IntN(6) {
 		case 0:
 			c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "next"})

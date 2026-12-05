@@ -35,7 +35,7 @@ func TestSignatureManagerRequiresQualifiedBoundaryAndLiveRequest(t *testing.T) {
 	for _, condition := range []string{"unqualified", "cancelled"} {
 		t.Run(condition, func(t *testing.T) {
 			root := t.TempDir()
-			client := &signatureGateClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}}}
+			client := &signatureGateClient{Owner: &lspclienttest.Runtime{}}
 			manager := New(nil, signatureGateRuntime{client})
 			t.Cleanup(manager.Close)
 			trustAnalysis(t, manager, root)
@@ -81,7 +81,7 @@ func TestSignatureManagerRetainsSourceAndRejectsContextChange(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "exact", true: "changed-context"}[changed], func(t *testing.T) {
 			root := t.TempDir()
-			client := &signatureGateClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}},
+			client := &signatureGateClient{Owner: &lspclienttest.Runtime{},
 				entered: make(chan struct{}), release: make(chan struct{})}
 			manager := New(nil, signatureGateRuntime{client})
 			t.Cleanup(manager.Close)
@@ -129,7 +129,7 @@ func TestSignatureManagerRetainsSourceAndRejectsContextChange(t *testing.T) {
 
 func TestSignatureOldServerIntentCannotReachReplacement(t *testing.T) {
 	root := t.TempDir()
-	client := &signatureGateClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}}}
+	client := &signatureGateClient{Owner: &lspclienttest.Runtime{}}
 	manager := New(nil, signatureGateRuntime{client})
 	t.Cleanup(manager.Close)
 	trustAnalysis(t, manager, root)

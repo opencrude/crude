@@ -355,8 +355,7 @@ func TestChildAdmissionPublisherReturnsExactReceiptAndNoOpState(t *testing.T) {
 	if _, err := s.commitCollaborationAdmissions(db, f.childID, f.childID, actor.ID, "", actor.RuntimeEpoch, state.Revision, nil, nil); err == nil {
 		t.Fatal("no-op publisher accepted a stale source revision")
 	} else {
-		var conflict *sessiondb.ContextRevisionConflictError
-		if !errors.As(err, &conflict) {
+		if _, ok := errors.AsType[*sessiondb.ContextRevisionConflictError](err); !ok {
 			t.Fatalf("stale no-op returned the wrong error: %v", err)
 		}
 	}

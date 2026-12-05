@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/wm"
@@ -302,8 +304,8 @@ func (h *OverlayHost) CloseAll() {
 	}
 	entries := h.stack
 	h.stack = nil
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
+	for _, e := range slices.Backward(entries) {
+
 		if h.wm != nil {
 			h.wm.RemoveWindow(string(e.ID))
 		}
@@ -374,8 +376,8 @@ func (h *OverlayHost) HandleClickOutside(x, y int) bool {
 	if h == nil {
 		return false
 	}
-	for i := len(h.stack) - 1; i >= 0; i-- {
-		e := h.stack[i]
+	for _, e := range slices.Backward(h.stack) {
+
 		if e.Window == nil || !e.Window.Visible() || !e.Window.Focusable() {
 			continue
 		}

@@ -178,7 +178,7 @@ func TestMinimapWrappedContinuationsDoNotLookEmpty(t *testing.T) {
 	paintWrapped(t, e, 60, 16)
 	image := e.mini.image
 	samples := min(e.visualRowCount(), image.Height*4)
-	for sample := 0; sample < samples; sample++ {
+	for sample := range samples {
 		y := sample * (image.Height*4 - 1) / max(1, samples-1) / 4
 		ink := false
 		for x := 0; x < image.Width; x++ {

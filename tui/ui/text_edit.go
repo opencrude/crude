@@ -113,13 +113,7 @@ func (e *TextEdit) HasSelection() bool {
 
 // SelectionRange returns [start, end) rune indices.
 func (e *TextEdit) SelectionRange() (int, int) {
-	cursor := e.cursor
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(e.runes) {
-		cursor = len(e.runes)
-	}
+	cursor := min(max(e.cursor, 0), len(e.runes))
 	if !e.selActive {
 		return cursor, cursor
 	}

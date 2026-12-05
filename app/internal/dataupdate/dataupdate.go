@@ -111,9 +111,7 @@ func surveyData(ctx context.Context, dataDir string, stores []Store) ([]dataFile
 	work := make(chan int)
 	var workers sync.WaitGroup
 	for range runtime.NumCPU() {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			for i := range work {
 				f := &files[i]
 				if f.err != nil {
@@ -129,7 +127,7 @@ func surveyData(ctx context.Context, dataDir string, stores []Store) ([]dataFile
 				}
 				f.err = err
 			}
-		}()
+		})
 	}
 	for i := range files {
 		if ctx.Err() != nil {

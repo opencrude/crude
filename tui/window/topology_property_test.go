@@ -130,7 +130,7 @@ func assertWindowInvariants(t *testing.T, w *Window, resources map[TabID]Tab) {
 }
 
 func TestPanePlacementRandomMixedSubtrees(t *testing.T) {
-	for seed := int64(0); seed < 8; seed++ {
+	for seed := range int64(8) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			rng := rand.New(rand.NewSource(seed))
 			w := newTestWindow()
@@ -143,7 +143,7 @@ func TestPanePlacementRandomMixedSubtrees(t *testing.T) {
 			}
 			add()
 			add()
-			for i := 0; i < 30; i++ {
+			for i := range 30 {
 				groups := w.GroupIDs()
 				w.SplitGroup(groups[rng.Intn(len(groups))], ui.Direction(i%2), i%3 == 0)
 				add()
@@ -151,7 +151,7 @@ func TestPanePlacementRandomMixedSubtrees(t *testing.T) {
 					add()
 				}
 			}
-			for step := 0; step < 160; step++ {
+			for step := range 160 {
 				nodes := topologyNodes(w.PaneRoot())
 				n := nodes[rng.Intn(len(nodes))]
 				tabs := w.Tabs()

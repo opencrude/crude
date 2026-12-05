@@ -91,7 +91,7 @@ func TestSyntaxTypingDoesNotBlankUnchangedVisibleRows(t *testing.T) {
 	// the transition by waiting for it before painting.
 	after := paintEditor(ed, 100, 24)
 	changed := 0
-	for y := 0; y < 24; y++ {
+	for y := range 24 {
 		if y == 3 {
 			continue
 		}

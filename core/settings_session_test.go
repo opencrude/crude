@@ -30,7 +30,7 @@ func TestSessionSettingsMutationBridge(t *testing.T) {
 	prepare := func(method string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response)) {
 		t.Helper()
 		local := setting.SessionPreferences{MainAgent: dto.MainAgent, Overrides: dto.Overrides, MultiAgent: dto.MultiAgent}
-		raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.SessionSettingsMutationRequest{SessionID: owner.SessionID, Edits: setting.Edits(setting.SessionPreferencesOf(initial.Effective), local)}))
+		raw, err := coreprotocol.Marshal(new(coreprotocol.SessionSettingsMutationRequest{SessionID: owner.SessionID, Edits: setting.Edits(setting.SessionPreferencesOf(initial.Effective), local)}))
 		if err != nil {
 			t.Fatal(err)
 		}

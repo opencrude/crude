@@ -53,7 +53,7 @@ func TestNestedWheelJourneyRootWindowModalAndFocus(t *testing.T) {
 	frame.Host().Resize(60, 14)
 	frame.Host().Layout()
 	frame.Host().Focus(windowChat.ID())
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		app.dispatchMouseWheel(tea.MouseWheelMsg{X: 5, Y: 2, Button: tea.MouseWheelUp})
 		app.rootHost.MarkLayout()
 		app.rootHost.Layout()

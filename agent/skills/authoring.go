@@ -240,7 +240,7 @@ func publishSkill(ctx context.Context, destination, name string, populate func(*
 }
 
 func makeStagingDirectory(parent *os.Root) (string, error) {
-	for attempt := 0; attempt < 10; attempt++ {
+	for range 10 {
 		name, err := stagingName()
 		if err != nil {
 			return "", err

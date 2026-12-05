@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,8 +73,8 @@ func captureMutationParentGuard(path string) (mutationParentGuard, error) {
 			if err != nil {
 				return mutationParentGuard{}, err
 			}
-			for index := len(missing) - 1; index >= 0; index-- {
-				resolved = filepath.Join(resolved, missing[index])
+			for _, m := range slices.Backward(missing) {
+				resolved = filepath.Join(resolved, m)
 			}
 			return mutationParentGuard{anchorPath: current, anchorInfo: info, resolvedParent: filepath.Clean(resolved)}, nil
 		}
@@ -661,8 +662,8 @@ func missingParentMutationPaths(path string) ([]MutationPathState, error) {
 		}
 	}
 	paths := make([]MutationPathState, 0, len(missing))
-	for index := len(missing) - 1; index >= 0; index-- {
-		paths = append(paths, MutationPathState{Path: missing[index], Before: absentState(), After: MutationState{Kind: MutationDirectory, Mode: MutationDirectoryMode(0o755)}})
+	for _, m := range slices.Backward(missing) {
+		paths = append(paths, MutationPathState{Path: m, Before: absentState(), After: MutationState{Kind: MutationDirectory, Mode: MutationDirectoryMode(0o755)}})
 	}
 	return paths, nil
 }
@@ -724,8 +725,8 @@ func cleanupPreparedParents(parents []MutationPathState, result *error) {
 	if result == nil || *result == nil {
 		return
 	}
-	for index := len(parents) - 1; index >= 0; index-- {
-		_ = os.Remove(parents[index].Path)
+	for _, parent := range slices.Backward(parents) {
+		_ = os.Remove(parent.Path)
 	}
 }
 

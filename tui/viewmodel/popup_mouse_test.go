@@ -269,7 +269,7 @@ func TestClickDirtyPrompt_CancelButtonCancels(t *testing.T) {
 	// Click using Host hit-test coordinates by scanning.
 	clicked := false
 	for y := 0; y < h && !clicked; y++ {
-		for x := 0; x < w; x++ {
+		for x := range w {
 			if host.HitTest(x, y) == cancelID {
 				app.clickDirtyPrompt(x, y)
 				clicked = true

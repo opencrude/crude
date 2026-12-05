@@ -53,13 +53,13 @@ func TestFileConfigRoundTrip(t *testing.T) {
 						ProgressStartupTimeoutSeconds: 120, ProgressTimeoutFloorSeconds: 60, ProgressTimeoutCeilingSeconds: 600,
 					},
 					Protocol: &provider.ProtocolSettings{
-						Store: boolPtr(false), MediaReplayRecovery: boolPtr(false),
+						Store: new(false), MediaReplayRecovery: new(false),
 					},
 					ExtraBody: map[string]any{"include_reasoning": true},
 				},
 			},
 		},
-		TurnLogsEnabled: boolPtr(true),
+		TurnLogsEnabled: new(true),
 		Agents:          &session.AgentsConfig{Enabled: true, ActiveProfile: "default"},
 		Theme: &setting.Theme{
 			Preset:    "dark",
@@ -82,7 +82,7 @@ func TestFileConfigRoundTrip(t *testing.T) {
 		},
 		UI: &setting.UI{
 			SidebarWidth:    30,
-			ShowHiddenFiles: boolPtr(false),
+			ShowHiddenFiles: new(false),
 			ShowIcons:       true,
 			UseNerdFont:     true,
 			ShowGitStatus:   true,
@@ -335,8 +335,6 @@ func TestSessionToFileConfigPreservesNewSettings(t *testing.T) {
 		t.Error("SessionToFileConfig should not invent Theme when none on disk")
 	}
 }
-
-func boolPtr(b bool) *bool { return &b }
 
 func TestSaveFileConfigOmitsAgentProfileAPIKeys(t *testing.T) {
 	tmpDir := t.TempDir()

@@ -50,7 +50,7 @@ type Settings struct {
 	Skills      map[string]SkillConfig      `json:"skills,omitempty"`
 	Connections map[string]ConnectionConfig `json:"connections,omitempty"`
 	Sources     map[string]SourceConfig     `json:"sources,omitempty"`
-	Acquisition AcquisitionSettings         `json:"acquisition,omitempty"`
+	Acquisition AcquisitionSettings         `json:"acquisition"`
 	// WebSearchRoutes are application-owned account search methods for
 	// Crude's Web MCP. A workspace cannot add or redirect them.
 	WebSearchRoutes []WebSearchRoute `json:"web_search_routes,omitempty"`

@@ -258,7 +258,7 @@ func TestTreeViewScreenRect_BelowFilterRow(t *testing.T) {
 // must select the first item.
 func TestTreeMouseClickBreadcrumbOffset(t *testing.T) {
 	names := make([]string, 0, 24)
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		names = append(names, "file"+string(rune('a'+i))+".go")
 	}
 	model := nestedScrollFixture(t, names...)
@@ -291,7 +291,7 @@ func TestTreeMouseClickBreadcrumbOffset(t *testing.T) {
 // item sits below icon+search + breadcrumb at screen row 2.
 func TestTreeMouseClickBreadcrumbAndFilter(t *testing.T) {
 	names := make([]string, 0, 24)
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		names = append(names, "file"+string(rune('a'+i))+".go")
 	}
 	model := nestedScrollFixture(t, names...)
@@ -327,7 +327,7 @@ func TestTreeBreadcrumbRevealsClickedAncestor(t *testing.T) {
 		if err := os.MkdirAll(child, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < 24; i++ {
+		for i := range 24 {
 			if err := os.WriteFile(filepath.Join(child, "file"+string(rune('a'+i))+".go"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -382,7 +382,7 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if err := os.WriteFile(filepath.Join(deep, "file"+string(rune('a'+i))+".go"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -417,11 +417,11 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	host.Focus(shelltree.TreeID)
 	immediate := paint()
 	first := strings.Split(immediate, "\n")[1]
-	idx := strings.Index(first, "filea.go")
-	if idx < 0 || rendering.VisibleWidth(first[:idx]) > 12 {
+	before, _, ok0 := strings.Cut(first, "filea.go")
+	if !ok0 || rendering.VisibleWidth(before) > 12 {
 		t.Fatalf("offscreen ancestors still consumed the first file's label space: %q", immediate)
 	}
-	compactX := rendering.VisibleWidth(first[:idx])
+	compactX := rendering.VisibleWidth(before)
 	host.MarkLayout()
 	host.Layout()
 	if settled := paint(); settled != immediate {
@@ -440,7 +440,7 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 		t.Fatalf("normal breadcrumb disappeared at the mixed-branch boundary: %q", crumb)
 	}
 	normal := strings.Split(paint(), "\n")[1]
-	if index := strings.Index(normal, "file"); index < 0 || rendering.VisibleWidth(normal[:index]) <= compactX {
+	if before, _, ok0 := strings.Cut(normal, "file"); !ok0 || rendering.VisibleWidth(before) <= compactX {
 		t.Fatalf("mixed-branch mode did not restore absolute guide columns: %q", normal)
 	}
 	buf := surface.NewCellBuffer(37, 7)

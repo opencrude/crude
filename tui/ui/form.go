@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -654,10 +655,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			return f.moveFocus(1, f.arrowExits, false)
 		}
 		if (key.Code == tea.KeyPgUp || key.Code == tea.KeyPgDown) && !field.SelectOpen() && !field.MultiLine() && f.scroll != nil {
-			delta := f.scroll.Viewport() - 1
-			if delta < 1 {
-				delta = 1
-			}
+			delta := max(f.scroll.Viewport()-1, 1)
 			if key.Code == tea.KeyPgUp {
 				f.scroll.ScrollBy(-delta)
 			} else {
@@ -838,8 +836,8 @@ func (f *Form) FocusField(id string) bool {
 	return false
 }
 func (f *Form) FocusLast() {
-	for index := len(f.fields) - 1; index >= 0; index-- {
-		if !f.fields[index].FieldState().skipFocus() {
+	for index, v := range slices.Backward(f.fields) {
+		if !v.FieldState().skipFocus() {
 			f.focusIndex(index)
 			return
 		}

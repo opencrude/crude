@@ -101,7 +101,7 @@ func TestAgentNameAllocatorIsDurableConcurrentAndShuffled(t *testing.T) {
 	}
 	names := make(chan string, 80)
 	var waitGroup sync.WaitGroup
-	for allocation := 0; allocation < 80; allocation++ {
+	for range 80 {
 		waitGroup.Go(func() {
 			name, err := allocateAgentName(home)
 			if err != nil {
@@ -121,7 +121,7 @@ func TestAgentNameAllocatorIsDurableConcurrentAndShuffled(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	for position := 0; position < 82; position++ {
+	for position := range 82 {
 		if seen[agentNameAt(big.NewInt(int64(position)))] {
 			inOrder++
 		}
@@ -357,7 +357,7 @@ func TestShuffledNamesAreABijectionOfEachTier(t *testing.T) {
 	key := []byte("fixed test key for permutations")
 	for _, size := range []int64{2, 3, 528, 1000, 4099} {
 		seen := make(map[int64]bool, size)
-		for value := int64(0); value < size; value++ {
+		for value := range size {
 			permuted := permuteBelow(big.NewInt(value), big.NewInt(size), key, 1)
 			if permuted.Sign() < 0 || permuted.Int64() >= size || seen[permuted.Int64()] {
 				t.Fatalf("size %d: %d -> %s is not a bijection", size, value, permuted)
@@ -367,7 +367,7 @@ func TestShuffledNamesAreABijectionOfEachTier(t *testing.T) {
 	}
 	huge := new(big.Int).Exp(big.NewInt(10), big.NewInt(200), nil)
 	names := make(map[string]bool)
-	for offset := int64(0); offset < 64; offset++ {
+	for offset := range int64(64) {
 		name := shuffledAgentName(new(big.Int).Add(huge, big.NewInt(offset)), key)
 		if names[name] || len(strings.Fields(name)) < 3 {
 			t.Fatalf("huge-tier name %q is invalid or repeated", name)

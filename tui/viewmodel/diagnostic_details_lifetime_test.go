@@ -138,7 +138,7 @@ func TestDiagnosticHoverIsPassiveLiteralAndReusesTheSamePublication(t *testing.T
 	if strings.ContainsRune(text, '\x1b') || strings.ContainsRune(text, '\a') || !strings.Contains(text, "ERROR_ORIGINAL\\x1b]52;") || !strings.Contains(text, "HINT_ORIGINAL") {
 		t.Fatalf("diagnostic message controls were interpreted or original text lost: %q", text)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, cmd = app.Update(tea.MouseMotionMsg{X: cx - i%8, Y: cy})
 		runAppCommand(t, app, cmd)
 	}
@@ -179,7 +179,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 	source, draft := ed.Value(), app.Input.Value()
 	// A real wheel gesture first transfers the pointer from the source into
 	// the passive reader. Repeated motion must retain that exact publication.
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		_, cmd = app.Update(tea.MouseMotionMsg{X: x + 5, Y: y + 3, Button: tea.MouseNone})
 		runAppCommand(t, app, cmd)
 		app.View()
@@ -187,7 +187,7 @@ func TestDiagnosticHoverNativeWheelAndExplicitReadingDoNotFallThrough(t *testing
 			t.Fatal("native pointer transfer retired the diagnostic body before wheel")
 		}
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		_, cmd = app.Update(tea.MouseWheelMsg{X: x + 5, Y: y + 3, Button: tea.MouseWheelDown})
 		runAppCommand(t, app, cmd)
 	}

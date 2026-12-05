@@ -89,7 +89,7 @@ func TestANSIControlsDoNotBecomePaintedText(t *testing.T) {
 			buf := surface.NewCellBuffer(80, 1)
 			RenderToBufferAt(buf, 0, 0, input)
 			var painted strings.Builder
-			for x := 0; x < 17; x++ {
+			for x := range 17 {
 				painted.WriteRune(buf.Get(x, 0).Char)
 			}
 			if painted.String() != "before Link after" {

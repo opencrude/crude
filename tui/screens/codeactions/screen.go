@@ -203,7 +203,8 @@ func (s *Screen) setText(value string) {
 func (s *Screen) detailText() string {
 	row := s.set.Items[s.selected]
 	var out strings.Builder
-	out.WriteString(row.Title + "\n\n")
+	out.WriteString(row.Title)
+	out.WriteString("\n\n")
 	if row.DisabledReason != "" {
 		out.WriteString(row.DisabledReason)
 	} else if row.UnsupportedReason != "" {

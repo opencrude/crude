@@ -164,7 +164,7 @@ func TestPaintLineSelectionNeverUsesAccent(t *testing.T) {
 	}}
 	buf := surface.NewCellBuffer(20, 1)
 	chatprojection.PaintLineAt(buf, 0, 0, 20, pl, tokens, 0, 8, false)
-	for col := 0; col < 8; col++ {
+	for col := range 8 {
 		c := buf.Get(col, 0)
 		if c.BG.Equal(accentBG) {
 			t.Fatalf("col %d bg is accent; text selection must use Selection", col)
@@ -194,7 +194,7 @@ func TestSubpaneRenderGuardNoLipgloss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if strings.Contains(line, "lipgloss") || strings.Contains(line, `\x1b[`) {
 			t.Fatalf("subpane_render.go must not use lipgloss/raw SGR: %s", strings.TrimSpace(line))
 		}

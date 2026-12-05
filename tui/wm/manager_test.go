@@ -784,52 +784,6 @@ func TestHandleMouseWheelNonFocusable(t *testing.T) {
 	}
 }
 
-func TestIsBlockedByModal(t *testing.T) {
-	mgr := NewWindowManager()
-	fw1 := NewFloatingWindow("w1", "W1", testWidget{}, 20, 10)
-	fw2 := NewFloatingWindow("w2", "W2", testWidget{}, 20, 10,
-		WithModal(true))
-
-	fw1.SetPosition(0, 0)
-	fw2.SetPosition(0, 0)
-
-	mgr.AddWindow(fw1)
-	mgr.AddWindow(fw2)
-
-	if !mgr.isBlockedByModal(fw1) {
-		t.Error("fw1 should be blocked by modal fw2")
-	}
-	if mgr.isBlockedByModal(fw2) {
-		t.Error("fw2 (modal itself) should not be blocked")
-	}
-}
-
-func TestIsBlockedByModalInvisible(t *testing.T) {
-	mgr := NewWindowManager()
-	fw1 := NewFloatingWindow("w1", "W1", testWidget{}, 20, 10)
-	fw2 := NewFloatingWindow("w2", "W2", testWidget{}, 20, 10,
-		WithModal(true))
-	fw2.SetVisible(false)
-
-	fw1.SetPosition(0, 0)
-	fw2.SetPosition(0, 0)
-
-	mgr.AddWindow(fw1)
-	mgr.AddWindow(fw2)
-
-	if mgr.isBlockedByModal(fw1) {
-		t.Error("fw1 should not be blocked by invisible modal")
-	}
-}
-
-func TestIsBlockedByModalUnknown(t *testing.T) {
-	mgr := NewWindowManager()
-	fw := NewFloatingWindow("w", "W", testWidget{}, 10, 5)
-	if mgr.isBlockedByModal(fw) {
-		t.Error("unknown window should not be blocked")
-	}
-}
-
 func TestRenderWithBackground(t *testing.T) {
 	mgr := NewWindowManager()
 	bg := testWidget{}

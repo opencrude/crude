@@ -3,6 +3,7 @@ package memorybrowser
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,8 +66,8 @@ func (s *Screen) ApplyPrompts(msg SearchMsg, entries []prompthistory.Entry, err 
 	if err == nil {
 		rows := make([]ui.TableRow, 0, len(entries))
 		query := strings.ToLower(strings.TrimSpace(msg.Query))
-		for i := len(entries) - 1; i >= 0; i-- {
-			entry := entries[i]
+		for _, entry := range slices.Backward(entries) {
+
 			if query != "" && !strings.Contains(strings.ToLower(entry.Text), query) && !strings.Contains(strings.ToLower(entry.Project), query) {
 				continue
 			}

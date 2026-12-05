@@ -32,9 +32,7 @@ func TestDiagnosticPresentationVisualAcceptance(t *testing.T) {
 	app.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var worker sync.WaitGroup
-	worker.Add(1)
-	go func() {
-		defer worker.Done()
+	worker.Go(func() {
 		for {
 			select {
 			case msg := <-shell.fifo:
@@ -43,7 +41,7 @@ func TestDiagnosticPresentationVisualAcceptance(t *testing.T) {
 				return
 			}
 		}
-	}()
+	})
 	defer func() { cancel(); worker.Wait() }()
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)

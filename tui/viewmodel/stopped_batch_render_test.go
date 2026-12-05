@@ -40,7 +40,8 @@ func TestCanonicalBatchCancellationPaintsStaticRetainedEvidence(t *testing.T) {
 		var plain strings.Builder
 		for _, row := range rows {
 			for _, line := range row.Lines {
-				plain.WriteString(line + "\n")
+				plain.WriteString(line)
+				plain.WriteString("\n")
 			}
 		}
 		return plain.String()

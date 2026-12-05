@@ -478,13 +478,6 @@ func (f *WindowFrame) IsOnClose(lx, ly int) bool {
 	return f.closable && f.closeR.Contains(lx, ly)
 }
 
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 func DefaultGlyphsFromTokens(ts *TokenSet) theme.Glyphs {
 	if ts != nil {
 		return ts.Glyphs()

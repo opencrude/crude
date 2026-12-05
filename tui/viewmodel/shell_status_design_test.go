@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -259,8 +260,8 @@ func firstTextColumn(row string) int {
 
 func lastTextColumn(row string) int {
 	runes := []rune(row)
-	for index := len(runes) - 1; index >= 0; index-- {
-		if runes[index] != ' ' {
+	for index, rune := range slices.Backward(runes) {
+		if rune != ' ' {
 			return index
 		}
 	}

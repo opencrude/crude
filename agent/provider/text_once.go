@@ -125,7 +125,7 @@ func (p *Provider) CompleteTextOnce(ctx context.Context, r TextOnceRequest) (res
 	reader := NewSSEReader(wire)
 	reader.SetMaxEventBytes(onceEventBytes)
 	_, responses := c.proto.(*OpenAIResponsesStandard)
-	for count := 0; count < onceEvents; count++ {
+	for range onceEvents {
 		if err = ctx.Err(); err != nil {
 			return result, err
 		}

@@ -31,8 +31,8 @@ func TestMigrateFailureDoesNotLeavePartialSchema(t *testing.T) {
 func BenchmarkSessionDatabaseStartup(b *testing.B) {
 	root := b.TempDir()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		db, err := OpenAndMigrate(filepath.Join(root, fmt.Sprintf("session-%d.db", i)))
 		if err != nil {
 			b.Fatal(err)

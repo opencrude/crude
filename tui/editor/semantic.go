@@ -183,8 +183,8 @@ func (e *Editor) acceptSemanticEdits(before uint64, edits []document.Edit) {
 		if s.buffer != v.buf || s.revision != before {
 			return
 		}
-		for i := len(edits) - 1; i >= 0; i-- {
-			s.acceptEdit(edits[i].Start, edits[i].End, edits[i].Text)
+		for _, edit := range slices.Backward(edits) {
+			s.acceptEdit(edit.Start, edit.End, edit.Text)
 		}
 		s.revision = v.Revision()
 	})

@@ -380,7 +380,7 @@ func scenarioCases(t *testing.T, repo string) []scenario {
 		}
 		files := readTree(t, filepath.Join(dir, "input"))
 		scenarios = append(scenarios, scenario{
-			genCase:  genCase{Name: "codex scenario " + entry.Name(), Files: files, Patch: string(patch)},
+			Name: "codex scenario " + entry.Name(), Files: files, Patch: string(patch),
 			expected: readTree(t, filepath.Join(dir, "expected")),
 		})
 	}

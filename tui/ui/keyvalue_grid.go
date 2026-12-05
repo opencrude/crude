@@ -387,7 +387,7 @@ func (g *KeyValueGrid) paintRow(buf *surface.CellBuffer, x, gridY, rowY, w, idx 
 	if g.readOnly {
 		ink = muted
 	}
-	for col := 0; col < 2; col++ {
+	for col := range 2 {
 		g.paintCell(buf, x, gridY, rowY, w, idx, col, ink, muted, bg, ctx)
 	}
 	if g.current(idx, ctx) {

@@ -216,7 +216,7 @@ func TestSupportsVision_ConcurrentAccess(t *testing.T) {
 	resetDynamicCaps()
 
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

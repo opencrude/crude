@@ -101,8 +101,8 @@ func BenchmarkDeleteSafetyInDenseWorkspace(b *testing.B) {
 	if err := os.WriteFile(filepath.Join(root, "delete-me"), []byte("recover me"), 0600); err != nil {
 		b.Fatal(err)
 	}
-	b.ResetTimer()
-	for range b.N {
+
+	for b.Loop() {
 		if err := service.KeepBeforeDelete(b.Context(), filepath.Join(root, "delete-me")); err != nil {
 			b.Fatal(err)
 		}

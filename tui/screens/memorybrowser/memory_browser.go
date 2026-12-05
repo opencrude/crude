@@ -791,7 +791,7 @@ func (s *Screen) Draft() (memory.Record, bool) {
 	record.Content = s.formModel.Field("content").Value.String()
 	record.AppliesWhen = s.formModel.Field("applies_when").Value.String()
 	record.ScopePaths = []string{}
-	for _, path := range strings.Split(s.formModel.Field("paths").Value.String(), "\n") {
+	for path := range strings.SplitSeq(s.formModel.Field("paths").Value.String(), "\n") {
 		if path = strings.TrimSpace(path); path != "" {
 			record.ScopePaths = append(record.ScopePaths, path)
 		}

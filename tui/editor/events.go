@@ -288,10 +288,7 @@ func (e *Editor) scrollViewport(rows int) {
 func (e *Editor) mouseToPosition(mouseX, mouseY int) (Position, bool) {
 	sw := e.gutterWidth()
 	sbW := e.scrollbarColWidth()
-	textW := e.viewW - sw - sbW
-	if textW < 1 {
-		textW = 1
-	}
+	textW := max(e.viewW-sw-sbW, 1)
 	sbX := sw + textW
 	if e.horizontalScrollbarHit(mouseX, mouseY) {
 		return Position{}, false
@@ -319,10 +316,7 @@ func (e *Editor) handleMouseClick(msg tea.MouseClickMsg) {
 	mouse := msg.Mouse()
 	sw := e.gutterWidth()
 	sbW := e.scrollbarColWidth()
-	textW := e.viewW - sw - sbW
-	if textW < 1 {
-		textW = 1
-	}
+	textW := max(e.viewW-sw-sbW, 1)
 
 	sbX := sw + textW
 	if e.horizontalScrollbarHit(mouse.X, mouse.Y) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"crude/tui/placenav"
@@ -109,15 +110,12 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	existingImages := make(map[string]window.TabID)
 	var imageStore *paneImageStore
 	var imageLane chan struct{}
-	for _, path := range paths {
-		if isImage(path) {
-			imageStore, imageLane = m.imageResidency.snapshotOwner()
-			for _, tab := range m.Win.GroupTabs(group) {
-				if isImageTab(&tab) {
-					existingImages[tab.Resource.ID] = tab.ID
-				}
+	if slices.ContainsFunc(paths, isImage) {
+		imageStore, imageLane = m.imageResidency.snapshotOwner()
+		for _, tab := range m.Win.GroupTabs(group) {
+			if isImageTab(&tab) {
+				existingImages[tab.Resource.ID] = tab.ID
 			}
-			break
 		}
 	}
 	if connected {

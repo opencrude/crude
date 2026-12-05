@@ -24,14 +24,14 @@ func markdownCopyCoordinates(app *App) (markdownCopyTargets, error) {
 	app.paintShellFrame()
 	for y := 0; y < app.height; y++ {
 		text := rowText(app, y)
-		if pos := strings.Index(text, "alpha beta"); pos >= 0 {
-			target.startX = rendering.VisibleWidth(text[:pos]) - 1
+		if before, _, ok := strings.Cut(text, "alpha beta"); ok {
+			target.startX = rendering.VisibleWidth(before) - 1
 			target.endX = target.startX + 12
 			target.inlineY = y
 			foundText = true
 		}
-		if pos := strings.Index(text, "Copy code"); pos >= 0 {
-			target.codeX = rendering.VisibleWidth(text[:pos]) + 2
+		if before, _, ok := strings.Cut(text, "Copy code"); ok {
+			target.codeX = rendering.VisibleWidth(before) + 2
 			target.codeY = y
 			foundCode = true
 		}

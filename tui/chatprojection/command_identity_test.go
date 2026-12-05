@@ -122,8 +122,8 @@ func BenchmarkDenseCommandSettlementPresentedFrame(b *testing.B) {
 	r.SyncMessages(messages, 1, 0)
 	r.ExportMessageRows(100)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		r.SetSpinFrame(i * 400)
 		r.ExportMessageRows(100)
 	}

@@ -144,7 +144,7 @@ func TestEditorMouseDragUsesHostLocalCoords(t *testing.T) {
 // scrolls exactly the same amount after the coordinate-source migration.
 func TestEditorMouseWheelUsesHostLocalCoords(t *testing.T) {
 	lines := ""
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		lines += "line\n"
 	}
 	app := setupEditorMouseApp(t, 80, 24, false)
@@ -204,7 +204,7 @@ func TestEditorHorizontalWheelPaintsThroughApp(t *testing.T) {
 				{tea.MouseWheelUp, tea.ModShift, 3},
 			} {
 				_, _ = app.Update(tea.MouseWheelMsg{X: textX + 10, Y: r.Y + 2, Button: step.button, Mod: step.mod})
-				for frame := 0; frame < 2; frame++ {
+				for frame := range 2 {
 					_ = app.View()
 					if got := app.mainSurf.Buffer().Get(textX, r.Y+2).Char; got != rune(line[step.x]) {
 						t.Fatalf("button=%v mod=%v frame=%d painted %q, want %q at offset %d", step.button, step.mod, frame, got, line[step.x], step.x)
@@ -220,7 +220,7 @@ func TestEditorHorizontalWheelPaintsThroughApp(t *testing.T) {
 
 func TestEditorScrollbarDragUsesRootCaptureOutsideEditor(t *testing.T) {
 	var content strings.Builder
-	for i := 0; i < 80; i++ {
+	for range 80 {
 		content.WriteString("line\n")
 	}
 	app := setupEditorMouseApp(t, 80, 24, false)

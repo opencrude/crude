@@ -189,25 +189,37 @@ func (g *generator) patch(name string) genCase {
 		}
 		switch n := g.r.IntN(100); {
 		case n < 3:
-			patch.WriteString(g.pick([]string{"*** Frobnicate File: " + path, "*** Add File:", "bad"}) + "\n")
+			patch.WriteString(g.pick([]string{"*** Frobnicate File: " + path, "*** Add File:", "bad"}))
+			patch.WriteString("\n")
 		case n < 15:
-			patch.WriteString("*** Add File: " + path + "\n")
+			patch.WriteString("*** Add File: ")
+			patch.WriteString(path)
+			patch.WriteString("\n")
 			for range g.r.IntN(4) {
-				patch.WriteString("+" + g.pick(genWords) + "\n")
+				patch.WriteString("+")
+				patch.WriteString(g.pick(genWords))
+				patch.WriteString("\n")
 			}
 			if g.chance(5) {
-				patch.WriteString(g.pick([]string{" not added", "", "bad"}) + "\n")
+				patch.WriteString(g.pick([]string{" not added", "", "bad"}))
+				patch.WriteString("\n")
 			}
 		case n < 25:
-			patch.WriteString("*** Delete File: " + path + "\n")
+			patch.WriteString("*** Delete File: ")
+			patch.WriteString(path)
+			patch.WriteString("\n")
 		default:
-			patch.WriteString("*** Update File: " + path + "\n")
+			patch.WriteString("*** Update File: ")
+			patch.WriteString(path)
+			patch.WriteString("\n")
 			if g.chance(3) {
 				// Codex ignores "*** End of File" before the first section.
 				patch.WriteString("*** End of File\n")
 			}
 			if g.chance(15) {
-				patch.WriteString("*** Move to: " + g.pick(append([]string{"sub/e.txt", path}, genNames...)) + "\n")
+				patch.WriteString("*** Move to: ")
+				patch.WriteString(g.pick(append([]string{"sub/e.txt", path}, genNames...)))
+				patch.WriteString("\n")
 			}
 			patch.WriteString(g.diff(files[path]))
 		}

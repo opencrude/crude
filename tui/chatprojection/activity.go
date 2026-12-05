@@ -2,6 +2,7 @@ package chatprojection
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -489,8 +490,8 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 	recentRounds := make(map[string]bool)
 	recentTools := 0
 	recentStart := len(messages)
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
+	for i, msg := range slices.Backward(messages) {
+
 		if msg.Role == conversation.RoleUser && !msg.PendingSteering {
 			break
 		}
@@ -700,8 +701,8 @@ func (r *Renderer) firstActivityChange(canonical []*conversation.ChatMessage, ch
 
 // lastIndexOf returns the last index matching match, or fallback when none does.
 func lastIndexOf(canonical []*conversation.ChatMessage, match func(*conversation.ChatMessage) bool, fallback int) int {
-	for i := len(canonical) - 1; i >= 0; i-- {
-		if match(canonical[i]) {
+	for i, c := range slices.Backward(canonical) {
+		if match(c) {
 			return i
 		}
 	}
@@ -792,7 +793,7 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 				pending = pending || row.Pending
 			}
 		} else {
-			ctx := r.buildRenderContext(msg, false)
+			ctx := r.buildRenderContext(msg)
 			ctx.innerW = max(1, innerW-4)
 			ctx.contentWidth = max(1, ctx.innerW-4)
 			ctx.disclosure = r.disclosureState(msg)

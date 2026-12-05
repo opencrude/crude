@@ -775,8 +775,7 @@ func (c *Client) callWith(ctx context.Context, workspaceID, method string, in co
 			slot = false
 			c.queueRelease(identity, len(framed))
 		}
-		var cleanup *finalCleanupError
-		if errors.As(err, &cleanup) {
+		if cleanup, ok := errors.AsType[*finalCleanupError](err); ok {
 			return revision, &UncertainError{RequestID: id, Cause: err, State: "completed_cleanup_unconfirmed", ResultKnown: true, ResultFault: cleanup.fault}
 		}
 		var fault *coreprotocol.Fault

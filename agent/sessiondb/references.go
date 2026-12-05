@@ -83,6 +83,9 @@ func LoadPromptReferences(db *sql.DB) ([]Reference, error) {
 		r.Inline = inline != 0
 		refs = append(refs, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sessiondb: load prompt references: %w", err)
+	}
 	return refs, nil
 }
 
@@ -127,6 +130,9 @@ func LoadPromptReferencesByIDs(db *sql.DB, ids []string) ([]Reference, error) {
 		r.FilePath = filePath.String
 		r.Inline = inline != 0
 		refs = append(refs, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sessiondb: load prompt references: %w", err)
 	}
 	return refs, nil
 }

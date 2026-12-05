@@ -84,7 +84,7 @@ func WrapText(text string, width int) []string {
 		return []string{text}
 	}
 	var result []string
-	for _, para := range strings.Split(text, "\n") {
+	for para := range strings.SplitSeq(text, "\n") {
 		if VisibleWidth(para) <= width {
 			result = append(result, para)
 			continue

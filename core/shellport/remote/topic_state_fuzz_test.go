@@ -175,7 +175,7 @@ func FuzzRemoteStateTopicFences(f *testing.F) {
 	f.Add([]byte{})
 	// Every operation has a balanced seven-topic seed; do not depend on the
 	// mutator discovering a particular projection or rejection class.
-	for op := 0; op < 18; op++ {
+	for op := range 18 {
 		seed := make([]byte, 7)
 		for topic := range stateFenceNames {
 			seed[topic] = byte(op*7 + topic)

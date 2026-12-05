@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -138,10 +139,7 @@ func (m *App) setSidebarWidth(w int) {
 	if w < 12 {
 		w = 12
 	}
-	maxW := m.width / 2
-	if maxW < 12 {
-		maxW = 12
-	}
+	maxW := max(m.width/2, 12)
 	if w > maxW {
 		w = maxW
 	}
@@ -488,9 +486,9 @@ func (m *App) capturingWindow() *wm.FloatingWindow {
 		return nil
 	}
 	windows := m.windowManager.Windows()
-	for i := len(windows) - 1; i >= 0; i-- {
-		if host := windowContentHost(windows[i]); host != nil && host.HasPointerCapture() {
-			return windows[i]
+	for _, window := range slices.Backward(windows) {
+		if host := windowContentHost(window); host != nil && host.HasPointerCapture() {
+			return window
 		}
 	}
 	return nil

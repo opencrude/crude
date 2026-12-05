@@ -74,10 +74,7 @@ func (m *App) requestCoalescedFrame(now time.Time) tea.Cmd {
 	g.wakePending = true
 	g.generation++
 	generation := g.generation
-	delay := interactiveFrameInterval - now.Sub(g.lastPresented)
-	if delay < time.Millisecond {
-		delay = time.Millisecond
-	}
+	delay := max(interactiveFrameInterval-now.Sub(g.lastPresented), time.Millisecond)
 	return tea.Tick(delay, func(time.Time) tea.Msg { return interactiveFrameMsg{generation: generation} })
 }
 
