@@ -212,6 +212,11 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
 | Review changes in Git | `screens/gitdiff` shares the rendered split with source selection and find. The divider only occupies aligned source rows; file headers and actions keep their full width. |
 | Conflict, restore and question views | `SplitDivider` partitions the conflict list and comparison, restore list and diff, or question rail and answer pane. Narrow layouts hide or stack those panes without discarding the wide split position. |
 
+An externally positioned divider takes its starting size from layout. While
+it owns a drag, later layouts of the last presented slot cannot replace the
+latest pointer resize. Geometry updates on each motion; the frame gate only
+coalesces painting.
+
 Empty main groups use retained native `ui.Button` controls for New Session and
 Open File. N/O activate directly, Tab/Shift+Tab chooses and Enter/Space activates.
 Ctrl+W removes only an empty group; resource closing keeps its existing safety
