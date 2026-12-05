@@ -253,10 +253,10 @@ func TestRemoteAppJourneySharedStreamPrivateDraftsAndDetach(t *testing.T) {
 		runAppCommand(t, shell.app, shell.app.hydrateComposerDraftCmd())
 		shell.app.Input.SetInput(fmt.Sprintf("private draft %d", i))
 		shell.app.flushComposerDraft()
-		if shell.app.composerDraftErr != nil {
-			t.Fatal(shell.app.composerDraftErr)
+		if shell.app.composer.draftErr != nil {
+			t.Fatal(shell.app.composer.draftErr)
 		}
-		t.Cleanup(func() { shell.app.StopAsyncIO(); shell.app.composerDraftClient = nil })
+		t.Cleanup(func() { shell.app.StopAsyncIO(); shell.app.composer.draftClient = nil })
 	}
 	if one.app.ActiveSession.SessionID != two.app.ActiveSession.SessionID {
 		t.Fatal("same root has different sessions")
@@ -280,7 +280,7 @@ func TestRemoteAppJourneySharedStreamPrivateDraftsAndDetach(t *testing.T) {
 		t.Fatalf("provider executed %d requests, want exactly one", calls.Load())
 	}
 	for i, shell := range []remoteJourneyShell{one, two} {
-		c := shell.app.composerDraftClient
+		c := shell.app.composer.draftClient
 		record, err := store.Load(c.attachment.ClientID, c.attachment.Epoch, clientstate.Key{ClientID: c.attachment.ClientID, WorkspaceID: c.workspaceID, SessionID: shell.app.ActiveSession.SessionID})
 		if err != nil {
 			t.Fatal(err)
@@ -415,7 +415,7 @@ func TestRemoteWorkspaceErrandIsEnsuredAndKeptOutOfAgentList(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(shell.fifo) == 0 })
 
 	shell.app.requestWorkspaceErrandEnsure()
-	shell.app.errandEnsureEarliest = time.Now().Add(-time.Millisecond)
+	shell.app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
 	shell.app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
 	cmd := shell.app.workspaceErrandTick(time.Now())
 	if cmd == nil {
@@ -459,15 +459,15 @@ func TestRemoteAppJourneyQuestionResolvedFromPeerOnce(t *testing.T) {
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
-	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return len(one.app.agentPrompts) == 1 && len(two.app.agentPrompts) == 1 })
-	left, right := one.app.agentPrompts[0].request, two.app.agentPrompts[0].request
+	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return len(one.app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
+	left, right := one.app.agents.prompts[0].request, two.app.agents.prompts[0].request
 	if left.blockID == "" || left.blockID != right.blockID || left.agentID != right.agentID {
 		t.Fatal("clients received different pending blocks")
 	}
-	_, answerCmd := two.app.Update(questionscreen.ResultMsg{Target: two.app.agentPrompts[0].question, Result: questionscreen.Result{Answers: map[string]string{"Choice": "Yes"}, Questions: map[string]string{"Choice": "Choose a fixture answer"}}})
+	_, answerCmd := two.app.Update(questionscreen.ResultMsg{Target: two.app.agents.prompts[0].question, Result: questionscreen.Result{Answers: map[string]string{"Choice": "Yes"}, Questions: map[string]string{"Choice": "Choose a fixture answer"}}})
 	runAppCommand(t, two.app, answerCmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
-		return len(one.app.agentPrompts) == 0 && len(two.app.agentPrompts) == 0 && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "PEER DECISION ACCEPTED") && strings.Contains(ansi.Strip(two.app.View().RenderContent()), "PEER DECISION ACCEPTED")
+		return len(one.app.agents.prompts) == 0 && len(two.app.agents.prompts) == 0 && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "PEER DECISION ACCEPTED") && strings.Contains(ansi.Strip(two.app.View().RenderContent()), "PEER DECISION ACCEPTED")
 	})
 	if calls.Load() != 2 {
 		t.Fatalf("expected exactly one question request and one continuation, got %d", calls.Load())

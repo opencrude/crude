@@ -23,6 +23,12 @@ type composerDraftClient struct {
 	store       *clientstate.Store
 	attachment  clientstate.Attachment
 	workspaceID string
+
+	// records has the one record for each session of this binding. Every
+	// writer of a draft shares it, so the client never conflicts with its own
+	// earlier save.
+	recordsMu sync.Mutex
+	records   map[string]*composerDraftRecord
 }
 
 type composerDraftRecord struct {
@@ -35,7 +41,17 @@ type composerDraftRecord struct {
 }
 
 func (c *composerDraftClient) record(sessionID string) *composerDraftRecord {
-	return &composerDraftRecord{key: clientstate.Key{ClientID: c.attachment.ClientID, WorkspaceID: c.workspaceID, SessionID: sessionID}}
+	c.recordsMu.Lock()
+	defer c.recordsMu.Unlock()
+	if r := c.records[sessionID]; r != nil {
+		return r
+	}
+	if c.records == nil {
+		c.records = make(map[string]*composerDraftRecord)
+	}
+	r := &composerDraftRecord{key: clientstate.Key{ClientID: c.attachment.ClientID, WorkspaceID: c.workspaceID, SessionID: sessionID}}
+	c.records[sessionID] = r
+	return r
 }
 
 // ConfigureComposerDrafts installs an explicitly acquired private profile. It
@@ -46,13 +62,13 @@ func (m *App) ConfigureComposerDrafts(store *clientstate.Store, attachment clien
 		return clientstate.ErrInvalid
 	}
 	m.flushComposerDraft()
-	if m.composerDraftErr != nil {
-		return m.composerDraftErr
+	if m.composer.draftErr != nil {
+		return m.composer.draftErr
 	}
-	m.composerDraftClient = &composerDraftClient{store: store, attachment: attachment, workspaceID: workspaceID}
-	m.composerDraftOwners = nil
-	m.composerHydratedFor = nil
-	m.composerDraftEpoch++
+	m.composer.draftClient = &composerDraftClient{store: store, attachment: attachment, workspaceID: workspaceID}
+	m.composer.draftOwners = nil
+	m.composer.hydratedFor = nil
+	m.composer.draftEpoch++
 	// The same private profile carries this client's view memory.
 	m.loadViewMemoryNow()
 	return nil
@@ -62,7 +78,7 @@ func (m *App) ConfigureComposerDrafts(store *clientstate.Store, attachment clien
 // A failed flush leaves the old binding intact; attachment release is the
 // application owner's responsibility after its final StopAsyncIO barrier.
 func (m *App) ChangeComposerDraftWorkspace(workspaceID string) error {
-	c := m.composerDraftClient
+	c := m.composer.draftClient
 	if c == nil {
 		return nil
 	}

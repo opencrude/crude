@@ -27,6 +27,8 @@ The projects under `testdata/` are recording fixtures, not Crude's Python tools.
 The repository's Pyright check excludes them. To regenerate the plot, use the
 `uv run` command in `testdata/orbit-archive/plot_load.py`; its plotting packages
 are not required to build Crude or replay the video.
+The archive's `.go.txt` files are source templates. `record/orbit.sh --archive`
+installs them as Go files in `orbit/internal/api`, which defines `Launch`.
 
 ## Render the video
 

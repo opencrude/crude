@@ -59,7 +59,7 @@ func TestFindInFilesShortcutRoutesTypingAndPaste(t *testing.T) {
 
 	key := tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl | tea.ModAlt}
 	app.dispatchKeyPress(key)
-	if app.findInFiles == nil || app.windowManager.Window(findInFilesWindowID) == nil {
+	if app.find.inFiles == nil || app.windowManager.Window(findInFilesWindowID) == nil {
 		t.Fatal("Ctrl+Alt+F should open Find in Files")
 	}
 	fw := app.windowManager.Window(findInFilesWindowID)
@@ -69,15 +69,15 @@ func TestFindInFilesShortcutRoutesTypingAndPaste(t *testing.T) {
 	if _, ok := fw.Content.(*ui.WindowFrameWidget); !ok {
 		t.Fatal("Find in Files should use ui.WindowFrame chrome")
 	}
-	if body, ok := fw.Content.(*ui.WindowFrameWidget).Body().(*findinfiles.Screen); !ok || body != app.findInFiles {
+	if body, ok := fw.Content.(*ui.WindowFrameWidget).Body().(*findinfiles.Screen); !ok || body != app.find.inFiles {
 		t.Fatal("Find in Files should mount its native component body")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'n', Text: "needle"})
-	if got := app.findInFiles.Query(); got != "needle" {
+	if got := app.find.inFiles.Query(); got != "needle" {
 		t.Fatalf("focused search query=%q", got)
 	}
 	app.dispatchPasteMsg(tea.PasteMsg{Content: " pasted"})
-	if got := app.findInFiles.Query(); got != "needle pasted" {
+	if got := app.find.inFiles.Query(); got != "needle pasted" {
 		t.Fatalf("pasted search query=%q", got)
 	}
 }
@@ -91,13 +91,13 @@ func TestReplaceInFilesShortcutOpensSiblingOverlay(t *testing.T) {
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl | tea.ModAlt})
-	if app.findInFiles == nil || app.findInFiles.Mode() != findinfiles.ModeReplace {
+	if app.find.inFiles == nil || app.find.inFiles.Mode() != findinfiles.ModeReplace {
 		t.Fatal("Ctrl+Alt+H should open Replace in Files")
 	}
 	if app.windowManager.Window(replaceInFilesWindowID) == nil {
 		t.Fatal("Replace in Files window missing")
 	}
-	if body, ok := app.windowManager.Window(replaceInFilesWindowID).Content.(*ui.WindowFrameWidget).Body().(*findinfiles.Screen); !ok || body != app.findInFiles {
+	if body, ok := app.windowManager.Window(replaceInFilesWindowID).Content.(*ui.WindowFrameWidget).Body().(*findinfiles.Screen); !ok || body != app.find.inFiles {
 		t.Fatal("Replace in Files should mount the native search body")
 	}
 }
@@ -122,7 +122,7 @@ func TestReplaceInFilesAppliesToDiskAndRefreshes(t *testing.T) {
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	app.toggleReplaceInFiles()
-	search := app.findInFiles
+	search := app.find.inFiles
 	search.SetQuery("alpha")
 	search.SetReplacement("omega")
 	search.ScheduleSearch()
@@ -166,7 +166,7 @@ func TestFindInFilesSearchRoutesThroughWorkspaceEvent(t *testing.T) {
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	app.toggleFindInFiles()
 
-	search := app.findInFiles
+	search := app.find.inFiles
 	search.SetQuery("SearchTarget")
 	search.SetSearchDebounce(0)
 	debounce := search.ScheduleSearch()
@@ -189,7 +189,7 @@ func TestFindInFilesSearchRoutesThroughWorkspaceEvent(t *testing.T) {
 	if len(cmds) != 0 {
 		t.Fatalf("workspace search should publish through event bus, got %d TUI commands", len(cmds))
 	}
-	requestID := app.findInFilesRequest
+	requestID := app.find.inFilesRequest
 	if requestID == 0 {
 		t.Fatal("viewmodel did not start workspace search")
 	}
@@ -202,7 +202,7 @@ func TestFindInFilesSearchRoutesThroughWorkspaceEvent(t *testing.T) {
 			LineText:     "func SearchTarget() {}",
 		}},
 	}})
-	if got := app.findInFiles.Results(); len(got) != 1 || got[0].RelativePath != "target.go" {
+	if got := app.find.inFiles.Results(); len(got) != 1 || got[0].RelativePath != "target.go" {
 		t.Fatalf("workspace search results=%+v", got)
 	}
 }
@@ -215,18 +215,18 @@ func TestFindInFilesIgnoresStaleOwnerMessages(t *testing.T) {
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	app.toggleFindInFiles()
-	stale := app.findInFiles
+	stale := app.find.inFiles
 	app.closeFindInFiles()
 	app.toggleFindInFiles()
-	current := app.findInFiles
+	current := app.find.inFiles
 
 	app.handleAppMessages(findinfiles.CloseMsg{Screen: stale})
-	if app.findInFiles != current || app.windowManager.Window(findInFilesWindowID) == nil {
+	if app.find.inFiles != current || app.windowManager.Window(findInFilesWindowID) == nil {
 		t.Fatal("stale close should not affect the current Find in Files screen")
 	}
 
 	app.handleAppMessages(findinfiles.OpenMsg{Screen: stale, Match: fileio.ProjectSearchMatch{Path: filepath.Join(app.ws.RootPath(), "stale.go")}})
-	if app.findInFiles != current || app.windowManager.Window(findInFilesWindowID) == nil {
+	if app.find.inFiles != current || app.windowManager.Window(findInFilesWindowID) == nil {
 		t.Fatal("stale open should not affect the current Find in Files screen")
 	}
 }
@@ -245,7 +245,7 @@ func TestClosingFindInFilesPreservesBlockingSessionPanel(t *testing.T) {
 
 	_, closeSearch := app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, closeSearch)
-	if app.windowManager.Window(findInFilesWindowID) != nil || app.findInFiles != nil {
+	if app.windowManager.Window(findInFilesWindowID) != nil || app.find.inFiles != nil {
 		t.Fatal("Esc should close and clean up Find in Files")
 	}
 	if !projection.deck.IsOpen() || projection.deck.Active().ID != prompt.panelID() || !app.sessionDeckBlocking() {
@@ -285,7 +285,7 @@ func TestFindInFilesActivationOpensAndPositionsEditor(t *testing.T) {
 	wsOf(app).LSPMgr = langserver.New(nil)
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
-	app.findInFiles = nil
+	app.find.inFiles = nil
 
 	cmd := app.openSearchLocation(fileio.ProjectSearchMatch{
 		Path: path, RelativePath: "main.go", Line: 3, Column: 5, LineText: "func target() {}",
@@ -310,14 +310,14 @@ func TestFindInFilesRejectsOldQueryActivationAndChangedEditorTarget(t *testing.T
 	ed := app.EditorState.Editor
 	line := ed.LineText(0)
 	app.toggleFindInFiles()
-	screen := app.findInFiles
+	screen := app.find.inFiles
 	screen.SetQuery("old")
 	screen.ScheduleSearch()
 	activation := findinfiles.OpenMsg{Screen: screen, Generation: screen.Generation(), Match: fileio.ProjectSearchMatch{Path: paths[0], Line: 1, LineText: line}}
 	screen.SetQuery("new")
 	screen.ScheduleSearch()
 	app.handleAppMessages(activation)
-	if app.findInFiles != screen {
+	if app.find.inFiles != screen {
 		t.Fatal("an old query activation closed the current search")
 	}
 	ed.ReplaceDocument("newer editor text\n")
@@ -364,7 +364,7 @@ func TestSearchViewsOpenWholeFileAtRequestedLocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.toggleProjectSearch(mode)
-			screen := app.findInFiles
+			screen := app.find.inFiles
 			query := "needle"
 			if mode == findinfiles.ModeFiles {
 				query = "example.txt"
@@ -415,7 +415,7 @@ func TestSearchViewsOpenWholeFileAtRequestedLocation(t *testing.T) {
 				t.Fatal("double-click did not open the clicked source line")
 			}
 			runAppCommand(t, app, clicked.Cmd)
-			if app.findInFiles != nil || app.EditorState.Editor == nil || app.EditorState.Editor.FilePath() != path || app.EditorState.Editor.CursorLine() != wantLine {
+			if app.find.inFiles != nil || app.EditorState.Editor == nil || app.EditorState.Editor.FilePath() != path || app.EditorState.Editor.CursorLine() != wantLine {
 				t.Fatal("double-click opened the original match instead of the visible source line", wantLine)
 			}
 
@@ -430,7 +430,7 @@ func TestPreviewUsesDirtyBufferAndRetiresLateReads(t *testing.T) {
 	ed := app.EditorState.Editor
 	ed.ReplaceDocument("\tunsaved needle\nsecond")
 	app.toggleFindInFiles()
-	s := app.findInFiles
+	s := app.find.inFiles
 	s.SetQuery("needle")
 	s.ScheduleSearch()
 	hit := fileio.ProjectSearchMatch{Path: paths[0], Line: 1, Column: 0, EndColumn: 6, LineText: "needle"}

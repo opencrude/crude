@@ -22,6 +22,7 @@ import (
 	"crude/internal/terminalvt"
 	"crude/tui/rendering"
 	"crude/tui/screens/backgroundjobs"
+	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
 )
 
@@ -82,7 +83,7 @@ func TestCommandOutputLateOpenReleasesOnlyItsOriginalService(t *testing.T) {
 	app := newFullTestApp(t)
 	original := &outputCloseRecorder{closed: make(chan string, 1)}
 	replacement := &outputCloseRecorder{closed: make(chan string, 1)}
-	old := &commandOutputWindow{key: "same-command", ws: app.ws, service: original, generation: app.workspaceSwitchGen.Load(), cancel: func() {}}
+	old := &commandOutputWindow{key: "same-command", ws: app.ws, service: original, generation: app.workspaces.switchGen.Load(), cancel: func() {}}
 	newer := &commandOutputWindow{key: old.key, ws: app.ws, service: replacement, generation: old.generation, cancel: func() {}}
 	app.commandOutputs = map[string]*commandOutputWindow{old.key: newer}
 	app.applyCommandOutputOpened(commandOutputOpenedMsg{view: old, info: terminalruntime.Info{ID: "old-view"}})
@@ -185,7 +186,7 @@ func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string, obse
 		if !ok || r.Empty() {
 			t.Fatal("deck control is not mounted")
 		}
-		x, y := app.sessionDeckRect.X+r.X+1, app.sessionDeckRect.Y+r.Y
+		x, y := app.sessions.deckRect.X+r.X+1, app.sessions.deckRect.Y+r.Y
 		_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 		runAppCommand(t, app, cmd, observers...)
 		_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -230,7 +231,7 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 			for _, view := range app.commandOutputs {
 				p, err := app.ws.Terminals().Rows(view.id, terminalvt.RowRequest{Start: -1})
 				t.Logf("output=%s core=%q err=%v", view.id, terminalVisualText(p), err)
-				if screen := app.termScreens[view.id]; screen != nil {
+				if screen := app.terminals.screens[view.id]; screen != nil {
 					t.Logf("screen bounds=%+v viewport=%+v", screen.Bounds(), screen.ViewportRead())
 				}
 			}
@@ -246,7 +247,7 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 			t.Fatal("the opened output did not retain the exact multiline command")
 		}
 	}
-	screen := app.termScreens[terminalID]
+	screen := app.terminals.screens[terminalID]
 	if screen == nil || !screen.ReadOnly() || len(app.ws.TermMgr().List()) != 0 {
 		t.Fatal("Output did not mount a read-only terminal without creating a process")
 	}
@@ -255,7 +256,7 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		frame := rendering.StripAnsi(app.View().RenderContent())
-		return strings.Contains(frame, "output-line-079") && strings.Contains(frame, "EXACT_COMMAND")
+		return strings.Contains(frame, "output-line-079")
 	})
 	key := func(code rune, mod tea.KeyMod) {
 		_, cmd := app.Update(tea.KeyPressMsg{Code: code, Mod: mod})
@@ -266,6 +267,10 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 		return strings.Contains(rendering.StripAnsi(app.View().RenderContent()), "READY")
 	})
 	anchor := screen.ViewportRead()
+	page, err := app.ws.Terminals().Rows(terminalID, terminalvt.RowRequest{Start: anchor.Start})
+	if err != nil || !strings.Contains(terminalVisualText(page), "EXACT_COMMAND") {
+		t.Fatalf("Home did not bring the command into the output viewport: %v", err)
+	}
 	if _, err := fmt.Fprintln(process, "live"); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +317,7 @@ func TestConnectedCommandViewFollowsDeclaredFileWhileRunning(t *testing.T) {
 		}
 	})
 	painted := func() string { return rendering.StripAnsi(app.View().RenderContent()) }
-	screen := app.termScreens[opened.ID]
+	screen := app.terminals.screens[opened.ID]
 	if screen == nil {
 		t.Fatal("output did not mount")
 	}
@@ -369,4 +374,20 @@ func TestConnectedCommandViewFollowsDeclaredFileWhileRunning(t *testing.T) {
 		text := painted()
 		return strings.Contains(text, "FINAL_MARKER") && strings.Contains(text, "Finished")
 	})
+}
+
+// The command is part of the output stream, so the output area takes every
+// row below the heading and the window scrolls as one terminal.
+func TestCommandOutputGivesTheWholeBodyToTheTerminal(t *testing.T) {
+	app := newFullTestApp(t)
+	script := strings.Repeat("echo step\n", 40)
+	output := shellterm.New(app.Theme, "job-output", "")
+	body := app.commandOutputBody(&commandOutputWindow{id: "job", command: script}, output)
+	body.Layout(ui.LayoutContext{}, ui.Rect{W: 72, H: 20})
+	if children := body.(*ui.Stack).Children(); len(children) != 2 || children[1] != ui.Component(output) {
+		t.Fatalf("output body has %d parts; want the heading and the terminal", len(children))
+	}
+	if got := output.Bounds(); got.Y != 1 || got.H != 19 || got.W != 72 {
+		t.Fatalf("terminal bounds = %+v; want every row below the heading", got)
+	}
 }

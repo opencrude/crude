@@ -79,7 +79,7 @@ func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
 	if m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(req.agentID) == nil || req.blockID == "" {
 		return
 	}
-	for _, state := range m.agentPrompts {
+	for _, state := range m.agents.prompts {
 		if state.request.agentID == req.agentID && state.request.blockID == req.blockID {
 			return
 		}
@@ -112,7 +112,7 @@ func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
 		state.confirmation = confirmation.New(m.Theme)
 		m.refreshConfirmationChoices(state, true)
 	}
-	m.agentPrompts = append(m.agentPrompts, state)
+	m.agents.prompts = append(m.agents.prompts, state)
 	m.openNextAgentPrompt()
 }
 
@@ -156,7 +156,7 @@ func (m *App) openNextAgentPrompt() {
 	// family when the user leaves; only never-docked requests enter the FIFO modal.
 	// Errand starts in a modal, even on its own tab. Only an explicit
 	// Inspect agent action moves that exact request into the ordinary deck.
-	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
+	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
 		if m.ws.AgentMgr().Node(state.request.agentID) == nil {
 			m.removeAgentPrompt(state)
 			continue
@@ -169,26 +169,26 @@ func (m *App) openNextAgentPrompt() {
 		if m.refreshConfirmationChoices(state, false) {
 			if state.inline && state.projection != nil {
 				state.projection.deckHost.MarkLayout()
-			} else if m.agentPrompt == state {
+			} else if m.agents.prompt == state {
 				// The open modal shows the old choices; present it again.
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
-				m.agentPrompt = nil
+				m.agents.prompt = nil
 			}
 		}
 		if !state.inline && state.projection != nil && (!m.isErrandAgent(state.request.agentID) || state.inspected) && m.agentPromptInlineEligible(state.request.agentID) {
-			if m.agentPrompt == state {
+			if m.agents.prompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
-				m.agentPrompt = nil
+				m.agents.prompt = nil
 			}
 			m.openInlineAgentPrompt(state)
 		}
 	}
-	if m.agentPrompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil && !m.overlayHost.IsOpen(ui.OverlayDirtyClose) && !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
-		for _, state := range m.agentPrompts {
+	if m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil && !m.overlayHost.IsOpen(ui.OverlayDirtyClose) && !m.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
+		for _, state := range m.agents.prompts {
 			if state.inline || m.errandPromptWaits(state) {
 				continue
 			}
-			m.agentPrompt = state
+			m.agents.prompt = state
 			if state.request.kind == agentPromptQuestions {
 				m.openAgentQuestionPrompt(state)
 			} else {
@@ -273,7 +273,7 @@ func (m *App) agentPromptChanged(state *agentPromptState) {
 	if state.inline && state.projection != nil {
 		state.projection.deckHost.MarkLayout()
 	}
-	if m.agentPrompt == state && m.overlayHost != nil {
+	if m.agents.prompt == state && m.overlayHost != nil {
 		if fw := m.overlayHost.Window(ui.OverlayAgentPrompt); fw != nil {
 			if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
 				frame.Host().MarkLayout()
@@ -286,12 +286,12 @@ func (m *App) agentPromptChanged(state *agentPromptState) {
 
 func (m *App) syncAgentPromptBlocking() {
 	if m.OverlayState != nil {
-		m.OverlayState.SetBlocking(m.agentPrompt != nil || (m.agentPromptInlineEligible(m.AgentView.ActiveID()) && m.sessionDeckBlocking()))
+		m.OverlayState.SetBlocking(m.agents.prompt != nil || (m.agentPromptInlineEligible(m.AgentView.ActiveID()) && m.sessionDeckBlocking()))
 	}
 }
 
 func (m *App) promptForScreen(target any) *agentPromptState {
-	for _, state := range m.agentPrompts {
+	for _, state := range m.agents.prompts {
 		if state.confirmation != nil && target == state.confirmation || state.question != nil && target == state.question {
 			return state
 		}
@@ -336,7 +336,7 @@ func (m *App) openAgentPromptFrame(state *agentPromptState, screen ui.Component,
 }
 
 func (m *App) handleAgentPromptKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.agentPrompt != nil {
+	if m.agents.prompt != nil {
 		return m.forwardEventToWindowContent(m.overlayHost.Window(ui.OverlayAgentPrompt), msg)
 	}
 	return nil
@@ -349,8 +349,8 @@ func (m *App) inspectPromptAgent(state *agentPromptState) {
 		return
 	}
 	state.inspected = true
-	if m.agentPrompt == state {
-		m.agentPrompt = nil
+	if m.agents.prompt == state {
+		m.agents.prompt = nil
 		m.overlayHost.Close(ui.OverlayAgentPrompt)
 	}
 	m.restoreAgent(state.request.agentID)
@@ -379,7 +379,7 @@ func (m *App) inspectPromptAgent(state *agentPromptState) {
 }
 
 func (m *App) inspectedPromptVisible() bool {
-	for _, state := range m.agentPrompts {
+	for _, state := range m.agents.prompts {
 		if state.inspected && state.inline && m.agentPromptInlineEligible(state.request.agentID) {
 			return true
 		}
@@ -394,14 +394,14 @@ func (m *App) openAutoReviewSetup(state *agentPromptState) {
 	if state == nil {
 		return
 	}
-	if m.agentPrompt == state {
+	if m.agents.prompt == state {
 		m.overlayHost.Close(ui.OverlayAgentPrompt)
-		m.agentPrompt = nil
+		m.agents.prompt = nil
 	}
 	// A docked prompt closed its panel on the click; let it re-present.
 	state.inline = false
 	if cmd := m.openApplicationAgent("role/auto-review"); cmd != nil {
-		m.editorCommands = append(m.editorCommands, cmd)
+		m.editor.commands = append(m.editor.commands, cmd)
 	}
 }
 
@@ -450,7 +450,7 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 		cmd, err := m.prepareQuestionReply(target, result, cancelled, "")
 		if err != nil {
 			if m.Feedback != nil {
-				m.Feedback.NotifyError(err.Error())
+				m.Feedback.NotifyFailure("Could not send your answer", err)
 			}
 			return
 		}
@@ -476,7 +476,7 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 }
 
 func (m *App) finishAgentPrompt() {
-	m.removeAgentPrompt(m.agentPrompt)
+	m.removeAgentPrompt(m.agents.prompt)
 	m.openNextAgentPrompt()
 }
 
@@ -484,18 +484,18 @@ func (m *App) removeAgentPrompt(state *agentPromptState) {
 	if state == nil {
 		return
 	}
-	if m.agentPrompt == state {
-		m.agentPrompt = nil
+	if m.agents.prompt == state {
+		m.agents.prompt = nil
 		m.overlayHost.Close(ui.OverlayAgentPrompt)
 	}
 	if state.inline && state.projection != nil {
 		m.closeProjectionPanel(state.projection, state.panelID())
 	}
-	for i, candidate := range m.agentPrompts {
+	for i, candidate := range m.agents.prompts {
 		if candidate == state {
-			copy(m.agentPrompts[i:], m.agentPrompts[i+1:])
-			m.agentPrompts[len(m.agentPrompts)-1] = nil
-			m.agentPrompts = m.agentPrompts[:len(m.agentPrompts)-1]
+			copy(m.agents.prompts[i:], m.agents.prompts[i+1:])
+			m.agents.prompts[len(m.agents.prompts)-1] = nil
+			m.agents.prompts = m.agents.prompts[:len(m.agents.prompts)-1]
 			break
 		}
 	}
@@ -506,7 +506,7 @@ func (m *App) dismissAgentPromptFor(agentID string) {
 }
 
 func (m *App) dismissAgentPromptBlock(agentID, blockID string) {
-	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
+	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
 		if state.request.agentID == agentID && (blockID == "" || state.request.blockID == blockID) {
 			m.removeAgentPrompt(state)
 		}
@@ -515,7 +515,7 @@ func (m *App) dismissAgentPromptBlock(agentID, blockID string) {
 }
 
 func (m *App) closeAgentPromptTab(id string) {
-	for _, state := range m.agentPrompts {
+	for _, state := range m.agents.prompts {
 		if state.panelID() != id {
 			continue
 		}

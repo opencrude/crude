@@ -120,17 +120,17 @@ func (m *errandVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				// The painted tooltip, not only its state, must show the path.
 				ok = m.overlayHost.IsOpen(ui.OverlayTooltip) && strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(tooltipText(m.App), "│", "")), ""), m.file)
 			case 1:
-				ok = m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && len(m.agentPrompts) == 1 && !m.agentPrompts[0].inline &&
+				ok = m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && len(m.agents.prompts) == 1 && !m.agents.prompts[0].inline &&
 					kept && draft
 			case 2:
-				ok = len(m.agentPrompts) == 0 && !m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && kept && draft
+				ok = len(m.agents.prompts) == 0 && !m.overlayHost.IsOpen(ui.OverlayAgentPrompt) && kept && draft
 			case 3:
 				ok = m.AgentView.ActiveID() == errand && m.ActiveSession == m.ws.SessionsByAgent()[errand] &&
 					!strings.Contains(ansi.Strip(m.View().RenderContent()), "Give Errand a task")
 			}
 			if !ok {
 				m.failure = fmt.Errorf("phase %d: required state was not reached (prompt=%v prompts=%d active=%q kept=%v draft=%q)",
-					m.phase, m.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.agentPrompts), m.AgentView.ActiveID(), kept, m.Input.Value())
+					m.phase, m.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.agents.prompts), m.AgentView.ActiveID(), kept, m.Input.Value())
 			} else {
 				m.phase++
 			}

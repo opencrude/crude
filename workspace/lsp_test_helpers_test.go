@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"crude/insight/governor"
-	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/setting"
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
 )
 
 type testLogger struct{}
@@ -57,32 +57,12 @@ func trustAnalysis(t *testing.T, manager *langserver.Manager, root string) {
 	manager.SetAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, identity)
 }
 
-// lifecycleManager returns a trusted manager over the fake transport.
-func lifecycleManager(t *testing.T) (*langserver.Manager, *lspclienttest.Runtime, string) {
-	t.Helper()
-	r := &lspclienttest.Runtime{}
-	m := langserver.New(nil, r)
-	root := t.TempDir()
-	m.SetWorkspaceRoot(root)
-	trustAnalysis(t, m, root)
-	t.Cleanup(m.Close)
-	return m, r, root
-}
-
 // probeSources binds a real document service to manager, as the workspace does.
-func probeSources(t *testing.T, manager *langserver.Manager, root string) *DocumentService {
+func probeSources(t *testing.T, manager *langserver.Manager, root string) *livedoc.Service {
 	t.Helper()
-	sources := NewDocumentService(root, nil, manager)
+	sources := livedoc.New(root, nil, manager)
 	t.Cleanup(sources.Close)
 	return sources
-}
-
-// documentsOf returns the document service bound to manager.
-func documentsOf(manager *langserver.Manager) *DocumentService {
-	if bound, ok := manager.Sources().(analysisSources); ok {
-		return bound.s
-	}
-	return nil
 }
 
 var _ = context.Background
@@ -94,10 +74,4 @@ func analysisGovernor(t *testing.T, processes int) *governor.Governor {
 		t.Fatal(err)
 	}
 	return g
-}
-
-func editorDisabledSettings() setting.LSP {
-	settings := setting.DefaultLSP()
-	settings.Enabled = false
-	return settings
 }

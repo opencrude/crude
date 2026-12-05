@@ -60,7 +60,7 @@ func (m *App) activeGitReview() *gitReviewView {
 		return nil
 	}
 	if tab := m.Win.ActiveTab(); tab != nil && tab.Resource.Kind == window.ResourceGitReview {
-		return m.gitReviews[tab.ID]
+		return m.git.reviews[tab.ID]
 	}
 	return nil
 }
@@ -69,7 +69,7 @@ func (m *App) isGitReviewActive() bool { return m.activeGitReview() != nil }
 
 // gitReviewForScreen maps an action's screen back to its live tab.
 func (m *App) gitReviewForScreen(screen *gitreview.Screen) *gitReviewView {
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		if view.screen == screen && m.Win.IndexOf(view.tab) >= 0 {
 			return view
 		}
@@ -84,15 +84,15 @@ func (m *App) openGitReviewTab(resource window.Resource, title string) *gitRevie
 		returnTab = active.ID
 	}
 	tab := m.Win.OpenResource(resource, title, true)
-	if m.gitReviews == nil {
-		m.gitReviews = make(map[window.TabID]*gitReviewView)
+	if m.git.reviews == nil {
+		m.git.reviews = make(map[window.TabID]*gitReviewView)
 	}
-	view := m.gitReviews[tab.ID]
+	view := m.git.reviews[tab.ID]
 	if view == nil {
 		screen := gitreview.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("%s/%d", gitreview.ScreenPrefix, tab.ID)))
-		screen.SetFocusHandler(m.rootHost.Focus)
+		screen.SetFocusHandler(m.rootHost.Focus, m.rootHost.Focused)
 		view = &gitReviewView{tab: tab.ID, returnTab: returnTab, screen: screen}
-		m.gitReviews[tab.ID] = view
+		m.git.reviews[tab.ID] = view
 	} else if returnTab != 0 {
 		view.returnTab = returnTab
 	}
@@ -120,17 +120,17 @@ const gitReviewMinRows = 14
 
 // reviewRowsBesideDock estimates the main-area rows left while the dock is open.
 func (m *App) reviewRowsBesideDock() int {
-	return m.height - m.shellTopRow() - m.chromeBottomRows() - m.termDockHeight
+	return m.height - m.shellTopRow() - m.chromeBottomRows() - m.terminals.dockHeight
 }
 
 // openGitReview opens the working-change review for scope ("" = every
 // change, a folder, or one file) in its own tab, revealing a change key.
 func (m *App) openGitReview(scope, reveal string) tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
 	m.ws.EnsureGit()
-	return m.openGitReviewAt(m.gitPanelService(), m.gitPanel.Snapshot().RepositoryRoot, scope, reveal, false, false)
+	return m.openGitReviewAt(m.gitPanelService(), m.git.panel.Snapshot().RepositoryRoot, scope, reveal, false, false)
 }
 
 func (m *App) openGitReviewAt(service shellport.GitService, root, scope, reveal string, revealFile, exact bool) tea.Cmd {
@@ -165,15 +165,15 @@ func (m *App) openGitReviewAt(service shellport.GitService, root, scope, reveal 
 func (m *App) loadGitPanelReview(view *gitReviewView) tea.Cmd {
 	var files []gitdiff.File
 	branch := ""
-	if m.gitPanel != nil {
-		files = m.gitPanel.PreparedList()
-		branch = m.gitPanel.Snapshot().Branch
+	if m.git.panel != nil {
+		files = m.git.panel.PreparedList()
+		branch = m.git.panel.Snapshot().Branch
 	}
 	m.showGitReviewChanges(view, files, branch)
-	if m.gitPanel != nil {
-		view.screen.SetLoading(m.gitPanel.PreparationPending())
-		if err := m.gitPanel.PreparationError(); err != "" {
-			view.screen.SetError(fmt.Errorf("%s", err))
+	if m.git.panel != nil {
+		view.screen.SetLoading(m.git.panel.PreparationPending())
+		if err := m.git.panel.PreparationError(); err != "" {
+			view.screen.SetError(errors.New(err))
 		}
 	}
 	return m.refreshSourceControl()
@@ -184,20 +184,20 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 		view.screen.SetError(errors.New("Git repository is unavailable"))
 		return nil
 	}
-	if m.gitEvidenceCancel == nil {
-		m.gitEvidenceCancel = make(map[window.TabID]context.CancelFunc)
+	if m.git.evidenceCancel == nil {
+		m.git.evidenceCancel = make(map[window.TabID]context.CancelFunc)
 	}
-	if cancel := m.gitEvidenceCancel[view.tab]; cancel != nil {
+	if cancel := m.git.evidenceCancel[view.tab]; cancel != nil {
 		cancel()
 	}
 	ctx, cancel := m.sourceControlContext()
-	m.gitEvidenceCancel[view.tab] = cancel
+	m.git.evidenceCancel[view.tab] = cancel
 	view.screen.SetLoading(true)
-	m.gitEvidenceSequence++
-	view.evidenceSequence = m.gitEvidenceSequence
+	m.git.evidenceSequence++
+	view.evidenceSequence = m.git.evidenceSequence
 	service := view.service
-	request := gitReviewLoadedMsg{workspace: m.workspaceSwitchGen.Load(), tab: view.tab, sequence: view.evidenceSequence,
-		widthGen: m.comparisonWidthGen, root: view.root, scope: view.scope, revealFile: revealFile}
+	request := gitReviewLoadedMsg{workspace: m.workspaces.switchGen.Load(), tab: view.tab, sequence: view.evidenceSequence,
+		widthGen: m.comparison.widthGen, root: view.root, scope: view.scope, revealFile: revealFile}
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
 		msg := request
@@ -226,20 +226,20 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 }
 
 func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
-	if msg.workspace != m.workspaceSwitchGen.Load() {
+	if msg.workspace != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.tab == 0 {
-		if msg.sequence != m.gitExplorerReviewGen || m.gitExplorerReviewCancel == nil {
+		if msg.sequence != m.git.explorerReviewGen || m.git.explorerReviewCancel == nil {
 			return nil
 		}
-		m.gitExplorerReviewCancel = nil
+		m.git.explorerReviewCancel = nil
 		if msg.err != nil {
-			m.Feedback.NotifyError(msg.err.Error())
+			m.Feedback.NotifyFailure("Could not load the review", msg.err)
 			return nil
 		}
 		if msg.write != nil {
-			if m.gitPanel != nil && msg.root == msg.expectedRoot && msg.root == m.gitPanel.Snapshot().RepositoryRoot {
+			if m.git.panel != nil && msg.root == msg.expectedRoot && msg.root == m.git.panel.Snapshot().RepositoryRoot {
 				msg.write()
 			} else {
 				m.Feedback.NotifyError("Select the repository for this path and try again.")
@@ -248,11 +248,11 @@ func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
 		}
 		return m.openGitReviewAt(msg.service, msg.root, msg.scope, "", msg.revealFile, true)
 	}
-	view := m.gitReviews[msg.tab]
+	view := m.git.reviews[msg.tab]
 	if view == nil || view.evidenceSequence != msg.sequence {
 		return nil
 	}
-	delete(m.gitEvidenceCancel, msg.tab)
+	delete(m.git.evidenceCancel, msg.tab)
 	if msg.err != nil {
 		view.screen.SetError(msg.err)
 		return nil
@@ -261,18 +261,18 @@ func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
 		view.reveal = msg.files[0].Key
 	}
 	m.showGitReviewChanges(view, msg.files, msg.branch)
-	if msg.widthGen != m.comparisonWidthGen {
-		m.comparisonReflow = true
+	if msg.widthGen != m.comparison.widthGen {
+		m.comparison.reflow = true
 	}
 	return nil
 }
 
 func (m *App) gitReviewFollowsPanel(view *gitReviewView) bool {
-	return view.revisions == nil && view.commit == "" && m.gitPanel != nil && view.root == m.gitPanel.Snapshot().RepositoryRoot
+	return view.revisions == nil && view.commit == "" && m.git.panel != nil && view.root == m.git.panel.Snapshot().RepositoryRoot
 }
 
 func (m *App) syncGitReviewWriteAccess() {
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		view.screen.Document().SetReadOnly(!m.gitReviewFollowsPanel(view))
 	}
 }
@@ -292,7 +292,7 @@ func (m *App) openGitFileReview(change gitrepo.Change) tea.Cmd {
 
 // openGitCommitReview opens one commit, read-only, in its own tab.
 func (m *App) openGitCommitReview(commit gitrepo.CommitSummary) tea.Cmd {
-	return m.openGitCommitReviewAt(m.gitPanelService(), m.gitPanel.Snapshot().RepositoryRoot, commit)
+	return m.openGitCommitReviewAt(m.gitPanelService(), m.git.panel.Snapshot().RepositoryRoot, commit)
 }
 
 func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, commit gitrepo.CommitSummary) tea.Cmd {
@@ -309,7 +309,7 @@ func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, c
 
 // showPreparedGitChanges hands the shared set to reviews of this repository.
 func (m *App) showPreparedGitChanges(files []gitdiff.File, branch string) {
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		if !m.gitReviewFollowsPanel(view) {
 			continue
 		}
@@ -321,9 +321,9 @@ func (m *App) showPreparedGitChanges(files []gitdiff.File, branch string) {
 // cancelGitWorkingReviewRead prevents a pending exact read from replacing a
 // newly prepared panel comparison of the same repository.
 func (m *App) cancelGitWorkingReviewRead(view *gitReviewView) {
-	if cancel := m.gitEvidenceCancel[view.tab]; cancel != nil {
+	if cancel := m.git.evidenceCancel[view.tab]; cancel != nil {
 		cancel()
-		delete(m.gitEvidenceCancel, view.tab)
+		delete(m.git.evidenceCancel, view.tab)
 		view.evidenceSequence = 0
 	}
 }
@@ -333,7 +333,7 @@ func (m *App) gitChangeReviewOpen() bool {
 	if m.Win == nil {
 		return false
 	}
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		if m.gitReviewFollowsPanel(view) && m.Win.IndexOf(view.tab) >= 0 {
 			return true
 		}
@@ -347,16 +347,16 @@ func (m *App) closeGitReview(id window.TabID) {
 }
 
 func (m *App) removeGitReview(id window.TabID, returnToSource bool) {
-	if cancel := m.gitEvidenceCancel[id]; cancel != nil {
+	if cancel := m.git.evidenceCancel[id]; cancel != nil {
 		cancel()
-		delete(m.gitEvidenceCancel, id)
+		delete(m.git.evidenceCancel, id)
 	}
-	view := m.gitReviews[id]
+	view := m.git.reviews[id]
 	if view != nil {
 		view.screen.Document().StopSearch()
 	}
 	wasActive := m.Win.ActiveTab() != nil && m.Win.ActiveTab().ID == id
-	delete(m.gitReviews, id)
+	delete(m.git.reviews, id)
 	if view != nil {
 		m.cancelOrphanedComparisonGeometry(view.screen.Document().SourceGeometry())
 	}

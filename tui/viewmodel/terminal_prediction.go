@@ -19,7 +19,7 @@ func (m *App) predictTerminalKey(id string, key terminalvt.Key) {
 	if !ok {
 		return
 	}
-	if screen := m.termScreens[id]; screen != nil {
+	if screen := m.terminals.screens[id]; screen != nil {
 		screen.SetPrediction(p)
 		m.rootHost.MarkComponentPaint(screen.ID())
 	}

@@ -9,6 +9,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/document"
+	"crude/workspace/editorprediction"
 )
 
 // installSuggestions creates the text index and the suggestion service for a
@@ -19,7 +20,7 @@ func (w *Workspace) installSuggestions(root string, db *DB) {
 	if db == nil || w.LiveDocuments == nil {
 		return
 	}
-	service, err := newEditorPredictionService(root, w.LiveDocuments, w.TextIndex, db.DB)
+	service, err := editorprediction.New(root, w.LiveDocuments, w.TextIndex, db.DB)
 	if err != nil {
 		if w.Logger != nil {
 			w.Logger.Warn("SUGGEST", "service_unavailable", "error", err.Error())
@@ -46,13 +47,13 @@ func (w *Workspace) configureSuggestions(effective setting.App) {
 		return
 	}
 	overrides := w.LoadWorkspaceOverrides()
-	policy := predictionRuntimePolicy{settings: effective.Prediction, rootIdentity: overrides.PredictionRootIdentity,
-		grant: overrides.PredictionGrantID, consented: overrides.PredictionConnectionIdentity}
+	policy := editorprediction.Policy{Settings: effective.Prediction, RootIdentity: overrides.PredictionRootIdentity,
+		Grant: overrides.PredictionGrantID, Consented: overrides.PredictionConnectionIdentity}
 	if effective.Prediction.Mode != setting.PredictionOff {
 		if w.sessionCfg == nil {
-			policy.completerErr = errors.New("the Errand connection is not ready")
+			policy.CompleterErr = errors.New("the Errand connection is not ready")
 		} else {
-			policy.completer, policy.completerErr = w.sessionCfg.SuggestionCompleter()
+			policy.Completer, policy.CompleterErr = w.sessionCfg.SuggestionCompleter()
 		}
 	}
 	w.suggestions.Configure(policy)
@@ -99,8 +100,5 @@ func (w *Workspace) RecentEdits(owner document.Owner, path string, limit int) []
 	} else if path != "" {
 		path = filepath.Join(w.RootPath, filepath.FromSlash(path))
 	}
-	s := w.LiveDocuments
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return allowedEdits(w.RootPath, s.recentEditsLocked(owner, limit, path))
+	return editorprediction.AllowedEdits(w.RootPath, w.LiveDocuments.RecentEdits(owner, limit, path))
 }

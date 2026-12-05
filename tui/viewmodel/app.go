@@ -12,14 +12,8 @@ import (
 	"crude/tui/viewstate"
 
 	"crude/workspace/eventbus"
-	"crude/workspace/projectstore"
-	"crude/workspace/subpane"
 
 	"crude/tui/agentnav"
-
-	"crude/workspace/gitrepo"
-
-	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -39,10 +33,8 @@ import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/boardbrowser"
 	filepickerscreen "crude/tui/screens/filepicker"
-	"crude/tui/screens/findinfiles"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/launcher"
-	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/problems"
 	settingsui "crude/tui/screens/settingspages"
@@ -54,17 +46,13 @@ import (
 	"crude/tui/screens/shelltabs"
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/shelltree"
-	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
-	"crude/tui/screens/workspacehub"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/ui/popup"
 	"crude/tui/window"
 	"crude/tui/wm"
-	captypes "crude/types/capability"
-	"crude/types/insight"
 	"crude/types/inspect"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -78,6 +66,49 @@ const (
 )
 
 type App struct {
+	// Feature state. Each feature keeps its own fields in <name>_feature.go.
+	// The fields after this block are shell-wide, or still wait for their
+	// feature struct (docs/plans/shell-feature-ownership.md).
+
+	// workspaces holds the workspace switch state.
+	workspaces workspacesFeature
+	// sessions holds the sessions' shell state.
+	sessions sessionsFeature
+	// agents holds the agent list's shell state.
+	agents agentsFeature
+	// composer holds the composer draft state.
+	composer composerFeature
+	// editor holds the editor feature's shell state.
+	editor editorFeature
+	// lsp holds the language features' shell state.
+	lsp lspFeature
+	// tree holds the project tree's operation state.
+	tree treeFeature
+	// find holds the find features' shell state.
+	find findFeature
+	// git holds the Git feature's state.
+	git gitFeature
+	// terminals holds the terminal feature's shell state.
+	terminals terminalsFeature
+	// hub holds the Workspace panel's shell state.
+	hub hubFeature
+	// history holds the Local History shell state.
+	history historyFeature
+	// plans holds the plan review shell state.
+	plans plansFeature
+	// comparison holds the comparison views' shell state.
+	comparison comparisonFeature
+	// thinking holds the thinking panes' shell state.
+	thinking thinkingFeature
+	// errand holds the workspace Errand's shell state.
+	errand errandFeature
+	// capabilities holds the capability shell state.
+	capabilities capabilitiesFeature
+	// launcher holds the launcher's shell state.
+	launcher launcherFeature
+	// savedViews holds the saved view memory and its save state.
+	savedViews savedViewsFeature
+
 	launchFile              string
 	launchFileMissing       bool
 	commandExampleContext   string
@@ -108,36 +139,15 @@ type App struct {
 	Feedback *feedbackSink
 	// settingsLSPHealth is the language-server snapshot last given to Settings.
 	settingsLSPHealth         []statuscenter.LSPServerHealth
-	workspacePanelLastVersion uint64
-	workspacePanelLastSecond  int64
-	workspacePanelVisible     workspacePanelVisibility
-	workspaceSessions         workspaceSessionCache
 	Win                       *window.Window
 	BufferMgr                 *editor.BufferManager
 	Tree                      *TreeState
-	treeReveal                *treeRevealIntent
-	FindReplace               *popup.FindReplaceState
-	findDomain                findDomain
-	findChat                  *shellchat.Screen
-	// findChatRect and findChatTitle place and name the open transcript find.
-	findChatRect              ui.Rect
-	findChatTitle             string
 	LastContextMenu           *ui.ContextMenuState
 	ContextMenuOpenedAt       time.Time
 	TextPrompt                *ui.TextPromptState
-	TreeDeletePending         string
-	treeDeletes               []*treeDeleteOperation
-	treeMovePending           *treeMoveRequest
-	treeClip                  *treeClipboard
-	treeLastMove              *treeMove
-	TreeDeleteChoice          int
-	GitDiscardPending         *gitrepo.Change
-	gitDiscardPreview         *gitrepo.DiscardPreview
-	gitDiscardSequence        uint64
 	FilePicker                *filepickerscreen.Screen
 	diagnosticDetail          *diagnosticPopover
 	diagnosticHover           *diagnosticPopover
-	planHover                 *planHoverState
 	connectionHover           *connectionHoverState
 	updateUI                  updateUIState
 	preferencesSaveGeneration uint64
@@ -146,17 +156,9 @@ type App struct {
 	remotes           *remoteManagerState
 	remoteUICommands  []tea.Cmd
 
-	// Composer state changes at session activation, never from Paint. Warm
-	// sessions retain their editor; cold persisted drafts load asynchronously.
-	composerHydratedFor *workspace.Session
-	// workspaceResumeID is the session the Workspace panel asked to resume;
-	// its composer takes the keyboard once the session is shown.
-	workspaceResumeID string
 	// dragGhostPainted reports that the last frame carried a drag ghost, so
 	// the next frame is composed again to remove it.
 	dragGhostPainted     bool
-	composerDraftEpoch   uint64
-	composerDraftClient  *composerDraftClient
 	pendingOrchestrators map[string]bool
 	// pendingFirstInputs are first messages for new sessions whose tab is
 	// still pending; each is sent once its session reaches this shell.
@@ -166,60 +168,22 @@ type App struct {
 	askArrivals map[string]*askRequest
 	askChips    map[*workspace.Session][]sessiondb.Reference
 	// askSends are prepared Ask Crude prompts waiting for their file's save.
-	askSends []askPendingSend
-	// planCommentPrints is the plan comment record each editor shows;
-	// planSplit moves a plan that is opening beside its chat.
-	planCommentPrints map[*editor.Editor]uint64
-	planSplit         *planSplitRequest
-	// planDocs caches each plan file's revision for one planReviewEpoch.
-	planDocs        map[string]planDocCache
-	planReviewEpoch uint64
-	// planDecisionEpoch is the epoch the open plan decision last followed.
-	planDecisionEpoch           uint64
-	workspaceAttachSequence     uint64
-	workspaceAttachCancel       context.CancelFunc
-	workspaceAttachPending      bool
-	workspaceSwitchIntent       *remoteWorkspaceSwitchIntent
-	preferencePrompt            *preferencePrompt
-	workspaceSwitchPreparations map[*remoteWorkspacePreparation]struct{}
-	sessionLifecycleSequence    uint64
-	sessionLifecyclePending     bool
-	// sessionLifecycleAfterErrand is the user's latest session request made
-	// while the automatic Errand open held the slot; it starts when that open
-	// settles. A new attachment discards it with the Errand state.
-	sessionLifecycleAfterErrand func() tea.Cmd
-	// sessionRequestedAt is when the user asked for the session that is still
-	// opening; sessionWaitNoticed is the request already told to wait.
-	sessionRequestedAt     time.Time
-	sessionWaitNoticed     uint64
-	composerDraftErr       error
-	composerDraftOwners    map[*workspace.Session]*composerDraftOwner
-	composerDraftWrites    sync.WaitGroup
-	composerDraftStopping  atomic.Bool
+	askSends               []askPendingSend
+	preferencePrompt       *preferencePrompt
 	pendingInputAdmissions map[*session.InputAdmissionIntent]struct{}
 	referenceOverlay       *referenceOverlayState
 	attachmentOpen         *attachmentOpenState
-	terminalImages         terminalImageState
 	pixelMotion            pixelMotionState
 	imageResidency         imageResidency
 	imagePlacements        []tea.ImagePlacement
 	pastedTextRequests     []pastedTextStoredMsg
 	// fileAttachTarget is the draft that opened Attach files.
-	fileAttachTarget           composerTarget
-	DirtyPromptPath            string
-	DirtyPromptChoice          int
-	operationIssue             *operationIssueOwner
-	pendingOperationIssues     []statuscenter.OperationIssue
-	settingsPrompt             *settingsPromptState
-	capabilityOperations       map[uint64]capabilityOperation
-	capabilityPicker           *capabilityPickerOwner
-	capabilitySnapshotCancel   context.CancelFunc
-	capabilitySnapshotSequence uint64
-	launcherCapabilityCancel   context.CancelFunc
-	launcherCapabilitySequence uint64
-	launcherCapabilityAt       time.Time
-	agentPrompt                *agentPromptState
-	agentPrompts               []*agentPromptState
+	fileAttachTarget       composerTarget
+	DirtyPromptPath        string
+	DirtyPromptChoice      int
+	operationIssue         *operationIssueOwner
+	pendingOperationIssues []statuscenter.OperationIssue
+	settingsPrompt         *settingsPromptState
 	// pendingTabClose owns the remaining closes while a file awaits a
 	// Save/Discard/Cancel decision or its writer.
 	pendingTabClose *paneTabClose
@@ -239,14 +203,8 @@ type App struct {
 	LastSettings            setting.Settings
 
 	// Display state (owned by viewmodel; tracks what's visible/active)
-	EditorState       *EditorState
-	editorClipboard   editor.LineClipboard
-	OverlayState      *OverlayState
-	LSPPopup          *LSPPopupState
-	editorSettings    setting.Editor
-	treeHiddenSetting bool
-	editorSaves       map[string]*editorSaveState
-	editorChanges     *editorChangesView
+	EditorState  *EditorState
+	OverlayState *OverlayState
 
 	eventBus *eventbus.Bus
 	width    int
@@ -268,17 +226,15 @@ type App struct {
 	// surfaces are deleted; the per-session PanelDeck Hosts survive inside
 	// shellRoot's deckMount adapter. Terminals use a workspace termDock slot,
 	// not the session PanelDeck.
-	mainSurf        *surface.Surface // full-screen shell surface (replaces all layer surfaces)
-	shell           *shellRoot
-	rootHost        *ui.Host
-	terminalBlurred bool
-	desktop         desktopNotices
-	mainPanes       *mainPaneLayout
-	paneFilePicker  *paneFilePickerOwner
-	untitledSave    *untitledSaveOwner
-	editorReload    *editorReloadPrompt
-	webLink         *webLinkPrompt
-	diskConflict    *diskConflictPrompt
+	mainSurf       *surface.Surface // full-screen shell surface (replaces all layer surfaces)
+	shell          *shellRoot
+	rootHost       *ui.Host
+	desktop        desktopNotices
+	mainPanes      *mainPaneLayout
+	paneFilePicker *paneFilePickerOwner
+	untitledSave   *untitledSaveOwner
+	webLink        *webLinkPrompt
+	diskConflict   *diskConflictPrompt
 	// diskNotices is the policy state of disk-change notices.
 	diskNotices     diskNotices
 	liveConflict    *liveConflictPrompt
@@ -288,22 +244,12 @@ type App struct {
 	// and cancels the rest.
 	paneRestoreCeiling uint64
 	// problemsScreen is the Problems pane; syncWorkspacePanels feeds it.
-	problemsScreen         *problems.Screen
-	liveEditors            map[*editor.Editor]*liveEditorState
-	liveOpenRefs           *liveDocumentRefs
-	editorCommands         []tea.Cmd
-	editorSyntaxJobs       map[<-chan struct{}]*editor.Editor
-	editorConfigRequests   map[*editor.Editor]*editorConfigRequest
-	editorConfigGeneration uint64
-	selectionFormatting    *selectionFormatState
-	// Rectangles computed by computeContentLayout each frame; they drive
-	// shell slot geometry AND viewmodel policy (mouse region classification
-	// for editor/divider/status and focus-stack updates).
-	sessionDeckRect ui.Rect
-	inputRect       ui.Rect
-	chatRect        ui.Rect
-	editorRect      ui.Rect
-	termDockRect    ui.Rect
+	problemsScreen      *problems.Screen
+	liveEditors         map[*editor.Editor]*liveEditorState
+	liveOpenRefs        *liveDocumentRefs
+	selectionFormatting *selectionFormatState
+	inputRect           ui.Rect
+	chatRect            ui.Rect
 
 	// frameOverlay holds unsaved shell-frame paddings from the live settings
 	// preview (FramePreviewMsg). It sits on top of the persisted theme frame
@@ -314,185 +260,54 @@ type App struct {
 	actionRegistry     *ui.ActionRegistry
 	overlayHost        *ui.OverlayHost
 	subPaneProjections *subPaneProjectionRegistry
-	sessionProjections *sessionProjectionRegistry
 
-	// The Agents view's open sections for this attachment, its section specs
-	// published every frame, and the cached Previous agents rows.
-	agentAccordion    agentSectionState
-	agentSectionSpecs [2]activitylist.Section
-	previousAgents    previousAgentRows
+	previousAgents previousAgentRows
 
 	// App-scoped fields (not on workspace.Workspace)
-	headerScreen          *shellheader.Screen
-	footerScreen          *shellfooter.Screen
-	tabScreen             *shelltabs.Screen
-	sidebarScreen         *shelltree.Screen
-	activityBar           *activitybar.Screen
-	activityList          *activitylist.Screen
-	agentFolded           map[string]bool // agent IDs whose children the Agents sidebar hides
-	errandPrepared        map[string]bool // Errand agents already minimized in this shell
-	errandMenu            *ui.ContextMenuState
-	errandMenuHasEditor   bool
-	errandEnsureInFlight  bool                 // one workspace-Errand ensure request is running
-	errandEnsureScheduled bool                 // an ensure waits for its start time and a free lifecycle slot
-	errandEnsureEarliest  time.Time            // do not start the ensure before this time
-	errandEnsureFailed    bool                 // Errand could not start; wait for a settings change or new work
-	errandOrders          []provider.UserInput // work waiting until the workspace Errand is open
-	errandEnsureError     string               // the last open failure, shown when the user opens Errand
-	errandOpenRequested   bool                 // the user opened Errand before the core returned it
-	tooltip               pointerTooltip       // the one hover tooltip of the shell
-	gitPanel              *gitpanel.Panel
-	activityView          activitybar.View
-	termScreens           map[string]*shellterm.Screen
-	commandOutputs        map[string]*commandOutputWindow
-	terminalClientID      string
-	lastTerminalID        string
-	wheelHost             *ui.Host
-	terminalLeases        map[string]terminalruntime.Lease
-	terminalReads         map[string]bool
-	terminalDirty         map[string]bool
-	terminalPlacements    map[string]terminalruntime.Placement
-	terminalQueue         []tea.Cmd
-	terminalBusy          bool
-	terminalClipboard     map[string]string
-	terminalClosed        map[string]bool
-	// terminalClaims records why this shell asked for a terminal's input
-	// control, so the answer is reported (or kept quiet) for that reason.
-	terminalClaims        map[string]terminalClaim
-	termDock              *termdock.Screen
-	termDockHeight        int
-	termDockFocused       bool
-	suppressTermClose     string
-	inputScreen           *shellinput.Screen
-	chatScreen            *shellchat.Screen
-	thinkingPaneSequence  uint64
-	thinkingRenderAsync   bool
-	thinkingRenderBusy    atomic.Bool
-	thinkingPresentations map[thinkingPresentationKey]*subpane.SubPane
-	editorScreen          *shelleditor.Screen
-	launcherScreen        *launcher.Screen
-	onboarding            onboardingState
-	projectTools          projectToolsState
-	workspaceInfos        []projectstore.Info
-	workspaceActivity     workspaceActivityState
-	workspaceListLoading  bool
-	workspaceListError    string
-	workspaceListCancel   context.CancelFunc
-	historyScreen         *historyscreen.Screen
-	historyOperation      *historyOperation
-	// The Workspace panel and its pages; hubReads fences their reads.
-	hub                       *workspacehub.Hub
-	hubTabs                   *statusoverview.Surface
-	hubSessions               *statusoverview.Surface
-	historyPanel              *historyscreen.Panel
-	hubOverview               *workspacehub.Overview
-	hubStorage                *workspacehub.Storage
-	hubReads                  hubReads
-	hubCleanup                *hubCleanupPrompt
-	historySafety             *historySafetyView
-	historySafetyOperation    *historySafetyOperation
-	commandPaletteModel       *commandPaletteModel
-	findInFiles               *findinfiles.Screen
-	findInFilesRequest        uint64
-	findInFilesGen            int
-	projectSearchDraft        projectSearchDraft
-	filePreview               *fileSearchPreview
-	goToFileLanding           goToFileLanding // cited position of a chat reference
-	chatFileSeq               uint64          // latest chat file reference request
-	projectReplace            *projectReplaceReview
-	memoryBrowser             *memorybrowser.Screen
-	boardBrowser              *boardbrowser.Screen
-	perf                      perfState
-	gitReviews                map[window.TabID]*gitReviewView
-	gitExplorerReviewGen      uint64
-	gitExplorerReviewCancel   context.CancelFunc
-	gitPrepareGen             uint64
-	gitPrepareInFlight        bool
-	gitPrepareDirty           bool
-	gitPrepareCancel          context.CancelFunc
-	gitEvidenceCancel         map[window.TabID]context.CancelFunc
-	gitEvidenceSequence       uint64
-	gitPreviewSequence        uint64
-	gitCommitWriteSequence    uint64
-	gitCommitActionPreviewSeq uint64
-	gitCommitWriteCancel      context.CancelFunc
-	localDiffs                map[window.TabID]*localDiffView
-	comparisonWork            map[*comparisonWork]struct{}
-	comparisonSearchJobs      map[<-chan struct{}]comparisonSearchSurface
-	comparisonWidthGen        uint64
-	comparisonGeometryGen     uint64
-	comparisonReflow          bool
-	comparisonReflowCancel    context.CancelFunc
-	workspacePanelHeights     map[string]int
-	toolLayout                viewstate.ToolLayout
-	viewMemoryVersion         uint64
-	viewMemorySaveQueued      bool
-	viewMemorySaving          bool
-	viewMemorySavedVersion    uint64
-	// viewMemory persists this client's own presentation choices for the
-	// current workspace; viewMemoryMarked is the last observation of them.
-	viewMemory           *viewstate.Store
-	viewMemoryMarked     viewMemoryMarks
-	viewMemoryLoadErr    error
-	incomingViewMemory   *viewMemoryArrival
-	treeHiddenChoice     *bool  // this client's tree toggle; nil follows the setting
-	rememberedAgent      string // agent this client last had selected here
-	agentFoldRevision    uint64
-	capabilitySnapshot   captypes.Snapshot
-	providerPresets      []setting.ProviderPreset
-	asyncIO              atomic.Pointer[appAsyncIOState]
-	asyncIOStopped       atomic.Bool
-	asyncIOStopOnce      sync.Once
-	coreRestart          *coreRestartController
-	treeWatcherLifeMu    sync.Mutex // fences startup admission against UI shutdown
-	treeWatcherStarts    sync.WaitGroup
-	launcherLoadGen      atomic.Uint64 // generation of the in-flight async launcher load
-	gitRefreshGen        atomic.Uint64
-	gitRepository        string
-	gitRepositoryService shellport.GitService
-	gitRepositoryGen     uint64
-	gitRepositoryCatalog gitRepositoryCatalog
-	gitLog               gitLogState
-	gitGroupGen          uint64
-	gitRebasePlanSeq     uint64
-	oneShotConfirms      map[ui.OverlayID]func(int) tea.Cmd
-	gitBranchFavorites   gitBranchFavorites
-	gitLineHistory       gitLineHistoryState
-	gitChangelists       map[gitChangelistKey]*gitChangelistState
-	gitTestRun           *gitCommitTestRun
+	headerScreen        *shellheader.Screen
+	footerScreen        *shellfooter.Screen
+	tabScreen           *shelltabs.Screen
+	sidebarScreen       *shelltree.Screen
+	activityBar         *activitybar.Screen
+	activityList        *activitylist.Screen
+	tooltip             pointerTooltip // the one hover tooltip of the shell
+	activityView        activitybar.View
+	commandOutputs      map[string]*commandOutputWindow
+	lastTerminalID      string
+	wheelHost           *ui.Host
+	suppressTermClose   string
+	inputScreen         *shellinput.Screen
+	chatScreen          *shellchat.Screen
+	onboarding          onboardingState
+	projectTools        projectToolsState
+	commandPaletteModel *commandPaletteModel
+	projectSearchDraft  projectSearchDraft
+	filePreview         *fileSearchPreview
+	goToFileLanding     goToFileLanding // cited position of a chat reference
+	chatFileSeq         uint64          // latest chat file reference request
+	projectReplace      *projectReplaceReview
+	memoryBrowser       *memorybrowser.Screen
+	boardBrowser        *boardbrowser.Screen
+	perf                perfState
+	localDiffs          map[window.TabID]*localDiffView
+	toolLayout          viewstate.ToolLayout
+	incomingViewMemory  *viewMemoryArrival
+	rememberedAgent     string // agent this client last had selected here
+	providerPresets     []setting.ProviderPreset
+	asyncIO             atomic.Pointer[appAsyncIOState]
+	asyncIOStopped      atomic.Bool
+	asyncIOStopOnce     sync.Once
+	coreRestart         *coreRestartController
+	oneShotConfirms     map[ui.OverlayID]func(int) tea.Cmd
 
-	editorGitGen         atomic.Uint64
-	editorGitStale       atomic.Bool
-	editorGitEditAt      time.Time // most recent text change awaiting projection refresh
-	editorGitSince       time.Time // start of the current unrefreshed burst (hold cap)
-	editorGitCancel      context.CancelFunc
 	sourceControlTimeout time.Duration
-	treeGitRefreshAt     time.Time
-	// Header Git reconciliation (git_snapshot.go): watcher events arm a
-	// debounced, coalesced silent snapshot read so the header identity follows
-	// the repository without the user opening the Git panel.
-	gitSnapshotEventAt time.Time // most recent unreconciled watcher event
-	gitSnapshotBurstAt time.Time // start of the current unreconciled burst
-	gitSnapshotAt      time.Time // when the last snapshot read settled
-	gitReadsInFlight   int       // snapshot reads (explicit or silent) awaiting a result
-	// gitReadsBoundary is the Git generation of the last workspace boundary:
-	// results at or below it belong to an abandoned project and hold no slot.
-	gitReadsBoundary uint64
-	// gitRemoteSeq identifies the running fetch, pull, push or merge;
-	// gitRemoteCancel stops it.
-	gitRemoteSeq    uint64
-	gitRemoteCancel context.CancelFunc
-	gitMerge        *gitMergeDialog
 	// panelPlacements records surfaces shown as a tab or window instead of
 	// in the dock (panel_placement.go).
 	panelPlacements map[string]panelPlacement
 	// paneFocusSeen is Window's focused group at the last window-focus sync.
 	paneFocusSeen         window.GroupID
-	workspaceSwitchGen    atomic.Uint64 // invalidates project-bound async callbacks
 	pendingDocumentTopics map[string]shellport.LiveDocumentsChangedMsg
 	pendingInsights       map[string]shellport.DocumentInsightMsg
-	lspRequestCtx         context.Context // canceled whenever the workspace generation changes
-	lspRequestCancel      context.CancelFunc
 	signatureHelp         *signatureHelpState
 	signatureHelpIntent   *signatureHelpIntent
 	codeActions           *codeActionState
@@ -509,13 +324,7 @@ type App struct {
 	semanticViewSequence         uint64
 	occurrence                   *occurrenceRequest
 	inlayInspector               *inlayInspectorState
-	editorSnippet                *editorSnippetState
-	editorGhost                  *editorGhostView
-	lspDiagnostics               shellport.LSPDiagnosticConsumer
-	lspFacts                     map[string]insight.Diagnostics
 	listedErrors, listedWarnings int
-	lspTreeProjection            map[string]diagnosticTreeProjection
-	lspTreeVisible               bool
 	reveals                      map[string]revealAnim // in-flight popup reveal animations (overlay ID → anim)
 
 	OnQuit        func()
@@ -597,63 +406,63 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	comp.Root().AddChild(mainSurf)
 
 	app := &App{
-		ws:                  ws,
-		tuiBuildID:          buildinfo.ExecutableID(),
-		tuiStartedAt:        time.Now(),
-		AgentView:           agentnav.New(ws.AgentMgr()),
-		FocusStack:          NewFocusStack(),
-		ModelName:           ws.InitialModelName(),
-		composerDraftOwners: make(map[*workspace.Session]*composerDraftOwner),
-		Theme:               th,
-		Input:               im,
-		Win:                 window.New(th),
-		BufferMgr:           bufferMgr,
-		Tree:                tree,
-		FilePicker:          filepickerscreen.New(th),
-		LastSettings:        ws.InitialSettings(),
-		EditorState:         edState,
-		OverlayState:        NewOverlayState(),
-		LSPPopup:            NewLSPPopupState(),
-		editorSettings:      ws.LoadAppSettings().Editor,
-		treeHiddenSetting:   ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault(),
-		toolLayout:          viewstate.DefaultToolLayout(),
-		editorSaves:         make(map[string]*editorSaveState),
-		headerScreen:        headerScreen,
-		footerScreen:        footerScreen,
-		tabScreen:           tabScreen,
-		sidebarScreen:       sidebarScreen,
-		activityBar:         activityBar,
-		activityList:        activityList,
-		gitPanel:            gitPanel,
-		termScreens:         make(map[string]*shellterm.Screen),
-		termDock:            termDock,
-		termDockHeight:      12,
-		inputScreen:         inputScreen,
-		chatScreen:          chatScreen,
-		editorScreen:        editorScreen,
-		launcherScreen:      launcherScreen,
-		shell:               shell,
-		rootHost:            rootHost,
-		mainSurf:            mainSurf,
-		providerPresets:     presets,
-		compositor:          comp,
-		windowManager:       wmgr,
-		eventBus:            eb,
-		renderCtx:           rctx,
-		lastCancelTime:      time.Now(),
-		actionRegistry:      registry,
-		overlayHost:         overlay,
-		subPaneProjections:  subPaneProjections,
+		ws:                 ws,
+		tuiBuildID:         buildinfo.ExecutableID(),
+		tuiStartedAt:       time.Now(),
+		AgentView:          agentnav.New(ws.AgentMgr()),
+		FocusStack:         NewFocusStack(),
+		ModelName:          ws.InitialModelName(),
+		Theme:              th,
+		Input:              im,
+		Win:                window.New(th),
+		BufferMgr:          bufferMgr,
+		Tree:               tree,
+		FilePicker:         filepickerscreen.New(th),
+		LastSettings:       ws.InitialSettings(),
+		EditorState:        edState,
+		OverlayState:       NewOverlayState(),
+		toolLayout:         viewstate.DefaultToolLayout(),
+		headerScreen:       headerScreen,
+		footerScreen:       footerScreen,
+		tabScreen:          tabScreen,
+		sidebarScreen:      sidebarScreen,
+		activityBar:        activityBar,
+		activityList:       activityList,
+		inputScreen:        inputScreen,
+		chatScreen:         chatScreen,
+		shell:              shell,
+		rootHost:           rootHost,
+		mainSurf:           mainSurf,
+		providerPresets:    presets,
+		compositor:         comp,
+		windowManager:      wmgr,
+		eventBus:           eb,
+		renderCtx:          rctx,
+		lastCancelTime:     time.Now(),
+		actionRegistry:     registry,
+		overlayHost:        overlay,
+		subPaneProjections: subPaneProjections,
 	}
+	app.launcher.screen = launcherScreen
+	app.lsp.popup = NewLSPPopupState()
+	app.tree.hiddenSetting = ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
+	app.composer.draftOwners = make(map[string]*composerDraftOwner)
+	app.terminals.screens = make(map[string]*shellterm.Screen)
+	app.terminals.dock = termDock
+	app.terminals.dockHeight = 12
+	app.editor.settings = ws.LoadAppSettings().Editor
+	app.editor.saves = make(map[string]*editorSaveState)
+	app.editor.screen = editorScreen
+	app.git.panel = gitPanel
 	app.Feedback = newFeedbackSink(app)
 	app.bindClipboardOwners()
-	app.sessionProjections = newSessionProjectionRegistry(th, app.clipboardCopyCommand)
+	app.sessions.projections = newSessionProjectionRegistry(th, app.clipboardCopyCommand)
 	if _, connected := ws.(shellport.ClientFiles); connected {
 		app.Tree.Model = newClientFileTree(app)
 		app.sidebarScreen.SetModel(app.Tree.Model)
 	}
 	app.initWorkspacePanels()
-	app.termDock.SetTooltipFunc(app.terminalTooltip)
+	app.terminals.dock.SetTooltipFunc(app.terminalTooltip)
 	if app.sidebarScreen != nil {
 		app.sidebarScreen.SetPathSearchHandler(app.beginTreePathSearch)
 	}
@@ -678,7 +487,7 @@ func (m *App) SwitchProject(projectDir string) error {
 	}
 	for _, tab := range m.EditorState.Tabs {
 		if tab != nil && tab.Editor != nil {
-			if saving := m.editorSaves[tab.Editor.BufferID()]; saving != nil && saving.inFlight {
+			if saving := m.editor.saves[tab.Editor.BufferID()]; saving != nil && saving.inFlight {
 				return fmt.Errorf("file save is still in progress; retry the workspace switch after it finishes")
 			}
 			if tab.Editor.Modified() {
@@ -688,8 +497,8 @@ func (m *App) SwitchProject(projectDir string) error {
 		}
 	}
 	m.flushComposerDraft()
-	if m.composerDraftErr != nil {
-		return fmt.Errorf("save composer draft before switching workspace: %w", m.composerDraftErr)
+	if m.composer.draftErr != nil {
+		return fmt.Errorf("save composer draft before switching workspace: %w", m.composer.draftErr)
 	}
 	state := m.beginWorkspaceSwitch()
 	if err := m.ws.SwitchProject(projectDir); err != nil {
@@ -700,7 +509,7 @@ func (m *App) SwitchProject(projectDir string) error {
 	// its effective palette before constructing any target-owned projections.
 	m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
 	m.finishWorkspaceSwitch()
-	m.editorSaves = make(map[string]*editorSaveState)
+	m.editor.saves = make(map[string]*editorSaveState)
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
 	m.applyTextDirectionSettings(m.ws.LoadAppSettings())
@@ -788,7 +597,7 @@ func (m *App) SetReferences(refs []sessiondb.Reference) {
 }
 
 func (m *App) SetProgram(p *tea.Program) {
-	m.thinkingRenderAsync = p != nil
+	m.thinking.renderAsync = p != nil
 	if m.eventBus != nil {
 		if p == nil {
 			m.eventBus.SetSink(nil)
@@ -820,7 +629,7 @@ func (m *App) Init() tea.Cmd {
 
 	// Kick the async launcher workspace listing for the welcome screen so
 	// the first frame paints immediately (no workspace DB scan on boot).
-	if m.launcherScreen != nil {
+	if m.launcher.screen != nil {
 		m.refreshLauncherAsync(m.ws.RootPath())
 	}
 
@@ -973,7 +782,7 @@ func (m *App) openFilePickerWindow() {
 				}
 				m.releaseUntitledReview(p)
 			}
-			if intent := m.workspaceSwitchIntent; intent != nil && intent.prompt == owner.editor {
+			if intent := m.workspaces.switchIntent; intent != nil && intent.prompt == owner.editor {
 				intent.saving = false
 			}
 			m.untitledSave = nil
@@ -1049,7 +858,7 @@ func (m *App) openSettingsTo(scope setting.Scope, accounts bool) {
 	}
 	wsWidget := popup.NewWorkspaceSettingsScoped(m.Theme, working, m.providerPresets, scope, appDefaults, overrides)
 	if body, ok := wsWidget.Component().(*settingsui.WorkspaceSettingsSurface); ok {
-		body.Model().SetCapabilitySnapshot(m.capabilitySnapshot)
+		body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
 		m.bindRemoteSettings(body)
 	}
 
@@ -1127,7 +936,7 @@ func (m *App) switchSettingsScope(msg settingsui.ScopeMsg) {
 		working = effective
 	}
 	next := settingsui.NewScoped(m.Theme, working, m.providerPresets, msg.Scope, application, overrides)
-	next.SetCapabilitySnapshot(m.capabilitySnapshot)
+	next.SetCapabilitySnapshot(m.capabilities.snapshot)
 	body.SetScopeModel(next)
 	m.bindRemoteSettings(body)
 	win.Content.(*ui.WindowFrameWidget).Host().MarkLayout()
@@ -1251,7 +1060,7 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 		if tab == nil || tab.Editor == nil {
 			continue
 		}
-		if state := m.editorSaves[tab.Editor.BufferID()]; state != nil && state.inFlight {
+		if state := m.editor.saves[tab.Editor.BufferID()]; state != nil && state.inFlight {
 			if m.Feedback != nil {
 				m.Feedback.NotifyInfo("Waiting for the file save to finish")
 			}

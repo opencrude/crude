@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/internal/clientstate"
 	"crude/workspace/workstatus"
 
 	"crude/tui/editor"
@@ -44,9 +45,14 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 		app.registerOverlayHandlers()
 		app.launcherNewSession() // the real failure entry point, no configured backend
 		painted := paintedOperationIssue(t, app)
-		for _, want := range []string{"Session could not be created", "Session configuration is unavailable", "Open Settings", "Close"} {
+		for _, want := range []string{"Session could not be created", "Session configuration is unavailable", "Close"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("missing %q in recovery:\n%s", want, painted)
+			}
+		}
+		for _, unwanted := range []string{"Open Settings", "Review the error above", "No retry runs automatically", "Crude is still available"} {
+			if strings.Contains(painted, unwanted) {
+				t.Fatalf("unexpected %q in recovery dialog:\n%s", unwanted, painted)
 			}
 		}
 		app.paintShellFrame()
@@ -64,9 +70,28 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 		}
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		drainLauncherCommands(app, cmd)
-		if app.overlayHost.IsOpen(ui.OverlayOperationIssue) || app.ws.AgentMgr().Count() != 0 || app.launcherScreen == nil {
+		if app.overlayHost.IsOpen(ui.OverlayOperationIssue) || app.ws.AgentMgr().Count() != 0 || app.launcher.screen == nil {
 			t.Fatal("default Close changed session or launcher state")
 		}
+	}
+}
+
+func TestWorkspaceSwitchErrorExplainsDraftConflict(t *testing.T) {
+	app := newTestAppWithLauncher(t)
+	wsOf(app).Status = workstatus.New(nil, &testLogger{})
+	t.Cleanup(wsOf(app).Status.Close)
+	app.workspaces.attachPending = true
+	app.applyRemoteWorkspace(remoteWorkspaceReadyMsg{owner: app.ws, err: clientstate.ErrConflict})
+	painted := paintedOperationIssue(t, app)
+	if !strings.Contains(painted, "The saved draft changed.") ||
+		!strings.Contains(painted, "Your text stays") ||
+		!strings.Contains(painted, "Copy the text") ||
+		strings.Contains(painted, "Open Settings") || strings.Contains(painted, "clientstate:") {
+		t.Fatal(painted)
+	}
+	notices := app.ws.Status().Notifications(false)
+	if len(notices) != 1 || !strings.Contains(notices[0].Detail, clientstate.ErrConflict.Error()) {
+		t.Fatal("the technical error was not saved in Notices")
 	}
 }
 
@@ -101,7 +126,7 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	if !strings.Contains(text, "Session could not be resumed") || !strings.Contains(text, "session database unavailable") || !strings.Contains(app.operationIssue.screen.Issue().Detail, "missing-session") {
 		t.Fatal(text)
 	}
-	if app.launcherScreen == nil || app.ws.AgentMgr().Count() != 0 {
+	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
 		t.Fatal("startup resume failure left unusable shell")
 	}
 }

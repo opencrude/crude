@@ -39,7 +39,7 @@ func TestProblemsStatusCountsServersOrNamesNextStep(t *testing.T) {
 	app, ed, _, facts := qualifiedDiagnosticApp(t)
 	f := &coverageFixture{LSPService: app.ws.LSPMgr()}
 	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: f, root: app.ws.RootPath()}
-	app.lspFacts = map[string]insight.Diagnostics{ed.FilePath(): facts}
+	app.lsp.facts = map[string]insight.Diagnostics{ed.FilePath(): facts}
 	for _, tc := range []struct {
 		name       string
 		status     insight.LanguageServiceStatus
@@ -83,7 +83,7 @@ func TestProblemsModelCarriesEveryDiagnostic(t *testing.T) {
 		{Line: 8, Col: 2, Severity: insight.DiagWarning, Message: "late warning", Source: "vet"},
 		{Line: 4, Col: 9, Severity: insight.DiagError, Message: "second error", Source: "compiler"},
 	}
-	app.lspFacts = map[string]insight.Diagnostics{path: facts}
+	app.lsp.facts = map[string]insight.Diagnostics{path: facts}
 	model := app.problemsModel()
 	if len(model.Problems) != 2 {
 		t.Fatalf("problems = %d, want 2", len(model.Problems))
@@ -111,7 +111,7 @@ func TestProblemsRestartButtonRestartsOnlyFailedServers(t *testing.T) {
 	app, ed, _, facts := qualifiedDiagnosticApp(t)
 	fixture := &restartRecorder{coverageFixture: &coverageFixture{LSPService: app.ws.LSPMgr()}}
 	app.ws = &diagnosticFixtureWorkspace{Workspace: app.ws, service: fixture, root: app.ws.RootPath()}
-	app.lspFacts = map[string]insight.Diagnostics{ed.FilePath(): facts}
+	app.lsp.facts = map[string]insight.Diagnostics{ed.FilePath(): facts}
 	failed := insight.LanguageServiceStatus{State: insight.LanguageFailed, Label: "Language server failed",
 		Message: "gopls failed. The server reported an error. Check its installation and restart it.",
 		Action:  insight.LanguageActionRestartServer, ActionLabel: "Restart gopls"}

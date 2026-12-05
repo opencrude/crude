@@ -14,8 +14,8 @@ import (
 // resolves to that toggle, with no band math or assumed content offsets.
 func TestFindReplaceToggleHitTargets(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
-	app.FindReplace = &popup.FindReplaceState{}
-	app.FindReplace.SetQuery("x")
+	app.find.replace = &popup.FindReplaceState{}
+	app.find.replace.SetQuery("x")
 
 	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
 	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 7,

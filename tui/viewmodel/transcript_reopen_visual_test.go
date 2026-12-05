@@ -71,7 +71,7 @@ func TestTranscriptReopenNativeVisualAcceptance(t *testing.T) {
 		written <- errors.Join(err, file.Close())
 	}()
 	shell.app.onboarding.trust.askedOwner = shell.app.ws
-	shell.app.onboarding.trust.askedGen = shell.app.workspaceSwitchGen.Load()
+	shell.app.onboarding.trust.askedGen = shell.app.workspaces.switchGen.Load()
 	shell.app.setFocusInput()
 	model := &transcriptVisual{App: shell.app, id: id, live: phase == "live", markers: markers}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
@@ -121,7 +121,7 @@ func (v *transcriptVisual) View() tea.View {
 		return frame
 	}
 	v.observed = transcriptFrame(frame)
-	if v.live && !v.ready && v.ActiveSession != nil && v.composerHydratedFor == v.ActiveSession &&
+	if v.live && !v.ready && v.ActiveSession != nil && v.composer.hydratedFor == v.ActiveSession &&
 		!v.draftOwner(v.ActiveSession).loading && v.focusTarget() == FocusInput && v.width > 0 && v.height > 0 {
 		v.ready = true
 		v.markers <- "composer-ready"

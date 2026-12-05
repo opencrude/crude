@@ -16,8 +16,8 @@ import (
 	"crude/tui/screens/findinfiles"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/pathbrowse"
 )
 
 const fileLinkSource = "package demo\n\t界 target\n// سلام دنیا | שלום עולם\n"
@@ -117,7 +117,7 @@ func TestChatFileOpenKeepsTheCanonicalUnsavedDocumentAndFencesLateResults(t *tes
 	}
 	late := app.openChatFile("main.go:1")
 	msg := late().(paneFilesOpenedMsg)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	runAppCommand(t, app, app.applyPaneFilesOpened(msg))
 	if app.EditorState.Editor.CursorLine() != 1 {
 		t.Fatal("an old workspace open moved the current caret")
@@ -248,7 +248,7 @@ func TestChatFileShortReferenceOpensItsOnlyExactMatch(t *testing.T) {
 	if err := verifyFileLinkLanding(app, path); err != nil {
 		t.Fatal(err)
 	}
-	if app.findInFiles != nil {
+	if app.find.inFiles != nil {
 		t.Fatal("an exact match opened Go to File")
 	}
 }
@@ -285,7 +285,7 @@ func TestChatFileAmbiguousReferenceOpensGoToFileWithoutChangingTheWorkspace(t *t
 		send(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
 	click()
-	search := app.findInFiles
+	search := app.find.inFiles
 	if search == nil || search.Mode() != findinfiles.ModeFiles || search.Query() != "files.go" {
 		t.Fatalf("an ambiguous reference did not open Go to File with it: %+v", search)
 	}
@@ -317,7 +317,7 @@ func TestChatFileAmbiguousReferenceOpensGoToFileWithoutChangingTheWorkspace(t *t
 		}
 		x, y := fw.Position()
 		send(tea.MouseMotionMsg{X: x + pos.X + 2, Y: y + pos.Y + i, Button: tea.MouseNone})
-		preview := app.findInFiles.SyntaxEditor()
+		preview := app.find.inFiles.SyntaxEditor()
 		if preview == nil || !strings.Contains(preview.Value(), "package "+filepath.Base(filepath.Dir(choices[i].Path))) {
 			t.Fatalf("hover %d did not show its source", i)
 		}
@@ -328,7 +328,7 @@ func TestChatFileAmbiguousReferenceOpensGoToFileWithoutChangingTheWorkspace(t *t
 	hover(0)
 	hover(1)
 	send(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.findInFiles != nil || captureChatLinkState(app) != before {
+	if app.find.inFiles != nil || captureChatLinkState(app) != before {
 		t.Fatal("Escape did not restore chat")
 	}
 	click()
@@ -356,7 +356,7 @@ func TestChatFileMissingReferenceCreatesNoDocument(t *testing.T) {
 	tabs := len(app.Win.GroupTabs(app.Win.ActiveGroup()))
 	editorBefore := app.EditorState.Editor
 	runAppCommand(t, app, app.openChatFile("internal/missing.go:3"))
-	if search := app.findInFiles; search == nil || search.Mode() != findinfiles.ModeFiles || search.Query() != "internal/missing.go" {
+	if search := app.find.inFiles; search == nil || search.Mode() != findinfiles.ModeFiles || search.Query() != "internal/missing.go" {
 		t.Fatal("a missing reference did not offer Go to File")
 	}
 	if len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs || app.EditorState.Editor != editorBefore {
@@ -364,7 +364,7 @@ func TestChatFileMissingReferenceCreatesNoDocument(t *testing.T) {
 	}
 	missingImage := "missing.png"
 	runAppCommand(t, app, app.openChatFile(missingImage))
-	if app.findInFiles == nil || app.findInFiles.Query() != missingImage || len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs {
+	if app.find.inFiles == nil || app.find.inFiles.Query() != missingImage || len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs {
 		t.Fatal("a missing image did not use the same file chooser")
 	}
 	// The checked opener is the last fence: a file deleted after it was
@@ -420,12 +420,12 @@ type fileLinkCheckoutPort struct {
 	requested string
 }
 
-func (p *fileLinkCheckoutPort) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (workspace.BrowserCatalog, error) {
+func (p *fileLinkCheckoutPort) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (pathbrowse.Catalog, error) {
 	p.requested = id
 	if id != "producer" {
-		return workspace.BrowserCatalog{}, fmt.Errorf("no such execution")
+		return pathbrowse.Catalog{}, fmt.Errorf("no such execution")
 	}
-	return workspace.ScanBrowserPaths(ctx, workspace.BrowserPathRequest{Root: p.checkout, IncludeHidden: hidden})
+	return pathbrowse.Scan(ctx, pathbrowse.Request{Root: p.checkout, IncludeHidden: hidden})
 }
 
 func TestPaintedReferenceUsesProducingCheckout(t *testing.T) {
@@ -484,7 +484,7 @@ func TestWebLinkConfirmationBindsExactDestinationAndShellLifetime(t *testing.T) 
 	}
 	app.confirmWebLink(target, launch)
 	late := app.webLink.activate(0)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	runAppCommand(t, app, late)
 	if len(started) != 1 {
 		t.Fatal("a stale workspace launched a browser")

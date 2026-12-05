@@ -220,7 +220,7 @@ func TestPaneTabsMenuClosesComparisonWithoutFollowingItsSource(t *testing.T) {
 	app.focusMainGroup(group)
 	paneOpenTabMenu(t, app, left)
 	paneChooseMenu(t, app, "Close tabs to the right", false)
-	if app.Win.IndexOf(review.tab) >= 0 || app.gitReviews[review.tab] != nil ||
+	if app.Win.IndexOf(review.tab) >= 0 || app.git.reviews[review.tab] != nil ||
 		app.Win.GroupOf(source) != neighbor || app.Win.ActiveGroup() != group ||
 		app.Win.ActiveTab() == nil || app.Win.ActiveTab().ID != left {
 		t.Fatal("closing a review changed its source pane or did not release the review")
@@ -241,13 +241,13 @@ func TestPaneTabsMenuReturnsTerminalToDockWithoutChangingOpenPanel(t *testing.T)
 	}
 	app.openTerminalAsTab(info.ID)
 	terminal := app.Win.ActiveTab().ID
-	if !app.termDock.ShowPanel(termdock.PanelNotices) {
+	if !app.terminals.dock.ShowPanel(termdock.PanelNotices) {
 		t.Fatal("could not open the Notices dock")
 	}
 	paneOpenTabMenu(t, app, anchor)
 	paneChooseMenu(t, app, "Close other tabs", false)
-	if app.Win.IndexOf(terminal) >= 0 || !app.termDock.Contains(info.ID) ||
-		!app.termDock.IsOpen() || app.termDock.ActivePanel() != termdock.PanelNotices {
+	if app.Win.IndexOf(terminal) >= 0 || !app.terminals.dock.Contains(info.ID) ||
+		!app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelNotices {
 		t.Fatal("close did not return the terminal to the dock or changed Notices")
 	}
 	if after, ok := app.terminalInfo(info.ID); !ok || !after.Alive || after.PID != info.PID {

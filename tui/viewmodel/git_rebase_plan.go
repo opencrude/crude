@@ -34,15 +34,15 @@ func (m *App) openGitRebasePlan(commit gitrepo.CommitSummary) tea.Cmd {
 	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); !ok {
 		return nil
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if commit.Hash == snapshot.Head {
 		m.reportGitRefError(errors.New("select an earlier commit. The plan includes only the commits after it"))
 		return nil
 	}
-	m.gitRebasePlanSeq++
+	m.git.rebasePlanSeq++
 	msg := gitRebasePlanMsg{
-		target:    gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port},
-		sequence:  m.gitRebasePlanSeq,
+		target:    gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot, port: port},
+		sequence:  m.git.rebasePlanSeq,
 		selection: gitrepo.RebaseSelection{Base: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch},
 	}
 	return m.readGitRebasePlan(msg, nil)
@@ -61,10 +61,10 @@ func resolveGitRebasePlanner(target gitRefTarget) (shellport.GitRebasePlanner, e
 }
 
 func (m *App) gitRebasePlanCurrent(msg gitRebasePlanMsg) bool {
-	if msg.sequence != m.gitRebasePlanSeq || !m.gitRefTargetCurrent(msg.target) || !m.gitLogVisible() {
+	if msg.sequence != m.git.rebasePlanSeq || !m.gitRefTargetCurrent(msg.target) || !m.gitLogVisible() {
 		return false
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	return snapshot.Head == msg.selection.Head && snapshot.Branch == msg.selection.Branch
 }
 
@@ -73,7 +73,7 @@ func (m *App) gitRebasePlanReady(msg gitRebasePlanMsg) bool {
 		m.reportGitRefError(gitrepo.ErrRebasePlanStale)
 		return false
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
+	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
 		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return false
 	}
@@ -218,7 +218,7 @@ func (m *App) confirmGitRebasePlan(msg gitRebasePlanMsg) {
 		}
 		steps := gitRebaseSteps(msg.plan.Rows)
 		return m.runGitRemote("Rebase", "Rebased "+msg.selection.Branch, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
-			if msg.target.owner != m.workspaceSwitchGen.Load() {
+			if msg.target.owner != m.workspaces.switchGen.Load() {
 				return gitrepo.SyncResult{}, context.Canceled
 			}
 			planner, err := resolveGitRebasePlanner(msg.target)

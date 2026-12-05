@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
+	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,6 +18,7 @@ import (
 	"crude/tui/editor"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -95,11 +97,11 @@ func (m *App) requestActiveEditorFormat() tea.Cmd {
 		}
 		return nil
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		data, err := workspace.FormatDocument(ctx, snapshot.Path, snapshot.Data)
+		data, err := livedoc.FormatDocument(ctx, snapshot.Path, snapshot.Data)
 		return editorFormatOnlyResultMsg{ed: ed, bufferID: snapshot.ID, revision: snapshot.Revision, generation: generation, data: data, err: err}
 	}
 }
@@ -130,7 +132,7 @@ func (m *App) requestProjectFormat() tea.Cmd {
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Formatting project…")
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -141,11 +143,11 @@ func (m *App) requestProjectFormat() tea.Cmd {
 
 func (m *App) handleProjectFormatResult(msg projectFormatResultMsg) {
 	m.projectFormatting = false
-	if msg.generation != m.workspaceSwitchGen.Load() || m.Feedback == nil {
+	if msg.generation != m.workspaces.switchGen.Load() || m.Feedback == nil {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not format the project: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not format the project", msg.err)
 		return
 	}
 	unreadable := ""
@@ -172,12 +174,12 @@ func (m *App) handleProjectFormatResult(msg projectFormatResultMsg) {
 func (m *App) handleEditorFormatOnlyResult(msg editorFormatOnlyResultMsg) {
 	ed := msg.ed
 	// Revisions restart per buffer; the buffer identity rejects another file.
-	if ed == nil || msg.generation != m.workspaceSwitchGen.Load() || !ed.IsOpen() || ed.BufferID() != msg.bufferID || ed.Revision() != msg.revision {
+	if ed == nil || msg.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || ed.BufferID() != msg.bufferID || ed.Revision() != msg.revision {
 		return
 	}
 	if msg.err != nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Could not format: " + msg.err.Error())
+			m.Feedback.NotifyFailure("Could not format the file", msg.err)
 		}
 		return
 	}
@@ -195,20 +197,20 @@ func (m *App) handleEditorFormatOnlyResult(msg editorFormatOnlyResultMsg) {
 
 func (m *App) handleEditorFormatResult(msg editorFormatResultMsg) tea.Cmd {
 	ed := msg.ed
-	if msg.generation != m.workspaceSwitchGen.Load() || !ed.IsOpen() || m.editorSaves[ed.BufferID()] != msg.state {
+	if msg.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || m.editor.saves[ed.BufferID()] != msg.state {
 		return nil
 	}
 	state := msg.state
 	state.inFlight = false
 	if state.discard {
-		delete(m.editorSaves, ed.BufferID())
+		delete(m.editor.saves, ed.BufferID())
 		m.closeEditorTabForce(ed.FilePath())
 		return nil
 	}
 	if msg.err == nil && ed.Revision() == msg.revision {
 		ed.ApplyFormatted(string(msg.data))
 	} else if m.Feedback != nil {
-		m.Feedback.NotifyError("Formatting skipped; saving current text without formatting")
+		m.Feedback.NotifyError("Crude could not format the file. Saving it as it is.")
 	}
 	return m.requestEditorSaveWithFormat(ed, docsave.Manual, state.closeAfter, false)
 }
@@ -226,7 +228,7 @@ type editorDiskResultMsg struct {
 }
 
 func (m *App) refreshEditorDiskCmd(ed *editor.Editor) tea.Cmd {
-	path, revision, generation, diskGeneration := ed.FilePath(), ed.Revision(), m.workspaceSwitchGen.Load(), ed.DiskGeneration()
+	path, revision, generation, diskGeneration := ed.FilePath(), ed.Revision(), m.workspaces.switchGen.Load(), ed.DiskGeneration()
 	return func() tea.Msg {
 		data, err := os.ReadFile(path)
 		missing := errors.Is(err, os.ErrNotExist)
@@ -244,10 +246,10 @@ func (m *App) refreshEditorDiskCmd(ed *editor.Editor) tea.Cmd {
 
 func (m *App) applyEditorDisk(msg editorDiskResultMsg) {
 	ed := msg.ed
-	if msg.generation != m.workspaceSwitchGen.Load() || !ed.IsOpen() {
+	if msg.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() {
 		return
 	}
-	if state := m.editorSaves[ed.BufferID()]; state != nil && state.inFlight {
+	if state := m.editor.saves[ed.BufferID()]; state != nil && state.inFlight {
 		ed.SignalDiskChanged()
 		return
 	}
@@ -277,49 +279,49 @@ func (m *App) applyEditorDisk(msg editorDiskResultMsg) {
 // markEditorDiskConflict records a conflict of an editor without a core
 // document; the disk-awareness policy presents it like a core conflict.
 func (m *App) markEditorDiskConflict(ed *editor.Editor, removed bool) {
-	if m.editorSaves == nil {
-		m.editorSaves = make(map[string]*editorSaveState)
+	if m.editor.saves == nil {
+		m.editor.saves = make(map[string]*editorSaveState)
 	}
-	state := m.editorSaves[ed.BufferID()]
+	state := m.editor.saves[ed.BufferID()]
 	if state != nil && state.err != nil {
 		return
 	}
-	m.editorSaves[ed.BufferID()] = &editorSaveState{err: docsave.ErrConflict, removed: removed}
+	m.editor.saves[ed.BufferID()] = &editorSaveState{err: docsave.ErrConflict, removed: removed}
 	m.observeDiskState(ed, false, false)
 }
 
 func (m *App) onEditorContentChanged(ed *editor.Editor, filePath string) {
-	m.projectTreeDiagnostic(filePath, m.lspFacts[filePath])
-	if m.FindReplace != nil && m.EditorState != nil && m.EditorState.Editor == ed {
+	m.projectTreeDiagnostic(filePath, m.lsp.facts[filePath])
+	if m.find.replace != nil && m.EditorState != nil && m.EditorState.Editor == ed {
 		state := ed.Search()
-		m.FindReplace.MatchCount, m.FindReplace.CurrentIdx, m.FindReplace.Error = len(state.Matches), state.CurrentIdx, state.Error
+		m.find.replace.MatchCount, m.find.replace.CurrentIdx, m.find.replace.Error = len(state.Matches), state.CurrentIdx, state.Error
 		m.refreshFindReplacePopup()
 	}
 	if state := m.liveEditors[ed.Primary()]; state != nil {
 		if ed.FilePath() != "" {
-			state.due = time.Now().Add(time.Duration(m.editorSettings.AutoSaveDelay) * time.Millisecond)
+			state.due = time.Now().Add(time.Duration(m.editor.settings.AutoSaveDelay) * time.Millisecond)
 		} else {
 			state.due = time.Time{}
 		}
 		m.markEditorGitDirty(time.Now())
 		return
 	}
-	if m.editorChanges != nil && m.editorChanges.source == ed {
+	if m.editor.changes != nil && m.editor.changes.source == ed {
 		m.overlayHost.Close(editorChangesOverlay)
 	}
 	m.markEditorGitDirty(time.Now())
 	if m.ws == nil || m.ws.Documents() == nil || ed == nil {
 		return
 	}
-	if state := m.editorSaves[ed.BufferID()]; state != nil && (state.err != nil || state.discard || state.closeAfter) {
+	if state := m.editor.saves[ed.BufferID()]; state != nil && (state.err != nil || state.discard || state.closeAfter) {
 		return
 	}
 	if !ed.Modified() {
 		m.ws.Documents().Cancel(ed.BufferID())
 		return
 	}
-	if filePath != "" && m.editorSettings.AutoSave == setting.AutoSaveAfterDelay && ed.Modified() && m.DirtyPromptPath != filePath {
-		delay := time.Duration(m.editorSettings.AutoSaveDelay) * time.Millisecond
+	if filePath != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && ed.Modified() && m.DirtyPromptPath != filePath {
+		delay := time.Duration(m.editor.settings.AutoSaveDelay) * time.Millisecond
 		m.ws.Documents().Schedule(ed.BufferID(), filePath, ed.Revision(), delay)
 	}
 }
@@ -349,7 +351,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		return nil
 	}
 	if state := m.liveEditors[ed.Primary()]; state != nil {
-		if reason != docsave.Manual && (state.reload || m.editorReload != nil && m.editorReload.editor.Primary() == ed.Primary()) {
+		if reason != docsave.Manual && (state.reload || m.editor.reload != nil && m.editor.reload.editor.Primary() == ed.Primary()) {
 			return nil
 		}
 		if ed.DiskConflict() {
@@ -361,7 +363,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 			return nil
 		}
 		state.save, state.reason, state.closeAfter = true, reason, closeAfter
-		state.format = format && reason == docsave.Manual && m.editorSettings.FormatOnSave
+		state.format = format && reason == docsave.Manual && m.editor.settings.FormatOnSave
 		if state.uncertain == nil {
 			state.err = nil
 		}
@@ -371,8 +373,8 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		return nil
 	}
 	m.ws.EnsureDocuments(m.eventBus)
-	if m.editorSaves == nil {
-		m.editorSaves = make(map[string]*editorSaveState)
+	if m.editor.saves == nil {
+		m.editor.saves = make(map[string]*editorSaveState)
 	}
 	snapshot := ed.BufferSnapshot()
 	if snapshot.ID == "" || snapshot.Path == "" {
@@ -382,10 +384,10 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		return nil
 	}
 	m.ws.Documents().Cancel(snapshot.ID)
-	state := m.editorSaves[snapshot.ID]
+	state := m.editor.saves[snapshot.ID]
 	if state == nil {
 		state = &editorSaveState{}
-		m.editorSaves[snapshot.ID] = state
+		m.editor.saves[snapshot.ID] = state
 	}
 	if state.inFlight {
 		state.pending = true
@@ -396,7 +398,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 	if state.err != nil && reason != docsave.Manual {
 		return nil
 	}
-	shouldFormat := format && reason == docsave.Manual && m.editorSettings.FormatOnSave
+	shouldFormat := format && reason == docsave.Manual && m.editor.settings.FormatOnSave
 	if !ed.Modified() && !shouldFormat {
 		if closeAfter {
 			m.overlayHost.Close(ui.OverlayDirtyClose)
@@ -412,12 +414,12 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 	ctx, cancel := context.WithCancel(context.Background())
 	state.cancel = cancel
 	if shouldFormat {
-		generation := m.workspaceSwitchGen.Load()
+		generation := m.workspaces.switchGen.Load()
 		return func() tea.Msg {
 			defer cancel()
 			formatCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 			defer stop()
-			data, err := workspace.FormatDocument(formatCtx, snapshot.Path, snapshot.Data)
+			data, err := livedoc.FormatDocument(formatCtx, snapshot.Path, snapshot.Data)
 			return editorFormatResultMsg{ed: ed, revision: snapshot.Revision, state: state, generation: generation, data: data, err: err}
 		}
 	}
@@ -426,7 +428,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		ExpectedHash: snapshot.ExpectedHash, ExpectedExist: snapshot.ExpectedExists, Reason: reason,
 	}
 	service := m.ws.Documents()
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		defer cancel()
 		encoded, err := textencoding.EncodeText(snapshot.Data, snapshot.Encoding)
@@ -442,10 +444,10 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	result := msg.result
 	id := result.Request.BufferID
-	if msg.workspaceGeneration != m.workspaceSwitchGen.Load() {
+	if msg.workspaceGeneration != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	state := m.editorSaves[id]
+	state := m.editor.saves[id]
 	if state == nil || state != msg.state {
 		return nil
 	}
@@ -456,14 +458,14 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	// baseline and turn the next save into a false conflict.
 	tab, tabPath := m.editorTabByBufferID(id, result.Request.Path)
 	if tab == nil {
-		delete(m.editorSaves, id)
+		delete(m.editor.saves, id)
 		return nil
 	}
 	if state.discard {
 		if result.Committed && m.Feedback != nil {
-			m.Feedback.NotifyInfo("Save completed before discard; the saved text remains on disk")
+			m.Feedback.NotifyInfo("Crude saved the file before you discarded the changes.")
 		}
-		delete(m.editorSaves, id)
+		delete(m.editor.saves, id)
 		m.closeEditorTabForce(tabPath)
 		m.continuePendingTabClose()
 		return nil
@@ -474,7 +476,7 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	if result.Err != nil {
 		state.err = result.Err
 		if errors.Is(result.Err, context.Canceled) {
-			delete(m.editorSaves, id)
+			delete(m.editor.saves, id)
 			return nil
 		}
 		if errors.Is(result.Err, docsave.ErrConflict) {
@@ -489,9 +491,9 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 		}
 		if m.Feedback != nil {
 			if result.Committed {
-				m.Feedback.NotifyError(fmt.Sprintf("Saved, but durability could not be confirmed: %v", result.Err))
+				m.Feedback.NotifyErrorDetail(usertext.Join("Saved. Crude could not confirm that the file is on the disk", usertext.Reason(result.Err)), usertext.Detail(result.Err))
 			} else {
-				m.Feedback.NotifyError(fmt.Sprintf("Save failed: %v", result.Err))
+				m.Feedback.NotifyFailure("Could not save the file", result.Err)
 			}
 		}
 		return nil
@@ -499,7 +501,7 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	if state != nil && state.closeAfter && !tab.Editor.Modified() {
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 		m.closeEditorTabForce(tabPath)
-		delete(m.editorSaves, id)
+		delete(m.editor.saves, id)
 		m.continuePendingTabClose()
 		return nil
 	}
@@ -511,12 +513,12 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 		state.pending = false
 		return m.requestEditorSave(tab.Editor, reason, state.closeAfter)
 	}
-	delete(m.editorSaves, id)
+	delete(m.editor.saves, id)
 	return nil
 }
 
 func (m *App) handleAutosaveDue(msg docsave.Due) tea.Cmd {
-	if m.editorSettings.AutoSave != setting.AutoSaveAfterDelay || m.ws.Documents() == nil || !m.ws.Documents().AcceptDue(msg) {
+	if m.editor.settings.AutoSave != setting.AutoSaveAfterDelay || m.ws.Documents() == nil || !m.ws.Documents().AcceptDue(msg) {
 		return nil
 	}
 	// The deadline carries the buffer lifetime; a rename between scheduling and
@@ -530,7 +532,7 @@ func (m *App) handleAutosaveDue(msg docsave.Due) tea.Cmd {
 
 func (m *App) applyEditorSettings(settings setting.Editor) {
 	settings = setting.NormalizeEditor(settings)
-	m.editorSettings = settings
+	m.editor.settings = settings
 	if m.EditorState == nil {
 		return
 	}
@@ -544,7 +546,7 @@ func (m *App) applyEditorSettings(settings setting.Editor) {
 			continue
 		}
 		m.ws.Documents().Cancel(ed.BufferID())
-		if state := m.editorSaves[ed.BufferID()]; state != nil && state.inFlight && state.reason != docsave.Manual {
+		if state := m.editor.saves[ed.BufferID()]; state != nil && state.inFlight && state.reason != docsave.Manual {
 			state.pending = false
 			state.cancel()
 		}

@@ -20,10 +20,10 @@ func TestRemoteNewSessionClickWaitsForAutomaticErrandOpen(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(shell.fifo) == 0 })
 
 	app.requestWorkspaceErrandEnsure()
-	app.errandEnsureEarliest = time.Now().Add(-time.Millisecond)
+	app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
 	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
 	errandOpen := app.workspaceErrandTick(time.Now())
-	if errandOpen == nil || !app.errandEnsureInFlight {
+	if errandOpen == nil || !app.errand.ensureInFlight {
 		t.Fatal("the automatic Errand open did not start")
 	}
 
@@ -35,12 +35,12 @@ func TestRemoteNewSessionClickWaitsForAutomaticErrandOpen(t *testing.T) {
 		t.Fatal("the launcher does not paint New Session")
 	}
 	x, y := action.X+action.W/2, action.Y
-	sequence := app.sessionLifecycleSequence
+	sequence := app.sessions.lifecycleSequence
 	_, press := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, press)
 	_, release := app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, release)
-	if app.sessionLifecycleSequence != sequence || !app.errandEnsureInFlight {
+	if app.sessions.lifecycleSequence != sequence || !app.errand.ensureInFlight {
 		t.Fatal("the click started a second session request beside the Errand open")
 	}
 
@@ -54,7 +54,7 @@ func TestRemoteNewSessionClickWaitsForAutomaticErrandOpen(t *testing.T) {
 	if errand == "" || !app.AgentView.IsHidden(errand) {
 		t.Fatalf("the workspace Errand did not open in the background: id=%q", errand)
 	}
-	if app.sessionLifecyclePending || app.sessionLifecycleAfterErrand != nil {
+	if app.sessions.lifecyclePending || app.sessions.lifecycleAfterErrand != nil {
 		t.Fatal("the session request did not settle")
 	}
 }
@@ -70,14 +70,14 @@ func TestRemoteWorkspaceSwitchWaitsForAutomaticErrandOpen(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(shell.fifo) == 0 })
 
 	app.requestWorkspaceErrandEnsure()
-	app.errandEnsureEarliest = time.Now().Add(-time.Millisecond)
+	app.errand.ensureEarliest = time.Now().Add(-time.Millisecond)
 	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod - time.Second)
 	errandOpen := app.workspaceErrandTick(time.Now())
-	if errandOpen == nil || !app.errandEnsureInFlight {
+	if errandOpen == nil || !app.errand.ensureInFlight {
 		t.Fatal("the automatic Errand open did not start")
 	}
 	runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, target))
-	if len(app.pendingOperationIssues) != 0 || app.workspaceSwitchIntent == nil {
+	if len(app.pendingOperationIssues) != 0 || app.workspaces.switchIntent == nil {
 		t.Fatalf("the switch was refused while Errand opened: issues=%+v", app.pendingOperationIssues)
 	}
 	if !sameWorkspaceRoot(app.ws.RootPath(), root) {
@@ -86,7 +86,7 @@ func TestRemoteWorkspaceSwitchWaitsForAutomaticErrandOpen(t *testing.T) {
 
 	runAppCommand(t, app, errandOpen)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return sameWorkspaceRoot(app.ws.RootPath(), target) })
-	if len(app.pendingOperationIssues) != 0 || app.sessionLifecyclePending {
+	if len(app.pendingOperationIssues) != 0 || app.sessions.lifecyclePending {
 		t.Fatalf("the switch did not settle cleanly: issues=%+v", app.pendingOperationIssues)
 	}
 }

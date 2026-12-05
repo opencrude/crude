@@ -153,7 +153,7 @@ func (c *agentCatalog) refreshCapabilityLimits() {
 				}
 				if slices.Contains(roleDenied, name) || len(roleAllowed) > 0 && !slices.Contains(roleAllowed, name) {
 					allowed = false
-					reason = "Excluded by inherited role selection"
+					reason = "This role does not offer this tool."
 				}
 				if tool.Reason != "" {
 					allowed = false
@@ -162,15 +162,15 @@ func (c *agentCatalog) refreshCapabilityLimits() {
 				if !tool.Selected {
 					allowed = false
 					if reason == "" {
-						reason = "Needs an explicit effect, scope and fingerprint grant"
+						reason = "Open Tool access to set what the tool can do."
 					}
 				}
 				if connections[tool.ConnectionID].State != "connected" {
 					allowed = false
-					reason = "Connection stopped; selection intent is retained"
+					reason = "The server is not connected. Your choice is saved."
 				}
 			} else if _, exists := tools.NativeMetadata(name); !exists {
-				reason = "Unavailable source; selection intent is retained"
+				reason = "The tool is not available. Your choice is saved."
 			}
 			required := name == "publish_report" && c.roleIndex != catMain
 			field.Disabled = !custom || !allowed || required
@@ -188,25 +188,25 @@ func (c *agentCatalog) refreshCapabilityLimits() {
 			// under its switch; the routine one is the focused field's inline help.
 			field.DescriptionImportant = reason != ""
 			if !custom && reason == "" {
-				reason = "Inherited role selection; choose Custom to override"
+				reason = "Choose Custom to change the tools for this role."
 			}
 			if custom && reason == "" {
-				reason = "Selected intent; effective schema inclusion is request-bound"
+				reason = "The agent can use this tool when it is available."
 			}
 			field.Description = reason
 		}
 		if after, ok := strings.CutPrefix(field.ID, "agent-skill/"); ok {
 			id := after
 			skill, exists := c.model.capabilities.Skills[id]
-			field.Description = "Inherit " + mapDefault(skill.Mode, "automatic") + "; scripts still need execution permission"
+			field.Description = "Inherit " + mapDefault(skill.Mode, "automatic") + ". Scripts still need permission to run."
 			field.DescriptionImportant = false
 			if !exists {
-				field.Description = "Unavailable skill; saved invocation intent is retained"
+				field.Description = "The skill is not available. Your choice is saved."
 				field.DescriptionImportant = true
 			}
 			for _, entry := range c.model.capabilitySnapshot.Entries {
 				if entry.ID == id && entry.Kind == captypes.KindSkill && entry.Reason != "" {
-					field.Description = entry.Reason + "; invocation intent retained"
+					field.Description = entry.Reason
 					field.DescriptionImportant = true
 				}
 			}

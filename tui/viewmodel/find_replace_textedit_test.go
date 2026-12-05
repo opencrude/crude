@@ -25,7 +25,7 @@ func TestFindReplace_TypingDrivesTextEditDirectly(t *testing.T) {
 		app.handleFindReplaceKey(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 
-	if got := app.FindReplace.Query(); got != "abc" {
+	if got := app.find.replace.Query(); got != "abc" {
 		t.Fatalf("find query: got %q, want %q", got, "abc")
 	}
 	if got := app.EditorState.Editor.Search().Query; got != "abc" {
@@ -88,13 +88,13 @@ func TestFindReplace_ActionButtonsFireCallbacks(t *testing.T) {
 	if fw == nil {
 		t.Fatal("replace popup should open")
 	}
-	app.FindReplace.SetQuery("needle")
-	app.FindReplace.SetReplace("NEEDLE")
-	if app.FindReplace.OnChange != nil {
-		app.FindReplace.OnChange() // push query+replace into the editor
+	app.find.replace.SetQuery("needle")
+	app.find.replace.SetReplace("NEEDLE")
+	if app.find.replace.OnChange != nil {
+		app.find.replace.OnChange() // push query+replace into the editor
 	}
-	if app.FindReplace.MatchCount != 2 {
-		t.Fatalf("precondition: want 2 matches, got %d", app.FindReplace.MatchCount)
+	if app.find.replace.MatchCount != 2 {
+		t.Fatalf("precondition: want 2 matches, got %d", app.find.replace.MatchCount)
 	}
 	fw = app.windowManager.Window(string(ui.OverlayFindReplace))
 	cw, ok := fw.Content.(*ui.ComponentWidget)
@@ -114,12 +114,12 @@ func TestFindReplace_ActionButtonsFireCallbacks(t *testing.T) {
 	if next.Y >= hh {
 		t.Fatalf("find.next bounds %+v outside popup height %d (offset bug)", next, hh)
 	}
-	cur := app.FindReplace.CurrentIdx
+	cur := app.find.replace.CurrentIdx
 	app.clickFindReplace(next.X+next.W/2, next.Y+next.H/2, nil)
-	if app.FindReplace == nil {
+	if app.find.replace == nil {
 		t.Fatal("popup closed after Down click")
 	}
-	if app.FindReplace.CurrentIdx == cur {
+	if app.find.replace.CurrentIdx == cur {
 		t.Fatal("Down click did not advance the match (OnNext did not fire)")
 	}
 

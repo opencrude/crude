@@ -27,7 +27,7 @@ func (m *App) promptGitPushURL(owner uint64, root, remote string) {
 	if !ok || !m.gitPushCurrent(owner, root) {
 		return
 	}
-	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.gitRepositoryGen, port: port}
+	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.git.repositoryGen, port: port}
 	m.openTextPrompt(ui.TextPromptGeneric, "Edit push URL: "+remote, "Enter the new push URL without credentials. The fetch URL stays the same.", "", func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
 			return gitrepo.ErrReviewStale

@@ -39,7 +39,7 @@ func (m *App) handleLSPHoverResult(msg lspHoverResultMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Hover: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not get information about this symbol", msg.err)
 		return
 	}
 	if strings.TrimSpace(msg.text) == "" {
@@ -61,9 +61,9 @@ func (m *App) handleLSPHoverResult(msg lspHoverResultMsg) {
 	}
 	_, fw := m.newEditorPopover(ui.OverlaySymbolHover, "Symbol documentation", reader, area.ID(), bounds)
 	m.overlayHost.Open(ui.OverlaySymbolHover, fw, ui.PopoverPolicy(true), func() {
-		if m.LSPPopup.Hover == anchor {
-			m.LSPPopup.Hover = nil
+		if m.lsp.popup.Hover == anchor {
+			m.lsp.popup.Hover = nil
 		}
 	})
-	m.LSPPopup.Hover = anchor
+	m.lsp.popup.Hover = anchor
 }

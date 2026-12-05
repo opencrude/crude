@@ -34,9 +34,9 @@ func TestGitIsADockDestinationNotARailView(t *testing.T) {
 			t.Fatal("Git still has a rail destination")
 		}
 	}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
-	if !app.gitPanelOpen() || app.termDock.ActivePanel() != termdock.PanelGit {
+	if !app.gitPanelOpen() || app.terminals.dock.ActivePanel() != termdock.PanelGit {
 		t.Fatal("Git panel did not open in the dock")
 	}
 	app.paintShellFrame()
@@ -72,7 +72,7 @@ func TestExplorerContextMenuViewsChangesForAPath(t *testing.T) {
 	root := t.TempDir()
 	wsOf(app).RootPath = root
 	app.ws = struct{ shellport.Workspace }{app.ws}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(root,
+	app.git.panel.SetSnapshot(gitDockSnapshot(root,
 		gitrepo.Change{Path: "src/a.go", Area: gitrepo.AreaWorking, Code: "M"},
 		gitrepo.Change{Path: "src/b.go", Area: gitrepo.AreaStaged, Code: "A"},
 		gitrepo.Change{Path: "notes/c.md", Area: gitrepo.AreaWorking, Code: "M"},
@@ -127,24 +127,24 @@ func TestGitStageRefusesUnsavedEditorBytes(t *testing.T) {
 func TestPreparedChangesReachPanelAndReview(t *testing.T) {
 	app := newFullTestApp(t)
 	change := gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
 	app.openGitFileReview(change)
 	view := app.activeGitReview()
 	if view == nil || view.reveal == "" {
 		t.Fatal("reveal was consumed before the file was prepared")
 	}
-	app.gitPrepareGen++
+	app.git.prepareGen++
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Path: "a.go", Before: []byte("a\n"), After: []byte("b\n"), BeforePresent: true, AfterPresent: true}}})
-	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaceSwitchGen.Load(), generation: app.gitPrepareGen, files: files})
-	if len(app.gitPanel.PreparedList()) != 1 || view.screen.Source() != gitreview.SourceChanges {
+	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen, files: files})
+	if len(app.git.panel.PreparedList()) != 1 || view.screen.Source() != gitreview.SourceChanges {
 		t.Fatal("prepared set did not reach the panel")
 	}
 	if total, _, _ := view.screen.Document().Stats(); total != 1 || view.reveal != "" {
 		t.Fatalf("review files=%d pending reveal=%q", total, view.reveal)
 	}
-	stale := gitChangesPreparedMsg{workspace: app.workspaceSwitchGen.Load(), generation: app.gitPrepareGen - 1}
+	stale := gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen - 1}
 	app.applyGitChangesPrepared(stale)
-	if len(app.gitPanel.PreparedList()) != 1 {
+	if len(app.git.panel.PreparedList()) != 1 {
 		t.Fatal("a stale preparation replaced the current one")
 	}
 }
@@ -158,7 +158,7 @@ func TestGitReviewMakesRoomOnShortTerminals(t *testing.T) {
 	}{{30, false}, {60, true}} {
 		app := newFullTestApp(t)
 		app.width, app.height = 120, test.height
-		app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+		app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 		app.toggleGitPanel()
 		app.openGitReview("", "")
 		if app.gitPanelOpen() != test.keepDock {
@@ -172,7 +172,7 @@ func TestGitReviewKeysReachTheReviewThroughTheShell(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
 	change := gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), change))
 	app.openGitReview("", "")
 	review := app.activeGitReview().screen
 	review.ShowChanges(gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Path: "a.go", Before: []byte("a\n"), After: []byte("b\n"), BeforePresent: true, AfterPresent: true, Fingerprint: "fp"}}}), "main")
@@ -194,7 +194,7 @@ func TestGitReviewsAreIndependentTabs(t *testing.T) {
 	app.width, app.height = 160, 50
 	a := gitrepo.Change{Path: "src/a.go", Area: gitrepo.AreaWorking, Code: "M"}
 	b := gitrepo.Change{Path: "src/b.go", Area: gitrepo.AreaWorking, Code: "M"}
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), a, b))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), a, b))
 	app.openGitFileReview(a)
 	first := app.activeGitReview()
 	app.openGitFileReview(b)
@@ -203,22 +203,22 @@ func TestGitReviewsAreIndependentTabs(t *testing.T) {
 	all := app.activeGitReview()
 	app.openGitCommitReview(gitrepo.CommitSummary{Hash: strings.Repeat("a", 40), ShortHash: "aaaaaaa"})
 	commit := app.activeGitReview()
-	if len(app.gitReviews) != 4 || first == second || second == all || all == commit {
-		t.Fatalf("reviews=%d: each review must be its own tab", len(app.gitReviews))
+	if len(app.git.reviews) != 4 || first == second || second == all || all == commit {
+		t.Fatalf("reviews=%d: each review must be its own tab", len(app.git.reviews))
 	}
 	if first.screen.DocumentID() == second.screen.DocumentID() {
 		t.Fatal("two review tabs share a document identity")
 	}
 	app.openGitFileReview(a)
-	if app.activeGitReview() != first || len(app.gitReviews) != 4 {
+	if app.activeGitReview() != first || len(app.git.reviews) != 4 {
 		t.Fatal("reopening a file review created a duplicate tab")
 	}
-	app.gitPrepareGen++
+	app.git.prepareGen++
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{
 		{Change: a, Comparison: gitrepo.Comparison{Path: "src/a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true}},
 		{Change: b, Comparison: gitrepo.Comparison{Path: "src/b.go", Before: []byte("x\n"), After: []byte("z\n"), BeforePresent: true, AfterPresent: true}},
 	})
-	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaceSwitchGen.Load(), generation: app.gitPrepareGen, files: files})
+	app.applyGitChangesPrepared(gitChangesPreparedMsg{workspace: app.workspaces.switchGen.Load(), generation: app.git.prepareGen, files: files})
 	for name, view := range map[string]*gitReviewView{"a": first, "b": second, "all": all} {
 		want := 1
 		if name == "all" {
@@ -232,7 +232,7 @@ func TestGitReviewsAreIndependentTabs(t *testing.T) {
 		t.Fatal("prepared working changes replaced a commit tab")
 	}
 	app.closeGitReview(second.tab)
-	if _, open := app.gitReviews[second.tab]; open {
+	if _, open := app.git.reviews[second.tab]; open {
 		t.Fatal("closed review kept its screen")
 	}
 }
@@ -241,17 +241,17 @@ func TestGitReviewsAreIndependentTabs(t *testing.T) {
 // a stopped or superseded run cannot overwrite a newer draft.
 func TestCommitMessageWriterIgnoresStaleRuns(t *testing.T) {
 	app := newFullTestApp(t)
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
-	app.gitCommitWriteSequence = 2
-	app.gitPanel.BeginWriting()
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+	app.git.commitWriteSequence = 2
+	app.git.panel.BeginWriting()
 	app.applyCommitMessageDelta(gitCommitDeltaMsg{sequence: 1, text: "stale"})
 	app.applyCommitMessageDelta(gitCommitDeltaMsg{sequence: 2, text: "Fix "})
 	app.applyCommitMessageWritten(gitCommitWrittenMsg{sequence: 1, message: "stale"})
-	if !app.gitPanel.Writing() || app.gitPanel.Message() != "Fix " {
-		t.Fatalf("stale run touched the draft: %q", app.gitPanel.Message())
+	if !app.git.panel.Writing() || app.git.panel.Message() != "Fix " {
+		t.Fatalf("stale run touched the draft: %q", app.git.panel.Message())
 	}
 	app.applyCommitMessageWritten(gitCommitWrittenMsg{sequence: 2, message: "Fix parser"})
-	if app.gitPanel.Writing() || app.gitPanel.Message() != "Fix parser" {
-		t.Fatalf("final message=%q", app.gitPanel.Message())
+	if app.git.panel.Writing() || app.git.panel.Message() != "Fix parser" {
+		t.Fatalf("final message=%q", app.git.panel.Message())
 	}
 }

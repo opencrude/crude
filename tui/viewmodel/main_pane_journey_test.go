@@ -410,6 +410,7 @@ func TestMainPaneJourneyTabDragReordersBeforeSplitting(t *testing.T) {
 	// File ghosts show the file icon only with Nerd Font icons; choose them
 	// explicitly instead of depending on the test terminal's environment.
 	settings := ws.AppDefaults()
+	settings.UI.ShowIcons = true
 	settings.UI.UseNerdFont = true
 	ws.SetAppDefaults(settings)
 	app.ApplyThemePreset("dark")

@@ -392,9 +392,9 @@ func assertMainTabContentFocus(t *testing.T, app *App, want FocusTarget) {
 			t.Fatal("tab operation retained Host strip focus")
 		}
 		got := app.rootHost.Focused()
-		correct := want == FocusEditor && got == app.editorScreen.ID() ||
+		correct := want == FocusEditor && got == app.editor.screen.ID() ||
 			want == FocusInput && got == app.inputScreen.ID() ||
-			want == FocusLauncher && app.launcherScreen != nil && app.launcherScreen.OwnsFocus(got)
+			want == FocusLauncher && app.launcher.screen != nil && app.launcher.screen.OwnsFocus(got)
 		if !correct {
 			t.Fatalf("content is not focused in frame %d: %q", frame, app.rootHost.Focused())
 		}

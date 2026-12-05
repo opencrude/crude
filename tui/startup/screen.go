@@ -155,7 +155,7 @@ func (s *screen) setIssues(issues []statuscenter.OperationIssue) {
 		if issue.Path != "" {
 			parts = append(parts, "Location: "+issue.Path)
 		}
-		for _, part := range []string{issue.Detail, issue.Summary, issue.Guidance} {
+		for _, part := range []string{issue.Summary, issue.Guidance, issue.Detail} {
 			if part != "" {
 				parts = append(parts, part)
 			}

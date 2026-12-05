@@ -231,12 +231,13 @@ func (document *Document) beginDrag(ctx ui.EventContext, rowIndex int) {
 }
 
 func (document *Document) dragTo(ctx ui.EventContext) {
-	if ctx.LocalY <= 0 {
+	y := ctx.LocalY - document.body.Y
+	if y <= 0 {
 		document.scroll.ScrollBy(-1)
-	} else if ctx.LocalY >= document.body.H-1 {
+	} else if y >= document.body.H-1 {
 		document.scroll.ScrollBy(1)
 	}
-	rowIndex := max(0, min(document.rows.Len()-1, document.scroll.Offset()+max(0, ctx.LocalY)))
+	rowIndex := max(0, min(document.rows.Len()-1, document.scroll.Offset()+max(0, y)))
 	document.selection.end = point{row: rowIndex, column: document.columnAt(rowIndex, ctx.LocalX, document.selection.side)}
 }
 

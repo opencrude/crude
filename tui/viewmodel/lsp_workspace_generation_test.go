@@ -11,8 +11,8 @@ func TestLSPResultsFromOldWorkspaceGenerationAreIgnored(t *testing.T) {
 	f := newNavigationConnectedFixture(t, navigationConnectedPoint, "\t😀name\r\n")
 	app, current := f.shells[0].app, f.main
 	result := f.captureResult(t)
-	oldGeneration := app.workspaceSwitchGen.Load()
-	app.workspaceSwitchGen.Add(1)
+	oldGeneration := app.workspaces.switchGen.Load()
+	app.workspaces.switchGen.Add(1)
 	app.resetLSPRequestContext()
 
 	_, cmd := app.Update(result)
@@ -38,8 +38,8 @@ func TestLSPResultsFromOldWorkspaceGenerationAreIgnored(t *testing.T) {
 func TestWorkspaceGenerationCancelsOutstandingLSPContext(t *testing.T) {
 	app := newTestApp(t)
 	ctx, generation := app.lspRequestContext()
-	if generation != app.workspaceSwitchGen.Load() {
-		t.Fatalf("request generation=%d current=%d", generation, app.workspaceSwitchGen.Load())
+	if generation != app.workspaces.switchGen.Load() {
+		t.Fatalf("request generation=%d current=%d", generation, app.workspaces.switchGen.Load())
 	}
 
 	state := app.beginWorkspaceSwitch()

@@ -404,7 +404,7 @@ func TestLastTabInWindowLeavesTheLauncher(t *testing.T) {
 
 	// Surfacing an agent drops the launcher screen; while the main area is
 	// still empty the next frame brings it back.
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	_ = app.View()
 	if screen := bufferPlain(capturePaintedShell(t, app)); !strings.Contains(screen, "New Session") {
 		t.Fatalf("launcher not restored for the empty main area:\n%s", screen)

@@ -1593,6 +1593,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		data["model_id"] = commit.ModelID
 		data["writer"] = commit.Writer
 		record := compactionRecordFromData(handle.SessionID, string(handle.Spec.ID), sessiondb.CompactionCompleted, data)
+		record.EndedAt, record.UpdatedAt = commit.CommittedAt, commit.CommittedAt
 		next := requestPrefix{Generation: contextGeneration + 1, Guidance: commit.Guidance}
 		prefix, err := next.update()
 		if err != nil {

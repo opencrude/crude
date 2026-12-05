@@ -56,7 +56,7 @@ func (m *App) positionEditorPickers() {
 			}
 		}
 	}
-	if state := m.editorSnippet; state != nil && state.choice != nil {
+	if state := m.editor.snippet; state != nil && state.choice != nil {
 		window := state.choice.window
 		if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
 			m.placeEditorPicker(window, frame, state.editor)

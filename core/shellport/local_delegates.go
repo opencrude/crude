@@ -8,6 +8,8 @@ import (
 	"crude/workspace/eventbus"
 	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
+	"crude/workspace/livedoc"
+	"crude/workspace/pathbrowse"
 
 	"crude/agent/memory"
 	"crude/agent/provider"
@@ -453,6 +455,6 @@ func (l *local) CorrectMemory(ctx context.Context, replacement memory.Record) (m
 	return l.ws.CorrectMemory(ctx, replacement)
 }
 
-func (l *local) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (workspace.BrowserCatalog, error) {
-	return workspace.CatalogExecutionFiles(ctx, l.ws.Executions, l.ws.RootPath, id, workspace.BrowserPathRequest{IncludeHidden: hidden})
+func (l *local) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (pathbrowse.Catalog, error) {
+	return livedoc.CatalogExecutionFiles(ctx, l.ws.Executions, l.ws.RootPath, id, pathbrowse.Request{IncludeHidden: hidden})
 }

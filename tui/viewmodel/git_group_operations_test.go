@@ -93,7 +93,7 @@ func gitGroupFixtureResult(t *testing.T, app *App, cmd tea.Cmd) gitGroupResultMs
 		case gitGroupResultMsg:
 			_, follow := app.Update(msg)
 			pumpGit(t, app, follow)
-			if app.gitPanel.RemoteBusy() != "" {
+			if app.git.panel.RemoteBusy() != "" {
 				t.Fatal("Repository group did not settle the shared Git busy state")
 			}
 			return msg
@@ -316,7 +316,7 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 		initial[repo] = gitGroupFixtureSnapshot(t, repo).Head
 	}
 	app := gitSyncApp(t, root)
-	app.gitPanel.SetMessage("Keep the single-repository draft")
+	app.git.panel.SetMessage("Keep the single-repository draft")
 	choose, load, confirm := gitGroupJourney(t, app)
 	review := func() {
 		t.Helper()
@@ -357,7 +357,7 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 	if other := gitGroupFixtureSnapshot(t, c); other.Head != initial[c] || !slices.Equal(other.StagedPaths(), []string{"same.txt"}) {
 		t.Fatalf("the unselected repository changed: %+v", other)
 	}
-	if got := app.gitPanel.Message(); got != "Keep the single-repository draft" {
+	if got := app.git.panel.Message(); got != "Keep the single-repository draft" {
 		t.Fatalf("the grouped commit consumed the single-repository draft: %q", got)
 	}
 }

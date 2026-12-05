@@ -271,13 +271,13 @@ func (m *App) localDiffTooltip(view *localDiffView) string {
 }
 
 func (m *App) gitReviewTooltip(tab window.Tab) string {
-	view := m.gitReviews[tab.ID]
+	view := m.git.reviews[tab.ID]
 	if view == nil {
 		return ""
 	}
 	root := ""
-	if m.gitPanel != nil {
-		root = m.gitPanel.Snapshot().RepositoryRoot
+	if m.git.panel != nil {
+		root = m.git.panel.Snapshot().RepositoryRoot
 	}
 	if f := view.revisions; f != nil {
 		return gitRefStashSubject(f.Change.Path) + "\n" + view.root + "\n" + f.Base + " → " + f.Target + "\nRead-only"
@@ -302,13 +302,13 @@ func (m *App) terminalTooltip(id string) string {
 		return ""
 	}
 	lines := []string{info.DisplayName()}
-	if screen := m.termScreens[id]; screen != nil && screen.Title() != info.DisplayName() && screen.Title() != "Terminal" {
+	if screen := m.terminals.screens[id]; screen != nil && screen.Title() != info.DisplayName() && screen.Title() != "Terminal" {
 		lines[0] += " · " + screen.Title()
 	}
 	if info.CWD != "" {
 		lines = append(lines, info.CWD)
 	}
-	switch screen := m.termScreens[id]; {
+	switch screen := m.terminals.screens[id]; {
 	case !info.Alive:
 		lines = append(lines, "The process ended")
 	case screen != nil && !screen.ReadOnly() && !screen.Controlled():

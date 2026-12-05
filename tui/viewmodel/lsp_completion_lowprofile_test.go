@@ -67,7 +67,7 @@ func TestAutomaticCompletionIsLowProfileWithInlineSuggestion(t *testing.T) {
 	// actual composed source cell, not only the logical focus enum.
 	app.SpinFrame = 0
 	app.paintShellFrame()
-	rect, mounted := app.screenRectOf(app.editorScreen.ID())
+	rect, mounted := app.screenRectOf(app.editor.screen.ID())
 	x, y := ed.CursorScreenPosition(rect.X, rect.Y)
 	if !mounted || !app.mainSurf.Buffer().Get(x, y).Attr.Has(cell.AttrReverse) {
 		t.Fatal("the passive suggestion list hid the painted editor caret")

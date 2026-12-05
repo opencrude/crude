@@ -20,6 +20,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
 
@@ -58,11 +59,11 @@ type codeActionVisualModel struct {
 	*featureVisualModel
 	retained     *workspace.Workspace
 	phase        int
-	row          workspace.CodeActionSummary
+	row          livedoc.CodeActionSummary
 	firstSet     string
-	cancelled    workspace.ReviewedEditPreview
-	plan         workspace.ReviewedEditPreview
-	lastResult   workspace.ReviewedEditResult
+	cancelled    livedoc.ReviewedEditPreview
+	plan         livedoc.ReviewedEditPreview
+	lastResult   livedoc.ReviewedEditResult
 	executable   string
 	pids         []int
 	transcript   strings.Builder
@@ -365,7 +366,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 		return m.recordCodeAction(fmt.Sprintf("F3 VERIFIED unused-import canonical source synchronized; real gopls pids=%v", seen))
 	}
 	if phase == 1 || phase == 3 || phase == 6 {
-		var set workspace.CodeActionSet
+		var set livedoc.CodeActionSet
 		displayRows := map[int]int{}
 		if err := m.await(func(v *controlVisualModel) error {
 			if v.codeActions == nil || v.codeActions.set.ID == "" {
@@ -422,7 +423,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}
 	if phase == 2 || phase == 5 {
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.codeActions != nil || v.LSPPopup.EditPreview != nil {
+			if v.codeActions != nil || v.lsp.popup.EditPreview != nil {
 				return fmt.Errorf("default %s left an action overlay open", map[int]string{2: "Close", 5: "Cancel"}[phase])
 			}
 			return featureVisualPaint(v, `import "fmt"`)
@@ -441,7 +442,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}
 	if phase == 4 || phase == 7 {
 		if err := m.await(func(v *controlVisualModel) error {
-			p := v.LSPPopup.EditPreview
+			p := v.lsp.popup.EditPreview
 			if p == nil || p.request.preview.ID == "" || len(p.request.preview.Files) != 1 {
 				return fmt.Errorf("real action review not mounted:\n%s", ansi.Strip(v.View().RenderContent()))
 			}
@@ -470,7 +471,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	if err := m.await(func(v *controlVisualModel) error {
 		out := m.lastResult
 		if out.ID != m.plan.ID || out.Digest != m.plan.Digest || out.State != "committed" ||
-			out.SafetySnapshotID == "" || out.SafetyReference != out.ID || v.LSPPopup.EditPreview != nil ||
+			out.SafetySnapshotID == "" || out.SafetyReference != out.ID || v.lsp.popup.EditPreview != nil ||
 			v.EditorState.Editor.Value() != codeActionVisualAfter || v.EditorState.Editor.Modified() {
 			return fmt.Errorf("real action effect/safety/publication not confirmed: %+v", out)
 		}
@@ -481,7 +482,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}); err != nil {
 		return err
 	}
-	var out workspace.ReviewedEditResult
+	var out livedoc.ReviewedEditResult
 	if err := m.check(func(*controlVisualModel) error { out = m.lastResult; return nil }); err != nil {
 		return err
 	}

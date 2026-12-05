@@ -123,7 +123,7 @@ func TestLiveReplyNativeVisualAcceptance(t *testing.T) {
 	shell, id := liveReplyShell(t, "anthropic", providersim.Messages, scenario == "progress", &calls)
 	app := shell.app
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.setFocusInput()
 	shown, stopped, recorded := make(chan struct{}, 1), make(chan struct{}), make(chan error, 1)
 	go func() {

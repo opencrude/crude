@@ -15,6 +15,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/control"
+	"crude/types/statuscenter"
 )
 
 func paint(t *testing.T, component ui.Component, w, h int) string {
@@ -62,7 +63,7 @@ func TestOverviewShowsCostTilesChartAndModels(t *testing.T) {
 	now := time.Now()
 	overview := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
 	overview.now = func() time.Time { return now }
-	overview.SetData(OverviewData{Report: usageReport(now), Session: SessionSpend{CostUSD: 167.11, Known: true, Requests: 1110}, Read: now})
+	overview.SetData(OverviewData{Report: usageReport(now), Session: SessionSpend{Cost: statuscenter.CostValue{USD: 167.11, Known: true}, Requests: 1110}, Read: now})
 	screen := paint(t, overview, 140, 40)
 	for _, want := range []string{"This session", "$167.11", "1,110 requests", "Today", "$12.50", "Last 7 days", "$15.00", "This workspace", "Cost per day", "highest $12.50", "today", "By model", "claude-opus-5-5", "4.2M", "3.9M", "$12.00", "80%", "2 requests had no known price"} {
 		if !strings.Contains(screen, want) {
@@ -77,6 +78,35 @@ func TestOverviewShowsCostTilesChartAndModels(t *testing.T) {
 	for _, want := range []string{"$167.11", "claude-opus-5-5", "$12.00"} {
 		if !strings.Contains(narrow, want) {
 			t.Fatalf("narrow Overview is missing %q:\n%s", want, narrow)
+		}
+	}
+}
+
+func TestOverviewDistinguishesUnpricedAndFreeSessions(t *testing.T) {
+	now := time.Now()
+	overview := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
+	for _, test := range []struct {
+		cost   statuscenter.CostValue
+		want   []string
+		absent []string
+	}{
+		{statuscenter.CostValue{}, []string{"$?", "2 requests · no price"}, []string{"$0.00", "Cost unavailable"}},
+		{statuscenter.CostValue{USD: 1.5}, []string{"≥$1.50", "have no price"}, []string{"priced"}},
+		{statuscenter.CostValue{Known: true}, []string{"$0.00", "2 requests"}, []string{"$?", "no price"}},
+	} {
+		overview.SetData(OverviewData{
+			Report: usageReport(now), Session: SessionSpend{Cost: test.cost, Requests: 2},
+		})
+		got := paint(t, overview, 62, 28)
+		for _, want := range test.want {
+			if !strings.Contains(got, want) {
+				t.Fatalf("session cost should show %q:\n%s", want, got)
+			}
+		}
+		for _, absent := range test.absent {
+			if strings.Contains(got, absent) {
+				t.Fatalf("session cost must not show %q:\n%s", absent, got)
+			}
 		}
 	}
 }

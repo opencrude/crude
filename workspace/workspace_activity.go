@@ -14,23 +14,6 @@ func (w *Workspace) RecentActivity() projectstore.Activity {
 		out.Agents.Value = w.AgentMgr.CancellableCount()
 	}
 	out.Terminals.Value, out.Terminals.Observed = w.TermMgr.TryAliveCount()
-	out.Unsaved = recentUnsavedDocuments(w.LiveDocuments)
-	return out
-}
-
-func recentUnsavedDocuments(s *DocumentService) projectstore.ActivityCount {
-	if s == nil || !s.mu.TryLock() {
-		return projectstore.ActivityCount{} // save or recovery can hold this lock across I/O
-	}
-	defer s.mu.Unlock()
-	if s.closed || s.stateErr != nil {
-		return projectstore.ActivityCount{}
-	}
-	out := projectstore.ActivityCount{Observed: true}
-	for _, doc := range s.docs {
-		if doc.snapshot.Dirty {
-			out.Value++
-		}
-	}
+	out.Unsaved.Value, out.Unsaved.Observed = w.LiveDocuments.TryUnsavedCount()
 	return out
 }

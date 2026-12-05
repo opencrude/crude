@@ -59,9 +59,9 @@ func TestSemanticBusyAdmissionRecoversWithoutAnotherEdit(t *testing.T) {
 		t.Fatalf("a transient busy response left this unchanged editor without semantic colors: calls=%d view=%+v", port.calls.Load(), v)
 	}
 	app.View()
-	r := app.editorRect
+	r := app.editor.rect
 	painted := app.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+1, r.Y)
-	want := theme.SyntaxPalette(app.Theme, app.editorSettings.SyntaxTheme).Colors.Code.Function
+	want := theme.SyntaxPalette(app.Theme, app.editor.settings.SyntaxTheme).Colors.Code.Function
 	if painted.Char != 'b' || !painted.FG.Equal(rendering.ThemeColorToCell(want)) {
 		t.Fatal("retried result did not paint source", painted)
 	}

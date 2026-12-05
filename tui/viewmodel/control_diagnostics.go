@@ -92,7 +92,7 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 		return fail(control.Unavailable, "shell diagnostic capacity occupied")
 	}
 	m.shellControlPending++
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	key := fmt.Sprintf("%s/%d/%s/%s/%s", current.Shell.ClientID, current.Shell.Epoch, current.WorkspaceID, r.Caller.AgentID, r.Caller.RunID) + "/" + r.CommandID
 	if r.Caller.Kind == control.ExternalCaller {
 		key += "/" + r.Caller.ClientID
@@ -129,7 +129,7 @@ func (m *App) finishDiagnosticControl(msg diagnosticControlDoneMsg) tea.Cmd {
 	if m.shellControlPending > 0 {
 		m.shellControlPending--
 	}
-	if msg.generation != m.workspaceSwitchGen.Load() || m.asyncIOStopped.Load() {
+	if msg.generation != m.workspaces.switchGen.Load() || m.asyncIOStopped.Load() {
 		return m.failShellControl(msg.request, control.Stale, "original diagnostic shell attachment changed")
 	}
 	port, ok := m.ws.(shellport.ShellControl)

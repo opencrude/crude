@@ -52,20 +52,20 @@ const (
 // terminal. A request waits for the answer to an equal or stronger one; a
 // stronger claim (typing, then the explicit takeover) is sent at once.
 func (m *App) claimTerminalInput(id string, claim terminalClaim) tea.Cmd {
-	screen := m.termScreens[id]
-	if screen == nil || screen.ReadOnly() || screen.Exited() || m.terminalClosed[id] {
+	screen := m.terminals.screens[id]
+	if screen == nil || screen.ReadOnly() || screen.Exited() || m.terminals.closed[id] {
 		return nil
 	}
 	if screen.Controlled() {
 		return nil
 	}
-	if pending, ok := m.terminalClaims[id]; ok && claim <= pending {
+	if pending, ok := m.terminals.claims[id]; ok && claim <= pending {
 		return nil
 	}
-	if m.terminalClaims == nil {
-		m.terminalClaims = make(map[string]terminalClaim)
+	if m.terminals.claims == nil {
+		m.terminals.claims = make(map[string]terminalClaim)
 	}
-	m.terminalClaims[id] = claim
+	m.terminals.claims[id] = claim
 	screen.ClaimStarted()
 	kind := map[terminalClaim]shellterm.CommandKind{
 		claimMount: shellterm.CommandTakeControl, claimInput: shellterm.CommandClaimInput, claimTakeOver: shellterm.CommandTakeOver,
@@ -73,7 +73,7 @@ func (m *App) claimTerminalInput(id string, claim terminalClaim) tea.Cmd {
 	cmd := m.terminalCommand(shellterm.Command{ID: id, Kind: kind})
 	if cmd == nil {
 		// No terminal service can answer: keep no claim and no held input.
-		delete(m.terminalClaims, id)
+		delete(m.terminals.claims, id)
 		screen.ControlRefused()
 	}
 	return cmd
@@ -91,11 +91,11 @@ func (m *App) applyTerminalClaim(id string, kind shellterm.CommandKind, err erro
 	answered := map[shellterm.CommandKind]terminalClaim{
 		shellterm.CommandTakeControl: claimMount, shellterm.CommandClaimInput: claimInput, shellterm.CommandTakeOver: claimTakeOver,
 	}[kind]
-	screen := m.termScreens[id]
-	if pending := m.terminalClaims[id]; pending > answered || screen == nil || screen.Controlled() {
+	screen := m.terminals.screens[id]
+	if pending := m.terminals.claims[id]; pending > answered || screen == nil || screen.Controlled() {
 		return
 	}
-	delete(m.terminalClaims, id)
+	delete(m.terminals.claims, id)
 	screen.ControlRefused()
 	if answered == claimMount {
 		return
@@ -132,20 +132,20 @@ func (m *App) terminalService() shellport.TerminalService {
 }
 
 func (m *App) terminalController() terminalruntime.Controller {
-	if m.terminalClientID == "" {
-		m.terminalClientID = fmt.Sprintf("shell-%016x", rand.Uint64())
+	if m.terminals.clientID == "" {
+		m.terminals.clientID = fmt.Sprintf("shell-%016x", rand.Uint64())
 	}
-	return terminalruntime.Controller{ClientID: m.terminalClientID, Epoch: 1}
+	return terminalruntime.Controller{ClientID: m.terminals.clientID, Epoch: 1}
 }
 
 func (m *App) terminalPlacement(id string) terminalruntime.Placement {
-	return m.terminalPlacements[id]
+	return m.terminals.placements[id]
 }
 func (m *App) setTerminalPlacement(id string, value terminalruntime.Placement) {
-	if m.terminalPlacements == nil {
-		m.terminalPlacements = make(map[string]terminalruntime.Placement)
+	if m.terminals.placements == nil {
+		m.terminals.placements = make(map[string]terminalruntime.Placement)
 	}
-	m.terminalPlacements[id] = value
+	m.terminals.placements[id] = value
 }
 
 func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
@@ -153,11 +153,11 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 	if service == nil {
 		return nil
 	}
-	generation, owner := m.workspaceSwitchGen.Load(), m.terminalController()
-	lease := m.terminalLeases[command.ID]
+	generation, owner := m.workspaces.switchGen.Load(), m.terminalController()
+	lease := m.terminals.leases[command.ID]
 	command.Paste = append([]byte(nil), command.Paste...)
 	viewport := shellterm.Command{Start: -1}
-	if screen := m.termScreens[command.ID]; screen != nil {
+	if screen := m.terminals.screens[command.ID]; screen != nil {
 		viewport = screen.ViewportRead()
 	}
 	if command.Kind != shellterm.CommandReadRows {
@@ -185,7 +185,7 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 			}
 			for i := 0; i < max(1, command.Repeat); i++ {
 				if err := stream.SendInput(input); err != nil {
-					if screen := m.termScreens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
+					if screen := m.terminals.screens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
 						screen.ResizeFailed()
 					}
 					m.reportTerminalIOError("input", command.ID, err)
@@ -242,25 +242,25 @@ func (m *App) terminalCommand(command shellterm.Command) tea.Cmd {
 	}
 	// Admission happens on Update, not when Bubble Tea happens to execute a
 	// command goroutine. One bounded FIFO preserves keystroke/paste/resize order.
-	if len(m.terminalQueue) >= 256 {
-		if screen := m.termScreens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
+	if len(m.terminals.queue) >= 256 {
+		if screen := m.terminals.screens[command.ID]; screen != nil && command.Kind == shellterm.CommandResize {
 			screen.ResizeFailed()
 		}
 		m.reportTerminalIOError("input", command.ID, terminalruntime.ErrBackpressure)
 		return nil
 	}
-	m.terminalQueue = append(m.terminalQueue, run)
+	m.terminals.queue = append(m.terminals.queue, run)
 	return m.nextTerminalCommand()
 }
 
 func (m *App) nextTerminalCommand() tea.Cmd {
-	if m.terminalBusy || len(m.terminalQueue) == 0 {
+	if m.terminals.busy || len(m.terminals.queue) == 0 {
 		return nil
 	}
-	run := m.terminalQueue[0]
-	m.terminalQueue[0] = nil
-	m.terminalQueue = m.terminalQueue[1:]
-	m.terminalBusy = true
+	run := m.terminals.queue[0]
+	m.terminals.queue[0] = nil
+	m.terminals.queue = m.terminals.queue[1:]
+	m.terminals.busy = true
 	return run
 }
 
@@ -269,24 +269,24 @@ func (m *App) terminalRefresh(id string) tea.Cmd {
 		stream.StartGrid(id)
 		return nil
 	}
-	if m.terminalReads == nil {
-		m.terminalReads = make(map[string]bool)
-		m.terminalDirty = make(map[string]bool)
+	if m.terminals.reads == nil {
+		m.terminals.reads = make(map[string]bool)
+		m.terminals.dirty = make(map[string]bool)
 	}
-	if m.terminalReads[id] {
-		m.terminalDirty[id] = true
+	if m.terminals.reads[id] {
+		m.terminals.dirty[id] = true
 		return nil
 	}
-	m.terminalReads[id] = true
+	m.terminals.reads[id] = true
 	read := shellterm.Command{ID: id, Kind: shellterm.CommandReadRows, Start: -1}
-	if screen := m.termScreens[id]; screen != nil {
+	if screen := m.terminals.screens[id]; screen != nil {
 		read = screen.ViewportRead()
 	}
 	return m.terminalCommand(read)
 }
 
 func (m *App) applyTerminalCreated(msg terminalCreatedMsg) tea.Cmd {
-	if msg.service != m.ws.Terminals() || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.service != m.ws.Terminals() || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
@@ -298,10 +298,10 @@ func (m *App) applyTerminalCreated(msg terminalCreatedMsg) tea.Cmd {
 		m.reportTerminalIOError("create", msg.info.ID, errors.New("created terminal is no longer in inventory"))
 		return nil
 	}
-	if m.terminalLeases == nil {
-		m.terminalLeases = make(map[string]terminalruntime.Lease)
+	if m.terminals.leases == nil {
+		m.terminals.leases = make(map[string]terminalruntime.Lease)
 	}
-	m.terminalLeases[msg.info.ID] = msg.lease
+	m.terminals.leases[msg.info.ID] = msg.lease
 	screen := m.ensureTermScreen(info.ID, info.Title)
 	screen.SetControlled(true)
 	if m.ws.LoadAppSettings().Terminal.Placement == setting.TerminalPlacementFloating {
@@ -313,12 +313,12 @@ func (m *App) applyTerminalCreated(msg terminalCreatedMsg) tea.Cmd {
 }
 
 func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
-	if msg.service != m.ws.Terminals() || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.service != m.ws.Terminals() || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	mutating := msg.command.Kind != shellterm.CommandReadRows
 	if mutating {
-		m.terminalBusy = false
+		m.terminals.busy = false
 	}
 	var nextInput tea.Cmd
 	if mutating {
@@ -326,8 +326,8 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 	}
 	id := msg.command.ID
 	claim := claimCommand(msg.command.Kind)
-	if m.terminalClosed[id] {
-		delete(m.terminalClaims, id)
+	if m.terminals.closed[id] {
+		delete(m.terminals.claims, id)
 		return nextInput
 	}
 	if claim && msg.err != nil {
@@ -335,23 +335,23 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 		return nextInput
 	}
 	if claim {
-		delete(m.terminalClaims, id)
+		delete(m.terminals.claims, id)
 	}
 	if _, streaming := msg.service.(shellport.StreamingTerminals); streaming && claim && msg.err == nil {
-		if m.terminalLeases == nil {
-			m.terminalLeases = make(map[string]terminalruntime.Lease)
+		if m.terminals.leases == nil {
+			m.terminals.leases = make(map[string]terminalruntime.Lease)
 		}
-		m.terminalLeases[id] = msg.lease
-		if screen := m.termScreens[id]; screen != nil {
+		m.terminals.leases[id] = msg.lease
+		if screen := m.terminals.screens[id]; screen != nil {
 			screen.SetControlled(true)
 		}
 		return tea.Batch(nextInput, m.drainTerminalCommands())
 	}
 	if msg.command.Kind == shellterm.CommandReadRows && msg.command.Sequence == 0 {
-		delete(m.terminalReads, id)
+		delete(m.terminals.reads, id)
 	}
 	if msg.err != nil {
-		if screen := m.termScreens[id]; screen != nil {
+		if screen := m.terminals.screens[id]; screen != nil {
 			if msg.command.Kind == shellterm.CommandResize {
 				screen.ResizeFailed()
 			}
@@ -360,7 +360,7 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 			}
 			if errors.Is(msg.err, terminalruntime.ErrControl) {
 				screen.SetControlled(false)
-				delete(m.terminalLeases, id)
+				delete(m.terminals.leases, id)
 				m.notifyTerminalControlElsewhere(id)
 				return nextInput
 			}
@@ -371,15 +371,15 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 	if m.ws.TermMgr() == nil {
 		return nextInput
 	}
-	if _, exists := m.ws.TermMgr().Get(id); !exists && m.termScreens[id] == nil {
+	if _, exists := m.ws.TermMgr().Get(id); !exists && m.terminals.screens[id] == nil {
 		return nextInput
 	}
 	screen := m.ensureTermScreen(id, msg.projection.Info.Title)
 	if msg.lease.Generation != 0 {
-		if m.terminalLeases == nil {
-			m.terminalLeases = make(map[string]terminalruntime.Lease)
+		if m.terminals.leases == nil {
+			m.terminals.leases = make(map[string]terminalruntime.Lease)
 		}
-		m.terminalLeases[id] = msg.lease
+		m.terminals.leases[id] = msg.lease
 		screen.SetControlled(true)
 	}
 	staleViewport := !screen.AcceptsViewport(msg.command.Viewport)
@@ -397,8 +397,8 @@ func (m *App) applyTerminalProjection(msg terminalProjectionMsg) tea.Cmd {
 		fw.MarkContentDirty()
 	}
 	var next tea.Cmd
-	if m.terminalDirty[id] || staleViewport {
-		delete(m.terminalDirty, id)
+	if m.terminals.dirty[id] || staleViewport {
+		delete(m.terminals.dirty, id)
 		next = m.terminalRefresh(id)
 	}
 	return tea.Batch(nextInput, next, m.drainTerminalCommands())
@@ -414,7 +414,7 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 			}
 		}
 	}()
-	if m.ws == nil || msg.Service != m.ws.Terminals() || m.terminalClosed[msg.ID] {
+	if m.ws == nil || msg.Service != m.ws.Terminals() || m.terminals.closed[msg.ID] {
 		return nil
 	}
 	if stream, ok := msg.Service.(shellport.StreamingTerminals); ok {
@@ -424,13 +424,13 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 		}
 	}
 	if msg.Err != nil {
-		if screen := m.termScreens[msg.ID]; screen != nil {
+		if screen := m.terminals.screens[msg.ID]; screen != nil {
 			screen.ResizeFailed()
 		}
 		// An input failure rolls provisional ink back to the latest authority,
 		// resolved on Update rather than captured by a racing transport worker.
 		if msg.Projection.Info.ID != "" {
-			if screen := m.termScreens[msg.ID]; screen != nil {
+			if screen := m.terminals.screens[msg.ID]; screen != nil {
 				screen.SetImmutableProjection(msg.Projection)
 				if fw := m.overlayHost.Window(ui.TerminalOverlayID(msg.ID)); fw != nil {
 					fw.MarkContentDirty()
@@ -440,8 +440,8 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 		if errors.Is(msg.Err, terminalruntime.ErrControl) {
 			// Another window took input control. This shell keeps showing the
 			// terminal as a viewer and says how to type here again.
-			delete(m.terminalLeases, msg.ID)
-			if screen := m.termScreens[msg.ID]; screen != nil {
+			delete(m.terminals.leases, msg.ID)
+			if screen := m.terminals.screens[msg.ID]; screen != nil {
 				screen.SetControlled(false)
 			}
 			m.notifyTerminalControlElsewhere(msg.ID)
@@ -469,7 +469,7 @@ func (m *App) applyTerminalFrame(msg shellport.TerminalFrameMsg) tea.Cmd {
 
 func (m *App) drainTerminalCommands() tea.Cmd {
 	var commands []tea.Cmd
-	for id, screen := range m.termScreens {
+	for id, screen := range m.terminals.screens {
 		if stream, ok := m.ws.Terminals().(shellport.StreamingTerminals); ok {
 			viewport := screen.ViewportRead()
 			stream.SetViewport(id, terminalvt.RowRequest{Start: viewport.Start, HistoryEpoch: viewport.HistoryEpoch, HistoryBase: viewport.HistoryBase})
@@ -489,14 +489,14 @@ func (m *App) handleTerminalEffects(msg terminalruntime.EffectsMsg) {
 	// A child cannot write every attached shell's system clipboard. The offer
 	// remains inert unless the user explicitly copies it from this shell.
 	if len(msg.Effects.Clipboard) > 0 && m.Feedback != nil {
-		if m.terminalLeases[msg.ID].Generation == 0 {
+		if m.terminals.leases[msg.ID].Generation == 0 {
 			return
 		}
-		if m.terminalClipboard == nil {
-			m.terminalClipboard = make(map[string]string)
+		if m.terminals.clipboard == nil {
+			m.terminals.clipboard = make(map[string]string)
 		}
-		m.terminalClipboard[msg.ID] = string(msg.Effects.Clipboard[len(msg.Effects.Clipboard)-1])
-		m.Feedback.NotifyInfo("Terminal offered clipboard text; use Copy offered text in its menu")
+		m.terminals.clipboard[msg.ID] = string(msg.Effects.Clipboard[len(msg.Effects.Clipboard)-1])
+		m.Feedback.NotifyInfo("The terminal offered text to copy. Select Copy offered text in its menu.")
 	}
 }
 
@@ -505,20 +505,20 @@ func (m *App) handleTerminalEffects(msg terminalruntime.EffectsMsg) {
 func (m *App) currentTerminalID() string {
 	if m.windowManager != nil {
 		if fw := m.windowManager.Focused(); fw != nil {
-			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); ok && m.termScreens[id] != nil {
+			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); ok && m.terminals.screens[id] != nil {
 				return id
 			}
 		}
 	}
-	if m.termDock != nil && m.termDock.TerminalActive() {
-		if id := m.termDock.ActiveID(); id != "" {
+	if m.terminals.dock != nil && m.terminals.dock.TerminalActive() {
+		if id := m.terminals.dock.ActiveID(); id != "" {
 			return id
 		}
 	}
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {
 		return screen.TermID()
 	}
-	if m.termScreens[m.lastTerminalID] != nil {
+	if m.terminals.screens[m.lastTerminalID] != nil {
 		return m.lastTerminalID
 	}
 	return ""
@@ -540,7 +540,7 @@ func (m *App) openCurrentTerminalMenu() {
 func (m *App) openTerminalControlMenu(id string) {
 	// Keyboard access anchors to the terminal, never the middle of the shell.
 	mouse := tea.Mouse{}
-	if s := m.termScreens[id]; s != nil && m.rootHost != nil {
+	if s := m.terminals.screens[id]; s != nil && m.rootHost != nil {
 		if r, ok := m.rootHost.ScreenRect(s.ID()); ok {
 			mouse.X, mouse.Y = r.X, r.Y
 		}
@@ -553,13 +553,13 @@ func (m *App) openTerminalContextMenu(id string, mouse tea.Mouse) {
 }
 
 func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
-	screen := m.termScreens[id]
-	if screen == nil || m.terminalClosed[id] {
+	screen := m.terminals.screens[id]
+	if screen == nil || m.terminals.closed[id] {
 		return nil
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	current := func() bool {
-		return m.ws == owner && generation == m.workspaceSwitchGen.Load() && m.termScreens[id] == screen && !m.terminalClosed[id]
+		return m.ws == owner && generation == m.workspaces.switchGen.Load() && m.terminals.screens[id] == screen && !m.terminals.closed[id]
 	}
 	guard := func(fn func()) func() {
 		return func() {
@@ -589,15 +589,15 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimTakeOver))
 		})})
 	}
-	if text := m.terminalClipboard[id]; text != "" {
+	if text := m.terminals.clipboard[id]; text != "" {
 		items = append(items, ui.ContextMenuItem{Label: "Copy offered text", Action: guard(func() { m.copyToClipboard(text) })})
 	}
 	manage := []ui.ContextMenuItem{
 		{Label: "New terminal", Action: guard(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })},
 		{Label: "Rename terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
-			lease := m.terminalLeases[id]
+			lease := m.terminals.leases[id]
 			m.openTextPrompt(ui.TextPromptRename, "Rename terminal", "Terminal name", screen.Title(), func(name string) error {
-				if !current() || m.terminalLeases[id] != lease {
+				if !current() || m.terminals.leases[id] != lease {
 					return errors.New("terminal changed; open Rename terminal again")
 				}
 				if err := terminalruntime.ValidateName(name); err != nil {
@@ -621,10 +621,10 @@ func (t terminalClipboardTarget) PasteActive() bool { return t.PasteAllowed() }
 
 func (m *App) pasteTerminalClipboard(screen *shellterm.Screen) tea.Cmd {
 	id := screen.TermID()
-	owner, generation, lease := m.ws, m.workspaceSwitchGen.Load(), m.terminalLeases[id]
+	owner, generation, lease := m.ws, m.workspaces.switchGen.Load(), m.terminals.leases[id]
 	return m.beginNativeClipboardPaste(terminalClipboardTarget{screen}, nil, func(text string) tea.Cmd {
-		if m.ws != owner || generation != m.workspaceSwitchGen.Load() || m.termScreens[id] != screen ||
-			m.terminalLeases[id] != lease || !screen.PasteAllowed() {
+		if m.ws != owner || generation != m.workspaces.switchGen.Load() || m.terminals.screens[id] != screen ||
+			m.terminals.leases[id] != lease || !screen.PasteAllowed() {
 			return nil
 		}
 		screen.PasteText(ui.PastedLineBreaks(text))

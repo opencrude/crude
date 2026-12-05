@@ -80,10 +80,10 @@ func TestNativeFrameTerminalDockBand(t *testing.T) {
 	info := terminalruntime.Info{ID: "native-band-terminal", Title: "Terminal 1", Alive: true}
 	for i, rows := range []int{12, 8, 0, 8, 0} {
 		if rows == 0 {
-			app.termDock.ClosePanel()
+			app.terminals.dock.ClosePanel()
 		} else {
 			app.dockTerminalInfo(info)
-			app.termDockHeight = rows
+			app.terminals.dockHeight = rows
 		}
 		app.rootHost.MarkPaint()
 		present(fmt.Sprintf("dock transition %d rows=%d", i, rows))

@@ -43,7 +43,7 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 	if cmd := app.launcherNewSession(); cmd != nil {
 		t.Fatal("failed creation should not enqueue an agent")
 	}
-	if app.ws.AgentMgr().Count() != 0 || len(app.ws.Sessions()) != 0 || len(app.ws.SessionsByID()) != 0 || app.ActiveSession != priorSession || app.launcherScreen == nil || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
+	if app.ws.AgentMgr().Count() != 0 || len(app.ws.Sessions()) != 0 || len(app.ws.SessionsByID()) != 0 || app.ActiveSession != priorSession || app.launcher.screen == nil || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("setup must retain the launcher without creating a session or generic recovery dialog")
 	}
 	fw := app.windowManager.Window(string(ui.OverlayWorkspaceSettings))

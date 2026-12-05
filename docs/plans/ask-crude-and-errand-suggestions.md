@@ -163,7 +163,7 @@ replacements and jumps are not supported.
 
 **Historical baseline before this checkpoint:** prediction prerequisites existed but nothing called them.
 
-- `workspace/editor_prediction_service.go`: per-view sequence fencing,
+- `workspace/editorprediction/service.go`: per-view sequence fencing,
   supersede-cancels, source watch, sensitive-path exclusion, a 32-entry cache
   keyed by exact context digest, and measured latency.
 - `insight/predictioncontext/context.go`: a prefix/suffix window plus

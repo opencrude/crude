@@ -113,12 +113,12 @@ func TestOldPublicationAfterLocalEditStaysStaleInProblems(t *testing.T) {
 	app, ed, _, facts := qualifiedDiagnosticApp(t)
 	app.drainLSPDiagnostics()
 	ed.InsertRune('x')
-	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{Generation: app.workspaceSwitchGen.Load(), FilePath: ed.FilePath(), Facts: facts})
+	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{Generation: app.workspaces.switchGen.Load(), FilePath: ed.FilePath(), Facts: facts})
 	if len(ed.DiagnosticsAt(0, 6)) != 0 || ed.FirstError() != nil {
 		t.Fatal("late old publication authorized draft diagnostic interaction")
 	}
 	problem, found := problemByRef(app.problemsModel(), facts.ID, 0)
-	if !found || problem.Note != "Out of date" || app.lspFacts[ed.FilePath()].Boundary.Source.Revision != 41 {
+	if !found || problem.Note != "Out of date" || app.lsp.facts[ed.FilePath()].Boundary.Source.Revision != 41 {
 		t.Fatal("stale provenance was dropped or restamped")
 	}
 }
@@ -146,8 +146,8 @@ func TestLateDiagnosticEventCannotReplaceNewerAuthorityBatch(t *testing.T) {
 	current.ID, current.Sequence = "newer-authoritative-publication", old.Sequence+1
 	current.Diagnostics[0].Message = "newer observed error"
 	service.facts[ed.FilePath()] = current
-	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{Generation: app.workspaceSwitchGen.Load(), FilePath: ed.FilePath(), Facts: old})
-	if ed.DiagnosticFacts().ID != current.ID || app.lspFacts[ed.FilePath()].ID != current.ID {
+	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{Generation: app.workspaces.switchGen.Load(), FilePath: ed.FilePath(), Facts: old})
+	if ed.DiagnosticFacts().ID != current.ID || app.lsp.facts[ed.FilePath()].ID != current.ID {
 		t.Fatal("late event replaced the canonical fact authority's newer batch")
 	}
 }
@@ -155,21 +155,21 @@ func TestLateDiagnosticEventCannotReplaceNewerAuthorityBatch(t *testing.T) {
 func TestOldWorkspaceEventCannotReprojectReplacementAuthority(t *testing.T) {
 	app, ed, service, old := qualifiedDiagnosticApp(t)
 	app.drainLSPDiagnostics()
-	oldGeneration := app.workspaceSwitchGen.Load()
-	app.workspaceSwitchGen.Add(1)
+	oldGeneration := app.workspaces.switchGen.Load()
+	app.workspaces.switchGen.Add(1)
 	current := insight.CloneDiagnostics(old)
 	current.ID, current.Sequence = "replacement-workspace-publication", old.Sequence+1
 	service.facts[ed.FilePath()] = current
 	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{
 		Generation: oldGeneration, FilePath: ed.FilePath(), Facts: old,
 	})
-	if ed.DiagnosticFacts().ID != old.ID || app.lspFacts[ed.FilePath()].ID != old.ID {
+	if ed.DiagnosticFacts().ID != old.ID || app.lsp.facts[ed.FilePath()].ID != old.ID {
 		t.Fatal("old-workspace event was admitted against replacement authority")
 	}
 	app.handleLSPDiagnosticsUpdate(workspace.LSPDiagnosticsMsg{
-		Generation: app.workspaceSwitchGen.Load(), FilePath: ed.FilePath(), Facts: old,
+		Generation: app.workspaces.switchGen.Load(), FilePath: ed.FilePath(), Facts: old,
 	})
-	if ed.DiagnosticFacts().ID != current.ID || app.lspFacts[ed.FilePath()].ID != current.ID {
+	if ed.DiagnosticFacts().ID != current.ID || app.lsp.facts[ed.FilePath()].ID != current.ID {
 		t.Fatal("current-workspace event did not use literal replacement authority")
 	}
 }
@@ -179,7 +179,7 @@ func TestStopRestartRetainsStaleDiagnosticEvidence(t *testing.T) {
 	app.drainLSPDiagnostics()
 	app.StopLSP()
 	app.startLSPForWorkspace()
-	if ed.DiagnosticFacts().ID != facts.ID || app.lspFacts[ed.FilePath()].ID != facts.ID || ed.FirstError() != nil {
+	if ed.DiagnosticFacts().ID != facts.ID || app.lsp.facts[ed.FilePath()].ID != facts.ID || ed.FirstError() != nil {
 		t.Fatal("restart cleared evidence or certified stale source")
 	}
 	problem, found := problemByRef(app.problemsModel(), facts.ID, 0)
@@ -195,7 +195,7 @@ func TestDiagnosticSettingsFilterDoesNotRewriteFacts(t *testing.T) {
 	app, ed, service, facts := qualifiedDiagnosticApp(t)
 	service.hideEditor, service.hideTree = true, true
 	app.drainLSPDiagnostics()
-	if len(ed.Diagnostics()) != 0 || ed.DiagnosticFacts().ID != facts.ID || app.lspFacts[ed.FilePath()].ID != facts.ID {
+	if len(ed.Diagnostics()) != 0 || ed.DiagnosticFacts().ID != facts.ID || app.lsp.facts[ed.FilePath()].ID != facts.ID {
 		t.Fatal("filter removed shared facts or painted hidden projection")
 	}
 	service.hideEditor, service.hideTree = false, false
@@ -261,7 +261,7 @@ func TestProblemsListsUnopenedFileFromProjectCheck(t *testing.T) {
 func TestOpenFileInspectionQualifiesAnEmptyDiagnosticBatch(t *testing.T) {
 	app, ed, _, facts := qualifiedDiagnosticApp(t)
 	app.drainLSPDiagnostics()
-	observed := inspectOpenFile(1, ed, app.lspFacts[ed.FilePath()])
+	observed := inspectOpenFile(1, ed, app.lsp.facts[ed.FilePath()])
 	if !observed.SourceMatchesView || observed.Source == nil || observed.Source.Revision != 41 || observed.Errors != 1 || observed.DiagnosticEvidence != string(facts.State) {
 		t.Fatalf("the open revision lost its reported error: %+v", observed)
 	}

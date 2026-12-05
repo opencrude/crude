@@ -96,9 +96,9 @@ func TestTerminalSynchronizedServiceJourneyDockFloatResizeAndTimeout(t *testing.
 			t.Fatal("committed frame did not paint")
 		}
 		if n == 4 {
-			app.termScreens[info.ID].SetTermFocused(false)
+			app.terminals.screens[info.ID].SetTermFocused(false)
 			render()
-			app.termScreens[info.ID].SetTermFocused(true)
+			app.terminals.screens[info.ID].SetTermFocused(true)
 		}
 	}
 	// With no more PTY ingress, normal cursor-tick admission + the real
@@ -140,7 +140,7 @@ func TestTerminalSynchronizedServiceJourneyDockFloatResizeAndTimeout(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = app.Update(terminalProjectionMsg{service: service, generation: app.workspaceSwitchGen.Load(), command: shellterm.Command{ID: info.ID, Kind: shellterm.CommandReadRows, Start: -1}, projection: p})
+		_, _ = app.Update(terminalProjectionMsg{service: service, generation: app.workspaces.switchGen.Load(), command: shellterm.Command{ID: info.ID, Kind: shellterm.CommandReadRows, Start: -1}, projection: p})
 		if got := app.View().RenderContent(); got != baseline {
 			t.Fatal("projection completion bypassed the ingress frame deadline")
 		}
@@ -208,10 +208,10 @@ func createAppTerminal(t *testing.T, app *App, opts terminalruntime.CreateOption
 	if err != nil {
 		return info, err
 	}
-	if app.terminalLeases == nil {
-		app.terminalLeases = make(map[string]terminalruntime.Lease)
+	if app.terminals.leases == nil {
+		app.terminals.leases = make(map[string]terminalruntime.Lease)
 	}
-	app.terminalLeases[info.ID] = lease
+	app.terminals.leases[info.ID] = lease
 	projection, err := service.Rows(info.ID, terminalvt.RowRequest{Start: -1, Count: 0})
 	if err != nil {
 		return info, err

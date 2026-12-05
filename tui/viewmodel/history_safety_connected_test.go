@@ -16,10 +16,10 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
-func committedHistorySafetyFixture(t *testing.T, width, height int) (renameConnectedFixture, workspace.ReviewedEditPreview, workspace.ReviewedEditResult) {
+func committedHistorySafetyFixture(t *testing.T, width, height int) (renameConnectedFixture, livedoc.ReviewedEditPreview, livedoc.ReviewedEditResult) {
 	t.Helper()
 	f := newRenameConnectedFixture(t, renameConnectedRaw, false)
 	one := f.shells[0]
@@ -27,7 +27,7 @@ func committedHistorySafetyFixture(t *testing.T, width, height int) (renameConne
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.LSPPopup.EditPreview == nil && f.main.Value() == "package journey\n\nvar new = 1\n"
+		return one.app.lsp.popup.EditPreview == nil && f.main.Value() == "package journey\n\nvar new = 1\n"
 	})
 	result, err := one.app.ws.(shellport.ReviewedEdits).InspectReviewedEdit(t.Context(), preview.ID, preview.Digest)
 	if err != nil || result.State != "committed" || result.SafetyReference != preview.ID {
@@ -49,7 +49,7 @@ func openHistorySafetyKeys(t *testing.T, f renameConnectedFixture) {
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.workspaceHubShown() && one.app.hub.Active() == workspacehub.TabHistory &&
+		return one.app.workspaceHubShown() && one.app.hub.screen.Active() == workspacehub.TabHistory &&
 			strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Kept for review")
 	})
 	for range 12 {
@@ -63,7 +63,7 @@ func openHistorySafetyKeys(t *testing.T, f renameConnectedFixture) {
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.historySafety != nil && len(one.app.historySafety.page.Records) != 0
+		return one.app.history.safety != nil && len(one.app.history.safety.page.Records) != 0
 	})
 	paint := ansi.Strip(one.app.View().RenderContent())
 	if !strings.Contains(paint, "retained") || !strings.Contains(paint, "Review safety") {
@@ -71,7 +71,7 @@ func openHistorySafetyKeys(t *testing.T, f renameConnectedFixture) {
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		v := one.app.historySafety
+		v := one.app.history.safety
 		if v == nil {
 			return false
 		}
@@ -103,7 +103,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 			f, preview, original := committedHistorySafetyFixture(t, size.W, size.H)
 			one, two := f.shells[0], f.shells[1]
 			openHistorySafetyKeys(t, f)
-			v := one.app.historySafety
+			v := one.app.history.safety
 			detail, ok := v.screen.SelectedDetail()
 			if !ok || detail.Reference != preview.ID || !detail.CanRelease || detail.Result != original {
 				t.Fatal("rendered detail lost original binding", detail)
@@ -141,7 +141,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 				t.Fatal("outside click or paste escaped protection confirmation")
 			}
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-			if v.confirm != nil || one.app.historySafetyOperation != nil {
+			if v.confirm != nil || one.app.history.safetyOperation != nil {
 				t.Fatal("default Cancel admitted a protection mutation")
 			}
 			if _, err := f.ws.LocalHistory.LoadRetainedSnapshot(t.Context(), original.SafetyReference); err != nil {
@@ -152,7 +152,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 			remoteJourneyUntil(t, f.shells, func() bool {
 				d, ok := v.screen.SelectedDetail()
-				return ok && one.app.historySafetyOperation == nil && !d.Retained && d.CanReprotect
+				return ok && one.app.history.safetyOperation == nil && !d.Retained && d.CanReprotect
 			})
 			released, _ := v.screen.SelectedDetail()
 			if released.LastEvent == nil || released.LastEvent.Action != "release" || released.Result != original {
@@ -170,7 +170,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 			remoteJourneyUntil(t, f.shells, func() bool {
 				d, ok := v.screen.SelectedDetail()
-				return ok && one.app.historySafetyOperation == nil && d.Retained && d.Revision == 2
+				return ok && one.app.history.safetyOperation == nil && d.Retained && d.Revision == 2
 			})
 			reprotected, _ := v.screen.SelectedDetail()
 			if reprotected.Result != original || reprotected.LastEvent.Action != "reprotect" {
@@ -190,7 +190,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 			}
 			historySafetyClick(t, one, historyscreen.ActionSafetyRestore)
 			remoteJourneyUntil(t, f.shells, func() bool {
-				return one.app.historySafety == nil && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Restore preview")
+				return one.app.history.safety == nil && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Restore preview")
 			})
 			f.assertBytes(t, "package journey\n\nvar new = 1\n", "package journey\n\nvar use = new\n")
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -216,7 +216,7 @@ func TestConnectedHistorySafetyGenericControlCannotGrantHumanConsent(t *testing.
 		t.Fatal("actual owner release action lost human-only metadata", desc, err)
 	}
 	result := writer(node, op, desc.ID)
-	if result.RPCFault == nil && result.State != control.Failed || one.app.historySafety.confirm != nil {
+	if result.RPCFault == nil && result.State != control.Failed || one.app.history.safety.confirm != nil {
 		t.Fatal("ordinary generic grants opened human-only retention consent", result)
 	}
 	historySafetyClick(t, one, historyscreen.ActionSafetyRelease)
@@ -226,7 +226,7 @@ func TestConnectedHistorySafetyGenericControlCannotGrantHumanConsent(t *testing.
 		t.Fatal("generic confirm activation bypasses human-only protection", desc, err)
 	}
 	result = writer(node, op, desc.ID)
-	if result.RPCFault == nil && result.State != control.Failed || one.app.historySafetyOperation != nil {
+	if result.RPCFault == nil && result.State != control.Failed || one.app.history.safetyOperation != nil {
 		t.Fatal("generic shared-confirm route granted retention consent", result)
 	}
 	if _, err := f.ws.LocalHistory.LoadRetainedSnapshot(t.Context(), original.SafetyReference); err != nil {
@@ -241,27 +241,27 @@ type lostHistorySafetyReply struct {
 	calls     int
 }
 
-func (l *lostHistorySafetyReply) ChangeHistorySafetyProtection(ctx context.Context, in workspace.HistorySafetyChangeRequest) (workspace.HistorySafetyChangeResult, error) {
+func (l *lostHistorySafetyReply) ChangeHistorySafetyProtection(ctx context.Context, in livedoc.HistorySafetyChangeRequest) (livedoc.HistorySafetyChangeResult, error) {
 	l.calls++
 	out, err := l.HistorySafety.ChangeHistorySafetyProtection(ctx, in)
 	if err != nil {
 		return out, err
 	}
 	l.requestID = out.RequestID
-	return workspace.HistorySafetyChangeResult{}, &coreclient.UncertainError{RequestID: out.RequestID, Cause: fmt.Errorf("injected lost final protection reply")}
+	return livedoc.HistorySafetyChangeResult{}, &coreclient.UncertainError{RequestID: out.RequestID, Cause: fmt.Errorf("injected lost final protection reply")}
 }
 
 func TestConnectedHistorySafetyLostReplyChecksOriginalWithoutRepeating(t *testing.T) {
 	f, _, original := committedHistorySafetyFixture(t, 80, 24)
 	one := f.shells[0]
 	openHistorySafetyKeys(t, f)
-	view := one.app.historySafety
+	view := one.app.history.safety
 	lost := &lostHistorySafetyReply{HistorySafety: view.port}
 	view.port = lost // transport-result fault, never a canonical state mutation
 	historySafetyClick(t, one, historyscreen.ActionSafetyRelease)
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-	op := one.app.historySafetyOperation
+	op := one.app.history.safetyOperation
 	if op == nil || op.busy || op.requestID == "" || op.requestID != lost.requestID || lost.calls != 1 {
 		t.Fatal("lost reply did not retain exact unresolved original operation", op, lost.calls)
 	}
@@ -272,7 +272,7 @@ func TestConnectedHistorySafetyLostReplyChecksOriginalWithoutRepeating(t *testin
 	historySafetyClick(t, one, historyscreen.ActionSafetyCheck)
 	remoteJourneyUntil(t, f.shells, func() bool {
 		d, ok := view.screen.SelectedDetail()
-		return ok && one.app.historySafetyOperation == nil && !d.Retained
+		return ok && one.app.history.safetyOperation == nil && !d.Retained
 	})
 	if lost.calls != 1 {
 		t.Fatal("Check replayed the original protection mutation", lost.calls)
@@ -289,7 +289,7 @@ func TestConnectedHistorySafetyPeerChangeRetiresOpenConsent(t *testing.T) {
 	one, two := f.shells[0], f.shells[1]
 	openHistorySafetyKeys(t, f)
 	historySafetyClick(t, one, historyscreen.ActionSafetyRelease)
-	if one.app.historySafety.confirm == nil {
+	if one.app.history.safety.confirm == nil {
 		t.Fatal("first shell did not retain exact consent")
 	}
 	peerView := f
@@ -299,17 +299,17 @@ func TestConnectedHistorySafetyPeerChangeRetiresOpenConsent(t *testing.T) {
 	renameConnectedKey(t, two, tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, two, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		detail, ok := two.app.historySafety.screen.SelectedDetail()
+		detail, ok := two.app.history.safety.screen.SelectedDetail()
 		return ok && !detail.Retained && detail.Revision == 1
 	})
-	peerDetail, _ := two.app.historySafety.screen.SelectedDetail()
+	peerDetail, _ := two.app.history.safety.screen.SelectedDetail()
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		detail, ok := one.app.historySafety.screen.SelectedDetail()
-		return ok && one.app.historySafetyOperation == nil && detail.Revision == 1
+		detail, ok := one.app.history.safety.screen.SelectedDetail()
+		return ok && one.app.history.safetyOperation == nil && detail.Revision == 1
 	})
-	refreshed, _ := one.app.historySafety.screen.SelectedDetail()
+	refreshed, _ := one.app.history.safety.screen.SelectedDetail()
 	if refreshed.Retained || refreshed.LastEvent == nil || refreshed.LastEvent.ID != peerDetail.LastEvent.ID ||
 		refreshed.Result != original || refreshed.LastEvent.Change.ActorClientID == refreshed.OriginalOwner.ClientID {
 		t.Fatal("stale consent changed the peer's protection or substituted its original provenance", refreshed)
@@ -321,26 +321,26 @@ func TestConnectedHistorySafetyClosedReaderDropsLateInspection(t *testing.T) {
 	f, _, original := committedHistorySafetyFixture(t, 100, 32)
 	one := f.shells[0]
 	openHistorySafetyKeys(t, f)
-	old := one.app.historySafety
+	old := one.app.history.safety
 	sequence := old.sequence
 	detail, _ := old.screen.SelectedDetail()
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if one.app.historySafety != old || old.detail || old.sequence <= sequence {
+	if one.app.history.safety != old || old.detail || old.sequence <= sequence {
 		t.Fatal("first native Escape did not go Back and retire the selected inspection")
 	}
 	if _, selected := old.screen.SelectedDetail(); selected {
 		t.Fatal("Back retained the departed safety detail")
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if one.app.historySafety != nil {
+	if one.app.history.safety != nil {
 		t.Fatal("second native Escape did not retire the exact safety reader")
 	}
 	openHistorySafetyKeys(t, f)
-	current := one.app.historySafety
+	current := one.app.history.safety
 	before, _ := current.screen.SelectedDetail()
 	runAppCommand(t, one.app, one.app.applyHistorySafetyRead(historySafetyReadMsg{
 		view: old, sequence: sequence, kind: "inspect",
-		detail: workspace.HistorySafetyDetail{Reference: "foreign", CanRelease: true},
+		detail: livedoc.HistorySafetyDetail{Reference: "foreign", CanRelease: true},
 	}))
 	after, ok := current.screen.SelectedDetail()
 	if !ok || after.Reference != original.SafetyReference || after.InspectionDigest != before.InspectionDigest ||

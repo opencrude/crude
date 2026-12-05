@@ -9,14 +9,14 @@ import (
 
 	"crude/internal/clipboard"
 	filepickerscreen "crude/tui/screens/filepicker"
-	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 func TestFindReplaceAsyncPasteKeepsInitiatingTextEdit(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
 	t.Cleanup(func() { resetAsyncIOStateForTest(app) })
 	app.openFindReplace(true)
-	fr := app.FindReplace
+	fr := app.find.replace
 	if fr == nil {
 		t.Fatal("find/replace popup did not open")
 	}
@@ -89,7 +89,7 @@ func TestFindReplaceAsyncPasteDropsClosedPopupResult(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
 	t.Cleanup(func() { resetAsyncIOStateForTest(app) })
 	app.openFindReplace(false)
-	fr := app.FindReplace
+	fr := app.find.replace
 	if fr == nil {
 		t.Fatal("find/replace popup did not open")
 	}
@@ -128,7 +128,7 @@ func TestFindReplaceAsyncPasteDropsClosedPopupResult(t *testing.T) {
 	}
 
 	app.closeFindReplace()
-	if app.FindReplace != nil {
+	if app.find.replace != nil {
 		t.Fatal("find/replace popup remained live after close")
 	}
 	releaseOnce.Do(func() { close(releaseRead) })
@@ -228,8 +228,8 @@ func TestClosedPickerResultCleansAsyncBookkeeping(t *testing.T) {
 	app.FilePicker = filepickerscreen.New(app.Theme)
 	app.FilePicker.Open(root, filepickerscreen.ModeFile, nil)
 
-	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (workspace.DirectoryListing, error) {
-		return workspace.DirectoryListing{Path: path}, nil
+	restore := installAsyncDirectoryBrowserForTest(app, func(path string) (pathbrowse.DirectoryListing, error) {
+		return pathbrowse.DirectoryListing{Path: path}, nil
 	})
 	defer restore()
 

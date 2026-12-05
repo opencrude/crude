@@ -105,7 +105,7 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &editorRecoveryBrowser{Base: ui.NewBase("editor-recovery/body"), owner: m.ws, client: m.composerDraftClient, generation: m.workspaceSwitchGen.Load(), ctx: ctx, busy: true, sequence: 1}
+	p := &editorRecoveryBrowser{Base: ui.NewBase("editor-recovery/body"), owner: m.ws, client: m.composer.draftClient, generation: m.workspaces.switchGen.Load(), ctx: ctx, busy: true, sequence: 1}
 	ts := ui.NewTokenSet(m.Theme)
 	p.list = ui.NewList("editor-recovery/list", ts)
 	p.detail = ui.NewTextArea("editor-recovery/detail", ts, true)
@@ -140,7 +140,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	p := msg.p
-	if p == nil || m.overlayHost == nil || p.ctx.Err() != nil || p.owner != m.ws || p.client != m.composerDraftClient || p.generation != m.workspaceSwitchGen.Load() {
+	if p == nil || m.overlayHost == nil || p.ctx.Err() != nil || p.owner != m.ws || p.client != m.composer.draftClient || p.generation != m.workspaces.switchGen.Load() {
 		return true, nil
 	}
 	fw := m.overlayHost.Window(editorRecoveryBrowserOverlay)
@@ -181,8 +181,9 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 				// An untitled-origin identity remains stable after first save.
 				// The listing has metadata only, so it cannot assert a path.
 				label, detail = "Editor draft", "Preview to see its location"
+				source = ""
 			}
-			items = append(items, ui.ListItem{ID: r.Key.Path, Label: label, Detail: fmt.Sprintf("%s · r%d · %d bytes · %s", kind, r.Revision, r.Bytes, detail), Payload: r})
+			items = append(items, ui.ListItem{ID: r.Key.Path, Label: label, FilePath: source, Detail: fmt.Sprintf("%s · r%d · %d bytes · %s", kind, r.Revision, r.Bytes, detail), Payload: r})
 		}
 		p.list.SetItems(items)
 		p.detail.SetValue("Showing up to 128 private records. Select a row and Preview to load its original path and retained text. Open draft never publishes edits; an already-open editor is compared, never replaced. Close changes nothing.")
@@ -308,7 +309,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 		m.overlayHost.Close(editorRecoveryBrowserOverlay)
 		cmd, err := m.openEditorTab(recoveryKeyForDocument(p.draft.Canonical))
 		if err != nil {
-			m.showOperationFailure("Editor draft could not open", err.Error())
+			m.showOperationError("Could not open the unsaved changes", err)
 		}
 		return true, cmd
 	case "compared":

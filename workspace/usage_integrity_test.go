@@ -3,6 +3,7 @@ package workspace
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"crude/agent/sessiondb"
 	"crude/types/statuscenter"
@@ -73,5 +74,47 @@ func TestUsageRequestRevisionsInvalidateCacheWithoutDoubleCounting(t *testing.T)
 	r := w.SessionsByAgent["root"].usageRecords["request"]
 	if r.TurnGeneration != 1 {
 		t.Fatalf("live generation dropped: %+v", r)
+	}
+}
+
+func TestCommittedContextOutranksOldRequestRevisions(t *testing.T) {
+	manager := agentstate.NewManager()
+	manager.AddOrchestrator("root", agentstate.New("root", nil, nil))
+	manager.AddSubAgent("child", "root", "child", "model", "researcher", agentstate.New("child", nil, nil))
+	sess := NewSession("session", "root", nil, nil)
+	w := &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": sess}}
+	usage := func(id string, at int64, size int) map[string]any {
+		return map[string]any{"request_id": id, "reported_at": at, "prompt": size, "context_prompt": size, "context_window": 1000, "model": "serving-model"}
+	}
+	w.RecordAgentUsage("root", usage("before", 10, 800))
+	w.UsageSummary("root", statuscenter.UsageSession) // warm the rollup cache
+
+	// A staged/failing checkpoint is not an adopted replacement.
+	sess.restoreContextCheckpoints("root", []sessiondb.CompactionRecord{
+		{AgentID: "root", State: sessiondb.CompactionFailed, AfterTokens: 25, EndedAt: time.Unix(0, 15)},
+	})
+	got, _ := w.UsageSummary("root", statuscenter.UsageSession)
+	if got.ContextCheckpoint || got.ContextUsed.Value != 800 {
+		t.Fatalf("failed checkpoint changed context: %+v", got)
+	}
+	w.recordContextCheckpoint("root", map[string]any{"committed_at": int64(20), "after_tokens": 150, "context_window": 1000, "model_id": "errand"})
+	w.recordContextCheckpoint("root", map[string]any{"committed_at": int64(19), "after_tokens": 350, "context_window": 1000})
+	w.RecordAgentUsage("child", usage("child-call", 30, 400))
+	w.RecordAgentUsage("root", usage("before", 40, 820)) // late billing revision
+
+	got, _ = w.UsageSummary("root", statuscenter.UsageSession)
+	if !got.ContextCheckpoint || got.ContextUsed.Value != 150 || got.ContextUsed.Confidence != statuscenter.ConfidenceEstimated ||
+		got.ContextLimit.Value != 1000 || got.ModelID != "serving-model" || got.Requests != 2 || got.InputTotal.Value != 1220 {
+		t.Fatalf("old usage or writer overrode the root checkpoint, or billing changed: %+v", got)
+	}
+	child, _ := w.UsageSummary("child", statuscenter.UsageSession)
+	if child.ContextCheckpoint || child.ContextUsed.Value != 400 {
+		t.Fatalf("root checkpoint leaked into child context: %+v", child)
+	}
+
+	w.RecordAgentUsage("root", usage("after", 50, 222))
+	got, _ = w.UsageSummary("root", statuscenter.UsageThisAgent)
+	if got.ContextCheckpoint || got.ContextUsed.Value != 222 || got.ContextUsed.Confidence != statuscenter.ConfidenceMeasured {
+		t.Fatalf("new normal usage did not take over from estimate: %+v", got)
 	}
 }

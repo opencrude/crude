@@ -32,9 +32,9 @@ func dismissCompletionGhost(ed *editor.Editor) {
 }
 
 func (m *App) closeEditorGhost() {
-	if state := m.editorGhost; state != nil {
+	if state := m.editor.ghost; state != nil {
 		state.editor.DismissGhostText()
-		m.editorGhost = nil
+		m.editor.ghost = nil
 	}
 	// A result can be offered between shell events, before adoption on Update.
 	if m.EditorState != nil && m.EditorState.Editor != nil {
@@ -52,8 +52,8 @@ func (m *App) syncEditorGhost() {
 	owns := ed != nil && ed.IsOpen() && m.focusTarget() == FocusEditor &&
 		m.focusedPopup() == nil && !m.termDockOwnsKeys() &&
 		!m.sessionDeckCapturesInput()
-	if state := m.editorGhost; state != nil &&
-		(state.editor != ed || state.generation != m.workspaceSwitchGen.Load() || !owns) {
+	if state := m.editor.ghost; state != nil &&
+		(state.editor != ed || state.generation != m.workspaces.switchGen.Load() || !owns) {
 		m.closeEditorGhost()
 	}
 	if ed == nil {
@@ -64,8 +64,8 @@ func (m *App) syncEditorGhost() {
 		return
 	}
 	if _, _, present := ed.GhostText(); !present {
-		m.editorGhost = nil
-	} else if m.editorGhost == nil {
-		m.editorGhost = &editorGhostView{editor: ed, generation: m.workspaceSwitchGen.Load()}
+		m.editor.ghost = nil
+	} else if m.editor.ghost == nil {
+		m.editor.ghost = &editorGhostView{editor: ed, generation: m.workspaces.switchGen.Load()}
 	}
 }

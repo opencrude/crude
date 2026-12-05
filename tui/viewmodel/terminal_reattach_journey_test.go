@@ -106,7 +106,7 @@ func TestConnectedReattachedShellShowsRetainedTerminalBufferAndTypesAtOnce(t *te
 	first.app.toggleTerminalFocus()
 	first.app.View()
 	remoteJourneyUntil(t, shells, func() bool {
-		return strings.Contains(paintedText(first.app), "OUTPUT-BEFORE-CLOSE") && first.app.terminalLeases[id].Generation != 0
+		return strings.Contains(paintedText(first.app), "OUTPUT-BEFORE-CLOSE") && first.app.terminals.leases[id].Generation != 0
 	})
 	typeTerminalText(t, first, "typed-in-first\r")
 	remoteJourneyUntil(t, shells, func() bool { return strings.Count(paintedText(first.app), "typed-in-first") >= 2 })
@@ -121,7 +121,7 @@ func TestConnectedReattachedShellShowsRetainedTerminalBufferAndTypesAtOnce(t *te
 	remoteJourneyUntil(t, shells, func() bool { _, ok := second.app.termMgr().Get(id); return ok })
 	second.app.toggleTerminalFocus()
 	second.app.View()
-	if !second.app.terminalOwnsKeys() || second.app.termDock.ActiveID() != id {
+	if !second.app.terminalOwnsKeys() || second.app.terminals.dock.ActiveID() != id {
 		t.Fatal("Alt+F12 did not bring back the retained terminal")
 	}
 	// Type at once, before control or rows arrive: no key may be lost and no
@@ -134,7 +134,7 @@ func TestConnectedReattachedShellShowsRetainedTerminalBufferAndTypesAtOnce(t *te
 		text := paintedText(second.app)
 		return strings.Contains(text, "OUTPUT-BEFORE-CLOSE") && strings.Contains(text, "typed-in-first") && strings.Count(text, "typed-after-reattach") >= 2
 	})
-	if second.app.terminalLeases[id].Generation == 0 {
+	if second.app.terminals.leases[id].Generation == 0 {
 		t.Fatal("the reattached window did not get input control")
 	}
 }
@@ -169,13 +169,13 @@ func TestConnectedPeerWindowsShareTerminalBufferAndHandOverControlExplicitly(t *
 	})
 	one.app.toggleTerminalFocus()
 	one.app.View()
-	remoteJourneyUntil(t, shells, func() bool { return one.app.terminalLeases[id].Generation != 0 })
+	remoteJourneyUntil(t, shells, func() bool { return one.app.terminals.leases[id].Generation != 0 })
 	two.app.toggleTerminalFocus()
 	two.app.View()
 	remoteJourneyUntil(t, shells, func() bool {
-		return strings.Contains(paintedText(two.app), "OUTPUT-BEFORE-CLOSE") && two.app.terminalClaims[id] == 0
+		return strings.Contains(paintedText(two.app), "OUTPUT-BEFORE-CLOSE") && two.app.terminals.claims[id] == 0
 	})
-	if two.app.terminalLeases[id].Generation != 0 || strings.Contains(noticeText(two.app), "another window") {
+	if two.app.terminals.leases[id].Generation != 0 || strings.Contains(noticeText(two.app), "another window") {
 		t.Fatal("showing the terminal took control or complained without input")
 	}
 	typeTerminalText(t, two, "lost\r")
@@ -201,12 +201,12 @@ func TestConnectedPeerWindowsShareTerminalBufferAndHandOverControlExplicitly(t *
 	if !taken {
 		t.Fatal("the viewer's menu has no Take input control")
 	}
-	remoteJourneyUntil(t, shells, func() bool { return two.app.terminalLeases[id].Generation != 0 })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.terminals.leases[id].Generation != 0 })
 	typeTerminalText(t, two, "from-two\r")
 	remoteJourneyUntil(t, shells, func() bool { return strings.Count(paintedText(one.app), "from-two") >= 2 })
 	typeTerminalText(t, one, "x")
 	remoteJourneyUntil(t, shells, func() bool {
-		return one.app.terminalLeases[id].Generation == 0 && strings.Contains(noticeText(one.app), "gets input from another window")
+		return one.app.terminals.leases[id].Generation == 0 && strings.Contains(noticeText(one.app), "gets input from another window")
 	})
 }
 
@@ -246,7 +246,7 @@ func TestConnectedReattachedShellRestoresEveryRetainedTerminal(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return len(shell.app.terminalInfos()) == count })
 	shell.app.toggleTerminalFocus()
 	shell.app.View()
-	if got := len(shell.app.termDock.IDs()); got != count {
+	if got := len(shell.app.terminals.dock.IDs()); got != count {
 		t.Fatalf("dock shows %d of %d retained terminals", got, count)
 	}
 	for i, id := range ids {

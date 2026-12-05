@@ -80,7 +80,7 @@ func TestProjectContextIdleFencePreservesInvalidationAndReleasesAtomically(t *te
 func TestWorkspaceProjectContextLifecycleReplacesOwnerAndJoinsOldWorker(t *testing.T) {
 	w, _ := newSwitchPreflightWorkspace(t)
 	old := w.ProjectContext
-	if old == nil || old.Snapshot().Owner != w.LiveDocuments.Insight.generation {
+	if old == nil || old.Snapshot().Owner != w.LiveDocuments.Insight.Generation() {
 		t.Fatal("workspace did not own one context for its source generation")
 	}
 	writeProjectContextFixture(t, w.RootPath, "commands.json", "[]")
@@ -92,7 +92,7 @@ func TestWorkspaceProjectContextLifecycleReplacesOwnerAndJoinsOldWorker(t *testi
 		t.Fatal(err)
 	}
 	if old.Snapshot().State != "closed" || w.ProjectContext == old || w.ProjectContext.Snapshot().Owner == old.Snapshot().Owner ||
-		w.ProjectContext.Snapshot().Owner != w.LiveDocuments.Insight.generation || len(w.ProjectContext.Snapshot().Artifacts) != 0 {
+		w.ProjectContext.Snapshot().Owner != w.LiveDocuments.Insight.Generation() || len(w.ProjectContext.Snapshot().Artifacts) != 0 {
 		t.Fatal("workspace replacement retained an old root/worker/observation authority")
 	}
 	w.Close()

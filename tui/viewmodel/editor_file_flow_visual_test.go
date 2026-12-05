@@ -103,6 +103,7 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(w *workspace.Workspace) {
 		settings := w.AppDefaults()
 		settings.LSP.Enabled = false
+		settings.UI.ShowIcons = true
 		settings.UI.UseNerdFont = true
 		w.SetAppDefaults(settings)
 		restrictFixture(t, w)
@@ -328,7 +329,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				}
 			}
 		case "git":
-			dialog := v.gitMerge
+			dialog := v.git.merge
 			if dialog == nil {
 				return fmt.Errorf("Git resolver closed")
 			}
@@ -368,7 +369,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			}
 			return require("a.go", "d.go")
 		case "search":
-			search := v.findInFiles
+			search := v.find.inFiles
 			if search == nil || search.Query() != "direction is" || len(search.Results()) != 2 {
 				return fmt.Errorf("project search did not settle to the exact match and the valid fuzzy suggestion")
 			}
@@ -381,7 +382,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				return fmt.Errorf("exact result must paint before the earlier fuzzy line")
 			}
 		case "dense-search":
-			search := v.findInFiles
+			search := v.find.inFiles
 			if m.phase == 5 {
 				ed := v.EditorState.Editor
 				if search != nil || ed == nil || !strings.HasSuffix(filepath.ToSlash(ed.FilePath()), "/part15/source511.txt") || ed.CursorLine() != 129 {

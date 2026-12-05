@@ -39,7 +39,7 @@ func newTestAppWithLauncher(t *testing.T) *App {
 			SessionCount: 1,
 		}
 	}
-	app.launcherScreen.SetData(".", workspaces)
+	app.launcher.screen.SetData(".", workspaces)
 	return app
 }
 
@@ -50,7 +50,7 @@ func TestLauncher_NewSession_NoBackendConfig(t *testing.T) {
 
 	cmd := app.launcherNewSession()
 
-	if app.launcherScreen == nil {
+	if app.launcher.screen == nil {
 		t.Fatal("launcher should still be present when no backend config")
 	}
 	if cmd != nil {
@@ -75,7 +75,7 @@ func TestLauncher_AddOrchestrator_CreatesAgent(t *testing.T) {
 
 	app.AddOrchestrator("ses_1_orch_1")
 
-	if app.launcherScreen != nil {
+	if app.launcher.screen != nil {
 		t.Fatal("launcher should be cleared by AddOrchestrator")
 	}
 	n := app.ws.AgentMgr().Node("ses_1_orch_1")
@@ -97,7 +97,7 @@ func TestLauncher_AddOrchestrator_ClearsLauncher(t *testing.T) {
 
 	app.AddOrchestrator("ses_1_orch_1")
 
-	if app.launcherScreen != nil {
+	if app.launcher.screen != nil {
 		t.Fatal("launcher should be cleared by AddOrchestrator")
 	}
 	if app.ws.AgentMgr().Node("ses_1_orch_1") == nil {
@@ -116,7 +116,7 @@ func TestLauncher_FileOpen_NoSessionCreated(t *testing.T) {
 	msg := tea.KeyPressMsg{Code: tea.KeyEnter}
 	app.Update(msg)
 
-	if app.launcherScreen == nil {
+	if app.launcher.screen == nil {
 		t.Fatal("launcher should not be cleared by non-session events")
 	}
 	if app.ws.AgentMgr().Count() != 0 {
@@ -129,7 +129,7 @@ func TestLauncher_FileOpen_NoSessionCreated(t *testing.T) {
 func TestLauncher_ResumeSession(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 
-	app.launcherScreen.SetData(".", nil)
+	app.launcher.screen.SetData(".", nil)
 
 	cmd := app.launcherResumeSession("ses_test_1", &sessiondb.SessionMeta{ID: "ses_test_1", ProjectName: "test-project"})
 
@@ -227,12 +227,12 @@ func TestMultipleOrchestrators(t *testing.T) {
 // always has Start actions even with no sessions/workspaces.
 func TestLauncher_NoSessions_StartActionsOnly(t *testing.T) {
 	app := newTestAppWithLauncher(t)
-	app.launcherScreen.SetData(".", nil)
+	app.launcher.screen.SetData(".", nil)
 
-	if app.launcherScreen.TotalItems() < 2 {
-		t.Fatalf("expected at least 2 start items, got %d", app.launcherScreen.TotalItems())
+	if app.launcher.screen.TotalItems() < 2 {
+		t.Fatalf("expected at least 2 start items, got %d", app.launcher.screen.TotalItems())
 	}
-	it := app.launcherScreen.SelectedItem()
+	it := app.launcher.screen.SelectedItem()
 	if it == nil || it.Kind != launcher.ItemNewSession {
 		t.Fatal("default selection should be New Session")
 	}
@@ -288,24 +288,24 @@ func TestLauncherWheelOnlyScrollsWorkspacePane(t *testing.T) {
 			ProjectDir:  fmt.Sprintf("/projects/workspace-%02d", i),
 		}
 	}
-	app.launcherScreen.SetData(".", workspaces)
+	app.launcher.screen.SetData(".", workspaces)
 
 	app.paintShellFrame()
 	search, _ := app.rootHost.ScreenRect(launcher.SearchID)
 	list, _ := app.rootHost.ScreenRect(launcher.WorkspaceListID)
 	app.rootHandleFocus(launcher.ScreenID, tea.MouseClickMsg{X: search.X + 1, Y: search.Y, Button: tea.MouseLeft})
 
-	scrollBefore := app.launcherScreen.ListScrollOffset()
+	scrollBefore := app.launcher.screen.ListScrollOffset()
 	app.rootHost.Handle(tea.MouseWheelMsg{X: list.X + 1, Y: list.Y, Button: tea.MouseWheelDown})
-	if app.launcherScreen.ListScrollOffset() == scrollBefore {
+	if app.launcher.screen.ListScrollOffset() == scrollBefore {
 		t.Fatal("wheel inside workspace viewport should scroll results")
 	}
 
 	// Wheel over the fixed actions should not scroll workspace resources.
-	app.launcherScreen.SetListScroll(0)
+	app.launcher.screen.SetListScroll(0)
 	action, _ := app.rootHost.ScreenRect(launcher.NewSessionID)
 	app.rootHost.Handle(tea.MouseWheelMsg{X: action.X + 1, Y: action.Y, Button: tea.MouseWheelDown})
-	if app.launcherScreen.ListScrollOffset() != 0 {
+	if app.launcher.screen.ListScrollOffset() != 0 {
 		t.Fatal("wheel over fixed left help/actions must not scroll workspace results")
 	}
 }
@@ -316,7 +316,7 @@ func TestLauncherUsesMainPaneWithoutHelpStrip(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 100
 	app.height = 30
-	app.launcherScreen.SetData(".", nil)
+	app.launcher.screen.SetData(".", nil)
 
 	_ = app.computeContentLayout()
 	// Launcher reclaims the tab-bar rows; with the tab bar hidden the chat

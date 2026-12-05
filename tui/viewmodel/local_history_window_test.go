@@ -106,7 +106,7 @@ func TestConnectedAgentEditPreviewReadsEarlierReceipt(t *testing.T) {
 	if strings.Contains(s, "later external edit") || strings.Contains(s, "Restore preview") {
 		t.Fatalf("the preview read the working file or opened a restore: %s", s)
 	}
-	if app.hub.Active() != workspacehub.TabHistory || app.historyPanel.Mode() != historyscreen.ModeAgent {
+	if app.hub.screen.Active() != workspacehub.TabHistory || app.history.panel.Mode() != historyscreen.ModeAgent {
 		t.Fatal("the agent's edits are not the Local History tab of the Workspace panel")
 	}
 	data, err := os.ReadFile(filepath.Join(root, path))

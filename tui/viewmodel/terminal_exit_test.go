@@ -11,10 +11,10 @@ import (
 
 func TestTerminalExitRemovesInstanceFromManagerAndDock(t *testing.T) {
 	app := newFullTestApp(t)
-	app.termScreens["dead"] = shellterm.New(app.Theme, "dead", "dead")
-	app.termDock.Mount("dead", app.termScreens["dead"])
+	app.terminals.screens["dead"] = shellterm.New(app.Theme, "dead", "dead")
+	app.terminals.dock.Mount("dead", app.terminals.screens["dead"])
 	app.handleTerminalExited(terminalruntime.ExitedMsg{ID: "dead", ExitCode: 0})
-	if app.termDock.Contains("dead") || app.termScreens["dead"] != nil {
+	if app.terminals.dock.Contains("dead") || app.terminals.screens["dead"] != nil {
 		t.Fatal("natural terminal exit left a stale dock instance")
 	}
 }
@@ -33,7 +33,7 @@ func TestTerminalLateReadCannotReopenClosedScreen(t *testing.T) {
 	app.closeTerminal(info.ID)
 	_, next := app.Update(msg)
 	runTerminalCommand(t, app, next)
-	if app.termScreens[info.ID] != nil || app.termDock.Contains(info.ID) || app.terminalLeases[info.ID].Generation != 0 {
+	if app.terminals.screens[info.ID] != nil || app.terminals.dock.Contains(info.ID) || app.terminals.leases[info.ID].Generation != 0 {
 		t.Fatal("late successful projection resurrected closed terminal")
 	}
 }

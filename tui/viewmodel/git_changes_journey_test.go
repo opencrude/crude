@@ -33,9 +33,9 @@ func openGitChangesJourney(t *testing.T) (string, *App) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return len(app.gitPanel.Snapshot().Changes) == 4
+		return len(app.git.panel.Snapshot().Changes) == 4
 	})
 	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeChanges))
 	return root, app

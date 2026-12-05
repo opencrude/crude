@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/livedoc"
 	"crude/workspace/workstatus"
 
 	"crude/agent/collaboration"
@@ -498,9 +499,9 @@ func workspaceRunInspection(ctx context.Context, workspaceID string, store *coll
 	return out, nil
 }
 
-func workspaceDocumentInspection(ctx context.Context, workspaceID string, documents *workspace.DocumentService, lsp *langserver.Manager, filter string) (inspect.Observation, error) {
+func workspaceDocumentInspection(ctx context.Context, workspaceID string, documents *livedoc.Service, lsp *langserver.Manager, filter string) (inspect.Observation, error) {
 	out := inspect.Observation{Notes: []string{"Named shared documents only. This read cannot see private edits or tell which tabs are selected in another shell.", "Diagnostic evidence must match the exact document revision. Missing or older evidence does not certify the current file."}}
-	var docs []workspace.OpenDocumentEvidence
+	var docs []livedoc.OpenDocumentEvidence
 	var available bool
 	taken := time.Now()
 	if documents != nil {

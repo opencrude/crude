@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -160,7 +161,7 @@ func (m *App) openFileInWindow(path string) tea.Cmd {
 	}
 	cmd, err := m.openEditorTab(path)
 	if err != nil {
-		m.Feedback.NotifyError("open " + path + ": " + err.Error())
+		m.Feedback.NotifyFailure("Could not open "+filepath.Base(path), err)
 		return cmd
 	}
 	if tab := m.Win.ActiveTab(); tab != nil && m.editorView(tab.ID) != nil && m.editorView(tab.ID).Path == path {
@@ -324,7 +325,7 @@ func (m *App) syncPaneWindows() {
 	// With every tab in windows the main area is empty and shows the
 	// launcher, whichever transition emptied it (an eject, a session opened
 	// into a window): surfacing an agent anywhere drops the launcher screen.
-	if len(floating) > 0 && m.launcherScreen == nil && m.mainAreaEmpty() {
+	if len(floating) > 0 && m.launcher.screen == nil && m.mainAreaEmpty() {
 		m.openLauncher()
 	}
 	for group := range p.windows {

@@ -159,7 +159,7 @@ func openTestAgentPrompt(t testing.TB, app *App, projection *sessionProjection, 
 		state.confirmation = confirmation.New(app.Theme)
 		state.confirmation.Reset(confirmation.Details{Question: req.question, Tool: req.tool})
 	}
-	app.agentPrompts = append(app.agentPrompts, state)
+	app.agents.prompts = append(app.agents.prompts, state)
 	app.openInlineAgentPrompt(state)
 	return state
 }
@@ -227,34 +227,34 @@ func newTestApp(t testing.TB) *App {
 		Tree:               NewTreeState(nil, 30),
 		SpinFrame:          0,
 		OverlayState:       NewOverlayState(),
-		LSPPopup:           NewLSPPopupState(),
 		EditorState:        NewEditorState(),
 		BufferMgr:          editor.NewBufferManager(),
 		actionRegistry:     ui.DefaultRegistry(),
 		windowManager:      wmgr,
 		overlayHost:        ui.NewOverlayHost(wmgr),
 		subPaneProjections: newSubPaneProjectionRegistry(th),
-		sessionProjections: newSessionProjectionRegistry(th, nil),
 		headerScreen:       headerScreen,
 		footerScreen:       footerScreen,
 		tabScreen:          tabScreen,
 		sidebarScreen:      sidebarScreen,
 		activityBar:        activityBar,
 		activityList:       activityList,
-		gitPanel:           gitPanel,
-		termScreens:        make(map[string]*shellterm.Screen),
-		termDock:           termDock,
-		termDockHeight:     12,
 		inputScreen:        inputScreen,
 		chatScreen:         chatScreen,
-		editorScreen:       editorScreen,
-		launcherScreen:     launcherScreen,
 		shell:              shell,
 		rootHost:           rootHost,
 		mainSurf:           surface.NewSurface("main-shell", 80, 24, cell.TransparentBlank()),
 		width:              80,
 		height:             24,
 	}
+	app.launcher.screen = launcherScreen
+	app.lsp.popup = NewLSPPopupState()
+	app.sessions.projections = newSessionProjectionRegistry(th, nil)
+	app.terminals.screens = make(map[string]*shellterm.Screen)
+	app.terminals.dock = termDock
+	app.terminals.dockHeight = 12
+	app.editor.screen = editorScreen
+	app.git.panel = gitPanel
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 
 	app.Feedback = newFeedbackSink(app)
@@ -391,12 +391,12 @@ func (m *App) shellSlotActive(id shellSlotID) bool {
 	case shellInputSlot:
 		control = m.inputScreen
 	case shellEditorSlot:
-		control = m.editorScreen
+		control = m.editor.screen
 	case shellTabsSlot:
 		control = m.tabScreen
 	case shellLauncherSlot:
-		if m.launcherScreen != nil {
-			control = m.launcherScreen
+		if m.launcher.screen != nil {
+			control = m.launcher.screen
 		}
 	case shellDeckSlot:
 		if m.mainPanes != nil && m.Win != nil {

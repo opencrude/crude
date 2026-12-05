@@ -106,7 +106,7 @@ func TestEditorSaveSnapshotDoesNotClearNewerEdits(t *testing.T) {
 
 func TestByteIdenticalManualEditClosesWithoutSavePrompt(t *testing.T) {
 	app := newAutosaveTestApp(t)
-	app.editorSettings = setting.NormalizeEditor(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 60_000})
+	app.editor.settings = setting.NormalizeEditor(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 60_000})
 	ed := newSaveTestEditor(t, app, "original bytes\n")
 	path := ed.FilePath()
 	ed.InsertRune('x')
@@ -140,7 +140,7 @@ func TestLateSaveAckAfterUndoClosesWithoutSavePrompt(t *testing.T) {
 
 func TestAutosavePreservesTextWhileManualSaveFormats(t *testing.T) {
 	app := newFullTestApp(t)
-	app.editorSettings = setting.NormalizeEditor(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, FormatOnSave: true})
+	app.editor.settings = setting.NormalizeEditor(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, FormatOnSave: true})
 	ed := newSaveTestEditor(t, app, "package main\nfunc f(){println(1)}\n")
 	ed.InsertRune(' ')
 	exact, revision, cursor := ed.Value(), ed.Revision(), ed.CursorCol()
@@ -245,7 +245,7 @@ func TestExternalDeletionBecomesExplicitRecreatableConflict(t *testing.T) {
 	}
 	msg := app.refreshEditorDiskCmd(ed)().(editorDiskResultMsg)
 	app.applyEditorDisk(msg)
-	if !ed.Modified() || app.editorSaves[ed.BufferID()] == nil {
+	if !ed.Modified() || app.editor.saves[ed.BufferID()] == nil {
 		t.Fatal("deletion did not become a visible conflict")
 	}
 	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
@@ -262,8 +262,8 @@ func TestQuitDoesNotCloseWorkspaceDuringActiveSave(t *testing.T) {
 	app := newFullTestApp(t)
 	ed := newSaveTestEditor(t, app, "base")
 	app.EditorState.ActiveView = ""
-	app.editorSaves = make(map[string]*editorSaveState)
-	app.editorSaves[ed.BufferID()] = &editorSaveState{inFlight: true, cancel: func() {}}
+	app.editor.saves = make(map[string]*editorSaveState)
+	app.editor.saves[ed.BufferID()] = &editorSaveState{inFlight: true, cancel: func() {}}
 	quitCalled := false
 	app.OnQuit = func() { quitCalled = true }
 	_, cmd := app.handleQuit()

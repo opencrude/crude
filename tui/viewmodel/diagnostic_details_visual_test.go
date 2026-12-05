@@ -537,7 +537,7 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 		}
 		frame := v.View()
 		paint = ansi.Strip(frame.RenderContent())
-		sourceRect, mounted := v.rootHost.ScreenRect(v.editorScreen.ID())
+		sourceRect, mounted := v.rootHost.ScreenRect(v.editor.screen.ID())
 		if !mounted || sourceRect.Empty() {
 			return fmt.Errorf("source editor is not mounted at observation %d", phase)
 		}

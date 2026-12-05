@@ -23,9 +23,9 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	shell := newRemoteJourneyShell(t, rt, root)
 	app, old := shell.app, shell.app.ws
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
-	app.launcherScreen = nil // live workflow removed home
+	app.launcher.screen = nil // live workflow removed home
 	app.setActivity(activityWorkspaces, true)
-	app.workspaceInfos = []projectstore.Info{{ProjectDir: target, ProjectName: "destination"}}
+	app.workspaces.infos = []projectstore.Info{{ProjectDir: target, ProjectName: "destination"}}
 	app.paintShellFrame()
 	r, _ := app.rootHost.ScreenRect(activitylist.ListID)
 	// Navigation is one click into exact-destination consent, never a switch
@@ -33,7 +33,7 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd) }
 	run(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	run(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
-	if app.preferencePrompt == nil || app.preferencePrompt.root != target || app.workspaceAttachPending || app.ws != old {
+	if app.preferencePrompt == nil || app.preferencePrompt.root != target || app.workspaces.attachPending || app.ws != old {
 		t.Fatal("single click did not request the exact destination safely")
 	}
 	if paint := app.View().RenderContent(); !strings.Contains(paint, "Switch workspace") || !strings.Contains(paint, "Open workspace") {
@@ -77,7 +77,7 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 		t.Fatal("approved navigation did not open destination")
 	}
 	app.paintShellFrame()
-	if app.launcherScreen == nil || !app.launcherHostVisible() {
+	if app.launcher.screen == nil || !app.launcherHostVisible() {
 		t.Fatal("empty workspace did not mount launcher")
 	}
 	if _, ok := app.rootHost.ScreenRect(launcher.NewSessionID); !ok {
@@ -100,7 +100,7 @@ func TestWorkspaceConsentFencesStaleAndCurrentTargets(t *testing.T) {
 	if app.preferencePrompt == nil {
 		t.Fatal("missing prompt")
 	}
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	if cmd := app.resolvePreferencePrompt(true); cmd != nil || app.ws != old || app.preferencePrompt != nil {
 		t.Fatal("stale approval applied")
 	}
@@ -157,12 +157,12 @@ func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
 			wsOf(app).Logger = stubLogger{}
 			app.width, app.height = 120, 35
 			target := t.TempDir()
-			app.workspaceInfos = []projectstore.Info{{ProjectDir: target, ProjectName: "target"}}
-			app.launcherScreen.SetData(app.ws.RootPath(), app.workspaceInfos)
+			app.workspaces.infos = []projectstore.Info{{ProjectDir: target, ProjectName: "target"}}
+			app.launcher.screen.SetData(app.ws.RootPath(), app.workspaces.infos)
 			app.paintShellFrame()
 			switch entry {
 			case "home":
-				app.handleLauncherActivate(launcher.ActivateMsg{Screen: app.launcherScreen, Kind: launcher.ItemWorkspace, WorkspacePath: target})
+				app.handleLauncherActivate(launcher.ActivateMsg{Screen: app.launcher.screen, Kind: launcher.ItemWorkspace, WorkspacePath: target})
 			case "home-menu":
 				r, _ := app.rootHost.ScreenRect(launcher.WorkspaceListID)
 				menu := app.buildLauncherContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y})
@@ -204,7 +204,7 @@ func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
 			case "session-resume":
 				app.launcherResumeSession("exact-session", &sessiondb.SessionMeta{ProjectPath: target})
 			}
-			if p := app.preferencePrompt; p == nil || p.root != target || app.workspaceAttachPending {
+			if p := app.preferencePrompt; p == nil || p.root != target || app.workspaces.attachPending {
 				t.Fatalf("%s bypassed/retargeted consent: %+v", entry, p)
 			}
 			if entry == "session-resume" && app.preferencePrompt.resumeID != "exact-session" {

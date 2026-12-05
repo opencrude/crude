@@ -6,6 +6,7 @@ import (
 
 	"crude/agent/session"
 	"crude/types/setting"
+	"crude/workspace/editorprediction"
 	"crude/workspace/fileio"
 )
 
@@ -50,7 +51,7 @@ func bindPredictionPreferences(overrides *setting.WorkspaceOverrides, edits []se
 	}
 	if binding.connectionErr != nil {
 		// Completer errors are written for the user and hold no secret.
-		return errors.New(sentence(binding.connectionErr.Error()))
+		return errors.New(editorprediction.Sentence(binding.connectionErr.Error()))
 	}
 	if binding.completer.ConnectionIdentity == "" || binding.completer.Current() != nil {
 		return errors.New("the suggestion connection changed; try again")

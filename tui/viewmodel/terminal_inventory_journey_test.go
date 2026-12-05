@@ -91,7 +91,7 @@ func TestConnectedTerminalOpenWaitsForInventoryApplication(t *testing.T) {
 				select {
 				case msg := <-done:
 					created, ok := msg.(terminalCreatedMsg)
-					if !ok || created.info.ID != id || created.err == nil || shell.app.termScreens[id] != nil {
+					if !ok || created.info.ID != id || created.err == nil || shell.app.terminals.screens[id] != nil {
 						t.Fatal("cancelled publication wait lost its retained resource or mounted stale UI")
 					}
 				case <-time.After(time.Second):
@@ -117,11 +117,11 @@ func TestConnectedTerminalOpenWaitsForInventoryApplication(t *testing.T) {
 					}
 				}
 				_, present := shell.app.termMgr().Get(id)
-				return finished && present && shell.app.termScreens[id] != nil
+				return finished && present && shell.app.terminals.screens[id] != nil
 			})
 			hidden := requestShellForTest(t, runtime, shells, shell, "terminal.hide", struct{}{}, nil)
 			shown := requestShellForTest(t, runtime, shells, shell, "terminal.show", map[string]any{"id": id}, nil)
-			if hidden.State != control.Applied || shown.State != control.Applied || !shell.app.termDock.Contains(id) {
+			if hidden.State != control.Applied || shown.State != control.Applied || !shell.app.terminals.dock.Contains(id) {
 				data, _ := json.Marshal(shown)
 				t.Fatalf("immediate hide/show could not use the completed terminal: %s", data)
 			}
@@ -140,13 +140,13 @@ func TestConnectedTerminalOpenWaitsForInventoryApplication(t *testing.T) {
 			}
 			remoteJourneyUntil(t, shells, func() bool {
 				_, present := shell.app.termMgr().Get(id)
-				return !present && shell.app.termScreens[id] == nil
+				return !present && shell.app.terminals.screens[id] == nil
 			})
 			// A delayed/repeated exact create result cannot resurrect a terminal
 			// whose newer canonical inventory has already removed it.
 			_, follow := shell.app.Update(receipt)
 			runAppCommand(t, shell.app, follow)
-			if shell.app.termScreens[id] != nil || shell.app.termDock.Contains(id) {
+			if shell.app.terminals.screens[id] != nil || shell.app.terminals.dock.Contains(id) {
 				t.Fatal("late create receipt remounted a terminal removed from inventory")
 			}
 		})
@@ -186,22 +186,22 @@ func TestConnectedDelayedTerminalCreateCannotReopenLocallyClosedInventory(t *tes
 		return received
 	})
 	id := receipt.info.ID
-	if shell.app.termScreens[id] != nil {
+	if shell.app.terminals.screens[id] != nil {
 		t.Fatal("delayed create message was already mounted")
 	}
 	shown := requestShellForTest(t, runtime, shells, shell, "terminal.show", map[string]any{"id": id}, nil)
-	if shown.State != control.Applied || shell.app.termScreens[id] == nil {
+	if shown.State != control.Applied || shell.app.terminals.screens[id] == nil {
 		t.Fatal("inventory-backed picker path could not mount the retained terminal", shown)
 	}
 	shell.app.closeTerminal(id)
 	// Deliberately do not pump removal publications after local Close.
-	if _, known := shell.app.termMgr().Get(id); !known || !shell.app.terminalClosed[id] {
+	if _, known := shell.app.termMgr().Get(id); !known || !shell.app.terminals.closed[id] {
 		t.Fatal("fixture missed the local-close/unapplied-removal interval")
 	}
 	shell.app.dockTerminal(id)
 	shell.app.promoteTerminal(id)
 	shell.app.focusTerminal(id)
-	if shell.app.termScreens[id] != nil || shell.app.termDock.Contains(id) {
+	if shell.app.terminals.screens[id] != nil || shell.app.terminals.dock.Contains(id) {
 		t.Fatal("stale inventory placement reopened a locally closed terminal")
 	}
 	shell.app.openTerminalPicker()
@@ -211,7 +211,7 @@ func TestConnectedDelayedTerminalCreateCannotReopenLocallyClosedInventory(t *tes
 	shell.app.closeContextMenu()
 	_, follow := shell.app.Update(receipt)
 	runAppCommand(t, shell.app, follow)
-	if shell.app.termScreens[id] != nil || shell.app.termDock.Contains(id) || shell.app.terminalLeases[id].Generation != 0 {
+	if shell.app.terminals.screens[id] != nil || shell.app.terminals.dock.Contains(id) || shell.app.terminals.leases[id].Generation != 0 {
 		t.Fatal("delayed create completion reopened a locally closed terminal before removal inventory")
 	}
 	// A take-control completion shares the same close fence, including the
@@ -221,11 +221,11 @@ func TestConnectedDelayedTerminalCreateCannotReopenLocallyClosedInventory(t *tes
 		command: shellterm.Command{ID: id, Kind: shellterm.CommandTakeControl},
 	})
 	runAppCommand(t, shell.app, follow)
-	if shell.app.termScreens[id] != nil || shell.app.terminalLeases[id].Generation != 0 {
+	if shell.app.terminals.screens[id] != nil || shell.app.terminals.leases[id].Generation != 0 {
 		t.Fatal("delayed control completion restored a locally closed terminal lease")
 	}
 	remoteJourneyUntil(t, shells, func() bool {
 		_, known := shell.app.termMgr().Get(id)
-		return !known && shell.app.termScreens[id] == nil
+		return !known && shell.app.terminals.screens[id] == nil
 	})
 }

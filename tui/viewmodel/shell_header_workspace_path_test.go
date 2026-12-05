@@ -44,7 +44,7 @@ func TestHeaderShowsWorkspacePathWhenFolderMatchesAppName(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
 	wsOf(app).RootPath = filepath.Join(home, "projects", "crude")
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "feature/x"})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "feature/x"})
 	app.paintShellFrame()
 
 	wantPath := "~" + string(filepath.Separator) + filepath.Join("projects", "crude")
@@ -71,7 +71,7 @@ func TestHeaderShowsWorkspacePathWhenFolderMatchesAppName(t *testing.T) {
 func TestHeaderOmitsUnresolvedWorkspacePath(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main"})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "main"})
 	app.paintShellFrame()
 
 	segments := app.statusHeaderLeftSegments()

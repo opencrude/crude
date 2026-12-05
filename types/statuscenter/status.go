@@ -103,16 +103,20 @@ type UsageSummary struct {
 	ReasoningInOut bool
 	ContextUsed    UsageValue
 	ContextLimit   UsageValue
-	Cost           CostValue
-	Requests       int
-	Turns          int
-	TurnsKnown     bool
-	AgentTurns     int
-	Models         []ModelUsage
-	ModelID        string
-	ProviderID     string
-	AccountID      string
-	MeasuredAt     time.Time
+	// ContextCheckpoint marks a local estimate of the adopted context.
+	// ModelID, ProviderID and AccountID still identify the last request
+	// that supplied the context limit, not the checkpoint writer.
+	ContextCheckpoint bool
+	Cost              CostValue
+	Requests          int
+	Turns             int
+	TurnsKnown        bool
+	AgentTurns        int
+	Models            []ModelUsage
+	ModelID           string
+	ProviderID        string
+	AccountID         string
+	MeasuredAt        time.Time
 }
 
 // ModelUsage retains the producing account/provider/model identity, independent

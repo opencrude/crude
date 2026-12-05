@@ -16,8 +16,8 @@ func (s *gitRepositoryCatalog) isExcluded(root string) bool {
 }
 
 func (m *App) gitRepositoryMappingItems(root string) []ui.ContextMenuItem {
-	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
-	current := func() bool { return owner == m.workspaceSwitchGen.Load() && seq == m.gitRepositoryGen }
+	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
+	current := func() bool { return owner == m.workspaces.switchGen.Load() && seq == m.git.repositoryGen }
 	save := func(key string, exclude bool) {
 		if !current() {
 			return
@@ -31,7 +31,7 @@ func (m *App) gitRepositoryMappingItems(root string) []ui.ContextMenuItem {
 		m.runDetachedAsyncCmd(m.saveSettingsShortcut(setting.ScopeWorkspace, []setting.Edit{edit}, label, nil, 0))
 	}
 	var items []ui.ContextMenuItem
-	catalog := &m.gitRepositoryCatalog
+	catalog := &m.git.repositoryCatalog
 	if root != "" && catalog.paths[gitRepositoryPathKey(root)] == root {
 		items = append(items, ui.ContextMenuItem{Label: "Exclude repository", Detail: m.gitGroupRootLabel(root), Action: func() { save(gitRepositoryPathKey(root), true) }})
 	}

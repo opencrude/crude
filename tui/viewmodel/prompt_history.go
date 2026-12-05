@@ -38,7 +38,7 @@ func (m *App) loadRemotePromptHistory() tea.Cmd {
 	if !ok || m.Prompts == nil {
 		return nil
 	}
-	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaceSwitchGen.Load(), m.promptHistoryGeneration
+	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaces.switchGen.Load(), m.promptHistoryGeneration
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -66,7 +66,7 @@ func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb
 	if text == "" || m.Prompts == nil {
 		return nil, true
 	}
-	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaceSwitchGen.Load(), m.promptHistoryGeneration
+	owner, store, generation, historyGeneration := m.ws, m.Prompts, m.workspaces.switchGen.Load(), m.promptHistoryGeneration
 	var attachments []prompthistory.Attachment
 	for _, span := range input.FindRefRanges(text, refs) {
 		for _, ref := range refs {
@@ -90,11 +90,11 @@ func (m *App) recordRemoteSessionPrompt(sessionID, text string, refs []sessiondb
 }
 
 func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
-	if msg.owner != m.ws || msg.store != m.Prompts || msg.generation != m.workspaceSwitchGen.Load() || msg.historyGeneration != m.promptHistoryGeneration {
+	if msg.owner != m.ws || msg.store != m.Prompts || msg.generation != m.workspaces.switchGen.Load() || msg.historyGeneration != m.promptHistoryGeneration {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not update prompt history: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not update the prompt history", msg.err)
 		return
 	}
 	m.Prompts.InstallReplica(msg.entries)
@@ -182,7 +182,7 @@ func (m *App) applyPromptHistory(msg promptHistoryRestoredMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not restore prompt: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not restore the prompt", msg.err)
 		return
 	}
 	m.persistComposerDraftIfChanged()

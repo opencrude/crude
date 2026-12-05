@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"crude/workspace/agentstate"
+	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
 
 	"crude/workspace/historyruntime"
@@ -38,9 +39,9 @@ type SessionLifecycleOperation struct {
 	database                                     *DB
 	collaboration                                *collaboration.Store
 	capabilities                                 *capability.Service
-	executions                                   *ExecutionService
+	executions                                   *livedoc.ExecutionService
 	lsp                                          *langserver.Manager
-	documents                                    *DocumentService
+	documents                                    *livedoc.Service
 	git                                          *gitrepo.Service
 	claims                                       *turnloop.FileOwnership
 	sender                                       session.EventSender
@@ -303,7 +304,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 			backend.SetExecutionService(op.executions)
 		}
 		if op.documents != nil {
-			backend.SetWorkingSet(op.documents.workingSetBrief)
+			backend.SetWorkingSet(op.documents.WorkingSetBrief)
 		}
 		if op.git != nil {
 			backend.SetWorkingTree(op.git.WorkingTreeBrief)

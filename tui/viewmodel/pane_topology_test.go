@@ -251,7 +251,7 @@ func TestPaneContextStaleOwnerNeverFallsThrough(t *testing.T) {
 				g := app.Win.SplitGroup(app.Win.ActiveGroup(), ui.Horizontal, false)
 				app.Win.MoveTabToGroup(clicked, g, 0)
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "replacement":
 				app.Win = window.New(app.Theme)
 				other = app.Win.OpenTab("replacement", "", true).ID
@@ -505,7 +505,7 @@ func TestPaneDragStaleFences(t *testing.T) {
 			case "target":
 				app.Win.SplitGroup(right, ui.Vertical, false)
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "resize":
 				paneJourneySize(app, 164, 44)
 			case "release-retarget":

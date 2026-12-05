@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/promptrefs"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,7 +23,6 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
@@ -101,12 +101,12 @@ type directoryAsyncResultMsg struct {
 	target     *filepickerscreen.Screen
 	generation uint64
 	intent     filepickerscreen.IntentToken
-	listing    workspace.DirectoryListing
+	listing    pathbrowse.DirectoryListing
 	expand     bool
 	err        error
 }
 
-type directoryAsyncBrowser func(string) (workspace.DirectoryListing, error)
+type directoryAsyncBrowser func(string) (pathbrowse.DirectoryListing, error)
 
 const directoryAsyncTimeout = 10 * time.Second
 
@@ -135,7 +135,7 @@ type appAsyncIOState struct {
 	pathSearchRoot          map[*filepickerscreen.Screen]string
 	pathSearchDirsOnly      map[*filepickerscreen.Screen]bool
 	pathSearchHidden        map[*filepickerscreen.Screen]bool
-	pathSearchCatalog       map[*filepickerscreen.Screen]workspace.BrowserCatalog
+	pathSearchCatalog       map[*filepickerscreen.Screen]pathbrowse.Catalog
 	pathSearchRunning       map[*filepickerscreen.Screen]bool
 	pathSearchQuery         map[*filepickerscreen.Screen]string
 	pathSearchIntent        map[*filepickerscreen.Screen]filepickerscreen.IntentToken
@@ -180,13 +180,13 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 		},
 		latestDirectory:     make(map[*filepickerscreen.Screen]uint64),
 		directoryCancel:     make(map[*filepickerscreen.Screen]chan struct{}),
-		directoryBrowser:    workspace.BrowseDirectoryPath,
+		directoryBrowser:    pathbrowse.ReadDirectory,
 		latestPathSearch:    make(map[*filepickerscreen.Screen]uint64),
 		pathSearchCancel:    make(map[*filepickerscreen.Screen]context.CancelFunc),
 		pathSearchRoot:      make(map[*filepickerscreen.Screen]string),
 		pathSearchDirsOnly:  make(map[*filepickerscreen.Screen]bool),
 		pathSearchHidden:    make(map[*filepickerscreen.Screen]bool),
-		pathSearchCatalog:   make(map[*filepickerscreen.Screen]workspace.BrowserCatalog),
+		pathSearchCatalog:   make(map[*filepickerscreen.Screen]pathbrowse.Catalog),
 		pathSearchRunning:   make(map[*filepickerscreen.Screen]bool),
 		pathSearchQuery:     make(map[*filepickerscreen.Screen]string),
 		pathSearchIntent:    make(map[*filepickerscreen.Screen]filepickerscreen.IntentToken),
@@ -213,7 +213,7 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 }
 
 func (m *App) prepareClipboardAsyncRequest(request clipboardAsyncRequestMsg) clipboardAsyncRequestMsg {
-	request.workspaceGeneration = m.workspaceSwitchGen.Load()
+	request.workspaceGeneration = m.workspaces.switchGen.Load()
 	if request.composer.model != nil {
 		request.inputEpoch = request.composer.model.DraftEpoch()
 	}
@@ -387,7 +387,7 @@ func (m *App) applyClipboardAsyncResult(result clipboardAsyncResultMsg) tea.Cmd 
 
 func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 	request := result.request
-	if request.operation != clipboardAsyncWriteText && request.workspaceGeneration != m.workspaceSwitchGen.Load() {
+	if request.operation != clipboardAsyncWriteText && request.workspaceGeneration != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if result.readable && result.content == "" && request.operation != clipboardAsyncReadText {
@@ -451,7 +451,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		// while the OS clipboard call was in flight, there is no safe draft to
 		// mutate, so discard the stale result.
 		target := request.composer
-		if !m.composerLive(target) || target.model.DraftEpoch() != request.inputEpoch || request.workspaceGeneration != m.workspaceSwitchGen.Load() {
+		if !m.composerLive(target) || target.model.DraftEpoch() != request.inputEpoch || request.workspaceGeneration != m.workspaces.switchGen.Load() {
 			return nil
 		}
 		if result.operationErr != nil {
@@ -572,7 +572,7 @@ func (m *App) persistClipboardAsyncImageCmd(
 	if store == nil || target.model == nil {
 		return nil
 	}
-	inputEpoch, generation := target.model.DraftEpoch(), m.workspaceSwitchGen.Load()
+	inputEpoch, generation := target.model.DraftEpoch(), m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		ref, err := store.CreateReference(sessiondb.CreateRequest{
 			Kind:  sessiondb.KindPastedImage,
@@ -597,7 +597,7 @@ func (m *App) applyClipboardAsyncImageStored(result clipboardAsyncImageStoredMsg
 	if result.store == nil || !m.composerLive(target) || target.store() != result.store {
 		return
 	}
-	if result.inputEpoch != target.model.DraftEpoch() || result.generation != m.workspaceSwitchGen.Load() {
+	if result.inputEpoch != target.model.DraftEpoch() || result.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	if result.err != nil {
@@ -706,12 +706,12 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 			}
 		}
 		type browseResult struct {
-			listing workspace.DirectoryListing
+			listing pathbrowse.DirectoryListing
 			err     error
 		}
 		done := make(chan browseResult, 1)
 		go func() {
-			var listing workspace.DirectoryListing
+			var listing pathbrowse.DirectoryListing
 			var err error
 			if remote {
 				ctx, stop := context.WithTimeout(context.Background(), directoryAsyncTimeout)
@@ -775,7 +775,7 @@ func (m *App) applyDirectoryAsyncResult(result directoryAsyncResultMsg) {
 		result.target.FailAsyncDirectoryLoadFor(result.intent, result.err)
 		m.markFilePickerDirty()
 		if m.Feedback != nil {
-			m.Feedback.NotifyError(result.err.Error())
+			m.Feedback.NotifyFailure("Could not read the folder", result.err)
 		}
 		return
 	}
@@ -892,9 +892,9 @@ func (m *App) stopAsyncIO() {
 			<-m.projectReplace.done
 		}
 	}
-	if m.workspaceListCancel != nil {
-		m.workspaceListCancel()
-		m.workspaceListCancel = nil
+	if m.workspaces.listCancel != nil {
+		m.workspaces.listCancel()
+		m.workspaces.listCancel = nil
 	}
 	if port, ok := m.ws.(shellport.CapabilityHost); ok {
 		port.StopCapabilityHost()
@@ -928,12 +928,12 @@ func (m *App) stopAsyncIO() {
 	// The UI, not Workspace, owns editor and tree watcher lifetimes. Closing
 	// only the domain leaves fsnotify handles alive across another shell/test.
 	// Reject new starts before joining accepted recursive watcher construction.
-	m.treeWatcherLifeMu.Lock()
+	m.tree.watcherLifeMu.Lock()
 	m.asyncIOStopped.Store(true)
-	m.workspaceSwitchGen.Add(1)
-	m.treeWatcherLifeMu.Unlock()
+	m.workspaces.switchGen.Add(1)
+	m.tree.watcherLifeMu.Unlock()
 	m.cancelAttachmentOpen()
-	m.treeWatcherStarts.Wait()
+	m.tree.watcherStarts.Wait()
 	if m.Tree != nil && m.Tree.Model != nil {
 		m.Tree.Model.SetOnFileChanged(nil)
 		m.Tree.Model.SetOnGitChanged(nil)

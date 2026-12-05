@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"image/color"
 	"maps"
@@ -30,6 +29,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // SaveMsg is returned as a tea.Msg on save.
@@ -521,11 +521,7 @@ func (m *Model) FinishSave(err error) {
 	m.saving = false
 	m.saveProgress = ""
 	if err != nil {
-		if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
-			m.saveError = fault.Message
-		} else {
-			m.saveError = err.Error()
-		}
+		m.saveError = usertext.Failure("Could not save the settings", err)
 		return
 	}
 	m.saveError = ""

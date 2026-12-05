@@ -36,7 +36,7 @@ func (m *App) openGitCommitActions() tea.Cmd {
 	if !m.gitLogVisible() {
 		return nil
 	}
-	commit, ok := m.gitPanel.SelectedCommit()
+	commit, ok := m.git.panel.SelectedCommit()
 	if !ok {
 		return nil
 	}
@@ -44,7 +44,7 @@ func (m *App) openGitCommitActions() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	return m.openContextMenuState(tea.Mouse{X: rect.X + 1, Y: rect.Y + min(max(0, rect.H-1), max(0, m.gitPanel.SelectedCommitRow()))}, m.gitCommitMenu(commit))
+	return m.openContextMenuState(tea.Mouse{X: rect.X + 1, Y: rect.Y + min(max(0, rect.H-1), max(0, m.git.panel.SelectedCommitRow()))}, m.gitCommitMenu(commit))
 }
 
 func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
@@ -55,7 +55,7 @@ func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
-	commit, ok := m.gitPanel.CommitAt(mouse.Y - rect.Y)
+	commit, ok := m.git.panel.CommitAt(mouse.Y - rect.Y)
 	if !ok {
 		return nil
 	}
@@ -63,12 +63,12 @@ func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.RepositoryRoot == "" || snapshot.Head == "" {
 		return nil
 	}
 	port, canResolve := m.ws.(shellport.GitRepositories)
-	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot, port: port}
 	base := gitCommitActionPreviewMsg{target: target, subject: commit.Subject,
 		selection: gitrepo.CommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
 	run := func(action func()) func() {
@@ -112,9 +112,9 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 				detail = "Latest commit only"
 			}
 			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() {
-				m.gitCommitActionPreviewSeq++
+				m.git.commitActionPreviewSeq++
 				msg := base
-				msg.sequence, msg.selection.Action = m.gitCommitActionPreviewSeq, kind
+				msg.sequence, msg.selection.Action = m.git.commitActionPreviewSeq, kind
 				m.runDetachedAsyncCmd(m.readGitCommitActionPreview(msg))
 			})})
 		}
@@ -148,10 +148,10 @@ func gitCommitActionLabel(action gitrepo.CommitAction) string {
 }
 
 func (m *App) gitCommitActionCurrent(msg gitCommitActionPreviewMsg) bool {
-	if msg.sequence != m.gitCommitActionPreviewSeq || !m.gitRefTargetCurrent(msg.target) {
+	if msg.sequence != m.git.commitActionPreviewSeq || !m.gitRefTargetCurrent(msg.target) {
 		return false
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	return !snapshot.Detached && snapshot.Head == msg.selection.Head && snapshot.Branch == msg.selection.Branch
 }
 
@@ -159,7 +159,7 @@ func (m *App) gitCommitActionReady(msg gitCommitActionPreviewMsg) error {
 	if !m.gitCommitActionCurrent(msg) || !m.gitLogVisible() {
 		return gitrepo.ErrCommitActionStale
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" {
+	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" {
 		return errors.New("finish the current Git action and try again")
 	}
 	return nil
@@ -195,7 +195,7 @@ func (m *App) readGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd 
 }
 
 func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd {
-	if m.overlayHost == nil || msg.sequence != m.gitCommitActionPreviewSeq {
+	if m.overlayHost == nil || msg.sequence != m.git.commitActionPreviewSeq {
 		return nil
 	}
 	if msg.decision != "" {
@@ -288,7 +288,7 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 			return nil
 		}
 		return m.runGitRemote(label, "Updated "+msg.selection.Branch, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
-			if msg.target.owner != m.workspaceSwitchGen.Load() {
+			if msg.target.owner != m.workspaces.switchGen.Load() {
 				return gitrepo.SyncResult{}, context.Canceled
 			}
 			service, err := resolveGitCommitActions(msg.target)

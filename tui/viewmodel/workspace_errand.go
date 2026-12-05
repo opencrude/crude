@@ -86,15 +86,15 @@ func (m *App) openWorkspaceErrand() tea.Cmd {
 		m.restoreAgent(id)
 		return nil
 	}
-	if m.errandEnsureFailed {
-		if m.Feedback != nil && m.errandEnsureError != "" {
-			m.Feedback.NotifyError(m.errandEnsureError)
+	if m.errand.ensureFailed {
+		if m.Feedback != nil && m.errand.ensureError != "" {
+			m.Feedback.NotifyError(m.errand.ensureError)
 		}
 		return m.openApplicationAgent("role/errand")
 	}
-	m.errandOpenRequested = true
-	m.errandEnsureScheduled = true
-	m.errandEnsureEarliest = time.Time{}
+	m.errand.openRequested = true
+	m.errand.ensureScheduled = true
+	m.errand.ensureEarliest = time.Time{}
 	return m.ensureWorkspaceErrand()
 }
 
@@ -104,35 +104,35 @@ func (m *App) requestWorkspaceErrandEnsure() {
 	if m.ws == nil {
 		return
 	}
-	m.errandEnsureScheduled = true
-	m.errandEnsureEarliest = time.Now().Add(errandEnsureStartupDelay)
-	m.errandEnsureFailed = false
+	m.errand.ensureScheduled = true
+	m.errand.ensureEarliest = time.Now().Add(errandEnsureStartupDelay)
+	m.errand.ensureFailed = false
 }
 
 // workspaceErrandTick is the only automatic start point. It yields to user
 // work, history restore and any lifecycle operation already in flight.
 func (m *App) workspaceErrandTick(now time.Time) tea.Cmd {
-	if m.agentPrompt == nil {
+	if m.agents.prompt == nil {
 		// A waiting Errand question opens when the user pauses.
-		for _, state := range m.agentPrompts {
+		for _, state := range m.agents.prompts {
 			if !state.inline && !m.errandPromptWaits(state) {
 				m.openNextAgentPrompt()
 				break
 			}
 		}
 	}
-	if !m.errandEnsureScheduled || m.errandEnsureInFlight || m.errandEnsureFailed {
+	if !m.errand.ensureScheduled || m.errand.ensureInFlight || m.errand.ensureFailed {
 		return nil
 	}
 	if id := m.workspaceErrandAgent(); id != "" {
-		m.errandEnsureScheduled = false
+		m.errand.ensureScheduled = false
 		return m.deliverErrandOrders(id)
 	}
-	if now.Before(m.errandEnsureEarliest) || m.sessionLifecyclePending || m.workspaceAttachPending ||
-		m.historyOperation != nil || m.historySafetyOperation != nil {
+	if now.Before(m.errand.ensureEarliest) || m.sessions.lifecyclePending || m.workspaces.attachPending ||
+		m.history.operation != nil || m.history.safetyOperation != nil {
 		return nil
 	}
-	if len(m.errandOrders) == 0 && !m.errandOpenRequested && !m.LastInteractionTime.IsZero() && now.Sub(m.LastInteractionTime) < errandEnsureQuietPeriod {
+	if len(m.errand.orders) == 0 && !m.errand.openRequested && !m.LastInteractionTime.IsZero() && now.Sub(m.LastInteractionTime) < errandEnsureQuietPeriod {
 		return nil
 	}
 	return m.ensureWorkspaceErrand()
@@ -142,17 +142,17 @@ func (m *App) workspaceErrandTick(now time.Time) tea.Cmd {
 // resumes or creates it. The agent reaches this shell as normal inventory and
 // never takes the user's tab.
 func (m *App) ensureWorkspaceErrand() tea.Cmd {
-	if m.ws == nil || m.errandEnsureInFlight || m.workspaceErrandAgent() != "" {
+	if m.ws == nil || m.errand.ensureInFlight || m.workspaceErrandAgent() != "" {
 		return nil
 	}
-	if m.sessionLifecyclePending || m.workspaceAttachPending {
+	if m.sessions.lifecyclePending || m.workspaces.attachPending {
 		return nil
 	}
-	m.errandEnsureScheduled = false
-	m.sessionLifecycleSequence++
-	sequence, owner := m.sessionLifecycleSequence, m.ws
-	m.sessionLifecyclePending = true
-	m.errandEnsureInFlight = true
+	m.errand.ensureScheduled = false
+	m.sessions.lifecycleSequence++
+	sequence, owner := m.sessions.lifecycleSequence, m.ws
+	m.sessions.lifecyclePending = true
+	m.errand.ensureInFlight = true
 	return m.clientIOCommand(context.Background(), func(context.Context) tea.Msg {
 		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.EnsureErrandSession(), errand: true}
 	})
@@ -162,22 +162,22 @@ func (m *App) ensureWorkspaceErrand() tea.Cmd {
 // Any other failure is reported only when work was waiting for Errand; an
 // automatic open stays silent so a new user is not interrupted before setup.
 func (m *App) applyErrandEnsure(result *workspace.NewSessionResult) tea.Cmd {
-	m.errandEnsureInFlight = false
+	m.errand.ensureInFlight = false
 	if result != nil && result.Error == "" {
-		m.errandEnsureFailed = false
-		m.errandEnsureError = ""
+		m.errand.ensureFailed = false
+		m.errand.ensureError = ""
 		if m.ws.AgentMgr().Node(result.OrchID) != nil {
 			m.addOrchestrator(result.OrchID, false)
 		}
 		return m.deliverErrandOrders(result.OrchID)
 	}
 	if result != nil && result.Busy {
-		m.errandEnsureScheduled = true
-		m.errandEnsureEarliest = time.Now().Add(retry.Clamp(errandEnsureStartupDelay))
+		m.errand.ensureScheduled = true
+		m.errand.ensureEarliest = time.Now().Add(retry.Clamp(errandEnsureStartupDelay))
 		return nil
 	}
-	m.errandEnsureFailed = true
-	m.errandEnsureScheduled = false
+	m.errand.ensureFailed = true
+	m.errand.ensureScheduled = false
 	detail := "Errand could not start. Check the Errand model in Settings."
 	switch {
 	case result != nil && result.NeedsAccount:
@@ -185,25 +185,25 @@ func (m *App) applyErrandEnsure(result *workspace.NewSessionResult) tea.Cmd {
 	case result != nil && result.NeedsModel:
 		detail = "Errand needs a model. Choose a model in Settings."
 	}
-	m.errandEnsureError = detail
-	if (len(m.errandOrders) > 0 || m.errandOpenRequested) && m.Feedback != nil {
+	m.errand.ensureError = detail
+	if (len(m.errand.orders) > 0 || m.errand.openRequested) && m.Feedback != nil {
 		m.Feedback.NotifyError(detail)
 	}
-	m.errandOpenRequested = false
+	m.errand.openRequested = false
 	return nil
 }
 
 // deliverErrandOrders uses the normal input owner, including its wait for replica
 // inventory. Multiple tasks cannot overwrite each other while the agent opens.
 func (m *App) deliverErrandOrders(id string) tea.Cmd {
-	if len(m.errandOrders) == 0 || id == "" {
+	if len(m.errand.orders) == 0 || id == "" {
 		return nil
 	}
-	commands := make([]tea.Cmd, 0, len(m.errandOrders))
-	for _, order := range m.errandOrders {
+	commands := make([]tea.Cmd, 0, len(m.errand.orders))
+	for _, order := range m.errand.orders {
 		commands = append(commands, m.submitFirstInput(id, order))
 	}
-	m.errandOrders = nil
+	m.errand.orders = nil
 	return tea.Sequence(commands...)
 }
 
@@ -211,12 +211,12 @@ func (m *App) deliverErrandOrders(id string) tea.Cmd {
 // The session itself remains workspace-owned and is found again on attach.
 // Work for the previous workspace's Errand is not carried to another project.
 func (m *App) resetWorkspaceErrand() {
-	m.errandPrepared = nil
-	m.errandEnsureInFlight = false
-	m.sessionLifecycleAfterErrand = nil
-	m.errandOrders = nil
-	m.errandEnsureError = ""
-	m.errandOpenRequested = false
+	m.errand.prepared = nil
+	m.errand.ensureInFlight = false
+	m.sessions.lifecycleAfterErrand = nil
+	m.errand.orders = nil
+	m.errand.ensureError = ""
+	m.errand.openRequested = false
 	m.requestWorkspaceErrandEnsure()
 }
 
@@ -224,13 +224,13 @@ func (m *App) resetWorkspaceErrand() {
 // it, it is minimized unless the user opened it. Approval defaults belong to
 // the core session lifecycle; this presentation path does no RPC or persistence.
 func (m *App) prepareErrandAgent(id string, open bool) {
-	if id == "" || m.ws == nil || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(id) == nil || m.errandPrepared[id] {
+	if id == "" || m.ws == nil || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(id) == nil || m.errand.prepared[id] {
 		return
 	}
-	if m.errandPrepared == nil {
-		m.errandPrepared = map[string]bool{}
+	if m.errand.prepared == nil {
+		m.errand.prepared = map[string]bool{}
 	}
-	m.errandPrepared[id] = true
+	m.errand.prepared[id] = true
 	if !open {
 		m.minimizeAgent(id)
 	}
@@ -247,11 +247,11 @@ func (m *App) taskWorkspaceErrand(text, display string) tea.Cmd {
 		m.prepareErrandAgent(id, false)
 		return m.submitPreparedInput(id, input, 0)
 	}
-	m.errandOrders = append(m.errandOrders, input)
-	m.errandEnsureScheduled = true
-	m.errandEnsureEarliest = time.Time{}
-	m.errandEnsureFailed = false
-	m.errandEnsureError = ""
+	m.errand.orders = append(m.errand.orders, input)
+	m.errand.ensureScheduled = true
+	m.errand.ensureEarliest = time.Time{}
+	m.errand.ensureFailed = false
+	m.errand.ensureError = ""
 	// A busy slot is not an error: the tick starts Errand when it is free.
 	return m.ensureWorkspaceErrand()
 }

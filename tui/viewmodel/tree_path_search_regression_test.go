@@ -54,7 +54,7 @@ func TestTreePreferenceUpdatesWithoutOverridingLocalToggle(t *testing.T) {
 	app.setActivity(activityFiles, true)
 	// This fixture constructs App without NewApp; initialize its preference
 	// observation as a real shell does.
-	app.treeHiddenSetting = app.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
+	app.tree.hiddenSetting = app.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
 	settings := wsOf(app).AppDefaults()
 	off := false
 	settings.UI.ShowHiddenFiles = &off

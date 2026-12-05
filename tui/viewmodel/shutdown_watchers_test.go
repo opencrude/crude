@@ -60,7 +60,7 @@ func TestStopAsyncIOJoinsInFlightTreeStartup(t *testing.T) {
 	t.Cleanup(model.StopWatcher)
 	// Exercise the real handoff: a completed start belongs to the installed
 	// tree; a start still in progress belongs to the joined startup worker.
-	app.applyWorkspaceTreeReady(workspaceTreeReadyMsg{model: model, rootPath: root, generation: app.workspaceSwitchGen.Load()})
+	app.applyWorkspaceTreeReady(workspaceTreeReadyMsg{model: model, rootPath: root, generation: app.workspaces.switchGen.Load()})
 	if app.Tree.Model != model {
 		t.Fatal("tree not installed before shutdown")
 	}
@@ -68,7 +68,7 @@ func TestStopAsyncIOJoinsInFlightTreeStartup(t *testing.T) {
 	if model.Watcher() != nil {
 		t.Fatal("tree startup outlived UI shutdown")
 	}
-	app.wireAndStartWorkspaceTreeWatcherAsync(model, app.workspaceSwitchGen.Load())
+	app.wireAndStartWorkspaceTreeWatcherAsync(model, app.workspaces.switchGen.Load())
 	if model.Watcher() != nil {
 		t.Fatal("stopped UI admitted a new background watcher")
 	}

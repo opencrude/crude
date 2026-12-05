@@ -59,7 +59,7 @@ func (m *App) semanticView(ed *editor.Editor) *semanticViewState {
 		return view
 	}
 	m.semanticViewSequence++
-	view := &semanticViewState{editor: ed, workspace: m.ws, generation: m.workspaceSwitchGen.Load(), id: fmt.Sprintf("editor-semantic-%d-%d", m.workspaceSwitchGen.Load(), m.semanticViewSequence)}
+	view := &semanticViewState{editor: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), id: fmt.Sprintf("editor-semantic-%d-%d", m.workspaces.switchGen.Load(), m.semanticViewSequence)}
 	if m.semanticViews == nil {
 		m.semanticViews = make(map[*editor.Editor]*semanticViewState)
 	}
@@ -117,7 +117,7 @@ func (m *App) syncSemanticTokens() tea.Cmd {
 	}
 	service := m.ws.LSPMgr()
 	port, connected := m.ws.(shellport.SemanticTokens)
-	if connected && m.lspRequestCtx == nil {
+	if connected && m.lsp.requestCtx == nil {
 		m.lspRequestContext()
 	}
 	mark := func(ed *editor.Editor) {

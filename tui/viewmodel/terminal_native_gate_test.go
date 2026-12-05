@@ -230,7 +230,7 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(tea.WindowSizeMsg); ok && !m.once {
 		m.once = true
 		m.Tree.Visible = false
-		m.termDockHeight = 50 + 1 + ui.StripHeight
+		m.terminals.dockHeight = 50 + 1 + ui.StripHeight
 		cmd = tea.Batch(cmd, m.openNewTerminal())
 	}
 	if created, ok := msg.(terminalCreatedMsg); ok && created.err == nil {
@@ -239,7 +239,7 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if frame, ok := msg.(shellport.TerminalFrameMsg); ok && frame.ID == m.id && frame.Err == nil {
 		// Fit the actual terminal body, not assumed chrome dimensions. Layout
 		// remains the production owner and sends the acknowledged PTY resize.
-		if screen := m.termScreens[m.id]; screen != nil && screen.Bounds().W > 0 && screen.Bounds().W != 200 {
+		if screen := m.terminals.screens[m.id]; screen != nil && screen.Bounds().W > 0 && screen.Bounds().W != 200 {
 			width := m.width + 200 - screen.Bounds().W
 			return m, tea.Batch(cmd, func() tea.Msg {
 				return tea.WindowSizeMsg{Width: width, Height: 65}
@@ -247,7 +247,7 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p := frame.Projection
 		if p.Grid.Cols == 200 && p.Grid.GridRows == 50 && p.Info.Alive && p.Generation > 0 {
-			b, ok := m.rootHost.ScreenRect(m.termScreens[m.id].ID())
+			b, ok := m.rootHost.ScreenRect(m.terminals.screens[m.id].ID())
 			if !ok {
 				return m, cmd
 			}

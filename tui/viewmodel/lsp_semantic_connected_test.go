@@ -87,7 +87,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 	ink := func(i int) cell.Color {
 		app, ed := shells[i].app, eds[i]
 		app.View()
-		r := app.editorRect
+		r := app.editor.rect
 		got := app.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+4, r.Y+2)
 		if got.Char != 'v' {
 			t.Fatalf("not painting the source token: %+v", got)
@@ -108,7 +108,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 			if v == nil || v.request == nil || !v.request.installed {
 				return false
 			}
-			want := theme.SyntaxPalette(shell.app.Theme, shell.app.editorSettings.SyntaxTheme).Colors.Code.Function
+			want := theme.SyntaxPalette(shell.app.Theme, shell.app.editor.settings.SyntaxTheme).Colors.Code.Function
 			if !ink(i).Equal(rendering.ThemeColorToCell(want)) {
 				return false
 			}
@@ -142,7 +142,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 				return false
 			}
 		}
-		want := theme.SyntaxPalette(shells[1].app.Theme, shells[1].app.editorSettings.SyntaxTheme).Colors.Code.Function
+		want := theme.SyntaxPalette(shells[1].app.Theme, shells[1].app.editor.settings.SyntaxTheme).Colors.Code.Function
 		return ink(1).Equal(rendering.ThemeColorToCell(want))
 	})
 	engine.mu.Lock()

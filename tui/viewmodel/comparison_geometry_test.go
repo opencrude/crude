@@ -122,7 +122,7 @@ func TestComparisonGeometryGitSharesSourcesAndRejectsOlderCalibration(t *testing
 	app.width, app.height = 160, 40
 	change := gitrepo.Change{Path: "geometry.txt", Area: gitrepo.AreaWorking}
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
-	app.gitPanel.SetPrepared(files)
+	app.git.panel.SetPrepared(files)
 	app.openGitFileReview(change)
 	source := files[0].SourceGeometry()[1]
 	calibratedProfile(t, 1)
@@ -153,7 +153,7 @@ func TestComparisonGeometryFailedWorkspaceSwitchRestartsCancelledPass(t *testing
 	app.width, app.height = 160, 40
 	change := gitrepo.Change{Path: "geometry.txt", Area: gitrepo.AreaWorking}
 	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
-	app.gitPanel.SetPrepared(files)
+	app.git.panel.SetPrepared(files)
 	app.openGitFileReview(change)
 	source := files[0].SourceGeometry()[1]
 	calibratedProfile(t, 1)

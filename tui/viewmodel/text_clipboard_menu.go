@@ -70,10 +70,10 @@ func (m *App) deckTextClipboardHit(mouse tea.Mouse) (textClipboardHit, bool) {
 	if proj == nil || proj.deckHost == nil {
 		return textClipboardHit{}, false
 	}
-	if m.sessionDeckRect.Empty() || !m.sessionDeckRect.Contains(mouse.X, mouse.Y) {
+	if m.sessions.deckRect.Empty() || !m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
 		return textClipboardHit{}, false
 	}
-	x, y := mouse.X-m.sessionDeckRect.X, mouse.Y-m.sessionDeckRect.Y
+	x, y := mouse.X-m.sessions.deckRect.X, mouse.Y-m.sessions.deckRect.Y
 	return textClipboardHitIn(proj.deckHost, proj.deckHost.HitTest(x, y), x, y)
 }
 

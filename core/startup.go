@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
@@ -177,7 +178,7 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		if err != nil {
 			return bad(err)
 		}
-		catalog, err := startupCatalog(ctx, location.Path, in.IncludeHidden)
+		catalog, err := pathbrowse.ScanStartupFolders(ctx, location.Path, in.IncludeHidden)
 		if err != nil {
 			return bad(err)
 		}

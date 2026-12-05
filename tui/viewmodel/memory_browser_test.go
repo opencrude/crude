@@ -76,14 +76,14 @@ func TestMemoryBrowserRetainedWorkspaceDockAndUnavailableRecovery(t *testing.T) 
 	result := memoryBrowserCommandMessage[memoryBrowserSearchResultMsg](t, app.handleMemoryBrowserSearch(request))
 	app.applyMemoryBrowserSearch(result)
 	browser := app.memoryBrowser
-	if app.termDock.Panel(termdock.PanelMemory) != browser || app.termDock.ActivePanel() != termdock.PanelMemory {
+	if app.terminals.dock.Panel(termdock.PanelMemory) != browser || app.terminals.dock.ActivePanel() != termdock.PanelMemory {
 		t.Fatal("memory browser is not the retained workspace panel")
 	}
 	if app.overlayHost.IsOpen(ui.OverlayID("memory-browser")) {
 		t.Fatal("memory still has a second overlay owner")
 	}
 	app.setTermDockFocused(false)
-	if _, command := app.toggleMemoryBrowser(); command != nil || app.memoryBrowserVisible() || app.termDockFocused {
+	if _, command := app.toggleMemoryBrowser(); command != nil || app.memoryBrowserVisible() || app.terminals.dockFocused {
 		t.Fatal("activating visible unfocused memory should hide it")
 	}
 	app.closeMemoryBrowser()
@@ -167,7 +167,7 @@ func TestMemoryBrowserCommandsCaptureOldWorkspaceDBAndCancelAtBoundary(t *testin
 	}
 	request = memoryBrowserCommandMessage[memorybrowser.SearchMsg](t, app.memoryBrowser.Refresh())
 	command = app.handleMemoryBrowserSearch(request)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.resetMemoryBrowser()
 	result = memoryBrowserCommandMessage[memoryBrowserSearchResultMsg](t, command)
 	if !errors.Is(result.Err, context.Canceled) {

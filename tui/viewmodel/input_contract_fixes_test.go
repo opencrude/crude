@@ -22,7 +22,7 @@ func newInputContractEditorApp(t *testing.T, names ...string) (*App, []string) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	restrictSyntheticFixture(t, app, dir)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.BufferMgr = editor.NewBufferManager()
 
 	paths := make([]string, 0, len(names))

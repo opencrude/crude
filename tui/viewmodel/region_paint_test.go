@@ -109,8 +109,8 @@ func TestRegionTerminalPublicationRetainsDenseChat(t *testing.T) {
 		app.Update(regionTerminalFrame(service, info, n))
 		view := app.View()
 		stats := app.rootHost.LastPaintStats()
-		if stats.Full || stats.Cells != app.termDockRect.W*app.termDockRect.H {
-			t.Fatalf("terminal repainted siblings: %+v dock=%+v", stats, app.termDockRect)
+		if stats.Full || stats.Cells != app.terminals.dockRect.W*app.terminals.dockRect.H {
+			t.Fatalf("terminal repainted siblings: %+v dock=%+v", stats, app.terminals.dockRect)
 		}
 		if !strings.Contains(view.RenderContent(), fmt.Sprintf("FRAME %04d", n)) {
 			t.Fatal("latest terminal publication not visible")
@@ -124,9 +124,9 @@ func TestRegionTerminalKeysRetainSiblingsAndPaintLocalState(t *testing.T) {
 	app.Update(regionTerminalFrame(service, info, 0))
 	app.forceFrame()
 	app.View()
-	app.termDockFocused = true
-	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminals.dockFocused = true
+	app.terminals.screens[info.ID].SetControlled(true)
+	app.terminals.leases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	for _, key := range []tea.KeyPressMsg{
 		{Code: 'j', Text: "j"},
 		{Code: 'a', Mod: tea.ModCtrl | tea.ModShift}, // local selection
@@ -139,7 +139,7 @@ func TestRegionTerminalKeysRetainSiblingsAndPaintLocalState(t *testing.T) {
 		after := app.compositor.CurrentSurface().(uv.SnapshotSurface).SnapshotToken()
 		// LastPaintStats describes the last actual paint; a retained publication
 		// performs none and deliberately leaves that historical observation alone.
-		if after != before && (stats.Full || stats.Cells > app.termDockRect.W*app.termDockRect.H) {
+		if after != before && (stats.Full || stats.Cells > app.terminals.dockRect.W*app.terminals.dockRect.H) {
 			t.Fatalf("terminal key repainted sibling regions: %+v", stats)
 		}
 		assertRegionFrame(t, app, view)
@@ -169,9 +169,9 @@ func TestRegionTerminalKeysRetainSiblingsAndPaintLocalState(t *testing.T) {
 func TestRegionTerminalInputWithoutLocalInkRetainsPublishedFrame(t *testing.T) {
 	app, service, info := regionTerminalFixture(t, 0)
 	app.Update(regionTerminalFrame(service, info, 0))
-	app.termDockFocused = true
-	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminals.dockFocused = true
+	app.terminals.screens[info.ID].SetControlled(true)
+	app.terminals.leases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	app.forceFrame()
 	app.View()
 	token := func() uv.SnapshotToken { return app.compositor.CurrentSurface().(uv.SnapshotSurface).SnapshotToken() }
@@ -226,9 +226,9 @@ func TestRegionTerminalInputWithoutLocalInkRetainsPublishedFrame(t *testing.T) {
 func BenchmarkRegionCleanTerminalKey(b *testing.B) {
 	app, service, info := regionTerminalFixture(b, 0)
 	app.Update(regionTerminalFrame(service, info, 0))
-	app.termDockFocused = true
-	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminals.dockFocused = true
+	app.terminals.screens[info.ID].SetControlled(true)
+	app.terminals.leases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	app.forceFrame()
 	app.View()
 	b.ReportAllocs()

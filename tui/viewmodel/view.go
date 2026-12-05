@@ -35,7 +35,7 @@ func (m *App) View() tea.View {
 		return m.newSurfaceTerminalView()
 	}
 	m.renderCtx.SpinFrame = m.SpinFrame
-	m.renderCtx.TerminalBlurred = m.terminalBlurred
+	m.renderCtx.TerminalBlurred = m.terminals.blurred
 	m.syncRenderFocus()
 	m.configureShell()
 	m.prepareShellSurface()
@@ -199,7 +199,7 @@ func (m *App) computeContentLayout() contentLayout {
 	if dockH > 0 {
 		lay.TermDockRect = ui.Rect{X: left, Y: bottom, W: width, H: dockH}
 	}
-	m.termDockRect = lay.TermDockRect
+	m.terminals.dockRect = lay.TermDockRect
 	if m.Tree != nil && m.Tree.Visible && m.Tree.Model != nil {
 		m.Tree.YOffset = m.shellTopRow()
 		m.Tree.Model.Update(filetree.TreeHeightMsg{Height: max(0, m.height-m.chromeBottomRows()-m.shellTopRow())})
@@ -216,7 +216,7 @@ func (m *App) computeContentLayout() contentLayout {
 		lay.InputLineCount = g.input.H
 		lay.ShowMainInput = !g.input.Empty()
 	}
-	m.chatRect, m.inputRect, m.editorRect, m.sessionDeckRect = lay.ChatRect, lay.InputRect, lay.EditorRect, lay.DeckRect
+	m.chatRect, m.inputRect, m.editor.rect, m.sessions.deckRect = lay.ChatRect, lay.InputRect, lay.EditorRect, lay.DeckRect
 	m.ChatAreaHeight = lay.ChatH
 	return lay
 }
@@ -270,9 +270,9 @@ func (m *App) configureShell() {
 	m.shell.SetScreen(shellMainPanesSlot, m.mainPanes)
 	m.shell.setSlot(shellMainPanesSlot, true, m.mainPanes.Bounds())
 	m.shell.setSlot(shellTermDockSlot, !lay.TermDockRect.Empty(), lay.TermDockRect)
-	if m.termDock != nil && !lay.TermDockRect.Empty() {
-		m.termDock.SetFocused(m.termDockFocused)
-		m.termDock.PrepareResize(lay.TermDockRect.Y, 8, 6)
+	if m.terminals.dock != nil && !lay.TermDockRect.Empty() {
+		m.terminals.dock.SetFocused(m.terminals.dockFocused)
+		m.terminals.dock.PrepareResize(lay.TermDockRect.Y, 8, 6)
 	}
 
 	// Screen projections/binds (paint happens once via rootHost.Paint).
@@ -331,13 +331,13 @@ func (m *App) syncRootFocus() {
 	}
 	defer m.syncFloatingTerminalFocus()
 	defer m.syncTerminalFocusReports()
-	if m.focusedPopup() == nil && m.termDockOwnsKeys() && m.termDock != nil {
-		m.rootHost.SetFocusActive(!m.terminalBlurred)
+	if m.focusedPopup() == nil && m.termDockOwnsKeys() && m.terminals.dock != nil {
+		m.rootHost.SetFocusActive(!m.terminals.blurred)
 		cur := m.rootHost.Focused()
-		if m.termDock.OwnsFocus(cur) {
+		if m.terminals.dock.OwnsFocus(cur) {
 			return
 		}
-		m.rootHost.Focus(m.termDock.PreferredFocus())
+		m.rootHost.Focus(m.terminals.dock.PreferredFocus())
 		return
 	}
 	var id ui.ComponentID
@@ -364,7 +364,7 @@ func (m *App) syncRootFocus() {
 		case FocusTabBar:
 			id = m.tabScreen.TabsControl().ID()
 		case FocusEditor:
-			id = m.editorScreen.ID()
+			id = m.editor.screen.ID()
 			if md := m.activeMarkdown(); md != nil && md.PreviewOwnsKeys() {
 				id = md.Preview().ID()
 				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
@@ -373,10 +373,10 @@ func (m *App) syncRootFocus() {
 			}
 		case FocusLauncher:
 			id = launcher.ScreenID
-			if m.launcherScreen != nil && m.rootHost.Focused() == launcher.ScreenID {
-				m.launcherScreen.SyncFocus()
+			if m.launcher.screen != nil && m.rootHost.Focused() == launcher.ScreenID {
+				m.launcher.screen.SyncFocus()
 			}
-			if current := m.rootHost.Focused(); m.launcherScreen != nil && m.launcherScreen.OwnsFocus(current) {
+			if current := m.rootHost.Focused(); m.launcher.screen != nil && m.launcher.screen.OwnsFocus(current) {
 				id = current
 			}
 		case FocusInput:
@@ -414,7 +414,7 @@ func (m *App) syncRootFocus() {
 	// The focused group may be mounted in a window: focus lives in exactly
 	// one host, so the other paints no second caret.
 	host := m.hostFor(id)
-	m.rootHost.SetFocusActive(!m.terminalBlurred && m.focusedPopup() == nil && host == m.rootHost)
+	m.rootHost.SetFocusActive(!m.terminals.blurred && m.focusedPopup() == nil && host == m.rootHost)
 	var pane *ui.Host
 	if m.Win != nil {
 		pane = m.paneWindowHost(m.Win.ActiveGroup())
@@ -439,7 +439,7 @@ func (m *App) syncFloatingTerminalFocus() {
 		if !ok {
 			continue
 		}
-		screen := m.termScreens[id]
+		screen := m.terminals.screens[id]
 		if screen == nil {
 			continue
 		}
@@ -458,7 +458,7 @@ func (m *App) syncFloatingTerminalFocus() {
 func (m *App) syncTerminalFocusReports() {
 	focusedFloating := ""
 	wmFocused := false
-	if !m.terminalBlurred && m.windowManager != nil {
+	if !m.terminals.blurred && m.windowManager != nil {
 		if fw := m.focusedPopup(); fw != nil {
 			wmFocused = true
 			if ui.IsTerminalOverlay(ui.OverlayID(fw.ID)) {
@@ -469,10 +469,10 @@ func (m *App) syncTerminalFocusReports() {
 		}
 	}
 	dockActive := ""
-	if !m.terminalBlurred && focusedFloating == "" && !wmFocused && m.terminalDockOwnsKeys() && m.termDock != nil {
-		dockActive = m.termDock.ActiveID()
+	if !m.terminals.blurred && focusedFloating == "" && !wmFocused && m.terminalDockOwnsKeys() && m.terminals.dock != nil {
+		dockActive = m.terminals.dock.ActiveID()
 	}
-	if !m.terminalBlurred && !wmFocused {
+	if !m.terminals.blurred && !wmFocused {
 		if screen := m.mainTerminalOwnsKeys(); screen != nil {
 			dockActive = screen.TermID()
 		}
@@ -482,7 +482,7 @@ func (m *App) syncTerminalFocusReports() {
 	} else if dockActive != "" {
 		m.lastTerminalID = dockActive
 	}
-	for id, s := range m.termScreens {
+	for id, s := range m.terminals.screens {
 		if s == nil {
 			continue
 		}
@@ -577,7 +577,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		return
 	}
 	screen := view.chat
-	if m.findDomain == findInChat && m.findChat != nil && m.findChat != screen && m.findChatTitle == "" {
+	if m.find.domain == findInChat && m.find.chat != nil && m.find.chat != screen && m.find.chatTitle == "" {
 		// Another pane shows a different chat: the open search belongs to the
 		// conversation it was started in.
 		m.closeChatFind()
@@ -724,15 +724,15 @@ func syncPaneScroll(screen *shellchat.Screen, viewport, content int) {
 }
 
 func (m *App) configureLauncherScreen() {
-	if m.launcherScreen == nil || !m.launcherHostVisible() {
+	if m.launcher.screen == nil || !m.launcherHostVisible() {
 		return
 	}
-	m.launcherScreen.SetRegistry(m.actionRegistry)
-	starting := m.launcherScreen.SetSessionStarting(m.userSessionStarting())
-	if m.launcherScreen.SetAnimation(m.SpinFrame, time.Since(m.LastInteractionTime).Seconds()) || starting {
+	m.launcher.screen.SetRegistry(m.actionRegistry)
+	starting := m.launcher.screen.SetSessionStarting(m.userSessionStarting())
+	if m.launcher.screen.SetAnimation(m.SpinFrame, time.Since(m.LastInteractionTime).Seconds()) || starting {
 		// Visible clock-driven ink is a source mutation even when a terminal
 		// owns input. Do not rely on the focused-caret clock damage path.
-		m.rootHost.MarkComponentPaint(m.launcherScreen.ID())
+		m.rootHost.MarkComponentPaint(m.launcher.screen.ID())
 	}
 }
 
@@ -746,7 +746,7 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 			case string(ui.OverlayFindReplace):
 				// The in-buffer popup stays chrome-clean (no hint row):
 				// hints live here in the dedicated bottom-right hint box.
-				if m.FindReplace != nil && m.FindReplace.ReplaceMode {
+				if m.find.replace != nil && m.find.replace.ReplaceMode {
 					return "", []ui.HintSegment{
 						ui.ActionSeg("replace.hint.replace"),
 						ui.ActionSeg("replace.hint.replace-all"),

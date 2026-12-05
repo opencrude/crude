@@ -57,8 +57,8 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := current.app
-	app.launcherScreen = nil // The sidebar remains usable during a live workflow.
-	app.workspaceInfos = []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project, ProjectName: "unused"}}
+	app.launcher.screen = nil // The sidebar remains usable during a live workflow.
+	app.workspaces.infos = []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project, ProjectName: "unused"}}
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
 	list, ok := app.rootHost.ScreenRect(activitylist.ListID)
@@ -110,31 +110,31 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	// Undo starts an asynchronous, generation-owned catalog read. Wait for that
 	// actual read to finish, not merely a short deadline for its desired content.
 	// A completed read which omits the restored resource is still a failure.
-	gen := app.launcherLoadGen.Load()
+	gen := app.launcher.loadGen.Load()
 	deadline := time.NewTimer(45 * time.Second)
 	defer deadline.Stop()
-	for app.workspaceListLoading {
+	for app.workspaces.listLoading {
 		select {
 		case msg := <-current.fifo:
 			_, cmd := app.Update(msg)
 			runAppCommand(t, app, cmd)
 		case <-deadline.C:
 			t.Fatalf("restored workspace catalog did not finish: generation=%d current=%d error=%q",
-				gen, app.launcherLoadGen.Load(), app.workspaceListError)
+				gen, app.launcher.loadGen.Load(), app.workspaces.listError)
 		case <-t.Context().Done():
 			t.Fatal("restored workspace catalog cancelled:", t.Context().Err())
 		}
 	}
-	if app.launcherLoadGen.Load() != gen || app.workspaceListError != "" {
+	if app.launcher.loadGen.Load() != gen || app.workspaces.listError != "" {
 		t.Fatalf("restored workspace catalog did not complete its original refresh: generation=%d current=%d error=%q",
-			gen, app.launcherLoadGen.Load(), app.workspaceListError)
+			gen, app.launcher.loadGen.Load(), app.workspaces.listError)
 	}
 	found := false
-	for _, info := range app.workspaceInfos {
+	for _, info := range app.workspaces.infos {
 		found = found || info.ID == projectstore.ID(project)
 	}
 	if !found {
-		t.Fatalf("completed workspace catalog omitted restored workspace %s: %+v", project, app.workspaceInfos)
+		t.Fatalf("completed workspace catalog omitted restored workspace %s: %+v", project, app.workspaces.infos)
 	}
 	app.overlayHost.Close(ui.OverlayWorkspaceDelete)
 	if !strings.Contains(app.View().RenderContent(), filepath.Base(project)) {

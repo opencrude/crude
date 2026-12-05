@@ -191,7 +191,7 @@ func TestWaylandPasteWithoutHelperUsesTerminalSelection(t *testing.T) {
 		t.Fatalf("wrong clipboard text: %q", got)
 	}
 	query = start()
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	answer("c", "wrong workspace")
 	runAppCommand(t, app, app.clipboardAsyncCommand(query.request))
 	if strings.Contains(app.Input.Value(), "wrong workspace") {

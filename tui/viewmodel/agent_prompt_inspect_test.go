@@ -76,7 +76,7 @@ func TestInspectPromptMovesTheExactRetainedRequest(t *testing.T) {
 					} else {
 						app.enqueueAgentConfirmation(req)
 					}
-					state := app.agentPrompt
+					state := app.agents.prompt
 					if state == nil || state.inline {
 						t.Fatal("background request did not start in a modal")
 					}
@@ -87,10 +87,10 @@ func TestInspectPromptMovesTheExactRetainedRequest(t *testing.T) {
 						}
 					}
 					clickPresentedPromptText(t, app, "Inspect agent")
-					if app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || !state.inline || !state.inspected {
+					if app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || !state.inline || !state.inspected {
 						t.Fatal("inspection did not transfer the modal to the deck")
 					}
-					if len(app.agentPrompts) != 1 || app.agentPrompts[0] != state || app.AgentView.ActiveID() != target || app.AgentView.IsHidden(target) {
+					if len(app.agents.prompts) != 1 || app.agents.prompts[0] != state || app.AgentView.ActiveID() != target || app.AgentView.IsHidden(target) {
 						t.Fatal("inspection replaced the request or selected a different agent")
 					}
 					panel := state.projection.deck.Active()
@@ -119,7 +119,7 @@ func TestInspectPromptMovesTheExactRetainedRequest(t *testing.T) {
 					}
 					app.switchToAgentView(target)
 					questionDockPaint(app)
-					if len(app.agentPrompts) != 1 || !state.inline {
+					if len(app.agents.prompts) != 1 || !state.inline {
 						t.Fatal("tab switches lost or re-modalized the request")
 					}
 					app.removeAgentPrompt(state)

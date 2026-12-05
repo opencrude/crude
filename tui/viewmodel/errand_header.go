@@ -77,9 +77,9 @@ func (m *App) openErrandMenu() tea.Cmd {
 	}
 	open := m.openMenuFor(anchor, menu)
 	if m.LastContextMenu == menu {
-		m.errandMenu = menu
-		m.errandMenuHasEditor = withEditor
-		menu.OnClose = func() { m.errandMenu = nil }
+		m.errand.menu = menu
+		m.errand.menuHasEditor = withEditor
+		menu.OnClose = func() { m.errand.menu = nil }
 	}
 	if withEditor {
 		return tea.Batch(open, m.refreshSuggestionStatus())
@@ -88,7 +88,7 @@ func (m *App) openErrandMenu() tea.Cmd {
 }
 
 func (m *App) reconcileErrandMenu() {
-	if m.errandMenu != nil && m.LastContextMenu == m.errandMenu && m.errandMenuHasEditor != m.visibleSuggestionEditor() {
+	if m.errand.menu != nil && m.LastContextMenu == m.errand.menu && m.errand.menuHasEditor != m.visibleSuggestionEditor() {
 		m.closeContextMenu()
 	}
 }

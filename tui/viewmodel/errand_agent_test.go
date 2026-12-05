@@ -146,8 +146,8 @@ func TestErrandQuestionIsAModalPrompt(t *testing.T) {
 	main := remoteJourneyCreate(t, shell)
 	app.Input.SetInput("MAIN DRAFT STAYS")
 	runAppCommand(t, app, app.taskWorkspaceErrand("<tool_setup_task>Ask a question</tool_setup_task>", "Set up the fixture tool."))
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.agentPrompts) == 1 })
-	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agentPrompts[0].inline {
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.agents.prompts) == 1 })
+	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agents.prompts[0].inline {
 		t.Fatal("Errand's question is not shown as a modal prompt")
 	}
 	if app.AgentView.ActiveID() != main || app.Input.Value() != "MAIN DRAFT STAYS" {
@@ -161,7 +161,7 @@ func TestErrandQuestionIsAModalPrompt(t *testing.T) {
 	// into the tab's deck.
 	app.restoreAgent(app.workspaceErrandAgent())
 	app.openNextAgentPrompt()
-	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agentPrompts[0].inline {
+	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agents.prompts[0].inline {
 		t.Fatal("Errand's question moved out of the modal when its tab opened")
 	}
 }
@@ -180,13 +180,13 @@ func TestErrandQuestionWaitsWhileTheUserTypes(t *testing.T) {
 	remoteJourneyCreate(t, shell)
 	runAppCommand(t, app, app.taskWorkspaceErrand("Crude found a problem in this workspace: clangd failed. Investigate it.", "Investigate"))
 	app.LastInteractionTime = time.Now().Add(time.Hour) // the user keeps typing
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.agentPrompts) == 1 })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.agents.prompts) == 1 })
 	if app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("Errand's question opened while the user was typing")
 	}
 	app.LastInteractionTime = time.Now().Add(-errandEnsureQuietPeriod)
 	app.workspaceErrandTick(time.Now())
-	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agentPrompts[0].inline {
+	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agents.prompts[0].inline {
 		t.Fatal("Errand's question did not open after the user paused")
 	}
 }

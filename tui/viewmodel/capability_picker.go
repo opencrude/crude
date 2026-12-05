@@ -47,14 +47,14 @@ func (m *App) openCapabilityPicker() tea.Cmd {
 }
 
 func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd {
-	if m.capabilityPicker != nil {
+	if m.capabilities.picker != nil {
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
 	}
-	owner := &capabilityPickerOwner{screen: capabilitypicker.New(m.Theme, m.capabilitySnapshot), session: m.ActiveSession, runtime: m.ws, generation: m.workspaceSwitchGen.Load()}
+	owner := &capabilityPickerOwner{screen: capabilitypicker.New(m.Theme, m.capabilities.snapshot), session: m.ActiveSession, runtime: m.ws, generation: m.workspaces.switchGen.Load()}
 	owner.screen.SetCategory(kind)
 	owner.screen.SetQuery(query)
 	m.syncCapabilityPickerSession(owner)
-	m.capabilityPicker = owner
+	m.capabilities.picker = owner
 	width, height := fitFloatingSize(m.width, m.height, 84, 34, 40, 14)
 	// The body paints its own heading ("Skills · <session>"); the border
 	// carries no title so it does not crowd the top edge.
@@ -71,8 +71,8 @@ func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd 
 		if owner.cancel != nil {
 			owner.cancel()
 		}
-		if m.capabilityPicker == owner {
-			m.capabilityPicker = nil
+		if m.capabilities.picker == owner {
+			m.capabilities.picker = nil
 		}
 	})
 	frame.Host().MarkLayout()
@@ -110,7 +110,7 @@ func (m *App) syncCapabilityPickerSession(owner *capabilityPickerOwner) {
 // refreshCapabilityPickerSession follows a settings change of the session
 // that owns the open modal (another shell, the root agent, or a reset).
 func (m *App) refreshCapabilityPickerSession(session *workspace.Session) {
-	if owner := m.capabilityPicker; owner != nil && owner.session == session {
+	if owner := m.capabilities.picker; owner != nil && owner.session == session {
 		m.syncCapabilityPickerSession(owner)
 		m.invalidateCapabilityPicker()
 	}
@@ -154,10 +154,10 @@ func (m *App) capabilityToggleCmd(owner *capabilityPickerOwner, id string, enabl
 }
 
 func (m *App) handleCapabilityPickerAction(action ui.Action) (tea.Cmd, bool) {
-	if !strings.HasPrefix(action.ID, "capability-picker.") || m.capabilityPicker == nil {
+	if !strings.HasPrefix(action.ID, "capability-picker.") || m.capabilities.picker == nil {
 		return nil, false
 	}
-	owner := m.capabilityPicker
+	owner := m.capabilities.picker
 	switch action.ID {
 	case "capability-picker.close":
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
@@ -170,7 +170,7 @@ func (m *App) handleCapabilityPickerAction(action ui.Action) (tea.Cmd, bool) {
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
 		return m.openCapabilityManager(view, "", target.ID), true
 	case "capability-picker.toggle":
-		if owner.generation != m.workspaceSwitchGen.Load() {
+		if owner.generation != m.workspaces.switchGen.Load() {
 			return nil, true
 		}
 		id, enabled, ok := owner.screen.BeginToggle(action.Payload)
@@ -194,12 +194,12 @@ func (m *App) applyCapabilityPickerResult(message capabilityPickerResultMsg) {
 	if outcome := message.toggle; outcome != nil {
 		// The session commit is authoritative whether or not this modal is
 		// still open; installing it is revision-fenced.
-		if owner.runtime == m.ws && owner.generation == m.workspaceSwitchGen.Load() && outcome.result.Err == nil && outcome.result.ResultOwner() != nil {
+		if owner.runtime == m.ws && owner.generation == m.workspaces.switchGen.Load() && outcome.result.Err == nil && outcome.result.ResultOwner() != nil {
 			if m.ws.ApplySessionSettingsResult(outcome.result) {
 				m.refreshSessionSettingsProjection(outcome.result.ResultOwner())
 			}
 		}
-		if m.capabilityPicker != owner {
+		if m.capabilities.picker != owner {
 			return
 		}
 		m.syncCapabilityPickerSession(owner)
@@ -207,11 +207,11 @@ func (m *App) applyCapabilityPickerResult(message capabilityPickerResultMsg) {
 		m.invalidateCapabilityPicker()
 		return
 	}
-	if m.capabilityPicker == nil || m.capabilityPicker != owner || owner.sequence != message.sequence || owner.generation != m.workspaceSwitchGen.Load() {
+	if m.capabilities.picker == nil || m.capabilities.picker != owner || owner.sequence != message.sequence || owner.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	owner.cancel = nil
 	m.applyObservedCapabilitySnapshot(message.snapshot, message.err, true)
-	owner.screen.SetSnapshot(m.capabilitySnapshot)
+	owner.screen.SetSnapshot(m.capabilities.snapshot)
 	m.invalidateCapabilityPicker()
 }

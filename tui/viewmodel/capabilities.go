@@ -49,17 +49,17 @@ type capabilitySnapshotMsg struct {
 }
 
 func (m *App) capabilitySnapshotCmd() tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	if owner == nil {
 		return nil
 	}
-	if m.capabilitySnapshotCancel != nil {
-		m.capabilitySnapshotCancel()
+	if m.capabilities.snapshotCancel != nil {
+		m.capabilities.snapshotCancel()
 	}
-	m.capabilitySnapshotSequence++
-	sequence := m.capabilitySnapshotSequence
+	m.capabilities.snapshotSequence++
+	sequence := m.capabilities.snapshotSequence
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	m.capabilitySnapshotCancel = cancel
+	m.capabilities.snapshotCancel = cancel
 	return func() tea.Msg {
 		defer cancel()
 		snapshot, err := owner.CapabilitySnapshot(ctx)
@@ -68,32 +68,32 @@ func (m *App) capabilitySnapshotCmd() tea.Cmd {
 }
 
 func (m *App) applyCapabilitySnapshot(message capabilitySnapshotMsg) {
-	if message.generation != m.workspaceSwitchGen.Load() || message.sequence != m.capabilitySnapshotSequence {
+	if message.generation != m.workspaces.switchGen.Load() || message.sequence != m.capabilities.snapshotSequence {
 		return
 	}
-	m.capabilitySnapshotCancel = nil
+	m.capabilities.snapshotCancel = nil
 	// An explicit refresh supersedes periodic observations already in flight.
-	if m.launcherCapabilityCancel != nil {
-		m.launcherCapabilityCancel()
-		m.launcherCapabilityCancel = nil
+	if m.launcher.capabilityCancel != nil {
+		m.launcher.capabilityCancel()
+		m.launcher.capabilityCancel = nil
 	}
-	m.launcherCapabilitySequence++
+	m.launcher.capabilitySequence++
 	m.applyObservedCapabilitySnapshot(message.snapshot, message.err, true)
 }
 
 func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err error, projectLauncher bool) {
 	if err != nil {
 		if snapshot.Generation == 0 {
-			snapshot = m.capabilitySnapshot
+			snapshot = m.capabilities.snapshot
 		}
 		snapshot.Error = err.Error()
 	} else if snapshot.Generation == 0 {
 		return
 	}
-	if snapshot.Generation < m.capabilitySnapshot.Generation {
+	if snapshot.Generation < m.capabilities.snapshot.Generation {
 		return
 	}
-	if reflect.DeepEqual(snapshot, m.capabilitySnapshot) {
+	if reflect.DeepEqual(snapshot, m.capabilities.snapshot) {
 		// A new home screen still needs the retained snapshot even when shared
 		// runtime state did not change while the previous home was unmounted.
 		if projectLauncher {
@@ -101,16 +101,16 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 		}
 		return
 	}
-	m.capabilitySnapshot = snapshot
-	if m.capabilityPicker != nil {
-		m.capabilityPicker.screen.SetSnapshot(snapshot)
+	m.capabilities.snapshot = snapshot
+	if m.capabilities.picker != nil {
+		m.capabilities.picker.screen.SetSnapshot(snapshot)
 		m.invalidateCapabilityPicker()
 	}
 	m.refreshActivityList()
 	if m.activityBar != nil {
 		for _, kind := range []captypes.Kind{captypes.KindSkill, captypes.KindMCP} {
 			count := 0
-			for _, entry := range m.capabilitySnapshot.Entries {
+			for _, entry := range m.capabilities.snapshot.Entries {
 				if entry.Kind == kind && (entry.State == "failed" || entry.State == "unavailable" || entry.State == "needs sign-in") {
 					count++
 				}
@@ -122,12 +122,12 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 			m.activityBar.SetBadge(view, count)
 		}
 	}
-	if projectLauncher && m.launcherScreen != nil {
-		m.projectLauncherCapabilities(m.capabilitySnapshot)
+	if projectLauncher && m.launcher.screen != nil {
+		m.projectLauncherCapabilities(m.capabilities.snapshot)
 	}
 	if window := m.overlayHost.Window(ui.OverlayWorkspaceSettings); window != nil {
 		if body := m.settingsSurface(window); body != nil {
-			body.Model().SetCapabilitySnapshot(m.capabilitySnapshot)
+			body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
 			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
 				frame.Host().MarkLayout()
 			}
@@ -137,7 +137,7 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 }
 
 func (m *App) projectLauncherCapabilities(snapshot captypes.Snapshot) {
-	if m.launcherScreen == nil {
+	if m.launcher.screen == nil {
 		return
 	}
 	bindings := make([]captypes.AgentBinding, 0, len(snapshot.Bindings))
@@ -147,7 +147,7 @@ func (m *App) projectLauncherCapabilities(snapshot captypes.Snapshot) {
 		}
 	}
 	snapshot.Bindings = bindings
-	m.launcherScreen.SetCapabilities(snapshot)
+	m.launcher.screen.SetCapabilities(snapshot)
 	m.rootHost.MarkLayout()
 }
 
@@ -162,14 +162,14 @@ func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
 	// Settings and capability sidebars also observe this workspace. An active
 	// agent removes the launcher screen; only its optional projection depends
 	// on that screen, never scheduling the shared runtime observation.
-	if m.ws == nil || m.launcherCapabilityCancel != nil || now.Sub(m.launcherCapabilityAt) < 2*time.Second {
+	if m.ws == nil || m.launcher.capabilityCancel != nil || now.Sub(m.launcher.capabilityAt) < 2*time.Second {
 		return nil
 	}
-	m.launcherCapabilityAt = now
-	m.launcherCapabilitySequence++
+	m.launcher.capabilityAt = now
+	m.launcher.capabilitySequence++
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	m.launcherCapabilityCancel = cancel
-	owner, screen, generation, sequence := m.ws, m.launcherScreen, m.workspaceSwitchGen.Load(), m.launcherCapabilitySequence
+	m.launcher.capabilityCancel = cancel
+	owner, screen, generation, sequence := m.ws, m.launcher.screen, m.workspaces.switchGen.Load(), m.launcher.capabilitySequence
 	return func() tea.Msg {
 		defer cancel()
 		snapshot, err := owner.CapabilityRuntimeSnapshot(ctx)
@@ -178,21 +178,21 @@ func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
 }
 
 func (m *App) capabilityObservationVisible() bool {
-	if m.launcherHostVisible() || m.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil || m.capabilityPicker != nil {
+	if m.launcherHostVisible() || m.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil || m.capabilities.picker != nil {
 		return true
 	}
 	return m.Tree != nil && m.Tree.Visible && (m.activityView == activitySkills || m.activityView == activityMCP)
 }
 
 func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
-	if msg.workspace != m.workspaceSwitchGen.Load() || msg.sequence != m.launcherCapabilitySequence {
+	if msg.workspace != m.workspaces.switchGen.Load() || msg.sequence != m.launcher.capabilitySequence {
 		return
 	}
-	m.launcherCapabilityCancel = nil
+	m.launcher.capabilityCancel = nil
 	if msg.snapshot.Generation == 0 && msg.err == nil {
 		return
 	}
-	m.applyObservedCapabilitySnapshot(msg.snapshot, msg.err, msg.screen == m.launcherScreen)
+	m.applyObservedCapabilitySnapshot(msg.snapshot, msg.err, msg.screen == m.launcher.screen)
 }
 
 func (m *App) capabilitySidebarItems(view activitybar.View) []ui.ListItem {
@@ -201,7 +201,7 @@ func (m *App) capabilitySidebarItems(view activitybar.View) []ui.ListItem {
 		kind = captypes.KindMCP
 	}
 	items := []ui.ListItem{{ID: "capability.manage", Label: "Manage " + view.Label(), Command: true}}
-	for _, entry := range m.capabilitySnapshot.Entries {
+	for _, entry := range m.capabilities.snapshot.Entries {
 		if entry.Kind != kind {
 			continue
 		}
@@ -248,17 +248,17 @@ func (m *App) openCapabilitySettings(open func(*settingsui.WorkspaceSettingsSurf
 }
 
 func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.Cmd {
-	generation := m.workspaceSwitchGen.Load()
-	result := settingsui.CapabilityResultMsg{Target: message.Target, Action: message.Action, Snapshot: m.capabilitySnapshot, Sequence: message.Sequence, WorkspaceGeneration: generation}
-	if operation, exists := m.capabilityOperations[message.Supersedes]; message.Supersedes != 0 && exists && operation.target == message.Target {
+	generation := m.workspaces.switchGen.Load()
+	result := settingsui.CapabilityResultMsg{Target: message.Target, Action: message.Action, Snapshot: m.capabilities.snapshot, Sequence: message.Sequence, WorkspaceGeneration: generation}
+	if operation, exists := m.capabilities.operations[message.Supersedes]; message.Supersedes != 0 && exists && operation.target == message.Target {
 		operation.cancel()
-		delete(m.capabilityOperations, message.Supersedes)
+		delete(m.capabilities.operations, message.Supersedes)
 	}
 	if message.Action.Operation == "cancel" {
 		sequence, _ := strconv.ParseUint(message.Action.Arguments["sequence"], 10, 64)
-		if operation, exists := m.capabilityOperations[sequence]; exists && operation.target == message.Target {
+		if operation, exists := m.capabilities.operations[sequence]; exists && operation.target == message.Target {
 			operation.cancel()
-			delete(m.capabilityOperations, sequence)
+			delete(m.capabilities.operations, sequence)
 		}
 		result.Content = "Cancellation requested for this operation; shared acquisitions may finish for other users."
 		return func() tea.Msg { return result }
@@ -295,10 +295,10 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 	}
 	owner := m.ws
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	if m.capabilityOperations == nil {
-		m.capabilityOperations = make(map[uint64]capabilityOperation)
+	if m.capabilities.operations == nil {
+		m.capabilities.operations = make(map[uint64]capabilityOperation)
 	}
-	m.capabilityOperations[message.Sequence] = capabilityOperation{target: message.Target, cancel: cancel}
+	m.capabilities.operations[message.Sequence] = capabilityOperation{target: message.Target, cancel: cancel}
 	command := func() tea.Msg {
 		defer cancel()
 		snapshot, entries, content, err := owner.CapabilityAction(ctx, message.Action)
@@ -315,38 +315,38 @@ func (m *App) capabilityPollCmd(generation, sequence uint64) tea.Cmd {
 }
 
 func (m *App) cancelCapabilityOperations() {
-	if m.launcherCapabilityCancel != nil {
-		m.launcherCapabilityCancel()
-		m.launcherCapabilityCancel = nil
+	if m.launcher.capabilityCancel != nil {
+		m.launcher.capabilityCancel()
+		m.launcher.capabilityCancel = nil
 	}
-	m.launcherCapabilitySequence++
-	m.launcherCapabilityAt = time.Time{}
-	if m.capabilitySnapshotCancel != nil {
-		m.capabilitySnapshotCancel()
-		m.capabilitySnapshotCancel = nil
+	m.launcher.capabilitySequence++
+	m.launcher.capabilityAt = time.Time{}
+	if m.capabilities.snapshotCancel != nil {
+		m.capabilities.snapshotCancel()
+		m.capabilities.snapshotCancel = nil
 	}
-	m.capabilitySnapshotSequence++
-	for sequence, operation := range m.capabilityOperations {
+	m.capabilities.snapshotSequence++
+	for sequence, operation := range m.capabilities.operations {
 		operation.cancel()
-		delete(m.capabilityOperations, sequence)
+		delete(m.capabilities.operations, sequence)
 	}
 }
 
 func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.Cmd {
-	if operation, exists := m.capabilityOperations[message.Sequence]; exists && operation.target == message.Target {
+	if operation, exists := m.capabilities.operations[message.Sequence]; exists && operation.target == message.Target {
 		operation.cancel()
-		delete(m.capabilityOperations, message.Sequence)
+		delete(m.capabilities.operations, message.Sequence)
 	}
-	if message.WorkspaceGeneration != m.workspaceSwitchGen.Load() {
+	if message.WorkspaceGeneration != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	if message.Snapshot.Generation != 0 && message.Snapshot.Generation >= m.capabilitySnapshot.Generation {
+	if message.Snapshot.Generation != 0 && message.Snapshot.Generation >= m.capabilities.snapshot.Generation {
 		// An accepted operation supersedes older explicit reads as well as polls.
-		if m.capabilitySnapshotCancel != nil {
-			m.capabilitySnapshotCancel()
+		if m.capabilities.snapshotCancel != nil {
+			m.capabilities.snapshotCancel()
 		}
-		m.capabilitySnapshotSequence++
-		m.applyCapabilitySnapshot(capabilitySnapshotMsg{generation: message.WorkspaceGeneration, sequence: m.capabilitySnapshotSequence, snapshot: message.Snapshot})
+		m.capabilities.snapshotSequence++
+		m.applyCapabilitySnapshot(capabilitySnapshotMsg{generation: message.WorkspaceGeneration, sequence: m.capabilities.snapshotSequence, snapshot: message.Snapshot})
 	}
 	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
 	if window != nil {
@@ -361,7 +361,7 @@ func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.
 			if message.Err == nil && message.Action.Operation == "open-file" {
 				open, err := m.openEditorTab(message.Content)
 				if err != nil {
-					m.Feedback.NotifyError(err.Error())
+					m.Feedback.NotifyFailure("Could not open the file", err)
 				}
 				return tea.Batch(command, open)
 			}

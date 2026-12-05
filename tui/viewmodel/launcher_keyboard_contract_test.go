@@ -30,13 +30,13 @@ func setupLauncherRoutingApp(t *testing.T, workspaces []projectstore.Info) (*App
 		app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	}
 
-	app.launcherScreen.SetData(".", workspaces)
+	app.launcher.screen.SetData(".", workspaces)
 	app.paintShellFrame()
 
 	if app.focusTarget() != FocusLauncher {
 		t.Fatalf("focusTarget=%v want FocusLauncher", app.focusTarget())
 	}
-	return app, app.launcherScreen
+	return app, app.launcher.screen
 }
 
 // TestLauncherViewmodelKeyboardContractTable verifies viewmodel dispatch to the
@@ -68,7 +68,7 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 		if app.overlayHost.Window(ui.OverlayCommandPalette) == nil {
 			t.Fatal("Ctrl+Alt+P should open command palette from launcher")
 		}
-		if app.launcherScreen == nil {
+		if app.launcher.screen == nil {
 			t.Fatal("palette open must not clear launcher")
 		}
 	})
@@ -83,7 +83,7 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 			t.Fatal("Esc should clear launcher filter")
 		}
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-		if app.launcherScreen == nil {
+		if app.launcher.screen == nil {
 			t.Fatal("second Esc does not dismiss launcher (no agents yet)")
 		}
 	})
@@ -95,7 +95,7 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
 		before := screen.SelectedItem()
 		app.dispatchKeyPress(tea.KeyPressMsg{Text: "ctrl+c", Mod: tea.ModCtrl, Code: 'c'})
-		if app.launcherScreen == nil {
+		if app.launcher.screen == nil {
 			t.Fatal("Ctrl+C must not clear launcher")
 		}
 		if got := screen.SelectedItem(); got == nil || before == nil || got.Kind != before.Kind {

@@ -22,12 +22,12 @@ func (w *Workspace) queuePersistenceStartupIssues() {
 		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Workspace storage needs attention", Summary: "Crude opened, but session and workspace persistence are unavailable.", Detail: w.workspaceDBErr.Error(), Guidance: "Check storage permissions and free disk space, then try creating or resuming the session again. Existing saved data has not been reset.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
 	}
 	if w.collaborationErr != nil {
-		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Workspace runtime needs attention", Summary: "Crude opened, but agent registration is unavailable.", Detail: w.collaborationErr.Error(), Guidance: "Check access to workspace storage. Repair the reported problem before starting an agent; no saved sessions have been reset.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
+		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Workspace runtime needs attention", Summary: "Crude opened, but agent registration is unavailable.", Detail: w.collaborationErr.Error(), Guidance: "Check access to the workspace data folder. Fix the problem before you start an agent.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
 	}
 	if w.localHistoryErr != nil {
 		if w.Logger != nil {
 			w.Logger.Warn("WORKSPACE", "local_history_open_failed", "error", w.localHistoryErr.Error())
 		}
-		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Local History needs attention", Summary: "Crude opened, but workspace history could not initialize.", Detail: w.localHistoryErr.Error(), Guidance: "Check the reported path and storage permissions. Required history safeguards remain enforced; Crude will not bypass them to execute work.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
+		w.QueueStartupIssue(statuscenter.OperationIssue{Title: "Local History needs attention", Summary: "Crude opened, but workspace history could not initialize.", Detail: w.localHistoryErr.Error(), Guidance: "Check that Crude can write to the path shown below.", Target: statuscenter.RepairSettings, Path: w.WorkspaceDir})
 	}
 }

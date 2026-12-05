@@ -5,8 +5,8 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 )
 
 func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
@@ -42,7 +42,7 @@ func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context
 		var err error
 		switch request.Method {
 		case coreprotocol.HistorySafetyList:
-			out.Page, err = documents.ListHistorySafety(ctx, store, workspace.HistorySafetyListRequest{
+			out.Page, err = documents.ListHistorySafety(ctx, store, livedoc.HistorySafetyListRequest{
 				Cursor: list.Cursor, Limit: list.Limit,
 			})
 		case coreprotocol.HistorySafetyInspect:

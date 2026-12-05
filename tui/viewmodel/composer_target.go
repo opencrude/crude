@@ -48,15 +48,15 @@ func (t composerTarget) store() promptrefs.SessionStore {
 // otherwise the session composer.
 func (m *App) focusedDraft() composerTarget {
 	var state *agentPromptState
-	if m.agentPrompt != nil && m.windowManager != nil {
+	if m.agents.prompt != nil && m.windowManager != nil {
 		if fw := m.windowManager.Focused(); fw != nil && fw.ID == string(ui.OverlayAgentPrompt) {
-			state = m.agentPrompt
+			state = m.agents.prompt
 		}
 	}
 	if state == nil && m.sessionDeckCapturesInput() {
 		if projection := m.activeSessionDeck(); projection != nil {
 			if panel := projection.deck.Active(); panel != nil {
-				for _, candidate := range m.agentPrompts {
+				for _, candidate := range m.agents.prompts {
 					if candidate.inline && candidate.projection == projection && candidate.panelID() == panel.ID {
 						state = candidate
 						break
@@ -125,7 +125,7 @@ func (m *App) handleComposerEvent(target composerTarget, evt input.Event) []tea.
 	case input.PasteFragmentEvent:
 		return []tea.Cmd{m.pasteFragment(target, e)}
 	case input.PastePendingEvent:
-		m.Feedback.NotifyInfo("Pasted text is still being attached; your draft is kept")
+		m.Feedback.NotifyInfo("Wait for the pasted text to attach before you send the message.")
 	case input.AttachFilesEvent:
 		m.openFilePicker(target)
 	}

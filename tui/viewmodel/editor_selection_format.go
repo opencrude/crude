@@ -48,12 +48,12 @@ func (m *App) requestSelectionFormat(ed *editor.Editor) tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	m.selectionFormatting = &selectionFormatState{ed: ed, workspace: m.ws, generation: m.workspaceSwitchGen.Load(), revision: ed.Revision(), path: ed.FilePath(), selections: ed.SourceSelections(), policy: ed.Indentation(), ctx: ctx, cancel: cancel}
+	m.selectionFormatting = &selectionFormatState{ed: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), path: ed.FilePath(), selections: ed.SourceSelections(), policy: ed.Indentation(), ctx: ctx, cancel: cancel}
 	m.Feedback.NotifyInfo("Formatting selection…")
 	return m.syncSelectionFormatting()
 }
 func (m *App) selectionFormatCurrent(s *selectionFormatState) bool {
-	return s != nil && m.selectionFormatting == s && s.workspace == m.ws && s.generation == m.workspaceSwitchGen.Load() && m.EditorState != nil && m.EditorState.Editor == s.ed && s.ed.IsOpen() && !s.ed.ReadOnly() && s.ed.FilePath() == s.path && s.ed.Revision() == s.revision && s.ed.Indentation() == s.policy && slices.Equal(s.ed.SourceSelections(), s.selections)
+	return s != nil && m.selectionFormatting == s && s.workspace == m.ws && s.generation == m.workspaces.switchGen.Load() && m.EditorState != nil && m.EditorState.Editor == s.ed && s.ed.IsOpen() && !s.ed.ReadOnly() && s.ed.FilePath() == s.path && s.ed.Revision() == s.revision && s.ed.Indentation() == s.policy && slices.Equal(s.ed.SourceSelections(), s.selections)
 }
 func (m *App) cancelSelectionFormatting() {
 	if s := m.selectionFormatting; s != nil {

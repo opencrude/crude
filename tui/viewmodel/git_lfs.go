@@ -39,7 +39,7 @@ type gitLFSMenuMsg struct {
 
 func (m *App) readLFSMenu(menu *ui.ContextMenuState, path string) tea.Cmd {
 	reader, ok := m.ws.(shellport.GitFileRepository)
-	if !ok || m.gitPanel == nil {
+	if !ok || m.git.panel == nil {
 		return nil
 	}
 	hasGit := false
@@ -53,7 +53,7 @@ func (m *App) readLFSMenu(menu *ui.ContextMenuState, path string) tea.Cmd {
 		return nil
 	}
 	m.ws.EnsureGit()
-	msg := gitLFSMenuMsg{menu: menu, path: path, generation: m.workspaceSwitchGen.Load()}
+	msg := gitLFSMenuMsg{menu: menu, path: path, generation: m.workspaces.switchGen.Load()}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()

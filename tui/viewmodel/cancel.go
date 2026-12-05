@@ -50,7 +50,7 @@ func (m *App) cancelAgentTurn(agentID string) bool {
 			m.ws.BeginAgentCancellation(agentID)
 			m.dropThinkingPresentation(state)
 			m.syncAgentMessages(agentID, true)
-			generation := m.workspaceSwitchGen.Load()
+			generation := m.workspaces.switchGen.Load()
 			m.runDetachedAsyncCmd(func() tea.Msg {
 				return recoveryCancelResultMsg{agentID: agentID, incidentID: status.ID, generation: generation, err: cancel()}
 			})

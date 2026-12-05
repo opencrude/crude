@@ -41,7 +41,7 @@ func TestTerminalUsabilityVisualAcceptance(t *testing.T) {
 	app := shell.app
 	app.Tree.Visible = false
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
 	output := "\x1b[2J\x1b[H" + strings.ReplaceAll(fixture.Output, "\n", "\r\n") + "QR_READY\r\n"
 	command, args := testterminal.Command(t, "emit-after-key", output)
@@ -89,7 +89,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			service, generation, controller := m.terminalService(), m.workspaceSwitchGen.Load(), m.terminalController()
+			service, generation, controller := m.terminalService(), m.workspaces.switchGen.Load(), m.terminalController()
 			return m, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 				info, err := service.Create(terminalruntime.CreateOptions{Command: m.command, Args: m.args, Cols: 80, Rows: 24})
 				if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
@@ -102,7 +102,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 				return result
 			})
 		case tea.KeyF3:
-			m.termDockHeight = 22
+			m.terminals.dockHeight = 22
 			m.forceFrame()
 			return m, nil
 		case tea.KeyF4:
@@ -113,7 +113,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 				m.failures = append(m.failures, "native child or resized terminal was not ready for QR output")
 				return m, nil
 			}
-			if screen := m.termScreens[m.terminal]; screen != nil {
+			if screen := m.terminals.screens[m.terminal]; screen != nil {
 				return m, m.terminalCommand(shellterm.Command{ID: m.terminal, Kind: shellterm.CommandKey, Key: terminalvt.Key{Code: 'q', Text: "q"}})
 			}
 			m.failures = append(m.failures, "terminal screen is absent")
@@ -121,8 +121,8 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		case tea.KeyF5:
 			// Keep both the progress rule and native terminal visible, with
 			// input still in the terminal. Only the product clock drives paint.
-			m.termDockHeight = 8
-			m.launcherScreen.BeginLoad(m.ws.RootPath())
+			m.terminals.dockHeight = 8
+			m.launcher.screen.BeginLoad(m.ws.RootPath())
 			m.sampleAnimation, m.animationChanges, m.animationCells = true, 0, nil
 			m.forceFrame()
 			return m, nil
@@ -131,7 +131,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 			if m.animationChanges < 30 || !m.terminalOwnsKeys() {
 				m.failures = append(m.failures, fmt.Sprintf("independent animation did not advance with terminal focus: %d frames", m.animationChanges))
 			}
-			m.launcherScreen.FinishLoad(m.ws.RootPath(), nil, nil)
+			m.launcher.screen.FinishLoad(m.ws.RootPath(), nil, nil)
 			m.forceFrame()
 			return m, nil
 		case tea.KeyF8:

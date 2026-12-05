@@ -316,10 +316,10 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 			m.action(func(app *App) tea.Cmd { _, cmd := app.toggleFindInFiles(); return cmd })
 			m.action(func(app *App) tea.Cmd { _, cmd := app.Update(tea.PasteMsg{Content: "NEEDLE"}); return cmd })
 			err = m.await(func(v *controlVisualModel) error {
-				if v.findInFiles == nil || len(v.findInFiles.Results()) != 1 {
+				if v.find.inFiles == nil || len(v.find.inFiles.Results()) != 1 {
 					return fmt.Errorf("project search did not return one real file result")
 				}
-				if got := v.findInFiles.Results()[0].Path; filepath.Clean(got) != filepath.Clean(m.path) {
+				if got := v.find.inFiles.Results()[0].Path; filepath.Clean(got) != filepath.Clean(m.path) {
 					return fmt.Errorf("project search returned %q, want %q", got, m.path)
 				}
 				return featureVisualPaint(v, "Find in Files", "1 match in 1 file", "FEATURE NEEDLE")
@@ -430,7 +430,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 		label = "Skills real capability snapshot; no activation"
 		m.action(func(app *App) tea.Cmd { app.hideWorkspacePanel(); return app.openCapabilityPicker() })
 		err = m.await(func(v *controlVisualModel) error {
-			if v.capabilityPicker == nil || v.capabilitySnapshot.Generation == 0 || v.capabilitySnapshot.Error != "" {
+			if v.capabilities.picker == nil || v.capabilities.snapshot.Generation == 0 || v.capabilities.snapshot.Error != "" {
 				return fmt.Errorf("real capability snapshot not installed")
 			}
 			return featureVisualPaint(v, "Skills")
@@ -451,7 +451,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 					cmds = append(cmds, cmd)
 				}
 				for range 8 {
-					if event, ok := app.historyPanel.SelectedEvent(); ok && event.Label == "Before feature edit" {
+					if event, ok := app.history.panel.SelectedEvent(); ok && event.Label == "Before feature edit" {
 						break
 					}
 					press(tea.KeyDown)

@@ -38,10 +38,10 @@ type gitLineHistoryLoadedMsg struct {
 }
 
 func (m *App) cancelGitLineHistory() {
-	m.gitLineHistory.sequence++
-	if m.gitLineHistory.cancel != nil {
-		m.gitLineHistory.cancel()
-		m.gitLineHistory.cancel = nil
+	m.git.lineHistory.sequence++
+	if m.git.lineHistory.cancel != nil {
+		m.git.lineHistory.cancel()
+		m.git.lineHistory.cancel = nil
 	}
 }
 
@@ -68,7 +68,7 @@ func (m *App) gitLineHistoryItem(ed *editor.Editor) (ui.ContextMenuItem, bool) {
 	if last > first && endCol == 0 {
 		last-- // the selection ends before the first byte of this line
 	}
-	target := gitLineHistoryTarget{workspace: m.workspaceSwitchGen.Load(), editor: ed, token: ed.ActionToken(),
+	target := gitLineHistoryTarget{workspace: m.workspaces.switchGen.Load(), editor: ed, token: ed.ActionToken(),
 		query: gitrepo.LineHistoryQuery{Path: ed.FilePath(), First: first + 1, Last: last + 1}}
 	item.Action = func() { m.runDetachedAsyncCmd(m.readGitLineHistory(target, "")) }
 	return item, true
@@ -81,7 +81,7 @@ func gitLineHistorySaved(ed *editor.Editor) bool {
 
 func (m *App) gitLineHistoryCurrent(target gitLineHistoryTarget) bool {
 	ed := target.editor
-	return target.workspace == m.workspaceSwitchGen.Load() && m.EditorState != nil && m.EditorState.Editor == ed &&
+	return target.workspace == m.workspaces.switchGen.Load() && m.EditorState != nil && m.EditorState.Editor == ed &&
 		ed.IsOpen() && ed.FilePath() == target.query.Path && gitLineHistorySaved(ed) && ed.ActionToken() == target.token
 }
 
@@ -97,9 +97,9 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 	}
 	m.ws.EnsureGit()
 	m.cancelGitLineHistory()
-	sequence := m.gitLineHistory.sequence
+	sequence := m.git.lineHistory.sequence
 	ctx, cancel := m.sourceControlContext()
-	m.gitLineHistory.cancel = cancel
+	m.git.lineHistory.cancel = cancel
 	var text string
 	if target.query.Digest == "" {
 		text = target.editor.Value()
@@ -133,15 +133,15 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 }
 
 func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
-	if msg.target.workspace != m.workspaceSwitchGen.Load() || msg.sequence != m.gitLineHistory.sequence {
+	if msg.target.workspace != m.workspaces.switchGen.Load() || msg.sequence != m.git.lineHistory.sequence {
 		return nil
 	}
-	m.gitLineHistory.cancel = nil
+	m.git.lineHistory.cancel = nil
 	if !m.gitLineHistoryCurrent(msg.target) {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError(msg.err.Error())
+		m.Feedback.NotifyFailure("Could not load the line history", msg.err)
 		return nil
 	}
 	page := msg.page.Page
@@ -153,7 +153,7 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 	items := make([]ui.ContextMenuItem, 0, len(page.Entries)+1)
 	for _, entry := range page.Entries {
 		items = append(items, ui.ContextMenuItem{Label: entry.ShortHash + " " + entry.Subject, Detail: entry.When.Format("2006-01-02"), Action: func() {
-			if msg.target.workspace == m.workspaceSwitchGen.Load() && msg.sequence == m.gitLineHistory.sequence {
+			if msg.target.workspace == m.workspaces.switchGen.Load() && msg.sequence == m.git.lineHistory.sequence {
 				m.runDetachedAsyncCmd(m.openGitLineCommitReview(msg.root, msg.service, entry.CommitSummary))
 			}
 		}})
@@ -166,7 +166,7 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 		next.query.Head = msg.page.Head
 		next.query.Offset += len(page.Entries)
 		items = append(items, ui.ContextMenuItem{Label: "More commits", Action: func() {
-			if msg.sequence == m.gitLineHistory.sequence {
+			if msg.sequence == m.git.lineHistory.sequence {
 				m.runDetachedAsyncCmd(m.readGitLineHistory(next, msg.root))
 			}
 		}})

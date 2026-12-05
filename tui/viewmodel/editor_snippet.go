@@ -64,21 +64,21 @@ func (p *editorSnippetChoice) HandleAction(_ ui.EventContext, action ui.Action) 
 }
 
 func (m *App) adoptEditorSnippet(ed *editor.Editor) {
-	if previous := m.editorSnippet; previous != nil && previous.editor != ed {
+	if previous := m.editor.snippet; previous != nil && previous.editor != ed {
 		previous.editor.CancelSnippet()
 	}
-	m.editorSnippet = nil
+	m.editor.snippet = nil
 	if m.overlayHost != nil {
 		m.overlayHost.Close(ui.OverlaySnippetChoices)
 	}
 	if ed != nil && ed.SnippetActive() {
-		m.editorSnippet = &editorSnippetState{editor: ed, path: ed.FilePath(), generation: m.workspaceSwitchGen.Load()}
+		m.editor.snippet = &editorSnippetState{editor: ed, path: ed.FilePath(), generation: m.workspaces.switchGen.Load()}
 	}
 }
 
 func (m *App) closeEditorSnippet() {
-	state := m.editorSnippet
-	m.editorSnippet = nil
+	state := m.editor.snippet
+	m.editor.snippet = nil
 	if state != nil {
 		state.editor.CancelSnippet()
 	}
@@ -90,7 +90,7 @@ func (m *App) closeEditorSnippet() {
 // One exact active view is reconciled on Update. No inventory scan, I/O, Paint
 // mutation, or second copy of the snippet's source/anchors belongs to the shell.
 func (m *App) syncEditorSnippet() {
-	s := m.editorSnippet
+	s := m.editor.snippet
 	if s == nil {
 		return
 	}
@@ -104,14 +104,14 @@ func (m *App) syncEditorSnippet() {
 		owns = true // the suggestion list of this field
 	}
 	if m.EditorState.Editor != s.editor || !s.editor.IsOpen() || !s.editor.SnippetActive() ||
-		s.path != s.editor.FilePath() || s.generation != m.workspaceSwitchGen.Load() ||
+		s.path != s.editor.FilePath() || s.generation != m.workspaces.switchGen.Load() ||
 		!owns || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		m.closeEditorSnippet()
 	}
 }
 
 func (m *App) openSnippetChoices() bool {
-	s := m.editorSnippet
+	s := m.editor.snippet
 	if s == nil || m.overlayHost == nil {
 		return false
 	}
@@ -151,7 +151,7 @@ func (m *App) openSnippetChoices() bool {
 }
 
 func (m *App) ownsSnippetChoice(p *editorSnippetChoice) bool {
-	return p != nil && m.editorSnippet == p.state && p.state.choice == p && m.overlayHost != nil &&
+	return p != nil && m.editor.snippet == p.state && p.state.choice == p && m.overlayHost != nil &&
 		m.overlayHost.Window(ui.OverlaySnippetChoices) == p.window
 }
 
@@ -161,7 +161,7 @@ func (m *App) applySnippetChoice(msg editorSnippetChoiceMsg) error {
 		return fmt.Errorf("snippet choice owner changed")
 	}
 	m.syncEditorSnippet()
-	if m.editorSnippet != p.state {
+	if m.editor.snippet != p.state {
 		return fmt.Errorf("snippet choice input owner changed")
 	}
 	err := p.state.editor.ApplySnippetChoice(p.token, msg.value)
@@ -174,6 +174,6 @@ func (m *App) handleSnippetChoice(msg editorSnippetChoiceMsg) {
 		return // a retired callback must not dismiss or notify over a newer picker
 	}
 	if err := m.applySnippetChoice(msg); err != nil {
-		m.Feedback.NotifyInfo(err.Error())
+		m.Feedback.NotifyFailure("Could not insert the snippet", err)
 	}
 }

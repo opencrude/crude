@@ -77,12 +77,12 @@ func newNoticeHarness(t *testing.T) *noticeHarness {
 }
 
 func (h *noticeHarness) blur() {
-	h.app.terminalBlurred = true
+	h.app.terminals.blurred = true
 	h.app.observeDesktopPresence(h.now, false)
 }
 
 func (h *noticeHarness) focus() {
-	h.app.terminalBlurred = false
+	h.app.terminals.blurred = false
 	h.app.observeDesktopPresence(h.now, true)
 }
 
@@ -157,7 +157,7 @@ func TestDesktopNoticeBaselineIsNotNews(t *testing.T) {
 	sink := &recordingNotifier{events: make(chan desktopnotify.Event, 1)}
 	app.ConfigureDesktopNotifications(sink)
 	app.applyDesktopNoticeEvent(desktopNoticeEventMsg{sink: sink, event: desktopnotify.Event{Kind: desktopnotify.Ready}, ok: true})
-	app.terminalBlurred = true
+	app.terminals.blurred = true
 	app.observeDesktopPresence(time.Now(), false)
 	app.applyDesktopElection(shellport.PresenceChangedMsg{Owner: ws, Notify: true})
 	app.observeDesktopStatus(time.Now())

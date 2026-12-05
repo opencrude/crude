@@ -163,7 +163,7 @@ func TestPostedAttachmentDragLiteralForeignAndStaleOwners(t *testing.T) {
 			case "closed":
 				app.overlayHost.Close(ui.OverlayTextOverlay)
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "session":
 				app.ActiveSession = workspace.NewSession("new-session", t.TempDir(), nil, stubLogger{})
 			case "pane":

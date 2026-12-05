@@ -179,7 +179,7 @@ func (m *nativeLSPCapture) observe() error {
 		return nil
 	}
 	if m.phase == 1 {
-		p := m.LSPPopup.EditPreview
+		p := m.lsp.popup.EditPreview
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte("package journey\n\nvar value = 42\n")))
 		if m.codeActions != nil || p == nil || len(p.request.preview.Files) != 1 ||
 			p.request.preview.Files[0].AfterSHA256 != want || !strings.Contains(paint, "Apply changes") ||
@@ -193,7 +193,7 @@ func (m *nativeLSPCapture) observe() error {
 		}
 		return nil
 	}
-	if m.LSPPopup.EditPreview != nil || m.codeActions != nil {
+	if m.lsp.popup.EditPreview != nil || m.codeActions != nil {
 		return fmt.Errorf("Cancel did not close the action review")
 	}
 	return nil

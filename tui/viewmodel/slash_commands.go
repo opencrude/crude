@@ -38,7 +38,7 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 		return nil
 	}
 	if len(referenceIDs) > 0 && (cmdName == "/goal" || cmdName == "/loop") {
-		m.Feedback.NotifyError("Goals and loops cannot retain attachments. Your draft is kept; describe the task in text or remove the attachment.")
+		m.Feedback.NotifyError("Goals and loops do not accept attachments. Describe the task in text or remove the attachment.")
 		return nil
 	}
 
@@ -138,7 +138,7 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 		}
 		return m.openLatestHistoryCmd(m.ActiveSession.SessionID, agentID)
 	case "/undo-n", "/undo-all":
-		m.Feedback.NotifyError("Legacy destructive undo commands were removed. Use /undo to review message changes safely.")
+		m.Feedback.NotifyError("Use /undo to review and undo a message change.")
 	default:
 		m.ws.Logger().Warn("INPUT", "slash_unknown", "cmd", cmdName)
 		m.Feedback.NotifyError(fmt.Sprintf("Unknown command: %s", cmdName))
@@ -219,10 +219,10 @@ func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 	settings.SessionEdits = setting.Edits(before, setting.SessionPreferencesOf(settings))
 	operation, err := runtime.PrepareSessionSettingsSave(owner.SessionID, settings)
 	if err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not save the session settings", err)
 		return nil
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		result := operation.Run()
 		label := speedToggleNotice(tier, enable, result.Snapshot.Effective.Speed)

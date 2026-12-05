@@ -74,6 +74,9 @@ stored according to the field's declared semantics; it is not re-diffed away
 against the parent. Arrays are one field, not separately merged items.
 The file tree shows dotfiles when **Hidden files** is unset. An explicit Off
 stays distinct from the default and from workspace inheritance.
+**File icons** controls the file glyphs in the tree and file lists. Turn on
+**Nerd Font icons** to show file-type glyphs in file tabs, Git and Local History
+reviews, and Problems. Only turn it on if the terminal uses a Nerd Font.
 
 Application commits patch the original config JSON under its existing lock;
 workspace commits patch the sparse overlay in one SQLite transaction. Session

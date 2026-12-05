@@ -65,7 +65,7 @@ func TestYoloScopesToOwningRootAndCompleteDescendantTree(t *testing.T) {
 		t.Fatal("YOLO did not stay within the first root's session tree")
 	}
 	app.enqueueAgentConfirmation(agentPromptRequest{kind: agentPromptConfirmation, agentID: "child", blockID: "child-yolo", question: "Allow write?"})
-	if app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("YOLO descendant still presented a confirmation")
 	}
 	if !app.ws.SetYoloForAgent(second, true) || !app.ws.SetYoloForAgent(first, false) {

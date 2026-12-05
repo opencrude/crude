@@ -29,7 +29,7 @@ func TestCtrlQWithBlockingDeckMinimizesTab(t *testing.T) {
 	if !app.AgentView.IsHidden("root") {
 		t.Fatal("Ctrl+Q with a blocking deck open did nothing")
 	}
-	if len(app.agentPrompts) != 1 {
-		t.Fatalf("Ctrl+Q must not resolve the pending decision: %d prompts", len(app.agentPrompts))
+	if len(app.agents.prompts) != 1 {
+		t.Fatalf("Ctrl+Q must not resolve the pending decision: %d prompts", len(app.agents.prompts))
 	}
 }

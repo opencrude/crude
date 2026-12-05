@@ -30,7 +30,7 @@ func TestGitHistoryMenuTargetsPaintedRowAcrossPlacements(t *testing.T) {
 			if !ok || rect.H < 2 {
 				t.Fatalf("History rows are not mounted: %+v", rect)
 			}
-			first, _ := app.gitPanel.SelectedCommit()
+			first, _ := app.git.panel.SelectedCommit()
 			app.Update(tea.MouseClickMsg{X: rect.X + 2, Y: rect.Y + 1, Button: tea.MouseRight})
 			if app.LastContextMenu == nil || !strings.Contains(app.LastContextMenu.Sections[0].SectionLabel, "initial") {
 				t.Fatal("right-click did not use the older row under the pointer")
@@ -39,7 +39,7 @@ func TestGitHistoryMenuTargetsPaintedRowAcrossPlacements(t *testing.T) {
 			if !amend.Disabled || amend.Detail != "Latest commit only" {
 				t.Fatal("the older row offered to amend a different commit")
 			}
-			if current, _ := app.gitPanel.SelectedCommit(); first.Hash == "" || current.Hash != first.Hash {
+			if current, _ := app.git.panel.SelectedCommit(); first.Hash == "" || current.Hash != first.Hash {
 				t.Fatal("right-click changed keyboard selection")
 			}
 			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -57,10 +57,10 @@ func TestConnectedGitHistorySearchAndFilters(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.gitPanel.Snapshot().RepositoryRoot != ""
+		return app.git.panel.Snapshot().RepositoryRoot != ""
 	})
 	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.gitLog.entries) == 3 })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.git.log.entries) == 3 })
 	event := func(msg tea.Msg) {
 		t.Helper()
 		_, command := app.Update(msg)
@@ -81,8 +81,8 @@ func TestConnectedGitHistorySearchAndFilters(t *testing.T) {
 	search, _ := app.screenRectOf(gitpanel.HistorySearchID)
 	click(search)
 	event(tea.PasteMsg{Content: "reconnct"})
-	if len(app.gitLog.entries) != 2 {
-		t.Fatalf("fuzzy search did not find both subjects: %+v", app.gitLog.entries)
+	if len(app.git.log.entries) != 2 {
+		t.Fatalf("fuzzy search did not find both subjects: %+v", app.git.log.entries)
 	}
 	filters, _ := app.screenRectOf(gitpanel.HistoryFiltersID)
 	click(filters)
@@ -93,9 +93,9 @@ func TestConnectedGitHistorySearchAndFilters(t *testing.T) {
 	_ = app.View()
 	apply := historyFilterButton(t, app, gitpanel.ActionHistoryFiltersApply)
 	click(apply)
-	if app.overlayHost.IsOpen(gitLogFiltersOverlay) || app.gitLog.query.Author != "Crude Test" ||
-		app.gitLog.query.Path != "tracked.txt" || len(app.gitLog.entries) != 1 || app.gitLog.entries[0].Subject != "Reconnect workspace" {
-		t.Fatalf("Apply did not combine search and both filters: query=%+v rows=%+v", app.gitLog.query, app.gitLog.entries)
+	if app.overlayHost.IsOpen(gitLogFiltersOverlay) || app.git.log.query.Author != "Crude Test" ||
+		app.git.log.query.Path != "tracked.txt" || len(app.git.log.entries) != 1 || app.git.log.entries[0].Subject != "Reconnect workspace" {
+		t.Fatalf("Apply did not combine search and both filters: query=%+v rows=%+v", app.git.log.query, app.git.log.entries)
 	}
 	if !strings.Contains(ansi.Strip(app.View().RenderContent()), "Filters (2)") {
 		t.Fatal("the applied filter count did not paint")
@@ -105,7 +105,7 @@ func TestConnectedGitHistorySearchAndFilters(t *testing.T) {
 	_ = app.View()
 	clear := historyFilterButton(t, app, gitpanel.ActionHistoryFiltersClear)
 	click(clear)
-	if app.gitLog.query.Search != "reconnct" || len(app.gitLog.entries) != 2 {
+	if app.git.log.query.Search != "reconnct" || len(app.git.log.entries) != 2 {
 		t.Fatal("Clear filters did not preserve the fuzzy search")
 	}
 }
@@ -137,11 +137,11 @@ func TestConnectedGitHistoryAmend(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.gitPanel.Snapshot().RepositoryRoot != ""
+		return app.git.panel.Snapshot().RepositoryRoot != ""
 	})
 	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.gitLog.started && app.gitLog.cancel == nil
+		return app.git.log.started && app.git.log.cancel == nil
 	})
 	app.paintShellFrame()
 	row, ok := app.screenRectOf(gitpanel.HistoryID)
@@ -158,14 +158,14 @@ func TestConnectedGitHistoryAmend(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return app.overlayHost.IsOpen(gitAmendEditorOverlay)
 	})
-	head := app.gitPanel.Snapshot().Head
+	head := app.git.panel.Snapshot().Head
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.PasteMsg{Content: "amended from history"})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
-	if !app.overlayHost.IsOpen(gitCommitActionOverlay) || app.gitPanel.Snapshot().Head != head {
+	if !app.overlayHost.IsOpen(gitCommitActionOverlay) || app.git.panel.Snapshot().Head != head {
 		t.Fatal("saving the amend draft must open a confirmation without changing HEAD")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -175,8 +175,8 @@ func TestConnectedGitHistoryAmend(t *testing.T) {
 			t.Errorf("reviewed amend failed: %v", result.err)
 		}
 	})
-	if app.gitPanel.Snapshot().Head == head || app.gitPanel.Snapshot().RecentCommits[0].Subject != "amended from history" {
-		t.Fatalf("amend did not replace the commit with the edited message: %+v", app.gitPanel.Snapshot().RecentCommits)
+	if app.git.panel.Snapshot().Head == head || app.git.panel.Snapshot().RecentCommits[0].Subject != "amended from history" {
+		t.Fatalf("amend did not replace the commit with the edited message: %+v", app.git.panel.Snapshot().RecentCommits)
 	}
 }
 

@@ -107,15 +107,15 @@ type shellTabInspection struct {
 }
 
 func (m *App) inspectShell() shellInspection {
-	s := shellInspection{Width: m.width, Height: m.height, DockRows: m.termDockHeight, OpenEpoch: m.workspaceSwitchGen.Load() + 1}
+	s := shellInspection{Width: m.width, Height: m.height, DockRows: m.terminals.dockHeight, OpenEpoch: m.workspaces.switchGen.Load() + 1}
 	s.CoreRestart = m.coreRestartAvailability()
 	if m.Tree != nil {
 		s.TreeVisible = m.Tree.Visible
 		s.TreeWidth = m.Tree.Width
 	}
-	if m.termDock != nil {
-		s.DockOpen = m.termDock.IsOpen()
-		s.DockPanel = m.termDock.ActivePanel()
+	if m.terminals.dock != nil {
+		s.DockOpen = m.terminals.dock.IsOpen()
+		s.DockPanel = m.terminals.dock.ActivePanel()
 	}
 	if m.Win != nil {
 		s.ActiveGroup = m.Win.ActiveGroup()
@@ -254,7 +254,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 	if fault := r.ValidateAgainst(supplied, current); fault != nil {
 		return m.replyShellControl(msg, control.Result{State: control.Failed, Fault: fault})
 	}
-	if d.Effect != control.Read && (m.workspaceAttachPending || (r.CommandID != "shell.control" && (m.sessionDecisionPending() || (m.windowManager != nil && m.windowManager.Focused() != nil)))) {
+	if d.Effect != control.Read && (m.workspaces.attachPending || (r.CommandID != "shell.control" && (m.sessionDecisionPending() || (m.windowManager != nil && m.windowManager.Focused() != nil)))) {
 		return m.failShellControl(msg, control.Denied, "a modal, floating owner or blocking decision owns input")
 	}
 	result := control.Result{State: control.Applied}
@@ -547,10 +547,10 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		if err := decodeShellInput(r.Input, &in); err != nil {
 			return invalid(err)
 		}
-		if m.termDock == nil {
+		if m.terminals.dock == nil {
 			return m.failShellControl(msg, control.Unavailable, "workspace dock unavailable")
 		}
-		if m.termDock.IsOpen() && m.termDock.ActivePanel() == in.ID {
+		if m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == in.ID {
 			break
 		}
 		switch in.ID {
@@ -572,7 +572,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			}
 			return m.awaitShellControl(msg, cmd, nil)
 		case termdock.PanelTerminal:
-			if m.termDock.Empty() {
+			if m.terminals.dock.Empty() {
 				return m.failShellControl(msg, control.Unavailable, "no docked terminal; use terminal.open to create one with execute authority, or terminal.show for an existing terminal")
 			}
 			m.toggleWorkspacePanel(in.ID)
@@ -693,7 +693,7 @@ func (m *App) awaitShellControl(msg shellport.ControlRequestMsg, cmd tea.Cmd, tr
 }
 
 func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlDoneMsg {
-	done := shellControlDoneMsg{request: msg, generation: m.workspaceSwitchGen.Load()}
+	done := shellControlDoneMsg{request: msg, generation: m.workspaces.switchGen.Load()}
 	if msg.Envelope.Request.CommandID == "shell.control" {
 		var intent shellControlIntent
 		if decodeShellInput(msg.Envelope.Request.Input, &intent) == nil {
@@ -706,18 +706,18 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 				if owner.window == nil && strings.HasPrefix(string(localID), "memorybrowser/") && m.memoryBrowserVisible() {
 					done.memoryOwner, done.memoryEpoch = m.memoryBrowser, m.memoryBrowser.Epoch()
 				}
-				if owner.window == nil && strings.HasPrefix(string(localID), "boardbrowser/") && m.termDock != nil && m.termDock.IsOpen() && m.termDock.ActivePanel() == termdock.PanelBoard {
+				if owner.window == nil && strings.HasPrefix(string(localID), "boardbrowser/") && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
 					done.boardOwner = m.boardBrowser
 				}
-				if owner.window != nil && m.capabilityPicker != nil {
-					if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == m.capabilityPicker.screen {
-						done.pickerOwner = m.capabilityPicker
+				if owner.window != nil && m.capabilities.picker != nil {
+					if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == m.capabilities.picker.screen {
+						done.pickerOwner = m.capabilities.picker
 					}
 				}
-				if state := m.editorSnippet; state != nil && m.ownsSnippetChoice(state.choice) && owner.window == state.choice.window {
+				if state := m.editor.snippet; state != nil && m.ownsSnippetChoice(state.choice) && owner.window == state.choice.window {
 					done.snippetOwner = state.choice
 				}
-				if p := m.LSPPopup.EditPreview; p != nil && owner.window != nil && owner.window == m.overlayHost.Window(reviewedEditOverlay) {
+				if p := m.lsp.popup.EditPreview; p != nil && owner.window != nil && owner.window == m.overlayHost.Window(reviewedEditOverlay) {
 					if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == p {
 						done.reviewOwner = p
 					}
@@ -734,7 +734,7 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 				if s := m.completion; m.completionCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayCompletion) {
 					done.completionOwner = s
 				}
-				if v := m.historySafety; m.historySafetyVisible(v) && owner.window == m.overlayHost.Window(ui.OverlayLocalHistory) {
+				if v := m.history.safety; m.historySafetyVisible(v) && owner.window == m.overlayHost.Window(ui.OverlayLocalHistory) {
 					done.safetyOwner = v
 				}
 			}
@@ -778,11 +778,11 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		} else if done.memoryOwner != nil {
 			valid = valid && m.memoryBrowserVisible() && m.memoryBrowser == done.memoryOwner && m.memoryBrowser.Epoch() == done.memoryEpoch
 		} else if done.boardOwner != nil {
-			valid = valid && m.boardBrowser == done.boardOwner && m.termDock != nil && m.termDock.IsOpen() && m.termDock.ActivePanel() == termdock.PanelBoard
+			valid = valid && m.boardBrowser == done.boardOwner && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard
 		} else if done.pickerOwner != nil {
-			valid = valid && m.capabilityPicker == done.pickerOwner
+			valid = valid && m.capabilities.picker == done.pickerOwner
 		} else if done.reviewOwner != nil {
-			valid = valid && m.LSPPopup.EditPreview == done.reviewOwner && m.overlayHost.IsOpen(reviewedEditOverlay)
+			valid = valid && m.lsp.popup.EditPreview == done.reviewOwner && m.overlayHost.IsOpen(reviewedEditOverlay)
 		} else if done.actionOwner != nil {
 			if released, ok := done.completion.(codeActionReleasedMsg); ok && released.owner == done.actionOwner {
 				// Close is allowed to retire its own mounted surface. Its final
@@ -916,7 +916,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		}
 	case historySafetyResultMsg:
 		op := completion.operation
-		if !valid || done.safetyOwner == nil || op == nil || m.historySafetyOperation != op {
+		if !valid || done.safetyOwner == nil || op == nil || m.history.safetyOperation != op {
 			return m.failShellControl(msg, control.Stale, "original protection observation belongs to a retired owner")
 		}
 		confirmed := confirmsHistorySafetyCommit(op, completion.result)
@@ -949,7 +949,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		if completion.err != nil {
 			result.State = control.Failed
 			result.Fault = &control.Fault{Code: control.OperationFailed, Message: "code-action preview failed without applying source changes"}
-		} else if p := m.LSPPopup.EditPreview; p != nil && p.request.preview.ID == completion.preview.ID && completion.preview.ID != "" {
+		} else if p := m.lsp.popup.EditPreview; p != nil && p.request.preview.ID == completion.preview.ID && completion.preview.ID != "" {
 			result.ResourceIDs = []string{completion.preview.ID}
 			result.Output, _ = json.Marshal(struct{ ID, Digest string }{completion.preview.ID, completion.preview.Digest})
 		} else {
@@ -1061,7 +1061,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		}
 		return m.awaitShellControl(msg, cmd, nil)
 	case settingsShortcutResultMsg:
-		if !valid || completion.owner != m.ws || completion.generation != m.workspaceSwitchGen.Load() {
+		if !valid || completion.owner != m.ws || completion.generation != m.workspaces.switchGen.Load() {
 			return m.failShellControl(msg, control.Stale, "settings owner changed during save")
 		}
 		m.applySettingsShortcut(completion)
@@ -1125,7 +1125,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		}
 		return m.awaitShellControl(msg, cmd, nil)
 	case preferencesSavedMsg:
-		if !valid || completion.owner != m.ws || completion.generation != m.workspaceSwitchGen.Load() {
+		if !valid || completion.owner != m.ws || completion.generation != m.workspaces.switchGen.Load() {
 			return m.failShellControl(msg, control.Stale, "settings owner changed during save")
 		}
 		body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
@@ -1217,7 +1217,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.Stale, "memory panel hidden")
 		}
 	case boardResultMsg:
-		if !valid || completion.err != nil || completion.generation != m.workspaceSwitchGen.Load() || completion.request.Target != m.boardBrowser || !m.boardBrowser.OwnsRequest(completion.request) {
+		if !valid || completion.err != nil || completion.generation != m.workspaces.switchGen.Load() || completion.request.Target != m.boardBrowser || !m.boardBrowser.OwnsRequest(completion.request) {
 			if completion.committed {
 				result.State, result.Fault = control.Partial, &control.Fault{Code: control.OperationFailed, Message: "Board read marker committed; original panel load failed or owner changed"}
 				break
@@ -1225,12 +1225,12 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.OperationFailed, "board panel load failed or owner changed")
 		}
 		m.applyBoardResult(completion)
-		if !m.termDock.IsOpen() || m.termDock.ActivePanel() != termdock.PanelBoard {
+		if !m.terminals.dock.IsOpen() || m.terminals.dock.ActivePanel() != termdock.PanelBoard {
 			return m.failShellControl(msg, control.Stale, "board panel hidden")
 		}
 	case capabilityPickerResultMsg:
 		// Toggles are session commits, never superseded by a later refresh.
-		if !valid || completion.owner != m.capabilityPicker || (done.pickerOwner != nil && completion.owner != done.pickerOwner) || completion.toggle == nil && completion.sequence != completion.owner.sequence {
+		if !valid || completion.owner != m.capabilities.picker || (done.pickerOwner != nil && completion.owner != done.pickerOwner) || completion.toggle == nil && completion.sequence != completion.owner.sequence {
 			return m.failShellControl(msg, control.Stale, "capability modal owner changed")
 		}
 		m.applyCapabilityPickerResult(completion)
@@ -1251,7 +1251,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		_, follow = m.Update(completion)
 		result.ResourceIDs = []string{completion.reference.ID}
 	case sourceControlResultMsg:
-		if !valid || completion.err != nil || completion.gen == 0 || completion.gen != m.gitRefreshGen.Load() {
+		if !valid || completion.err != nil || completion.gen == 0 || completion.gen != m.git.refreshGen.Load() {
 			return m.failShellControl(msg, control.OperationFailed, "git panel load failed or owner changed")
 		}
 		follow = m.applySourceControlResult(completion)
@@ -1304,7 +1304,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			break
 		}
 		follow = m.applyTerminalCreated(completion)
-		if m.termScreens[completion.info.ID] == nil {
+		if m.terminals.screens[completion.info.ID] == nil {
 			result.State = control.Partial
 			result.Fault = &control.Fault{Code: control.OperationFailed, Message: "created terminal was not mounted"}
 		}
@@ -1320,11 +1320,11 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 }
 
 func (m *App) prepareSessionSettingsSave(msg sessionsettings.SaveMsg) (tea.Cmd, error) {
-	session, _ := m.sessionProjections.projectionForSettings(msg.Target)
+	session, _ := m.sessions.projections.projectionForSettings(msg.Target)
 	if session == nil {
 		return nil, errors.New("session settings owner unavailable")
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	operation, err := owner.PrepareSessionSettingsSave(session.SessionID, msg.Settings)
 	if err != nil {
 		return nil, err
@@ -1348,7 +1348,7 @@ func (m *App) prepareQuestionReply(target *question.Screen, result question.Resu
 	if state == nil {
 		return nil, errors.New("question prompt unavailable")
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	req := state.request
 	if controlID != "" {
 		port, ok := owner.(shellport.QuestionControl)
@@ -1379,11 +1379,11 @@ func (m *App) prepareQuestionReply(target *question.Screen, result question.Resu
 	}, nil
 }
 func (m *App) applyQuestionReply(msg questionReplyMsg) {
-	if msg.workspace != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.workspace != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	if msg.err != nil || !msg.receipt.Accepted || msg.receipt.BlockID != msg.blockID {
-		m.Feedback.NotifyError("Question response was not acknowledged; the draft is retained")
+		m.Feedback.NotifyError("Crude cannot confirm that your answer was sent. Your draft is kept.")
 		return
 	}
 	state := m.promptForScreen(msg.target)

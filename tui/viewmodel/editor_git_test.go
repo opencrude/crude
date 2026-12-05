@@ -29,8 +29,8 @@ func gitGutterChar(t *testing.T, ed *editor.Editor, line int) rune {
 func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 	app, paths := newInputContractEditorApp(t, "main.go")
 	path := paths[0]
-	ws := app.workspaceSwitchGen.Load()
-	app.editorGitGen.Store(2)
+	ws := app.workspaces.switchGen.Load()
+	app.editor.gitGen.Store(2)
 
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 1,
@@ -67,10 +67,10 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 
 func TestEditorGitAnnotationIgnoresWorkspaceSwitch(t *testing.T) {
 	app, paths := newInputContractEditorApp(t, "switched.go")
-	app.editorGitGen.Store(1)
+	app.editor.gitGen.Store(1)
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 1,
-		workspace:  app.workspaceSwitchGen.Load() + 1,
+		workspace:  app.workspaces.switchGen.Load() + 1,
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
 		annotation: gitrepo.FileAnnotation{
@@ -93,10 +93,10 @@ func TestEditorContextMenuCopyBlameCommit(t *testing.T) {
 		t.Fatal("Copy blame commit must stay disabled until blame is loaded")
 	}
 
-	app.editorGitGen.Store(1)
+	app.editor.gitGen.Store(1)
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 1,
-		workspace:  app.workspaceSwitchGen.Load(),
+		workspace:  app.workspaces.switchGen.Load(),
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
 		annotation: gitrepo.FileAnnotation{
@@ -122,9 +122,9 @@ func TestInspectEditorChangeStaysOpenAcrossEquivalentGitRefresh(t *testing.T) {
 	if app.overlayHost.Window(editorChangesOverlay) == nil {
 		t.Fatal("change inspector did not open")
 	}
-	app.editorGitGen.Store(1)
+	app.editor.gitGen.Store(1)
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
-		generation: 1, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
+		generation: 1, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision:   app.EditorState.Editor.Revision(),
 		annotation: gitrepo.FileAnnotation{HeadContent: "old\n", Hunks: []textdiff.Hunk{{OldLines: []string{"old\n"}, NewLines: []string{"new\n"}}}},
 	})
@@ -202,11 +202,11 @@ func TestBackgroundTabSyncDoesNotRestartEditorServices(t *testing.T) {
 	if cmd := app.refreshEditorGitCmd(); cmd == nil {
 		t.Fatal("initial annotation request missing")
 	}
-	generation := app.editorGitGen.Load()
+	generation := app.editor.gitGen.Load()
 	for range 64 {
 		app.syncAgentWindowTabs()
 		app.Update(TickMsg(time.Now()))
-		if app.editorGitGen.Load() != generation || app.editorGitDue(time.Now()) {
+		if app.editor.gitGen.Load() != generation || app.editorGitDue(time.Now()) {
 			t.Fatal("unchanged editor selection restarted Git work during background synchronization")
 		}
 	}
@@ -245,9 +245,9 @@ func TestTransientGitFailureKeepsTheProjection(t *testing.T) {
 		t.Fatalf("annotation did not paint: %q", got)
 	}
 
-	app.editorGitGen.Store(3)
+	app.editor.gitGen.Store(3)
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
-		generation: 3, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
+		generation: 3, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision: ed.Revision(), err: context.Canceled,
 	})
 	if got := gitGutterChar(t, ed, 0); got != '▌' {
@@ -255,7 +255,7 @@ func TestTransientGitFailureKeepsTheProjection(t *testing.T) {
 	}
 
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
-		generation: 3, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
+		generation: 3, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision: ed.Revision(), err: errors.New("not a git repository"),
 	})
 	if got := gitGutterChar(t, ed, 0); got != ' ' {
@@ -273,14 +273,14 @@ func TestFirstKeystrokePaintsTheGutterWithoutDispatchingGit(t *testing.T) {
 		t.Fatalf("clean file already marked line 0: %q", got)
 	}
 	ed.SetCursorPosition(0, 0)
-	app.editorGitStale.Store(false)
+	app.editor.gitStale.Store(false)
 
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 
 	if got := gitGutterChar(t, ed, 0); got != '▌' {
 		t.Fatalf("first keystroke did not mark its line: %q", got)
 	}
-	if !app.editorGitStale.Load() {
+	if !app.editor.gitStale.Load() {
 		t.Fatal("typing did not schedule the authoritative refresh")
 	}
 	if app.editorGitDue(time.Now()) {
@@ -304,9 +304,9 @@ func TestAuthoritativeRefreshTakesOverTheGutterLocallyClaimedLine(t *testing.T) 
 		t.Fatalf("local claim missing before the refresh: %q", got)
 	}
 
-	app.editorGitGen.Store(5)
+	app.editor.gitGen.Store(5)
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
-		generation: 5, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
+		generation: 5, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision: ed.Revision(),
 		annotation: gitrepo.FileAnnotation{HeadContent: "package main\n", Hunks: []textdiff.Hunk{{
 			OldStart: 0, NewStart: 0, OldLines: []string{"package main\n"}, NewLines: []string{"xpackage main\n"},
@@ -333,14 +333,14 @@ func TestTypingBurstKeepsThePaintedMarkerAndDefersTheRefresh(t *testing.T) {
 		t.Fatalf("annotation did not paint: %q", got)
 	}
 
-	app.editorGitStale.Store(false)
+	app.editor.gitStale.Store(false)
 	for i := range 6 {
 		app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 		if got := gitGutterChar(t, ed, 0); got != '▌' {
 			t.Fatalf("keystroke %d cleared the gutter marker: %q", i+1, got)
 		}
 	}
-	if !app.editorGitStale.Load() {
+	if !app.editor.gitStale.Load() {
 		t.Fatal("typing did not request a gutter refresh")
 	}
 	if app.editorGitDue(time.Now()) {

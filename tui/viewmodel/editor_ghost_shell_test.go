@@ -64,7 +64,7 @@ func TestEditorGhostShellOwnerDepartureCannotReviveTabAcceptance(t *testing.T) {
 			case "blur":
 				app.Update(tea.BlurMsg{})
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			}
 			app.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 			if _, _, present := ed.GhostText(); present {

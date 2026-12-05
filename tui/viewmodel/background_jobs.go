@@ -21,7 +21,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 	ref := commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}
 	terminate, err := m.ws.PrepareAsyncCommandTermination(job.OwnerID, ref)
 	if err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not stop the command", err)
 		return nil
 	}
 	status := m.ws.Status()

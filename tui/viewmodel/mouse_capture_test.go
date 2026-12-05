@@ -40,7 +40,7 @@ func chatViewportApp(t *testing.T, app *App, viewportH int) *App {
 func setupCapturedChatSelection(t *testing.T, app *App, viewportH int, rows []chatprojection.MessageRow) (*shellchat.Screen, *ui.Host, int) {
 	t.Helper()
 	app = chatViewportApp(t, app, viewportH)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	if app.Tree == nil {
 		app.Tree = NewTreeState(nil, 30)
 	}
@@ -286,7 +286,7 @@ func setupScrollableSidebarCapture(t *testing.T, app *App) (*ui.Host, *filetree.
 	app.Tree.YOffset = 3
 	app.width = 80
 	app.height = 24
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.sidebarScreen.SetModel(treeModel)
 	app.AddOrchestrator(
 		"agent")
@@ -306,7 +306,7 @@ func setupScrollableSidebarCapture(t *testing.T, app *App) (*ui.Host, *filetree.
 func setupCapturedChatScrollbar(t *testing.T, app *App, viewportH int, rows []chatprojection.MessageRow) (*shellchat.Screen, *ui.Host) {
 	t.Helper()
 	app = chatViewportApp(t, app, viewportH)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	if app.Tree == nil {
 		app.Tree = NewTreeState(nil, 30)
 	}
@@ -406,7 +406,7 @@ func TestDispatchMouseRelease_CapturedLauncherOutsideRegion(t *testing.T) {
 			ProjectDir:  fmt.Sprintf("/tmp/workspace-%02d", i),
 		}
 	}
-	app.launcherScreen.SetData(".", workspaces)
+	app.launcher.screen.SetData(".", workspaces)
 	app.paintShellFrame()
 
 	rect, _ := app.rootHost.ScreenRect(launcher.WorkspaceListID)

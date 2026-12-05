@@ -146,7 +146,7 @@ func TestNoticeMenuInspectsExactAgent(t *testing.T) {
 func TestHistoryMenuTargetsExactSnapshot(t *testing.T) {
 	app, _ := newRealShellApp(t)
 	app.openWorkspaceHub(workspacehub.TabHistory)
-	app.historyPanel.SetTimeline("", []localhistory.Event{{ID: "one", Label: "Prior point"}, {ID: "two", Label: "Clicked point"}}, "", "")
+	app.history.panel.SetTimeline("", []localhistory.Event{{ID: "one", Label: "Prior point"}, {ID: "two", Label: "Clicked point"}}, "", "")
 	app.forceFrame()
 	_ = app.View()
 	list, ok := app.screenRectOf(historyscreen.EventsID)
@@ -155,7 +155,7 @@ func TestHistoryMenuTargetsExactSnapshot(t *testing.T) {
 	}
 	questionDockSend(t, app, tea.MouseClickMsg{X: list.X + 2, Y: list.Y + 1, Button: tea.MouseRight})
 	clickPresentedPromptText(t, app, "Review restore")
-	if app.historyScreen == nil || app.historyScreen.Request().SnapshotID != "two" {
+	if app.history.screen == nil || app.history.screen.Request().SnapshotID != "two" {
 		t.Fatal("row menu did not review the clicked restore point")
 	}
 }
@@ -164,14 +164,14 @@ func TestSearchMenuOpensClickedFile(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 90, 34)
 	_, _ = app.toggleGoToFile()
-	search := app.findInFiles
+	search := app.find.inFiles
 	search.SetQuery(".txt")
 	search.ScheduleSearch()
 	a, b := filepath.Join(ws.RootPath, "alpha.txt"), filepath.Join(ws.RootPath, "beta.txt")
 	if err := os.WriteFile(b, []byte("Exact file"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	app.findInFilesRequest, app.findInFilesGen = 1, search.Generation()
+	app.find.inFilesRequest, app.find.inFilesGen = 1, search.Generation()
 	questionDockSend(t, app, workspace.ProjectSearchCompletedMsg{Result: workspace.ProjectSearchResult{RequestID: 1, Matches: []fileio.ProjectSearchMatch{
 		{Path: a, RelativePath: "alpha.txt", NameOnly: true},
 		{Path: b, RelativePath: "beta.txt", NameOnly: true},
@@ -210,7 +210,7 @@ func TestSessionCleanupVisualAcceptance(t *testing.T) {
 	wsOf(app).Logger = &slashPointerLogger{}
 	app.registerOverlayHandlers()
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	store := prompthistory.New()
 	app.SetPromptHistory(store)
 	for i := range 18 {
@@ -250,7 +250,7 @@ func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleWorkspacePanel(termdock.PanelNotices)
 			return m, nil
 		case tea.KeyF5:
-			m.showSessionClearPreview(sessionClearPreviewMsg{owner: m.ws, generation: m.workspaceSwitchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
+			m.showSessionClearPreview(sessionClearPreviewMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), plan: coreprotocol.SessionClearPlan{SessionID: "visual", Label: "Atlas review"}})
 			return m, nil
 		case tea.KeyF6:
 			m.openApplicationSettings()

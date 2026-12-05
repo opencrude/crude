@@ -18,32 +18,32 @@ func (m *App) openFindReplace(replaceMode bool) {
 	}
 	// The window is one design with one state; a chat search cannot survive a
 	// switch to the buffer it does not describe.
-	if m.findDomain == findInChat {
+	if m.find.domain == findInChat {
 		m.closeChatFind()
 	}
-	m.findDomain = findInEditor
+	m.find.domain = findInEditor
 	ed := m.EditorState.Editor
-	wasOpen := m.FindReplace != nil
+	wasOpen := m.find.replace != nil
 	inside := m.focusedPopup() != nil && m.focusedPopup().ID == string(ui.OverlayFindReplace)
 	if !wasOpen {
-		m.FindReplace = &popup.FindReplaceState{}
-		popup.FindReplaceFromEditor(m.FindReplace, ed)
+		m.find.replace = &popup.FindReplaceState{}
+		popup.FindReplaceFromEditor(m.find.replace, ed)
 	}
-	previousMode := m.FindReplace.ReplaceMode
-	m.FindReplace.ReplaceMode = replaceMode
-	m.FindReplace.FocusedField = 0
+	previousMode := m.find.replace.ReplaceMode
+	m.find.replace.ReplaceMode = replaceMode
+	m.find.replace.FocusedField = 0
 	if !inside && ed.HasSelection() {
-		query, regex := selectedSearchQuery(ed.SelectedText(), m.FindReplace.Regex)
-		m.FindReplace.SetQuery(query)
-		m.FindReplace.Regex = regex
+		query, regex := selectedSearchQuery(ed.SelectedText(), m.find.replace.Regex)
+		m.find.replace.SetQuery(query)
+		m.find.replace.Regex = regex
 	}
 	if !wasOpen || !inside || previousMode == replaceMode {
-		m.FindReplace.FindEdit().SelectAll()
+		m.find.replace.FindEdit().SelectAll()
 	}
 
 	// Wire callbacks to mutate the editor.
-	fr := m.FindReplace
-	valid := func() bool { return m.FindReplace == fr && m.EditorState.Editor == ed && ed.IsOpen() }
+	fr := m.find.replace
+	valid := func() bool { return m.find.replace == fr && m.EditorState.Editor == ed && ed.IsOpen() }
 	fr.OnChange = func() {
 		if !valid() {
 			return
@@ -130,7 +130,7 @@ func selectedSearchQuery(text string, regex bool) (string, bool) {
 // open popup. Callers pass prev as the ActiveView before re-derivation and
 // next as the re-derived view ("" when no editor tab is active).
 func (m *App) closeFindReplaceForTab(prev, next string) {
-	if m.FindReplace == nil || m.findDomain == findInChat {
+	if m.find.replace == nil || m.find.domain == findInChat {
 		return
 	}
 	if prev != "" && prev == next {
@@ -186,14 +186,14 @@ func (m *App) findReplaceSpec(fr *popup.FindReplaceState, w, h int) ui.FindRepla
 // live spec. SetContent itself marks content dirty; Host relayout on the
 // next render derives fresh geometry from the new tree.
 func (m *App) refreshFindReplacePopup() {
-	if m.windowManager == nil || m.FindReplace == nil {
+	if m.windowManager == nil || m.find.replace == nil {
 		return
 	}
-	if m.findDomain == findInChat {
+	if m.find.domain == findInChat {
 		m.refreshChatFindPopup()
 		return
 	}
-	fr := m.FindReplace
+	fr := m.find.replace
 	w := popup.FindReplacePopupWidth(fr)
 	h := popup.FindReplacePopupHeight(fr)
 
@@ -252,8 +252,8 @@ func (m *App) refreshFindReplacePopup() {
 		if owner != nil {
 			owner.SetSearchOpen(false)
 		}
-		if m.FindReplace == fr {
-			m.FindReplace = nil
+		if m.find.replace == fr {
+			m.find.replace = nil
 		}
 	})
 }
@@ -327,7 +327,7 @@ func (m *App) findReplaceField(fr *popup.FindReplaceState, edit *ui.TextEdit) (*
 // moved to the other field, and is dropped once that popup closed.
 func (m *App) findReplaceText(fr *popup.FindReplaceState, edit *ui.TextEdit, msg tea.Msg) tea.Cmd {
 	fw, field := m.findReplaceField(fr, edit)
-	if field == nil || m.FindReplace != fr {
+	if field == nil || m.find.replace != fr {
 		return nil
 	}
 	deliver := func(content string) tea.Cmd {
@@ -342,10 +342,10 @@ func (m *App) findReplaceText(fr *popup.FindReplaceState, edit *ui.TextEdit, msg
 
 // pasteFindReplace routes a bracketed paste to the focused find/replace field.
 func (m *App) pasteFindReplace(msg tea.PasteMsg) tea.Cmd {
-	if m.FindReplace == nil {
+	if m.find.replace == nil {
 		return nil
 	}
-	return m.findReplaceText(m.FindReplace, m.FindReplace.ActiveEdit(), msg)
+	return m.findReplaceText(m.find.replace, m.find.replace.ActiveEdit(), msg)
 }
 
 // handleFindReplaceKey routes keypresses when the find/replace popup is
@@ -353,10 +353,10 @@ func (m *App) pasteFindReplace(msg tea.PasteMsg) tea.Cmd {
 // replace-all chords, Alt+C/W/R, Ctrl+F/H) are handled here; everything else
 // edits the focused field through the shared TextField contract.
 func (m *App) handleFindReplaceKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.FindReplace == nil {
+	if m.find.replace == nil {
 		return nil
 	}
-	fr := m.FindReplace
+	fr := m.find.replace
 
 	// Modified Enter chords first: the plain-Enter case below would swallow
 	// Shift+Enter and Ctrl+Alt+Enter otherwise.
@@ -404,7 +404,7 @@ func (m *App) handleFindReplaceKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+h":
 		// A chat has nothing to replace in; the window stays a find form.
-		if m.findDomain == findInChat {
+		if m.find.domain == findInChat {
 			return nil
 		}
 		m.openFindReplace(true)
@@ -415,7 +415,7 @@ func (m *App) handleFindReplaceKey(msg tea.KeyPressMsg) tea.Cmd {
 	case tea.KeyEsc:
 		// A chat search has one level: Esc closes it. In a buffer the field
 		// drops an active selection first, then Esc closes.
-		if m.findDomain == findInChat {
+		if m.find.domain == findInChat {
 			m.closeFindReplace()
 			return nil
 		}

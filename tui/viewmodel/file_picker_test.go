@@ -6,9 +6,10 @@ import (
 	"testing"
 
 	filepickerscreen "crude/tui/screens/filepicker"
+	"crude/workspace/pathbrowse"
 )
 
-func TestFilePickerNavigationLoadsDirectoryThroughWorkspace(t *testing.T) {
+func TestFilePickerNavigationLoadsDirectory(t *testing.T) {
 	app := newFullTestApp(t)
 	app.FilePicker = filepickerscreen.New(app.Theme)
 	root := t.TempDir()
@@ -19,7 +20,7 @@ func TestFilePickerNavigationLoadsDirectoryThroughWorkspace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(subdir, "main.go"), []byte("package main"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	listing, err := wsOf(app).BrowseDirectory(root)
+	listing, err := pathbrowse.ReadDirectory(root)
 	if err != nil {
 		t.Fatal(err)
 	}

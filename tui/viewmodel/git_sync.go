@@ -30,9 +30,9 @@ const (
 // cancelGitRemote asks the owned command to stop. Its completion still owns
 // the busy state unless the workspace or sequence has changed.
 func (m *App) cancelGitRemote() {
-	if m.gitRemoteCancel != nil {
-		m.gitRemoteCancel()
-		m.gitRemoteCancel = nil
+	if m.git.remoteCancel != nil {
+		m.git.remoteCancel()
+		m.git.remoteCancel = nil
 	}
 }
 
@@ -40,7 +40,7 @@ func (m *App) cancelGitRemote() {
 // press. Its completion is identified by its own sequence, so a refresh the
 // user starts meanwhile never strands the busy label.
 func (m *App) runGitRemote(label, done string, op func(context.Context, shellport.GitService) (gitrepo.SyncResult, error)) tea.Cmd {
-	if m.gitPanel == nil || m.gitPanel.RemoteBusy() != "" {
+	if m.git.panel == nil || m.git.panel.RemoteBusy() != "" {
 		return nil
 	}
 	m.cancelGitChangesPreparation()
@@ -51,13 +51,13 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 	}
 	m.cancelGitRemote()
 	ctx, cancel := context.WithCancel(context.Background())
-	m.gitRemoteCancel = cancel
-	m.gitRemoteSeq++
-	seq, workspaceGen := m.gitRemoteSeq, m.workspaceSwitchGen.Load()
-	gen := m.gitRefreshGen.Add(1)
-	m.gitReadsInFlight++
+	m.git.remoteCancel = cancel
+	m.git.remoteSeq++
+	seq, workspaceGen := m.git.remoteSeq, m.workspaces.switchGen.Load()
+	gen := m.git.refreshGen.Add(1)
+	m.git.readsInFlight++
 	m.recordGitOperation(gen, label)
-	m.gitPanel.SetRemoteBusy(label)
+	m.git.panel.SetRemoteBusy(label)
 	base := sourceControlResultMsg{gen: gen, remoteSeq: seq, workspaceGen: workspaceGen, remoteLabel: label}
 	run := m.clientIOCommand(context.Background(), func(ioCtx context.Context) tea.Msg {
 		stop := context.AfterFunc(ioCtx, cancel)
@@ -114,11 +114,11 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 }
 
 func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
-	if msg.remoteSeq != m.gitRemoteSeq || msg.workspaceGen != m.workspaceSwitchGen.Load() || m.gitPanel == nil {
+	if msg.remoteSeq != m.git.remoteSeq || msg.workspaceGen != m.workspaces.switchGen.Load() || m.git.panel == nil {
 		return nil
 	}
-	m.gitRemoteCancel = nil
-	m.gitPanel.SetRemoteBusy("")
+	m.git.remoteCancel = nil
+	m.git.panel.SetRemoteBusy("")
 	if msg.err != nil {
 		if msg.completed {
 			m.finishGitWithStatusError(msg)
@@ -129,7 +129,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 			// The status operation could not confirm the result; do not
 			// report that the Git effect failed or that Stop took effect.
 			m.finishGitOperation(msg.gen, statuscenter.OperationFailed, summary)
-			m.gitPanel.SetRemoteError(summary)
+			m.git.panel.SetRemoteError(summary)
 			m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityWarning, Summary: summary})
 			if logger := m.ws.Logger(); logger != nil {
 				logger.Warn("GIT", "remote_outcome_unknown", "operation", msg.remoteLabel, "error", uncertain.Error())
@@ -149,7 +149,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: summary, Detail: detail})
 		// The panel keeps the failure through the refresh below, until the
 		// next remote command starts or succeeds.
-		m.gitPanel.SetRemoteError(summary)
+		m.git.panel.SetRemoteError(summary)
 		if m.Feedback != nil {
 			m.Feedback.NotifyErrorDetail(summary, detail)
 		}
@@ -160,8 +160,8 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 	}
 	m.finishGitOperation(msg.gen, statuscenter.OperationSucceeded, "")
 	m.ws.Status().ResolveIssue("git")
-	m.gitPanel.SetRemoteError("")
-	m.gitSnapshotAt = time.Now()
+	m.git.panel.SetRemoteError("")
+	m.git.snapshotAt = time.Now()
 	m.presentGitSnapshot(msg.snapshot)
 	if m.Feedback != nil && msg.notice != "" {
 		if len(msg.conflicts) > 0 {
@@ -174,7 +174,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}
-	if len(msg.conflicts) > 0 && !m.liveGitMerge(m.gitMerge) {
+	if len(msg.conflicts) > 0 && !m.liveGitMerge(m.git.merge) {
 		cmds = append(cmds, m.openGitMergeDialog())
 	}
 	return tea.Batch(cmds...)
@@ -200,24 +200,24 @@ func gitRemoteFailureText(label string, err error) (summary, detail string) {
 func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
 	case gitpanel.ActionFetch:
-		if m.gitRepository != "" {
+		if m.git.repository != "" {
 			return m.openGitSyncRemotes("Fetch"), true
 		}
 		return m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return gitrepo.SyncResult{}, service.Fetch(ctx)
 		}), true
 	case gitpanel.ActionPull:
-		if m.gitRepository != "" {
+		if m.git.repository != "" {
 			return m.openGitSyncRemotes("Pull"), true
 		}
-		return m.runGitRemote("Pull", "Pulled from "+m.gitPanel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+		return m.runGitRemote("Pull", "Pulled from "+m.git.panel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return service.Pull(ctx)
 		}), true
 	case gitpanel.ActionPush:
-		if m.gitRepository != "" {
+		if m.git.repository != "" {
 			return m.openGitSyncRemotes("Push"), true
 		}
-		return m.runGitRemote("Push", "Pushed "+m.gitPanel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+		return m.runGitRemote("Push", "Pushed "+m.git.panel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return gitrepo.SyncResult{}, service.Push(ctx)
 		}), true
 	case gitpanel.ActionStopRemote:
@@ -232,8 +232,8 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 		return m.continueGitOperation(), true
 	case gitpanel.ActionEditMessage:
 		text, _ := action.Payload.(string)
-		if port, ok := m.ws.(shellport.GitRepositories); ok && text == "" && m.gitPanel.Snapshot().RepositoryRoot != "" {
-			target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: m.gitPanel.Snapshot().RepositoryRoot, port: port}
+		if port, ok := m.ws.(shellport.GitRepositories); ok && text == "" && m.git.panel.Snapshot().RepositoryRoot != "" {
+			target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot, port: port}
 			return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
 				msg.seed = true
 				if reader, ok := service.(shellport.GitReviewedCommit); ok {
@@ -258,7 +258,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 // openGitBranchMenu offers what a branch row can do: switch to it, or merge
 // it into the current branch.
 func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	items := []ui.ContextMenuItem{
 		{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
 	}
@@ -277,7 +277,7 @@ func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
 // confirmAbortGitOperation asks before abandoning the merge: resolutions
 // already written to the working tree are discarded with it.
 func (m *App) confirmAbortGitOperation() {
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.Operation == "" {
 		return
 	}
@@ -307,7 +307,7 @@ func gitOperationName(operation string) string {
 }
 
 func (m *App) continueGitOperation() tea.Cmd {
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.Operation == "" {
 		return nil
 	}
@@ -326,11 +326,11 @@ type gitMessageEditorMsg struct {
 // openGitMessageEditor shows the full commit message in its own dialog. The
 // panel draft is the authority; the dialog edits a copy.
 func (m *App) openGitMessageEditor(text string) {
-	if m.overlayHost == nil || m.gitPanel == nil {
+	if m.overlayHost == nil || m.git.panel == nil {
 		return
 	}
 	tokens := ui.NewTokenSet(m.Theme)
-	body := gitpanel.NewMessageEditor(tokens, text, m.gitPanel.Snapshot().Operation == "" && len(m.gitPanel.Snapshot().ConflictedPaths()) == 0,
+	body := gitpanel.NewMessageEditor(tokens, text, m.git.panel.Snapshot().Operation == "" && len(m.git.panel.Snapshot().ConflictedPaths()) == 0,
 		func(action, text string) tea.Cmd {
 			return func() tea.Msg { return gitMessageEditorMsg{action: action, text: text} }
 		})
@@ -347,18 +347,18 @@ func (m *App) applyGitMessageEditor(msg gitMessageEditorMsg) tea.Cmd {
 		return nil
 	}
 	m.overlayHost.Close(gitMessageEditorOverlay)
-	if m.gitPanel == nil || msg.action == gitpanel.ActionMessageCancel {
+	if m.git.panel == nil || msg.action == gitpanel.ActionMessageCancel {
 		return nil
 	}
-	m.gitPanel.SetMessage(msg.text)
+	m.git.panel.SetMessage(msg.text)
 	if msg.action != gitpanel.ActionMessageCommit {
 		return nil
 	}
-	request, ok := m.gitPanel.CommitRequest()
+	request, ok := m.git.panel.CommitRequest()
 	if !ok {
 		return nil
 	}
-	m.gitPanel.SetBusy("Committing")
+	m.git.panel.SetBusy("Committing")
 	return m.commitGit(request)
 }
 
@@ -391,32 +391,32 @@ type gitConflictSavedMsg struct {
 }
 
 func (m *App) liveGitMerge(dialog *gitMergeDialog) bool {
-	return dialog != nil && m.gitMerge == dialog && dialog.workspaceGen == m.workspaceSwitchGen.Load() &&
+	return dialog != nil && m.git.merge == dialog && dialog.workspaceGen == m.workspaces.switchGen.Load() &&
 		m.overlayHost != nil && m.overlayHost.IsOpen(gitMergeOverlay)
 }
 
 func (m *App) closeGitMergeDialog() {
-	if m.gitMerge != nil && m.overlayHost != nil {
+	if m.git.merge != nil && m.overlayHost != nil {
 		m.overlayHost.Close(gitMergeOverlay)
 	}
-	m.gitMerge = nil
+	m.git.merge = nil
 }
 
 // openGitMergeDialog opens (or focuses) the resolver for the operation that
 // stopped, loading the first conflicted file.
 func (m *App) openGitMergeDialog() tea.Cmd {
-	if m.overlayHost == nil || m.gitPanel == nil {
+	if m.overlayHost == nil || m.git.panel == nil {
 		return nil
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.Operation == "" && len(snapshot.ConflictedPaths()) == 0 {
 		return nil
 	}
-	if m.liveGitMerge(m.gitMerge) {
+	if m.liveGitMerge(m.git.merge) {
 		m.syncGitMergeDialog(snapshot)
 		return nil
 	}
-	dialog := &gitMergeDialog{workspaceGen: m.workspaceSwitchGen.Load()}
+	dialog := &gitMergeDialog{workspaceGen: m.workspaces.switchGen.Load()}
 	tokens := ui.NewTokenSet(m.Theme)
 	dialog.resolver = gitmerge.New(tokens, func(decision gitmerge.Decision) tea.Cmd {
 		return func() tea.Msg { return gitMergeDecisionMsg{dialog: dialog, decision: decision} }
@@ -427,18 +427,18 @@ func (m *App) openGitMergeDialog() tea.Cmd {
 	fw := wm.NewFloatingWindow(string(gitMergeOverlay), "", dialog.frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(gitMergeOverlay, fw, ui.ModalDialogPolicy(), func() {
-		if m.gitMerge == dialog {
-			m.gitMerge = nil
+		if m.git.merge == dialog {
+			m.git.merge = nil
 		}
 	})
-	m.gitMerge = dialog
+	m.git.merge = dialog
 	return m.syncGitMergeDialog(snapshot)
 }
 
 // syncGitMergeDialog follows a new snapshot: the operation's end closes the
 // dialog, and a resolver without a loaded file reads the first conflict.
 func (m *App) syncGitMergeDialog(snapshot gitrepo.Snapshot) tea.Cmd {
-	dialog := m.gitMerge
+	dialog := m.git.merge
 	if !m.liveGitMerge(dialog) {
 		return nil
 	}
@@ -456,7 +456,7 @@ func (m *App) syncGitMergeDialog(snapshot gitrepo.Snapshot) tea.Cmd {
 }
 
 func (m *App) markGitMergeDirty() {
-	if dialog := m.gitMerge; dialog != nil && dialog.frame != nil {
+	if dialog := m.git.merge; dialog != nil && dialog.frame != nil {
 		dialog.frame.Host().MarkLayout()
 		dialog.frame.MarkContentDirty()
 	}
@@ -510,7 +510,7 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 	case gitmerge.DecideClose:
 		m.closeGitMergeDialog()
 	case gitmerge.DecideOpen:
-		root := m.gitPanel.Snapshot().RepositoryRoot
+		root := m.git.panel.Snapshot().RepositoryRoot
 		m.closeGitMergeDialog()
 		m.openFileAtLine(filepath.Join(root, filepath.FromSlash(decision.Path)), decision.Line)
 	case gitmerge.DecideAbort:
@@ -518,15 +518,15 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 	case gitmerge.DecideComplete:
 		return m.continueGitOperation()
 	case gitmerge.DecideSave:
-		if path := m.gitDirtyEditor([]gitrepo.Change{{Path: decision.Path, AbsolutePath: filepath.Join(m.gitPanel.Snapshot().RepositoryRoot, filepath.FromSlash(decision.Path))}}); path != "" {
-			dialog.resolver.SetError(fmt.Errorf("%s has unsaved edits in the editor; save or close them first", path))
+		if path := m.gitDirtyEditor([]gitrepo.Change{{Path: decision.Path, AbsolutePath: filepath.Join(m.git.panel.Snapshot().RepositoryRoot, filepath.FromSlash(decision.Path))}}); path != "" {
+			dialog.resolver.SetError(fmt.Errorf("%s has unsaved changes. Save the file or close it first", path))
 			m.markGitMergeDirty()
 			return nil
 		}
 		dialog.resolver.SetBusy("Saving " + decision.Path)
 		m.markGitMergeDirty()
 		owner, service := m.ws, m.gitPanelService()
-		root := m.gitRepository
+		root := m.git.repository
 		return func() tea.Msg {
 			ctx, cancel := m.sourceControlContext()
 			defer cancel()
@@ -554,7 +554,7 @@ func (m *App) applyGitConflictSaved(msg gitConflictSavedMsg) tea.Cmd {
 	resolver := msg.dialog.resolver
 	if msg.err != nil {
 		if errors.Is(msg.err, gitrepo.ErrReviewStale) {
-			resolver.SetError(fmt.Errorf("%s changed after Crude read it. Crude read it again; choose the changes again", msg.path))
+			resolver.SetError(fmt.Errorf("%s changed. Review the file and choose the changes again", msg.path))
 			m.markGitMergeDirty()
 			return m.loadGitConflict(msg.dialog, msg.path)
 		}

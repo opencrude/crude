@@ -45,8 +45,8 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 		t.Fatalf("idle launcher:\n%s", text)
 	}
 	// A request is in flight: the core has not answered yet.
-	app.sessionLifecyclePending = true
-	app.sessionLifecycleSequence++
+	app.sessions.lifecyclePending = true
+	app.sessions.lifecycleSequence++
 	app.noteSessionRequested()
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
@@ -59,7 +59,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	if !strings.Contains(notices(app), "A session is already starting") {
 		t.Fatalf("the second request was dropped silently; notices: %q", notices(app))
 	}
-	app.applyRemoteSession(remoteSessionReadyMsg{owner: app.ws, sequence: app.sessionLifecycleSequence,
+	app.applyRemoteSession(remoteSessionReadyMsg{owner: app.ws, sequence: app.sessions.lifecycleSequence,
 		result: &workspace.NewSessionResult{Error: "core unavailable"}})
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
@@ -72,7 +72,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 // the user's request, not background work.
 func TestLauncherShowsSessionRequestQueuedBehindErrand(t *testing.T) {
 	app := launcherApp(t)
-	app.sessionLifecyclePending, app.errandEnsureInFlight = true, true
+	app.sessions.lifecyclePending, app.errand.ensureInFlight = true, true
 	app.paintShellFrame()
 	if text := bufferPlain(app.mainSurf.Buffer()); strings.Contains(text, "Starting session") {
 		t.Fatalf("the automatic Errand open alone shows user progress:\n%s", text)
@@ -96,17 +96,17 @@ func TestSlowSessionStartNoticeOutsideLauncher(t *testing.T) {
 	if app.launcherHostVisible() {
 		t.Fatal("precondition: an agent pane is visible")
 	}
-	app.sessionLifecyclePending = true
-	app.sessionLifecycleSequence++
+	app.sessions.lifecyclePending = true
+	app.sessions.lifecycleSequence++
 	app.noteSessionRequested()
-	start := app.sessionRequestedAt
+	start := app.sessions.requestedAt
 	app.noticeSlowSessionStart(start.Add(500 * 1e6))
 	if strings.Contains(notices(app), "Starting the session") {
 		t.Fatal("a fast start was announced")
 	}
 	app.noticeSlowSessionStart(start.Add(1500 * 1e6))
 	app.noticeSlowSessionStart(start.Add(2500 * 1e6))
-	if got := strings.Count(notices(app), "Starting the session. Please wait."); got != 1 {
+	if got := strings.Count(notices(app), "Starting the session…"); got != 1 || strings.Contains(notices(app), "Please wait") {
 		t.Fatalf("slow start notices = %d, want 1: %q", got, notices(app))
 	}
 }
@@ -146,8 +146,8 @@ func TestSessionStartNativeCapture(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	app.AgentView.ClearActive()
 	app.openLauncher()
-	app.sessionLifecyclePending = true
-	app.sessionLifecycleSequence++
+	app.sessions.lifecyclePending = true
+	app.sessions.lifecycleSequence++
 	app.noteSessionRequested()
 	v := &sessionStartCapture{App: app}
 	p := tea.NewProgram(v)
@@ -179,7 +179,7 @@ func (v *sessionStartCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.launcher = strings.Contains(text, "Starting session") && strings.Contains(text, "Please wait")
 			return v, nil
 		case tea.KeyF5:
-			v.sessionLifecyclePending = false
+			v.sessions.lifecyclePending = false
 			v.AddOrchestrator("capture")
 			v.ws.AgentMgr().Node("capture").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why did the agent button freeze?"})
 			v.handleAgentEvent(AgentEventMsg{AgentID: "capture", Type: "stream_token", Data: "Local History retention held its only database connection, so the workspace waited. I will set it aside.\n\n"})

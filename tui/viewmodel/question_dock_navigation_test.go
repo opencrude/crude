@@ -31,10 +31,10 @@ func questionDockJourneyApp(t *testing.T) (*App, *agentPromptState) {
 	}}))
 	runAppCommand(t, app, cmd)
 	questionDockPaint(app)
-	if len(app.agentPrompts) != 1 || app.agentPrompts[0].question == nil || !app.agentPrompts[0].inline {
+	if len(app.agents.prompts) != 1 || app.agents.prompts[0].question == nil || !app.agents.prompts[0].inline {
 		t.Fatal("real blocking event did not mount the owning family's question dock")
 	}
-	return app, app.agentPrompts[0]
+	return app, app.agents.prompts[0]
 }
 
 func questionDockPaint(app *App) {
@@ -88,7 +88,7 @@ func questionDockClickInput(t *testing.T, app *App, prompt *agentPromptState) {
 	if !ok || r.Empty() {
 		t.Fatal("question write-in is not mounted")
 	}
-	questionDockClick(t, app, app.sessionDeckRect.X+r.X, app.sessionDeckRect.Y+r.Y)
+	questionDockClick(t, app, app.sessions.deckRect.X+r.X, app.sessions.deckRect.Y+r.Y)
 	if !prompt.projection.deckFocused {
 		t.Fatal("returning to the question did not restore deck keyboard ownership")
 	}
@@ -112,7 +112,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	draft := app.Input.Value()
 	questionDockClickInput(t, app, prompt)
 	questionDockSend(t, app, tea.PasteMsg{Content: "release candidate"})
-	if !strings.Contains(paneJourneyText(app, app.sessionDeckRect), "release candidate") {
+	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "release candidate") {
 		t.Fatal("question answer did not paint before leaving the dock")
 	}
 	footer, ok := app.rootHost.ScreenRect(app.footerScreen.ID())
@@ -120,7 +120,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 		t.Fatal("footer is not mounted")
 	}
 	questionDockClickText(t, app, footer, "Problems")
-	if !app.termDockVisible() || app.termDock.ActivePanel() != termdock.PanelProblems || !app.termDockOwnsKeys() {
+	if !app.termDockVisible() || app.terminals.dock.ActivePanel() != termdock.PanelProblems || !app.termDockOwnsKeys() {
 		t.Fatal("footer did not reveal and focus Problems while a question was pending")
 	}
 	r, ok := app.rootHost.ScreenRect(problems.FilterID)
@@ -133,7 +133,7 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 		t.Fatal("focused workspace-panel keys were stolen by the question")
 	}
 	questionDockClickText(t, app, footer, "Notices")
-	if app.termDock.ActivePanel() != termdock.PanelNotices || !app.termDockVisible() {
+	if app.terminals.dock.ActivePanel() != termdock.PanelNotices || !app.termDockVisible() {
 		t.Fatal("footer could not switch from Problems to Notices")
 	}
 	header, ok := app.rootHost.ScreenRect(termdock.HeaderID)
@@ -155,13 +155,13 @@ func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	questionDockSend(t, app, tea.PasteMsg{Content: " retained"})
 	questionDockAssertRetained(t, app, prompt, "release candidate retained", draft)
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
-	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessionDeckRect), "Review answers") {
+	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Review answers") {
 		t.Fatal("answer completion did not enter the retained review step")
 	}
 	questionDockClickText(t, app, footer, "Notices")
 	header, _ = app.rootHost.ScreenRect(termdock.HeaderID)
 	questionDockClickText(t, app, header, "⌄")
-	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessionDeckRect), "release candidate retained") {
+	if !prompt.question.Reviewing() || !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "release candidate retained") {
 		t.Fatal("workspace panel navigation discarded the review or its answer")
 	}
 	questionDockAssertRetained(t, app, prompt, "release candidate retained", draft)
@@ -205,7 +205,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	clickMainTab(t, app, app.editorTabTitle(path), false)
 	before := ed.Value()
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if ed.Value() == before || !ed.Modified() || !strings.Contains(paneJourneyText(app, app.editorRect), "x") {
+	if ed.Value() == before || !ed.Modified() || !strings.Contains(paneJourneyText(app, app.editor.rect), "x") {
 		t.Fatal("deliberately selected editor did not receive and paint the next key")
 	}
 	clickMainTab(t, app, app.agentTabTitle("agent"), true)
@@ -213,7 +213,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	if !app.AgentView.IsHidden("agent") || app.ws.AgentMgr().Node("agent") == nil || app.Win.TabByTitle(app.agentTabTitle("agent")) != nil {
 		t.Fatal("closing the question owner's tab did not minimize the live agent")
 	}
-	if !app.sessionDeckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if !app.sessions.deckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("minimizing a retained dock promoted it to a global modal")
 	}
 	questionDockAssertRetained(t, app, prompt, "kept answer", draft)
@@ -224,12 +224,12 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Node("agent")))
 	// Resource rows use explicit double activation rather than a command-row click.
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.AgentView.IsHidden("agent") || app.activeAgentTabID() != "agent" || app.sessionDeckRect.Empty() {
+	if app.AgentView.IsHidden("agent") || app.activeAgentTabID() != "agent" || app.sessions.deckRect.Empty() {
 		t.Fatal("Agents sidebar did not restore the minimized question owner")
 	}
 	questionDockClickInput(t, app, prompt)
 	questionDockAssertRetained(t, app, prompt, "kept answer", draft)
-	if !strings.Contains(paneJourneyText(app, app.sessionDeckRect), "kept answer") {
+	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "kept answer") {
 		t.Fatal("restored dock did not repaint its retained answer")
 	}
 }
@@ -244,8 +244,8 @@ func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
 		sent = append(sent, command)
 		return nil
 	})
-	app.termDock.Mount("navigation-terminal", screen)
-	app.termDock.ShowPanel(termdock.PanelTerminal)
+	app.terminals.dock.Mount("navigation-terminal", screen)
+	app.terminals.dock.ShowPanel(termdock.PanelTerminal)
 	app.setTermDockFocused(true)
 	questionDockPaint(app)
 	// This UI-boundary probe records neutral screen commands rather than
@@ -283,8 +283,8 @@ func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
 	if !ok {
 		t.Fatal("retained question write-in is not mounted")
 	}
-	send(tea.MouseClickMsg{X: app.sessionDeckRect.X + r.X, Y: app.sessionDeckRect.Y + r.Y, Button: tea.MouseLeft})
-	send(tea.MouseReleaseMsg{X: app.sessionDeckRect.X + r.X, Y: app.sessionDeckRect.Y + r.Y, Button: tea.MouseLeft})
+	send(tea.MouseClickMsg{X: app.sessions.deckRect.X + r.X, Y: app.sessions.deckRect.Y + r.Y, Button: tea.MouseLeft})
+	send(tea.MouseReleaseMsg{X: app.sessions.deckRect.X + r.X, Y: app.sessions.deckRect.Y + r.Y, Button: tea.MouseLeft})
 	send(tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
 	send(tea.PasteMsg{Content: " again"})
 	questionDockAssertRetained(t, app, prompt, "answer before terminal again", draft)
@@ -299,14 +299,14 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 		if !ok {
 			t.Fatal("workspace divider is not mounted")
 		}
-		before := app.termDockHeight
+		before := app.terminals.dockHeight
 		questionDockSend(t, app, tea.MouseClickMsg{X: r.X + 5, Y: r.Y, Button: tea.MouseLeft})
 		if !app.rootHost.HasPointerCapture() {
 			t.Fatal("workspace divider did not capture while question was pending")
 		}
 		questionDockSend(t, app, tea.MouseMotionMsg{X: r.X + 5, Y: r.Y - 3, Button: tea.MouseLeft})
 		questionDockSend(t, app, tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 3, Button: tea.MouseLeft})
-		if app.termDockHeight <= before || app.rootHost.HasPointerCapture() {
+		if app.terminals.dockHeight <= before || app.rootHost.HasPointerCapture() {
 			t.Fatal("pending question interrupted the divider's captured motion/release")
 		}
 		questionDockAssertRetained(t, app, prompt, "", app.Input.Value())
@@ -361,11 +361,11 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 			if !ok {
 				t.Fatal("workspace divider is not mounted")
 			}
-			before := app.termDockHeight
+			before := app.terminals.dockHeight
 			questionDockSend(t, app, tea.MouseClickMsg{X: r.X + 5, Y: r.Y, Button: tea.MouseLeft})
 			questionDockSend(t, app, tea.MouseMotionMsg{X: r.X + 5, Y: r.Y - 3, Button: tea.MouseLeft})
 			questionDockSend(t, app, tea.MouseReleaseMsg{X: r.X + 5, Y: r.Y - 3, Button: tea.MouseLeft})
-			if app.termDockHeight <= before || app.rootHost.HasPointerCapture() {
+			if app.terminals.dockHeight <= before || app.rootHost.HasPointerCapture() {
 				t.Fatal("pending session decision blocked the dock divider drag")
 			}
 			if !app.terminalSummonAllowed() {

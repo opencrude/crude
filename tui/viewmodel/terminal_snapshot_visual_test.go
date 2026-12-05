@@ -103,7 +103,7 @@ func (m *terminalSnapshotVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.terminalDockOwnsKeys() {
 				m.failures = append(m.failures, "new terminal did not own keyboard focus")
 			}
-			if m.terminalClipboard[m.latest.Info.ID] != "SNAPSHOT_CLIPBOARD" {
+			if m.terminals.clipboard[m.latest.Info.ID] != "SNAPSHOT_CLIPBOARD" {
 				m.failures = append(m.failures, "OSC 52 offer did not reach the explicit-copy policy")
 			}
 			return m, nil

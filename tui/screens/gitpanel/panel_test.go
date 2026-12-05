@@ -404,9 +404,9 @@ func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	state.RecentCommits = []gitrepo.CommitSummary{{Hash: "commit", ShortHash: "abc", Subject: "a commit"}}
 	panel.SetSnapshot(state)
 	panel.RequestEvidence("commit")
-	panel.SetEvidenceError(context.DeadlineExceeded)
+	panel.SetEvidenceError()
 	_, text = mount(t, panel, 140, 20)
-	if panel.evidenceLoading != "" || strings.Contains(text, "loading…") || !strings.Contains(text, "Commit diff unavailable") {
+	if panel.evidenceLoading != "" || strings.Contains(text, "loading…") || !strings.Contains(text, "Could not read the changes") {
 		t.Fatalf("history failure:\n%s", text)
 	}
 }

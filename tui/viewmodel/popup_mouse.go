@@ -88,7 +88,7 @@ func (m *App) closePopupWindowByID(id string) tea.Cmd {
 	if id == string(projectReplaceOverlay) && m.projectReplace != nil && m.projectReplace.busy {
 		return nil
 	}
-	if id == string(reviewedEditOverlay) && m.LSPPopup.EditPreview != nil && m.LSPPopup.EditPreview.busy {
+	if id == string(reviewedEditOverlay) && m.lsp.popup.EditPreview != nil && m.lsp.popup.EditPreview.busy {
 		return nil
 	}
 	if id == string(ui.OverlayWorkspaceSettings) {
@@ -300,10 +300,10 @@ func (m *App) hoverContextMenu(localX, localY int) {
 // focus and cursor positioning track the real layout (including the gap
 // rows between fields), never assumed row indexes.
 func (m *App) clickFindReplace(localX, localY int, msg tea.Msg) tea.Cmd {
-	if m.FindReplace == nil {
+	if m.find.replace == nil {
 		return nil
 	}
-	fr := m.FindReplace
+	fr := m.find.replace
 
 	// Toggle clicks are hit-tested against the real ToggleButton bounds so
 	// the interaction tracks the component geometry (no manual band math).
@@ -393,7 +393,7 @@ func (m *App) findReplaceButtonAt(localX, localY int) string {
 // navigation or single/all replacement. Mirrors the keyboard paths
 // (handleFindReplaceKey) so mouse and keys stay one behavior.
 func (m *App) activateFindReplaceButton(action string) tea.Cmd {
-	fr := m.FindReplace
+	fr := m.find.replace
 	if fr == nil {
 		return nil
 	}
@@ -440,10 +440,10 @@ func (m *App) findReplaceToggleAt(localX, localY int) int {
 }
 
 func (m *App) hoverFindReplace(localX, localY int) {
-	if m.FindReplace == nil {
+	if m.find.replace == nil {
 		return
 	}
-	fr := m.FindReplace
+	fr := m.find.replace
 
 	fw := m.windowManager.Window("find-replace")
 	if fw == nil {
@@ -547,8 +547,8 @@ func (m *App) hoverTreeDeleteConfirm(localX, localY int) {
 	if choice < 0 {
 		return
 	}
-	if m.TreeDeleteChoice != choice {
-		m.TreeDeleteChoice = choice
+	if m.tree.deleteChoice != choice {
+		m.tree.deleteChoice = choice
 		if cw, ok := fw.Content.(*ui.ComponentWidget); ok {
 			ui.SetConfirmHover(cw, choice)
 		}
@@ -560,7 +560,7 @@ func (m *App) hoverTreeDeleteConfirm(localX, localY int) {
 // =============================================================================
 
 func (m *App) clickTreeDeleteConfirm(localX, localY int) tea.Cmd {
-	if m.TreeDeletePending == "" && m.GitDiscardPending == nil {
+	if m.tree.deletePending == "" && m.git.discardPending == nil {
 		return nil
 	}
 	fw := m.windowManager.Window("tree-delete-confirm")
@@ -571,7 +571,7 @@ func (m *App) clickTreeDeleteConfirm(localX, localY int) tea.Cmd {
 	if choice < 0 {
 		return nil
 	}
-	m.TreeDeleteChoice = choice
+	m.tree.deleteChoice = choice
 	if choice == 0 {
 		return m.confirmTreeDelete()
 	} else {
@@ -626,7 +626,7 @@ func (m *App) listPopupSelectedIndex(cw *ui.ComponentWidget) int {
 // =============================================================================
 
 func (m *App) clickOutline(localX, localY int) tea.Cmd {
-	if !m.LSPPopup.OutlineOpen || m.LSPPopup.OutlineRows == nil || m.windowManager == nil {
+	if !m.lsp.popup.OutlineOpen || m.lsp.popup.OutlineRows == nil || m.windowManager == nil {
 		return nil
 	}
 	fw := m.windowManager.Window(outlinePopupID)
@@ -651,8 +651,8 @@ func (m *App) clickOutline(localX, localY int) tea.Cmd {
 					} else {
 						idx = m.listPopupSelectedIndex(cw)
 					}
-					if idx >= 0 && idx < len(m.LSPPopup.OutlineRows) {
-						m.LSPPopup.OutlineCursor = idx
+					if idx >= 0 && idx < len(m.lsp.popup.OutlineRows) {
+						m.lsp.popup.OutlineCursor = idx
 						m.jumpToOutline(idx)
 						m.closeOutlinePopup()
 					}
@@ -664,8 +664,8 @@ func (m *App) clickOutline(localX, localY int) tea.Cmd {
 	}
 	// Legacy fallback.
 	contentRow := localY - 1
-	if contentRow >= 0 && contentRow < len(m.LSPPopup.OutlineRows) {
-		m.LSPPopup.OutlineCursor = contentRow
+	if contentRow >= 0 && contentRow < len(m.lsp.popup.OutlineRows) {
+		m.lsp.popup.OutlineCursor = contentRow
 		m.jumpToOutline(contentRow)
 		m.closeOutlinePopup()
 	}
@@ -673,7 +673,7 @@ func (m *App) clickOutline(localX, localY int) tea.Cmd {
 }
 
 func (m *App) hoverOutline(localY int) {
-	if m.LSPPopup.OutlineRows == nil || m.windowManager == nil {
+	if m.lsp.popup.OutlineRows == nil || m.windowManager == nil {
 		return
 	}
 	fw := m.windowManager.Window(outlinePopupID)
@@ -698,14 +698,14 @@ func (m *App) hoverOutline(localY int) {
 		}
 		if list.SelectedIndex() != idx {
 			list.SelectIndex(idx)
-			m.LSPPopup.OutlineCursor = idx
+			m.lsp.popup.OutlineCursor = idx
 			fw.MarkContentDirty()
 		}
 		return
 	}
 	contentRow := localY - 1
-	if contentRow >= 0 && contentRow < len(m.LSPPopup.OutlineRows) && contentRow != m.LSPPopup.OutlineCursor {
-		m.LSPPopup.OutlineCursor = contentRow
+	if contentRow >= 0 && contentRow < len(m.lsp.popup.OutlineRows) && contentRow != m.lsp.popup.OutlineCursor {
+		m.lsp.popup.OutlineCursor = contentRow
 	}
 }
 

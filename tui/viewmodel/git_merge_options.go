@@ -29,11 +29,11 @@ func gitIntegrationChoices(pull bool) []gitIntegrationChoice {
 }
 
 func (m *App) openGitMergeOptions(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) {
-	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
 	var items []ui.ContextMenuItem
 	for _, choice := range gitIntegrationChoices(false) {
 		items = append(items, ui.ContextMenuItem{Label: choice.label, Action: func() {
-			if !m.gitPushCurrent(owner, snapshot.RepositoryRoot) || seq != m.gitRepositoryGen {
+			if !m.gitPushCurrent(owner, snapshot.RepositoryRoot) || seq != m.git.repositoryGen {
 				return
 			}
 			m.runDetachedAsyncCmd(m.runGitRemote("Merge", "Finished merge step for "+branch.Name, func(ctx context.Context, s shellport.GitService) (gitrepo.SyncResult, error) {

@@ -35,7 +35,7 @@ func (m *App) inspectOpenFiles(shell shellInspection) openFilesInspection {
 		if ed == nil {
 			continue
 		}
-		result.Editors = append(result.Editors, inspectOpenFile(tab.ID, ed, m.lspFacts[tab.Path]))
+		result.Editors = append(result.Editors, inspectOpenFile(tab.ID, ed, m.lsp.facts[tab.Path]))
 	}
 	return result
 }

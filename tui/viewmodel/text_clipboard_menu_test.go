@@ -299,7 +299,7 @@ func TestDeckQuestionWriteInOffersClipboardMenu(t *testing.T) {
 		t.Fatal("question panel did not open")
 	}
 	app.paintShellFrame()
-	deckRect := app.sessionDeckRect
+	deckRect := app.sessions.deckRect
 	if deckRect.Empty() {
 		t.Fatal("deck rect unavailable after layout")
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"crude/workspace/gitrepo"
+	"crude/workspace/livedoc"
 
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
@@ -46,7 +47,7 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	documents := workspace.NewDocumentService(root, nil, nil)
+	documents := livedoc.New(root, nil, nil)
 	t.Cleanup(documents.Close)
 	ws := &workspace.Workspace{RootPath: root, Git: gitrepo.New(root), LiveDocuments: documents}
 	a := &actor{ws: ws}

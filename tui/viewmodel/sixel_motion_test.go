@@ -28,7 +28,7 @@ import (
 func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 132, 40)
-	app.terminalImages = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "wheel-sixel.png", 800, 400))
 	before := app.View()
 	if len(before.Images) != 1 {
@@ -111,7 +111,7 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 func TestSixelFileSmallPanePansNatively(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 100, 30)
-	app.terminalImages = terminalImageState{sixel: true, cellWidth: 6, cellHeight: 12}
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 6, cellHeight: 12}
 	openImageFromTree(t, app, writeImageFixture(t, ws.RootPath, "pan-sixel.png"))
 	if len(app.View().Images) != 1 {
 		t.Fatal("fixture did not start with native Sixel")
@@ -156,7 +156,7 @@ func TestSixelFileSmallPanePansNatively(t *testing.T) {
 func TestSixelFileHighZoomStaysNative(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 132, 40)
-	app.terminalImages = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "zoom-sixel.png", 800, 400))
 	if len(app.View().Images) != 1 {
 		t.Fatal("fixture did not start with native Sixel")
@@ -193,7 +193,7 @@ func TestSixelFileHighZoomStaysNative(t *testing.T) {
 func TestSixelSplitterPreservesAnUnchangedImage(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 176, 48)
-	app.terminalImages = terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, writeImageFixture(t, ws.RootPath, "split-sixel.png"))
 	left := app.Win.ActiveGroup()
 	app.splitEditor(ui.Horizontal, false)
@@ -235,7 +235,7 @@ func openSixelMotionAttachment(t *testing.T, data []byte, mime string) (*App, *w
 	t.Helper()
 	app := newTranscriptAttachmentApp(t)
 	paneJourneySize(app, 176, 48)
-	app.terminalImages = terminalImageState{started: true, sixel: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 9, cellHeight: 20}
 	ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: mime, Data: data})
 	if err != nil {
 		t.Fatal(err)
@@ -511,7 +511,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 func TestSixelFileWheelBurstSettlesAtLastZoom(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 160, 44)
-	app.terminalImages = terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "burst.png", 1920, 1056))
 	view := app.View()
 	if len(view.Images) != 1 {

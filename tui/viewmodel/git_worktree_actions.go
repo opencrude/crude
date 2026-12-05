@@ -38,17 +38,17 @@ type gitWorktreeActionMsg struct {
 
 func (m *App) gitWorktreeMenuItems() []ui.ContextMenuItem {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || m.gitPanel == nil {
+	if !ok || m.git.panel == nil {
 		return nil
 	}
 	if _, ok := m.gitPanelService().(shellport.GitWorktreeActions); !ok {
 		return nil
 	}
-	root := m.gitPanel.Snapshot().RepositoryRoot
+	root := m.git.panel.Snapshot().RepositoryRoot
 	if root == "" {
 		return nil
 	}
-	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: root, port: port}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: root, port: port}
 	return []ui.ContextMenuItem{
 		{Label: "Worktrees…", Action: func() {
 			m.readGitWorktreeAction(gitWorktreeActionMsg{target: target, kind: gitWorktreeList})
@@ -261,11 +261,11 @@ func (m *App) runGitWorktreeMutation(target gitRefTarget, notice string, run fun
 	if !m.gitRefTargetCurrent(target) {
 		return errors.New("the repository changed. Open Git repositories and try again")
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
+	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
 		return errors.New("finish the current Git action and try again")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
-		if target.owner != m.workspaceSwitchGen.Load() {
+		if target.owner != m.workspaces.switchGen.Load() {
 			return context.Canceled
 		}
 		service, err := resolveGitWorktreeActions(target)

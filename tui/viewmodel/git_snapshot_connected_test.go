@@ -40,11 +40,11 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 			app := shell.app
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			remoteJourneyUntil(t, []remoteJourneyShell{shell, peer}, func() bool {
-				return len(app.gitPanel.Snapshot().Changes) == 1 && len(peer.app.gitPanel.Snapshot().Changes) == 1
+				return len(app.git.panel.Snapshot().Changes) == 1 && len(peer.app.git.panel.Snapshot().Changes) == 1
 			})
 			runAppCommand(t, app, app.openGitPanel(gitpanel.ModeChanges))
-			stale := app.gitPanel.Snapshot()
-			app.gitPanel.SetMessage("My private commit draft")
+			stale := app.git.panel.Snapshot()
+			app.git.panel.SetMessage("My private commit draft")
 			runGitFixture(t, root, "add", "--", "tracked.txt")
 			runGitFixture(t, root, "commit", "-m", "external editor commit")
 
@@ -56,19 +56,19 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 				t.Fatal("Generate did not reach the connected native action")
 			}
 			runAppCommand(t, app, command)
-			if app.gitPanel.Writing() || app.gitPanel.Message() != "My private commit draft" || len(app.gitPanel.Snapshot().Changes) != 0 {
-				t.Fatalf("empty generation lost the draft or retained phantom files: %+v draft=%q", app.gitPanel.Snapshot(), app.gitPanel.Message())
+			if app.git.panel.Writing() || app.git.panel.Message() != "My private commit draft" || len(app.git.panel.Snapshot().Changes) != 0 {
+				t.Fatalf("empty generation lost the draft or retained phantom files: %+v draft=%q", app.git.panel.Snapshot(), app.git.panel.Message())
 			}
 			paint := ansi.Strip(app.View().RenderContent())
 			if strings.Contains(paint, "generation_failed") || strings.Contains(paint, "there are no changes to describe") ||
 				strings.Contains(headerGitSegment(t, app), "✎") || modelRequests.Load() != 0 {
 				t.Fatalf("clean repository still paints a failure/diff or called a model (%d):\n%s", modelRequests.Load(), paint)
 			}
-			current := app.gitPanel.Snapshot()
+			current := app.git.panel.Snapshot()
 			if current.Head == stale.Head || current.SourceID == "" || current.Sequence <= stale.Sequence {
 				t.Fatalf("fresh core read identity was not carried through RPC: stale=%+v fresh=%+v", stale, current)
 			}
-			if app.presentGitSnapshot(stale) || app.gitPanel.Snapshot().Head != current.Head {
+			if app.presentGitSnapshot(stale) || app.git.panel.Snapshot().Head != current.Head {
 				t.Fatal("a delayed pre-commit publication resurrected the old change list")
 			}
 
@@ -84,24 +84,24 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 				t.Fatal("Ctrl+R did not dispatch Refresh from the mounted Git panel")
 			}
 			runAppCommand(t, app, refresh)
-			if len(app.gitPanel.Snapshot().Changes) != 1 || app.gitPanel.Message() != "My private commit draft" {
+			if len(app.git.panel.Snapshot().Changes) != 1 || app.git.panel.Message() != "My private commit draft" {
 				t.Fatal("Refresh read stale state or rewrote the private draft")
 			}
 			remoteJourneyUntil(t, []remoteJourneyShell{shell, peer}, func() bool {
-				return len(app.gitPanel.Snapshot().Changes) == 1 && len(peer.app.gitPanel.Snapshot().Changes) == 1
+				return len(app.git.panel.Snapshot().Changes) == 1 && len(peer.app.git.panel.Snapshot().Changes) == 1
 			})
 			runGitFixture(t, root, "add", "--", "tracked.txt")
 			remoteJourneyUntil(t, []remoteJourneyShell{shell, peer}, func() bool {
-				return len(app.gitPanel.Snapshot().StagedPaths()) == 1 && len(peer.app.gitPanel.Snapshot().StagedPaths()) == 1
+				return len(app.git.panel.Snapshot().StagedPaths()) == 1 && len(peer.app.git.panel.Snapshot().StagedPaths()) == 1
 			})
 			runGitFixture(t, root, "commit", "-m", "agent later commit")
 			runGitFixture(t, root, "switch", "-c", "agent-checkout")
 			remoteJourneyUntil(t, []remoteJourneyShell{shell, peer}, func() bool {
-				a, b := app.gitPanel.Snapshot(), peer.app.gitPanel.Snapshot()
+				a, b := app.git.panel.Snapshot(), peer.app.git.panel.Snapshot()
 				return a.Branch == "agent-checkout" && b.Branch == "agent-checkout" &&
 					len(a.Changes) == 0 && len(b.Changes) == 0
 			})
-			if app.gitPanel.Message() != "My private commit draft" {
+			if app.git.panel.Message() != "My private commit draft" {
 				t.Fatal("external agent Git operations consumed the shell's draft")
 			}
 		})
@@ -112,25 +112,25 @@ func TestGitFreshReadBoundarySurvivesEquivalentAndLateSnapshots(t *testing.T) {
 	app := newFullTestApp(t)
 	first := gitrepo.Snapshot{SourceID: "owner", Sequence: 10, Branch: "work", Head: "current", RepositoryRoot: app.ws.RootPath()}
 	app.presentGitSnapshot(first)
-	app.gitPanel.SetMessage("retain this draft")
+	app.git.panel.SetMessage("retain this draft")
 	same := first
 	same.Sequence = 12
-	app.gitRefreshGen.Store(1)
+	app.git.refreshGen.Store(1)
 	app.applySourceControlResult(sourceControlResultMsg{gen: 1, silent: true, snapshot: same})
 	old := first
 	old.Sequence, old.Head = 11, "old"
 	old.Changes = []gitrepo.Change{{Path: "already-committed.txt", Area: gitrepo.AreaWorking, Code: "M"}}
-	if app.presentGitSnapshot(old) || app.gitPanel.Snapshot().Sequence != 12 ||
-		strings.Contains(headerGitSegment(t, app), "✎") || app.gitPanel.Message() != "retain this draft" {
+	if app.presentGitSnapshot(old) || app.git.panel.Snapshot().Sequence != 12 ||
+		strings.Contains(headerGitSegment(t, app), "✎") || app.git.panel.Message() != "retain this draft" {
 		t.Fatal("equivalent fresh read did not fence an older, visibly different snapshot")
 	}
 	restarted := first
 	restarted.SourceID, restarted.Sequence, restarted.Head = "new-core-owner", 1, "recovered"
-	if !app.presentGitSnapshot(restarted) || app.gitPanel.Snapshot().Head != "recovered" {
+	if !app.presentGitSnapshot(restarted) || app.git.panel.Snapshot().Head != "recovered" {
 		t.Fatal("fresh core lifetime was rejected by an old sequence domain")
 	}
 	// Receiving status evidence does not reset the fallback clock forever.
-	app.gitSnapshotAt = time.Now().Add(-gitSnapshotFallback)
+	app.git.snapshotAt = time.Now().Add(-gitSnapshotFallback)
 	if !app.gitSnapshotReady(time.Now()) {
 		t.Fatal("connected read ordering disabled the event-loss fallback")
 	}
@@ -166,9 +166,9 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	center := wsOf(app).Status
 	original := app.ws
 	app.ws = gitReadFailurePort{Workspace: original, service: gitFailingStatusRead{GitService: original.Git()}}
-	app.gitPanel.SetSnapshot(snapshot)
-	app.gitPanel.SetMessage("Commit despite a later status read failure")
-	request := gitpanel.CommitRequest{Paths: snapshot.StagedPaths(), Message: app.gitPanel.Message()}
+	app.git.panel.SetSnapshot(snapshot)
+	app.git.panel.SetMessage("Commit despite a later status read failure")
+	request := gitpanel.CommitRequest{Paths: snapshot.StagedPaths(), Message: app.git.panel.Message()}
 	command := app.commitGit(request)
 	if command == nil {
 		t.Fatal("commit action did not start")
@@ -176,13 +176,13 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	message := command().(sourceControlResultMsg)
 	// A refresh that the user starts meanwhile must not erase the commit's
 	// outcome or leave its draft looking uncommitted.
-	app.gitRefreshGen.Add(1)
+	app.git.refreshGen.Add(1)
 	app.applySourceControlResult(message)
 	actual, err := service.Snapshot(t.Context())
 	if err != nil || actual.Head == snapshot.Head || len(actual.Changes) != 0 {
 		t.Fatalf("the real commit was not created: %+v %v", actual, err)
 	}
-	if app.gitPanel.Message() != "" {
+	if app.git.panel.Message() != "" {
 		t.Fatal("successful commit left its committed draft in the field")
 	}
 	operations := center.Operations()
@@ -199,7 +199,7 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	remote := filepath.Join(t.TempDir(), "remote.git")
 	runGitFixture(t, root, "init", "--bare", remote)
 	runGitFixture(t, root, "remote", "add", "origin", remote)
-	app.gitPanel.SetMessage("Keep this next draft")
+	app.git.panel.SetMessage("Keep this next draft")
 	push, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPush})
 	if !handled || push == nil {
 		t.Fatal("Push did not reach its native action")
@@ -216,7 +216,7 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 			t.Fatalf("a post-push read error changed the actual effect outcome: %+v", operation)
 		}
 	}
-	if app.gitPanel.RemoteBusy() != "" || app.gitPanel.Message() != "Keep this next draft" {
+	if app.git.panel.RemoteBusy() != "" || app.git.panel.Message() != "Keep this next draft" {
 		t.Fatal("the post-push read failure stranded the action or consumed the next draft")
 	}
 	if issues := app.ws.Status().Issues(); len(issues) != 1 || issues[0].Severity != statuscenter.SeverityWarning ||

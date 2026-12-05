@@ -10,6 +10,7 @@ import (
 
 	"crude/types/conversation"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 )
 
 func TestIdleDocumentLeaseRefusesViewsAndRestoresOpen(t *testing.T) {
@@ -18,7 +19,7 @@ func TestIdleDocumentLeaseRefusesViewsAndRestoresOpen(t *testing.T) {
 	if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := NewDocumentService(root, nil, nil)
+	s := livedoc.New(root, nil, nil)
 	defer s.Close()
 	owner := document.Owner{ClientID: "shell", Epoch: 1}
 	d, err := s.Open(owner, path)
@@ -31,7 +32,7 @@ func TestIdleDocumentLeaseRefusesViewsAndRestoresOpen(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(time.Second)
 		for {
-			release, err := s.beginIdleLease()
+			release, err := s.BeginIdleLease()
 			if !errors.Is(err, conversation.ErrIdleSettling) {
 				return release, err
 			}

@@ -58,16 +58,16 @@ func TestFindFieldUsesSamePointerAndKeyboardBoundaries(t *testing.T) {
 	run(tea.MouseClickMsg{X: r.X + 3, Y: r.Y, Button: tea.MouseLeft})
 	run(tea.MouseMotionMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
 	run(tea.MouseReleaseMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
-	if app.FindReplace.FindEdit().SelectedText() != "bcd" {
-		t.Fatalf("find drag=%q", app.FindReplace.FindEdit().SelectedText())
+	if app.find.replace.FindEdit().SelectedText() != "bcd" {
+		t.Fatalf("find drag=%q", app.find.replace.FindEdit().SelectedText())
 	}
-	app.FindReplace.FindEdit().SetCursor(3, false)
+	app.find.replace.FindEdit().SetCursor(3, false)
 	run(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
-	if app.FindReplace.FindEdit().SelectedText() != "c" {
-		t.Fatalf("find keyboard=%q", app.FindReplace.FindEdit().SelectedText())
+	if app.find.replace.FindEdit().SelectedText() != "c" {
+		t.Fatalf("find keyboard=%q", app.find.replace.FindEdit().SelectedText())
 	}
 	run(tea.KeyPressMsg{Code: 'X', Text: "X"})
-	if app.FindReplace.Query() != "abXdef" {
-		t.Fatalf("find replacement=%q", app.FindReplace.Query())
+	if app.find.replace.Query() != "abXdef" {
+		t.Fatalf("find replacement=%q", app.find.replace.Query())
 	}
 }

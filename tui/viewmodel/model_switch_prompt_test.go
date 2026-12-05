@@ -72,7 +72,7 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	reconfigure("test-model-b")
 	send("Continue with B")
 	inline := func(app *App) bool {
-		return len(app.agentPrompts) == 1 && app.agentPrompts[0].request.operation == conversation.ModelSwitchOperation && app.agentPrompts[0].inline
+		return len(app.agents.prompts) == 1 && app.agents.prompts[0].request.operation == conversation.ModelSwitchOperation && app.agents.prompts[0].inline
 	}
 	remoteJourneyUntil(t, shells, func() bool { return inline(one.app) && inline(two.app) })
 	for _, shell := range shells {
@@ -113,14 +113,14 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 			t.Fatalf("verbatim input not sent: %q", want)
 		}
 	}
-	if b.Model != "test-model-b" || two.app.ws.AppDefaults().UI.ModelSwitchContext != setting.ModelSwitchKeep || len(one.app.agentPrompts) != 0 {
+	if b.Model != "test-model-b" || two.app.ws.AppDefaults().UI.ModelSwitchContext != setting.ModelSwitchKeep || len(one.app.agents.prompts) != 0 {
 		t.Fatal("switch outcome did not reach both windows")
 	}
 
 	reconfigure("test-model-c")
 	send("Continue with C")
 	await("test-model-c")
-	if len(requests) != 1 || compactions.Load() != 0 || len(one.app.agentPrompts) != 0 || len(two.app.agentPrompts) != 0 {
+	if len(requests) != 1 || compactions.Load() != 0 || len(one.app.agents.prompts) != 0 || len(two.app.agents.prompts) != 0 {
 		t.Fatal("remembered Keep context prompted or compacted again")
 	}
 	c := <-requests
@@ -137,7 +137,7 @@ func TestBackgroundModelSwitchMovesTheSameChoiceIntoAgentDeck(t *testing.T) {
 	app.Input.SetInput("Draft in another agent")
 	req := agentPromptRequest{kind: agentPromptConfirmation, agentID: "child-a", blockID: "model-switch", operation: conversation.ModelSwitchOperation, target: "another model"}
 	app.enqueueAgentConfirmation(req)
-	state := app.agentPrompt
+	state := app.agents.prompt
 	if state == nil || state.inline || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.overlayHost.IsOpen(ui.OverlayPreferenceConfirm) {
 		t.Fatal("background handoff did not use the normal agent window")
 	}
@@ -146,7 +146,7 @@ func TestBackgroundModelSwitchMovesTheSameChoiceIntoAgentDeck(t *testing.T) {
 		t.Fatal("checkbox did not select before inspecting")
 	}
 	clickPresentedPromptText(t, app, "Inspect agent")
-	if app.agentPrompt != nil || !state.inline || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || state.projection.deck.Active().Content != state.confirmation {
+	if app.agents.prompt != nil || !state.inline || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || state.projection.deck.Active().Content != state.confirmation {
 		t.Fatal("inspection did not move the retained screen into the deck")
 	}
 	if _, _, ok := presentedTextAt(app, "[x] Do not ask again"); !ok {

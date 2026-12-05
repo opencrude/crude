@@ -29,10 +29,10 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testin
 			app.openCapabilityManager(activitybar.ViewSkills, "", "")
 
 			snapshot := capabilityVisibilitySnapshot(2, "agent:live-review", "Live review", captypes.ScopeWorkspace)
-			app.launcherCapabilitySequence = 7
+			app.launcher.capabilitySequence = 7
 			app.applyLauncherCapabilities(launcherCapabilitiesMsg{
-				screen:    app.launcherScreen,
-				workspace: app.workspaceSwitchGen.Load(),
+				screen:    app.launcher.screen,
+				workspace: app.workspaces.switchGen.Load(),
 				sequence:  7,
 				snapshot:  snapshot,
 			})
@@ -99,7 +99,7 @@ func TestRuntimeCapabilityObservationWithActiveAgentAndNoLauncherScreen(t *testi
 
 	app.openSettings(setting.ScopeWorkspace)
 	app.openCapabilityManager(activitybar.ViewSkills, "", "")
-	app.launcherScreen = nil // AddOrchestrator removes the home screen while an agent is active.
+	app.launcher.screen = nil // AddOrchestrator removes the home screen while an agent is active.
 	if !app.capabilityObservationVisible() {
 		t.Fatal("open Settings should require observation even without a launcher screen")
 	}
@@ -132,10 +132,10 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 	app.openCapabilityManager(activitybar.ViewSkills, "", "")
 	window := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 
-	app.launcherCapabilitySequence = 4
+	app.launcher.capabilitySequence = 4
 	app.applyLauncherCapabilities(launcherCapabilitiesMsg{
-		screen:    app.launcherScreen,
-		workspace: app.workspaceSwitchGen.Load() + 1,
+		screen:    app.launcher.screen,
+		workspace: app.workspaces.switchGen.Load() + 1,
 		sequence:  4,
 		snapshot:  capabilityVisibilitySnapshot(3, "foreign:late", "Foreign late skill", captypes.ScopeWorkspace),
 	})
@@ -160,10 +160,10 @@ func TestRuntimeCapabilityObservationRejectsStaleSequence(t *testing.T) {
 	app.openSettings(setting.ScopeWorkspace)
 	app.openCapabilityManager(activitybar.ViewSkills, "", "")
 
-	app.launcherCapabilitySequence = 9
+	app.launcher.capabilitySequence = 9
 	app.applyLauncherCapabilities(launcherCapabilitiesMsg{
-		screen:    app.launcherScreen,
-		workspace: app.workspaceSwitchGen.Load(),
+		screen:    app.launcher.screen,
+		workspace: app.workspaces.switchGen.Load(),
 		sequence:  8,
 		snapshot:  capabilityVisibilitySnapshot(5, "stale:late", "Stale late skill", captypes.ScopeWorkspace),
 	})

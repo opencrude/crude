@@ -153,7 +153,7 @@ func TestComputeContentLayout_NilActiveML_EmptyAgents(t *testing.T) {
 
 	// No agents, no editors, no launcher → the else-if for
 	// len(m.agents)==0 handles this, producing empty chat.
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 
 	lay := app.computeContentLayout()
 	if lay.ChatH < 1 {
@@ -169,14 +169,14 @@ func TestComputeContentLayout_LauncherFallback(t *testing.T) {
 	// Launcher present, no agents → the launcher slot is active and the
 	// content layout only reserves the chat rows.
 	_ = app.computeContentLayout()
-	if app.launcherScreen == nil {
+	if app.launcher.screen == nil {
 		t.Fatal("launcher screen should still be present")
 	}
 	if !app.launcherHostVisible() {
 		t.Fatal("launcher slot should be active with no tabs")
 	}
-	if app.launcherScreen.TotalItems() < 2 {
-		t.Fatalf("expected at least 2 launcher items, got %d", app.launcherScreen.TotalItems())
+	if app.launcher.screen.TotalItems() < 2 {
+		t.Fatalf("expected at least 2 launcher items, got %d", app.launcher.screen.TotalItems())
 	}
 }
 
@@ -291,7 +291,7 @@ func TestHandleQuit_TwoAgentTabs_ClosesActiveOnly(t *testing.T) {
 	if app.AgentView.VisibleCount() != 0 {
 		t.Fatalf("expected no surfaced agents, got %d", app.AgentView.VisibleCount())
 	}
-	if app.launcherScreen == nil {
+	if app.launcher.screen == nil {
 		t.Fatal("expected launcher to be shown after the last tab closed")
 	}
 
@@ -311,7 +311,7 @@ func TestHandleQuit_LastTabRefreshesLauncher(t *testing.T) {
 	app.height = 24
 
 	app.AddOrchestrator("ses_1_orch_1")
-	app.launcherScreen = nil // simulate launcher being cleared
+	app.launcher.screen = nil // simulate launcher being cleared
 
 	// Close last tab
 	_, cmd := app.handleQuit()
@@ -319,7 +319,7 @@ func TestHandleQuit_LastTabRefreshesLauncher(t *testing.T) {
 		t.Fatal("expected nil cmd")
 	}
 	// openLauncher recreates the screen; this test verifies no panic occurs.
-	if app.launcherScreen == nil {
+	if app.launcher.screen == nil {
 		t.Fatal("expected launcher screen to be recreated")
 	}
 }
@@ -594,7 +594,7 @@ func TestPreparedInputStopRejectsForeignOrStaleReceipt(t *testing.T) {
 			case "generation":
 				message.result.Receipt.TurnGeneration++
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			}
 			app.applyInputAdmission(message)
 			if app.Input.Value() != "exact submitted draft" || len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 0 {

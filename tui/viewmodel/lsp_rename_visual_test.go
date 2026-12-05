@@ -12,11 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
+
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -47,8 +49,8 @@ type renameVisualModel struct {
 	*featureVisualModel
 	phase      int
 	firstID    string
-	plan       workspace.ReviewedEditPreview
-	lastResult workspace.ReviewedEditResult
+	plan       livedoc.ReviewedEditPreview
+	lastResult livedoc.ReviewedEditResult
 	executable string
 	pids       []int
 }
@@ -275,7 +277,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	}
 	if phase == 1 || phase == 3 {
 		err := m.await(func(v *controlVisualModel) error {
-			p := v.LSPPopup.EditPreview
+			p := v.lsp.popup.EditPreview
 			if p == nil || p.request.preview.ID == "" || len(p.request.preview.Files) != 1 {
 				return fmt.Errorf("real rename immutable preview not mounted")
 			}
@@ -297,7 +299,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	}
 	if phase == 2 {
 		return m.await(func(v *controlVisualModel) error {
-			if v.LSPPopup.EditPreview != nil || v.EditorState.Editor.Value() != renameVisualBefore {
+			if v.lsp.popup.EditPreview != nil || v.EditorState.Editor.Value() != renameVisualBefore {
 				return fmt.Errorf("default Cancel did not leave the canonical preimage")
 			}
 			return featureVisualPaint(v, "var renameOld = 1")
@@ -306,7 +308,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	err := m.await(func(v *controlVisualModel) error {
 		out := m.lastResult
 		if out.ID != m.plan.ID || out.Digest != m.plan.Digest || out.State != "committed" ||
-			out.SafetySnapshotID == "" || out.SafetyReference == "" || v.LSPPopup.EditPreview != nil ||
+			out.SafetySnapshotID == "" || out.SafetyReference == "" || v.lsp.popup.EditPreview != nil ||
 			v.EditorState.Editor.Value() != renameVisualAfter || v.EditorState.Editor.Modified() {
 			return fmt.Errorf("real rename effect/safety/publication not confirmed: %+v", out)
 		}
@@ -315,7 +317,7 @@ func (m *renameVisualModel) observeRename(phase int) error {
 	if err != nil {
 		return err
 	}
-	var out workspace.ReviewedEditResult
+	var out livedoc.ReviewedEditResult
 	if err := m.check(func(*controlVisualModel) error { out = m.lastResult; return nil }); err != nil {
 		return err
 	}

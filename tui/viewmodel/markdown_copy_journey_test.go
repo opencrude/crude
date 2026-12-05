@@ -108,7 +108,7 @@ func TestMarkdownCopyVisualAcceptance(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	seedMarkdownCopy(app)
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	model := &markdownCopyVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

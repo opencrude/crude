@@ -8,6 +8,7 @@ package panelchrome
 
 import (
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -182,8 +183,8 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 // wins, otherwise the terminal is probed. Every panel resolves it the same
 // way so rail icons, panel title icons, and tree icons come from one font set.
 func NerdFont(th *theme.Theme) bool {
-	if th != nil && th.Tree.Config.UseNerdFont != nil {
-		return *th.Tree.Config.UseNerdFont
+	if th == nil {
+		return fileicons.NerdFont(nil)
 	}
-	return filetree.DetectNerdFont()
+	return fileicons.NerdFont(th.Tree.Config.UseNerdFont)
 }

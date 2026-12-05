@@ -66,7 +66,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.cancelRemoteEditor()
 	m.fenceLiveDocumentTopics()
 	m.setWheelHost(nil)
-	comparisonReflow := m.comparisonReflow || m.comparisonReflowCancel != nil
+	comparisonReflow := m.comparison.reflow || m.comparison.reflowCancel != nil
 	m.cancelLocalDiffs()
 	m.cancelGitPreparation()
 	m.cancelExplorerGitReview()
@@ -82,35 +82,35 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.cancelTreeReveal()
 	m.invalidateTreePathSearch()
 	state := workspaceSwitchState{
-		workspaceGen:     m.workspaceSwitchGen.Load(),
-		gitGen:           m.gitRefreshGen.Load(),
-		editorGitGen:     m.editorGitGen.Load(),
-		launcherGen:      m.launcherLoadGen.Load(),
-		gitReads:         m.gitReadsInFlight,
-		gitBoundary:      m.gitReadsBoundary,
+		workspaceGen:     m.workspaces.switchGen.Load(),
+		gitGen:           m.git.refreshGen.Load(),
+		editorGitGen:     m.editor.gitGen.Load(),
+		launcherGen:      m.launcher.loadGen.Load(),
+		gitReads:         m.git.readsInFlight,
+		gitBoundary:      m.git.readsBoundary,
 		comparisonReflow: comparisonReflow,
 	}
 	if m.Tree != nil {
 		state.tree = m.Tree.Model
 	}
-	m.workspaceSwitchGen.Add(1)
+	m.workspaces.switchGen.Add(1)
 	m.cancelWorkspaceActivity()
 	m.cancelAttachmentOpen()
 	m.cancelImageLoad()
 	m.cancelClientIOOperations()
 	m.resetLSPRequestContext()
-	m.gitRefreshGen.Add(1)
+	m.git.refreshGen.Add(1)
 	// Reads started for the old project are abandoned by that generation bump:
 	// their results settle without occupying a slot for the new project.
-	m.gitReadsInFlight = 0
-	m.gitReadsBoundary = m.gitRefreshGen.Load()
+	m.git.readsInFlight = 0
+	m.git.readsBoundary = m.git.refreshGen.Load()
 	m.cancelGitRemote()
-	m.editorGitGen.Add(1)
-	if m.editorGitCancel != nil {
-		m.editorGitCancel()
-		m.editorGitCancel = nil
+	m.editor.gitGen.Add(1)
+	if m.editor.gitCancel != nil {
+		m.editor.gitCancel()
+		m.editor.gitCancel = nil
 	}
-	m.launcherLoadGen.Add(1)
+	m.launcher.loadGen.Add(1)
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
@@ -131,19 +131,19 @@ func (state workspaceSwitchState) restore(m *App) {
 	// running synchronously. Restoring these generations lets old-workspace
 	// Git/launcher work that was already queued remain valid after validation
 	// rejects the candidate project.
-	m.workspaceSwitchGen.Store(state.workspaceGen)
+	m.workspaces.switchGen.Store(state.workspaceGen)
 	m.resetLSPRequestContext()
-	m.gitRefreshGen.Store(state.gitGen)
-	m.editorGitGen.Store(state.editorGitGen)
-	m.launcherLoadGen.Store(state.launcherGen)
+	m.git.refreshGen.Store(state.gitGen)
+	m.editor.gitGen.Store(state.editorGitGen)
+	m.launcher.loadGen.Store(state.launcherGen)
 	// The rewound Git generation makes the old project's in-flight reads valid
 	// again, so their slots come back with it.
-	m.gitReadsInFlight = state.gitReads
-	m.gitReadsBoundary = state.gitBoundary
+	m.git.readsInFlight = state.gitReads
+	m.git.readsBoundary = state.gitBoundary
 	// The abandoned comparison pass was cancelled, not paused. The retained
 	// readers may still have pending calibration geometry, so restart only that
 	// derivation when a failed switch restores the same workspace.
-	m.comparisonReflow = state.comparisonReflow
+	m.comparison.reflow = state.comparisonReflow
 	m.wireLSPDiagnostics()
 	if state.tree != nil {
 		m.wireAndStartWorkspaceTreeWatcher(state.tree)
@@ -156,8 +156,8 @@ func (state workspaceSwitchState) restore(m *App) {
 func (m *App) finishWorkspaceSwitch() {
 	m.FocusStack = NewFocusStack()
 	m.ActiveSession = nil
-	for len(m.agentPrompts) > 0 {
-		m.removeAgentPrompt(m.agentPrompts[0])
+	for len(m.agents.prompts) > 0 {
+		m.removeAgentPrompt(m.agents.prompts[0])
 	}
 	m.resetMemoryBrowser()
 	m.discardTerminalUI()
@@ -168,18 +168,18 @@ func (m *App) finishWorkspaceSwitch() {
 		m.Win.CloseAll()
 	}
 	m.AgentView = agentnav.New(m.ws.AgentMgr())
-	m.thinkingPresentations = nil
+	m.thinking.presentations = nil
 	m.resetImageResidency()
 	m.closeMarkdownViews()
 	m.mainPanes = nil
 	m.paneFilePicker = nil
-	if m.sessionProjections != nil {
-		m.sessionProjections.items = nil
+	if m.sessions.projections != nil {
+		m.sessions.projections.items = nil
 	}
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.projections = nil
 	}
-	m.sessionProjections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
+	m.sessions.projections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
 	m.subPaneProjections = newSubPaneProjectionRegistry(m.Theme)
 	m.subPaneProjections.SetProjectRoot(m.ws.RootPath())
 
@@ -192,24 +192,24 @@ func (m *App) finishWorkspaceSwitch() {
 	}
 	m.Input.SetReferenceStore(nil)
 	m.Input.ClearInput()
-	m.composerHydratedFor = nil
-	m.composerDraftOwners = nil
-	m.workspaceResumeID = ""
-	m.composerDraftEpoch++
+	m.composer.hydratedFor = nil
+	m.composer.draftOwners = nil
+	m.workspaces.resumeID = ""
+	m.composer.draftEpoch++
 
 	m.BufferMgr = editor.NewBufferManager()
 	m.EditorState = NewEditorState()
 	m.EditorState.Editor = editor.New(m.Theme)
 	m.bindEditorClipboard(m.EditorState.Editor)
 	m.Input.PromptClipboard().Clear()
-	if m.editorScreen != nil {
-		m.editorScreen.Bind(m.EditorState.Editor)
+	if m.editor.screen != nil {
+		m.editor.screen.Bind(m.EditorState.Editor)
 	}
 
 	// A real tree constructs its Git resolver and reads the root directory.
 	// Build it off the Bubble Tea goroutine; the placeholder keeps every
 	// projection non-nil while that project-bound I/O is pending.
-	m.treeHiddenSetting = m.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
+	m.tree.hiddenSetting = m.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
 	treeModel := newClientFileTree(m)
 	m.Tree = NewTreeState(treeModel, m.Theme.Tree.Config.DefaultWidth)
 	if m.sidebarScreen != nil {
@@ -220,24 +220,24 @@ func (m *App) finishWorkspaceSwitch() {
 	m.wireLSPDiagnostics()
 	m.syncFileTreeDiagnosticsFromLSP()
 
-	if m.gitPanel != nil {
-		m.gitPanel.SetSnapshot(gitrepo.Snapshot{})
-		m.gitPanel.SetPrepared(nil)
-		m.gitPanel.SetMessage("")
-		m.gitPanel.SetRemoteBusy("")
-		m.gitPanel.SetRemoteError("")
+	if m.git.panel != nil {
+		m.git.panel.SetSnapshot(gitrepo.Snapshot{})
+		m.git.panel.SetPrepared(nil)
+		m.git.panel.SetMessage("")
+		m.git.panel.SetRemoteBusy("")
+		m.git.panel.SetRemoteError("")
 	}
-	m.gitPrepareInFlight, m.gitPrepareDirty = false, false
-	m.gitPrepareGen++
+	m.git.prepareInFlight, m.git.prepareDirty = false, false
+	m.git.prepareGen++
 	m.stopCommitMessageWriter()
-	m.gitCommitWriteSequence++
-	m.gitEvidenceSequence++
-	m.gitReviews = nil
+	m.git.commitWriteSequence++
+	m.git.evidenceSequence++
+	m.git.reviews = nil
 	m.localDiffs = nil
 	m.boardBrowser = nil
 	m.pendingOperationIssues = nil
-	m.capabilitySnapshot = captypes.Snapshot{}
-	m.workspacePanelHeights = nil
+	m.capabilities.snapshot = captypes.Snapshot{}
+	m.hub.heights = nil
 	m.resetWorkspaceNavigation()
 	// This client's own choices for the destination; a switch without a
 	// prepared arrival (a local project switch) starts from the default view.
@@ -246,7 +246,7 @@ func (m *App) finishWorkspaceSwitch() {
 	if arrival == nil {
 		arrival = &viewMemoryArrival{}
 	}
-	m.viewMemory, m.viewMemoryLoadErr = arrival.store, arrival.err
+	m.savedViews.store, m.savedViews.loadErr = arrival.store, arrival.err
 	m.openingEntry = nil
 	m.SetLaunchFile("", false)
 	m.installViewMemory(arrival.memory)
@@ -263,23 +263,23 @@ func (m *App) finishWorkspaceSwitch() {
 	// A session may have unmounted home. A new tabless workspace must recreate
 	// the launcher, not accidentally fall through to a split-pane empty state.
 	m.openLauncher()
-	m.launcherScreen.SyncFocus()
+	m.launcher.screen.SyncFocus()
 	m.framePresented = false
-	m.treeGitRefreshAt = time.Time{}
+	m.tree.gitRefreshAt = time.Time{}
 	// The header identity belongs to the new project: drop the old pacing and
 	// reconcile the replacement repository as soon as the switch settles
 	// instead of waiting for the user to open the Git panel.
-	m.gitSnapshotEventAt = time.Time{}
-	m.gitSnapshotBurstAt = time.Time{}
-	m.gitSnapshotAt = time.Time{}
-	m.gitReadsInFlight = 0
-	m.gitRepository, m.gitRepositoryService = "", nil
-	m.gitRepositoryGen++
-	if m.gitPanel != nil {
-		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
-		m.gitPanel.SetLogStatus(false, false, nil)
+	m.git.snapshotEventAt = time.Time{}
+	m.git.snapshotBurstAt = time.Time{}
+	m.git.snapshotAt = time.Time{}
+	m.git.readsInFlight = 0
+	m.git.repository, m.git.repositoryService = "", nil
+	m.git.repositoryGen++
+	if m.git.panel != nil {
+		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
+		m.git.panel.SetLogStatus(false, false, nil)
 	}
-	m.gitReadsBoundary = m.gitRefreshGen.Load()
+	m.git.readsBoundary = m.git.refreshGen.Load()
 	m.requestGitSnapshot(time.Now())
 	m.runDetachedAsyncCmd(m.capabilitySnapshotCmd())
 }
@@ -292,7 +292,7 @@ func (m *App) beginWorkspaceTreeLoad(rootPath string) {
 		m.runDetachedAsyncCmd(cmd)
 		return
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		return workspaceTreeReadyMsg{
 			generation: generation,
@@ -305,7 +305,7 @@ func (m *App) beginWorkspaceTreeLoad(rootPath string) {
 func (m *App) applyWorkspaceTreeReady(msg workspaceTreeReadyMsg) {
 	if m == nil || msg.model == nil ||
 		m.asyncIOStopped.Load() ||
-		msg.generation != m.workspaceSwitchGen.Load() ||
+		msg.generation != m.workspaces.switchGen.Load() ||
 		!sameWorkspaceRoot(m.ws.RootPath(), msg.rootPath) {
 		if msg.model != nil {
 			msg.model.StopWatcher()
@@ -333,30 +333,30 @@ func (m *App) wireAndStartWorkspaceTreeWatcherAsync(model *filetree.Model, gener
 	if m == nil || model == nil {
 		return
 	}
-	m.treeWatcherLifeMu.Lock()
+	m.tree.watcherLifeMu.Lock()
 	if m.asyncIOStopped.Load() {
-		m.treeWatcherLifeMu.Unlock()
+		m.tree.watcherLifeMu.Unlock()
 		return
 	}
-	m.treeWatcherStarts.Add(1)
-	m.treeWatcherLifeMu.Unlock()
+	m.tree.watcherStarts.Add(1)
+	m.tree.watcherLifeMu.Unlock()
 	bus := m.eventBus
 	model.SetOnFileChanged(func(filePath string, changeType int) {
-		if m.workspaceSwitchGen.Load() != generation || bus == nil {
+		if m.workspaces.switchGen.Load() != generation || bus == nil {
 			return
 		}
 		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
 	})
 	model.SetOnGitChanged(func() {
-		if m.workspaceSwitchGen.Load() != generation || bus == nil {
+		if m.workspaces.switchGen.Load() != generation || bus == nil {
 			return
 		}
 		bus.Send(filetree.TreeGitChangedMsg{Model: model})
 	})
 	go func() {
-		defer m.treeWatcherStarts.Done()
+		defer m.tree.watcherStarts.Done()
 		err := model.StartWatcher()
-		if m.asyncIOStopped.Load() || m.workspaceSwitchGen.Load() != generation {
+		if m.asyncIOStopped.Load() || m.workspaces.switchGen.Load() != generation {
 			model.SetOnFileChanged(nil)
 			model.SetOnGitChanged(nil)
 			model.StopWatcher()
@@ -375,21 +375,21 @@ func (m *App) wireAndStartWorkspaceTreeWatcher(model *filetree.Model) {
 	if m == nil || model == nil {
 		return
 	}
-	m.treeWatcherLifeMu.Lock()
-	defer m.treeWatcherLifeMu.Unlock()
+	m.tree.watcherLifeMu.Lock()
+	defer m.tree.watcherLifeMu.Unlock()
 	if m.asyncIOStopped.Load() {
 		return
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	bus := m.eventBus
 	model.SetOnFileChanged(func(filePath string, changeType int) {
-		if m.workspaceSwitchGen.Load() != generation || bus == nil {
+		if m.workspaces.switchGen.Load() != generation || bus == nil {
 			return
 		}
 		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
 	})
 	model.SetOnGitChanged(func() {
-		if m.workspaceSwitchGen.Load() != generation || bus == nil {
+		if m.workspaces.switchGen.Load() != generation || bus == nil {
 			return
 		}
 		bus.Send(filetree.TreeGitChangedMsg{Model: model})
@@ -438,7 +438,7 @@ func (m *App) closeWorkspaceEditors() {
 // preserving the application-global Command Palette.
 func (m *App) closeWorkspaceBoundOverlays() {
 	m.closeCompletionPopup()
-	search := m.findInFiles
+	search := m.find.inFiles
 	if m.overlayHost != nil {
 		for _, entry := range m.overlayHost.All() {
 			if entry == nil {
@@ -452,28 +452,28 @@ func (m *App) closeWorkspaceBoundOverlays() {
 		}
 	}
 	m.ws.CancelProjectSearch()
-	if search != nil && m.findInFiles == search {
+	if search != nil && m.find.inFiles == search {
 		search.Close()
 	}
-	m.findInFiles = nil
-	m.findInFilesRequest = 0
-	m.findInFilesGen = 0
+	m.find.inFiles = nil
+	m.find.inFilesRequest = 0
+	m.find.inFilesGen = 0
 	m.projectSearchDraft = projectSearchDraft{}
 
-	m.FindReplace = nil
+	m.find.replace = nil
 	m.LastContextMenu = nil
 	m.ContextMenuOpenedAt = time.Time{}
 	m.TextPrompt = nil
-	m.TreeDeletePending = ""
-	m.TreeDeleteChoice = 0
-	m.GitDiscardPending = nil
+	m.tree.deletePending = ""
+	m.tree.deleteChoice = 0
+	m.git.discardPending = nil
 	m.DirtyPromptPath = ""
 	m.DirtyPromptChoice = 0
 	m.pendingTabClose = nil
 	m.diagnosticDetail = nil
 	m.diagnosticHover = nil
 	m.memoryBrowser = nil
-	m.LSPPopup = NewLSPPopupState()
+	m.lsp.popup = NewLSPPopupState()
 	m.OverlayState = NewOverlayState()
 
 	for id := range m.reveals {

@@ -63,7 +63,7 @@ func readGitSnapshotNow(t *testing.T, app *App) gitrepo.Snapshot {
 	if cmd := app.applySourceControlResult(msg); cmd != nil {
 		t.Fatal("a silent result must not chain tree work the watchers already did")
 	}
-	return app.gitPanel.Snapshot()
+	return app.git.panel.Snapshot()
 }
 
 // headerGitSegment returns the painted header's Git identity: the branch
@@ -106,13 +106,13 @@ func TestHeaderGitReconcileBurstTiming(t *testing.T) {
 
 	// Quiet repository: the fallback bounds staleness when no event arrives at
 	// all, and never fires before the first read settled.
-	app.gitSnapshotEventAt = time.Time{}
-	app.gitSnapshotBurstAt = time.Time{}
-	app.gitSnapshotAt = time.Time{}
+	app.git.snapshotEventAt = time.Time{}
+	app.git.snapshotBurstAt = time.Time{}
+	app.git.snapshotAt = time.Time{}
 	if app.gitSnapshotReady(base.Add(time.Hour)) {
 		t.Fatal("fallback ran before any snapshot settled")
 	}
-	app.gitSnapshotAt = base
+	app.git.snapshotAt = base
 	if app.gitSnapshotReady(base.Add(gitSnapshotFallback - time.Second)) {
 		t.Fatal("fallback reconcile ran before its interval elapsed")
 	}
@@ -137,32 +137,32 @@ func TestRepositoryEventReconcilesHeaderWithoutOpeningPanel(t *testing.T) {
 	if _, cmd := app.Update(filetree.TreeGitChangedMsg{Model: treeModel}); cmd == nil {
 		t.Fatal("repository metadata change did not even refresh the tree")
 	}
-	if app.gitSnapshotEventAt.IsZero() {
+	if app.git.snapshotEventAt.IsZero() {
 		t.Fatal("repository metadata change did not arm the header reconcile")
 	}
 
 	// Settle the burst: the tick loop is what starts the read.
-	app.gitSnapshotEventAt = time.Now().Add(-gitSnapshotIdleDelay)
-	app.gitSnapshotBurstAt = app.gitSnapshotEventAt
-	if _, _ = app.Update(TickMsg(time.Now())); app.gitReadsInFlight != 1 {
-		t.Fatalf("in-flight Git reads = %d, want the reconcile read started by the tick", app.gitReadsInFlight)
+	app.git.snapshotEventAt = time.Now().Add(-gitSnapshotIdleDelay)
+	app.git.snapshotBurstAt = app.git.snapshotEventAt
+	if _, _ = app.Update(TickMsg(time.Now())); app.git.readsInFlight != 1 {
+		t.Fatalf("in-flight Git reads = %d, want the reconcile read started by the tick", app.git.readsInFlight)
 	}
 
 	// An explicit read owns the pipeline: reconciliation waits for it, then
 	// still reconciles the event that arrived meanwhile.
-	app.gitSnapshotEventAt = time.Now()
+	app.git.snapshotEventAt = time.Now()
 	if app.gitSnapshotReady(time.Now().Add(time.Hour)) {
 		t.Fatal("reconcile started while a Git read was in flight")
 	}
 	if cmd := app.startGitSnapshotRead(); cmd != nil {
 		t.Fatal("reconcile superseded the in-flight read")
 	}
-	gen := app.gitRefreshGen.Load()
+	gen := app.git.refreshGen.Load()
 	app.applySourceControlResult(sourceControlResultMsg{gen: gen, snapshot: gitrepo.Snapshot{Branch: "work"}})
-	if app.gitReadsInFlight != 0 {
-		t.Fatalf("in-flight reads = %d after settling, want 0", app.gitReadsInFlight)
+	if app.git.readsInFlight != 0 {
+		t.Fatalf("in-flight reads = %d after settling, want 0", app.git.readsInFlight)
 	}
-	app.gitSnapshotEventAt = time.Now().Add(-gitSnapshotIdleDelay)
+	app.git.snapshotEventAt = time.Now().Add(-gitSnapshotIdleDelay)
 	if !app.gitSnapshotReady(time.Now()) {
 		t.Fatal("the event that arrived during the explicit read was dropped")
 	}
@@ -214,20 +214,20 @@ func TestSilentGitSnapshotSkipsUnchangedProjection(t *testing.T) {
 		Branch:  "main",
 		Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}},
 	}
-	app.gitPanel.SetSnapshot(snapshot)
+	app.git.panel.SetSnapshot(snapshot)
 
 	apply := func(next gitrepo.Snapshot) {
 		t.Helper()
-		gen := app.gitRefreshGen.Add(1)
-		app.gitReadsInFlight++
+		gen := app.git.refreshGen.Add(1)
+		app.git.readsInFlight++
 		if cmd := app.applySourceControlResult(sourceControlResultMsg{gen: gen, snapshot: next, silent: true}); cmd != nil {
 			t.Fatal("silent result chained tree work")
 		}
 	}
 
-	app.editorGitStale.Store(false)
+	app.editor.gitStale.Store(false)
 	apply(snapshot)
-	if app.editorGitStale.Load() {
+	if app.editor.gitStale.Load() {
 		t.Fatal("unchanged projection invalidated the gutter annotation")
 	}
 
@@ -235,10 +235,10 @@ func TestSilentGitSnapshotSkipsUnchangedProjection(t *testing.T) {
 	changed.Changes = append(append([]gitrepo.Change(nil), snapshot.Changes...),
 		gitrepo.Change{Path: "b.go", Area: gitrepo.AreaUntracked, Code: "U"})
 	apply(changed)
-	if !app.editorGitStale.Load() {
+	if !app.editor.gitStale.Load() {
 		t.Fatal("moved repository state must invalidate the gutter annotation")
 	}
-	if got := len(app.gitPanel.Snapshot().Changes); got != 2 {
+	if got := len(app.git.panel.Snapshot().Changes); got != 2 {
 		t.Fatalf("panel changes = %d, want the reconciled projection", got)
 	}
 }
@@ -257,18 +257,18 @@ func TestSilentGitSnapshotStaysSilent(t *testing.T) {
 		Branch:  "main",
 		Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}},
 	}
-	app.gitPanel.SetSnapshot(snapshot)
+	app.git.panel.SetSnapshot(snapshot)
 	app.toggleWorkspacePanel(termdock.PanelGit)
 
-	failed := app.gitRefreshGen.Add(1)
-	app.gitReadsInFlight++
+	failed := app.git.refreshGen.Add(1)
+	app.git.readsInFlight++
 	app.applySourceControlResult(sourceControlResultMsg{
 		gen: failed, silent: true, err: errors.New("open Git repository: repository does not exist"),
 	})
-	if app.gitReadsInFlight != 0 {
-		t.Fatalf("failed read left %d slots in flight", app.gitReadsInFlight)
+	if app.git.readsInFlight != 0 {
+		t.Fatalf("failed read left %d slots in flight", app.git.readsInFlight)
 	}
-	if branch := app.gitPanel.Snapshot().Branch; branch != "main" {
+	if branch := app.git.panel.Snapshot().Branch; branch != "main" {
 		t.Fatalf("failed reconcile blanked the painted projection: %q", branch)
 	}
 	if issues := app.ws.Status().Issues(); len(issues) != 0 {
@@ -290,7 +290,7 @@ func TestSilentGitSnapshotStaysSilent(t *testing.T) {
 	if plain := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(plain, "Changes 1") || strings.Contains(plain, "refreshing") {
 		t.Fatalf("unrequested read flashed the panel loading state:\n%s", plain)
 	}
-	settled := app.gitRefreshGen.Load()
+	settled := app.git.refreshGen.Load()
 	app.applySourceControlResult(sourceControlResultMsg{gen: settled, snapshot: snapshot, silent: true})
 
 	// An explicit refresh still owns the loading state and its failure report.
@@ -299,7 +299,7 @@ func TestSilentGitSnapshotStaysSilent(t *testing.T) {
 	if plain := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(plain, "refreshing…") {
 		t.Fatalf("explicit refresh no longer shows the loading state:\n%s", plain)
 	}
-	explicit := app.gitRefreshGen.Load()
+	explicit := app.git.refreshGen.Load()
 	app.applySourceControlResult(sourceControlResultMsg{gen: explicit, err: errors.New("boom")})
 	if issues := app.ws.Status().Issues(); len(issues) != 1 {
 		t.Fatalf("explicit failure issues = %#v, want one reported issue", issues)
@@ -313,25 +313,25 @@ func TestSilentGitSnapshotStaysSilent(t *testing.T) {
 // the replacement project's slot, and a rejected switch gives the slots back.
 func TestWorkspaceSwitchRebasesInFlightGitReads(t *testing.T) {
 	app := newTestApp(t)
-	app.gitRefreshGen.Store(7)
-	app.gitReadsInFlight = 2
+	app.git.refreshGen.Store(7)
+	app.git.readsInFlight = 2
 
 	state := app.beginWorkspaceSwitch()
-	if app.gitReadsInFlight != 0 {
-		t.Fatalf("switch left %d abandoned reads owning the new project's slot", app.gitReadsInFlight)
+	if app.git.readsInFlight != 0 {
+		t.Fatalf("switch left %d abandoned reads owning the new project's slot", app.git.readsInFlight)
 	}
 	app.applySourceControlResult(sourceControlResultMsg{
 		gen: 7, silent: true, snapshot: gitrepo.Snapshot{Branch: "old-branch"},
 	})
-	if app.gitReadsInFlight != 0 {
+	if app.git.readsInFlight != 0 {
 		t.Fatal("an abandoned read stole a slot from the replacement project")
 	}
-	if branch := app.gitPanel.Snapshot().Branch; branch != "" {
+	if branch := app.git.panel.Snapshot().Branch; branch != "" {
 		t.Fatalf("an abandoned read painted the old project: %q", branch)
 	}
 
 	state.restore(app)
-	if app.gitReadsInFlight != 2 {
-		t.Fatalf("rejected switch lost in-flight reads: %d, want 2", app.gitReadsInFlight)
+	if app.git.readsInFlight != 2 {
+		t.Fatalf("rejected switch lost in-flight reads: %d, want 2", app.git.readsInFlight)
 	}
 }

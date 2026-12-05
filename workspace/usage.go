@@ -16,6 +16,64 @@ type usageCacheKey struct {
 	scope   statuscenter.UsageScope
 }
 
+// contextCheckpoint is an estimate of the adopted context, not a usage record
+// for the request that wrote it. Only a committed boundary supplies it.
+type contextCheckpoint struct {
+	at             time.Time
+	tokens, window int
+}
+
+func (s *Session) rememberContextCheckpoint(agentID string, checkpoint contextCheckpoint) {
+	if checkpoint.tokens <= 0 || checkpoint.at.IsZero() {
+		return
+	}
+	s.usageMu.Lock()
+	defer s.usageMu.Unlock()
+	if !checkpoint.at.After(s.contextCheckpoints[agentID].at) {
+		return
+	}
+	if s.contextCheckpoints == nil {
+		s.contextCheckpoints = make(map[string]contextCheckpoint)
+	}
+	s.contextCheckpoints[agentID] = checkpoint
+}
+
+func (s *Session) restoreContextCheckpoints(agentID string, records []sessiondb.CompactionRecord) {
+	for _, record := range records {
+		if record.State == sessiondb.CompactionCompleted && (record.AgentID == agentID || record.AgentID == s.SessionID) {
+			s.rememberContextCheckpoint(agentID, contextCheckpoint{at: record.EndedAt, tokens: record.AfterTokens, window: record.ContextWindow})
+		}
+	}
+}
+
+func (w *Workspace) recordContextCheckpoint(agentID string, data any) {
+	fields, _ := data.(map[string]any)
+	committedAt, _ := fields["committed_at"].(int64)
+	tokens, _ := fields["after_tokens"].(int)
+	window, _ := fields["context_window"].(int)
+	if committedAt > 0 {
+		if s := w.sessionForAgent(agentID); s != nil {
+			s.rememberContextCheckpoint(agentID, contextCheckpoint{at: time.Unix(0, committedAt), tokens: tokens, window: window})
+		}
+	}
+}
+
+func (p contextCheckpoint) project(summary statuscenter.UsageSummary) statuscenter.UsageSummary {
+	if !p.at.After(summary.MeasuredAt) {
+		return summary
+	}
+	summary.ContextCheckpoint = true
+	summary.ContextUsed = knownUsage(int64(p.tokens), true, true)
+	// The planning window applies to the destination of the checkpoint, not
+	// its writer. Keep the last request's route-bound limit only when it
+	// agrees; the view also checks that the route is still selected.
+	if summary.ContextLimit.Value != int64(p.window) {
+		summary.ContextLimit = statuscenter.UsageValue{}
+	}
+	summary.MeasuredAt = p.at
+	return summary
+}
+
 func (w *Workspace) recordAgentUsage(agentID string, data any) (statuscenter.UsageSummary, bool) {
 	sess := w.sessionForAgent(agentID)
 	if sess == nil {
@@ -64,9 +122,13 @@ func (w *Workspace) UsageSummary(agentID string, scope statuscenter.UsageScope) 
 	cacheKey := usageCacheKey{agentID: agentID, scope: scope}
 	sess.usageMu.RLock()
 	version := sess.usageVersion
+	checkpoint := sess.contextCheckpoints[agentID]
+	if scope == statuscenter.UsageAuxiliary {
+		checkpoint = contextCheckpoint{}
+	}
 	if cached, exists := sess.usageCache[cacheKey]; exists {
 		sess.usageMu.RUnlock()
-		return cached, cached.Requests > 0
+		return checkpoint.project(cached), cached.Requests > 0
 	}
 	records := make(map[string]sessiondb.UsageRecord, len(sess.usageRecords))
 	maps.Copy(records, sess.usageRecords)
@@ -140,7 +202,7 @@ func (w *Workspace) UsageSummary(agentID string, scope statuscenter.UsageScope) 
 		sess.usageCache[cacheKey] = summary
 	}
 	sess.usageMu.Unlock()
-	return summary, summary.Requests > 0
+	return checkpoint.project(summary), summary.Requests > 0
 }
 
 func summarizeUsage(records []sessiondb.UsageRecord, agentID string, scope statuscenter.UsageScope) statuscenter.UsageSummary {
@@ -198,17 +260,17 @@ func summarizeUsage(records []sessiondb.UsageRecord, agentID string, scope statu
 				record.CreatedAt == latestNormal.CreatedAt && record.RequestID > latestNormal.RequestID) {
 			latestNormal = record
 		}
-		// Context is the selected agent's latest report, not whichever child
-		// happened to finish last in a session/subtree aggregate.
+		// Order by the original report, not by a later billing revision of a
+		// request. Only this agent's request can supersede its checkpoint.
 		if record.AgentID == agentID && record.RequestKind != "compaction" && record.RequestKind != "permission_review" && record.ContextUsed > 0 &&
-			(record.UpdatedAt > latest || record.UpdatedAt == latest && record.RequestID > latestID) {
-			latest = record.UpdatedAt
+			(record.CreatedAt > latest || record.CreatedAt == latest && record.RequestID > latestID) {
+			latest = record.CreatedAt
 			latestID = record.RequestID
 			summary.ContextUsed = knownUsage(int64(record.ContextUsed), record.ContextUsed > 0, record.Estimated)
 			summary.ContextLimit = knownUsage(int64(record.ContextWindow), record.ContextWindow > 0, false)
 			summary.ModelID, summary.ProviderID = record.ModelID, record.ProviderID
 			summary.AccountID = record.AccountID
-			summary.MeasuredAt = time.Unix(0, record.UpdatedAt)
+			summary.MeasuredAt = time.Unix(0, record.CreatedAt)
 			summary.ReasoningInOut = record.ReasoningInOutput
 		}
 	}

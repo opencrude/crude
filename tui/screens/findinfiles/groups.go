@@ -261,7 +261,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		count := itoa(len(g.rows))
 		countW := rendering.VisibleWidth(count)
 		cx := writeClipped(buf, x, xMax, y, chev+" ", muted, bg, 0)
-		if s.icons != nil {
+		if s.icons != nil && s.th.Tree.Config.ShowIcons {
 			if icon := s.icons.ResolveIcon(baseName(g.rel), false, false, false).Icon; icon != "" {
 				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
 			}
@@ -278,8 +278,10 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 	r := s.results[row.result]
 	if s.mode == ModeFiles {
 		cx := x
-		if icon := s.icons.ResolveIcon(baseName(r.RelativePath), false, false, false).Icon; icon != "" {
-			cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
+		if s.th.Tree.Config.ShowIcons {
+			if icon := s.icons.ResolveIcon(baseName(r.RelativePath), false, false, false).Icon; icon != "" {
+				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
+			}
 		}
 		writeHighlightedClipped(buf, cx, xMax, y, r.RelativePath, r.PathMatches, fg, matchFG, bg, 0, matchAttr)
 		return

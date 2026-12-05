@@ -141,13 +141,16 @@ second scroll model runs on each click.
 
 Output opens the established floating `WindowFrame` and `shellterm` reader.
 It displays live output with libghostty colors, carriage-return progress and
-scrollback, not the bounded chat preview. The exact launch command has its own
-scrollable area above the live stream, even for long scripts. **Copy command**
-copies the whole invocation. Output never scrolls or clears the command area.
+scrollback, not the bounded chat preview. The whole launch command opens the
+stream like a command typed at a shell prompt: `$ ` before the first line and
+`> ` before each continuation line, then the output. The window scrolls the
+command and its output as one terminal. Control characters in the command show
+as `�` and cannot act on the terminal. **Copy command** in the heading copies
+the exact invocation from the open receipt.
 If the process has not emitted output, the reader says so. It does not invent
 progress or wait for the command to exit before displaying captured bytes.
 The shell sizes the initial grid for the mounted output area, not the full
-window. The command header does not push early output into scrollback.
+window. The heading does not push early output into scrollback.
 Home/End and Page Up/Down read history; End follows new output. Selection/copy,
 wheel scrolling and resize reuse the terminal view. The window stays inside
 the viewport when the terminal shrinks. New output preserves a

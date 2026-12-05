@@ -12,13 +12,14 @@ import (
 
 	"crude/workspace/fileio"
 	"crude/workspace/fileops"
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
 
 const (
 	formatProjectMaxFiles  = 200
 	formatProjectMaxBytes  = 16 << 20
-	formatProjectFileBytes = reviewedEditFileBytes
+	formatProjectFileBytes = livedoc.ReviewedEditFileBytes
 )
 
 // FormatProjectResult is presentation-neutral evidence for one explicit project
@@ -44,10 +45,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 	preimages := make([]localhistory.RetainedFile, 0, formatProjectMaxFiles)
 	total := 0
 	err := fileio.WalkProjectFiles(ctx, w.RootPath, formatProjectFileBytes, func(path string, data []byte) error {
-		w.LiveDocuments.mu.Lock()
-		open := w.LiveDocuments.documentAtPath(path) != nil
-		w.LiveDocuments.mu.Unlock()
-		if open {
+		if w.LiveDocuments.IsOpen(path) {
 			result.SkippedOpen++
 			return nil
 		}
@@ -56,7 +54,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 			result.SkippedUnreadable++
 			return nil
 		}
-		formatted, err := FormatDocument(ctx, path, text)
+		formatted, err := livedoc.FormatDocument(ctx, path, text)
 		if err != nil {
 			return err
 		}
@@ -99,10 +97,8 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 	}
 	result.SafetySnapshotID = safety.ID
 	apply := w.FileOps.ApplyReviewed(edits, nil, func() error {
-		w.LiveDocuments.mu.Lock()
-		defer w.LiveDocuments.mu.Unlock()
 		for _, edit := range edits {
-			if w.LiveDocuments.documentAtPath(edit.Path) != nil {
+			if w.LiveDocuments.IsOpen(edit.Path) {
 				return errors.New("a document opened during project formatting; no files changed")
 			}
 		}

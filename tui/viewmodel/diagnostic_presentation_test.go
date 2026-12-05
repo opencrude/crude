@@ -61,7 +61,7 @@ func diagnosticPresentationApp(t *testing.T, cols, rows int, diags []insight.LSP
 	service.facts[ed.FilePath()], service.version = facts, 1
 	app.drainLSPDiagnostics()
 	app.paintShellFrame()
-	rect, mounted := app.screenRectOf(app.editorScreen.ID())
+	rect, mounted := app.screenRectOf(app.editor.screen.ID())
 	if !mounted {
 		t.Fatal("editor is not mounted")
 	}

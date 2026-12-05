@@ -78,12 +78,12 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 	if err := store.Release(t.Context(), profile.ClientID, profile.Epoch); err != nil {
 		t.Fatal(err)
 	}
-	left.app.composerDraftClient, left.app.viewMemory = nil, nil
+	left.app.composer.draftClient, left.app.savedViews.store = nil, nil
 	back := newRemoteJourneyShell(t, runtime, root)
 	attachViewMemoryProfile(t, store, back, "fold-left")
 	// The real private pane restore schedules retained open commands.
-	queued := back.app.editorCommands
-	back.app.editorCommands = nil
+	queued := back.app.editor.commands
+	back.app.editor.commands = nil
 	for _, cmd := range queued {
 		runAppCommand(t, back.app, cmd)
 	}
@@ -99,7 +99,7 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 	resumed := back.app.EditorState.Tabs[path].Editor
 	t.Cleanup(func() {
 		if t.Failed() {
-			t.Logf("peer=%+v resumed=%+v back queued=%d", other.DocumentState(), resumed.DocumentState(), len(back.app.editorCommands))
+			t.Logf("peer=%+v resumed=%+v back queued=%d", other.DocumentState(), resumed.DocumentState(), len(back.app.editor.commands))
 		}
 	})
 	if resumed.ExportFolds() == nil || other.ExportFolds() != nil {
@@ -123,7 +123,7 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 	}
 	// Setting Save/Reset changes current and newly inherited views, not source.
 	runAppCommand(t, right.app, right.app.saveSettingsShortcut(setting.ScopeWorkspace, []setting.Edit{{Path: []string{"editor", "word_wrap"}, After: json.RawMessage(`false`)}}, "Word wrap saved.", nil, 0))
-	remoteJourneyUntil(t, shells, func() bool { return !back.app.editorSettings.WordWrap })
+	remoteJourneyUntil(t, shells, func() bool { return !back.app.editor.settings.WordWrap })
 	right.app.View()
 	if other.ScrollModel().Content() != other.LineCount() {
 		t.Fatal("Word wrap off kept continuation rows")

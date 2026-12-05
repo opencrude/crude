@@ -34,7 +34,7 @@ func TestFindReplace_TransformNeverLeavesScreen(t *testing.T) {
 
 	// Transform while the popup owns focus.
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	if app.FindReplace == nil || !app.FindReplace.ReplaceMode {
+	if app.find.replace == nil || !app.find.replace.ReplaceMode {
 		t.Fatal("ctrl+h did not transform the popup")
 	}
 	fw2 := app.windowManager.Window(string(ui.OverlayFindReplace))

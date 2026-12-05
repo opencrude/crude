@@ -16,7 +16,7 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 // The ordinary reviewed mutation creates the fixture through real connected
@@ -40,7 +40,7 @@ func TestReviewSafetyVisualHeadless(t *testing.T) {
 type reviewSafetyVisualModel struct {
 	*featureVisualModel
 	phase    int
-	original workspace.ReviewedEditResult
+	original livedoc.ReviewedEditResult
 	path     string
 	peerPath string
 }
@@ -173,7 +173,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 
 func (m *reviewSafetyVisualModel) awaitHistoryTimeline() bool {
 	err := m.await(func(v *controlVisualModel) error {
-		if !v.workspaceHubShown() || v.hub.Active() != workspacehub.TabHistory {
+		if !v.workspaceHubShown() || v.hub.screen.Active() != workspacehub.TabHistory {
 			return fmt.Errorf("the Local History tab is not shown")
 		}
 		if strings.Contains(ansi.Strip(v.View().RenderContent()), "Reading Local History") {
@@ -223,7 +223,7 @@ func (m *reviewSafetyVisualModel) clickSafety(action string) bool {
 		node, err := frame.Host().InspectControl(id, v.ws.(shellport.ShellControl).ControlIdentity())
 		if err != nil || !node.State.Enabled || node.Bounds == nil || node.Bounds.Width == 0 || node.Bounds.Height == 0 {
 			return fmt.Errorf("phase %d native safety action %s has no rendered bounds (reader=%t):\n%s",
-				m.phase, action, v.historySafety != nil, ansi.Strip(v.View().RenderContent()))
+				m.phase, action, v.history.safety != nil, ansi.Strip(v.View().RenderContent()))
 		}
 		left, top := fw.Position()
 		x, y = left+node.Bounds.X+1, top+node.Bounds.Y
@@ -271,7 +271,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 		if phase == 0 {
 			return featureVisualPaint(v, "var new = 1")
 		}
-		view := v.historySafety
+		view := v.history.safety
 		if !v.historySafetyVisible(view) {
 			return fmt.Errorf("review safety reader not mounted")
 		}
@@ -287,7 +287,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 		}
 		switch phase {
 		case 2, 4:
-			if !detail.Retained || !detail.CanRelease || view.confirm != nil || v.historySafetyOperation != nil || detail.Revision != 0 {
+			if !detail.Retained || !detail.CanRelease || view.confirm != nil || v.history.safetyOperation != nil || detail.Revision != 0 {
 				return fmt.Errorf("initial detail or cancelled consent lost protection")
 			}
 			return featureVisualPaint(v, "Review safety reference", "Release protection", "Back")
@@ -302,12 +302,12 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			}
 			return featureVisualPaint(v, "Release safety protection", "Cancel")
 		case 5:
-			if detail.Retained || !detail.CanReprotect || detail.Revision != 1 || detail.LastEvent == nil || detail.LastEvent.Action != "release" || v.historySafetyOperation != nil {
+			if detail.Retained || !detail.CanReprotect || detail.Revision != 1 || detail.LastEvent == nil || detail.LastEvent.Action != "release" || v.history.safetyOperation != nil {
 				return fmt.Errorf("explicit release and its immutable event not settled")
 			}
 			return featureVisualPaint(v, "Keep protected again", "Restore preview")
 		case 6:
-			if !detail.Retained || !detail.CanRelease || detail.Revision != 2 || detail.LastEvent == nil || detail.LastEvent.Action != "reprotect" || v.historySafetyOperation != nil {
+			if !detail.Retained || !detail.CanRelease || detail.Revision != 2 || detail.LastEvent == nil || detail.LastEvent.Action != "reprotect" || v.history.safetyOperation != nil {
 				return fmt.Errorf("exact re-protection and audit not settled")
 			}
 			return featureVisualPaint(v, "Release protection", "Restore preview")

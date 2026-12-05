@@ -271,10 +271,10 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 				return fmt.Errorf("Settings closed before verification")
 			}
 			s := body.Model().AppSettings().Editor
-			if phase == 1 && (!s.IndentGuides || !s.Minimap || len(body.Model().Edits()) != 2 || v.editorSettings.Minimap) {
+			if phase == 1 && (!s.IndentGuides || !s.Minimap || len(body.Model().Edits()) != 2 || v.editor.settings.Minimap) {
 				return fmt.Errorf("native toggles changed wrong fields")
 			}
-			if phase == 2 && (body.Model().Saving() || len(body.Model().Edits()) != 0 || !v.editorSettings.Minimap || !v.editorSettings.IndentGuides) {
+			if phase == 2 && (body.Model().Saving() || len(body.Model().Edits()) != 0 || !v.editor.settings.Minimap || !v.editor.settings.IndentGuides) {
 				return fmt.Errorf("preferences not saved")
 			}
 		default:
@@ -286,7 +286,7 @@ func (m *orientationVisualModel) observeOrientation(phase int) error {
 				return fmt.Errorf("guide or minimap ink absent")
 			}
 			if phase == 3 {
-				r := v.editorRect
+				r := v.editor.rect
 				m.x, m.y, m.endY = x, r.Y+r.H/2, r.Y+r.H-3
 				hit = fmt.Sprintf("ORIENTATION_POINTER size=%dx%d col=%d row=%d end=%d", v.width, v.height, m.x, m.y, m.endY)
 			}

@@ -129,7 +129,7 @@ func (p *mainPaneLayout) view(tab *window.Tab) *mainPaneView {
 			}
 		}
 		if first {
-			v.editor = p.app.editorScreen
+			v.editor = p.app.editor.screen
 		} else {
 			v.editor = shelleditor.NewWithID(p.app.Theme, ui.NewID(base, "editor"))
 		}
@@ -182,7 +182,7 @@ func (m *App) bindMainPaneFocus() {
 			m.chatScreen, m.inputScreen = v.chat, v.input
 		}
 		if v.editor != nil {
-			m.editorScreen = v.editor
+			m.editor.screen = v.editor
 		}
 	}
 }
@@ -375,17 +375,17 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	g.body = g.screen(body)
 	g.view = p.view(tab)
 	switch {
-	case tab == nil && !m.Win.IsFloating(id) && m.mainAreaEmpty() && m.launcherScreen != nil:
+	case tab == nil && !m.Win.IsFloating(id) && m.mainAreaEmpty() && m.launcher.screen != nil:
 		pad, inner := ui.ContentInset(body.W, m.Theme.Spacing.PadLR)
 		if inner >= 20 && body.H >= 3 {
-			g.add(m.launcherScreen, ui.Rect{X: pad, Y: body.Y, W: inner, H: body.H})
+			g.add(m.launcher.screen, ui.Rect{X: pad, Y: body.Y, W: inner, H: body.H})
 		}
 	case tab == nil:
 		g.empty.SetTokens(m.rootHost.Tokens())
 		g.empty.compact = p.compact
 		g.add(g.empty, body)
 	case tab.Resource.Kind == window.ResourcePanel:
-		if content := m.termDock.Panel(tab.Resource.ID); content != nil && m.placementOf(tab.Resource.ID) == placeTab {
+		if content := m.terminals.dock.Panel(tab.Resource.ID); content != nil && m.placementOf(tab.Resource.ID) == placeTab {
 			g.add(content, body)
 		}
 	case isImageTab(tab):
@@ -416,7 +416,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 	case m.isAgentTabTitle(tab.Title):
 		p.configureAgent(g, tab, body)
 	case tab.Resource.Kind == window.ResourceGitReview:
-		if view := m.gitReviews[tab.ID]; view != nil {
+		if view := m.git.reviews[tab.ID]; view != nil {
 			g.add(view.screen, body)
 		}
 	case tab.Resource.Kind == window.ResourceLocalDiff:
@@ -574,13 +574,10 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 }
 
 func (m *App) paneComposer(sess *workspace.Session) *input.Model {
-	if sess == nil || sess == m.composerHydratedFor {
+	if sess == nil {
 		return &m.Input
 	}
-	if owner := m.composerDraftOwners[sess]; owner != nil {
-		return owner.input
-	}
-	return nil
+	return m.draftModel(sess.SessionID)
 }
 
 func (g *mainPaneGroup) add(c ui.Component, r ui.Rect) {

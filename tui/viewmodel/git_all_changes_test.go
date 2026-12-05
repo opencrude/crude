@@ -45,8 +45,8 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 	runAppCommand(t, app, app.refreshSourceControl())
 	runAppCommand(t, app, app.tickGitRepositoryCatalog(time.Now()))
 	app.paintShellFrame()
-	if app.gitPanel.Snapshot().RepositoryRoot != root || len(app.gitPanel.Snapshot().Changes) != 1 {
-		t.Fatalf("single scope must show only parent work: %+v", app.gitPanel.Snapshot())
+	if app.git.panel.Snapshot().RepositoryRoot != root || len(app.git.panel.Snapshot().Changes) != 1 {
+		t.Fatalf("single scope must show only parent work: %+v", app.git.panel.Snapshot())
 	}
 
 	activate := func(focus ui.ComponentID, key tea.KeyPressMsg) {
@@ -65,7 +65,7 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	activate(gitpanel.ChangesScopeID, enter)
 	list, ok := app.rootHost.Component(gitpanel.AllChangesID).(*ui.List)
-	if !ok || !app.gitPanel.AllRepositoryChanges() {
+	if !ok || !app.git.panel.AllRepositoryChanges() {
 		t.Fatal("All repositories did not mount the grouped Changes list")
 	}
 	for _, grid := range [][2]int{{80, 24}, {160, 40}} {
@@ -81,7 +81,7 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 			}
 		}
 	}
-	if app.gitPanel.Snapshot().RepositoryRoot != root || app.ws.RootPath() != root || app.rootHost.Component(gitpanel.CommitID) != nil {
+	if app.git.panel.Snapshot().RepositoryRoot != root || app.ws.RootPath() != root || app.rootHost.Component(gitpanel.CommitID) != nil {
 		t.Fatal("All repositories changed ownership or exposed an unqualified Commit")
 	}
 
@@ -112,8 +112,8 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 		t.Fatal("the child change did not move to Staged")
 	}
 	activate(gitpanel.AllChangesID, enter)
-	change, ok := app.gitPanel.SelectedChange()
-	if !ok || change.AbsolutePath != filepath.Join(child, "same.txt") || change.Area != gitrepo.AreaStaged || app.gitPanel.AllRepositoryChanges() || app.ws.RootPath() != root {
+	change, ok := app.git.panel.SelectedChange()
+	if !ok || change.AbsolutePath != filepath.Join(child, "same.txt") || change.Area != gitrepo.AreaStaged || app.git.panel.AllRepositoryChanges() || app.ws.RootPath() != root {
 		t.Fatalf("review selected the wrong same-name file: %+v", change)
 	}
 	runAppCommand(t, app, app.unstageGitChanges([]gitrepo.Change{change}))
@@ -142,7 +142,7 @@ func TestConnectedGitFetchFullHistoryPreservesCheckout(t *testing.T) {
 	app := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root).app
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	runAppCommand(t, app, app.refreshSourceControl())
-	before := app.gitPanel.Snapshot()
+	before := app.git.panel.Snapshot()
 	if !before.Shallow || len(before.RecentCommits) != 1 {
 		t.Fatalf("expected a shallow checkout: %+v", before)
 	}
@@ -159,7 +159,7 @@ func TestConnectedGitFetchFullHistoryPreservesCheckout(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("Fetch Full History did not finish")
 	}
-	after := app.gitPanel.Snapshot()
+	after := app.git.panel.Snapshot()
 	if after.Shallow || after.Head != before.Head || len(after.RecentCommits) != 3 || len(after.Changes) != 1 {
 		t.Fatalf("Fetch Full History did not keep the checkout and load the ancestors: %+v", after)
 	}

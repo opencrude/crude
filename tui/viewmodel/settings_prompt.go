@@ -155,7 +155,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 		return nil
 	}
 	if !body.PromptRelevant(state.request) {
-		m.Feedback.NotifyError("Settings changed; review and retry")
+		m.Feedback.NotifyError("The settings changed. Review them, then save again.")
 		return nil
 	}
 	var result ui.EventResult

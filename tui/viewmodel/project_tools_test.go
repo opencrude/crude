@@ -208,7 +208,7 @@ func TestProjectToolsQuietAndStaleReviewsNeverInterruptOrInstall(t *testing.T) {
 	}
 	cmd := app.requestProjectTools(insight.ProjectToolSetupRequest{Explicit: true}, nil)
 	message := cmd()
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.handleProjectToolsMessage(message)
 	if app.overlayHost.IsOpen(projectToolsOverlay) || len(port.choices) != 0 {
 		t.Fatal("stale review opened in a replacement workspace")

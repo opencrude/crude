@@ -384,6 +384,112 @@ func coldResumeCompactionJourney(t *testing.T, runtime *core.Runtime, shells []r
 	return resumed
 }
 
+func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.T) {
+	var normal atomic.Int32
+	gate := providersim.NewGate()
+	server := providersim.New(t)
+	server.Respond(func(request providersim.Request) providersim.Turn {
+		if string(request.ToolChoice) == `"none"` {
+			return simulatedAnswer("<<<intent>>>\nKeep the request.\n<<<work>>>\nRetain the evidence.\n<<<state>>>\nReady.\n<<<continuation>>>\nWait for input.").WithGate(gate)
+		}
+		if normal.Add(1) == 1 {
+			return providersim.Text("INITIAL TURN COMPLETED").WithUsage(providersim.Usage{Input: 140_000, Output: 20, Cached: 70_000})
+		}
+		return providersim.Text("FOLLOW-UP COMPLETED").WithUsage(providersim.Usage{Input: 61_000, Output: 10, Cached: 12_200})
+	})
+	endpoint := server.BaseURL(providersim.Chat)
+	runtime := remoteJourneyRuntime(t, endpoint)
+	t.Cleanup(gate.Release)
+	root := t.TempDir()
+	one := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, one)
+	two := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
+	send := func(shell remoteJourneyShell, text string) tea.Cmd {
+		shell.app.Input.SetInput(text)
+		shell.app.setFocusInput()
+		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		return cmd
+	}
+	allAt := func(phase statuscenter.AgentPhase) bool {
+		for _, shell := range shells {
+			if shell.app.ws.AgentActivity(id).Status.Phase != phase {
+				return false
+			}
+		}
+		return true
+	}
+	header := func(shell remoteJourneyShell) string {
+		_ = shell.app.View()
+		return shellBufferRow(shell.app, shell.app.frameTopRow())
+	}
+	assertHeader := func(shell remoteJourneyShell, want, absent string) string {
+		t.Helper()
+		got := header(shell)
+		if !strings.Contains(got, want) || absent != "" && strings.Contains(got, absent) {
+			t.Fatalf("header = %q; want %q and not %q", got, want, absent)
+		}
+		return got
+	}
+	runAppCommand(t, one.app, send(one, "Keep this evidence.\n"+strings.Repeat("source evidence\n", 4_000)))
+	remoteJourneyUntil(t, shells, func() bool { return allAt(statuscenter.AgentCompleted) })
+	const oldContext = "↑140.0k/200.0k 70%"
+	for _, shell := range shells {
+		assertHeader(shell, oldContext, "↑~")
+	}
+
+	cmd := send(one, "/compact")
+	if cmd == nil {
+		t.Fatal("/compact did not reach the core")
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	remoteJourneyUntil(t, shells, func() bool {
+		return one.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "compaction_extracting" &&
+			two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "compaction_extracting"
+	})
+	for _, shell := range shells {
+		assertHeader(shell, oldContext, "↑~")
+	}
+	gate.Release()
+	select {
+	case result := <-done:
+		_, cmd := one.app.Update(result)
+		runAppCommand(t, one.app, cmd)
+	case <-time.After(8 * time.Second):
+		t.Fatal("compaction did not finish")
+	}
+	remoteJourneyUntil(t, shells, func() bool { return allAt(statuscenter.AgentCompactionResult) })
+	var afterTokens int
+	for _, row := range one.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
+		if row.LifecyclePhase == "compaction_completed" {
+			afterTokens = row.LifecycleAfterTokens
+		}
+	}
+	if afterTokens < 1000 || afterTokens >= 140_000 {
+		t.Fatalf("fixture did not produce the expected reduction: %d tokens", afterTokens)
+	}
+	estimate := fmt.Sprintf("↑~%.1fk/200.0k", float64(afterTokens)/1000)
+	for _, shell := range shells {
+		assertHeader(shell, estimate, oldContext)
+		if got := lastRequestCache(shell.app, id); got != "50.0%" {
+			t.Fatalf("compaction replaced the last normal request's cache reading: %q", got)
+		}
+	}
+	if normal.Load() != 1 {
+		t.Fatal("the header update used another normal request")
+	}
+	resumed := coldResumeCompactionJourney(t, runtime, shells, root, endpoint)
+	assertHeader(resumed, estimate, oldContext)
+	if normal.Load() != 1 {
+		t.Fatal("reopening replayed provider work")
+	}
+	runAppCommand(t, resumed.app, send(resumed, "Continue."))
+	remoteJourneyUntil(t, []remoteJourneyShell{resumed}, func() bool { return resumed.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
+	assertHeader(resumed, "↑61.0k/200.0k 30%", estimate)
+}
+
 // Read the terminal cell buffer, not the activity strip or a serialized
 // transcript. Only the ordinary tool title has a rail and one-cell marker.
 func paintedCompactionTitle(app *App, title string) string {
@@ -575,4 +681,20 @@ func TestRemoteAppJourneyAutomaticCompactionTitleSurvivesColdResume(t *testing.T
 	if normal.Load() != 1 || extraction.Load() != extractions {
 		t.Fatal("cold resume replayed provider work")
 	}
+}
+
+// lastRequestCache reads the agent's "Last request cache" detail from the
+// Workspace Tabs data, where the header's cache reading moved.
+func lastRequestCache(app *App, agentID string) string {
+	for _, item := range app.statusTabItems() {
+		if item.ID != "agent:"+agentID || len(item.Usage) == 0 {
+			continue
+		}
+		for _, line := range item.Usage[0].Lines {
+			if line.Label == "Last request cache" {
+				return line.Value
+			}
+		}
+	}
+	return ""
 }

@@ -20,7 +20,7 @@ func setupSessionDeckApp(t *testing.T) (*App, *sessionProjection) {
 	app := newFullTestApp(t)
 	app.width = 100
 	app.height = 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	session := &workspace.Session{
 		SessionID: "session",
 		Settings:  workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil),
@@ -89,8 +89,8 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Proceed?", tool: "bash"})
 		app.paintShellFrame()
 
-		if app.chatRect.Empty() || app.sessionDeckRect.Empty() {
-			t.Fatalf("invalid shell geometry: chat=%+v deck=%+v", app.chatRect, app.sessionDeckRect)
+		if app.chatRect.Empty() || app.sessions.deckRect.Empty() {
+			t.Fatalf("invalid shell geometry: chat=%+v deck=%+v", app.chatRect, app.sessions.deckRect)
 		}
 		scroll := app.chatScreen.ScrollModel()
 		if scroll.MaxOffset() <= 0 {
@@ -274,7 +274,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		before := ed.Value()
 		app.Input.SetInput("must-not-leak")
 		app.enqueueAgentConfirmation(agentPromptRequest{agentID: "agent", blockID: "editor-block", question: "Proceed?"})
-		if app.agentPrompt == nil || app.agentPrompt.inline || app.focusTarget() != FocusFloatingWindow {
+		if app.agents.prompt == nil || app.agents.prompt.inline || app.focusTarget() != FocusFloatingWindow {
 			t.Fatal("blocking request must capture over the selected editor in its modal")
 		}
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
