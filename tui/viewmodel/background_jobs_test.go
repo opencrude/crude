@@ -115,7 +115,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 		t.Fatal("selected command has no terminate button")
 	}
 	bounds, _ := projection.deckHost.ScreenRect(button.ID())
-	click := tea.MouseClickMsg{X: app.sessionDeckRect.X + bounds.X + 1, Y: app.sessionDeckRect.Y + bounds.Y, Button: tea.MouseLeft}
+	click := tea.MouseClickMsg{X: app.sessions.deckRect.X + bounds.X + 1, Y: app.sessions.deckRect.Y + bounds.Y, Button: tea.MouseLeft}
 	_, command := app.dispatchMouseClick(click)
 	if command == nil {
 		t.Fatal("mouse activation dropped termination command")

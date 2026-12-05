@@ -81,7 +81,7 @@ func TestPerformanceFooterToggleWithoutSession(t *testing.T) {
 			runAppCommand(t, app, cmd)
 			app.paintShellFrame()
 			screen := app.perf.screen
-			if screen == nil || app.termDock.Panel(termdock.PanelPerformance) != screen || !app.panelShown(termdock.PanelPerformance) || !app.termDockFocused {
+			if screen == nil || app.terminals.dock.Panel(termdock.PanelPerformance) != screen || !app.panelShown(termdock.PanelPerformance) || !app.terminals.dockFocused {
 				t.Fatal("footer did not open the app-owned Performance dock")
 			}
 			if r, mounted := app.rootHost.ScreenRect(perfdash.BodyID); !mounted || r.Empty() {

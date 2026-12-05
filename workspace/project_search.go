@@ -5,8 +5,12 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/metrics"
 	"crude/workspace/fileio"
 )
+
+var projectSearches = metrics.NewLatency(metrics.Meta{Name: "files.search", Group: metrics.GroupFiles, Title: "Find in files",
+	Help: "Project-wide text searches from start to the last result.", Warn: 1_000_000, Crit: 5_000_000})
 
 // ProjectSearchRequest is an immutable search operation created by
 // ProjectSearchService.Begin. Execute may run on a Bubble Tea command goroutine.

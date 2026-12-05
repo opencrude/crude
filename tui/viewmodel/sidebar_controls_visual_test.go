@@ -23,8 +23,8 @@ func TestSidebarControlsVisualAcceptance(t *testing.T) {
 	root := t.TempDir()
 	app := newEditorPaintApp(t, root)
 	wsOf(app).RootPath = root
-	app.launcherScreen = nil
-	app.workspaceInfos = []projectstore.Info{
+	app.launcher.screen = nil
+	app.workspaces.infos = []projectstore.Info{
 		{ProjectDir: root, ProjectName: "ox"},
 		{ProjectDir: filepath.Join(filepath.Dir(root), "crude"), ProjectName: "crude"},
 	}
@@ -49,7 +49,7 @@ func (m *sidebarControlsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshLauncherAsync(m.ws.RootPath())
 			return m, nil
 		case tea.KeyF3:
-			m.applyWorkspaceListing(launcherWorkspacesMsg{Gen: m.launcherLoadGen.Load(), Infos: m.workspaceInfos})
+			m.applyWorkspaceListing(launcherWorkspacesMsg{Gen: m.launcher.loadGen.Load(), Infos: m.workspaces.infos})
 			return m, nil
 		case tea.KeyF4:
 			m.Theme = theme.DefaultLight()

@@ -11,6 +11,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 type operationIssueOwner struct {
@@ -25,15 +26,38 @@ type repairConfigLoadedMsg struct {
 	err        error
 }
 
-func (m *App) showOperationFailure(title, detail string) {
-	m.presentOperationIssue(statuscenter.OperationIssue{
-		Title: title, Summary: "The operation could not finish. Crude is still available.", Detail: detail,
-		Guidance: "Review the error above. Check the relevant settings or storage access, then try the operation again. No retry runs automatically.", Target: statuscenter.RepairSettings,
-	})
+// showOperationFailure reports a failed operation: the title says what failed
+// and reason says why, in plain words. It adds no generic advice and no
+// repair button. Use presentOperationIssue when there is a real next step.
+func (m *App) showOperationFailure(title, reason string) {
+	m.presentOperationIssue(statuscenter.OperationIssue{Title: title, Summary: usertext.Sentence(reason)})
+}
+
+// showOperationError reports a failed operation with its error. The summary
+// is the plain reason when Crude knows it. Keep the raw error in Notices when
+// the reason already tells the user what happened.
+func (m *App) showOperationError(title string, err error) {
+	reason, detail := usertext.Reason(err), usertext.Detail(err)
+	issue := statuscenter.OperationIssue{Title: title, Summary: reason}
+	if reason == "" {
+		issue.Detail = detail
+		detail = ""
+	}
+	m.presentOperationIssueWithEvidence(issue, detail)
 }
 
 func (m *App) presentOperationIssue(issue statuscenter.OperationIssue) {
-	m.notifyStatus(statuscenter.SeverityError, "operation", issue.Title, strings.Join([]string{issue.Summary, issue.Detail, issue.Guidance, issue.Path}, "\n\n"), statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: m.ws.RootPath()})
+	m.presentOperationIssueWithEvidence(issue, "")
+}
+
+func (m *App) presentOperationIssueWithEvidence(issue statuscenter.OperationIssue, evidence string) {
+	var parts []string
+	for _, part := range []string{issue.Summary, issue.Guidance, issue.Path, issue.Detail, evidence} {
+		if strings.TrimSpace(part) != "" {
+			parts = append(parts, part)
+		}
+	}
+	m.notifyStatus(statuscenter.SeverityError, "operation", issue.Title, strings.Join(parts, "\n\n"), statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: m.ws.RootPath()})
 	m.pendingOperationIssues = append(m.pendingOperationIssues, issue)
 	m.showNextOperationIssue()
 }
@@ -44,8 +68,10 @@ func (m *App) showNextOperationIssue() {
 	}
 	issue := m.pendingOperationIssues[0]
 	m.pendingOperationIssues = m.pendingOperationIssues[1:]
-	label := "Open Settings"
+	label := ""
 	switch issue.Target {
+	case statuscenter.RepairSettings:
+		label = "Open Settings"
 	case statuscenter.RepairAccounts:
 		label = "Review accounts"
 		if len(m.ws.AllAccounts()) == 0 {
@@ -61,7 +87,7 @@ func (m *App) showNextOperationIssue() {
 		label = "Edit config file"
 	}
 	screen := operationissue.New(m.Theme, issue, label)
-	owner := &operationIssueOwner{screen: screen, generation: m.workspaceSwitchGen.Load()}
+	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load()}
 	m.operationIssue = owner
 	w := min(78, max(1, m.width-4))
 	h := min(max(1, m.height-4), min(18, max(8, screen.PreferredHeight(max(1, w-6)))))
@@ -83,7 +109,7 @@ func (m *App) showNextOperationIssue() {
 
 func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 	owner := m.operationIssue
-	if owner == nil || owner.screen != msg.Screen || owner.generation != m.workspaceSwitchGen.Load() || !m.overlayHost.IsOpen(ui.OverlayOperationIssue) {
+	if owner == nil || owner.screen != msg.Screen || owner.generation != m.workspaces.switchGen.Load() || !m.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		return nil
 	}
 	issue := owner.screen.Issue()
@@ -116,36 +142,36 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 		if _, remote := m.ws.(shellport.ClientFiles); remote {
 			cmd, err := m.openEditorTab(issue.Path)
 			if err != nil {
-				m.showOperationFailure("Config file could not be opened", err.Error())
+				m.showOperationError("Config file could not be opened", err)
 			}
 			return cmd
 		}
 		if m.BufferMgr == nil {
-			m.showOperationFailure("Config editor unavailable", "The document service is not initialized. Your original configuration is unchanged.")
+			m.showOperationFailure("Could not open the config file", "The editor is not ready. Your config file did not change.")
 			return nil
 		}
-		manager, generation, path := m.BufferMgr, m.workspaceSwitchGen.Load(), issue.Path
+		manager, generation, path := m.BufferMgr, m.workspaces.switchGen.Load(), issue.Path
 		return func() tea.Msg {
 			_, err := manager.OpenFile(path)
 			return repairConfigLoadedMsg{manager: manager, generation: generation, path: path, err: err}
 		}
-	default:
+	case statuscenter.RepairSettings:
 		m.openApplicationSettings()
 	}
 	return nil
 }
 
 func (m *App) applyRepairConfigLoaded(msg repairConfigLoadedMsg) tea.Cmd {
-	if msg.manager != m.BufferMgr || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.manager != m.BufferMgr || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
-		m.showOperationFailure("Config file could not be opened", msg.err.Error())
+		m.showOperationError("Config file could not be opened", msg.err)
 		return nil
 	}
 	cmd, err := m.openEditorTab(msg.path) // buffer was loaded by the command, not on Update
 	if err != nil {
-		m.showOperationFailure("Config file could not be opened", err.Error())
+		m.showOperationError("Config file could not be opened", err)
 	}
 	return cmd
 }

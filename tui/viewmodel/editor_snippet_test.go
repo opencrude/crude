@@ -30,8 +30,8 @@ func snippetJourney(t *testing.T, width int) (*App, *editor.Editor) {
 	}
 	app.adoptEditorSnippet(ed)
 	app.View()
-	if !ed.SnippetActive() || ed.SelectedText() != "value" || app.editorSnippet == nil {
-		t.Fatalf("snippet did not adopt its first field: %q selected=%q state=%+v", ed.Value(), ed.SelectedText(), app.editorSnippet)
+	if !ed.SnippetActive() || ed.SelectedText() != "value" || app.editor.snippet == nil {
+		t.Fatalf("snippet did not adopt its first field: %q selected=%q state=%+v", ed.Value(), ed.SelectedText(), app.editor.snippet)
 	}
 	return app, ed
 }
@@ -81,7 +81,7 @@ func TestEditorSnippetNativeChoicePointerAndStaleInvocation(t *testing.T) {
 	if !app.openSnippetChoices() {
 		t.Fatal("choices missing")
 	}
-	first := app.editorSnippet.choice
+	first := app.editor.snippet.choice
 	app.View()
 	frame := first.window.Content.(*ui.WindowFrameWidget)
 	rect, ok := frame.Host().ScreenRect(first.list.ID())
@@ -99,9 +99,9 @@ func TestEditorSnippetNativeChoicePointerAndStaleInvocation(t *testing.T) {
 	if !app.openSnippetChoices() {
 		t.Fatal("choice interaction lost after applying first alternative")
 	}
-	current := app.editorSnippet.choice
+	current := app.editor.snippet.choice
 	app.Update(editorSnippetChoiceMsg{choice: first, value: "green"})
-	if ed.Value() != "print(value, blue, value)" || app.editorSnippet.choice != current {
+	if ed.Value() != "print(value, blue, value)" || app.editor.snippet.choice != current {
 		t.Fatal("an old callback edited or dismissed a later invocation")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -127,8 +127,8 @@ func TestEditorSnippetTrueFocusBoundariesAndAutomaticCompletion(t *testing.T) {
 			case "dock":
 				screen := app.ensureTermScreen("snippet-focus", "Snippet focus PTY")
 				screen.SetControlled(true)
-				app.termDock.Mount("snippet-focus", screen)
-				app.termDock.ShowPanel(termdock.PanelTerminal)
+				app.terminals.dock.Mount("snippet-focus", screen)
+				app.terminals.dock.ShowPanel(termdock.PanelTerminal)
 				app.paintShellFrame()
 				r, ok := app.rootHost.ScreenRect(screen.ID())
 				if !ok || r.Empty() {
@@ -142,12 +142,12 @@ func TestEditorSnippetTrueFocusBoundariesAndAutomaticCompletion(t *testing.T) {
 			case "blur":
 				app.Update(tea.BlurMsg{})
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "replacement":
 				ed.Close()
 			}
 			app.syncEditorSnippet()
-			if ed.SnippetActive() || app.editorSnippet != nil {
+			if ed.SnippetActive() || app.editor.snippet != nil {
 				t.Fatal("true owner departure retained snippet Tab ownership")
 			}
 			if mode != "replacement" && ed.Value() != before {

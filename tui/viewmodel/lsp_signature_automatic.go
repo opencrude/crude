@@ -76,7 +76,7 @@ func (m *App) automaticSignatureActive(ed *editor.Editor) bool {
 	}
 	source, _ := ed.CurrentInsightSource()
 	sameSource := func(owner *editor.Editor, generation uint64, previous insight.Source) bool {
-		return owner == ed && generation == m.workspaceSwitchGen.Load() &&
+		return owner == ed && generation == m.workspaces.switchGen.Load() &&
 			previous.WorkspaceGeneration == source.WorkspaceGeneration &&
 			previous.DocumentID == source.DocumentID && previous.Lifetime == source.Lifetime &&
 			previous.Path == source.Path
@@ -148,7 +148,7 @@ func (m *App) queueAutomaticSignatureHelp(ed *editor.Editor, character string) {
 	}
 	line, col := ed.LSPCursorPosition()
 	m.signatureHelpIntent = &signatureHelpIntent{editor: ed, source: source, revision: ed.Revision(),
-		generation: m.workspaceSwitchGen.Load(), trigger: trigger, line: line, col: col, deadline: time.Now().Add(5 * time.Second)}
+		generation: m.workspaces.switchGen.Load(), trigger: trigger, line: line, col: col, deadline: time.Now().Add(5 * time.Second)}
 }
 
 // Called only by Update, after document results/queued native input reconcile.
@@ -231,10 +231,10 @@ func (m *App) editorPositionHelpBounds(ed *editor.Editor, position editor.Positi
 }
 
 func (m *App) editorPositionHelpBoundsAvoiding(ed *editor.Editor, position editor.Position, preferW, preferH int, avoid ui.Rect) (ui.Rect, bool) {
-	if m.EditorState == nil || m.EditorState.Editor != ed || m.editorScreen == nil {
+	if m.EditorState == nil || m.EditorState.Editor != ed || m.editor.screen == nil {
 		return ui.Rect{}, false
 	}
-	rect, mounted := m.screenRectOf(m.editorScreen.ID())
+	rect, mounted := m.screenRectOf(m.editor.screen.ID())
 	if !mounted || rect.Empty() {
 		return ui.Rect{}, false
 	}

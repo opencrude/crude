@@ -34,16 +34,16 @@ func TestBackgroundAgentEventsPreserveSelectedTabAndPromptOwner(t *testing.T) {
 		"block_id": "root-permission", "question": "Allow write?", "operation": "write", "tool": "edit_file",
 	}})
 	assertSelectedTab(t, app, app.agentTabTitle("other"))
-	if app.AgentView.ActiveID() != "other" || app.agentPrompt == nil || app.agentPrompt.inline ||
-		app.agentPrompt.request.agentID != "root" || app.agentPrompt.request.blockID != "root-permission" ||
+	if app.AgentView.ActiveID() != "other" || app.agents.prompt == nil || app.agents.prompt.inline ||
+		app.agents.prompt.request.agentID != "root" || app.agents.prompt.request.blockID != "root-permission" ||
 		!app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
-		t.Fatalf("background permission did not retain owner/modal: selected=%q prompt=%+v", app.AgentView.ActiveID(), app.agentPrompt)
+		t.Fatalf("background permission did not retain owner/modal: selected=%q prompt=%+v", app.AgentView.ActiveID(), app.agents.prompt)
 	}
 	// A modal can accept a decision for its original owner even though a
 	// backend-less test workspace reports that delivery is no longer active.
-	app.resolvePromptConfirmation(app.agentPrompt.confirmation, "deny")
+	app.resolvePromptConfirmation(app.agents.prompt.confirmation, "deny")
 	assertSelectedTab(t, app, app.agentTabTitle("other"))
-	if app.agentPrompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if app.agents.prompt != nil || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("resolved permission left a modal open")
 	}
 
@@ -65,19 +65,19 @@ func TestBackgroundAgentEventsPreserveSelectedTabAndPromptOwner(t *testing.T) {
 		"block_id": "root-question", "operation": "questions", "questions_json": `[{"question":"Which option?","options":["A","B"]}]`,
 	}})
 	assertEditorStillPainted(t, app, path)
-	if app.agentPrompt == nil || app.agentPrompt.inline || app.agentPrompt.request.agentID != "root" ||
-		app.agentPrompt.request.blockID != "root-question" || app.agentPrompt.question == nil ||
+	if app.agents.prompt == nil || app.agents.prompt.inline || app.agents.prompt.request.agentID != "root" ||
+		app.agents.prompt.request.blockID != "root-question" || app.agents.prompt.question == nil ||
 		!app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
-		t.Fatalf("background question did not retain modal and owner: %+v", app.agentPrompt)
+		t.Fatalf("background question did not retain modal and owner: %+v", app.agents.prompt)
 	}
-	owner := app.agentPrompt.question
-	prompt := app.agentPrompt
+	owner := app.agents.prompt.question
+	prompt := app.agents.prompt
 	focus := app.focusTarget()
 	app.resolveAgentQuestion(owner, question.Result{}, true)
 	assertEditorStillPainted(t, app, path)
 	// There is no live backend block in this fixture, so failed delivery cannot
 	// consume the question or release its focus/draft/editor ownership.
-	if app.agentPrompt != prompt || app.agentPrompt.question != owner || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if app.agents.prompt != prompt || app.agents.prompt.question != owner || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("question disappeared without backend acknowledgement")
 	}
 	if app.focusTarget() != focus || app.Input.Value() != "retain background question draft" || app.EditorState.Editor != ed || ed.Value() != editorText {
@@ -121,8 +121,8 @@ func TestBackgroundChildPromptPreservesParentTab(t *testing.T) {
 		"block_id": "child-permission", "question": "Allow child write?", "operation": "write",
 	}})
 	assertSelectedTab(t, app, app.agentTabTitle("root"))
-	if app.AgentView.ActiveID() != "root" || len(app.agentPrompts) != 1 || !app.agentPrompts[0].inline ||
-		app.agentPrompts[0].request.agentID != "child" || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
-		t.Fatalf("child permission stole parent or lost family dock: %+v", app.agentPrompts)
+	if app.AgentView.ActiveID() != "root" || len(app.agents.prompts) != 1 || !app.agents.prompts[0].inline ||
+		app.agents.prompts[0].request.agentID != "child" || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+		t.Fatalf("child permission stole parent or lost family dock: %+v", app.agents.prompts)
 	}
 }

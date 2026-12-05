@@ -227,7 +227,7 @@ func TestTreeInteractionCancelsRevealRead(t *testing.T) {
 		t.Fatal("tree navigation did not cancel the pending directory read")
 	}
 	app.Update(<-result)
-	if app.treeReveal != nil {
+	if app.tree.reveal != nil {
 		t.Fatal("cancelled reveal remained active")
 	}
 }

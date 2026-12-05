@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"errors"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -25,7 +25,7 @@ type preferencesSavedMsg struct {
 
 // errSettingsSaveNotStarted releases a draft that began saving but whose
 // write could not start, so the page never stays at "Saving…".
-var errSettingsSaveNotStarted = errors.New("Settings changed while saving. Nothing was saved: save again")
+var errSettingsSaveNotStarted = usertext.InputError("The settings changed before Crude could save them. Review your changes, then select Save again.")
 
 func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
 	body := (*settingsui.WorkspaceSettingsSurface)(nil)
@@ -40,7 +40,7 @@ func (m *App) savePreferences(request settingsui.SaveMsg) tea.Cmd {
 		m.shellLog("WARN", "CONFIG", "settings_save_not_started", "scope", string(request.Scope))
 		return nil
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	m.shellLog("INFO", "CONFIG", "settings_save", "scope", string(request.Scope), "fields", editPaths(request.Edits))
 	started := time.Now()
 	m.preferencesSaveGeneration++
@@ -69,7 +69,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	} else {
 		m.shellLog("INFO", "CONFIG", "settings_saved", "scope", string(message.result.Scope), "elapsed", elapsed)
 	}
-	if message.owner != m.ws || message.generation != m.workspaceSwitchGen.Load() || m.overlayHost == nil {
+	if message.owner != m.ws || message.generation != m.workspaces.switchGen.Load() || m.overlayHost == nil {
 		return
 	}
 	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
@@ -80,7 +80,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) {
 	defer markPreferencesWindowChanged(window)
 	if message.result.Err != nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Settings were not saved: " + message.result.Err.Error())
+			m.Feedback.NotifyFailure("Could not save the settings", message.result.Err)
 		}
 		return
 	}

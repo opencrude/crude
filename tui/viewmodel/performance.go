@@ -46,15 +46,15 @@ func (m *App) perfDashboard() *perfdash.Screen {
 	if m.perf.screen == nil {
 		m.perf.screen = perfdash.New(m.Theme)
 	}
-	if m.termDock != nil && m.termDock.Panel(termdock.PanelPerformance) != m.perf.screen {
-		m.termDock.SetPanel(termdock.PanelPerformance, m.perf.screen)
+	if m.terminals.dock != nil && m.terminals.dock.Panel(termdock.PanelPerformance) != m.perf.screen {
+		m.terminals.dock.SetPanel(termdock.PanelPerformance, m.perf.screen)
 	}
 	return m.perf.screen
 }
 
 // togglePerformancePanel shows or hides the dashboard wherever it is placed.
 func (m *App) togglePerformancePanel() tea.Cmd {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return nil
 	}
 	m.perfDashboard()
@@ -75,7 +75,7 @@ func (m *App) requestPerfSnapshot(force bool) tea.Cmd {
 	}
 	m.perf.generation++
 	m.perf.inFlight, m.perf.requestedAt = true, now
-	owner, generation, workspaceGen := m.ws, m.perf.generation, m.workspaceSwitchGen.Load()
+	owner, generation, workspaceGen := m.ws, m.perf.generation, m.workspaces.switchGen.Load()
 	query := screen.Query()
 	source, _ := owner.(shellport.MetricsSource)
 	return func() tea.Msg {
@@ -100,7 +100,7 @@ func (m *App) applyPerfSnapshot(msg perfSnapshotMsg) {
 		return
 	}
 	m.perf.inFlight = false
-	if msg.owner != m.ws || msg.workspaceGen != m.workspaceSwitchGen.Load() || m.perf.screen == nil {
+	if msg.owner != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() || m.perf.screen == nil {
 		return
 	}
 	m.perf.screen.SetData(msg.data)
@@ -130,7 +130,7 @@ type perfReportSavedMsg struct {
 // savePerformanceReport writes one Markdown report off the UI goroutine: the
 // panel's live window and this computer's saved history of both processes.
 func (m *App) savePerformanceReport(live *perfdata.Data) tea.Cmd {
-	owner, workspaceGen := m.ws, m.workspaceSwitchGen.Load()
+	owner, workspaceGen := m.ws, m.workspaces.switchGen.Load()
 	return m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
@@ -154,11 +154,11 @@ func (m *App) savePerformanceReport(live *perfdata.Data) tea.Cmd {
 // applyPerfReportSaved copies the report's path, so it can be attached to a
 // message, and opens the report when this computer can read it.
 func (m *App) applyPerfReportSaved(msg perfReportSavedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.workspaceGen != m.workspaceSwitchGen.Load() || m.Feedback == nil {
+	if msg.owner != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() || m.Feedback == nil {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Could not save the performance report: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not save the performance report", msg.err)
 		return nil
 	}
 	m.Feedback.NotifyInfo("Performance report saved: " + msg.path)

@@ -60,15 +60,15 @@ func (m *App) changeNavigation(view activitybar.View, direction int) {
 		m.toolLayout.Rail[index], m.toolLayout.Rail[next] = m.toolLayout.Rail[next], m.toolLayout.Rail[index]
 	}
 	m.activityBar.SetOrder(m.toolLayout.Rail)
-	m.viewMemoryVersion++
+	m.savedViews.version++
 	m.startSourceControlMutation(m.queueViewMemorySave())
 }
 
 func (m *App) resetToolLayout() {
 	m.toolLayout = viewstate.DefaultToolLayout()
-	m.workspacePanelHeights = make(map[string]int)
-	m.termDockHeight = defaultTermDockHeight
+	m.hub.heights = make(map[string]int)
+	m.terminals.dockHeight = defaultTermDockHeight
 	m.activityBar.SetOrder(m.toolLayout.Rail)
-	m.viewMemoryVersion++
+	m.savedViews.version++
 	m.startSourceControlMutation(m.queueViewMemorySave())
 }

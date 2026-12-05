@@ -5,7 +5,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/types/setting"
-	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 // Startup is the pre-workspace navigation port. It owns no project resources.
@@ -13,7 +13,7 @@ type Startup interface {
 	WorkspaceFolderCreator
 	Inspect(context.Context, string) (coreprotocol.StartupSnapshot, error)
 	Browse(context.Context, coreprotocol.StartupBrowseRequest) (coreprotocol.StartupBrowseResult, error)
-	Catalog(context.Context, string, bool) (workspace.BrowserCatalog, error)
+	Catalog(context.Context, string, bool) (pathbrowse.Catalog, error)
 	Save(context.Context, []setting.Edit) (setting.Onboarding, error)
 }
 

@@ -11,29 +11,29 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/insight"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 	history "crude/workspace/localhistory"
 )
 
-func safetyFixture() workspace.HistorySafetyDetail {
-	return workspace.HistorySafetyDetail{
+func safetyFixture() livedoc.HistorySafetyDetail {
+	return livedoc.HistorySafetyDetail{
 		Reference: "review-exact-original-reference", SnapshotID: strings.Repeat("a", 64),
 		Revision: 7, Retained: true, Available: true, OriginalState: "committed",
 		OriginalOwner:    document.Owner{ClientID: "original-client-not-current-shell", Epoch: 29},
 		InspectionDigest: strings.Repeat("d", 64), JournalSHA256: strings.Repeat("e", 64), CanRelease: true,
 		Snapshot: history.SnapshotRecord{Label: "Before reviewed rename"},
-		Preview: workspace.ReviewedEditPreview{
+		Preview: livedoc.ReviewedEditPreview{
 			ID: "review-exact-original-reference", Digest: strings.Repeat("f", 64), Label: "Rename exact target",
 			Text: strings.Repeat("- original line\n+ intended line\n", 70) + "FINAL COMPLETE PREVIEW EVIDENCE",
-			Files: []workspace.ReviewedEditFile{{
+			Files: []livedoc.ReviewedEditFile{{
 				Path: "/workspace/精確/exact-original.go", BeforeSHA256: strings.Repeat("b", 64), AfterSHA256: strings.Repeat("c", 64),
 				BeforeBytes: 41, AfterBytes: 42, Mode: 0644,
 				Source: insight.Source{DocumentID: "exact-document-generation", Revision: 81},
 			}},
 			Boundary: insight.Boundary{Context: insight.Context{UnknownInputs: []string{"original-unknown-build-input"}}},
 		},
-		Result: workspace.ReviewedEditResult{ID: "review-exact-original-reference", State: "committed", Detail: "original publication detail", Error: "original warning"},
+		Result: livedoc.ReviewedEditResult{ID: "review-exact-original-reference", State: "committed", Detail: "original publication detail", Error: "original warning"},
 		LastEvent: &history.SafetyProtectionEvent{
 			ID: "audit-event-seven", Action: "reprotect", Revision: 7,
 			Change: history.SafetyProtectionChange{ActorClientID: "different-disposition-actor", ActorEpoch: 63, RequestID: "original-disposition-request"},
@@ -303,9 +303,9 @@ func TestSafetyBlockedEvidenceAndPendingNeverOfferNewEffect(t *testing.T) {
 }
 
 func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
-	page := workspace.HistorySafetyPage{
+	page := livedoc.HistorySafetyPage{
 		RetainedCount: 1007, NextCursor: "cursor/+opaque==/next",
-		Records: []workspace.HistorySafetySummary{
+		Records: []livedoc.HistorySafetySummary{
 			{Reference: "review-exact-A", SnapshotID: "snapshot-A", Label: "same label", Retained: true},
 			{Reference: "review-exact-B", SnapshotID: "snapshot-B", Label: "same label", Retained: false},
 		},
@@ -343,7 +343,7 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), ActionSafetyNext, page.NextCursor)
-		s.SetPage(workspace.HistorySafetyPage{})
+		s.SetPage(livedoc.HistorySafetyPage{})
 		host.MarkLayout()
 		_, painted = safetyPaint(host, 80, 24)
 		if !strings.Contains(painted, "No review safety references in this page") || strings.Contains(painted, "Next page") {
@@ -362,9 +362,9 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		}
 		safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}), ActionSafetyBack, nil)
 	}
-	large := workspace.HistorySafetyPage{Records: make([]workspace.HistorySafetySummary, 200), RetainedCount: 200}
+	large := livedoc.HistorySafetyPage{Records: make([]livedoc.HistorySafetySummary, 200), RetainedCount: 200}
 	for i := range large.Records {
-		large.Records[i] = workspace.HistorySafetySummary{Reference: fmt.Sprintf("exact-%03d", i), Label: "reference", Retained: true}
+		large.Records[i] = livedoc.HistorySafetySummary{Reference: fmt.Sprintf("exact-%03d", i), Label: "reference", Retained: true}
 	}
 	s.SetPage(large)
 	host.MarkLayout()
@@ -378,7 +378,7 @@ func TestSafetyPagedListNativeActionsAndStates(t *testing.T) {
 		t.Fatal("native list End did not reach final rows")
 	}
 	safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), ActionSafetyBack, nil)
-	large.Records = append(large.Records, workspace.HistorySafetySummary{})
+	large.Records = append(large.Records, livedoc.HistorySafetySummary{})
 	s.SetPage(large)
 	if s.view != safetyError {
 		t.Fatal("oversized page silently truncated")
@@ -404,7 +404,7 @@ func TestSafetyDetachedEvidenceAndTinyBounds(t *testing.T) {
 	}
 	for _, page := range []bool{false, true} {
 		if page {
-			s.SetPage(workspace.HistorySafetyPage{})
+			s.SetPage(livedoc.HistorySafetyPage{})
 		}
 		for w := range 9 {
 			for h := range 6 {
@@ -440,9 +440,9 @@ func TestSafetyNativePointerCaptureAndScrollbar(t *testing.T) {
 		t.Fatalf("native captured reading selection copy=%q selecting=%t", copied, s.text.IsSelecting())
 	}
 
-	page := workspace.HistorySafetyPage{Records: make([]workspace.HistorySafetySummary, 100), RetainedCount: 100}
+	page := livedoc.HistorySafetyPage{Records: make([]livedoc.HistorySafetySummary, 100), RetainedCount: 100}
 	for i := range page.Records {
-		page.Records[i] = workspace.HistorySafetySummary{Reference: fmt.Sprintf("exact-ref-%03d", i), Label: "snapshot label", Retained: true}
+		page.Records[i] = livedoc.HistorySafetySummary{Reference: fmt.Sprintf("exact-ref-%03d", i), Label: "snapshot label", Retained: true}
 	}
 	s.SetPage(page)
 	host.MarkLayout()

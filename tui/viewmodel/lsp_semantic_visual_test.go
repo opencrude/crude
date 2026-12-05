@@ -214,9 +214,9 @@ func (m *semanticVisualModel) observeSemantic(phase int) error {
 			return fmt.Errorf("installed provider did not identify the parameter")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
-		r := v.editorRect
+		r := v.editor.rect
 		painted := v.mainSurf.Buffer().Get(r.X+ed.PadL+ed.GutterWidth()+11, r.Y+2)
-		color := theme.SyntaxPalette(v.Theme, v.editorSettings.SyntaxTheme).Colors.Code.Property
+		color := theme.SyntaxPalette(v.Theme, v.editor.settings.SyntaxTheme).Colors.Code.Property
 		if painted.Char != 'n' || !painted.FG.Equal(rendering.ThemeColorToCell(color)) {
 			return fmt.Errorf("parameter token is not painted")
 		}

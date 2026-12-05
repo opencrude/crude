@@ -32,7 +32,7 @@ func TestThinkingPaneVisualAcceptance(t *testing.T) {
 	app.width, app.height = 160, 44
 	// The fixture starts after dismissing the unrelated trust question.
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	if mode == "restored" {
 		app.ws.RegisterAgentRoot("open")
 		app.restoreAgent("open")

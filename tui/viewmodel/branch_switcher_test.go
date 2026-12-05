@@ -25,7 +25,7 @@ import (
 func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch: "main", Ahead: 1, Behind: 2,
 		Changes: []gitrepo.Change{{Path: "one"}, {Path: "two"}},
 	})
@@ -78,7 +78,7 @@ func segmentWithAction(segments []shellheader.Segment, action string) *shellhead
 func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch: "main",
 		Branches: []gitrepo.BranchSummary{
 			{Name: "main", Current: true},
@@ -154,7 +154,7 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 func TestHeaderGitDropdownFallsBackToPanelWithoutBranches(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main"})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "main"})
 	app.paintShellFrame()
 
 	_, cmd := app.Update(shellheader.ActionMsg{Action: "git-branch"})
@@ -174,7 +174,7 @@ func TestHeaderGitDropdownFallsBackToPanelWithoutBranches(t *testing.T) {
 func TestHeaderGitRightClickKeepsRegionMenu(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch:   "main",
 		Branches: []gitrepo.BranchSummary{{Name: "main", Current: true}},
 	})
@@ -198,7 +198,7 @@ func TestHeaderWorkspacePathClickOpensWorkspaceSwitcher(t *testing.T) {
 	app.width, app.height = 120, 28
 	root := t.TempDir()
 	wsOf(app).RootPath = root
-	app.workspaceInfos = []projectstore.Info{
+	app.workspaces.infos = []projectstore.Info{
 		{ProjectDir: root, ProjectName: "current"},
 		{ProjectDir: filepath.Join(t.TempDir(), "other"), ProjectName: "other"},
 	}
@@ -240,9 +240,9 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	root := filepath.Join("D:/", "catalog-root")
 	wsOf(app).RootPath = root
-	app.workspaceInfos = []projectstore.Info{{ID: "current", ProjectDir: root, ProjectName: "Current project"}}
+	app.workspaces.infos = []projectstore.Info{{ID: "current", ProjectDir: root, ProjectName: "Current project"}}
 	for i := 1; i <= 42; i++ {
-		app.workspaceInfos = append(app.workspaceInfos, projectstore.Info{
+		app.workspaces.infos = append(app.workspaces.infos, projectstore.Info{
 			ID: fmt.Sprint(i), ProjectName: fmt.Sprintf("Project %02d", i),
 			ProjectDir: filepath.Join("D:/workspace-history", "hidden-directory-identifier", fmt.Sprintf("location-%02d", i)),
 		})
@@ -368,7 +368,7 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	if p := app.preferencePrompt; p == nil || p.root != app.workspaceInfos[42].ProjectDir {
+	if p := app.preferencePrompt; p == nil || p.root != app.workspaces.infos[42].ProjectDir {
 		t.Fatalf("Enter did not preview the exact filtered workspace: %+v", p)
 	}
 }
@@ -378,14 +378,14 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 func TestHeaderChangesClickOpensGitPanelWindow(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch:  "main",
 		Changes: []gitrepo.Change{{Path: "one"}},
 	})
 	app.paintShellFrame()
 
 	_, _ = app.Update(shellheader.ActionMsg{Action: "git-changes"})
-	if got := app.gitPanel.Mode(); got != gitpanel.ModeChanges {
+	if got := app.git.panel.Mode(); got != gitpanel.ModeChanges {
 		t.Fatalf("git panel mode=%q want changes", got)
 	}
 	tab := app.panelTab(termdock.PanelGit)
@@ -406,7 +406,7 @@ func TestHeaderChangeGlyphClickOpensGitWindow(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{
 		Branch:  "main",
 		Changes: []gitrepo.Change{{Path: "one"}},
 	})

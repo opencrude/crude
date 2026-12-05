@@ -26,7 +26,6 @@ const (
 	ActionOpenAll = "gitreview.open-all"
 
 	actionPresentation = "gitreview.presentation"
-	actionCollapse     = "gitreview.collapse"
 	actionNavigate     = "gitreview.navigate"
 )
 
@@ -51,11 +50,11 @@ type Screen struct {
 	document  *gitdiff.Document
 	navigator *fileNavigator
 	present   *ui.Button
-	collapse  *ui.Button
 	refresh   *ui.Button
 	clear     *ui.Button
 	divider   *ui.SplitDivider
 	focus     func(ui.ComponentID) bool
+	focused   func() ui.ComponentID
 	source    Source
 	all       []gitdiff.File
 	scope     string // repository-relative folder or file prefix; "" = all
@@ -84,7 +83,6 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen.document.SetEmptyText("No changes · the working tree matches the index and HEAD")
 	screen.navigator = newFileNavigator(screen)
 	screen.present = ui.NewButton(ui.NewID(id, "presentation"), "Split", actionPresentation)
-	screen.collapse = ui.NewButton(ui.NewID(id, "collapse"), "Collapse all", actionCollapse)
 	screen.refresh = ui.NewButton(ui.NewID(id, "refresh"), "Refresh", ActionRefresh)
 	screen.clear = ui.NewButton(ui.NewID(id, "all-changes"), "All changes", ActionOpenAll)
 	split := ui.NewSplitModel(ui.Horizontal)
@@ -110,7 +108,10 @@ func (screen *Screen) FindID() ui.ComponentID { return ui.NewID(screen.ID(), "fi
 // DividerID is the navigator/document divider.
 func (screen *Screen) DividerID() ui.ComponentID { return screen.divider.ID() }
 
-func (screen *Screen) SetFocusHandler(handler func(ui.ComponentID) bool) { screen.focus = handler }
+// SetFocusHandler connects keyboard traversal to the host focus owner.
+func (screen *Screen) SetFocusHandler(handler func(ui.ComponentID) bool, focused func() ui.ComponentID) {
+	screen.focus, screen.focused = handler, focused
+}
 
 func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
@@ -121,7 +122,7 @@ func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	screen.navigator.setTokens(tokens)
 	screen.find.field.SetTokens(tokens)
 	screen.divider.SetTokens(tokens)
-	for _, button := range []*ui.Button{screen.present, screen.collapse, screen.refresh, screen.clear} {
+	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
 		button.SetTokens(tokens)
 		button.SetVariant(ui.VariantSecondary)
 		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
@@ -263,16 +264,11 @@ func (screen *Screen) syncLinks() {
 	} else {
 		screen.present.SetLabel("Split")
 	}
-	if screen.document.AllCollapsed() {
-		screen.collapse.SetLabel("Expand all")
-	} else {
-		screen.collapse.SetLabel("Collapse all")
-	}
 }
 
 func (screen *Screen) Children() []ui.Component {
 	children := []ui.Component{}
-	for _, child := range []ui.Component{screen.present, screen.collapse, screen.refresh, screen.clear, screen.find, screen.navigator, screen.divider, screen.document} {
+	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.find, screen.navigator, screen.divider, screen.document} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -289,7 +285,7 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.syncLinks()
 	pad := min(screen.tokens.PadLR(), bounds.W/4)
 	right := bounds.W - pad
-	buttons := []*ui.Button{screen.refresh, screen.collapse, screen.present}
+	buttons := []*ui.Button{screen.refresh, screen.present}
 	if screen.scope != "" && screen.source == SourceChanges {
 		buttons = append(buttons, screen.clear)
 	} else {
@@ -338,7 +334,7 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 	x, y := originX+bounds.X, originY+bounds.Y
 	pad := min(tokens.PadLR(), bounds.W/4)
 	limit := bounds.W - pad
-	for _, button := range []*ui.Button{screen.present, screen.collapse, screen.refresh, screen.clear} {
+	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
 		if !button.Bounds().Empty() {
 			limit = min(limit, button.Bounds().X-1)
 		}
@@ -425,13 +421,7 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	case "v":
 		return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionPresentation})
 	case "tab", "shift+tab":
-		target := screen.DocumentID()
-		if !screen.navigator.focused && !screen.navigator.Bounds().Empty() {
-			target = screen.NavigatorID()
-		}
-		if screen.focus != nil {
-			screen.focus(target)
-		}
+		screen.cycleFocus(evt.Key.String() == "shift+tab")
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
 	return ui.EventResult{}
@@ -446,9 +436,6 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		} else {
 			screen.SetPresentation(gitdiff.Split)
 		}
-	case actionCollapse:
-		screen.document.SetAllCollapsed(!screen.document.AllCollapsed())
-		screen.syncLinks()
 	case actionNavigate:
 		key, _ := action.Payload.(string)
 		screen.document.RevealFile(key)
@@ -467,6 +454,33 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		return ui.EventResult{Action: &action}
 	}
 	return result
+}
+
+func (screen *Screen) cycleFocus(backward bool) {
+	if screen.focused == nil {
+		return
+	}
+	var controls [3]ui.ComponentID
+	order := controls[:0]
+	if !screen.navigator.Bounds().Empty() {
+		order = append(order, screen.NavigatorID())
+	}
+	if id := screen.document.FoldBarID(); id != "" {
+		order = append(order, id)
+	}
+	order = append(order, screen.DocumentID())
+	current := screen.focused()
+	for i, id := range order {
+		if id == current {
+			step := 1
+			if backward {
+				step = -1
+			}
+			screen.focusID(order[(i+step+len(order))%len(order)])
+			return
+		}
+	}
+	screen.focusID(screen.DocumentID())
 }
 
 func (screen *Screen) Semantics() ui.Semantics {

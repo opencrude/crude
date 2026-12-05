@@ -59,8 +59,8 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 	if workspacePath := shortWorkspacePath(m.ws.RootPath()); workspacePath != "" {
 		segments = append(segments, shellheader.Segment{Text: workspacePath, Role: ui.ColorMuted, Action: "workspace-path", Priority: 1})
 	}
-	if m.gitPanel != nil {
-		snapshot := m.gitPanel.Snapshot()
+	if m.git.panel != nil {
+		snapshot := m.git.panel.Snapshot()
 		if branch := snapshot.Branch; branch != "" {
 			// A repository inside the workspace is named before its branch, so
 			// the branch is not read as the workspace folder's. A short header
@@ -222,11 +222,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 				}
 				segments = append(segments, shellheader.Segment{Text: model, Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 4})
 			}
-			// A previous model's last request is not the new model's context.
-			if usage.ModelID != identity.ModelID || usage.AccountID != identity.AccountID {
-				usage.ContextUsed.Known, usage.ContextLimit.Known = false, false
-			}
-			segments = append(segments, agentHeaderUsageSegments(usage, target)...)
+			segments = append(segments, agentHeaderUsageSegments(contextForRoute(usage, identity), target)...)
 		}
 	} else {
 		if context != "" {
@@ -294,7 +290,7 @@ func speedIndicator(speed setting.Speed) (string, ui.SemanticColor) {
 }
 
 func agentHeaderUsageSegments(usage statuscenter.UsageSummary, target string) []shellheader.Segment {
-	if usage.Requests == 0 {
+	if usage.Requests == 0 && !usage.ContextUsed.Known {
 		return nil
 	}
 	segments := make([]shellheader.Segment, 0, 4)
@@ -304,35 +300,45 @@ func agentHeaderUsageSegments(usage statuscenter.UsageSummary, target string) []
 	if usage.Output.Known {
 		segments = append(segments, shellheader.Segment{Text: "↓" + compactNumber(usage.Output.Value), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 2})
 	}
-	if usage.LatestCache.Present {
-		segments = append(segments, shellheader.Segment{Text: headerCacheReport(usage.LatestCache), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 3})
-	}
-	if usage.Cost.Known {
-		segments = append(segments, shellheader.Segment{Text: headerCost(usage.Cost), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 2})
+	// The header keeps only short figures. The latest cache result and the
+	// meaning of a cost mark are in the agent's details in Workspace Tabs.
+	if usage.Requests > 0 {
+		segments = append(segments, shellheader.Segment{Text: rendering.FormatUsageCost(usage.Cost), Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 1})
 	}
 	return segments
 }
 
-func headerCacheReport(cache statuscenter.RequestCacheUsage) string {
+func contextForRoute(usage statuscenter.UsageSummary, identity conversation.TurnIdentity) statuscenter.UsageSummary {
+	// A last request's measurement and limit belong to that route. The
+	// adopted context still has an estimated size even without a route limit.
+	if usage.ModelID != identity.ModelID || usage.AccountID != identity.AccountID {
+		usage.ContextLimit.Known = false
+		usage.ContextUsed.Known = usage.ContextUsed.Known && usage.ContextCheckpoint
+	}
+	return usage
+}
+
+// latestCacheRate is the share of the latest normal request's input that
+// the provider read from cache.
+func latestCacheRate(cache statuscenter.RequestCacheUsage) string {
 	read, total := cache.Read, cache.InputTotal
-	const label = "last cache "
 	if !read.Known || !total.Known || total.Value <= 0 ||
 		read.Confidence == statuscenter.ConfidencePartial || total.Confidence == statuscenter.ConfidencePartial {
-		return label + "not available"
+		return "Not reported"
 	}
 	rate := float64(read.Value) * 100 / float64(total.Value)
 	if read.Confidence == statuscenter.ConfidenceEstimated || total.Confidence == statuscenter.ConfidenceEstimated {
-		return label + fmt.Sprintf("~%.1f%%", rate)
+		return fmt.Sprintf("~%.1f%%", rate)
 	}
 	// Preserve the difference between no reads and a small measured hit, and
 	// between a full hit and a value rounded to 100 at the displayed precision.
 	switch {
 	case read.Value > 0 && rate < 0.05:
-		return label + "<0.1%"
+		return "<0.1%"
 	case read.Value < total.Value && rate >= 99.95:
-		return label + ">99.9%"
+		return ">99.9%"
 	default:
-		return label + fmt.Sprintf("%.1f%%", rate)
+		return fmt.Sprintf("%.1f%%", rate)
 	}
 }
 
@@ -358,8 +364,8 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 			}
 		}
 	}
-	if m.terminalDockOwnsKeys() && m.termDock != nil && m.termDock.ActiveID() != "" {
-		return m.terminalHeaderContext(m.termDock.ActiveID())
+	if m.terminalDockOwnsKeys() && m.terminals.dock != nil && m.terminals.dock.ActiveID() != "" {
+		return m.terminalHeaderContext(m.terminals.dock.ActiveID())
 	}
 	if img := m.activeImageView(); img != nil {
 		return img.Status(), "", m.Win.ActiveTab().Title
@@ -390,6 +396,7 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 		state, _ := m.ws.Status().Agent(id)
 		context = formatAgentState(state)
 		if usage, ok := m.ws.UsageSummary(id, statuscenter.UsageThisAgent); ok {
+			usage = contextForRoute(usage, m.ws.AgentModelIdentity(id))
 			parts := make([]string, 0, 2)
 			if usage.ContextUsed.Known && usage.ContextLimit.Known && usage.ContextLimit.Value > 0 {
 				percent := float64(usage.ContextUsed.Value) * 100 / float64(usage.ContextLimit.Value)
@@ -399,10 +406,8 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 					parts = append(parts, fmt.Sprintf("Context %.0f%%", percent))
 				}
 			}
-			if usage.Cost.Known {
-				parts = append(parts, headerCost(usage.Cost))
-			} else if usage.Requests > 0 {
-				parts = append(parts, "Cost ?")
+			if usage.Requests > 0 {
+				parts = append(parts, rendering.FormatUsageCost(usage.Cost))
 			}
 			metrics = strings.Join(parts, " · ")
 		}
@@ -413,7 +418,7 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 
 func (m *App) terminalHeaderContext(id string) (context, metrics, target string) {
 	target = "terminal:" + id
-	if screen := m.termScreens[id]; screen != nil && screen.ReadOnly() {
+	if screen := m.terminals.screens[id]; screen != nil && screen.ReadOnly() {
 		return screen.Title(), "", ""
 	}
 	manager := m.termMgr()
@@ -478,8 +483,8 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		terminalText = fmt.Sprintf("%d Terminals", terminalCount)
 	}
 	active := ""
-	if m.termDock != nil && m.termDock.IsOpen() {
-		active = m.termDock.ActivePanel()
+	if m.terminals.dock != nil && m.terminals.dock.IsOpen() {
+		active = m.terminals.dock.ActivePanel()
 	}
 	problemAttention := problemRole == ui.ColorError || problemRole == ui.ColorWarning
 	if !problemAttention {
@@ -571,7 +576,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	if m.windowManager != nil {
 		if window := m.windowManager.Focused(); window != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(window.ID)); ok {
-				if screen := m.termScreens[id]; screen != nil && screen.ReadOnly() {
+				if screen := m.terminals.screens[id]; screen != nil && screen.ReadOnly() {
 					return []ui.HintSegment{ui.ChordSeg("Esc", "close"), ui.ChordSeg("Ctrl+C", "copy"), ui.ChordSeg("PgUp/PgDn", "scroll"), ui.ChordSeg("End", "follow output")}
 				}
 			}
@@ -588,7 +593,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 		if window := m.windowManager.Focused(); window != nil {
 			switch window.ID {
 			case string(ui.OverlayFindReplace):
-				if m.FindReplace != nil && m.FindReplace.ReplaceMode {
+				if m.find.replace != nil && m.find.replace.ReplaceMode {
 					return []ui.HintSegment{ui.ActionSeg("replace.hint.replace"), ui.ActionSeg("find.hint.navigate")}
 				}
 				return []ui.HintSegment{ui.ActionSeg("find.hint.navigate")}
@@ -602,10 +607,10 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	if m.sessionDeckFocused() {
 		return []ui.HintSegment{ui.ActionSeg("panel.previous"), ui.ActionSeg("panel.next")}
 	}
-	if m.termDockFocused && m.termDock != nil && m.termDock.IsOpen() && m.termDock.ActivePanel() == termdock.PanelProblems {
+	if m.terminals.dockFocused && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelProblems {
 		return []ui.HintSegment{ui.ChordSeg("Enter", "go to problem"), ui.ChordSeg("Shift+↑/↓", "select"), ui.ChordSeg("Ctrl+C", "copy"), ui.ChordSeg("Tab", "filter")}
 	}
-	if m.gitPanelOpen() && m.termDockFocused {
+	if m.gitPanelOpen() && m.terminals.dockFocused {
 		return m.gitPanelHints()
 	}
 	if m.activeImageView() != nil && m.focusTarget() == FocusInput {
@@ -679,23 +684,6 @@ func (m *App) hintSegmentText(segment ui.HintSegment) string {
 	}
 }
 
-func headerCost(cost statuscenter.CostValue) string {
-	if !cost.Known {
-		return "Cost ?"
-	}
-	if cost.USD > 0 && cost.USD < 0.01 {
-		return "<$0.01"
-	}
-	prefix := ""
-	switch cost.Confidence {
-	case statuscenter.ConfidenceEstimated:
-		prefix = "~"
-	case statuscenter.ConfidenceUpperBound:
-		prefix = "≤"
-	}
-	return fmt.Sprintf("%s$%.2f", prefix, cost.USD)
-}
-
 func (m *App) syncStatusOverview() {
 	m.syncWorkspacePanels()
 }
@@ -753,7 +741,9 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		if activity.PendingModel != "" {
 			lines = append(lines, statusoverview.DetailLine{Label: "Next model", Value: activity.PendingModel + " after this step", Role: ui.ColorMuted})
 		}
-		if hasUsage {
+		if agentUsage.ContextCheckpoint {
+			lines = append(lines, statusoverview.DetailLine{Label: "Compacted context", Value: formatContext(contextForRoute(agentUsage, identity)), Role: ui.ColorMuted})
+		} else if hasUsage {
 			lines = append(lines, statusoverview.DetailLine{Label: "Last context", Value: formatContext(agentUsage) + " / " + agentUsage.ModelID, Role: contextRole(agentUsage)})
 			lines = append(lines, statusoverview.DetailLine{Label: "Reported", Value: agentUsage.MeasuredAt.Local().Format("2006-01-02 15:04:05"), Role: ui.ColorMuted})
 		}
@@ -769,9 +759,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		compact := ""
 		if hasUsage {
 			compact = usageTurns(agentUsage.Turns, agentUsage.TurnsKnown)
-			if agentUsage.Cost.Known {
-				compact += " · " + headerCost(agentUsage.Cost)
-			}
+			compact += " · " + rendering.FormatUsageCost(agentUsage.Cost)
 			if len(agentUsage.Models) > 1 {
 				compact = fmt.Sprintf("%d models · %s", len(agentUsage.Models), compact)
 			}
@@ -854,7 +842,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 			}
 		}
 		items = append(items, statusoverview.Item{
-			ID: "editor:" + path, Label: filepath.Base(path), Summary: summary, Icon: "▤",
+			ID: "editor:" + path, Label: filepath.Base(path), Summary: summary, FilePath: ed.FilePath(),
 			Subtitle:      path,
 			Compact:       fmt.Sprintf("%d:%d · %d lines", ed.CursorLine()+1, ed.CursorCol()+1, ed.LineCount()),
 			Active:        path == m.EditorState.ActiveView,
@@ -881,7 +869,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 			items = append(items, statusoverview.Item{
 				ID: "terminal:" + terminal.ID, Label: terminal.DisplayName(), Summary: state + "  " + placement, Icon: ">_",
 				Subtitle: firstNonempty(terminal.CWD, placement),
-				Active:   terminal.Alive && m.termDock != nil && m.termDock.ActiveID() == terminal.ID,
+				Active:   terminal.Alive && m.terminals.dock != nil && m.terminals.dock.ActiveID() == terminal.ID,
 				Owner:    statuscenter.ResourceRef{Kind: statuscenter.ResourceTerminal, ID: terminal.ID},
 				Lines: []statusoverview.DetailLine{
 					{Label: "Placement", Value: placement, Role: ui.ColorFg},
@@ -934,6 +922,9 @@ func (m *App) agentUsageSections(agentID string) []statusoverview.UsageSection {
 			{Label: "Not from cache", Value: formatUsageValue(summary.UncachedInput), Role: ui.ColorMuted},
 			{Label: "Cache read", Value: formatUsageValue(summary.CacheRead), Role: ui.ColorMuted},
 			{Label: "Cache write", Value: formatUsageValue(summary.CacheWrite), Role: ui.ColorMuted},
+		}
+		if scope == statuscenter.UsageThisAgent && summary.LatestCache.Present {
+			lines = append(lines, statusoverview.DetailLine{Label: "Last request cache", Value: latestCacheRate(summary.LatestCache), Role: ui.ColorMuted})
 		}
 		if summary.Reasoning.Known {
 			lines = append(lines, statusoverview.DetailLine{Label: "Reasoning", Value: formatReasoning(summary), Role: ui.ColorMuted})
@@ -1144,8 +1135,8 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		m.copyToClipboard(strings.TrimPrefix(action, "copy:blame:"))
 		return nil
 	}
-	if m.termDock != nil {
-		m.termDock.ClosePanel()
+	if m.terminals.dock != nil {
+		m.terminals.dock.ClosePanel()
 		m.setTermDockFocused(false)
 	}
 	return nil
@@ -1156,8 +1147,8 @@ func (m *App) openStatusOverviewMore(item statusoverview.Item) {
 }
 
 func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	isCurrent := func() bool { return m.ws == owner && m.workspaceSwitchGen.Load() == generation }
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	isCurrent := func() bool { return m.ws == owner && m.workspaces.switchGen.Load() == generation }
 	navigate := func(action string) func() {
 		return func() {
 			if isCurrent() {
@@ -1205,20 +1196,20 @@ func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
 }
 
 func (m *App) statusRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return nil
 	}
 	var screens []*statusoverview.Surface
 	if m.panelShown(termdock.PanelNotices) {
-		notices, _ := m.termDock.Panel(termdock.PanelNotices).(*statusoverview.Surface)
+		notices, _ := m.terminals.dock.Panel(termdock.PanelNotices).(*statusoverview.Surface)
 		screens = append(screens, notices)
 	}
-	if m.hub != nil && m.panelShown(termdock.PanelWorkspace) {
-		switch m.hub.Active() {
+	if m.hub.screen != nil && m.panelShown(termdock.PanelWorkspace) {
+		switch m.hub.screen.Active() {
 		case workspacehub.TabTabs:
-			screens = append(screens, m.hubTabs)
+			screens = append(screens, m.hub.tabs)
 		case workspacehub.TabSessions:
-			screens = append(screens, m.hubSessions)
+			screens = append(screens, m.hub.sessions)
 		}
 	}
 	for _, screen := range screens {
@@ -1341,20 +1332,17 @@ func formatReasoning(summary statuscenter.UsageSummary) string {
 func formatCost(cost statuscenter.CostValue) string {
 	if !cost.Known {
 		if cost.USD > 0 {
-			return fmt.Sprintf(">= $%.4f known · partial", cost.USD)
+			return fmt.Sprintf("At least $%.4f · Some requests have no price", cost.USD)
 		}
 		return "Cost unavailable"
 	}
-	estimated := cost.Confidence == statuscenter.ConfidenceEstimated || strings.Contains(cost.Source, "catalog")
-	if cost.USD > 0 && cost.USD < 0.01 {
-		if estimated {
-			return "<$0.01 estimated"
-		}
-		return "<$0.01"
+	if cost.Confidence == statuscenter.ConfidencePartial {
+		return fmt.Sprintf("At least $%.4f · The provider reported part of the cost", cost.USD)
 	}
-	label := fmt.Sprintf("$%.2f", cost.USD)
-	if estimated {
-		label = "~" + label
+	label := rendering.FormatUsageCost(cost)
+	estimated := cost.Confidence == statuscenter.ConfidenceEstimated || strings.Contains(cost.Source, "catalog")
+	if estimated && label == "<$0.01" {
+		label += " estimated"
 	}
 	if cost.Source != "" {
 		label += " · " + cost.Source
@@ -1544,7 +1532,7 @@ func (m *App) gitPanelHints() []ui.HintSegment {
 	if m.showingGitAllChanges() {
 		return []ui.HintSegment{ui.ChordSeg("Enter", "open change"), ui.ChordSeg("Alt+A", "current repository"), ui.ChordSeg("Ctrl+R", "refresh")}
 	}
-	switch m.gitPanel.Mode() {
+	switch m.git.panel.Mode() {
 	case gitpanel.ModeHistory:
 		return []ui.HintSegment{ui.ChordSeg("/", "search"), ui.ChordSeg("Alt+F", "filters"), ui.ChordSeg("Shift+F10", "row menu"), ui.ChordSeg("Enter", "open commit")}
 	case gitpanel.ModeBranches:

@@ -7,17 +7,17 @@ import (
 	"sync"
 
 	"crude/workspace/historyruntime"
+	"crude/workspace/livedoc"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
 // restoreHistoryChoices is the common disk/document owner for native UI RPCs
 // and semantic controls. Its caller holds session admission through publication.
 // committed distinguishes a known disk effect from a pre-effect refusal.
-func restoreHistoryChoices(ctx context.Context, root string, store *localhistory.Store, history *historyruntime.Service, documents *workspace.DocumentService, input coreprotocol.HistoryApplyRequest, claim func(context.Context, []string) (func(), error)) (result localhistory.RestoreResult, committed bool, err error) {
+func restoreHistoryChoices(ctx context.Context, root string, store *localhistory.Store, history *historyruntime.Service, documents *livedoc.Service, input coreprotocol.HistoryApplyRequest, claim func(context.Context, []string) (func(), error)) (result localhistory.RestoreResult, committed bool, err error) {
 	if store == nil || documents == nil {
 		return result, false, errors.New("mandatory history/document authority is unavailable")
 	}

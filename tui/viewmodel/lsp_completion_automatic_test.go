@@ -66,7 +66,7 @@ func TestAutomaticCompletionIntentRetiresWithInputOwner(t *testing.T) {
 			case "non-typing edit":
 				ed.InsertRune('x') // a non-typing mutation cannot inherit intent
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			}
 			runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
 			if app.completionIntent != nil || app.completion != nil || len(port.requests) != 0 || !ed.IsOpen() {

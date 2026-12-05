@@ -109,8 +109,8 @@ func TestRememberedPaneLayoutRestoresOpenEditors(t *testing.T) {
 	if len(restored.Win.GroupIDs()) != 2 {
 		t.Fatalf("restored groups = %d, want 2", len(restored.Win.GroupIDs()))
 	}
-	queued := restored.editorCommands
-	restored.editorCommands = nil
+	queued := restored.editor.commands
+	restored.editor.commands = nil
 	for _, cmd := range queued {
 		restored.applyPaneFilesOpened(cmd().(paneFilesOpenedMsg))
 	}

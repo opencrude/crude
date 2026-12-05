@@ -21,8 +21,8 @@ func launcherClockFixture(t testing.TB, mode string) (*App, *streamTestService, 
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 160, 44
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
-	app.launcherScreen.BeginLoad(app.ws.RootPath())
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
+	app.launcher.screen.BeginLoad(app.ws.RootPath())
 	service := &streamTestService{}
 	info := terminalruntime.Info{ID: "clock-terminal", Number: 1, Alive: true}
 	if mode != "closed" {
@@ -82,7 +82,7 @@ func TestLauncherAnimationKeepsAdvancingWithTerminalFocus(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], mode), func(t *testing.T) {
 				app, service, info := launcherClockFixture(t, mode)
 				app.width, app.height = size[0], size[1]
-				app.termDockHeight = 8
+				app.terminals.dockHeight = 8
 				app.forceFrame()
 				app.View()
 				rect, mounted := app.rootHost.ScreenRect("launcher/rule")

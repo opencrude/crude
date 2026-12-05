@@ -130,7 +130,7 @@ func workspaceDeleteErrorText(err error) string {
 }
 
 func (m *App) openWorkspaceDelete(entry launcher.WorkspaceEntry) {
-	p := newWorkspaceDeletePrompt(m.Theme, m.launcherScreen, m.workspaceSwitchGen.Load())
+	p := newWorkspaceDeletePrompt(m.Theme, m.launcher.screen, m.workspaces.switchGen.Load())
 	p.entry = entry
 	w, h := min(80, max(24, m.width-4)), min(18, max(5, m.height-4))
 	frame := ui.NewWindowFrameWidget(m.Theme, "workspace-delete/frame", ui.FrameDialog, "Delete workspace", p, nil, false, w, h)
@@ -165,7 +165,7 @@ func (m *App) prepareWorkspaceDelete(p *workspaceDeletePrompt) {
 	})
 }
 func (m *App) workspaceDeleteWindow(p *workspaceDeletePrompt) *ui.WindowFrameWidget {
-	if p == nil || p.generation != m.workspaceSwitchGen.Load() {
+	if p == nil || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	w := m.overlayHost.Window(ui.OverlayWorkspaceDelete)
@@ -316,21 +316,21 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 		// The App owns the recent-workspace catalog. Remove the committed
 		// resource there as well as in Home so an unmounted Home cannot leave
 		// a deleted entry in the sidebar while the asynchronous refresh runs.
-		for i, info := range m.workspaceInfos {
+		for i, info := range m.workspaces.infos {
 			if info.ID == msg.deleted.ID {
-				m.workspaceInfos = append(m.workspaceInfos[:i], m.workspaceInfos[i+1:]...)
+				m.workspaces.infos = append(m.workspaces.infos[:i], m.workspaces.infos[i+1:]...)
 				break
 			}
 		}
-		if p.screen != nil && p.screen == m.launcherScreen {
+		if p.screen != nil && p.screen == m.launcher.screen {
 			p.screen.RemoveWorkspace(msg.deleted.ID)
 		}
 		p.set("Workspace deleted", msg.deleted.Name, "Project files are unchanged. Saved data can be restored.", "Recovery location:", msg.deleted.RecoveryPath)
 		p.buttons(ui.ActionBarButton{Label: "Undo", Action: "undo", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Done", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
-		m.Feedback.NotifyInfo("Workspace deleted; recovery data: " + msg.deleted.RecoveryPath)
+		m.Feedback.NotifyInfo("Workspace removed. Backup: " + msg.deleted.RecoveryPath)
 	}
 	if fileio.WriteCommitted(msg.err) {
-		m.Feedback.NotifyError(msg.err.Error())
+		m.Feedback.NotifyErrorDetail("Workspace change applied. Crude could not confirm the save.", msg.err.Error())
 	}
 	if msg.err == nil || fileio.WriteCommitted(msg.err) {
 		m.refreshLauncherAsync(m.ws.RootPath())

@@ -43,7 +43,7 @@ func (m *App) clearPlanHover() {
 	if m.overlayHost != nil {
 		m.overlayHost.Close(ui.OverlayPlanHover)
 	}
-	m.planHover = nil
+	m.plans.hover = nil
 }
 
 // routePlanHoverMotion runs after captured shell gestures, before ordinary
@@ -53,7 +53,7 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 	if m.windowManager == nil || m.overlayHost == nil || m.rootHost == nil {
 		return false
 	}
-	if h := m.planHover; h != nil && h.widget.Host().HasPointerCapture() {
+	if h := m.plans.hover; h != nil && h.widget.Host().HasPointerCapture() {
 		if fw := m.overlayHost.Window(ui.OverlayPlanHover); fw != nil && m.windowManager.TopWindow() == fw {
 			m.forwardEventToWindowContent(fw, msg)
 			return true
@@ -67,9 +67,9 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 		m.clearPlanHover()
 		return false
 	}
-	if m.planHover != nil {
+	if m.plans.hover != nil {
 		m.syncPlanHover()
-		if h := m.planHover; h != nil {
+		if h := m.plans.hover; h != nil {
 			if fw := m.overlayHost.Window(ui.OverlayPlanHover); fw != nil && fw.ContainsPoint(msg.X, msg.Y) {
 				m.forwardEventToWindowContent(fw, msg)
 				return true
@@ -117,14 +117,14 @@ func (m *App) openPlanHover(owner *shellchat.Screen, anchor ui.Rect) {
 	fw.SetPosition(x, y)
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true
-	m.overlayHost.Open(ui.OverlayPlanHover, fw, policy, func() { m.planHover = nil })
-	m.planHover = &planHoverState{owner: owner, plan: p, body: body, widget: widget, anchor: anchor, width: m.width, height: m.height}
+	m.overlayHost.Open(ui.OverlayPlanHover, fw, policy, func() { m.plans.hover = nil })
+	m.plans.hover = &planHoverState{owner: owner, plan: p, body: body, widget: widget, anchor: anchor, width: m.width, height: m.height}
 }
 
 // syncPlanHover refreshes only the already-open read-only projection. Hidden
 // owners, plan completion, workspace switches and other overlays retire it.
 func (m *App) syncPlanHover() {
-	h := m.planHover
+	h := m.plans.hover
 	if h == nil {
 		return
 	}

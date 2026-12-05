@@ -32,7 +32,7 @@ func (m *App) planModeCommand(agentID string, prompt provider.UserInput) tea.Cmd
 	if enable == current {
 		return m.submitPreparedInput(agentID, prompt, 0)
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		return planModeResultMsg{owner: owner, generation: generation, agentID: agentID, enabled: enable, prompt: prompt,
 			err: owner.SetPlanModeForAgent(agentID, enable)}
@@ -40,11 +40,11 @@ func (m *App) planModeCommand(agentID string, prompt provider.UserInput) tea.Cmd
 }
 
 func (m *App) applyPlanModeResult(msg planModeResultMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Plan mode was not changed: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not change plan mode", msg.err)
 		return nil
 	}
 	if m.ActiveSession != nil && m.ws.SessionsByAgent()[msg.agentID] == m.ActiveSession {

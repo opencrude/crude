@@ -17,20 +17,20 @@ func TestHeaderTabCountOpensWorkspaceTabs(t *testing.T) {
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("root")
 	runAppCommand(t, app, app.openWorkspaceTabs("agent:root"))
-	if app.hub.Active() != workspacehub.TabTabs || !app.panelShown(termdock.PanelWorkspace) {
-		t.Fatalf("Workspace Tabs page is not shown: tab=%s", app.hub.Active())
+	if app.hub.screen.Active() != workspacehub.TabTabs || !app.panelShown(termdock.PanelWorkspace) {
+		t.Fatalf("Workspace Tabs page is not shown: tab=%s", app.hub.screen.Active())
 	}
 	tab := app.panelTab(termdock.PanelWorkspace)
 	if tab == nil || !app.Win.IsFloating(tab.Group) {
 		t.Fatal("the Workspace panel did not open in its own window")
 	}
-	if item, ok := app.hubTabs.Selected(); !ok || item.ID != "agent:root" || !app.hubTabs.IsExpanded("agent:root") {
+	if item, ok := app.hub.tabs.Selected(); !ok || item.ID != "agent:root" || !app.hub.tabs.IsExpanded("agent:root") {
 		t.Fatalf("the pointed-to agent is not selected and open: %+v", item)
 	}
 	// A second click switches the shown hub instead of opening another one.
 	runAppCommand(t, app, app.openLocalHistory())
 	runAppCommand(t, app, app.openWorkspaceTabs(""))
-	if app.hub.Active() != workspacehub.TabTabs || app.panelTab(termdock.PanelWorkspace).ID != tab.ID {
+	if app.hub.screen.Active() != workspacehub.TabTabs || app.panelTab(termdock.PanelWorkspace).ID != tab.ID {
 		t.Fatal("the Workspace panel moved instead of switching its tab")
 	}
 }
@@ -44,7 +44,7 @@ func TestOpenAgentDetailsFollowBackgroundSummaryLifecycle(t *testing.T) {
 	}
 	apply("started")
 	runAppCommand(t, app, app.openWorkspaceTabs("agent:root"))
-	screen := app.hubTabs
+	screen := app.hub.tabs
 	if !screen.IsExpanded("agent:root") {
 		t.Fatal("setup: agent details did not expand")
 	}

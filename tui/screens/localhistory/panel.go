@@ -258,6 +258,9 @@ func (p *Panel) FocusOrder() []ui.ComponentID {
 		add(p.more)
 	}
 	if !p.preview.Bounds().Empty() {
+		if id := p.preview.FoldBarID(); id != "" {
+			order = append(order, id)
+		}
 		order = append(order, PanelPreviewID)
 	}
 	return order
@@ -366,13 +369,17 @@ func (p *Panel) SelectEvent(id string) bool {
 // PreviewKey names what the preview shows or is reading.
 func (p *Panel) PreviewKey() string { return p.previewKey }
 
-// BeginPreview clears the preview while key is read. More pages keep the
-// files already shown.
+// BeginPreview starts a read for key. Only a different point clears the
+// visible comparison; more pages retain its heading as well as its files.
 func (p *Panel) BeginPreview(key, title, meta string, more bool) {
-	p.previewKey, p.previewTitle, p.previewMeta, p.previewLoading = key, title, meta, true
-	if !more {
-		p.previewAfter = ""
+	if key != p.previewKey {
 		p.preview.SetFiles(nil)
+		p.previewAfter = ""
+	}
+	p.previewKey, p.previewLoading = key, true
+	if !more {
+		p.previewTitle, p.previewMeta = title, meta
+		p.previewAfter = ""
 	}
 	p.preview.SetEmptyText("Reading the changed files…")
 	p.sync()
@@ -452,7 +459,7 @@ func (p *Panel) SetReceipts(q localhistory.AgentReceiptQuery, page localhistory.
 	now := time.Now()
 	for _, change := range page.Changes {
 		exact := localhistory.AgentReceiptQuery{SessionID: q.SessionID, AgentID: q.AgentID, OperationID: change.OperationID, Path: change.Path}
-		rows = append(rows, ui.ListItem{ID: change.OperationID + ":" + change.Path, Label: change.Path,
+		rows = append(rows, ui.ListItem{ID: change.OperationID + ":" + change.Path, Label: change.Path, FilePath: change.Path,
 			Detail: receiptSource(change.Source) + "  " + ui.RelativeAge(time.Unix(0, change.CreatedAt), now), Payload: exact})
 	}
 	if page.After > 0 {

@@ -67,6 +67,24 @@ type Fault struct {
 
 func (f *Fault) Error() string { return f.Code + ": " + f.Message }
 
+// UserText returns a reason only for codes with known user-facing semantics.
+// The message field is diagnostic text and may contain output from other tools.
+func (f *Fault) UserText() string {
+	switch f.Code {
+	case "busy", "workspace_busy":
+		return "Crude is busy with another request."
+	case "closed":
+		return "Crude is closing."
+	case "detached", "not_attached":
+		return "This window is no longer connected to the workspace. Open the workspace again."
+	case "outcome_uncertain":
+		return "Crude cannot tell if it finished. Check the result before you try again."
+	case FaultFileNotFound:
+		return "Crude cannot find the file."
+	}
+	return ""
+}
+
 const FaultFileNotFound = "file_not_found"
 
 // Is preserves the distinction between an absent file and an unreadable file

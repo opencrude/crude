@@ -23,7 +23,7 @@ type settingsShortcutResultMsg struct {
 }
 
 func (m *App) saveSettingsShortcut(scope setting.Scope, edits []setting.Edit, label string, reset *settingsui.Model, category int) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	run := owner.PreparePreferencesSave(scope, edits)
 	return func() tea.Msg {
 		return settingsShortcutResultMsg{owner: owner, generation: generation, result: run(), label: label, reset: reset, category: category}
@@ -31,7 +31,7 @@ func (m *App) saveSettingsShortcut(scope setting.Scope, edits []setting.Edit, la
 }
 
 func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	if msg.result.Err != nil {
@@ -43,7 +43,7 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 				}
 			}
 		}
-		m.Feedback.NotifyError(msg.result.Err.Error())
+		m.Feedback.NotifyFailure("Could not save the shortcuts", msg.result.Err)
 		return
 	}
 	m.ws.ApplyPreferencesSave(msg.result)

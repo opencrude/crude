@@ -21,9 +21,9 @@ import (
 func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
-	if !app.termDock.IsOpen() {
+	if !app.terminals.dock.IsOpen() {
 		t.Fatal("git dock did not open")
 	}
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsTab, Payload: termdock.PanelGit})
@@ -31,7 +31,7 @@ func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 	if tab == nil || tab.Resource.Kind != window.ResourcePanel || tab.Resource.ID != termdock.PanelGit {
 		t.Fatalf("active tab = %+v", tab)
 	}
-	if app.termDock.IsOpen() && app.termDock.ActivePanel() == termdock.PanelGit {
+	if app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
 		t.Fatal("the surface is mounted in both the dock and a tab")
 	}
 	if !app.gitPanelOpen() {
@@ -45,11 +45,11 @@ func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 		t.Fatalf("focus = %s", focused)
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
-	if app.gitPanel.Mode() != gitpanel.ModeHistory {
-		t.Fatalf("keys did not reach the git tab: mode=%s", app.gitPanel.Mode())
+	if app.git.panel.Mode() != gitpanel.ModeHistory {
+		t.Fatalf("keys did not reach the git tab: mode=%s", app.git.panel.Mode())
 	}
 	app.toggleGitPanel()
-	if app.termDock.IsOpen() || app.Win.ActiveTab().Resource.ID != termdock.PanelGit {
+	if app.terminals.dock.IsOpen() || app.Win.ActiveTab().Resource.ID != termdock.PanelGit {
 		t.Fatal("the footer toggle opened the dock instead of revealing the tab")
 	}
 	_ = app.handleAgentTabClose(app.Win.IndexOf(app.Win.ActiveTab().ID))
@@ -63,7 +63,7 @@ func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 func TestDockSurfaceOpensAsWindowAndDocks(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsWindow, Payload: termdock.PanelGit})
 	tab := app.panelTab(termdock.PanelGit)
@@ -75,23 +75,23 @@ func TestDockSurfaceOpensAsWindowAndDocks(t *testing.T) {
 	if !app.overlayHost.IsOpen(paneWindowID(group)) || !app.panelShown(termdock.PanelGit) {
 		t.Fatal("window not open")
 	}
-	if app.termDock.IsOpen() && app.termDock.ActivePanel() == termdock.PanelGit {
+	if app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
 		t.Fatal("the surface is mounted in both the dock and a window")
 	}
 	if app.focusTarget() == FocusFloatingWindow {
 		t.Fatal("a pane window was treated as a popup that owns keys")
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
-	if app.gitPanel.Mode() != gitpanel.ModeHistory {
-		t.Fatalf("keys did not reach the git window: mode=%s", app.gitPanel.Mode())
+	if app.git.panel.Mode() != gitpanel.ModeHistory {
+		t.Fatalf("keys did not reach the git window: mode=%s", app.git.panel.Mode())
 	}
 	app.toggleGitPanel()
-	if app.termDock.IsOpen() && app.termDock.ActivePanel() == termdock.PanelGit {
+	if app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
 		t.Fatal("the pill opened the dock while the surface is in a window")
 	}
 	app.dockPaneWindow(group)
 	app.paintShellFrame()
-	if app.overlayHost.IsOpen(paneWindowID(group)) || app.panelTab(termdock.PanelGit) != nil || !app.termDock.IsOpen() || app.termDock.ActivePanel() != termdock.PanelGit {
+	if app.overlayHost.IsOpen(paneWindowID(group)) || app.panelTab(termdock.PanelGit) != nil || !app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelGit {
 		t.Fatal("Dock did not return the surface to the dock")
 	}
 }
@@ -104,7 +104,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
+	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsWindow, Payload: termdock.PanelGit})
 	tab := app.panelTab(termdock.PanelGit)
@@ -129,7 +129,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	if tab == nil || app.Win.IsFloating(tab.Group) || app.overlayHost.IsOpen(paneWindowID(group)) {
 		t.Fatalf("⧉ did not move the surface into the main tabs: %+v", tab)
 	}
-	if app.placementOf(termdock.PanelGit) != placeTab || app.termDock.IsOpen() && app.termDock.ActivePanel() == termdock.PanelGit {
+	if app.placementOf(termdock.PanelGit) != placeTab || app.terminals.dock.IsOpen() && app.terminals.dock.ActivePanel() == termdock.PanelGit {
 		t.Fatal("the surface left its tab placement or is also docked")
 	}
 	if active := app.Win.ActiveTab(); active == nil || active.ID != tab.ID {
@@ -139,8 +139,8 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 		t.Fatalf("the moved git tab did not paint:\n%s", plain)
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
-	if app.gitPanel.Mode() != gitpanel.ModeHistory {
-		t.Fatalf("keys did not reach the moved git tab: mode=%s", app.gitPanel.Mode())
+	if app.git.panel.Mode() != gitpanel.ModeHistory {
+		t.Fatalf("keys did not reach the moved git tab: mode=%s", app.git.panel.Mode())
 	}
 	_ = app.handleAgentTabClose(app.Win.IndexOf(tab.ID))
 	if app.panelTab(termdock.PanelGit) != nil || app.placementOf(termdock.PanelGit) != placeDock {

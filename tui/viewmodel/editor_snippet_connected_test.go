@@ -161,7 +161,7 @@ func TestConnectedSnippetChoiceNativeOverflowAndExactSemanticOwner(t *testing.T)
 	liveTestPump(t, []*App{one.app, two.app}, nil)
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 	runAppCommand(t, one.app, cmd)
-	p := one.app.editorSnippet.choice
+	p := one.app.editor.snippet.choice
 	frame := p.window.Content.(*ui.WindowFrameWidget)
 	paint := ansi.Strip(one.app.View().RenderContent())
 	if !strings.Contains(paint, "(empty)") || !p.scrollbar.Needed() {
@@ -207,10 +207,10 @@ func TestConnectedSnippetChoiceNativeOverflowAndExactSemanticOwner(t *testing.T)
 	if !one.app.openSnippetChoices() {
 		t.Fatal("reopening current alternatives failed")
 	}
-	current := one.app.editorSnippet.choice
+	current := one.app.editor.snippet.choice
 	stale := requestShellForTest(t, runtime, shells, one, "shell.describe_control",
 		shellControlIntent{ComponentID: oldID, Operation: ui.ControlOperation{Verb: "activate", ItemID: "40"}}, nil)
-	if stale.State == control.Applied || one.app.editorSnippet.choice != current || a.Value() != "option-32:option-32" {
+	if stale.State == control.Applied || one.app.editor.snippet.choice != current || a.Value() != "option-32:option-32" {
 		t.Fatal("retired control lifetime activated or dismissed a newer invocation")
 	}
 	foreign := requestShellForTest(t, runtime, shells, two, "shell.describe_control",

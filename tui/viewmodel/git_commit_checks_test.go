@@ -68,16 +68,16 @@ func TestGitCommitTestOptInRetainsFastExitWithoutGitMutation(t *testing.T) {
 	if !ok {
 		t.Fatal("Git repository service unavailable")
 	}
-	snapshot := app.gitPanel.Snapshot()
-	target := gitRefTarget{owner: app.workspaceSwitchGen.Load(), repositoryGen: app.gitRepositoryGen, root: snapshot.RepositoryRoot, port: port}
+	snapshot := app.git.panel.Snapshot()
+	target := gitRefTarget{owner: app.workspaces.switchGen.Load(), repositoryGen: app.git.repositoryGen, root: snapshot.RepositoryRoot, port: port}
 	items := app.gitCommitChecksMenuItems(target)
 	initialTerminals := len(app.terminalInfos())
 	items[1].Action()
-	if app.TextPrompt == nil || app.gitTestRun != nil || len(app.terminalInfos()) != initialTerminals {
+	if app.TextPrompt == nil || app.git.testRun != nil || len(app.terminalInfos()) != initialTerminals {
 		t.Fatal("opening the test prompt started a test")
 	}
 	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.TextPrompt != nil || app.gitTestRun != nil {
+	if app.TextPrompt != nil || app.git.testRun != nil {
 		t.Fatal("Escape did not cancel before launch")
 	}
 	results := make(chan tea.Msg, 8)
@@ -115,7 +115,7 @@ func TestGitCommitTestOptInRetainsFastExitWithoutGitMutation(t *testing.T) {
 	}
 	_, cmd := app.Update(created)
 	runTerminalCommand(t, app, cmd)
-	if screen := app.termScreens[id]; screen == nil || !screen.Exited() || !app.gitTestRun.settled {
+	if screen := app.terminals.screens[id]; screen == nil || !screen.Exited() || !app.git.testRun.settled {
 		t.Fatal("the failed test terminal or its settled status was lost")
 	}
 	after, err := port.ResolveGitRepository(target.root)

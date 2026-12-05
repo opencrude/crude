@@ -6,8 +6,8 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 )
 
 func (a *actor) prepareSemantic(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
@@ -25,7 +25,7 @@ func (a *actor) prepareSemantic(request coreprotocol.Request) (func(context.Cont
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPSemantic(ctx, owner, in.Source, in.ViewID, in.Sequence, in.Range)
-			if errors.Is(err, workspace.ErrSemanticBusy) {
+			if errors.Is(err, livedoc.ErrSemanticBusy) {
 				return rpccall.Fault(request, "busy", err.Error())
 			}
 			if err != nil {

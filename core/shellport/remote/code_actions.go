@@ -6,13 +6,13 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/insight"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 var _ shellport.CodeActions = (*Workspace)(nil)
 
 // RequestLSPCodeActions asks the language server for the actions that fit a range.
-func (w *Workspace) RequestLSPCodeActions(ctx context.Context, source insight.Source, start, end int) (workspace.CodeActionSet, error) {
+func (w *Workspace) RequestLSPCodeActions(ctx context.Context, source insight.Source, start, end int) (livedoc.CodeActionSet, error) {
 	var out coreprotocol.CodeActionsReply
 	err := w.callCancellable(ctx, coreprotocol.LSPCodeActions, &coreprotocol.CodeActionsRequest{
 		Source: source, Start: start, End: end,
@@ -20,7 +20,7 @@ func (w *Workspace) RequestLSPCodeActions(ctx context.Context, source insight.So
 	return out.Set, err
 }
 
-func (w *Workspace) PrepareLSPCodeAction(ctx context.Context, id, digest string, index int) (workspace.ReviewedEditPreview, error) {
+func (w *Workspace) PrepareLSPCodeAction(ctx context.Context, id, digest string, index int) (livedoc.ReviewedEditPreview, error) {
 	var out coreprotocol.CodeActionsReply
 	err := w.callCancellable(ctx, coreprotocol.LSPPrepareCodeAction, &coreprotocol.CodeActionRequest{
 		ID: id, Digest: digest, Index: index,

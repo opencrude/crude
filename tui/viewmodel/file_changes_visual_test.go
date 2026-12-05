@@ -76,7 +76,7 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 		app.syncAgentMessages(state.ID, false)
 	}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
 	model := &fileChangesVisualModel{App: app, t: t, target: target, release: release}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))

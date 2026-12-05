@@ -41,7 +41,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 	app.registerOverlayHandlers()
 	// The fixture starts after dismissing the unrelated trust question.
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.width, app.height = 160, 40
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("find-audit")

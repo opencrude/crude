@@ -2,7 +2,7 @@ package coreprotocol
 
 import (
 	"crude/types/insight"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 const (
@@ -24,6 +24,6 @@ type CodeActionRequest struct {
 }
 
 type CodeActionsReply struct {
-	Set     workspace.CodeActionSet
-	Preview workspace.ReviewedEditPreview
+	Set     livedoc.CodeActionSet
+	Preview livedoc.ReviewedEditPreview
 }

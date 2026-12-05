@@ -33,7 +33,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	ed := m.EditorState.Editor
 	diagnosticPosition := editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}
 	if m.rootHost != nil {
-		if rect, ok := m.screenRectOf(m.editorScreen.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
+		if rect, ok := m.screenRectOf(m.editor.screen.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
 			if pos, valid := ed.PositionAt(mouse.X-rect.X-ed.PadL, mouse.Y-rect.Y); valid {
 				diagnosticPosition = pos
 				if !ed.HasSelection() {
@@ -395,14 +395,14 @@ func (m *App) activityItemAtMouse(mouse tea.Mouse) (ui.ListItem, bool) {
 // agents are showing; a right-click anywhere that is not a workspace row
 // (hero cards, empty pane, search row) yields no menu.
 func (m *App) buildLauncherContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	if m.launcherScreen == nil || m.rootHost == nil {
+	if m.launcher.screen == nil || m.rootHost == nil {
 		return nil
 	}
 	rect, ok := m.rootHost.ScreenRect(launcher.WorkspaceListID)
 	if !ok || rect.Empty() || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
-	ws := m.launcherScreen.WorkspaceItemAt(mouse.X-rect.X, mouse.Y-rect.Y)
+	ws := m.launcher.screen.WorkspaceItemAt(mouse.X-rect.X, mouse.Y-rect.Y)
 	if ws == nil {
 		return nil
 	}
@@ -415,8 +415,8 @@ func (m *App) buildLauncherContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 // Home and the sidebar expose the same resource operations and lifetime fence.
 // Neither list owns deletion; both enter the one core-owned review/Undo flow.
 func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMenuState {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
-	valid := func() bool { return m.ws == owner && generation == m.workspaceSwitchGen.Load() }
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	valid := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
 	st := ui.QuickMenu("",
 		ui.ContextMenuItem{Label: "Open", Disabled: m.workspaceRootMatches(entry.Path) && !m.fileOnly(), Action: func() {
 			if valid() {
@@ -514,7 +514,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	// Get the path under the click.
 	path := m.pathUnderMouse(mouse)
 	isDir := path != "" && m.Tree.Model.IsDir(path)
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	title := "▤ Explorer"
 	if path != "" {
 		if node := m.Tree.Model.NodeByPath(path); node != nil {
@@ -536,7 +536,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				}
 			}},
 			{Label: "Open to the side", Disabled: path == "" || isDir, Action: func() {
-				if path != "" && m.ws == owner && generation == m.workspaceSwitchGen.Load() {
+				if path != "" && m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.focusMainGroup(m.Win.SplitGroup(m.Win.ActiveGroup(), ui.Horizontal, false))
 					_, _ = m.openFileFromTree(path)
 				}
@@ -552,7 +552,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				}
 			}},
 			{Label: desktopRevealLabel(), Disabled: path == "", Action: func() {
-				if path != "" && m.ws == owner && generation == m.workspaceSwitchGen.Load() {
+				if path != "" && m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.runDetachedAsyncCmd(m.revealTreePath(path, isDir))
 				}
 			}},
@@ -577,7 +577,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	// drag and drop share one path.
 	treeAction := func(id string) func() {
 		return func() {
-			if m.ws == owner && generation == m.workspaceSwitchGen.Load() {
+			if m.ws == owner && generation == m.workspaces.switchGen.Load() {
 				cmd, _ := m.handleTreeAction(&ui.Action{ID: id, Payload: path})
 				m.runDetachedAsyncCmd(cmd)
 			}
@@ -585,7 +585,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	}
 	pasteDetail := "Ctrl+V"
 	if m.treeClipboardReady() {
-		pasteDetail = filepath.Base(m.treeClip.path) + " · Ctrl+V"
+		pasteDetail = filepath.Base(m.tree.clip.path) + " · Ctrl+V"
 	}
 	editItems := []ui.ContextMenuItem{}
 	if path != "" {
@@ -604,7 +604,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			ui.ContextMenuItem{Label: "Copy relative path", Action: func() { m.copyToClipboard(m.treeRel(path)) }},
 		)
 	}
-	if m.treeLastMove != nil && m.treeLastMove.owner == m.ws {
+	if m.tree.lastMove != nil && m.tree.lastMove.owner == m.ws {
 		editItems = append(editItems, ui.ContextMenuItem{Label: "Undo move", Detail: "Ctrl+Z", Action: treeAction(shelltree.ActionUndo)})
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Edit", Items: editItems})
@@ -891,7 +891,7 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 		path := ref.FilePath
 		items = append(items, ui.ContextMenuItem{Label: "Open in editor", Action: func() {
 			if _, err := m.openEditorTab(path); err != nil {
-				m.Feedback.NotifyError("open attachment: " + err.Error())
+				m.Feedback.NotifyFailure("Could not open the attachment", err)
 			}
 		}})
 	}

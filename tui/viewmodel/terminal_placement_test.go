@@ -24,7 +24,7 @@ func TestNewTerminalOpensWhereSettingsPlaceIt(t *testing.T) {
 	if !app.overlayHost.IsOpen(ui.TerminalOverlayID(created.info.ID)) {
 		t.Fatal("Floating placement did not open the new terminal in a window")
 	}
-	if app.termDock.ActiveID() == created.info.ID {
+	if app.terminals.dock.ActiveID() == created.info.ID {
 		t.Fatal("a floating terminal was also mounted in the dock")
 	}
 	if app.terminalPlacement(created.info.ID) != terminalruntime.Floating {

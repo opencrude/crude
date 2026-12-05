@@ -14,7 +14,7 @@ func TestEditorHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 100
 	app.height = 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 
 	path := filepath.Join(t.TempDir(), "handlers.go")
 	if err := os.WriteFile(path, []byte("package sample\n\nfunc handle() {}\n"), 0o600); err != nil {
@@ -43,7 +43,7 @@ func TestInlineModeHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 100
 	app.height = 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	selectDeckSession(t, app, workspace.NewSession("", "", nil, nil), "agent")
 	app.openSessionSettings()
 
@@ -57,7 +57,7 @@ func TestInlineModeHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	}
 
 	inputLines := app.Input.ShellHeight(app.width)
-	wantHeight := max(app.height-app.chromeBottomRows()-app.chromeTopRow()-app.sessionDeckRect.H-inputLines, 1)
+	wantHeight := max(app.height-app.chromeBottomRows()-app.chromeTopRow()-app.sessions.deckRect.H-inputLines, 1)
 	if app.ChatAreaHeight != wantHeight {
 		t.Fatalf("inline mode should reclaim help separator and row: height=%d, want %d", app.ChatAreaHeight, wantHeight)
 	}
@@ -65,7 +65,7 @@ func TestInlineModeHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 
 func TestContextualHelpCoversTabFocus(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.FocusStack.Push(FocusTabBar)
 	if got := app.contextualHelpView(); !strings.Contains(got, "tab bar focused") {
 		t.Fatalf("tab-focus help should move to status: %q", got)
@@ -93,7 +93,7 @@ func TestComposerHelpMovesToStatusWithoutRenderingInInput(t *testing.T) {
 
 func TestEditorContextHelpDerivesShortcutsFromRegistry(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.width = 100
 	app.height = 30
 
@@ -121,7 +121,7 @@ func TestEditorContextHelpDerivesShortcutsFromRegistry(t *testing.T) {
 
 func TestEditorContextHelpFallsBackEmptyRegistry(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.actionRegistry = nil
 	app.width = 100
 	app.height = 30

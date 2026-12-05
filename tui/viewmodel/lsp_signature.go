@@ -12,6 +12,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 const signatureHelpID = ui.OverlaySignatureHelp
@@ -141,7 +142,7 @@ func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
 	if msg.err != nil {
 		m.closeSignatureHelp()
 		if !msg.owner.automatic {
-			m.Feedback.NotifyInfo("Parameter information: " + msg.err.Error())
+			m.Feedback.NotifyInfo(usertext.Failure("Could not get parameter information", msg.err))
 		}
 		return
 	}

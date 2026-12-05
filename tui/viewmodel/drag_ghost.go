@@ -48,15 +48,10 @@ func (m *App) dragGhost() ui.DragGhost {
 // Files show for that file. Other tabs, and terminals without Nerd Font icons,
 // keep a label-only tab: the fallback glyph is the unsaved-changes dot.
 func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
-	if tab.Resource.Kind != window.ResourceDocument || tab.Resource.ID == "" || m.Tree == nil || m.Tree.Model == nil {
+	if tab.Resource.Kind != window.ResourceDocument || m.rootHost == nil {
 		return "", cell.NoColor
 	}
-	resolver := m.Tree.Model.IconResolver()
-	if resolver == nil || !resolver.UseNerdFont {
-		return "", cell.NoColor
-	}
-	icon := resolver.ResolveIcon(filepath.Base(tab.Resource.ID), false, false, false)
-	return icon.Icon, rendering.ThemeColorToCell(icon.Color)
+	return m.rootHost.Tokens().FileIcon(tab.Resource.ID)
 }
 
 func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {

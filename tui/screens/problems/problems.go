@@ -1102,6 +1102,12 @@ func (l *list) paintFile(buf *surface.CellBuffer, x, y, width int, g group, bg c
 	}
 	nameX := x + 2
 	room := max(0, width-2-countsW)
+	iconInk := cell.NoColor
+	if bg == t.Color(ui.ColorSelection) {
+		iconInk = cell.ContrastColor(bg)
+	}
+	prefix := t.PaintFileIcon(buf, nameX, y, room, g.name, iconInk, bg)
+	nameX, room = nameX+prefix, room-prefix
 	name := rendering.TruncateVisual(g.name, room, "…")
 	buf.WriteString(nameX, y, name, t.Color(ui.ColorFg), bg, attr|cell.AttrBold)
 	if folder := g.folder; folder != "" {

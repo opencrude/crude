@@ -163,7 +163,7 @@ func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
 		return nil
 	}
 	if !m.localDiffSourceLive(view) {
-		view.screen.SetError(errors.New("source editor is closed; this snapshot is retained, but cannot be refreshed"))
+		view.screen.SetError(errors.New("The editor is closed. Open the file to refresh the comparison."))
 		return nil
 	}
 	if view.cancel != nil {
@@ -181,12 +181,12 @@ func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
 		if buffer == nil || buffer.ID != snapshot.ID {
 			cancel()
 			view.cancel = nil
-			view.screen.SetError(errors.New("source buffer changed; reopen the comparison"))
+			view.screen.SetError(errors.New("The file changed. Open the comparison again."))
 			return nil
 		}
 		saved = buffer.SavedBytes()
 	}
-	msg := localDiffPreparedMsg{owner: view, sequence: view.sequence, generation: m.workspaceSwitchGen.Load(), widthGen: m.comparisonWidthGen, revision: snapshot.Revision, diskGeneration: view.source.DiskGeneration(), diskSeen: view.source.DiskSeen()}
+	msg := localDiffPreparedMsg{owner: view, sequence: view.sequence, generation: m.workspaces.switchGen.Load(), widthGen: m.comparison.widthGen, revision: snapshot.Revision, diskGeneration: view.source.DiskGeneration(), diskSeen: view.source.DiskSeen()}
 	files, remote := m.ws.(shellport.ClientFiles)
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
@@ -231,8 +231,8 @@ func (m *App) openSnapshotComparison(ed *editor.Editor, baseline localDiffBaseli
 	view.cancel = cancel
 	view.screen.SetLoading(true)
 	view.screen.SetNotice("Read-only comparison.")
-	msg := localDiffPreparedMsg{owner: view, sequence: view.sequence, generation: m.workspaceSwitchGen.Load(),
-		widthGen: m.comparisonWidthGen, revision: revision, diskGeneration: ed.DiskGeneration()}
+	msg := localDiffPreparedMsg{owner: view, sequence: view.sequence, generation: m.workspaces.switchGen.Load(),
+		widthGen: m.comparison.widthGen, revision: revision, diskGeneration: ed.DiskGeneration()}
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
 		msg.prepared, msg.err = diffview.PrepareContext(ctx, comparison)
@@ -280,7 +280,7 @@ func readLocalDiffDisk(ctx context.Context, path string) ([]byte, error) {
 
 func (m *App) applyLocalDiffPrepared(msg localDiffPreparedMsg) {
 	view := msg.owner
-	if view == nil || msg.generation != m.workspaceSwitchGen.Load() || m.localDiffs[view.tab] != view || msg.sequence != view.sequence || m.Win.IndexOf(view.tab) < 0 {
+	if view == nil || msg.generation != m.workspaces.switchGen.Load() || m.localDiffs[view.tab] != view || msg.sequence != view.sequence || m.Win.IndexOf(view.tab) < 0 {
 		return
 	}
 	view.cancel = nil
@@ -310,8 +310,8 @@ func (m *App) applyLocalDiffPrepared(msg localDiffPreparedMsg) {
 	}
 	view.hadChanges = view.hadChanges || msg.prepared.HunkCount() > 0
 	m.cancelOrphanedComparisonGeometry(previous)
-	if msg.widthGen != m.comparisonWidthGen {
-		m.comparisonReflow = true
+	if msg.widthGen != m.comparison.widthGen {
+		m.comparison.reflow = true
 	}
 	m.forceFrame()
 }
@@ -361,7 +361,7 @@ func (m *App) syncLocalDiffFreshness() tea.Cmd {
 		reselected := view == active && !wasActive && view.baseline == localDiffDisk && view.sequence > 0
 		if (stale || reselected) && !view.refreshDue {
 			view.refreshDue = true
-			generation := m.workspaceSwitchGen.Load()
+			generation := m.workspaces.switchGen.Load()
 			cmds = append(cmds, tea.Tick(localDiffRefreshDelay, func(time.Time) tea.Msg {
 				return localDiffRefreshMsg{owner: view, generation: generation}
 			}))
@@ -374,7 +374,7 @@ func (m *App) syncLocalDiffFreshness() tea.Cmd {
 // flight finishes first; the next sync sees whether it is still stale.
 func (m *App) applyLocalDiffRefresh(msg localDiffRefreshMsg) tea.Cmd {
 	view := msg.owner
-	if view == nil || msg.generation != m.workspaceSwitchGen.Load() || m.localDiffs[view.tab] != view {
+	if view == nil || msg.generation != m.workspaces.switchGen.Load() || m.localDiffs[view.tab] != view {
 		return nil
 	}
 	view.refreshDue = false
@@ -417,7 +417,7 @@ func (m *App) saveLocalDiffResolution(view *localDiffView) tea.Cmd {
 			// The compared disk version becomes the save baseline, which
 			// settles a disk conflict for this text.
 			ed.AcceptDiskBaseline([]byte(reader.Comparison().Before), view.diskHash, true)
-			delete(m.editorSaves, ed.BufferID())
+			delete(m.editor.saves, ed.BufferID())
 		}
 		ed.ApplyFormatted(text)
 		m.closeLocalDiff(view.tab)
@@ -499,7 +499,7 @@ func (m *App) handleLocalDiffAction(action ui.Action) (tea.Cmd, bool) {
 				return nil, true
 			}
 			if !m.localDiffSourceLive(view) {
-				view.screen.SetError(errors.New("source editor is closed; open the file explicitly to start a new editor lifetime"))
+				view.screen.SetError(errors.New("The editor is closed. Open the file to refresh the comparison."))
 				return nil, true
 			}
 			if index := m.Win.IndexOf(view.returnTab); index >= 0 {

@@ -86,7 +86,7 @@ func TestSettingsScopeNativeCapture(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	fixture := &settingsScopeVisual{App: app}
 	program := tea.NewProgram(fixture)
 	app.SetProgram(program)

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"crude/workspace/docsave"
+	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -21,7 +22,6 @@ import (
 	"crude/tui/wm"
 	"crude/types/insight"
 	"crude/types/recovery"
-	"crude/workspace"
 )
 
 func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -49,7 +49,7 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// Hover is passive: typing still belongs to the composer. Explicit click
 	// focuses the reading surface, while Esc dismisses it without stopping work.
-	if m.planHover != nil && (m.windowManager.Focused() == nil || m.windowManager.Focused().ID != string(ui.OverlayPlanHover)) {
+	if m.plans.hover != nil && (m.windowManager.Focused() == nil || m.windowManager.Focused().ID != string(ui.OverlayPlanHover)) {
 		m.clearPlanHover()
 		if msg.Code == tea.KeyEsc {
 			return m, nil
@@ -303,11 +303,11 @@ func (m *App) dispatchTerminalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if shellterm.IsPasteChord(msg) {
 		screen := m.mainTerminalOwnsKeys()
 		if m.terminalDockOwnsKeys() {
-			screen = m.termDock.Active()
+			screen = m.terminals.dock.Active()
 		}
 		if popup := m.focusedPopup(); popup != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(popup.ID)); ok {
-				screen = m.termScreens[id]
+				screen = m.terminals.screens[id]
 			}
 		}
 		if screen != nil {
@@ -347,10 +347,10 @@ func (m *App) dispatchLauncherKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *App) focusLauncherHostControl() bool {
-	if m.launcherScreen == nil || m.rootHost == nil {
+	if m.launcher.screen == nil || m.rootHost == nil {
 		return false
 	}
-	if !m.launcherScreen.OwnsFocus(m.rootHost.Focused()) {
+	if !m.launcher.screen.OwnsFocus(m.rootHost.Focused()) {
 		m.rootHost.Focus(launcher.ScreenID)
 	}
 	return true
@@ -490,8 +490,8 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.closeSignatureHelp()
 			return m, nil
 		}
-		if m.LSPPopup.RenameArmed {
-			m.LSPPopup.RenameArmed = false
+		if m.lsp.popup.RenameArmed {
+			m.lsp.popup.RenameArmed = false
 			m.Feedback.NotifyInfo("Rename cancelled")
 			return m, nil
 		}
@@ -507,7 +507,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.noteSuggestionDismissed(m.EditorState.Editor)
 		if m.EditorState.Editor.DismissGhostText() {
-			m.editorGhost = nil
+			m.editor.ghost = nil
 			return m, nil
 		}
 		if m.EditorState.Editor.HasMultipleCarets() {
@@ -528,7 +528,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Outline/completion navigation is handled when the floating window is
 	// focused (dispatchFloatingWindowKey). Keep editor-path fallbacks only
 	// when the popup exists but somehow did not take focus.
-	if m.LSPPopup.OutlineOpen && m.windowManager != nil && m.windowManager.Window(outlinePopupID) != nil {
+	if m.lsp.popup.OutlineOpen && m.windowManager != nil && m.windowManager.Window(outlinePopupID) != nil {
 		return m, m.handleOutlinePopupKey(msg)
 	}
 	// Typing continues with the suggestions on screen; the editor's typing
@@ -570,29 +570,29 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.openFindReplace(true)
 			return m, nil
 		case "f3":
-			if m.FindReplace != nil {
-				m.FindReplace.OnNext()
+			if m.find.replace != nil {
+				m.find.replace.OnNext()
 			} else if m.EditorState.Editor.Search().HasMatches() {
 				m.EditorState.Editor.NextMatch()
 			}
 			return m, nil
 		case "shift+f3":
-			if m.FindReplace != nil {
-				m.FindReplace.OnPrev()
+			if m.find.replace != nil {
+				m.find.replace.OnPrev()
 			} else if m.EditorState.Editor.Search().HasMatches() {
 				m.EditorState.Editor.PrevMatch()
 			}
 			return m, nil
 		case "ctrl+.":
 			ed := m.EditorState.Editor
-			if rect, mounted := m.screenRectOf(m.editorScreen.ID()); mounted {
+			if rect, mounted := m.screenRectOf(m.editor.screen.ID()); mounted {
 				if cx, cy, visible := ed.PositionScreenPosition(editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}, rect.X, rect.Y); visible {
 					m.showContextMenuAt(cx, cy)
 				}
 			}
 			return m, nil
 		case "esc":
-			if m.FindReplace != nil {
+			if m.find.replace != nil {
 				m.closeFindReplace()
 				return m, nil
 			}
@@ -700,7 +700,7 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 
 		default:
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); ok && msg.Code == tea.KeyEsc && !ui.IsModifiedEscape(msg) {
-				if screen := m.termScreens[id]; screen != nil && screen.ReadOnly() && !screen.HasSelection() {
+				if screen := m.terminals.screens[id]; screen != nil && screen.ReadOnly() && !screen.HasSelection() {
 					return m, m.closePopupWindowByID(fw.ID)
 				}
 			}
@@ -873,7 +873,7 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 		parked = status.State == recovery.Interrupted ||
 			status.State == recovery.NeedsAttention && !m.ws.AgentTurnActive(node.ID)
 	}
-	if msg.Code == tea.KeyEnter && !msg.Mod.Contains(tea.ModAlt) && !m.LSPPopup.RenameArmed {
+	if msg.Code == tea.KeyEnter && !msg.Mod.Contains(tea.ModAlt) && !m.lsp.popup.RenameArmed {
 		if node := m.AgentView.ActiveNode(); node != nil && node.State != nil {
 			text := strings.TrimSpace(m.Input.Value())
 			// A new message to a main agent continues past its parked failure;
@@ -881,7 +881,7 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 			// task belongs to its parent, so refuse before the draft is consumed.
 			if parked && !node.IsOrchestrator() && text != "" && !strings.HasPrefix(text, "/") {
 				if m.Feedback != nil {
-					m.Feedback.NotifyInfo("This agent's run stopped. Use Retry now or Stop first; your draft is kept.")
+					m.Feedback.NotifyInfo("The agent stopped. Choose Retry now or Stop before you send another message.")
 				}
 				return m, nil
 			}
@@ -910,8 +910,8 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		// Rename arming overrides the normal submit: the user typed a
 		// new symbol name after F2. We consume the text and fire the
 		// rename request instead of sending it as a chat message.
-		if m.LSPPopup.RenameArmed {
-			m.LSPPopup.RenameArmed = false
+		if m.lsp.popup.RenameArmed {
+			m.lsp.popup.RenameArmed = false
 			cmds = append(cmds, m.submitRename(e.Text))
 			return cmds
 		}
@@ -1117,7 +1117,7 @@ type lspRenameResultMsg struct {
 	generation uint64
 	filePath   string
 	newName    string
-	preview    workspace.ReviewedEditPreview
+	preview    livedoc.ReviewedEditPreview
 	port       shellport.ReviewedEdits
 	err        error
 }
@@ -1183,7 +1183,7 @@ func (m *App) startRenameCmd() tea.Cmd {
 // submitRename fires the actual rename request once the user has typed a
 // new name. Called from the input handler when renameArmed is true.
 func (m *App) submitRename(newName string) tea.Cmd {
-	m.LSPPopup.RenameArmed = false
+	m.lsp.popup.RenameArmed = false
 	if !m.EditorState.Editor.IsOpen() || m.ws.LSPMgr() == nil || newName == "" {
 		return nil
 	}
@@ -1211,11 +1211,11 @@ func (m *App) submitRename(newName string) tea.Cmd {
 func (m *App) handleDocumentSymbolsResult(msg lspDocumentSymbolsResultMsg) {
 	if len(msg.symbols) == 0 {
 		m.Feedback.NotifyInfo("No symbols in file")
-		m.LSPPopup.OutlineOpen = false
+		m.lsp.popup.OutlineOpen = false
 		m.closeOutlinePopup()
 		return
 	}
-	m.LSPPopup.OutlineOpen = true
+	m.lsp.popup.OutlineOpen = true
 	m.Feedback.NotifyInfo(fmt.Sprintf("Outline: %d symbols", countSymbols(msg.symbols)))
 	m.showOutlinePopup(msg.symbols)
 }
@@ -1227,7 +1227,7 @@ func (m *App) handleRenameResult(msg lspRenameResultMsg) tea.Cmd {
 		return releaseReviewedEditPreview(renameReviewRequest(msg))
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Rename failed: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not rename the symbol", msg.err)
 		return releaseReviewedEditPreview(renameReviewRequest(msg))
 	}
 	if msg.preview.ID == "" {
@@ -1302,11 +1302,11 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 	}
 	// chrome (2) + rows
 	boxH := max(min(len(listItems)+2, m.height-4), 6)
-	if m.LSPPopup.OutlineCursor >= len(listItems) {
-		m.LSPPopup.OutlineCursor = 0
+	if m.lsp.popup.OutlineCursor >= len(listItems) {
+		m.lsp.popup.OutlineCursor = 0
 	}
-	if m.LSPPopup.OutlineCursor < 0 && len(listItems) > 0 {
-		m.LSPPopup.OutlineCursor = 0
+	if m.lsp.popup.OutlineCursor < 0 && len(listItems) > 0 {
+		m.lsp.popup.OutlineCursor = 0
 	}
 
 	title := fmt.Sprintf("Outline · %d", len(listItems))
@@ -1314,7 +1314,7 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 		ID:       outlinePopupID,
 		Title:    title,
 		Items:    listItems,
-		Selected: m.LSPPopup.OutlineCursor,
+		Selected: m.lsp.popup.OutlineCursor,
 		Width:    boxW,
 		Height:   boxH,
 		Closable: false,
@@ -1336,7 +1336,7 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 		if cw, ok := existing.Content.(*ui.ComponentWidget); ok && cw != nil {
 			if list := ui.ListPopupList(cw); list != nil {
 				list.SetItems(listItems)
-				list.SelectIndex(m.LSPPopup.OutlineCursor)
+				list.SelectIndex(m.lsp.popup.OutlineCursor)
 				existing.SetSize(boxW, boxH)
 				existing.SetPosition(popupX, popupY)
 				existing.MarkContentDirty()
@@ -1368,16 +1368,16 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 		)
 		fw.SetPosition(popupX, popupY)
 		m.overlayHost.Open(ui.OverlayOutline, fw, ui.PopoverPolicy(true), func() {
-			m.LSPPopup.OutlineOpen = false
-			m.LSPPopup.OutlineRows = nil
-			m.LSPPopup.OutlineCursor = 0
-			m.LSPPopup.Outline = nil
+			m.lsp.popup.OutlineOpen = false
+			m.lsp.popup.OutlineRows = nil
+			m.lsp.popup.OutlineCursor = 0
+			m.lsp.popup.Outline = nil
 		})
 	}
 
-	m.LSPPopup.OutlineRows = flat
-	m.LSPPopup.OutlineOpen = true
-	m.LSPPopup.Outline = anchor
+	m.lsp.popup.OutlineRows = flat
+	m.lsp.popup.OutlineOpen = true
+	m.lsp.popup.Outline = anchor
 }
 
 func (m *App) closeOutlinePopup() {
@@ -1394,7 +1394,7 @@ func (m *App) syncOutlineListCursor() {
 	}
 	if cw, ok := fw.Content.(*ui.ComponentWidget); ok && cw != nil {
 		if list := ui.ListPopupList(cw); list != nil {
-			list.SelectIndex(m.LSPPopup.OutlineCursor)
+			list.SelectIndex(m.lsp.popup.OutlineCursor)
 			fw.MarkContentDirty()
 			return
 		}
@@ -1408,20 +1408,20 @@ func (m *App) syncOutlineListCursor() {
 func (m *App) handleOutlinePopupKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "down":
-		if m.LSPPopup.OutlineCursor < len(m.LSPPopup.OutlineRows)-1 {
-			m.LSPPopup.OutlineCursor++
+		if m.lsp.popup.OutlineCursor < len(m.lsp.popup.OutlineRows)-1 {
+			m.lsp.popup.OutlineCursor++
 			m.syncOutlineListCursor()
 		}
 	case "up":
-		if m.LSPPopup.OutlineCursor > 0 {
-			m.LSPPopup.OutlineCursor--
+		if m.lsp.popup.OutlineCursor > 0 {
+			m.lsp.popup.OutlineCursor--
 			m.syncOutlineListCursor()
 		}
 	case "enter":
-		if m.LSPPopup.OutlineCursor >= 0 && m.LSPPopup.OutlineCursor < len(m.LSPPopup.OutlineRows) {
-			sym := m.LSPPopup.OutlineRows[m.LSPPopup.OutlineCursor].Sym
+		if m.lsp.popup.OutlineCursor >= 0 && m.lsp.popup.OutlineCursor < len(m.lsp.popup.OutlineRows) {
+			sym := m.lsp.popup.OutlineRows[m.lsp.popup.OutlineCursor].Sym
 			if err := m.EditorState.Editor.SetLSPCursorPosition(sym.Line, sym.Col); err != nil {
-				m.Feedback.NotifyError(err.Error())
+				m.Feedback.NotifyFailure("Could not go to the symbol", err)
 			}
 			m.EditorState.Editor.ScrollToCursor()
 			layout := m.computeLayout()
@@ -1435,12 +1435,12 @@ func (m *App) handleOutlinePopupKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *App) jumpToOutline(idx int) {
-	if idx < 0 || idx >= len(m.LSPPopup.OutlineRows) {
+	if idx < 0 || idx >= len(m.lsp.popup.OutlineRows) {
 		return
 	}
-	sym := m.LSPPopup.OutlineRows[idx].Sym
+	sym := m.lsp.popup.OutlineRows[idx].Sym
 	if err := m.EditorState.Editor.SetLSPCursorPosition(sym.Line, sym.Col); err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not go to the symbol", err)
 	}
 	m.EditorState.Editor.ScrollToCursor()
 	layout := m.computeLayout()

@@ -125,7 +125,7 @@ func TestConnectedTreeDeleteSavedClaudeFolder(t *testing.T) {
 	runAppCommand(t, app, app.Tree.Model.Expand(path))
 	requireFile(t, filepath.Join(path, "test"), "test")
 	app.startDeleteInTree(path)
-	app.TreeDeleteChoice = 0
+	app.tree.deleteChoice = 0
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	requireMissing(t, path)
@@ -163,7 +163,7 @@ func TestTreeDeleteDoesNotBlockUpdate(t *testing.T) {
 	release := make(chan struct{})
 	app.ws = &blockedTreeDelete{Workspace: app.ws, release: release}
 	app.startDeleteInTree(path)
-	app.TreeDeleteChoice = 0
+	app.tree.deleteChoice = 0
 	done := make(chan tea.Cmd, 1)
 	go func() {
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -225,7 +225,7 @@ func checkConnectedTreeDeleteHiddenFolder(t *testing.T, root string) {
 	runAppCommand(t, app, app.Tree.Model.Expand(dir))
 	assertTreeContainsPath(t, app.Tree.Model, path, true)
 	app.startDeleteInTree(path)
-	app.TreeDeleteChoice = 0
+	app.tree.deleteChoice = 0
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	requireMissing(t, path)
@@ -295,8 +295,8 @@ func TestTreeDeleteCancellationAndStaleResults(t *testing.T) {
 			requireFile(t, path, "keep me")
 			assertTreeContainsPath(t, app.Tree.Model, path, true)
 			// A completion from the previous workspace cannot remove its row.
-			stale := treeDeleteResultMsg{owner: app.ws, generation: app.workspaceSwitchGen.Load(), path: path}
-			app.workspaceSwitchGen.Add(1)
+			stale := treeDeleteResultMsg{owner: app.ws, generation: app.workspaces.switchGen.Load(), path: path}
+			app.workspaces.switchGen.Add(1)
 			app.Update(stale)
 			assertTreeContainsPath(t, app.Tree.Model, path, true)
 		})

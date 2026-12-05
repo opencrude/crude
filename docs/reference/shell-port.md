@@ -52,6 +52,9 @@ implementation inventory for the connected (`core/` RPC) adapter and its explici
 The connected implementation is `core/shellport/remote/startup.go`.
 Read [startup admission](core-client-protocol.md#startup-before-workspace-attachment) for ownership, operations, and limits.
 Attached shells read committed setup state through the same selected core.
+Detached startup and attached file browsing use metadata owned by
+`workspace/pathbrowse`. RPC handlers still validate paths and authorize the
+root before calling the readers.
 
 - **Accessors replace fields.** Every former `Workspace` field the shell read is
   a zero-argument method with the same name (`RootPath()`, `AgentMgr()`,

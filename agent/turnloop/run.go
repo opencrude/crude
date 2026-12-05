@@ -817,10 +817,11 @@ steps:
 				stageCount := len(rootprompt.CompactionStages())
 				commitData := compactionEventData(requestID, trigger, role, stageCount, stageCount, activeTokens, after, ctxWindow)
 				commitData["account_id"], commitData["provider_id"], commitData["model_id"], commitData["writer"] = outcome.AccountID, outcome.ProviderID, outcome.ModelID, outcome.Writer
-				emit(AgentEvent{Type: "context_compaction_committing", Data: commitData})
+				emit(AgentEvent{Type: "context_compaction_committing", Data: maps.Clone(commitData)})
+				committedAt := time.Now()
 				if a.CommitCompaction != nil {
 					if err := a.CommitCompaction(CompactionCommit{
-						Messages: compacted, Guidance: checkpointGuidance.epoch(a.WorkDir), BeforeTokens: activeTokens, AfterTokens: after,
+						Messages: compacted, Guidance: checkpointGuidance.epoch(a.WorkDir), CommittedAt: committedAt, BeforeTokens: activeTokens, AfterTokens: after,
 						ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 						AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,
 					}); err != nil {
@@ -843,6 +844,7 @@ steps:
 					// would reclaim almost nothing, so the next attempt waits.
 					planner.deferUntil(msgs, after+max(planner.maxGrowth, ctxWindow/50, 1))
 				}
+				commitData["committed_at"] = committedAt.UnixNano()
 				emit(AgentEvent{Type: "context_compacted", Data: commitData})
 				contextUsage.reset()
 				prefix.reset()

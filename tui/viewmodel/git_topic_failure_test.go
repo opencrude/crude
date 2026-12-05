@@ -19,11 +19,11 @@ func TestConnectedGitTopicFaultStaysInlineAndClears(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 25})
 	shells := []remoteJourneyShell{shell}
 	remoteJourneyUntil(t, shells, func() bool {
-		return app.gitPanel.Snapshot().Branch == "work" && len(app.gitPanel.Snapshot().Changes) == 1
+		return app.git.panel.Snapshot().Branch == "work" && len(app.git.panel.Snapshot().Changes) == 1
 	})
 	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeChanges))
-	app.gitPanel.SetMessage("Keep my draft")
-	old := app.gitPanel.Snapshot()
+	app.git.panel.SetMessage("Keep my draft")
+	old := app.git.panel.Snapshot()
 	index := filepath.Join(root, ".git", "index")
 	savedIndex, err := os.ReadFile(index)
 	if err != nil {
@@ -56,16 +56,16 @@ func TestConnectedGitTopicFaultStaysInlineAndClears(t *testing.T) {
 	if next := strings.TrimSpace(tail); next != "" && next != "Press Ctrl+R to refresh." {
 		t.Fatal("the constrained Git panel cut the warning in the middle of the next step")
 	}
-	if got := app.gitPanel.Snapshot(); got.Head != old.Head || got.Branch != old.Branch || len(got.Changes) != len(old.Changes) ||
-		app.gitPanel.Message() != "Keep my draft" || !strings.Contains(paint(), "tracked.txt") {
+	if got := app.git.panel.Snapshot(); got.Head != old.Head || got.Branch != old.Branch || len(got.Changes) != len(old.Changes) ||
+		app.git.panel.Message() != "Keep my draft" || !strings.Contains(paint(), "tracked.txt") {
 		t.Fatal("a background Git topic failure replaced the last status or commit draft")
 	}
 	write(index, savedIndex)
 	write(tracked, []byte("one\n"))
 	remoteJourneyUntil(t, shells, func() bool {
-		return len(app.gitPanel.Snapshot().Changes) == 0 && !strings.Contains(paint(), warning)
+		return len(app.git.panel.Snapshot().Changes) == 0 && !strings.Contains(paint(), warning)
 	})
-	if app.operationIssue != nil || app.gitPanel.Message() != "Keep my draft" {
+	if app.operationIssue != nil || app.git.panel.Message() != "Keep my draft" {
 		t.Fatal("a successful Git topic refresh changed the dialog or draft")
 	}
 }

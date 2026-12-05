@@ -82,10 +82,9 @@ func applyThemePreferences(th *theme.Theme, settings setting.App) {
 		Bottom: clampFramePad(cfg.PadBottomOrDefault()),
 		Left:   clampFramePad(cfg.PadLeftOrDefault()),
 	}
-	if settings.UI.UseNerdFont {
-		enabled := true
-		th.Tree.Config.UseNerdFont = &enabled
-	}
+	th.Tree.Config.ShowIcons = settings.UI.ShowIcons
+	nerdFont := settings.UI.UseNerdFont
+	th.Tree.Config.UseNerdFont = &nerdFont
 	th.Glyphs = theme.WithFontGlyphs(th.Glyphs, panelchrome.NerdFont(th))
 }
 
@@ -184,10 +183,10 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerSessionProjections,
 			apply: func(th *theme.Theme) {
-				if m.sessionProjections != nil {
-					m.sessionProjections.SetTheme(th)
+				if m.sessions.projections != nil {
+					m.sessions.projections.SetTheme(th)
 				}
-				for _, state := range m.agentPrompts {
+				for _, state := range m.agents.prompts {
 					if state.confirmation != nil {
 						state.confirmation.SetTokens(ui.NewTokenSet(th))
 					}
@@ -197,10 +196,10 @@ func (m *App) themeConsumers() []themeConsumer {
 				}
 			},
 			read: func() *theme.Theme {
-				if m.sessionProjections == nil {
+				if m.sessions.projections == nil {
 					return nil
 				}
-				return m.sessionProjections.Theme()
+				return m.sessions.projections.Theme()
 			},
 		},
 		{
@@ -229,19 +228,19 @@ func (m *App) themeConsumers() []themeConsumer {
 				if m.activityList != nil {
 					m.activityList.SetTheme(th)
 				}
-				if m.gitPanel != nil {
-					m.gitPanel.SetTheme(th)
+				if m.git.panel != nil {
+					m.git.panel.SetTheme(th)
 				}
-				if m.hub != nil {
-					m.hub.SetTokens(ui.NewTokenSet(th))
+				if m.hub.screen != nil {
+					m.hub.screen.SetTokens(ui.NewTokenSet(th))
 				}
-				for _, s := range m.termScreens {
+				for _, s := range m.terminals.screens {
 					if s != nil {
 						s.SetTheme(th)
 					}
 				}
-				if m.termDock != nil {
-					m.termDock.SetTheme(th)
+				if m.terminals.dock != nil {
+					m.terminals.dock.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme {
@@ -254,8 +253,8 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerLauncherScreen,
 			apply: func(th *theme.Theme) {
-				if m.launcherScreen != nil {
-					m.launcherScreen.SetTokens(ui.NewTokenSet(th))
+				if m.launcher.screen != nil {
+					m.launcher.screen.SetTokens(ui.NewTokenSet(th))
 				}
 			},
 			read: func() *theme.Theme {
@@ -331,8 +330,8 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerEditorScreen,
 			apply: func(th *theme.Theme) {
-				if m.editorScreen != nil {
-					m.editorScreen.SetTheme(th)
+				if m.editor.screen != nil {
+					m.editor.screen.SetTheme(th)
 				}
 			},
 			read: func() *theme.Theme {
@@ -366,7 +365,7 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerComparisons,
 			apply: func(th *theme.Theme) {
-				for _, view := range m.gitReviews {
+				for _, view := range m.git.reviews {
 					view.screen.SetTheme(th)
 				}
 				for _, view := range m.localDiffs {
@@ -378,8 +377,8 @@ func (m *App) themeConsumers() []themeConsumer {
 		{
 			id: themeConsumerFindInFiles,
 			apply: func(th *theme.Theme) {
-				if m.findInFiles != nil {
-					m.findInFiles.SetTokens(ui.NewTokenSet(th))
+				if m.find.inFiles != nil {
+					m.find.inFiles.SetTokens(ui.NewTokenSet(th))
 				}
 			},
 			read: func() *theme.Theme { return m.Theme },

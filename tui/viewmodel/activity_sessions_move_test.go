@@ -103,7 +103,7 @@ func TestPreviousSessionsResumeDirectlyInsideWorkspace(t *testing.T) {
 				t.Fatalf("unexpected navigation: %#v", msg)
 			}
 			_, _ = app.Update(msg)
-			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" || app.termDock.IsOpen() {
+			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" || app.terminals.dock.IsOpen() {
 				t.Fatal("inline resume did not activate the saved session and return to chat")
 			}
 			if app.ws.AgentMgr().Node("agent-1") == nil {
@@ -173,8 +173,8 @@ func TestWorkspaceSessionsSearchRefreshAndEmptyState(t *testing.T) {
 	}
 	seedWorkspaceSession(t, app, "first", "Fix compiler warnings")
 	seedWorkspaceSession(t, app, "second", "Improve documentation")
-	app.workspaceSessions.readAt = time.Time{}
-	app.workspacePanelLastSecond = 0
+	app.workspaces.sessions.readAt = time.Time{}
+	app.hub.lastSecond = 0
 	app.syncWorkspacePanels()
 	app.paintShellFrame()
 	app.rootHost.Focus(statusoverview.SearchID)
@@ -189,13 +189,13 @@ func TestWorkspaceSessionsSearchRefreshAndEmptyState(t *testing.T) {
 	if !strings.Contains(painted.String(), "Fix compiler warnings") || strings.Contains(painted.String(), "Improve documentation") {
 		t.Fatal("Workspace search does not filter session rows")
 	}
-	panel := app.hubSessions
+	panel := app.hub.sessions
 	selected, ok := panel.Selected()
 	if !ok || selected.ID != "session:first" {
 		t.Fatalf("filtered selection=%+v", selected)
 	}
-	app.workspaceSessions.readAt = time.Time{}
-	app.workspacePanelLastSecond = 0
+	app.workspaces.sessions.readAt = time.Time{}
+	app.hub.lastSecond = 0
 	app.syncWorkspacePanels()
 	if selected, ok = panel.Selected(); !ok || selected.ID != "session:first" {
 		t.Fatal("refresh lost the session search/selection")

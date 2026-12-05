@@ -21,6 +21,7 @@ import (
 	"crude/tui/wm"
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 type gitDiscardPreviewMsg struct {
@@ -67,17 +68,17 @@ func (m *App) sourceControlContext() (context.Context, context.CancelFunc) {
 }
 
 func (m *App) refreshSourceControl() tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
 	m.runDetachedAsyncCmd(m.tickGitRepositoryCatalog(time.Now()))
 	m.cancelGitChangesPreparation()
 	m.ws.EnsureGit()
-	m.gitPanel.SetLoading(true)
-	gen := m.gitRefreshGen.Add(1)
+	m.git.panel.SetLoading(true)
+	gen := m.git.refreshGen.Add(1)
 	m.recordGitOperation(gen, "Refresh Git")
 	service := m.gitPanelService()
-	m.gitReadsInFlight++
+	m.git.readsInFlight++
 	return func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()
@@ -93,13 +94,13 @@ func (m *App) sourceControlMutation(
 ) tea.Cmd {
 	m.cancelGitChangesPreparation()
 	m.ws.EnsureGit()
-	if m.gitPanel != nil {
-		m.gitPanel.SetLoading(true)
+	if m.git.panel != nil {
+		m.git.panel.SetLoading(true)
 	}
-	gen := m.gitRefreshGen.Add(1)
+	gen := m.git.refreshGen.Add(1)
 	m.recordGitOperation(gen, firstNonempty(notice, "Update Git"))
 	service := m.gitPanelService()
-	m.gitReadsInFlight++
+	m.git.readsInFlight++
 	return func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()
@@ -126,22 +127,22 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	// one superseded: otherwise the slot leaked and silent reconciliation
 	// never ran again. A read invalidated by a workspace boundary no longer
 	// owns a slot: that boundary resets the count itself.
-	if msg.gen != 0 && msg.gen > m.gitReadsBoundary && m.gitReadsInFlight > 0 {
-		m.gitReadsInFlight--
+	if msg.gen != 0 && msg.gen > m.git.readsBoundary && m.git.readsInFlight > 0 {
+		m.git.readsInFlight--
 	}
 	if msg.remoteSeq != 0 {
 		return m.applyGitRemoteResult(msg)
 	}
-	if msg.gen == 0 || msg.gen <= m.gitReadsBoundary || m.gitPanel == nil {
+	if msg.gen == 0 || msg.gen <= m.git.readsBoundary || m.git.panel == nil {
 		return nil
 	}
-	if !msg.mutation && msg.gen != m.gitRefreshGen.Load() {
-		if m.gitReadsInFlight == 0 && m.gitPrepareDirty {
+	if !msg.mutation && msg.gen != m.git.refreshGen.Load() {
+		if m.git.readsInFlight == 0 && m.git.prepareDirty {
 			return m.prepareGitChangesIfVisible()
 		}
 		return nil
 	}
-	m.gitSnapshotAt = time.Now()
+	m.git.snapshotAt = time.Now()
 	if msg.err != nil {
 		if msg.completed {
 			m.finishGitWithStatusError(msg)
@@ -157,14 +158,14 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 			return nil
 		}
 		if msg.commit != nil {
-			m.gitPanel.SetBusy("")
+			m.git.panel.SetBusy("")
 		}
 		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, msg.err.Error())
 		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: "Source control failed", Detail: msg.err.Error()})
-		m.gitPanel.SetError(msg.err)
+		m.git.panel.SetError(msg.err)
 		m.setGitChangesError(msg.err)
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Source control: " + msg.err.Error())
+			m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Git could not finish the operation"), usertext.Detail(msg.err))
 		}
 		return nil
 	}
@@ -180,13 +181,13 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	m.ws.Status().ResolveIssue("git")
 	m.presentGitSnapshot(msg.snapshot)
 	if msg.commit != nil {
-		m.gitPanel.CompleteCommit(*msg.commit)
+		m.git.panel.CompleteCommit(*msg.commit)
 	}
 	if msg.notice != "" && m.Feedback != nil {
 		m.Feedback.NotifyInfo(msg.notice)
 	}
 	cmds := []tea.Cmd{m.prepareGitChangesIfVisible()}
-	if msg.pushAfterCommit && msg.gen == m.gitRefreshGen.Load() && msg.snapshot.RepositoryRoot == m.gitPanel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.gitPanel.Snapshot().Head {
+	if msg.pushAfterCommit && msg.gen == m.git.refreshGen.Load() && msg.snapshot.RepositoryRoot == m.git.panel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.git.panel.Snapshot().Head {
 		cmds = append(cmds, m.openGitSyncRemotes("Push"))
 	}
 	if m.Tree != nil && m.Tree.Model != nil {
@@ -200,11 +201,11 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 func (m *App) finishGitWithStatusError(msg sourceControlResultMsg) {
 	m.finishGitOperation(msg.gen, statuscenter.OperationSucceeded, "")
 	if msg.commit != nil {
-		m.gitPanel.CompleteCommit(*msg.commit)
+		m.git.panel.CompleteCommit(*msg.commit)
 	}
 	detail := fmt.Sprintf("%s. Git status could not be refreshed. Refresh Git. %s", msg.notice, msg.err)
 	err := fmt.Errorf("%s", detail)
-	m.gitPanel.SetError(err)
+	m.git.panel.SetError(err)
 	m.setGitChangesError(err)
 	m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityWarning, Summary: "Git status could not be refreshed", Detail: detail})
 }
@@ -213,13 +214,13 @@ func (m *App) finishGitWithStatusError(msg sourceControlResultMsg) {
 // derives from it: the Git panel, the header identity, the footer Git pill,
 // and the editor's gutter/blame annotation (a moved HEAD invalidates it).
 func (m *App) presentGitSnapshot(snapshot gitrepo.Snapshot) bool {
-	if m == nil || m.gitPanel == nil || gitrepo.OlderSnapshot(snapshot, m.gitPanel.Snapshot()) {
+	if m == nil || m.git.panel == nil || gitrepo.OlderSnapshot(snapshot, m.git.panel.Snapshot()) {
 		return false
 	}
-	previous := m.gitPanel.Snapshot()
+	previous := m.git.panel.Snapshot()
 	changed := !sameGitSnapshot(previous, snapshot)
-	wasStale := m.gitPanel.StatusStale()
-	m.gitPanel.SetSnapshot(snapshot)
+	wasStale := m.git.panel.StatusStale()
+	m.git.panel.SetSnapshot(snapshot)
 	if changed || wasStale {
 		m.projectGitAllChanges(true)
 	}
@@ -257,7 +258,7 @@ func (m *App) finishGitOperation(generation uint64, state statuscenter.Operation
 
 func (m *App) discardGitChange(preview gitrepo.DiscardPreview) tea.Cmd {
 	owner := m.ws
-	root := m.gitRepository
+	root := m.git.repository
 	return m.sourceControlMutation(
 		"Discarded "+filepath.Base(preview.Comparison.Path)+" · recover through Local History", nil,
 		func(ctx context.Context, _ shellport.GitService) error {
@@ -277,11 +278,11 @@ func (m *App) startDiscardGitChange(change gitrepo.Change) {
 		return
 	}
 	copy := change
-	m.GitDiscardPending = &copy
-	m.gitDiscardPreview = nil
-	m.gitDiscardSequence++
-	sequence, generation, owner := m.gitDiscardSequence, m.workspaceSwitchGen.Load(), m.ws
-	root := m.gitRepository
+	m.git.discardPending = &copy
+	m.git.discardPreview = nil
+	m.git.discardSequence++
+	sequence, generation, owner := m.git.discardSequence, m.workspaces.switchGen.Load(), m.ws
+	root := m.git.repository
 	m.startSourceControlMutation(func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()
@@ -294,8 +295,8 @@ func (m *App) startDiscardGitChange(change gitrepo.Change) {
 		}
 		return gitDiscardPreviewMsg{generation: generation, sequence: sequence, change: change, preview: preview, err: err}
 	})
-	m.TreeDeletePending = ""
-	m.TreeDeleteChoice = 1 // safe default: Cancel
+	m.tree.deletePending = ""
+	m.tree.deleteChoice = 1 // safe default: Cancel
 	frame := m.buildGitDiscardFrame(copy)
 	w, h := frame.Measure(80, 40)
 	fw := wm.NewFloatingWindow(string(ui.OverlayTreeDelete), "", frame, w, h,
@@ -309,17 +310,17 @@ func (m *App) startDiscardGitChange(change gitrepo.Change) {
 	)
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayTreeDelete, fw, ui.ModalDialogPolicy(), func() {
-		m.TreeDeletePending = ""
-		m.GitDiscardPending = nil
-		m.gitDiscardPreview = nil
-		m.gitDiscardSequence++
+		m.tree.deletePending = ""
+		m.git.discardPending = nil
+		m.git.discardPreview = nil
+		m.git.discardSequence++
 	})
 }
 
 func (m *App) buildGitDiscardFrame(change gitrepo.Change) *ui.ComponentWidget {
 	detail := "Preparing an exact disk/index preview. Discard stays disabled until reviewed."
-	if m.gitDiscardPreview != nil {
-		comparison := m.gitDiscardPreview.Comparison
+	if m.git.discardPreview != nil {
+		comparison := m.git.discardPreview.Comparison
 		detail = fmt.Sprintf("%s\n%s → %s\nReviewed fingerprint: %s\nA mandatory Local History safety snapshot preserves the removed bytes.\nRecover through Local History. Changed file/index/HEAD aborts.", change.Path, comparison.TargetLabel, comparison.BaseLabel, comparison.Fingerprint)
 		old, next, _, _, err := comparison.TextVersions()
 		if err == nil && !comparison.Binary {
@@ -338,7 +339,7 @@ func (m *App) buildGitDiscardFrame(change gitrepo.Change) *ui.ComponentWidget {
 			{Label: "Discard", ActionID: ui.ConfirmActionDiscard},
 			{Label: "Cancel", ActionID: ui.ConfirmActionCancel},
 		},
-		FocusedIndex: m.TreeDeleteChoice,
+		FocusedIndex: m.tree.deleteChoice,
 		Width:        64,
 	})
 }
@@ -369,7 +370,7 @@ const defaultGitPanelHeight = 18
 
 // toggleGitPanel uses the same show/hide policy as every footer destination.
 func (m *App) toggleGitPanel() tea.Cmd {
-	if m.termDock == nil || m.gitPanel == nil {
+	if m.terminals.dock == nil || m.git.panel == nil {
 		return nil
 	}
 	if m.revealPlacedPanel(termdock.PanelGit) {
@@ -388,10 +389,10 @@ func (m *App) toggleGitPanel() tea.Cmd {
 // window. The header's change count opens it; the branch segment keeps the
 // branch picker.
 func (m *App) openGitChangesWindow() tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	m.gitPanel.SetMode(gitpanel.ModeChanges)
+	m.git.panel.SetMode(gitpanel.ModeChanges)
 	if m.placementOf(termdock.PanelGit) == placeTab && m.revealPlacedPanel(termdock.PanelGit) {
 		return m.refreshSourceControl()
 	}
@@ -401,17 +402,17 @@ func (m *App) openGitChangesWindow() tea.Cmd {
 
 // openGitPanel shows the Git dock on mode without toggling it closed.
 func (m *App) openGitPanel(mode gitpanel.Mode) tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	m.gitPanel.SetMode(mode)
+	m.git.panel.SetMode(mode)
 	if m.revealPlacedPanel(termdock.PanelGit) {
 		return m.refreshSourceControl()
 	}
 	if m.gitPanelOpen() {
 		m.setTermDockFocused(true)
 		if m.rootHost != nil {
-			m.rootHost.Focus(m.gitPanel.PreferredFocus())
+			m.rootHost.Focus(m.git.panel.PreferredFocus())
 		}
 		return m.refreshSourceControl()
 	}
@@ -419,7 +420,7 @@ func (m *App) openGitPanel(mode gitpanel.Mode) tea.Cmd {
 }
 
 func (m *App) gitPanelOpen() bool {
-	return m.termDock != nil && m.gitPanel != nil && m.panelShown(termdock.PanelGit)
+	return m.terminals.dock != nil && m.git.panel != nil && m.panelShown(termdock.PanelGit)
 }
 
 // prepareGitChangesIfVisible re-derives every listed diff while a surface
@@ -435,42 +436,42 @@ func (m *App) prepareGitChangesIfVisible() tea.Cmd {
 // in flight at a time; a request during a run reruns once it settles, so the
 // latest snapshot always wins without stacking reads.
 func (m *App) prepareGitChanges() tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	if m.gitReadsInFlight > 0 {
+	if m.git.readsInFlight > 0 {
 		// Topic delivery may update status while an explicit action owns the
 		// lane. Coalesce derivation until that action's status read settles.
-		m.gitPrepareDirty = true
+		m.git.prepareDirty = true
 		return nil
 	}
-	if m.gitPrepareInFlight {
-		m.gitPrepareDirty = true
-		if m.gitPrepareCancel != nil {
-			m.gitPrepareCancel()
+	if m.git.prepareInFlight {
+		m.git.prepareDirty = true
+		if m.git.prepareCancel != nil {
+			m.git.prepareCancel()
 		}
 		return nil
 	}
-	m.gitPrepareDirty = false
+	m.git.prepareDirty = false
 	m.ws.EnsureGit()
-	changes := append([]gitrepo.Change(nil), m.gitPanel.Snapshot().Changes...)
+	changes := append([]gitrepo.Change(nil), m.git.panel.Snapshot().Changes...)
 	if len(changes) == 0 {
-		m.gitPanel.SetPrepared(nil)
-		m.showPreparedGitChanges(nil, m.gitPanel.Snapshot().Branch)
+		m.git.panel.SetPrepared(nil)
+		m.showPreparedGitChanges(nil, m.git.panel.Snapshot().Branch)
 		return nil
 	}
-	m.gitPrepareInFlight = true
-	m.gitPanel.BeginPreparation()
-	for _, view := range m.gitReviews {
+	m.git.prepareInFlight = true
+	m.git.panel.BeginPreparation()
+	for _, view := range m.git.reviews {
 		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetLoading(true)
 		}
 	}
-	m.gitPrepareGen++
-	generation, owner, service := m.gitPrepareGen, m.workspaceSwitchGen.Load(), m.gitPanelService()
-	widthGen := m.comparisonWidthGen
+	m.git.prepareGen++
+	generation, owner, service := m.git.prepareGen, m.workspaces.switchGen.Load(), m.gitPanelService()
+	widthGen := m.comparison.widthGen
 	ctx, cancel := m.sourceControlContext()
-	m.gitPrepareCancel = cancel
+	m.git.prepareCancel = cancel
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
 		items, err := service.CompareChanges(ctx, changes)
@@ -483,13 +484,13 @@ func (m *App) prepareGitChanges() tea.Cmd {
 }
 
 func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
-	if msg.workspace != m.workspaceSwitchGen.Load() || msg.generation != m.gitPrepareGen || m.gitPanel == nil {
+	if msg.workspace != m.workspaces.switchGen.Load() || msg.generation != m.git.prepareGen || m.git.panel == nil {
 		return nil
 	}
-	m.gitPrepareInFlight = false
-	m.gitPrepareCancel = nil
-	if m.gitPrepareDirty {
-		m.gitPrepareDirty = false
+	m.git.prepareInFlight = false
+	m.git.prepareCancel = nil
+	if m.git.prepareDirty {
+		m.git.prepareDirty = false
 		return m.prepareGitChangesIfVisible()
 	}
 	if msg.err != nil {
@@ -498,18 +499,18 @@ func (m *App) applyGitChangesPrepared(msg gitChangesPreparedMsg) tea.Cmd {
 			m.ws.Logger().Debug("GIT", "prepare_changes_failed", "error", msg.err.Error())
 		}
 	} else {
-		m.gitPanel.SetPrepared(msg.files)
-		m.showPreparedGitChanges(msg.files, m.gitPanel.Snapshot().Branch)
-		if msg.widthGen != m.comparisonWidthGen {
-			m.comparisonReflow = true
+		m.git.panel.SetPrepared(msg.files)
+		m.showPreparedGitChanges(msg.files, m.git.panel.Snapshot().Branch)
+		if msg.widthGen != m.comparison.widthGen {
+			m.comparison.reflow = true
 		}
 	}
 	return nil
 }
 
 func (m *App) setGitChangesError(err error) {
-	m.gitPanel.SetPreparationError(err)
-	for _, view := range m.gitReviews {
+	m.git.panel.SetPreparationError(err)
+	for _, view := range m.git.reviews {
 		if m.gitReviewFollowsPanel(view) {
 			view.screen.SetError(err)
 		}
@@ -519,20 +520,20 @@ func (m *App) setGitChangesError(err error) {
 // An explicit action cannot queue behind a derived diff of the state it is
 // replacing. Cancel and fence only working comparisons, not immutable history.
 func (m *App) cancelGitChangesPreparation() {
-	if m.gitPrepareCancel != nil {
-		m.gitPrepareCancel()
-		m.gitPrepareCancel = nil
+	if m.git.prepareCancel != nil {
+		m.git.prepareCancel()
+		m.git.prepareCancel = nil
 	}
-	m.gitPrepareGen++
-	m.gitPrepareInFlight, m.gitPrepareDirty = false, false
+	m.git.prepareGen++
+	m.git.prepareInFlight, m.git.prepareDirty = false, false
 }
 
 func (m *App) cancelGitPreparation() {
 	m.cancelGitChangesPreparation()
-	for _, cancel := range m.gitEvidenceCancel {
+	for _, cancel := range m.git.evidenceCancel {
 		cancel()
 	}
-	clear(m.gitEvidenceCancel)
+	clear(m.git.evidenceCancel)
 }
 
 // gitDirtyEditor names the first change whose open editor holds unsaved bytes.
@@ -608,11 +609,11 @@ func (m *App) unstageGitChanges(changes []gitrepo.Change) tea.Cmd {
 func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 	if request.StageAll {
 		if path := m.gitDirtyEditor(request.Changes); path != "" {
-			m.gitPanel.SetError(fmt.Errorf("%s has unsaved edits · save it before committing everything", path))
+			m.git.panel.SetError(fmt.Errorf("%s has unsaved edits · save it before committing everything", path))
 			return nil
 		}
 	}
-	m.gitPanel.SetBusy("Committing")
+	m.git.panel.SetBusy("Committing")
 	copy := request
 	notice := "Committed " + gitCountNoun(len(request.Paths), "file")
 	return m.sourceControlMutation(notice, &copy, func(ctx context.Context, service shellport.GitService) error {
@@ -736,37 +737,37 @@ func (m *App) openFileAtLine(path string, line int) {
 
 // inspectGitCommit loads a commit for the panel's History preview.
 func (m *App) inspectGitCommit(commit gitrepo.CommitSummary) tea.Cmd {
-	m.gitEvidenceSequence++
-	m.gitPreviewSequence = m.gitEvidenceSequence
-	m.gitPanel.RequestEvidence(commit.Hash)
-	return m.loadGitEvidence(commit.Hash, 0, m.gitEvidenceSequence)
+	m.git.evidenceSequence++
+	m.git.previewSequence = m.git.evidenceSequence
+	m.git.panel.RequestEvidence(commit.Hash)
+	return m.loadGitEvidence(commit.Hash, 0, m.git.evidenceSequence)
 }
 
 // inspectGitCommitInto loads a commit for one review tab.
 func (m *App) inspectGitCommitInto(commit gitrepo.CommitSummary, view *gitReviewView) tea.Cmd {
-	m.gitEvidenceSequence++
-	view.evidenceSequence = m.gitEvidenceSequence
+	m.git.evidenceSequence++
+	view.evidenceSequence = m.git.evidenceSequence
 	return m.loadGitEvidence(commit.Hash, view.tab, view.evidenceSequence)
 }
 
 func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) tea.Cmd {
 	m.ws.EnsureGit()
-	owner, service := m.workspaceSwitchGen.Load(), m.gitPanelService()
+	owner, service := m.workspaces.switchGen.Load(), m.gitPanelService()
 	var revisions *gitrepo.RevisionFile
 	var root string
-	if view := m.gitReviews[tab]; view != nil && view.service != nil {
+	if view := m.git.reviews[tab]; view != nil && view.service != nil {
 		revisions, root = view.revisions, view.root
 		service = view.service
 	}
-	widthGen := m.comparisonWidthGen
-	if m.gitEvidenceCancel == nil {
-		m.gitEvidenceCancel = make(map[window.TabID]context.CancelFunc)
+	widthGen := m.comparison.widthGen
+	if m.git.evidenceCancel == nil {
+		m.git.evidenceCancel = make(map[window.TabID]context.CancelFunc)
 	}
-	if cancel := m.gitEvidenceCancel[tab]; cancel != nil {
+	if cancel := m.git.evidenceCancel[tab]; cancel != nil {
 		cancel()
 	}
 	ctx, cancel := m.sourceControlContext()
-	m.gitEvidenceCancel[tab] = cancel
+	m.git.evidenceCancel[tab] = cancel
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
 		var evidence gitrepo.CommitEvidence
@@ -792,15 +793,15 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 }
 
 func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
-	if msg.workspace != m.workspaceSwitchGen.Load() {
+	if msg.workspace != m.workspaces.switchGen.Load() {
 		return
 	}
 	if msg.tab != 0 {
-		view := m.gitReviews[msg.tab]
+		view := m.git.reviews[msg.tab]
 		if view == nil || view.evidenceSequence != msg.sequence {
 			return
 		}
-		delete(m.gitEvidenceCancel, msg.tab)
+		delete(m.git.evidenceCancel, msg.tab)
 		if msg.err != nil {
 			view.screen.SetError(msg.err)
 			return
@@ -810,32 +811,33 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 		} else {
 			view.screen.ShowCommit(msg.evidence, msg.files)
 		}
-		if msg.widthGen != m.comparisonWidthGen {
-			m.comparisonReflow = true
+		if msg.widthGen != m.comparison.widthGen {
+			m.comparison.reflow = true
 		}
 		return
 	}
-	if msg.sequence != m.gitPreviewSequence || m.gitPanel == nil {
+	if msg.sequence != m.git.previewSequence || m.git.panel == nil {
 		return
 	}
-	delete(m.gitEvidenceCancel, 0)
+	delete(m.git.evidenceCancel, 0)
 	if msg.err != nil {
-		m.gitPanel.SetEvidenceError(msg.err)
+		m.git.panel.SetEvidenceError()
+		m.Feedback.NotifyFailure("Could not read the commit changes", msg.err)
 		return
 	}
-	m.gitPanel.SetCommitEvidence(msg.evidence, msg.files)
-	if msg.widthGen != m.comparisonWidthGen {
-		m.comparisonReflow = true
+	m.git.panel.SetCommitEvidence(msg.evidence, msg.files)
+	if msg.widthGen != m.comparison.widthGen {
+		m.comparison.reflow = true
 	}
 }
 
 // handleGitPanelAction routes intents from the Git dock and the review.
 func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
-	if action.ID == gitpanel.ActionLogEnter && m.gitPanel != nil {
+	if action.ID == gitpanel.ActionLogEnter && m.git.panel != nil {
 		// A tab switch inside the panel focuses its control after layout.
-		m.focusGitPanelControl(m.gitPanel.TakePendingFocus())
-		if m.gitPanel.Mode() == gitpanel.ModeRepositories {
-			m.gitRepositoryCatalog.next = time.Time{} // showing the list reconciles it now
+		m.focusGitPanelControl(m.git.panel.TakePendingFocus())
+		if m.git.panel.Mode() == gitpanel.ModeRepositories {
+			m.git.repositoryCatalog.next = time.Time{} // showing the list reconciles it now
 		}
 	}
 	if cmd, handled := m.handleGitLogAction(action); handled {
@@ -859,7 +861,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		target, _ := action.Payload.(gitpanel.RepositoryChange)
 		return m.openGitRepositoryChange(target), true
 	case gitpanel.ActionRefresh:
-		m.gitRepositoryCatalog.next = time.Time{}
+		m.git.repositoryCatalog.next = time.Time{}
 		if m.showingGitAllChanges() {
 			m.queueGitAllChanges(true)
 			m.projectGitAllChanges(false)
@@ -881,7 +883,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		if change, ok := action.Payload.(gitrepo.Change); ok && change.AbsolutePath != "" {
 			key := gitdiff.ChangeKey(change)
 			line := 1
-			if file, ok := m.gitPanel.PreparedFiles()[key]; ok {
+			if file, ok := m.git.panel.PreparedFiles()[key]; ok {
 				line = file.FirstChangedLine()
 			}
 			m.openFileAtLine(change.AbsolutePath, line)
@@ -889,7 +891,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	case gitpanel.ActionReview:
 		key, _ := action.Payload.(string)
-		for _, change := range m.gitPanel.Snapshot().Changes {
+		for _, change := range m.git.panel.Snapshot().Changes {
 			if key != "" && gitdiff.ChangeKey(change) == key {
 				return m.openGitFileReview(change), true
 			}
@@ -936,7 +938,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 // startGitCheckout confirms a branch switch, re-checking that HEAD and the
 // repository are still the ones the user saw.
 func (m *App) startGitCheckout(branch gitrepo.BranchSummary) {
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	state := &ui.ContextMenuState{Title: "Switch to " + branch.Name, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Switch branch", Action: func() {
 			m.startSourceControlMutation(m.sourceControlMutation("Switched to "+branch.Name, nil, func(ctx context.Context, service shellport.GitService) error {
@@ -953,14 +955,14 @@ func (m *App) startGitCheckout(branch gitrepo.BranchSummary) {
 		{Label: "Cancel"},
 	}}}}
 	if port, ok := m.ws.(shellport.GitRepositories); ok && !branch.Remote && len(snapshot.Changes) != 0 {
-		owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+		owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
 		items := &state.Sections[0].Items
 		*items = append(*items, ui.ContextMenuItem{Label: "Smart Checkout…", Detail: "Stash local edits, switch branches and restore the edits.", Action: func() {
-			if owner != m.workspaceSwitchGen.Load() || seq != m.gitRepositoryGen || m.gitPanel.Snapshot().RepositoryRoot != snapshot.RepositoryRoot {
+			if owner != m.workspaces.switchGen.Load() || seq != m.git.repositoryGen || m.git.panel.Snapshot().RepositoryRoot != snapshot.RepositoryRoot {
 				return
 			}
-			m.gitGroupGen++
-			target := gitGroupTarget{owner: owner, generation: m.gitGroupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
+			m.git.groupGen++
+			target := gitGroupTarget{owner: owner, generation: m.git.groupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
 			m.loadGitGroup(target, []gitGroupRow{{root: snapshot.RepositoryRoot, label: m.gitGroupRootLabel(snapshot.RepositoryRoot), snapshot: snapshot, branch: branch.Name}}, false)
 		}})
 	}
@@ -975,7 +977,7 @@ func (m *App) confirmDiscardGitHunk(intent gitdiff.FileIntent) {
 		return
 	}
 	owner, comparison, hunk := m.ws, intent.Comparison, intent.Hunk
-	root := m.gitRepository
+	root := m.git.repository
 	name := filepath.Base(intent.Change.Path)
 	state := &ui.ContextMenuState{Title: fmt.Sprintf("Discard hunk in %s (lines %d–%d)?", name, hunk.NewStart+1, hunk.NewEnd), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Cancel"},

@@ -16,10 +16,10 @@ import (
 // Left-click on the header Git segment lands here; right-click keeps the
 // shell region menu (dispatchMouseRightClick).
 func (m *App) openBranchSwitcher() tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	var local, remote []gitrepo.BranchSummary
 	for _, branch := range snapshot.Branches {
 		if branch.Remote {
@@ -55,14 +55,14 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 			shellport.GitRepositories
 			shellport.GitBranchCatalog
 		}); ok {
-			owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
-			catalog := m.gitRepositoryCatalog.rows
+			owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
+			catalog := m.git.repositoryCatalog.rows
 			st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Common branches…", Action: func() {
-				if owner != m.workspaceSwitchGen.Load() || seq != m.gitRepositoryGen {
+				if owner != m.workspaces.switchGen.Load() || seq != m.git.repositoryGen {
 					return
 				}
-				m.gitGroupGen++
-				target := gitGroupTarget{owner: owner, generation: m.gitGroupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
+				m.git.groupGen++
+				target := gitGroupTarget{owner: owner, generation: m.git.groupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
 				rows := make([]gitGroupRow, 0, len(catalog))
 				for _, repo := range catalog {
 					rows = append(rows, gitGroupRow{root: repo.Root, label: m.gitGroupRootLabel(repo.Root)})
@@ -98,11 +98,11 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 // gitRepositorySwitchItems lists the known repositories, the open one first
 // and marked current, for the header popup. It is empty for one repository.
 func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
-	rows := m.gitRepositoryCatalog.rows
+	rows := m.git.repositoryCatalog.rows
 	if len(rows) < 2 {
 		return nil
 	}
-	owner, current := m.workspaceSwitchGen.Load(), m.gitPanel.Snapshot().RepositoryRoot
+	owner, current := m.workspaces.switchGen.Load(), m.git.panel.Snapshot().RepositoryRoot
 	items := make([]ui.ContextMenuItem, 0, len(rows))
 	for _, row := range rows {
 		detail := row.Branch
@@ -110,7 +110,7 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 			detail = "current"
 		}
 		item := ui.ContextMenuItem{ID: row.Root, Label: m.gitGroupRootLabel(row.Root), Detail: detail, SearchText: row.Path + " " + row.Branch, Disabled: row.Root == current, Action: func() {
-			if owner != m.workspaceSwitchGen.Load() {
+			if owner != m.workspaces.switchGen.Load() {
 				return
 			}
 			if cmd := m.selectGitWorktreeIn(row.Root, false, ""); cmd != nil {
@@ -133,10 +133,10 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 // re-checkouts it.
 func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
-	root := m.gitPanel.Snapshot().RepositoryRoot
-	owner, seq := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+	root := m.git.panel.Snapshot().RepositoryRoot
+	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
 	items := make([]ui.ContextMenuItem, 0, len(branches))
-	for _, branch := range m.gitBranchFavorites.order(root, branches) {
+	for _, branch := range m.git.branchFavorites.order(root, branches) {
 		if branch.Name == "" || seen[branch.Name] {
 			continue
 		}
@@ -148,9 +148,9 @@ func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) 
 			detail = "current"
 		}
 		items = append(items, ui.ContextMenuItem{
-			Label: name, Detail: m.gitBranchFavorites.detail(root, branch, detail), Disabled: disabled,
+			Label: name, Detail: m.git.branchFavorites.detail(root, branch, detail), Disabled: disabled,
 			Action: func() {
-				if owner == m.workspaceSwitchGen.Load() && seq == m.gitRepositoryGen && root == m.gitPanel.Snapshot().RepositoryRoot {
+				if owner == m.workspaces.switchGen.Load() && seq == m.git.repositoryGen && root == m.git.panel.Snapshot().RepositoryRoot {
 					m.startGitCheckout(branch)
 				}
 			},

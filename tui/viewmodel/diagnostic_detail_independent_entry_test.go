@@ -27,7 +27,7 @@ func diagnosticIndependentMenu(t *testing.T, cols, rows int, message string) (*A
 	ed.SetDiagnostics(editorDiagnosticFacts(ed, []insight.LSPDiagnostic{{Line: 0, Col: 0, EndLine: 0, EndCol: 12, Severity: editor.DiagError, Message: message}}))
 	app.width, app.height = cols, rows
 	app.paintShellFrame()
-	r, ok := app.screenRectOf(app.editorScreen.ID())
+	r, ok := app.screenRectOf(app.editor.screen.ID())
 	if !ok {
 		t.Fatal("editor not mounted")
 	}
@@ -70,7 +70,7 @@ func TestDiagnosticDetailNativeMenuAnchorsAtItsMountedSource(t *testing.T) {
 		t.Run(fmt.Sprint(grid), func(t *testing.T) {
 			app, fw := diagnosticIndependentMenu(t, grid[0], grid[1], "DIAGNOSTIC_INDEPENDENT_LITERAL: wrong argument type")
 			ed := app.EditorState.Editor
-			r, _ := app.screenRectOf(app.editorScreen.ID())
+			r, _ := app.screenRectOf(app.editor.screen.ID())
 			cx, cy := ed.CursorScreenPosition(r.X, r.Y)
 			x, y := fw.Position()
 			w, h := fw.Size()

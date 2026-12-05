@@ -37,7 +37,7 @@ func (m *App) retireFileSearchPreview() {
 	}
 }
 func (m *App) syncFileSearchPreview() tea.Cmd {
-	s := m.findInFiles
+	s := m.find.inFiles
 	if s == nil || s.SelectedFilePath() == "" {
 		m.retireFileSearchPreview()
 		return nil
@@ -113,7 +113,7 @@ func (m *App) syncFileSearchPreview() tea.Cmd {
 }
 func (m *App) applyFileSearchPreview(r fileSearchPreviewResult) {
 	p := r.owner
-	if p == nil || p != m.filePreview || p.screen != m.findInFiles || p.generation != p.screen.Generation() || p.path != p.screen.SelectedFilePath() || p.buffer != nil && p.buffer.Revision() != p.revision {
+	if p == nil || p != m.filePreview || p.screen != m.find.inFiles || p.generation != p.screen.Generation() || p.path != p.screen.SelectedFilePath() || p.buffer != nil && p.buffer.Revision() != p.revision {
 		return
 	}
 	p.screen.SetFilePreview(r.file, m.goToFileLanding.line, m.goToFileLanding.column, r.notice)

@@ -102,10 +102,10 @@ func TestInstalledSemanticProviderPaintsActualTokens(t *testing.T) {
 			return false
 		}
 		shell.app.View()
-		r := shell.app.editorRect
+		r := shell.app.editor.rect
 		x := r.X + ed.PadL + ed.GutterWidth() + 11
 		pixel := shell.app.mainSurf.Buffer().Get(x, r.Y+2)
-		want := theme.SyntaxPalette(shell.app.Theme, shell.app.editorSettings.SyntaxTheme).Colors.Code.Property
+		want := theme.SyntaxPalette(shell.app.Theme, shell.app.editor.settings.SyntaxTheme).Colors.Code.Property
 		return pixel.Char == 'n' && pixel.FG.Equal(rendering.ThemeColorToCell(want))
 	})
 	if ed.Value() != source || ed.Modified() || shell.app.Input.Value() != "private semantic draft" {

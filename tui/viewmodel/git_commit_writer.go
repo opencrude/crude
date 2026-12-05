@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"crude/workspace/gitrepo"
@@ -38,26 +37,26 @@ var errGitCommitWriteStopped = errors.New("generation stopped · your previous d
 // Commit would record. The model and account are resolved here, on the update
 // goroutine; only repository reads and the request run in the background.
 func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd {
-	if m.gitPanel == nil || m.gitPanel.Writing() || m.ws == nil {
+	if m.git.panel == nil || m.git.panel.Writing() || m.ws == nil {
 		return nil
 	}
 	m.cancelGitChangesPreparation()
 	var writer shellport.CommitMessageWriter
 	var err error
-	if m.gitRepository != "" {
-		writer, err = m.ws.(shellport.GitRepositorySafety).PrepareCommitMessageWriterAt(m.gitRepository)
+	if m.git.repository != "" {
+		writer, err = m.ws.(shellport.GitRepositorySafety).PrepareCommitMessageWriterAt(m.git.repository)
 	} else {
 		writer, err = m.ws.PrepareCommitMessageWriter()
 	}
 	if err != nil {
-		m.gitPanel.SetError(err)
+		m.git.panel.SetError(err)
 		return nil
 	}
-	m.gitCommitWriteSequence++
-	sequence := m.gitCommitWriteSequence
+	m.git.commitWriteSequence++
+	sequence := m.git.commitWriteSequence
 	ctx, cancel := context.WithTimeout(context.Background(), gitCommitWriteTimeout)
-	m.gitCommitWriteCancel = cancel
-	m.gitPanel.BeginWriting()
+	m.git.commitWriteCancel = cancel
+	m.git.panel.BeginWriting()
 	bus := m.eventBus
 	git := m.gitPanelService()
 	return func() tea.Msg {
@@ -83,35 +82,36 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 }
 
 func (m *App) stopCommitMessageWriter() {
-	if m.gitCommitWriteCancel != nil {
-		m.gitCommitWriteCancel()
-		m.gitCommitWriteCancel = nil
+	if m.git.commitWriteCancel != nil {
+		m.git.commitWriteCancel()
+		m.git.commitWriteCancel = nil
 	}
 }
 
 func (m *App) applyCommitMessageDelta(msg gitCommitDeltaMsg) {
-	if msg.sequence == m.gitCommitWriteSequence && m.gitPanel != nil {
-		m.gitPanel.AppendWriting(msg.text)
+	if msg.sequence == m.git.commitWriteSequence && m.git.panel != nil {
+		m.git.panel.AppendWriting(msg.text)
 	}
 }
 
 func (m *App) applyCommitMessageWritten(msg gitCommitWrittenMsg) tea.Cmd {
-	if msg.sequence != m.gitCommitWriteSequence || m.gitPanel == nil {
+	if msg.sequence != m.git.commitWriteSequence || m.git.panel == nil {
 		return nil
 	}
-	m.gitCommitWriteCancel = nil
+	m.git.commitWriteCancel = nil
 	if msg.snapshot != nil {
 		m.presentGitSnapshot(*msg.snapshot)
 	}
-	m.gitPanel.FinishWriting(msg.message, msg.err)
+	m.git.panel.FinishWriting(msg.message, msg.err)
 	if errors.Is(msg.err, workspace.ErrGitNoChanges) {
 		if msg.refreshErr != nil {
-			m.gitPanel.SetError(fmt.Errorf("no message was generated; Git status could not be refreshed: %w; refresh Git and try again", msg.refreshErr))
+			m.git.panel.SetError(errors.New("Could not read the Git changes. Refresh Git before you generate a message again."))
+			m.Feedback.NotifyFailure("Could not read the Git changes", msg.refreshErr)
 			return nil
 		}
 		// The selected changes were committed elsewhere. This is a clean state,
 		// not a failed generation: retain the restored draft without an error.
-		m.gitPanel.SetError(nil)
+		m.git.panel.SetError(nil)
 		return m.prepareGitChangesIfVisible()
 	}
 	if msg.err == nil && m.Feedback != nil {

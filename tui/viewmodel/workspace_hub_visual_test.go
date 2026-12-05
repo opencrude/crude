@@ -151,6 +151,10 @@ func TestWorkspaceHubVisualAcceptance(t *testing.T) {
 	app := newFullTestApp(t)
 	ws := wsOf(app)
 	ws.Logger = stubLogger{}
+	settings := ws.AppDefaults()
+	settings.UI.ShowIcons, settings.UI.UseNerdFont = true, true
+	ws.SetAppDefaults(settings)
+	app.ApplyThemePreset("dark")
 	// A decided folder: the captures show the panel, not the trust question.
 	restrictSyntheticFixture(t, app, root)
 	store, err := localhistory.Open(filepath.Join(t.TempDir(), "history"), root)
@@ -186,7 +190,7 @@ func (m *hubVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF3:
 			// The agent turn is selected when the timeline arrives.
 			cmd := m.openLocalHistory()
-			m.historyPanel.SelectMessage("visual-session", "visual-message")
+			m.history.panel.SelectMessage("visual-session", "visual-message")
 			return m, cmd
 		case tea.KeyF4:
 			return m, m.openWorkspaceHub(workspacehub.TabStorage)
@@ -194,7 +198,7 @@ func (m *hubVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.confirmWorkspaceCleanup(projectstore.StorageTemporary)
 			return m, nil
 		case tea.KeyF6:
-			if event, ok := m.historyPanel.SelectedEvent(); ok {
+			if event, ok := m.history.panel.SelectedEvent(); ok {
 				return m, m.openRestorePreview(m.undoEventRequest(event))
 			}
 			return m, nil
@@ -206,7 +210,7 @@ func (m *hubVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF8:
 			next := workspacehub.Tabs[0]
 			for i, tab := range workspacehub.Tabs {
-				if tab == m.hub.Active() && i+1 < len(workspacehub.Tabs) {
+				if tab == m.hub.screen.Active() && i+1 < len(workspacehub.Tabs) {
 					next = workspacehub.Tabs[i+1]
 				}
 			}

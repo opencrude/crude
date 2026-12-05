@@ -155,7 +155,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			continue
 		}
 		queued = true
-		m.editorCommands = append(m.editorCommands, func() tea.Msg {
+		m.editor.commands = append(m.editor.commands, func() tea.Msg {
 			msg, ok := cmd().(paneFilesOpenedMsg)
 			if !ok {
 				return nil

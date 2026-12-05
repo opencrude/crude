@@ -31,7 +31,7 @@ func (m *App) beginPickerCreateFolder(msg filepicker.CreateFolderMsg) tea.Cmd {
 	m.invalidatePathSearch(msg.Target)
 	m.invalidateDirectoryAsyncLoad(msg.Target)
 	m.markFilePickerDirty()
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
@@ -53,7 +53,7 @@ func (m *App) beginPickerCreateFolder(msg filepicker.CreateFolderMsg) tea.Cmd {
 }
 
 func (m *App) applyPickerCreateFolderResult(result pickerCreateFolderResultMsg) tea.Cmd {
-	if result.target == nil || result.target != m.FilePicker || result.owner != m.ws || result.generation != m.workspaceSwitchGen.Load() {
+	if result.target == nil || result.target != m.FilePicker || result.owner != m.ws || result.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if result.err == nil && result.path == "" {

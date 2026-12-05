@@ -370,7 +370,7 @@ func TestConnectedNavigationCompactPickerPreservesCaretAtBothSizes(t *testing.T)
 		if w > 40 || h != 4 || x < 0 || y < 0 || x+w > size[0] || y+h > size[1] {
 			t.Fatalf("two references should make a small four-row picker, got %d,%d %dx%d", x, y, w, h)
 		}
-		rect, _ := one.app.screenRectOf(one.app.editorScreen.ID())
+		rect, _ := one.app.screenRectOf(one.app.editor.screen.ID())
 		cx, cy, visible := f.main.PositionScreenPosition(editor.Position{Line: f.main.CursorLine(), Col: f.main.CursorCol()}, rect.X, rect.Y)
 		if !visible || cy >= y && cy < y+h {
 			t.Fatalf("picker covers its source caret %d,%d; picker=%d,%d %dx%d", cx, cy, x, y, w, h)
@@ -904,7 +904,7 @@ func (f navigationConnectedFixture) retire(t *testing.T, reason string) {
 	case "focus":
 		one.app.setFocusInput()
 	case "dock":
-		one.app.termDock.ShowPanel(termdock.PanelNotices)
+		one.app.terminals.dock.ShowPanel(termdock.PanelNotices)
 		one.app.setTermDockFocused(true)
 	case "close-reopen":
 		one.app.closeEditorTab()
@@ -912,7 +912,7 @@ func (f navigationConnectedFixture) retire(t *testing.T, reason string) {
 		liveTestOpen(t, one.app, f.engine.main)
 		one.app.setFocusEditor()
 	case "workspace":
-		one.app.workspaceSwitchGen.Add(1)
+		one.app.workspaces.switchGen.Add(1)
 		one.app.resetLSPRequestContext()
 	default:
 		t.Fatal("unknown retirement reason", reason)

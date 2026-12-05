@@ -67,7 +67,7 @@ func TestOpenFile_FirstFramePaintsEditorGlyphs(t *testing.T) {
 	// Do NOT run blink / second frame; only the immediate View after open.
 	_ = app.View()
 
-	if app.editorRect.Empty() {
+	if app.editor.rect.Empty() {
 		t.Fatal("first frame: editorRect must be laid out")
 	}
 	if !app.isEditorActive() || !app.shellSlotActive(shellEditorSlot) {

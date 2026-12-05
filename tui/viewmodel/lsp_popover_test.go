@@ -47,7 +47,7 @@ func TestConnectedEditorPopoversAnchorResizeAndDismissOnOutsideClick(t *testing.
 				if !frame.CloseBounds().Empty() {
 					t.Fatal("transient editor popup exposes a window close control")
 				}
-				rect, mounted := app.screenRectOf(app.editorScreen.ID())
+				rect, mounted := app.screenRectOf(app.editor.screen.ID())
 				x, y := ed.CursorScreenPosition(rect.X, rect.Y)
 				px, py := window.Position()
 				w, h := window.Size()
@@ -55,7 +55,7 @@ func TestConnectedEditorPopoversAnchorResizeAndDismissOnOutsideClick(t *testing.
 					t.Fatalf("popup left its source: source=%d:%d popup=%d:%d %dx%d", x, y, px, py, w, h)
 				}
 			}
-			rect, _ := app.screenRectOf(app.editorScreen.ID())
+			rect, _ := app.screenRectOf(app.editor.screen.ID())
 			x, y := ed.CursorScreenPosition(rect.X, rect.Y)
 			for _, msg := range []tea.Msg{
 				tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft},
@@ -92,7 +92,7 @@ func TestConnectedRenamePopoverValidationAndPasteKeepTheSourceUnchanged(t *testi
 		t.Fatal("the anchored rename field did not receive paste")
 	}
 	renameConnectedKey(t, shell, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.TextPrompt != nil || app.LSPPopup.EditPreview != nil {
+	if app.TextPrompt != nil || app.lsp.popup.EditPreview != nil {
 		t.Fatal("Escape did not cancel rename before preparing changes")
 	}
 	f.assertBytes(t, renameConnectedMain, renameConnectedPeer)

@@ -3,7 +3,6 @@
 package remotes
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 const FormID ui.ComponentID = "remotes/form"
@@ -81,7 +81,7 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 	s.status = ui.NewTextArea("remotes/status", tokens, true)
 	s.status.SetReadOnly(true)
 	if open {
-		s.SetStatus("Destination attaches before the current workspace is released. Dirty editors and private drafts use the existing workspace-switch checks.")
+		s.SetStatus("Enter the folder path on the remote computer.")
 	}
 	s.Actions = ui.NewActionBar(ActionsID, tokens)
 	s.Actions.SetShowRule(true)
@@ -171,7 +171,7 @@ func (s *ConnectionEditor) Draft() (shellport.RemoteConnectionDraft, error) {
 	if port := v("port"); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil {
-			return shellport.RemoteConnectionDraft{}, fmt.Errorf("port must be a number")
+			return shellport.RemoteConnectionDraft{}, usertext.InputError("Enter a port number from 1 to 65535.")
 		}
 		c.Port = n
 	}

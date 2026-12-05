@@ -52,16 +52,16 @@ func TestDiscardGitChangeUsesSafeConfirmation(t *testing.T) {
 	if !app.overlayHost.IsOpen(ui.OverlayTreeDelete) {
 		t.Fatal("discard confirmation did not open")
 	}
-	if app.GitDiscardPending == nil || app.GitDiscardPending.Path != change.Path {
-		t.Fatalf("pending=%#v", app.GitDiscardPending)
+	if app.git.discardPending == nil || app.git.discardPending.Path != change.Path {
+		t.Fatalf("pending=%#v", app.git.discardPending)
 	}
-	if app.TreeDeleteChoice != 1 {
-		t.Fatalf("default choice=%d want Cancel", app.TreeDeleteChoice)
+	if app.tree.deleteChoice != 1 {
+		t.Fatalf("default choice=%d want Cancel", app.tree.deleteChoice)
 	}
 
 	// Enter on the safe default cancels; no Git mutation command is started.
 	app.handleTreeDeleteConfirmKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.overlayHost.IsOpen(ui.OverlayTreeDelete) || app.GitDiscardPending != nil {
+	if app.overlayHost.IsOpen(ui.OverlayTreeDelete) || app.git.discardPending != nil {
 		t.Fatal("cancel did not close and clear discard confirmation")
 	}
 }

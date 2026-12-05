@@ -216,7 +216,7 @@ func TestConnectedWorkspaceTrustEscAsksAfterRealSwitchBack(t *testing.T) {
 	one := newRemoteJourneyShell(t, runtime, root)
 	one.app.Update(TickMsg{})
 	workspaceTrustPromptPaint(t, one.app)
-	generation := one.app.workspaceSwitchGen.Load()
+	generation := one.app.workspaces.switchGen.Load()
 	one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	one.app.Update(TickMsg{})
 	if one.app.overlayHost.IsOpen(ui.OverlayWorkspaceTrust) || !one.app.ws.LoadAppSettings().Analysis.DecisionNeeded() ||
@@ -224,7 +224,7 @@ func TestConnectedWorkspaceTrustEscAsksAfterRealSwitchBack(t *testing.T) {
 		t.Fatal("Esc stored a choice or asked twice in one attachment")
 	}
 	runAppCommand(t, one.app, confirmWorkspaceSwitchTest(t, one.app, away))
-	if one.app.ws.RootPath() != away || one.app.workspaceSwitchGen.Load() <= generation {
+	if one.app.ws.RootPath() != away || one.app.workspaces.switchGen.Load() <= generation {
 		t.Fatal("test did not complete a real workspace switch")
 	}
 	one.app.Update(TickMsg{})

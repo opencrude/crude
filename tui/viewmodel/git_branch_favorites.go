@@ -92,7 +92,7 @@ func (f *gitBranchFavorites) detail(root string, branch gitrepo.BranchSummary, d
 }
 
 func (m *App) gitBranchFavoriteItem(target gitRefTarget, branch gitrepo.BranchSummary) ui.ContextMenuItem {
-	favorite := !m.gitBranchFavorites.has(target.root, branch)
+	favorite := !m.git.branchFavorites.has(target.root, branch)
 	label := "Add to favorites"
 	if !favorite {
 		label = "Remove from favorites"
@@ -101,11 +101,11 @@ func (m *App) gitBranchFavoriteItem(target gitRefTarget, branch gitrepo.BranchSu
 		if branch.Remote || branch.Name == "" || !m.gitRefTargetCurrent(target) {
 			return
 		}
-		if !slices.ContainsFunc(m.gitPanel.Snapshot().Branches, func(candidate gitrepo.BranchSummary) bool {
+		if !slices.ContainsFunc(m.git.panel.Snapshot().Branches, func(candidate gitrepo.BranchSummary) bool {
 			return !candidate.Remote && candidate.Name == branch.Name
 		}) {
 			return
 		}
-		m.gitBranchFavorites.set(target.root, branch.Name, favorite)
+		m.git.branchFavorites.set(target.root, branch.Name, favorite)
 	}}
 }

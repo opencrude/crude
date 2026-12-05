@@ -5,11 +5,11 @@ import (
 	"path"
 	"strings"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 var _ shellport.ClientFiles = (*Workspace)(nil)
@@ -85,19 +85,19 @@ func (w *Workspace) BrowseDirectory(ctx context.Context, value string) ([]corepr
 func (w *Workspace) BrowseExternalDirectory(ctx context.Context, value string) ([]coreprotocol.ClientDirectoryEntry, error) {
 	return w.browseClientDirectory(ctx, value, true)
 }
-func (w *Workspace) CatalogFiles(ctx context.Context, includeHidden bool) (workspace.BrowserCatalog, error) {
+func (w *Workspace) CatalogFiles(ctx context.Context, includeHidden bool) (pathbrowse.Catalog, error) {
 	return w.CatalogExecutionFiles(ctx, "", includeHidden)
 }
-func (w *Workspace) CatalogExecutionFiles(ctx context.Context, id string, includeHidden bool) (workspace.BrowserCatalog, error) {
-	var out workspace.BrowserCatalog
+func (w *Workspace) CatalogExecutionFiles(ctx context.Context, id string, includeHidden bool) (pathbrowse.Catalog, error) {
+	var out pathbrowse.Catalog
 	err := w.call(ctx, coreprotocol.FilesCatalog, coreprotocol.FileCatalogRequest{ExecutionID: id, IncludeHidden: includeHidden}, &out)
 	return out, err
 }
 
 // CatalogFolders is request-owned navigation, not a project search catalog.
 // The specified root is resolved on the core host, including over SSH.
-func (w *Workspace) CatalogFolders(ctx context.Context, root string, includeHidden bool) (workspace.BrowserCatalog, error) {
-	var out workspace.BrowserCatalog
+func (w *Workspace) CatalogFolders(ctx context.Context, root string, includeHidden bool) (pathbrowse.Catalog, error) {
+	var out pathbrowse.Catalog
 	err := w.call(ctx, coreprotocol.StartupCatalog, coreprotocol.StartupCatalogRequest{Root: root, IncludeHidden: includeHidden}, &out)
 	return out, err
 }

@@ -44,10 +44,11 @@ var skipped = []string{
 	"insight/catalog",
 	"tools/catalogimport",
 	"tools/namesgate",
-	// Development generator for the wire protocol and the layout gate; both
-	// read Crude's own Go sources and tree, not user projects.
+	// Development generator and source gates. They read Crude's own Go
+	// sources and tree, not user projects.
 	"tools/wiregen",
 	"tools/layoutcheck",
+	"tools/textgate",
 	"third_party",
 	"site",
 	"docs",

@@ -29,10 +29,10 @@ type gitShelfMsg struct {
 
 func (m *App) gitShelfTarget() (gitRefTarget, shellport.GitShelf, bool) {
 	port, ok := m.ws.(shellport.GitShelf)
-	if !ok || m.gitPanel == nil {
+	if !ok || m.git.panel == nil {
 		return gitRefTarget{}, nil, false
 	}
-	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: m.gitPanel.Snapshot().RepositoryRoot}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot}
 	return target, port, target.root != "" && m.gitRefTargetCurrent(target)
 }
 
@@ -53,7 +53,7 @@ func (m *App) chooseGitShelfFiles() {
 	if !ok {
 		return
 	}
-	snapshot := m.filterGitChangelist(m.gitPanel.Snapshot())
+	snapshot := m.filterGitChangelist(m.git.panel.Snapshot())
 	var files []gitrepo.Change
 	for _, change := range snapshot.Changes {
 		if change.Area == gitrepo.AreaWorking && change.Code == "M" {
@@ -205,12 +205,12 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 		if index != 0 || !m.gitRefTargetCurrent(msg.target) {
 			return nil
 		}
-		if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
+		if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
 			m.reportGitRefError(errors.New("finish the current Git action and try again"))
 			return nil
 		}
 		return m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
-			if msg.target.owner != m.workspaceSwitchGen.Load() {
+			if msg.target.owner != m.workspaces.switchGen.Load() {
 				return context.Canceled
 			}
 			if restore {

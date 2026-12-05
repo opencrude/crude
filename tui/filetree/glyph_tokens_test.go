@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/fileicons"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -40,7 +41,7 @@ func TestIconResolverApplyThemeUsesExplicitNerdFontPreference(t *testing.T) {
 	if !r.UseNerdFont {
 		t.Fatal("explicit theme Nerd Font preference was ignored")
 	}
-	if got := r.ResolveIcon("main.go", false, false, false).Icon; got == fallbackFileIcon {
+	if got := r.ResolveIcon("main.go", false, false, false).Icon; got == fileicons.Fallback {
 		t.Fatalf("explicit Nerd Font preference still produced fallback icon %q", got)
 	}
 }

@@ -297,9 +297,9 @@ func (m *App) loadPaneImage(v *mainPaneView) tea.Cmd {
 	r := &m.imageResidency
 	ctx, cancel := context.WithCancel(context.Background())
 	load := &paneImageLoad{view: v, snapshot: v.imageState.snapshot, win: m.Win,
-		generation: m.workspaceSwitchGen.Load(), ctx: ctx, cancel: cancel}
+		generation: m.workspaces.switchGen.Load(), ctx: ctx, cancel: cancel}
 	r.flight = load
-	lane, protocol := r.lane, m.terminalImages.protocol()
+	lane, protocol := r.lane, m.terminals.images.protocol()
 	command := m.clientIOCommand(ctx, func(owner context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(owner, 2*time.Minute)
 		defer cancel()
@@ -332,7 +332,7 @@ func (m *App) applyPaneImageLoaded(msg paneImageLoadedMsg) {
 	r.flight = nil
 	defer load.cancel()
 	if load.ctx.Err() != nil || m.asyncIOStopped.Load() || load.win != m.Win ||
-		load.generation != m.workspaceSwitchGen.Load() || m.mainPanes == nil {
+		load.generation != m.workspaces.switchGen.Load() || m.mainPanes == nil {
 		return
 	}
 	v := load.view

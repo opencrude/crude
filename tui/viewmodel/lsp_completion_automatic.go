@@ -83,7 +83,7 @@ func (m *App) onEditorTyping(ed *editor.Editor, key tea.KeyPressMsg) {
 	}
 	due := time.Now().Add(time.Duration(settings.CompletionDelay()) * time.Millisecond)
 	ctx := m.retainCompletionIntent(ed, source, feature, trigger, key.Text, !word, false, due)
-	m.editorCommands = append(m.editorCommands, func() tea.Msg {
+	m.editor.commands = append(m.editor.commands, func() tea.Msg {
 		timer := time.NewTimer(time.Until(due))
 		defer timer.Stop()
 		select {

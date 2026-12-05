@@ -6,12 +6,12 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 var _ shellport.HistorySafety = (*Workspace)(nil)
 
-func (w *Workspace) ListHistorySafety(ctx context.Context, in workspace.HistorySafetyListRequest) (workspace.HistorySafetyPage, error) {
+func (w *Workspace) ListHistorySafety(ctx context.Context, in livedoc.HistorySafetyListRequest) (livedoc.HistorySafetyPage, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyList, &coreprotocol.HistorySafetyListRequest{
 		Cursor: in.Cursor, Limit: in.Limit,
@@ -19,13 +19,13 @@ func (w *Workspace) ListHistorySafety(ctx context.Context, in workspace.HistoryS
 	return out.Page, err
 }
 
-func (w *Workspace) InspectHistorySafety(ctx context.Context, reference string) (workspace.HistorySafetyDetail, error) {
+func (w *Workspace) InspectHistorySafety(ctx context.Context, reference string) (livedoc.HistorySafetyDetail, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyInspect, &coreprotocol.HistorySafetyInspectRequest{Reference: reference}, &out)
 	return out.Detail, err
 }
 
-func (w *Workspace) ChangeHistorySafetyProtection(ctx context.Context, in workspace.HistorySafetyChangeRequest) (workspace.HistorySafetyChangeResult, error) {
+func (w *Workspace) ChangeHistorySafetyProtection(ctx context.Context, in livedoc.HistorySafetyChangeRequest) (livedoc.HistorySafetyChangeResult, error) {
 	var out coreprotocol.HistorySafetyReply
 	err := w.callCancellable(ctx, coreprotocol.HistorySafetyChange, &coreprotocol.HistorySafetyChangeRequest{Consent: in}, &out)
 	return out.Result, err

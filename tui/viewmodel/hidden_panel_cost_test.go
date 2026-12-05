@@ -58,7 +58,7 @@ func BenchmarkTickHiddenNotices(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		// Sample the refresh tick, not the cheap ticks between clock updates.
-		app.workspacePanelLastSecond = 0
+		app.hub.lastSecond = 0
 		app.handleTick()
 	}
 }

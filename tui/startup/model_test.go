@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	tea "charm.land/bubbletea/v2"
@@ -21,12 +22,11 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 type fakeStartup struct {
 	browse  func(context.Context, coreprotocol.StartupBrowseRequest) (coreprotocol.StartupBrowseResult, error)
-	catalog func(context.Context, string, bool) (workspace.BrowserCatalog, error)
+	catalog func(context.Context, string, bool) (pathbrowse.Catalog, error)
 	inspect func(context.Context, string) (coreprotocol.StartupSnapshot, error)
 	save    func(context.Context, []setting.Edit) (setting.Onboarding, error)
 	create  func(context.Context, string, string) (string, error)
@@ -44,11 +44,11 @@ func (f *fakeStartup) Browse(ctx context.Context, r coreprotocol.StartupBrowseRe
 	}
 	return coreprotocol.StartupBrowseResult{Path: r.Path, NextOffset: -1, Entries: []coreprotocol.ClientDirectoryEntry{{Name: "project", Path: filepath.Join(r.Path, "project"), IsDir: true}}}, nil
 }
-func (f *fakeStartup) Catalog(ctx context.Context, root string, hidden bool) (workspace.BrowserCatalog, error) {
+func (f *fakeStartup) Catalog(ctx context.Context, root string, hidden bool) (pathbrowse.Catalog, error) {
 	if f.catalog != nil {
 		return f.catalog(ctx, root, hidden)
 	}
-	return workspace.BrowserCatalog{}, nil
+	return pathbrowse.Catalog{}, nil
 }
 func (f *fakeStartup) Inspect(ctx context.Context, root string) (coreprotocol.StartupSnapshot, error) {
 	if f.inspect != nil {
@@ -269,9 +269,9 @@ func TestIntroductionSaveDoesNotBlockUpdate(t *testing.T) {
 }
 func TestSearchEscClearCancelsAndRejectsLateResult(t *testing.T) {
 	var catalogRoot string
-	f := &fakeStartup{catalog: func(_ context.Context, root string, _ bool) (workspace.BrowserCatalog, error) {
+	f := &fakeStartup{catalog: func(_ context.Context, root string, _ bool) (pathbrowse.Catalog, error) {
 		catalogRoot = root
-		return workspace.BrowserCatalog{Entries: []fastwalk.Entry{{Name: "nested", Relative: "nested", Path: filepath.Join(root, "nested"), IsDir: true}}}, nil
+		return pathbrowse.Catalog{Entries: []fastwalk.Entry{{Name: "nested", Relative: "nested", Path: filepath.Join(root, "nested"), IsDir: true}}}, nil
 	}}
 	m := fixture(t, f, false)
 	send(t, m, key(tea.KeyEnter))
@@ -479,14 +479,15 @@ func TestNativeFolderTreeActivationAndPathFieldMouse(t *testing.T) {
 }
 
 func TestSearchFailureAndSupersededBrowse(t *testing.T) {
-	f := &fakeStartup{catalog: func(context.Context, string, bool) (workspace.BrowserCatalog, error) {
-		return workspace.BrowserCatalog{}, errors.New("catalog unavailable")
+	f := &fakeStartup{catalog: func(context.Context, string, bool) (pathbrowse.Catalog, error) {
+		return pathbrowse.Catalog{}, errors.New("catalog unavailable")
 	}}
 	m := fixture(t, f, false)
 	send(t, m, key(tea.KeyEnter))
 	send(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
-	if !strings.Contains(paintText(m), "catalog unavailable") {
-		t.Fatal("search failure absent")
+	text := paintText(m)
+	if !strings.Contains(text, "Could not search the folders") || strings.Contains(text, "catalog unavailable") {
+		t.Fatalf("the search error did not say what failed:\n%s", text)
 	}
 	send(t, m, key(tea.KeyEsc))
 	intent := filepicker.IntentToken{Epoch: m.picker.OpenEpoch(), Sequence: m.picker.IntentSequence()}
@@ -501,11 +502,11 @@ func TestSearchFailureAndSupersededBrowse(t *testing.T) {
 func TestSearchClearCancelsRunningCatalog(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
-	f := &fakeStartup{catalog: func(ctx context.Context, _ string, _ bool) (workspace.BrowserCatalog, error) {
+	f := &fakeStartup{catalog: func(ctx context.Context, _ string, _ bool) (pathbrowse.Catalog, error) {
 		close(started)
 		<-ctx.Done()
 		close(cancelled)
-		return workspace.BrowserCatalog{}, ctx.Err()
+		return pathbrowse.Catalog{}, ctx.Err()
 	}}
 	m := fixture(t, f, false)
 	send(t, m, key(tea.KeyEnter))
@@ -676,13 +677,24 @@ func TestSnapshotIssuesRemainVisibleAndSurviveSelection(t *testing.T) {
 					send(t, m, key(tea.KeyEnter))
 				}
 				text := paintText(m)
-				for _, label := range []string{issue.Title, issue.Path, issue.Detail} {
+				for _, label := range []string{issue.Title, issue.Path, issue.Summary} {
 					if !strings.Contains(text, label) {
 						t.Fatalf("repair evidence absent, picker=%v: %q\n%s", picker, label, text)
 					}
 				}
 				if !picker && (!strings.Contains(text, "Previous project") || !strings.Contains(text, "New workspace") || !strings.Contains(text, "Quit")) {
 					t.Fatalf("issues replaced navigation\n%s", text)
+				}
+				if !strings.Contains(text, issue.Detail) {
+					m.host.Focus(issuesID)
+					send(t, m, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
+					if !strings.Contains(paintText(m), issue.Detail) {
+						t.Fatal("scrolling did not show the technical detail")
+					}
+					send(t, m, tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModCtrl})
+					if !picker {
+						m.host.Focus(openID)
+					}
 				}
 			}
 			send(t, m, ctrl('o'))

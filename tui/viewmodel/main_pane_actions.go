@@ -83,11 +83,11 @@ type paneMenuOwner struct {
 }
 
 func (m *App) paneOwner(tab window.TabID, group window.GroupID) paneMenuOwner {
-	return paneMenuOwner{m.Win, group, tab, m.workspaceSwitchGen.Load()}
+	return paneMenuOwner{m.Win, group, tab, m.workspaces.switchGen.Load()}
 }
 
 func (o paneMenuOwner) valid(m *App) bool {
-	return m.Win == o.win && m.workspaceSwitchGen.Load() == o.generation && m.Win.HasGroup(o.group) &&
+	return m.Win == o.win && m.workspaces.switchGen.Load() == o.generation && m.Win.HasGroup(o.group) &&
 		(o.tab == 0 || m.Win.GroupOf(o.tab) == o.group)
 }
 
@@ -372,7 +372,7 @@ func (m *App) splitEditor(dir ui.Direction, before bool) {
 	}
 	target := m.splitMainGroup(dir, before, 0)
 	if target != 0 && imagePath != "" {
-		m.editorCommands = append(m.editorCommands, m.openPaneFiles([]string{imagePath}, target))
+		m.editor.commands = append(m.editor.commands, m.openPaneFiles([]string{imagePath}, target))
 		return
 	}
 	if target != 0 && view != nil {
@@ -399,7 +399,7 @@ func (m *App) openBeside(tab window.TabID, dir ui.Direction, before bool) {
 		target = m.splitMainGroup(dir, before, 0)
 	}
 	if target != 0 && imagePath != "" {
-		m.editorCommands = append(m.editorCommands, m.openPaneFiles([]string{imagePath}, target))
+		m.editor.commands = append(m.editor.commands, m.openPaneFiles([]string{imagePath}, target))
 	} else if target != 0 && m.showDocument(view.Path, target, true) != nil {
 		m.focusMainGroup(target)
 	}
@@ -686,7 +686,7 @@ func (m *App) resizeMainGroup(delta int) {
 func (m *App) openPaneFilePicker(group window.GroupID) {
 	m.focusMainGroup(group)
 	m.openPicker(m.ws.RootPath(), filepickerscreen.ModeOpenFile)
-	m.paneFilePicker = &paneFilePickerOwner{group: group, generation: m.workspaceSwitchGen.Load()}
+	m.paneFilePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
 	if win := m.overlayHost.Window(ui.OverlayFilePicker); win != nil {
 		win.Title = "Open File in Pane"
 		if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
@@ -958,7 +958,7 @@ func (m *App) openFileDrop(d *paneDrop) tea.Cmd {
 	m.focusMainGroup(group)
 	cmd, err := m.openFileFromTree(d.path)
 	if err != nil {
-		m.Feedback.NotifyError("Cannot open " + filepath.Base(d.path) + ": " + err.Error())
+		m.Feedback.NotifyFailure("Could not open "+filepath.Base(d.path), err)
 	}
 	return cmd
 }

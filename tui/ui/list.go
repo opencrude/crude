@@ -22,6 +22,7 @@ type ListItem struct {
 	Tooltip     string // optional full resource label or detail for hover
 	Trailing    RowBadges
 	Icon        string
+	FilePath    string        // typed file identity for the default row's file icon
 	IconTone    SemanticColor // optional icon color in feature-owned row painters
 	Disabled    bool          // not activatable; skipped by keyboard nav
 	Header      bool          // section label; not selectable
@@ -88,6 +89,7 @@ type List struct {
 	defaultBgSet     bool
 	contentWidth     int
 	widthGeneration  uint64
+	metricVersion    uint64
 	measured         bool
 }
 
@@ -338,7 +340,11 @@ func (l *List) Measure(_ LayoutContext, cs Constraints) Size {
 // change, not once per frame; Selection and Scroll remain the only row owners.
 func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 	generation := rendering.WidthProfileGeneration()
-	if !l.measured || l.widthGeneration != generation {
+	var metricVersion uint64
+	if l.tokens != nil {
+		metricVersion = l.tokens.MetricVersion
+	}
+	if !l.measured || l.widthGeneration != generation || l.metricVersion != metricVersion {
 		l.contentWidth = 0
 		for _, item := range l.items {
 			width := rendering.VisibleWidth(item.Label)
@@ -347,6 +353,8 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 			}
 			if item.Icon != "" {
 				width += rendering.VisibleWidth(item.Icon) + 1
+			} else if glyph, _ := l.tokens.FileIcon(item.FilePath); glyph != "" {
+				width += rendering.VisibleWidth(glyph) + 1
 			}
 			if item.Detail != "" {
 				width += TableMinGap + rendering.VisibleWidth(item.Detail)
@@ -354,6 +362,7 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 			l.contentWidth = max(l.contentWidth, width)
 		}
 		l.measured, l.widthGeneration = true, generation
+		l.metricVersion = metricVersion
 	}
 	height := min(min(len(l.items), max(0, maxRows)), max(0, cs.MaxH))
 	width := l.contentWidth
@@ -505,6 +514,13 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			buf.WriteString(x, y, prefix, fg, bg, attr)
 		}
 		prefixW := rendering.VisibleWidth(prefix)
+		if item.Icon == "" && item.FilePath != "" {
+			ink := cell.NoColor
+			if st == StateFocused || st == StateDisabled {
+				ink = fg
+			}
+			prefixW += l.tokens.PaintFileIcon(buf, x+prefixW, y, r.W-prefixW, item.FilePath, ink, bg)
+		}
 		available := r.W - prefixW
 		const minLabel = 5
 		if badges, badgeW := item.Trailing.Fit(available - minLabel - TableMinGap); badgeW > 0 {

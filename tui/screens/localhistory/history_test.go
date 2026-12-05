@@ -7,9 +7,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace/gitrepo"
 	model "crude/workspace/localhistory"
 )
 
@@ -252,6 +255,61 @@ func TestPanelFocusOrderReachesEveryAction(t *testing.T) {
 		if id == UndoButtonID {
 			t.Fatal("Tab reaches Undo changes on a point that cannot be undone")
 		}
+	}
+}
+
+func TestTimelineFoldsFilesAndKeepsChoicesOnlyForTheCurrentPoint(t *testing.T) {
+	th := theme.DefaultDark()
+	nerd := true
+	th.Tree.Config.UseNerdFont = &nerd
+	panel := NewPanel(ui.NewTokenSet(th))
+	host := ui.NewHost(th, panel)
+	files := gitdiff.PrepareComparisons([]gitrepo.Comparison{
+		{Path: "src/one.go", After: []byte("firstChange\n"), AfterPresent: true, Historical: true},
+		{Path: "src/two.css", After: []byte("secondChange\n"), AfterPresent: true, Historical: true},
+	})
+	panel.BeginPreview("one", "Changed two files", "Today", false)
+	panel.SetPreview("one", files, "", "")
+	panel.previewOnly = true // The history list has already opened the preview.
+	for _, width := range []int{120, 76} {
+		picture := func() string { return paint(t, host, width, 16) }
+		click := func(label string) {
+			t.Helper()
+			for y, line := range strings.Split(picture(), "\n") {
+				if x := strings.Index(line, label); x >= 0 {
+					x = rendering.VisibleWidth(line[:x])
+					host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+					host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+					return
+				}
+			}
+			t.Fatalf("%q was not painted", label)
+		}
+		if text := picture(); !strings.Contains(text, "\ue627 one.go") || !strings.Contains(text, "\ue749 two.css") ||
+			strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
+			t.Fatalf("width %d: want file-type labels without hunks:\n%s", width, text)
+		}
+		click("[ Expand all ]")
+		if text := picture(); !strings.Contains(text, "firstChange") || !strings.Contains(text, "secondChange") {
+			t.Fatalf("width %d: expand should reveal both files:\n%s", width, text)
+		}
+		click("[ Collapse all ]")
+		if text := picture(); strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
+			t.Fatalf("width %d: collapse left a hunk visible:\n%s", width, text)
+		}
+		click("one.go")
+		panel.BeginPreview("one", "Changed two files", "Today", false)
+		panel.SetPreview("one", files, "", "")
+		if text := picture(); !strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
+			t.Fatalf("width %d: refresh lost the individual fold:\n%s", width, text)
+		}
+		panel.BeginPreview("two", "Changed two files again", "Today", false)
+		panel.SetPreview("two", files, "", "")
+		if text := picture(); strings.Contains(text, "firstChange") {
+			t.Fatalf("width %d: a new timeline point inherited the old fold:\n%s", width, text)
+		}
+		panel.BeginPreview("one", "Changed two files", "Today", false)
+		panel.SetPreview("one", files, "", "")
 	}
 }
 

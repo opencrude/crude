@@ -26,7 +26,7 @@ type problemRef struct {
 func (m *App) problemsModel() problems.Model {
 	root := m.ws.RootPath()
 	var list []problems.Problem
-	for path, facts := range m.lspFacts {
+	for path, facts := range m.lsp.facts {
 		note := ""
 		fresh := facts.State != insight.Stale && (facts.HasExactSource() || facts.FromProjectCheck())
 		if tab := m.EditorState.Tabs[path]; fresh && tab != nil && tab.Editor != nil && facts.HasExactSource() && !tab.Editor.MatchesDiagnosticSource(facts) {

@@ -21,7 +21,7 @@ func TestFloatingQuestionTitleAndOutsideChangesRepaint(t *testing.T) {
 	app.switchToAgentView("beta")
 	app.enqueueAgentQuestions(agentPromptRequest{agentID: "child-a", blockID: "q", kind: agentPromptQuestions,
 		questionsJSON: `[{"header":"Features","question":"Which features would you like to see?","options":["Agents","Editor"],"multiple":true}]`})
-	state := app.agentPrompt
+	state := app.agents.prompt
 	if state == nil || state.question == nil || state.inline {
 		t.Fatal("setup: the request did not open in the floating window")
 	}
@@ -69,7 +69,7 @@ func TestHeaderTabCountShowsTheRevealedAgentDetails(t *testing.T) {
 	}
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 140, Height: 30})
 	runAppCommand(t, app, app.openWorkspaceTabs("agent:agent-29"))
-	if !app.hubTabs.IsExpanded("agent:agent-29") {
+	if !app.hub.tabs.IsExpanded("agent:agent-29") {
 		t.Fatal("setup: the header did not open the agent's details")
 	}
 	label := app.agentLabel(app.ws.AgentMgr().Node("agent-29"))

@@ -122,9 +122,9 @@ type treeRevealDirectoryDone struct {
 }
 
 func (m *App) cancelTreeReveal() {
-	if m.treeReveal != nil {
-		m.treeReveal.cancel()
-		m.treeReveal = nil
+	if m.tree.reveal != nil {
+		m.tree.reveal.cancel()
+		m.tree.reveal = nil
 	}
 	if state := m.asyncIO.Load(); state != nil {
 		state.mu.Lock()
@@ -161,15 +161,15 @@ func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 		tabTitle = tab.Title
 	}
 	intent := &treeRevealIntent{treeRevealTraversal: traversal, workspace: m.ws, owner: owner, tabTitle: tabTitle,
-		generation: m.workspaceSwitchGen.Load(), sequence: sequence, ctx: ctx, cancel: cancel}
-	m.treeReveal = intent
+		generation: m.workspaces.switchGen.Load(), sequence: sequence, ctx: ctx, cancel: cancel}
+	m.tree.reveal = intent
 	return m.continueUserTreeReveal(intent)
 }
 
 // A deliberate tree interaction supersedes an outstanding reveal. Pointer
 // motion and unrelated editor input do not cancel it.
 func (m *App) cancelTreeRevealOnInput(msg tea.Msg) {
-	if m.treeReveal == nil && m.shellControlPending == 0 {
+	if m.tree.reveal == nil && m.shellControlPending == 0 {
 		return
 	}
 	switch input := msg.(type) {
@@ -197,8 +197,8 @@ func (m *App) revealTreeContains(x, y int) bool {
 }
 
 func (m *App) treeRevealCurrent(intent *treeRevealIntent) bool {
-	if intent == nil || m.treeReveal != intent || intent.ctx.Err() != nil || m.asyncIOStopped.Load() ||
-		m.ws != intent.workspace || m.workspaceSwitchGen.Load() != intent.generation ||
+	if intent == nil || m.tree.reveal != intent || intent.ctx.Err() != nil || m.asyncIOStopped.Load() ||
+		m.ws != intent.workspace || m.workspaces.switchGen.Load() != intent.generation ||
 		m.Tree == nil || !m.Tree.Visible || m.Tree.Model != intent.model ||
 		m.activityView != activityFiles || m.sidebarScreen != intent.screen || !intent.owner.valid(m) {
 		return false
@@ -216,7 +216,7 @@ func (m *App) treeRevealCurrent(intent *treeRevealIntent) bool {
 
 func (m *App) continueUserTreeReveal(intent *treeRevealIntent) tea.Cmd {
 	if !m.treeRevealCurrent(intent) {
-		if m.treeReveal == intent {
+		if m.tree.reveal == intent {
 			m.cancelTreeReveal()
 		}
 		return nil
@@ -226,7 +226,7 @@ func (m *App) continueUserTreeReveal(intent *treeRevealIntent) tea.Cmd {
 			m.failUserTreeReveal(intent, "Cannot show this file in the tree. Refresh the tree and try again.")
 			return nil
 		}
-		m.treeReveal = nil
+		m.tree.reveal = nil
 		intent.cancel()
 		if m.rootHost != nil {
 			m.rootHost.MarkLayout()
@@ -295,7 +295,7 @@ func (m *App) finishUserTreeReveal(done treeRevealDirectoryDone) tea.Cmd {
 		if result, ok := done.result.(clientTreeDirectoryMsg); ok {
 			m.applyClientTreeDirectory(result)
 		}
-		if m.treeReveal == intent {
+		if m.tree.reveal == intent {
 			m.cancelTreeReveal()
 		}
 		return nil
@@ -325,8 +325,8 @@ func (m *App) finishUserTreeReveal(done treeRevealDirectoryDone) tea.Cmd {
 }
 
 func (m *App) failUserTreeReveal(intent *treeRevealIntent, message string) {
-	if m.treeReveal == intent {
-		m.treeReveal = nil
+	if m.tree.reveal == intent {
+		m.tree.reveal = nil
 		intent.cancel()
 		m.Feedback.NotifyError(message)
 	}

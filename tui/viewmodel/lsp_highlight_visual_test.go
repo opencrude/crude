@@ -149,7 +149,7 @@ func (m *occurrenceVisualModel) observe() error {
 		if !ed.OccurrencesCoverCaret() {
 			return fmt.Errorf("no occurrences yet")
 		}
-		r := v.editorRect
+		r := v.editor.rect
 		x := r.X + ed.PadL + ed.GutterWidth()
 		tokens := ui.NewTokenSet(v.Theme)
 		buf := v.mainSurf.Buffer()

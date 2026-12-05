@@ -15,6 +15,7 @@ import (
 
 	"crude/internal/fileuri"
 	"crude/lsp/lspclient"
+	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -131,14 +132,14 @@ func actionConnectedOpen(t *testing.T, f renameConnectedFixture) *codeActionStat
 	return s
 }
 
-func actionConnectedPreview(t *testing.T, f renameConnectedFixture) workspace.ReviewedEditPreview {
+func actionConnectedPreview(t *testing.T, f renameConnectedFixture) livedoc.ReviewedEditPreview {
 	t.Helper()
 	actionConnectedOpen(t, f)
 	one := f.shells[0]
 	// Choosing the action enters its real review, without a metadata page.
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-	remoteJourneyUntil(t, f.shells, func() bool { return one.app.LSPPopup.EditPreview != nil })
-	p := one.app.LSPPopup.EditPreview
+	remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.popup.EditPreview != nil })
+	p := one.app.lsp.popup.EditPreview
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Review code action") ||
 		!strings.Contains(paint, "Apply changes") || !strings.Contains(paint, "- var old = 1") ||
 		!strings.Contains(paint, "+ var new = 1") {
@@ -179,7 +180,7 @@ func TestConnectedCodeActionKeysDefaultCancelAndExactSharedApplyReceipt(t *testi
 			cancelled := actionConnectedPreview(t, f)
 			actionConnectedBytes(t, f, renameConnectedMain)
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter}) // Shared review defaults to Cancel.
-			remoteJourneyUntil(t, f.shells, func() bool { return one.app.LSPPopup.EditPreview == nil })
+			remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.popup.EditPreview == nil })
 			actionConnectedBytes(t, f, renameConnectedMain)
 			if out, err := one.app.ws.(shellport.ReviewedEdits).InspectReviewedEdit(t.Context(), cancelled.ID, cancelled.Digest); err != nil || out.State != "pending" || out.SafetySnapshotID != "" {
 				t.Fatal("cancelled preview invented an admitted mutation or retained safety", out, err)
@@ -231,7 +232,7 @@ func TestConnectedCodeActionAfterRestartLanguageServers(t *testing.T) {
 	actionConnectedPreview(t, f)
 	actionConnectedBytes(t, f, renameConnectedMain)
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	remoteJourneyUntil(t, f.shells, func() bool { return one.app.LSPPopup.EditPreview == nil })
+	remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.popup.EditPreview == nil })
 }
 
 func TestConnectedCodeActionsUnsupportedEmptyAndSelectionUseActualChooser(t *testing.T) {
@@ -272,11 +273,11 @@ func TestConnectedCodeActionPrepareControlWaitsForReviewAndCloseRevokesSet(t *te
 	one := f.shells[0]
 	s := actionConnectedOpen(t, f)
 	result := journeySettingsControl(t, f.runtime, f.shells, one, "code-actions/list", ui.ControlOperation{Verb: "activate", ItemID: "0"})
-	if result.State != control.Applied || len(result.ResourceIDs) != 1 || one.app.LSPPopup.EditPreview == nil {
+	if result.State != control.Applied || len(result.ResourceIDs) != 1 || one.app.lsp.popup.EditPreview == nil {
 		t.Fatal("semantic Preview did not await exact mounted review", result)
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	remoteJourneyUntil(t, f.shells, func() bool { return one.app.LSPPopup.EditPreview == nil })
+	remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.popup.EditPreview == nil })
 	if preview, err := one.app.ws.(shellport.CodeActions).PrepareLSPCodeAction(t.Context(), s.set.ID, s.set.Digest, 0); err == nil || preview.ID != "" {
 		t.Fatal("closing the shared review failed to retire its original action set")
 	}
@@ -293,7 +294,7 @@ type lostActionReviewReply struct {
 	applies atomic.Int32
 }
 
-func (p *lostActionReviewReply) ApplyReviewedEdit(ctx context.Context, id, digest string) (workspace.ReviewedEditResult, error) {
+func (p *lostActionReviewReply) ApplyReviewedEdit(ctx context.Context, id, digest string) (livedoc.ReviewedEditResult, error) {
 	p.applies.Add(1)
 	out, err := p.ReviewedEdits.ApplyReviewedEdit(ctx, id, digest)
 	if err != nil || out.State != "committed" {
@@ -301,19 +302,19 @@ func (p *lostActionReviewReply) ApplyReviewedEdit(ctx context.Context, id, diges
 	}
 	// Fault only the result carrier after the real canonical RPC completes.
 	// This never patches canonical workspace state or invents a disk effect.
-	return workspace.ReviewedEditResult{}, errors.New("injected lost final action reply")
+	return livedoc.ReviewedEditResult{}, errors.New("injected lost final action reply")
 }
 
 func TestConnectedCodeActionLostReplyChecksOriginalWithoutReapplying(t *testing.T) {
 	f, _ := newActionConnectedFixture(t, actionConnectedRaw)
 	one := f.shells[0]
 	plan := actionConnectedPreview(t, f)
-	p := one.app.LSPPopup.EditPreview
+	p := one.app.lsp.popup.EditPreview
 	carrier := &lostActionReviewReply{ReviewedEdits: p.request.port}
 	p.request.port = carrier
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyLeft})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if carrier.applies.Load() != 1 || one.app.LSPPopup.EditPreview != p || p.busy {
+	if carrier.applies.Load() != 1 || one.app.lsp.popup.EditPreview != p || p.busy {
 		t.Fatal("unknown reply became success, replay, or lost its original reader")
 	}
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Check result") || strings.Contains(paint, "[ Apply changes ]") {
@@ -323,7 +324,7 @@ func TestConnectedCodeActionLostReplyChecksOriginalWithoutReapplying(t *testing.
 		return f.main.Value() == "package journey\n\nvar new = 1\n" && f.peer.Value() == f.main.Value()
 	})
 	checked := journeySettingsControl(t, f.runtime, f.shells, one, "reviewed-edit/actions/Check result", ui.ControlOperation{Verb: "activate"})
-	if checked.State != control.Committed || carrier.applies.Load() != 1 || one.app.LSPPopup.EditPreview != nil {
+	if checked.State != control.Committed || carrier.applies.Load() != 1 || one.app.lsp.popup.EditPreview != nil {
 		t.Fatal("inspection replayed the edit or failed to confirm original commitment", checked)
 	}
 	if len(checked.ResourceIDs) != 2 || checked.ResourceIDs[0] != plan.ID {

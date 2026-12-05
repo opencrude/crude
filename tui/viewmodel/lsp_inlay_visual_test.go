@@ -744,7 +744,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			if err := featureVisualPaint(v, inlayVisualPainted); err != nil {
 				return err
 			}
-			rect, ok := v.rootHost.ScreenRect(v.editorScreen.ID())
+			rect, ok := v.rootHost.ScreenRect(v.editor.screen.ID())
 			if !ok || rect.Empty() || ed.ScrollY() != 0 {
 				return fmt.Errorf("fixture editor not mounted at original visible source")
 			}

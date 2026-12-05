@@ -16,7 +16,7 @@ import (
 )
 
 func (m *App) productComposerOwner(r control.Request) error {
-	if m.ActiveSession == nil || m.composerHydratedFor != m.ActiveSession || m.AgentView == nil {
+	if m.ActiveSession == nil || m.composer.hydratedFor != m.ActiveSession || m.AgentView == nil {
 		return errors.New("own composer not bound")
 	}
 	id := m.AgentView.ActiveID()
@@ -116,7 +116,7 @@ func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 		return nil
 	}
 	owner, frontend := m.ws, m.ActiveSession
-	epoch, revision, generation := m.Input.DraftEpoch(), m.Input.DraftRevision(), m.workspaceSwitchGen.Load()
+	epoch, revision, generation := m.Input.DraftEpoch(), m.Input.DraftRevision(), m.workspaces.switchGen.Load()
 	request := coreprotocol.ControlInputRequest{ControlRequestID: r.ID, SessionID: frontend.SessionID, AgentID: r.Target.ResourceID,
 		DraftEpoch: epoch, DraftRevision: revision, Text: m.Input.Value(), ReferenceIDs: m.Input.SnapshotReferenceIDs()}
 	intent := &session.InputAdmissionIntent{SessionID: frontend.SessionID, AgentID: request.AgentID, DraftRevision: revision}
@@ -141,7 +141,7 @@ func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 }
 
 func (m *App) finishComposerProduct(done shellControlDoneMsg, admission inputAdmissionMsg) tea.Cmd {
-	if admission.workspace != m.ws || admission.workspaceGen != m.workspaceSwitchGen.Load() || admission.session == nil || m.ws.SessionsByAgent()[admission.agentID] != admission.session {
+	if admission.workspace != m.ws || admission.workspaceGen != m.workspaces.switchGen.Load() || admission.session == nil || m.ws.SessionsByAgent()[admission.agentID] != admission.session {
 		delete(m.pendingInputAdmissions, admission.intent)
 		return m.failShellControl(done.request, control.Stale, "input receipt owner changed; original outcome must be inspected, never replayed")
 	}

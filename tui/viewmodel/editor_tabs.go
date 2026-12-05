@@ -38,7 +38,7 @@ func (m *App) editorPathFromTabTitle(title string) string {
 // out of its pane; the new view shares its document.
 func (m *App) openEditorTab(path string) (tea.Cmd, error) {
 	if imagepreview.SupportedPath(path) {
-		m.editorCommands = append(m.editorCommands, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
+		m.editor.commands = append(m.editor.commands, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
 		return nil, nil
 	}
 	if _, connected := m.ws.(shellport.LiveDocuments); connected {
@@ -48,7 +48,7 @@ func (m *App) openEditorTab(path string) (tea.Cmd, error) {
 		}
 		// Some established entry points cannot return a command. Update drains
 		// this queue, so none can silently lose an asynchronous open.
-		m.editorCommands = append(m.editorCommands, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
+		m.editor.commands = append(m.editor.commands, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
 		return nil, nil
 	}
 	absPath, err := filepath.Abs(path)
@@ -85,7 +85,7 @@ func (m *App) installEditorBuffer(buf *editor.Buffer) {
 	ed := editor.New(m.Theme)
 	m.bindEditorClipboard(ed)
 	ed.OpenBuffer(buf)
-	ed.SetPresentation(m.editorSettings)
+	ed.SetPresentation(m.editor.settings)
 
 	// Wire content changes to LSP manager.
 	ed.SetOnContentChanged(func(fp, text string) { m.onEditorContentChanged(ed, fp) })
@@ -137,7 +137,7 @@ func (m *App) jumpToDiagnostic(filePath string, d insight.LSPDiagnostic) {
 		return
 	}
 	if err := m.EditorState.Editor.SetLSPDiagnosticPosition(d); err != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyFailure("Could not go to the problem", err)
 		return
 	}
 	m.EditorState.Editor.ScrollToCursor()
@@ -307,7 +307,7 @@ func (m *App) closeEditorTabForce(path string) {
 			}
 		}
 	}
-	if m.editorChanges != nil && m.editorChanges.source.FilePath() == path {
+	if m.editor.changes != nil && m.editor.changes.source.FilePath() == path {
 		m.overlayHost.Close(editorChangesOverlay)
 	}
 	if tab := m.EditorState.Tabs[path]; tab != nil && tab.Editor != nil {
@@ -315,12 +315,12 @@ func (m *App) closeEditorTabForce(path string) {
 		if m.ws.Documents() != nil {
 			m.ws.Documents().Cancel(id)
 		}
-		if state := m.editorSaves[id]; state != nil && state.inFlight {
+		if state := m.editor.saves[id]; state != nil && state.inFlight {
 			state.discard = true
 			state.cancel()
 			return
 		}
-		delete(m.editorSaves, id)
+		delete(m.editor.saves, id)
 	}
 	if m.finishScopedEditorClose(path) {
 		return
@@ -346,9 +346,9 @@ func (m *App) closeEditorTabForce(path string) {
 			state := m.liveEditors[tab.Editor.Primary()]
 			delete(m.liveEditors, tab.Editor)
 			if state != nil && state.refs != nil {
-				m.editorCommands = append(m.editorCommands, state.refs.releaseCmd(id))
+				m.editor.commands = append(m.editor.commands, state.refs.releaseCmd(id))
 			} else {
-				m.editorCommands = append(m.editorCommands, func() tea.Msg { _ = live.CloseDocument(context.Background(), id); return nil })
+				m.editor.commands = append(m.editor.commands, func() tea.Msg { _ = live.CloseDocument(context.Background(), id); return nil })
 			}
 		}
 		tab.Editor.Close()

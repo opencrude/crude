@@ -37,7 +37,7 @@ type rememberedChoiceSavedMsg struct {
 }
 
 func (m *App) saveRememberedChoice(field string, value json.RawMessage, current func() bool, apply func() tea.Cmd, failed func()) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	run := owner.PreparePreferencesSave(setting.ScopeApplication, []setting.Edit{{Path: []string{"ui", field}, After: value}})
 	return func() tea.Msg {
 		return rememberedChoiceSavedMsg{owner: owner, generation: generation, current: current, apply: apply, failed: failed, result: run()}
@@ -45,12 +45,12 @@ func (m *App) saveRememberedChoice(field string, value json.RawMessage, current 
 }
 
 func (m *App) applyRememberedChoice(msg rememberedChoiceSavedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || !msg.current() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || !msg.current() {
 		return nil
 	}
 	if msg.result.Err != nil {
 		msg.failed()
-		m.showOperationFailure("Could not save the confirmation preference", msg.result.Err.Error())
+		m.showOperationError("Could not save the confirmation preference", msg.result.Err)
 		return nil
 	}
 	msg.owner.ApplyPreferencesSave(msg.result)
@@ -66,7 +66,7 @@ func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail,
 			return nil
 		}
 	}
-	p.owner, p.generation = m.ws, m.workspaceSwitchGen.Load()
+	p.owner, p.generation = m.ws, m.workspaces.switchGen.Load()
 	p.option = ui.NewRememberChoiceToggle(ui.ConfirmButtonID(preferenceOption), "confirmation.remember", nil)
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: title, Question: question, Detail: detail, Severity: ui.ConfirmPromptQuestion, Width: min(72, max(36, m.width-4)), FocusedIndex: 1, Option: p.option, Buttons: []ui.ConfirmButtonSpec{{Label: verb, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}})
 	w, h := frame.Measure(m.width, m.height)
@@ -89,7 +89,7 @@ func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail,
 
 func (m *App) currentPreferencePrompt(p *preferencePrompt) bool {
 	top := m.overlayHost.Top()
-	return p != nil && m.preferencePrompt == p && p.owner == m.ws && p.generation == m.workspaceSwitchGen.Load() &&
+	return p != nil && m.preferencePrompt == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
 		top != nil && top.ID == ui.OverlayPreferenceConfirm && !m.asyncIOStopped.Load()
 }
 
@@ -99,7 +99,7 @@ func (m *App) resolvePreferencePrompt(approve bool) tea.Cmd {
 		return nil
 	}
 	if !m.currentPreferencePrompt(p) {
-		if p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
+		if p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 			m.overlayHost.Close(ui.OverlayPreferenceConfirm)
 		}
 		return nil

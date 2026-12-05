@@ -181,7 +181,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	admitDeckController(t, runtime, root)
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	runAppCommand(t, one.app, one.app.submitInput(id, "Ask fixture", nil))
-	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agentPrompts) == 1 && len(two.app.agentPrompts) == 1 })
+	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
 	one.app.Input.SetInput("preserved composer")
 	two.app.Input.SetInput("peer composer")
 	invoke := func(suffix string, op ui.ControlOperation) control.Result {
@@ -195,14 +195,14 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 		})
 	}
 	// Typed RPC without its admitted shell receipt must not consume the prompt.
-	state := one.app.agentPrompts[0]
-	one.app.applyQuestionReply(questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaceSwitchGen.Load(), agentID: id, blockID: state.request.blockID, receipt: coreprotocol.QuestionControlResult{Accepted: false, BlockID: state.request.blockID}})
+	state := one.app.agents.prompts[0]
+	one.app.applyQuestionReply(questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaces.switchGen.Load(), agentID: id, blockID: state.request.blockID, receipt: coreprotocol.QuestionControlResult{Accepted: false, BlockID: state.request.blockID}})
 	if one.app.promptForScreen(state.question) == nil || !one.app.sessionDeckBlocking() {
 		t.Fatal("failed acknowledgment consumed question prompt")
 	}
 	port := one.app.ws.(shellport.QuestionControl)
 	_, err := port.ResolveQuestionControl(context.Background(), coreprotocol.QuestionControlRequest{ControlRequestID: "forged", SessionID: one.app.ActiveSession.SessionID, AgentID: id, BlockID: state.request.blockID, Answers: map[string]string{"1": "No"}})
-	if err == nil || len(one.app.agentPrompts) != 1 {
+	if err == nil || len(one.app.agents.prompts) != 1 {
 		t.Fatal("unbound question input accepted")
 	}
 	if r := invoke(string(question.InputID), ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"Agent-authored fixture answer"`)}); r.State != control.Applied {
@@ -211,14 +211,14 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	if r := invoke(string(ui.NewID(question.ActionsID, "next")), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 		t.Fatalf("question falsely settled: %+v", r)
 	}
-	if len(one.app.agentPrompts) != 1 || !state.question.Reviewing() || len(two.app.agentPrompts) != 1 {
+	if len(one.app.agents.prompts) != 1 || !state.question.Reviewing() || len(two.app.agents.prompts) != 1 {
 		t.Fatal("final answer disappeared without explicit review submission")
 	}
 	if r := invoke(string(ui.NewID(question.ActionsID, "submit")), ui.ControlOperation{Verb: "activate"}); r.State != control.Applied {
 		t.Fatalf("review submission: %+v", r)
 	}
 	remoteJourneyUntil(t, shells, func() bool {
-		return len(one.app.agentPrompts) == 0 && len(two.app.agentPrompts) == 0 && strings.Contains(one.app.View().RenderContent(), "QUESTION RECEIPT ACCEPTED")
+		return len(one.app.agents.prompts) == 0 && len(two.app.agents.prompts) == 0 && strings.Contains(one.app.View().RenderContent(), "QUESTION RECEIPT ACCEPTED")
 	})
 	if one.app.Input.Value() != "preserved composer" || two.app.Input.Value() != "peer composer" {
 		t.Fatal("question consumed composer")

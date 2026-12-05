@@ -9,7 +9,7 @@ under the workspace data directory, disjoint from project and Git administration
 If a top-level workspace contains its own profile, Crude does not create a
 managed checkout inside that workspace. Ordinary editing and sessions remain
 available; isolated work needs a disjoint store.
-`workspace.ExecutionService` borrows the logical workspace's accepted document and
+`livedoc.ExecutionService` borrows the logical workspace's accepted document and
 Local History owners; an artifact is not another settings/workspace authority.
 `agent/session/` captures the exact execution selection for new input and delegates via
 `agent_start isolation: auto|shared|worktree`. Selection changes never move a live
@@ -207,7 +207,7 @@ asked to clean up. See [prompt architecture](prompt-architecture.md#execution-li
 ## Evidence and limits
 
 `agent/worktree/service_test.go`, `parent_baseline_test.go`, `integration_test.go`,
-`workspace/documents_execution_test.go`, `execution_parent_test.go`,
+`workspace/livedoc/execution_integration_test.go`, `execution_parent_test.go`,
 `agent/session/worktree_e2e_test.go`, `parent_execution_test.go`, the hygiene regression
 tests in worktree/session/core/workspace, and core execution journey
 suites cover focused service and product paths. Test presence is not a claim that

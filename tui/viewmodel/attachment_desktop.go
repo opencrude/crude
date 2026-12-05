@@ -24,7 +24,7 @@ func (m *App) clientDesktopOpener(directory bool) func(string, bool) error {
 	if host, ok := m.ws.(shellport.LocalHostAuthority); ok && host.LocalHost() {
 		remote = false
 	}
-	generation := m.workspaceSwitchGen.Load()
+	generation := m.workspaces.switchGen.Load()
 	state := asyncIOStateFor(m)
 	state.mu.Lock()
 	epoch := state.clientIOEpoch
@@ -63,7 +63,7 @@ func (m *App) clientDesktopOpener(directory bool) func(string, bool) error {
 		if err != nil {
 			return err
 		}
-		if generation != m.workspaceSwitchGen.Load() || m.asyncIOStopped.Load() {
+		if generation != m.workspaces.switchGen.Load() || m.asyncIOStopped.Load() {
 			return context.Canceled
 		}
 		err = launch(ctx, local, reveal)
@@ -143,7 +143,7 @@ func desktopRevealLabel() string {
 // revealTreePath enters the existing desktop owner off Update. It is workspace-
 // scoped, not agent-scoped: Explorer works with no open agent session.
 func (m *App) revealTreePath(path string, directory bool) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	open := m.clientDesktopOpener(directory)
 	remote := false
 	if _, connected := owner.(shellport.ClientFiles); connected {
@@ -161,11 +161,11 @@ func (m *App) revealTreePath(path string, directory bool) tea.Cmd {
 }
 
 func (m *App) applyDesktopPathOpened(msg desktopPathOpenedMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || m.asyncIOStopped.Load() || m.Feedback == nil {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || m.asyncIOStopped.Load() || m.Feedback == nil {
 		return
 	}
 	if msg.err != nil && !errors.Is(msg.err, context.Canceled) {
-		m.Feedback.NotifyError("Could not reveal path: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not show the file in its folder", msg.err)
 	} else if msg.notice != "" {
 		m.Feedback.NotifyInfo(msg.notice)
 	}

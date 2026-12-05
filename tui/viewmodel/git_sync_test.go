@@ -179,17 +179,17 @@ func TestGitPullResolveCompletePushJourney(t *testing.T) {
 	}
 
 	cmd, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPull})
-	if !handled || app.gitPanel.RemoteBusy() != "Pull" {
-		t.Fatalf("pull not started: handled=%v busy=%q", handled, app.gitPanel.RemoteBusy())
+	if !handled || app.git.panel.RemoteBusy() != "Pull" {
+		t.Fatalf("pull not started: handled=%v busy=%q", handled, app.git.panel.RemoteBusy())
 	}
 	pumpGit(t, app, cmd)
-	if app.gitPanel.RemoteBusy() != "" {
+	if app.git.panel.RemoteBusy() != "" {
 		t.Fatal("the busy label outlived the pull")
 	}
-	if !app.overlayHost.IsOpen(gitMergeOverlay) || app.gitMerge == nil {
+	if !app.overlayHost.IsOpen(gitMergeOverlay) || app.git.merge == nil {
 		t.Fatal("a conflicted pull did not open the resolver")
 	}
-	resolver := app.gitMerge.resolver
+	resolver := app.git.merge.resolver
 	file, loaded := resolver.File()
 	if !loaded || file.Path != "app.txt" || len(file.Conflicts()) != 1 {
 		t.Fatalf("resolver file = %+v loaded=%v", file, loaded)
@@ -213,7 +213,7 @@ func TestGitPullResolveCompletePushJourney(t *testing.T) {
 
 	cmd, _ = app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionContinueOperation})
 	pumpGit(t, app, cmd)
-	if snapshot := app.gitPanel.Snapshot(); snapshot.Operation != "" || snapshot.Ahead != 2 {
+	if snapshot := app.git.panel.Snapshot(); snapshot.Operation != "" || snapshot.Ahead != 2 {
 		t.Fatalf("after completing: operation=%q ahead=%d", snapshot.Operation, snapshot.Ahead)
 	}
 	if app.overlayHost.IsOpen(gitMergeOverlay) {
@@ -221,7 +221,7 @@ func TestGitPullResolveCompletePushJourney(t *testing.T) {
 	}
 	cmd, _ = app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPush})
 	pumpGit(t, app, cmd)
-	if snapshot := app.gitPanel.Snapshot(); snapshot.Ahead != 0 || snapshot.Behind != 0 {
+	if snapshot := app.git.panel.Snapshot(); snapshot.Ahead != 0 || snapshot.Behind != 0 {
 		t.Fatalf("after push: ahead=%d behind=%d", snapshot.Ahead, snapshot.Behind)
 	}
 }
@@ -240,11 +240,11 @@ func TestGitRemoteStopAndRefreshNeverStrandTheBusyLabel(t *testing.T) {
 	pumpGit(t, app, refresh)
 	app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionStopRemote})
 	pumpGit(t, app, cmd)
-	if busy := app.gitPanel.RemoteBusy(); busy != "" {
+	if busy := app.git.panel.RemoteBusy(); busy != "" {
 		t.Fatalf("busy label stranded: %q", busy)
 	}
-	if app.gitReadsInFlight != 0 {
-		t.Fatalf("read slots leaked: %d", app.gitReadsInFlight)
+	if app.git.readsInFlight != 0 {
+		t.Fatalf("read slots leaked: %d", app.git.readsInFlight)
 	}
 }
 
@@ -253,21 +253,21 @@ func TestGitRemoteStopAndRefreshNeverStrandTheBusyLabel(t *testing.T) {
 func TestGitMessageEditorSavesOrCancels(t *testing.T) {
 	root := conflictingClones(t)
 	app := gitSyncApp(t, root)
-	app.gitPanel.SetMessage("Draft subject")
-	app.openGitMessageEditor(app.gitPanel.Message())
+	app.git.panel.SetMessage("Draft subject")
+	app.openGitMessageEditor(app.git.panel.Message())
 	if !app.overlayHost.IsOpen(gitMessageEditorOverlay) {
 		t.Fatal("editor did not open")
 	}
 	pumpGit(t, app, func() tea.Msg { return gitMessageEditorMsg{action: gitpanel.ActionMessageCancel, text: "discarded"} })
-	if app.gitPanel.Message() != "Draft subject" || app.overlayHost.IsOpen(gitMessageEditorOverlay) {
-		t.Fatalf("cancel changed the draft to %q", app.gitPanel.Message())
+	if app.git.panel.Message() != "Draft subject" || app.overlayHost.IsOpen(gitMessageEditorOverlay) {
+		t.Fatalf("cancel changed the draft to %q", app.git.panel.Message())
 	}
-	app.openGitMessageEditor(app.gitPanel.Message())
+	app.openGitMessageEditor(app.git.panel.Message())
 	pumpGit(t, app, func() tea.Msg {
 		return gitMessageEditorMsg{action: gitpanel.ActionMessageSave, text: "Refine sync\n\nExplain the change."}
 	})
-	if app.gitPanel.Message() != "Refine sync\n\nExplain the change." {
-		t.Fatalf("save did not replace the draft: %q", app.gitPanel.Message())
+	if app.git.panel.Message() != "Refine sync\n\nExplain the change." {
+		t.Fatalf("save did not replace the draft: %q", app.git.panel.Message())
 	}
 	_ = gitmerge.DecideSave
 }
@@ -289,7 +289,7 @@ func TestGitPushRejectedForMissingCommitsTellsTheUserToPull(t *testing.T) {
 	}
 	pumpGit(t, app, cmd)
 	const want = "Push failed. The remote branch has commits that your branch does not have. Pull, then push again."
-	if got := app.gitPanel.RemoteError(); got != want {
+	if got := app.git.panel.RemoteError(); got != want {
 		t.Fatalf("panel failure = %q, want %q", got, want)
 	}
 	app.paintShellFrame()
@@ -313,7 +313,7 @@ func TestGitPushRejectedForMissingCommitsTellsTheUserToPull(t *testing.T) {
 	}
 	// Pull clears the failure as soon as it starts.
 	cmd, _ = app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPull})
-	if app.gitPanel.RemoteError() != "" {
+	if app.git.panel.RemoteError() != "" {
 		t.Fatal("the old push failure outlived the next remote command")
 	}
 	pumpGit(t, app, cmd)
@@ -328,8 +328,8 @@ func TestSupersededGitMutationReleasesItsReadSlot(t *testing.T) {
 	refresh := app.refreshSourceControl()
 	pumpGit(t, app, refresh)
 	pumpGit(t, app, mutation)
-	if app.gitReadsInFlight != 0 {
-		t.Fatalf("read slots leaked: %d", app.gitReadsInFlight)
+	if app.git.readsInFlight != 0 {
+		t.Fatalf("read slots leaked: %d", app.git.readsInFlight)
 	}
 	if !app.gitSnapshotReady(time.Now().Add(time.Hour)) && app.gitSnapshotDue(time.Now().Add(time.Hour)) {
 		t.Fatal("silent reconciliation stays blocked")
@@ -386,7 +386,7 @@ func TestGitUserPushHasNoDeadlineAndStopCancelsIt(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the Push command did not stop")
 	}
-	if app.gitPanel.RemoteBusy() != "" || app.gitPanel.RemoteError() != "" || app.operationIssue != nil {
+	if app.git.panel.RemoteBusy() != "" || app.git.panel.RemoteError() != "" || app.operationIssue != nil {
 		t.Fatal("a stopped push left the panel busy or was reported as a failure")
 	}
 }
@@ -425,10 +425,10 @@ func TestGitPushKeepsOriginalOutcomeWhenReceiptCleanupFails(t *testing.T) {
 				t.Fatal("Push did not start")
 			}
 			pumpGit(t, app, cmd)
-			if got := app.gitPanel.RemoteError(); !strings.Contains(got, tc.inline) || (tc.inline == "" && got != "") || strings.Contains(got, "test-request") {
+			if got := app.git.panel.RemoteError(); !strings.Contains(got, tc.inline) || (tc.inline == "" && got != "") || strings.Contains(got, "test-request") {
 				t.Fatalf("Git panel outcome = %q, want %q without the request ID", got, tc.inline)
 			}
-			if service.calls != 1 || app.gitPanel.RemoteBusy() != "" {
+			if service.calls != 1 || app.git.panel.RemoteBusy() != "" {
 				t.Fatal("the push replayed or did not settle")
 			}
 			for _, operation := range status.Operations() {

@@ -14,9 +14,9 @@ func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
 	if ed == nil || !ed.IsOpen() {
 		return nil
 	}
-	token, generation := ed.ActionToken(), m.workspaceSwitchGen.Load()
+	token, generation := ed.ActionToken(), m.workspaces.switchGen.Load()
 	valid := func() bool {
-		return generation == m.workspaceSwitchGen.Load() && ed.IsOpen() && m.EditorState.Editor == ed && ed.ActionToken() == token
+		return generation == m.workspaces.switchGen.Load() && ed.IsOpen() && m.EditorState.Editor == ed && ed.ActionToken() == token
 	}
 	set := func(style string) func() {
 		return func() {
@@ -63,13 +63,13 @@ func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
 			{Label: "Convert to tabs", Disabled: ed.ReadOnly(), Action: action("edit.indentToTabs")},
 		}},
 	}
-	if r := m.editorConfigRequests[ed.Primary()]; r != nil && r.err != nil {
+	if r := m.editor.configRequests[ed.Primary()]; r != nil && r.err != nil {
 		menu.Sections[0].SectionLabel = "EditorConfig could not be read. Reload to retry."
 	}
 	return m.openHeaderPopup(menu)
 }
 func (m *App) openIndentationWidth(ed *editor.Editor, tab bool) tea.Cmd {
-	token, generation := ed.ActionToken(), m.workspaceSwitchGen.Load()
+	token, generation := ed.ActionToken(), m.workspaces.switchGen.Load()
 	title := "Indent size"
 	current := ed.Indentation().Size
 	if tab {
@@ -77,7 +77,7 @@ func (m *App) openIndentationWidth(ed *editor.Editor, tab bool) tea.Cmd {
 		current = ed.TabWidth()
 	}
 	prompt := m.openTextPrompt(ui.TextPromptGeneric, title, fmt.Sprintf("Enter 1 to %d columns.", indentation.MaxWidth), strconv.Itoa(current), func(value string) error {
-		if generation != m.workspaceSwitchGen.Load() || m.EditorState.Editor != ed || !ed.IsOpen() || ed.ActionToken() != token {
+		if generation != m.workspaces.switchGen.Load() || m.EditorState.Editor != ed || !ed.IsOpen() || ed.ActionToken() != token {
 			return fmt.Errorf("the editor changed; close this prompt and try again")
 		}
 		width, err := strconv.Atoi(strings.TrimSpace(value))

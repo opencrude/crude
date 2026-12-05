@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
+	"crude/workspace/livedoc"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 const reviewedEditOverlay ui.OverlayID = "reviewed-edit-preview"
@@ -24,7 +25,7 @@ type reviewedEditDialogRequest struct {
 	revision                                 uint64
 	generation                               uint64
 	filePath                                 string
-	preview                                  workspace.ReviewedEditPreview
+	preview                                  livedoc.ReviewedEditPreview
 	port                                     shellport.ReviewedEdits
 	title, intro, applyLabel, committedLabel string
 	retire                                   func(context.Context) error
@@ -33,7 +34,7 @@ type reviewedEditDialogRequest struct {
 type reviewedEditAppliedMsg struct {
 	preview    *reviewedEditDialog
 	generation uint64
-	result     workspace.ReviewedEditResult
+	result     livedoc.ReviewedEditResult
 	err        error
 }
 type reviewedEditReleasedMsg struct {
@@ -147,7 +148,7 @@ func retireReviewedEditRequest(msg reviewedEditDialogRequest) tea.Cmd {
 
 func (m *App) showReviewedEditDialog(msg reviewedEditDialogRequest) {
 	p := newReviewedEditDialog(m.Theme, msg)
-	m.LSPPopup.EditPreview = p
+	m.lsp.popup.EditPreview = p
 	w, h := min(120, max(1, m.width-4)), max(1, m.height-4)
 	frame := ui.NewWindowFrameWidget(m.Theme, "reviewed-edit/frame", ui.FrameDialog, msg.title, p, nil, false, w, h)
 	size := frame.Frame().Measure(ui.LayoutContext{}, ui.Constraints{
@@ -166,14 +167,14 @@ func (m *App) showReviewedEditDialog(msg reviewedEditDialogRequest) {
 		} else if !p.released {
 			m.runDetachedAsyncCmd(retireReviewedEditRequest(p.request))
 		}
-		if m.LSPPopup.EditPreview == p {
-			m.LSPPopup.EditPreview = nil
+		if m.lsp.popup.EditPreview == p {
+			m.lsp.popup.EditPreview = nil
 		}
 	})
 }
 
 func (m *App) markReviewedEditDirty(p *reviewedEditDialog) {
-	if p == nil || m.LSPPopup.EditPreview != p || m.overlayHost == nil {
+	if p == nil || m.lsp.popup.EditPreview != p || m.overlayHost == nil {
 		return
 	}
 	fw := m.overlayHost.Window(reviewedEditOverlay)
@@ -192,7 +193,7 @@ func (m *App) markReviewedEditDirty(p *reviewedEditDialog) {
 
 func (m *App) handleReviewedEditAction(msg reviewedEditActionMsg) tea.Cmd {
 	p := msg.preview
-	if p == nil || m.LSPPopup.EditPreview != p || p.busy {
+	if p == nil || m.lsp.popup.EditPreview != p || p.busy {
 		return nil
 	}
 	if msg.action == "cancel" {
@@ -235,7 +236,7 @@ func (m *App) handleReviewedEditAction(msg reviewedEditActionMsg) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		var result workspace.ReviewedEditResult
+		var result livedoc.ReviewedEditResult
 		var err error
 		if checking {
 			result, err = r.port.InspectReviewedEdit(ctx, r.preview.ID, r.preview.Digest)
@@ -247,7 +248,7 @@ func (m *App) handleReviewedEditAction(msg reviewedEditActionMsg) tea.Cmd {
 }
 
 func (m *App) handleReviewedEditReleased(msg reviewedEditReleasedMsg) {
-	if !m.acceptsLSPGeneration(msg.generation) || m.LSPPopup.EditPreview != msg.preview {
+	if !m.acceptsLSPGeneration(msg.generation) || m.lsp.popup.EditPreview != msg.preview {
 		return
 	}
 	p := msg.preview
@@ -265,7 +266,7 @@ func (m *App) handleReviewedEditReleased(msg reviewedEditReleasedMsg) {
 }
 
 func (m *App) handleReviewedEditApplied(msg reviewedEditAppliedMsg) {
-	if !m.acceptsLSPGeneration(msg.generation) || m.LSPPopup.EditPreview != msg.preview {
+	if !m.acceptsLSPGeneration(msg.generation) || m.lsp.popup.EditPreview != msg.preview {
 		return
 	}
 	p, result := msg.preview, msg.result
@@ -299,7 +300,7 @@ func (m *App) handleReviewedEditApplied(msg reviewedEditAppliedMsg) {
 	m.markReviewedEditDirty(p)
 }
 
-func (p *reviewedEditDialog) confirmsCommit(result workspace.ReviewedEditResult) bool {
+func (p *reviewedEditDialog) confirmsCommit(result livedoc.ReviewedEditResult) bool {
 	return result.ID == p.request.preview.ID && result.Digest == p.request.preview.Digest &&
 		result.State == "committed" && result.SafetySnapshotID != "" && result.SafetyReference == result.ID
 }

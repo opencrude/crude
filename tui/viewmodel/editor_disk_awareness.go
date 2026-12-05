@@ -61,7 +61,7 @@ func (m *App) editorDiskState(ed *editor.Editor) (conflict, removed bool) {
 	if m.liveEditors[ed] != nil {
 		return ed.DiskConflict(), ed.DiskConflict() && ed.DiskRemoved()
 	}
-	if state := m.editorSaves[ed.BufferID()]; state != nil && errors.Is(state.err, docsave.ErrConflict) {
+	if state := m.editor.saves[ed.BufferID()]; state != nil && errors.Is(state.err, docsave.ErrConflict) {
 		return true, state.removed
 	}
 	return false, false
@@ -131,8 +131,8 @@ func (m *App) queueDiskNotice(ed *editor.Editor, kind diskNoticeKind) {
 		return
 	}
 	n.scheduled = true
-	generation := m.workspaceSwitchGen.Load()
-	m.editorCommands = append(m.editorCommands, tea.Tick(diskNoticeDelay, func(time.Time) tea.Msg {
+	generation := m.workspaces.switchGen.Load()
+	m.editor.commands = append(m.editor.commands, tea.Tick(diskNoticeDelay, func(time.Time) tea.Msg {
 		return diskNoticeFlushMsg{generation: generation}
 	}))
 }
@@ -143,7 +143,7 @@ func (m *App) flushDiskNotices(msg diskNoticeFlushMsg) {
 	n := &m.diskNotices
 	queued, order := n.queued, n.order
 	n.queued, n.order, n.scheduled = nil, nil, false
-	if msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	groups := map[diskNoticeKind][]*editor.Editor{}

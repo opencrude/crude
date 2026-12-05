@@ -258,7 +258,7 @@ func TestMCPPreviewRejectsLateChangedInputsAndDetachedDraftTest(t *testing.T) {
 	}
 	model.capabilityDraft.SetValue("name", ui.StringValue("Newer docs"))
 	completeCapability(model, catalog, request, "detached result")
-	if !strings.Contains(catalog.message, "older draft") || !catalog.dirty() {
+	if !strings.Contains(catalog.message, "Test them again") || strings.Contains(catalog.message, "Test passed") || !catalog.dirty() {
 		t.Fatal("old detached test certified newer edits")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	rand2 "math/rand/v2"
 	"sync/atomic"
 	"time"
@@ -472,7 +473,7 @@ func (s *Session) runPreparedCompaction(
 	commitData["account_id"] = result.AccountID
 	commitData["model_id"] = result.ModelID
 	commitData["writer"] = result.Writer
-	emit(turnloop.AgentEvent{Type: "context_compaction_committing", Data: commitData})
+	emit(turnloop.AgentEvent{Type: "context_compaction_committing", Data: maps.Clone(commitData)})
 	if generation == 0 {
 		generation = 1
 	}
@@ -507,6 +508,7 @@ func (s *Session) runPreparedCompaction(
 		return s.finishManualCompactionError(ctx, emit, operationID, trigger, result, fmt.Errorf("persist compacted context: %w", err))
 	}
 
+	commitData["committed_at"] = record.EndedAt.UnixNano()
 	emit(turnloop.AgentEvent{Type: "context_compacted", Data: commitData})
 	s.logger.Info("COMPACT", "manual_complete", "operation_id", operationID, "before_tokens", result.BeforeTokens, "after_tokens", result.AfterTokens)
 	// The boundary row and the activity strip report the result; a second
@@ -597,7 +599,9 @@ func (s *Session) persistCompactionEvent(db *sql.DB, sessionID, agentID string, 
 	case "context_compaction_committing":
 		state = sessiondb.CompactionCommitting
 	case "context_compacted":
-		state = sessiondb.CompactionCompleted
+		// The context publication transaction already committed the completed
+		// record. Do not rewrite its boundary timestamp when notifying views.
+		return nil
 	case "context_compaction_cancelled":
 		state = sessiondb.CompactionCancelled
 	case "context_compaction_failed":
@@ -688,6 +692,7 @@ func (s *Session) commitRootCompaction(agentID string, revision uint64, commit t
 	data["model_id"] = commit.ModelID
 	data["writer"] = commit.Writer
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionCompleted, data)
+	record.EndedAt, record.UpdatedAt = commit.CommittedAt, commit.CommittedAt
 	next := requestPrefix{Generation: nextGeneration, Guidance: commit.Guidance}
 	if epoch != nil {
 		next.Root = epoch.saved(nil)

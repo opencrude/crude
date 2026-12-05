@@ -61,19 +61,19 @@ type historyApplyResultMsg struct {
 // openLocalHistory shows the Local History tab of the Workspace panel with
 // every recorded change.
 func (m *App) openLocalHistory() tea.Cmd {
-	if m.historyPanel == nil {
+	if m.history.panel == nil {
 		return nil
 	}
-	m.historyPanel.SetMode(historyscreen.ModeTimeline)
-	if m.historyPanel.Path() != "" {
-		m.historyPanel.BeginTimeline("")
+	m.history.panel.SetMode(historyscreen.ModeTimeline)
+	if m.history.panel.Path() != "" {
+		m.history.panel.BeginTimeline("")
 	}
 	return m.openWorkspaceHub(workspacehub.TabHistory)
 }
 
 // openLocalHistoryForPath shows the recorded changes of one file or folder.
 func (m *App) openLocalHistoryForPath(path string) tea.Cmd {
-	if m.historyPanel == nil {
+	if m.history.panel == nil {
 		return nil
 	}
 	rel, err := filepath.Rel(m.ws.RootPath(), path)
@@ -84,22 +84,22 @@ func (m *App) openLocalHistoryForPath(path string) tea.Cmd {
 	if rel = filepath.ToSlash(rel); rel == "." {
 		rel = ""
 	}
-	m.historyPanel.SetMode(historyscreen.ModeTimeline)
-	m.historyPanel.BeginTimeline(rel)
+	m.history.panel.SetMode(historyscreen.ModeTimeline)
+	m.history.panel.BeginTimeline(rel)
 	return m.openWorkspaceHub(workspacehub.TabHistory)
 }
 
 // openAgentReceipts shows one agent's recorded file edits.
 func (m *App) openAgentReceipts(session, agent string) tea.Cmd {
-	if m.historyPanel == nil {
+	if m.history.panel == nil {
 		return nil
 	}
 	name := "Agent"
 	if node := m.ws.AgentMgr().Node(agent); node != nil {
 		name = m.agentLabel(node)
 	}
-	m.historyPanel.SetMode(historyscreen.ModeAgent)
-	m.historyPanel.SetAgent(historyscreen.AgentRef{SessionID: session, AgentID: agent, Name: name})
+	m.history.panel.SetMode(historyscreen.ModeAgent)
+	m.history.panel.SetAgent(historyscreen.AgentRef{SessionID: session, AgentID: agent, Name: name})
 	return tea.Batch(m.openWorkspaceHub(workspacehub.TabHistory), m.readHistoryReceipts(localhistory.AgentReceiptQuery{SessionID: session, AgentID: agent}))
 }
 
@@ -176,14 +176,14 @@ func (m *App) openRestorePreview(request historyscreen.PreviewRequest) tea.Cmd {
 		return nil
 	}
 	screen := m.restoreScreen()
-	if operation := m.historyOperation; operation != nil {
+	if operation := m.history.operation; operation != nil {
 		operation.screen = screen
 		if !operation.busy {
 			screen.Handle(ui.EventContext{}, ui.CustomEvent(operation.state))
 		}
 		return nil
 	}
-	if m.historySafetyOperation != nil {
+	if m.history.safetyOperation != nil {
 		return m.openHistorySafety()
 	}
 	screen.Begin(request)
@@ -194,19 +194,19 @@ func (m *App) openRestorePreview(request historyscreen.PreviewRequest) tea.Cmd {
 // restoreScreen returns the open Restore preview dialog's body, opening the
 // dialog when it is closed.
 func (m *App) restoreScreen() *historyscreen.Screen {
-	if m.historyScreen != nil && m.overlayHost.IsOpen(ui.OverlayLocalHistory) {
+	if m.history.screen != nil && m.overlayHost.IsOpen(ui.OverlayLocalHistory) {
 		m.closeHistorySafetyView()
-		m.mountHistoryBody(m.historyScreen)
-		return m.historyScreen
+		m.mountHistoryBody(m.history.screen)
+		return m.history.screen
 	}
 	m.overlayHost.Close(ui.OverlayLocalHistory)
 	screen := historyscreen.New(m.Theme)
-	m.historyScreen = screen
+	m.history.screen = screen
 	win := m.newRestoreWindow(screen)
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayLocalHistory, win, ui.ModalDialogPolicy(), func() {
 		m.closeHistorySafetyView()
-		m.historyScreen = nil
+		m.history.screen = nil
 	})
 	if frame, ok := win.Content.(*ui.WindowFrameWidget); ok {
 		frame.Focus(screen.PreferredFocus())
@@ -218,10 +218,10 @@ func (m *App) restoreScreen() *historyscreen.Screen {
 // preview. It goes to the dialog's body directly: delivery through keyboard
 // focus would lose it while no control of a small dialog has focus yet.
 func (m *App) deliverRestoreState(msg tea.Msg, outcome bool) {
-	if m.historyScreen == nil || !m.overlayHost.IsOpen(ui.OverlayLocalHistory) {
+	if m.history.screen == nil || !m.overlayHost.IsOpen(ui.OverlayLocalHistory) {
 		return
 	}
-	m.historyScreen.Handle(ui.EventContext{}, ui.CustomEvent(msg))
+	m.history.screen.Handle(ui.EventContext{}, ui.CustomEvent(msg))
 	m.focusRestoreDialog(outcome)
 	m.markRestoreDirty()
 }
@@ -232,11 +232,11 @@ func (m *App) deliverRestoreState(msg tea.Msg, outcome bool) {
 // list, so it always moves focus.
 func (m *App) focusRestoreDialog(outcome bool) {
 	fw := m.overlayHost.Window(ui.OverlayLocalHistory)
-	if fw == nil || m.historyScreen == nil {
+	if fw == nil || m.history.screen == nil {
 		return
 	}
 	frame, ok := fw.Content.(*ui.WindowFrameWidget)
-	if !ok || frame.Body() != m.historyScreen {
+	if !ok || frame.Body() != m.history.screen {
 		return
 	}
 	host := frame.Host()
@@ -244,7 +244,7 @@ func (m *App) focusRestoreDialog(outcome bool) {
 	if current := host.Focused(); !outcome && current != ui.RootID && current != "" && host.Component(current) != nil {
 		return
 	}
-	host.Focus(m.historyScreen.PreferredFocus())
+	host.Focus(m.history.screen.PreferredFocus())
 }
 
 func (m *App) markRestoreDirty() {
@@ -278,12 +278,12 @@ func (m *App) newRestoreWindow(screen *historyscreen.Screen) *wm.FloatingWindow 
 // openHistoryCandidates shows the Local History tab when several agent turns
 // changed the same files, so the user picks the turn to undo.
 func (m *App) openHistoryCandidates(msg historyCandidatesMsg) tea.Cmd {
-	if m.historyPanel == nil || len(msg.Scopes) == 0 {
+	if m.history.panel == nil || len(msg.Scopes) == 0 {
 		return nil
 	}
-	m.historyPanel.SetMode(historyscreen.ModeTimeline)
-	m.historyPanel.BeginTimeline("")
-	m.historyPanel.SelectMessage(msg.SessionID, msg.Scopes[0].MessageID)
+	m.history.panel.SetMode(historyscreen.ModeTimeline)
+	m.history.panel.BeginTimeline("")
+	m.history.panel.SelectMessage(msg.SessionID, msg.Scopes[0].MessageID)
 	m.Feedback.NotifyInfo("Several agent turns changed the same files. Select the turn to undo, then choose Undo changes.")
 	return m.openWorkspaceHub(workspacehub.TabHistory)
 }
@@ -346,7 +346,7 @@ func (m *App) historyPreviewCmd(request historyscreen.PreviewRequest) tea.Cmd {
 }
 
 func (m *App) historyApplyCmd(request historyscreen.ApplyRequest) tea.Cmd {
-	if m.ws.HistoryService() == nil || m.historyOperation != nil {
+	if m.ws.HistoryService() == nil || m.history.operation != nil {
 		return nil
 	}
 	for _, choice := range request.Choices {
@@ -356,8 +356,8 @@ func (m *App) historyApplyCmd(request historyscreen.ApplyRequest) tea.Cmd {
 			}
 		}
 	}
-	operation := &historyOperation{owner: m.ws, generation: m.workspaceSwitchGen.Load(), screen: m.historyScreen, busy: true}
-	m.historyOperation = operation
+	operation := &historyOperation{owner: m.ws, generation: m.workspaces.switchGen.Load(), screen: m.history.screen, busy: true}
+	m.history.operation = operation
 	choices := slices.Clone(request.Choices)
 	return m.historyCommand(operation, func(ctx context.Context) historyApplyResultMsg {
 		result, err := operation.owner.ApplyHistoryRestoreChoices(ctx, request.PlanID, choices)
@@ -377,7 +377,7 @@ func (m *App) historyCommand(operation *historyOperation, work func(context.Cont
 }
 
 func (m *App) historyCheckCmd(id string) tea.Cmd {
-	operation := m.historyOperation
+	operation := m.history.operation
 	if operation == nil || operation.busy || operation.requestID != id {
 		return nil
 	}
@@ -422,7 +422,7 @@ func (m *App) historyCheckCmd(id string) tea.Cmd {
 
 func (m *App) applyHistoryResult(msg historyApplyResultMsg) tea.Cmd {
 	operation := msg.operation
-	if operation == nil || m.historyOperation != operation || operation.owner != m.ws || operation.generation != m.workspaceSwitchGen.Load() {
+	if operation == nil || m.history.operation != operation || operation.owner != m.ws || operation.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	operation.busy = false
@@ -443,9 +443,9 @@ func (m *App) applyHistoryResult(msg historyApplyResultMsg) tea.Cmd {
 	}
 	operation.state, operation.requestID = state, state.RequestID
 	if state.RequestID == "" {
-		m.historyOperation = nil
+		m.history.operation = nil
 	}
-	if operation.screen == m.historyScreen && m.historyScreen != nil {
+	if operation.screen == m.history.screen && m.history.screen != nil {
 		return func() tea.Msg { return state }
 	}
 	// Closing a modal does not abandon a known effect or its safety evidence.
@@ -462,7 +462,7 @@ func (m *App) applyHistoryResult(msg historyApplyResultMsg) tea.Cmd {
 
 func (m *App) stopHistoryOperation() {
 	m.stopHistorySafetyOperation()
-	if operation := m.historyOperation; operation != nil && operation.cancel != nil {
+	if operation := m.history.operation; operation != nil && operation.cancel != nil {
 		operation.cancel()
 		if operation.run != nil {
 			operation.run()

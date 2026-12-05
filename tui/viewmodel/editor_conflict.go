@@ -84,7 +84,7 @@ func (m *App) OpenLiveEditorConflict(ed *editor.Editor) tea.Cmd {
 	if !ok || ed == nil || state == nil || !ed.IsOpen() || m.overlayHost == nil {
 		return nil
 	}
-	p := &liveConflictPrompt{ed: ed, state: state, owner: m.ws, generation: m.workspaceSwitchGen.Load(), revision: ed.Revision(), busy: true, detail: "Reading the current text…"}
+	p := &liveConflictPrompt{ed: ed, state: state, owner: m.ws, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), busy: true, detail: "Reading the current text…"}
 	p.draft, _ = ed.ExportDocumentRecovery()
 	m.overlayHost.Close(liveConflictOverlay)
 	m.liveConflict = p
@@ -128,7 +128,7 @@ func (m *App) activateLiveConflict(p *liveConflictPrompt, index int) tea.Cmd {
 }
 
 func (m *App) liveConflictCurrent(p *liveConflictPrompt) bool {
-	return p != nil && m.liveConflict == p && p.owner == m.ws && p.generation == m.workspaceSwitchGen.Load() &&
+	return p != nil && m.liveConflict == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
 		m.liveEditors[p.ed.Primary()] == p.state && p.ed.IsOpen() && m.overlayHost.Window(liveConflictOverlay) != nil
 }
 
@@ -173,7 +173,7 @@ func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {
 			refresh("Your text changed. Choose Keep, then try again.")
 			return nil
 		}
-		c := m.composerDraftClient
+		c := m.composer.draftClient
 		if c == nil {
 			refresh("Crude cannot keep a backup copy here, so it does not discard. Your changes stay in the editor.")
 			return nil
@@ -248,7 +248,7 @@ func (m *App) applyLiveConflict(msg liveConflictMsg) tea.Cmd {
 		p.state.closeAfter = false
 		p.state.closeView = false
 		if err := m.retargetLiveEditor(p.ed); err != nil {
-			m.Feedback.NotifyError(err.Error())
+			m.Feedback.NotifyFailure("Could not reload the file in the editor", err)
 		}
 		m.overlayHost.Close(liveConflictOverlay)
 		m.Feedback.NotifyInfo("Changes discarded. Crude kept a backup copy.")

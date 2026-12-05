@@ -78,11 +78,11 @@ func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 		label string
 	}{{gitGroupUpdate, "Update repositories…"}, {gitGroupCheckout, "Check out branches…"}, {gitGroupCommit, "Commit staged changes in repositories…"}, {gitGroupPush, "Push repositories…"}} {
 		items = append(items, ui.ContextMenuItem{Label: option.label, Action: func() {
-			if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil {
+			if msg.owner != m.workspaces.switchGen.Load() || msg.sequence != m.git.repositoryGen || m.git.panel == nil {
 				return
 			}
-			m.gitGroupGen++
-			target := gitGroupTarget{owner: msg.owner, generation: m.gitGroupGen, repositoryGen: msg.sequence, kind: option.kind, port: port}
+			m.git.groupGen++
+			target := gitGroupTarget{owner: msg.owner, generation: m.git.groupGen, repositoryGen: msg.sequence, kind: option.kind, port: port}
 			m.openGitGroupSelection(target, msg.roots)
 		}})
 	}
@@ -90,8 +90,8 @@ func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 }
 
 func (m *App) gitGroupCurrent(target gitGroupTarget) bool {
-	return target.owner == m.workspaceSwitchGen.Load() && target.generation == m.gitGroupGen &&
-		target.repositoryGen == m.gitRepositoryGen && m.gitPanel != nil && m.overlayHost != nil
+	return target.owner == m.workspaces.switchGen.Load() && target.generation == m.git.groupGen &&
+		target.repositoryGen == m.git.repositoryGen && m.git.panel != nil && m.overlayHost != nil
 }
 
 func (m *App) openGitGroupMenu(title string, sections []ui.ContextMenuSection, cursor int) *ui.ContextMenuState {
@@ -599,7 +599,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 	if !m.gitGroupCurrent(target) {
 		return nil
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 || m.GitDiscardPending != nil || m.gitMerge != nil || m.overlayHost.IsOpen(gitMessageEditorOverlay) {
+	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 || m.git.discardPending != nil || m.git.merge != nil || m.overlayHost.IsOpen(gitMessageEditorOverlay) {
 		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return nil
 	}
@@ -612,7 +612,7 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 		}
 	}
 	// Consume the reviewed intent. Repeated clicks cannot reuse the same plan.
-	m.gitGroupGen++
+	m.git.groupGen++
 	rows = slices.Clone(rows)
 	outcomes := make([]gitGroupOutcome, len(rows))
 	for i, row := range rows {
@@ -824,7 +824,7 @@ func gitGroupSummaryError(outcomes []gitGroupOutcome, stopped error) error {
 }
 
 func (m *App) applyGitGroupResult(msg gitGroupResultMsg) tea.Cmd {
-	if msg.remote.workspaceGen != m.workspaceSwitchGen.Load() || msg.remote.remoteSeq != m.gitRemoteSeq || m.gitPanel == nil {
+	if msg.remote.workspaceGen != m.workspaces.switchGen.Load() || msg.remote.remoteSeq != m.git.remoteSeq || m.git.panel == nil {
 		return nil
 	}
 	cmd := m.applySourceControlResult(msg.remote)

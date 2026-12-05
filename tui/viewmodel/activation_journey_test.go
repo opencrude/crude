@@ -131,7 +131,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 		t.Fatal("a visible job arc was left on the idle clock")
 	}
 	if os.Getenv("CRUDE_VISUAL_ACTIVATION") == "1" {
-		app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
+		app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
 		model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE")}
 		program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 		app.SetProgram(program)
@@ -298,7 +298,7 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 		Content:       "Keep the download visible.", Time: stamp})
 	app.syncAgentMessages(state.ID, true)
 	app.Tree.Visible = false
-	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
 	now := time.Now()
 	app.updateSessionBackgroundJobs("job-motion-agent", []commandrun.Info{
 		{Handle: "tests", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now.Add(-4 * time.Second)},

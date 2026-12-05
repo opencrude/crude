@@ -39,7 +39,7 @@ type workspaceSessionCache struct {
 // the core publishes a change. An in-process workspace is read at most once
 // a second while a surface shows it.
 func (m *App) refreshWorkspaceSessions(force bool) {
-	cache := &m.workspaceSessions
+	cache := &m.workspaces.sessions
 	if cache.db != m.ws.WorkspaceDB() || cache.root != m.ws.RootPath() {
 		*cache = workspaceSessionCache{db: m.ws.WorkspaceDB(), root: m.ws.RootPath(), revision: cache.revision + 1}
 	}
@@ -59,7 +59,7 @@ func (m *App) refreshWorkspaceSessions(force bool) {
 // savedSession is a registry entry of the current workspace. A queued click
 // from a different workspace finds nothing.
 func (m *App) savedSession(id string) (sessiondb.SessionMeta, bool) {
-	cache := &m.workspaceSessions
+	cache := &m.workspaces.sessions
 	if id == "" || cache.db != m.ws.WorkspaceDB() || cache.root != m.ws.RootPath() {
 		return sessiondb.SessionMeta{}, false
 	}
@@ -108,7 +108,7 @@ func sessionDayGroups(sessions []sessiondb.SessionMeta, now time.Time) []session
 
 func (m *App) workspaceSessionItems() []statusoverview.Item {
 	items := []statusoverview.Item{{ID: "previous-sessions", Label: "Previous Sessions", Header: true}}
-	cache := &m.workspaceSessions
+	cache := &m.workspaces.sessions
 	if cache.db != m.ws.WorkspaceDB() || cache.root != m.ws.RootPath() {
 		return items
 	}
@@ -126,7 +126,7 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 	}
 	items[0].Label = fmt.Sprintf("Previous Sessions (%d)", len(sessions))
 	costs := map[string]projectstore.SessionCost{}
-	for _, cost := range m.hubReads.usage.Sessions {
+	for _, cost := range m.hub.reads.usage.Sessions {
 		costs[cost.SessionID] = cost
 	}
 	for _, group := range sessionDayGroups(sessions, time.Now()) {
@@ -178,7 +178,7 @@ func (m *App) resumeWorkspaceSession(id string) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	m.workspaceResumeID = id
+	m.workspaces.resumeID = id
 	cmd := m.launcherResumeSession(id, &meta)
 	m.finishWorkspaceResume()
 	return cmd
@@ -189,12 +189,12 @@ func (m *App) resumeWorkspaceSession(id string) tea.Cmd {
 // shows it only after the core's inventory arrives, so this runs from tab
 // activation rather than when the resume is requested.
 func (m *App) finishWorkspaceResume() {
-	if m.workspaceResumeID == "" || m.ActiveSession == nil || m.ActiveSession.SessionID != m.workspaceResumeID {
+	if m.workspaces.resumeID == "" || m.ActiveSession == nil || m.ActiveSession.SessionID != m.workspaces.resumeID {
 		return
 	}
-	m.workspaceResumeID = ""
-	if m.termDock != nil {
-		m.termDock.ClosePanel()
+	m.workspaces.resumeID = ""
+	if m.terminals.dock != nil {
+		m.terminals.dock.ClosePanel()
 	}
 	m.setTermDockFocused(false)
 	m.setFocusInput()

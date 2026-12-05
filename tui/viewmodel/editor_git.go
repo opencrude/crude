@@ -37,11 +37,11 @@ const (
 // whole burst collapses into a single refresh once typing pauses (or once the
 // burst has held the projection stale for editorGitHoldLimit).
 func (m *App) markEditorGitDirty(now time.Time) {
-	m.editorGitGen.Add(1)
-	m.editorGitEditAt = now
-	m.editorGitStale.Store(true)
-	if m.editorGitSince.IsZero() {
-		m.editorGitSince = now
+	m.editor.gitGen.Add(1)
+	m.editor.gitEditAt = now
+	m.editor.gitStale.Store(true)
+	if m.editor.gitSince.IsZero() {
+		m.editor.gitSince = now
 	}
 }
 
@@ -49,23 +49,23 @@ func (m *App) markEditorGitDirty(now time.Time) {
 // pause: saves, renames, source-control operations, tab switches, and disk
 // changes are facts the user did not type.
 func (m *App) markEditorGitStaleNow() {
-	m.editorGitStale.Store(true)
-	m.editorGitEditAt = time.Time{}
-	m.editorGitSince = time.Time{}
+	m.editor.gitStale.Store(true)
+	m.editor.gitEditAt = time.Time{}
+	m.editor.gitSince = time.Time{}
 }
 
 // editorGitDue reports whether the due-at-now projection refresh should start.
 func (m *App) editorGitDue(now time.Time) bool {
-	if !m.editorGitStale.Load() {
+	if !m.editor.gitStale.Load() {
 		return false
 	}
-	if m.editorGitEditAt.IsZero() {
+	if m.editor.gitEditAt.IsZero() {
 		return true
 	}
-	if now.Sub(m.editorGitEditAt) >= editorGitIdleDelay {
+	if now.Sub(m.editor.gitEditAt) >= editorGitIdleDelay {
 		return true
 	}
-	return !m.editorGitSince.IsZero() && now.Sub(m.editorGitSince) >= editorGitHoldLimit
+	return !m.editor.gitSince.IsZero() && now.Sub(m.editor.gitSince) >= editorGitHoldLimit
 }
 
 func (m *App) refreshEditorGitCmd() tea.Cmd {
@@ -79,17 +79,17 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 	m.ws.EnsureGit()
 	content := m.EditorState.Editor.Value()
 	revision := m.EditorState.Editor.Revision()
-	gen := m.editorGitGen.Add(1)
-	workspaceGen := m.workspaceSwitchGen.Load()
+	gen := m.editor.gitGen.Add(1)
+	workspaceGen := m.workspaces.switchGen.Load()
 	service := m.ws.Git()
-	if m.editorGitCancel != nil {
-		m.editorGitCancel()
+	if m.editor.gitCancel != nil {
+		m.editor.gitCancel()
 	}
 	ctx, cancel := m.sourceControlContext()
-	m.editorGitCancel = cancel
-	m.editorGitStale.Store(false)
-	m.editorGitEditAt = time.Time{}
-	m.editorGitSince = time.Time{}
+	m.editor.gitCancel = cancel
+	m.editor.gitStale.Store(false)
+	m.editor.gitEditAt = time.Time{}
+	m.editor.gitSince = time.Time{}
 	return func() tea.Msg {
 		defer cancel()
 		ann, err := service.AnnotateFile(ctx, path, content)
@@ -105,10 +105,10 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 }
 
 func (m *App) applyEditorGitAnnotation(msg editorGitAnnotationMsg) {
-	if m == nil || msg.generation != m.editorGitGen.Load() {
+	if m == nil || msg.generation != m.editor.gitGen.Load() {
 		return
 	}
-	if msg.workspace != m.workspaceSwitchGen.Load() {
+	if msg.workspace != m.workspaces.switchGen.Load() {
 		return
 	}
 	if m.EditorState == nil || m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() {
@@ -117,7 +117,7 @@ func (m *App) applyEditorGitAnnotation(msg editorGitAnnotationMsg) {
 	if m.EditorState.Editor.FilePath() != msg.path {
 		return
 	}
-	m.editorGitCancel = nil
+	m.editor.gitCancel = nil
 	if msg.err != nil {
 		// A transient failure (canceled or timed-out Git work) must not blank a
 		// projection the user is looking at; the next refresh replaces it.

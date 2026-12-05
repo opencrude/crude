@@ -10,7 +10,8 @@ git_demo() { git -c user.name="Crude Demo" -c user.email="demo@crude.invalid" "$
 if [ "${1:-}" = "--archive" ]; then
   dir="${2:-/c/dev/orbit}"
   mkdir -p "$dir/internal/api" "$dir/docs" "$dir/scripts"
-  cp "$data/orbit-archive/history.go" "$data/orbit-archive/messages.go" "$dir/internal/api/"
+  cp "$data/orbit-archive/history.go.txt" "$dir/internal/api/history.go"
+  cp "$data/orbit-archive/messages.go.txt" "$dir/internal/api/messages.go"
   git_demo -C "$dir" add internal/api/history.go internal/api/messages.go
   git_demo -C "$dir" commit -q -m "Add the launch archive and localized errors"
   cp "$data/orbit-archive/load.png" "$dir/docs/load.png"

@@ -10,7 +10,7 @@ import (
 // command cancelled before execution never starts; workspace switches cancel
 // running I/O and StopAsyncIO joins it before removing caches/closing views.
 func (m *App) clientIOCommand(parent context.Context, run func(context.Context) tea.Msg) tea.Cmd {
-	state, generation := asyncIOStateFor(m), m.workspaceSwitchGen.Load()
+	state, generation := asyncIOStateFor(m), m.workspaces.switchGen.Load()
 	state.mu.Lock()
 	epoch := state.clientIOEpoch
 	state.mu.Unlock()
@@ -27,7 +27,7 @@ func (m *App) clientIOCommand(parent context.Context, run func(context.Context) 
 func (m *App) beginClientIO(state *appAsyncIOState, parent context.Context, generation, epoch uint64) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancel(parent)
 	state.mu.Lock()
-	if ctx.Err() != nil || generation != m.workspaceSwitchGen.Load() || epoch != state.clientIOEpoch || m.asyncIOStopped.Load() {
+	if ctx.Err() != nil || generation != m.workspaces.switchGen.Load() || epoch != state.clientIOEpoch || m.asyncIOStopped.Load() {
 		state.mu.Unlock()
 		cancel()
 		return nil, nil, context.Canceled
@@ -51,7 +51,7 @@ func (m *App) cancelClientIOOperations() {
 	m.cancelSelectionFormatting()
 	// Update retires presentation too: a queued command can be cancelled before
 	// it produces a result. StopAsyncIO joins workers separately after UI exit.
-	m.treeDeletes = nil
+	m.tree.deletes = nil
 	state := m.asyncIO.Load()
 	if state == nil {
 		return

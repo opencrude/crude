@@ -50,7 +50,7 @@ func TestReferenceOverlayRunningReadCannotCrossCloseOrReplacement(t *testing.T) 
 			case "reopen":
 				app.beginReferencePreview(ref)
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "session":
 				app.ActiveSession = workspace.NewSession("replacement", t.TempDir(), nil, stubLogger{})
 			case "pane":

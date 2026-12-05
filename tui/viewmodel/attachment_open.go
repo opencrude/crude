@@ -66,7 +66,7 @@ func (m *App) newAttachmentOpen(ref sessiondb.Reference, destination string) *at
 	m.cancelAttachmentOpen()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	state := &attachmentOpenState{session: m.ActiveSession, store: m.RefStore(), ref: ref,
-		generation: m.workspaceSwitchGen.Load(), agentID: m.activeAgentTabID(), destination: destination, group: m.Win.ActiveGroup(), ctx: ctx, cancel: cancel}
+		generation: m.workspaces.switchGen.Load(), agentID: m.activeAgentTabID(), destination: destination, group: m.Win.ActiveGroup(), ctx: ctx, cancel: cancel}
 	m.attachmentOpen = state
 	return state
 }
@@ -74,7 +74,7 @@ func (m *App) newAttachmentOpen(ref sessiondb.Reference, destination string) *at
 func (m *App) ownsAttachmentOpen(state *attachmentOpenState) bool {
 	return state != nil && m.attachmentOpen == state &&
 		state.session == m.ActiveSession && state.store == m.RefStore() &&
-		state.generation == m.workspaceSwitchGen.Load() && state.agentID == m.activeAgentTabID() && !m.asyncIOStopped.Load()
+		state.generation == m.workspaces.switchGen.Load() && state.agentID == m.activeAgentTabID() && !m.asyncIOStopped.Load()
 }
 
 func (m *App) openHistoricalAttachment(key string) tea.Cmd {
@@ -280,8 +280,8 @@ func (m *App) applyAttachmentOpened(msg attachmentOpenedMsg) {
 		return
 	}
 	if msg.err != nil && !errors.Is(msg.err, context.Canceled) {
-		m.Feedback.NotifyError("Could not open attachment: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not open the attachment", msg.err)
 	} else if msg.copied && msg.err == nil {
-		m.Feedback.NotifyInfo("Opened a local copy; the original attachment is unchanged")
+		m.Feedback.NotifyInfo("Opened a copy. The attachment is unchanged.")
 	}
 }

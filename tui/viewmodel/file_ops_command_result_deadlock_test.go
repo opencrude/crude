@@ -50,7 +50,7 @@ func TestProjectReplaceFileOperationDoesNotReenterEventBus(t *testing.T) {
 	setUndrainedProgram(t, bus)
 
 	app.toggleReplaceInFiles()
-	search := app.findInFiles
+	search := app.find.inFiles
 	search.SetQuery("alpha")
 	search.SetReplacement("omega")
 	search.ApplySearchResults(search.Generation(), []fileio.ProjectSearchMatch{{
@@ -178,7 +178,7 @@ func TestTreeMutationsDoNotReenterEventBus(t *testing.T) {
 		app, bus := newUndrainedTreeMutationApp(t, root)
 
 		app.startDeleteInTree(path)
-		app.TreeDeleteChoice = 0
+		app.tree.deleteChoice = 0
 		updateTreeMutationWithoutDeadlock(t, app, "delete folder")
 
 		if _, err := os.Stat(path); !os.IsNotExist(err) {

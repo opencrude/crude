@@ -41,7 +41,7 @@ func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 			buf := surface.NewCellBuffer(width, 10)
 			host.Paint(buf)
 			text := issueBufferText(buf)
-			if !strings.Contains(text, "Crude remains") || !strings.Contains(text, "Close") || !strings.Contains(text, "Exact diagnostic") {
+			if !strings.Contains(text, "Crude remains") || !strings.Contains(text, "Close") || !strings.Contains(text, "Choose a valid") {
 				t.Fatal(text)
 			}
 			result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -60,7 +60,7 @@ func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 			if !strings.Contains(issueBufferText(buf), "Final retained") {
 				t.Fatal("long diagnostic was truncated rather than scrollable")
 			}
-			if s.detail.Value() != strings.Join([]string{issue.Detail, issue.Guidance}, "\n\n") {
+			if s.reader.TextArea().Value() != strings.Join([]string{issue.Summary, issue.Guidance, issue.Detail}, "\n\n") {
 				t.Fatal("scroll changed original evidence")
 			}
 		})

@@ -61,9 +61,9 @@ agent/safety/command_checker.go	ncat	Safety rule: network listener commands.
 agent/safety/command_policy.go	.bash	Safety rule: shell scripts that a command runs.
 agent/safety/command_policy.go	.sh	Safety rule: shell scripts that a command runs.
 agent/safety/command_policy.go	.zsh	Safety rule: shell scripts that a command runs.
-workspace/editor_prediction_service.go	.env	Privacy rule: files never sent for AI predictions.
-workspace/editor_prediction_service.go	.kube	Privacy rule: folders never sent for AI predictions.
-workspace/editor_prediction_service.go	.pem	Privacy rule: files never sent for AI predictions.
+workspace/editorprediction/service.go	.env	Privacy rule: files never sent for AI predictions.
+workspace/editorprediction/service.go	.kube	Privacy rule: folders never sent for AI predictions.
+workspace/editorprediction/service.go	.pem	Privacy rule: files never sent for AI predictions.
 workspace/gitrepo/lfs.go	.gitattributes	Git LFS tracking writes this Git-defined repository file; reject links and nonregular destinations, not language detection.
 insight/syntax/registry.go	.scm	File suffix of the embedded highlight query files.
 agent/toolstore/store.go	Package	Generic package field in sorting, not a language name.

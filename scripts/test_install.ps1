@@ -488,6 +488,16 @@ Set-StrictMode -Version Latest
         }
     }
 
+    Test-Case 'release lookup failure names the version and tells the user where to check' {
+        With-Fixture (New-Fixture) {
+            function Get-CrudeDownload { throw 'fixture connection closed' }
+            Assert-Fails {
+                Install-Crude -Yes -NoGui -InstallDir $install -NoPath -Version $fixture.Tag
+            } "Could not read release '$($fixture.Tag)' for 'opencrude/crude'\. Check its Releases page on GitHub\."
+            Assert-True (-not [IO.File]::Exists((Join-Path $install 'crude.exe'))) 'A failed release lookup must not install a program'
+        }
+    }
+
     Test-Case 'noninteractive installation and update never require -Yes' {
         With-Fixture (New-Fixture) {
             function Test-CrudeInteractive { return $false }
@@ -1083,10 +1093,10 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
         }
     }
 
-    Test-Case 'bounded retries clean partial responses and explain private/unpublished releases' {
+    Test-Case 'bounded retries clean partial responses and tell the user where to check' {
         With-Fixture (New-Fixture) {
             $fixtureState.DownloadsFail = $true
-            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'no public release.+private.+3 attempts'
+            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } '(?s)Could not read the latest release.+Check its Releases page on GitHub\..+Details:.+3 attempts'
             Assert-Equal $fixtureState.Attempts 3 'Network failures must stop after three attempts'
             Assert-Equal $fixtureState.ProbeCalls 0 'Failed download must not execute'
             Assert-NoStaging $install

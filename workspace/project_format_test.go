@@ -9,6 +9,7 @@ import (
 	"crude/text/textencoding"
 	"crude/workspace/document"
 	"crude/workspace/fileops"
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
 
@@ -25,7 +26,7 @@ func TestFormatProjectFormatsSavedFilesAndSkipsOpenDocuments(t *testing.T) {
 	if err := os.WriteFile(openPath, []byte("package project\n\nfunc  Open( )  int { return 2 }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	docs := NewDocumentService(root, nil, nil)
+	docs := livedoc.New(root, nil, nil)
 	t.Cleanup(docs.Close)
 	owner := document.Owner{ClientID: "project-format", Epoch: 1}
 	if _, err := docs.Open(owner, openPath); err != nil {
@@ -70,7 +71,7 @@ func TestFormatProjectPreservesEncodingAndContinuesPastUnreadableFiles(t *testin
 	if err := os.WriteFile(bad, []byte{0xff, 0x80}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	docs := NewDocumentService(root, nil, nil)
+	docs := livedoc.New(root, nil, nil)
 	defer docs.Close()
 	store, err := localhistory.Open(filepath.Join(t.TempDir(), "history"), root)
 	if err != nil {

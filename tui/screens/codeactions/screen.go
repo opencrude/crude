@@ -12,7 +12,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 const (
@@ -42,7 +42,7 @@ type Screen struct {
 	scrollbar *ui.ScrollbarControl
 	text      *actionText
 	actions   *ui.ActionBar
-	set       workspace.CodeActionSet
+	set       livedoc.CodeActionSet
 	hasSet    bool
 	selected  int
 	busy      bool
@@ -90,7 +90,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 
 func (s *Screen) SetLoading() {
 	s.hasSet, s.selected, s.busy, s.failure = false, -1, true, ""
-	s.set = workspace.CodeActionSet{}
+	s.set = livedoc.CodeActionSet{}
 	s.setText("Finding code actions…")
 	s.rebuildActions()
 }
@@ -101,7 +101,7 @@ func (s *Screen) SetError(message string) {
 	s.rebuildActions()
 }
 
-func (s *Screen) SetSet(set workspace.CodeActionSet) {
+func (s *Screen) SetSet(set livedoc.CodeActionSet) {
 	total := 0
 	for i, row := range set.Items {
 		total += len(row.Title) + len(row.Kind) + len(row.DisabledReason) + len(row.UnsupportedReason)

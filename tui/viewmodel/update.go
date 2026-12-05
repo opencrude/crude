@@ -11,6 +11,7 @@ import (
 
 	"crude/workspace/agentstate"
 	"crude/workspace/historyruntime"
+	"crude/workspace/pathbrowse"
 
 	"crude/workspace/docsave"
 
@@ -59,6 +60,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -113,12 +115,12 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.captureToolView()
 	previousView := m.toolLayout.Views[m.activityView.ID()]
 	previousEditor := m.logicalEditorFocus()
-	previousMode := m.editorSettings.AutoSave
+	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
-	if m.gitPanel != nil && m.gitPanel.TakeHistoryPageRequest() {
+	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
-	if m.treeReveal != nil && !m.treeRevealCurrent(m.treeReveal) {
+	if m.tree.reveal != nil && !m.treeRevealCurrent(m.tree.reveal) {
 		m.cancelTreeReveal()
 	}
 	command = tea.Batch(command, m.drainRemoteUICommands())
@@ -139,7 +141,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	command = tea.Batch(command, m.drainAutomaticSignatureHelp())
 	m.syncCodeActions()
 	m.syncNavigation()
-	if m.findInFiles != nil || m.filePreview != nil {
+	if m.find.inFiles != nil || m.filePreview != nil {
 		command = tea.Batch(command, m.syncFileSearchPreview())
 	}
 	m.releaseAbsorbedViews()
@@ -159,13 +161,13 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.MouseReleaseMsg:
 		m.captureToolView()
 		if !reflect.DeepEqual(previousView, m.toolLayout.Views[m.activityView.ID()]) {
-			m.viewMemoryVersion++
+			m.savedViews.version++
 		}
 	}
 	command = tea.Batch(command, m.noteViewMemoryChange())
 	m.updateSettingsWindowTitle()
 	m.showNextOperationIssue()
-	if previousMode == setting.AutoSaveEditorFocusChange && m.editorSettings.AutoSave == previousMode && previousEditor != nil &&
+	if previousMode == setting.AutoSaveEditorFocusChange && m.editor.settings.AutoSave == previousMode && previousEditor != nil &&
 		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.DirtyPromptPath == "" {
 		command = tea.Batch(command, m.requestEditorSave(previousEditor, docsave.FocusOut, false))
 	}
@@ -185,7 +187,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if prompt := m.editorReload; prompt != nil {
+		if prompt := m.editor.reload; prompt != nil {
 			if handled, cmd := m.confirmModalInput(editorReloadOverlay, key, false, prompt.activate); handled {
 				return m, cmd
 			}
@@ -214,7 +216,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		if prompt := m.hubCleanup; prompt != nil {
+		if prompt := m.hub.cleanup; prompt != nil {
 			if handled, cmd := m.confirmModalInput(hubCleanupOverlay, key, false, prompt.activate); handled {
 				return m, cmd
 			}
@@ -288,7 +290,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.owner == m.ws && m.openingEntry == msg.owner {
 			m.openingEntry = nil
 			if msg.err != nil {
-				m.showOperationFailure("Could not open the folder", msg.err.Error())
+				m.showOperationError("Could not open the folder", msg.err)
 			} else {
 				m.postEntryNotice("Opened "+m.entryName(m.ws.RootPath())+" as a workspace.", "Your open files and drafts stay here. Workspace settings now apply.", false)
 			}
@@ -411,7 +413,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Auto Review may have been turned on or off: waiting confirmations
 		// show or hide the choice that opens it.
 		m.openNextAgentPrompt()
-		if m.errandEnsureFailed {
+		if m.errand.ensureFailed {
 			// Errand may have waited for an account or model. A settings
 			// change is the user's chance to provide it.
 			m.requestWorkspaceErrandEnsure()
@@ -539,8 +541,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overlayHost != nil {
 			m.overlayHost.Close(ui.OverlayPromptHistory)
 		}
-		if m.termDock != nil {
-			m.termDock.ClosePanel()
+		if m.terminals.dock != nil {
+			m.terminals.dock.ClosePanel()
 			m.setTermDockFocused(false)
 		}
 		return m, nil
@@ -650,7 +652,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.checkInitialWorkspaceTrust()
 		// The shell surface is resized on the next View() frame by
 		// renderShellToSurface (single full-screen surface).
-		if !m.terminalImages.started {
+		if !m.terminals.images.started {
 			return m, m.probeTerminalImages()
 		}
 		return m, tea.Raw(terminalImageSizeQuery())
@@ -698,7 +700,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyLocalDiffRefresh(msg)
 	case tea.BlurMsg:
 		m.cancelPointerCaptures()
-		if m.editorSettings.AutoSave == setting.AutoSaveTerminalFocusLoss && m.DirtyPromptPath == "" {
+		if m.editor.settings.AutoSave == setting.AutoSaveTerminalFocusLoss && m.DirtyPromptPath == "" {
 			var saves []tea.Cmd
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
@@ -837,7 +839,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		// A grid publication may also change the tab title. Floating terminal
 		// content is independently invalidated by its existing window owner.
 		mark(m.shell.termDock)
-		if s := m.termScreens[msg.ID]; s != nil {
+		if s := m.terminals.screens[msg.ID]; s != nil {
 			m.hostFor(s.ID()).MarkComponentPaint(s.ID())
 		}
 	case terminalProjectionMsg:
@@ -846,7 +848,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 			return
 		}
 		mark(m.shell.termDock)
-		if s := m.termScreens[msg.command.ID]; s != nil {
+		if s := m.terminals.screens[msg.command.ID]; s != nil {
 			m.hostFor(s.ID()).MarkComponentPaint(s.ID())
 		}
 	case terminalruntime.ChangedMsg:
@@ -881,7 +883,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
 	m.tickTerminalCursors(now)
-	if fw := m.windowManager.Focused(); fw != nil && !m.terminalBlurred {
+	if fw := m.windowManager.Focused(); fw != nil && !m.terminals.blurred {
 		if animated, ok := fw.Content.(interface{ NeedsFrame() bool }); ok && animated.NeedsFrame() {
 			fw.MarkContentDirty()
 		}
@@ -899,15 +901,15 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 	var treeGitCmd tea.Cmd
 	const treeGitFallbackInterval = 15 * time.Second
-	if m.treeGitRefreshAt.IsZero() {
-		m.treeGitRefreshAt = now
-	} else if now.Sub(m.treeGitRefreshAt) >= treeGitFallbackInterval &&
+	if m.tree.gitRefreshAt.IsZero() {
+		m.tree.gitRefreshAt = now
+	} else if now.Sub(m.tree.gitRefreshAt) >= treeGitFallbackInterval &&
 		m.Tree != nil && m.Tree.Model != nil {
 		// File and repository-metadata watchers are the fast path. This sparse
 		// asynchronous reconciliation covers fsnotify overflow/dropped events
 		// without polling Git on the update goroutine.
 		treeGitCmd = m.Tree.Model.RefreshGitStatus()
-		m.treeGitRefreshAt = now
+		m.tree.gitRefreshAt = now
 	}
 	m.repaintAnimatingTabs()
 	// Advance popup reveal animations (slide-in on open). Returns true while
@@ -930,7 +932,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 		if tab == nil || tab.Editor == nil {
 			continue
 		}
-		if state := m.editorSaves[tab.Editor.BufferID()]; state != nil && state.inFlight {
+		if state := m.editor.saves[tab.Editor.BufferID()]; state != nil && state.inFlight {
 			continue
 		}
 		if tab.Editor.DiskChanged() {
@@ -948,10 +950,10 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	var launcherCmd tea.Cmd
 	if m.capabilityObservationVisible() {
 		launcherCmd = m.launcherCapabilitiesCmd(now)
-	} else if m.launcherCapabilityCancel != nil {
-		m.launcherCapabilityCancel()
-		m.launcherCapabilityCancel = nil
-		m.launcherCapabilitySequence++
+	} else if m.launcher.capabilityCancel != nil {
+		m.launcher.capabilityCancel()
+		m.launcher.capabilityCancel = nil
+		m.launcher.capabilitySequence++
 	}
 
 	perf.SentinelTick()
@@ -975,7 +977,7 @@ func (m *App) wantsFastTick() bool {
 			return true
 		}
 	}
-	if m.launcherScreen != nil && (m.launcherScreen.Loading() || m.launcherScreen.SessionStarting()) && m.launcherHostVisible() {
+	if m.launcher.screen != nil && (m.launcher.screen.Loading() || m.launcher.screen.SessionStarting()) && m.launcherHostVisible() {
 		return true
 	}
 	if m.activityListLoading() && m.sidebarHostVisible() {
@@ -999,7 +1001,7 @@ func (m *App) wantsFastTick() bool {
 		return true
 	}
 	// Errand drafting a commit message animates its progress rule.
-	if m.gitPanel != nil && m.gitPanel.Writing() && m.gitPanelOpen() {
+	if m.git.panel != nil && m.git.panel.Writing() && m.gitPanelOpen() {
 		return true
 	}
 	// A window showing continuous motion (settings capability search) moves
@@ -1120,7 +1122,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if msg.store == m.Prompts {
 			m.syncPromptRecall()
 			if msg.err != nil {
-				m.Feedback.NotifyError("Could not save prompt history: " + msg.err.Error())
+				m.Feedback.NotifyFailure("Could not save the prompt history", msg.err)
 			}
 		}
 	case composerDraftSavedMsg:
@@ -1129,17 +1131,17 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyDirectoryAsyncResult(msg)
 	case ui.SearchDebouncedMsg:
 		cmds = append(cmds, m.applyGitLogSearch(msg))
-		if m.findInFiles != nil {
-			if cmd := m.findInFiles.HandleSearchDebounced(msg); cmd != nil {
+		if m.find.inFiles != nil {
+			if cmd := m.find.inFiles.HandleSearchDebounced(msg); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 		}
 	case launcher.ActivateMsg:
-		if m.launcherScreen == msg.Screen {
+		if m.launcher.screen == msg.Screen {
 			cmds = append(cmds, m.handleLauncherActivate(msg))
 		}
 	case launcher.CommandMsg:
-		if m.launcherScreen == msg.Screen {
+		if m.launcher.screen == msg.Screen {
 			cmds = append(cmds, m.handleLauncherCommand(msg))
 		}
 	case workspaceActivityResultMsg:
@@ -1149,7 +1151,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		// the launcher is still mounted (a session may have opened in the
 		// meantime). Applying keeps the user's filter/selection: SetData
 		// rebuilds items without resetting filter state.
-		if msg.Gen != m.launcherLoadGen.Load() {
+		if msg.Gen != m.launcher.loadGen.Load() {
 			break
 		}
 		m.applyWorkspaceListing(msg)
@@ -1176,31 +1178,31 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		// change the header's change count; arm the coalesced reconcile read.
 		m.requestGitSnapshot(time.Now())
 	case findinfiles.SearchRequestMsg:
-		if m.findInFiles != nil && m.findInFiles.AcceptsSearch(msg.Screen, msg.Generation) {
+		if m.find.inFiles != nil && m.find.inFiles.AcceptsSearch(msg.Screen, msg.Generation) {
 			if c := m.goToFileLanding.catalog; c != nil && msg.Options.NamesOnly {
 				cmds = append(cmds, m.rankGoToFiles(msg, c))
 				break
 			}
-			m.findInFilesRequest = m.ws.StartProjectSearch(msg.Query, msg.Options)
-			m.findInFilesGen = msg.Generation
+			m.find.inFilesRequest = m.ws.StartProjectSearch(msg.Query, msg.Options)
+			m.find.inFilesGen = msg.Generation
 			m.markProjectSearchDirty()
 		}
 	case findinfiles.SearchCancelMsg:
-		if m.findInFiles == msg.Screen {
+		if m.find.inFiles == msg.Screen {
 			m.ws.CancelProjectSearch()
-			m.findInFilesRequest = 0
-			m.findInFilesGen = 0
+			m.find.inFilesRequest = 0
+			m.find.inFilesGen = 0
 		}
 	case workspace.ProjectSearchCompletedMsg:
-		if m.findInFiles != nil && msg.Result.RequestID == m.findInFilesRequest {
-			m.findInFiles.ApplySearchResults(
-				m.findInFilesGen,
+		if m.find.inFiles != nil && msg.Result.RequestID == m.find.inFilesRequest {
+			m.find.inFiles.ApplySearchResults(
+				m.find.inFilesGen,
 				msg.Result.Matches,
 				msg.Result.Err,
 				msg.Result.Duration,
 			)
 			m.markProjectSearchDirty()
-			m.findInFilesRequest = 0
+			m.find.inFilesRequest = 0
 		}
 	case commandOutputOpenedMsg:
 		cmds = append(cmds, m.applyCommandOutputOpened(msg))
@@ -1223,7 +1225,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.applyTerminalTitle(msg.ID, info.DisplayName())
 		}
 	case findinfiles.OpenMsg:
-		if m.findInFiles == nil || !m.findInFiles.AcceptsSearch(msg.Screen, msg.Generation) {
+		if m.find.inFiles == nil || !m.find.inFiles.AcceptsSearch(msg.Screen, msg.Generation) {
 			break
 		}
 		if msg.Position != nil && msg.Screen.SelectedFilePath() != msg.Match.Path {
@@ -1233,7 +1235,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 	case findinfiles.CloseMsg:
-		if m.findInFiles == msg.Screen {
+		if m.find.inFiles == msg.Screen {
 			m.closeFindInFiles()
 		}
 	case findinfiles.ReplaceMsg:
@@ -1347,9 +1349,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.handleCompletionRead(msg)
 	case completionReleasedMsg:
 		if msg.err != nil && msg.owner != nil && msg.owner.workspace == m.ws &&
-			msg.owner.generation == m.workspaceSwitchGen.Load() && msg.owner.sequence == m.completionSequence &&
+			msg.owner.generation == m.workspaces.switchGen.Load() && msg.owner.sequence == m.completionSequence &&
 			m.completion == nil {
-			m.Feedback.NotifyInfo("Completion view release was not confirmed; retained evidence expires automatically")
+			m.ws.Logger().Warn("LSP", "completion_release_unconfirmed", "error", msg.err.Error())
 		}
 	case ErrorMsg:
 		m.ws.Logger().Debug("UI", "error", "msg", string(msg))
@@ -1435,7 +1437,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				paths = []string{msg.Path}
 			}
 			if paneOwner != nil {
-				if paneOwner.generation == m.workspaceSwitchGen.Load() {
+				if paneOwner.generation == m.workspaces.switchGen.Load() {
 					cmds = append(cmds, m.openPaneFiles(paths, paneOwner.group))
 				}
 				break
@@ -1447,8 +1449,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case fileAttachmentsStoredMsg:
 		m.applyFileAttachments(msg)
 	case catalogSearchRows:
-		if m.findInFiles == msg.request.Screen && m.findInFiles.AcceptsSearch(msg.request.Screen, msg.request.Generation) {
-			m.findInFiles.ApplySearchResults(msg.request.Generation, msg.rows, msg.err, 0)
+		if m.find.inFiles == msg.request.Screen && m.find.inFiles.AcceptsSearch(msg.request.Screen, msg.request.Generation) {
+			m.find.inFiles.ApplySearchResults(msg.request.Generation, msg.rows, msg.err, 0)
 			m.markProjectSearchDirty()
 		}
 	case fileSearchPreviewResult:
@@ -1484,7 +1486,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.AccountChangeMsg:
 		request := msg
 		owner := m.ws
-		generation := m.workspaceSwitchGen.Load()
+		generation := m.workspaces.switchGen.Load()
 		cmds = append(cmds, func() tea.Msg {
 			err := owner.SaveAccountChange(request.Change)
 			var settings setting.App
@@ -1520,33 +1522,33 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case capabilityPickerResultMsg:
 		m.applyCapabilityPickerResult(msg)
 	case viewMemorySaveMsg:
-		if msg.generation == m.workspaceSwitchGen.Load() {
-			m.viewMemorySaveQueued = false
+		if msg.generation == m.workspaces.switchGen.Load() {
+			m.savedViews.saveQueued = false
 			cmds = append(cmds, m.saveViewMemoryCmd())
 		}
 	case viewMemorySavedMsg:
-		if msg.generation == m.workspaceSwitchGen.Load() {
-			m.viewMemorySaving = false
-			m.viewMemorySavedVersion = msg.version
+		if msg.generation == m.workspaces.switchGen.Load() {
+			m.savedViews.saving = false
+			m.savedViews.savedVersion = msg.version
 			if msg.err != nil {
-				m.Feedback.NotifyError("Your layout and view choices were not saved: " + msg.err.Error())
+				m.Feedback.NotifyFailure("Could not save your layout and view choices", msg.err)
 			}
 		}
 	case capabilityPollMsg:
-		if msg.generation == m.workspaceSwitchGen.Load() {
-			if _, exists := m.capabilityOperations[msg.sequence]; exists {
+		if msg.generation == m.workspaces.switchGen.Load() {
+			if _, exists := m.capabilities.operations[msg.sequence]; exists {
 				cmds = append(cmds, m.capabilitySnapshotCmd(), m.capabilityPollCmd(msg.generation, msg.sequence))
 			}
 		}
 	case capabilityContextMsg:
-		accepted := msg.generation == m.workspaceSwitchGen.Load() && msg.owner == m.ActiveSession && msg.agentID == m.activeAgentTabID() && msg.draft == m.Input.Value() && msg.result.Err == nil
+		accepted := msg.generation == m.workspaces.switchGen.Load() && msg.owner == m.ActiveSession && msg.agentID == m.activeAgentTabID() && msg.draft == m.Input.Value() && msg.result.Err == nil
 		if accepted {
 			m.Input.InsertReference(msg.reference)
 		} else if msg.result.Err == nil {
 			msg.result.Err = fmt.Errorf("composer ownership or draft changed; context was not attached")
 		}
 		if msg.result.Target == nil && msg.result.Err != nil {
-			m.Feedback.NotifyError(msg.result.Err.Error())
+			m.Feedback.NotifyFailure("Could not attach the context", msg.result.Err)
 		}
 		cmds = append(cmds, m.applyCapabilityResult(msg.result))
 	case boardResultMsg:
@@ -1562,15 +1564,15 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:
-		if msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != m.gitDiscardSequence || m.GitDiscardPending == nil || m.GitDiscardPending.Path != msg.change.Path || !m.overlayHost.IsOpen(ui.OverlayTreeDelete) {
+		if msg.generation != m.workspaces.switchGen.Load() || msg.sequence != m.git.discardSequence || m.git.discardPending == nil || m.git.discardPending.Path != msg.change.Path || !m.overlayHost.IsOpen(ui.OverlayTreeDelete) {
 			break
 		}
 		if msg.err != nil {
-			m.Feedback.NotifyError(msg.err.Error())
+			m.Feedback.NotifyFailure("Could not discard the changes", msg.err)
 			m.overlayHost.Close(ui.OverlayTreeDelete)
 			break
 		}
-		m.gitDiscardPreview = &msg.preview
+		m.git.discardPreview = &msg.preview
 		if window := m.overlayHost.Window(ui.OverlayTreeDelete); window != nil {
 			frame := m.buildGitDiscardFrame(msg.change)
 			width, height := frame.Measure(m.width, m.height)
@@ -1589,11 +1591,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			cmds = append(cmds, command)
 		}
 	case settingsui.AccountChangeResultMsg:
-		if msg.WorkspaceGeneration != m.workspaceSwitchGen.Load() {
+		if msg.WorkspaceGeneration != m.workspaces.switchGen.Load() {
 			break
 		}
 		if msg.Err != nil {
-			m.Feedback.NotifyError("Account not saved: " + msg.Err.Error())
+			m.Feedback.NotifyFailure("Could not save the account", msg.Err)
 		} else {
 			if installer, ok := m.ws.(interface{ ApplyOnboarding(setting.App) }); ok {
 				installer.ApplyOnboarding(msg.Settings)
@@ -1601,7 +1603,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.refreshAllSessionSettingsProjections()
 			m.Feedback.NotifyInfo("Account change saved")
 			if msg.RefreshError != nil {
-				m.Feedback.NotifyError("Account saved. The configuration could not be refreshed: " + msg.RefreshError.Error())
+				m.Feedback.NotifyErrorDetail(usertext.Join("Account saved. Crude could not reload the settings", usertext.Reason(msg.RefreshError)), usertext.Detail(msg.RefreshError))
 			}
 		}
 		if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {
@@ -1814,12 +1816,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.Feedback.NotifyInfo("saving...")
 		cmd, err := m.prepareSessionSettingsSave(msg)
 		if err != nil {
-			m.Feedback.NotifyError(err.Error())
+			m.Feedback.NotifyFailure("Could not save the session settings", err)
 			break
 		}
 		cmds = append(cmds, cmd)
 	case sessionsettings.SaveAsWorkspaceMsg:
-		if owner, _ := m.sessionProjections.projectionForSettings(msg.Target); owner == nil {
+		if owner, _ := m.sessions.projections.projectionForSettings(msg.Target); owner == nil {
 			m.Feedback.NotifyError("Session settings owner is no longer available")
 			break
 		}
@@ -1833,13 +1835,13 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		edits := promotedSessionEdits(msg.Settings)
 		cmds = append(cmds, m.saveSettingsShortcut(setting.ScopeWorkspace, edits, "Agent settings saved as workspace defaults", nil, 0))
 	case sessionSettingsSaveResultMsg:
-		if msg.workspace != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+		if msg.workspace != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 			break
 		}
-		session, projection := m.sessionProjections.projectionForSettings(msg.target)
+		session, projection := m.sessions.projections.projectionForSettings(msg.target)
 		if msg.result.Err != nil {
 			m.ws.Logger().Error("CONFIG", "save_error", "error", msg.result.Err.Error())
-			m.Feedback.NotifyError(msg.result.Err.Error())
+			m.Feedback.NotifyFailure("Could not save the session settings", msg.result.Err)
 		} else if m.ws.ApplySessionSettingsResult(msg.result) && projection != nil {
 			current := msg.result.Snapshot.Effective
 			if session.Settings != nil {
@@ -1855,20 +1857,20 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case sessionsettings.CancelMsg:
 		m.ws.Logger().Info("CONFIG", "session_settings_cancel")
-		_, projection := m.sessionProjections.projectionForSettings(msg.Target)
+		_, projection := m.sessions.projections.projectionForSettings(msg.Target)
 		if msg.Target != nil {
 			msg.Target.RestoreSnapshot()
 		}
 		m.closeProjectionPanel(projection, sessionSettingsPanelID)
 	case sessionsettings.ResetMsg:
-		session, _ := m.sessionProjections.projectionForSettings(msg.Target)
+		session, _ := m.sessions.projections.projectionForSettings(msg.Target)
 		if session == nil {
 			m.Feedback.NotifyError("Session settings owner is no longer available")
 		} else {
-			owner, generation := m.ws, m.workspaceSwitchGen.Load()
+			owner, generation := m.ws, m.workspaces.switchGen.Load()
 			op, err := owner.PrepareSessionSettingsReset(session.SessionID)
 			if err != nil {
-				m.Feedback.NotifyError(err.Error())
+				m.Feedback.NotifyFailure("Could not reset the session settings", err)
 			} else {
 				cmds = append(cmds, func() tea.Msg {
 					return sessionSettingsSaveResultMsg{target: msg.Target, workspace: owner, generation: generation, result: op.Run()}
@@ -1878,7 +1880,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case sessionsettings.FetchModelsMsg:
 		request := msg
 		target := request.Target
-		if _, projection := m.sessionProjections.projectionForSettings(target); projection == nil {
+		if _, projection := m.sessions.projections.projectionForSettings(target); projection == nil {
 			break
 		}
 		// Resolve the selected account, including its endpoint/protocol overrides.
@@ -1889,7 +1891,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			return sessionSettingsModelsResultMsg{target: target, providerID: request.ProviderID, accountID: request.AccountID, generation: request.Generation, models: models, err: err}
 		})
 	case sessionSettingsModelsResultMsg:
-		_, projection := m.sessionProjections.projectionForSettings(msg.target)
+		_, projection := m.sessions.projections.projectionForSettings(msg.target)
 		if projection != nil {
 			if msg.err != nil {
 				msg.target.ApplyModelsErrorForAccount(msg.providerID, msg.accountID, msg.generation, modelListProblem(msg.err))
@@ -1902,7 +1904,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if _, ok := m.ws.(shellport.QuestionReceipt); ok {
 			cmd, err := m.prepareQuestionReply(msg.Target, msg.Result, false, "")
 			if err != nil {
-				m.Feedback.NotifyError(err.Error())
+				m.Feedback.NotifyFailure("Could not send your answer", err)
 			} else {
 				cmds = append(cmds, cmd)
 			}
@@ -1913,7 +1915,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if _, ok := m.ws.(shellport.QuestionReceipt); ok {
 			cmd, err := m.prepareQuestionReply(msg.Target, question.Result{}, true, "")
 			if err != nil {
-				m.Feedback.NotifyError(err.Error())
+				m.Feedback.NotifyFailure("Could not cancel the question", err)
 			} else {
 				cmds = append(cmds, cmd)
 			}
@@ -1950,7 +1952,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case filetree.TreeRefreshDoneMsg:
 		if msg.Err != nil {
 			m.ws.Logger().Error("TREE", "refresh_error", "error", msg.Err.Error())
-			m.Feedback.NotifyError("tree refresh error: " + msg.Err.Error())
+			m.Feedback.NotifyFailure("Could not refresh the file tree", msg.Err)
 		}
 		if msg.Err == nil && m.Tree != nil && m.Tree.Model == msg.Model {
 			if cmd := msg.Model.RefreshGitStatus(); cmd != nil {
@@ -1971,7 +1973,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if msg.Model == nil || m.Tree == nil || m.Tree.Model != msg.Model {
 			break
 		}
-		m.treeGitRefreshAt = time.Now()
+		m.tree.gitRefreshAt = time.Now()
 		if msg.Err != nil {
 			m.ws.Logger().Warn("GIT", "tree_status_refresh_failed", "error", msg.Err.Error())
 		}
@@ -2040,7 +2042,7 @@ func (m *App) forwardNativeWindowContent(fw *wm.FloatingWindow, w *ui.WindowFram
 	if id, terminal := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); terminal && w.Host() != nil {
 		// PTYs get all native terminal keys. Output windows have a separate
 		// command reader and retain the focus the user puts there.
-		if screen := m.termScreens[id]; screen != nil && w.Body() == screen {
+		if screen := m.terminals.screens[id]; screen != nil && w.Body() == screen {
 			w.Host().Focus(screen.ID())
 		}
 	}
@@ -2269,7 +2271,7 @@ func (m *App) handleTabSwitch() {
 		}
 		// A chat search is bound to the conversation it describes, exactly as
 		// the editor's window is bound to its buffer.
-		if m.findChatTitle == "" && (prevAgentID != m.AgentView.ActiveID() || m.EditorState.ActiveView != "") {
+		if m.find.chatTitle == "" && (prevAgentID != m.AgentView.ActiveID() || m.EditorState.ActiveView != "") {
 			m.closeChatFind()
 		}
 		m.reconcileTranscriptFind()
@@ -2363,7 +2365,7 @@ func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
 	m.runDetachedAsyncCmd(cmd)
 }
 
-func pickerEntries(entries []workspace.DirectoryEntry) []filepickerscreen.Entry {
+func pickerEntries(entries []pathbrowse.DirectoryEntry) []filepickerscreen.Entry {
 	result := make([]filepickerscreen.Entry, 0, len(entries))
 	for _, entry := range entries {
 		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir})

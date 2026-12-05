@@ -24,7 +24,7 @@ import (
 func TestImageWorkingSetManyTabs(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 100, 30)
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 8, cellHeight: 16}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 8, cellHeight: 16}
 
 	const count = 24
 	const width, height = 2048, 1024

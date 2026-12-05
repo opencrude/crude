@@ -32,7 +32,7 @@ func TestAsyncOutputWindowVisualAcceptance(t *testing.T) {
 		clickCommandDeck(t, shell, "Show output of build")
 	}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.ApplyThemePreset("dark")
 	model := &asyncOutputWindowVisualModel{App: app, process: process, agentID: agentID}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))

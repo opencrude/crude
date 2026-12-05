@@ -98,25 +98,25 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 			host.Focus(id)
 		}
 	}
-	m.hubTabs = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
-	m.hubTabs.SetSearchPlaceholder("Search agents, files and terminals")
-	m.hubTabs.SetFocusHandler(focus)
-	m.hubTabs.SetFocusRing(true)
-	m.hubSessions = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
-	m.hubSessions.SetSearchPlaceholder("Search previous sessions")
-	m.hubSessions.SetFocusHandler(focus)
-	m.hubSessions.SetFocusRing(true)
-	m.historyPanel = historyscreen.NewPanel(tokens)
+	m.hub.tabs = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
+	m.hub.tabs.SetSearchPlaceholder("Search agents, files and terminals")
+	m.hub.tabs.SetFocusHandler(focus)
+	m.hub.tabs.SetFocusRing(true)
+	m.hub.sessions = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
+	m.hub.sessions.SetSearchPlaceholder("Search previous sessions")
+	m.hub.sessions.SetFocusHandler(focus)
+	m.hub.sessions.SetFocusRing(true)
+	m.history.panel = historyscreen.NewPanel(tokens)
 	_, safety := m.ws.(shellport.HistorySafety)
-	m.historyPanel.SetSafetyAvailable(safety)
-	m.hubOverview = workspacehub.NewOverview(tokens)
-	m.hubStorage = workspacehub.NewStorage(tokens)
+	m.history.panel.SetSafetyAvailable(safety)
+	m.hub.overview = workspacehub.NewOverview(tokens)
+	m.hub.storage = workspacehub.NewStorage(tokens)
 	hub := workspacehub.New(tokens, map[workspacehub.Tab]ui.Component{
-		workspacehub.TabOverview: m.hubOverview,
-		workspacehub.TabTabs:     m.hubTabs,
-		workspacehub.TabSessions: m.hubSessions,
-		workspacehub.TabHistory:  m.historyPanel,
-		workspacehub.TabStorage:  m.hubStorage,
+		workspacehub.TabOverview: m.hub.overview,
+		workspacehub.TabTabs:     m.hub.tabs,
+		workspacehub.TabSessions: m.hub.sessions,
+		workspacehub.TabHistory:  m.history.panel,
+		workspacehub.TabStorage:  m.hub.storage,
 	})
 	request := func(id ui.ComponentID) bool {
 		host := m.hostOf(id)
@@ -129,7 +129,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 		return ""
 	}
 	hub.SetFocusHandler(request, focused)
-	m.historyPanel.SetFocusHandler(request, focused)
+	m.history.panel.SetFocusHandler(request, focused)
 	return hub
 }
 
@@ -153,28 +153,28 @@ func (m *App) hostOf(id ui.ComponentID) *ui.Host {
 }
 
 func (m *App) workspaceHubShown() bool {
-	return m.hub != nil && m.panelShown(termdock.PanelWorkspace)
+	return m.hub.screen != nil && m.panelShown(termdock.PanelWorkspace)
 }
 
 // openWorkspaceHub shows tab. A hub already on screen switches tabs where it
 // is; otherwise it opens in its own window, as a detail view does.
 func (m *App) openWorkspaceHub(tab workspacehub.Tab) tea.Cmd {
-	if m.hub == nil || m.termDock == nil {
+	if m.hub.screen == nil || m.terminals.dock == nil {
 		return nil
 	}
-	m.hub.SetActive(tab)
+	m.hub.screen.SetActive(tab)
 	switch {
 	case m.revealPlacedPanel(termdock.PanelWorkspace):
 	case m.workspaceHubShown():
 		m.setTermDockFocused(true)
-		focus := m.hub.PreferredFocus()
+		focus := m.hub.screen.PreferredFocus()
 		if host := m.hostOf(focus); host != nil {
 			host.Focus(focus)
 		}
 	default:
 		m.openPanelAsWindow(termdock.PanelWorkspace)
 	}
-	m.workspacePanelLastSecond = 0
+	m.hub.lastSecond = 0
 	m.syncWorkspacePanels()
 	m.forceFrame()
 	return m.refreshWorkspaceHub(true)
@@ -184,8 +184,8 @@ func (m *App) openWorkspaceHub(tab workspacehub.Tab) tea.Cmd {
 // pointed-to agent or file selected and expanded.
 func (m *App) openWorkspaceTabs(targetID string) tea.Cmd {
 	cmd := m.openWorkspaceHub(workspacehub.TabTabs)
-	if targetID != "" && m.hubTabs != nil {
-		m.hubTabs.Reveal(targetID)
+	if targetID != "" && m.hub.tabs != nil {
+		m.hub.tabs.Reveal(targetID)
 	}
 	return cmd
 }
@@ -193,19 +193,19 @@ func (m *App) openWorkspaceTabs(targetID string) tea.Cmd {
 // syncHubPages refreshes the Tabs and Sessions projections from the shell's
 // own inventory.
 func (m *App) syncHubPages() {
-	if m.hubTabs != nil {
-		m.hubTabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
+	if m.hub.tabs != nil {
+		m.hub.tabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
 	}
-	if m.hubSessions != nil {
-		m.hubSessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.workspaceSessionItems()}})
+	if m.hub.sessions != nil {
+		m.hub.sessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.workspaceSessionItems()}})
 	}
-	if m.historyPanel != nil {
-		m.historyPanel.SetAgentNames(m.historyAgentNames())
+	if m.history.panel != nil {
+		m.history.panel.SetAgentNames(m.historyAgentNames())
 	}
-	if m.hubOverview != nil {
-		data := m.hubOverview.Data()
+	if m.hub.overview != nil {
+		data := m.hub.overview.Data()
 		data.Session = m.sessionSpend()
-		m.hubOverview.SetData(data)
+		m.hub.overview.SetData(data)
 	}
 }
 
@@ -222,7 +222,7 @@ func (m *App) sessionSpend() workspacehub.SessionSpend {
 	if !ok {
 		return workspacehub.SessionSpend{}
 	}
-	return workspacehub.SessionSpend{CostUSD: usage.Cost.USD, Known: usage.Cost.Known, Requests: usage.Requests}
+	return workspacehub.SessionSpend{Cost: usage.Cost, Requests: usage.Requests}
 }
 
 // refreshWorkspaceHub reads what the shown page needs. force reads even when
@@ -232,8 +232,8 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 		return nil
 	}
 	now := time.Now()
-	reads := &m.hubReads
-	switch m.hub.Active() {
+	reads := &m.hub.reads
+	switch m.hub.screen.Active() {
 	case workspacehub.TabOverview, workspacehub.TabSessions:
 		if force || now.Sub(reads.usageAt) >= 20*time.Second {
 			return m.readWorkspaceUsage()
@@ -245,8 +245,8 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 	case workspacehub.TabHistory:
 		if force || now.Sub(reads.eventsAt) >= 5*time.Second {
 			cmds := []tea.Cmd{m.readHistoryEvents()}
-			if m.historyPanel.Mode() == historyscreen.ModeAgent && force {
-				agent := m.historyPanel.Agent()
+			if m.history.panel.Mode() == historyscreen.ModeAgent && force {
+				agent := m.history.panel.Agent()
 				cmds = append(cmds, m.readHistoryReceipts(localhistory.AgentReceiptQuery{SessionID: agent.SessionID, AgentID: agent.AgentID}))
 			}
 			return tea.Batch(cmds...)
@@ -261,10 +261,10 @@ func (m *App) workspaceData() (shellport.WorkspaceData, bool) {
 }
 
 func (m *App) readWorkspaceUsage() tea.Cmd {
-	reads := &m.hubReads
+	reads := &m.hub.reads
 	data, ok := m.workspaceData()
 	if !ok {
-		m.hubOverview.SetData(workspacehub.OverviewData{Problem: "Cost totals are available when Crude runs with its background service.", Session: m.sessionSpend()})
+		m.hub.overview.SetData(workspacehub.OverviewData{Problem: "Cost totals are available when Crude runs with its background service.", Session: m.sessionSpend()})
 		return nil
 	}
 	if reads.usageBusy {
@@ -272,10 +272,10 @@ func (m *App) readWorkspaceUsage() tea.Cmd {
 	}
 	reads.usageSeq++
 	reads.usageBusy, reads.usageAt = true, time.Now()
-	overview := m.hubOverview.Data()
+	overview := m.hub.overview.Data()
 	overview.Loading, overview.Session = true, m.sessionSpend()
-	m.hubOverview.SetData(overview)
-	owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), reads.usageSeq
+	m.hub.overview.SetData(overview)
+	owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), reads.usageSeq
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -285,12 +285,12 @@ func (m *App) readWorkspaceUsage() tea.Cmd {
 }
 
 func (m *App) applyWorkspaceUsage(msg hubUsageMsg) {
-	reads := &m.hubReads
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != reads.usageSeq {
+	reads := &m.hub.reads
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != reads.usageSeq {
 		return
 	}
 	reads.usageBusy = false
-	data := m.hubOverview.Data()
+	data := m.hub.overview.Data()
 	data.Loading, data.Session = false, m.sessionSpend()
 	if msg.err != nil {
 		data.Problem = "Crude cannot read the cost of this workspace: " + msg.err.Error()
@@ -298,16 +298,16 @@ func (m *App) applyWorkspaceUsage(msg hubUsageMsg) {
 		data.Problem, data.Report, data.Read = "", msg.report, time.Now()
 		reads.usage, reads.usageRead = msg.report, true
 	}
-	m.hubOverview.SetData(data)
+	m.hub.overview.SetData(data)
 	m.syncHubPages()
 	m.forceFrame()
 }
 
 func (m *App) readWorkspaceStorage() tea.Cmd {
-	reads := &m.hubReads
+	reads := &m.hub.reads
 	data, ok := m.workspaceData()
 	if !ok {
-		m.hubStorage.SetData(workspacehub.StorageData{Problem: "Storage is measured when Crude runs with its background service."})
+		m.hub.storage.SetData(workspacehub.StorageData{Problem: "Storage is measured when Crude runs with its background service."})
 		return nil
 	}
 	if reads.storageBusy {
@@ -315,10 +315,10 @@ func (m *App) readWorkspaceStorage() tea.Cmd {
 	}
 	reads.storageSeq++
 	reads.storageBusy, reads.storageAt = true, time.Now()
-	storage := m.hubStorage.Data()
+	storage := m.hub.storage.Data()
 	storage.Loading = true
-	m.hubStorage.SetData(storage)
-	owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), reads.storageSeq
+	m.hub.storage.SetData(storage)
+	owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), reads.storageSeq
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -328,19 +328,19 @@ func (m *App) readWorkspaceStorage() tea.Cmd {
 }
 
 func (m *App) applyWorkspaceStorage(msg hubStorageMsg) {
-	reads := &m.hubReads
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != reads.storageSeq {
+	reads := &m.hub.reads
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != reads.storageSeq {
 		return
 	}
 	reads.storageBusy = false
-	data := m.hubStorage.Data()
+	data := m.hub.storage.Data()
 	data.Loading = false
 	if msg.err != nil {
 		data.Problem = "Crude cannot measure the saved data: " + msg.err.Error()
 	} else {
 		data.Problem, data.Report, data.Read = "", msg.report, time.Now()
 	}
-	m.hubStorage.SetData(data)
+	m.hub.storage.SetData(data)
 	m.forceFrame()
 }
 
@@ -355,11 +355,11 @@ const hubCleanupOverlay ui.OverlayID = "workspace-cleanup-confirm"
 // confirmWorkspaceCleanup asks before removing anything and names what the
 // cleanup keeps. Cancel is focused.
 func (m *App) confirmWorkspaceCleanup(kind string) {
-	if m.hubReads.cleanup != "" || m.hubCleanup != nil {
+	if m.hub.reads.cleanup != "" || m.hub.cleanup != nil {
 		return
 	}
 	var category projectstore.StorageCategory
-	for _, c := range m.hubStorage.Data().Report.Categories {
+	for _, c := range m.hub.storage.Data().Report.Categories {
 		if c.ID == kind {
 			category = c
 		}
@@ -385,40 +385,40 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 	}
 	prompt := &hubCleanupPrompt{kind: kind}
 	prompt.activate = func(index int) tea.Cmd {
-		if m.hubCleanup != prompt {
+		if m.hub.cleanup != prompt {
 			return nil
 		}
-		m.hubCleanup = nil
+		m.hub.cleanup = nil
 		m.overlayHost.Close(hubCleanupOverlay)
 		if index != 0 {
 			return nil
 		}
 		return m.runWorkspaceCleanup(kind)
 	}
-	m.hubCleanup = prompt
+	m.hub.cleanup = prompt
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title: "Storage", Question: question, Detail: detail, Severity: ui.ConfirmPromptWarning,
 		Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: label, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
 	m.openConfirmModal(hubCleanupOverlay, frame, prompt.activate, func() {
-		if m.hubCleanup == prompt {
-			m.hubCleanup = nil
+		if m.hub.cleanup == prompt {
+			m.hub.cleanup = nil
 		}
 	})
 }
 
 func (m *App) runWorkspaceCleanup(kind string) tea.Cmd {
 	data, ok := m.workspaceData()
-	if !ok || m.hubReads.cleanup != "" {
+	if !ok || m.hub.reads.cleanup != "" {
 		return nil
 	}
-	m.hubReads.cleanup = kind
-	storage := m.hubStorage.Data()
+	m.hub.reads.cleanup = kind
+	storage := m.hub.storage.Data()
 	storage.Busy, storage.Notice = kind, ""
-	m.hubStorage.SetData(storage)
+	m.hub.storage.SetData(storage)
 	m.forceFrame()
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -428,11 +428,11 @@ func (m *App) runWorkspaceCleanup(kind string) tea.Cmd {
 }
 
 func (m *App) applyWorkspaceCleanup(msg hubCleanupMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.kind != m.hubReads.cleanup {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.kind != m.hub.reads.cleanup {
 		return nil
 	}
-	m.hubReads.cleanup = ""
-	data := m.hubStorage.Data()
+	m.hub.reads.cleanup = ""
+	data := m.hub.storage.Data()
 	data.Busy = ""
 	switch {
 	case msg.err != nil:
@@ -443,10 +443,10 @@ func (m *App) applyWorkspaceCleanup(msg hubCleanupMsg) tea.Cmd {
 			data.NoticeRole = ui.ColorWarning
 		}
 	}
-	m.hubStorage.SetData(data)
-	m.hubReads.storageAt = time.Time{}
+	m.hub.storage.SetData(data)
+	m.hub.reads.storageAt = time.Time{}
 	cmds := []tea.Cmd{m.readWorkspaceStorage()}
-	if msg.kind == projectstore.StorageHistory && m.historyPanel != nil {
+	if msg.kind == projectstore.StorageHistory && m.history.panel != nil {
 		cmds = append(cmds, m.readHistoryEvents())
 	}
 	return tea.Batch(cmds...)
@@ -494,10 +494,10 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 		m.syncHubPages()
 		return m.refreshWorkspaceHub(true), true
 	case workspacehub.ActionRefreshUsage:
-		m.hubReads.usageBusy = false
+		m.hub.reads.usageBusy = false
 		return m.readWorkspaceUsage(), true
 	case workspacehub.ActionMeasure:
-		m.hubReads.storageBusy = false
+		m.hub.reads.storageBusy = false
 		return m.readWorkspaceStorage(), true
 	case workspacehub.ActionCleanup:
 		if kind, ok := action.Payload.(string); ok {
@@ -521,7 +521,7 @@ func (m *App) historyAgentNames() map[string]string {
 }
 
 func (m *App) readHistoryEvents() tea.Cmd {
-	panel := m.historyPanel
+	panel := m.history.panel
 	if panel == nil {
 		return nil
 	}
@@ -530,10 +530,10 @@ func (m *App) readHistoryEvents() tea.Cmd {
 		panel.SetTimeline(panel.Path(), nil, "", "Local History is off for this workspace. Turn it on in Settings, Local History.")
 		return nil
 	}
-	reads := &m.hubReads
+	reads := &m.hub.reads
 	reads.eventsSeq++
 	reads.eventsBusy, reads.eventsAt = true, time.Now()
-	owner, generation, sequence, path := m.ws, m.workspaceSwitchGen.Load(), reads.eventsSeq, panel.Path()
+	owner, generation, sequence, path := m.ws, m.workspaces.switchGen.Load(), reads.eventsSeq, panel.Path()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -547,11 +547,11 @@ func (m *App) readHistoryEvents() tea.Cmd {
 }
 
 func (m *App) applyHistoryEvents(msg historyEventsMsg) tea.Cmd {
-	panel := m.historyPanel
-	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != m.hubReads.eventsSeq {
+	panel := m.history.panel
+	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != m.hub.reads.eventsSeq {
 		return nil
 	}
-	m.hubReads.eventsBusy = false
+	m.hub.reads.eventsBusy = false
 	panel.SetAgentNames(m.historyAgentNames())
 	problem, summary := "", ""
 	if msg.err != nil {
@@ -600,10 +600,10 @@ func historyActivity(events []localhistory.Event, now time.Time) []float64 {
 // historySelectionCmd reads the preview of the highlighted row when it is
 // not shown yet.
 func (m *App) historySelectionCmd() tea.Cmd {
-	if m.historyPanel == nil {
+	if m.history.panel == nil {
 		return nil
 	}
-	action := m.historyPanel.SelectionAction()
+	action := m.history.panel.SelectionAction()
 	if action == nil {
 		return nil
 	}
@@ -612,7 +612,7 @@ func (m *App) historySelectionCmd() tea.Cmd {
 }
 
 func (m *App) readHistoryPreview(q localhistory.EventQuery) tea.Cmd {
-	panel, store := m.historyPanel, m.ws.LocalHistory()
+	panel, store := m.history.panel, m.ws.LocalHistory()
 	if panel == nil || store == nil {
 		return nil
 	}
@@ -627,8 +627,8 @@ func (m *App) readHistoryPreview(q localhistory.EventQuery) tea.Cmd {
 	} else {
 		panel.BeginPreview(q.SnapshotID, "", "", true)
 	}
-	m.hubReads.previewSeq++
-	owner, generation, sequence, root := m.ws, m.workspaceSwitchGen.Load(), m.hubReads.previewSeq, m.ws.RootPath()
+	m.hub.reads.previewSeq++
+	owner, generation, sequence, root := m.ws, m.workspaces.switchGen.Load(), m.hub.reads.previewSeq, m.ws.RootPath()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -673,8 +673,8 @@ func prepareHistoryFiles(ctx context.Context, root string, files []localhistory.
 }
 
 func (m *App) applyHistoryPreview(msg historyPreviewMsg) {
-	panel := m.historyPanel
-	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != m.hubReads.previewSeq {
+	panel := m.history.panel
+	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != m.hub.reads.previewSeq {
 		return
 	}
 	if msg.err != nil {
@@ -691,12 +691,12 @@ func (m *App) applyHistoryPreview(msg historyPreviewMsg) {
 }
 
 func (m *App) readHistoryReceipts(q localhistory.AgentReceiptQuery) tea.Cmd {
-	panel, store := m.historyPanel, m.ws.LocalHistory()
+	panel, store := m.history.panel, m.ws.LocalHistory()
 	if panel == nil || store == nil || q.AgentID == "" || q.SessionID == "" {
 		return nil
 	}
-	m.hubReads.receiptsSeq++
-	owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), m.hubReads.receiptsSeq
+	m.hub.reads.receiptsSeq++
+	owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), m.hub.reads.receiptsSeq
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -706,8 +706,8 @@ func (m *App) readHistoryReceipts(q localhistory.AgentReceiptQuery) tea.Cmd {
 }
 
 func (m *App) applyHistoryReceipts(msg historyReceiptsMsg) tea.Cmd {
-	panel := m.historyPanel
-	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.sequence != m.hubReads.receiptsSeq {
+	panel := m.history.panel
+	if panel == nil || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != m.hub.reads.receiptsSeq {
 		return nil
 	}
 	problem := ""
@@ -720,14 +720,14 @@ func (m *App) applyHistoryReceipts(msg historyReceiptsMsg) tea.Cmd {
 }
 
 func (m *App) readReceiptPreview(q localhistory.AgentReceiptQuery) tea.Cmd {
-	panel, store := m.historyPanel, m.ws.LocalHistory()
+	panel, store := m.history.panel, m.ws.LocalHistory()
 	if panel == nil || store == nil {
 		return nil
 	}
 	key := historyscreen.ReceiptKey(q)
 	panel.BeginPreview(key, q.Path, "Recorded edit", false)
-	m.hubReads.previewSeq++
-	owner, generation, sequence, root := m.ws, m.workspaceSwitchGen.Load(), m.hubReads.previewSeq, m.ws.RootPath()
+	m.hub.reads.previewSeq++
+	owner, generation, sequence, root := m.ws, m.workspaces.switchGen.Load(), m.hub.reads.previewSeq, m.ws.RootPath()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
@@ -754,7 +754,7 @@ func firstReceiptNote(page localhistory.RunChangePage) string {
 
 // handleHistoryPanelAction routes the Local History tab's intents.
 func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
-	panel := m.historyPanel
+	panel := m.history.panel
 	if panel == nil {
 		return nil, false
 	}
@@ -813,8 +813,8 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 }
 
 func (m *App) historyRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	panel := m.historyPanel
-	if panel == nil || !m.panelShown(termdock.PanelWorkspace) || m.hub.Active() != workspacehub.TabHistory {
+	panel := m.history.panel
+	if panel == nil || !m.panelShown(termdock.PanelWorkspace) || m.hub.screen.Active() != workspacehub.TabHistory {
 		return nil
 	}
 	rect, mounted := m.mountedRowRect(panel)
@@ -825,10 +825,10 @@ func (m *App) historyRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !ok {
 		return nil
 	}
-	owner, gen, mode, path, agent := m.ws, m.workspaceSwitchGen.Load(), panel.Mode(), panel.Path(), panel.Agent()
+	owner, gen, mode, path, agent := m.ws, m.workspaces.switchGen.Load(), panel.Mode(), panel.Path(), panel.Agent()
 	action := func(id string) func() {
 		return func() {
-			if m.ws != owner || m.workspaceSwitchGen.Load() != gen || m.historyPanel != panel ||
+			if m.ws != owner || m.workspaces.switchGen.Load() != gen || m.history.panel != panel ||
 				panel.Mode() != mode || panel.Path() != path || panel.Agent() != agent {
 				return
 			}
@@ -882,7 +882,7 @@ func (m *App) undoEventRequest(event localhistory.Event) historyscreen.PreviewRe
 // openHistoryFilterMenu offers every change or one agent's file edits. The
 // agents are the open session's agents and those the timeline names.
 func (m *App) openHistoryFilterMenu() tea.Cmd {
-	panel := m.historyPanel
+	panel := m.history.panel
 	names := m.historyAgentNames()
 	items := []ui.ContextMenuItem{{Label: "All changes", Detail: "every recorded point", Action: func() {
 		panel.SetMode(historyscreen.ModeTimeline)

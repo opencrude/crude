@@ -92,7 +92,7 @@ func TestEditorMouseClickUsesHostLocalCoords(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			app := setupEditorMouseApp(t, tc.w, tc.h, tc.sidebar)
-			r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+			r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 			if !ok || r.Empty() {
 				t.Fatalf("editor screen not mounted: ok=%v rect=%+v", ok, r)
 			}
@@ -117,7 +117,7 @@ func TestEditorMouseClickUsesHostLocalCoords(t *testing.T) {
 // selects the exact line/col span derived from the Host-local coordinates.
 func TestEditorMouseDragUsesHostLocalCoords(t *testing.T) {
 	app := setupEditorMouseApp(t, 80, 24, false)
-	r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatalf("editor screen not mounted: ok=%v rect=%+v", ok, r)
 	}
@@ -150,7 +150,7 @@ func TestEditorMouseWheelUsesHostLocalCoords(t *testing.T) {
 	app := setupEditorMouseApp(t, 80, 24, false)
 	openMultiLineEditor(t, app, lines)
 	app.paintShellFrame()
-	r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatalf("editor screen not mounted: ok=%v rect=%+v", ok, r)
 	}
@@ -186,7 +186,7 @@ func TestEditorHorizontalWheelPaintsThroughApp(t *testing.T) {
 			openMultiLineEditor(t, app, strings.Repeat(line+"\n", 100))
 			_, _ = app.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
 			_ = app.View()
-			r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+			r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 			if !ok || r.Empty() {
 				t.Fatal("editor is not mounted")
 			}
@@ -226,7 +226,7 @@ func TestEditorScrollbarDragUsesRootCaptureOutsideEditor(t *testing.T) {
 	app := setupEditorMouseApp(t, 80, 24, false)
 	openMultiLineEditor(t, app, content.String())
 	app.paintShellFrame()
-	r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatalf("editor screen not mounted: ok=%v rect=%+v", ok, r)
 	}
@@ -241,7 +241,7 @@ func TestEditorScrollbarDragUsesRootCaptureOutsideEditor(t *testing.T) {
 
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: trackX, Y: thumbY, Button: tea.MouseLeft})
 	owner, _, captured := app.rootHost.CapturedPointer()
-	if !captured || owner != app.editorScreen.ID() || !ed.IsScrollbarDragging() {
+	if !captured || owner != app.editor.screen.ID() || !ed.IsScrollbarDragging() {
 		t.Fatalf("editor scrollbar capture owner=%q captured=%v dragging=%v", owner, captured, ed.IsScrollbarDragging())
 	}
 
@@ -259,12 +259,12 @@ func TestEditorScrollbarDragUsesRootCaptureOutsideEditor(t *testing.T) {
 
 func TestEditorGutterLineSelectionUsesRootCaptureOutsideEditor(t *testing.T) {
 	app := setupEditorMouseApp(t, 100, 30, false)
-	settings := app.editorSettings
+	settings := app.editor.settings
 	settings.LineNumbers = true // This journey targets the visible number lane.
 	app.applyEditorSettings(settings)
 	openMultiLineEditor(t, app, "one\ntwo\nthree\nfour\nfive\n")
 	app.paintShellFrame()
-	r, ok := app.rootHost.ScreenRect(app.editorScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.editor.screen.ID())
 	if !ok {
 		t.Fatal("editor screen missing")
 	}
@@ -298,7 +298,7 @@ func TestEditorMouseDegenerateSizesNoPanic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := setupEditorMouseApp(t, tc.w, tc.h, false)
 			_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-			if r, ok := app.rootHost.ScreenRect(app.editorScreen.ID()); ok && !r.Empty() {
+			if r, ok := app.rootHost.ScreenRect(app.editor.screen.ID()); ok && !r.Empty() {
 				_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
 				_, _ = app.dispatchMouseMotion(tea.MouseMotionMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
 			}

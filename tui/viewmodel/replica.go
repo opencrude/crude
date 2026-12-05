@@ -58,15 +58,15 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	for _, follow := range applied.Follow {
 		switch change := follow.(type) {
 		case shellport.GitSnapshotChangedMsg:
-			if change.Owner != m.ws || m.gitPanel == nil {
+			if change.Owner != m.ws || m.git.panel == nil {
 				continue
 			}
-			if m.gitRepository != "" {
+			if m.git.repository != "" {
 				m.requestGitSnapshot(time.Now())
 				continue
 			}
 			if change.Stale {
-				m.gitPanel.SetStatusStale(true)
+				m.git.panel.SetStatusStale(true)
 				m.projectGitAllChanges(true)
 			}
 			if !change.Stale && m.presentGitSnapshot(change.Snapshot) {
@@ -85,7 +85,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		m.ActiveSession = nil
 	}
 	if applied.RegistryChanged {
-		m.workspaceSessions.stale = true
+		m.workspaces.sessions.stale = true
 	}
 	m.syncAgentWindowTabs()
 	m.refreshActivityList()

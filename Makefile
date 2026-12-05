@@ -40,6 +40,7 @@ test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/agentnav ./tui/filetree ./tui/ui ./tui/compositor ./tui/screens/backgroundjobs ./tui/screens/memorybrowser
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/activitybar ./tui/screens/activitylist ./tui/screens/capabilitypicker ./tui/screens/diffview ./tui/screens/filepicker ./tui/screens/gitdiff ./tui/screens/gitpanel ./tui/screens/launcher ./tui/screens/perfdash ./tui/screens/problems ./tui/screens/sessionsettings ./tui/screens/shellchat ./tui/screens/shellfooter ./tui/screens/shellheader ./tui/screens/shelltabs ./tui/screens/shelltree ./tui/screens/statusoverview
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s ./tui/screens/findinfiles ./tui/screens/gitmerge ./tui/screens/gitreview ./tui/screens/localhistory ./tui/screens/markdownview ./tui/screens/question ./tui/screens/settingspages
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(AgentHeaderKeepsPricedSubtotalAfterModelSwitch|OverviewDistinguishesUnpricedAndFreeSessions)$$' ./tui/viewmodel ./tui/screens/workspacehub
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ActivityRailBorderStaysFixedBesideFiles|PaneDividerJourneys|MainPaneJourneyNestedDividersAndCompactKeyboard|SidebarSplitDividerDrag.*|ComparisonTabPlusHoverUsesTheSharedHitTarget|ApplyThemePreset_PreservesExplicitNerdFontPreference|SettingsScopeKeepsTheOpenPageAndViewport|RemoteShellShowsWarningsAndHintsForAnUnopenedFile)$$' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(CodeToolsMountedSettingsJourneyAndSafeConfirmation|ConnectedCommandOutputAndChatReveal|ConnectedCommandViewFollowsDeclaredFileWhileRunning|ErrandHeaderChangesMenuWithVisibleSource|ConnectedSuggestionCaretMoveCancelsTheRunningRequest)$$' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites|SessionMemoryOffSurvivesResume|SessionMemoryNoticesFollowAcceptedContext|ResponsesDeltaSessionToolsTurnsAndPassiveResume|PrepareReferencesFailsClosed|ControlSessionMemoryFieldSetAndReset|ConnectedSessionMemorySettingsJourney|HistoricalJobAlertsStayInEvidenceNotNotices|DenseNoticeFooterReads|ThinkingStripClickOpensAndClosesHiddenLiveTrace)$$' ./agent/session ./core ./workspace ./core/shellport/remote ./tui/viewmodel
@@ -84,6 +85,8 @@ test-lsp:
 design-audit: layout-check
 	./scripts/tui_design_audit.sh
 	go run ./tools/namesgate
+	go test ./tools/textgate
+	go run ./tools/textgate
 
 # Folder, package, file and exported-name rules (docs/reference/code-layout.md).
 layout-check:

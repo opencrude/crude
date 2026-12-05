@@ -17,11 +17,11 @@ func TestUncertainRestoreBlocksFreshApplyUntilObserved(t *testing.T) {
 	if app.historyApplyCmd(historyscreen.ApplyRequest{PlanID: "idle"}) == nil {
 		t.Fatal("connected shell cannot issue a restore while idle")
 	}
-	app.historyOperation = nil
+	app.history.operation = nil
 	screen := historyscreen.New(app.Theme)
-	app.historyScreen = screen
-	operation := &historyOperation{owner: app.ws, generation: app.workspaceSwitchGen.Load(), screen: screen, busy: true}
-	app.historyOperation = operation
+	app.history.screen = screen
+	operation := &historyOperation{owner: app.ws, generation: app.workspaces.switchGen.Load(), screen: screen, busy: true}
+	app.history.operation = operation
 	cmd := app.applyHistoryResult(historyApplyResultMsg{operation: operation, err: &coreclient.UncertainError{RequestID: "original", Cause: errors.New("carrier lost"), State: "uncertain"}})
 	if cmd == nil {
 		t.Fatal("uncertain outcome was not delivered to the history screen")
@@ -30,7 +30,7 @@ func TestUncertainRestoreBlocksFreshApplyUntilObserved(t *testing.T) {
 	if !ok || state.RequestID != "original" || state.Error == "" {
 		t.Fatalf("uncertain outcome lost its request identity: %+v", state)
 	}
-	if app.historyOperation != operation || operation.requestID != "original" {
+	if app.history.operation != operation || operation.requestID != "original" {
 		t.Fatal("uncertain restore released its operation before observation")
 	}
 	if app.historyApplyCmd(historyscreen.ApplyRequest{PlanID: "fresh", Choices: []localhistory.RestoreChoice{{Path: "file"}}}) != nil {
@@ -44,16 +44,16 @@ func TestUncertainRestoreBlocksFreshApplyUntilObserved(t *testing.T) {
 func TestCommittedRestoreWarningKeepsSafetyEvidence(t *testing.T) {
 	app := newTestApp(t)
 	screen := historyscreen.New(app.Theme)
-	app.historyScreen = screen
-	operation := &historyOperation{owner: app.ws, generation: app.workspaceSwitchGen.Load(), screen: screen, busy: true}
-	app.historyOperation = operation
+	app.history.screen = screen
+	operation := &historyOperation{owner: app.ws, generation: app.workspaces.switchGen.Load(), screen: screen, busy: true}
+	app.history.operation = operation
 	result := localhistory.RestoreResult{SafetySnapshotID: "safety", Paths: []string{"file"}}
 	cmd := app.applyHistoryResult(historyApplyResultMsg{operation: operation, result: result, err: fileio.CommittedWarning("publication failed")})
 	state, _ := cmd().(historyscreen.AppliedMsg)
 	if state.Error != "" || state.Warning == "" || state.Result.SafetySnapshotID != "safety" {
 		t.Fatalf("committed restore reported as refusal or lost safety: %+v", state)
 	}
-	if app.historyOperation != nil {
+	if app.history.operation != nil {
 		t.Fatal("known committed restore kept the operation blocked")
 	}
 }

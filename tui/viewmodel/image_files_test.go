@@ -60,7 +60,7 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	path := writeImageFixture(t, ws.RootPath, "picture.png")
 	app.Input.SetInput("keep this draft")
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 
 	openImageFromTree(t, app, path)
 	tab := app.Win.ActiveTab()
@@ -163,7 +163,7 @@ func TestImageFileDesktopRevealRejectsRetargetedTab(t *testing.T) {
 func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	path := writeImageFixture(t, ws.RootPath, "two.png")
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, path)
 	app.presentImmediateFrame()
 	app.View()
@@ -178,7 +178,7 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	if app.imageView(first) == nil || app.activeImageView() == nil {
 		t.Fatal("split lost a pane's image view")
 	}
-	app.terminalImages.supported = false
+	app.terminals.images.supported = false
 	app.refreshReferenceGraphics()
 	app.presentImmediateFrame()
 	view = app.View()
@@ -191,7 +191,7 @@ func TestImageFileWindowPublishesAndReleasesItsPlacement(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 160, 44)
 	path := writeImageFixture(t, ws.RootPath, "window.png")
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	runAppCommand(t, app, app.openFileInWindow(path))
 	app.presentImmediateFrame()
 	view := app.View()
@@ -211,7 +211,7 @@ func TestImageFileWheelZoomThroughShell(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 160, 40)
 	path := writeImageFixture(t, ws.RootPath, "wheel.png")
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 8, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 8, cellHeight: 20}
 	openImageFromTree(t, app, path)
 	tab := app.Win.ActiveTab().ID
 	for _, floating := range []bool{false, true} {
@@ -250,7 +250,7 @@ func TestImagePlacementPublicationIsStableAndAllocationFree(t *testing.T) {
 	}
 
 	path := writeImageFixture(t, ws.RootPath, "placements.png")
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, path)
 	app.splitEditor(ui.Horizontal, false)
 	runAppCommand(t, app, app.drainLiveEditorCommands())
@@ -277,7 +277,7 @@ func TestImageFileOpenFencesCloseAndWorkspaceChange(t *testing.T) {
 	path := writeImageFixture(t, ws.RootPath, "fence.png")
 	group := app.Win.ActiveGroup()
 	prepared := app.openPaneFiles([]string{path}, group)().(paneFilesOpenedMsg)
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.applyPaneFilesOpened(prepared)
 	if app.Win.TabByTitle(imageTabTitle(path)) != nil {
 		t.Fatal("an old workspace's image appeared after switching")
@@ -326,7 +326,7 @@ func TestImageFileConnectedCoreReadsProjectBytes(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:9")
 	shell := newRemoteJourneyShell(t, runtime, root)
 	app := shell.app
-	app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, path)
 	app.presentImmediateFrame()
 	view := app.View()
@@ -412,8 +412,8 @@ func TestImageFileRestoresPaneAndFollowsRename(t *testing.T) {
 	restored := newTestApp(t)
 	restored.ws = &diagnosticFixtureWorkspace{Workspace: restored.ws, service: restored.ws.LSPMgr(), root: ws.RootPath}
 	restored.restoreViewPanes(memory)
-	commands := restored.editorCommands
-	restored.editorCommands = nil
+	commands := restored.editor.commands
+	restored.editor.commands = nil
 	for _, command := range commands {
 		restored.applyPaneFilesOpened(command().(paneFilesOpenedMsg))
 	}

@@ -67,21 +67,21 @@ func (m *App) resetLSPRequestContext() {
 	m.resetInlayHints()
 	m.resetSemanticTokens()
 	m.resetOccurrences()
-	if m.lspRequestCancel != nil {
-		m.lspRequestCancel()
+	if m.lsp.requestCancel != nil {
+		m.lsp.requestCancel()
 	}
-	m.lspRequestCtx, m.lspRequestCancel = context.WithCancel(context.Background())
+	m.lsp.requestCtx, m.lsp.requestCancel = context.WithCancel(context.Background())
 }
 
 func (m *App) lspRequestContext() (context.Context, uint64) {
-	if m.lspRequestCtx == nil {
+	if m.lsp.requestCtx == nil {
 		m.resetLSPRequestContext()
 	}
-	return m.lspRequestCtx, m.workspaceSwitchGen.Load()
+	return m.lsp.requestCtx, m.workspaces.switchGen.Load()
 }
 
 func (m *App) acceptsLSPGeneration(generation uint64) bool {
-	return m != nil && generation == m.workspaceSwitchGen.Load()
+	return m != nil && generation == m.workspaces.switchGen.Load()
 }
 
 func (m *App) acceptsLSPDocument(generation uint64, path string, owner *editor.Editor, revision uint64) bool {

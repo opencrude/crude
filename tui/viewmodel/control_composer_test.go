@@ -26,7 +26,9 @@ func TestProductComposerExactOwnDraftStaging(t *testing.T) {
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	m := one.app
-	remoteJourneyUntil(t, shells, func() bool { return m.composerHydratedFor == m.ActiveSession && !m.draftOwner(m.ActiveSession).loading })
+	remoteJourneyUntil(t, shells, func() bool {
+		return m.composer.hydratedFor == m.ActiveSession && !m.draftOwner(m.ActiveSession).loading
+	})
 	session := m.ActiveSession.SessionID
 	two.app.Input.SetInput("neighbor's draft")
 	result := productRequest(t, m, "composer.set", id, session, map[string]any{"text": "staged own draft"}, nil)
@@ -94,8 +96,8 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 		// A draft typed into its launcher is not a draft for this session.
 		return two.app.ws.AgentMgr().Node(id) != nil &&
 			two.app.ActiveSession != nil && two.app.ActiveSession.SessionID == one.app.ActiveSession.SessionID &&
-			two.app.composerHydratedFor == two.app.ActiveSession && !two.app.draftOwner(two.app.ActiveSession).loading &&
-			one.app.composerHydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			two.app.composer.hydratedFor == two.app.ActiveSession && !two.app.draftOwner(two.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
 	})
 	one.app.Input.SetInput("externally submitted captured draft")
 	two.app.Input.SetInput("peer private draft")

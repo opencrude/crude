@@ -302,7 +302,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 		if count > 1 && !strings.Contains(frame, fmt.Sprintf("%d carets", count)) {
 			return fmt.Errorf("header does not identify multiple carets")
 		}
-		r := v.editorRect
+		r := v.editor.rect
 		x, y := r.X+ed.PadL+ed.GutterWidth(), r.Y
 		if phase == 0 {
 			m.x, m.y = x+5, y

@@ -34,8 +34,8 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	if workspace.SessionIsErrand(m.ws.SessionsByAgent()[orchID]) {
 		// Errand arrives minimized unless the user asked to open it; then it
 		// opens as a normal agent tab.
-		activate = activate || m.errandOpenRequested
-		m.errandOpenRequested = false
+		activate = activate || m.errand.openRequested
+		m.errand.openRequested = false
 		m.prepareErrandAgent(orchID, activate)
 	}
 	if !activate {
@@ -54,7 +54,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
-	m.launcherScreen = nil
+	m.launcher.screen = nil
 	m.ActivateSessionByAgent(orchID)
 	m.ws.RegisterAgentRoot(orchID)
 	m.ensureAgentProjection(orchID)
@@ -149,7 +149,7 @@ func (m *App) restoreAgent(agentID string) {
 	}
 	// The launcher only exists while nothing is surfaced; a restored agent
 	// takes the main content area back.
-	m.launcherScreen = nil
+	m.launcher.screen = nil
 	m.switchToAgentView(agentID)
 	m.refreshActivityList()
 }
@@ -174,7 +174,7 @@ func (m *App) cleanupAgent(agentID string) {
 
 	// Workspace.CloseAgent needs the tree and session ownership maps intact
 	// to route backend cancellation and persist a recoverable session row.
-	for _, state := range append([]*agentPromptState(nil), m.agentPrompts...) {
+	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
 		if slices.Contains(ids, state.request.agentID) {
 			m.removeAgentPrompt(state)
 		}
@@ -376,7 +376,7 @@ func (m *App) activateAgentWindowTab(agentID string) {
 	if tab == nil {
 		return
 	}
-	m.launcherScreen = nil
+	m.launcher.screen = nil
 	if m.FocusStack != nil {
 		m.FocusStack.Clear()
 	}

@@ -55,7 +55,7 @@ func TestPaneFilesOpenRejectsStaleOwners(t *testing.T) {
 			case "cancel":
 				m.openPaneFiles(nil, target)
 			case "workspace":
-				m.workspaceSwitchGen.Add(1)
+				m.workspaces.switchGen.Add(1)
 			case "manager":
 				m.BufferMgr = editor.NewBufferManager()
 			case "group":

@@ -10,7 +10,7 @@ import (
 	"crude/core/shellport"
 	"crude/internal/retry"
 	"crude/types/setting"
-	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 // StartupClient shares the selected core's connection without attaching a root.
@@ -131,8 +131,8 @@ func (s *StartupClient) Browse(ctx context.Context, in coreprotocol.StartupBrows
 	return out, err
 }
 
-func (s *StartupClient) Catalog(ctx context.Context, root string, hidden bool) (workspace.BrowserCatalog, error) {
-	var out workspace.BrowserCatalog
+func (s *StartupClient) Catalog(ctx context.Context, root string, hidden bool) (pathbrowse.Catalog, error) {
+	var out pathbrowse.Catalog
 	err := s.call(ctx, coreprotocol.StartupCatalog, coreprotocol.StartupCatalogRequest{Root: root, IncludeHidden: hidden}, &out)
 	return out, err
 }

@@ -36,7 +36,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 	}
 	wsOf(app).Logger = stubLogger{}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.width, app.height = 160, 40
 	model := &followupVisualModel{App: app, mode: mode, proof: os.Getenv("CRUDE_FOLLOWUP_PROOF")}
 	switch mode {
@@ -138,8 +138,8 @@ func (m *followupVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			if m.mode == "questions" && m.agentPrompt != nil {
-				state := m.agentPrompt
+			if m.mode == "questions" && m.agents.prompt != nil {
+				state := m.agents.prompt
 				composer := state.question.CurrentComposer()
 				composer.InsertText("An attachment arrived [Pasted IMG2]")
 				m.composerChanged(m.answerComposer(state, composer))

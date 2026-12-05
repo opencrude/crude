@@ -81,7 +81,7 @@ func TestConnectedEditorTypingKeepsUnchangedPresentation(t *testing.T) {
 
 func assertTypingCellsStable(t *testing.T, app *App, before *surface.CellBuffer, ed *editor.Editor) {
 	t.Helper()
-	r := app.editorRect
+	r := app.editor.rect
 	after := app.mainSurf.Buffer()
 	for y := r.Y; y < r.Y+r.H-2; y++ {
 		if y == r.Y+1 {

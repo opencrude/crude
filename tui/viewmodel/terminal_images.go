@@ -32,7 +32,7 @@ type terminalImageProbeTimeoutMsg struct{ id uint32 }
 // one-pixel placement paints nothing without placeholders. All writes still go
 // through Bubble Tea's writer; no extra TTY reader races its input decoder.
 func (m *App) probeTerminalImages() tea.Cmd {
-	state := &m.terminalImages
+	state := &m.terminals.images
 	var cleanup string
 	if state.probeID != 0 {
 		cleanup = terminalImageSequence(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", state.probeID))
@@ -63,7 +63,7 @@ func terminalImageSequence(sequence string) string {
 }
 
 func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
-	state := &m.terminalImages
+	state := &m.terminals.images
 	refresh := false
 	switch msg := msg.(type) {
 	case uv.PrimaryDeviceAttributesEvent:
@@ -140,7 +140,7 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 }
 
 func (m *App) configureReferenceGraphics(screen *textoverlay.Screen) {
-	state := m.terminalImages
+	state := m.terminals.images
 	if screen.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight) {
 		m.markReferenceOverlay()
 	}

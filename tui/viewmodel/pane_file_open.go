@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"time"
@@ -93,7 +92,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	if len(paths) == 0 || m.Win == nil || m.BufferMgr == nil || !m.Win.HasGroup(group) {
 		return nil
 	}
-	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaceSwitchGen.Load(), configGeneration: m.editorConfigGeneration, manager: m.BufferMgr,
+	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration, manager: m.BufferMgr,
 		win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
 	if tab := m.Win.ActiveTab(); tab != nil {
 		msg.selected = tab.ID
@@ -207,7 +206,7 @@ func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
 		m.Feedback.NotifyError("Cannot create a new buffer in this workspace.")
 		return nil
 	}
-	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaceSwitchGen.Load(), configGeneration: m.editorConfigGeneration,
+	msg := paneFilesOpenedMsg{seq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration,
 		manager: m.BufferMgr, win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
 	if tab := m.Win.ActiveTab(); tab != nil {
 		msg.selected = tab.ID
@@ -246,18 +245,18 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	} else if msg.seq != m.paneFileOpenSeq {
 		return releasePaneDocuments(msg)
 	}
-	if msg.generation != m.workspaceSwitchGen.Load() || msg.manager != m.BufferMgr ||
+	if msg.generation != m.workspaces.switchGen.Load() || msg.manager != m.BufferMgr ||
 		msg.win != m.Win || m.Win == nil || !m.Win.HasGroup(msg.group) {
 		return releasePaneDocuments(msg)
 	}
 	if msg.navigation != nil && !m.navigationLandingMatches(msg) {
 		m.closeNavigation()
 		if len(msg.files) == 1 && msg.files[0].err != nil {
-			m.Feedback.NotifyError(fmt.Sprintf("Cannot open navigation target: %v", msg.files[0].err))
+			m.Feedback.NotifyFailure("Could not open the location", msg.files[0].err)
 		} else if len(msg.files) == 1 && (msg.files[0].recoveryErr != nil || len(msg.files[0].recovery.Payload) != 0) {
-			m.Feedback.NotifyInfo("Navigation target has unresolved private recovery; open the file normally to resolve it first.")
+			m.Feedback.NotifyInfo("This file has unsaved changes from an earlier edit. Open the file to review them first.")
 		} else {
-			m.Feedback.NotifyInfo("Navigation target changed; no tab or cursor was changed. Request the location again.")
+			m.Feedback.NotifyInfo("The file changed. Ask for the location again.")
 		}
 		return releasePaneDocuments(msg)
 	}
@@ -293,15 +292,15 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if file.snapshot != nil {
 			if file.err != nil {
 				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyError(fmt.Sprintf("Cannot open document: %v", file.err))
+					m.Feedback.NotifyFailure("Could not open the file", file.err)
 				}
 				continue
 			}
 			if err := m.installLiveEditor(*file.snapshot); err != nil {
 				if !msg.restoring || msg.entryFile == file.requested {
-					m.Feedback.NotifyError(err.Error())
+					m.Feedback.NotifyFailure("Could not open the file", err)
 				}
-				m.editorCommands = append(m.editorCommands, msg.refs.releaseCmd(file.snapshot.ID))
+				m.editor.commands = append(m.editor.commands, msg.refs.releaseCmd(file.snapshot.ID))
 				continue
 			}
 			m.installPreparedEditorConfiguration(m.EditorState.Tabs[file.path].Editor, file, msg.configGeneration)
@@ -310,14 +309,14 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 				// Reopening an already live view must not reinstall an older private
 				// recovery over edits made since that view was first opened.
 			} else if file.recoveryErr != nil {
-				m.showOperationFailure("Editor recovery could not be loaded", file.recoveryErr.Error())
+				m.showOperationError("Could not load the unsaved changes for this file", file.recoveryErr)
 			} else if err := m.installEditorRecovery(m.EditorState.Tabs[file.path].Editor, file.recovery); err != nil {
-				m.showOperationFailure("Editor draft could not be restored", err.Error())
+				m.showOperationError("Could not restore the unsaved changes for this file", err)
 			}
 			if state.refs == nil {
 				state.refs = msg.refs
 			} else {
-				m.editorCommands = append(m.editorCommands, msg.refs.releaseCmd(file.snapshot.ID))
+				m.editor.commands = append(m.editor.commands, msg.refs.releaseCmd(file.snapshot.ID))
 			}
 			// The file opens where it was requested. A view elsewhere stays
 			// where it is; this pane gets its own view of the same document.
@@ -340,7 +339,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 		if buf == nil && file.err != nil {
 			if !msg.restoring || msg.entryFile == file.requested {
-				m.Feedback.NotifyError(fmt.Sprintf("Cannot open %s: %v", file.path, file.err))
+				m.Feedback.NotifyFailure("Could not open "+filepath.Base(file.path), file.err)
 			}
 			continue
 		}
@@ -434,9 +433,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			valid = ok && current.ID == f.ID && ed.MatchesDiagnosticSource(current) && ed.MatchesDiagnosticSource(*f)
 		}
 		if !valid {
-			m.Feedback.NotifyInfo("Diagnostic source changed; location not applied")
+			m.Feedback.NotifyInfo("The file changed. Select the problem again.")
 		} else if err := ed.SetLSPDiagnosticPosition(*p); err != nil {
-			m.Feedback.NotifyError(err.Error())
+			m.Feedback.NotifyFailure("Could not go to the problem", err)
 		}
 		ed.ScrollToCursor()
 	}
@@ -448,7 +447,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		line := max(0, match.Line-1)
 		start, end, valid := searchLandingColumns(*match, ed.LineText(line), ed.TabWidth())
 		if !match.NameOnly && !valid {
-			m.Feedback.NotifyInfo("Search result changed; the current editor text is preserved. Search again for the exact location.")
+			m.Feedback.NotifyInfo("The file changed. Search again.")
 		} else if !match.NameOnly {
 			ed.SetCursorPosition(line, start)
 			ed.SetLandingRange(line, start, end)
@@ -489,7 +488,7 @@ func (m *App) queueLiveNavigation(path string, position insight.LSPDiagnostic) b
 	}
 	cmd := m.openPaneFiles([]string{path}, m.Win.ActiveGroup())
 	if cmd != nil {
-		m.editorCommands = append(m.editorCommands, func() tea.Msg {
+		m.editor.commands = append(m.editor.commands, func() tea.Msg {
 			msg := cmd().(paneFilesOpenedMsg)
 			msg.position = &position
 			return msg

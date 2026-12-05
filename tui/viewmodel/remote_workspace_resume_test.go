@@ -42,14 +42,14 @@ func TestRemoteWorkspacePanelResumeHandsKeyboardToComposer(t *testing.T) {
 	resumed := newRemoteJourneyShell(t, remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), nil), root)
 	app := resumed.app
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	if !app.termDockFocused {
+	if !app.terminals.dockFocused {
 		t.Fatal("precondition: the Workspace panel has the keyboard")
 	}
 	runAppCommand(t, app, app.resumeWorkspaceSession(sessionID))
 	remoteJourneyUntil(t, []remoteJourneyShell{resumed}, func() bool {
 		return app.ActiveSession != nil && app.ActiveSession.SessionID == sessionID
 	})
-	if app.termDockFocused || app.termDockVisible() {
+	if app.terminals.dockFocused || app.termDockVisible() {
 		t.Fatal("the Workspace panel kept the keyboard after the session was resumed")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: '/', Text: "/"})

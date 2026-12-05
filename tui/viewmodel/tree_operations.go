@@ -57,7 +57,7 @@ func (m *App) startNewFileInTree(dir string) {
 			// Open the new file in the editor so the user can
 			// start typing immediately.
 			if _, err := m.openEditorTab(full); err != nil {
-				m.Feedback.NotifyError("open " + value + ": " + err.Error())
+				m.Feedback.NotifyFailure("Could not open "+value, err)
 			}
 			return nil
 		})
@@ -213,9 +213,9 @@ func (m *App) startDeleteInTree(path string) {
 		detail += "\nLocal History keeps a copy, so you can restore it."
 	}
 	// Default focus No (safe) so accidental Enter does not delete.
-	m.GitDiscardPending = nil
-	m.TreeDeleteChoice = 1
-	frame := ui.BuildTreeDeleteFrame(m.Theme, question, detail, m.TreeDeleteChoice)
+	m.git.discardPending = nil
+	m.tree.deleteChoice = 1
+	frame := ui.BuildTreeDeleteFrame(m.Theme, question, detail, m.tree.deleteChoice)
 	w, h := frame.Measure(80, 40)
 	fw := wm.NewFloatingWindow(string(ui.OverlayTreeDelete), "", frame,
 		w, h,
@@ -229,9 +229,9 @@ func (m *App) startDeleteInTree(path string) {
 	)
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayTreeDelete, fw, ui.ModalDialogPolicy(), func() {
-		m.TreeDeletePending = ""
+		m.tree.deletePending = ""
 	})
-	m.TreeDeletePending = path
+	m.tree.deletePending = path
 }
 
 // openTextPrompt opens the focused text-input popup shared by
@@ -351,7 +351,7 @@ func (m *App) refreshTextPrompt() {
 	if fw == nil {
 		return
 	}
-	if anchor := m.LSPPopup.RenameInput; anchor != nil {
+	if anchor := m.lsp.popup.RenameInput; anchor != nil {
 		state := m.TextPrompt
 		body := ui.TextPromptBody(m.Theme, state)
 		frame, _ := m.newEditorPopover(ui.OverlayTextPrompt, state.Title, body, ui.TextPromptFieldID,
@@ -398,7 +398,7 @@ func (m *App) handleTreeDeleteConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.cancelTreeDelete()
 		return nil
 	case tea.KeyEnter:
-		if m.TreeDeleteChoice == 0 {
+		if m.tree.deleteChoice == 0 {
 			return m.confirmTreeDelete()
 		} else {
 			m.cancelTreeDelete()
@@ -406,7 +406,7 @@ func (m *App) handleTreeDeleteConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case tea.KeyLeft, tea.KeyUp:
 		if n := ui.MoveConfirmFocus(cw, -1, 2); n >= 0 {
-			m.TreeDeleteChoice = n
+			m.tree.deleteChoice = n
 		}
 		return nil
 	case tea.KeyRight, tea.KeyDown, tea.KeyTab:
@@ -415,13 +415,13 @@ func (m *App) handleTreeDeleteConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 			delta = -1
 		}
 		if n := ui.MoveConfirmFocus(cw, delta, 2); n >= 0 {
-			m.TreeDeleteChoice = n
+			m.tree.deleteChoice = n
 		}
 		return nil
 	}
 	switch msg.String() {
 	case "y", "Y":
-		m.TreeDeleteChoice = 0
+		m.tree.deleteChoice = 0
 		return m.confirmTreeDelete()
 	case "n", "N":
 		m.cancelTreeDelete()
@@ -464,9 +464,9 @@ func (op *treeDeleteOperation) report(phase string) {
 }
 
 func (m *App) drainTreeDeleteProgress() {
-	active := m.treeDeletes[:0]
-	for _, op := range m.treeDeletes {
-		if op.owner != m.ws || op.generation != m.workspaceSwitchGen.Load() {
+	active := m.tree.deletes[:0]
+	for _, op := range m.tree.deletes {
+		if op.owner != m.ws || op.generation != m.workspaces.switchGen.Load() {
 			continue
 		}
 		select {
@@ -475,15 +475,15 @@ func (m *App) drainTreeDeleteProgress() {
 		}
 		active = append(active, op)
 	}
-	m.treeDeletes = active
+	m.tree.deletes = active
 }
 
 func (m *App) treeDeleteProgress() string {
-	for _, op := range m.treeDeletes {
-		if op.owner == m.ws && op.generation == m.workspaceSwitchGen.Load() {
+	for _, op := range m.tree.deletes {
+		if op.owner == m.ws && op.generation == m.workspaces.switchGen.Load() {
 			label := op.phase + " " + filepath.Base(op.path)
-			if len(m.treeDeletes) > 1 {
-				label += fmt.Sprintf(" · %d deletions", len(m.treeDeletes))
+			if len(m.tree.deletes) > 1 {
+				label += fmt.Sprintf(" · %d deletions", len(m.tree.deletes))
 			}
 			return label
 		}
@@ -492,24 +492,24 @@ func (m *App) treeDeleteProgress() string {
 }
 
 func (m *App) confirmTreeDelete() tea.Cmd {
-	if m.GitDiscardPending != nil {
-		if m.gitDiscardPreview == nil {
-			m.Feedback.NotifyError("Exact discard preview is still loading; no files changed")
+	if m.git.discardPending != nil {
+		if m.git.discardPreview == nil {
+			m.Feedback.NotifyError("Wait for the preview before you discard changes.")
 			return nil
 		}
-		preview := *m.gitDiscardPreview
+		preview := *m.git.discardPreview
 		m.overlayHost.Close(ui.OverlayTreeDelete)
 		m.startSourceControlMutation(m.discardGitChange(preview))
 		return nil
 	}
-	path := m.TreeDeletePending
+	path := m.tree.deletePending
 	m.overlayHost.Close(ui.OverlayTreeDelete)
 	if path == "" {
 		return nil
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	op := &treeDeleteOperation{owner: owner, generation: generation, path: path, phase: "Preparing to delete", progress: make(chan string, 1)}
-	m.treeDeletes = append(m.treeDeletes, op)
+	m.tree.deletes = append(m.tree.deletes, op)
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		// A large safety copy can legitimately take minutes. The shell's I/O
 		// owner cancels and joins this request at a lifecycle boundary.
@@ -520,18 +520,18 @@ func (m *App) confirmTreeDelete() tea.Cmd {
 }
 
 func (m *App) applyTreeDeleteResult(done treeDeleteResultMsg) tea.Cmd {
-	for i, op := range m.treeDeletes {
+	for i, op := range m.tree.deletes {
 		if op == done.operation {
-			m.treeDeletes = append(m.treeDeletes[:i], m.treeDeletes[i+1:]...)
+			m.tree.deletes = append(m.tree.deletes[:i], m.tree.deletes[i+1:]...)
 			break
 		}
 	}
-	if m.asyncIOStopped.Load() || done.owner != m.ws || done.generation != m.workspaceSwitchGen.Load() {
+	if m.asyncIOStopped.Load() || done.owner != m.ws || done.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	path, msg := done.path, done.result
 	if !msg.Succeeded() {
-		m.Feedback.NotifyError("delete " + filepath.Base(path) + ": " + msg.Err.Error())
+		m.Feedback.NotifyFailure("Could not delete "+filepath.Base(path), msg.Err)
 		return nil
 	}
 	var refresh tea.Cmd

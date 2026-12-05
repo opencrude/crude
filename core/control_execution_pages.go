@@ -11,7 +11,7 @@ import (
 
 	"crude/agent/worktree"
 	"crude/types/control"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 // Execution control outputs stay inside control.MaxValueBytes however large an
@@ -31,7 +31,7 @@ var errExecutionReviewChanged = errors.New("the execution changed after this rev
 // reviewExecution reviews an execution on the first page and serves later pages
 // from that same review. A cursor whose review is no longer the latest is
 // checked against a fresh review and refused when the reviewed state changed.
-func (a *actor) reviewExecution(ctx context.Context, service *workspace.ExecutionService, id string, discard bool, page executionPage) (executionReview, error) {
+func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool, page executionPage) (executionReview, error) {
 	key := executionReviewKey(id, discard)
 	offset := 0
 	if page.Cursor != "" {
@@ -61,7 +61,7 @@ func (a *actor) reviewExecution(ctx context.Context, service *workspace.Executio
 	return record.page(offset, page)
 }
 
-func reviewExecutionRecord(ctx context.Context, service *workspace.ExecutionService, id string, discard bool) (executionReviewRecord, error) {
+func reviewExecutionRecord(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool) (executionReviewRecord, error) {
 	var plan worktree.PlanDelta
 	var err error
 	if discard {
@@ -185,7 +185,7 @@ type executionIntegrations struct {
 	NextCursor   string                 `json:"next_cursor,omitempty"`
 }
 
-func executionIntegrationsPage(statuses []workspace.IntegrationStatus, page executionPage) (executionIntegrations, error) {
+func executionIntegrationsPage(statuses []livedoc.IntegrationStatus, page executionPage) (executionIntegrations, error) {
 	records := make([]executionIntegration, 0, len(statuses))
 	longest := ""
 	for _, status := range statuses {

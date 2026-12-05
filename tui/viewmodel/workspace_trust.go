@@ -34,7 +34,7 @@ type workspaceTrustSavedMsg struct {
 
 func (m *App) canOpenWorkspaceTrustPrompt() bool {
 	return m.ws != nil && m.width > 0 && m.height > 0 && m.overlayHost != nil && len(m.overlayHost.All()) == 0 &&
-		!m.workspaceAttachPending && !m.sessionLifecyclePending
+		!m.workspaces.attachPending && !m.sessions.lifecyclePending
 }
 
 func (m *App) openWorkspaceTrustPrompt() tea.Cmd {
@@ -47,7 +47,7 @@ func (m *App) openWorkspaceTrustPrompt() tea.Cmd {
 
 func (m *App) showWorkspaceTrustPrompt(undecided bool) {
 	state := &m.onboarding.trust
-	prompt := &workspaceTrustPrompt{owner: m.ws, generation: m.workspaceSwitchGen.Load(), undecided: undecided}
+	prompt := &workspaceTrustPrompt{owner: m.ws, generation: m.workspaces.switchGen.Load(), undecided: undecided}
 	state.prompt, state.askedOwner, state.askedGen = prompt, prompt.owner, prompt.generation
 	m.openConfirmModal(ui.OverlayWorkspaceTrust, m.workspaceTrustFrame(prompt), m.activateWorkspaceTrust, func() {
 		if state.prompt == prompt {
@@ -59,7 +59,7 @@ func (m *App) showWorkspaceTrustPrompt(undecided bool) {
 func (m *App) maybeOpenWorkspaceTrustPrompt() {
 	state := &m.onboarding.trust
 	if m.canOpenWorkspaceTrustPrompt() && len(m.pendingOperationIssues) == 0 &&
-		(state.askedOwner != m.ws || state.askedGen != m.workspaceSwitchGen.Load()) &&
+		(state.askedOwner != m.ws || state.askedGen != m.workspaces.switchGen.Load()) &&
 		m.ws.AnalysisSettings().DecisionNeeded() {
 		m.showWorkspaceTrustPrompt(true)
 	}
@@ -104,7 +104,7 @@ func (m *App) workspaceTrustFrame(prompt *workspaceTrustPrompt) *ui.ComponentWid
 
 func (m *App) activateWorkspaceTrust(choice int) tea.Cmd {
 	prompt := m.onboarding.trust.prompt
-	if prompt == nil || prompt.busy || prompt.owner != m.ws || prompt.generation != m.workspaceSwitchGen.Load() || choice < 0 || choice > 1 {
+	if prompt == nil || prompt.busy || prompt.owner != m.ws || prompt.generation != m.workspaces.switchGen.Load() || choice < 0 || choice > 1 {
 		return nil
 	}
 	value := setting.AnalysisRestricted
@@ -126,7 +126,7 @@ func (m *App) handleWorkspaceTrustMessage(msg tea.Msg) (bool, tea.Cmd) {
 	switch msg := msg.(type) {
 	case workspaceTrustSavedMsg:
 		p := msg.prompt
-		if p == nil || p != state.prompt || p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
+		if p == nil || p != state.prompt || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 			return true, nil
 		}
 		p.busy = false
@@ -139,7 +139,7 @@ func (m *App) handleWorkspaceTrustMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case TickMsg:
-		if p := state.prompt; p != nil && p.undecided && !p.busy && p.owner == m.ws && p.generation == m.workspaceSwitchGen.Load() && !m.ws.AnalysisSettings().DecisionNeeded() {
+		if p := state.prompt; p != nil && p.undecided && !p.busy && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() && !m.ws.AnalysisSettings().DecisionNeeded() {
 			m.overlayHost.Close(ui.OverlayWorkspaceTrust)
 		}
 		m.maybeOpenWorkspaceTrustPrompt()

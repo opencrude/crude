@@ -32,7 +32,7 @@ const (
 )
 
 func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
-	if m.termDockRect.Contains(x, y) {
+	if m.terminals.dockRect.Contains(x, y) {
 		return regionTermDock
 	}
 
@@ -69,7 +69,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	}
 
 	layout := m.computeLayout()
-	if m.sessionDeckRect.Contains(x, y) {
+	if m.sessions.deckRect.Contains(x, y) {
 		return regionSessionDeck
 	}
 
@@ -86,7 +86,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	// regions below; the launcher must NOT steal those clicks.
 	// The file tree (sidebar) is already handled above (regionSidebar
 	// check), so the launcher never interferes with it.
-	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" && m.launcherScreen != nil {
+	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" && m.launcher.screen != nil {
 		if y >= layout.ChatAreaTop && y < layout.ChatAreaTop+m.ChatAreaHeight {
 			return regionLauncher
 		}
@@ -102,7 +102,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 		if !m.inputRect.Empty() && y >= m.inputRect.Y {
 			return regionInput
 		}
-		inputStartLine := m.ChatAreaHeight + m.chromeTopRow() + m.sessionDeckRect.H
+		inputStartLine := m.ChatAreaHeight + m.chromeTopRow() + m.sessions.deckRect.H
 		if y >= inputStartLine {
 			return regionInput
 		}
@@ -674,8 +674,8 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	}
 	switch region {
 	case regionTermDock:
-		if m.termDock != nil && m.termDock.TerminalActive() {
-			m.openTerminalContextMenu(m.termDock.TerminalAt(mouse.X, mouse.Y), mouse)
+		if m.terminals.dock != nil && m.terminals.dock.TerminalActive() {
+			m.openTerminalContextMenu(m.terminals.dock.TerminalAt(mouse.X, mouse.Y), mouse)
 			return m, nil
 		}
 	case regionEditor:

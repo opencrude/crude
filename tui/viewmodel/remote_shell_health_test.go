@@ -67,7 +67,7 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
-		return len(one.app.gitPanel.Snapshot().Changes) == 0 && len(two.app.gitPanel.Snapshot().Changes) == 0
+		return len(one.app.git.panel.Snapshot().Changes) == 0 && len(two.app.git.panel.Snapshot().Changes) == 0
 	})
 	for _, shell := range []remoteJourneyShell{one, two} {
 		if node := shell.app.Tree.Model.NodeByPath(path); node.GitStatus != filetree.GitNone || shell.app.Tree.Model.Root.AggregateStatus != filetree.GitNone {
@@ -115,7 +115,7 @@ func remoteGitBeforeDirectory(t *testing.T, shell remoteJourneyShell, root strin
 	drive(shell.app.beginClientFileTreeLoad())
 	deadline := time.NewTimer(8 * time.Second)
 	defer deadline.Stop()
-	for shell.app.gitPanel.Snapshot().RepositoryRoot != root {
+	for shell.app.git.panel.Snapshot().RepositoryRoot != root {
 		select {
 		case message := <-shell.fifo:
 			_, command := shell.app.Update(message)
@@ -145,17 +145,17 @@ func TestGitTopicFollowCannotPresentAnotherAttachment(t *testing.T) {
 	t.Cleanup(func() { app.ws = port })
 	replica.follow = shellport.GitSnapshotChangedMsg{Owner: port, Snapshot: gitrepo.Snapshot{Branch: "stale"}}
 	app.Update(shellport.ReplicaChangesMsg{Owner: replica})
-	if got := app.gitPanel.Snapshot().Branch; got != "" {
+	if got := app.git.panel.Snapshot().Branch; got != "" {
 		t.Fatalf("another attachment changed Git projection: %q", got)
 	}
 	replica.follow.Owner = replica
 	replica.follow.Snapshot.Branch = "current"
 	app.Update(shellport.ReplicaChangesMsg{Owner: port})
-	if got := app.gitPanel.Snapshot().Branch; got != "" {
+	if got := app.git.panel.Snapshot().Branch; got != "" {
 		t.Fatalf("stale publication changed Git projection: %q", got)
 	}
 	app.Update(shellport.ReplicaChangesMsg{Owner: replica})
-	if got := app.gitPanel.Snapshot().Branch; got != "current" {
+	if got := app.git.panel.Snapshot().Branch; got != "current" {
 		t.Fatalf("owning publication did not change Git projection: %q", got)
 	}
 }
@@ -174,11 +174,11 @@ func TestRemoteShellWorkingFileEventsReconcileGitWithoutIndexChange(t *testing.T
 		t.Fatal(err)
 	}
 	runAppCommand(t, shell.app, shell.app.applyCoreFileChanges([]coreprotocol.FileChange{{Path: path}}))
-	if shell.app.gitSnapshotEventAt.IsZero() {
+	if shell.app.git.snapshotEventAt.IsZero() {
 		t.Fatal("ordinary file write did not arm Git reconciliation")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return len(shell.app.gitPanel.Snapshot().Changes) == 0
+		return len(shell.app.git.panel.Snapshot().Changes) == 0
 	})
 	if node := shell.app.Tree.Model.NodeByPath(path); node == nil || node.GitStatus != filetree.GitNone {
 		t.Fatalf("working-tree-only change retained old Git state: %+v", node)
@@ -190,7 +190,7 @@ func TestRemoteShellColdLauncherLoadsCapabilitiesWithoutSession(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid")
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	runAppCommand(t, shell.app, shell.app.capabilitySnapshotCmd())
-	if snapshot := shell.app.capabilitySnapshot; snapshot.Generation == 0 || snapshot.Error != "" {
+	if snapshot := shell.app.capabilities.snapshot; snapshot.Generation == 0 || snapshot.Error != "" {
 		t.Fatalf("cold workspace home cannot read capabilities: %+v", snapshot)
 	}
 	paint := ansi.Strip(shell.app.View().RenderContent())
@@ -298,12 +298,12 @@ func TestCapabilityRefreshSupersessionDoesNotPublishCancellation(t *testing.T) {
 	old := app.capabilitySnapshotCmd()
 	current := app.capabilitySnapshotCmd()
 	runAppCommand(t, app, current)
-	if app.capabilitySnapshot.Generation == 0 || app.capabilitySnapshot.Error != "" {
-		t.Fatalf("current refresh failed: %+v", app.capabilitySnapshot)
+	if app.capabilities.snapshot.Generation == 0 || app.capabilities.snapshot.Error != "" {
+		t.Fatalf("current refresh failed: %+v", app.capabilities.snapshot)
 	}
 	runAppCommand(t, app, old)
-	if app.capabilitySnapshot.Error != "" {
-		t.Fatalf("superseded refresh replaced success with cancellation: %s", app.capabilitySnapshot.Error)
+	if app.capabilities.snapshot.Error != "" {
+		t.Fatalf("superseded refresh replaced success with cancellation: %s", app.capabilities.snapshot.Error)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestCapabilityRefreshCancelCannotInvalidateNewerPoll(t *testing.T) {
 	poll := app.launcherCapabilitiesCmd(time.Now().Add(3 * time.Second))
 	runAppCommand(t, app, old)
 	runAppCommand(t, app, poll)
-	if app.capabilitySnapshot.Error != "" || app.launcherCapabilityCancel != nil {
+	if app.capabilities.snapshot.Error != "" || app.launcher.capabilityCancel != nil {
 		t.Fatal("stale read cancelled or stranded the newer passive observation")
 	}
 }
@@ -345,7 +345,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 			if _, installed := shell.app.ws.TermMgr().Get(created.info.ID); !installed {
 				t.Fatal("terminal creation completed before inventory application")
 			}
-			if shell.app.termDock.ActivePanel() != termdock.PanelNotices {
+			if shell.app.terminals.dock.ActivePanel() != termdock.PanelNotices {
 				t.Fatal("inventory publication alone displaced the selected Notices panel")
 			}
 			_, next := shell.app.Update(created)
@@ -355,7 +355,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 		}
 		return completed
 	})
-	if !shell.app.termDock.TerminalActive() || shell.app.termDock.ActiveID() != created.info.ID {
+	if !shell.app.terminals.dock.TerminalActive() || shell.app.terminals.dock.ActiveID() != created.info.ID {
 		t.Fatal("applied terminal creation left Notices painted")
 	}
 	if !shell.app.terminalDockOwnsKeys() {
@@ -363,7 +363,7 @@ func TestRemoteShellTerminalInventoryBeforePanelChange(t *testing.T) {
 	}
 	shell.app.toggleWorkspacePanel(termdock.PanelNotices)
 	shell.app.toggleWorkspacePanel(termdock.PanelTerminal)
-	if !shell.app.termDock.TerminalActive() || strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Notifications") {
+	if !shell.app.terminals.dock.TerminalActive() || strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Notifications") {
 		t.Fatal("Notices -> Terminal did not replace the rendered panel")
 	}
 }

@@ -179,7 +179,7 @@ func (m *App) observeDesktopPresence(now time.Time, active bool) {
 	}
 	awayMinutes, _ := m.ws.DesktopPresencePreferences()
 	idle := now.Sub(d.lastActive) >= time.Duration(awayMinutes)*time.Minute
-	present := !m.terminalBlurred && !idle
+	present := !m.terminals.blurred && !idle
 	if !d.localKnown || present != d.localPresent {
 		wasKnown := d.localKnown
 		d.localPresent, d.localKnown = present, true
@@ -187,7 +187,7 @@ func (m *App) observeDesktopPresence(now time.Time, active bool) {
 		case present:
 			d.markSeen()
 			m.withdrawDesktopNotice()
-		case wasKnown && idle && !m.terminalBlurred:
+		case wasKnown && idle && !m.terminals.blurred:
 			// The user stopped acting while the terminal kept focus. News
 			// since the last input was probably not seen.
 			for _, item := range d.items {

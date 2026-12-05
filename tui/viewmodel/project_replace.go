@@ -20,6 +20,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
@@ -90,7 +91,7 @@ func (p *projectReplaceReview) HandleAction(_ ui.EventContext, a ui.Action) ui.E
 }
 
 func (m *App) applyProjectReplace(request findinfiles.ReplaceMsg) tea.Cmd {
-	s := m.findInFiles
+	s := m.find.inFiles
 	if s == nil || s != request.Screen || s.Replacing() || request.Generation != s.Generation() || request.Query != s.Query() || request.Replacement != s.Replacement() || request.Options != s.Options() {
 		return nil
 	}
@@ -99,7 +100,7 @@ func (m *App) applyProjectReplace(request findinfiles.ReplaceMsg) tea.Cmd {
 		matches = []fileio.ProjectSearchMatch{request.Match}
 	}
 	// Capture immutable values on Update; all reads/planning run in the command.
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	local := make(map[string]string)
 	if m.EditorState != nil {
 		for path, tab := range m.EditorState.Tabs {
@@ -169,7 +170,7 @@ func readProjectReplaceLocalFile(path string) ([]byte, error) {
 }
 
 func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
-	if msg.generation != m.workspaceSwitchGen.Load() || msg.port != m.ws || msg.screen != m.findInFiles {
+	if msg.generation != m.workspaces.switchGen.Load() || msg.port != m.ws || msg.screen != m.find.inFiles {
 		return nil
 	}
 	s := msg.screen
@@ -179,17 +180,18 @@ func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		s.SetNotice("Replace failed: " + msg.err.Error())
+		s.SetNotice(usertext.Failure("Could not prepare replacements", msg.err))
+		m.Feedback.NotifyFailure("Could not prepare replacements", msg.err)
 		m.markProjectSearchDirty()
 		return nil
 	}
 	if len(msg.edits) == 0 {
-		s.SetNotice(fmt.Sprintf("Nothing to replace · skipped %d non-exact hits", msg.skipped))
+		s.SetNotice("No exact matches to replace.")
 		m.markProjectSearchDirty()
 		return nil
 	}
 	if err := m.validateProjectReplacement(msg.edits); err != nil {
-		s.SetNotice(err.Error())
+		s.SetNotice(usertext.Reason(err))
 		m.markProjectSearchDirty()
 		return nil
 	}
@@ -261,7 +263,7 @@ func (m *App) validateProjectReplacement(edits []fileio.ProjectFileReplacement) 
 				state := ed.DocumentState()
 				before, _, err := textencoding.DecodeText([]byte(edit.OldContent))
 				if err != nil || ed.Modified() || ed.Value() != string(before) || state.PendingEdits > 0 || state.InFlight || state.UndoPending || state.Conflict != nil {
-					return fmt.Errorf("save or reconcile %s, then search and review again", edit.RelativePath)
+					return usertext.InputError(fmt.Sprintf("Save or close %s, then search again.", edit.RelativePath))
 				}
 			}
 		}
@@ -271,7 +273,7 @@ func (m *App) validateProjectReplacement(edits []fileio.ProjectFileReplacement) 
 
 func (m *App) handleProjectReplaceAction(msg projectReplaceActionMsg) tea.Cmd {
 	p := msg.review
-	if p == nil || m.projectReplace != p || p.busy || p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
+	if p == nil || m.projectReplace != p || p.busy || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.action == "cancel" {
@@ -281,12 +283,12 @@ func (m *App) handleProjectReplaceAction(msg projectReplaceActionMsg) tea.Cmd {
 	if msg.action != "apply" {
 		return nil
 	}
-	if p.screen != m.findInFiles || p.request.Generation != p.screen.Generation() || p.request.Query != p.screen.Query() || p.request.Replacement != p.screen.Replacement() || p.request.Options != p.screen.Options() {
+	if p.screen != m.find.inFiles || p.request.Generation != p.screen.Generation() || p.request.Query != p.screen.Query() || p.request.Replacement != p.screen.Replacement() || p.request.Options != p.screen.Options() {
 		m.overlayHost.Close(projectReplaceOverlay)
 		return nil
 	}
 	if err := m.validateProjectReplacement(p.edits); err != nil {
-		p.area.SetValue(err.Error() + "\nNo files changed. Cancel and review again.")
+		p.area.SetValue("No files changed.\n" + usertext.Reason(err))
 		m.forceFrame()
 		return nil
 	}
@@ -350,7 +352,7 @@ func applyReviewedProjectReplacement(ctx context.Context, owner shellport.Worksp
 
 func (m *App) handleProjectReplaceApplied(msg projectReplaceAppliedMsg) tea.Cmd {
 	p := msg.review
-	if p == nil || p.owner != m.ws || p.generation != m.workspaceSwitchGen.Load() {
+	if p == nil || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if m.projectReplace != p {
@@ -358,7 +360,8 @@ func (m *App) handleProjectReplaceApplied(msg projectReplaceAppliedMsg) tea.Cmd 
 	}
 	p.busy = false
 	if msg.result.Err != nil {
-		p.area.SetValue("Replacement did not complete: " + msg.result.Err.Error() + "\nDo not replay an uncertain operation. Review current files and Local History before trying again.\nSafety snapshot: " + msg.safety)
+		p.area.SetValue("Crude could not finish replacing text. Check the files and Local History before you try again.")
+		m.Feedback.NotifyErrorDetail("Could not finish replacing text", msg.result.Err.Error()+"\nLocal History: "+msg.safety)
 		p.bar.SetButtons(ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 		if fw := m.overlayHost.Window(projectReplaceOverlay); fw != nil {
 			fw.MarkContentDirty()
@@ -373,11 +376,11 @@ func (m *App) handleProjectReplaceApplied(msg projectReplaceAppliedMsg) tea.Cmd 
 		}
 	}
 	m.overlayHost.Close(projectReplaceOverlay)
-	if p.screen != m.findInFiles {
+	if p.screen != m.find.inFiles {
 		return nil
 	}
 	cmd := p.screen.ScheduleSearch()
-	p.screen.SetNotice(fmt.Sprintf("Replaced in %d files · skipped %d · Local History %s", len(p.edits), p.skipped, msg.safety[:min(8, len(msg.safety))]))
+	p.screen.SetNotice(fmt.Sprintf("Replaced text in %d files. Undo in Local History.", len(p.edits)))
 	m.markProjectSearchDirty()
 	return cmd
 }

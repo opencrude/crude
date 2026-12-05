@@ -113,7 +113,7 @@ func TestConnectionHealthWordmarkStatesAndFastClock(t *testing.T) {
 			t.Fatalf("%s: wrong animation cadence fast=%v", tc.state, app.wantsFastTick())
 		}
 	}
-	app.workspaceAttachPending = true
+	app.workspaces.attachPending = true
 	app.paintShellFrame()
 	if !app.headerScreen.NeedsAnimation() || !app.wantsFastTick() {
 		t.Fatal("workspace attachment did not animate the brand")
@@ -230,7 +230,7 @@ func TestConnectionHealthDismissalAndLifetimeBoundaries(t *testing.T) {
 			case "workspace":
 				app.beginWorkspaceSwitch()
 			case "replacement":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 				app.syncConnectionHover()
 			case "capture":
 				app.rootHost.CapturePointer(app.chatScreen.ID(), tea.MouseLeft)

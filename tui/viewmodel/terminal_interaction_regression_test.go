@@ -27,7 +27,7 @@ func TestTerminalMenuRenamePlacementAndHidePreserveThePTY(t *testing.T) {
 	}
 	app.dockTerminal(info.ID)
 	app.paintShellFrame()
-	screen := app.termScreens[info.ID]
+	screen := app.terminals.screens[info.ID]
 	if screen.Title() != "Terminal 1" {
 		t.Fatal("default name is not stable", screen.Title())
 	}
@@ -82,7 +82,7 @@ func TestTerminalMenuRenamePlacementAndHidePreserveThePTY(t *testing.T) {
 	}
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsTab, Payload: termdock.PanelTerminal})
 	app.paintShellFrame()
-	if app.termDock.Contains(info.ID) || app.mainTerminalOwnsKeys() != screen {
+	if app.terminals.dock.Contains(info.ID) || app.mainTerminalOwnsKeys() != screen {
 		t.Fatal("tab placement duplicated or lost terminal input")
 	}
 	tab := app.panelTab("terminal/" + info.ID)
@@ -91,14 +91,14 @@ func TestTerminalMenuRenamePlacementAndHidePreserveThePTY(t *testing.T) {
 	}
 	app.handleAgentTabClose(app.Win.IndexOf(tab.ID))
 	app.paintShellFrame()
-	if app.termDock.IsOpen() || app.termScreens[info.ID] != screen {
+	if app.terminals.dock.IsOpen() || app.terminals.screens[info.ID] != screen {
 		t.Fatal("closing the tab destroyed or reopened the terminal")
 	}
 	if current, ok := app.terminalInfo(info.ID); !ok || !current.Alive || current.PID != info.PID {
 		t.Fatal("placement changed the PTY process")
 	}
 	app.toggleWorkspacePanel(termdock.PanelTerminal)
-	if app.termDock.Active() != screen {
+	if app.terminals.dock.Active() != screen {
 		t.Fatal("footer did not restore the same terminal")
 	}
 	app.handleTerminalAction(ui.Action{ID: shellterm.ActionClose, Payload: info.ID})
@@ -133,7 +133,7 @@ func TestTerminalMenuClipboardUsesTheOwnedNativePTY(t *testing.T) {
 			select {
 			case <-dirty:
 			case <-timer.C:
-				t.Fatalf("native child did not echo %q: grid=%q status=%q queued=%d busy=%v", want, terminalProjectionText(page), testStatusText(app), len(app.terminalQueue), app.terminalBusy)
+				t.Fatalf("native child did not echo %q: grid=%q status=%q queued=%d busy=%v", want, terminalProjectionText(page), testStatusText(app), len(app.terminals.queue), app.terminals.busy)
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func TestTerminalMenuClipboardUsesTheOwnedNativePTY(t *testing.T) {
 	// actual paste, not accidental adjacency to a pre-resize cursor.
 	waitText("PASTED")
 	runTerminalCommand(t, app, app.terminalRefresh(info.ID))
-	screen := app.termScreens[info.ID]
+	screen := app.terminals.screens[info.ID]
 	copied := make(chan string, 1)
 	screen.SetCopy(func(text string) tea.Cmd { return func() tea.Msg { copied <- text; return nil } })
 	action("Select all").Action()

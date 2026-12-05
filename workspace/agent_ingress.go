@@ -238,6 +238,8 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 				pane.TokenCount = int(usage.InputTotal.Value + usage.Output.Value)
 			}
 		}
+	} else if evt.Type == "context_compacted" {
+		w.recordContextCheckpoint(node.ID, evt.Data)
 	}
 	if result.Effects.Done != nil || result.Effects.Error != nil {
 		if pane := w.agentPane(node.ID); pane != nil {

@@ -14,6 +14,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 const gitLogPageSize = 50
@@ -46,21 +47,21 @@ type gitLogResultMsg struct {
 }
 
 func (m *App) currentGitLogOwner() gitLogOwner {
-	snapshot := m.gitPanel.Snapshot()
-	return gitLogOwner{m.workspaceSwitchGen.Load(), snapshot.RepositoryRoot, snapshot.SourceID, snapshot.Head}
+	snapshot := m.git.panel.Snapshot()
+	return gitLogOwner{m.workspaces.switchGen.Load(), snapshot.RepositoryRoot, snapshot.SourceID, snapshot.Head}
 }
 
 func (m *App) gitLogVisible() bool {
-	return m.gitPanelOpen() && m.gitPanel.Mode() == gitpanel.ModeHistory
+	return m.gitPanelOpen() && m.git.panel.Mode() == gitpanel.ModeHistory
 }
 
 // syncGitLog keeps the History rows bound to the selected repository. Ordinary
 // working-tree changes do not replace them or restart a read.
 func (m *App) syncGitLog() tea.Cmd {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	state, owner := &m.gitLog, m.currentGitLogOwner()
+	state, owner := &m.git.log, m.currentGitLogOwner()
 	if state.owner != owner {
 		if state.cancel != nil {
 			state.cancel()
@@ -71,9 +72,9 @@ func (m *App) syncGitLog() tea.Cmd {
 			m.cancelGitLogPreview()
 		}
 		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query}
-		m.gitPanel.SetHistorySearch(query.Search, gitLogFilterCount(query))
-		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
-		m.gitPanel.SetLogStatus(false, false, nil)
+		m.git.panel.SetHistorySearch(query.Search, gitLogFilterCount(query))
+		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
+		m.git.panel.SetLogStatus(false, false, nil)
 	}
 	if !m.gitLogVisible() {
 		m.cancelGitLog()
@@ -86,7 +87,7 @@ func (m *App) syncGitLog() tea.Cmd {
 }
 
 func (m *App) cancelGitLog() {
-	state := &m.gitLog
+	state := &m.git.log
 	if state.cancel == nil {
 		return
 	}
@@ -94,31 +95,31 @@ func (m *App) cancelGitLog() {
 	state.cancel = nil
 	state.sequence++
 	state.started = state.offset != 0
-	if m.gitPanel != nil {
-		m.gitPanel.SetLogStatus(false, state.hasMore, nil)
+	if m.git.panel != nil {
+		m.git.panel.SetLogStatus(false, state.hasMore, nil)
 	}
 }
 
 func (m *App) refreshGitLog() tea.Cmd {
-	if !m.gitLogVisible() || m.gitLog.cancel != nil {
+	if !m.gitLogVisible() || m.git.log.cancel != nil {
 		return nil
 	}
-	if m.gitLog.owner != m.currentGitLogOwner() {
+	if m.git.log.owner != m.currentGitLogOwner() {
 		return m.syncGitLog()
 	}
 	return m.readGitLog(false)
 }
 
 func (m *App) cancelGitLogPreview() {
-	if cancel := m.gitEvidenceCancel[0]; cancel != nil {
+	if cancel := m.git.evidenceCancel[0]; cancel != nil {
 		cancel()
-		delete(m.gitEvidenceCancel, 0)
+		delete(m.git.evidenceCancel, 0)
 	}
-	m.gitPreviewSequence = 0
+	m.git.previewSequence = 0
 }
 
 func (m *App) readGitLog(more bool) tea.Cmd {
-	state := &m.gitLog
+	state := &m.git.log
 	if !m.gitLogVisible() || state.owner.root == "" || state.owner != m.currentGitLogOwner() {
 		return nil
 	}
@@ -132,10 +133,10 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 	if !more {
 		state.entries, state.offset, state.hasMore = nil, 0, false
 		m.cancelGitLogPreview()
-		m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
+		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
 	}
 	state.waiting = false
-	m.gitPanel.SetHistorySearch(state.query.Search, gitLogFilterCount(state.query))
+	m.git.panel.SetHistorySearch(state.query.Search, gitLogFilterCount(state.query))
 	parent, cancel := context.WithCancel(context.Background())
 	state.cancel, state.started = cancel, true
 	state.sequence++
@@ -152,7 +153,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 		timeout = defaultSourceControlTimeout
 	}
 	prior := state.entries
-	m.gitPanel.SetLogStatus(true, state.hasMore, nil)
+	m.git.panel.SetLogStatus(true, state.hasMore, nil)
 	return m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
 		defer cancel()
 		ctx, cancelDeadline := context.WithTimeout(ctx, timeout)
@@ -195,30 +196,30 @@ func mergeGitLogPages(prior, page []gitrepo.LogEntry) []gitrepo.LogEntry {
 }
 
 func (m *App) applyGitLogResult(msg gitLogResultMsg) tea.Cmd {
-	state := &m.gitLog
-	if m.gitPanel == nil || state.cancel == nil || msg.sequence != state.sequence || msg.offset != state.offset ||
+	state := &m.git.log
+	if m.git.panel == nil || state.cancel == nil || msg.sequence != state.sequence || msg.offset != state.offset ||
 		msg.owner != state.owner || msg.owner != m.currentGitLogOwner() {
 		return nil
 	}
 	state.cancel = nil
 	if !m.gitLogVisible() {
 		state.started = state.offset != 0
-		m.gitPanel.SetLogStatus(false, state.hasMore, nil)
+		m.git.panel.SetLogStatus(false, state.hasMore, nil)
 		return nil
 	}
-	prior, _ := m.gitPanel.SelectedCommit()
+	prior, _ := m.git.panel.SelectedCommit()
 	if msg.err == nil {
 		state.entries = msg.entries
 		state.offset = msg.page.NextOffset
 		state.hasMore = msg.page.HasMore && len(msg.page.Entries) != 0
-		m.gitPanel.SetLog(state.entries, msg.graph, gitLogLabel(state.query), msg.offset != 0)
+		m.git.panel.SetLog(state.entries, msg.graph, gitLogLabel(state.query), msg.offset != 0)
 	} else if m.Feedback != nil {
-		m.Feedback.NotifyError(msg.err.Error())
+		m.Feedback.NotifyFailure("Could not load the Git history", msg.err)
 	}
-	m.gitPanel.SetLogStatus(false, state.hasMore, msg.err)
+	m.git.panel.SetLogStatus(false, state.hasMore, msg.err)
 	m.hostFor(gitpanel.HistoryID).MarkLayout()
 	if msg.err == nil {
-		if commit, ok := m.gitPanel.SelectedCommit(); ok && (msg.offset == 0 || commit.Hash != prior.Hash) {
+		if commit, ok := m.git.panel.SelectedCommit(); ok && (msg.offset == 0 || commit.Hash != prior.Hash) {
 			return m.inspectGitCommit(commit)
 		}
 	}
@@ -231,8 +232,8 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 		if cmd := m.syncGitLog(); cmd != nil {
 			return cmd, true
 		}
-		if m.gitLogVisible() && m.gitLog.cancel == nil {
-			if commit, ok := m.gitPanel.SelectedCommit(); ok {
+		if m.gitLogVisible() && m.git.log.cancel == nil {
+			if commit, ok := m.git.panel.SelectedCommit(); ok {
 				return m.inspectGitCommit(commit), true
 			}
 		}
@@ -244,7 +245,7 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionLogCommitActions:
 		return m.openGitCommitActions(), true
 	case gitpanel.ActionLogSearch:
-		if m.gitLogVisible() && m.gitLog.owner == m.currentGitLogOwner() {
+		if m.gitLogVisible() && m.git.log.owner == m.currentGitLogOwner() {
 			text, _ := action.Payload.(string)
 			return m.editGitLogSearch(text), true
 		}
@@ -254,7 +255,7 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 }
 
 func (m *App) editGitLogSearch(text string) tea.Cmd {
-	state := &m.gitLog
+	state := &m.git.log
 	m.cancelGitLog()
 	m.cancelGitLogPreview()
 	state.query.Search = text
@@ -263,17 +264,17 @@ func (m *App) editGitLogSearch(text string) tea.Cmd {
 	if !state.waiting {
 		return m.readGitLog(false)
 	}
-	m.gitPanel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
-	m.gitPanel.SetLogStatus(true, false, nil)
+	m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
+	m.git.panel.SetLogStatus(true, false, nil)
 	return nil
 }
 
 func (m *App) applyGitLogSearch(msg ui.SearchDebouncedMsg) tea.Cmd {
-	if m.gitPanel == nil || !m.gitLog.waiting || m.gitLog.owner != m.currentGitLogOwner() ||
-		msg.Value != m.gitLog.query.Search || !m.gitPanel.AcceptsHistorySearch(msg) {
+	if m.git.panel == nil || !m.git.log.waiting || m.git.log.owner != m.currentGitLogOwner() ||
+		msg.Value != m.git.log.query.Search || !m.git.panel.AcceptsHistorySearch(msg) {
 		return nil
 	}
-	m.gitLog.waiting = false
+	m.git.log.waiting = false
 	return m.readGitLog(false)
 }
 
@@ -302,11 +303,11 @@ func gitLogFilterCount(query gitrepo.LogQuery) int {
 
 func setGitLogPath(query *gitrepo.LogQuery, value string) error {
 	if value != "" && (path.IsAbs(value) || path.Clean(value) != value || value == ".") {
-		return errors.New("enter a path from the repository root")
+		return usertext.InputError("Enter a path from the repository root.")
 	}
 	for part := range strings.SplitSeq(value, "/") {
 		if part == ".." || strings.EqualFold(part, ".git") || strings.ContainsRune(part, 0) {
-			return errors.New("enter a path within the repository")
+			return usertext.InputError("Enter a path inside the repository.")
 		}
 	}
 	query.Path = value
@@ -326,7 +327,7 @@ func setGitLogDate(query *gitrepo.LogQuery, value string, until bool) error {
 		var err error
 		date, err = time.Parse(time.DateOnly, value)
 		if err != nil || date.IsZero() {
-			return errors.New("enter a date as YYYY-MM-DD")
+			return usertext.InputError("Enter a date as YYYY-MM-DD.")
 		}
 		if until {
 			date = date.Add(24*time.Hour - time.Second)
@@ -338,7 +339,7 @@ func setGitLogDate(query *gitrepo.LogQuery, value string, until bool) error {
 		query.Since = date
 	}
 	if !query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until) {
-		return errors.New("the start date must not be after the end date")
+		return usertext.InputError("Set the start date on or before the end date.")
 	}
 	return nil
 }

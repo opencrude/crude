@@ -92,7 +92,7 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 			if !menuItem(t, active, "Remove…").Disabled || menuItem(t, active, "Disconnect / Switch to Local…").Disabled {
 				t.Fatal("active connection removal/disconnect policy bypassed")
 			}
-			app.workspaceSwitchGen.Add(1)
+			app.workspaces.switchGen.Add(1)
 			activateMenuItem(t, menu, "Edit / Pair…")
 			if app.remotes.editor != nil {
 				t.Fatal("stale context menu acted in a replacement workspace lifetime")

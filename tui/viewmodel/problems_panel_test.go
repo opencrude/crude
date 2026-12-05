@@ -23,7 +23,7 @@ func TestProblemsPaneJourney(t *testing.T) {
 	openEditorTabs(t, app, "menu.go")
 	root := app.ws.RootPath()
 	main := filepath.Join(root, "cmd", "main.go")
-	app.lspFacts = map[string]insight.Diagnostics{main: {
+	app.lsp.facts = map[string]insight.Diagnostics{main: {
 		ID: "journey-fact",
 		Diagnostics: []insight.LSPDiagnostic{
 			{Line: 6, Col: 0, Severity: insight.DiagWarning, Message: "unused value", Source: "vet"},

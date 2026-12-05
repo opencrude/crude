@@ -20,16 +20,16 @@ func TestWorkspaceRailAvailableDuringNestedWorkflow(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
-	app.launcherScreen = nil // a live session may have removed workspace home
+	app.launcher.screen = nil // a live session may have removed workspace home
 	app.Win.OpenResource(window.Resource{Kind: window.ResourceAgent, ID: "root"}, "agent:root", true)
 	app.Win.SplitGroup(app.Win.ActiveGroup(), ui.Horizontal, false)
 	app.Win.OpenResource(window.Resource{Kind: window.ResourceAgent, ID: "child"}, "agent:child", true)
 	app.Win.SplitGroup(app.Win.ActiveGroup(), ui.Vertical, false)
-	app.workspaceInfos = []projectstore.Info{{ProjectDir: "C:/alpha", ProjectName: "alpha"}, {ProjectDir: "D:/beta", ProjectName: "beta"}}
+	app.workspaces.infos = []projectstore.Info{{ProjectDir: "C:/alpha", ProjectName: "alpha"}, {ProjectDir: "D:/beta", ProjectName: "beta"}}
 	app.paintShellFrame()
 	r, _ := app.rootHost.ScreenRect(activitybar.ScreenID)
 	app.Update(tea.MouseClickMsg{X: r.X + 3, Y: r.Y + 2*activitybar.RowStride + 1, Button: tea.MouseLeft})
-	app.Update(launcherWorkspacesMsg{Gen: app.launcherLoadGen.Load(), Infos: app.workspaceInfos})
+	app.Update(launcherWorkspacesMsg{Gen: app.launcher.loadGen.Load(), Infos: app.workspaces.infos})
 	app.paintShellFrame()
 	if app.activityView != activityWorkspaces || app.focusTarget() != FocusTree {
 		t.Fatal("rail did not reach workspace navigation during nested flow")
@@ -43,7 +43,7 @@ func TestWorkspaceRailAvailableDuringNestedWorkflow(t *testing.T) {
 	if strings.Contains(paint, "↻ Refresh") {
 		t.Fatal("workspace rail still paints the refresh command row")
 	}
-	if app.launcherScreen != nil {
+	if app.launcher.screen != nil {
 		t.Fatal("rail resurrected launcher instead of independent navigation")
 	}
 	if len(app.Win.GroupIDs()) != 3 {
@@ -53,10 +53,10 @@ func TestWorkspaceRailAvailableDuringNestedWorkflow(t *testing.T) {
 
 func TestWorkspaceListingHasOneOwnerAndSurvivesLauncherUnmount(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherLoadGen.Store(10)
+	app.launcher.loadGen.Store(10)
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.Update(launcherWorkspacesMsg{Gen: 10, Infos: []projectstore.Info{{ProjectDir: "D:/beta", ProjectName: "beta"}}})
 	app.paintShellFrame()
 	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "beta") {
@@ -83,7 +83,7 @@ func TestWorkspaceNavigationPreservesIndependentSearchAndDivider(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
-	app.workspaceInfos = []projectstore.Info{{ProjectDir: "C:/alpha", ProjectName: "alpha"}, {ProjectDir: "D:/beta", ProjectName: "beta"}}
+	app.workspaces.infos = []projectstore.Info{{ProjectDir: "C:/alpha", ProjectName: "alpha"}, {ProjectDir: "D:/beta", ProjectName: "beta"}}
 	app.setActivity(activityWorkspaces, true)
 	app.FocusStack.Push(FocusTree)
 	app.paintShellFrame()
@@ -138,7 +138,7 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 	wsOf(app).RootPath = t.TempDir()
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
 	root, other := app.ws.RootPath(), filepath.Join(t.TempDir(), "ox")
-	app.workspaceInfos = []projectstore.Info{{ProjectDir: root, ProjectName: "crude"}, {ProjectDir: other, ProjectName: "ox"}}
+	app.workspaces.infos = []projectstore.Info{{ProjectDir: root, ProjectName: "crude"}, {ProjectDir: other, ProjectName: "ox"}}
 	app.setActivity(activityWorkspaces, true)
 	app.setFocusTree()
 	app.paintShellFrame()
@@ -181,7 +181,7 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 			t.Fatal("inactive workspace retained a false active fill")
 		}
 	}
-	app.applyWorkspaceListing(launcherWorkspacesMsg{Infos: []projectstore.Info{app.workspaceInfos[1], app.workspaceInfos[0]}})
+	app.applyWorkspaceListing(launcherWorkspacesMsg{Infos: []projectstore.Info{app.workspaces.infos[1], app.workspaces.infos[0]}})
 	app.paintShellFrame()
 	if !app.workspaceSidebarItems()[2].Active || app.workspaceSidebarItems()[1].Active || app.ws.RootPath() != root {
 		t.Fatal("recency reorder changed current workspace authority")
@@ -194,7 +194,7 @@ func TestWorkspaceSidebarContextMenuSharesResourceDeleteAndFencesLifetime(t *tes
 	wsOf(app).RootPath = t.TempDir()
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
 	root, other := app.ws.RootPath(), filepath.Join(t.TempDir(), "other")
-	app.workspaceInfos = []projectstore.Info{{ID: projectstore.ID(root), ProjectDir: root, ProjectName: "current"}, {ID: projectstore.ID(other), ProjectDir: other, ProjectName: "other"}}
+	app.workspaces.infos = []projectstore.Info{{ID: projectstore.ID(root), ProjectDir: root, ProjectName: "current"}, {ID: projectstore.ID(other), ProjectDir: other, ProjectName: "other"}}
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
 	r, _ := app.rootHost.ScreenRect(activitylist.ListID)
@@ -221,7 +221,7 @@ func TestWorkspaceSidebarContextMenuSharesResourceDeleteAndFencesLifetime(t *tes
 			}
 		}
 	}
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	remove.Action()
 	if app.overlayHost.IsOpen(ui.OverlayWorkspaceDelete) {
 		t.Fatal("stale menu opened deletion in a different workspace lifetime")
@@ -232,8 +232,8 @@ func TestWorkspaceSidebarRefreshAnimatesWithoutLoadingTextOrLauncher(t *testing.
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
-	app.launcherScreen = nil
-	app.workspaceInfos = []projectstore.Info{{ProjectDir: app.ws.RootPath(), ProjectName: "ox"}, {ProjectDir: "D:/crude", ProjectName: "crude"}}
+	app.launcher.screen = nil
+	app.workspaces.infos = []projectstore.Info{{ProjectDir: app.ws.RootPath(), ProjectName: "ox"}, {ProjectDir: "D:/crude", ProjectName: "crude"}}
 	app.setActivity(activityWorkspaces, true)
 	app.setFocusTree()
 	app.paintShellFrame()
@@ -241,11 +241,11 @@ func TestWorkspaceSidebarRefreshAnimatesWithoutLoadingTextOrLauncher(t *testing.
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	app.unfocus()
 	app.refreshLauncherAsync(app.ws.RootPath())
-	gen := app.launcherLoadGen.Load()
+	gen := app.launcher.loadGen.Load()
 	app.SpinFrame = 100
 	app.paintShellFrame()
 	progress, ok := app.rootHost.ScreenRect(activitylist.ProgressID)
-	if !ok || !app.wantsFastTick() || app.launcherScreen != nil {
+	if !ok || !app.wantsFastTick() || app.launcher.screen != nil {
 		t.Fatal("visible sidebar refresh needs the standard animation without resurrecting Home")
 	}
 	first := app.mainSurf.Buffer().Clone()
@@ -286,9 +286,9 @@ func TestWorkspaceSidebarRefreshAnimatesWithoutLoadingTextOrLauncher(t *testing.
 	if !app.wantsFastTick() {
 		t.Fatal("returning to pending refresh lost its animation")
 	}
-	app.Update(launcherWorkspacesMsg{Gen: gen, Infos: app.workspaceInfos})
+	app.Update(launcherWorkspacesMsg{Gen: gen, Infos: app.workspaces.infos})
 	app.paintShellFrame()
-	if app.wantsFastTick() || app.workspaceListLoading {
+	if app.wantsFastTick() || app.workspaces.listLoading {
 		t.Fatal("settled catalog kept animating")
 	}
 	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "D:/crude") {

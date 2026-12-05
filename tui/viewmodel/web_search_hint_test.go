@@ -12,7 +12,7 @@ import (
 
 func TestWebSearchOutageHintOpensSearchMethods(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
-	app.capabilitySnapshot = captypes.Snapshot{Settings: captypes.WithDefaults(captypes.Settings{})}
+	app.capabilities.snapshot = captypes.Snapshot{Settings: captypes.WithDefaults(captypes.Settings{})}
 	const label = "Set up search methods"
 	failed := conversation.ChatMessage{InternalID: "offline-search", Role: conversation.RoleTool, ToolName: "web_search", ToolStatus: conversation.ToolStatusError,
 		Content: "Search providers did not respond."}

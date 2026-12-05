@@ -9,7 +9,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/filetree"
 	"crude/tui/screens/shelltree"
-	"crude/workspace"
+	"crude/workspace/pathbrowse"
 )
 
 type treePathSearchState struct {
@@ -20,7 +20,7 @@ type treePathSearchState struct {
 	hidden  map[*shelltree.Screen]bool
 	running map[*shelltree.Screen]bool
 	query   map[*shelltree.Screen]string
-	catalog map[*shelltree.Screen]workspace.BrowserCatalog
+	catalog map[*shelltree.Screen]pathbrowse.Catalog
 }
 
 func newTreePathSearchState() *treePathSearchState {
@@ -31,7 +31,7 @@ func newTreePathSearchState() *treePathSearchState {
 		hidden:  make(map[*shelltree.Screen]bool),
 		running: make(map[*shelltree.Screen]bool),
 		query:   make(map[*shelltree.Screen]string),
-		catalog: make(map[*shelltree.Screen]workspace.BrowserCatalog),
+		catalog: make(map[*shelltree.Screen]pathbrowse.Catalog),
 	}
 }
 
@@ -60,7 +60,7 @@ type treePathSearchResultMsg struct {
 	target     *shelltree.Screen
 	generation uint64
 	query      string
-	catalog    workspace.BrowserCatalog
+	catalog    pathbrowse.Catalog
 	matches    []filetree.PathMatch
 	err        error
 }
@@ -112,12 +112,12 @@ func (m *App) beginTreePathSearch(query string) tea.Cmd {
 	files, connected := m.ws.(shellport.ClientFiles)
 
 	return func() tea.Msg {
-		var catalog workspace.BrowserCatalog
+		var catalog pathbrowse.Catalog
 		var err error
 		if connected {
 			catalog, err = files.CatalogFiles(ctx, includeHidden)
 		} else {
-			catalog, err = workspace.ScanBrowserPaths(ctx, workspace.BrowserPathRequest{Root: root, IncludeHidden: includeHidden})
+			catalog, err = pathbrowse.Scan(ctx, pathbrowse.Request{Root: root, IncludeHidden: includeHidden})
 		}
 		stateParent.mu.Lock()
 		latestQuery := state.query[target]
@@ -130,7 +130,7 @@ func (m *App) beginTreePathSearch(query string) tea.Cmd {
 	}
 }
 
-func rankTreeCatalogCmd(target *shelltree.Screen, generation uint64, query string, catalog workspace.BrowserCatalog) tea.Cmd {
+func rankTreeCatalogCmd(target *shelltree.Screen, generation uint64, query string, catalog pathbrowse.Catalog) tea.Cmd {
 	return func() tea.Msg {
 		return treePathSearchResultMsg{
 			target: target, generation: generation, query: query, catalog: catalog,

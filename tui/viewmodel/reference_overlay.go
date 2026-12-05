@@ -56,7 +56,7 @@ func (m *App) beginReferencePreview(ref sessiondb.Reference) tea.Cmd {
 	m.overlayHost.Close(ui.OverlayTextOverlay)
 	screen.OpenReadOnly(ref.ID, ref.Caption(), "Loading attachment…")
 	m.setMode(ModeTextOverlay)
-	state := &referenceOverlayState{session: m.ActiveSession, store: store, screen: screen, ref: ref, generation: m.workspaceSwitchGen.Load(), graphics: m.terminalImages.protocol(), agentID: m.activeAgentTabID(), epoch: screen.OpenEpoch()}
+	state := &referenceOverlayState{session: m.ActiveSession, store: store, screen: screen, ref: ref, generation: m.workspaces.switchGen.Load(), graphics: m.terminals.images.protocol(), agentID: m.activeAgentTabID(), epoch: screen.OpenEpoch()}
 	state.ctx, state.cancel = context.WithTimeout(context.Background(), 2*time.Minute)
 	m.referenceOverlay = state
 	return m.clientIOCommand(state.ctx, func(ctx context.Context) tea.Msg {
@@ -140,7 +140,7 @@ func (m *App) showUnavailableReference(target attachment.Target) {
 
 func (m *App) ownsReferenceOverlay(state *referenceOverlayState) bool {
 	return state != nil && m.referenceOverlay == state && state.session == m.ActiveSession &&
-		state.store == m.RefStore() && state.generation == m.workspaceSwitchGen.Load() &&
+		state.store == m.RefStore() && state.generation == m.workspaces.switchGen.Load() &&
 		state.screen == m.sessionTextOverlay() && state.agentID == m.activeAgentTabID() && state.epoch == state.screen.OpenEpoch() && m.overlayHost.IsOpen(ui.OverlayTextOverlay)
 }
 
@@ -164,12 +164,12 @@ func (m *App) applyReferenceContent(msg referenceContentLoadedMsg) {
 	}
 	if msg.err != nil {
 		state.screen.OpenReadOnly(state.ref.ID, state.ref.Caption(), "Attachment could not be opened.\n"+msg.err.Error())
-		m.Feedback.NotifyError("Could not open attachment: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Could not open the attachment", msg.err)
 	} else {
 		current, ok := state.store.Reference(state.ref.ID)
 		if !ok || current != state.ref {
 			m.setMode(ModeChat)
-			m.Feedback.NotifyError("The attachment changed while it was loading; open it again")
+			m.Feedback.NotifyError("The attachment changed while it was loading. Open it again.")
 			return
 		}
 		if msg.image != nil {

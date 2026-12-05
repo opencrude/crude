@@ -11,7 +11,7 @@ import (
 
 	"crude/tui/editor"
 	"crude/types/insight"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -94,20 +94,20 @@ func TestLSPDefinitionNavigatesUTF16AfterTabAndEmoji(t *testing.T) {
 // A detached core review is opaque to the shell. Connected tests separately
 // exercise provider normalization, real mutation, canonical publication and undo.
 type renamePreviewPort struct {
-	result workspace.ReviewedEditResult
+	result livedoc.ReviewedEditResult
 	err    error
 	calls  int
 }
 
-func (p *renamePreviewPort) PrepareLSPRename(context.Context, insight.Source, int, int, string) (workspace.ReviewedEditPreview, error) {
-	return workspace.ReviewedEditPreview{}, errors.New("unexpected second prepare")
+func (p *renamePreviewPort) PrepareLSPRename(context.Context, insight.Source, int, int, string) (livedoc.ReviewedEditPreview, error) {
+	return livedoc.ReviewedEditPreview{}, errors.New("unexpected second prepare")
 }
-func (p *renamePreviewPort) ApplyReviewedEdit(_ context.Context, id, digest string) (workspace.ReviewedEditResult, error) {
+func (p *renamePreviewPort) ApplyReviewedEdit(_ context.Context, id, digest string) (livedoc.ReviewedEditResult, error) {
 	p.calls++
 	return p.result, p.err
 }
 func (p *renamePreviewPort) ReleaseReviewedEdit(context.Context, string, string) error { return nil }
-func (p *renamePreviewPort) InspectReviewedEdit(context.Context, string, string) (workspace.ReviewedEditResult, error) {
+func (p *renamePreviewPort) InspectReviewedEdit(context.Context, string, string) (livedoc.ReviewedEditResult, error) {
 	return p.result, p.err
 }
 
@@ -115,11 +115,11 @@ func TestLSPRenamePreviewCancelAndApplyAreExplicit(t *testing.T) {
 	for _, apply := range []bool{false, true} {
 		t.Run(fmt.Sprint(apply), func(t *testing.T) {
 			app, path, ed := lspJourneyEditor(t, "old\n")
-			port := &renamePreviewPort{result: workspace.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed", SafetySnapshotID: "safety-123", SafetyReference: "review-test"}}
-			request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaceSwitchGen.Load(), filePath: path, newName: "new", port: port, preview: workspace.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Files: []workspace.ReviewedEditFile{{Path: path}}, Text: "- old\n+ new\n"}}
+			port := &renamePreviewPort{result: livedoc.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed", SafetySnapshotID: "safety-123", SafetyReference: "review-test"}}
+			request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: "- old\n+ new\n"}}
 			app.showRenameReview(request)
 			app.View()
-			p := app.LSPPopup.EditPreview
+			p := app.lsp.popup.EditPreview
 			if p == nil || !strings.Contains(p.area.Value(), "Crude saves a Local History copy") ||
 				!strings.Contains(p.area.Value(), "- old\n+ new\n") {
 				t.Fatal("missing exact review and recovery notice")
@@ -151,7 +151,7 @@ func TestLSPRenamePreviewCancelAndApplyAreExplicit(t *testing.T) {
 			if string(disk) != "old\n" {
 				t.Fatal("shell wrote source from a private preview/receipt")
 			}
-			if app.LSPPopup.EditPreview != nil {
+			if app.lsp.popup.EditPreview != nil {
 				t.Fatal("completed/cancelled preview retained")
 			}
 		})
@@ -159,13 +159,13 @@ func TestLSPRenamePreviewCancelAndApplyAreExplicit(t *testing.T) {
 }
 func TestLSPRenameRefusesStaleSourceAndNeverReportsEmptySafetySuccess(t *testing.T) {
 	app, path, ed := lspJourneyEditor(t, "old\n")
-	port := &renamePreviewPort{result: workspace.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed"}}
-	request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaceSwitchGen.Load(), filePath: path, port: port, preview: workspace.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Text: "- old\n+ new\n"}}
+	port := &renamePreviewPort{result: livedoc.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed"}}
+	request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Text: "- old\n+ new\n"}}
 	app.showRenameReview(request)
-	p := app.LSPPopup.EditPreview
+	p := app.lsp.popup.EditPreview
 	cmd := app.handleReviewedEditAction(reviewedEditActionMsg{p, "apply"})
 	app.handleReviewedEditApplied(cmd().(reviewedEditAppliedMsg))
-	if app.LSPPopup.EditPreview != p || !strings.Contains(p.area.Value(), "could not confirm the change") {
+	if app.lsp.popup.EditPreview != p || !strings.Contains(p.area.Value(), "could not confirm the change") {
 		t.Fatal("empty safety became a success")
 	}
 	if cmd := app.handleReviewedEditAction(reviewedEditActionMsg{p, "apply"}); cmd != nil || port.calls != 1 {
@@ -173,7 +173,7 @@ func TestLSPRenameRefusesStaleSourceAndNeverReportsEmptySafetySuccess(t *testing
 	}
 	app.overlayHost.Close(reviewedEditOverlay)
 	app.showRenameReview(request)
-	p = app.LSPPopup.EditPreview
+	p = app.lsp.popup.EditPreview
 	ed.InsertRune('x')
 	if cmd := app.handleReviewedEditAction(reviewedEditActionMsg{p, "apply"}); cmd != nil || port.calls != 1 {
 		t.Fatal("stale shared view reached Apply")
@@ -183,7 +183,7 @@ func TestLSPRenameDialogFitsConstrainedSurface(t *testing.T) {
 	app, path, ed := lspJourneyEditor(t, "old")
 	for _, size := range [][2]int{{160, 40}, {64, 24}} {
 		_, _ = app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		msg := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaceSwitchGen.Load(), filePath: path, newName: "new", preview: workspace.ReviewedEditPreview{ID: "review-grid", Files: []workspace.ReviewedEditFile{{Path: path}}, Text: strings.Repeat("review full evidence\n", 100)}}
+		msg := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", preview: livedoc.ReviewedEditPreview{ID: "review-grid", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: strings.Repeat("review full evidence\n", 100)}}
 		app.showRenameReview(msg)
 		_ = app.View()
 		fw := app.overlayHost.Window(reviewedEditOverlay)
@@ -194,7 +194,7 @@ func TestLSPRenameDialogFitsConstrainedSurface(t *testing.T) {
 		if w > size[0] || h > size[1] {
 			t.Fatal("dialog escaped grid")
 		}
-		if p := app.LSPPopup.EditPreview; p.area.Bounds().H <= 0 || p.bar.Bounds().Y >= h {
+		if p := app.lsp.popup.EditPreview; p.area.Bounds().H <= 0 || p.bar.Bounds().Y >= h {
 			t.Fatal("review/action inaccessible")
 		}
 		app.overlayHost.Close(reviewedEditOverlay)

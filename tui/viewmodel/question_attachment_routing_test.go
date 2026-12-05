@@ -36,11 +36,11 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 
 	app.enqueueAgentQuestions(agentPromptRequest{agentID: "alpha", blockID: "background-question", kind: agentPromptQuestions,
 		questionsJSON: `[{"header":"Log","question":"Paste the failing log"}]`})
-	if app.agentPrompt != nil || len(app.agentPrompts) != 1 {
+	if app.agents.prompt != nil || len(app.agents.prompts) != 1 {
 		t.Fatal("a modal request opened over the Settings window")
 	}
 	app.overlayHost.Close(ui.OverlayWorkspaceSettings)
-	state := app.agentPrompt
+	state := app.agents.prompt
 	if state == nil || state.inline || state.question == nil {
 		t.Fatal("the background Errand request did not open as a floating prompt after Settings closed")
 	}
@@ -66,7 +66,7 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	}
 
 	clickPresentedPromptText(t, app, "Inspect agent")
-	if app.agentPrompt != nil || !state.inline || app.AgentView.ActiveID() != "alpha" {
+	if app.agents.prompt != nil || !state.inline || app.AgentView.ActiveID() != "alpha" {
 		t.Fatal("Inspect agent did not move the request into the asking agent's deck")
 	}
 	if state.question.CurrentComposer() != composer || len(composer.ReferencedIDs()) != 1 {

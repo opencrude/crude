@@ -30,13 +30,13 @@ func TestConnectedTerminalCloseUnmountsEveryShell(t *testing.T) {
 			id := opened.ResourceIDs[0]
 			remoteJourneyUntil(t, shells, func() bool { _, exists := two.app.termMgr().Get(id); return exists })
 			shown := requestShellForTest(t, runtime, shells, two, "terminal.show", map[string]any{"id": id}, nil)
-			if shown.State != control.Applied || !two.app.termDock.Contains(id) {
+			if shown.State != control.Applied || !two.app.terminals.dock.Contains(id) {
 				t.Fatalf("peer terminal not mounted: %+v", shown)
 			}
 			// Both docked and floating viewers must be removed; the peer's unrelated
 			// workspace destination must remain mounted.
 			two.app.promoteTerminal(id)
-			two.app.termDock.ShowPanel(termdock.PanelNotices)
+			two.app.terminals.dock.ShowPanel(termdock.PanelNotices)
 			one.app.View()
 			two.app.View()
 			if two.app.overlayHost.Window(ui.TerminalOverlayID(id)) == nil {
@@ -76,21 +76,21 @@ func TestConnectedTerminalCloseUnmountsEveryShell(t *testing.T) {
 			// A committed backend close alone is insufficient: run real subscription
 			// messages through Update and require the rendered shell to release it.
 			remoteJourneyUntil(t, shells, func() bool {
-				return one.app.termScreens[id] == nil && two.app.termScreens[id] == nil
+				return one.app.terminals.screens[id] == nil && two.app.terminals.screens[id] == nil
 			})
 			for i, shell := range shells {
 				shell.app.View()
-				if _, exists := shell.app.termMgr().Get(id); exists || shell.app.termDock.Contains(id) || shell.app.overlayHost.Window(ui.TerminalOverlayID(id)) != nil || shell.app.terminalLeases[id].Generation != 0 {
+				if _, exists := shell.app.termMgr().Get(id); exists || shell.app.terminals.dock.Contains(id) || shell.app.overlayHost.Window(ui.TerminalOverlayID(id)) != nil || shell.app.terminals.leases[id].Generation != 0 {
 					t.Fatalf("shell %d retained closed terminal %s", i, id)
 				}
 				if shell.app.rootHost.HasPointerCapture() {
 					t.Fatal("closed viewer retained capture")
 				}
 			}
-			if one.app.termDock.IsOpen() || one.app.terminalOwnsKeys() {
+			if one.app.terminals.dock.IsOpen() || one.app.terminalOwnsKeys() {
 				t.Fatal("last terminal close retained dock or terminal focus")
 			}
-			if !two.app.termDock.IsOpen() || two.app.termDock.ActivePanel() != termdock.PanelNotices {
+			if !two.app.terminals.dock.IsOpen() || two.app.terminals.dock.ActivePanel() != termdock.PanelNotices {
 				t.Fatal("terminal close disturbed the peer's unrelated panel")
 			}
 			var inventory coreprotocol.TerminalInfos

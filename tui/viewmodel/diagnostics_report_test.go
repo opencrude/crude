@@ -67,7 +67,7 @@ func TestDiagnosticsReportCommandTellsWhereTheReportIs(t *testing.T) {
 
 	stale := saved
 	stale.err = nil
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	before := len(app.ws.Status().Notifications(true))
 	if app.applyDiagnosticsReportSaved(stale) != nil || len(app.ws.Status().Notifications(true)) != before {
 		t.Fatal("a result from before a workspace switch changed this workspace")

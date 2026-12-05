@@ -78,16 +78,16 @@ const (
 // tickGitRepositoryStates checks visible repository rows or a bounded batch
 // of the cold or invalidated groups. It never schedules a process per repo at once.
 func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	all := m.showingGitAllChanges()
-	if s.stateRead != nil || !m.gitPanelOpen() || !all && m.gitPanel.Mode() != gitpanel.ModeRepositories || m.workspaceAttachPending || m.asyncIOStopped.Load() {
+	if s.stateRead != nil || !m.gitPanelOpen() || !all && m.git.panel.Mode() != gitpanel.ModeRepositories || m.workspaces.attachPending || m.asyncIOStopped.Load() {
 		return nil
 	}
 	port, ok := m.ws.(shellport.GitRepositories)
 	if !ok {
 		return nil
 	}
-	current := m.gitPanel.Snapshot().RepositoryRoot
+	current := m.git.panel.Snapshot().RepositoryRoot
 	var roots []string
 	if all {
 		if !s.nextSweep.IsZero() && !now.Before(s.nextSweep) {
@@ -105,7 +105,7 @@ func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 			}
 		}
 	} else {
-		for _, root := range m.gitPanel.VisibleRepositories() {
+		for _, root := range m.git.panel.VisibleRepositories() {
 			if entry, ok := s.states[root]; root == current || ok && now.Sub(entry.at) < gitRepositoryStateTTL {
 				continue
 			}
@@ -119,7 +119,7 @@ func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	read := &gitRepositoryCatalogRequest{owner: m.workspaceSwitchGen.Load(), cancel: cancel}
+	read := &gitRepositoryCatalogRequest{owner: m.workspaces.switchGen.Load(), cancel: cancel}
 	s.stateRead = read
 	s.inFlight = make(map[string]bool, len(roots))
 	for _, root := range roots {
@@ -166,7 +166,7 @@ func readGitRepositoryState(ctx context.Context, port shellport.GitRepositories,
 }
 
 func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if msg.read == nil || msg.read != s.stateRead {
 		return
 	}
@@ -174,7 +174,7 @@ func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
 	s.stateRead = nil
 	inFlight := s.inFlight
 	s.inFlight = nil
-	if msg.read.owner != m.workspaceSwitchGen.Load() {
+	if msg.read.owner != m.workspaces.switchGen.Load() {
 		return
 	}
 	if s.states == nil {
@@ -208,7 +208,7 @@ func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
 // expireGitRepositoryState maps filesystem events to the deepest worktree or
 // its separate metadata directory. It only invalidates that repository.
 func (m *App) expireGitRepositoryState(filename string) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if filename == "" || len(s.paths) == 0 {
 		return
 	}
@@ -226,7 +226,7 @@ func (m *App) expireGitRepositoryState(filename string) {
 }
 
 func (m *App) invalidateGitRepositoryState(root string) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if entry, ok := s.states[root]; ok {
 		entry.at = time.Time{}
 		s.states[root] = entry
@@ -256,7 +256,7 @@ func (m *App) requestGitRepositoryRefresh(now time.Time) {
 	if !m.gitPanelOpen() {
 		return
 	}
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	s.eventAt = now
 	if s.burstAt.IsZero() {
 		s.burstAt = now
@@ -266,14 +266,14 @@ func (m *App) requestGitRepositoryRefresh(now time.Time) {
 // Reconcile only a visible panel. Catalog reads are independent of Git actions
 // and use only HEAD metadata, not one full status snapshot per repository.
 func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
-	if !m.gitPanelOpen() || m.workspaceAttachPending || m.asyncIOStopped.Load() {
+	if !m.gitPanelOpen() || m.workspaces.attachPending || m.asyncIOStopped.Load() {
 		m.hideGitRepositoryCatalog()
 		return nil
 	}
 	if cmd := m.openGitRepositoryOfActiveFile(); cmd != nil {
 		return cmd
 	}
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if s.request != nil {
 		return nil
 	}
@@ -282,7 +282,7 @@ func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
 		if now.Sub(s.eventAt) < gitRepositoryRefreshIdle && now.Sub(s.burstAt) < gitRepositoryRefreshBurst {
 			return nil
 		}
-	case s.scanned && m.gitPanel.Mode() != gitpanel.ModeRepositories && !m.showingGitAllChanges():
+	case s.scanned && m.git.panel.Mode() != gitpanel.ModeRepositories && !m.showingGitAllChanges():
 		return nil
 	case now.Before(s.next):
 		return nil
@@ -292,7 +292,7 @@ func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	req := &gitRepositoryCatalogRequest{owner: m.workspaceSwitchGen.Load(), cancel: cancel, started: now}
+	req := &gitRepositoryCatalogRequest{owner: m.workspaces.switchGen.Load(), cancel: cancel, started: now}
 	s.request = req
 	s.eventAt, s.burstAt = time.Time{}, time.Time{}
 	if s.next.IsZero() && len(s.rows) == 0 {
@@ -308,11 +308,11 @@ func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
 }
 
 func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if msg.request == nil || msg.request != s.request {
 		return
 	}
-	if msg.request.owner != m.workspaceSwitchGen.Load() || !m.gitPanelOpen() || m.workspaceAttachPending {
+	if msg.request.owner != m.workspaces.switchGen.Load() || !m.gitPanelOpen() || m.workspaces.attachPending {
 		m.hideGitRepositoryCatalog()
 		return
 	}
@@ -336,15 +336,15 @@ func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
 }
 
 func (m *App) applyGitRepositoryMappings(excluded map[string]bool) {
-	if m.gitPanel != nil && !maps.Equal(excluded, m.gitRepositoryCatalog.excluded) {
+	if m.git.panel != nil && !maps.Equal(excluded, m.git.repositoryCatalog.excluded) {
 		m.projectGitRepositoryMappings(excluded)
 	}
 }
 
 func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if !maps.Equal(s.excluded, excluded) {
-		m.gitRepositoryGen++ // pending selection, group or fetch confirmations cannot use the old scope
+		m.git.repositoryGen++ // pending selection, group or fetch confirmations cannot use the old scope
 		s.autoOpened = false
 		s.excluded = maps.Clone(excluded)
 	}
@@ -366,7 +366,7 @@ func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
 }
 
 func (m *App) hideGitRepositoryCatalog() {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if s.request != nil {
 		s.request.cancel()
 		s.request = nil
@@ -384,8 +384,8 @@ func (m *App) hideGitRepositoryCatalog() {
 // file, as the JetBrains branch widget follows the current file, or the only
 // repository in the folder. It never replaces a repository the user opened.
 func (m *App) openGitRepositoryOfActiveFile() tea.Cmd {
-	s := &m.gitRepositoryCatalog
-	if s.autoOpened || !s.scanned || m.gitRepository != "" || m.gitPanel.Snapshot().RepositoryRoot != "" || m.gitReadsInFlight != 0 {
+	s := &m.git.repositoryCatalog
+	if s.autoOpened || !s.scanned || m.git.repository != "" || m.git.panel.Snapshot().RepositoryRoot != "" || m.git.readsInFlight != 0 {
 		return nil
 	}
 	s.autoOpened = true
@@ -416,21 +416,21 @@ func gitRepositoryForFile(rows []gitrepo.RepositorySummary, path string) string 
 
 func (m *App) resetGitRepositoryCatalog() {
 	m.hideGitRepositoryCatalog()
-	m.gitRepositoryCatalog = gitRepositoryCatalog{}
-	if m.gitPanel != nil {
-		m.gitPanel.SetRepositories(nil, "")
-		m.gitPanel.SetAllRepositoryChanges(false)
-		m.gitPanel.SetAllChanges(nil, "", true)
+	m.git.repositoryCatalog = gitRepositoryCatalog{}
+	if m.git.panel != nil {
+		m.git.panel.SetRepositories(nil, "")
+		m.git.panel.SetAllRepositoryChanges(false)
+		m.git.panel.SetAllChanges(nil, "", true)
 	}
 }
 
 func (m *App) projectGitRepositoryCatalog() {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return
 	}
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	rows := make([]gitpanel.RepositoryRow, 0, len(s.rows))
-	active := m.gitPanel.Snapshot()
+	active := m.git.panel.Snapshot()
 	for _, row := range s.rows {
 		rows = append(rows, gitpanel.RepositoryRow{Root: row.Root, Name: row.Name, Path: row.Path, Branch: row.Branch})
 	}
@@ -442,17 +442,17 @@ func (m *App) projectGitRepositoryCatalog() {
 		}
 		rows = append(rows, gitpanel.RepositoryRow{Root: root, Name: filepath.Base(root), Path: filepath.ToSlash(path), Branch: active.Branch})
 	}
-	m.gitPanel.SetRepositories(rows, s.state)
+	m.git.panel.SetRepositories(rows, s.state)
 	m.projectGitRepositoryStates()
 }
 
 func (m *App) projectGitRepositoryStates() {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	states := make(map[string]gitpanel.RepositoryState, len(s.states))
 	for root, entry := range s.states {
 		states[root] = entry.state
 	}
-	m.gitPanel.SetRepositoryStates(states)
+	m.git.panel.SetRepositoryStates(states)
 	if tab := m.panelTab(termdock.PanelGit); tab != nil && m.mainPanes != nil {
 		if window := m.mainPanes.windows[tab.Group]; window != nil {
 			window.frame.Host().MarkLayout()
@@ -461,7 +461,7 @@ func (m *App) projectGitRepositoryStates() {
 		}
 	}
 	if m.rootHost != nil {
-		m.hostFor(m.gitPanel.ID()).MarkLayout()
+		m.hostFor(m.git.panel.ID()).MarkLayout()
 	}
 }
 
@@ -471,13 +471,13 @@ func (m *App) selectGitRepositoryRow(root string, mode gitpanel.Mode) tea.Cmd {
 	if !m.gitPanelOpen() || root == "" {
 		return nil
 	}
-	if root == m.gitPanel.Snapshot().RepositoryRoot {
+	if root == m.git.panel.Snapshot().RepositoryRoot {
 		if mode == gitpanel.ModeChanges {
-			m.gitPanel.SetAllRepositoryChanges(false)
+			m.git.panel.SetAllRepositoryChanges(false)
 		}
 		return m.showGitPanelMode(mode)
 	}
-	if !slices.ContainsFunc(m.gitRepositoryCatalog.rows, func(row gitrepo.RepositorySummary) bool { return row.Root == root }) {
+	if !slices.ContainsFunc(m.git.repositoryCatalog.rows, func(row gitrepo.RepositorySummary) bool { return row.Root == root }) {
 		return nil
 	}
 	if cmd := m.selectGitWorktreeIn(root, false, mode); cmd != nil {
@@ -492,9 +492,9 @@ func (m *App) showGitPanelMode(mode gitpanel.Mode) tea.Cmd {
 	if mode == "" || !m.gitPanelOpen() {
 		return nil
 	}
-	m.gitPanel.SetMode(mode)
-	m.gitPanel.TakePendingFocus()
-	m.focusGitPanelControl(m.gitPanel.PreferredFocus())
+	m.git.panel.SetMode(mode)
+	m.git.panel.TakePendingFocus()
+	m.focusGitPanelControl(m.git.panel.PreferredFocus())
 	cmd, _ := m.handleGitLogAction(ui.Action{ID: gitpanel.ActionLogEnter})
 	return cmd
 }
@@ -505,7 +505,7 @@ func (m *App) focusGitPanelControl(id ui.ComponentID) {
 	if id == "" {
 		return
 	}
-	if host := m.hostFor(m.gitPanel.ID()); host != nil {
+	if host := m.hostFor(m.git.panel.ID()); host != nil {
 		host.MarkLayout()
 		host.Layout()
 		host.Focus(id)

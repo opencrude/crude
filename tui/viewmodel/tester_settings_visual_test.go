@@ -17,7 +17,7 @@ func TestTesterSettingsNativeCapture(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	fixture := &testerSettingsVisual{App: app, target: filepath.Join(t.TempDir(), "other-workspace")}
 	if err := os.Mkdir(fixture.target, 0o700); err != nil {
 		t.Fatal(err)

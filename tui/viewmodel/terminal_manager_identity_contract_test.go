@@ -33,7 +33,7 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 	oldService := wsOf(app).Terminals
 	oldService.CloseAll()
 	app.discardTerminalUI()
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 
 	newMgr := terminalruntime.NewManager(t.TempDir())
 	wsOf(app).TermMgr = newMgr
@@ -68,7 +68,7 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 	app.applyTerminalTitle(oldInfo.ID, "stale-title")
 	app.handleTerminalExited(terminalruntime.ExitedMsg{ID: oldInfo.ID, ExitCode: 9, Err: "stale-exit"})
 
-	if app.termScreens[oldInfo.ID] != nil {
+	if app.terminals.screens[oldInfo.ID] != nil {
 		t.Fatal("stale output materialized a screen from the replacement manager")
 	}
 	if got := newScreen.Title(); got != newInfo.DisplayName() {

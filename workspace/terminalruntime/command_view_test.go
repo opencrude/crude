@@ -128,10 +128,15 @@ func TestCommandViewUsesTerminalStreamAndOwnsOnlyPresentation(t *testing.T) {
 	}
 	source.write("\x1b[31mred\x1b[0m\nprogress 10%\rprogress 90%\n", false)
 	p := observe("progress 90%", true)
-	if p.Info.Title != source.info.Command || strings.Contains(terminalText(p), "build --all") || strings.Contains(terminalText(p), "progress 10%") {
-		t.Fatalf("command identity or carriage-return output is wrong: %q", terminalText(p))
+	// The whole command opens the stream like a shell prompt; output follows.
+	rows := strings.Split(terminalText(p), "\n")
+	for i := range rows {
+		rows[i] = strings.TrimRight(rows[i], " ")
 	}
-	if !p.Grid.Cells[0][0].FG.Explicit {
+	if p.Info.Title != source.info.Command || len(rows) < 4 || strings.Join(rows[:4], "\n") != "$ build --all\n> verify\nred\nprogress 90%" || strings.Contains(terminalText(p), "progress 10%") {
+		t.Fatalf("command prompt or carriage-return output is wrong: %q", rows)
+	}
+	if !p.Grid.Cells[2][0].FG.Explicit {
 		t.Fatal("command ANSI color did not reach the terminal engine")
 	}
 	if len(service.manager.List()) != 0 {
@@ -167,5 +172,50 @@ func TestCommandViewUsesTerminalStreamAndOwnsOnlyPresentation(t *testing.T) {
 	}
 	if _, err := service.OpenCommandView(context.Background(), owner, source, source.info.Ref(), 60, 12); err == nil {
 		t.Fatal("a late open revived a detached owner")
+	}
+}
+
+func TestCommandViewLongCommandSharesOutputScrollback(t *testing.T) {
+	service, _ := testTerminalService(t)
+	command := "echo first\r\n\r\n" + strings.Repeat("echo middle\r\n", 18) + "echo final\x1b[2J"
+	source := &commandViewSource{info: commandrun.Info{
+		Handle: "build", Command: command, PID: 42, StartedAt: time.Now(), Status: commandrun.AsyncRunning,
+	}, changed: make(chan struct{})}
+	info, err := service.OpenCommandView(t.Context(), Controller{ClientID: "shell", Epoch: 1}, source, source.info.Ref(), 40, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != command {
+		t.Fatal("Copy command would lose the original bytes")
+	}
+	source.write("process output\n", true)
+	dirty, release, err := service.Subscribe(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		tail, err := service.Rows(info.ID, terminalvt.RowRequest{Start: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tail.Info.Alive {
+			text := terminalText(tail)
+			if !strings.Contains(text, "> echo final�[2J") || !strings.Contains(text, "process output") {
+				t.Fatalf("the terminal did not show the end of the command before its output: %q", text)
+			}
+			break
+		}
+		select {
+		case <-dirty:
+		case <-deadline.C:
+			t.Fatal("the output stream did not finish")
+		}
+	}
+	head, err := service.Rows(info.ID, terminalvt.RowRequest{Start: 0})
+	if err != nil || !strings.HasPrefix(terminalText(head), "$ echo first") || strings.Contains(terminalText(head), "process output") {
+		t.Fatalf("scrolling to the top did not show the start of the command: %q, %v", terminalText(head), err)
 	}
 }

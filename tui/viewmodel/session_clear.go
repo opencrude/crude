@@ -11,6 +11,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 const sessionClearOverlay ui.OverlayID = "session-clear"
@@ -36,7 +37,7 @@ func (m *App) previewSessionClear(id string) tea.Cmd {
 		m.Feedback.NotifyInfo("Connect to the core to clear a session.")
 		return nil
 	}
-	owner, gen := m.ws, m.workspaceSwitchGen.Load()
+	owner, gen := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -46,11 +47,11 @@ func (m *App) previewSessionClear(id string) tea.Cmd {
 }
 
 func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	if msg.err != nil {
-		m.showOperationFailure("Session cannot be cleared", msg.err.Error())
+		m.showOperationError("Session cannot be cleared", msg.err)
 		return
 	}
 	plan := msg.plan
@@ -75,19 +76,14 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 		Width: min(66, max(24, m.width-4)), Severity: ui.ConfirmPromptWarning, FocusedIndex: 0,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Cancel", ActionID: ui.ConfirmActionNo}, {Label: "Clear session", ActionID: ui.ConfirmActionYes}}})
 	m.openOneShotConfirm(sessionClearOverlay, frame, func(index int) tea.Cmd {
-		if index != 1 || msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+		if index != 1 || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 			return nil
 		}
 		service := msg.owner.(shellport.SessionCleaner)
-		client := m.composerDraftClient
+		client := m.composer.draftClient
 		var record *composerDraftRecord
 		if client != nil {
-			record = client.record(plan.SessionID)
-			if session := m.ws.SessionsByID()[plan.SessionID]; session != nil {
-				if owner := m.draftOwner(session); owner != nil && owner.record != nil {
-					record = owner.record
-				}
-			}
+			record = client.record(plan.SessionID) // the composer's own record
 		}
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -103,11 +99,11 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 }
 
 func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
-		m.showOperationFailure("Could not finish clearing the session", msg.err.Error())
+		m.showOperationError("Could not finish clearing the session", msg.err)
 		return nil
 	}
 	if !msg.keepPrompts {
@@ -117,7 +113,7 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 		})
 	}
 	if msg.draftErr != nil {
-		m.Feedback.NotifyError("Session cleared. Could not remove this shell’s draft: " + msg.draftErr.Error())
+		m.Feedback.NotifyErrorDetail(usertext.Join("Session cleared. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
 	} else {
 		m.Feedback.NotifyInfo("Session cleared.")
 	}

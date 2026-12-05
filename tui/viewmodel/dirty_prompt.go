@@ -30,7 +30,7 @@ func (m *App) showDirtyClosePrompt(path string) {
 	}
 	m.DirtyPromptChoice = ui.DirtyCloseCancel
 	frame := ui.BuildDirtyCloseFrame(m.Theme, filename, m.DirtyPromptChoice)
-	if intent := m.workspaceSwitchIntent; intent != nil && intent.owner == m.ws && intent.prompt == tab.Editor {
+	if intent := m.workspaces.switchIntent; intent != nil && intent.owner == m.ws && intent.prompt == tab.Editor {
 		// Switching keeps this workspace running, so unsaved text can stay
 		// in it: the middle choice keeps it instead of discarding it.
 		frame = ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
@@ -91,7 +91,7 @@ func (m *App) dirtyPromptDiscard() {
 		intent.prompt, intent.saving = nil, false
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 		// Existing void entry points enqueue continuation; Update drains it.
-		m.editorCommands = append(m.editorCommands, m.continueRemoteWorkspaceSwitch())
+		m.editor.commands = append(m.editor.commands, m.continueRemoteWorkspaceSwitch())
 		return
 	}
 	path := m.DirtyPromptPath
@@ -126,7 +126,7 @@ func (m *App) dirtyPromptCancel() {
 		if state := m.liveEditors[tab.Editor.Primary()]; state != nil {
 			state.closeAfter, state.closeView = false, false
 		}
-		if state := m.editorSaves[tab.Editor.BufferID()]; state != nil {
+		if state := m.editor.saves[tab.Editor.BufferID()]; state != nil {
 			state.closeAfter = false
 		}
 	}
@@ -142,7 +142,7 @@ func (m *App) dirtyPromptCancel() {
 // rearmAfterDelayAutosave restores the After Delay deadline for one dirty
 // buffer after a close decision stopped suppressing scheduling.
 func (m *App) rearmAfterDelayAutosave(path string) {
-	if m.editorSettings.AutoSave != setting.AutoSaveAfterDelay || m.ws.Documents() == nil || path == "" {
+	if m.editor.settings.AutoSave != setting.AutoSaveAfterDelay || m.ws.Documents() == nil || path == "" {
 		return
 	}
 	tab := m.EditorState.Tabs[path]
@@ -153,10 +153,10 @@ func (m *App) rearmAfterDelayAutosave(path string) {
 		return
 	}
 	id := tab.Editor.BufferID()
-	if state := m.editorSaves[id]; state != nil && (state.err != nil || state.discard || state.closeAfter) {
+	if state := m.editor.saves[id]; state != nil && (state.err != nil || state.discard || state.closeAfter) {
 		return
 	}
-	m.ws.Documents().Schedule(id, path, tab.Editor.Revision(), time.Duration(m.editorSettings.AutoSaveDelay)*time.Millisecond)
+	m.ws.Documents().Schedule(id, path, tab.Editor.Revision(), time.Duration(m.editor.settings.AutoSaveDelay)*time.Millisecond)
 }
 
 // dirtyPromptCount is the number of buttons in the dirty-close dialog.

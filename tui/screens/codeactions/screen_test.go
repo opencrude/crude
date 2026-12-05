@@ -11,18 +11,18 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/insight"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
-func actionFixture() workspace.CodeActionSet {
-	return workspace.CodeActionSet{
+func actionFixture() livedoc.CodeActionSet {
+	return livedoc.CodeActionSet{
 		ID: "actions-original", Digest: strings.Repeat("a", 64), Start: 4, End: 7,
 		DiagnosticsIncluded: 1, DiagnosticsDetail: "original diagnostics from exact versioned publication",
 		Boundary: insight.Boundary{
 			Source:  insight.Source{Kind: "canonical", DocumentID: "original-document", Revision: 19},
 			Context: insight.Context{Generation: 23, UnknownInputs: []string{"original-unknown-build-context"}},
 		},
-		Items: []workspace.CodeActionSummary{
+		Items: []livedoc.CodeActionSummary{
 			{Index: 0, Title: "Fix exact literal", Kind: "quickfix", CanReview: true, HasPreferred: true, Preferred: true},
 			{Index: 1, Title: "Do not execute", Kind: "unknown.future", UnsupportedReason: "Actions containing commands are not supported."},
 			{Index: 2, Title: "Disabled action", DisabledReason: "provider reason", UnsupportedReason: "Disabled actions cannot be applied."},
@@ -173,7 +173,7 @@ func TestCodeActionsEmptyErrorCopyAndBounds(t *testing.T) {
 
 func TestCodeActionOrderKeepsOriginalIndices(t *testing.T) {
 	set := actionFixture()
-	set.Items = []workspace.CodeActionSummary{
+	set.Items = []livedoc.CodeActionSummary{
 		{Index: 0, Title: "Command action", UnsupportedReason: "This action needs a server command."},
 		{Index: 1, Title: "Other fix", CanReview: true},
 		{Index: 2, Title: "Recommended fix", CanReview: true, HasPreferred: true, Preferred: true},

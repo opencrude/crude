@@ -173,7 +173,7 @@ func TestSignatureRepliesCannotFollowAnInvalidatedInvocation(t *testing.T) {
 			case "edit":
 				app.EditorState.Editor.InsertRune('X')
 			case "workspace":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 			case "reopen":
 				snapshot := app.EditorState.Editor.DocumentSnapshot()
 				snapshot.AnalysisLifetime = "another-open"
@@ -322,8 +322,8 @@ func TestSignaturePendingReaderRetiresOnRenderedDockFocus(t *testing.T) {
 	screen.SetControlled(true)
 	var sent []shellterm.Command
 	screen.SetCommand(func(command shellterm.Command) tea.Cmd { sent = append(sent, command); return nil })
-	app.termDock.Mount("signature-focus", screen)
-	app.termDock.ShowPanel(termdock.PanelTerminal)
+	app.terminals.dock.Mount("signature-focus", screen)
+	app.terminals.dock.ShowPanel(termdock.PanelTerminal)
 	app.setFocusEditor()
 	app.paintShellFrame()
 	cmd := app.requestSignatureHelpCmd()
@@ -362,7 +362,7 @@ func TestSignaturePendingReaderRetiresOnNonmodalSessionPanel(t *testing.T) {
 		t.Fatal("expected a nonmodal interactive session panel")
 	}
 	app.paintShellFrame()
-	target := app.sessionDeckRect
+	target := app.sessions.deckRect
 	app.focusMainGroup(editorGroup)
 	app.ws = original
 	app.setFocusEditor()

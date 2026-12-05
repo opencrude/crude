@@ -19,7 +19,7 @@ func setupChatRoutingApp(t *testing.T, viewportH int, rows []chatprojection.Mess
 	app := newFullTestApp(t)
 	app.width = 80
 	app.height = 24
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 
 	th := theme.DefaultDark()
 	screen := shellchat.New(th)

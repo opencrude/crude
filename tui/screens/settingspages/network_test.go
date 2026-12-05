@@ -11,6 +11,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
 
 func TestSettingsNetworkGroupOrderAndSearch(t *testing.T) {
@@ -234,8 +235,8 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 	if root.FinishSave(other, errors.New("wrong owner")) {
 		t.Fatal("save result for a replacement model was accepted")
 	}
-	saveErr := errors.New("certificate file could not be read")
-	if !root.FinishSave(model, saveErr) || model.Saving() || model.SaveError() != saveErr.Error() {
+	saveErr := usertext.InputError("Choose a certificate file that Crude can read.")
+	if !root.FinishSave(model, saveErr) || model.Saving() || model.SaveError() != "Could not save the settings. Choose a certificate file that Crude can read." {
 		t.Fatalf("failed save did not restore the retained draft: saving=%v error=%q", model.Saving(), model.SaveError())
 	}
 	if got := model.value(catNetworkProxy, fieldNetworkProxyURL); got != "socks5h://user:password@proxy.example:1080" || !model.hasUnsavedPreferences() {

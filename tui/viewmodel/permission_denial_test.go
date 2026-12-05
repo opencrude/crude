@@ -30,7 +30,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				if !status.NeedsAction || status.Phase != statuscenter.AgentApproval {
 					t.Fatal("fixture did not reproduce a pending approval")
 				}
-				request := app.agentPrompts[0]
+				request := app.agents.prompts[0]
 				switch route {
 				case "dock-click":
 					var cmd tea.Cmd
@@ -86,7 +86,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 						t.Errorf("painted stale approval: %q", strip)
 					}
 				}
-				if len(app.agentPrompts) != 0 || app.OverlayState.IsBlocking() || request.projection.deck.IsOpen() {
+				if len(app.agents.prompts) != 0 || app.OverlayState.IsBlocking() || request.projection.deck.IsOpen() {
 					t.Error("Deny retained its blocking UI")
 				}
 				// Return to the composer that owned the draft.
@@ -98,10 +98,10 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				}
 				emitTestPermission(app, "child-a", "new-block")
 				app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "denied-block"}})
-				if app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new-block" || len(app.agentPrompts) != 1 {
+				if app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new-block" || len(app.agents.prompts) != 1 {
 					t.Error("late denial completion removed a newer request")
 				}
-				app.resolvePromptConfirmation(app.agentPrompts[0].confirmation, "deny")
+				app.resolvePromptConfirmation(app.agents.prompts[0].confirmation, "deny")
 				<-channels["child-a"]
 			})
 		}

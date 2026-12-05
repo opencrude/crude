@@ -57,14 +57,14 @@ func (m *App) offerRemoteInstall(r remoteManagerResult) bool {
 	draft, err := p.Draft()
 	if err != nil || draft != r.draft {
 		p.SetBusy(false)
-		p.SetStatus("Connection changed; test the current draft again.")
+		p.SetStatus("The connection settings changed. Test the connection again.")
 		m.dirtyRemoteEditor()
 		return true
 	}
 	p.SetBusy(true)
 	p.SetStatus("Connection not saved. Review the matching-build installation request.")
 	m.dirtyRemoteEditor()
-	consent := &remoteInstallConsent{state: s, owner: m.ws, generation: m.workspaceSwitchGen.Load(), editor: p, id: r.id, action: r.action, sequence: r.sequence, draft: draft, offer: offer}
+	consent := &remoteInstallConsent{state: s, owner: m.ws, generation: m.workspaces.switchGen.Load(), editor: p, id: r.id, action: r.action, sequence: r.sequence, draft: draft, offer: offer}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title: "Install matching remote core", Question: "Install the matching build on this host?",
 		Detail:   offer.RemoteInstallSummary() + "\nAfter installation only the connection is tested. Save and Open remain separate decisions.",
@@ -109,7 +109,7 @@ func (m *App) resolveRemoteInstall(approve bool) tea.Cmd {
 	c := s.install
 	draft, err := c.editor.Draft()
 	top := m.overlayHost.Top()
-	valid := c.state == s && !s.stopped && c.owner == m.ws && c.generation == m.workspaceSwitchGen.Load() && s.editor == c.editor && s.editorID == c.id && err == nil && draft == c.draft && s.latest[c.action+":"+c.id] == c.sequence && top != nil && top.ID == remoteInstallOverlay
+	valid := c.state == s && !s.stopped && c.owner == m.ws && c.generation == m.workspaces.switchGen.Load() && s.editor == c.editor && s.editorID == c.id && err == nil && draft == c.draft && s.latest[c.action+":"+c.id] == c.sequence && top != nil && top.ID == remoteInstallOverlay
 	m.overlayHost.Close(remoteInstallOverlay)
 	if !approve || !valid || m.asyncIOStopped.Load() {
 		return nil
@@ -131,7 +131,7 @@ func (m *App) finishRemoteInstall(r remoteManagerResult) tea.Cmd {
 	draft, err := p.Draft()
 	if err != nil || draft != r.draft {
 		p.SetBusy(false)
-		p.SetStatus("Connection changed; test the current draft again.")
+		p.SetStatus("The connection settings changed. Test the connection again.")
 		m.dirtyRemoteEditor()
 		return nil
 	}
@@ -142,7 +142,7 @@ func (m *App) finishRemoteInstall(r remoteManagerResult) tea.Cmd {
 		return nil
 	}
 	manager := m.remotes.manager
-	p.SetStatus("Matching build installed. Testing connection; nothing has been saved or opened.")
+	p.SetStatus("Crude installed. Testing the connection…")
 	m.dirtyRemoteEditor()
 	return m.remoteJob("test", r.id, p, func(ctx context.Context, result *remoteManagerResult) {
 		result.draft = r.draft

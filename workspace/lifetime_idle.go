@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-
-	"crude/types/conversation"
 )
 
 // BeginIdleLease runs on the workspace actor, which fences new sessions and
@@ -42,7 +40,7 @@ func (w *Workspace) BeginIdleLease(ctx context.Context, purpose IdlePurpose) (fu
 		releases = append(releases, unlock)
 	}
 	if w.LiveDocuments != nil {
-		unlock, err := w.LiveDocuments.beginIdleLease()
+		unlock, err := w.LiveDocuments.BeginIdleLease()
 		if err != nil {
 			return fail(err)
 		}
@@ -67,22 +65,4 @@ func (w *Workspace) BeginIdleLease(ctx context.Context, purpose IdlePurpose) (fu
 	}
 	var once sync.Once
 	return func() { once.Do(release) }, nil
-}
-
-func (s *DocumentService) beginIdleLease() (func(), error) {
-	if !s.mu.TryLock() {
-		return nil, conversation.IdleSettling("document operation is still running")
-	}
-	defer s.mu.Unlock()
-	if s.closed || s.idleFenced {
-		return nil, errors.New("documents already reserved or closing")
-	}
-	for _, d := range s.docs {
-		if len(d.owners) != 0 {
-			return nil, fmt.Errorf("document %s has open view leases; close its editors", d.snapshot.Path)
-		}
-	}
-	s.idleFenced = true
-	s.pruneCodeActionSetsLocked()
-	return func() { s.mu.Lock(); s.idleFenced = false; s.mu.Unlock() }, nil
 }

@@ -27,12 +27,12 @@ const (
 // itself starts from the tick loop so a burst collapses into a single snapshot,
 // mirroring the editor's gutter Git projection.
 func (m *App) requestGitSnapshot(now time.Time) {
-	if m == nil || m.gitPanel == nil {
+	if m == nil || m.git.panel == nil {
 		return
 	}
-	m.gitSnapshotEventAt = now
-	if m.gitSnapshotBurstAt.IsZero() {
-		m.gitSnapshotBurstAt = now
+	m.git.snapshotEventAt = now
+	if m.git.snapshotBurstAt.IsZero() {
+		m.git.snapshotBurstAt = now
 	}
 }
 
@@ -40,16 +40,16 @@ func (m *App) requestGitSnapshot(now time.Time) {
 // burst has settled, a continuous burst has held the projection stale past the
 // hold limit, or the fallback interval elapsed without any event.
 func (m *App) gitSnapshotDue(now time.Time) bool {
-	if m == nil || m.gitPanel == nil {
+	if m == nil || m.git.panel == nil {
 		return false
 	}
-	if !m.gitSnapshotEventAt.IsZero() {
-		if now.Sub(m.gitSnapshotEventAt) >= gitSnapshotIdleDelay {
+	if !m.git.snapshotEventAt.IsZero() {
+		if now.Sub(m.git.snapshotEventAt) >= gitSnapshotIdleDelay {
 			return true
 		}
-		return !m.gitSnapshotBurstAt.IsZero() && now.Sub(m.gitSnapshotBurstAt) >= gitSnapshotHoldLimit
+		return !m.git.snapshotBurstAt.IsZero() && now.Sub(m.git.snapshotBurstAt) >= gitSnapshotHoldLimit
 	}
-	return !m.gitSnapshotAt.IsZero() && now.Sub(m.gitSnapshotAt) >= gitSnapshotFallback
+	return !m.git.snapshotAt.IsZero() && now.Sub(m.git.snapshotAt) >= gitSnapshotFallback
 }
 
 // gitSnapshotReady reports whether the tick loop may start the reconciliation
@@ -57,7 +57,7 @@ func (m *App) gitSnapshotDue(now time.Time) bool {
 // yields to explicit refreshes and mutations instead of competing for the same
 // repository lane. Mutation settlement is independent of read supersession.
 func (m *App) gitSnapshotReady(now time.Time) bool {
-	if m == nil || m.gitPanel == nil || m.gitReadsInFlight > 0 {
+	if m == nil || m.git.panel == nil || m.git.readsInFlight > 0 {
 		return false
 	}
 	return m.gitSnapshotDue(now)
@@ -67,15 +67,15 @@ func (m *App) gitSnapshotReady(now time.Time) bool {
 // gitSnapshotReady first; this consumes the pending event burst and owns one
 // in-flight slot until its result settles.
 func (m *App) startGitSnapshotRead() tea.Cmd {
-	if m == nil || m.gitPanel == nil || m.gitReadsInFlight > 0 {
+	if m == nil || m.git.panel == nil || m.git.readsInFlight > 0 {
 		return nil
 	}
-	m.gitSnapshotEventAt = time.Time{}
-	m.gitSnapshotBurstAt = time.Time{}
+	m.git.snapshotEventAt = time.Time{}
+	m.git.snapshotBurstAt = time.Time{}
 	m.ws.EnsureGit()
 	service := m.gitPanelService()
-	gen := m.gitRefreshGen.Add(1)
-	m.gitReadsInFlight++
+	gen := m.git.refreshGen.Add(1)
+	m.git.readsInFlight++
 	return func() tea.Msg {
 		ctx, cancel := m.sourceControlContext()
 		defer cancel()

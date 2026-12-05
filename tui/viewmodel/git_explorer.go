@@ -20,10 +20,10 @@ import (
 // workspace path and every listed change at or below it. A path outside the
 // repository has no scope.
 func (m *App) gitChangesUnder(path string) (string, []gitrepo.Change, bool) {
-	if m.gitPanel == nil {
+	if m.git.panel == nil {
 		return "", nil, false
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.RepositoryRoot == "" {
 		return "", nil, false
 	}
@@ -80,10 +80,10 @@ func resolveExplorerGit(ctx context.Context, repos shellport.GitFileRepository, 
 }
 
 func (m *App) cancelExplorerGitReview() {
-	m.gitExplorerReviewGen++
-	if m.gitExplorerReviewCancel != nil {
-		m.gitExplorerReviewCancel()
-		m.gitExplorerReviewCancel = nil
+	m.git.explorerReviewGen++
+	if m.git.explorerReviewCancel != nil {
+		m.git.explorerReviewCancel()
+		m.git.explorerReviewCancel = nil
 	}
 }
 
@@ -101,9 +101,9 @@ func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, ch
 	}
 	m.ws.EnsureGit()
 	m.cancelExplorerGitReview()
-	owner, sequence := m.workspaceSwitchGen.Load(), m.gitExplorerReviewGen
+	owner, sequence := m.workspaces.switchGen.Load(), m.git.explorerReviewGen
 	ctx, cancel := m.sourceControlContext()
-	m.gitExplorerReviewCancel = cancel
+	m.git.explorerReviewCancel = cancel
 	return m.comparisonCommand(cancel, func() tea.Msg {
 		defer cancel()
 		root, scope, err := resolveExplorerGit(ctx, resolver, path)
@@ -148,10 +148,10 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 	if !inPanel && !canResolve {
 		return ui.ContextMenuSection{}, false
 	}
-	owner := m.workspaceSwitchGen.Load()
+	owner := m.workspaces.switchGen.Load()
 	panelRoot := ""
 	if inPanel {
-		panelRoot = m.gitPanel.Snapshot().RepositoryRoot
+		panelRoot = m.git.panel.Snapshot().RepositoryRoot
 	}
 	files := make(map[string]bool)
 	var unstaged, staged, discardable []gitrepo.Change
@@ -180,12 +180,12 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 	}
 	section := ui.ContextMenuSection{SectionLabel: "Git", Items: []ui.ContextMenuItem{
 		{Label: "Show changes", Detail: viewDetail, Disabled: !canResolve && len(changes) == 0, Action: func() {
-			if owner != m.workspaceSwitchGen.Load() {
+			if owner != m.workspaces.switchGen.Load() {
 				return
 			}
 			if canResolve {
 				m.runDetachedAsyncCmd(m.explorerGitAction(target, isDir || path == "", "", nil, nil))
-			} else if m.gitPanel.Snapshot().RepositoryRoot == panelRoot {
+			} else if m.git.panel.Snapshot().RepositoryRoot == panelRoot {
 				m.startSourceControlMutation(m.openGitReview(scope, reveal))
 			}
 		}},
@@ -195,7 +195,7 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 	}
 	withPanelOwner := func(changes []gitrepo.Change, write func()) func() {
 		return func() {
-			if owner != m.workspaceSwitchGen.Load() || m.gitPanel == nil || m.gitPanel.Snapshot().RepositoryRoot != panelRoot {
+			if owner != m.workspaces.switchGen.Load() || m.git.panel == nil || m.git.panel.Snapshot().RepositoryRoot != panelRoot {
 				return
 			}
 			m.runDetachedAsyncCmd(m.explorerGitAction(target, isDir, panelRoot, changes, write))

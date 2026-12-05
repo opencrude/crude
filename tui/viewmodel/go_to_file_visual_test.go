@@ -36,7 +36,7 @@ func TestGoToFileNativeCapture(t *testing.T) {
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if !v.previewed || app.findInFiles != nil || app.EditorState.Editor == nil || app.EditorState.Editor.FilePath() != v.previewPath || app.Input.Value() != fileLinkDraft {
+	if !v.previewed || app.find.inFiles != nil || app.EditorState.Editor == nil || app.EditorState.Editor.FilePath() != v.previewPath || app.Input.Value() != fileLinkDraft {
 		t.Fatalf("native file journey: preview=%t chosen=%q expected one of %q, %q", v.previewed, v.previewPath, path, other)
 	}
 	if err := os.WriteFile(out, []byte("PASS\n"), 0600); err != nil {
@@ -55,7 +55,7 @@ func (v *goToFileCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch k.Code {
 		case tea.KeyF4:
-			s := v.findInFiles
+			s := v.find.inFiles
 			if s != nil && s.Mode() == findinfiles.ModeFiles && s.Query() == "main.go" && s.DisplayRowCount() == 2 && s.SyntaxEditor() != nil {
 				v.previewed = true
 				v.previewPath = v.chatFilePath(s.SelectedFilePath())

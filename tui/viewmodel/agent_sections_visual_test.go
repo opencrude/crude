@@ -60,7 +60,7 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app.workspaceSessions.stale = true
+	app.workspaces.sessions.stale = true
 	app.eventBus = eventbus.New()
 	wsOf(app).SetEventBus(app.eventBus)
 	app.setActivity(activityAgents, true)
@@ -74,8 +74,8 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 	if v.popup && (!v.popupScrolled || !v.popupSearched) {
 		t.Fatalf("capture did not browse and filter the workspace switcher: scroll=%t search=%t", v.popupScrolled, v.popupSearched)
 	}
-	if !v.started || !app.agentAccordion.engaged {
-		t.Fatalf("capture did not start a run: started=%t engaged=%t", v.started, app.agentAccordion.engaged)
+	if !v.started || !app.agents.accordion.engaged {
+		t.Fatalf("capture did not start a run: started=%t engaged=%t", v.started, app.agents.accordion.engaged)
 	}
 	if err := os.WriteFile(out, []byte("PASS\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -100,9 +100,9 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return v, nil
 		case tea.KeyF6:
 			root := v.ws.RootPath()
-			v.workspaceInfos = []projectstore.Info{{ProjectDir: root, ProjectName: "Current project"}}
+			v.workspaces.infos = []projectstore.Info{{ProjectDir: root, ProjectName: "Current project"}}
 			for i := 1; i <= 42; i++ {
-				v.workspaceInfos = append(v.workspaceInfos, projectstore.Info{
+				v.workspaces.infos = append(v.workspaces.infos, projectstore.Info{
 					ID: fmt.Sprint(i), ProjectName: fmt.Sprintf("Project %02d", i),
 					ProjectDir: filepath.Join("D:/repos", "workspace-projects", fmt.Sprintf("location-%02d", i)),
 				})

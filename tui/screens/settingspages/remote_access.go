@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"crude/internal/network"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
 
 const (
@@ -255,7 +257,17 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 	r.busy = false
 	r.notice = ""
 	if result.Err != nil {
-		r.notice = "Remote access unavailable: " + result.Err.Error()
+		what := "Could not read the remote device list"
+		switch result.Operation {
+		case "pair":
+			what = "Could not create a pairing code"
+		case "revoke":
+			what = "Could not remove the device's access"
+		}
+		r.notice = usertext.Failure(what, result.Err)
+		if fault, ok := errors.AsType[*coreprotocol.Fault](result.Err); ok && fault.Code == "forbidden" {
+			r.notice = usertext.Join(what, "Open Remote access on the host computer")
+		}
 		r.loaded = false
 	} else {
 		if result.RefreshError == nil {
@@ -263,7 +275,7 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 			r.view = result.View
 			r.view.Devices = slices.Clone(result.View.Devices)
 		} else {
-			r.notice = "Operation completed; device refresh failed: " + result.RefreshError.Error()
+			r.notice = "Crude could not reload the device list. Select Refresh."
 		}
 		if result.Operation == "pair" {
 			r.pairing = result.Pairing

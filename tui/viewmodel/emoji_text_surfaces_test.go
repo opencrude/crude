@@ -29,7 +29,7 @@ func TestEditorAndFindPresentEachWideCharacterOnce(t *testing.T) {
 			app.View()
 			if target == "find field" {
 				app.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-				if app.FindReplace == nil {
+				if app.find.replace == nil {
 					t.Fatal("Ctrl+F did not open the find field")
 				}
 			}
@@ -100,8 +100,8 @@ func TestEditorAndFindPresentEachWideCharacterOnce(t *testing.T) {
 					if ed.Value() != want+original {
 						t.Fatalf("editor contains %q, want %q", ed.Value(), want+original)
 					}
-				} else if app.FindReplace.Query() != want || ed.Value() != original {
-					t.Fatalf("find field contains %q, document contains %q", app.FindReplace.Query(), ed.Value())
+				} else if app.find.replace.Query() != want || ed.Value() != original {
+					t.Fatalf("find field contains %q, document contains %q", app.find.replace.Query(), ed.Value())
 				}
 				present(want)
 			}

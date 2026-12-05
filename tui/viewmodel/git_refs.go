@@ -13,6 +13,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 type gitRefTarget struct {
@@ -38,17 +39,17 @@ type gitRefListMsg struct {
 
 func (m *App) gitRefMenuItems() []ui.ContextMenuItem {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || m.gitPanel == nil {
+	if !ok || m.git.panel == nil {
 		return nil
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRefActions); !ok {
 		return nil
 	}
-	root := m.gitPanel.Snapshot().RepositoryRoot
+	root := m.git.panel.Snapshot().RepositoryRoot
 	if root == "" {
 		return nil
 	}
-	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: root, port: port}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: root, port: port}
 	return []ui.ContextMenuItem{
 		{Label: "Manage branches…", Action: func() { m.openGitRefBranches(target) }},
 		{Label: "Check out revision…", Action: func() { m.promptRevisionCheckout(target) }},
@@ -58,7 +59,7 @@ func (m *App) gitRefMenuItems() []ui.ContextMenuItem {
 }
 
 func (m *App) gitRefTargetCurrent(target gitRefTarget) bool {
-	return m.gitPushCurrent(target.owner, target.root) && target.repositoryGen == m.gitRepositoryGen
+	return m.gitPushCurrent(target.owner, target.root) && target.repositoryGen == m.git.repositoryGen
 }
 
 // Even the default Git service can discover a different root on use. Bind ref
@@ -79,9 +80,9 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, snapshot.Head, "Create branch…", false, false)}
-	for _, branch := range m.gitBranchFavorites.order(target.root, snapshot.Branches) {
+	for _, branch := range m.git.branchFavorites.order(target.root, snapshot.Branches) {
 		if branch.Remote {
 			continue
 		}
@@ -89,7 +90,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 		if branch.Current {
 			detail = "Current branch"
 		}
-		items = append(items, ui.ContextMenuItem{Label: branch.Name, Detail: m.gitBranchFavorites.detail(target.root, branch, detail), Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: branch.Name, Detail: m.git.branchFavorites.detail(target.root, branch, detail), Action: func() {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
@@ -162,7 +163,7 @@ func (m *App) applyGitRefList(msg gitRefListMsg) {
 }
 
 func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
-	head := m.gitPanel.Snapshot().Head
+	head := m.git.panel.Snapshot().Head
 	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, head, "Create local tag…", true, false), m.gitCreateRefItem(target, head, "Create annotated tag…", true, true)}
 	if len(tags) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No local tags", Disabled: true})
@@ -285,11 +286,11 @@ func (m *App) runGitRefMutation(target gitRefTarget, notice string, run func(con
 	if !m.gitRefTargetCurrent(target) {
 		return errors.New("the repository menu changed. Open Git repositories and try again")
 	}
-	if m.gitPanel.Writing() || m.gitPanel.RemoteBusy() != "" || m.gitReadsInFlight != 0 {
+	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
 		return errors.New("finish the current Git action and try again")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
-		if target.owner != m.workspaceSwitchGen.Load() {
+		if target.owner != m.workspaces.switchGen.Load() {
 			return context.Canceled
 		}
 		refs, err := target.resolve()
@@ -303,7 +304,7 @@ func (m *App) runGitRefMutation(target gitRefTarget, notice string, run func(con
 
 func (m *App) reportGitRefError(err error) {
 	if m.Feedback != nil {
-		m.Feedback.NotifyError(err.Error())
+		m.Feedback.NotifyErrorDetail(usertext.ReasonOr(err, "Git could not finish the operation"), usertext.Detail(err))
 	}
 }
 
@@ -327,7 +328,7 @@ func (m *App) chooseGitStashFiles(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	seen := map[string]bool{}
 	var files []gitrepo.Change
 	for _, c := range snapshot.Changes {

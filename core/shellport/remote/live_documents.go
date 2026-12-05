@@ -11,9 +11,9 @@ import (
 	"crude/core/shellport"
 	"crude/text/indentation"
 	"crude/text/textencoding"
-	"crude/workspace"
 	"crude/workspace/docsave"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 )
 
 var _ shellport.LiveDocuments = (*Workspace)(nil)
@@ -66,14 +66,14 @@ func (w *Workspace) SaveUntitledDocument(ctx context.Context, id string, revisio
 	return out, err
 }
 
-func (w *Workspace) PrepareUntitledOverwrite(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding) (workspace.ReviewedEditPreview, error) {
+func (w *Workspace) PrepareUntitledOverwrite(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding) (livedoc.ReviewedEditPreview, error) {
 	var out coreprotocol.ReviewedEditReply
 	err := w.callCancellable(ctx, coreprotocol.DocumentReviewUntitled,
 		&coreprotocol.DocumentSaveUntitledRequest{ID: id, Revision: revision, Directory: directory, Name: name, Encoding: encoding}, &out)
 	return out.Preview, err
 }
 
-func (w *Workspace) ReadUntitledOverwrite(ctx context.Context, id, digest string) (workspace.UntitledOverwriteComparison, error) {
+func (w *Workspace) ReadUntitledOverwrite(ctx context.Context, id, digest string) (livedoc.UntitledOverwriteComparison, error) {
 	var out coreprotocol.UntitledComparisonReply
 	err := w.callCancellable(ctx, coreprotocol.DocumentCompareUntitled,
 		&coreprotocol.ReviewedEditRequest{ID: id, Digest: digest}, &out)

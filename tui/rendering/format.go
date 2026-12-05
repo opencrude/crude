@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"crude/agent/tools"
+	"crude/types/statuscenter"
 )
 
 func PascalCaseTool(name string) string {
@@ -147,5 +148,33 @@ func FormatCost(cost float64) string {
 		return fmt.Sprintf("$%.6f", cost)
 	default:
 		return ""
+	}
+}
+
+// FormatUsageCost is the compact cost for headers and collapsed rows. It
+// marks a subtotal with "≥" and a missing price with "$?", so a partial
+// amount never looks complete and a missing price never looks free. Detail
+// views explain the mark in words.
+func FormatUsageCost(cost statuscenter.CostValue) string {
+	subtotal := !cost.Known || cost.Confidence == statuscenter.ConfidencePartial
+	// A subtotal below one cent says nothing about the full cost.
+	if subtotal && cost.USD < 0.01 {
+		return "$?"
+	}
+	amount := "<$0.01"
+	if cost.USD <= 0 || cost.USD >= 0.01 {
+		amount = fmt.Sprintf("$%.2f", cost.USD)
+	}
+	switch {
+	case subtotal:
+		return "≥" + amount
+	case cost.USD > 0 && cost.USD < 0.01:
+		return amount
+	case cost.Confidence == statuscenter.ConfidenceEstimated:
+		return "~" + amount
+	case cost.Confidence == statuscenter.ConfidenceUpperBound:
+		return "≤" + amount
+	default:
+		return amount
 	}
 }

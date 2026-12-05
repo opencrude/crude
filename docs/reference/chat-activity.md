@@ -890,6 +890,13 @@ existing aggregate totals.
   reported availability. Provider omissions are not measured zeros. A revision
   replaces the same request once and older revisions cannot overwrite it. Context
   stays agent-local even when inspecting subtree/session totals.
+- A committed checkpoint updates the context meter immediately, including when
+  no turn is running. The meter marks the checkpoint size as estimated and
+  shows a percentage only with a matching limit for the selected route. A
+  normal report from a later request replaces the estimate; a late revision of
+  an earlier request does not. Reopening uses the same committed checkpoint.
+  The estimate never counts as a request or changes billed usage or the
+  **Last request cache** detail.
 - A request's rate is fixed when it is dispatched (`Provider.DispatchRate`). A
   price configured for an agent's model belongs to that connection; another
   session, account or catalog refresh never reprices a request in flight or a
@@ -940,7 +947,14 @@ existing aggregate totals.
   runs on (`setting.AccountName`, read without copying credentials, so a
   removed account says so), model, `↑` latest reported input tokens
   over that request's runtime context capacity/occupancy, `↓` cumulative agent
-  output, reported cache-hit rate, and known estimated cost. It never
+  output, and cost. The header shows short figures only, never word labels:
+  when some requests have no price it shows the subtotal as `≥$12.34`, and
+  when no amount is available it shows `$?`, not zero. Collapsed Workspace
+  Tabs rows and the Overview tile use the same marks; agent details and the
+  Overview tile say in words what they mean. The latest normal request's
+  cache-hit rate is the **Last request cache** agent detail in Workspace Tabs,
+  not a header figure. Switching models does not hide amounts already
+  recorded. The header keeps cost ahead of output when space is short. It never
   changes `↑` into upload bytes or adds lifecycle/status text. Session uptime
   is not a header fact: it belongs to the Workspace panel, because it is rarely
   read and costs room that navigation and identity need. Request age,

@@ -197,7 +197,7 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 	if !ok || actions.Empty() {
 		t.Fatal("exact background decision is not mounted")
 	}
-	x, y := app.sessionDeckRect.X+actions.X+2, app.sessionDeckRect.Y+actions.Y+actions.H-1
+	x, y := app.sessions.deckRect.X+actions.X+2, app.sessions.deckRect.Y+actions.Y+actions.H-1
 	_, cmd = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	select {

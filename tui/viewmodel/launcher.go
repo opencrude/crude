@@ -14,15 +14,17 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // launcherHelpSegments is rendered in the bottom-right status region while the
 // launcher is open.
 func (m *App) launcherHelpSegments() []ui.HintSegment {
-	if m.launcherScreen == nil {
+	if m.launcher.screen == nil {
 		return nil
 	}
-	if m.launcherScreen.FilterActive() {
+	if m.launcher.screen.FilterActive() {
 		return []ui.HintSegment{
 			ui.TextSeg("type search"),
 			ui.ActionSeg("list.navigate"),
@@ -44,7 +46,7 @@ func (m *App) launcherHelpSegments() []ui.HintSegment {
 
 // handleLauncherActivate handles ActivateMsg from the launcher screen.
 func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
-	if m.launcherScreen != msg.Screen {
+	if m.launcher.screen != msg.Screen {
 		return nil
 	}
 	switch msg.Kind {
@@ -61,7 +63,7 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 
 // handleLauncherCommand accepts only deliberate, owner-tagged home actions.
 func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
-	if m.launcherScreen != msg.Screen {
+	if m.launcher.screen != msg.Screen {
 		return nil
 	}
 	switch msg.Action {
@@ -98,7 +100,7 @@ func (m *App) launcherNewSession() tea.Cmd {
 		m.AddOrchestrator(result.OrchID)
 	}
 	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyError("Session created but registry update failed: " + err.Error())
+		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not add it to the session list", usertext.Reason(err)), usertext.Detail(err))
 	}
 	return nil
 }
@@ -118,7 +120,7 @@ func (m *App) openWorkspaceConfirmed(projectDir, resumeID string) tea.Cmd {
 		m.ws.Logger().Info("WORKSPACE", "open_from_launcher", "path", projectDir)
 	}
 	if err := m.SwitchProject(projectDir); err != nil {
-		m.showOperationFailure("Workspace could not be opened", err.Error())
+		m.showOperationError("Workspace could not be opened", err)
 		return nil
 	}
 	// SwitchProject already starts the generation-owned async listing. Never
@@ -152,16 +154,16 @@ func (m *App) launcherResumeSession(sessionID string, sessionMeta *sessiondb.Ses
 			m.showAccountRecovery(true, result.Error)
 			return nil
 		}
-		detail := "Session startup returned no result."
+		issue := statuscenter.OperationIssue{Title: "Session could not be resumed"}
 		if result != nil {
-			detail = result.Error
+			issue.Detail = result.Error
 		}
-		m.showOperationFailure("Session could not be resumed", detail)
+		m.presentOperationIssue(issue)
 		return nil
 	}
 	m.AddOrchestrator(result.OrchID)
 	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyError("Session resumed but registry update failed: " + err.Error())
+		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not update the session list", usertext.Reason(err)), usertext.Detail(err))
 	}
 	if err := m.ActiveSessionConnectionIssue(); err != nil {
 		m.showAccountRecovery(true, err.Error())
@@ -182,17 +184,17 @@ func (m *App) openLauncher() {
 	if cwd == "" {
 		cwd = "."
 	}
-	if m.launcherScreen == nil {
-		m.launcherScreen = launcher.New(m.Theme)
-		m.launcherScreen.SetFocusHandler(m.rootHost.Focus)
-		m.launcherScreen.SetData(cwd, m.workspaceInfos)
-		m.launcherScreen.SetWorkspaceActivity(m.workspaceActivity.counts)
+	if m.launcher.screen == nil {
+		m.launcher.screen = launcher.New(m.Theme)
+		m.launcher.screen.SetFocusHandler(m.rootHost.Focus)
+		m.launcher.screen.SetData(cwd, m.workspaces.infos)
+		m.launcher.screen.SetWorkspaceActivity(m.workspaces.activity.counts)
 	}
 	m.refreshLauncherAsync(cwd)
-	if m.capabilitySnapshot.Generation != 0 || m.capabilitySnapshot.Error != "" {
-		m.projectLauncherCapabilities(m.capabilitySnapshot)
+	if m.capabilities.snapshot.Generation != 0 || m.capabilities.snapshot.Error != "" {
+		m.projectLauncherCapabilities(m.capabilities.snapshot)
 	}
-	m.launcherCapabilityAt = time.Time{}
+	m.launcher.capabilityAt = time.Time{}
 	m.runDetachedAsyncCmd(m.launcherCapabilitiesCmd(time.Now()))
 	m.LastInteractionTime = time.Now()
 }
@@ -215,12 +217,12 @@ type launcherWorkspacesMsg struct {
 // listing for a previous directory.
 func (m *App) refreshLauncherAsync(cwd string) {
 	m.bindWorkspaceCatalogOwner()
-	if m.workspaceListCancel != nil {
-		m.workspaceListCancel()
+	if m.workspaces.listCancel != nil {
+		m.workspaces.listCancel()
 	}
-	gen := m.launcherLoadGen.Add(1)
-	screen := m.launcherScreen
-	m.workspaceListLoading, m.workspaceListError = true, ""
+	gen := m.launcher.loadGen.Add(1)
+	screen := m.launcher.screen
+	m.workspaces.listLoading, m.workspaces.listError = true, ""
 	if screen != nil {
 		screen.BeginLoad(cwd)
 	}
@@ -232,7 +234,7 @@ func (m *App) refreshLauncherAsync(cwd string) {
 	}
 	files, remote := m.ws.(shellport.ClientFiles)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	m.workspaceListCancel = cancel
+	m.workspaces.listCancel = cancel
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		defer cancel()
 		var infos []projectstore.Info
@@ -242,7 +244,7 @@ func (m *App) refreshLauncherAsync(cwd string) {
 		} else {
 			infos, err = projectstore.List(ctx)
 		}
-		if m.launcherLoadGen.Load() != gen {
+		if m.launcher.loadGen.Load() != gen {
 			return nil
 		}
 		return launcherWorkspacesMsg{Cwd: cwd, Infos: infos, Gen: gen, Screen: screen, Err: err}

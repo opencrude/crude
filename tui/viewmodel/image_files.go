@@ -176,7 +176,7 @@ func (m *App) closeImageTab(id window.TabID) {
 }
 
 func (m *App) configureImageGraphics(screen *imageviewer.Screen) bool {
-	state := m.terminalImages
+	state := m.terminals.images
 	return screen.SetImageGraphics(state.protocol(), state.cellWidth, state.cellHeight)
 }
 

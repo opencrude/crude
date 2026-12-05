@@ -201,7 +201,7 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 				{"header":"Build selection","question":"Which build should run after the changes?","options":["Quick check","Full test"]},
 				{"header":"Review preference","question":"Who should review the result?","options":["Maintainer","Team"]}
 			]`})
-			app.agentPrompt = state
+			app.agents.prompt = state
 			app.openAgentQuestionPrompt(state)
 		}
 	case "restore":
@@ -223,7 +223,7 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 				{Path: "guide.txt", Area: gitrepo.AreaConflict},
 				{Path: "notes.txt", Area: gitrepo.AreaConflict},
 			}}
-			app.gitPanel.SetSnapshot(snapshot)
+			app.git.panel.SetSnapshot(snapshot)
 			app.openGitMergeDialog() // The prepared fixture below supplies the read result.
 			segments, err := gitrepo.ParseConflicts("<<<<<<< HEAD\ncurrent draft\n=======\nincoming draft\n>>>>>>> topic\n")
 			if err != nil {
@@ -234,7 +234,7 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 			if err != nil {
 				t.Fatal(err)
 			}
-			app.gitMerge.resolver.SetFile(file, prepared)
+			app.git.merge.resolver.SetFile(file, prepared)
 		}
 	case "diff":
 		j.setup = func() {

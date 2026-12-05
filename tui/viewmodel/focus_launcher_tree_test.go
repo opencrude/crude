@@ -34,7 +34,7 @@ func TestFocusPrecedence_TreeWinsOverVisibleLauncher(t *testing.T) {
 	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 
-	app.launcherScreen.SetData(dir, nil)
+	app.launcher.screen.SetData(dir, nil)
 	app.paintShellFrame()
 
 	model := filetree.NewFileTreeModel(dir)
@@ -53,7 +53,7 @@ func TestFocusPrecedence_TreeWinsOverVisibleLauncher(t *testing.T) {
 		t.Fatalf("focusTarget=%v want FocusLauncher", app.focusTarget())
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyDown})
-	if got := app.launcherScreen.SelectedItem(); got == nil || got.Kind != launcher.ItemOpenFolder {
+	if got := app.launcher.screen.SelectedItem(); got == nil || got.Kind != launcher.ItemOpenFolder {
 		t.Fatalf("launcher should move selection on Down, got %#v", got)
 	}
 
@@ -79,7 +79,7 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 	app.Tree = NewTreeState(model, 28)
 	app.Tree.Visible = true
 	app.sidebarScreen.SetModel(model)
-	app.launcherScreen.SetData(dir, []projectstore.Info{{
+	app.launcher.screen.SetData(dir, []projectstore.Info{{
 		ID: "other", ProjectDir: filepath.Join(t.TempDir(), "other"),
 	}})
 	app.paintShellFrame()
@@ -98,7 +98,7 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 	}
 
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'w', Text: "w"})
-	if got := app.launcherScreen.Query(); got != "w" {
+	if got := app.launcher.screen.Query(); got != "w" {
 		t.Fatalf("launcher query=%q want w", got)
 	}
 	if got := model.Filter(); got != "" {

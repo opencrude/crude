@@ -197,9 +197,9 @@ func TestRemoteUISettingsSaveAndResetRebindExactReplacement(t *testing.T) {
 				t.Fatal("save did not begin")
 			}
 			if reset {
-				app.applySettingsShortcut(settingsShortcutResultMsg{owner: host, generation: app.workspaceSwitchGen.Load(), reset: old, category: index})
+				app.applySettingsShortcut(settingsShortcutResultMsg{owner: host, generation: app.workspaces.switchGen.Load(), reset: old, category: index})
 			} else {
-				app.applyPreferencesSaved(preferencesSavedMsg{target: old, owner: host, generation: app.workspaceSwitchGen.Load()})
+				app.applyPreferencesSaved(preferencesSavedMsg{target: old, owner: host, generation: app.workspaces.switchGen.Load()})
 			}
 			if body.Model() == old {
 				t.Fatal("save/reset did not replace model")
@@ -351,7 +351,7 @@ func TestRemoteUIInstallConsentCancelApproveAndStale(t *testing.T) {
 				app.SetRemoteManager(&fakeRemoteManager{}, "local")
 				runAppCommand(t, app, app.resolveRemoteInstall(true))
 			case "generation":
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 				runAppCommand(t, app, app.resolveRemoteInstall(true))
 			case "queued-close":
 				cmd := app.resolveRemoteInstall(true)

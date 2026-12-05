@@ -22,7 +22,7 @@ func (m *App) confirmGitFetchAll(msg gitRepositoriesMsg) {
 
 func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || msg.owner != m.workspaceSwitchGen.Load() || m.overlayHost == nil {
+	if !ok || msg.owner != m.workspaces.switchGen.Load() || m.overlayHost == nil {
 		return
 	}
 	verb, title, detail := "Fetch", "Fetch all repositories", "Fetch does not change working files."
@@ -35,13 +35,14 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 		Buttons: []ui.ConfirmButtonSpec{{Label: verb, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
 	m.openOneShotConfirm(gitFetchAllOverlay, frame, func(index int) tea.Cmd {
-		if index != 0 || msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen {
+		if index != 0 || msg.owner != m.workspaces.switchGen.Load() || msg.sequence != m.git.repositoryGen {
 			return nil
 		}
 		if update && m.EditorState != nil {
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-					m.gitPanel.SetError(errors.New("Save open files before updating repositories"))
+					//nolint:staticcheck // The panel shows this sentence to the user.
+					m.git.panel.SetError(errors.New("Save open files before updating repositories"))
 					return nil
 				}
 			}

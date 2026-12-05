@@ -162,11 +162,11 @@ func TestBoardMovedFromAgentsSidebarToFooter(t *testing.T) {
 	}
 
 	_, command := app.update(shellfooter.ActionMsg{Action: "board"})
-	if command == nil || app.termDock == nil || !app.termDock.IsOpen() || app.termDock.ActivePanel() != termdock.PanelBoard {
+	if command == nil || app.terminals.dock == nil || !app.terminals.dock.IsOpen() || app.terminals.dock.ActivePanel() != termdock.PanelBoard {
 		t.Fatal("footer Board control did not open the retained Board panel")
 	}
 	_, command = app.update(shellfooter.ActionMsg{Action: "board"})
-	if command != nil || app.termDock.IsOpen() {
+	if command != nil || app.terminals.dock.IsOpen() {
 		t.Fatal("active footer Board control did not hide the panel")
 	}
 }
@@ -178,7 +178,7 @@ func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 36
 	app.AddOrchestrator("root")
-	app.hub.SetActive(workspacehub.TabStorage)
+	app.hub.screen.SetActive(workspacehub.TabStorage)
 
 	open := func() {
 		t.Helper()
@@ -187,7 +187,7 @@ func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
 		if !app.panelShown(termdock.PanelWorkspace) {
 			t.Fatal("Workspace footer control did not open the panel")
 		}
-		if got := app.hub.Active(); got != workspacehub.TabOverview {
+		if got := app.hub.screen.Active(); got != workspacehub.TabOverview {
 			t.Fatalf("Workspace opened on %q, want %q", got, workspacehub.TabOverview)
 		}
 	}
@@ -203,7 +203,7 @@ func TestFooterWorkspaceOpensOverviewByDefault(t *testing.T) {
 	if !found {
 		t.Fatal("Workspace did not paint the Overview page")
 	}
-	app.hub.SetActive(workspacehub.TabStorage)
+	app.hub.screen.SetActive(workspacehub.TabStorage)
 	_, cmd := app.Update(shellfooter.ActionMsg{Action: "workspace"})
 	runAppCommand(t, app, cmd)
 	if app.panelShown(termdock.PanelWorkspace) {

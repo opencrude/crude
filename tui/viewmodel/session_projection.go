@@ -92,20 +92,20 @@ func (m *App) sessionProjectionForAgent(agentID string) (*workspace.Session, *se
 	if session == nil {
 		return nil, nil
 	}
-	if m.sessionProjections == nil {
-		m.sessionProjections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
+	if m.sessions.projections == nil {
+		m.sessions.projections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
 	}
-	return session, m.sessionProjections.Get(session)
+	return session, m.sessions.projections.Get(session)
 }
 
 func (m *App) activeSessionProjection() *sessionProjection {
 	if m == nil || m.ActiveSession == nil {
 		return nil
 	}
-	if m.sessionProjections == nil {
-		m.sessionProjections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
+	if m.sessions.projections == nil {
+		m.sessions.projections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
 	}
-	return m.sessionProjections.Get(m.ActiveSession)
+	return m.sessions.projections.Get(m.ActiveSession)
 }
 
 func (m *App) sessionTextOverlay() *textoverlay.Screen {
@@ -207,10 +207,10 @@ func (m *App) refreshSessionSettingsProjection(session *workspace.Session) {
 	}
 	projection := m.activeSessionProjection()
 	if projection == nil || m.ActiveSession != session {
-		if m.sessionProjections == nil {
-			m.sessionProjections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
+		if m.sessions.projections == nil {
+			m.sessions.projections = newSessionProjectionRegistry(m.Theme, m.clipboardCopyCommand)
 		}
-		projection = m.sessionProjections.Get(session)
+		projection = m.sessions.projections.Get(session)
 	}
 	effective, base := sessionSettingsSnapshot(session)
 	projection.settings.ConfigureAccounts(m.ws.AllAccounts())
@@ -224,8 +224,8 @@ func (m *App) refreshSessionSettingsProjection(session *workspace.Session) {
 
 func (m *App) refreshAllSessionSettingsProjections() {
 	for _, session := range m.ws.Sessions() {
-		if m.sessionProjections != nil {
-			if projection := m.sessionProjections.items[session]; projection != nil && projection.deck != nil {
+		if m.sessions.projections != nil {
+			if projection := m.sessions.projections.items[session]; projection != nil && projection.deck != nil {
 				editing := false
 				for _, panel := range projection.deck.Panels() {
 					editing = editing || panel.ID == sessionSettingsPanelID

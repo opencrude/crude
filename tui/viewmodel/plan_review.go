@@ -77,7 +77,7 @@ func (m *App) planDocumentOf(ed *editor.Editor) (planDocument, bool) {
 		return planDocument{}, false
 	}
 	path := ed.FilePath()
-	if cached, ok := m.planDocs[path]; ok && cached.epoch == m.planReviewEpoch {
+	if cached, ok := m.plans.docs[path]; ok && cached.epoch == m.plans.reviewEpoch {
 		return cached.doc, cached.ok
 	}
 	doc, found := planDocument{}, false
@@ -93,10 +93,10 @@ func (m *App) planDocumentOf(ed *editor.Editor) (planDocument, bool) {
 			break
 		}
 	}
-	if m.planDocs == nil {
-		m.planDocs = make(map[string]planDocCache)
+	if m.plans.docs == nil {
+		m.plans.docs = make(map[string]planDocCache)
 	}
-	m.planDocs[path] = planDocCache{epoch: m.planReviewEpoch, doc: doc, ok: found}
+	m.plans.docs[path] = planDocCache{epoch: m.plans.reviewEpoch, doc: doc, ok: found}
 	return doc, found
 }
 
@@ -111,7 +111,7 @@ func planFilePath(path string) bool {
 // planReviewChanged starts a new plan review epoch: the next frame reads the
 // mirrored records again.
 func (m *App) planReviewChanged() {
-	m.planReviewEpoch++
+	m.plans.reviewEpoch++
 }
 
 // latestPlanRevision is the newest revision of the session whose main agent
@@ -194,10 +194,10 @@ func (m *App) syncPlanComments(ed *editor.Editor, doc planDocument, ok bool) {
 	if ed == nil {
 		return
 	}
-	previous, seen := m.planCommentPrints[ed]
+	previous, seen := m.plans.commentPrints[ed]
 	if !ok {
 		if seen {
-			delete(m.planCommentPrints, ed)
+			delete(m.plans.commentPrints, ed)
 			ed.SetReviewComments(nil)
 		}
 		return
@@ -205,10 +205,10 @@ func (m *App) syncPlanComments(ed *editor.Editor, doc planDocument, ok bool) {
 	if seen && previous == doc.print {
 		return
 	}
-	if m.planCommentPrints == nil {
-		m.planCommentPrints = make(map[*editor.Editor]uint64)
+	if m.plans.commentPrints == nil {
+		m.plans.commentPrints = make(map[*editor.Editor]uint64)
 	}
-	m.planCommentPrints[ed] = doc.print
+	m.plans.commentPrints[ed] = doc.print
 	comments := make([]editor.ReviewComment, 0, len(doc.revision.Comments))
 	for _, comment := range doc.revision.Comments {
 		status := ""
@@ -242,9 +242,9 @@ var planPrintSeed = maphash.MakeSeed()
 
 // forgetPlanEditor drops a closed editor's fingerprint and cached record.
 func (m *App) forgetPlanEditor(ed *editor.Editor) {
-	delete(m.planCommentPrints, ed)
+	delete(m.plans.commentPrints, ed)
 	if ed != nil {
-		delete(m.planDocs, ed.FilePath())
+		delete(m.plans.docs, ed.FilePath())
 	}
 }
 
@@ -309,7 +309,7 @@ func (m *App) openPlanRevision(agentID string, revision int) tea.Cmd {
 	if agentID == "" || revision <= 0 {
 		return nil
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		path, err := owner.OpenPlanRevision(agentID, revision)
 		return planRevisionOpenedMsg{owner: owner, generation: generation, agentID: agentID, revision: revision, path: path, err: err}
@@ -317,7 +317,7 @@ func (m *App) openPlanRevision(agentID string, revision int) tea.Cmd {
 }
 
 func (m *App) applyPlanRevisionOpened(msg planRevisionOpenedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	m.planReviewChanged()
@@ -332,7 +332,7 @@ func (m *App) applyPlanRevisionOpened(msg planRevisionOpenedMsg) tea.Cmd {
 	group, split, dir := m.planReviewPlacement(msg.agentID)
 	cmd := m.openPaneFiles([]string{msg.path}, group)
 	if split {
-		m.planSplit = &planSplitRequest{seq: m.paneFileOpenSeq, path: msg.path, dir: dir}
+		m.plans.split = &planSplitRequest{seq: m.paneFileOpenSeq, path: msg.path, dir: dir}
 	}
 	return cmd
 }
@@ -347,11 +347,11 @@ type planSplitRequest struct {
 
 // placeOpenedPlan finishes a planSplitRequest for the view that opened.
 func (m *App) placeOpenedPlan(seq uint64, view *EditorView, source window.GroupID) {
-	request := m.planSplit
+	request := m.plans.split
 	if request == nil || request.seq != seq || view == nil || view.Path != request.path {
 		return
 	}
-	m.planSplit = nil
+	m.plans.split = nil
 	if group := m.askSplit(view.Tab, source, request.dir); group != 0 {
 		m.showDocument(view.Path, group, true)
 	}
@@ -529,7 +529,7 @@ func (m *App) openPlanCommentPrompt(ed *editor.Editor, doc planDocument, comment
 }
 
 func (m *App) sendPlanCommentEdit(agentID string, edit conversation.PlanCommentEdit, ed *editor.Editor) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		return planCommentEditedMsg{owner: owner, generation: generation, agentID: agentID, edit: edit, editor: ed,
 			err: owner.EditPlanComment(agentID, edit)}
@@ -537,7 +537,7 @@ func (m *App) sendPlanCommentEdit(agentID string, edit conversation.PlanCommentE
 }
 
 func (m *App) applyPlanCommentEdited(msg planCommentEditedMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	m.planReviewChanged()
@@ -655,7 +655,7 @@ func (m *App) settlePlanReview(agentID string, number int, action conversation.P
 			}
 		}
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	msg := planSettledMsg{owner: owner, generation: generation, agentID: agentID, settle: settle}
 	if action == conversation.PlanReviewNewSession {
 		return tea.Batch(save, m.openPlanDestination(msg))
@@ -664,14 +664,14 @@ func (m *App) settlePlanReview(agentID string, number int, action conversation.P
 }
 
 func (m *App) applyPlanSettled(msg planSettledMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.settle.Action == conversation.PlanReviewNewSession {
-		if !m.sessionLifecyclePending || msg.sequence != m.sessionLifecycleSequence {
+		if !m.sessions.lifecyclePending || msg.sequence != m.sessions.lifecycleSequence {
 			return nil
 		}
-		m.sessionLifecyclePending = false
+		m.sessions.lifecyclePending = false
 	}
 	m.planReviewChanged()
 	if msg.err != nil {
@@ -780,10 +780,10 @@ func planDecisionSpec(revision conversation.PlanRevision) (decision.Spec, string
 // syncPlanDecision keeps an open plan decision true to the record: a new
 // comment changes its answers, and a revision settled elsewhere closes it.
 func (m *App) syncPlanDecision() {
-	if m.planDecisionEpoch == m.planReviewEpoch {
+	if m.plans.decisionEpoch == m.plans.reviewEpoch {
 		return
 	}
-	m.planDecisionEpoch = m.planReviewEpoch
+	m.plans.decisionEpoch = m.plans.reviewEpoch
 	projection := m.activeSessionProjection()
 	if projection == nil || projection.decision == nil || projection.decisionAgentID == "" || projection.decision.Purpose() != "implement_plan" {
 		return
@@ -800,10 +800,10 @@ func (m *App) syncPlanDecision() {
 
 // closePlanDecision closes the plan decision of agentID's session, if open.
 func (m *App) closePlanDecision(agentID string) {
-	if m.sessionProjections == nil {
+	if m.sessions.projections == nil {
 		return
 	}
-	for _, projection := range m.sessionProjections.items {
+	for _, projection := range m.sessions.projections.items {
 		if projection.decisionAgentID == agentID && projection.decision != nil && projection.decision.Purpose() == "implement_plan" {
 			projection.decisionAgentID, projection.decisionData = "", ""
 			m.closeProjectionPanel(projection, sessionDecisionPanelID)

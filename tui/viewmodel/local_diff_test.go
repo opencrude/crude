@@ -109,7 +109,7 @@ func TestLocalDiffSavedSnapshotRefreshAndAsyncOwnership(t *testing.T) {
 	cmd := app.openLocalDiff(ed, localDiffSaved)
 	stale := cmd()
 	before := app.activeLocalDiff().screen.Comparison()
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	_, _ = app.Update(stale)
 	if app.activeLocalDiff().screen.Comparison() != before {
 		t.Fatal("previous-workspace preparation was admitted")

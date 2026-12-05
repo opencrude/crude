@@ -42,12 +42,12 @@ func (m *App) editorPopoverAnchor(ed *editor.Editor, width, height int) *editorP
 		return nil
 	}
 	return &editorPopoverAnchor{editor: ed, source: source, selection: currentCodeActionSelection(ed),
-		generation: m.workspaceSwitchGen.Load(), revision: ed.Revision(), width: width, height: height}
+		generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), width: width, height: height}
 }
 
 func (a *editorPopoverAnchor) current(m *App) bool {
 	return a != nil && m.EditorState.Editor == a.editor && a.editor.IsOpen() &&
-		a.generation == m.workspaceSwitchGen.Load() && a.revision == a.editor.Revision() &&
+		a.generation == m.workspaces.switchGen.Load() && a.revision == a.editor.Revision() &&
 		a.editor.MatchesInsightSource(a.source) && a.selection == currentCodeActionSelection(a.editor)
 }
 
@@ -79,9 +79,9 @@ func (m *App) syncSourcePopovers() {
 		id     ui.OverlayID
 		anchor *editorPopoverAnchor
 	}{
-		{ui.OverlayTextPrompt, m.LSPPopup.RenameInput},
-		{ui.OverlaySymbolHover, m.LSPPopup.Hover},
-		{ui.OverlayOutline, m.LSPPopup.Outline},
+		{ui.OverlayTextPrompt, m.lsp.popup.RenameInput},
+		{ui.OverlaySymbolHover, m.lsp.popup.Hover},
+		{ui.OverlayOutline, m.lsp.popup.Outline},
 	} {
 		if popup.anchor != nil && !popup.anchor.current(m) {
 			m.overlayHost.Close(popup.id)
@@ -90,9 +90,9 @@ func (m *App) syncSourcePopovers() {
 }
 
 func (m *App) positionSourcePopovers() {
-	m.positionSourcePopover(ui.OverlayTextPrompt, m.LSPPopup.RenameInput)
-	m.positionSourcePopover(ui.OverlaySymbolHover, m.LSPPopup.Hover)
-	m.positionSourcePopover(ui.OverlayOutline, m.LSPPopup.Outline)
+	m.positionSourcePopover(ui.OverlayTextPrompt, m.lsp.popup.RenameInput)
+	m.positionSourcePopover(ui.OverlaySymbolHover, m.lsp.popup.Hover)
+	m.positionSourcePopover(ui.OverlayOutline, m.lsp.popup.Outline)
 }
 
 func (m *App) openEditorTextPrompt(kind ui.TextPromptKind, title, prompt, initial string, onSubmit func(string) error) {
@@ -110,9 +110,9 @@ func (m *App) openEditorTextPrompt(kind ui.TextPromptKind, title, prompt, initia
 	m.overlayHost.Open(ui.OverlayTextPrompt, window, ui.PopoverPolicy(true), func() {
 		if m.TextPrompt == state {
 			m.TextPrompt = nil
-			m.LSPPopup.RenameInput = nil
+			m.lsp.popup.RenameInput = nil
 		}
 	})
-	m.TextPrompt, m.LSPPopup.RenameInput = state, anchor
+	m.TextPrompt, m.lsp.popup.RenameInput = state, anchor
 	m.positionSourcePopover(ui.OverlayTextPrompt, anchor)
 }

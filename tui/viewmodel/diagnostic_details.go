@@ -115,7 +115,7 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	}
 	frame, fw := m.newEditorPopover(id, label, reader, focus, bounds)
 	frame.Frame().SetBorderAccent(accent)
-	s := &diagnosticPopover{workspace: m.ws, editor: ed, generation: m.workspaceSwitchGen.Load(), revision: ed.Revision(), factID: factID, line: line, col: col, selection: currentCodeActionSelection(ed), frame: frame, reader: reader, preferredWidth: preferredWidth}
+	s := &diagnosticPopover{workspace: m.ws, editor: ed, generation: m.workspaces.switchGen.Load(), revision: ed.Revision(), factID: factID, line: line, col: col, selection: currentCodeActionSelection(ed), frame: frame, reader: reader, preferredWidth: preferredWidth}
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = !explicit
 	m.overlayHost.Open(id, fw, policy, func() {
@@ -208,7 +208,7 @@ func (m *App) syncDiagnosticPopups() {
 		}
 		fw := m.overlayHost.Window(id)
 		factID, current := s.editor.DiagnosticCursor()
-		valid := fw != nil && fw.Content == s.frame && s.workspace == m.ws && s.generation == m.workspaceSwitchGen.Load() &&
+		valid := fw != nil && fw.Content == s.frame && s.workspace == m.ws && s.generation == m.workspaces.switchGen.Load() &&
 			!m.asyncIOStopped.Load() && m.EditorState.Editor == s.editor && s.editor.IsOpen() && s.editor.Revision() == s.revision &&
 			current && factID == s.factID
 		if id == ui.OverlayDiagContext {

@@ -65,7 +65,7 @@ func (panel *Panel) SetAllChanges(groups []RepositoryChanges, status string, row
 			if change.Area == gitrepo.AreaStaged {
 				detail = "Staged · " + detail
 			}
-			rows = append(rows, ui.ListItem{ID: group.Root + "\x00" + key, Label: "  " + change.Path, Detail: detail, Payload: RepositoryChange{Root: group.Root, Key: key}})
+			rows = append(rows, ui.ListItem{ID: group.Root + "\x00" + key, Label: "  " + change.Path, FilePath: change.Path, Detail: detail, Payload: RepositoryChange{Root: group.Root, Key: key}})
 		}
 		if group.Stale {
 			rows = append(rows, ui.ListItem{Label: "  Could not read changes. Press Ctrl+R to try again.", Disabled: true})

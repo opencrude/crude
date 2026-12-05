@@ -60,7 +60,7 @@ func scrollingAppPaint(app *App) string {
 
 func TestTerminalStreamingScrollViewportNeverClearsBetweenAsyncPages(t *testing.T) {
 	app, id := newScrollingTerminalApp(t)
-	screen := app.termScreens[id]
+	screen := app.terminals.screens[id]
 	before := scrollingAppPaint(app)
 	screen.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift}))
 	// A row request is asynchronous. The preceding usable viewport must remain
@@ -103,7 +103,7 @@ func TestTerminalStreamingScrollViewportNeverClearsBetweenAsyncPages(t *testing.
 
 func TestTerminalStreamingScrollLateRefreshDirtyAndPlacement(t *testing.T) {
 	app, id := newScrollingTerminalApp(t)
-	screen := app.termScreens[id]
+	screen := app.terminals.screens[id]
 	key := func(code rune) {
 		screen.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: code, Mod: tea.ModShift}))
 	}
@@ -132,12 +132,12 @@ func TestTerminalStreamingScrollLateRefreshDirtyAndPlacement(t *testing.T) {
 	// Coalesced dirty output receives one latest-state followup. Unlike the
 	// original two-reader pipeline, both reads carry the historical viewport.
 	read := app.terminalRefresh(id)
-	if app.terminalRefresh(id) != nil || !app.terminalDirty[id] {
+	if app.terminalRefresh(id) != nil || !app.terminals.dirty[id] {
 		t.Fatal("dirty refresh was not coalesced")
 	}
 	termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: []byte("dirty-tail\r\n")})
 	runTerminalCommand(t, app, read)
-	if app.terminalReads[id] || app.terminalDirty[id] {
+	if app.terminals.reads[id] || app.terminals.dirty[id] {
 		t.Fatal("dirty reader did not settle")
 	}
 	if got := scrollingAppPaint(app); !strings.Contains(got, "scroll-line-00003") || strings.Contains(got, "dirty-tail") {
@@ -153,7 +153,7 @@ func TestTerminalStreamingScrollLateRefreshDirtyAndPlacement(t *testing.T) {
 		}
 		scrollingAppPaint(app)
 		runTerminalCommand(t, app, app.drainTerminalCommands())
-		if app.termScreens[id] != screen {
+		if app.terminals.screens[id] != screen {
 			t.Fatal("placement replaced retained terminal screen")
 		}
 		if got := scrollingAppPaint(app); !strings.Contains(got, "scroll-line-00003") {

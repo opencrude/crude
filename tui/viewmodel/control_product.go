@@ -66,7 +66,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		return m.replyShellControl(msg, control.Result{State: control.Failed, Fault: fault}), true
 	}
 	windowAction := strings.HasPrefix(r.CommandID, "window.") || r.CommandID == "terminal.dock"
-	if m.workspaceAttachPending || m.sessionDecisionPending() {
+	if m.workspaces.attachPending || m.sessionDecisionPending() {
 		return fail(control.Denied, "blocking owner owns input")
 	}
 	if m.windowManager != nil {
@@ -146,7 +146,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if err := decodeShellInput(r.Input, &in); err != nil {
 			return invalid(err)
 		}
-		if in.ID != r.Target.ResourceID || m.termMgr() == nil || m.termDock == nil || m.overlayHost == nil {
+		if in.ID != r.Target.ResourceID || m.termMgr() == nil || m.terminals.dock == nil || m.overlayHost == nil {
 			return fail(control.Unavailable, "terminal owner unavailable")
 		}
 		if _, ok := m.terminalInfo(in.ID); !ok {
@@ -229,7 +229,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 			return invalid(err)
 		}
 		cmd := m.openGoToFile(in.Query, 0, 0)
-		if m.findInFiles == nil {
+		if m.find.inFiles == nil {
 			return fail(control.Unavailable, "file search unavailable")
 		}
 		result.State = control.Admitted
@@ -258,7 +258,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 			} else {
 				_, cmd = m.toggleFindInFiles()
 			}
-			if m.findInFiles == nil {
+			if m.find.inFiles == nil {
 				return fail(control.Unavailable, "project search unavailable")
 			}
 			result.State = control.Admitted
@@ -310,7 +310,7 @@ func (m *App) finishProductControl(done shellControlDoneMsg) (tea.Cmd, bool) {
 			return m.failShellControl(done.request, control.OperationFailed, completion.err.Error()), true
 		}
 	case recoveryRetryResultMsg:
-		if done.generation != m.workspaceSwitchGen.Load() || completion.generation != done.generation {
+		if done.generation != m.workspaces.switchGen.Load() || completion.generation != done.generation {
 			return m.failShellControl(done.request, control.Stale, "recovery completion belongs to a replaced workspace"), true
 		}
 		if completion.err != nil {

@@ -22,7 +22,7 @@ import (
 func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) {
 	for _, loading := range []bool{false, true} {
 		app, first, second, left, right := paneOwnershipSessions(t)
-		app.terminalImages = terminalImageState{supported: true, cellWidth: 9, cellHeight: 24}
+		app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 24}
 		app.focusMainGroup(left)
 		ref, err := first.RefStore.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedImage, Mime: "image/png", Data: attachmentImageBytes(t)})
 		if err != nil {
@@ -51,43 +51,43 @@ func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) 
 
 func TestTerminalImageProbeFencesSupportAndGeometry(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
-	if command := app.probeTerminalImages(); command == nil || app.terminalImages.probeID == 0 {
+	if command := app.probeTerminalImages(); command == nil || app.terminals.images.probeID == 0 {
 		t.Fatal("terminal probe did not establish a reply owner")
 	}
-	id := app.terminalImages.probeID
+	id := app.terminals.images.probeID
 	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id ^ 1)}, Payload: []byte("OK")})
-	if app.terminalImages.supported || app.terminalImages.probeID != id {
+	if app.terminals.images.supported || app.terminals.images.probeID != id {
 		t.Fatal("foreign response enabled terminal graphics")
 	}
 	app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: id ^ 1})
-	if app.terminalImages.probeID != id {
+	if app.terminals.images.probeID != id {
 		t.Fatal("stale timer cancelled a different terminal probe")
 	}
 	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
-	if !app.terminalImages.supported || app.terminalImages.probeID != 0 {
+	if !app.terminals.images.supported || app.terminals.images.probeID != 0 {
 		t.Fatal("matching terminal response did not enable graphics")
 	}
 	app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: id})
-	if !app.terminalImages.supported {
+	if !app.terminals.images.supported {
 		t.Fatal("completed probe was disabled by its delayed timer")
 	}
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 9, Height: 24})
-	if app.terminalImages.cellWidth != 9 || app.terminalImages.cellHeight != 24 {
+	if app.terminals.images.cellWidth != 9 || app.terminals.images.cellHeight != 24 {
 		t.Fatal("terminal font geometry was ignored")
 	}
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: -1, Height: 0})
-	if app.terminalImages.cellWidth != 9 || app.terminalImages.cellHeight != 24 {
+	if app.terminals.images.cellWidth != 9 || app.terminals.images.cellHeight != 24 {
 		t.Fatal("invalid geometry replaced the known terminal aspect")
 	}
 	for _, response := range []string{"EINVAL: unsupported virtual placement", "timeout"} {
 		app.probeTerminalImages()
-		id := app.terminalImages.probeID
+		id := app.terminals.images.probeID
 		if response == "timeout" {
 			app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: id})
 		} else {
 			app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte(response)})
 		}
-		if app.terminalImages.supported {
+		if app.terminals.images.supported {
 			t.Fatal("rejected/unresponsive terminal kept graphics enabled")
 		}
 	}
@@ -108,7 +108,7 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 		t.Fatal("unprobed terminal did not use the existing cell preview")
 	}
 	app.probeTerminalImages()
-	id := app.terminalImages.probeID
+	id := app.terminals.images.probeID
 	app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
 	if len(app.View().Images) != 0 {
 		t.Fatal("graphics used an invented font aspect before terminal measurement")
@@ -222,7 +222,7 @@ func TestSixelTerminalAttachmentUsesNativeImages(t *testing.T) {
 		t.Fatal("Sixel-capable terminal still received a block-character attachment preview")
 	}
 	// A failed Kitty probe must not disable an independently confirmed Sixel path.
-	app.Update(terminalImageProbeTimeoutMsg{id: app.terminalImages.probeID})
+	app.Update(terminalImageProbeTimeoutMsg{id: app.terminals.images.probeID})
 	if len(app.View().Images) != 1 {
 		t.Fatal("Kitty timeout disabled Sixel images")
 	}
@@ -247,42 +247,42 @@ func TestSixelTerminalFileUsesNativeImages(t *testing.T) {
 func TestSixelNegotiationTimeoutRejectionAndKittyPreference(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})
-	if app.terminalImages.sixel {
+	if app.terminals.images.sixel {
 		t.Fatal("unsolicited attributes enabled Sixel before a probe")
 	}
 	app.probeTerminalImages()
-	old := app.terminalImages.probeID
+	old := app.terminals.images.probeID
 	app.probeTerminalImages()
-	id := app.terminalImages.probeID
+	id := app.terminals.images.probeID
 	app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: old})
-	if app.terminalImages.sixelProbeID != id {
+	if app.terminals.images.sixelProbeID != id {
 		t.Fatal("old timeout retired the current Sixel probe")
 	}
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 6, 18, 22})
-	if app.terminalImages.sixel {
+	if app.terminals.images.sixel {
 		t.Fatal("attributes without feature 4 enabled Sixel")
 	}
 	app.probeTerminalImages()
-	id = app.terminalImages.probeID
+	id = app.terminals.images.probeID
 	app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: id})
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})
-	if app.terminalImages.sixel {
+	if app.terminals.images.sixel {
 		t.Fatal("a response after the deadline enabled Sixel")
 	}
 	app.probeTerminalImages()
-	id = app.terminalImages.probeID
+	id = app.terminals.images.probeID
 	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 9, Height: 20})
-	if app.terminalImages.protocol() != tea.ImageKitty {
+	if app.terminals.images.protocol() != tea.ImageKitty {
 		t.Fatal("Sixel displaced confirmed full-colour Kitty graphics")
 	}
 	app.handleTerminalImageMessage(tea.ColorProfileMsg{Profile: colorprofile.ANSI256})
-	if app.terminalImages.protocol() != tea.ImageSixel {
+	if app.terminals.images.protocol() != tea.ImageSixel {
 		t.Fatal("palette output disabled Sixel, whose markers are consumed before terminal colour conversion")
 	}
 	app.handleTerminalImageMessage(tea.ResumeMsg{})
-	if app.terminalImages.protocol() != tea.ImageNone {
+	if app.terminals.images.protocol() != tea.ImageNone {
 		t.Fatal("resume reused stale terminal capabilities")
 	}
 }

@@ -23,14 +23,21 @@ const (
 	MaxDraftBytes = 1 << 20 // Maximum encoded snapshot size, including references.
 )
 
+// Errors carry the words a user reads (usertext.Texter) beside the technical
+// text that goes to the log and the detail.
 var (
-	ErrInvalid         = errors.New("clientstate: invalid input")
-	ErrAttached        = errors.New("clientstate: client already attached")
-	ErrStaleEpoch      = errors.New("clientstate: stale or released attachment epoch")
-	ErrConflict        = errors.New("clientstate: draft revision conflict")
-	ErrRequestMismatch = errors.New("clientstate: request ID reused with different payload")
-	ErrNotFound        = errors.New("clientstate: not found")
+	ErrInvalid         error = &stateError{"clientstate: invalid input", ""}
+	ErrAttached        error = &stateError{"clientstate: client already attached", "Another Crude window uses this terminal's saved state. Close it, or start Crude with another --client-profile."}
+	ErrStaleEpoch      error = &stateError{"clientstate: stale or released attachment epoch", "This window lost access to its saved state. Restart this window."}
+	ErrConflict        error = &stateError{"clientstate: draft revision conflict", "The saved draft changed."}
+	ErrRequestMismatch error = &stateError{"clientstate: request ID reused with different payload", ""}
+	ErrNotFound        error = &stateError{"clientstate: not found", ""}
 )
+
+type stateError struct{ text, user string }
+
+func (e *stateError) Error() string    { return e.text }
+func (e *stateError) UserText() string { return e.user }
 
 // Key is the entire namespace, including the private client profile.
 type Key struct {

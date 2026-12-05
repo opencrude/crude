@@ -174,7 +174,7 @@ func (m *App) runUpdateAction(method string) tea.Cmd {
 			return nil
 		}
 	}
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	var checkAction uint64
 	if method == coreprotocol.UpdateCheckMethod {
 		m.updateUI.checkAction++
@@ -196,7 +196,7 @@ func (m *App) clearUpdateCheck() {
 }
 
 func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.method == coreprotocol.UpdateCheckMethod && (!m.updateUI.checking || msg.checkAction != m.updateUI.checkAction) {
@@ -208,7 +208,7 @@ func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
 		}
 		m.shellLog("WARN", "UPDATE", "request_failed", "method", msg.method, "error", msg.err.Error())
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("The update request failed: " + msg.err.Error())
+			m.Feedback.NotifyFailure("Could not check for updates", msg.err)
 		}
 		return nil
 	}
@@ -229,7 +229,7 @@ func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
 // syncUpdate follows the core's update status: it tells the result of a
 // check the user asked for, and closes this window for an update restart.
 func (m *App) syncUpdate() tea.Cmd {
-	if m.updateUI.checking && (m.updateUI.checkOwner != m.ws || m.updateUI.checkOwnerGen != m.workspaceSwitchGen.Load()) {
+	if m.updateUI.checking && (m.updateUI.checkOwner != m.ws || m.updateUI.checkOwnerGen != m.workspaces.switchGen.Load()) {
 		m.clearUpdateCheck()
 	}
 	status, ok := m.updateStatus()

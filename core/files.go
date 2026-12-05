@@ -12,11 +12,12 @@ import (
 	"strings"
 
 	"crude/workspace/fileops"
+	"crude/workspace/livedoc"
+	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
@@ -144,7 +145,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			if err != nil {
 				return nil, err
 			}
-			return wired(workspace.BrowseDirectoryPath(path))
+			return wired(pathbrowse.ReadDirectory(path))
 		})
 	case coreprotocol.FilesCatalog:
 		var in coreprotocol.FileCatalogRequest
@@ -155,7 +156,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			if _, err := workspaceFilePath(root, root, false); err != nil {
 				return nil, err
 			}
-			return wired(workspace.CatalogExecutionFiles(ctx, executions, root, in.ExecutionID, workspace.BrowserPathRequest{Root: root, DirectoriesOnly: in.DirectoriesOnly, IncludeHidden: in.IncludeHidden}))
+			return wired(livedoc.CatalogExecutionFiles(ctx, executions, root, in.ExecutionID, pathbrowse.Request{Root: root, DirectoriesOnly: in.DirectoriesOnly, IncludeHidden: in.IncludeHidden}))
 		})
 	case coreprotocol.FilesRead:
 		var in coreprotocol.FileReadRequest

@@ -20,7 +20,7 @@ func TestWaitingConfirmationDropsAutoReviewChoiceOnceItIsOn(t *testing.T) {
 	req := agentPromptRequest{kind: agentPromptConfirmation, agentID: "root", blockID: "b1", question: "Allow this unknown command?", risk: "unknown",
 		autoReview: "Auto Review was not sure: it runs a script."}
 	app.enqueueAgentConfirmation(req)
-	state := app.agentPrompt
+	state := app.agents.prompt
 	if state == nil || !state.offerAutoReview {
 		t.Fatal("a request while Auto Review is off did not offer it")
 	}
@@ -38,7 +38,7 @@ func TestWaitingConfirmationDropsAutoReviewChoiceOnceItIsOn(t *testing.T) {
 	if state.offerAutoReview || len(confirmation.Choices(state.offerAutoReview)) != 3 {
 		t.Fatal("the waiting request still offers Auto Review after it was turned on")
 	}
-	if app.agentPrompt != state || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
+	if app.agents.prompt != state || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("the waiting request was not presented again")
 	}
 	if strings.Contains(ansi.Strip(app.View().RenderContent()), "Auto Review…") {

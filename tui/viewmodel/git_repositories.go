@@ -32,14 +32,14 @@ type gitRepositorySelectedMsg struct {
 }
 
 func (m *App) gitPanelService() shellport.GitService {
-	if m.gitRepositoryService != nil {
-		return m.gitRepositoryService
+	if m.git.repositoryService != nil {
+		return m.git.repositoryService
 	}
 	return m.ws.Git()
 }
 
 func (m *App) gitPanelOwnsChanges(changes []gitrepo.Change) bool {
-	root := m.gitPanel.Snapshot().RepositoryRoot
+	root := m.git.panel.Snapshot().RepositoryRoot
 	for _, change := range changes {
 		path := filepath.FromSlash(change.Path)
 		if root == "" || !filepath.IsLocal(path) || change.AbsolutePath != filepath.Join(root, path) || path == "." {
@@ -53,15 +53,15 @@ func (m *App) gitPanelOwnsChanges(changes []gitrepo.Change) bool {
 }
 
 func (m *App) repositoryActionMenu() *ui.ContextMenuState {
-	roots := make([]string, 0, len(m.gitRepositoryCatalog.rows))
-	for _, row := range m.gitRepositoryCatalog.rows {
+	roots := make([]string, 0, len(m.git.repositoryCatalog.rows))
+	for _, row := range m.git.repositoryCatalog.rows {
 		roots = append(roots, row.Root)
 	}
-	return m.gitActionsMenu(gitRepositoriesMsg{owner: m.workspaceSwitchGen.Load(), sequence: m.gitRepositoryGen, roots: roots})
+	return m.gitActionsMenu(gitRepositoriesMsg{owner: m.workspaces.switchGen.Load(), sequence: m.git.repositoryGen, roots: roots})
 }
 
 func (m *App) openGitRepositories() tea.Cmd {
-	return m.openGitRepositoryActions(m.gitPanel.Snapshot().RepositoryRoot)
+	return m.openGitRepositoryActions(m.git.panel.Snapshot().RepositoryRoot)
 }
 
 // openGitRepositoryActions opens the actions for one listed worktree under
@@ -75,11 +75,11 @@ func (m *App) openGitRepositoryActions(root string) tea.Cmd {
 // Another row can only be opened, located or copied: an action never runs
 // in a repository the panel does not show.
 func (m *App) gitRepositoryRowMenu(root string) *ui.ContextMenuState {
-	if root == "" || root == m.gitPanel.Snapshot().RepositoryRoot {
+	if root == "" || root == m.git.panel.Snapshot().RepositoryRoot {
 		return m.repositoryActionMenu()
 	}
-	owner := m.workspaceSwitchGen.Load()
-	valid := func() bool { return owner == m.workspaceSwitchGen.Load() && m.gitPanel != nil }
+	owner := m.workspaces.switchGen.Load()
+	valid := func() bool { return owner == m.workspaces.switchGen.Load() && m.git.panel != nil }
 	open := func(mode gitpanel.Mode) func() {
 		return func() {
 			if valid() {
@@ -125,18 +125,18 @@ func (m *App) gitRepositoryLocationItems(root string, valid func() bool) []ui.Co
 
 func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 	items := m.gitSetupMenuItems(msg)
-	items = append(items, m.gitRepositoryMappingItems(m.gitPanel.Snapshot().RepositoryRoot)...)
+	items = append(items, m.gitRepositoryMappingItems(m.git.panel.Snapshot().RepositoryRoot)...)
 	items = append(items, m.gitRefMenuItems()...)
 	items = append(items, m.gitWorktreeMenuItems()...)
 	if len(msg.roots) > 1 {
 		items = append(items, ui.ContextMenuItem{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }})
 		items = append(items, m.gitGroupMenuItems(msg)...)
 	}
-	if root := m.gitPanel.Snapshot().RepositoryRoot; root != "" {
+	if root := m.git.panel.Snapshot().RepositoryRoot; root != "" {
 		items = append(items, m.gitTrackingLogItems(msg)...)
 		items = append(items, m.gitCommitWorkflowMenuItems(msg.owner, root)...)
 		var selected []gitrepo.Change
-		if change, ok := m.gitPanel.SelectedChange(); ok {
+		if change, ok := m.git.panel.SelectedChange(); ok {
 			selected = append(selected, change)
 			if item, ok := m.gitIgnoreItem(change); ok {
 				items = append(items, item)
@@ -169,10 +169,10 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		items = append(items, ui.ContextMenuItem{Label: "Manage remotes…", Action: func() {
 			m.runDetachedAsyncCmd(m.openGitSyncRemotes("Manage"))
 		}})
-		valid := func() bool { return msg.sequence == m.gitRepositoryGen && m.gitPushCurrent(msg.owner, root) }
-		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.gitPanel.Snapshot().Shallow {
+		valid := func() bool { return msg.sequence == m.git.repositoryGen && m.gitPushCurrent(msg.owner, root) }
+		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.git.panel.Snapshot().Shallow {
 			items = append(items, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
-				if valid() && m.gitPanel.Snapshot().Shallow {
+				if valid() && m.git.panel.Snapshot().Shallow {
 					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 						return gitrepo.SyncResult{}, service.FetchFullHistory(ctx)
 					}))
@@ -181,13 +181,13 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		}
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
-	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.gitPanel.Snapshot().RepositoryRoot, Searchable: true, Items: items}}}
+	return &ui.ContextMenuState{Title: "Repository actions", SearchPlaceholder: "Find a Git action", Sections: []ui.ContextMenuSection{{SectionLabel: m.git.panel.Snapshot().RepositoryRoot, Searchable: true, Items: items}}}
 }
 
 func (m *App) openGitRepositoryPath() {
-	owner := m.workspaceSwitchGen.Load()
+	owner := m.workspaces.switchGen.Load()
 	m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
-		if owner != m.workspaceSwitchGen.Load() {
+		if owner != m.workspaces.switchGen.Load() {
 			return errors.New("the workspace changed. Open the repository again")
 		}
 		path := filepath.FromSlash(value)
@@ -211,7 +211,7 @@ func (m *App) gitRepositoryMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
-	root := m.gitPanel.RepositoryAt(mouse.Y - rect.Y)
+	root := m.git.panel.RepositoryAt(mouse.Y - rect.Y)
 	if root == "" {
 		return nil
 	}
@@ -219,8 +219,8 @@ func (m *App) gitRepositoryMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 func (m *App) syncGitChangelistFilter() {
-	if m.gitPanel != nil {
-		m.gitPanel.SetChangeFilter(m.filterGitChangelist)
+	if m.git.panel != nil {
+		m.git.panel.SetChangeFilter(m.filterGitChangelist)
 	}
 }
 
@@ -264,15 +264,15 @@ func (m *App) selectGitWorktreeIn(root string, manual bool, mode gitpanel.Mode) 
 
 func (m *App) selectGitWorktreeTarget(root string, manual bool, mode gitpanel.Mode, changeKey string) tea.Cmd {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || m.gitPanel == nil || m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
+	if !ok || m.git.panel == nil || m.git.readsInFlight != 0 || m.git.panel.RemoteBusy() != "" {
 		return nil
 	}
 	if _, ok := m.ws.(shellport.GitRepositorySafety); !ok {
 		return nil
 	}
 	m.ws.EnsureGit()
-	m.gitRepositoryGen++
-	owner, sequence := m.workspaceSwitchGen.Load(), m.gitRepositoryGen
+	m.git.repositoryGen++
+	owner, sequence := m.workspaces.switchGen.Load(), m.git.repositoryGen
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
@@ -292,39 +292,39 @@ func (m *App) selectGitWorktreeTarget(root string, manual bool, mode gitpanel.Mo
 }
 
 func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd {
-	if msg.owner != m.workspaceSwitchGen.Load() || msg.sequence != m.gitRepositoryGen || m.gitPanel == nil || msg.changeKey != "" && !m.showingGitAllChanges() {
+	if msg.owner != m.workspaces.switchGen.Load() || msg.sequence != m.git.repositoryGen || m.git.panel == nil || msg.changeKey != "" && !m.showingGitAllChanges() {
 		return nil
 	}
-	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" {
+	if m.git.readsInFlight != 0 || m.git.panel.RemoteBusy() != "" {
 		m.notifyGitRepositoryBusy()
 		return nil
 	}
 	if msg.err != nil {
-		m.gitPanel.SetError(msg.err)
+		m.git.panel.SetError(msg.err)
 		return nil
 	}
 	if msg.snapshot.RepositoryRoot == "" {
-		m.gitPanel.SetError(errors.New("no worktree found at this path"))
+		m.git.panel.SetError(errors.New("no worktree found at this path"))
 		return nil
 	}
 	msg.root = msg.snapshot.RepositoryRoot
-	if m.gitPanel.Writing() || m.GitDiscardPending != nil || m.gitMerge != nil || (m.overlayHost != nil && m.overlayHost.IsOpen(gitMessageEditorOverlay)) {
+	if m.git.panel.Writing() || m.git.discardPending != nil || m.git.merge != nil || (m.overlayHost != nil && m.overlayHost.IsOpen(gitMessageEditorOverlay)) {
 		m.notifyGitRepositoryBusy()
 		return nil
 	}
-	if msg.root != m.gitPanel.Snapshot().RepositoryRoot {
-		if m.gitPanel.Message() != "" {
-			m.gitPanel.SetError(errors.New("commit message is not empty. Save or clear it before switching repositories"))
+	if msg.root != m.git.panel.Snapshot().RepositoryRoot {
+		if m.git.panel.Message() != "" {
+			m.git.panel.SetError(errors.New("commit message is not empty. Save or clear it before switching repositories"))
 			return nil
 		}
-		m.gitPanel.SetPrepared(nil)
-		m.gitPanel.SetRemoteError("")
+		m.git.panel.SetPrepared(nil)
+		m.git.panel.SetRemoteError("")
 	}
 	m.cancelGitChangesPreparation()
 	m.cancelGitLogPreview()
-	m.gitRepository, m.gitRepositoryService = msg.root, msg.service
+	m.git.repository, m.git.repositoryService = msg.root, msg.service
 	if msg.manual {
-		m.gitRepositoryCatalog.manualRoot = msg.root
+		m.git.repositoryCatalog.manualRoot = msg.root
 	}
 	m.presentGitSnapshot(msg.snapshot)
 	m.projectGitRepositoryCatalog()
@@ -333,7 +333,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		return m.revealGitRepositoryChange(msg.changeKey)
 	}
 	if msg.mode == gitpanel.ModeChanges {
-		m.gitPanel.SetAllRepositoryChanges(false)
+		m.git.panel.SetAllRepositoryChanges(false)
 	}
 	return tea.Batch(m.prepareGitChangesIfVisible(), m.showGitPanelMode(msg.mode))
 }

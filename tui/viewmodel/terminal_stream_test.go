@@ -68,7 +68,7 @@ func TestTerminalStreamingAdmissionDoesNotQueueGridReadsAfterInput(t *testing.T)
 	app := newFullTestApp(t)
 	service := &streamTestService{}
 	app.ws = &streamTestWorkspace{Workspace: app.ws, terminal: service}
-	app.terminalLeases = map[string]terminalruntime.Lease{"stream": {TerminalID: "stream", Generation: 1}}
+	app.terminals.leases = map[string]terminalruntime.Lease{"stream": {TerminalID: "stream", Generation: 1}}
 	for i := range 300 {
 		if cmd := app.terminalCommand(shellterm.Command{ID: "stream", Kind: shellterm.CommandMouse, Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); cmd != nil {
 			t.Fatal("motion admitted to command/RPC worker")
@@ -77,8 +77,8 @@ func TestTerminalStreamingAdmissionDoesNotQueueGridReadsAfterInput(t *testing.T)
 	if cmd := app.terminalCommand(shellterm.Command{ID: "stream", Kind: shellterm.CommandKey, Key: terminalvt.Key{Code: 'q', Text: "q"}}); cmd != nil {
 		t.Fatal("key waited for grid/RPC")
 	}
-	if service.reads != 0 || len(app.terminalQueue) != 0 || app.terminalBusy || len(service.inputs) != 301 || service.inputs[300].Key.Text != "q" {
-		t.Fatalf("stream used old queue/read path: reads=%d queue=%d inputs=%d", service.reads, len(app.terminalQueue), len(service.inputs))
+	if service.reads != 0 || len(app.terminals.queue) != 0 || app.terminals.busy || len(service.inputs) != 301 || service.inputs[300].Key.Text != "q" {
+		t.Fatalf("stream used old queue/read path: reads=%d queue=%d inputs=%d", service.reads, len(app.terminals.queue), len(service.inputs))
 	}
 	if service.predictions != 1 {
 		t.Fatalf("key admission did not enter presentation prediction hook: %d", service.predictions)
@@ -96,7 +96,7 @@ func TestTerminalFrameReceiptFollowsUICommitAndRejectsStaleOwners(t *testing.T) 
 	p := terminalruntime.Projection{Info: terminalruntime.Info{ID: "stream", Name: "committed", Title: "application title", Alive: true}, Generation: 1, Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2, Cells: [][]terminalvt.Cell{row, row}, Wrapped: make([]bool, 2)}}
 	done := make(chan error, 1)
 	service.apply = func(*shellport.TerminalFrameMsg) error {
-		if app.termScreens["stream"] != nil {
+		if app.terminals.screens["stream"] != nil {
 			t.Fatal("screen installed before owner validation")
 		}
 		select {
@@ -118,7 +118,7 @@ func TestTerminalFrameReceiptFollowsUICommitAndRejectsStaleOwners(t *testing.T) 
 	default:
 		t.Fatal("owning Update did not release application receipt")
 	}
-	screen := app.termScreens["stream"]
+	screen := app.terminals.screens["stream"]
 	if screen == nil || screen.Title() != "committed" {
 		t.Fatal("receipt preceded screen installation")
 	}
@@ -139,8 +139,8 @@ func TestTerminalFrameReceiptFollowsUICommitAndRejectsStaleOwners(t *testing.T) 
 			service.apply = func(*shellport.TerminalFrameMsg) error { return context.Canceled }
 			switch stale {
 			case "closed":
-				app.terminalClosed = map[string]bool{"stream": true}
-				defer func() { app.terminalClosed = nil }()
+				app.terminals.closed = map[string]bool{"stream": true}
+				defer func() { app.terminals.closed = nil }()
 			case "service":
 				msg.Service = &streamTestService{}
 			}

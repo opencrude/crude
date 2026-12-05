@@ -82,7 +82,7 @@ func (m *App) goalCommand(agentID, argument string) tea.Cmd {
 }
 
 func (m *App) goalAction(agentID, action, objective string) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		_, _, err := owner.GoalAction(agentID, action, objective)
 		return goalActionResultMsg{owner: owner, generation: generation, agentID: agentID, action: action, err: err}
@@ -92,10 +92,10 @@ func (m *App) goalAction(agentID, action, objective string) tea.Cmd {
 // applyGoalActionResult reports only failures: the change itself appears as
 // a transcript row and in the header in every shell.
 func (m *App) applyGoalActionResult(msg goalActionResultMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() || msg.err == nil {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.err == nil {
 		return
 	}
-	m.Feedback.NotifyError("Goal was not changed: " + msg.err.Error())
+	m.Feedback.NotifyFailure("Could not change the goal", msg.err)
 }
 
 // offerGoalResume asks, when a session opens with a goal that is not being

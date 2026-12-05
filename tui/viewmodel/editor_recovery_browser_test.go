@@ -97,11 +97,11 @@ func TestEditorRecoveryBrowserExplicitRestorePreservesShared(t *testing.T) {
 	_, cmd = m.handleEditorRecoveryBrowserMessage(editorRecoveryBrowserMsg{p: p, action: "open"})
 	staged := cmd()
 	_, _ = m.handleEditorRecoveryBrowserMessage(staged)
-	if len(m.editorCommands) == 0 {
+	if len(m.editor.commands) == 0 {
 		t.Fatal("no queued asynchronous editor open")
 	}
-	open := m.editorCommands[len(m.editorCommands)-1]
-	m.editorCommands = nil
+	open := m.editor.commands[len(m.editor.commands)-1]
+	m.editor.commands = nil
 	_, _ = m.Update(open())
 	restored := m.EditorState.Tabs[path].Editor
 	if restored.Value() != "Xbase" || restored.DocumentState().Conflict == nil {

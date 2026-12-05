@@ -115,7 +115,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).Logger = stubLogger{}
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.AddOrchestrator("capture-agent")
 	chat := app.Win.ActiveTab().ID
 	openEditorTabs(t, app, "visible.go")

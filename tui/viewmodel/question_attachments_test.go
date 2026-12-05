@@ -56,8 +56,8 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	remoteJourneyUntil(t, shells, func() bool { return len(app.agentPrompts) == 1 && app.agentPrompts[0].question != nil })
-	state := app.agentPrompts[0]
+	remoteJourneyUntil(t, shells, func() bool { return len(app.agents.prompts) == 1 && app.agents.prompts[0].question != nil })
+	state := app.agents.prompts[0]
 	screen := state.question
 	if !state.inline || !app.sessionDeckCapturesInput() {
 		t.Fatal("the active agent's question did not open in its focused deck")
@@ -126,7 +126,7 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 		t.Fatalf("answer attachments leaked into the session composer: %q", app.Input.Value())
 	}
 
-	if app.agentPrompt != nil || len(app.agentPrompts) != 1 || !app.sessionDeckCapturesInput() {
+	if app.agents.prompt != nil || len(app.agents.prompts) != 1 || !app.sessionDeckCapturesInput() {
 		t.Fatal("Attach files did not return to the same question deck")
 	}
 

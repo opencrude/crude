@@ -81,14 +81,14 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	owner := m.ws
 	if owner == nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message was not sent; your draft is kept")
+			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
 		}
 		return nil
 	}
 	intent, err := owner.PrepareAgentInputAdmission(sessionID, input, draftRevision)
 	if err != nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message was not sent; your draft is kept")
+			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
 		}
 		return nil
 	}
@@ -106,7 +106,7 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 		m.pendingInputAdmissions = make(map[*session.InputAdmissionIntent]struct{})
 	}
 	m.pendingInputAdmissions[intent] = struct{}{}
-	workspaceGen := m.workspaceSwitchGen.Load()
+	workspaceGen := m.workspaces.switchGen.Load()
 	draftEpoch := m.Input.DraftEpoch()
 	submitted := time.Now()
 	if draftRevision != 0 {
@@ -189,7 +189,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 	if _, pending := m.pendingInputAdmissions[msg.intent]; !pending || msg.intent == nil {
 		return nil
 	}
-	if msg.workspace == nil || msg.workspace != m.ws || msg.workspaceGen != m.workspaceSwitchGen.Load() ||
+	if msg.workspace == nil || msg.workspace != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() ||
 		msg.session == nil || m.ws.SessionsByAgent()[msg.agentID] != msg.session {
 		delete(m.pendingInputAdmissions, msg.intent)
 		return nil
@@ -224,7 +224,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		}
 		historyCmd := m.recordSessionPrompt(msg.session.SessionID, msg.input.Text, msg.references)
 		if msg.result.Status == workspace.InputAdmissionPreservationPending && m.Feedback != nil {
-			m.Feedback.NotifyInfo("Message saved to context; execution is not available")
+			m.Feedback.NotifyInfo("Message saved to the conversation. The agent did not run.")
 		}
 		if queued && m.Feedback != nil {
 			m.Feedback.NotifyInfo("Queued · sends when the current work finishes")
@@ -233,7 +233,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 	case workspace.InputAdmissionRejected:
 		delete(m.pendingInputAdmissions, msg.intent)
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message was not sent; your draft is kept")
+			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
 		}
 	}
 	return nil
@@ -249,7 +249,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 		// gesture on a running replica uses the same admission as ordinary Send;
 		// only the core can decide whether that run is still accepting notes.
 		if (!n.State.IsActive() || n.State.Completed || n.State.Cancelling) && !m.agentCompacting(sessionID) {
-			m.Feedback.NotifyError("Note was not accepted; your draft is kept")
+			m.Feedback.NotifyError("Note not sent. Your draft is kept.")
 			return nil
 		}
 		return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
@@ -324,7 +324,7 @@ func (m *App) presentAgentNotice(notice workspace.AgentNotice) tea.Cmd {
 	case workspace.NoticeMemorySaved:
 		if notice.SummaryChanged {
 			if _, remote := m.ws.(shellport.Replica); !remote {
-				m.workspaceSessions.stale = true
+				m.workspaces.sessions.stale = true
 			}
 		}
 		if notice.Count > 0 {
@@ -406,8 +406,8 @@ func (m *App) applyAgentEffects(agentID string, effects agentstate.Effects) {
 
 func (m *App) nextThinkingPaneID(agentID string) string {
 	for {
-		m.thinkingPaneSequence++
-		paneID := fmt.Sprintf("thinking-%s-%d", agentID, m.thinkingPaneSequence)
+		m.thinking.paneSequence++
+		paneID := fmt.Sprintf("thinking-%s-%d", agentID, m.thinking.paneSequence)
 		if !m.ws.PaneMgr().Has(paneID) && !m.subPaneProjections.Has(paneID) {
 			return paneID
 		}

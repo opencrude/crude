@@ -67,7 +67,7 @@ func TestDiagnosticShellLateCompletionRejectsSwitchAndShutdown(t *testing.T) {
 			}
 			assertDiagnosticProcess(t, diagnosticPage(t, message.result, inspect.DefaultBytes))
 			if boundary == "workspace_switch" {
-				app.workspaceSwitchGen.Add(1)
+				app.workspaces.switchGen.Add(1)
 				app.cancelClientIOOperations()
 			} else {
 				app.StopAsyncIO()
@@ -187,8 +187,8 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 	shells := []remoteJourneyShell{one, peer}
 	remoteJourneyUntil(t, shells, func() bool {
 		return peer.app.AgentView.ActiveID() == id && peer.app.ActiveSession != nil &&
-			peer.app.composerHydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
-			one.app.composerHydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
 	})
 	for _, shell := range shells {
 		shell.app.ws.(shellport.ShellControl).StartShellControl()

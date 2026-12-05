@@ -15,7 +15,7 @@ import (
 )
 
 func (m *App) initWorkspacePanels() {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return
 	}
 	focus := func(id ui.ComponentID) {
@@ -25,13 +25,13 @@ func (m *App) initWorkspacePanels() {
 	}
 	notices := statusoverview.NewDocked(m.Theme, m.statusPanelProjection(statusoverview.ViewNotifications))
 	notices.SetFocusHandler(focus)
-	m.termDock.SetPanel(termdock.PanelNotices, notices)
-	m.hub = m.newWorkspaceHub()
-	m.termDock.SetPanel(termdock.PanelWorkspace, m.hub)
+	m.terminals.dock.SetPanel(termdock.PanelNotices, notices)
+	m.hub.screen = m.newWorkspaceHub()
+	m.terminals.dock.SetPanel(termdock.PanelWorkspace, m.hub.screen)
 	m.problemsScreen = problems.New(m.Theme)
 	m.problemsScreen.SetFocusHandler(focus)
 	m.problemsScreen.SetModel(m.problemsModel())
-	m.termDock.SetPanel(termdock.PanelProblems, m.problemsScreen)
+	m.terminals.dock.SetPanel(termdock.PanelProblems, m.problemsScreen)
 }
 
 func (m *App) statusPanelProjection(view statusoverview.ViewID) statusoverview.Projection {
@@ -48,7 +48,7 @@ func (m *App) statusPanelProjection(view statusoverview.ViewID) statusoverview.P
 type workspacePanelVisibility struct{ workspace, notices, problems bool }
 
 func (m *App) syncWorkspacePanels() {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return
 	}
 	visible := workspacePanelVisibility{
@@ -61,10 +61,10 @@ func (m *App) syncWorkspacePanels() {
 		version += m.ws.Status().Version()
 	}
 	second := time.Now().Unix()
-	if version == m.workspacePanelLastVersion && second == m.workspacePanelLastSecond && visible == m.workspacePanelVisible {
+	if version == m.hub.lastVersion && second == m.hub.lastSecond && visible == m.hub.visible {
 		return
 	}
-	m.workspacePanelLastVersion, m.workspacePanelLastSecond, m.workspacePanelVisible = version, second, visible
+	m.hub.lastVersion, m.hub.lastSecond, m.hub.visible = version, second, visible
 	if visible.workspace {
 		m.refreshWorkspaceSessions(false)
 		m.syncHubPages()
@@ -79,17 +79,17 @@ func (m *App) syncWorkspacePanels() {
 }
 
 func (m *App) syncStatusPanel(id string, view statusoverview.ViewID) {
-	if screen, ok := m.termDock.Panel(id).(*statusoverview.Surface); ok {
+	if screen, ok := m.terminals.dock.Panel(id).(*statusoverview.Surface); ok {
 		screen.SetProjection(m.statusPanelProjection(view))
 	}
 }
 
 func (m *App) toggleWorkspacePanel(panelID string) {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return
 	}
-	if panelID == termdock.PanelWorkspace && m.hub != nil {
-		m.hub.SetActive(workspacehub.DefaultTab)
+	if panelID == termdock.PanelWorkspace && m.hub.screen != nil {
+		m.hub.screen.SetActive(workspacehub.DefaultTab)
 		m.forceFrame()
 	}
 	if m.revealPlacedPanel(panelID) {
@@ -99,7 +99,7 @@ func (m *App) toggleWorkspacePanel(panelID string) {
 	if panelID == termdock.PanelWorkspace {
 		m.refreshWorkspaceSessions(true)
 	}
-	if panelID == termdock.PanelTerminal && m.termDock.Empty() {
+	if panelID == termdock.PanelTerminal && m.terminals.dock.Empty() {
 		if terminals := m.terminalInfos(); len(terminals) > 0 {
 			m.focusTerminal(m.adoptRetainedTerminals(terminals))
 		} else {
@@ -107,16 +107,16 @@ func (m *App) toggleWorkspacePanel(panelID string) {
 		}
 		return
 	}
-	if height := m.workspacePanelHeights[panelID]; height > 0 {
-		m.termDockHeight = height
+	if height := m.hub.heights[panelID]; height > 0 {
+		m.terminals.dockHeight = height
 	} else {
-		m.termDockHeight = defaultWorkspacePanelHeight(panelID)
+		m.terminals.dockHeight = defaultWorkspacePanelHeight(panelID)
 	}
-	opened := m.termDock.TogglePanel(panelID)
+	opened := m.terminals.dock.TogglePanel(panelID)
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(opened)
 	if opened && panelID == termdock.PanelWorkspace {
-		m.workspacePanelLastSecond = 0
+		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()
 		m.runDetachedAsyncCmd(m.refreshWorkspaceHub(true))
 	}
@@ -130,7 +130,7 @@ func (m *App) toggleWorkspacePanel(panelID string) {
 			}
 		}
 	}
-	m.workspacePanelLastSecond = 0
+	m.hub.lastSecond = 0
 	m.syncWorkspacePanels()
 }
 
@@ -148,8 +148,8 @@ func defaultWorkspacePanelHeight(panelID string) int {
 }
 
 func (m *App) hideWorkspacePanel() {
-	if m.termDock != nil {
-		m.termDock.ClosePanel()
+	if m.terminals.dock != nil {
+		m.terminals.dock.ClosePanel()
 	}
 	m.setTermDockFocused(false)
 }

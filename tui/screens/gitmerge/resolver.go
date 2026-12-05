@@ -152,7 +152,7 @@ func (r *Resolver) SetConflicts(operation string, paths []string) {
 	items := make([]ui.ListItem, 0, len(paths)+1)
 	for _, path := range paths {
 		dir, name := filepath.Split(path)
-		items = append(items, ui.ListItem{ID: path, Label: name, Detail: strings.TrimSuffix(dir, "/"), Payload: path, Command: true})
+		items = append(items, ui.ListItem{ID: path, Label: name, FilePath: path, Detail: strings.TrimSuffix(dir, "/"), Payload: path, Command: true})
 	}
 	if len(items) == 0 {
 		items = append(items, ui.ListItem{ID: "done", Label: "✓ All conflicts resolved", Disabled: true})

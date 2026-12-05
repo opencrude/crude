@@ -13,7 +13,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 const (
@@ -54,8 +54,8 @@ type SafetyScreen struct {
 	text      *safetyText
 	actions   *ui.ActionBar
 	view      safetyView
-	page      workspace.HistorySafetyPage
-	detail    workspace.HistorySafetyDetail
+	page      livedoc.HistorySafetyPage
+	detail    livedoc.HistorySafetyDetail
 	requestID string
 	busy      bool
 }
@@ -101,19 +101,19 @@ func (s *SafetyScreen) SetTheme(th *theme.Theme) {
 
 // SetPage replaces, never accumulates, one server-bounded page. An oversized
 // response fails visibly rather than silently dropping identities or a cursor.
-func (s *SafetyScreen) SetPage(page workspace.HistorySafetyPage) {
+func (s *SafetyScreen) SetPage(page livedoc.HistorySafetyPage) {
 	if len(page.Records) > 200 || page.RetainedCount < 0 {
-		s.SetError("Invalid review safety page: expected at most 200 rows and a nonnegative retained-reference count.")
+		s.SetError("Could not show the list of protected reviews.")
 		return
 	}
 	s.view, s.busy, s.requestID = safetyPage, false, ""
-	s.detail = workspace.HistorySafetyDetail{}
+	s.detail = livedoc.HistorySafetyDetail{}
 	s.page = page
 	s.page.Records = slices.Clone(page.Records)
 	s.rebuildPage()
 }
 
-func (s *SafetyScreen) SetDetail(detail workspace.HistorySafetyDetail) {
+func (s *SafetyScreen) SetDetail(detail livedoc.HistorySafetyDetail) {
 	s.view, s.busy, s.requestID = safetyDetail, false, ""
 	s.detail = detachSafetyDetail(detail)
 	s.setText(safetyDetailText(s.detail))
@@ -126,7 +126,7 @@ func (s *SafetyScreen) SetLoading(label string) {
 		label = "Loading review safety references…"
 	}
 	s.view, s.busy, s.requestID = safetyLoading, true, ""
-	s.detail = workspace.HistorySafetyDetail{}
+	s.detail = livedoc.HistorySafetyDetail{}
 	s.setText(label)
 	s.rebuildActions()
 	s.actions.FocusLast()
@@ -134,18 +134,18 @@ func (s *SafetyScreen) SetLoading(label string) {
 
 func (s *SafetyScreen) SetError(message string) {
 	if message == "" {
-		message = "Review safety inspection failed; no successful page is available."
+		message = "Could not read the review protection."
 	}
 	s.view, s.busy, s.requestID = safetyError, false, ""
-	s.detail = workspace.HistorySafetyDetail{}
-	s.setText("Review safety error\n\n" + message)
+	s.detail = livedoc.HistorySafetyDetail{}
+	s.setText(message)
 	s.rebuildActions()
 	s.actions.FocusLast()
 }
 
 func (s *SafetyScreen) SetPending(requestID, message string) {
 	s.view, s.busy, s.requestID = safetyPending, false, requestID
-	s.detail = workspace.HistorySafetyDetail{}
+	s.detail = livedoc.HistorySafetyDetail{}
 	s.setText("Protection change result not confirmed\n\nOriginal request ID: " + requestID +
 		"\n\n" + message + "\n\nCheck only the original result. Do not repeat the protection change.")
 	s.rebuildActions()
@@ -171,14 +171,14 @@ func (s *SafetyScreen) SetBusy(busy bool) {
 // SelectedDetail returns a detached copy, including nested slice/pointer
 // evidence. Release/Reprotect intentionally carry no payload: the caller takes
 // this exact inspection before opening its standard confirmation.
-func (s *SafetyScreen) SelectedDetail() (workspace.HistorySafetyDetail, bool) {
+func (s *SafetyScreen) SelectedDetail() (livedoc.HistorySafetyDetail, bool) {
 	if s.view != safetyDetail {
-		return workspace.HistorySafetyDetail{}, false
+		return livedoc.HistorySafetyDetail{}, false
 	}
 	return detachSafetyDetail(s.detail), true
 }
 
-func detachSafetyDetail(d workspace.HistorySafetyDetail) workspace.HistorySafetyDetail {
+func detachSafetyDetail(d livedoc.HistorySafetyDetail) livedoc.HistorySafetyDetail {
 	d.Preview.Files = slices.Clone(d.Preview.Files)
 	d.Preview.Boundary.Context.UnknownInputs = slices.Clone(d.Preview.Boundary.Context.UnknownInputs)
 	if d.LastEvent != nil {
@@ -422,7 +422,7 @@ func (l *safetyList) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	return l.List.Handle(ctx, e)
 }
 
-func safetyDetailText(d workspace.HistorySafetyDetail) string {
+func safetyDetailText(d livedoc.HistorySafetyDetail) string {
 	var out strings.Builder
 	state := "released (subject to ordinary retention and other protections)"
 	if d.Retained {

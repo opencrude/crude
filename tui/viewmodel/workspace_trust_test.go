@@ -49,7 +49,7 @@ func TestWorkspaceTrustPromptPaintAndEscGeneration(t *testing.T) {
 		if m.overlayHost.IsOpen(ui.OverlayWorkspaceTrust) || !m.ws.LoadAppSettings().Analysis.DecisionNeeded() {
 			t.Fatal("Esc persisted a decision or asked twice")
 		}
-		m.workspaceSwitchGen.Add(1)
+		m.workspaces.switchGen.Add(1)
 		m.Update(TickMsg{})
 		if !m.overlayHost.IsOpen(ui.OverlayWorkspaceTrust) {
 			t.Fatal("new generation did not ask again")

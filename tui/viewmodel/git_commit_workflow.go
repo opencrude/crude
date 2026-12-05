@@ -36,7 +36,7 @@ func (m *App) gitCommitWorkflowMenuItems(owner uint64, root string) []ui.Context
 	if !ok {
 		return nil
 	}
-	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.gitRepositoryGen, port: port}
+	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.git.repositoryGen, port: port}
 	items := []ui.ContextMenuItem{
 		{Label: "Commit with options…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, false)) }},
 		{Label: "Commit message history…", Action: func() { m.runDetachedAsyncCmd(m.readGitCommitMessages(target, "")) }},
@@ -49,7 +49,7 @@ func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
 	}
-	draft := m.gitPanel.Message()
+	draft := m.git.panel.Message()
 	return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
 		msg.initialDraft = draft
 		if hash != "" {
@@ -73,12 +73,12 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
 	}
-	request, ok := m.gitPanel.CommitRequest()
+	request, ok := m.git.panel.CommitRequest()
 	if !ok || request.StageAll {
 		m.reportGitRefError(errors.New("Stage the changes and enter a commit message first"))
 		return nil
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	if snapshot.Operation != "" || push && (snapshot.Detached || snapshot.Head == "") {
 		m.reportGitRefError(errors.New("finish the current operation and switch to a branch with commits first"))
 		return nil
@@ -129,7 +129,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 		return
 	}
 	if msg.seed || msg.selectedMessage != "" {
-		if m.gitPanel.Message() != msg.initialDraft {
+		if m.git.panel.Message() != msg.initialDraft {
 			m.reportGitRefError(errors.New("the commit draft changed. Select the message again"))
 			return
 		}
@@ -147,15 +147,15 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 }
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
-	if !m.gitRefTargetCurrent(msg.target) || m.gitPanel.Message() != msg.request.Message || m.gitPanel.Snapshot().Head != msg.review.Head {
+	if !m.gitRefTargetCurrent(msg.target) || m.git.panel.Message() != msg.request.Message || m.git.panel.Snapshot().Head != msg.review.Head {
 		m.reportGitRefError(gitrepo.ErrReviewStale)
 		return nil
 	}
-	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" || m.gitPanel.Writing() {
+	if m.git.readsInFlight != 0 || m.git.panel.RemoteBusy() != "" || m.git.panel.Writing() {
 		m.reportGitRefError(errors.New("finish the current Git action and try again"))
 		return nil
 	}
-	m.gitPanel.SetBusy("Committing")
+	m.git.panel.SetBusy("Committing")
 	cmd := m.sourceControlMutation(fmt.Sprintf("Committed %s", gitCountNoun(len(msg.request.Paths), "file")), &msg.request, func(ctx context.Context, _ shellport.GitService) error {
 		service, err := msg.target.port.ResolveGitRepository(msg.target.root)
 		if err != nil {

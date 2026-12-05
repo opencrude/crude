@@ -18,7 +18,7 @@ type treeControlCompletion struct {
 
 func (m *App) shellControlStillOwned(msg shellport.ControlRequestMsg, generation uint64) bool {
 	port, ok := m.ws.(shellport.ShellControl)
-	if !ok || port != msg.Owner || m.asyncIOStopped.Load() || generation != m.workspaceSwitchGen.Load() {
+	if !ok || port != msg.Owner || m.asyncIOStopped.Load() || generation != m.workspaces.switchGen.Load() {
 		return false
 	}
 	want, got := msg.Envelope.Request.Target, port.ControlIdentity()

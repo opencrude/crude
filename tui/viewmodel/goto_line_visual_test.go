@@ -29,7 +29,7 @@ func TestGoToLineVisualAcceptance(t *testing.T) {
 	}
 	app.registerOverlayHandlers()
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
 	}

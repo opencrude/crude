@@ -6,8 +6,8 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/livedoc"
 )
 
 func (a *actor) prepareInlay(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
@@ -27,7 +27,7 @@ func (a *actor) prepareInlay(request coreprotocol.Request) (func(context.Context
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPInlayHints(ctx, owner, in.Source, in.ViewID, in.Sequence, in.Range)
-			if errors.Is(err, workspace.ErrInlayBusy) {
+			if errors.Is(err, livedoc.ErrInlayBusy) {
 				return rpccall.Fault(request, "busy", err.Error())
 			}
 			if err != nil {

@@ -38,7 +38,7 @@ func (m *App) promptGitCommitComparison(target gitRefTarget, snapshot gitrepo.Sn
 		if ref == "" {
 			return errors.New("enter a branch, tag or commit")
 		}
-		if !m.gitRefTargetCurrent(target) || snapshot.Head != m.gitPanel.Snapshot().Head {
+		if !m.gitRefTargetCurrent(target) || snapshot.Head != m.git.panel.Snapshot().Head {
 			return gitrepo.ErrReviewStale
 		}
 		query := gitrepo.BranchCompareQuery{Base: base, Target: ref}
@@ -52,7 +52,7 @@ func (m *App) readGitComparison(snapshot gitrepo.Snapshot, query gitrepo.BranchC
 	if !ok || query.Base == "" {
 		return nil
 	}
-	base := gitBranchComparisonMsg{owner: m.workspaceSwitchGen.Load(), selection: m.gitRepositoryGen, root: snapshot.RepositoryRoot, head: snapshot.Head, baseName: first, targetName: second}
+	base := gitBranchComparisonMsg{owner: m.workspaces.switchGen.Load(), selection: m.git.repositoryGen, root: snapshot.RepositoryRoot, head: snapshot.Head, baseName: first, targetName: second}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
@@ -63,16 +63,16 @@ func (m *App) readGitComparison(snapshot gitrepo.Snapshot, query gitrepo.BranchC
 }
 
 func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
-	if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.gitRepositoryGen || msg.head != m.gitPanel.Snapshot().Head || m.overlayHost.Top() != nil {
+	if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.git.repositoryGen || msg.head != m.git.panel.Snapshot().Head || m.overlayHost.Top() != nil {
 		return
 	}
 	if msg.err != nil {
-		m.gitPanel.SetError(msg.err)
+		m.git.panel.SetError(msg.err)
 		return
 	}
 	comparison := msg.comparison
 	if comparison.RepositoryRoot != msg.root {
-		m.gitPanel.SetError(gitrepo.ErrReviewStale)
+		m.git.panel.SetError(gitrepo.ErrReviewStale)
 		return
 	}
 	if msg.targetName == comparison.TargetHash {
@@ -93,7 +93,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 		}
 		file := gitrepo.RevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, Change: change}
 		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Action: func() {
-			if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.gitRepositoryGen {
+			if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.git.repositoryGen {
 				return
 			}
 			m.runDetachedAsyncCmd(m.openGitRevisionFile(msg.root, versions, file))
@@ -124,21 +124,21 @@ func (v *gitReviewView) revisionLabel() string {
 
 func (m *App) gitLogRangeItem(label string, owner, seq uint64, root, include, exclude string) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: label, Detail: gitRefCommitDetail(exclude) + ".." + gitRefCommitDetail(include), Action: func() {
-		if !m.gitPushCurrent(owner, root) || seq != m.gitRepositoryGen || !m.gitPanelOpen() {
+		if !m.gitPushCurrent(owner, root) || seq != m.git.repositoryGen || !m.gitPanelOpen() {
 			return
 		}
 		m.cancelGitLog()
 		m.cancelGitLogPreview()
-		m.gitPanel.SetMode(gitpanel.ModeHistory)
-		m.gitPanel.TakePendingFocus()
-		m.focusGitPanelControl(m.gitPanel.PreferredFocus())
-		m.gitLog = gitLogState{owner: m.currentGitLogOwner(), sequence: m.gitLog.sequence + 1, query: gitrepo.LogQuery{Ref: include, ExcludeCommit: exclude}}
+		m.git.panel.SetMode(gitpanel.ModeHistory)
+		m.git.panel.TakePendingFocus()
+		m.focusGitPanelControl(m.git.panel.PreferredFocus())
+		m.git.log = gitLogState{owner: m.currentGitLogOwner(), sequence: m.git.log.sequence + 1, query: gitrepo.LogQuery{Ref: include, ExcludeCommit: exclude}}
 		m.runDetachedAsyncCmd(m.readGitLog(false))
 	}}
 }
 
 func (m *App) gitTrackingLogItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
-	s := m.gitPanel.Snapshot()
+	s := m.git.panel.Snapshot()
 	for _, b := range s.Branches {
 		if b.Remote && b.Name == s.Upstream && b.Tip != "" && s.Head != "" {
 			return []ui.ContextMenuItem{m.gitLogRangeItem("Incoming commits", msg.owner, msg.sequence, s.RepositoryRoot, b.Tip, s.Head),

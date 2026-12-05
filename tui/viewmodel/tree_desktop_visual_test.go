@@ -30,7 +30,7 @@ func TestTreeDesktopRevealVisualAcceptance(t *testing.T) {
 	app.registerOverlayHandlers()
 	// The visual fixture starts after dismissing the unrelated trust question.
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	for _, name := range []string{"reveal.txt", "other.txt"} {
 		if _, err := app.openEditorTab(filepath.Join(root, name)); err != nil {
 			t.Fatal(err)

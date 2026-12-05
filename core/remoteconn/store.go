@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"crude/internal/buildinfo"
+	"crude/types/usertext"
 )
 
 const Local = "local"
@@ -79,26 +80,42 @@ func ValidFingerprint(s string) bool {
 }
 
 func (c Connection) Validate() error {
-	if !cleanText(c.ID, 128, true) || c.ID == Local || strings.ContainsAny(c.ID, "/\\") || !cleanText(c.Name, 256, true) || !cleanText(c.Host, 253, true) || strings.ContainsAny(c.Host, " \t/@?#") || strings.HasPrefix(c.Host, "-") || !cleanText(c.User, 256, false) || strings.HasPrefix(c.User, "-") || !cleanText(c.IdentityFile, 4096, false) || c.Port < 0 || c.Port > 65535 {
-		return errors.New("remoteconn: invalid connection")
+	switch {
+	case !cleanText(c.ID, 128, true) || c.ID == Local || strings.ContainsAny(c.ID, "/\\"):
+		return errors.New("remoteconn: invalid connection ID")
+	case !cleanText(c.Name, 256, true):
+		return usertext.InputError("Enter a name for the connection.")
+	case !cleanText(c.Host, 253, true) || strings.ContainsAny(c.Host, " \t/@?#") || strings.HasPrefix(c.Host, "-"):
+		return usertext.InputError("Enter a host name or IP address, not a URL.")
+	case !cleanText(c.User, 256, false) || strings.HasPrefix(c.User, "-"):
+		return usertext.InputError("Enter a valid SSH user name.")
+	case !cleanText(c.IdentityFile, 4096, false):
+		return usertext.InputError("Enter a valid path to the SSH key.")
+	case c.Port < 0 || c.Port > 65535:
+		return usertext.InputError("Enter a port from 1 to 65535.")
 	}
 	if c.Carrier != "" && c.Carrier != "auto" && c.Carrier != "ssh" && c.Carrier != "quic" && c.Carrier != "tls" {
-		return errors.New("remoteconn: invalid carrier")
+		return usertext.InputError("Choose Auto, SSH, QUIC or TLS for the connection.")
 	}
 	switch c.Kind {
 	case "direct":
-		if c.Port == 0 || c.User != "" || c.IdentityFile != "" || c.Carrier == "ssh" || !ValidFingerprint(c.Fingerprint) {
-			return errors.New("remoteconn: invalid direct connection")
+		switch {
+		case c.Port == 0:
+			return usertext.InputError("Enter a port for the direct connection.")
+		case c.User != "" || c.IdentityFile != "" || c.Carrier == "ssh":
+			return usertext.InputError("Use SSH to connect with a user name or key.")
+		case !ValidFingerprint(c.Fingerprint):
+			return usertext.InputError("Enter the server fingerprint from Crude on the host.")
 		}
 		if strings.Contains(c.Host, ":") && net.ParseIP(c.Host) == nil {
-			return errors.New("remoteconn: invalid direct host")
+			return usertext.InputError("Enter the host without its port. Enter the port in Port.")
 		}
 	case "ssh":
 		if c.Fingerprint != "" && !ValidFingerprint(c.Fingerprint) {
-			return errors.New("remoteconn: invalid fingerprint")
+			return usertext.InputError("Enter the server fingerprint from Crude on the host.")
 		}
 	default:
-		return errors.New("remoteconn: invalid connection kind")
+		return usertext.InputError("Choose SSH or direct for the connection type.")
 	}
 	return nil
 }

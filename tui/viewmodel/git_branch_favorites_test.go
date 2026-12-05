@@ -21,14 +21,14 @@ func TestGitBranchFavoritesViewMemoryIsPrivateToExactWorktree(t *testing.T) {
 	other := gitrepo.BranchSummary{Name: "main", Current: true}
 	branches := []gitrepo.BranchSummary{other, remote, branch}
 	before := app.viewMemoryMarks()
-	app.gitBranchFavorites.set(nested, branch.Name, true)
+	app.git.branchFavorites.set(nested, branch.Name, true)
 	if app.viewMemoryMarks() == before {
 		t.Fatal("setting a favorite did not mark view memory dirty")
 	}
 	saved := app.captureViewMemory()
-	app.gitBranchFavorites.set(nested, branch.Name, false)
+	app.git.branchFavorites.set(nested, branch.Name, false)
 	app.installViewMemory(saved)
-	favorites := &app.gitBranchFavorites
+	favorites := &app.git.branchFavorites
 	if !slices.Equal(favorites.order(nested, branches), []gitrepo.BranchSummary{branch, other, remote}) ||
 		!slices.Equal(favorites.order(outer, branches), branches) || favorites.has(nested, remote) {
 		t.Fatalf("restored favorite was not limited to local branch in %q: %+v", nested, favorites.capture())
@@ -54,9 +54,9 @@ func TestEditorLineHistoryRefusesDirtyAndChangedSelection(t *testing.T) {
 		t.Fatalf("saved selection line history item = %+v, found %t", item, ok)
 	}
 	ed.SetSelection(0, 0, 0, 4)
-	before := app.gitLineHistory.sequence
+	before := app.git.lineHistory.sequence
 	item.Action()
-	if app.gitLineHistory.sequence != before || app.gitLineHistory.cancel != nil {
+	if app.git.lineHistory.sequence != before || app.git.lineHistory.cancel != nil {
 		t.Fatal("a stale selection started a Git read")
 	}
 	ed.ApplyFormatted("changed\n")

@@ -58,7 +58,7 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 		return nil
 	}
 	if enabled, _ := m.ws.LSPMgr().InlayHintsState(); !enabled {
-		m.Feedback.NotifyInfo("Inlay hints are off or blocked; enable the read-only feature in Code Intelligence settings")
+		m.Feedback.NotifyInfo("Inlay hints are not available. Check Inlay hints in Code Intelligence settings.")
 		return nil
 	}
 	work := m.syncInlayHints()
@@ -96,7 +96,7 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 
 func (m *App) inlayInspectorCurrent(s *inlayInspectorState) bool {
 	if s == nil || m.inlayInspector != s || s.ctx.Err() != nil || m.overlayHost == nil ||
-		m.asyncIOStopped.Load() || m.termDockFocused || m.sessionDeckCapturesInput() {
+		m.asyncIOStopped.Load() || m.terminals.dockFocused || m.sessionDeckCapturesInput() {
 		return false
 	}
 	r := s.request

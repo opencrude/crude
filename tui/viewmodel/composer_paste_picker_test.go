@@ -64,7 +64,7 @@ func TestComposerCtrlVPastesFromSystemClipboard(t *testing.T) {
 // clipboard read, asynchronous reference persistence, and draft attachment.
 func TestComposerEmptyTerminalPasteAttachesClipboardImage(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.ActiveSession = workspace.NewSession("terminal-image", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
 	app.Input.SetReferenceStore(app.ActiveSession.RefStore)
@@ -113,7 +113,7 @@ func TestComposerEmptyTerminalPasteAttachesClipboardImage(t *testing.T) {
 
 func TestComposerEmptyTerminalPasteWithoutImageIsSilent(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.ActiveSession = workspace.NewSession("empty-paste", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
 	app.Input.SetInput("unchanged draft")
@@ -161,7 +161,7 @@ func TestTerminalPasteOnlyComposerCanReadClipboardImage(t *testing.T) {
 			app.Input.SetInput("unchanged draft")
 			message := tea.PasteMsg{}
 			if owner != "launcher" {
-				app.launcherScreen = nil
+				app.launcher.screen = nil
 			}
 			switch owner {
 			case "text paste":
@@ -200,7 +200,7 @@ func TestTerminalPasteOnlyComposerCanReadClipboardImage(t *testing.T) {
 
 func TestComposerEmptyTerminalPasteKeepsInitiatingSession(t *testing.T) {
 	app := newFullTestApp(t)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	first := workspace.NewSession("first-paste", t.TempDir(), nil, stubLogger{})
 	second := workspace.NewSession("second-paste", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, first)
@@ -225,9 +225,9 @@ func TestBlockingDeckOwnsEmptyTerminalPaste(t *testing.T) {
 	app := newFullTestApp(t)
 	app.ActiveSession = workspace.NewSession("blocked-paste", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.Input.SetInput("unchanged draft")
-	projection := app.sessionProjections.Get(app.ActiveSession)
+	projection := app.sessions.projections.Get(app.ActiveSession)
 	openTestAgentPrompt(t, app, projection, agentPromptRequest{
 		kind: agentPromptQuestions, questionsJSON: `[{"question":"Pick one","options":["yes","no"]}]`,
 	})

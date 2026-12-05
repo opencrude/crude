@@ -25,7 +25,7 @@ func TestStreamSeparatorVisualAcceptance(t *testing.T) {
 	app := newEditorPaintApp(t, t.TempDir())
 	app.registerOverlayHandlers()
 	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.width, app.height = 160, 40
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("ling")

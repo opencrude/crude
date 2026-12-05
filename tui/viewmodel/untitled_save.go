@@ -6,6 +6,7 @@ import (
 
 	"crude/text/textencoding"
 	"crude/workspace/docsave"
+	"crude/workspace/livedoc"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -13,7 +14,6 @@ import (
 	"crude/tui/editor"
 	"crude/tui/screens/filepicker"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type untitledSaveOwner struct {
@@ -41,7 +41,7 @@ func (m *App) openUntitledSave(ed *editor.Editor, closeAfter bool) {
 		return
 	}
 	m.startUntitledSave(&untitledSaveOwner{editor: ed.Primary(), workspace: m.ws,
-		generation: m.workspaceSwitchGen.Load(), closeAfter: closeAfter, directory: m.ws.RootPath(), encoding: ed.DocumentState().Encoding})
+		generation: m.workspaces.switchGen.Load(), closeAfter: closeAfter, directory: m.ws.RootPath(), encoding: ed.DocumentState().Encoding})
 }
 
 func (m *App) startUntitledSave(owner *untitledSaveOwner) {
@@ -53,7 +53,7 @@ func (m *App) startUntitledSave(owner *untitledSaveOwner) {
 
 func (m *App) submitUntitledSave(msg filepicker.SelectMsg) {
 	owner := m.untitledSave
-	if owner == nil || owner.workspace != m.ws || owner.generation != m.workspaceSwitchGen.Load() ||
+	if owner == nil || owner.workspace != m.ws || owner.generation != m.workspaces.switchGen.Load() ||
 		owner.picker != msg.Target || !msg.ValidFor(owner.picker) || !owner.editor.IsOpen() || owner.editor.FilePath() != "" {
 		return
 	}
@@ -66,7 +66,7 @@ func (m *App) submitUntitledSave(msg filepicker.SelectMsg) {
 	state.format = false
 	state.saveDirectory, state.saveName, state.saveEncoding = msg.Path, msg.Name, msg.Encoding
 	owner.directory, owner.name, owner.encoding = msg.Path, msg.Name, msg.Encoding
-	if intent := m.workspaceSwitchIntent; intent != nil && intent.prompt == owner.editor {
+	if intent := m.workspaces.switchIntent; intent != nil && intent.prompt == owner.editor {
 		intent.saving = true
 	}
 	owner.picker.SetSavePending(true, "Saving…")
@@ -77,7 +77,7 @@ type untitledOverwritePrepared struct {
 	owner         *untitledSaveOwner
 	localRevision uint64
 	revision      uint64
-	preview       workspace.ReviewedEditPreview
+	preview       livedoc.ReviewedEditPreview
 	port          shellport.ReviewedEdits
 	err           error
 }
@@ -89,7 +89,7 @@ func (m *App) prepareUntitledOverwrite(ed *editor.Editor, revision uint64) bool 
 	reviewer, ok := m.ws.(shellport.UntitledOverwriteReviewer)
 	port, reviewed := m.ws.(shellport.ReviewedEdits)
 	if owner == nil || owner.editor != ed.Primary() || owner.workspace != m.ws ||
-		owner.generation != m.workspaceSwitchGen.Load() || owner.directory == "" ||
+		owner.generation != m.workspaces.switchGen.Load() || owner.directory == "" ||
 		!ok || !reviewed || owner.review != nil {
 		return false
 	}
@@ -104,7 +104,7 @@ func (m *App) prepareUntitledOverwrite(ed *editor.Editor, revision uint64) bool 
 	id, directory, name, encoding := ds.DocumentID, owner.directory, owner.name, owner.encoding
 	owner.picker.SetSavePending(true, "Checking the existing file…")
 	m.markFilePickerDirty()
-	m.editorCommands = append(m.editorCommands, m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
+	m.editor.commands = append(m.editor.commands, m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 		defer cancel()
 		msg.preview, msg.err = reviewer.PrepareUntitledOverwrite(ctx, id, revision, directory, name, encoding)
@@ -116,7 +116,7 @@ func (m *App) prepareUntitledOverwrite(ed *editor.Editor, revision uint64) bool 
 func (m *App) applyUntitledOverwritePrepared(msg untitledOverwritePrepared) {
 	owner := msg.owner
 	valid := owner != nil && m.untitledSave == owner && owner.workspace == m.ws &&
-		owner.generation == m.workspaceSwitchGen.Load() && owner.editor.IsOpen() &&
+		owner.generation == m.workspaces.switchGen.Load() && owner.editor.IsOpen() &&
 		owner.editor.FilePath() == "" && owner.editor.Revision() == msg.localRevision &&
 		owner.editor.DocumentState().Revision == msg.revision &&
 		owner.editor.DocumentState().PendingEdits == 0 && owner.review == nil
@@ -151,7 +151,7 @@ func (m *App) failUntitledSave(ed *editor.Editor, message string) {
 	if state := m.liveEditors[ed.Primary()]; state != nil {
 		state.closeAfter = false
 	}
-	if intent := m.workspaceSwitchIntent; intent != nil && intent.prompt == ed.Primary() {
+	if intent := m.workspaces.switchIntent; intent != nil && intent.prompt == ed.Primary() {
 		intent.saving = false
 	}
 	if owner := m.untitledSave; owner != nil && owner.editor == ed.Primary() && owner.workspace == m.ws {

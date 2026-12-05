@@ -31,7 +31,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	snapshot := m.gitPanel.Snapshot()
+	snapshot := m.git.panel.Snapshot()
 	paths := snapshot.StagedPaths()
 	if len(paths) == 0 {
 		m.reportGitRefError(errors.New("Stage changes to review their diagnostics"))
@@ -45,7 +45,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 		path := filepath.Join(target.root, filepath.FromSlash(rel))
 		// Use the same retained diagnostic batches as Problems. The editor
 		// supplies exact-source matching when it has a canonical document.
-		facts := m.lspFacts[path]
+		facts := m.lsp.facts[path]
 		detail := gitCommitDiagnosticDetail(path, facts, m.canNavigateDiagnostic(path, facts))
 		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(rel), Detail: detail, Disabled: true})
 	}
@@ -97,7 +97,7 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	if run := m.gitTestRun; run != nil {
+	if run := m.git.testRun; run != nil {
 		if run.id == "" {
 			m.reportGitRefError(errors.New("a test terminal is starting"))
 			return
@@ -129,7 +129,7 @@ func (m *App) startGitCommitTest(target gitRefTarget, args []string) tea.Cmd {
 		return nil
 	}
 	run := &gitCommitTestRun{target: target, earlyExit: make(map[string]struct{})}
-	m.gitTestRun = run
+	m.git.testRun = run
 	controller := m.terminalController()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		msg := gitCommitTestCreatedMsg{run: run, service: service, generation: target.owner}
@@ -180,7 +180,7 @@ func validateGitCommitTestRoot(ctx context.Context, target gitRefTarget) error {
 }
 
 func (m *App) applyGitCommitTestCreated(msg gitCommitTestCreatedMsg) tea.Cmd {
-	if msg.run != m.gitTestRun || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.run != m.git.testRun || msg.generation != m.workspaces.switchGen.Load() {
 		return closeUnappliedGitTest(msg.terminalCreatedMsg)
 	}
 	run := msg.run
@@ -192,7 +192,7 @@ func (m *App) applyGitCommitTestCreated(msg gitCommitTestCreatedMsg) tea.Cmd {
 	}
 	run.earlyExit = nil
 	if msg.err != nil || !m.gitRefTargetCurrent(run.target) {
-		m.gitTestRun = nil
+		m.git.testRun = nil
 		if msg.err != nil {
 			m.reportTerminalIOError("create", "", msg.err)
 		}
@@ -200,7 +200,7 @@ func (m *App) applyGitCommitTestCreated(msg gitCommitTestCreatedMsg) tea.Cmd {
 	}
 	info, present := m.terminalInfo(run.id)
 	if !present {
-		m.gitTestRun = nil
+		m.git.testRun = nil
 		m.reportGitRefError(errors.New("the test terminal closed. No result is available"))
 		return nil
 	}
@@ -232,7 +232,7 @@ func closeUnappliedGitTest(msg terminalCreatedMsg) tea.Cmd {
 }
 
 func (m *App) handleGitCommitTestExit(id string) bool {
-	run := m.gitTestRun
+	run := m.git.testRun
 	if run == nil {
 		return false
 	}
@@ -240,7 +240,7 @@ func (m *App) handleGitCommitTestExit(id string) bool {
 		// Core inventory can publish a fast exit before Create returns. Defer
 		// an unmounted candidate in this checkout until Create supplies its ID.
 		info, present := m.terminalInfo(id)
-		if !present || info.Alive || info.CWD != run.target.root || m.termScreens[id] != nil {
+		if !present || info.Alive || info.CWD != run.target.root || m.terminals.screens[id] != nil {
 			return false
 		}
 		run.earlyExit[id] = struct{}{}
@@ -251,18 +251,18 @@ func (m *App) handleGitCommitTestExit(id string) bool {
 	}
 	info, present := m.terminalInfo(id)
 	if !present {
-		m.gitTestRun = nil
+		m.git.testRun = nil
 		return false
 	}
 	if info.Alive || run.settled {
 		return true
 	}
 	run.settled = true
-	if screen := m.termScreens[id]; screen != nil {
+	if screen := m.terminals.screens[id]; screen != nil {
 		screen.SetExited(true)
 		screen.SetControlled(false)
 	}
-	delete(m.terminalLeases, id)
+	delete(m.terminals.leases, id)
 	if m.Feedback != nil && m.gitRefTargetCurrent(run.target) {
 		if info.ExitCode == 0 && info.ExitErr == "" {
 			m.Feedback.NotifyInfo("The test command finished with exit code 0.")

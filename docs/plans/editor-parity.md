@@ -169,7 +169,7 @@ visible setting actually changes its stated behavior and reset restores inherita
 
 **Owners:** `tui/editor/render.go`, `tui/editor/chrome.go`,
 `tui/editor/pointer.go`, `tui/editor/movement.go`, `insight/syntax/`, `types/syntaxdata`,
-`workspace/insight.go`, and the established LSP request/transport owners.
+`workspace/livedoc/insight.go`, and the established LSP request/transport owners.
 
 Implemented: the source-line/visible-row index combines wrapping and folding.
 Paint, scrollbars, pointer/drag, vertical and page motion, search/navigation,
@@ -267,7 +267,7 @@ pass/fail criteria for a bundled library.
 ## Completion and signature continuity
 
 **Owners:** existing completion and signature coordinator files in
-`tui/viewmodel/`, `workspace/lsp_completion.go`, `lsp/lspclient/`.
+`tui/viewmodel/`, `workspace/livedoc/lsp_completion.go`, `lsp/lspclient/`.
 
 - Keep parameter help anchored while typing arguments, changing overloads and
   moving between fields. Refresh on provider-advertised trigger/retrigger input

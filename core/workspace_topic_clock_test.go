@@ -55,16 +55,30 @@ func TestWorkspacePublicationClockSleepsUntilAcceptedMutation(t *testing.T) {
 	}
 	// Exercise the real actor select, not only the timer's bookkeeping. A new
 	// burst must publish without a snapshot/read command triggering a flush.
-	if err := a.inspect(t.Context(), func() { a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{{Path: "next-burst"}}}) }); err != nil {
+	// The workspace's own file watcher shares the publication window, so the
+	// burst may arrive in a batch with unrelated watcher facts. Read every
+	// publication after the burst, in order, as a subscriber does.
+	var cursor uint64
+	if err := a.inspect(t.Context(), func() {
+		cursor = a.topic.hub.Sequence()
+		a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{{Path: "next-burst"}}})
+	}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.NewTimer(time.Second)
 	defer deadline.Stop()
-	for {
-		entry, wake, _ := a.topic.hub.Next(a.topic.hub.Sequence() - 1)
-		var update coreprotocol.WorkspaceUpdate
-		if coreprotocol.Decode(entry.Body, &update) == nil && len(update.Files) == 1 && update.Files[0].Path == "next-burst" {
-			break
+	for delivered := false; !delivered; {
+		entry, wake, _ := a.topic.hub.Next(cursor)
+		if entry.Sequence != 0 {
+			cursor = entry.Sequence
+			var update coreprotocol.WorkspaceUpdate
+			if err := coreprotocol.Decode(entry.Body, &update); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range update.Files {
+				delivered = delivered || file.Path == "next-burst"
+			}
+			continue
 		}
 		select {
 		case <-wake:

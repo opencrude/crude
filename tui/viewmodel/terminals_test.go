@@ -49,7 +49,7 @@ func TestTerminalPickerUsesMatchingSuffixNumbersAndNamedPlacement(t *testing.T) 
 		}
 	}
 	app.closeContextMenu()
-	ids := app.termDock.IDs()
+	ids := app.terminals.dock.IDs()
 	app.promoteTerminal(ids[0])
 	app.openTerminalPicker()
 	items = app.LastContextMenu.Sections[0].Items
@@ -65,7 +65,7 @@ func TestTerminalTabWheelRoutesThroughShellWithoutChangingPTY(t *testing.T) {
 		id := fmt.Sprintf("terminal-fixture-%d", number)
 		terminal := shellterm.New(app.Theme, id, "Terminal")
 		t.Cleanup(terminal.Close)
-		app.termDock.Mount(id, terminal)
+		app.terminals.dock.Mount(id, terminal)
 	}
 	app.paintShellFrame()
 	strip, ok := app.rootHost.ScreenRect(termdock.TabsID)
@@ -77,14 +77,14 @@ func TestTerminalTabWheelRoutesThroughShellWithoutChangingPTY(t *testing.T) {
 	}
 	app.paintShellFrame()
 	row := rowText(app, strip.Y)
-	if !strings.Contains(row, "T 1") || app.termDock.ActiveID() != "terminal-fixture-16" {
+	if !strings.Contains(row, "T 1") || app.terminals.dock.ActiveID() != "terminal-fixture-16" {
 		t.Fatalf("shell wheel did not browse earlier terminal labels: %q", row)
 	}
 	for range 20 {
 		app.dispatchMouseWheel(tea.MouseWheelMsg{X: strip.X + 3, Y: strip.Y, Button: tea.MouseWheelRight})
 	}
 	app.paintShellFrame()
-	if row := rowText(app, strip.Y); !strings.Contains(row, "T 16") || app.termDock.ActiveID() != "terminal-fixture-16" {
+	if row := rowText(app, strip.Y); !strings.Contains(row, "T 16") || app.terminals.dock.ActiveID() != "terminal-fixture-16" {
 		t.Fatalf("shell wheel did not browse back to the last terminal: %q", row)
 	}
 }
@@ -116,15 +116,15 @@ func TestTerminalPickerActionsKeepRealIDsAfterRenumbering(t *testing.T) {
 	app.closeContextMenu()
 	app.closeTerminal(ids[0])
 	waitAppTerminalClosed(t, app, ids[0])
-	if app.termDock.Number(ids[1]) != 2 {
+	if app.terminals.dock.Number(ids[1]) != 2 {
 		t.Fatal("removing another terminal changed a stable terminal number")
 	}
 	secondAction()
-	if app.termDock.ActiveID() != ids[1] {
+	if app.terminals.dock.ActiveID() != ids[1] {
 		t.Fatal("saved picker action targeted a display position instead of its original PTY")
 	}
 	closedAction()
-	if app.termDock.ActiveID() != ids[1] {
+	if app.terminals.dock.ActiveID() != ids[1] {
 		t.Fatal("closed terminal's action selected the new occupant of its old display number")
 	}
 	if _, exists := manager.Get(ids[0]); exists {
@@ -156,7 +156,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 
 	app.dockTerminal(info.ID)
 	app.paintShellFrame()
-	if app.termDock == nil || !app.termDock.Contains(info.ID) {
+	if app.terminals.dock == nil || !app.terminals.dock.Contains(info.ID) {
 		t.Fatal("docked terminal missing from workspace terminal dock")
 	}
 	if !app.shellSlotActive(shellTermDockSlot) {
@@ -178,7 +178,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 	if !app.overlayHost.IsOpen(ui.TerminalOverlayID(info.ID)) {
 		t.Fatal("promoted terminal must open a floating window")
 	}
-	if app.termDock.Contains(info.ID) {
+	if app.terminals.dock.Contains(info.ID) {
 		t.Fatal("promoted terminal must leave the dock")
 	}
 	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
@@ -193,7 +193,7 @@ func TestDockAndPromoteTerminalUsesWorkspaceDockAndOverlay(t *testing.T) {
 	if _, ok := mgr.Get(info.ID); !ok {
 		t.Fatal("PTY must survive dock/promote")
 	}
-	if !app.termDock.Contains(info.ID) {
+	if !app.terminals.dock.Contains(info.ID) {
 		t.Fatal("redocked terminal missing from dock")
 	}
 }
@@ -220,7 +220,7 @@ func TestFloatingTerminalBlinkInvalidatesRetainedWindow(t *testing.T) {
 	})
 
 	app.promoteTerminal(info.ID)
-	screen := app.termScreens[info.ID]
+	screen := app.terminals.screens[info.ID]
 	fw := app.overlayHost.Window(ui.TerminalOverlayID(info.ID))
 	if screen == nil || fw == nil {
 		t.Fatal("floating terminal projection missing")
@@ -300,7 +300,7 @@ func TestTerminalDockAvailableWithoutAISession(t *testing.T) {
 	if app.overlayHost.IsOpen(ui.TerminalOverlayID(info.ID)) {
 		t.Fatal("new docked terminal must not float merely because no AI session exists")
 	}
-	if !app.termDock.Contains(info.ID) {
+	if !app.terminals.dock.Contains(info.ID) {
 		t.Fatal("expected workspace dock mount without an AI session")
 	}
 	lay := app.computeContentLayout()
@@ -333,11 +333,11 @@ func TestTerminalDockTabsAndClose(t *testing.T) {
 	})
 	app.dockTerminal(a.ID)
 	app.dockTerminal(b.ID)
-	if got := app.termDock.IDs(); len(got) != 2 {
+	if got := app.terminals.dock.IDs(); len(got) != 2 {
 		t.Fatalf("ids=%v", got)
 	}
-	if app.termDock.ActiveID() != b.ID {
-		t.Fatalf("active=%s want %s", app.termDock.ActiveID(), b.ID)
+	if app.terminals.dock.ActiveID() != b.ID {
+		t.Fatalf("active=%s want %s", app.terminals.dock.ActiveID(), b.ID)
 	}
 	app.closeTerminal(b.ID)
 	waitAppTerminalClosed(t, app, b.ID)
@@ -358,12 +358,12 @@ func TestTerminalDockDoesNotOverlapMainContent(t *testing.T) {
 	app := newFullTestApp(t)
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 20}} {
 		app.width, app.height = size[0], size[1]
-		app.termDockHeight = 12
-		if app.termDock == nil {
-			app.termDock = termdock.New(app.Theme)
+		app.terminals.dockHeight = 12
+		if app.terminals.dock == nil {
+			app.terminals.dock = termdock.New(app.Theme)
 		}
 		screen := app.ensureTermScreen("layout", "layout")
-		app.termDock.Mount("layout", screen)
+		app.terminals.dock.Mount("layout", screen)
 		lay := app.computeContentLayout()
 		dock := lay.TermDockRect
 		if dock.Empty() {
@@ -384,7 +384,7 @@ func TestTerminalDockDoesNotOverlapMainContent(t *testing.T) {
 		if dock.Y+dock.H != app.height-app.chromeBottomRows() {
 			t.Fatalf("dock does not end at bottom chrome: dock=%v h=%d", dock, app.height)
 		}
-		app.termDock.Unmount("layout")
+		app.terminals.dock.Unmount("layout")
 	}
 }
 
@@ -424,7 +424,7 @@ func TestTerminalDockFocusStaysOnVTAndHasNoActionBar(t *testing.T) {
 	t.Cleanup(func() { mgr.Close(info.ID) })
 	app.dockTerminal(info.ID)
 	app.paintShellFrame()
-	vt := app.termDock.Active()
+	vt := app.terminals.dock.Active()
 	if vt == nil {
 		t.Fatal("missing active terminal")
 	}
@@ -475,7 +475,7 @@ func TestTermDockHeaderIconsFloatAndCloseViaMouse(t *testing.T) {
 	if got := app.terminalPlacement(info.ID); got != terminalruntime.Floating {
 		t.Fatalf("placement=%v want floating after clicking the ⇱ header icon", got)
 	}
-	if app.termDock.Contains(info.ID) {
+	if app.terminals.dock.Contains(info.ID) {
 		t.Fatal("dock still contains the floated terminal")
 	}
 	if !app.overlayHost.IsOpen(ui.TerminalOverlayID(info.ID)) {
@@ -543,7 +543,7 @@ func TestTerminalPickerOpensAtItsHeaderButton(t *testing.T) {
 				id := fmt.Sprintf("terminal-fixture-%d", number)
 				terminal := shellterm.New(app.Theme, id, "Terminal")
 				t.Cleanup(terminal.Close)
-				app.termDock.Mount(id, terminal)
+				app.terminals.dock.Mount(id, terminal)
 			}
 			app.paintShellFrame()
 			button, ok := app.screenRectOf(ui.NewID(termdock.HeaderID, "terminal.picker"))

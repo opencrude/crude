@@ -3,10 +3,10 @@ package viewmodel
 // The terminal focus report gates presentation without discarding the
 // remembered component/window focus or any draft.
 func (m *App) setTerminalBlurred(blurred bool) {
-	if m.terminalBlurred == blurred {
+	if m.terminals.blurred == blurred {
 		return
 	}
-	m.terminalBlurred = blurred
+	m.terminals.blurred = blurred
 	if m.rootHost != nil {
 		m.rootHost.MarkPaint()
 	}

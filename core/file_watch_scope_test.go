@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"crude/core/internal/filewatch"
+	"crude/workspace/pathbrowse"
 
 	"crude/core/coreprotocol"
 	"crude/types/setting"
@@ -68,7 +69,7 @@ func TestTopLevelWatchUpdatesBrowsedFoldersAndBuildsIndexOnQuery(t *testing.T) {
 		}
 		return slices.ContainsFunc(u.Files, func(f coreprotocol.FileChange) bool { return f.Path == visible })
 	})
-	var cat workspace.BrowserCatalog
+	var cat pathbrowse.Catalog
 	wire.call(t, id, coreprotocol.FilesCatalog, &coreprotocol.FileCatalogRequest{}, &cat)
 	found := false
 	for _, entry := range cat.Entries {

@@ -13,12 +13,12 @@ type comparisonSearchSurface interface {
 }
 
 func (m *App) visitComparisonSearch(visit func(comparisonSearchSurface)) {
-	if m.gitPanel != nil {
-		for _, doc := range m.gitPanel.ComparisonDocuments() {
+	if m.git.panel != nil {
+		for _, doc := range m.git.panel.ComparisonDocuments() {
 			visit(doc)
 		}
 	}
-	for _, view := range m.gitReviews {
+	for _, view := range m.git.reviews {
 		visit(view.screen.Document())
 	}
 	for _, view := range m.localDiffs {
@@ -27,10 +27,10 @@ func (m *App) visitComparisonSearch(visit func(comparisonSearchSurface)) {
 }
 
 func (m *App) drainComparisonSearch() tea.Cmd {
-	for done := range m.comparisonSearchJobs {
+	for done := range m.comparison.searchJobs {
 		select {
 		case <-done:
-			delete(m.comparisonSearchJobs, done)
+			delete(m.comparison.searchJobs, done)
 		default:
 		}
 	}
@@ -40,10 +40,10 @@ func (m *App) drainComparisonSearch() tea.Cmd {
 			commands = append(commands, command)
 		}
 		if done := s.SearchDone(); done != nil {
-			if m.comparisonSearchJobs == nil {
-				m.comparisonSearchJobs = make(map[<-chan struct{}]comparisonSearchSurface)
+			if m.comparison.searchJobs == nil {
+				m.comparison.searchJobs = make(map[<-chan struct{}]comparisonSearchSurface)
 			}
-			m.comparisonSearchJobs[done] = s
+			m.comparison.searchJobs[done] = s
 		}
 	})
 	return tea.Batch(commands...)
@@ -62,18 +62,18 @@ func (m *App) cancelComparisonSearch() {
 func (m *App) stopComparisonSearch() {
 	m.visitComparisonSearch(func(s comparisonSearchSurface) {
 		if done := s.SearchDone(); done != nil {
-			if m.comparisonSearchJobs == nil {
-				m.comparisonSearchJobs = make(map[<-chan struct{}]comparisonSearchSurface)
+			if m.comparison.searchJobs == nil {
+				m.comparison.searchJobs = make(map[<-chan struct{}]comparisonSearchSurface)
 			}
-			m.comparisonSearchJobs[done] = s
+			m.comparison.searchJobs[done] = s
 		}
 	})
 	m.cancelComparisonSearch()
-	for _, s := range m.comparisonSearchJobs {
+	for _, s := range m.comparison.searchJobs {
 		s.WaitSearch()
 	}
-	for done := range m.comparisonSearchJobs {
+	for done := range m.comparison.searchJobs {
 		<-done
 	}
-	m.comparisonSearchJobs = nil
+	m.comparison.searchJobs = nil
 }

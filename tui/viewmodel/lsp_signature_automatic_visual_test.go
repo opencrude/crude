@@ -507,7 +507,7 @@ func (m *automaticSignatureVisualModel) observeAutomaticSignature(phase int) err
 					return fmt.Errorf("native frame lacks %q:\n%s", marker, paint)
 				}
 			}
-			rect, mounted := v.rootHost.ScreenRect(v.editorScreen.ID())
+			rect, mounted := v.rootHost.ScreenRect(v.editor.screen.ID())
 			if !mounted || rect.Empty() {
 				return fmt.Errorf("reader source editor is not mounted")
 			}

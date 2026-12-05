@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"crude/workspace/livedoc"
 	"crude/workspace/localhistory"
 )
 
@@ -49,7 +50,7 @@ func (w *Workspace) ExecutionHistory(id string) (*localhistory.Store, string, er
 		return store, c.Root, nil
 	}
 	path := filepath.Join(w.WorkspaceDir, "execution-history", fmt.Sprintf("%x", sha256.Sum256([]byte(c.ID+"\x00"+c.Root))))
-	if documentUnder(c.Root, path) || documentUnder(w.RootPath, path) {
+	if livedoc.PathUnder(c.Root, path) || livedoc.PathUnder(w.RootPath, path) {
 		return nil, "", errors.New("execution history must be outside all project checkouts")
 	}
 	store, err := localhistory.Open(path, c.Root)

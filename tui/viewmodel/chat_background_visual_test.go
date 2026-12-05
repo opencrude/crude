@@ -100,7 +100,7 @@ func TestDesktopActivityVisualAcceptance(t *testing.T) {
 	app := newEditorPaintApp(t, t.TempDir())
 	app.Tree.Visible = false
 	app.AddOrchestrator("desktop-work")
-	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
+	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaces.switchGen.Load()
 	state := app.ws.AgentMgr().Node("desktop-work").State
 	for _, message := range []conversation.Message{{InternalID: "ask", Role: conversation.RoleUser, Content: "Inspect the settings window."}, {InternalID: "click", Role: conversation.RoleTool, ToolName: "mcp__desktop__Click", ToolStatus: "success", Content: "Clicked the settings tab."}, {InternalID: "think", Role: conversation.RoleThinking, Content: "Check the visible selection."}, {InternalID: "shot", Role: conversation.RoleTool, ToolName: "mcp__desktop__Screenshot", ToolStatus: "success", Content: "Captured the settings window."}, {InternalID: "failed", Role: conversation.RoleTool, ToolName: "mcp__desktop__App", ToolStatus: "error", Content: "Window not found."}} {
 		state.Messages.AppendMessage(message)

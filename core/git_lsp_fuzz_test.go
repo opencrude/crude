@@ -19,6 +19,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace/gitrepo"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
 
 	"crude/core/coreprotocol"
 	"crude/insight/governor"
@@ -417,7 +418,7 @@ func FuzzCoreLSPRequests(f *testing.F) {
 			t.Fatal(err)
 		}
 		manager.SetAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, identity)
-		docs := workspace.NewDocumentService(root, nil, manager)
+		docs := livedoc.New(root, nil, manager)
 		defer docs.Close()
 		snapshot, err := docs.Open(document.Owner{ClientID: "fuzz", Epoch: 1}, path)
 		if err != nil {

@@ -69,7 +69,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	if err := store.Release(t.Context(), leftProfile.ClientID, leftProfile.Epoch); err != nil {
 		t.Fatal(err)
 	}
-	left.app.composerDraftClient, left.app.viewMemory = nil, nil
+	left.app.composer.draftClient, left.app.savedViews.store = nil, nil
 	// The other terminal saves its own view later; that must not win.
 	right.app.flushViewMemory()
 
@@ -90,7 +90,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	back.app.restoreAgent(minimized)
 	assertAgentIsPaintedView(t, back.app, minimized)
 
-	raw, _, err := store.LoadViewMemory(t.Context(), mustProfile(t, store, "right-terminal"), back.app.composerDraftClient.workspaceID)
+	raw, _, err := store.LoadViewMemory(t.Context(), mustProfile(t, store, "right-terminal"), back.app.composer.draftClient.workspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}

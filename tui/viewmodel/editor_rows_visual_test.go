@@ -256,7 +256,7 @@ func (m *rowsVisualModel) observeRows(phase int) error {
 			}
 		}
 		if phase == 2 {
-			r := v.editorRect
+			r := v.editor.rect
 			x, y, visible := ed.PositionScreenPosition(editor.Position{Line: 2}, r.X, r.Y)
 			if !visible {
 				return fmt.Errorf("inner fold header not visible")

@@ -194,7 +194,7 @@ func focusRestoreButton(a *App) tea.Cmd {
 		cmds = append(cmds, cmd)
 	}
 	for range 2 {
-		if a.historyScreen == nil || a.historyScreen.Restoring() {
+		if a.history.screen == nil || a.history.screen.Restoring() {
 			break
 		}
 		_, cmd := a.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -226,7 +226,7 @@ func (m *historySafetyVisualModel) journeySafety(phase int) error {
 		want = "BEFORE RESTORE\n"
 	}
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.historyScreen == nil || !v.overlayHost.IsOpen(ui.OverlayLocalHistory) {
+		if v.history.screen == nil || !v.overlayHost.IsOpen(ui.OverlayLocalHistory) {
 			return fmt.Errorf("usable history surface disappeared")
 		}
 		switch phase {
@@ -234,14 +234,14 @@ func (m *historySafetyVisualModel) journeySafety(phase int) error {
 			// The plan is reviewable: its file and Restore button are shown.
 			return featureVisualPaint(v, "Restore preview", "safety.txt", "Restore 1 file")
 		case 2, 5:
-			if restoreDialogFocus(v.App) != historyscreen.ActionsID || !v.historyScreen.Restoring() {
-				return fmt.Errorf("the Restore button does not have keyboard focus (%q, %q)", restoreDialogFocus(v.App), v.historyScreen.FocusedAction())
+			if restoreDialogFocus(v.App) != historyscreen.ActionsID || !v.history.screen.Restoring() {
+				return fmt.Errorf("the Restore button does not have keyboard focus (%q, %q)", restoreDialogFocus(v.App), v.history.screen.FocusedAction())
 			}
 			return featureVisualPaint(v, "Restore 1 file", "Cancel")
 		case 3, 6:
 			// The heading of an inverse preview also says "Undo this
 			// restore": wait for the outcome itself.
-			if v.historyOperation != nil {
+			if v.history.operation != nil {
 				return fmt.Errorf("the restore is still running")
 			}
 			if data, err := os.ReadFile(m.path); err != nil || string(data) != want {

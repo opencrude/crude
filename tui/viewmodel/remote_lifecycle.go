@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,7 +12,9 @@ import (
 
 	"crude/agent/provider"
 	"crude/core/shellport"
+	"crude/internal/clientstate"
 	"crude/tui/editor"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -36,11 +39,11 @@ type remoteSessionReadyMsg struct {
 // when that open settles. On a slow link the open takes seconds, and a click
 // in that time must not be lost. Any other holder keeps the slot (kept=false).
 func (m *App) sessionLifecycleBusy(start func() tea.Cmd) (busy, kept bool) {
-	if !m.sessionLifecyclePending && !m.workspaceAttachPending {
+	if !m.sessions.lifecyclePending && !m.workspaces.attachPending {
 		return false, false
 	}
-	if m.errandEnsureInFlight && !m.workspaceAttachPending {
-		m.sessionLifecycleAfterErrand = start
+	if m.errand.ensureInFlight && !m.workspaces.attachPending {
+		m.sessions.lifecycleAfterErrand = start
 		return true, true
 	}
 	return true, false
@@ -49,7 +52,7 @@ func (m *App) sessionLifecycleBusy(start func() tea.Cmd) (busy, kept bool) {
 // openPlanDestination creates a session, or reopens the exact destination of
 // an earlier handoff that still needs confirmation.
 func (m *App) openPlanDestination(plan planSettledMsg) tea.Cmd {
-	if plan.owner != m.ws || plan.generation != m.workspaceSwitchGen.Load() {
+	if plan.owner != m.ws || plan.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.openPlanDestination(plan) }); busy {
@@ -58,10 +61,10 @@ func (m *App) openPlanDestination(plan planSettledMsg) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessionLifecycleSequence++
-	sequence, owner := m.sessionLifecycleSequence, m.ws
+	m.sessions.lifecycleSequence++
+	sequence, owner := m.sessions.lifecycleSequence, m.ws
 	plan.sequence = sequence
-	m.sessionLifecyclePending = true
+	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		id := plan.settle.DestinationSessionID
 		var result *workspace.NewSessionResult
@@ -85,9 +88,9 @@ func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
 		return nil
 	}
 	m.noteSessionRequested()
-	m.sessionLifecycleSequence++
-	sequence, owner := m.sessionLifecycleSequence, m.ws
-	m.sessionLifecyclePending = true
+	m.sessions.lifecycleSequence++
+	sequence, owner := m.sessions.lifecycleSequence, m.ws
+	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		var result *workspace.NewSessionResult
 		if sessionID == "" {
@@ -126,13 +129,13 @@ func (m *App) forkSessionCommand() tea.Cmd {
 func (m *App) forkSession(id string) tea.Cmd {
 	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.forkSession(id) }); busy {
 		if !kept {
-			m.Feedback.NotifyInfo("A session is still opening; fork again when it is ready")
+			m.Feedback.NotifyInfo("Wait for the session to open, then fork it.")
 		}
 		return nil
 	}
-	m.sessionLifecycleSequence++
-	sequence, owner := m.sessionLifecycleSequence, m.ws
-	m.sessionLifecyclePending = true
+	m.sessions.lifecycleSequence++
+	sequence, owner := m.sessions.lifecycleSequence, m.ws
+	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.ForkAgentSession(id), sessionID: id, forked: true}
 	}
@@ -140,15 +143,15 @@ func (m *App) forkSession(id string) tea.Cmd {
 
 // noteSessionRequested starts the wait that userSessionStarting reports.
 func (m *App) noteSessionRequested() {
-	if m.sessionRequestedAt.IsZero() {
-		m.sessionRequestedAt = time.Now()
+	if m.sessions.requestedAt.IsZero() {
+		m.sessions.requestedAt = time.Now()
 	}
 }
 
 // userSessionStarting reports a session the user asked for that is still
 // opening, including a request that waits for the automatic Errand open.
 func (m *App) userSessionStarting() bool {
-	return m.sessionLifecyclePending && !m.errandEnsureInFlight || m.sessionLifecycleAfterErrand != nil
+	return m.sessions.lifecyclePending && !m.errand.ensureInFlight || m.sessions.lifecycleAfterErrand != nil
 }
 
 // noticeSlowSessionStart tells the user to wait when a requested session takes
@@ -156,32 +159,32 @@ func (m *App) userSessionStarting() bool {
 // visible. The rule covers every entry point: palette, sidebar and panes.
 func (m *App) noticeSlowSessionStart(now time.Time) {
 	if !m.userSessionStarting() {
-		m.sessionRequestedAt = time.Time{}
+		m.sessions.requestedAt = time.Time{}
 		return
 	}
-	if m.sessionRequestedAt.IsZero() || now.Sub(m.sessionRequestedAt) < time.Second ||
-		m.sessionWaitNoticed == m.sessionLifecycleSequence || m.launcherHostVisible() {
+	if m.sessions.requestedAt.IsZero() || now.Sub(m.sessions.requestedAt) < time.Second ||
+		m.sessions.waitNoticed == m.sessions.lifecycleSequence || m.launcherHostVisible() {
 		return
 	}
-	m.sessionWaitNoticed = m.sessionLifecycleSequence
-	m.Feedback.NotifyInfo("Starting the session. Please wait.")
+	m.sessions.waitNoticed = m.sessions.lifecycleSequence
+	m.Feedback.NotifyInfo("Starting the session…")
 }
 
 func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.sequence != m.sessionLifecycleSequence {
+	if msg.owner != m.ws || msg.sequence != m.sessions.lifecycleSequence {
 		return nil
 	}
 	if !msg.errand {
-		m.sessionRequestedAt = time.Time{}
+		m.sessions.requestedAt = time.Time{}
 	}
 	if msg.plan != nil {
-		if !m.sessionLifecyclePending || msg.plan.generation != m.workspaceSwitchGen.Load() {
+		if !m.sessions.lifecyclePending || msg.plan.generation != m.workspaces.switchGen.Load() {
 			return nil
 		}
 		if msg.result != nil && msg.result.Error == "" {
 			if msg.result.SessionID == "" || msg.result.OrchID == "" ||
 				(msg.sessionID != "" && msg.sessionID != msg.result.SessionID) {
-				m.sessionLifecyclePending = false
+				m.sessions.lifecyclePending = false
 				m.Feedback.NotifyError("Could not identify the new session. Try again from the plan.")
 				m.reofferPlanDecision(*msg.plan)
 				return nil
@@ -193,17 +196,17 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		}
 		m.reofferPlanDecision(*msg.plan)
 	}
-	m.sessionLifecyclePending = false
+	m.sessions.lifecyclePending = false
 	if msg.errand {
 		cmd := m.applyErrandEnsure(msg.result)
-		if start := m.sessionLifecycleAfterErrand; start != nil {
-			m.sessionLifecycleAfterErrand = nil
+		if start := m.sessions.lifecycleAfterErrand; start != nil {
+			m.sessions.lifecycleAfterErrand = nil
 			cmd = tea.Batch(cmd, start())
 		}
 		return cmd
 	}
 	if msg.result == nil || msg.result.Error != "" {
-		m.workspaceResumeID = ""
+		m.workspaces.resumeID = ""
 		if msg.result != nil && msg.result.Missing && msg.sessionID != "" && !msg.forked && msg.plan == nil {
 			m.Feedback.NotifyErrorDetail("The saved session was not found. Choose another session or start a new one.", msg.result.Error)
 			return nil
@@ -224,11 +227,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				return m.openApplicationMainAgent()
 			}
 		}
-		detail := "Core returned no session result."
+		issue := statuscenter.OperationIssue{Title: "Session could not be opened"}
 		if msg.result != nil {
-			detail = msg.result.Error
+			issue.Detail = msg.result.Error
 		}
-		m.showOperationFailure("Session could not be opened", detail)
+		m.presentOperationIssue(issue)
 		return nil
 	}
 	m.AddOrchestrator(msg.result.OrchID)
@@ -242,7 +245,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		return m.finishAskChat(msg.result.OrchID)
 	}
 	if msg.forked {
-		m.Feedback.NotifyInfo("Forked into a new session; the original is unchanged")
+		m.Feedback.NotifyInfo("Opened the new session. The original is unchanged.")
 	}
 	return nil
 }
@@ -291,12 +294,12 @@ type remoteWorkspaceReadyMsg struct {
 // attachment remains intact. One exact intent survives asynchronous editor
 // publication and each dirty decision without closing any existing views.
 func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
-	if m.historyOperation != nil || m.historySafetyOperation != nil {
+	if m.history.operation != nil || m.history.safetyOperation != nil {
 		m.showOperationFailure("Workspace could not be opened", "Finish the Local History operation or check its original result before switching.")
 		return nil
 	}
 	m.pruneRemoteWorkspacePreparations()
-	if m.workspaceSwitchIntent != nil || m.asyncIOStopped.Load() {
+	if m.workspaces.switchIntent != nil || m.asyncIOStopped.Load() {
 		return nil
 	}
 	if m.workspaceRootMatches(root) {
@@ -309,20 +312,20 @@ func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 		return nil
 	}
 	_, ok := m.ws.(shellport.Connection)
-	if !ok || m.workspaceAttachPending {
+	if !ok || m.workspaces.attachPending {
 		return nil
 	}
 	if m.DirtyPromptPath != "" {
 		m.showOperationFailure("Workspace could not be opened", "Finish the existing editor close decision before switching.")
 		return nil
 	}
-	if len(m.workspaceSwitchPreparations) >= 4 {
+	if len(m.workspaces.switchPreparations) >= 4 {
 		m.showOperationFailure("Workspace could not be opened", "Previous cancelled attachments are still finishing. Wait for their cleanup before switching again.")
 		return nil
 	}
-	m.workspaceAttachSequence++
-	m.workspaceSwitchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaceAttachSequence, root: root, resumeID: resumeID, keepShared: make(map[*editor.Editor]workspaceSwitchEditorSeal)}
-	m.workspaceAttachPending = true
+	m.workspaces.attachSequence++
+	m.workspaces.switchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaces.attachSequence, root: root, resumeID: resumeID, keepShared: make(map[*editor.Editor]workspaceSwitchEditorSeal)}
+	m.workspaces.attachPending = true
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
@@ -341,9 +344,9 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 			intent.editors[tab.Editor] = switchEditorSeal(tab.Editor)
 		}
 	}
-	intent.session, intent.draftEpoch = m.ActiveSession, m.composerDraftEpoch
-	intent.drafts = make(map[*workspace.Session]workspaceSwitchDraftSeal)
-	for session, owner := range m.composerDraftOwners {
+	intent.session, intent.draftEpoch = m.ActiveSession, m.composer.draftEpoch
+	intent.drafts = make(map[string]workspaceSwitchDraftSeal)
+	for session, owner := range m.composer.draftOwners {
 		seal := workspaceSwitchDraftSeal{owner: owner}
 		if owner.input != nil {
 			seal.revision, seal.epoch = owner.input.DraftRevision(), owner.input.DraftEpoch()
@@ -361,16 +364,16 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 	draftRevision, draftEpoch := m.Input.DraftRevision(), m.Input.DraftEpoch()
 	// This client's choices for the workspace it leaves are stored before the
 	// destination's are read; both are captured or bound here, on Update.
-	saveMemory, client := m.viewMemoryWrite(), m.composerDraftClient
+	saveMemory, client := m.viewMemoryWrite(), m.composer.draftClient
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	preparation := &remoteWorkspacePreparation{ctx: ctx, owner: owner, cancel: cancel, released: make(chan struct{}), done: make(chan struct{})}
 	intent.preparation = preparation
-	if m.workspaceSwitchPreparations == nil {
-		m.workspaceSwitchPreparations = make(map[*remoteWorkspacePreparation]struct{})
+	if m.workspaces.switchPreparations == nil {
+		m.workspaces.switchPreparations = make(map[*remoteWorkspacePreparation]struct{})
 	}
-	m.workspaceSwitchPreparations[preparation] = struct{}{}
+	m.workspaces.switchPreparations[preparation] = struct{}{}
 	context.AfterFunc(ctx, preparation.abandon)
-	m.workspaceAttachCancel, m.workspaceAttachPending = cancel, true
+	m.workspaces.attachCancel, m.workspaces.attachPending = cancel, true
 	run := func() remoteWorkspaceReadyMsg {
 		defer close(preparation.done)
 		var next shellport.Workspace
@@ -422,7 +425,7 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 // prepareRemoteDraftFlush captures all values on Update. Background work sees
 // immutable drafts and per-record locks, not mutable App/Input/session maps.
 func (m *App) prepareRemoteDraftFlush() (func() error, error) {
-	client := m.composerDraftClient
+	client := m.composer.draftClient
 	if client == nil {
 		return func() error { return nil }, nil
 	}
@@ -431,14 +434,11 @@ func (m *App) prepareRemoteDraftFlush() (func() error, error) {
 		raw    []byte
 	}
 	var writes []write
-	if m.ActiveSession != nil {
-		m.draftOwner(m.ActiveSession)
+	if current := m.composerSession(); current != nil {
+		m.draftOwner(current)
 	}
-	for sess, owner := range m.composerDraftOwners {
-		model := owner.input
-		if sess == m.ActiveSession {
-			model = &m.Input
-		}
+	for id, owner := range m.composer.draftOwners {
+		model := m.draftModel(id)
 		if model == nil || owner.loading && model.DraftRevision() == owner.loadRevision {
 			continue
 		}
@@ -459,12 +459,20 @@ func (m *App) prepareRemoteDraftFlush() (func() error, error) {
 }
 
 func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
-	if msg.owner != m.ws || msg.sequence != m.workspaceAttachSequence || msg.intent != m.workspaceSwitchIntent || !m.workspaceAttachPending {
+	if msg.owner != m.ws || msg.sequence != m.workspaces.attachSequence || msg.intent != m.workspaces.switchIntent || !m.workspaces.attachPending {
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	if msg.err != nil {
 		m.cancelRemoteWorkspaceSwitch(false)
-		m.showOperationFailure("Workspace could not be opened", msg.err.Error())
+		if errors.Is(msg.err, clientstate.ErrConflict) {
+			m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{
+				Title:    "Could not switch workspaces",
+				Summary:  "The saved draft changed. Your text stays in the composer.",
+				Guidance: "Copy the text before you close this window.",
+			}, msg.err.Error())
+		} else {
+			m.showOperationError("Could not switch workspaces", msg.err)
+		}
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	if msg.draftRevision != m.Input.DraftRevision() || msg.draftEpoch != m.Input.DraftEpoch() || !m.remoteWorkspaceSwitchStillSafe(msg.intent) {
@@ -493,20 +501,20 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	if m.remotes != nil && backendID != "" {
 		m.remotes.current = backendID
 	}
-	if client := m.composerDraftClient; client != nil {
-		m.composerDraftClient = &composerDraftClient{store: client.store, attachment: client.attachment, workspaceID: draftWorkspaceID(msg.next)}
+	if client := m.composer.draftClient; client != nil {
+		m.composer.draftClient = &composerDraftClient{store: client.store, attachment: client.attachment, workspaceID: draftWorkspaceID(msg.next)}
 	}
 	m.incomingViewMemory = msg.memory
 	m.pendingOrchestrators = nil
 	m.pendingFirstInputs = nil
-	m.sessionLifecycleSequence++
-	m.sessionLifecyclePending = false
+	m.sessions.lifecycleSequence++
+	m.sessions.lifecyclePending = false
 	m.ws.SetEventBus(m.eventBus)
 	m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
 	// Retire the old attachment's editor state before installing the new view:
 	// finishWorkspaceSwitch queues the destination's remembered file opens.
-	m.editorSaves = make(map[string]*editorSaveState)
-	m.liveEditors, m.liveOpenRefs, m.editorCommands = nil, nil, nil
+	m.editor.saves = make(map[string]*editorSaveState)
+	m.liveEditors, m.liveOpenRefs, m.editor.commands = nil, nil, nil
 	_ = state
 	m.finishWorkspaceSwitch()
 	m.reportViewMemoryLoadError()

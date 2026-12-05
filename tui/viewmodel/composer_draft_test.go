@@ -24,7 +24,7 @@ func TestMaybeHydrateComposerDraftClearsOnSwitch(t *testing.T) {
 	if got := app.Input.Value(); got != "" {
 		t.Fatalf("hydration must clear the composer on switch, got %q", got)
 	}
-	if app.composerHydratedFor != sessA {
+	if app.composer.hydratedFor != sessA {
 		t.Fatal("hydration watermark must track the active session")
 	}
 
@@ -86,8 +86,8 @@ func TestComposerDraftRoundTripWithDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.composerDraftEpoch = 1
-	app.composerHydratedFor = sess
+	app.composer.draftEpoch = 1
+	app.composer.hydratedFor = sess
 	app.draftOwner(sess).epoch = 1
 	app.draftOwner(sess).loadRevision = app.Input.DraftRevision()
 	if _, ok := app.saveComposerDraftMsg(sess, 1, snap).(composerDraftSavedMsg); !ok {
@@ -127,8 +127,8 @@ func TestComposerDraftLateSaveAndLoadCannotCrossOwnerEpoch(t *testing.T) {
 	first := workspace.NewSession("first", t.TempDir(), nil, nil)
 	second := workspace.NewSession("second", t.TempDir(), nil, nil)
 	app.ActiveSession = second
-	app.composerHydratedFor = second
-	app.composerDraftEpoch = 2
+	app.composer.hydratedFor = second
+	app.composer.draftEpoch = 2
 	app.draftOwner(first).epoch = 1
 	app.draftOwner(first).inFlight = []byte("old")
 	app.Input.SetInput("new owner draft")
@@ -147,8 +147,8 @@ func TestComposerDraftHydrationRejectsEditClearABA(t *testing.T) {
 	app := newFullTestApp(t)
 	sess := workspace.NewSession("owner", t.TempDir(), nil, nil)
 	app.ActiveSession = sess
-	app.composerHydratedFor = sess
-	app.composerDraftEpoch = 4
+	app.composer.hydratedFor = sess
+	app.composer.draftEpoch = 4
 	owner := app.draftOwner(sess)
 	owner.epoch = 4
 	owner.loadRevision = app.Input.DraftRevision()
@@ -173,14 +173,14 @@ func TestComposerDraftCursorSelectionScrollOnlyChangesPersistAndFlush(t *testing
 	app := newFullTestApp(t)
 	configureComposerDraftTest(t, app)
 	sess := workspace.NewSession("owner", t.TempDir(), db, nil)
-	app.ActiveSession, app.composerHydratedFor, app.composerDraftEpoch = sess, sess, 1
+	app.ActiveSession, app.composer.hydratedFor, app.composer.draftEpoch = sess, sess, 1
 	app.draftOwner(sess).epoch = 1
 	app.Input.SetInput("one two three four five")
 	app.Input.SetCursorFlat(7)
 	app.Input.SetSelection(4, 7)
 	app.Input.SetScrollOffset(1)
 	app.flushComposerDraft()
-	raw, err := app.draftOwner(sess).record.load(app.composerDraftClient)
+	raw, err := app.draftOwner(sess).record.load(app.composer.draftClient)
 	if err != nil {
 		t.Fatal(err)
 	}

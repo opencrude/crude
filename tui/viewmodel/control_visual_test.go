@@ -414,7 +414,7 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		if err := m.check(func(m *controlVisualModel) error {
 			m.View()
-			if m.termDock.IsOpen() {
+			if m.terminals.dock.IsOpen() {
 				return fmt.Errorf("hidden terminal still mounted")
 			}
 			return nil
@@ -426,7 +426,7 @@ func (m *controlVisualModel) journey(key int) error {
 		}
 		return m.check(func(m *controlVisualModel) error {
 			paint := ansi.Strip(m.View().RenderContent())
-			if len(m.termMgr().List()) != 1 || m.termScreens[m.terminal] == nil || !m.termDockVisible() || !strings.Contains(paint, "Terminal") {
+			if len(m.termMgr().List()) != 1 || m.terminals.screens[m.terminal] == nil || !m.termDockVisible() || !strings.Contains(paint, "Terminal") {
 				return fmt.Errorf("one usable terminal did not mount/paint")
 			}
 			return nil
@@ -444,7 +444,7 @@ func (m *controlVisualModel) journey(key int) error {
 			closed := false
 			if err := m.check(func(m *controlVisualModel) error {
 				m.View()
-				closed = len(m.termMgr().List()) == 0 && m.termScreens[m.terminal] == nil && !m.termDockVisible()
+				closed = len(m.termMgr().List()) == 0 && m.terminals.screens[m.terminal] == nil && !m.termDockVisible()
 				return nil
 			}); err != nil {
 				return err

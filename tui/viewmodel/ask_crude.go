@@ -96,7 +96,7 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 	}
 	start, end := askLines(ed)
 	req := &askRequest{
-		generation: m.workspaceSwitchGen.Load(), group: m.Win.ActiveGroup(),
+		generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(),
 		path: ed.FilePath(), name: filepath.Base(ed.FilePath()),
 		start: start + 1, end: end + 1, text: askText(ed, start, end),
 		kind: kind, newChat: newChat, problem: problem,
@@ -146,7 +146,7 @@ func (m *App) syncAskSends() tea.Cmd {
 	kept := m.askSends[:0]
 	for _, pending := range m.askSends {
 		req, ed := pending.request, pending.request.saving
-		if req.generation != m.workspaceSwitchGen.Load() {
+		if req.generation != m.workspaces.switchGen.Load() {
 			continue
 		}
 		switch m.askSaveState(ed, req) {
@@ -190,7 +190,7 @@ func (m *App) askSaveState(ed *editor.Editor, req *askRequest) askSaveOutcome {
 			return askSaveFailed
 		}
 		saving = saving || state.save || state.busy
-	} else if save := m.editorSaves[doc.DocumentID]; save != nil {
+	} else if save := m.editor.saves[doc.DocumentID]; save != nil {
 		if save.err != nil {
 			return askSaveFailed
 		}
@@ -347,9 +347,9 @@ func (m *App) askNewChat(req *askRequest) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessionLifecycleSequence++
-	sequence, owner := m.sessionLifecycleSequence, m.ws
-	m.sessionLifecyclePending = true
+	m.sessions.lifecycleSequence++
+	sequence, owner := m.sessions.lifecycleSequence, m.ws
+	m.sessions.lifecyclePending = true
 	return func() tea.Msg {
 		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.NewAgentSession(), ask: req}
 	}
@@ -362,7 +362,7 @@ func (m *App) finishAskChat(agentID string) tea.Cmd {
 	if req == nil {
 		return nil
 	}
-	if req.generation != m.workspaceSwitchGen.Load() {
+	if req.generation != m.workspaces.switchGen.Load() {
 		delete(m.askArrivals, agentID)
 		return nil
 	}
@@ -501,11 +501,11 @@ func (m *App) askAttachTo(agentID string, req *askRequest) tea.Cmd {
 // applyAskReference attaches the created reference, or sends the prepared
 // prompt that names it.
 func (m *App) applyAskReference(msg askReferenceMsg) tea.Cmd {
-	if msg.request == nil || msg.request.generation != m.workspaceSwitchGen.Load() {
+	if msg.request == nil || msg.request.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Crude could not attach the code: " + msg.err.Error())
+		m.Feedback.NotifyFailure("Crude could not attach the code", msg.err)
 		return nil
 	}
 	label := msg.ref.DisplayName()
@@ -546,7 +546,7 @@ func (m *App) flushAskChips(sess *workspace.Session, force bool) {
 	if composer == nil {
 		return
 	}
-	if owner := m.composerDraftOwners[sess]; owner != nil && owner.loading && !force {
+	if owner := m.composer.draftOwners[sess.SessionID]; owner != nil && owner.loading && !force {
 		return
 	}
 	delete(m.askChips, sess)

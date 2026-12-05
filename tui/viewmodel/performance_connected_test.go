@@ -277,10 +277,10 @@ func TestConnectedPerformanceSnapshotLifecycle(t *testing.T) {
 	// Distinct diagnostic ink makes a forbidden stale install observable even
 	// when the two real snapshots finish within the same displayed second.
 	old.data.CoreErr = "stale metrics result must not be displayed"
-	oldOwner, oldWorkspaceGen := app.ws, app.workspaceSwitchGen.Load()
+	oldOwner, oldWorkspaceGen := app.ws, app.workspaces.switchGen.Load()
 	next := t.TempDir()
 	runAppCommand(t, app, confirmWorkspaceSwitchTest(t, app, next))
-	if app.ws == oldOwner || app.ws.RootPath() != next || app.workspaceSwitchGen.Load() == oldWorkspaceGen {
+	if app.ws == oldOwner || app.ws.RootPath() != next || app.workspaces.switchGen.Load() == oldWorkspaceGen {
 		t.Fatal("real workspace switch did not replace the metrics owner and generation")
 	}
 	if !app.panelShown(termdock.PanelPerformance) {

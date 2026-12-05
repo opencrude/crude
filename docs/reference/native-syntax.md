@@ -34,8 +34,8 @@ contract/transport builds as well as the separate nested LSP lifetime suite.
 
 ## Canonical scheduling and connected editors
 
-`workspace.DocumentService` retains text/history/save authority and owns one
-`InsightService` for derived views. Opening/committing/renaming/releasing a
+`livedoc.Service` retains text/history/save authority and owns one
+`livedoc.InsightService` for derived views. Opening/committing/renaming/releasing a
 document offers only its identity, path and revision. The worker obtains
 immutable accepted bytes off-thread. Savepoint, focus, viewport and theme
 changes do not reparse source. No source export or native work runs in the

@@ -69,7 +69,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return control.Write, false, nil
 		}
 	}
-	if v := m.historySafety; v != nil && m.overlayHost != nil {
+	if v := m.history.safety; v != nil && m.overlayHost != nil {
 		if v.confirm != nil && owner.window != nil && owner.window == m.overlayHost.Window(historySafetyConfirmOverlay) && op.Verb == "activate" {
 			// No generic key/button route may grant this human consent.
 			return control.Write, true, nil
@@ -86,7 +86,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			}
 		}
 	}
-	if p := m.LSPPopup.EditPreview; p != nil && owner.window != nil && owner.window == m.overlayHost.Window(reviewedEditOverlay) && op.Verb == "activate" {
+	if p := m.lsp.popup.EditPreview; p != nil && owner.window != nil && owner.window == m.overlayHost.Window(reviewedEditOverlay) && op.Verb == "activate" {
 		if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == p &&
 			strings.HasPrefix(string(localID), string(p.bar.ID())+"/") {
 			switch action {
@@ -99,7 +99,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			}
 		}
 	}
-	if state := m.editorSnippet; state != nil && m.ownsSnippetChoice(state.choice) {
+	if state := m.editor.snippet; state != nil && m.ownsSnippetChoice(state.choice) {
 		p := state.choice
 		if owner.window == p.window && localID == p.list.ID() && action == "snippet.choose" && op.Verb == "activate" {
 			if frame, ok := p.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == p {
@@ -107,8 +107,8 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			}
 		}
 	}
-	if owner.window != nil && m.capabilityPicker != nil {
-		if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == m.capabilityPicker.screen && strings.HasPrefix(string(localID), "capability-picker/") {
+	if owner.window != nil && m.capabilities.picker != nil {
+		if frame, ok := owner.window.Content.(*ui.WindowFrameWidget); ok && frame.Body() == m.capabilities.picker.screen && strings.HasPrefix(string(localID), "capability-picker/") {
 			// A card or detail switch commits the session gate; it completes
 			// with the session settings receipt.
 			if strings.HasSuffix(string(localID), "/switch") && (action == "activate" || action == "set_checked") {
@@ -141,7 +141,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return "", false, &control.Fault{Code: control.Unavailable, Message: "clipboard export has no semantic receipt"}
 		}
 	}
-	if owner.window == nil && owner.prefix == "" && m.boardBrowser != nil && m.termDock != nil && m.termDock.IsOpen() && m.termDock.Panel(m.termDock.ActivePanel()) == m.boardBrowser && strings.HasPrefix(string(localID), "boardbrowser/") {
+	if owner.window == nil && owner.prefix == "" && m.boardBrowser != nil && m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.terminals.dock.Panel(m.terminals.dock.ActivePanel()) == m.boardBrowser && strings.HasPrefix(string(localID), "boardbrowser/") {
 		var err error
 		action, err = m.boardBrowser.ResolveControlAction(localID, action, op)
 		if err != nil {

@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +40,7 @@ func (m *App) termMgr() shellport.TerminalManager {
 // Close unmounts synchronously while the core mutation and removal publication
 // finish asynchronously. Neither a stale picker nor a late result may reopen it.
 func (m *App) terminalInfo(id string) (terminalruntime.Info, bool) {
-	if !m.terminalClosed[id] {
+	if !m.terminals.closed[id] {
 		if manager := m.termMgr(); manager != nil {
 			return manager.Get(id)
 		}
@@ -51,21 +50,21 @@ func (m *App) terminalInfo(id string) (terminalruntime.Info, bool) {
 
 func (m *App) terminalInfos() []terminalruntime.Info {
 	if manager := m.termMgr(); manager != nil {
-		return slices.DeleteFunc(manager.List(), func(info terminalruntime.Info) bool { return m.terminalClosed[info.ID] })
+		return slices.DeleteFunc(manager.List(), func(info terminalruntime.Info) bool { return m.terminals.closed[info.ID] })
 	}
 	return nil
 }
 
 func (m *App) termDockVisible() bool {
-	return m.termDock != nil && m.termDock.IsOpen() && m.termDockHeightClamped() > 0
+	return m.terminals.dock != nil && m.terminals.dock.IsOpen() && m.termDockHeightClamped() > 0
 }
 
 func (m *App) termDockOwnsKeys() bool {
-	return m.termDockFocused && m.termDockVisible() && !m.sessionDeckCapturesInput()
+	return m.terminals.dockFocused && m.termDockVisible() && !m.sessionDeckCapturesInput()
 }
 
 func (m *App) terminalDockOwnsKeys() bool {
-	return m.termDockOwnsKeys() && m.termDock != nil && m.termDock.TerminalActive()
+	return m.termDockOwnsKeys() && m.terminals.dock != nil && m.terminals.dock.TerminalActive()
 }
 
 func (m *App) terminalOwnsKeys() bool {
@@ -92,7 +91,7 @@ func (m *App) mainTerminalOwnsKeys() *shellterm.Screen {
 
 func (m *App) openTerminalAsTab(id string) {
 	info, ok := m.terminalInfo(id)
-	if !ok || m.termDock == nil {
+	if !ok || m.terminals.dock == nil {
 		return
 	}
 	key := "terminal/" + id
@@ -102,23 +101,23 @@ func (m *App) openTerminalAsTab(id string) {
 		m.overlayHost.Close(ui.TerminalOverlayID(id))
 		m.suppressTermClose = ""
 	}
-	m.termDock.Unmount(id)
+	m.terminals.dock.Unmount(id)
 	screen.SetFloating(false)
-	m.termDock.SetPanel(key, screen)
+	m.terminals.dock.SetPanel(key, screen)
 	m.setTerminalPlacement(id, terminalruntime.Tab)
 	m.openPanelAsTab(key)
 	m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimMount))
 }
 
 func (m *App) termDockHeightClamped() int {
-	if m.termDock == nil || !m.termDock.IsOpen() {
+	if m.terminals.dock == nil || !m.terminals.dock.IsOpen() {
 		return 0
 	}
 	availableH := m.height - m.chromeBottomRows() - m.termDockTopRow()
 	if availableH < termdock.MinRenderableHeight {
 		return 0
 	}
-	h := m.termDockHeight
+	h := m.terminals.dockHeight
 	if h <= 0 {
 		h = defaultTermDockHeight
 	}
@@ -146,28 +145,28 @@ func (m *App) termDockHeightClamped() int {
 }
 
 func (m *App) setTermDockHeight(h int) {
-	m.termDockHeight = max(minTermDockHeight, h)
-	if m.termDock != nil {
-		if m.workspacePanelHeights == nil {
-			m.workspacePanelHeights = make(map[string]int)
+	m.terminals.dockHeight = max(minTermDockHeight, h)
+	if m.terminals.dock != nil {
+		if m.hub.heights == nil {
+			m.hub.heights = make(map[string]int)
 		}
-		m.workspacePanelHeights[m.termDock.ActivePanel()] = m.termDockHeight
-		m.viewMemoryVersion++
+		m.hub.heights[m.terminals.dock.ActivePanel()] = m.terminals.dockHeight
+		m.savedViews.version++
 	}
 }
 
 func (m *App) setTermDockFocused(v bool) {
-	m.termDockFocused = v && m.termDockVisible()
-	if m.termDock != nil {
-		m.termDock.SetFocused(m.termDockFocused)
+	m.terminals.dockFocused = v && m.termDockVisible()
+	if m.terminals.dock != nil {
+		m.terminals.dock.SetFocused(m.terminals.dockFocused)
 	}
 }
 
 func (m *App) ensureTermScreen(id, title string) *shellterm.Screen {
-	if m.termScreens == nil {
-		m.termScreens = make(map[string]*shellterm.Screen)
+	if m.terminals.screens == nil {
+		m.terminals.screens = make(map[string]*shellterm.Screen)
 	}
-	if s := m.termScreens[id]; s != nil {
+	if s := m.terminals.screens[id]; s != nil {
 		return s
 	}
 	if info, ok := m.terminalInfo(id); ok {
@@ -179,7 +178,7 @@ func (m *App) ensureTermScreen(id, title string) *shellterm.Screen {
 	}
 	s.SetCommand(m.terminalCommand)
 	s.SetCopy(m.clipboardCopyCommand)
-	m.termScreens[id] = s
+	m.terminals.screens[id] = s
 	return s
 }
 
@@ -187,23 +186,37 @@ func (m *App) reportTerminalIOError(operation, id string, err error) {
 	if err == nil || m.Feedback == nil {
 		return
 	}
-	if id == "" {
-		m.Feedback.NotifyError(fmt.Sprintf("Terminal %s failed: %v", operation, err))
-		return
+	var what string
+	switch operation {
+	case "create":
+		what = "Could not open the terminal"
+	case "initialize":
+		what = "Could not start the terminal"
+	case "control":
+		what = "Could not take control of the terminal"
+	case "input":
+		what = "Could not send input to the terminal"
+	case "stream":
+		what = "Could not read the terminal output"
+	default:
+		what = "Could not run the terminal command"
 	}
-	m.Feedback.NotifyError(fmt.Sprintf("Terminal %s failed (%s): %v", operation, id, err))
+	if id != "" && m.ws.Logger() != nil {
+		m.ws.Logger().Error("TERMINAL", "operation_failed", "operation", operation, "id", id, "error", err.Error())
+	}
+	m.Feedback.NotifyFailure(what, err)
 }
 
 func (m *App) dropTermScreen(id string) {
-	if m.termDock != nil {
-		m.termDock.Unmount(id)
+	if m.terminals.dock != nil {
+		m.terminals.dock.Unmount(id)
 	}
-	if s := m.termScreens[id]; s != nil {
+	if s := m.terminals.screens[id]; s != nil {
 		s.Close()
-		delete(m.termScreens, id)
+		delete(m.terminals.screens, id)
 	}
-	if m.termDock != nil && m.termDock.Empty() {
-		m.termDockFocused = false
+	if m.terminals.dock != nil && m.terminals.dock.Empty() {
+		m.terminals.dockFocused = false
 	}
 }
 
@@ -222,7 +235,7 @@ func (m *App) openTerminalAt(root, title string, validate func(context.Context) 
 		}
 		return nil
 	}
-	generation, controller := m.workspaceSwitchGen.Load(), m.terminalController()
+	generation, controller := m.workspaces.switchGen.Load(), m.terminalController()
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		if validate != nil {
 			if err := validate(ctx); err != nil {
@@ -242,7 +255,7 @@ func (m *App) openTerminalAt(root, title string, validate func(context.Context) 
 }
 
 func (m *App) dockTerminal(id string) {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return
 	}
 	info, ok := m.terminalInfo(id)
@@ -259,7 +272,7 @@ func (m *App) dockTerminalInfo(info terminalruntime.Info) {
 }
 
 func (m *App) placeTerminalInDock(info terminalruntime.Info, activate bool) {
-	if m.termDock == nil {
+	if m.terminals.dock == nil {
 		return
 	}
 	id := info.ID
@@ -275,11 +288,11 @@ func (m *App) placeTerminalInDock(info terminalruntime.Info, activate bool) {
 	}
 	m.setTerminalPlacement(id, terminalruntime.Docked)
 	if !activate {
-		m.termDock.MountInactive(id, screen)
+		m.terminals.dock.MountInactive(id, screen)
 		return
 	}
 	m.lastTerminalID = id
-	m.termDock.Mount(id, screen)
+	m.terminals.dock.Mount(id, screen)
 	m.setSessionDeckFocused(false)
 	m.setTermDockFocused(true)
 	m.FocusStack.Clear()
@@ -301,8 +314,8 @@ func (m *App) floatTerminalInfo(info terminalruntime.Info) {
 	m.lastTerminalID = id
 	screen := m.ensureTermScreen(id, info.DisplayName())
 	screen.SetNumber(info.Number)
-	if m.termDock != nil {
-		m.termDock.Unmount(id)
+	if m.terminals.dock != nil {
+		m.terminals.dock.Unmount(id)
 	}
 	screen.SetFloating(true)
 	screen.SetAttention(false)
@@ -419,13 +432,13 @@ func (m *App) closeTerminal(id string) {
 	if m.lastTerminalID == id {
 		m.lastTerminalID = ""
 	}
-	if m.terminalClosed == nil {
-		m.terminalClosed = make(map[string]bool)
+	if m.terminals.closed == nil {
+		m.terminals.closed = make(map[string]bool)
 	}
-	m.terminalClosed[id] = true
+	m.terminals.closed[id] = true
 	m.releasePlacement("terminal/" + id)
-	if m.termDock != nil {
-		m.termDock.RemovePanel("terminal/" + id)
+	if m.terminals.dock != nil {
+		m.terminals.dock.RemovePanel("terminal/" + id)
 	}
 	if m.overlayHost != nil {
 		m.suppressTermClose = id
@@ -433,9 +446,9 @@ func (m *App) closeTerminal(id string) {
 		m.suppressTermClose = ""
 	}
 	m.dropTermScreen(id)
-	delete(m.terminalLeases, id)
-	delete(m.terminalPlacements, id)
-	delete(m.terminalClaims, id)
+	delete(m.terminals.leases, id)
+	delete(m.terminals.placements, id)
+	delete(m.terminals.claims, id)
 	if service := m.terminalService(); service != nil {
 		m.runDetachedAsyncCmd(func() tea.Msg { service.Close(id); return nil })
 	}
@@ -446,7 +459,7 @@ func (m *App) closeTerminal(id string) {
 // floating windows need an explicit dirty mark only when their blink phase
 // actually changes.
 func (m *App) tickTerminalCursors(now time.Time) {
-	for id, s := range m.termScreens {
+	for id, s := range m.terminals.screens {
 		if s == nil {
 			continue
 		}
@@ -474,15 +487,15 @@ func (m *App) markTerminalBell(id string) {
 		return
 	}
 	wmFocused := m.windowManager != nil && m.windowManager.Focused() != nil
-	focused := !wmFocused && m.terminalDockOwnsKeys() && m.termDock.ActiveID() == id
+	focused := !wmFocused && m.terminalDockOwnsKeys() && m.terminals.dock.ActiveID() == id
 	if screen := m.mainTerminalOwnsKeys(); screen != nil && screen.TermID() == id {
 		focused = true
 	}
 	if focused {
 		return
 	}
-	if m.termDock != nil && m.termDock.Contains(id) {
-		m.termDock.SetAttention(id, true)
+	if m.terminals.dock != nil && m.terminals.dock.Contains(id) {
+		m.terminals.dock.SetAttention(id, true)
 		return
 	}
 	m.setFloatingTerminalAttention(id, true)
@@ -497,7 +510,7 @@ func (m *App) floatingTerminalOwnsInput(id string) bool {
 }
 
 func (m *App) setFloatingTerminalAttention(id string, attention bool) {
-	s := m.termScreens[id]
+	s := m.terminals.screens[id]
 	if s == nil {
 		return
 	}
@@ -567,7 +580,7 @@ func (m *App) adoptRetainedTerminals(list []terminalruntime.Info) string {
 	if _, ok := m.terminalInfo(m.lastTerminalID); ok {
 		target = m.lastTerminalID
 	}
-	if len(m.terminalPlacements) > 0 || m.termDock == nil {
+	if len(m.terminals.placements) > 0 || m.terminals.dock == nil {
 		return target
 	}
 	for _, info := range list {
@@ -604,7 +617,7 @@ func (m *App) toggleTerminalFocus() tea.Cmd {
 }
 
 func (m *App) terminalSummonAllowed() bool {
-	if m.workspaceAttachPending {
+	if m.workspaces.attachPending {
 		return false
 	}
 	if popup := m.focusedPopup(); popup != nil && !ui.IsTerminalOverlay(ui.OverlayID(popup.ID)) {
@@ -617,11 +630,11 @@ func (m *App) applyTerminalTitle(id, title string) {
 	if title == "" {
 		return
 	}
-	if s := m.termScreens[id]; s != nil {
+	if s := m.terminals.screens[id]; s != nil {
 		s.SetWindowTitle(title)
 	}
-	if m.termDock != nil {
-		m.termDock.SetTitle(id, title)
+	if m.terminals.dock != nil {
+		m.terminals.dock.SetTitle(id, title)
 	}
 	if tab := m.panelTab("terminal/" + id); tab != nil {
 		m.Win.SetTabTitleByIndex(m.Win.IndexOf(tab.ID), title)
@@ -638,9 +651,9 @@ func (m *App) applyTerminalTitle(id, title string) {
 }
 
 func (m *App) discardTerminalUI() {
-	m.gitTestRun = nil
+	m.git.testRun = nil
 	m.cancelCommandOutputOpens()
-	if m.ws.Terminals() != nil && m.terminalClientID != "" {
+	if m.ws.Terminals() != nil && m.terminals.clientID != "" {
 		m.ws.Terminals().Detach(m.terminalController())
 	}
 	if m.overlayHost != nil {
@@ -654,36 +667,36 @@ func (m *App) discardTerminalUI() {
 			m.suppressTermClose = ""
 		}
 	}
-	if m.termDock != nil {
-		for _, id := range m.termDock.IDs() {
-			m.termDock.Unmount(id)
+	if m.terminals.dock != nil {
+		for _, id := range m.terminals.dock.IDs() {
+			m.terminals.dock.Unmount(id)
 		}
 	}
-	for id, s := range m.termScreens {
-		if m.termDock != nil {
-			m.termDock.RemovePanel("terminal/" + id)
+	for id, s := range m.terminals.screens {
+		if m.terminals.dock != nil {
+			m.terminals.dock.RemovePanel("terminal/" + id)
 		}
 		if s != nil {
 			s.Close()
 		}
-		delete(m.termScreens, id)
+		delete(m.terminals.screens, id)
 	}
-	m.termScreens = make(map[string]*shellterm.Screen)
-	m.terminalLeases = nil
-	m.terminalReads = nil
-	m.terminalDirty = nil
-	m.terminalPlacements = nil
+	m.terminals.screens = make(map[string]*shellterm.Screen)
+	m.terminals.leases = nil
+	m.terminals.reads = nil
+	m.terminals.dirty = nil
+	m.terminals.placements = nil
 	m.lastTerminalID = ""
-	m.terminalQueue = nil
-	m.terminalBusy = false
-	m.terminalClipboard = nil
-	m.terminalClosed = nil
-	m.terminalClaims = nil
-	m.termDockFocused = false
+	m.terminals.queue = nil
+	m.terminals.busy = false
+	m.terminals.clipboard = nil
+	m.terminals.closed = nil
+	m.terminals.claims = nil
+	m.terminals.dockFocused = false
 }
 
 func (m *App) dispatchTermDockKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.rootHost == nil || m.termDock == nil {
+	if m.rootHost == nil || m.terminals.dock == nil {
 		return m, nil
 	}
 	m.syncRootFocus()

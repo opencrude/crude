@@ -113,7 +113,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 	check(parent, root, "src/file.txt", "parent", 1)
 	check(file, nested, "src/file.txt", "nested", 1)
 	check(folder, nested, "src", "nested", 1)
-	if app.gitPanel.Snapshot().RepositoryRoot != root || parent.tab == file.tab || app.gitReviewFollowsPanel(file) {
+	if app.git.panel.Snapshot().RepositoryRoot != root || parent.tab == file.tab || app.gitReviewFollowsPanel(file) {
 		t.Fatal("Explorer retargeted the panel or aliased the two repositories")
 	}
 	app.paintShellFrame()
@@ -134,7 +134,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 		t.Fatal("No All changes load was scheduled")
 	}
 	check(app.activeGitReview(), nested, "", "nested newer", 2)
-	if app.gitPanel.Snapshot().RepositoryRoot != root {
+	if app.git.panel.Snapshot().RepositoryRoot != root {
 		t.Fatal("Refreshing or opening All changes retargeted the panel")
 	}
 
@@ -181,7 +181,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 	}
 	_, cmd = app.Update(selection())
 	pumpGit(t, app, cmd)
-	if app.gitPanel.Snapshot().RepositoryRoot != nested || app.gitReviews[parent.tab] != parent || app.gitReviews[file.tab] != file {
+	if app.git.panel.Snapshot().RepositoryRoot != nested || app.git.reviews[parent.tab] != parent || app.git.reviews[file.tab] != file {
 		t.Fatal("Changing the panel repository closed or replaced a working review")
 	}
 	if app.gitReviewFollowsPanel(parent) || !app.gitReviewFollowsPanel(file) {

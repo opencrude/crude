@@ -99,7 +99,7 @@ func TestGitRefMenuJourney(t *testing.T) {
 		t.Fatal("Empty confirmation did not hold the delete prompt open")
 	}
 	submit("renamed")
-	if branches := app.gitPanel.Snapshot().Branches; len(branches) != 1 || branches[0].Name != "main" || !branches[0].Current {
+	if branches := app.git.panel.Snapshot().Branches; len(branches) != 1 || branches[0].Name != "main" || !branches[0].Current {
 		t.Fatalf("Unexpected branches after create, rename and delete: %+v", branches)
 	}
 
@@ -139,17 +139,17 @@ func TestGitRefMenuJourney(t *testing.T) {
 func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 	app := newFullTestApp(t)
 	root := t.TempDir()
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root, Head: "abcdef"})
-	target := gitRefTarget{owner: app.workspaceSwitchGen.Load(), repositoryGen: app.gitRepositoryGen, root: root}
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root, Head: "abcdef"})
+	target := gitRefTarget{owner: app.workspaces.switchGen.Load(), repositoryGen: app.git.repositoryGen, root: root}
 	moved := filepath.Join(root, "another")
 	app.openGitRefBranches(target)
 	item := findGitRefMenuItem(t, app, "Create branch…")
 	app.closeContextMenu()
 	item.Action()
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: moved})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: moved})
 	app.TextPrompt.Edit.SetValue("topic")
 	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.TextPrompt == nil || app.TextPrompt.Error == "" || app.gitReadsInFlight != 0 {
+	if app.TextPrompt == nil || app.TextPrompt.Error == "" || app.git.readsInFlight != 0 {
 		t.Fatal("A prompt for a different repository admitted a Git mutation")
 	}
 	app.closeTextPrompt()
@@ -157,8 +157,8 @@ func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 	if app.LastContextMenu != nil {
 		t.Fatal("A list from a different repository opened")
 	}
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root})
-	app.workspaceSwitchGen.Add(1)
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root})
+	app.workspaces.switchGen.Add(1)
 	app.applyGitRefList(gitRefListMsg{target: target, kind: gitTagList})
 	if app.LastContextMenu != nil {
 		t.Fatal("A list from a previous workspace opened")

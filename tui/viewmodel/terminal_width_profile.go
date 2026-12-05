@@ -29,14 +29,14 @@ func (m *App) applyTerminalWidthProfile(msg tea.TerminalWidthProfileMsg) {
 		m.rootHost.MarkLayout()
 	}
 	m.subPaneProjections.InvalidateWidthProfile()
-	m.sessionProjections.InvalidateWidthProfile()
-	for _, state := range m.agentPrompts {
+	m.sessions.projections.InvalidateWidthProfile()
+	for _, state := range m.agents.prompts {
 		if state.question != nil {
 			state.question.InvalidateWidthProfile()
 		}
 	}
-	m.comparisonWidthGen++
-	m.comparisonReflow = true
+	m.comparison.widthGen++
+	m.comparison.reflow = true
 
 	seenEditors := make(map[*editor.Editor]struct{}, len(m.EditorState.Tabs)+1)
 	if m.EditorState.Editor != nil {

@@ -15,6 +15,7 @@ import (
 	"crude/internal/providersim"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/livedoc"
 )
 
 // Exercise the exact regression: start with delegation disabled, finish a
@@ -59,7 +60,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		wsOf(app).RootPath, wsOf(app).WorkspaceDir = t.TempDir(), t.TempDir()
 		// The shell fixture bypasses Workspace.New; install the real accepted
 		// document owner before CreateSession constructs its execution service.
-		wsOf(app).LiveDocuments = workspace.NewDocumentService(wsOf(app).RootPath, wsOf(app).Documents, wsOf(app).LSPMgr)
+		wsOf(app).LiveDocuments = livedoc.New(wsOf(app).RootPath, wsOf(app).Documents, wsOf(app).LSPMgr)
 		defer wsOf(app).LiveDocuments.Close()
 		wsOf(app).Logger = &testLogger{}
 		wsOf(app).SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})

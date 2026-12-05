@@ -54,7 +54,7 @@ func TestFrameInsetsShiftShellGeometry(t *testing.T) {
 	if activity.X != 4 || activity.Y != 4 {
 		t.Fatalf("activity slot=%+v, want X=frameLeft, Y=frameTop+2", activity)
 	}
-	if dock := app.termDockRect; !dock.Empty() && dock.W != lay.ContentW {
+	if dock := app.terminals.dockRect; !dock.Empty() && dock.W != lay.ContentW {
 		t.Fatalf("term dock W=%d, want content width %d", dock.W, lay.ContentW)
 	}
 }

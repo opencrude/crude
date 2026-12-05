@@ -28,7 +28,7 @@ func TestInstalledProviderPaintsOccurrencesOfTheSymbolAtTheCaret(t *testing.T) {
 			return false
 		}
 		shell.app.View()
-		r := shell.app.editorRect
+		r := shell.app.editor.rect
 		x := r.X + ed.PadL + ed.GutterWidth()
 		buf := shell.app.mainSurf.Buffer()
 		at, plain := buf.Get(x+use, r.Y+2), buf.Get(x+use-2, r.Y+2)

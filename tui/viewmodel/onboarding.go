@@ -64,7 +64,7 @@ func (m *App) onboardingCmd() tea.Cmd {
 	}
 	m.onboarding.sequence++
 	m.onboarding.loaded = false
-	owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), m.onboarding.sequence
+	owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), m.onboarding.sequence
 	return func() tea.Msg {
 		var settings setting.App
 		var err error
@@ -84,12 +84,12 @@ func (m *App) onboardingCmd() tea.Cmd {
 func (m *App) handleOnboardingMessage(msg tea.Msg) (bool, tea.Cmd) {
 	switch msg := msg.(type) {
 	case onboardingLoadedMsg:
-		if msg.owner == m.ws && msg.generation == m.workspaceSwitchGen.Load() && msg.sequence == m.onboarding.sequence {
+		if msg.owner == m.ws && msg.generation == m.workspaces.switchGen.Load() && msg.sequence == m.onboarding.sequence {
 			m.onboarding.checking = false
 			m.onboarding.settings, m.onboarding.loaded = msg.settings, msg.err == nil
 			m.onboarding.owner, m.onboarding.generation = msg.owner, msg.generation
 			if msg.err != nil && m.Feedback != nil {
-				m.Feedback.NotifyError("AI setup state could not be read: " + msg.err.Error())
+				m.Feedback.NotifyFailure("Could not read the AI setup", msg.err)
 			}
 			if msg.err == nil {
 				if installer, ok := m.ws.(interface{ ApplyOnboarding(setting.App) }); ok {
@@ -111,7 +111,7 @@ func (m *App) handleOnboardingMessage(msg tea.Msg) (bool, tea.Cmd) {
 		return true, nil
 	case onboardingSavedMsg:
 		prompt := msg.prompt
-		if prompt == nil || prompt != m.onboarding.prompt || prompt.owner != m.ws || prompt.generation != m.workspaceSwitchGen.Load() {
+		if prompt == nil || prompt != m.onboarding.prompt || prompt.owner != m.ws || prompt.generation != m.workspaces.switchGen.Load() {
 			return true, nil
 		}
 		prompt.busy = false
@@ -130,7 +130,7 @@ func (m *App) handleOnboardingMessage(msg tea.Msg) (bool, tea.Cmd) {
 			}); ok {
 				m.onboarding.checking = true
 				m.onboarding.sequence++
-				owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), m.onboarding.sequence
+				owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), m.onboarding.sequence
 				return false, func() tea.Msg {
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
@@ -159,9 +159,9 @@ func (m *App) aiSetupReminderOnTop() bool {
 
 func (m *App) canShowAISetupReminder() bool {
 	state := &m.onboarding
-	if !state.loaded || state.owner != m.ws || state.generation != m.workspaceSwitchGen.Load() || state.shown || state.settings.Onboarding.AISetupReminderHidden || len(state.settings.Accounts) != 0 ||
+	if !state.loaded || state.owner != m.ws || state.generation != m.workspaces.switchGen.Load() || state.shown || state.settings.Onboarding.AISetupReminderHidden || len(state.settings.Accounts) != 0 ||
 		m.ws == nil || m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.overlayHost.All()) != 0 ||
-		len(m.pendingOperationIssues) != 0 || m.sessionLifecyclePending || m.workspaceAttachPending || m.ActiveSession != nil {
+		len(m.pendingOperationIssues) != 0 || m.sessions.lifecyclePending || m.workspaces.attachPending || m.ActiveSession != nil {
 		return false
 	}
 	// A newer replica/account commit must also suppress an obsolete read.
@@ -178,7 +178,7 @@ func (m *App) maybeShowAISetupReminder() {
 	}
 	state := &m.onboarding
 	state.shown = true
-	prompt := &aiSetupReminder{owner: m.ws, generation: m.workspaceSwitchGen.Load()}
+	prompt := &aiSetupReminder{owner: m.ws, generation: m.workspaces.switchGen.Load()}
 	state.prompt = prompt
 	m.openConfirmModal(aiSetupReminderOverlay, m.aiSetupReminderFrame(), m.activateAISetupReminder, func() {
 		if state.prompt == prompt {
@@ -225,7 +225,7 @@ func (m *App) refreshAISetupReminder() {
 
 func (m *App) activateAISetupReminder(choice int) tea.Cmd {
 	prompt := m.onboarding.prompt
-	if !m.aiSetupReminderOnTop() || prompt.busy || choice < 0 || choice > 1 || prompt.owner != m.ws || prompt.generation != m.workspaceSwitchGen.Load() {
+	if !m.aiSetupReminderOnTop() || prompt.busy || choice < 0 || choice > 1 || prompt.owner != m.ws || prompt.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if choice == 1 {
@@ -257,7 +257,7 @@ func (m *App) openAISetup() tea.Cmd {
 		RefreshOnboarding(context.Context) (setting.App, error)
 	}); ok {
 		m.onboarding.sequence++
-		owner, generation, sequence := m.ws, m.workspaceSwitchGen.Load(), m.onboarding.sequence
+		owner, generation, sequence := m.ws, m.workspaces.switchGen.Load(), m.onboarding.sequence
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -275,13 +275,13 @@ func (m *App) showAISetup(settings setting.App) tea.Cmd {
 	if len(settings.Accounts) != 0 {
 		cmd := m.openApplicationMainAgent()
 		if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
-			m.onboarding.errandModel, m.onboarding.errandGen = body.Model(), m.workspaceSwitchGen.Load()
+			m.onboarding.errandModel, m.onboarding.errandGen = body.Model(), m.workspaces.switchGen.Load()
 		}
 		return cmd
 	}
 	m.openApplicationAccounts()
 	if body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings)); body != nil {
-		m.onboarding.setupModel, m.onboarding.setupGen = body.Model(), m.workspaceSwitchGen.Load()
+		m.onboarding.setupModel, m.onboarding.setupGen = body.Model(), m.workspaces.switchGen.Load()
 	}
 	return nil
 }
@@ -291,7 +291,7 @@ func (m *App) showAISetup(settings setting.App) tea.Cmd {
 func (m *App) continueOnboardingAccount(result settingsui.AccountChangeResultMsg) tea.Cmd {
 	if result.Err != nil || result.Change.Before != nil || result.Change.After == nil ||
 		result.Target == nil || result.Target != m.onboarding.setupModel || result.WorkspaceGeneration != m.onboarding.setupGen ||
-		result.WorkspaceGeneration != m.workspaceSwitchGen.Load() || m.overlayHost == nil {
+		result.WorkspaceGeneration != m.workspaces.switchGen.Load() || m.overlayHost == nil {
 		return nil
 	}
 	window := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
@@ -316,7 +316,7 @@ func (m *App) continueOnboardingAccount(result settingsui.AccountChangeResultMsg
 // editor neither applies nor saves a role.
 func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui.WorkspaceSettingsSurface) {
 	state := &m.onboarding
-	if saved == nil || saved != state.errandModel || state.errandGen != m.workspaceSwitchGen.Load() || body == nil {
+	if saved == nil || saved != state.errandModel || state.errandGen != m.workspaces.switchGen.Load() || body == nil {
 		return
 	}
 	agents := m.ws.LoadAppSettings().Agents

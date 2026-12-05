@@ -43,6 +43,7 @@ type ActionBar struct {
 	cancelAction  string
 	exitForward   string
 	exitBackward  string
+	bubbleTab     bool
 	showRule      bool
 	hint          string
 	hintWidth     int
@@ -291,6 +292,9 @@ func (ab *ActionBar) SetExitActions(forward, backward string) {
 		ab.exitBackward = backward
 	}
 }
+
+// SetBubbleTab lets the parent handle Tab at either end of the bar.
+func (ab *ActionBar) SetBubbleTab(bubble bool) { ab.bubbleTab = bubble }
 
 // SetEnabled updates a button by action ID without rebuilding the bar.
 func (ab *ActionBar) SetEnabled(action string, enabled bool) bool {
@@ -576,12 +580,18 @@ func (ab *ActionBar) Handle(ctx EventContext, evt Event) EventResult {
 		case tea.KeyTab:
 			if key.Mod.Contains(tea.ModShift) {
 				if ab.focused == 0 {
+					if ab.bubbleTab {
+						return EventResult{}
+					}
 					return EventResult{Handled: true, Action: &Action{ID: ab.exitBackward}, Invalidate: InvalidateFocus | InvalidatePaint}
 				}
 				ab.focused--
 				return EventResult{Handled: true, Invalidate: InvalidatePaint}
 			}
 			if len(ab.buttons) > 0 && ab.focused == len(ab.buttons)-1 {
+				if ab.bubbleTab {
+					return EventResult{}
+				}
 				return EventResult{Handled: true, Action: &Action{ID: ab.exitForward}, Invalidate: InvalidateFocus | InvalidatePaint}
 			}
 			ab.focused++

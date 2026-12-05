@@ -308,7 +308,7 @@ func TestDenseArchiveJourney(t *testing.T) {
 		j.launch(app.openWorkspaceHub(tab))
 		j.pump(5*time.Second, 200*time.Millisecond, nil)
 		j.key(tea.KeyEnd, 0)
-		page, _ := app.hub.Page(tab).(*statusoverview.Surface)
+		page, _ := app.hub.screen.Page(tab).(*statusoverview.Surface)
 		before, _ := page.Selected()
 		for range 4 {
 			j.pump(1500*time.Millisecond, 1500*time.Millisecond, nil)

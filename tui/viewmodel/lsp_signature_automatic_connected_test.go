@@ -223,7 +223,7 @@ func TestConnectedAutomaticSignatureNativeTriggersStayPassiveAndShellPrivate(t *
 	if app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
 		t.Fatal("automatic parameter card acquired keyboard focus")
 	}
-	rect, mounted := app.rootHost.ScreenRect(app.editorScreen.ID())
+	rect, mounted := app.rootHost.ScreenRect(app.editor.screen.ID())
 	if !mounted || rect.Empty() {
 		t.Fatal("automatic help's source editor is not mounted")
 	}
@@ -375,8 +375,8 @@ func TestConnectedAutomaticSignaturePendingReplyCannotReacquireInput(t *testing.
 				screen := app.ensureTermScreen("automatic-signature-focus", "Parameter help destination")
 				screen.SetControlled(true)
 				screen.SetCommand(func(command shellterm.Command) tea.Cmd { sent = append(sent, command); return nil })
-				app.termDock.Mount("automatic-signature-focus", screen)
-				app.termDock.ShowPanel(termdock.PanelTerminal)
+				app.terminals.dock.Mount("automatic-signature-focus", screen)
+				app.terminals.dock.ShowPanel(termdock.PanelTerminal)
 				app.setFocusEditor()
 				app.View()
 			}
@@ -388,7 +388,7 @@ func TestConnectedAutomaticSignaturePendingReplyCannotReacquireInput(t *testing.
 			f.assertSource(t, 0, "package journey\n\nvar _ = join()\n", 13)
 			switch change {
 			case "terminal":
-				screen := app.termScreens["automatic-signature-focus"]
+				screen := app.terminals.screens["automatic-signature-focus"]
 				rect, ok := app.rootHost.ScreenRect(screen.ID())
 				if !ok || rect.Empty() {
 					t.Fatal("terminal destination is not rendered")

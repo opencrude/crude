@@ -10,6 +10,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/types/conversation"
+	"crude/types/usertext"
 )
 
 const loopUsage = "/loop <interval> <prompt> schedules a recurring task. /loop shows schedules; /loop pause, resume or clear <id> manages one."
@@ -73,7 +74,7 @@ func (m *App) loopCommand(agentID, argument string) tea.Cmd {
 }
 
 func (m *App) loopAction(agentID, action, id, task string, interval time.Duration) tea.Cmd {
-	owner, generation := m.ws, m.workspaceSwitchGen.Load()
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		err := owner.LoopAction(agentID, action, id, task, interval)
 		return loopActionResultMsg{owner: owner, generation: generation, agentID: agentID, action: action, err: err}
@@ -81,11 +82,11 @@ func (m *App) loopAction(agentID, action, id, task string, interval time.Duratio
 }
 
 func (m *App) applyLoopActionResult(msg loopActionResultMsg) {
-	if msg.owner != m.ws || msg.generation != m.workspaceSwitchGen.Load() {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyError("Loop action: " + msg.err.Error() + " · Check /loop before retrying.")
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not change the loop", usertext.Reason(msg.err), "Check /loop, then try again"), usertext.Detail(msg.err))
 		return
 	}
 	if m.ActiveSession != nil && m.ws.SessionsByAgent()[msg.agentID] == m.ActiveSession {

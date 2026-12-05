@@ -49,7 +49,7 @@ func reviewFiles() []gitdiff.File {
 func render(t *testing.T, screen *Screen, width, height int) (*ui.Host, string) {
 	t.Helper()
 	host := ui.NewHost(screen.th, screen)
-	screen.SetFocusHandler(host.Focus)
+	screen.SetFocusHandler(host.Focus, host.Focused)
 	host.Resize(width, height)
 	host.Layout()
 	buf := surface.NewCellBuffer(width, height)
@@ -77,16 +77,57 @@ func bufferText(buf *surface.CellBuffer) string {
 }
 
 func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
-	screen := New(theme.DefaultDark())
+	th := theme.DefaultDark()
+	nerd := true
+	th.Tree.Config.UseNerdFont = &nerd
+	screen := New(th)
 	screen.ShowChanges(reviewFiles(), "main")
-	_, text := render(t, screen, 160, 60)
-	for _, want := range []string{"Working tree changes", "3 files", "[ Split ]", "[ Collapse all ]", "[ Refresh ]", "util.go", "main.go", "readme.md", "changed twenty", "changed two", "unchanged lines", "Unstage", "Stage", "Discard"} {
+	host, text := render(t, screen, 160, 60)
+	for _, want := range []string{"Working tree changes", "3 files", "[ Split ]", "[ Expand all ]", "[ Collapse all ]", "[ Refresh ]", "\ue627 util.go", "\ue627 main.go", "readme.md", "Unstage", "Stage", "Discard"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in review:\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "changed twenty") || strings.Contains(text, "changed two") {
+		t.Fatal("review shows hunks before the user expands files")
+	}
+	host.Focus(screen.DocumentID())
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if host.Focused() == screen.DocumentID() || host.Focused() == screen.NavigatorID() {
+		t.Fatal("Shift+Tab did not reach the fold controls")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	host.Layout()
+	buf := surface.NewCellBuffer(160, 60)
+	host.Paint(buf)
+	text = bufferText(buf)
+	for _, want := range []string{"changed two", "changed twenty", "unchanged lines"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expand all did not show %q", want)
+		}
+	}
 	if strings.Index(text, "changed two") > strings.Index(text, "changed twenty") {
 		t.Fatalf("staged file is not listed before working changes:\n%s", text)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	host.Layout()
+	host.Paint(buf)
+	if strings.Contains(bufferText(buf), "changed two") {
+		t.Fatal("collapse all did not hide the hunks")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	if host.Focused() != screen.DocumentID() {
+		t.Fatal("Tab did not leave the fold controls")
+	}
+	th = theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = &nerd
+	th.Tree.Config.ShowIcons = false
+	host.SetTheme(th)
+	host.Layout()
+	host.Paint(buf)
+	if text := bufferText(buf); strings.Contains(text, "\ue627") || !strings.Contains(text, "util.go") {
+		t.Fatal("turning off File icons must leave the file label without its icon")
 	}
 }
 
@@ -164,6 +205,7 @@ func TestReviewFindBarSearchesAndClosesWithEsc(t *testing.T) {
 	screen.ShowChanges(reviewFiles(), "main")
 	host, _ := render(t, screen, 160, 40)
 	host.Focus(screen.DocumentID())
+	host.Handle(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
 	host.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	if !screen.FindOpen() || host.Focused() != screen.FindID() {
 		t.Fatalf("Ctrl+F open=%v focus=%s", screen.FindOpen(), host.Focused())

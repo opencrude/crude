@@ -103,6 +103,9 @@ The Background jobs **Output** button reuses this engine, terminal grid topic,
 row reader and floating screen. Its private resource has no PTY and no input
 sink; the owner lease allows resize only. It is not listed as an interactive
 terminal. Local selection and reader keys remain available after completion.
+The launch command starts the same terminal stream as the output. It does not
+have a separate viewport or scrollbar. **Copy command** uses the exact launch
+text, even after earlier rows leave terminal scrollback.
 See [background command viewers](background-commands.md#reading-and-finding-a-command)
 for lifetime, history and process-control boundaries.
 

@@ -33,7 +33,7 @@ func TestTabBarCloseClickAtProductionGeometry(t *testing.T) {
 	app.BufferMgr = editor.NewBufferManager()
 	app.Win = window.New(app.Theme)
 	app.FocusStack.Clear()
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 30)

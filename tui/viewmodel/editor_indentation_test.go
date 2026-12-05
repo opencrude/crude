@@ -159,11 +159,11 @@ func TestEditorIndentationNativeChoicesControlAndPrivateResume(t *testing.T) {
 			if err := store.Release(t.Context(), profile.ClientID, profile.Epoch); err != nil {
 				t.Fatal(err)
 			}
-			one.app.composerDraftClient, one.app.viewMemory = nil, nil
+			one.app.composer.draftClient, one.app.savedViews.store = nil, nil
 			back := newRemoteJourneyShell(t, runtime, root)
 			attachViewMemoryProfile(t, store, back, "indent-client")
-			commands := back.app.editorCommands
-			back.app.editorCommands = nil
+			commands := back.app.editor.commands
+			back.app.editor.commands = nil
 			for _, cmd := range commands {
 				runAppCommand(t, back.app, cmd)
 			}
@@ -234,7 +234,7 @@ func TestEditorIndentationCancelledReadRetiresBeforeRetry(t *testing.T) {
 		t.Fatal("cancelled queued read was replaced before retirement")
 	}
 	app.applyEditorConfiguration(cmd().(editorConfigResult))
-	if app.editorConfigRequests[ed] != nil {
+	if app.editor.configRequests[ed] != nil {
 		t.Fatal("cancelled before admission retained a loading slot")
 	}
 	cmd = app.editorConfigurationCommand(ed)
@@ -244,7 +244,7 @@ func TestEditorIndentationCancelledReadRetiresBeforeRetry(t *testing.T) {
 	app.invalidateEditorConfiguration()
 	result := (<-done).(editorConfigResult)
 	app.applyEditorConfiguration(result)
-	if ed.TabWidth() == 12 || app.editorConfigRequests[ed] != nil {
+	if ed.TabWidth() == 12 || app.editor.configRequests[ed] != nil {
 		t.Fatal("cancelled result installed or kept its slot")
 	}
 	// A late successful result cannot overwrite a newer policy or resurrect a view.
@@ -300,7 +300,7 @@ func TestEditorIndentationPreparedOpenAndProjectFailure(t *testing.T) {
 	}
 	app.invalidateEditorConfiguration()
 	runAppCommand(t, app, app.editorConfigurationCommand(ed))
-	if r := app.editorConfigRequests[ed.Primary()]; r == nil || r.err == nil || ed.TabWidth() != 8 {
+	if r := app.editor.configRequests[ed.Primary()]; r == nil || r.err == nil || ed.TabWidth() != 8 {
 		t.Fatal("invalid policy silently replaced the last valid geometry")
 	}
 	runAppCommand(t, app, app.openIndentationMenu(ed))

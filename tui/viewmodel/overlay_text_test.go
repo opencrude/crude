@@ -21,7 +21,7 @@ func openFindForOverlayTextTest(t *testing.T, doc string) *App {
 	app.EditorState.ActiveView = "/tmp/foo.go"
 	app.EditorState.Editor.ReplaceDocument(doc)
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	if app.FindReplace == nil {
+	if app.find.replace == nil {
 		t.Fatal("ctrl+f did not open find")
 	}
 	return app
@@ -49,11 +49,11 @@ func findFieldScreenRect(t *testing.T, app *App) ui.Rect {
 func TestFindPopupBracketedPasteEditsQuery(t *testing.T) {
 	app := openFindForOverlayTextTest(t, "alpha beta\ngamma alpha\n")
 	app.Update(tea.PasteMsg{Content: "alpha"})
-	if got := app.FindReplace.Query(); got != "alpha" {
+	if got := app.find.replace.Query(); got != "alpha" {
 		t.Fatalf("query after paste = %q, want alpha", got)
 	}
-	if app.FindReplace.MatchCount != 2 {
-		t.Fatalf("matches after paste = %d, want 2", app.FindReplace.MatchCount)
+	if app.find.replace.MatchCount != 2 {
+		t.Fatalf("matches after paste = %d, want 2", app.find.replace.MatchCount)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestFindPopupDragSelectionKeepsAndCopies(t *testing.T) {
 	app.dispatchMouseClick(tea.MouseClickMsg{X: field.X, Y: field.Y, Button: tea.MouseLeft})
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: field.X + 5, Y: field.Y, Button: tea.MouseLeft})
 	app.dispatchMouseRelease(tea.MouseReleaseMsg{X: field.X + 5, Y: field.Y, Button: tea.MouseLeft})
-	if got := app.FindReplace.FindEdit().SelectedText(); got != "alpha" {
+	if got := app.find.replace.FindEdit().SelectedText(); got != "alpha" {
 		t.Fatalf("drag selection after release = %q, want alpha", got)
 	}
 
@@ -86,11 +86,11 @@ func TestFindPopupDragSelectionKeepsAndCopies(t *testing.T) {
 		t.Fatalf("copied = %q, want [alpha]", copied)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
-	if got := app.FindReplace.Query(); got != "Zbet" {
+	if got := app.find.replace.Query(); got != "Zbet" {
 		t.Fatalf("typing over the selection = %q, want Zbet", got)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if got := app.FindReplace.Query(); got == "Zbet" {
+	if got := app.find.replace.Query(); got == "Zbet" {
 		t.Fatal("Ctrl+Z did not undo in the find field")
 	}
 }
@@ -102,17 +102,17 @@ func TestFindPopupPreviousAndReplaceAllChords(t *testing.T) {
 	for _, r := range "alpha" {
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	start := app.FindReplace.CurrentIdx
+	start := app.find.replace.CurrentIdx
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyF3, Mod: tea.ModShift})
-	if app.FindReplace.CurrentIdx == start {
+	if app.find.replace.CurrentIdx == start {
 		t.Fatalf("Shift+F3 did not move to the previous match (idx %d)", start)
 	}
-	afterPrev := app.FindReplace.CurrentIdx
+	afterPrev := app.find.replace.CurrentIdx
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
-	if app.FindReplace.CurrentIdx == afterPrev {
+	if app.find.replace.CurrentIdx == afterPrev {
 		t.Fatal("Shift+Enter did not move to the previous match")
 	}
-	if got := app.FindReplace.Query(); got != "alpha" {
+	if got := app.find.replace.Query(); got != "alpha" {
 		t.Fatalf("navigation chords edited the query: %q", got)
 	}
 
@@ -158,14 +158,14 @@ func TestFindPopupCtrlVLandsInInitiatingField(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("clipboard read did not complete")
 	}
-	if got := app.FindReplace.Query(); got != "needle" {
+	if got := app.find.replace.Query(); got != "needle" {
 		t.Fatalf("query = %q, want the pasted needle", got)
 	}
-	if got := app.FindReplace.Replace(); got != "" {
+	if got := app.find.replace.Replace(); got != "" {
 		t.Fatalf("replace field was mutated: %q", got)
 	}
-	if app.FindReplace.MatchCount != 1 {
-		t.Fatalf("matches after Ctrl+V = %d, want 1", app.FindReplace.MatchCount)
+	if app.find.replace.MatchCount != 1 {
+		t.Fatalf("matches after Ctrl+V = %d, want 1", app.find.replace.MatchCount)
 	}
 }
 

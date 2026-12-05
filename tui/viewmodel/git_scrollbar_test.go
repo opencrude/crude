@@ -22,7 +22,7 @@ func TestGitPanelWheelScrollingSurvivesShellFrame(t *testing.T) {
 	for i := range 60 {
 		changes = append(changes, gitrepo.Change{Path: fmt.Sprintf("f%02d.go", i), Area: gitrepo.AreaWorking, Code: "M"})
 	}
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Changes: changes})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Changes: changes})
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	app.paintShellFrame()
 
@@ -30,14 +30,14 @@ func TestGitPanelWheelScrollingSurvivesShellFrame(t *testing.T) {
 	if !ok || listRect.Empty() {
 		t.Fatal("docked git change list not registered in root host")
 	}
-	before := app.gitPanel.ChangeListOffset()
+	before := app.git.panel.ChangeListOffset()
 	app.rootHost.Handle(tea.MouseWheelMsg{X: listRect.X + 1, Y: listRect.Y + 1, Button: tea.MouseWheelDown})
-	afterWheel := app.gitPanel.ChangeListOffset()
+	afterWheel := app.git.panel.ChangeListOffset()
 	if afterWheel <= before {
 		t.Fatalf("wheel did not scroll: offset before=%d after=%d", before, afterWheel)
 	}
 	app.paintShellFrame()
-	if afterFrame := app.gitPanel.ChangeListOffset(); afterFrame != afterWheel {
+	if afterFrame := app.git.panel.ChangeListOffset(); afterFrame != afterWheel {
 		t.Fatalf("SNAP-BACK: offset %d after wheel became %d after shell frame", afterWheel, afterFrame)
 	}
 }

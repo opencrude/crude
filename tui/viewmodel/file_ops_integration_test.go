@@ -369,13 +369,13 @@ func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *eventbus.Bus) *A
 		Theme:              th,
 		Tree:               NewTreeState(nil, 30),
 		OverlayState:       NewOverlayState(),
-		LSPPopup:           NewLSPPopupState(),
 		EditorState:        NewEditorState(),
 		actionRegistry:     ui.DefaultRegistry(),
 		windowManager:      wmgr,
 		overlayHost:        ui.NewOverlayHost(wmgr),
 		subPaneProjections: newSubPaneProjectionRegistry(th),
 	}
+	app.lsp.popup = NewLSPPopupState()
 
 	app.Win = window.New(th)
 

@@ -1706,8 +1706,8 @@ func (z UsageScope) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UsageSummary) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 21
-	o = append(o, 0xdc, 0x0, 0x15)
+	// array header, size 22
+	o = append(o, 0xdc, 0x0, 0x16)
 	o = msgp.AppendString(o, string(z.Scope))
 	o, err = z.InputTotal.MarshalMsg(o)
 	if err != nil {
@@ -1755,6 +1755,7 @@ func (z *UsageSummary) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ContextLimit")
 		return
 	}
+	o = msgp.AppendBool(o, z.ContextCheckpoint)
 	o, err = z.Cost.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Cost")
@@ -1795,8 +1796,8 @@ func (z *UsageSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 21 {
-		err = msgp.ArrayError{Wanted: 21, Got: zb0001}
+	if zb0001 != 22 {
+		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
 		return
 	}
 	{
@@ -1856,6 +1857,11 @@ func (z *UsageSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	bts, err = z.ContextLimit.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ContextLimit")
+		return
+	}
+	z.ContextCheckpoint, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ContextCheckpoint")
 		return
 	}
 	bts, err = z.Cost.UnmarshalMsg(bts)
@@ -1936,7 +1942,7 @@ func (z *UsageSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *UsageSummary) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(string(z.Scope)) + z.InputTotal.Msgsize() + z.UncachedInput.Msgsize() + z.CacheRead.Msgsize() + z.CacheWrite.Msgsize() + z.LatestCache.Msgsize() + z.Output.Msgsize() + z.Reasoning.Msgsize() + msgp.BoolSize + z.ContextUsed.Msgsize() + z.ContextLimit.Msgsize() + z.Cost.Msgsize() + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.ArrayHeaderSize
+	s = 3 + msgp.StringPrefixSize + len(string(z.Scope)) + z.InputTotal.Msgsize() + z.UncachedInput.Msgsize() + z.CacheRead.Msgsize() + z.CacheWrite.Msgsize() + z.LatestCache.Msgsize() + z.Output.Msgsize() + z.Reasoning.Msgsize() + msgp.BoolSize + z.ContextUsed.Msgsize() + z.ContextLimit.Msgsize() + msgp.BoolSize + z.Cost.Msgsize() + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.ArrayHeaderSize
 	for za0001 := range z.Models {
 		s += z.Models[za0001].Msgsize()
 	}

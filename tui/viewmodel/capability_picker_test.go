@@ -25,7 +25,7 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 	app := newFullTestApp(t)
 	wsOf(app).Logger = noopLogger{}
 	app.Input.SetInput("keep my draft")
-	app.capabilitySnapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{
+	app.capabilities.snapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{
 		Skills:      map[string]captypes.SkillConfig{"guide": {ID: "guide", Name: "Guide"}},
 		Connections: map[string]captypes.ConnectionConfig{"docs": {ID: "docs", Name: "Documentation"}},
 	}}
@@ -59,7 +59,7 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 	}
 	app.executeSlashCommand("/skill guide")
 	app.executeSlashCommand("/mcp")
-	if app.capabilityPicker != nil || app.Input.Value() != "keep my draft" {
+	if app.capabilities.picker != nil || app.Input.Value() != "keep my draft" {
 		t.Fatal("removed command invoked a skill or mutated the draft")
 	}
 }
@@ -67,17 +67,17 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 func TestCapabilityModalIgnoresClosedReopenedAndOldWorkspaceResults(t *testing.T) {
 	app := newFullTestApp(t)
 	app.openCapabilityPicker()
-	old := app.capabilityPicker
+	old := app.capabilities.picker
 	app.openCapabilityPicker()
-	current := app.capabilityPicker
+	current := app.capabilities.picker
 	late := captypes.Snapshot{Generation: 99, Settings: captypes.Settings{Skills: map[string]captypes.SkillConfig{"foreign": {ID: "foreign", Name: "Foreign skill"}}}}
 	app.applyCapabilityPickerResult(capabilityPickerResultMsg{owner: old, sequence: old.sequence, snapshot: late})
-	if app.capabilitySnapshot.Generation == 99 {
+	if app.capabilities.snapshot.Generation == 99 {
 		t.Fatal("reopened modal accepted an old result")
 	}
-	app.workspaceSwitchGen.Add(1)
+	app.workspaces.switchGen.Add(1)
 	app.applyCapabilityPickerResult(capabilityPickerResultMsg{owner: current, sequence: current.sequence, snapshot: late})
-	if app.capabilitySnapshot.Generation == 99 {
+	if app.capabilities.snapshot.Generation == 99 {
 		t.Fatal("old workspace result replaced current capabilities")
 	}
 }
@@ -124,7 +124,7 @@ func TestConnectedCapabilityModalTogglesSessionGateOnly(t *testing.T) {
 		command, id, label string
 	}{{"/skills", "local:guide", "A concise guide."}, {"/mcps", "docs", "Documentation"}} {
 		runAppCommand(t, one.app, one.app.executeSlashCommand(route.command))
-		if one.app.capabilityPicker == nil || one.app.capabilityPicker.session != owner {
+		if one.app.capabilities.picker == nil || one.app.capabilities.picker.session != owner {
 			t.Fatal("modal is not bound to the selected session", route.command)
 		}
 		remoteJourneyUntil(t, shells, func() bool { return strings.Contains(ansi.Strip(one.app.View().RenderContent()), route.label) })
@@ -141,7 +141,7 @@ func TestConnectedCapabilityModalTogglesSessionGateOnly(t *testing.T) {
 						return false
 					}
 				}
-				return !one.app.capabilityPicker.screen.Busy()
+				return !one.app.capabilities.picker.screen.Busy()
 			})
 			if len(gate(one.app, other.SessionID)) != 0 {
 				t.Fatal("switch leaked into another session")
@@ -167,7 +167,7 @@ func TestConnectedCapabilityModalTogglesSessionGateOnly(t *testing.T) {
 
 func TestCapabilityModalManageButtonOpensSettings(t *testing.T) {
 	app := newFullTestApp(t)
-	app.capabilitySnapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"docs": {ID: "docs", Name: "Documentation"}}}}
+	app.capabilities.snapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"docs": {ID: "docs", Name: "Documentation"}}}}
 	app.openCapabilityPickerTab(captypes.KindMCP, "")
 	cmd, handled := app.handleCapabilityPickerAction(ui.Action{ID: "capability-picker.manage", Payload: capabilitypicker.ManageTarget{Kind: captypes.KindMCP}})
 	if !handled || app.overlayHost.IsOpen(ui.OverlayCapabilityPicker) || !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {

@@ -60,7 +60,7 @@ func TestGitRepositorySetupFromEmptyWorkspace(t *testing.T) {
 	openRepoActionsForTest(t, app)
 	choose("Create Git repository…")
 	choose("Create Git repository")
-	if msg := settle(); msg.result.err != nil || app.gitPanel.Snapshot().RepositoryRoot != root {
+	if msg := settle(); msg.result.err != nil || app.git.panel.Snapshot().RepositoryRoot != root {
 		t.Fatalf("did not open initialized workspace: %+v", msg)
 	}
 	if got, err := os.ReadFile(local); err != nil || string(got) != "existing\n" {
@@ -78,7 +78,7 @@ func TestGitRepositorySetupFromEmptyWorkspace(t *testing.T) {
 	if msg := settle(); msg.result.err != nil {
 		t.Fatal(msg.result.err)
 	}
-	if got := app.gitPanel.Snapshot(); got.RepositoryRoot != filepath.Join(root, "copy") || !got.Shallow || got.Head != gitGroupFixtureSnapshot(t, src).Head {
+	if got := app.git.panel.Snapshot(); got.RepositoryRoot != filepath.Join(root, "copy") || !got.Shallow || got.Head != gitGroupFixtureSnapshot(t, src).Head {
 		t.Fatalf("Clone did not open the shallow checkout: %+v", got)
 	}
 }

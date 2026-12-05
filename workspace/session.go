@@ -65,6 +65,8 @@ type Session struct {
 	usageMu      sync.RWMutex
 	usageVersion uint64
 	usageCache   map[usageCacheKey]statuscenter.UsageSummary
+	// The latest committed replacement, kept apart from billed requests.
+	contextCheckpoints map[string]contextCheckpoint // guarded by usageMu
 
 	// ── Backend session (owned by this frontend session)
 	//

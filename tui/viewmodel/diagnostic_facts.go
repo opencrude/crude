@@ -25,13 +25,13 @@ func (m *App) projectTreeDiagnostic(path string, facts insight.Diagnostics) {
 		return
 	}
 	projection := diagnosticTreeProjection{id: facts.ID, state: facts.State, visible: m.ws.LSPMgr() == nil || m.ws.LSPMgr().ShowDiagnosticsInTree()}
-	if m.lspTreeProjection == nil {
-		m.lspTreeProjection = make(map[string]diagnosticTreeProjection)
+	if m.lsp.treeProjection == nil {
+		m.lsp.treeProjection = make(map[string]diagnosticTreeProjection)
 	}
-	if previous, ok := m.lspTreeProjection[path]; ok && previous == projection {
+	if previous, ok := m.lsp.treeProjection[path]; ok && previous == projection {
 		return
 	}
-	m.lspTreeProjection[path] = projection
+	m.lsp.treeProjection[path] = projection
 	var counts filetree.DiagCounts
 	if projection.visible {
 		counts = listedDiagnostics(facts)
@@ -101,7 +101,7 @@ func (m *App) queueLiveDiagnosticNavigation(path string, d insight.LSPDiagnostic
 	cmd := m.openPaneFiles([]string{path}, m.Win.ActiveGroup())
 	if cmd != nil {
 		facts = insight.CloneDiagnostics(facts)
-		m.editorCommands = append(m.editorCommands, func() tea.Msg {
+		m.editor.commands = append(m.editor.commands, func() tea.Msg {
 			msg := cmd().(paneFilesOpenedMsg)
 			msg.position, msg.diagnosticFacts = &d, &facts
 			return msg

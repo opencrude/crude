@@ -52,10 +52,10 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 }
 
 func (m *App) refreshSessionBackgroundJobs(now time.Time) {
-	if m.sessionProjections == nil {
+	if m.sessions.projections == nil {
 		return
 	}
-	for _, projection := range m.sessionProjections.items {
+	for _, projection := range m.sessions.projections.items {
 		if projection == nil || projection.backgroundJobs == nil || !projection.backgroundJobs.Refresh(now) {
 			continue
 		}
@@ -281,7 +281,7 @@ func (m *App) focusSessionDeckAfterLayout(projection *sessionProjection) {
 }
 
 func (m *App) resolveSessionDecision(msg decision.ResultMsg) tea.Cmd {
-	_, projection := m.sessionProjections.projectionForDecision(msg.Target)
+	_, projection := m.sessions.projections.projectionForDecision(msg.Target)
 	if projection == nil || projection.decisionAgentID == "" {
 		return nil
 	}

@@ -46,7 +46,7 @@ func TestGitCommitOptionsReviewUsesOnlyStagedBytes(t *testing.T) {
 		item.Action()
 	}
 	openRepoActionsForTest(t, app)
-	app.gitPanel.SetMessage("Reviewed changes")
+	app.git.panel.SetMessage("Reviewed changes")
 	choose("Commit with options…")
 	msg := receive().(gitCommitWorkflowMsg)
 	if msg.err != nil {

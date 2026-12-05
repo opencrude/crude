@@ -46,7 +46,7 @@ func paintHoverFixture(app *App, plans map[string]*activity.Plan) {
 }
 
 func hoverPopoverText(app *App) string {
-	if app.planHover == nil {
+	if app.plans.hover == nil {
 		return ""
 	}
 	fw := app.overlayHost.Window(ui.OverlayPlanHover)
@@ -79,7 +79,7 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 	anchor := app.planActivityRect(screen)
 	focus, group, agent := app.rootHost.Focused(), app.Win.ActiveGroup(), app.AgentView.ActiveID()
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
-	if app.planHover == nil || app.planHover.owner != screen {
+	if app.plans.hover == nil || app.plans.hover.owner != screen {
 		t.Fatal("status hover did not open the exact left pane's plan")
 	}
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.Win.ActiveGroup() != group || app.AgentView.ActiveID() != agent {
@@ -95,11 +95,11 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 		t.Fatal("plan is not bounded above its activity strip")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + 5, Y: y + 2})
-	if app.planHover == nil {
+	if app.plans.hover == nil {
 		t.Fatal("moving into popover dismissed it")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if app.planHover != nil || app.Input.Value() != "retained draftx" {
+	if app.plans.hover != nil || app.Input.Value() != "retained draftx" {
 		t.Fatalf("passive hover stole typing: %q", app.Input.Value())
 	}
 	paintHoverFixture(app, plans)
@@ -117,7 +117,7 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 		t.Fatalf("long plan's last step inaccessible: %q", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.planHover != nil || app.Input.Value() != "retained draftx" {
+	if app.plans.hover != nil || app.Input.Value() != "retained draftx" {
 		t.Fatal("Escape changed draft or left popover open")
 	}
 }
@@ -131,7 +131,7 @@ func TestPlanHoverRetiresOnCompletionUnmountAndModal(t *testing.T) {
 			paintHoverFixture(app, plans)
 			anchor := app.planActivityRect(app.chatScreen)
 			app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-			if app.planHover == nil {
+			if app.plans.hover == nil {
 				t.Fatal("fixture failed to open")
 			}
 			switch scenario {
@@ -154,7 +154,7 @@ func TestPlanHoverRetiresOnCompletionUnmountAndModal(t *testing.T) {
 			case "workspace":
 				app.closeWorkspaceBoundOverlays()
 			}
-			if app.planHover != nil || app.overlayHost.IsOpen(ui.OverlayPlanHover) {
+			if app.plans.hover != nil || app.overlayHost.IsOpen(ui.OverlayPlanHover) {
 				t.Fatal("stale plan popover remained")
 			}
 		})
@@ -167,7 +167,7 @@ func TestPlanHoverScrollbarKeepsCaptureOutside(t *testing.T) {
 	paintHoverFixture(app, map[string]*activity.Plan{"owner": hoverPlanFixture("Scrollable goal", 25)})
 	anchor := app.planActivityRect(app.chatScreen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-	h := app.planHover
+	h := app.plans.hover
 	if h == nil {
 		t.Fatal("plan did not open")
 	}
@@ -183,7 +183,7 @@ func TestPlanHoverScrollbarKeepsCaptureOutside(t *testing.T) {
 		t.Fatal("scrollbar did not capture")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: app.width - 1, Y: app.height - 1, Button: tea.MouseLeft})
-	if app.planHover != h {
+	if app.plans.hover != h {
 		t.Fatal("captured scrollbar dismissed on outside motion")
 	}
 	app.dispatchMouseRelease(tea.MouseReleaseMsg{X: app.width - 1, Y: app.height - 1, Button: tea.MouseLeft})
@@ -191,7 +191,7 @@ func TestPlanHoverScrollbarKeepsCaptureOutside(t *testing.T) {
 		t.Fatal("outside release failed to reveal tail or clear capture")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: app.width - 1, Y: 0})
-	if app.planHover != nil {
+	if app.plans.hover != nil {
 		t.Fatal("settled outside hover stayed open")
 	}
 }
@@ -202,7 +202,7 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 	paintHoverFixture(app, nil)
 	anchor := app.planActivityRect(app.chatScreen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-	if app.planHover != nil {
+	if app.plans.hover != nil {
 		t.Fatal("hover invented a plan")
 	}
 	p := hoverPlanFixture("Original goal", 3)
@@ -217,7 +217,7 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 	}
 	app.width, app.height = 64, 24
 	paintHoverFixture(app, plans)
-	if app.planHover != nil {
+	if app.plans.hover != nil {
 		fw := app.overlayHost.Window(ui.OverlayPlanHover)
 		x, y := fw.Position()
 		w, h := fw.Size()
@@ -230,7 +230,7 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 	app.rootHost.CapturePointer(app.chatScreen.ID(), tea.MouseLeft)
 	anchor = app.planActivityRect(app.chatScreen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y, Button: tea.MouseLeft})
-	if app.planHover != nil {
+	if app.plans.hover != nil {
 		t.Fatal("selection drag summoned a plan")
 	}
 	app.rootHost.CancelPointerCapture()
@@ -246,7 +246,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 		t.Fatal("pending question hid the plan activity anchor")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-	if app.planHover == nil || !strings.Contains(hoverPopoverText(app), "Pending question plan") {
+	if app.plans.hover == nil || !strings.Contains(hoverPopoverText(app), "Pending question plan") {
 		t.Fatal("pending continuation blocked reading its plan")
 	}
 	questionDockAssertRetained(t, app, prompt, "", draft)
@@ -258,7 +258,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 	paintHoverFixture(app, map[string]*activity.Plan{"agent": plan})
 	anchor = app.planActivityRect(app.chatScreen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-	if app.planHover == nil || !strings.Contains(hoverPopoverText(app), "Pending question plan") {
+	if app.plans.hover == nil || !strings.Contains(hoverPopoverText(app), "Pending question plan") {
 		t.Fatal("a docked session decision blocked reading the plan")
 	}
 	app.clearPlanHover()
@@ -271,7 +271,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 		t.Fatal("dirty editor did not open its safe close decision")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
-	if app.planHover != nil {
+	if app.plans.hover != nil {
 		t.Fatal("plan reading bypassed a true modal window")
 	}
 }
@@ -290,7 +290,7 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	anchor := app.planActivityRect(screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
 	fw := app.overlayHost.Window(ui.OverlayPlanHover)
-	if app.planHover == nil || fw == nil {
+	if app.plans.hover == nil || fw == nil {
 		t.Fatal("plan popover did not open")
 	}
 	x, y := fw.Position()
@@ -298,17 +298,17 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + 3, Y: y + 1})
 	app.dispatchMouseClick(tea.MouseClickMsg{X: x + 2, Y: y + 2, Button: tea.MouseLeft})
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
-	if app.planHover == nil {
+	if app.plans.hover == nil {
 		t.Fatal("dragging over the popover dismissed it")
 	}
-	if !app.planHover.widget.Host().HasPointerCapture() {
+	if !app.plans.hover.widget.Host().HasPointerCapture() {
 		t.Fatal("drag is not captured by the popover")
 	}
 	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: x + w - 2, Y: y + h - 2, Button: tea.MouseLeft})
 	if cmd == nil {
 		t.Fatal("releasing a drag over the plan did not copy it")
 	}
-	if app.planHover == nil || app.Input.Value() != "retained draft" {
+	if app.plans.hover == nil || app.Input.Value() != "retained draft" {
 		t.Fatalf("selection closed the popover or changed the draft: %q", app.Input.Value())
 	}
 }
@@ -333,7 +333,7 @@ func TestPlanHoverSelectionSurvivesFreshPlanCopiesEachFrame(t *testing.T) {
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
 	frame()
 	fw := app.overlayHost.Window(ui.OverlayPlanHover)
-	if app.planHover == nil || fw == nil {
+	if app.plans.hover == nil || fw == nil {
 		t.Fatal("plan popover did not open")
 	}
 	x, y := fw.Position()

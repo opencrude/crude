@@ -134,7 +134,7 @@ func (m *App) noticeProjectTools(review insight.ProjectToolReview) {
 
 func (m *App) projectToolsCurrent(request *projectToolsRequest) bool {
 	return request != nil && m.projectTools.request == request && request.workspace == m.ws &&
-		request.generation == m.workspaceSwitchGen.Load() && request.ctx.Err() == nil
+		request.generation == m.workspaces.switchGen.Load() && request.ctx.Err() == nil
 }
 
 func (m *App) closeProjectTools() {
@@ -164,7 +164,7 @@ func (m *App) requestProjectTools(selection insight.ProjectToolSetupRequest, ori
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	request := &projectToolsRequest{workspace: m.ws, generation: m.workspaceSwitchGen.Load(),
+	request := &projectToolsRequest{workspace: m.ws, generation: m.workspaces.switchGen.Load(),
 		port: port, ctx: ctx, cancel: cancel, selection: selection, origin: origin}
 	m.projectTools.request = request
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
@@ -219,7 +219,7 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 			m.projectTools.request = nil
 			request.cancel()
 			if msg.err != nil && request.selection.Explicit && m.Feedback != nil {
-				m.Feedback.NotifyError("Could not review project tools. " + msg.err.Error())
+				m.Feedback.NotifyFailure("Could not review the project tools", msg.err)
 			} else if request.selection.Explicit && m.Feedback != nil {
 				m.Feedback.NotifyInfo(msg.preview.Message)
 			}
@@ -269,7 +269,7 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 		msg.request.cancel()
 		if m.Feedback != nil {
 			if msg.err != nil {
-				m.Feedback.NotifyError("Could not finish code intelligence setup. " + msg.err.Error())
+				m.Feedback.NotifyFailure("Could not finish the code intelligence setup", msg.err)
 			} else if msg.result.Message != "" && !msg.quiet {
 				m.Feedback.NotifyInfo(msg.result.Message)
 			}
@@ -277,13 +277,13 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 		return true, nil
 	case TickMsg:
 		state := &m.projectTools
-		if state.workspace != m.ws || state.generation != m.workspaceSwitchGen.Load() {
+		if state.workspace != m.ws || state.generation != m.workspaces.switchGen.Load() {
 			m.closeProjectTools()
-			*state = projectToolsState{workspace: m.ws, generation: m.workspaceSwitchGen.Load()}
+			*state = projectToolsState{workspace: m.ws, generation: m.workspaces.switchGen.Load()}
 		}
 		if state.request != nil || m.ws == nil || m.ws.LSPMgr() == nil || !m.ws.AnalysisSettings().Trusted() ||
 			m.width == 0 || m.height == 0 || m.overlayHost == nil || len(m.overlayHost.All()) != 0 ||
-			m.workspaceAttachPending || m.sessionLifecyclePending {
+			m.workspaces.attachPending || m.sessions.lifecyclePending {
 			return false, nil
 		}
 		plan := m.ws.LSPMgr().Assembly()

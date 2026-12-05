@@ -92,7 +92,7 @@ func shellText(app *App) string {
 // row. The timeout is only a deadlock guard, never evidence of readiness.
 func settleChatFind(t *testing.T, app *App) {
 	t.Helper()
-	if app.findChat == nil {
+	if app.find.chat == nil {
 		t.Fatal("no chat search is open")
 	}
 	renderer := app.activeMessageList()
@@ -102,12 +102,12 @@ func settleChatFind(t *testing.T, app *App) {
 	defer cancel()
 	for {
 		app.paintShellFrame()
-		if !renderer.Materializing() && app.findChat != nil &&
-			!app.findChat.FindPending() && app.findChat.FindStatusText() == "" {
+		if !renderer.Materializing() && app.find.chat != nil &&
+			!app.find.chat.FindPending() && app.find.chat.FindStatusText() == "" {
 			return
 		}
 		if ctx.Err() != nil {
-			t.Fatalf("chat search did not settle: %q", app.findChat.FindStatusText())
+			t.Fatalf("chat search did not settle: %q", app.find.chat.FindStatusText())
 		}
 	}
 }

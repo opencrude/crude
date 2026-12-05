@@ -35,7 +35,7 @@ func setupTreeRoutingApp(t *testing.T) (*App, *filetree.Model, string) {
 	wsOf(app).Logger = stubLogger{}
 	app.width = 100
 	app.height = 30
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	app.BufferMgr = editor.NewBufferManager()
 
 	model := filetree.NewFileTreeModel(dir)

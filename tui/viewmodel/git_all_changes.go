@@ -15,7 +15,7 @@ import (
 const gitAllChangesSweep = 3 * time.Minute
 
 func (m *App) showingGitAllChanges() bool {
-	return m.gitPanelOpen() && m.gitPanel.Mode() == gitpanel.ModeChanges && m.gitPanel.AllRepositoryChanges()
+	return m.gitPanelOpen() && m.git.panel.Mode() == gitpanel.ModeChanges && m.git.panel.AllRepositoryChanges()
 }
 
 // The strings describe paths on the core host, not necessarily this shell.
@@ -27,7 +27,7 @@ func gitRepositoryPathKey(name string) string {
 }
 
 func (m *App) indexGitRepositoryPaths() {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	paths := make(map[string]string, len(s.rows))
 	for _, row := range s.rows {
 		paths[gitRepositoryPathKey(row.Root)] = row.Root
@@ -59,11 +59,11 @@ func (m *App) indexGitRepositoryPaths() {
 }
 
 func (m *App) queueGitAllChanges(force bool) {
-	s := &m.gitRepositoryCatalog
+	s := &m.git.repositoryCatalog
 	if s.pending == nil {
 		s.pending = make(map[string]bool, len(s.rows))
 	}
-	current := m.gitPanel.Snapshot().RepositoryRoot
+	current := m.git.panel.Snapshot().RepositoryRoot
 	for _, row := range s.rows {
 		if row.Root == current {
 			continue
@@ -86,8 +86,8 @@ func (m *App) projectGitAllChanges(rowsChanged bool) {
 	if !m.showingGitAllChanges() {
 		return
 	}
-	s := &m.gitRepositoryCatalog
-	active := m.gitPanel.Snapshot()
+	s := &m.git.repositoryCatalog
+	active := m.git.panel.Snapshot()
 	var groups []gitpanel.RepositoryChanges
 	failed, changed := 0, 0
 	shownActive := false
@@ -96,7 +96,7 @@ func (m *App) projectGitAllChanges(rowsChanged bool) {
 		if root == active.RepositoryRoot {
 			shownActive = true
 			entry.changes = active.Changes
-			entry.state.Failed = m.gitPanel.StatusStale()
+			entry.state.Failed = m.git.panel.StatusStale()
 		}
 		if entry.state.Failed {
 			failed++
@@ -122,20 +122,20 @@ func (m *App) projectGitAllChanges(rowsChanged bool) {
 	if s.scanned && s.state != "" {
 		status = s.state
 	}
-	m.gitPanel.SetAllChanges(groups, status, rowsChanged)
+	m.git.panel.SetAllChanges(groups, status, rowsChanged)
 }
 
 func (m *App) toggleGitChangesScope() tea.Cmd {
-	if !m.gitPanelOpen() || m.gitPanel.Mode() != gitpanel.ModeChanges {
+	if !m.gitPanelOpen() || m.git.panel.Mode() != gitpanel.ModeChanges {
 		return nil
 	}
-	all := !m.gitPanel.AllRepositoryChanges()
-	if all && len(m.gitRepositoryCatalog.rows) < 2 {
+	all := !m.git.panel.AllRepositoryChanges()
+	if all && len(m.git.repositoryCatalog.rows) < 2 {
 		return nil
 	}
-	m.gitRepositoryGen++
-	m.gitPanel.SetAllRepositoryChanges(all)
-	m.focusGitPanelControl(m.gitPanel.PreferredFocus())
+	m.git.repositoryGen++
+	m.git.panel.SetAllRepositoryChanges(all)
+	m.focusGitPanelControl(m.git.panel.PreferredFocus())
 	if !all {
 		return m.prepareGitChangesIfVisible()
 	}
@@ -148,10 +148,10 @@ func (m *App) openGitRepositoryChange(target gitpanel.RepositoryChange) tea.Cmd 
 	if !m.showingGitAllChanges() || target.Root == "" {
 		return nil
 	}
-	if target.Root == m.gitPanel.Snapshot().RepositoryRoot {
+	if target.Root == m.git.panel.Snapshot().RepositoryRoot {
 		return m.revealGitRepositoryChange(target.Key)
 	}
-	if m.gitRepositoryCatalog.paths[gitRepositoryPathKey(target.Root)] != target.Root {
+	if m.git.repositoryCatalog.paths[gitRepositoryPathKey(target.Root)] != target.Root {
 		return nil
 	}
 	if cmd := m.selectGitWorktreeTarget(target.Root, false, gitpanel.ModeChanges, target.Key); cmd != nil {
@@ -162,9 +162,9 @@ func (m *App) openGitRepositoryChange(target gitpanel.RepositoryChange) tea.Cmd 
 }
 
 func (m *App) revealGitRepositoryChange(key string) tea.Cmd {
-	m.gitPanel.SetAllRepositoryChanges(false)
+	m.git.panel.SetAllRepositoryChanges(false)
 	m.showGitPanelMode(gitpanel.ModeChanges)
-	if !m.gitPanel.SelectChange(key) {
+	if !m.git.panel.SelectChange(key) {
 		m.Feedback.NotifyError("This change is no longer listed. Refresh Changes and try again.")
 	}
 	return m.prepareGitChangesIfVisible()

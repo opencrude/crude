@@ -54,8 +54,14 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 			t.Fatalf("footer repeats routine active-resource state %q: %q", noise, footer)
 		}
 	}
-	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || !strings.Contains(header, "↓177") || !strings.Contains(header, "last cache ~20.0%") || !strings.Contains(header, "<$0.01") {
+	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || !strings.Contains(header, "↓177") || !strings.Contains(header, "<$0.01") {
 		t.Fatalf("agent context missing from header: %q", header)
+	}
+	// The header holds short figures only; word labels belong in details.
+	for _, label := range []string{"cache", "priced", "reported", "not available", "unavailable"} {
+		if strings.Contains(header, label) {
+			t.Fatalf("header shows the long label %q: %q", label, header)
+		}
 	}
 	if strings.Contains(header, "Reasoning") || strings.Contains(header, "Responding") {
 		t.Fatalf("header exposes low-level agent phase: %q", header)
@@ -76,6 +82,64 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	}
 	if strings.Contains(footer, "Help") {
 		t.Fatalf("footer still offers the removed Help window: %q", footer)
+	}
+}
+
+func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
+	app := newFullTestApp(t)
+	app.width, app.height = 140, 28
+	app.AddOrchestrator("root")
+	session := workspace.NewSession("session", "root", nil, nil)
+	app.ActiveSession = session
+	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
+	node := app.ws.AgentMgr().Node("root")
+	now := time.Now()
+	record := func(id, model string, at time.Time, cost float64, priced bool) {
+		t.Helper()
+		if _, ok := wsOf(app).RecordAgentUsage("root", map[string]any{
+			"request_id": id, "model": model, "reported_at": at.UnixNano(),
+			"prompt": 318400, "completion": 500, "context_prompt": 318400,
+			"context_window": 1050000, "prompt_cached": 313624, "cache_read_known": true,
+			"cost": cost, "cost_known": priced,
+		}); !ok {
+			t.Fatal("usage record was not accepted")
+		}
+	}
+	header := func() string {
+		app.paintShellFrame()
+		return rowText(app, app.frameTopRow())
+	}
+	node.Model = "unpriced-model"
+	record("unpriced", node.Model, now, 0, false)
+	if got := header(); !strings.Contains(got, "$?") || strings.Contains(got, "$0.00") || strings.Contains(got, "unavailable") {
+		t.Fatalf("unpriced requests must show a short unknown cost, not zero or a long label: %q", got)
+	}
+	node.Model = "priced-model"
+	record("priced", node.Model, now.Add(time.Second), 1.50, true)
+	for _, width := range []int{140, 76} {
+		app.width = width
+		if got := header(); !strings.Contains(got, "≥$1.50") || strings.Contains(got, "$1.50 priced") || !strings.Contains(got, "318.4k/1.05M") {
+			t.Fatalf("width %d: model switch hid the priced subtotal or the context: %q", width, got)
+		}
+	}
+	found := false
+	for _, item := range app.statusTabItems() {
+		if item.ID == "agent:root" {
+			found = strings.Contains(item.Compact, "≥$1.50")
+			break
+		}
+	}
+	if !found {
+		t.Fatal("the collapsed Tabs row hid the priced subtotal")
+	}
+	// A later report may fill in the old price. Replace that request; do not
+	// invent a price for it or count a second request.
+	record("unpriced", "unpriced-model", now.Add(2*time.Second), 0.25, true)
+	if got := header(); !strings.Contains(got, "$1.75") || strings.Contains(got, "≥$1.75") {
+		t.Fatalf("header did not replace the subtotal with the full cost: %q", got)
+	}
+	if usage, _ := app.ws.UsageSummary("root", statuscenter.UsageThisAgent); usage.Requests != 2 || !usage.Cost.Known {
+		t.Fatalf("late price report changed the accounting: %+v", usage)
 	}
 }
 
@@ -173,9 +237,9 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 	}
 	// Check the ordinary Workspace disclosure, not only its projection data.
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	app.hub.SetActive(workspacehub.TabTabs)
+	app.hub.screen.SetActive(workspacehub.TabTabs)
 	app.paintShellFrame()
-	screen := app.hubTabs
+	screen := app.hub.tabs
 	list, ok := app.screenRectOf(statusoverview.ListID)
 	if !ok || list.Empty() {
 		t.Fatal("the Workspace panel's Tabs list is not on screen")
@@ -197,7 +261,7 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.launcherScreen = nil
+	app.launcher.screen = nil
 	path := filepath.Join(t.TempDir(), "main.go")
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -209,7 +273,7 @@ func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 	defer ed.Close()
 	app.EditorState.Editor, app.EditorState.ActiveView = ed, path
 	ed.SetGitAnnotation(ed.Revision(), ed.Value(), nil, []editor.GitBlameLine{{Line: 1, Hash: "abcdef123456", ShortHash: "abcdef1", Author: "Ada", When: time.Now().Add(-2 * time.Hour), Subject: "test"}}, false)
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Ahead: 1, Behind: 2, Changes: []gitrepo.Change{{Path: "one"}, {Path: "two"}}})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Ahead: 1, Behind: 2, Changes: []gitrepo.Change{{Path: "one"}, {Path: "two"}}})
 	app.paintShellFrame()
 	header, footer := rowText(app, 0), rowText(app, app.height-1)
 	for _, fact := range []string{"main", "1:1", "Ada", "abcdef1"} {
@@ -234,7 +298,7 @@ func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 		}
 	}
 	// One-sided tracking paints like the Git panel: no "↑0" noise.
-	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Behind: 1})
+	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Behind: 1})
 	app.paintShellFrame()
 	if header = rowText(app, 0); !strings.Contains(header, "↓1") || strings.Contains(header, "↑0") {
 		t.Fatalf("header tracking for a branch only behind: %q", header)

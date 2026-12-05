@@ -57,12 +57,12 @@ type selectedSessionSettingsResult struct {
 }
 
 func (m *App) applySelectedSessionSettings(result selectedSessionSettingsResult) {
-	if result.workspace != m.ws || result.generation != m.workspaceSwitchGen.Load() ||
+	if result.workspace != m.ws || result.generation != m.workspaces.switchGen.Load() ||
 		result.owner == nil || m.ws.SessionsByID()[result.owner.SessionID] != result.owner {
 		return
 	}
 	if result.result.Err != nil {
-		m.Feedback.NotifyError(result.result.Err.Error())
+		m.Feedback.NotifyFailure("Could not open the session", result.result.Err)
 		return
 	}
 	if !m.ws.ApplySessionSettingsResult(result.result) {
