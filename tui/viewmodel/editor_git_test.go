@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/text/textdiff"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func gitGutterChar(t *testing.T, ed *editor.Editor, line int) rune {
@@ -36,7 +37,7 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		workspace:  ws,
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: workspace.GitFileAnnotation{
+		annotation: gitrepo.FileAnnotation{
 			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
 		},
 	})
@@ -49,9 +50,9 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		workspace:  ws,
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: workspace.GitFileAnnotation{
+		annotation: gitrepo.FileAnnotation{
 			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
-			Blame: []workspace.GitBlameLine{{
+			Blame: []gitrepo.BlameLine{{
 				Line: 1, Hash: "abc123def456", ShortHash: "abc123d", Author: "Ada",
 			}},
 		},
@@ -72,7 +73,7 @@ func TestEditorGitAnnotationIgnoresWorkspaceSwitch(t *testing.T) {
 		workspace:  app.workspaceSwitchGen.Load() + 1,
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: workspace.GitFileAnnotation{
+		annotation: gitrepo.FileAnnotation{
 			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
 		},
 	})
@@ -98,9 +99,9 @@ func TestEditorContextMenuCopyBlameCommit(t *testing.T) {
 		workspace:  app.workspaceSwitchGen.Load(),
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: workspace.GitFileAnnotation{
+		annotation: gitrepo.FileAnnotation{
 			HeadContent: app.EditorState.Editor.Value(),
-			Blame: []workspace.GitBlameLine{{
+			Blame: []gitrepo.BlameLine{{
 				Line: 1, Hash: "deadbeefcafebabe", ShortHash: "deadbee", Author: "Ada",
 			}},
 		},
@@ -125,7 +126,7 @@ func TestInspectEditorChangeStaysOpenAcrossEquivalentGitRefresh(t *testing.T) {
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 1, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: workspace.GitFileAnnotation{HeadContent: "old\n", Hunks: []textdiff.Hunk{{OldLines: []string{"old\n"}, NewLines: []string{"new\n"}}}},
+		annotation: gitrepo.FileAnnotation{HeadContent: "old\n", Hunks: []textdiff.Hunk{{OldLines: []string{"old\n"}, NewLines: []string{"new\n"}}}},
 	})
 	if app.overlayHost.Window(editorChangesOverlay) == nil {
 		t.Fatal("equivalent refresh closed immutable inspection")
@@ -307,7 +308,7 @@ func TestAuthoritativeRefreshTakesOverTheGutterLocallyClaimedLine(t *testing.T) 
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 5, workspace: app.workspaceSwitchGen.Load(), path: paths[0],
 		revision: ed.Revision(),
-		annotation: workspace.GitFileAnnotation{HeadContent: "package main\n", Hunks: []textdiff.Hunk{{
+		annotation: gitrepo.FileAnnotation{HeadContent: "package main\n", Hunks: []textdiff.Hunk{{
 			OldStart: 0, NewStart: 0, OldLines: []string{"package main\n"}, NewLines: []string{"xpackage main\n"},
 		}}},
 	})

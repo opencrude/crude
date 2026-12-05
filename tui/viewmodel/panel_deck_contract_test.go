@@ -12,7 +12,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func setupSessionDeckApp(t *testing.T) (*App, *sessionProjection) {
@@ -222,8 +222,8 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		app, projection := setupSessionDeckApp(t)
 		app.openSessionSettings()
 		now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-		app.updateSessionBackgroundJobs("agent", []fileio.AsyncCmdInfo{{
-			Handle: "tests", Command: "go test ./...", Status: fileio.AsyncRunning, StartedAt: now,
+		app.updateSessionBackgroundJobs("agent", []commandrun.Info{{
+			Handle: "tests", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now,
 		}}, now)
 		if projection.deck.Active().ID != sessionSettingsPanelID {
 			t.Fatalf("passive jobs must not displace interactive panel: active=%q", projection.deck.Active().ID)

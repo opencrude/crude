@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitPreviewRebasePlan checks the exact worktree and ordered history to review.
@@ -12,22 +14,22 @@ const (
 // GitPreviewRebasePlanRequest identifies a worktree and its exact rebase range.
 // A nonempty Steps list asks Git to validate a new order and explicit drops.
 type GitPreviewRebasePlanRequest struct {
-	RepositoryRoot string                       `json:"repository_root"`
-	Selection      workspace.GitRebaseSelection `json:"selection"`
-	Steps          []workspace.GitRebaseStep    `json:"steps,omitempty"`
+	RepositoryRoot string                  `json:"repository_root"`
+	Selection      gitrepo.RebaseSelection `json:"selection"`
+	Steps          []gitrepo.RebaseStep    `json:"steps,omitempty"`
 }
 
 // GitPreviewRebasePlanResult contains the complete reviewed plan and its token.
 type GitPreviewRebasePlanResult struct {
-	Plan workspace.GitRebasePlan `json:"plan"`
+	Plan gitrepo.RebasePlan `json:"plan"`
 }
 
 // GitApplyRebasePlanRequest binds the exact review to the selected worktree.
 type GitApplyRebasePlanRequest struct {
-	RepositoryRoot string                       `json:"repository_root"`
-	Selection      workspace.GitRebaseSelection `json:"selection"`
-	Steps          []workspace.GitRebaseStep    `json:"steps"`
-	Token          string                       `json:"token"`
+	RepositoryRoot string                  `json:"repository_root"`
+	Selection      gitrepo.RebaseSelection `json:"selection"`
+	Steps          []gitrepo.RebaseStep    `json:"steps"`
+	Token          string                  `json:"token"`
 }
 
 // GitApplyRebasePlanResult reports conflicts left for Continue or Abort.

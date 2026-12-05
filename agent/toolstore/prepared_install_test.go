@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func preparedRequest() Request {
@@ -182,7 +182,7 @@ func TestPreparedInstallRetainsUncertainTreeAndRefusesRetry(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dest, "still-owned"), []byte("bytes"), 0o600); err != nil {
 			return err
 		}
-		return &fileio.CommandTreeUnverifiedError{Err: errors.New("escaped process")}
+		return &commandrun.CommandTreeUnverifiedError{Err: errors.New("escaped process")}
 	}
 	_, err := store.Install(t.Context(), req)
 	var uncertain *PreparationUnverifiedError
@@ -558,12 +558,12 @@ func TestPreparedInstallRunsAndReopensOwnedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func(ctx context.Context, executable, mode, directory string, args ...string) error {
-		command := fileio.OwnedCommand{
+		command := commandrun.OwnedCommand{
 			Executable: executable, Arguments: append([]string{"-test.run=^TestPreparedFixtureProcess$", "--"}, args...),
 			Directory: directory, Environment: append(os.Environ(), "CRUDE_PREPARED_FIXTURE="+mode),
 			OutputLimit: 64 << 10,
 		}
-		result, err := fileio.RunOwnedCommand(ctx, command)
+		result, err := commandrun.RunOwnedCommand(ctx, command)
 		if err != nil {
 			return err
 		}

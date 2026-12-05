@@ -11,7 +11,7 @@ import (
 
 	"crude/agent/tools"
 	"crude/internal/logger"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // promotionHelperCommand re-executes this test binary so promotion tests use
@@ -35,7 +35,7 @@ func TestCommandPromotionHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "helper exploded")
 		os.Exit(7)
 	case "large":
-		fmt.Print(strings.Repeat("A", fileio.DefaultOutputChunkBytes*4))
+		fmt.Print(strings.Repeat("A", commandrun.DefaultOutputChunkBytes*4))
 		fmt.Print("TAIL_MARKER")
 	}
 }
@@ -47,14 +47,14 @@ func setPromotionThreshold(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { asyncPromotionThreshold = previous })
 }
 
-func promotionTestManager(t *testing.T) (*fileio.AsyncCommandManager, *logger.Logger) {
+func promotionTestManager(t *testing.T) (*commandrun.Manager, *logger.Logger) {
 	t.Helper()
 	lg, err := logger.New(logger.Options{HomeDir: t.TempDir(), SessionID: "promotion"})
 	if err != nil {
 		t.Fatalf("logger: %v", err)
 	}
 	t.Cleanup(func() { _ = lg.Close() })
-	mgr := fileio.NewAsyncCommandManagerWithLogger(lg)
+	mgr := commandrun.NewWithLogger(lg)
 	t.Cleanup(mgr.CloseAndWait)
 	return mgr, lg
 }
@@ -96,7 +96,7 @@ func TestAwaitCommandPromotesLongRunningCommand(t *testing.T) {
 	if !ok {
 		t.Fatalf("promoted handle %q is not tracked by the manager", handle)
 	}
-	if info.Status != fileio.AsyncRunning || info.PID != uc.PID() {
+	if info.Status != commandrun.AsyncRunning || info.PID != uc.PID() {
 		t.Fatalf("promoted info = %+v, want running pid %d", info, uc.PID())
 	}
 	if out, _, err := mgr.ReadOutput(handle, 0); err != nil {
@@ -109,8 +109,8 @@ func TestAwaitCommandPromotesLongRunningCommand(t *testing.T) {
 		t.Fatalf("kill promoted command: %v", err)
 	}
 	<-uc.Done()
-	if got := uc.Status(); got != fileio.AsyncKilled {
-		t.Fatalf("status=%s, want %s", got, fileio.AsyncKilled)
+	if got := uc.Status(); got != commandrun.AsyncKilled {
+		t.Fatalf("status=%s, want %s", got, commandrun.AsyncKilled)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestAwaitCommandBoundsLargeCompletedOutputAndRetainsHandle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("await: %v", err)
 	}
-	if len(result.Content) > fileio.DefaultOutputChunkBytes+4096 {
+	if len(result.Content) > commandrun.DefaultOutputChunkBytes+4096 {
 		t.Fatalf("large command flooded inline context: %d bytes", len(result.Content))
 	}
 	if !strings.Contains(result.Content, "TAIL_MARKER") ||
@@ -164,7 +164,7 @@ func TestAwaitCommandBoundsLargeCompletedOutputAndRetainsHandle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page) != 1024 || next != 1024 || total <= fileio.DefaultOutputChunkBytes {
+	if len(page) != 1024 || next != 1024 || total <= commandrun.DefaultOutputChunkBytes {
 		t.Fatalf("retained output page len=%d next=%d total=%d", len(page), next, total)
 	}
 }
@@ -232,7 +232,7 @@ func TestAwaitCommandCancelsWithTurnContext(t *testing.T) {
 		t.Fatalf("content = %q, want a cancellation notice", result.Content)
 	}
 	<-uc.Done()
-	if got := uc.Status(); got != fileio.AsyncKilled {
-		t.Fatalf("cancelled command status=%s, want %s", got, fileio.AsyncKilled)
+	if got := uc.Status(); got != commandrun.AsyncKilled {
+		t.Fatalf("cancelled command status=%s, want %s", got, commandrun.AsyncKilled)
 	}
 }

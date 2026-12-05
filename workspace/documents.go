@@ -3,8 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
-	"crude/types/insight"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -15,6 +13,11 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+
+	"crude/text/textencoding"
+	"crude/types/insight"
+	"crude/workspace/docsave"
+	"crude/workspace/langserver"
 
 	"crude/workspace/document"
 	"crude/workspace/fileio"
@@ -65,8 +68,8 @@ type DocumentService struct {
 	stateErr          error
 	stateSizes        map[string]int
 	root              string
-	saves             *DocumentSaveService
-	lsp               *LSPManager
+	saves             *docsave.Service
+	lsp               *langserver.Manager
 	Insight           *InsightService
 	docs              map[string]*liveDocument
 	epochs            map[string]uint64
@@ -87,7 +90,8 @@ type DocumentService struct {
 	completionRunning int
 }
 
-func NewDocumentService(root string, saves *DocumentSaveService, lsp *LSPManager, state ...*sql.DB) *DocumentService {
+// NewDocumentService restores shared documents and binds their save and analysis services.
+func NewDocumentService(root string, saves *docsave.Service, lsp *langserver.Manager, state ...*sql.DB) *DocumentService {
 	s := &DocumentService{root: root, saves: saves, lsp: lsp, docs: make(map[string]*liveDocument), epochs: make(map[string]uint64), detached: make(map[document.Owner]bool)}
 	s.stateSizes = make(map[string]int)
 	s.saveCancels = make(map[document.Owner]context.CancelFunc)
@@ -118,13 +122,9 @@ func NewDocumentService(root string, saves *DocumentSaveService, lsp *LSPManager
 		s.analysisIdentityLocked(d)
 	}
 	if lsp != nil {
-		lsp.mu.Lock()
-		if lsp.sources != nil {
-			s.stateErr = errors.Join(s.stateErr, errors.New("language service already has a canonical source authority"))
-		} else {
-			lsp.sources = s
+		if err := lsp.BindSources(analysisSources{s}); err != nil {
+			s.stateErr = errors.Join(s.stateErr, err)
 		}
-		lsp.mu.Unlock()
 	}
 	return s
 }
@@ -643,11 +643,11 @@ func effectiveDocumentHistory(journal []documentOperation) ([]documentOperation,
 // Save requires an owner separately from the document ID and exact revision.
 // No formatting or synthetic text change occurs. The mutex fences edits through
 // the checked commit, so its savepoint cannot acknowledge newer text.
-func (s *DocumentService) Save(ctx context.Context, owner document.Owner, id string, revision uint64, reason DocumentSaveReason) (document.Snapshot, error) {
+func (s *DocumentService) Save(ctx context.Context, owner document.Owner, id string, revision uint64, reason docsave.Reason) (document.Snapshot, error) {
 	return s.save(ctx, owner, id, revision, reason, nil)
 }
 
-func (s *DocumentService) save(ctx context.Context, owner document.Owner, id string, revision uint64, reason DocumentSaveReason, expectedEncoding *textencoding.Encoding) (document.Snapshot, error) {
+func (s *DocumentService) save(ctx context.Context, owner document.Owner, id string, revision uint64, reason docsave.Reason, expectedEncoding *textencoding.Encoding) (document.Snapshot, error) {
 	s.mu.Lock()
 	defer func() { s.mu.Unlock(); s.changed(id) }()
 	d, err := s.owned(owner, id)
@@ -679,7 +679,7 @@ func (s *DocumentService) save(ctx context.Context, owner document.Owner, id str
 		s.ownerMu.Unlock()
 	}()
 	if d.snapshot.Conflict {
-		return cloneDocument(d.snapshot), ErrDocumentConflict
+		return cloneDocument(d.snapshot), docsave.ErrConflict
 	}
 	if d.diskIntent != nil || d.relocation != nil {
 		return cloneDocument(d.snapshot), errors.New("document disk commit requires reconciliation")
@@ -702,7 +702,7 @@ func (s *DocumentService) save(ctx context.Context, owner document.Owner, id str
 	if s.lsp != nil && d.lspOpen {
 		s.lsp.NotifyFileSave(ctx, d.snapshot.Path, string(d.snapshot.Text), reason, true)
 	}
-	r := s.saves.Save(ctx, DocumentSaveRequest{BufferID: id, Path: d.snapshot.Path, Data: data, Revision: revision, ExpectedHash: d.snapshot.DiskHash, ExpectedExist: d.snapshot.DiskExists, Reason: reason})
+	r := s.saves.Save(ctx, docsave.Request{BufferID: id, Path: d.snapshot.Path, Data: data, Revision: revision, ExpectedHash: d.snapshot.DiskHash, ExpectedExist: d.snapshot.DiskExists, Reason: reason})
 	trial := stageDocument(d)
 	if r.Committed || r.Unchanged {
 		trial.snapshot.Saved = bytes.Clone(d.snapshot.Text)
@@ -713,7 +713,7 @@ func (s *DocumentService) save(ctx context.Context, owner document.Owner, id str
 		trial.snapshot.Conflict, trial.snapshot.Removed, trial.snapshot.DiskSeen = false, false, [32]byte{}
 	}
 	trial.diskIntent = nil
-	if errors.Is(r.Err, ErrDocumentConflict) {
+	if errors.Is(r.Err, docsave.ErrConflict) {
 		trial.snapshot.Conflict = true
 	}
 	if err := s.persistDocument(trial); err != nil {

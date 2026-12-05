@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"crude/agent/session"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestAsyncCommandTerminationRequiresExactLiveOwner(t *testing.T) {
@@ -14,7 +14,7 @@ func TestAsyncCommandTerminationRequiresExactLiveOwner(t *testing.T) {
 	manager.AddOrchestrator("root", &AgentState{})
 	manager.AddSubAgent("child", "root", "Child", "", "", &AgentState{})
 	workspace := &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": {backend: &session.Session{}}}}
-	ref := fileio.AsyncCmdRef{Handle: "job", PID: 123, StartedAt: time.Now()}
+	ref := commandrun.Ref{Handle: "job", PID: 123, StartedAt: time.Now()}
 	for _, id := range []string{"", "missing", "child"} {
 		if terminate, err := workspace.PrepareAsyncCommandTermination(id, ref); terminate != nil || err == nil {
 			t.Fatalf("owner=%q prepared unowned termination", id)
@@ -26,7 +26,7 @@ func TestAsyncCommandTerminationRequiresExactLiveOwner(t *testing.T) {
 	}
 	workspace.AgentMgr.Remove("root")
 	workspace.SessionsByAgent = nil
-	if err := terminate(); !errors.Is(err, fileio.ErrAsyncCommandNotFound) {
+	if err := terminate(); !errors.Is(err, commandrun.ErrAsyncCommandNotFound) {
 		t.Fatalf("captured command retargeted after teardown: %v", err)
 	}
 }

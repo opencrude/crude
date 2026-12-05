@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -82,7 +84,7 @@ func TestIdleShutdownRollbackAcrossWorkspaces(t *testing.T) {
 func TestIdleShutdownRefusesResourceLaneAndReleases(t *testing.T) {
 	r, a, _ := idleRuntime(t)
 	started, finish := make(chan struct{}), make(chan struct{})
-	if !a.resourceLane.submit(func(context.Context) { close(started); <-finish }) {
+	if !a.resourceLane.Submit(func(context.Context) { close(started); <-finish }) {
 		t.Fatal("resource not admitted")
 	}
 	<-started
@@ -94,7 +96,7 @@ func TestIdleShutdownRefusesResourceLaneAndReleases(t *testing.T) {
 	close(finish)
 	// This barrier sits behind the cleanup callback on the same lane.
 	done := make(chan struct{})
-	if !a.resourceLane.submit(func(context.Context) { close(done) }) {
+	if !a.resourceLane.Submit(func(context.Context) { close(done) }) {
 		t.Fatal("resource lane leaked stop reservation")
 	}
 	<-done
@@ -167,7 +169,7 @@ func TestExplicitStopAcceptsIdleShell(t *testing.T) {
 	}
 	r, a, _ := idleRuntime(t)
 	a.ws.TermMgr.SetSettings(setting.Terminal{Shell: setting.TerminalShellCustom, Command: bash, Args: []string{"--norc", "--noprofile", "-i"}})
-	if _, err := a.ws.Terminals.Create(workspace.TerminalCreateOpts{Cols: 80, Rows: 24}); err != nil {
+	if _, err := a.ws.Terminals.Create(terminalruntime.CreateOptions{Cols: 80, Rows: 24}); err != nil {
 		t.Fatal(err)
 	}
 	if r.BeginDrain() {

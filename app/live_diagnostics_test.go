@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crude/internal/fileuri"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"crude/workspace/projectstore"
+
+	"crude/internal/fileuri"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -220,7 +223,7 @@ func liveDiagnosticHome(t *testing.T) string {
 
 func diagnosticDialer(home string) remote.Dialer {
 	if os.Getenv("CRUDE_DIAGNOSTICS_REMOTE") != "" {
-		return liveDiagnosticRemoteDialer(home)
+		return liveDiagnosticRemoteDialer()
 	}
 	return func(ctx context.Context, id string) (*coreclient.Client, error) {
 		return dialCore(ctx, DataDir(home), id)
@@ -615,7 +618,7 @@ func liveDiagnosticMessages(t *testing.T, project, id string) []sessiondb.Messag
 	if os.Getenv("CRUDE_DIAGNOSTICS_REMOTE") != "" {
 		return liveDiagnosticRemoteMessages(t, project, id)
 	}
-	dir, err := workspace.Dir(project)
+	dir, err := projectstore.Dir(project)
 	if err != nil {
 		t.Fatal(err)
 	}

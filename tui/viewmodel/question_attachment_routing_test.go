@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
@@ -20,8 +22,8 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 40})
 	alpha, beta := wsOf(app).SessionsByAgent["alpha"], wsOf(app).SessionsByAgent["beta"]
-	alpha.RefStore = workspace.NewReferenceStore(alpha.SessionID, t.TempDir(), nil)
-	beta.RefStore = workspace.NewReferenceStore(beta.SessionID, t.TempDir(), nil)
+	alpha.RefStore = promptrefs.New(alpha.SessionID, t.TempDir(), nil)
+	beta.RefStore = promptrefs.New(beta.SessionID, t.TempDir(), nil)
 	alpha.Settings = &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}}
 	app.switchToAgentView("beta")
 	app.Input.SetInput("keep the other session draft")

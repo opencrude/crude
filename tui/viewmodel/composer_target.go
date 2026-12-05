@@ -3,6 +3,8 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/workspace/promptrefs"
+
 	"crude/tui/input"
 	"crude/tui/screens/question"
 	"crude/tui/ui"
@@ -33,7 +35,7 @@ func (m *App) answerComposer(state *agentPromptState, model *input.Model) compos
 	return composerTarget{model: model, session: m.ws.SessionForAgent(state.request.agentID), prompt: state}
 }
 
-func (t composerTarget) store() workspace.SessionReferences {
+func (t composerTarget) store() promptrefs.SessionStore {
 	if t.session == nil {
 		return nil
 	}

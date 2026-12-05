@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
@@ -20,7 +19,7 @@ func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
 			app.AddOrchestrator("owner")
 			app.maybeHydrateComposerDraft()
 			app.ws.AgentMgr().Get("owner").State.Messages.AppendMessage(conversation.Message{
-				Role: workspace.MessageRoleAssistant, Content: "The transcript must remain visible while drafting.",
+				Role: conversation.RoleAssistant, Content: "The transcript must remain visible while drafting.",
 			})
 			app.syncAgentMessages("owner", false)
 			draft := strings.Repeat("A draft line with substantial detail.\n", 60) + "EXACT-DRAFT-END"

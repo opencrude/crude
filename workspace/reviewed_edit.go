@@ -3,8 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
-	"crude/types/insight"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -21,8 +19,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/text/textencoding"
+	"crude/types/insight"
+
 	"crude/lsp/lspedit"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
 
@@ -503,11 +505,11 @@ func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.
 	}
 	s.mu.Lock()
 	var changed []string
-	var watch *reviewedWatchTxn
+	var watch *langserver.WatchTx
 	defer func() {
 		s.mu.Unlock()
 		if watch != nil {
-			s.lsp.replayReviewedWatch(watch)
+			s.lsp.ReplayReviewedWatch(watch)
 		}
 		for _, documentID := range changed {
 			s.changed(documentID)
@@ -580,7 +582,7 @@ func (s *DocumentService) ApplyReviewedEdit(ctx context.Context, owner document.
 		effectErr = s.saveReviewedJournal(journal)
 	}
 	if effectErr == nil && s.lsp != nil {
-		watch, effectErr = s.lsp.reviewWatch.begin(p.edits)
+		watch, effectErr = s.lsp.BeginReviewedWatch(reviewedEditPaths(p.edits))
 	}
 	draftSaveIntent := false
 	if effectErr == nil && p.draftSaveID != "" {
@@ -703,4 +705,13 @@ func (s *DocumentService) commitReviewedDocumentLocked(p *reviewedEdit, index in
 	*d = *trial
 	s.observeAnalysisLocked(d)
 	return nil
+}
+
+// reviewedEditPaths lists the files that a reviewed edit changes.
+func reviewedEditPaths(edits []FileEdit) []string {
+	paths := make([]string, len(edits))
+	for i, edit := range edits {
+		paths[i] = edit.Path
+	}
+	return paths
 }

@@ -6,7 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/text/indentation"
@@ -83,7 +86,7 @@ func (m *App) applyClientTreeDirectory(msg clientTreeDirectoryMsg) {
 
 // The header, panel and connected tree share the same core-owned status read.
 // Collapse both index/worktree entries using the established tree precedence.
-func (m *App) projectTreeGitSnapshot(snapshot workspace.GitSnapshot) {
+func (m *App) projectTreeGitSnapshot(snapshot gitrepo.Snapshot) {
 	if _, connected := m.ws.(shellport.ClientFiles); !connected || m.Tree == nil || m.Tree.Model == nil {
 		return
 	}
@@ -114,7 +117,7 @@ func (m *App) beginClientFileTreeLoad() tea.Cmd {
 func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 	now := time.Now()
 	for _, change := range changes {
-		if change.Resync || workspace.GitRepositoryTopologyPath(filepath.Base(change.Path)) {
+		if change.Resync || gitrepo.IsTopologyPath(filepath.Base(change.Path)) {
 			m.requestGitRepositoryRefresh(now)
 		}
 		if change.Resync && m.showingGitAllChanges() {

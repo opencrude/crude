@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type recoveryRunState struct {
 	sourceRevision     uint64
 	publishedRevision  uint64
 	inFlightTools      []provider.ChatMessage
+	displayTimes       map[string]sessiondb.DisplayTimes
 	requestPrefix      *sessiondb.RuntimeStateUpdate // staged with the accepted context
 }
 
@@ -65,6 +67,7 @@ func newRecoveryRunState(input provider.UserInput, checkpoint *sessiondb.Recover
 	state.ownerData = append([]byte(nil), checkpoint.OwnerData...)
 	state.terminalSettlement = append(json.RawMessage(nil), checkpoint.TerminalSettlement...)
 	state.inFlightTools = append([]provider.ChatMessage(nil), checkpoint.InFlightTools...)
+	state.displayTimes = maps.Clone(checkpoint.DisplayTimes)
 	state.sourceRevision = 1
 	state.publishedRevision = 1
 	return state
@@ -213,6 +216,7 @@ func (s *recoveryRunState) checkpointLocked(status recoverytypes.Status) session
 		ContextReason: s.contextReason, OwnerData: append([]byte(nil), s.ownerData...),
 		TerminalSettlement: append(json.RawMessage(nil), s.terminalSettlement...),
 		InFlightTools:      append([]provider.ChatMessage(nil), s.inFlightTools...),
+		DisplayTimes:       maps.Clone(s.displayTimes),
 	}
 }
 
@@ -942,7 +946,7 @@ func publishStoppedChildRecovery(handle *turnloop.SubAgentHandle, checkpoint ses
 		boundary.Origin, boundary.Visibility = provider.OriginTurnStopped, provider.VisibilityContextOnly
 		archive, active = append(archive, boundary), append(active, boundary)
 	}
-	archive, active, deltas, err := childTerminalPublication(handle, archive, active, status.UpdatedAt)
+	archive, active, deltas, err := childTerminalPublication(handle, archive, active, status.UpdatedAt, checkpoint.DisplayTimes)
 	if err != nil {
 		return checkpoint, err
 	}

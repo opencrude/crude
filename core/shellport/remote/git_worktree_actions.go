@@ -3,26 +3,27 @@ package remote
 import (
 	"context"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 var _ shellport.GitWorktreeActions = gitService{}
 
-func (g gitService) ListWorktrees(ctx context.Context) ([]workspace.GitWorktree, error) {
+func (g gitService) ListWorktrees(ctx context.Context) ([]gitrepo.Worktree, error) {
 	var out coreprotocol.GitListWorktreesResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitListWorktrees, &coreprotocol.GitListWorktreesRequest{RepositoryRoot: g.root}, &out)
 	return out.Worktrees, err
 }
 
-func (g gitService) CreateWorktree(ctx context.Context, branch, path string) (workspace.GitWorktree, error) {
+func (g gitService) CreateWorktree(ctx context.Context, branch, path string) (gitrepo.Worktree, error) {
 	var out coreprotocol.GitCreateWorktreeResult
 	err := g.w.call(ctx, coreprotocol.GitCreateWorktree, &coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch}, &out)
 	return out.Worktree, err
 }
 
-func (g gitService) ExportPatchFile(ctx context.Context, area workspace.GitChangeArea, path string) error {
+func (g gitService) ExportPatchFile(ctx context.Context, area gitrepo.ChangeArea, path string) error {
 	return g.w.call(ctx, coreprotocol.GitExportPatch, &coreprotocol.GitExportPatchRequest{RepositoryRoot: g.root, Path: path, Area: area}, &coreprotocol.Empty{})
 }
 

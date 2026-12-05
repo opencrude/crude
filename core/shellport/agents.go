@@ -4,12 +4,14 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // Agents is the agent inventory, turn control and blocking-prompt surface.
@@ -114,10 +116,10 @@ type Agents interface {
 	// rejected. A replaced recovery or newer turn is never changed by a late
 	// reply.
 	RejectAgentRecoveryCancellation(id, incident string)
-	PrepareAsyncCommandTermination(agentID string, ref fileio.AsyncCmdRef) (func() error, error)
+	PrepareAsyncCommandTermination(agentID string, ref commandrun.Ref) (func() error, error)
 	// PrepareOpenCommandView captures the command owner; its body opens a
 	// private, read-only resource through the existing terminal service.
-	PrepareOpenCommandView(agentID string, ref fileio.AsyncCmdRef, owner workspace.TerminalController, cols, rows int) (func(context.Context) (workspace.TerminalInfo, error), error)
+	PrepareOpenCommandView(agentID string, ref commandrun.Ref, owner terminalruntime.Controller, cols, rows int) (func(context.Context) (terminalruntime.Info, error), error)
 	// PrepareCompactForAgent registers lifecycle ownership synchronously so the
 	// TUI can paint and cancel the operation before its tea.Cmd begins I/O.
 	PrepareCompactForAgent(agentID string) (session.PreparedCompaction, conversation.CompactResultMsg)

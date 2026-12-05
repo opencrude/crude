@@ -7,23 +7,24 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
-func snapshot(changes ...workspace.GitChange) workspace.GitSnapshot {
-	return workspace.GitSnapshot{RepositoryRoot: "/repo", Branch: "main", Changes: changes}
+func snapshot(changes ...gitrepo.Change) gitrepo.Snapshot {
+	return gitrepo.Snapshot{RepositoryRoot: "/repo", Branch: "main", Changes: changes}
 }
 
 func TestHistoryKeepsSubjectsReadableBeforeDates(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetMode(ModeHistory)
-	rows := []workspace.GitLogEntry{{GitCommitSummary: workspace.GitCommitSummary{
+	rows := []gitrepo.LogEntry{{CommitSummary: gitrepo.CommitSummary{
 		Hash: "abcdef012345", ShortHash: "abcdef01", Subject: "Routine history 56",
 		When: time.Date(2024, 2, 2, 0, 0, 0, 0, time.UTC),
 	}}}
@@ -34,12 +35,12 @@ func TestHistoryKeepsSubjectsReadableBeforeDates(t *testing.T) {
 	}
 }
 
-func working(path string) workspace.GitChange {
-	return workspace.GitChange{Path: path, AbsolutePath: "/repo/" + path, Area: workspace.GitAreaWorking, Code: "M"}
+func working(path string) gitrepo.Change {
+	return gitrepo.Change{Path: path, AbsolutePath: "/repo/" + path, Area: gitrepo.AreaWorking, Code: "M"}
 }
 
-func staged(path string) workspace.GitChange {
-	return workspace.GitChange{Path: path, AbsolutePath: "/repo/" + path, Area: workspace.GitAreaStaged, Code: "M"}
+func staged(path string) gitrepo.Change {
+	return gitrepo.Change{Path: path, AbsolutePath: "/repo/" + path, Area: gitrepo.AreaStaged, Code: "M"}
 }
 
 func mount(t *testing.T, panel *Panel, width, height int) (*ui.Host, string) {
@@ -78,9 +79,9 @@ func key(code rune, text string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: 
 func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(staged("README.md"), working("src/main.go"), working("src/util.go")))
-	panel.SetPrepared(gitdiff.PrepareChanges([]workspace.GitChangeComparison{{
+	panel.SetPrepared(gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
 		Change:     staged("README.md"),
-		Comparison: workspace.GitComparison{Path: "README.md", Area: workspace.GitAreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
+		Comparison: gitrepo.Comparison{Path: "README.md", Area: gitrepo.AreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
 	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Unstage selected", "Stage selected", "main.go", "src", "✓ Commit 1", "new title"} {
@@ -135,7 +136,7 @@ func assertChangeAction(t *testing.T, result ui.EventResult, action string, path
 		t.Fatalf("expected %s, got %+v", action, result.Action)
 	}
 	var actual []string
-	for _, change := range result.Action.Payload.([]workspace.GitChange) {
+	for _, change := range result.Action.Payload.([]gitrepo.Change) {
 		actual = append(actual, change.Path)
 	}
 	if strings.Join(actual, ",") != strings.Join(paths, ",") {
@@ -176,7 +177,7 @@ func TestPanelCommitRequestIsTheVisibleSet(t *testing.T) {
 
 func TestPanelRefusesCommitWithConflicts(t *testing.T) {
 	panel := New(theme.DefaultDark())
-	conflict := workspace.GitChange{Path: "x.go", Area: workspace.GitAreaConflict, Code: "U"}
+	conflict := gitrepo.Change{Path: "x.go", Area: gitrepo.AreaConflict, Code: "U"}
 	panel.SetSnapshot(snapshot(staged("a.go"), conflict))
 	panel.SetMessage("merge")
 	if result := panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCommit}); result.Action != nil {
@@ -207,9 +208,9 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	state := snapshot(working("version.txt"))
 	state.Remotes, state.Upstream = []string{"origin"}, "origin/main"
 	panel.SetSnapshot(state)
-	panel.SetPrepared(gitdiff.PrepareChanges([]workspace.GitChangeComparison{{
+	panel.SetPrepared(gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
 		Change: state.Changes[0],
-		Comparison: workspace.GitComparison{Path: "version.txt", Area: workspace.GitAreaWorking,
+		Comparison: gitrepo.Comparison{Path: "version.txt", Area: gitrepo.AreaWorking,
 			Before: []byte("before\n"), After: []byte("after\n"), BeforePresent: true, AfterPresent: true, Fingerprint: "fixture"},
 	}}))
 	host, _ := mount(t, panel, 140, 18)
@@ -323,7 +324,7 @@ func TestPanelDividerDragsBetweenListAndPreview(t *testing.T) {
 // one that finishes a merge survives a narrow panel.
 func TestStatusRowControlsFollowRepositoryState(t *testing.T) {
 	panel := New(theme.DefaultDark())
-	snapshot := workspace.GitSnapshot{RepositoryRoot: "/r", Branch: "main", Upstream: "origin/main", Ahead: 2, Behind: 1, Remotes: []string{"origin"}}
+	snapshot := gitrepo.Snapshot{RepositoryRoot: "/r", Branch: "main", Upstream: "origin/main", Ahead: 2, Behind: 1, Remotes: []string{"origin"}}
 	panel.SetSnapshot(snapshot)
 	labels := func() []string {
 		panel.Layout(ui.LayoutContext{}, ui.Rect{W: 60, H: 20})
@@ -338,13 +339,13 @@ func TestStatusRowControlsFollowRepositoryState(t *testing.T) {
 	if got := strings.Join(labels(), ","); got != "Pull ↓1,Push ↑2" && got != "Fetch,Pull ↓1,Push ↑2" {
 		t.Fatalf("sync controls = %q", got)
 	}
-	snapshot.Operation = workspace.GitOperationMerge
-	snapshot.Changes = []workspace.GitChange{{Path: "a.go", Area: workspace.GitAreaConflict}}
+	snapshot.Operation = gitrepo.OperationMerge
+	snapshot.Changes = []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaConflict}}
 	panel.SetSnapshot(snapshot)
 	if got := strings.Join(labels(), ","); got != "Resolve 1,Abort" {
 		t.Fatalf("conflict controls = %q", got)
 	}
-	snapshot.Changes = []workspace.GitChange{{Path: "a.go", Area: workspace.GitAreaStaged}}
+	snapshot.Changes = []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaStaged}}
 	panel.SetSnapshot(snapshot)
 	if got := strings.Join(labels(), ","); got != "Complete,Abort" {
 		t.Fatalf("resolved controls = %q", got)
@@ -359,7 +360,7 @@ func TestStatusRowControlsFollowRepositoryState(t *testing.T) {
 // takes the whole width meanwhile.
 func TestSplitSidesCollapseAndRestore(t *testing.T) {
 	panel := New(theme.DefaultDark())
-	panel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: "/r", Branch: "main", Changes: []workspace.GitChange{{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}}})
+	panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: "/r", Branch: "main", Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}}})
 	layout := func() { panel.Layout(ui.LayoutContext{}, ui.Rect{W: 140, H: 30}) }
 	key := func(k string) {
 		panel.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: rune(k[0]), Text: k}))
@@ -401,7 +402,7 @@ func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	}
 	panel.SetMode(ModeHistory)
 	state := snapshot()
-	state.RecentCommits = []workspace.GitCommitSummary{{Hash: "commit", ShortHash: "abc", Subject: "a commit"}}
+	state.RecentCommits = []gitrepo.CommitSummary{{Hash: "commit", ShortHash: "abc", Subject: "a commit"}}
 	panel.SetSnapshot(state)
 	panel.RequestEvidence("commit")
 	panel.SetEvidenceError(context.DeadlineExceeded)
@@ -415,10 +416,10 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot())
 	panel.SetMode(ModeHistory)
-	row := func(hash string, parents ...string) workspace.GitLogEntry {
-		return workspace.GitLogEntry{GitCommitSummary: workspace.GitCommitSummary{Hash: hash, Subject: hash}, Parents: parents}
+	row := func(hash string, parents ...string) gitrepo.LogEntry {
+		return gitrepo.LogEntry{CommitSummary: gitrepo.CommitSummary{Hash: hash, Subject: hash}, Parents: parents}
 	}
-	entries := []workspace.GitLogEntry{row("Merge topic", "Main change", "Topic change"), row("Main change", "Base"), row("Topic change", "Base"), row("Base")}
+	entries := []gitrepo.LogEntry{row("Merge topic", "Main change", "Topic change"), row("Main change", "Base"), row("Topic change", "Base"), row("Base")}
 	panel.SetLog(entries[:2], PrepareHistoryGraph(entries[:2]), "Current branch", false)
 	host, _ := mount(t, panel, 120, 18)
 	panel.SetLog(entries, PrepareHistoryGraph(entries), "Current branch", true)
@@ -434,7 +435,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 			t.Fatalf("pagination changed selection: %+v", selected)
 		}
 	}
-	filtered := []workspace.GitLogEntry{entries[0], entries[3]}
+	filtered := []gitrepo.LogEntry{entries[0], entries[3]}
 	panel.SetLog(filtered, PrepareHistoryGraph(filtered), "Filtered", false)
 	if text := repaint(host, 60, 18); strings.Contains(text, "o-+") || !strings.Contains(text, "o Merge topic") {
 		t.Fatalf("filtered graph invented an edge:\n%s", text)
@@ -443,7 +444,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 
 func TestNonRepositoryPreviewDoesNotClaimCleanOrPending(t *testing.T) {
 	panel := New(nil)
-	panel.SetSnapshot(workspace.GitSnapshot{})
+	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetPrepared(nil)
 	_, text := mount(t, panel, 140, 20)
 	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "Working tree clean") || !strings.Contains(text, "not a Git repository") {
@@ -454,7 +455,7 @@ func TestNonRepositoryPreviewDoesNotClaimCleanOrPending(t *testing.T) {
 func TestUntrackedSectionFoldsWithoutChangingStageScope(t *testing.T) {
 	p := New(theme.DefaultDark())
 	fresh := working("new.txt")
-	fresh.Area, fresh.Code = workspace.GitAreaUntracked, "U"
+	fresh.Area, fresh.Code = gitrepo.AreaUntracked, "U"
 	p.SetSnapshot(snapshot(working("existing.txt"), fresh))
 	host, text := mount(t, p, 70, 22)
 	rows := strings.Split(text, "\n")
@@ -490,7 +491,7 @@ func TestUntrackedSectionFoldsWithoutChangingStageScope(t *testing.T) {
 
 func TestCheckboxOwnsThePaintedCellsAndLeavesScrollbarAlone(t *testing.T) {
 	p := New(theme.DefaultDark())
-	files := make([]workspace.GitChange, 40)
+	files := make([]gitrepo.Change, 40)
 	for i := range files {
 		files[i] = working(fmt.Sprintf("file-%02d", i))
 	}
@@ -528,9 +529,9 @@ func TestCheckboxOwnsThePaintedCellsAndLeavesScrollbarAlone(t *testing.T) {
 func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
 	p := New(nil)
 	fresh := working("new.txt")
-	fresh.Area, fresh.Code = workspace.GitAreaUntracked, "??"
+	fresh.Area, fresh.Code = gitrepo.AreaUntracked, "??"
 	conflict := working("conflict.txt")
-	conflict.Area = workspace.GitAreaConflict
+	conflict.Area = gitrepo.AreaConflict
 	state := snapshot(conflict, staged("same.txt"), working("same.txt"), working("other.txt"), fresh)
 	p.SetSnapshot(state)
 	h, _ := mount(t, p, 34, 20)

@@ -7,11 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // Disk awareness is the one policy that decides what the user hears about an
@@ -60,7 +61,7 @@ func (m *App) editorDiskState(ed *editor.Editor) (conflict, removed bool) {
 	if m.liveEditors[ed] != nil {
 		return ed.DiskConflict(), ed.DiskConflict() && ed.DiskRemoved()
 	}
-	if state := m.editorSaves[ed.BufferID()]; state != nil && errors.Is(state.err, workspace.ErrDocumentConflict) {
+	if state := m.editorSaves[ed.BufferID()]; state != nil && errors.Is(state.err, docsave.ErrConflict) {
 		return true, state.removed
 	}
 	return false, false

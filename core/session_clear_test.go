@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/agent/prompthistory"
@@ -64,14 +66,14 @@ func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 				if err := w.WorkspaceDB.RegisterSession(id, w.RootPath, "", "m", "test"); err != nil {
 					t.Fatal(err)
 				}
-				dir, err := workspace.SessionDir(w.RootPath, id)
+				dir, err := projectstore.SessionDir(w.RootPath, id)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(dir, "test-attachment.txt"), []byte(id), 0600); err != nil {
 					t.Fatal(err)
 				}
-				dbPath, err := workspace.SessionDBPath(w.RootPath, id)
+				dbPath, err := projectstore.SessionDBPath(w.RootPath, id)
 				if err != nil {
 					t.Fatal(err)
 				}

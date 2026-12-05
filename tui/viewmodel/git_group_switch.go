@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
-func gitGroupBranchTip(snapshot workspace.GitSnapshot, name string) string {
+func gitGroupBranchTip(snapshot gitrepo.Snapshot, name string) string {
 	for _, branch := range snapshot.Branches {
 		if !branch.Remote && branch.Name == name {
 			return branch.Tip
@@ -19,7 +20,7 @@ func gitGroupBranchTip(snapshot workspace.GitSnapshot, name string) string {
 
 type gitSwitchedWorktree struct {
 	service shellport.GitReviewedSwitch
-	plan    workspace.GitBranchSwitch
+	plan    gitrepo.BranchSwitch
 	index   int
 	stash   string
 }
@@ -42,7 +43,7 @@ func switchGitGroup(ctx context.Context, target gitGroupTarget, rows []gitGroupR
 		if err == nil && !ok {
 			err = errors.New("reviewed branch switching is unavailable")
 		}
-		p := workspace.GitBranchSwitch{SourceID: row.snapshot.SourceID, From: row.snapshot.Branch, Head: row.snapshot.Head, To: row.branch, Tip: gitGroupBranchTip(row.snapshot, row.branch), FromDetached: row.snapshot.Detached, ChangesToken: row.switchToken}
+		p := gitrepo.BranchSwitch{SourceID: row.snapshot.SourceID, From: row.snapshot.Branch, Head: row.snapshot.Head, To: row.branch, Tip: gitGroupBranchTip(row.snapshot, row.branch), FromDetached: row.snapshot.Detached, ChangesToken: row.switchToken}
 		var stash string
 		if err == nil {
 			stash, err = switcher.SwitchReviewed(ctx, p)

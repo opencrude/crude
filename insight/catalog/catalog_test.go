@@ -95,8 +95,14 @@ func TestWithHintsMatchesLegacyResourceHints(t *testing.T) {
 	}
 	gopls := server("gopls").WithHints(0, 0)
 	jsonEqual(t, "gopls env", gopls.Environment, map[string]string{"GOMAXPROCS": "2", "GOMEMLIMIT": "1024MiB"})
-	jsonEqual(t, "gopls settings", gopls.Settings, map[string]any{"gopls": map[string]any{"staticcheck": false, "diagnosticsDelay": "1s", "semanticTokens": true}})
-	jsonEqual(t, "gopls startup", gopls.InitializationOptions, map[string]any{"staticcheck": false, "diagnosticsDelay": "1s", "semanticTokens": true})
+	options := map[string]any{"staticcheck": false, "diagnosticsDelay": "1s", "semanticTokens": true, "pullDiagnostics": true}
+	jsonEqual(t, "gopls settings", gopls.Settings, map[string]any{"gopls": options})
+	jsonEqual(t, "gopls startup", gopls.InitializationOptions, options)
+	override := server("gopls")
+	override.InitializationOptions = map[string]any{"pullDiagnostics": false}
+	if got := override.WithHints(0, 0).InitializationOptions["pullDiagnostics"]; got != false {
+		t.Fatalf("the catalog overrode the user's explicit pullDiagnostics setting: %v", got)
+	}
 
 	explicitEnv := server("gopls")
 	explicitEnv.Environment = map[string]string{"GOMAXPROCS": "7"}
@@ -207,6 +213,8 @@ func TestLoadRejectsInvalidPacks(t *testing.T) {
 		"format":          `{"format":2}`,
 		"unknown field":   `{"format":1,"extra":true}`,
 		"trailing":        `{"format":1} {}`,
+		"extra brace":     `{"format":1}}`,
+		"extra bracket":   `{"format":1}]`,
 		"bad extension":   `{"format":1,"languages":[{"id":"x","extensions":["X"],"lsp_language_id":"x"}]}`,
 		"upper extension": `{"format":1,"languages":[{"id":"x","extensions":[".X"],"lsp_language_id":"x"}]}`,
 		"root escape":     `{"format":1,"languages":[{"id":"x","extensions":[".x"],"lsp_language_id":"x","roots":["../up"]}]}`,

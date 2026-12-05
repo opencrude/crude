@@ -70,6 +70,8 @@ type Segment struct {
 	Action   string
 	TargetID string
 	Priority int
+	Tooltip  string
+	Activity string // alternate glyph, without the button's label padding
 }
 
 type ActionMsg struct {
@@ -229,6 +231,18 @@ func (s *Screen) Semantics() ui.Semantics {
 }
 
 func (s *Screen) NeedsAnimation() bool {
+	if s.connectionAnimates() {
+		return true
+	}
+	for _, segment := range s.proj.RightSegments {
+		if segment.Activity != "" && !s.ActionBounds(segment.Action).Empty() {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Screen) connectionAnimates() bool {
 	return s.proj.Connection == ConnectionConnecting || s.proj.Connection == ConnectionReconnecting
 }
 
@@ -291,7 +305,13 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
 		} else {
-			style := ui.SpanStyle{Ink: segment.Role, Bold: bold}
+			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
+			if segment.Activity != "" {
+				glyph := strings.TrimSpace(segment.Text)
+				if rendering.VisibleWidth(glyph) == rendering.VisibleWidth(segment.Activity) {
+					style.ActivityText = strings.Replace(segment.Text, glyph, segment.Activity, 1)
+				}
+			}
 			if s.proj.Remote {
 				style.Surface = ui.ColorRemoteHeaderBg
 			}
@@ -301,7 +321,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 					if s.proj.Connection == ConnectionOffline {
 						style.SuffixInk = ui.ColorError
 					}
-					if s.NeedsAnimation() {
+					if s.connectionAnimates() {
 						style.TideWidth = rendering.VisibleWidth("Crude")
 					}
 				}

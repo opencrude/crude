@@ -1,0 +1,129 @@
+// Package placenav retains the shell's Back and Forward places. It has no
+// shell, filesystem, or async ownership; the caller restores chosen places.
+package placenav
+
+import (
+	"crude/tui/editor"
+	"crude/tui/window"
+)
+
+const jumpLines = 10
+const limit = 64
+
+// Location is a tab and, for documents, its exact caret and scroll position.
+type Location struct {
+	Tab     window.TabID
+	Group   window.GroupID
+	Path    string
+	Caret   editor.SourcePosition
+	ScrollY int
+}
+
+// History coalesces nearby places and retains bounded Back and Forward paths.
+// Its zero value is an empty history; keep it on the owning shell loop.
+type History struct {
+	back, forward []Location
+	current       Location
+	observed      bool
+}
+
+// Observe records tab changes and large caret jumps during ordinary input.
+func (h *History) Observe(loc Location) {
+	if !h.observed {
+		h.Arrive(loc)
+		return
+	}
+	cur := h.current
+	switch {
+	case cur.Tab == loc.Tab || cur.Tab == 0 && cur.Path != "" && cur.Path == loc.Path:
+		if loc.Path != "" && lineDistance(loc.Caret.Line, cur.Caret.Line) >= jumpLines {
+			h.push(cur)
+		}
+	default:
+		h.push(cur)
+	}
+	h.current = loc
+}
+
+// BeforeLeaving updates the last position in the file before a tab switch.
+func (h *History) BeforeLeaving(loc Location, exists func(window.TabID) bool) {
+	if h.observed && h.current.Tab != loc.Tab && h.current.Tab != 0 && exists(h.current.Tab) {
+		h.push(h.current)
+	}
+	h.Arrive(loc)
+}
+
+// RecordOrigin keeps this place even for an explicit jump within the same line.
+func (h *History) RecordOrigin(loc Location) { h.push(loc); h.Arrive(loc) }
+
+// Arrive updates the current place without changing either navigation stack.
+func (h *History) Arrive(loc Location) { h.current, h.observed = loc, true }
+
+func (h *History) push(loc Location) {
+	n := len(h.back)
+	if n > 0 && same(h.back[n-1], loc) {
+		h.back[n-1] = loc
+	} else {
+		h.back = appendBounded(h.back, loc)
+	}
+	clear(h.forward)
+	h.forward = h.forward[:0]
+}
+
+func appendBounded(stack []Location, loc Location) []Location {
+	if len(stack) >= limit {
+		copy(stack, stack[1:])
+		stack = stack[:len(stack)-1]
+	}
+	return append(stack, loc)
+}
+
+func same(l, o Location) bool {
+	return l.Tab == o.Tab && l.Path == o.Path && lineDistance(l.Caret.Line, o.Caret.Line) < jumpLines
+}
+
+func lineDistance(a, b int) int {
+	if a < b {
+		return b - a
+	}
+	return a - b
+}
+
+func (h *History) stacks(back bool) (src, dst *[]Location) {
+	if back {
+		return &h.back, &h.forward
+	}
+	return &h.forward, &h.back
+}
+
+// CanMove reports whether a path contains at least one reachable place.
+func (h *History) CanMove(back bool, reachable func(Location) bool) bool {
+	src, _ := h.stacks(back)
+	for i := len(*src) - 1; i >= 0; i-- {
+		if reachable((*src)[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// Move transfers to the next reachable place without reopening it on behalf
+// of the shell. Closed places that cannot reopen are discarded.
+func (h *History) Move(back bool, current Location, hasCurrent bool, reachable func(Location) bool) (Location, bool) {
+	src, dst := h.stacks(back)
+	for len(*src) > 0 {
+		i := len(*src) - 1
+		loc := (*src)[i]
+		(*src)[i] = Location{}
+		*src = (*src)[:i]
+		if !reachable(loc) {
+			continue
+		}
+		if hasCurrent {
+			*dst = appendBounded(*dst, current)
+		}
+		h.Arrive(loc)
+		return loc, true
+	}
+	return Location{}, false
+}

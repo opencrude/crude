@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
 )
 
@@ -12,9 +13,9 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 	ready := make(chan coreprotocol.Response, 1)
 	complete := func(value coreprotocol.Value, err error) {
 		if err != nil {
-			ready <- fault(request, "control_failed", err.Error())
+			ready <- rpccall.Fault(request, "control_failed", err.Error())
 		} else {
-			ready <- responseValue(request, value)
+			ready <- rpccall.RespondValue(request, value)
 		}
 	}
 	c.mu.Lock()
@@ -26,7 +27,7 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 	}
 	if request.Method == coreprotocol.ControlClientRegister {
 		var grant coreprotocol.ControlClientGrant
-		if err := decodeRequest(request, &grant); err != nil {
+		if err := rpccall.DecodeRequest(request, &grant); err != nil {
 			complete(nil, err)
 			return ready
 		}
@@ -75,14 +76,14 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 		switch request.Method {
 		case coreprotocol.ControlShells:
 			var empty coreprotocol.Empty
-			if err := decodeRequest(request, &empty); err != nil {
+			if err := rpccall.DecodeRequest(request, &empty); err != nil {
 				complete(nil, err)
 				return
 			}
 			complete(wire(coreprotocol.ControlShellInfos(c.runtime.controlShells(request.WorkspaceID))), nil)
 		case coreprotocol.ControlDescribe:
 			var input coreprotocol.ControlDescribeRequest
-			if err := decodeRequest(request, &input); err != nil {
+			if err := rpccall.DecodeRequest(request, &input); err != nil {
 				complete(nil, err)
 				return
 			}
@@ -91,7 +92,7 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 			complete(wire(coreprotocol.ControlDescriptors(values)), err)
 		case coreprotocol.ControlResolve, coreprotocol.ControlExecute:
 			var input control.Request
-			if err := decodeRequest(request, &input); err != nil {
+			if err := rpccall.DecodeRequest(request, &input); err != nil {
 				complete(nil, err)
 				return
 			}
@@ -121,7 +122,7 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 			} else {
 				value, err := runtime.Execute(ctx, input)
 				if value.RequestID != "" {
-					ready <- response(request, value)
+					ready <- rpccall.Respond(request, value)
 				} else {
 					complete(nil, err)
 				}

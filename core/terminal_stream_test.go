@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
@@ -22,17 +23,17 @@ func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
 	w := newResourceWire(t, r, "stream-input-order")
 	var attached coreprotocol.AttachResult
 	w.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
-	var info workspace.TerminalInfo
-	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf '\033[?1003h\033[?1006hREADY'; cat"}, Cols: 120, Rows: 4}, &info)
-	var lease workspace.TerminalLease
+	var info terminalruntime.Info
+	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf '\033[?1003h\033[?1006hREADY'; cat"}, Cols: 120, Rows: 4}, &info)
+	var lease terminalruntime.Lease
 	w.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	frames := make(chan workspace.TerminalProjection, 8)
+	frames := make(chan terminalruntime.Projection, 8)
 	errors := make(chan error, 8)
 	hold := make(chan struct{})
 	blocked := make(chan struct{}, 1)
-	sub := w.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p workspace.TerminalProjection, err error) {
+	sub := w.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			errors <- err
 			return
@@ -43,7 +44,7 @@ func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
 		}
 	})
 	defer func() { cancel(); sub.Close() }()
-	wait := func(want string) workspace.TerminalProjection {
+	wait := func(want string) terminalruntime.Projection {
 		t.Helper()
 		timer := time.NewTimer(3 * time.Second)
 		defer timer.Stop()
@@ -66,7 +67,7 @@ func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
 	const want = "AbCdEfGhIjKl"
 	for range 5 {
 		for i, ch := range want {
-			item := workspace.TerminalInput{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}
+			item := terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}
 			if i%2 != 0 {
 				item.Kind, item.Data = "paste", []byte(string(ch))
 			}
@@ -81,7 +82,7 @@ func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
 	peer := newResourceWire(t, r, "slow-terminal-viewer")
 	var peerAttached coreprotocol.AttachResult
 	peer.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &peerAttached)
-	peerSub := peer.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(_ workspace.TerminalProjection, err error) {
+	peerSub := peer.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(_ terminalruntime.Projection, err error) {
 		if err != nil {
 			return
 		}
@@ -102,11 +103,11 @@ func TestTerminalStreamGridAndOrderedInputIgnoreSlowViewer(t *testing.T) {
 	}
 	started := time.Now()
 	for i := range 300 {
-		if err := input.Submit(workspace.TerminalInput{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 100}}); err != nil {
+		if err := input.Submit(terminalruntime.Input{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 100}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := input.Submit(workspace.TerminalInput{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}}); err != nil {
+	if err := input.Submit(terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}}); err != nil {
 		t.Fatal(err)
 	}
 	wait("q")
@@ -140,17 +141,17 @@ func TestTerminalStreamCarrierResumeRetainsLeaseAndInput(t *testing.T) {
 	if err := c.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached); err != nil {
 		t.Fatal(err)
 	}
-	var info workspace.TerminalInfo
-	if err := c.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 120, Rows: 4}, &info); err != nil {
+	var info terminalruntime.Info
+	if err := c.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 120, Rows: 4}, &info); err != nil {
 		t.Fatal(err)
 	}
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	if err := c.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &lease); err != nil {
 		t.Fatal(err)
 	}
-	frames := make(chan workspace.TerminalProjection, 16)
+	frames := make(chan terminalruntime.Projection, 16)
 	failures := make(chan error, 8)
-	sub := c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p workspace.TerminalProjection, err error) {
+	sub := c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			failures <- err
 			return
@@ -161,7 +162,7 @@ func TestTerminalStreamCarrierResumeRetainsLeaseAndInput(t *testing.T) {
 		}
 	})
 	defer func() { cancel(); sub.Close() }()
-	wait := func(want string) workspace.TerminalProjection {
+	wait := func(want string) terminalruntime.Projection {
 		t.Helper()
 		for {
 			select {
@@ -179,7 +180,7 @@ func TestTerminalStreamCarrierResumeRetainsLeaseAndInput(t *testing.T) {
 	wait("READY")
 	input := c.OpenTerminalInput(ctx, attached.WorkspaceID, info.ID, func(err error) { failures <- err })
 	defer input.Close()
-	if err := input.Submit(workspace.TerminalInput{Lease: lease, Kind: "paste", Data: []byte("BEFORE-")}); err != nil {
+	if err := input.Submit(terminalruntime.Input{Lease: lease, Kind: "paste", Data: []byte("BEFORE-")}); err != nil {
 		t.Fatal(err)
 	}
 	wait("READYBEFORE-")
@@ -197,7 +198,7 @@ func TestTerminalStreamCarrierResumeRetainsLeaseAndInput(t *testing.T) {
 	}
 	// Admission while the carrier is absent is retained; the same exact lease
 	// and stream sequence resumes without an Acquire or command replay.
-	if err := input.Submit(workspace.TerminalInput{Lease: lease, Kind: "paste", Data: []byte("AFTER")}); err != nil {
+	if err := input.Submit(terminalruntime.Input{Lease: lease, Kind: "paste", Data: []byte("AFTER")}); err != nil {
 		t.Fatal(err)
 	}
 	p := wait("READYBEFORE-AFTER")
@@ -245,7 +246,7 @@ func TestTerminalStreamDictionaryScrollDECAndUnicodeReplica(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		frame, next := view.build(base, workspace.TerminalProjection{Grid: grid}, reset)
+		frame, next := view.build(base, terminalruntime.Projection{Grid: grid}, reset)
 		view.current = next
 		p, err := replica.Apply(coreprotocol.TopicHeader{Seq: next.seq, Reset: reset}, frame)
 		if err != nil {
@@ -283,8 +284,8 @@ func TestTerminalStreamHistoricalViewportStaysAnchoredDuringOutput(t *testing.T)
 	w := newResourceWire(t, r, "history-stream")
 	var attached coreprotocol.AttachResult
 	w.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
-	var info workspace.TerminalInfo
-	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, Cols: 30, Rows: 4}, &info)
+	var info terminalruntime.Info
+	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, Cols: 30, Rows: 4}, &info)
 	r.mu.Lock()
 	service := r.workspaces[attached.WorkspaceID].ws.Terminals
 	r.mu.Unlock()
@@ -292,12 +293,12 @@ func TestTerminalStreamHistoricalViewportStaysAnchoredDuringOutput(t *testing.T)
 	for i := range 150 {
 		fmt.Fprintf(&source, "history-%04d\r\n", i)
 	}
-	service.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte(source.String())})
+	service.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(source.String())})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	frames := make(chan workspace.TerminalProjection, 8)
+	frames := make(chan terminalruntime.Projection, 8)
 	failures := make(chan error, 1)
-	sub := w.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p workspace.TerminalProjection, err error) {
+	sub := w.c.SubscribeTerminal(ctx, attached.WorkspaceID, info.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			failures <- err
 			return
@@ -308,7 +309,7 @@ func TestTerminalStreamHistoricalViewportStaysAnchoredDuringOutput(t *testing.T)
 		}
 	})
 	defer func() { cancel(); sub.Close() }()
-	wait := func(want string) workspace.TerminalProjection {
+	wait := func(want string) terminalruntime.Projection {
 		t.Helper()
 		timer := time.NewTimer(3 * time.Second)
 		defer timer.Stop()
@@ -330,7 +331,7 @@ func TestTerminalStreamHistoricalViewportStaysAnchoredDuringOutput(t *testing.T)
 	p := wait("history-0016")
 	want := projectionText(p)
 	for i := range 8 {
-		service.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("output-%04d\r\n", i))})
+		service.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("output-%04d\r\n", i))})
 		q := wait("history-0016")
 		if q.Grid.Start != p.Grid.Start || q.Grid.HistoryEpoch != p.Grid.HistoryEpoch || projectionText(q) != want {
 			t.Fatal("pushed output displaced historical viewport", projectionText(q))

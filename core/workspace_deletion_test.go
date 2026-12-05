@@ -10,6 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/transcript"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/types/setting"
 	"crude/workspace"
@@ -36,11 +42,11 @@ func deletionFault(t *testing.T, c *Connection, id, ws, method string, value any
 	return out
 }
 
-func deletionPreview(t *testing.T, c *Connection, ws, project string) workspace.Deletion {
+func deletionPreview(t *testing.T, c *Connection, ws, project string) projectstore.Deletion {
 	t.Helper()
-	var plan workspace.Deletion
-	decodeResource(t, callCore(t, c, "preview", ws, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(project), ProjectDir: project}), &plan)
-	if plan.Token == "" || plan.Issue != nil || plan.ID != workspace.ID(project) || plan.ProjectDir != project {
+	var plan projectstore.Deletion
+	decodeResource(t, callCore(t, c, "preview", ws, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(project), ProjectDir: project}), &plan)
+	if plan.Token == "" || plan.Issue != nil || plan.ID != projectstore.ID(project) || plan.ProjectDir != project {
 		t.Fatalf("no actionable immutable deletion preview: %+v", plan)
 	}
 	return plan
@@ -109,7 +115,7 @@ func TestWorkspaceDeletionRetiresDetachedActorAndUndoRestoresAuthorHistory(t *te
 	if !edit.Accepted {
 		t.Fatalf("fixture did not durably accept dirty text: %+v", edit)
 	}
-	saved, err := workspace.Dir(root)
+	saved, err := projectstore.Dir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,14 +222,14 @@ func TestWorkspaceDeletionRefusesCurrentPeerAndBackgroundViewsWithoutClosing(t *
 	peer, _ := resourceConnection(t, r, root, "in-use-peer")
 	current, currentID := resourceConnection(t, r, t.TempDir(), "in-use-current")
 	targetActor := deletionActor(t, r, target)
-	input := coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(root), ProjectDir: root}
+	input := coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(root), ProjectDir: root}
 	out := deletionFault(t, a, "refuse-current", target, coreprotocol.WorkspaceDeletePreview, input, "workspace_in_use")
 	if !strings.Contains(out.Error.Message, "current workspace") {
 		t.Fatalf("current-workspace refusal is not actionable: %+v", out.Error)
 	}
 	checkIssue := func(id, summary string) {
 		t.Helper()
-		var plan workspace.Deletion
+		var plan projectstore.Deletion
 		decodeResource(t, callCore(t, current, id, currentID, coreprotocol.WorkspaceDeletePreview, input), &plan)
 		if plan.Token != "" || plan.Issue == nil || !strings.Contains(plan.Issue.Summary, summary) || plan.Issue.Guidance == "" {
 			t.Fatalf("unsafe workspace produced a deletable/nonactionable preview: %+v", plan)
@@ -236,7 +242,7 @@ func TestWorkspaceDeletionRefusesCurrentPeerAndBackgroundViewsWithoutClosing(t *
 	callCore(t, peer, "peer-still-live", target, coreprotocol.Snapshot, coreprotocol.Empty{})
 	callCore(t, peer, "peer-switch-away", target, coreprotocol.Detach, coreprotocol.Empty{})
 	inspectDeletionActor(t, targetActor, func() {
-		state := workspace.NewAgentState("background-agent", workspace.NewConversation(), coreTestLogger{})
+		state := workspace.NewAgentState("background-agent", transcript.New(), coreTestLogger{})
 		state.Running = true // A provider/tool gap: neither Thinking nor Streaming.
 		targetActor.ws.AgentMgr.AddOrchestrator(state.ID, state)
 	})
@@ -264,7 +270,7 @@ func TestWorkspaceDeletionRefusesInFlightResourceWithoutClosing(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	if !targetActor.resourceLane.submit(func(context.Context) { close(entered); <-release }) {
+	if !targetActor.resourceLane.Submit(func(context.Context) { close(entered); <-release }) {
 		t.Fatal("could not hold the real resource lane")
 	}
 	select {
@@ -275,8 +281,8 @@ func TestWorkspaceDeletionRefusesInFlightResourceWithoutClosing(t *testing.T) {
 	result := a.Dispatch(t.Context(), deletionRequest(t, a, "pending-open", target, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: "pending.txt"}))
 	callCore(t, a, "operation-admission-barrier", target, coreprotocol.Snapshot, coreprotocol.Empty{})
 	callCore(t, a, "operation-switch-away", target, coreprotocol.Detach, coreprotocol.Empty{})
-	var plan workspace.Deletion
-	decodeResource(t, callCore(t, current, "pending-operation-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(root), ProjectDir: root}), &plan)
+	var plan projectstore.Deletion
+	decodeResource(t, callCore(t, current, "pending-operation-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(root), ProjectDir: root}), &plan)
 	if plan.Token != "" || plan.Issue == nil || !strings.Contains(plan.Issue.Summary, "operations are still finishing") || plan.Issue.Guidance == "" {
 		t.Fatalf("in-flight resource was not safely refused: %+v", plan)
 	}
@@ -372,7 +378,7 @@ func TestWorkspaceDeletionCanceledFactoryStillOpeningIsActionablyRefused(t *test
 	r.mu.Lock()
 	var opening *workspaceCreation
 	for _, creation := range r.creating {
-		if creation.savedID == workspace.ID(root) {
+		if creation.savedID == projectstore.ID(root) {
 			opening = creation
 		}
 	}
@@ -381,8 +387,8 @@ func TestWorkspaceDeletionCanceledFactoryStillOpeningIsActionablyRefused(t *test
 		t.Fatal("canceled factory lost its saved-storage identity while still running")
 	}
 	current, currentID := resourceConnection(t, r, t.TempDir(), "opening-current")
-	var plan workspace.Deletion
-	decodeResource(t, callCore(t, current, "opening-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(root), ProjectDir: root}), &plan)
+	var plan projectstore.Deletion
+	decodeResource(t, callCore(t, current, "opening-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(root), ProjectDir: root}), &plan)
 	if plan.Token != "" || plan.Issue == nil || !strings.Contains(plan.Issue.Summary, "still opening") || !strings.Contains(plan.Issue.Guidance, "Wait") {
 		t.Fatalf("still-opening storage was not actionably refused: %+v", plan)
 	}
@@ -449,14 +455,14 @@ func TestWorkspaceDeletionRefusesLiveTerminalWithoutStoppingIt(t *testing.T) {
 	}
 	owner, target := resourceConnection(t, r, root, "deletion-terminal-owner")
 	current, currentID := resourceConnection(t, r, t.TempDir(), "deletion-terminal-current")
-	var terminal workspace.TerminalInfo
-	decodeResource(t, callCore(t, owner, "create-terminal", target, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{
+	var terminal terminalruntime.Info
+	decodeResource(t, callCore(t, owner, "create-terminal", target, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{
 		Command: executable, Args: []string{"-test.run=^TestResourceEventsSilentTerminalChild$"}, CWD: root, Cols: 40, Rows: 4,
 	}), &terminal)
 	targetActor := deletionActor(t, r, target)
 	callCore(t, owner, "detach-terminal-owner", target, coreprotocol.Detach, coreprotocol.Empty{})
-	var plan workspace.Deletion
-	decodeResource(t, callCore(t, current, "terminal-use-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(root), ProjectDir: root}), &plan)
+	var plan projectstore.Deletion
+	decodeResource(t, callCore(t, current, "terminal-use-preview", currentID, coreprotocol.WorkspaceDeletePreview, coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(root), ProjectDir: root}), &plan)
 	if plan.Token != "" || plan.Issue == nil || !strings.Contains(plan.Issue.Summary, "terminal is still running") || !strings.Contains(plan.Issue.Guidance, "No terminal was stopped") {
 		t.Fatalf("live terminal was not actionably refused: %+v", plan)
 	}

@@ -5,8 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Branch favorites are local presentation choices keyed by exact worktree
@@ -42,7 +43,7 @@ func (f *gitBranchFavorites) capture() map[string][]string {
 	return saved
 }
 
-func (f *gitBranchFavorites) has(root string, branch workspace.GitBranchSummary) bool {
+func (f *gitBranchFavorites) has(root string, branch gitrepo.BranchSummary) bool {
 	return !branch.Remote && slices.Contains(f.byRoot[root], branch.Name)
 }
 
@@ -65,11 +66,11 @@ func (f *gitBranchFavorites) set(root, branch string, favorite bool) {
 	f.revision++
 }
 
-func (f *gitBranchFavorites) order(root string, branches []workspace.GitBranchSummary) []workspace.GitBranchSummary {
+func (f *gitBranchFavorites) order(root string, branches []gitrepo.BranchSummary) []gitrepo.BranchSummary {
 	if len(f.byRoot[root]) == 0 {
 		return branches
 	}
-	ordered := make([]workspace.GitBranchSummary, 0, len(branches))
+	ordered := make([]gitrepo.BranchSummary, 0, len(branches))
 	for _, favorite := range []bool{true, false} {
 		for _, branch := range branches {
 			if f.has(root, branch) == favorite {
@@ -80,7 +81,7 @@ func (f *gitBranchFavorites) order(root string, branches []workspace.GitBranchSu
 	return ordered
 }
 
-func (f *gitBranchFavorites) detail(root string, branch workspace.GitBranchSummary, detail string) string {
+func (f *gitBranchFavorites) detail(root string, branch gitrepo.BranchSummary, detail string) string {
 	if !f.has(root, branch) {
 		return detail
 	}
@@ -90,7 +91,7 @@ func (f *gitBranchFavorites) detail(root string, branch workspace.GitBranchSumma
 	return "Favorite · " + detail
 }
 
-func (m *App) gitBranchFavoriteItem(target gitRefTarget, branch workspace.GitBranchSummary) ui.ContextMenuItem {
+func (m *App) gitBranchFavoriteItem(target gitRefTarget, branch gitrepo.BranchSummary) ui.ContextMenuItem {
 	favorite := !m.gitBranchFavorites.has(target.root, branch)
 	label := "Add to favorites"
 	if !favorite {
@@ -100,7 +101,7 @@ func (m *App) gitBranchFavoriteItem(target gitRefTarget, branch workspace.GitBra
 		if branch.Remote || branch.Name == "" || !m.gitRefTargetCurrent(target) {
 			return
 		}
-		if !slices.ContainsFunc(m.gitPanel.Snapshot().Branches, func(candidate workspace.GitBranchSummary) bool {
+		if !slices.ContainsFunc(m.gitPanel.Snapshot().Branches, func(candidate gitrepo.BranchSummary) bool {
 			return !candidate.Remote && candidate.Name == branch.Name
 		}) {
 			return

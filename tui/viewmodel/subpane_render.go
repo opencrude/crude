@@ -6,6 +6,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/workspace"
+	"crude/workspace/transcript"
 )
 
 // subPaneProjection is the TUI-owned rendering and projection state for one
@@ -36,7 +37,7 @@ type subPaneProjection struct {
 	// panes retain their scrollbar when reopened.
 	expanded bool
 
-	source *workspace.Conversation
+	source *transcript.Conversation
 	// A local thought renderer is a filtered projection of a canonical agent
 	// conversation; generic embedded sync must not replace it with all messages.
 	localThinking bool
@@ -256,7 +257,7 @@ func (reg *subPaneProjectionRegistry) InvalidateAllMessages(paneID string) {
 // projection's MessageList by stable ID/version. No-op when the
 // MessageList is already at this Conversation generation/version (preserves
 // retained caches, selection, scroll).
-func (reg *subPaneProjectionRegistry) SyncFromWorkspace(paneID string, conversation *workspace.Conversation, scroll bool) {
+func (reg *subPaneProjectionRegistry) SyncFromWorkspace(paneID string, conversation *transcript.Conversation, scroll bool) {
 	p, ok := reg.projections[paneID]
 	if !ok {
 		return

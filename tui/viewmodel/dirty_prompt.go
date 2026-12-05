@@ -3,12 +3,13 @@ package viewmodel
 import (
 	"time"
 
-	"charm.land/bubbletea/v2"
+	"crude/workspace/docsave"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 // showDirtyClosePrompt opens the one unsaved-changes modal: Save, Discard,
@@ -76,9 +77,9 @@ func (m *App) dirtyPromptSave() tea.Cmd {
 		intent.saving = true
 		// This is a switch decision, not a request to destroy this tab. A
 		// failed/cancelled destination must leave the old view intact.
-		return m.requestEditorSave(ed, workspace.DocumentSaveManual, false)
+		return m.requestEditorSave(ed, docsave.Manual, false)
 	}
-	return m.requestEditorSave(tab.Editor, workspace.DocumentSaveManual, true)
+	return m.requestEditorSave(tab.Editor, docsave.Manual, true)
 }
 
 // dirtyPromptDiscard is called when the user picks "Discard" in the

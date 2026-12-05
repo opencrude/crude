@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
 	"crude/workspace/document"
 )
@@ -28,14 +29,14 @@ func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context
 	case coreprotocol.HistorySafetyChange:
 		target = &change
 	}
-	if err := decodeRequest(request, target); err != nil {
+	if err := rpccall.DecodeRequest(request, target); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "invalid_request", err.Error())
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if documents == nil || store == nil {
-			return fault(request, "history_unavailable", "original document and history authorities are unavailable")
+			return rpccall.Fault(request, "history_unavailable", "original document and history authorities are unavailable")
 		}
 		var out coreprotocol.HistorySafetyReply
 		var err error
@@ -52,8 +53,8 @@ func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context
 			out.Result = documents.ChangeHistorySafetyProtection(ctx, store, owner, request.ID, change.Consent)
 		}
 		if err != nil {
-			return fault(request, "history_safety_failed", err.Error())
+			return rpccall.Fault(request, "history_safety_failed", err.Error())
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	}, true
 }

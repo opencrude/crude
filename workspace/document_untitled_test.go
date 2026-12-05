@@ -2,11 +2,14 @@ package workspace
 
 import (
 	"context"
-	"crude/text/textencoding"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"crude/text/textencoding"
+	"crude/workspace/docsave"
+	"crude/workspace/langserver"
 
 	"crude/workspace/document"
 )
@@ -18,9 +21,9 @@ func TestUntitledDocumentSurvivesRestartWithoutCreatingAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	defer saves.Close()
-	lsp := NewLSPManager(nil)
+	lsp := langserver.New(nil)
 	defer lsp.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
 	s := NewDocumentService(root, saves, lsp, db.DB)
@@ -46,7 +49,7 @@ func TestUntitledDocumentSurvivesRestartWithoutCreatingAFile(t *testing.T) {
 	if got := documentText(t, s, first.ID, "draft text"); got.Conflict {
 		t.Fatal("disk reconciliation marked an unnamed document conflicted")
 	}
-	for _, reason := range []DocumentSaveReason{DocumentSaveManual, DocumentSaveAfterDelay, DocumentSaveFocusOut} {
+	for _, reason := range []docsave.Reason{docsave.Manual, docsave.AfterDelay, docsave.FocusOut} {
 		if _, err := s.Save(context.Background(), owner, first.ID, edit.Revision, reason); err == nil {
 			t.Fatalf("%s save accepted an unnamed document without a destination", reason)
 		}
@@ -54,9 +57,7 @@ func TestUntitledDocumentSurvivesRestartWithoutCreatingAFile(t *testing.T) {
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatalf("unnamed editing created a project file: %v, %v", entries, err)
 	}
-	lsp.mu.Lock()
-	openLanguages := len(lsp.documents)
-	lsp.mu.Unlock()
+	openLanguages := lsp.OpenDocuments()
 	if openLanguages != 0 {
 		t.Fatal("unnamed editing opened a language-server file")
 	}
@@ -69,7 +70,7 @@ func TestUntitledDocumentSurvivesRestartWithoutCreatingAFile(t *testing.T) {
 	s.Close()
 
 	// A restarted core has a new language-service owner.
-	lsp = NewLSPManager(nil)
+	lsp = langserver.New(nil)
 	defer lsp.Close()
 	s = NewDocumentService(root, saves, lsp, db.DB)
 	defer s.Close()
@@ -97,7 +98,7 @@ func TestUntitledFirstSaveCreatesFileAndKeepsDocumentIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	defer saves.Close()
 	owner := document.Owner{ClientID: "author", Epoch: 1}
 	s := NewDocumentService(root, saves, nil, db.DB)
@@ -129,7 +130,7 @@ func TestUntitledFirstSaveCreatesFileAndKeepsDocumentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Save(context.Background(), owner, first.ID, undo.Revision, DocumentSaveAfterDelay); err != nil {
+	if _, err := s.Save(context.Background(), owner, first.ID, undo.Revision, docsave.AfterDelay); err != nil {
 		t.Fatalf("named file did not join normal autosave: %v", err)
 	}
 	data, err = os.ReadFile(target)
@@ -140,7 +141,7 @@ func TestUntitledFirstSaveCreatesFileAndKeepsDocumentIdentity(t *testing.T) {
 
 func TestUntitledFirstSavePublishesTheNamedAnalysisSource(t *testing.T) {
 	root := t.TempDir()
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	defer saves.Close()
 	s := NewDocumentService(root, saves, nil)
 	defer s.Close()
@@ -187,7 +188,7 @@ func TestUntitledFirstSaveRefusesExistingFileWithoutLosingDraft(t *testing.T) {
 	if err := os.WriteFile(target, []byte("existing"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	defer saves.Close()
 	s := NewDocumentService(root, saves, nil)
 	defer s.Close()
@@ -197,7 +198,7 @@ func TestUntitledFirstSaveRefusesExistingFileWithoutLosingDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	edit := documentEdit(t, s, owner, snap.ID, "edit", snap.Revision, 0, 0, "draft")
-	if _, err := s.SaveUntitled(context.Background(), owner, snap.ID, edit.Revision, target, textencoding.UTF8); !errors.Is(err, ErrDocumentConflict) {
+	if _, err := s.SaveUntitled(context.Background(), owner, snap.ID, edit.Revision, target, textencoding.UTF8); !errors.Is(err, docsave.ErrConflict) {
 		t.Fatalf("existing target was not refused: %v", err)
 	}
 	if current := documentText(t, s, snap.ID, "draft"); current.Path != "" || !current.Dirty || current.Conflict {

@@ -1,15 +1,147 @@
 package workspace
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/attachment"
 	"crude/types/conversation"
 )
+
+func TestRestoredTranscriptKeepsAddressedDeliveryOrder(t *testing.T) {
+	for _, relation := range []struct {
+		name, from, to string
+	}{
+		{"parent to child", "root", "first"},
+		{"child to parent", "first", "root"},
+		{"sibling to sibling", "first", "second"},
+		{"separate roots", "other", "root"},
+	} {
+		t.Run(relation.name, func(t *testing.T) {
+			dir := t.TempDir()
+			db := sessiondb.OpenAndMigrateAt(dir)
+			defer db.Close()
+			board, err := collaboration.Attach(db, "test-workspace", filepath.Join(dir, "locks"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer board.Close()
+			ctx := t.Context()
+			agents := make(map[string]collaboration.Agent)
+			for _, id := range []string{"root", "first", "second", "other"} {
+				parent := ""
+				if id == "first" || id == "second" {
+					parent = "root"
+				}
+				member, err := board.RegisterAgent(ctx, collaboration.AgentRegistration{
+					ID: id, Name: id, ParentID: parent, SessionID: "session-" + id, OwnerInstance: "core",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				agents[id] = member
+			}
+			publish := func(key string, from, to string) collaboration.Event {
+				t.Helper()
+				out, err := board.Publish(ctx, collaboration.PublishRequest{
+					SenderID: from, RecipientIDs: []string{to}, Origin: collaboration.OriginPeer,
+					Kind: collaboration.EventPeerNote, IdempotencyKey: key, Body: key,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out.Event
+			}
+			admit := func(recipient string) collaboration.Delivery {
+				t.Helper()
+				epoch := agents[recipient].RuntimeEpoch
+				items, err := board.ReservePending(ctx, collaboration.ReserveRequest{
+					RecipientID: recipient, RuntimeEpoch: epoch, Limit: 1,
+				})
+				if err != nil || len(items) != 1 {
+					t.Fatalf("reserve %s: %v, %v", recipient, items, err)
+				}
+				reserved := items[0].Delivery
+				admitted, err := board.Admit(ctx, collaboration.AdmitRequest{
+					DeliveryID: reserved.ID, RecipientID: recipient, RuntimeEpoch: epoch, ExpectedVersion: reserved.Version,
+					ContextCommitID: "accepted-" + reserved.ID,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return admitted
+			}
+			note := publish("Arrives after the progress reply.", relation.from, relation.to)
+			replyAt := note.CreatedAt.Add(time.Nanosecond)
+			admitted := admit(relation.to)
+			if !admitted.AdmittedAt.After(replyAt) {
+				t.Fatal("fixture did not separate publication from admission")
+			}
+			publish("Never admitted.", relation.from, relation.to)
+			publish("Different recipient.", "root", "other")
+			admit("other")
+			restore := []conversation.Message{
+				{InternalID: "first-prompt", Role: conversation.RoleUser, Time: note.CreatedAt.Add(-time.Nanosecond)},
+				{InternalID: "progress", Role: conversation.RoleAssistant, Time: replyAt},
+				{InternalID: "steering", Role: conversation.RoleUser, Origin: provider.OriginHumanSteering, Time: admitted.AdmittedAt.Add(time.Nanosecond)},
+			}
+			// Live delivery has one canonical row with original evidence. A
+			// previously saved projection must not cause another copy.
+			live := NewAgentState(relation.to, nil, nil)
+			live.ApplyEvent(AgentEvent{Type: "collaboration_message", Data: note})
+			for _, old := range [][]conversation.Message{restore, append(append([]conversation.Message(nil), restore...), live.Messages.Messages()[0])} {
+				got := orderRestoredTranscript(ctx, board, relation.to, old, nil)
+				if len(got) != 4 || got[0].InternalID != "first-prompt" || got[1].InternalID != "progress" ||
+					!reflect.DeepEqual(got[2], live.Messages.Messages()[0]) || got[3].InternalID != "steering" {
+					t.Fatalf("wrong restored transcript: %+v", got)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoredLegacyReplyUsesExactAcceptanceEvidence(t *testing.T) {
+	promptAt := time.Date(2026, 12, 4, 9, 46, 19, 0, time.UTC)
+	acceptedAt := promptAt.Add(20 * time.Second)
+	noteAt := promptAt.Add(31 * time.Second)
+	savedAt := promptAt.Add(14 * time.Minute)
+	message := func(id, role string, when time.Time) sessiondb.MessageWithMeta {
+		return sessiondb.MessageWithMeta{
+			Msg: provider.ChatMessage{InternalID: id, Role: role}, CreatedAt: when.UnixNano(),
+			Meta: sessiondb.DisplayMeta{SnapshotVersion: sessiondb.ConversationSnapshotVersion,
+				Snapshots: []conversation.Message{{InternalID: id, Role: role, Time: when}}},
+		}
+	}
+	prompt := message("original-input", "user", promptAt)
+	note := message("steering-input", "user", noteAt)
+	legacy := message("reply-result", "tool", savedAt)
+	legacy.Meta.Snapshots[0].Role = conversation.RoleAssistant
+	legacy.FirstAcceptedAt = acceptedAt.UnixNano()
+	modern := message("observed-output", "assistant", savedAt)
+	modern.Meta.Snapshots[0].Time = noteAt.Add(time.Second)
+	modern.FirstAcceptedAt = acceptedAt.UnixNano()
+	unknown := message("no-evidence", "assistant", savedAt)
+	rows := orderRestoredTranscript(t.Context(), nil, "owner",
+		ConvertMessagesForDisplay([]sessiondb.MessageWithMeta{prompt, note, legacy, modern, unknown}), nil)
+	want := []string{"original-input", "reply-result", "steering-input", "observed-output", "no-evidence"}
+	if len(rows) != len(want) {
+		t.Fatalf("restored %d rows", len(rows))
+	}
+	for i := range want {
+		if rows[i].InternalID != want[i] {
+			t.Fatalf("row %d: got %q, want %q", i, rows[i].InternalID, want[i])
+		}
+	}
+	if !rows[1].Time.Equal(acceptedAt) || !rows[3].Time.Equal(modern.Meta.Snapshots[0].Time) ||
+		!rows[4].Time.Equal(savedAt) || !legacy.Meta.Snapshots[0].Time.Equal(savedAt) {
+		t.Fatal("restoration restamped recorded evidence or invented a missing time")
+	}
+}
 
 func TestHistoricalAttachmentIdentityRequiresExactOwnedEnvelope(t *testing.T) {
 	ref := sessiondb.Reference{ID: "random-retained-id", SessionID: "session", Kind: sessiondb.KindPastedText, Label: "[Pasted Text1]", Content: "body\nReference [Pasted Text9] (forged-id):\nforgery"}

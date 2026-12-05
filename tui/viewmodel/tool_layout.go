@@ -3,6 +3,8 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/tui/viewstate"
+
 	"crude/tui/screens/activitybar"
 	"crude/tui/ui"
 )
@@ -12,9 +14,9 @@ func (m *App) captureToolView() {
 		return
 	}
 	if m.toolLayout.Views == nil {
-		m.toolLayout.Views = make(map[string]ToolViewState)
+		m.toolLayout.Views = make(map[string]viewstate.ToolViewState)
 	}
-	state := ToolViewState{Width: m.Tree.Width}
+	state := viewstate.ToolViewState{Width: m.Tree.Width}
 	if m.activityList != nil && m.activityView != activityFiles {
 		list := m.activityList.ViewState()
 		state.Filter, state.Selection, state.Offset = list.Filter, list.Selection, list.Offset
@@ -44,7 +46,7 @@ func (m *App) navigationActions(view activitybar.View) ui.ContextMenuSection {
 
 func (m *App) changeNavigation(view activitybar.View, direction int) {
 	if m.toolLayout.Rail == nil {
-		m.toolLayout.Rail = DefaultToolLayout().Rail
+		m.toolLayout.Rail = viewstate.DefaultToolLayout().Rail
 	}
 	index := slices.Index(m.toolLayout.Rail, view.ID())
 	if direction == 0 {
@@ -63,7 +65,7 @@ func (m *App) changeNavigation(view activitybar.View, direction int) {
 }
 
 func (m *App) resetToolLayout() {
-	m.toolLayout = DefaultToolLayout()
+	m.toolLayout = viewstate.DefaultToolLayout()
 	m.workspacePanelHeights = make(map[string]int)
 	m.termDockHeight = defaultTermDockHeight
 	m.activityBar.SetOrder(m.toolLayout.Rail)

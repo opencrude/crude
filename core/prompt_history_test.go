@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
@@ -16,8 +18,8 @@ import (
 func TestCoreHistoryImmutableCrossSession(t *testing.T) {
 	h := prompthistory.New()
 	path := filepath.Join(t.TempDir(), "history.json")
-	a := workspace.NewReferenceStore("a", t.TempDir(), nil)
-	b := workspace.NewReferenceStore("b", t.TempDir(), nil)
+	a := promptrefs.New("a", t.TempDir(), nil)
+	b := promptrefs.New("b", t.TempDir(), nil)
 	ref, err := a.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedTextFile, Content: "immutable source"})
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +73,8 @@ func TestCoreHistoryImmutableCrossSession(t *testing.T) {
 func TestCoreHistoryImportsOnlyExactSelectedSnapshot(t *testing.T) {
 	h := prompthistory.New()
 	path := filepath.Join(t.TempDir(), "history.json")
-	source := workspace.NewReferenceStore("source", t.TempDir(), nil)
-	destination := workspace.NewReferenceStore("destination", t.TempDir(), nil)
+	source := promptrefs.New("source", t.TempDir(), nil)
+	destination := promptrefs.New("destination", t.TempDir(), nil)
 	one, err := source.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "not selected"})
 	if err != nil {
 		t.Fatal(err)

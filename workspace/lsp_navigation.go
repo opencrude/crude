@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"crude/lsp/lspedit"
+	"crude/lsp/lspnav"
 	"crude/types/insight"
 	"crude/workspace/document"
 )
@@ -31,7 +32,7 @@ func (s *DocumentService) readOnlyLSPSourceLocked(owner document.Owner, source i
 	if d.snapshot.Conflict || d.diskIntent != nil || d.relocation != nil {
 		return nil, errors.New("resolve shared source conflicts before requesting semantic information")
 	}
-	if len(d.snapshot.Text) > navigationSourceBytes {
+	if len(d.snapshot.Text) > lspnav.MaxSourceBytes {
 		return nil, errors.New("semantic source exceeds its 2 MiB consumer bound")
 	}
 	// Unsaved acknowledged text is valid navigation source. This read-only flow
@@ -51,7 +52,7 @@ func (w *Workspace) RequestLSPNavigation(ctx context.Context, owner document.Own
 	s.mu.Lock()
 	text, err := s.readOnlyLSPSourceLocked(owner, source)
 	if err == nil {
-		err = validateNavigationPosition(string(text), line, col)
+		err = lspnav.ValidatePosition(string(text), line, col)
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -69,7 +70,7 @@ func (w *Workspace) RequestLSPNavigation(ctx context.Context, owner document.Own
 	if _, err := s.readOnlyLSPSourceLocked(owner, source); err != nil {
 		return insight.LSPNavigation{}, err
 	}
-	if _, err := w.LSPMgr.navigationFence(result.Boundary, result.WireVersion, kind); err != nil {
+	if _, err := w.LSPMgr.NavigationFence(result.Boundary, result.WireVersion, kind); err != nil {
 		return insight.LSPNavigation{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -92,7 +93,7 @@ func (w *Workspace) InspectLSPNavigationTarget(ctx context.Context, owner docume
 		r := *target.Origin
 		target.Origin = &r
 	}
-	path, err := navigationURIPath(target.URI)
+	path, err := lspnav.URIPath(target.URI)
 	if err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
@@ -100,13 +101,13 @@ func (w *Workspace) InspectLSPNavigationTarget(ctx context.Context, owner docume
 	s.mu.Lock()
 	sourceText, err := s.readOnlyLSPSourceLocked(owner, boundary.Source)
 	if err == nil && target.Origin != nil {
-		err = validateNavigationRange(string(sourceText), *target.Origin)
+		err = lspnav.ValidateRange(string(sourceText), *target.Origin)
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
-	check, err := w.LSPMgr.navigationFence(boundary, wire, kind)
+	check, err := w.LSPMgr.NavigationFence(boundary, wire, kind)
 	if err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
@@ -114,22 +115,22 @@ func (w *Workspace) InspectLSPNavigationTarget(ctx context.Context, owner docume
 	if err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
-	defer selected.release()
+	defer selected.Release()
 	if selected.snapshot.Conflict {
 		return insight.LSPNavigationLanding{}, errors.New("navigation target has unresolved shared changes")
 	}
 	text := string(selected.snapshot.Text)
-	if err := validateNavigationRange(text, target.Range); err != nil {
+	if err := lspnav.ValidateRange(text, target.Range); err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
-	if err := validateNavigationRange(text, target.Selection); err != nil {
+	if err := lspnav.ValidateRange(text, target.Selection); err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
-	if navigationPositionBefore(target.Selection.Start, target.Range.Start) || navigationPositionBefore(target.Range.End, target.Selection.End) ||
+	if lspnav.PositionBefore(target.Selection.Start, target.Range.Start) || lspnav.PositionBefore(target.Range.End, target.Selection.End) ||
 		!target.Link && (target.Selection != target.Range || target.Origin != nil) {
 		return insight.LSPNavigationLanding{}, errors.New("navigation selection does not identify its target range")
 	}
-	if err := selected.validate(ctx); err != nil {
+	if err := selected.Validate(ctx); err != nil {
 		return insight.LSPNavigationLanding{}, err
 	}
 	s.mu.Lock()

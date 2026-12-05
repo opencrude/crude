@@ -12,7 +12,9 @@ import (
 	"crude/agent/toolstore"
 	"crude/insight/governor"
 	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
 	"crude/types/setting"
+	"crude/workspace/langserver"
 )
 
 const (
@@ -41,7 +43,7 @@ func (s stagedProjectToolExecutable) AcquireExecutable(ctx context.Context, exec
 // An uncertain Stop retains the exact client, independent root and both leases.
 // Cancellation or owner shutdown must not turn uncertainty into released capacity.
 type projectToolEvaluationRetained struct {
-	client LSPClient
+	client lspclient.Client
 	root   string
 	lease  *governor.Lease
 }
@@ -49,7 +51,7 @@ type projectToolEvaluationRetained struct {
 // evaluateProjectTool checks the standard initialize/initialized contract at an
 // independent inert root. It reads no project source and supplies no invented
 // semantic expectations. Start owns the actual framed protocol handshake.
-func evaluateProjectTool(ctx context.Context, store projectToolExecutableStore, runtime LSPRuntime,
+func evaluateProjectTool(ctx context.Context, store projectToolExecutableStore, runtime lspclient.Runtime,
 	spec setting.LSPServerSpec, g *governor.Governor, owner governor.Owner, limit int,
 	admit func(context.Context) error) (status string, retained *projectToolEvaluationRetained, err error) {
 	status = toolEvaluationFailed
@@ -137,7 +139,7 @@ func evaluateProjectTool(ctx context.Context, store projectToolExecutableStore, 
 		err = errors.New("the tool check transport is not available")
 		return
 	}
-	client = &leasedLSPClient{LSPClient: client, release: release}
+	client = langserver.LeaseClient(client, release)
 	release = nil // the exact client now owns the executable lease
 	err = client.Start(ctx)
 	if err == nil {
@@ -169,13 +171,8 @@ func evaluateProjectTool(ctx context.Context, store projectToolExecutableStore, 
 
 func (o *ProjectToolSetupOwner) evaluate(ctx context.Context, authority *projectToolSetupAuthority, id string, tool toolstore.Tool, executableStore projectToolExecutableStore) (string, error) {
 	p, m := authority.p, authority.p.manager
-	m.mu.Lock()
-	settings := setting.CloneLSP(m.settings)
-	runtime, g := m.runtime, m.analysisGovernor
-	owner := governor.Owner{Workspace: m.analysisWorkspace, Generation: m.analysisGeneration}
-	limit := m.settings.MaxServers
-	m.analysisRetained = true
-	m.mu.Unlock()
+	launch := m.BeginToolCheck()
+	settings, runtime, g, owner, limit := launch.Settings, launch.Runtime, launch.Governor, launch.Owner, launch.MaxServers
 	settings.Enabled = true
 	checked := false
 	for _, language := range p.manager.Assembly().Languages {

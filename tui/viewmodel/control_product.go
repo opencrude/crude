@@ -8,11 +8,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/shellport"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/control"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func productDescriptor(id string) (control.Descriptor, bool) {
@@ -209,7 +210,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if err := decodeShellInput(r.Input, &in); err != nil {
 			return invalid(err)
 		}
-		ref := fileio.AsyncCmdRef{TaskID: in.TaskID, Handle: in.Handle, PID: in.PID, StartedAt: in.Started}
+		ref := commandrun.Ref{TaskID: in.TaskID, Handle: in.Handle, PID: in.PID, StartedAt: in.Started}
 		if r.Target.ResourceID != in.Agent || in.Handle == "" || ref.ExecutionID() == "" {
 			return fail(control.Invalid, "exact command identity required")
 		}

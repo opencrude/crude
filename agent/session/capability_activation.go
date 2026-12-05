@@ -9,7 +9,7 @@ import (
 	"crude/agent/tools"
 	"crude/agent/turnloop"
 	captypes "crude/types/capability"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // runActivation starts admitted activation work as a background job at once.
@@ -22,7 +22,7 @@ func (s *Session) runActivation(ctx context.Context, live *turnloop.Agent, agent
 		return tools.ToolResult{}, errors.New("activation needs the owning agent's job manager")
 	}
 	media := live.MediaReadPolicy
-	info, err := manager.StartTask(ctx, id, label, live.WorkDir, func(ctx context.Context, output fileio.TaskOutput) error {
+	info, err := manager.StartTask(ctx, id, label, live.WorkDir, func(ctx context.Context, output commandrun.TaskOutput) error {
 		result, err := work(captypes.WithProgress(ctx, output.Report))
 		settled, resultErr := capabilityMediaResult(result, err, media)
 		_, _ = io.WriteString(output, settled.Content)
@@ -38,7 +38,7 @@ func (s *Session) runActivation(ctx context.Context, live *turnloop.Agent, agent
 }
 
 // FormatJobStart reports in-process work that started as a background job.
-func FormatJobStart(info fileio.AsyncCmdInfo) string {
+func FormatJobStart(info commandrun.Info) string {
 	result := commandResult(info)
 	result.Retrieval = fmt.Sprintf("%s runs as background job [%s]. Its result arrives automatically as a command_outcome event; continue other work or end the turn meanwhile. read_async_output(handle=%q) shows its phases so far and kill_async_command(handle=%q) stops it. Do not start it again or poll its status.", info.Command, info.Handle, info.Handle, info.Handle)
 	return tools.CommandResultContent(result)

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
@@ -26,7 +28,7 @@ func TestTerminalSynchronizedServiceJourneyDockFloatResizeAndTimeout(t *testing.
 	_, sizeCmd := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runTerminalCommand(t, app, sizeCmd)
 	app.Tree.Visible = false
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 80, Rows: 24}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 80, Rows: 24}
 	if runtime.GOOS == "windows" {
 		opts.Command = "powershell.exe"
 		opts.Args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"}
@@ -133,7 +135,7 @@ func TestTerminalSynchronizedServiceJourneyDockFloatResizeAndTimeout(t *testing.
 	app.frameGate.lastPresented = time.Now().Add(time.Minute)
 	service := app.terminalService()
 	for _, chunk := range []string{"\x1b[?2026h\x1b[?25l\x1b[2J" + frame(100) + "\x1b[?25l\x1b[?2026l", "\x1b[H\x1b[?25h"} {
-		termSvc(app).Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte(chunk)})
+		termSvc(app).Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(chunk)})
 		p, err := service.Rows(info.ID, terminalvt.RowRequest{Start: -1, Count: 0})
 		if err != nil {
 			t.Fatal(err)
@@ -191,7 +193,7 @@ func runTerminalCommand(t *testing.T, app *App, command tea.Cmd) {
 	}
 }
 
-func createAppTerminal(t *testing.T, app *App, opts workspace.TerminalCreateOpts) (workspace.TerminalInfo, error) {
+func createAppTerminal(t *testing.T, app *App, opts terminalruntime.CreateOptions) (terminalruntime.Info, error) {
 	t.Helper()
 	service := app.terminalService()
 	if service == nil {
@@ -207,7 +209,7 @@ func createAppTerminal(t *testing.T, app *App, opts workspace.TerminalCreateOpts
 		return info, err
 	}
 	if app.terminalLeases == nil {
-		app.terminalLeases = make(map[string]workspace.TerminalLease)
+		app.terminalLeases = make(map[string]terminalruntime.Lease)
 	}
 	app.terminalLeases[info.ID] = lease
 	projection, err := service.Rows(info.ID, terminalvt.RowRequest{Start: -1, Count: 0})
@@ -246,9 +248,9 @@ func feedAppTerminal(t *testing.T, app *App, id string, data []byte) {
 	bus := workspace.NewEventBus()
 	sink := &terminalJourneySink{}
 	bus.SetSink(sink)
-	wsOf(app).TermMgr.SetEventBus(bus)
+	wsOf(app).TermMgr.SetEventSink(bus)
 	done := make(chan struct{})
-	go func() { termSvc(app).Send(workspace.TerminalOutputMsg{ID: id, Data: data}); close(done) }()
+	go func() { termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: data}); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -281,7 +283,7 @@ func waitAppTerminalClosed(t *testing.T, app *App, id string) {
 	t.Fatalf("terminal %s survived asynchronous close", id)
 }
 
-func terminalProjectionText(p workspace.TerminalProjection) string {
+func terminalProjectionText(p terminalruntime.Projection) string {
 	var text strings.Builder
 	for _, row := range p.Grid.Cells {
 		for _, cell := range row {

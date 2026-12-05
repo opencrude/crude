@@ -7,6 +7,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 // grantSemanticFixture is an explicit human-owned, durable workspace grant.
@@ -54,7 +55,7 @@ func restrictSyntheticFixture(t testing.TB, app *App, root string) {
 }
 
 // Standalone manager fixtures have no retained core to supply process capacity.
-func admitSemanticManager(t *testing.T, m *workspace.LSPManager, root string) {
+func admitSemanticManager(t *testing.T, m *langserver.Manager, root string) {
 	t.Helper()
 	g, err := governor.New(governor.Limits{MaxProcesses: 2, MaxWaiting: 8})
 	if err != nil {

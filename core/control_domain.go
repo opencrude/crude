@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
 	"crude/workspace"
 	"crude/workspace/document"
@@ -104,7 +105,7 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		root, db, logger := a.ws.RootPath, a.ws.WorkspaceDB, a.ws.Logger
 		return wrapControlOperation(in, func(context.Context) coreprotocol.Response {
 			reader := &workspace.Workspace{RootPath: root, WorkspaceDB: db, Logger: logger}
-			return response(request, coreprotocol.SessionRegistry(reader.ListSessions()))
+			return rpccall.Respond(request, coreprotocol.SessionRegistry(reader.ListSessions()))
 		}, nil)
 	}
 	var run func(context.Context) coreprotocol.Response
@@ -125,20 +126,20 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	run = func(ctx context.Context) coreprotocol.Response {
 		actual, err := a.controlDomainRoot(ctx, in)
 		if err != nil || actual != root {
-			return fault(request, "ownership_blocked", "execution authority changed before effect")
+			return rpccall.Fault(request, "ownership_blocked", "execution authority changed before effect")
 		}
 		// Re-resolve document identity immediately before the effect; relocation
 		// may have changed its path since actor preparation.
 		_, currentPaths, err := a.controlDomainPaths(request, root)
 		if err != nil {
-			return fault(request, "ownership_blocked", err.Error())
+			return rpccall.Fault(request, "ownership_blocked", err.Error())
 		}
 		if len(currentPaths) != 0 {
 			paths = currentPaths
 		}
 		release, err := a.controlDomainClaims(ctx, in, paths)
 		if err != nil {
-			return fault(request, "ownership_blocked", err.Error())
+			return rpccall.Fault(request, "ownership_blocked", err.Error())
 		}
 		defer release()
 		return operation(ctx)

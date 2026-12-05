@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -42,7 +44,7 @@ func (f *stopFixture) publish(state workspace.AgentSnapshot) {
 	f.seq++
 	state.ID, state.ConversationRevision = "root", 1
 	batch := publicationBatch{ctx: f.w.ctx, topic: coreprotocol.TopicWorkspace, header: coreprotocol.TopicHeader{Seq: f.seq}, done: make(chan error, 1),
-		update: coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: f.seq, Agents: []coreprotocol.AgentDelta{{State: state, Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 1}}}}}}
+		update: coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: f.seq, Agents: []coreprotocol.AgentDelta{{State: state, Conversation: transcript.Delta{BaseRevision: 1, Revision: 1}}}}}}
 	applied := f.w.ApplyReplicaChanges(shellport.ReplicaChangesMsg{Owner: f.w, Batch: batch})
 	if err := <-batch.done; err != nil {
 		f.t.Fatalf("publication rejected: %v %+v", err, applied.Follow)
@@ -141,7 +143,7 @@ func TestStopFenceReleasesWhenExactWorkSettles(t *testing.T) {
 		t.Run(next, func(t *testing.T) {
 			f := newStopFixture(t)
 			before := f.running()
-			before.ActiveCompaction = workspace.TurnStatus{OperationID: "compact-first", Phase: "compaction_extracting"}
+			before.ActiveCompaction = transcript.TurnStatus{OperationID: "compact-first", Phase: "compaction_extracting"}
 			before.Recovery = recovery.Status{ID: "unfinished", State: recovery.Interrupted, Generation: f.turn.Generation}
 			f.publish(before)
 			if !f.w.BeginAgentCancellation("root") || !f.stopping() {
@@ -157,14 +159,14 @@ func TestStopFenceReleasesWhenExactWorkSettles(t *testing.T) {
 			after := before
 			switch next {
 			case "parked recovery":
-				after.ActiveCompaction = workspace.TurnStatus{}
+				after.ActiveCompaction = transcript.TurnStatus{}
 				after.Running, after.Thinking = false, false
 				after.Activity = statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentInterrupted}}
 			case "replacement compaction":
 				after.ActiveCompaction.OperationID = "compact-next"
 				after.Activity.Status.Phase = statuscenter.AgentCompacting
 			case "turn still stopping":
-				after.ActiveCompaction = workspace.TurnStatus{}
+				after.ActiveCompaction = transcript.TurnStatus{}
 				after.Running, after.Thinking, after.Cancelling = false, false, true
 				after.Activity = statuscenter.AgentActivityView{Status: workspace.StoppingStatus(statuscenter.AgentStatusSnapshot{})}
 			}

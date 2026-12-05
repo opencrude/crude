@@ -14,6 +14,7 @@ import (
 	"crude/tui/screens/problems"
 	"crude/types/insight"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func TestLiveUTF16NavigationAndPrivateFocus(t *testing.T) {
@@ -140,7 +141,7 @@ func TestLiveDiagnosticsUTF16PublicationCachedOpenThreeShells(t *testing.T) {
 		{Line: 1, Col: 9, EndLine: 1, EndCol: 10, Severity: editor.DiagError, Message: "second Unicode error"},
 	}
 	server := &immediateTreeDiagRuntime{filePath: path, diags: wire}
-	authority := make(chan *workspace.LSPManager, 1)
+	authority := make(chan *langserver.Manager, 1)
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(server)
 		grantSemanticFixture(t, w)

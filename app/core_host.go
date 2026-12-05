@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"context"
-	"crude/internal/buildinfo"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +15,15 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"crude/workspace/projectstore"
+
+	"crude/app/internal/dataupdate"
+
+	"crude/app/internal/corefiles"
+
+	"crude/app/internal/releaseupdate"
+	"crude/internal/buildinfo"
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
@@ -68,7 +76,7 @@ func RunCore(opts CoreOptions) (result error) {
 	}
 	metrics.Start("core")
 	// The core owns Crude's data; the Performance surface reads its disk usage.
-	metrics.SetDiskSource(workspace.NewDataUsage(dataDir).Usage)
+	metrics.SetDiskSource(projectstore.NewUsageSampler(dataDir).Usage)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -171,7 +179,7 @@ func RunCore(opts CoreOptions) (result error) {
 		lg.Warn("CORE", "history_install_failed", "error", err.Error())
 	}
 	runtime.SetLogger(lg)
-	updates := newUpdater(opts.Home, coreProgram(opts.Home), owner.Generation, lg, application.updateMode, runtime.UpdateChanged)
+	updates := releaseupdate.New(dataDir, LogDir(opts.Home), coreProgram(opts.Home), owner.Generation, lg, application.updateMode, runtime.UpdateChanged)
 	runtime.SetUpdateService(updates)
 	runtime.RetainDataUpdate(updated)
 	runtime.SetLifetimePolicy(opts.Server, opts.Grace, cancel)
@@ -244,7 +252,7 @@ func RunCore(opts CoreOptions) (result error) {
 		// Old core images and update backups go first, so the updater
 		// never adds to them.
 		pruneUpdateLeftovers(opts.Home, lg)
-		updates.run(ctx)
+		updates.Run(ctx)
 	}()
 	if catalog != nil {
 		background.Add(1)
@@ -305,15 +313,15 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 	if fc, err := loadFileConfigFrom(ConfigPath()); err == nil && fc.Theme != nil {
 		theme = fc.Theme.Preset
 	}
-	runner := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: server, theme: theme, grace: grace, freeSpace: diskFreeSpace, show: show,
-		log: func(level, msg string, pairs ...any) {
+	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: server, Theme: theme, Grace: grace, Show: show,
+		Log: func(level, msg string, pairs ...any) {
 			if level == "INFO" {
 				lg.Info("UPDATE", msg, pairs...)
 			} else {
 				lg.Warn("UPDATE", msg, pairs...)
 			}
 		}}
-	updated, err := runner.run(updating)
+	updated, err := runner.Run(updating)
 	stopUpdating()
 	stopServing()
 	serve.Do(func() { served <- nil })
@@ -549,7 +557,7 @@ func spawnCore(home string) error {
 		return err
 	}
 	defer func() { _ = logFile.Close() }()
-	image, err := stageRunningCoreImage(home)
+	image, err := corefiles.StageRunningImage(home)
 	if err != nil {
 		return fmt.Errorf("stage core executable: %w", err)
 	}
@@ -660,7 +668,7 @@ func StopCore(ctx context.Context, home string, force bool) (coreprotocol.Shutdo
 		if err != nil {
 			return result, err
 		}
-		if err := verifyCoreImage(exe, owner.Digest); err != nil {
+		if err := corefiles.VerifyImage(exe, owner.Digest); err != nil {
 			return result, err
 		}
 	}

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/core/coreprotocol"
@@ -30,10 +32,10 @@ func awaitIdleState(t *testing.T, a *actor, topic string, check func(coreprotoco
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	for {
-		entry, wake := a.states.slots[topic].hub.latest()
+		entry, wake := a.states.slots[topic].hub.Latest()
 		var state coreprotocol.WorkspaceState
-		if len(entry.body) > 0 {
-			if err := coreprotocol.Decode(entry.body, &state); err != nil {
+		if len(entry.Body) > 0 {
+			if err := coreprotocol.Decode(entry.Body, &state); err != nil {
 				t.Fatal(err)
 			}
 			if check(state) {
@@ -91,7 +93,7 @@ func TestIdleActorExternalOwnersPublishWithoutMaintenanceDeadline(t *testing.T) 
 
 func TestIdleActorPendingToolsArmAdvanceAndDisarm(t *testing.T) {
 	a := idleEventActor(t)
-	since := a.topic.hub.sequence()
+	since := a.topic.hub.Sequence()
 	if err := a.inspect(t.Context(), func() { a.ws.RegisterAgentRoot("tool-owner") }); err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +104,11 @@ func TestIdleActorPendingToolsArmAdvanceAndDisarm(t *testing.T) {
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
 	for {
-		entry, wake, _ := a.topic.hub.next(since)
-		if entry.seq > since {
-			since = entry.seq
+		entry, wake, _ := a.topic.hub.Next(since)
+		if entry.Sequence > since {
+			since = entry.Sequence
 			var update coreprotocol.WorkspaceUpdate
-			if err := coreprotocol.Decode(entry.body, &update); err != nil {
+			if err := coreprotocol.Decode(entry.Body, &update); err != nil {
 				t.Fatal(err)
 			}
 			for _, conversation := range update.Conversations {
@@ -139,12 +141,12 @@ func TestIdleActorPendingToolsArmAdvanceAndDisarm(t *testing.T) {
 func TestIdleActorFullLaneDocumentReleaseRetriesThenDisarms(t *testing.T) {
 	a := idleEventActor(t)
 	gate, started := make(chan struct{}), make(chan struct{})
-	if !a.resourceLane.submit(func(context.Context) { close(started); <-gate }) {
+	if !a.resourceLane.Submit(func(context.Context) { close(started); <-gate }) {
 		t.Fatal("could not block lane")
 	}
 	<-started
-	for range cap(a.resourceLane.queue) {
-		if !a.resourceLane.submit(func(context.Context) {}) {
+	for range a.resourceLane.Observation().Capacity {
+		if !a.resourceLane.Submit(func(context.Context) {}) {
 			t.Fatal("could not fill lane")
 		}
 	}
@@ -187,13 +189,13 @@ func TestIdleActorFullLaneDocumentReleaseRetriesThenDisarms(t *testing.T) {
 
 func TestActorMaintenanceCancellationStopsPendingDeadline(t *testing.T) {
 	mgr := workspace.NewAgentManager()
-	c := workspace.NewConversation()
+	c := transcript.New()
 	state := workspace.NewAgentState("agent", c, nil)
 	mgr.AddOrchestrator("agent", state)
 	a := &actor{ws: &workspace.Workspace{AgentMgr: mgr}}
 	defer a.maintenance.stop()
 	c.UpdateToolCall("tool", "tool", "read_file", "a.go")
-	c.UpdateToolResult("tool", "tool", "read_file", "result", false, 0, 0, 0)
+	c.UpdateToolResult("tool", "tool", "result", transcript.ToolResult{})
 	a.refreshMaintenance()
 	if a.maintenance.ready == nil {
 		t.Fatal("new tool phases did not arm maintenance")

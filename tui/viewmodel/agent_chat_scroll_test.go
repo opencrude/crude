@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 func setupAgentChatScrollTest(t *testing.T) *App {
@@ -212,7 +213,7 @@ func TestAgentChatScrollContentShrinkClampsRestore(t *testing.T) {
 	renderAgentChat(app)
 
 	node := app.ws.AgentMgr().Get("agent-a")
-	node.State.Messages = workspace.NewConversation()
+	node.State.Messages = transcript.New()
 	node.State.Messages.AppendMessage(conversation.Message{
 		Role:    conversation.RoleAssistant,
 		Content: "tiny",

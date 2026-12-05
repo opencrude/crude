@@ -2,10 +2,9 @@ package workspace
 
 import (
 	"context"
-	"path/filepath"
-	"strings"
 
 	"crude/third_party/fastwalk"
+	"crude/workspace/fileio"
 )
 
 // BrowserCatalog is the neutral path snapshot shared by the file-tree picker
@@ -41,7 +40,7 @@ func ScanBrowserPaths(ctx context.Context, req BrowserPathRequest) (BrowserCatal
 		MaxWorkers:      fastwalk.DefaultWorkers,
 		MaxEntries:      req.MaxEntries,
 		MaxPathBytes:    req.MaxPathBytes,
-		SkipDir:         defaultBrowserSkipDir,
+		SkipDir:         fileio.SkipDependencyDir,
 	})
 	return BrowserCatalog{
 		Root: req.Root, Entries: cat.Entries, Visited: cat.Visited, Skipped: cat.Skipped,
@@ -61,16 +60,4 @@ func (w *Workspace) ScanBrowserPathsForWorkspace(ctx context.Context, directorie
 		DirectoriesOnly: directoriesOnly,
 		IncludeHidden:   includeHidden,
 	})
-}
-
-// defaultBrowserSkipDir prevents an accidental picker search from descending
-// into dependency, build, repository-metadata, and Crude state trees. Users
-// can still navigate to an explicit path through the breadcrumb/path field.
-func defaultBrowserSkipDir(_ string, name string) bool {
-	switch strings.ToLower(filepath.Base(name)) {
-	case ".git", ".crude", "node_modules", "vendor", "target", "dist", "build", "out", "coverage":
-		return true
-	default:
-		return false
-	}
 }

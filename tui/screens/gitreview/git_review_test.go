@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/diffview"
@@ -11,12 +13,11 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
-func change(path, before, after string, area workspace.GitChangeArea) workspace.GitChangeComparison {
-	c := workspace.GitChange{Path: path, AbsolutePath: "/repo/" + path, Area: area, Code: "M"}
-	return workspace.GitChangeComparison{Change: c, Comparison: workspace.GitComparison{
+func change(path, before, after string, area gitrepo.ChangeArea) gitrepo.ChangeComparison {
+	c := gitrepo.Change{Path: path, AbsolutePath: "/repo/" + path, Area: area, Code: "M"}
+	return gitrepo.ChangeComparison{Change: c, Comparison: gitrepo.Comparison{
 		RepositoryRoot: "/repo", Path: path, AbsolutePath: "/repo/" + path, Area: area,
 		Before: []byte(before), After: []byte(after), BeforePresent: true, AfterPresent: true, Fingerprint: "fp-" + path,
 	}}
@@ -35,10 +36,10 @@ func numbered(n int, replace map[int]string) string {
 }
 
 func reviewFiles() []gitdiff.File {
-	return gitdiff.PrepareChanges([]workspace.GitChangeComparison{
-		change("src/main.go", numbered(40, nil), numbered(40, map[int]string{20: "changed twenty"}), workspace.GitAreaWorking),
-		change("src/util.go", numbered(10, nil), numbered(10, map[int]string{2: "changed two"}), workspace.GitAreaStaged),
-		change("notes/readme.md", "a\n", "b\n", workspace.GitAreaWorking),
+	return gitdiff.PrepareChanges([]gitrepo.ChangeComparison{
+		change("src/main.go", numbered(40, nil), numbered(40, map[int]string{20: "changed twenty"}), gitrepo.AreaWorking),
+		change("src/util.go", numbered(10, nil), numbered(10, map[int]string{2: "changed two"}), gitrepo.AreaStaged),
+		change("notes/readme.md", "a\n", "b\n", gitrepo.AreaWorking),
 	})
 }
 
@@ -143,8 +144,8 @@ func TestReviewFileIntentCarriesExactComparison(t *testing.T) {
 
 func TestReviewCommitIsReadOnly(t *testing.T) {
 	screen := New(theme.DefaultDark())
-	files := gitdiff.PrepareComparisons([]workspace.GitComparison{{Path: "a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true, Historical: true}})
-	screen.ShowCommit(workspace.GitCommitEvidence{Commit: workspace.GitCommitSummary{ShortHash: "abc1234", Subject: "Fix it"}}, files)
+	files := gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true, Historical: true}})
+	screen.ShowCommit(gitrepo.CommitEvidence{Commit: gitrepo.CommitSummary{ShortHash: "abc1234", Subject: "Fix it"}}, files)
 	host, text := render(t, screen, 140, 30)
 	if !strings.Contains(text, "abc1234") || !strings.Contains(text, "Fix it") || strings.Contains(text, "Discard") || strings.Contains(text, " Stage ") {
 		t.Fatalf("commit review:\n%s", text)

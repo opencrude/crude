@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -12,7 +14,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -37,7 +38,8 @@ const (
 const (
 	dividerH = 1
 
-	MinRenderableHeight = dividerH + ui.StripHeight + workspace.MinTerminalRows
+	// MinRenderableHeight fits the divider, the tab strip, and the smallest terminal grid.
+	MinRenderableHeight = dividerH + ui.StripHeight + terminalruntime.MinRows
 	terminalLabelWidth  = 16
 )
 

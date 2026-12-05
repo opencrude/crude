@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	filepickerscreen "crude/tui/screens/filepicker"
@@ -35,7 +37,7 @@ func (f *fakeClientFiles) ReadClientFile(context.Context, string) ([]byte, error
 func (f *fakeClientFiles) ReadExternalClientFile(ctx context.Context, path string) ([]byte, error) {
 	return f.ReadClientFile(ctx, path)
 }
-func (f *fakeClientFiles) ListSavedWorkspaces(context.Context) ([]workspace.Info, error) {
+func (f *fakeClientFiles) ListSavedWorkspaces(context.Context) ([]projectstore.Info, error) {
 	return nil, nil
 }
 func (f *fakeClientFiles) CanonicalClientPath(path string) string { return path }

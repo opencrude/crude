@@ -345,6 +345,52 @@ func TestRootChangedModelRetiresPreviousSettings(t *testing.T) {
 	j.finish(t, next, "Finished.")
 }
 
+func TestUserCommandShellEvidenceAppendsWithoutRebasing(t *testing.T) {
+	j := newEpochJourney(t)
+	first := j.start(t, "Inspect the project.")
+	j.finish(t, first, "Ready.")
+	send := func(platform, shell string) epochCall {
+		input := provider.PlainInput("What command should I run?")
+		input.ContextParts = []string{prompt.CommandExamples(platform, shell)}
+		if !j.owner.SubmitInput(input) {
+			t.Fatal("input not admitted")
+		}
+		return j.next(t)
+	}
+	second := send("windows", "pwsh")
+	assertEpochPrefix(t, first.ChatRequest, second.ChatRequest)
+	verify := func(call epochCall, after int, want, absent string) {
+		n := 0
+		for _, m := range call.Messages[after:] {
+			text := m.ContentString()
+			if strings.Contains(text, "<user_command_environment>") {
+				n++
+				if !strings.Contains(text, want) || strings.Contains(text, absent) {
+					t.Errorf("wrong submitting shell: %q", text)
+				}
+			}
+		}
+		if n != 1 {
+			t.Fatalf("shell evidence appeared %d times in the new request tail", n)
+		}
+	}
+	verify(second, len(first.Messages), "PowerShell (pwsh", "Cygwin Bash")
+	second.tool("get_plan", "{}")
+	later := j.next(t)
+	assertEpochPrefix(t, second.ChatRequest, later.ChatRequest)
+	for _, m := range later.Messages[len(second.Messages):] {
+		if strings.Contains(m.ContentString(), "<user_command_environment>") {
+			t.Fatal("a tool step repeated the user shell evidence")
+		}
+	}
+	j.finish(t, later, "Done.")
+	j.reopen(t)
+	next := send("wsl", "zsh")
+	assertEpochPrefix(t, later.ChatRequest, next.ChatRequest)
+	verify(next, len(later.Messages), "Linux in WSL", "PowerShell (pwsh")
+	j.finish(t, next, "Done.")
+}
+
 func TestRootShellChangeAppendsEnvironment(t *testing.T) {
 	j := newEpochJourney(t)
 	first := j.start(t, "Inspect environment.")

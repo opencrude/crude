@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"crude/workspace/document"
+	"crude/workspace/docsave"
+
 	"golang.org/x/sys/windows"
+
+	"crude/workspace/document"
 )
 
 func TestDocumentServiceWindowsShortPath(t *testing.T) {
@@ -33,7 +36,7 @@ func TestDocumentServiceWindowsShortPath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	defer saves.Close()
 	docs := NewDocumentService(short, saves, nil)
 	defer docs.Close()
@@ -46,7 +49,7 @@ func TestDocumentServiceWindowsShortPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := docs.Save(context.Background(), owner, snap.ID, r.Revision, DocumentSaveManual); err != nil {
+	if _, err := docs.Save(context.Background(), owner, snap.ID, r.Revision, docsave.Manual); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "document.txt"))

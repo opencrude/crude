@@ -560,15 +560,26 @@ steps:
 			// first streamed output. They must not resurrect a provider-wait row.
 			beginOutput := uploadController.OutputStarted
 			toolDelta := a.makeStreamingDeltaCallback(requestEmit, prevPreviewKeys)
+			var textObserved, thoughtObserved bool
 
 			completion, err := a.completeStreamWithOptions(requestCtx, requestMsgs, allTools,
 				func(token string) {
 					beginOutput()
-					emit(AgentEvent{Type: "stream_token", Data: token})
+					event := AgentEvent{Type: "stream_token", Data: token}
+					if !textObserved && strings.TrimSpace(token) != "" {
+						event.ResponseMessageID = requestID
+						textObserved = true
+					}
+					emit(event)
 				},
 				func(text reasoning.Delta) {
 					beginOutput()
-					emit(AgentEvent{Type: "thinking", Data: text})
+					event := AgentEvent{Type: "thinking", Data: text}
+					if !thoughtObserved && text.Kind != reasoning.Encrypted && strings.TrimSpace(text.Text) != "" {
+						event.ResponseMessageID = requestID
+						thoughtObserved = true
+					}
+					emit(event)
 				},
 				func(internalID, id, name string) {
 					beginOutput()
@@ -1146,6 +1157,7 @@ steps:
 			}
 			if completion.hasOutput() {
 				partialMessage := provider.ChatMessage{
+					InternalID:        requestID,
 					Role:              "assistant",
 					Content:           provider.TextContent(completion.Content),
 					ReasoningContent:  completion.ReasoningContent,
@@ -1325,6 +1337,7 @@ steps:
 				finishReason,
 			)
 			partialMessage := provider.ChatMessage{
+				InternalID:        requestID,
 				Role:              "assistant",
 				Content:           provider.TextContent(accumulatedText),
 				ReasoningDuration: completion.ReasoningDuration,
@@ -1347,6 +1360,7 @@ steps:
 		}
 
 		assistantMsg := provider.ChatMessage{
+			InternalID:        requestID,
 			Role:              "assistant",
 			Content:           provider.TextContent(accumulatedText),
 			ReasoningContent:  completion.ReasoningContent,
@@ -1499,6 +1513,24 @@ steps:
 				}
 			}
 		}
+		// Replies follow the provider's result order, but a completed
+		// prefix must be visible even when a later tool is waiting for input.
+		nextVisibleResult := 0
+		publishReadyReplies := func() {
+			for nextVisibleResult < len(results) && receivedResults[nextVisibleResult] {
+				r := results[nextVisibleResult]
+				nextVisibleResult++
+				if r.name != "reply" || r.result.Content == "" {
+					continue
+				}
+				data := map[string]any{"tool_id": r.id, "internal_id": r.result.Outcome.CallID,
+					"name": r.name, "result": r.result.Content, "outcome": r.result.Outcome}
+				if r.toolError {
+					data["error"] = "true"
+				}
+				requestEmit(AgentEvent{Type: "tool_result", Data: data})
+			}
+		}
 		guidanceChanged := false
 		if a.guidance != nil {
 			guidanceChanged, guidanceErr = a.guidance.loadPaths(ctx, guidanceCallPaths(toolCalls))
@@ -1528,6 +1560,8 @@ steps:
 					Outcome: toolresult.Outcome{State: toolresult.NotRun, Summary: "Project guidance must be read first."}}, toolError: true}
 				acceptResult(a.publishToolResult(call, deferred, requestEmit))
 			}
+			checkpointResults()
+			publishReadyReplies()
 		} else {
 			for i := range toolCalls {
 				runIndex = append(runIndex, i)
@@ -1594,6 +1628,7 @@ steps:
 					// Partial snapshots stay call-ordered and never invent outcomes
 					// for tools that are still running.
 					checkpointResults()
+					publishReadyReplies()
 				}
 			}
 			if a.guidance != nil && ctx.Err() == nil {
@@ -1626,24 +1661,16 @@ steps:
 		// Collection already checkpointed finished siblings. Publish the complete
 		// round together instead of temporarily regressing to its first result.
 		appendWire(resultMessages...)
+		publishReadyReplies()
 		if a.RankActionMemories != nil {
 			completedRounds++
 			lastRound = append([]provider.ChatMessage{assistantMsg}, resultMessages...)
 		}
 		for _, r := range results {
-			toolError := r.toolError
-			if a.ToolResultAccepted != nil && !toolError {
+			if a.ToolResultAccepted != nil && !r.toolError {
 				a.ToolResultAccepted(r.name, r.id, append([]provider.ChatMessage(nil), msgs[1:]...))
 			}
 			lastToolResultIdx = len(msgs) - 1
-			if r.name == "reply" && r.result.Content != "" {
-				data := map[string]any{"tool_id": r.id, "internal_id": r.result.Outcome.CallID,
-					"name": r.name, "result": r.result.Content, "outcome": r.result.Outcome}
-				if toolError {
-					data["error"] = "true"
-				}
-				emit(AgentEvent{Type: "tool_result", Data: data})
-			}
 			steps = append(steps, StepRecord{
 				Content:      accumulatedText,
 				ToolName:     r.name,

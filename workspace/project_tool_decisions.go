@@ -17,6 +17,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 // ProjectToolDecisionResult is an audit result, not installation authority.
@@ -128,7 +129,7 @@ func lockDecisionMutex(ctx context.Context, mu *sync.Mutex) error {
 
 // currentDecisionReview observes each owner without holding its lock across
 // filesystem, catalog or database I/O. The caller repeats this after commit.
-func currentDecisionReview(ctx context.Context, w *Workspace, db *DB, root string, m *LSPManager, review insight.ProjectToolReview) error {
+func currentDecisionReview(ctx context.Context, w *Workspace, db *DB, root string, m *langserver.Manager, review insight.ProjectToolReview) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -146,12 +147,8 @@ func currentDecisionReview(ctx context.Context, w *Workspace, db *DB, root strin
 	if err != nil || identity != review.RootIdentity {
 		return errors.New("the project folder changed; review the tools again")
 	}
-	m.mu.Lock()
-	valid := !m.closed && m.workspaceRoot == root && m.analysisTrustedLocked() &&
-		m.analysisRootIdentity == identity && m.assemblyRequested == review.AssemblyGeneration &&
-		m.assembly.Generation == review.AssemblyGeneration
-	plan := insight.CloneAssemblyPlan(m.assembly)
-	m.mu.Unlock()
+	fence := langserver.AssemblyFence{Root: root, RootIdentity: identity, Generation: review.AssemblyGeneration}
+	plan, valid := m.ReviewedAssembly(fence)
 	if !valid {
 		return errors.New("the project setup changed; review the tools again")
 	}
@@ -160,12 +157,7 @@ func currentDecisionReview(ctx context.Context, w *Workspace, db *DB, root strin
 	if err != nil || !currentToolReviewContains(current, review) || catalog.Current() != c {
 		return errors.New("the tool catalog or project setup changed; review the tools again")
 	}
-	m.mu.Lock()
-	valid = !m.closed && m.workspaceRoot == root && m.analysisTrustedLocked() &&
-		m.analysisRootIdentity == identity && m.assemblyRequested == review.AssemblyGeneration &&
-		m.assembly.Generation == review.AssemblyGeneration
-	m.mu.Unlock()
-	if !valid {
+	if _, valid = m.ReviewedAssembly(fence); !valid {
 		return errors.New("the project setup changed; review the tools again")
 	}
 	return ctx.Err()
@@ -237,7 +229,7 @@ func decodeProjectToolDecisions(data []byte) ([]projectToolDecision, error) {
 	return records, nil
 }
 
-func saveProjectToolDecision(ctx context.Context, w *Workspace, db *DB, root string, m *LSPManager, defaults setting.App, review insight.ProjectToolReview, selected, rejected []string, receipt, decisionHistory string) (ProjectToolDecisionResult, error) {
+func saveProjectToolDecision(ctx context.Context, w *Workspace, db *DB, root string, m *langserver.Manager, defaults setting.App, review insight.ProjectToolReview, selected, rejected []string, receipt, decisionHistory string) (ProjectToolDecisionResult, error) {
 	if err := currentDecisionReview(ctx, w, db, root, m, review); err != nil {
 		return ProjectToolDecisionResult{}, err
 	}

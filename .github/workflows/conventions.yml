@@ -20,10 +20,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-native
+      - name: Workflow syntax and schema
+        run: make workflow-check
       - name: UI state and frame regressions
         run: make test-ui-state
       - name: Core startup and ownership regressions
-        run: make test-core-startup
+        run: make test-core-startup test-runtime-owners
       - name: Request prefix and restart regressions
         run: make test-request-prefix
       - name: Install golangci-lint
@@ -69,12 +71,16 @@ jobs:
         shell: pwsh
         run: |
           . ./scripts/libghostty_env.ps1
-          go test -count=1 -timeout=90s -run '^Test(AnalysisCoreReopensTrustedFolder|AnalysisCoreReplacedFolderAsksAgainWithoutNotice|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|CoreWatchDeletePendingIsNotDeniedCoverage)$' ./core ./workspace
+          go test -count=1 -timeout=90s -run '^Test(AnalysisCoreReopensTrustedFolder|AnalysisCoreReplacedFolderAsksAgainWithoutNotice|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent)$' ./core ./workspace
           if ($LASTEXITCODE -ne 0) { throw 'Folder check regressions failed' }
-        - name: Windows agent shell and output
-          if: runner.os == 'Windows'
-          shell: pwsh
-          run: |
-            . ./scripts/libghostty_env.ps1
-            go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersNativeWindowsShells|ConnectedGitChangesCheckboxJourney)$' ./agent/session ./types/setting ./tui/viewmodel
-            if ($LASTEXITCODE -ne 0) { throw 'Native command and selection regressions failed' }
+          go test -count=1 -timeout=90s ./app/internal/... ./core/internal/... ./core/remoteaccess ./tui/viewstate ./tui/placenav ./agent/planevidence ./internal/conpty ./workspace/commandrun ./workspace/docsave ./workspace/historyruntime ./workspace/projectstore ./workspace/projectcontext ./workspace/workstatus ./workspace/promptrefs ./workspace/terminalruntime ./workspace/transcript
+          if ($LASTEXITCODE -ne 0) { throw 'Native runtime owner regressions failed' }
+          go test -count=1 -timeout=8m ./workspace/gitrepo ./workspace/langserver
+          if ($LASTEXITCODE -ne 0) { throw 'Native Git owner regressions failed' }
+      - name: Windows agent shell and output
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . ./scripts/libghostty_env.ps1
+          go test -count=1 -timeout=90s -run '^Test(AgentCommandsRunInTheConfiguredShellEndToEnd|AgentShellAutoPrefersGitBashOnWindows|AgentAutoDoesNotChangeNewTerminalShell|WindowsCommandExamplesFollowTheUserNotTheToolShell|WindowsLaunchEvidenceDoesNotGuessFromInstalledShells|InvokingWindowsShellProcess|InvokingUnixShellProcess|LinuxPlatformDistinguishesTermuxAndGuests|WSLCustomKernelUsesInteropEvidence|UserCommandShellEvidenceAppendsWithoutRebasing|InstallerGitBashIsDetected|MainAgentChoosesTheAgentCommandShell|ConnectedGitChangesCheckboxJourney|ConnectedReplyIsVisibleBeforeWaitFinishes|ConnectedPromptAppearsWhenContinuingParkedRun|ConnectedTranscriptKeepsLiveOrderAfterColdReopen|RestoredTranscriptKeepsAddressedDeliveryOrder|DisplayEvidenceSurvivesOlderBuildUpgrades|ControlGatewayReadRevisionAndBoundedMutationReceipt|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails)$' ./agent/session ./agent/sessiondb ./agent/prompt ./agent/hostshell ./types/setting ./tui/screens/settingspages ./tui/viewmodel ./core ./workspace
+          if ($LASTEXITCODE -ne 0) { throw 'Native connected regressions failed' }

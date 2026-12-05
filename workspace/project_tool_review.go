@@ -48,6 +48,7 @@ func buildProjectToolReview(project, rootIdentity string, plan insight.AssemblyP
 	}
 	review := insight.ProjectToolReview{Project: project, RootIdentity: rootIdentity, AssemblyGeneration: plan.Generation}
 	byIdentity := make(map[string]int)
+	filesByItem := make([]int, 0, len(plan.Languages))
 	for _, language := range plan.Languages {
 		if language.Status != insight.ToolMissing {
 			continue
@@ -94,17 +95,29 @@ func buildProjectToolReview(project, rootIdentity string, plan insight.AssemblyP
 			index = len(review.Items)
 			byIdentity[key] = index
 			review.Items = append(review.Items, item)
+			filesByItem = append(filesByItem, 0)
 		}
+		filesByItem[index] += max(0, language.Files)
 		review.Items[index].Languages = append(review.Items[index].Languages, language.ID)
 		review.Items[index].ServerIDs = append(review.Items[index].ServerIDs, language.ServerID)
 	}
+	// File prevalence orders the offer and the work order, not the identity
+	// of the tool. A file edit must not turn a declined tool into a new one.
+	filesByID := make(map[string]int, len(review.Items))
 	for i := range review.Items {
 		item := &review.Items[i]
 		item.Languages = sortedUnique(item.Languages)
 		item.ServerIDs = sortedUnique(item.ServerIDs)
 		item.ID = reviewHash(*item)
+		filesByID[item.ID] = filesByItem[i]
 	}
-	sort.Slice(review.Items, func(i, j int) bool { return review.Items[i].ID < review.Items[j].ID })
+	sort.Slice(review.Items, func(i, j int) bool {
+		a, b := review.Items[i].ID, review.Items[j].ID
+		if filesByID[a] != filesByID[b] {
+			return filesByID[a] > filesByID[b]
+		}
+		return a < b
+	})
 	review.Token = reviewHash(review)
 	return review, nil
 }

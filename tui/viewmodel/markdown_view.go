@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/insight/catalog"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/screens/markdownview"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 // A Markdown file opens in an ordinary editor tab with viewer controls:
@@ -236,7 +237,7 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			switch match.ID {
 			case "file.save":
-				return m, m.requestActiveEditorSave(workspace.DocumentSaveManual)
+				return m, m.requestActiveEditorSave(docsave.Manual)
 			case "edit.find":
 				m.openPreviewFind(md)
 				return m, nil

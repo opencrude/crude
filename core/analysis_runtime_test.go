@@ -14,9 +14,11 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/insight/governor"
+	"crude/lsp/lspclient"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 type countedAnalysisRuntime struct {
@@ -25,17 +27,17 @@ type countedAnalysisRuntime struct {
 	stopErr       error
 }
 
-func (r *countedAnalysisRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *countedAnalysisRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	r.constructions.Add(1)
 	client := (semanticLSPRuntime{r.engine}).NewClient(spec, root, admit)
 	if r.stopErr != nil {
-		return unverifiedAnalysisClient{LSPClient: client, err: r.stopErr}
+		return unverifiedAnalysisClient{Client: client, err: r.stopErr}
 	}
 	return client
 }
 
 type unverifiedAnalysisClient struct {
-	workspace.LSPClient
+	lspclient.Client
 	err error
 }
 
@@ -52,7 +54,7 @@ func TestAnalysisCoreGovernorSpansWorkspacesAndTrustRevocation(t *testing.T) {
 		}
 	}
 	var mu sync.Mutex
-	managers := make(map[string]*workspace.LSPManager)
+	managers := make(map[string]*langserver.Manager)
 	engines := make(map[string]*countedAnalysisRuntime)
 	fixtureLSP := semanticLSPFixtureSettings(t)
 	r, err := New(func(root string) (*workspace.Workspace, error) {
@@ -142,7 +144,7 @@ func TestAnalysisCoreCloseReportsAndRetainsUnverifiedAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := &countedAnalysisRuntime{engine: &semanticLSPClient{}, stopErr: errors.New("fixture teardown cannot be verified")}
-	var manager *workspace.LSPManager
+	var manager *langserver.Manager
 	fixtureLSP := semanticLSPFixtureSettings(t)
 	r, err := New(func(root string) (*workspace.Workspace, error) {
 		w := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
@@ -181,7 +183,7 @@ func TestAnalysisCoreCloseReportsAndRetainsUnverifiedAdmission(t *testing.T) {
 	}
 }
 
-func awaitCoreAnalysis(t *testing.T, one, two *workspace.LSPManager, ready func() bool) {
+func awaitCoreAnalysis(t *testing.T, one, two *langserver.Manager, ready func() bool) {
 	t.Helper()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()

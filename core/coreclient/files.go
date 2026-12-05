@@ -2,11 +2,13 @@ package coreclient
 
 import (
 	"context"
+	"errors"
+
 	"crude/core/coreprotocol"
 	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
-	"errors"
+	"crude/workspace/projectstore"
 )
 
 func (v *WorkspaceView) BrowseDirectory(ctx context.Context, path string) (workspace.DirectoryListing, error) {
@@ -55,14 +57,14 @@ func (v *WorkspaceView) SearchProject(ctx context.Context, query string, opts fi
 }
 
 // ListSavedWorkspaces returns the workspaces that the core has saved.
-func (v *WorkspaceView) ListSavedWorkspaces(ctx context.Context) ([]workspace.Info, error) {
+func (v *WorkspaceView) ListSavedWorkspaces(ctx context.Context) ([]projectstore.Info, error) {
 	var out coreprotocol.WorkspaceInfos
 	err := v.Client.Call(ctx, v.ID, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
 	return out, err
 }
 
 // ReadWorkspaceActivity returns the recent activity of each saved workspace.
-func (v *WorkspaceView) ReadWorkspaceActivity(ctx context.Context) (map[string]workspace.Activity, error) {
+func (v *WorkspaceView) ReadWorkspaceActivity(ctx context.Context) (map[string]projectstore.Activity, error) {
 	var out coreprotocol.WorkspaceActivities
 	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.SavedWorkspaceActivity, &coreprotocol.Empty{}, &out)
 	return out, err

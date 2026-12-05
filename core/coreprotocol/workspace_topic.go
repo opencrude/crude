@@ -1,9 +1,13 @@
 package coreprotocol
 
 import (
+	"time"
+
+	"crude/workspace/transcript"
+
 	"crude/types/setting"
 	"crude/workspace"
-	"time"
+	"crude/workspace/terminalruntime"
 )
 
 // ConversationUpdate carries only transcript changes. Agent metadata is sent
@@ -11,7 +15,7 @@ import (
 type ConversationUpdate struct {
 	AgentID       string
 	LastTokenTime time.Time
-	Delta         workspace.ConversationDelta
+	Delta         transcript.Delta
 }
 
 // WorkspaceUpdate is one atomic publication from the retained workspace. A
@@ -25,7 +29,7 @@ type WorkspaceUpdate struct {
 	Files           []FileChange
 	Reductions      []workspace.AgentReduction
 	Notices         []workspace.AgentNotice
-	TerminalEffects []workspace.TerminalEffectsMsg
+	TerminalEffects []terminalruntime.EffectsMsg
 }
 
 // WorkspaceState is a conflated state-topic value, independently sequenced

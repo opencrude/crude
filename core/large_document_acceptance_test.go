@@ -215,7 +215,7 @@ func TestLargeDocumentAcceptanceRuntimeWireSnapshotReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	persisted, err := r.receipts.lookup(ctx, openRequest.Owner.ClientID, openRequest.ID)
+	persisted, err := r.receipts.Lookup(ctx, openRequest.Owner.ClientID, openRequest.ID)
 	if err != nil || persisted.State != "completed" || !bytes.Equal(persisted.Response.Payload, openResponse.Payload) {
 		t.Fatal("large response receipt did not survive journal reopen", err)
 	}

@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T) {
@@ -19,7 +20,7 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 		t.Skip("in-app PTYs are unix-only")
 	}
 	app := newTestApp(t)
-	oldInfo, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	oldInfo, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    20,
@@ -34,10 +35,10 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 	app.discardTerminalUI()
 	app.workspaceSwitchGen.Add(1)
 
-	newMgr := workspace.NewTerminalManager(t.TempDir())
+	newMgr := terminalruntime.NewManager(t.TempDir())
 	wsOf(app).TermMgr = newMgr
 	wsOf(app).Terminals = nil
-	newInfo, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	newInfo, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    20,
@@ -63,9 +64,9 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 	// These represent messages already queued by the old manager when the
 	// workspace replacement happened. None may materialize an old screen or
 	// target the replacement manager's terminal.
-	_ = app.applyTerminalProjection(terminalProjectionMsg{service: oldService, projection: workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: oldInfo.ID, Title: "stale-output"}}})
+	_ = app.applyTerminalProjection(terminalProjectionMsg{service: oldService, projection: terminalruntime.Projection{Info: terminalruntime.Info{ID: oldInfo.ID, Title: "stale-output"}}})
 	app.applyTerminalTitle(oldInfo.ID, "stale-title")
-	app.handleTerminalExited(workspace.TerminalExitedMsg{ID: oldInfo.ID, ExitCode: 9, Err: "stale-exit"})
+	app.handleTerminalExited(terminalruntime.ExitedMsg{ID: oldInfo.ID, ExitCode: 9, Err: "stale-exit"})
 
 	if app.termScreens[oldInfo.ID] != nil {
 		t.Fatal("stale output materialized a screen from the replacement manager")

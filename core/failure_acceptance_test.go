@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/internal/topiclog"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -144,7 +146,7 @@ func TestFailureAcceptanceLostWireResponseRecoversReceiptWithoutReplay(t *testin
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
-		receipt, err = r.receipts.lookup(t.Context(), owner.ClientID, frame.ID)
+		receipt, err = r.receipts.Lookup(t.Context(), owner.ClientID, frame.ID)
 		if err == nil && receipt.State == "completed" {
 			break
 		}
@@ -314,7 +316,7 @@ func TestFailureAcceptanceEvictedTopicCursorResetsWithoutBlockingMutation(t *tes
 	a := c.attached[attached.WorkspaceID]
 	c.mu.Unlock()
 	if err := a.inspect(t.Context(), func() {
-		for range topicJournalEntries + 10 {
+		for range topiclog.JournalEntries + 10 {
 			a.broadcast(coreprotocol.Change{Notices: []workspace.AgentNotice{{}}})
 			if err := a.flushTopic(); err != nil {
 				t.Error(err)
@@ -350,7 +352,7 @@ func TestFailureAcceptanceEvictedTopicCursorResetsWithoutBlockingMutation(t *tes
 	if err := coreprotocol.Decode(rest, &update); err != nil {
 		t.Fatal(err)
 	}
-	if !header.Reset || header.Seq <= topicJournalEntries || update.Snapshot == nil || update.Snapshot.ID != attached.WorkspaceID || update.Snapshot.Root != root {
+	if !header.Reset || header.Seq <= topiclog.JournalEntries || update.Snapshot == nil || update.Snapshot.ID != attached.WorkspaceID || update.Snapshot.Root != root {
 		t.Fatal("evicted cursor did not recover exact authority through a real topic reset", header, update.Snapshot)
 	}
 	if len(c.privateEffects) != 0 {

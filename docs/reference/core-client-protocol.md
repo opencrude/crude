@@ -320,7 +320,7 @@ mutable Workspace.
   editable settings reads remain ordered after preceding saves. Explicit refresh sequence plus
   workspace generation fences stale cancellations. Terminal create receipts mount
   exact returned identity before inventory; Notices→Terminals must repaint.
-- `workspace.TerminalService` now owns the one `terminalvt` parser and reply source
+- `terminalruntime.Service` now owns the one `terminalvt` parser and reply source
   before PTY reads start in the retained core. `shellterm`
   consumes immutable rows and typed asynchronous intents; `termview` owns local
   scroll/selection/wrapping-aware copy. Never restore a second shell parser or raw
@@ -470,6 +470,10 @@ at `max(display interval, min(RTT / 2, 250 ms))`, after the prior applied ACK; a
 change after quiet is sent at once (terminal grids wait mosh's 8 ms
 `SEND_MINDELAY`) and idle topics arm no timer. Conflation affects observation
 only, never canonical mutation.
+
+`core/internal/topiclog` owns retention, sequence, and wakeups for both
+publication policies. The workspace actor still derives payloads, and the
+connection still owns subscription pacing and exact ACKs.
 
 The initial registry read and the registry topic use the same workspace index,
 committed session summaries and durable collaboration links. Registry entries
@@ -929,7 +933,7 @@ deleted, and `Snapshot.DiskSeen` (set only during a conflict) names the latest
 file version, so a comparison follows a file that changes again while the
 decision waits. See [editor](editor.md#unsaved-changes-discard-and-disk-conflicts).
 
-`workspace.TerminalService` installs one neutral `terminalvt` engine before first
+`terminalruntime.Service` installs one neutral `terminalvt` engine before first
 PTY output and owns all child query replies. Readers receive packed changed-row grid publications and explicit on-demand
 history pages, not bytes to parse again. Exact client/epoch/generation leases fence input and
 resize. Selection, scroll, wrapping-aware copy, focus and dock/floating placement

@@ -18,6 +18,7 @@ import (
 	"crude/internal/logger"
 	"crude/text/jsonrepair"
 	"crude/text/unidiff"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 )
 
@@ -107,7 +108,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
-	asyncMgr := fileio.NewAsyncCommandManagerWithLogger(lg)
+	asyncMgr := commandrun.NewWithLogger(lg)
 	if err := asyncMgr.SetTempDir(tempDir); err != nil {
 		_ = lg.Close()
 		_ = db.Close()
@@ -170,6 +171,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 
 	var displayMetas []sessiondb.DisplayMeta
 	var createdAts []int64
+	var firstAcceptedAt map[string]int64
 	if len(msgsWithMeta) > 0 {
 		cleanMsgs := make([]provider.ChatMessage, 0, len(msgsWithMeta))
 		cleanTurns := make([]int, 0, len(msgsWithMeta))
@@ -178,6 +180,12 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 			cleanTurns = append(cleanTurns, mm.Turn)
 			displayMetas = append(displayMetas, mm.Meta)
 			createdAts = append(createdAts, mm.CreatedAt)
+			if mm.FirstAcceptedAt != 0 && mm.FirstAcceptedAt < mm.CreatedAt && (mm.Msg.Role == "assistant" || mm.Msg.Role == "tool") {
+				if firstAcceptedAt == nil {
+					firstAcceptedAt = make(map[string]int64)
+				}
+				firstAcceptedAt[mm.Msg.InternalID] = mm.FirstAcceptedAt
+			}
 		}
 		msgs, msgTurns = cleanMsgs, cleanTurns
 	}
@@ -242,6 +250,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		msgTurns:             msgTurns,
 		displayMetas:         displayMetas,
 		createdAts:           createdAts,
+		firstAcceptedAt:      firstAcceptedAt,
 		orchestrators:        make(map[string]*Orchestrator),
 		goalWake:             make(chan struct{}, 1),
 		recoverySlots:        make(map[string]*recoverySlot),

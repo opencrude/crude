@@ -5,17 +5,18 @@ import (
 	"errors"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitRevisionCheckoutMsg struct {
 	target   gitRefTarget
 	switcher shellport.GitReviewedSwitch
-	plan     workspace.GitBranchSwitch
+	plan     gitrepo.BranchSwitch
 	subject  string
 	err      error
 }
@@ -45,18 +46,18 @@ func (m *App) readRevisionCheckout(target gitRefTarget, ref string) tea.Cmd {
 			msg.err = errors.New("revision checkout is unavailable")
 			return msg
 		}
-		page, err := history.Log(ctx, workspace.GitLogQuery{Ref: ref, Limit: 1})
+		page, err := history.Log(ctx, gitrepo.LogQuery{Ref: ref, Limit: 1})
 		if err != nil {
 			msg.err = err
 			return msg
 		}
 		if len(page.Entries) != 1 || page.RepositoryRoot != target.root {
-			msg.err = workspace.ErrGitReviewStale
+			msg.err = gitrepo.ErrReviewStale
 			return msg
 		}
 		entry := page.Entries[0]
 		msg.subject = entry.Subject
-		msg.plan = workspace.GitBranchSwitch{SourceID: snap.SourceID, From: snap.Branch, Head: snap.Head, FromDetached: snap.Detached, ToDetached: true, To: "detached@" + entry.ShortHash, Tip: entry.Hash}
+		msg.plan = gitrepo.BranchSwitch{SourceID: snap.SourceID, From: snap.Branch, Head: snap.Head, FromDetached: snap.Detached, ToDetached: true, To: "detached@" + entry.ShortHash, Tip: entry.Hash}
 		return msg
 	})
 }
@@ -81,7 +82,7 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 			return nil
 		}
 		if !m.gitRefTargetCurrent(msg.target) {
-			m.reportGitRefError(workspace.ErrGitReviewStale)
+			m.reportGitRefError(gitrepo.ErrReviewStale)
 			return nil
 		}
 		if m.EditorState != nil {
@@ -92,9 +93,9 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 				}
 			}
 		}
-		return m.runGitRemote("Check out", "Checked out "+label, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		return m.runGitRemote("Check out", "Checked out "+label, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 			_, err := msg.switcher.SwitchReviewed(ctx, msg.plan)
-			return workspace.GitSyncResult{}, err
+			return gitrepo.SyncResult{}, err
 		})
 	})
 }
@@ -106,7 +107,7 @@ func (m *App) promptRevisionCheckout(target gitRefTarget) {
 			return errors.New("enter a tag or commit")
 		}
 		if !m.gitRefTargetCurrent(target) {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		m.runDetachedAsyncCmd(m.readRevisionCheckout(target, value))
 		return nil

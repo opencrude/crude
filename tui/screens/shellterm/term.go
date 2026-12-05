@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/termview"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -37,7 +38,7 @@ type Screen struct {
 	title                  string
 	number                 int
 	view                   termview.View
-	projection             workspace.TerminalProjection
+	projection             terminalruntime.Projection
 	prediction             *terminalvt.Projection
 	controlled             bool
 	closed                 bool
@@ -173,7 +174,7 @@ func (s *Screen) Controlled() bool { return s.controlled }
 func (s *Screen) ReadOnly() bool { return s.readOnly }
 
 // SetPrediction changes only what is painted. It never installs a history page.
-func (s *Screen) SetPrediction(p workspace.TerminalProjection) {
+func (s *Screen) SetPrediction(p terminalruntime.Projection) {
 	s.prediction = nil
 	if !s.closed && p.Info.ID == s.termID && p.Generation >= s.view.Generation && p.Grid.ReadSequence >= s.view.Grid.ReadSequence {
 		s.prediction = &p.Grid
@@ -181,17 +182,17 @@ func (s *Screen) SetPrediction(p workspace.TerminalProjection) {
 }
 
 // SetProjection detaches a snapshot, rejecting older generations.
-func (s *Screen) SetProjection(p workspace.TerminalProjection) {
+func (s *Screen) SetProjection(p terminalruntime.Projection) {
 	s.setProjection(p, s.view.Install)
 }
 
 // SetImmutableProjection retains SDK-published immutable cell rows. The producer
 // must never modify or recycle those rows; mutable page injections use SetProjection.
-func (s *Screen) SetImmutableProjection(p workspace.TerminalProjection) {
+func (s *Screen) SetImmutableProjection(p terminalruntime.Projection) {
 	s.setProjection(p, s.view.InstallImmutable)
 }
 
-func (s *Screen) setProjection(p workspace.TerminalProjection, install func(terminalvt.Projection, uint64) bool) {
+func (s *Screen) setProjection(p terminalruntime.Projection, install func(terminalvt.Projection, uint64) bool) {
 	if s.closed || p.Info.ID != s.termID || p.Generation < s.view.Generation {
 		return
 	}
@@ -224,7 +225,7 @@ func (s *Screen) setProjection(p workspace.TerminalProjection, install func(term
 }
 
 // SetRows fences asynchronous page responses by both request intent and source generation.
-func (s *Screen) SetRows(sequence uint64, p workspace.TerminalProjection) bool {
+func (s *Screen) SetRows(sequence uint64, p terminalruntime.Projection) bool {
 	if !s.readPending || sequence != s.readSequence || p.Info.ID != s.termID {
 		return false
 	}
@@ -272,7 +273,7 @@ func (s *Screen) requestResize() {
 	if !s.controlled || (s.exited && !s.readOnly) || s.Bounds().Empty() {
 		return
 	}
-	c, r := workspace.NormalizeTerminalSize(s.Bounds().W, s.Bounds().H)
+	c, r := terminalruntime.NormalizeSize(s.Bounds().W, s.Bounds().H)
 	// Compare against the last intent, even when a delayed frame still has the
 	// desired size: A -> B -> A must send the final A after B.
 	if c == s.resizeCols && r == s.resizeRows {

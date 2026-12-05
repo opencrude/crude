@@ -3,7 +3,7 @@ package coreprotocol
 import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
+	"crude/workspace/projectstore"
 )
 
 // Startup methods require a connected core, not an attached workspace.
@@ -37,7 +37,7 @@ type StartupSnapshot struct {
 	ShowIntroduction bool                          `json:"show_introduction"`
 	Onboarding       setting.Onboarding            `json:"onboarding"`
 	Theme            setting.Theme                 `json:"theme"`
-	Workspaces       []workspace.Info              `json:"workspaces,omitempty"`
+	Workspaces       []projectstore.Info           `json:"workspaces,omitempty"`
 	WorkspacesError  string                        `json:"workspaces_error,omitempty"`
 	Issues           []statuscenter.OperationIssue `json:"issues,omitempty"`
 }

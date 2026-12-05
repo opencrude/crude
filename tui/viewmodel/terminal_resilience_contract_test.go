@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
 	"crude/tui/rendering"
 	"crude/tui/screens/shellterm"
@@ -14,7 +16,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 func TestTerminalDockShortWindowMatrix(t *testing.T) {
@@ -59,7 +60,7 @@ func TestTerminalDockShortWindowMatrix(t *testing.T) {
 				)
 			}
 			app.termDock.Layout(ui.LayoutContext{}, ui.Rect{W: dock.W, H: dock.H})
-			if body := app.termDock.Active().Bounds(); body.H < workspace.MinTerminalRows {
+			if body := app.termDock.Active().Bounds(); body.H < terminalruntime.MinRows {
 				t.Fatalf("height=%d: terminal body=%v", height, body)
 			}
 		})
@@ -72,7 +73,7 @@ func TestTerminalOutputMaterializesScreenBeforeExplicitRegistration(t *testing.T
 	}
 	app := newTestApp(t)
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    40,
@@ -112,7 +113,7 @@ func TestFloatingTerminalBellUsesFrameAttentionIcon(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	mgr := wsOf(app).TermMgr
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{
 		Command: "/bin/cat",
 		CWD:     t.TempDir(),
 		Cols:    40,

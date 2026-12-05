@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/session"
 	"crude/agent/sessiondb"
 	captypes "crude/types/capability"
@@ -41,7 +43,7 @@ type Session struct {
 	// RefStore manages @references (pasted text, images, selected files)
 	// for this session's chat input. Each session has its own reference
 	// store because references are tied to a specific conversation.
-	RefStore SessionReferences
+	RefStore promptrefs.SessionStore
 
 	// AgentState holds the streaming/thinking state and live conversation data
 	// for this session's orchestrator. This is what AgentNode.State points to.
@@ -90,7 +92,7 @@ func NewSession(sessionID, sessionDir string, db *sql.DB, lg Logger) *Session {
 		SessionID:    sessionID,
 		SessionDir:   sessionDir,
 		DB:           db,
-		RefStore:     NewReferenceStore(sessionID, sessionDir, db),
+		RefStore:     promptrefs.New(sessionID, sessionDir, db),
 		CreatedAt:    time.Now(),
 		usageRecords: make(map[string]sessiondb.UsageRecord),
 		usageCache:   make(map[usageCacheKey]statuscenter.UsageSummary),
@@ -102,7 +104,7 @@ func NewSession(sessionID, sessionDir string, db *sql.DB, lg Logger) *Session {
 // NewReplicaSession creates a connected shell's session projection. It has no
 // backend, database or session directory: settings and references are replicas
 // installed from core snapshots, and every write is a core request.
-func NewReplicaSession(sessionID string, refs SessionReferences) *Session {
+func NewReplicaSession(sessionID string, refs promptrefs.SessionStore) *Session {
 	return &Session{
 		SessionID:    sessionID,
 		RefStore:     refs,

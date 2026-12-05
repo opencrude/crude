@@ -103,6 +103,26 @@ func startPullFixture(t *testing.T, mode string) (*LSPIntegration, *pullRecorder
 	return l, recorder, ctx, root
 }
 
+func TestDocumentReportRequiresEvidenceBeforeCountingFileAsChecked(t *testing.T) {
+	for _, sample := range []struct {
+		raw  string
+		full bool
+	}{
+		{`{"kind":"full","items":[]}`, true},
+		{`{"kind":"","items":[]}`, true},
+		{`{"kind":"","items":[{"message":"warning","severity":2}]}`, true},
+		{`{"items":[]}`, false},
+		{`{"kind":""}`, false},
+		{`{"kind":"full","items":null}`, false},
+		{`{"kind":"","resultId":"old","items":[]}`, false},
+		{`{"kind":"unchanged","resultId":"unknown"}`, false},
+	} {
+		if _, _, accepted := documentReportPart([]byte(sample.raw), &documentPull{}); accepted != sample.full {
+			t.Errorf("report %s accepted = %v, want %v", sample.raw, accepted, sample.full)
+		}
+	}
+}
+
 // A server that offers document pull and stops pushing still reaches
 // Problems: Crude pulls on open and on every change, an unchanged answer
 // repeats the kept report, the original items reach code actions, and the

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 )
 
 // externalReadPath is deliberately distinct from project authority. Only an
@@ -69,14 +70,14 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 	watch := a.fileWatch
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return fault(request, "cancelled", err.Error())
+			return rpccall.Fault(request, "cancelled", err.Error())
 		}
 		var value coreprotocol.Value
 		var err error
 		if request.Method == coreprotocol.ClientFilesReadExternal {
 			var in coreprotocol.FileReadRequest
-			if err := decodeRequest(request, &in); err != nil {
-				return fault(request, "invalid_request", err.Error())
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
 			}
 			in.Path, err = externalReadPath(in.Path)
 			if err == nil {
@@ -84,23 +85,23 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			}
 		} else {
 			var in coreprotocol.FilePathRequest
-			if err := decodeRequest(request, &in); err != nil {
-				return fault(request, "invalid_request", err.Error())
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
 			}
-			if request.Method == coreprotocol.ClientFilesBrowse && watch != nil && watch.scope != nil {
+			if request.Method == coreprotocol.ClientFilesBrowse && watch.Scoped() {
 				path, checkErr := workspaceFilePath(root, in.Path, false)
 				if checkErr != nil {
-					return fault(request, "files_failed", checkErr.Error())
+					return rpccall.Fault(request, "files_failed", checkErr.Error())
 				}
-				if err := watch.scope.observe(ctx, request.Owner, path); err != nil {
-					return fault(request, "files_failed", err.Error())
+				if err := watch.Observe(ctx, request.Owner, path); err != nil {
+					return rpccall.Fault(request, "files_failed", err.Error())
 				}
 			}
 			value, err = wiredList[coreprotocol.ClientDirectoryEntries](browseClientDirectory(ctx, root, in.Path, request.Method == coreprotocol.ClientFilesBrowseExternal))
 		}
 		if err != nil {
-			return fault(request, "files_failed", err.Error())
+			return rpccall.Fault(request, "files_failed", err.Error())
 		}
-		return responseValue(request, value)
+		return rpccall.RespondValue(request, value)
 	}, true
 }

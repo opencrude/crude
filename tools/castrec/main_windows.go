@@ -11,9 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"crude/internal/conpty"
 )
 
 // recorder owns the cast file and the pseudo console input.
@@ -70,7 +71,7 @@ func main() {
 	}
 }
 
-func run(cols, rows int, cwd, outPath, script string, args []string) error {
+func run(cols, rows int, cwd, outPath, script string, args []string) (result error) {
 	f, err := os.Create(outPath)
 	if err != nil {
 		return err
@@ -85,56 +86,19 @@ func run(cols, rows int, cwd, outPath, script string, args []string) error {
 		return err
 	}
 
-	var inR, inW, outR, outW windows.Handle
-	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
-	if err := windows.CreatePipe(&inR, &inW, sa, 0); err != nil {
-		return err
-	}
-	if err := windows.CreatePipe(&outR, &outW, sa, 0); err != nil {
-		return err
-	}
-	for _, h := range []windows.Handle{inW, outR} {
-		if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, 0); err != nil {
-			return err
-		}
-	}
-	var console windows.Handle
-	if err := windows.CreatePseudoConsole(windows.Coord{X: int16(cols), Y: int16(rows)}, inR, outW, 0, &console); err != nil {
-		return err
-	}
-	_ = windows.CloseHandle(inR)
-	_ = windows.CloseHandle(outW)
-	output := os.NewFile(uintptr(outR), "conpty-output")
-	r.in = os.NewFile(uintptr(inW), "conpty-input")
-
-	attrs, err := windows.NewProcThreadAttributeList(1)
+	console, err := conpty.Open(cols, rows)
 	if err != nil {
 		return err
 	}
-	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, *(*unsafe.Pointer)(unsafe.Pointer(&console)), unsafe.Sizeof(console)); err != nil {
-		return err
-	}
-	si := &windows.StartupInfoEx{
-		StartupInfo: windows.StartupInfo{
-			Cb: uint32(unsafe.Sizeof(windows.StartupInfoEx{})), Flags: windows.STARTF_USESTDHANDLES,
-			StdInput: windows.InvalidHandle, StdOutput: windows.InvalidHandle, StdErr: windows.InvalidHandle,
-		},
-		ProcThreadAttributeList: attrs.List(),
-	}
-	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(args))
+	r.in = console.Input
+	pi, err := console.Start(conpty.Process{CommandLine: windows.ComposeCommandLine(args), Directory: cwd})
 	if err != nil {
+		_ = r.in.Close()
+		conpty.CloseAndDrain(console.Output, console.Close)
 		return err
 	}
-	var dir *uint16
-	if cwd != "" {
-		if dir, err = windows.UTF16PtrFromString(cwd); err != nil {
-			return err
-		}
-	}
-	var pi windows.ProcessInformation
-	if err := windows.CreateProcess(nil, cmdLine, nil, nil, false, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, nil, dir, &si.StartupInfo, &pi); err != nil {
-		return err
-	}
+	_ = windows.CloseHandle(pi.Thread)
+	defer func() { _ = windows.CloseHandle(pi.Process) }()
 	r.start = time.Now()
 
 	done := make(chan struct{})
@@ -142,7 +106,7 @@ func run(cols, rows int, cwd, outPath, script string, args []string) error {
 		defer close(done)
 		buf := make([]byte, 1<<16)
 		for {
-			n, err := output.Read(buf)
+			n, err := console.Output.Read(buf)
 			if n > 0 {
 				chunk := string(buf[:n])
 				r.event("o", chunk)
@@ -158,7 +122,9 @@ func run(cols, rows int, cwd, outPath, script string, args []string) error {
 	}()
 	// Flush every two seconds so a running recording can be inspected.
 	stopFlush := make(chan struct{})
+	flushed := make(chan struct{})
 	go func() {
+		defer close(flushed)
 		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
 		for {
@@ -168,6 +134,20 @@ func run(cols, rows int, cwd, outPath, script string, args []string) error {
 			case <-stopFlush:
 				return
 			}
+		}
+	}()
+	defer func() {
+		_ = windows.TerminateProcess(pi.Process, 0)
+		_, _ = windows.WaitForSingleObject(pi.Process, 5000)
+		_ = r.in.Close()
+		console.Close()
+		<-done
+		_ = console.Output.Close()
+		close(stopFlush)
+		<-flushed
+		r.flush()
+		if result == nil {
+			fmt.Println("wrote", outPath, time.Since(r.start).Round(time.Millisecond))
 		}
 	}()
 
@@ -182,17 +162,7 @@ func run(cols, rows int, cwd, outPath, script string, args []string) error {
 		}
 		r.runSteps(string(data))
 	}
-	// Leave a short tail, then stop the program.
+	// Leave a short tail for the output reader before stopping the program.
 	time.Sleep(500 * time.Millisecond)
-	_ = windows.TerminateProcess(pi.Process, 0)
-	_, _ = windows.WaitForSingleObject(pi.Process, 5000)
-	windows.ClosePseudoConsole(console)
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-	}
-	close(stopFlush)
-	r.flush()
-	fmt.Println("wrote", outPath, time.Since(r.start).Round(time.Millisecond))
 	return nil
 }

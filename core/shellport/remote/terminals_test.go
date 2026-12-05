@@ -6,20 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 // A terminal closed by Crude control or another shell disappears from the core
 // inventory; the replica must unmount it rather than keep a dead dock tab.
 func TestTerminalReplicaUnmountsTerminalRemovedFromInventory(t *testing.T) {
 	replica := &terminalReplica{}
-	replica.install([]workspace.TerminalInfo{{ID: "t1", Alive: true}, {ID: "t2", Alive: true}})
-	follow := replica.install([]workspace.TerminalInfo{{ID: "t2", Alive: true}})
+	replica.install([]terminalruntime.Info{{ID: "t1", Alive: true}, {ID: "t2", Alive: true}})
+	follow := replica.install([]terminalruntime.Info{{ID: "t2", Alive: true}})
 	if len(follow) != 1 {
 		t.Fatalf("follow = %#v", follow)
 	}
-	exited, ok := follow[0].(workspace.TerminalExitedMsg)
+	exited, ok := follow[0].(terminalruntime.ExitedMsg)
 	if !ok || exited.ID != "t1" {
 		t.Fatalf("removed terminal was not unmounted: %#v", follow)
 	}
@@ -33,7 +34,7 @@ func TestTerminalInventoryBarrierRequiresAppliedReplacement(t *testing.T) {
 	w := &Workspace{ctx: t.Context(), topics: map[string]*replicaTopic{
 		coreprotocol.TopicTerminalInventory: {applied: true, cancel: func() { close(reset) }},
 	}}
-	replica := &terminalReplica{w: w, infos: []workspace.TerminalInfo{{ID: "already-known"}}}
+	replica := &terminalReplica{w: w, infos: []terminalruntime.Info{{ID: "already-known"}}}
 	done := make(chan error, 1)
 	go func() { done <- replica.AwaitInventory(t.Context()) }()
 	select {

@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -104,11 +106,11 @@ func (w *Workspace) HydrateSession(sessionID string) {
 	if frontend == nil || frontend.backend == nil || frontend.hydrated || frontend.AgentID == "" {
 		return
 	}
-	views := w.prepareSessionHydration(frontend)
+	views := w.prepareSessionHydration(context.Background(), frontend, frontend.AgentID)
 	w.installSessionHydration(frontend, views)
 }
 
-func (w *Workspace) prepareSessionHydration(frontend *Session) []conversation.Message {
+func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Session, agentID string) []conversation.Message {
 	msgs := frontend.backend.MessagesWithMeta()
 	views := ConvertMessagesForDisplay(msgs)
 	views = w.hydrateRecoveryViews(views, frontend)
@@ -138,8 +140,7 @@ func (w *Workspace) prepareSessionHydration(frontend *Session) []conversation.Me
 			}
 		}
 	}
-	slices.SortStableFunc(views, func(left, right conversation.Message) int { return left.Time.Compare(right.Time) })
-	return views
+	return orderRestoredTranscript(ctx, frontend.backend.CollaborationStore(), agentID, views, w.Logger)
 }
 
 func (w *Workspace) installSessionHydration(frontend *Session, views []conversation.Message) {
@@ -177,7 +178,8 @@ func (w *Workspace) HydrateSubAgents(parentID string) []string {
 	}
 	snapshots := frontendSession.backend.CompletedSubAgentSnapshots()
 	snapshots = append(snapshots, frontendSession.backend.PendingSubAgentSnapshots()...)
-	return w.installPreparedSubAgents(parentID, frontendSession, prepareSubAgentViews(snapshots))
+	return w.installPreparedSubAgents(parentID, frontendSession,
+		prepareSubAgentViews(context.Background(), snapshots, frontendSession.backend.CollaborationStore(), w.Logger))
 }
 
 type preparedSubAgent struct {
@@ -185,14 +187,14 @@ type preparedSubAgent struct {
 	views    []conversation.Message
 }
 
-func prepareSubAgentViews(snapshots []session.SubAgentSnapshot) []preparedSubAgent {
+func prepareSubAgentViews(ctx context.Context, snapshots []session.SubAgentSnapshot, board *collaboration.Store, log Logger) []preparedSubAgent {
 	prepared := make([]preparedSubAgent, 0, len(snapshots))
 	for _, snapshot := range snapshots {
 		views := ConvertMessagesForDisplay(snapshot.Messages)
 		for _, record := range snapshot.Compactions {
 			views = append(views, compactionRecordView(record))
 		}
-		slices.SortStableFunc(views, func(left, right conversation.Message) int { return left.Time.Compare(right.Time) })
+		views = orderRestoredTranscript(ctx, board, string(snapshot.Result.AgentID), views, log)
 		prepared = append(prepared, preparedSubAgent{snapshot: snapshot, views: views})
 	}
 	return prepared
@@ -228,7 +230,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 				}
 				content += fmt.Sprintf("Report: %s · revision %d", result.ReportID, result.ReportRevision)
 			}
-			pane.Messages.AppendMessage(conversation.Message{Role: MessageRoleAssistant, Content: content, Time: time.Now()})
+			pane.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: content, Time: time.Now()})
 		}
 		if result.DurationMs > 0 {
 			pane.StartTime = time.Now().Add(-time.Duration(result.DurationMs) * time.Millisecond)
@@ -606,7 +608,7 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 			}
 		}
 		node.State.Messages.AppendMessageIfAbsent(conversation.Message{InternalID: input.InternalID,
-			Role: MessageRoleUser, Origin: provider.OriginHumanSteering, Content: input.DisplayContent(),
+			Role: conversation.RoleUser, Origin: provider.OriginHumanSteering, Content: input.DisplayContent(),
 			ReferenceLabels: labels, Attachments: inputAttachmentTargets(owner, input), Time: published.Event.CreatedAt, PendingSteering: true})
 		w.agentRevision++
 	}
@@ -897,7 +899,7 @@ func (w *Workspace) ListSessions() []sessiondb.SessionMeta {
 // (not DELETE'd) so a path-construction bug or transient absence cannot
 // destroy the user's index. Reappearance clears the flag on a later enrich.
 func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.SessionMeta {
-	dbPath, err := SessionDBPath(w.RootPath, r.ID)
+	dbPath, err := projectstore.SessionDBPath(w.RootPath, r.ID)
 	if err != nil {
 		return r
 	}
@@ -945,11 +947,11 @@ func (w *Workspace) DeleteSession(sessionID string) {
 		w.Logger.Warn("WORKSPACE", "delete_registry_failed", "id", sessionID, "error", err.Error())
 	}
 
-	dbPath, err := SessionDBPath(w.RootPath, sessionID)
+	dbPath, err := projectstore.SessionDBPath(w.RootPath, sessionID)
 	if err == nil {
 		_ = os.Remove(dbPath)
 	}
-	sdir, err := SessionDir(w.RootPath, sessionID)
+	sdir, err := projectstore.SessionDir(w.RootPath, sessionID)
 	if err == nil {
 		_ = os.RemoveAll(sdir)
 	}
@@ -995,7 +997,7 @@ func compactionRecordView(record sessiondb.CompactionRecord) conversation.Messag
 	}
 	return conversation.Message{
 		InternalID:             record.OperationID,
-		Role:                   MessageRoleStatus,
+		Role:                   conversation.RoleStatus,
 		Content:                record.Error,
 		Time:                   timestamp,
 		ProviderID:             record.ProviderID,
@@ -1045,6 +1047,14 @@ func ConvertMessagesForDisplay(msgs []sessiondb.MessageWithMeta) []conversation.
 	for _, mm := range msgs {
 		if mm.Meta.SnapshotVersion > 0 {
 			for _, snapshot := range mm.Meta.Snapshots {
+				// Old output rows used the final save's timestamp. The exact
+				// immutable record can establish an earlier acceptance, but
+				// must never replace a separately observed display time.
+				if (mm.Msg.Role == "assistant" || mm.Msg.Role == "tool") &&
+					mm.FirstAcceptedAt > 0 && mm.FirstAcceptedAt < mm.CreatedAt &&
+					!snapshot.Time.IsZero() && snapshot.Time.UnixNano() == mm.CreatedAt {
+					snapshot.Time = time.Unix(0, mm.FirstAcceptedAt)
+				}
 				if snapshot.ToolName == "multi_tool_use.parallel" && snapshot.ToolInput == "" {
 					snapshot.ToolInput = batchArgsByCallID[snapshot.ToolID]
 				}

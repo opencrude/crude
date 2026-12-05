@@ -2,11 +2,12 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/tui/editor"
-	"crude/workspace"
-	"errors"
+	"crude/types/insight"
 )
 
 // knownLSPBusy accepts only the core's definite refusal. An uncertain
@@ -31,7 +32,7 @@ func (m *App) manualLSPAvailable() bool {
 		return true
 	}
 	_, state, _ := service.Status()
-	return state == workspace.LSPStarting
+	return state == insight.LSPStarting
 }
 
 func (m *App) lspProducerConnected(instance string) bool {

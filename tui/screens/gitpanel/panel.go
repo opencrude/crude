@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/gitdiff"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Component IDs used to route input to the mounted Git controls.
@@ -46,6 +47,7 @@ const (
 	CompleteID        ui.ComponentID = "gitpanel/complete"
 )
 
+// These actions carry Git panel intents to the shell.
 const (
 	// ActionRepositories shows the Repositories tab with its filter focused.
 	ActionRepositories = "gitpanel.repositories"
@@ -66,10 +68,11 @@ const (
 	// ActionLogSearch updates the History query as the user edits it.
 	ActionLogSearch = "gitpanel.log-search"
 	// ActionRefresh reloads the current Git view.
-	ActionRefresh  = "gitpanel.refresh"
-	ActionStage    = "gitpanel.stage"   // payload []workspace.GitChange
-	ActionUnstage  = "gitpanel.unstage" // payload []workspace.GitChange
-	ActionDiscard  = "gitpanel.discard" // payload workspace.GitChange
+	ActionRefresh = "gitpanel.refresh"
+	// ActionStage stages the selected repository paths.
+	ActionStage    = "gitpanel.stage"   // payload []gitrepo.Change
+	ActionUnstage  = "gitpanel.unstage" // payload []gitrepo.Change
+	ActionDiscard  = "gitpanel.discard" // payload gitrepo.Change
 	ActionOpenFile = "gitpanel.open-file"
 	ActionReview   = "gitpanel.review" // payload string change key; "" = all
 	ActionCommit   = "gitpanel.commit" // payload CommitRequest
@@ -79,8 +82,8 @@ const (
 	ActionStopGenerate = "gitpanel.generate-stop"
 	ActionInspect      = "gitpanel.inspect"
 	ActionOpenCommit   = "gitpanel.open-commit"
-	ActionCheckout     = "gitpanel.checkout"    // payload workspace.GitBranchSummary
-	ActionBranchMenu   = "gitpanel.branch-menu" // payload workspace.GitBranchSummary
+	ActionCheckout     = "gitpanel.checkout"    // payload gitrepo.BranchSummary
+	ActionBranchMenu   = "gitpanel.branch-menu" // payload gitrepo.BranchSummary
 	// ActionEditMessage opens the full message editor (payload string draft).
 	ActionEditMessage = "gitpanel.edit-message"
 	ActionFetch       = "gitpanel.fetch"
@@ -119,7 +122,7 @@ type CommitRequest struct {
 	Message  string
 	Paths    []string
 	StageAll bool
-	Changes  []workspace.GitChange
+	Changes  []gitrepo.Change
 }
 
 const (
@@ -134,7 +137,7 @@ type Panel struct {
 	tokens           *ui.TokenSet
 	tabs             *ui.Tabs
 	list             *changeList
-	changeFilter     func(workspace.GitSnapshot) workspace.GitSnapshot
+	changeFilter     func(gitrepo.Snapshot) gitrepo.Snapshot
 	message          *ui.TextArea
 	messageBox       *messageBox
 	commit           *ui.Button
@@ -175,9 +178,9 @@ type Panel struct {
 	focus            func(ui.ComponentID) bool
 	focusedID        func() ui.ComponentID
 	mode             Mode
-	snapshot         workspace.GitSnapshot
+	snapshot         gitrepo.Snapshot
 	haveSnapshot     bool
-	logEntries       []workspace.GitLogEntry
+	logEntries       []gitrepo.LogEntry
 	graph            HistoryGraph
 	logLabel         string
 	logLoading       bool
@@ -188,7 +191,7 @@ type Panel struct {
 	preparedOnce     bool
 	preparing        bool
 	prepareError     string
-	evidence         workspace.GitCommitEvidence
+	evidence         gitrepo.CommitEvidence
 	evidenceLoading  string
 	loading          bool
 	busy             string
@@ -463,7 +466,8 @@ func OwnsFocus(id ui.ComponentID) bool {
 	return id == ScreenID || strings.HasPrefix(string(id), string(ScreenID)+"/")
 }
 
-func (panel *Panel) Snapshot() workspace.GitSnapshot { return panel.snapshot }
+// Snapshot returns the repository projection currently shown by the panel.
+func (panel *Panel) Snapshot() gitrepo.Snapshot { return panel.snapshot }
 
 // StatusStale reports that the last status read failed.
 func (panel *Panel) StatusStale() bool { return panel.statusStale }
@@ -478,13 +482,14 @@ func (panel *Panel) SetStatusStale(stale bool) {
 	}
 }
 
-func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
+// SetSnapshot installs the selected repository projection and refreshes the panel.
+func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	rootChanged := panel.snapshot.RepositoryRoot != snapshot.RepositoryRoot
 	if rootChanged {
 		panel.list.folded = [sectionCount]bool{}
 		clear(panel.list.checked[:])
 	}
-	changed := !panel.haveSnapshot || !workspace.SameGitSnapshot(panel.snapshot, snapshot)
+	changed := !panel.haveSnapshot || !gitrepo.SameSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
 	if changed {
 		panel.repos.current = RepositoryStateOf(snapshot)
@@ -504,7 +509,7 @@ func (panel *Panel) SetSnapshot(snapshot workspace.GitSnapshot) {
 }
 
 // SetChangeFilter changes only the displayed rows, not commit or status scope.
-func (panel *Panel) SetChangeFilter(filter func(workspace.GitSnapshot) workspace.GitSnapshot) {
+func (panel *Panel) SetChangeFilter(filter func(gitrepo.Snapshot) gitrepo.Snapshot) {
 	panel.changeFilter = filter
 	panel.syncChanges()
 	panel.syncPreview()
@@ -605,10 +610,11 @@ func (panel *Panel) SelectChange(key string) bool {
 	return false
 }
 
-func (panel *Panel) SelectedChange() (workspace.GitChange, bool) { return panel.list.selectedChange() }
+// SelectedChange returns the exact change at the current selection, if any.
+func (panel *Panel) SelectedChange() (gitrepo.Change, bool) { return panel.list.selectedChange() }
 
 // SetCommitEvidence installs a loaded commit for the History preview.
-func (panel *Panel) SetCommitEvidence(evidence workspace.GitCommitEvidence, files []gitdiff.File) {
+func (panel *Panel) SetCommitEvidence(evidence gitrepo.CommitEvidence, files []gitdiff.File) {
 	if panel.evidenceLoading != "" && evidence.Commit.Hash != panel.evidenceLoading {
 		return
 	}
@@ -618,22 +624,22 @@ func (panel *Panel) SetCommitEvidence(evidence workspace.GitCommitEvidence, file
 }
 
 // SelectedCommit is the highlighted History row.
-func (panel *Panel) SelectedCommit() (workspace.GitCommitSummary, bool) {
+func (panel *Panel) SelectedCommit() (gitrepo.CommitSummary, bool) {
 	row, ok := panel.history.Selected()
 	if !ok {
-		return workspace.GitCommitSummary{}, false
+		return gitrepo.CommitSummary{}, false
 	}
-	commit, ok := row.Payload.(workspace.GitCommitSummary)
+	commit, ok := row.Payload.(gitrepo.CommitSummary)
 	return commit, ok
 }
 
 // CommitAt returns the History commit on the painted viewport row.
-func (panel *Panel) CommitAt(row int) (workspace.GitCommitSummary, bool) {
+func (panel *Panel) CommitAt(row int) (gitrepo.CommitSummary, bool) {
 	item, ok := panel.history.ItemAtRow(row)
 	if !ok {
-		return workspace.GitCommitSummary{}, false
+		return gitrepo.CommitSummary{}, false
 	}
-	commit, ok := item.Payload.(workspace.GitCommitSummary)
+	commit, ok := item.Payload.(gitrepo.CommitSummary)
 	return commit, ok
 }
 
@@ -697,7 +703,7 @@ func (panel *Panel) sync() {
 
 // SetLog installs the history projection prepared for this page. A continuation
 // only adds rows; it does not revisit the existing list or move its viewport.
-func (panel *Panel) SetLog(entries []workspace.GitLogEntry, graph HistoryGraph, label string, continuation bool) {
+func (panel *Panel) SetLog(entries []gitrepo.LogEntry, graph HistoryGraph, label string, continuation bool) {
 	prior := len(panel.logEntries)
 	appendRows := continuation && prior > 0 && len(entries) >= prior
 	panel.logEntries, panel.graph, panel.logLabel = entries, graph, label
@@ -708,7 +714,7 @@ func (panel *Panel) SetLog(entries []workspace.GitLogEntry, graph HistoryGraph, 
 	now := time.Now()
 	rows := make([]ui.ListItem, 0, len(entries)-prior)
 	for _, entry := range entries[prior:] {
-		rows = append(rows, historyListItem(entry.GitCommitSummary, now))
+		rows = append(rows, historyListItem(entry.CommitSummary, now))
 	}
 	panel.history.AppendItems(rows)
 }
@@ -758,7 +764,7 @@ func (panel *Panel) syncHistory() {
 	now := time.Now()
 	if panel.logLabel != "" {
 		for _, entry := range panel.logEntries {
-			rows = append(rows, historyListItem(entry.GitCommitSummary, now))
+			rows = append(rows, historyListItem(entry.CommitSummary, now))
 		}
 	} else {
 		for _, commit := range panel.snapshot.RecentCommits {
@@ -780,12 +786,12 @@ func (panel *Panel) syncHistory() {
 	panel.history.SetItemsStable(rows)
 	selected, ok := panel.SelectedCommit()
 	if !ok || (panel.evidence.Commit.Hash != "" && panel.evidence.Commit.Hash != selected.Hash) {
-		panel.evidence = workspace.GitCommitEvidence{}
+		panel.evidence = gitrepo.CommitEvidence{}
 		panel.commitDoc.SetFiles(nil)
 	}
 }
 
-func historyListItem(commit workspace.GitCommitSummary, now time.Time) ui.ListItem {
+func historyListItem(commit gitrepo.CommitSummary, now time.Time) ui.ListItem {
 	return ui.ListItem{ID: commit.Hash, Label: repositoryLabel(commit.Subject), Detail: commit.ShortHash + "  " + ui.RelativeAge(commit.When, now), Payload: commit}
 }
 
@@ -892,10 +898,10 @@ func (panel *Panel) syncStatusButtons() {
 // completing button (Complete merge).
 func operationVerb(operation string, complete bool) string {
 	names := map[string][2]string{
-		workspace.GitOperationMerge:      {"Merging", "Complete merge"},
-		workspace.GitOperationRebase:     {"Rebasing", "Continue rebase"},
-		workspace.GitOperationCherryPick: {"Cherry-picking", "Continue cherry-pick"},
-		workspace.GitOperationRevert:     {"Reverting", "Continue revert"},
+		gitrepo.OperationMerge:      {"Merging", "Complete merge"},
+		gitrepo.OperationRebase:     {"Rebasing", "Continue rebase"},
+		gitrepo.OperationCherryPick: {"Cherry-picking", "Continue cherry-pick"},
+		gitrepo.OperationRevert:     {"Reverting", "Continue revert"},
 	}
 	name, ok := names[operation]
 	if !ok {
@@ -913,7 +919,7 @@ func (panel *Panel) canCommit() bool {
 
 func (panel *Panel) hasConflicts() bool {
 	for _, change := range panel.snapshot.Changes {
-		if change.Area == workspace.GitAreaConflict {
+		if change.Area == gitrepo.AreaConflict {
 			return true
 		}
 	}
@@ -930,7 +936,7 @@ func (panel *Panel) commitRequest() (CommitRequest, bool) {
 	request := CommitRequest{Message: panel.message.Value(), Paths: panel.snapshot.StagedPaths()}
 	if len(request.Paths) == 0 {
 		request.StageAll = true
-		request.Changes = append([]workspace.GitChange(nil), panel.snapshot.Changes...)
+		request.Changes = append([]gitrepo.Change(nil), panel.snapshot.Changes...)
 		seen := make(map[string]bool)
 		for _, change := range panel.snapshot.Changes {
 			if !seen[change.Path] {
@@ -1573,7 +1579,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 	}
 	if action.ID == ActionOpenCommit {
 		if row, ok := panel.history.Selected(); ok {
-			if commit, ok := row.Payload.(workspace.GitCommitSummary); ok {
+			if commit, ok := row.Payload.(gitrepo.CommitSummary); ok {
 				result.Action = &ui.Action{ID: ActionOpenCommit, Payload: commit}
 			}
 		}
@@ -1581,7 +1587,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 	}
 	if action.ID == ActionCheckout || action.ID == ActionBranchMenu {
 		if row, ok := panel.branches.Selected(); ok {
-			if branch, ok := row.Payload.(workspace.GitBranchSummary); ok && !branch.Current {
+			if branch, ok := row.Payload.(gitrepo.BranchSummary); ok && !branch.Current {
 				result.Action = &ui.Action{ID: action.ID, Payload: branch}
 			}
 		}

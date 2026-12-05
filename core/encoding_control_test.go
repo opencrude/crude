@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/internal/filewatch"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/text/textencoding"
@@ -140,7 +142,7 @@ func TestEncodingConversionWaitsForDeliveredFirstSave(t *testing.T) {
 	a.fileWatch.Close()
 	created, release := make(chan struct{}, 1), make(chan struct{})
 	w, err := startCoreFileWatch(root, nil, func(ctx context.Context, name string, kind int) {
-		if coreWatchPathKey(name) == coreWatchPathKey(path) && kind == 1 {
+		if filewatch.PathKey(name) == filewatch.PathKey(path) && kind == 1 {
 			select {
 			case created <- struct{}{}:
 			default:
@@ -154,7 +156,7 @@ func TestEncodingConversionWaitsForDeliveredFirstSave(t *testing.T) {
 		a.notifyProjectFile(ctx, name, kind)
 	}, func(reliable bool) {
 		a.ws.LSPMgr.SetProjectWatchReliable(reliable)
-		a.firstSaves.coverage(reliable)
+		a.firstSaves.SetCoverage(reliable)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +165,7 @@ func TestEncodingConversionWaitsForDeliveredFirstSave(t *testing.T) {
 		w.Close()
 		t.Fatal(err)
 	}
-	<-w.ready
+	<-w.Ready()
 	var draft, saved document.Snapshot
 	wire.call(t, ws, coreprotocol.DocumentCreateUntitled, &coreprotocol.Empty{}, &draft)
 	var edit document.Receipt

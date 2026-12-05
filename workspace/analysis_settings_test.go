@@ -11,6 +11,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 func analysisPreferenceFixture(t *testing.T) (*Workspace, string) {
@@ -24,7 +25,7 @@ func analysisPreferenceFixture(t *testing.T) (*Workspace, string) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	w := &Workspace{RootPath: root, WorkspaceDB: openTestWorkspaceDB(t), Logger: testLogger{}, LSPMgr: NewLSPManager(nil)}
+	w := &Workspace{RootPath: root, WorkspaceDB: openTestWorkspaceDB(t), Logger: testLogger{}, LSPMgr: langserver.New(nil)}
 	t.Cleanup(w.LSPMgr.Close)
 	g, err := governor.New(governor.Limits{MaxProcesses: 2, MaxWaiting: 4})
 	if err != nil {
@@ -165,7 +166,7 @@ func TestAnalysisSamePathReplacementNeverInheritsOrRebindsGrant(t *testing.T) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	reopened := &Workspace{RootPath: root, WorkspaceDB: w.WorkspaceDB, Logger: testLogger{}, LSPMgr: NewLSPManager(nil)}
+	reopened := &Workspace{RootPath: root, WorkspaceDB: w.WorkspaceDB, Logger: testLogger{}, LSPMgr: langserver.New(nil)}
 	t.Cleanup(reopened.LSPMgr.Close)
 	g, _ := governor.New(governor.Limits{MaxProcesses: 2, MaxWaiting: 4})
 	err := reopened.InitializeAnalysisRuntime(g, "test-workspace", "second-generation")
@@ -198,7 +199,7 @@ func TestAnalysisStartupFolderCheckRetry(t *testing.T) {
 			if err := os.Rename(root, away); err != nil {
 				t.Fatal(err)
 			}
-			reopened := &Workspace{RootPath: root, WorkspaceDB: original.WorkspaceDB, Logger: testLogger{}, LSPMgr: NewLSPManager(nil)}
+			reopened := &Workspace{RootPath: root, WorkspaceDB: original.WorkspaceDB, Logger: testLogger{}, LSPMgr: langserver.New(nil)}
 			t.Cleanup(reopened.LSPMgr.Close)
 			if err := reopened.InitializeAnalysisRuntime(analysisGovernor(t, 2), "test-workspace", "second-generation"); err == nil {
 				t.Fatal("startup did not report the failed folder check")

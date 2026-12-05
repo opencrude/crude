@@ -13,10 +13,12 @@ import (
 
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 type cancelledSemanticClient struct {
@@ -44,7 +46,7 @@ func (c *cancelledSemanticClient) Stop() error {
 
 type cancelledSemanticRuntime struct{ client *cancelledSemanticClient }
 
-func (r cancelledSemanticRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r cancelledSemanticRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	(semanticLSPRuntime{&r.client.semanticLSPClient}).NewClient(spec, root, admit)
 	return r.client
 }
@@ -61,7 +63,7 @@ func TestConnectedSemanticCancellationJoinsAndReleasesRetainedResults(t *testing
 		t.Fatal(err)
 	}
 	engine := &cancelledSemanticClient{entered: make(chan chan struct{}, 1)}
-	managers := make(chan *workspace.LSPManager, 1)
+	managers := make(chan *langserver.Manager, 1)
 	settings := semanticLSPFixtureSettings(t)
 	r, err := New(func(root string) (*workspace.Workspace, error) {
 		w := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})

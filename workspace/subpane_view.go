@@ -3,6 +3,8 @@ package workspace
 import (
 	"fmt"
 	"time"
+
+	"crude/workspace/transcript"
 )
 
 // SubPaneHeaderView is presentation-neutral subpane header data. The TUI
@@ -39,7 +41,7 @@ type SubPaneView struct {
 	// Messages is the canonical Conversation pointer. The TUI projection
 	// reads Messages()/Version() to synchronize its MessageList by stable
 	// ID/version, the same pattern as AgentState.Messages.
-	Messages *Conversation
+	Messages *transcript.Conversation
 }
 
 // View returns the current subpane projection. This method MUST NOT
@@ -55,11 +57,7 @@ func (sp *SubPane) View() SubPaneView {
 		Elapsed:    sp.Elapsed(),
 		TokenCount: sp.TokenCount,
 	}
-	if source := sp.Messages; source != nil && len(source.messages) > 0 {
-		// Only the last row contributes to the header. The transcript is
-		// borrowed here, never exported or retained in the view.
-		header.Thinking = source.messages[len(source.messages)-1].ThinkingActive
-	}
+	header.Thinking = sp.Messages.TailThinking()
 
 	view := SubPaneView{
 		Header:   header,

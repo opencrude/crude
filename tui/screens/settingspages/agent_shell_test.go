@@ -66,7 +66,7 @@ func TestMainAgentChoosesTheAgentCommandShell(t *testing.T) {
 	for _, option := range field.Options {
 		labels = append(labels, option.Label)
 	}
-	if !slices.Equal(labels, []string{"Auto (PowerShell 7)", "PowerShell 7", "Command Prompt", "Git Bash", "zsh (not installed)"}) {
+	if !slices.Equal(labels, []string{"Auto (Git Bash)", "PowerShell 7", "Command Prompt", "Git Bash", "zsh (not installed)"}) {
 		t.Fatalf("shell choices = %v; want Auto named, WSL excluded and the synced choice kept", labels)
 	}
 	if field.Value.String() != "zsh" {

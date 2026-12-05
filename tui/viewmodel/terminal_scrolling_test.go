@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
 	"crude/tui/rendering"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func newScrollingTerminalApp(t *testing.T) (*App, string) {
@@ -24,7 +25,7 @@ func newScrollingTerminalApp(t *testing.T) (*App, string) {
 	_, cmd := app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runTerminalCommand(t, app, cmd)
 	app.Tree.Visible = false
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 80, Rows: 24}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, CWD: t.TempDir(), Cols: 80, Rows: 24}
 	if runtime.GOOS == "windows" {
 		opts.Command = "powershell.exe"
 		opts.Args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"}
@@ -75,7 +76,7 @@ func TestTerminalStreamingScrollViewportNeverClearsBetweenAsyncPages(t *testing.
 		// Install only the invalidation refresh first. Deliberately hold any
 		// secondary page commands, as happens over RPC while output keeps arriving.
 		service := app.terminalService()
-		termSvc(app).Send(workspace.TerminalOutputMsg{ID: id, Data: []byte(fmt.Sprintf("scroll-line-%05d\r\n", n))})
+		termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: []byte(fmt.Sprintf("scroll-line-%05d\r\n", n))})
 		cmd := app.terminalRefresh(id)
 		if cmd == nil {
 			t.Fatal("refresh unexpectedly pending")
@@ -134,7 +135,7 @@ func TestTerminalStreamingScrollLateRefreshDirtyAndPlacement(t *testing.T) {
 	if app.terminalRefresh(id) != nil || !app.terminalDirty[id] {
 		t.Fatal("dirty refresh was not coalesced")
 	}
-	termSvc(app).Send(workspace.TerminalOutputMsg{ID: id, Data: []byte("dirty-tail\r\n")})
+	termSvc(app).Send(terminalruntime.OutputMsg{ID: id, Data: []byte("dirty-tail\r\n")})
 	runTerminalCommand(t, app, read)
 	if app.terminalReads[id] || app.terminalDirty[id] {
 		t.Fatal("dirty reader did not settle")

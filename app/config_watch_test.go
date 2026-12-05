@@ -7,9 +7,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
-	"crude/tui/viewmodel"
 	"crude/types/setting"
 )
 
@@ -27,8 +24,8 @@ func TestWatchConfigEmitsThemePreset(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 4)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 4)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,12 +38,9 @@ func TestWatchConfigEmitsThemePreset(t *testing.T) {
 
 	select {
 	case msg := <-ch:
-		got, ok := msg.(viewmodel.ConfigReloadedMsg)
-		if !ok {
-			t.Fatalf("msg=%T", msg)
-		}
-		if got.ThemePreset != "high-contrast" {
-			t.Fatalf("preset=%q", got.ThemePreset)
+		got := msg
+		if got.Theme.Preset != "high-contrast" {
+			t.Fatalf("preset=%q", got.Theme.Preset)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for config reload")
@@ -62,8 +56,8 @@ func TestWatchConfigSettlesAfterRapidWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 4)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 4)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +77,9 @@ func TestWatchConfigSettlesAfterRapidWrites(t *testing.T) {
 
 	select {
 	case msg := <-ch:
-		got, ok := msg.(viewmodel.ConfigReloadedMsg)
-		if !ok {
-			t.Fatalf("msg=%T", msg)
-		}
-		if got.ThemePreset != "high-contrast" {
-			t.Fatalf("preset=%q want high-contrast after rapid writes settled", got.ThemePreset)
+		got := msg
+		if got.Theme.Preset != "high-contrast" {
+			t.Fatalf("preset=%q want high-contrast after rapid writes settled", got.Theme.Preset)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for settled config reload")
@@ -97,7 +88,7 @@ func TestWatchConfigSettlesAfterRapidWrites(t *testing.T) {
 	select {
 	case msg := <-ch:
 		t.Fatalf("unexpected second reload: %#v", msg)
-	case <-time.After(configWatchDebounce + 50*time.Millisecond):
+	case <-time.After(150*time.Millisecond + 50*time.Millisecond):
 	}
 }
 
@@ -115,8 +106,8 @@ func TestWatchConfigSkipsInvalidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 4)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 4)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +120,7 @@ func TestWatchConfigSkipsInvalidJSON(t *testing.T) {
 	select {
 	case msg := <-ch:
 		t.Fatalf("invalid JSON should not emit reload: %#v", msg)
-	case <-time.After(configWatchDebounce + 200*time.Millisecond):
+	case <-time.After(150*time.Millisecond + 200*time.Millisecond):
 	}
 }
 
@@ -147,8 +138,8 @@ func TestWatchConfigRecoversAfterInvalidThenValidWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 4)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 4)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +151,7 @@ func TestWatchConfigRecoversAfterInvalidThenValidWrite(t *testing.T) {
 	select {
 	case msg := <-ch:
 		t.Fatalf("invalid JSON should not emit reload: %#v", msg)
-	case <-time.After(configWatchDebounce + 200*time.Millisecond):
+	case <-time.After(150*time.Millisecond + 200*time.Millisecond):
 	}
 
 	fc.Theme = &setting.Theme{Preset: "high-contrast"}
@@ -170,12 +161,9 @@ func TestWatchConfigRecoversAfterInvalidThenValidWrite(t *testing.T) {
 
 	select {
 	case msg := <-ch:
-		got, ok := msg.(viewmodel.ConfigReloadedMsg)
-		if !ok {
-			t.Fatalf("msg=%T", msg)
-		}
-		if got.ThemePreset != "high-contrast" {
-			t.Fatalf("preset=%q want high-contrast", got.ThemePreset)
+		got := msg
+		if got.Theme.Preset != "high-contrast" {
+			t.Fatalf("preset=%q want high-contrast", got.Theme.Preset)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for reload after valid write")
@@ -194,7 +182,7 @@ func TestWatchConfigStopIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stop, err := WatchConfig(nil)
+	stop, err := watchFileConfig(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,8 +199,8 @@ func TestWatchConfigRenameCreateEmitsReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan tea.Msg, 4)
-	stop, err := WatchConfig(func(msg tea.Msg) { ch <- msg })
+	ch := make(chan FileConfig, 4)
+	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +223,9 @@ func TestWatchConfigRenameCreateEmitsReload(t *testing.T) {
 
 	select {
 	case msg := <-ch:
-		got, ok := msg.(viewmodel.ConfigReloadedMsg)
-		if !ok {
-			t.Fatalf("msg=%T", msg)
-		}
-		if got.ThemePreset != "light" {
-			t.Fatalf("preset=%q want light", got.ThemePreset)
+		got := msg
+		if got.Theme.Preset != "light" {
+			t.Fatalf("preset=%q want light", got.Theme.Preset)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for reload after rename/create")

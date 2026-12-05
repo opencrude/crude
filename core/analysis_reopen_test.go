@@ -11,6 +11,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 func TestAnalysisCoreReopensTrustedFolder(t *testing.T) {
@@ -42,7 +43,7 @@ func TestAnalysisCoreReopensTrustedFolder(t *testing.T) {
 
 	engine := &countedAnalysisRuntime{engine: &semanticLSPClient{}}
 	fixtureLSP := semanticLSPFixtureSettings(t)
-	var manager *workspace.LSPManager
+	var manager *langserver.Manager
 	r, err := New(func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
 		// The production factory applies defaults before the core checks the

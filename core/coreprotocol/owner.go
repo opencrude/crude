@@ -4,7 +4,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 	"crude/workspace/localhistory"
 )
 
@@ -129,15 +129,15 @@ type RecoveryRequest struct {
 }
 
 type StopCommandRequest struct {
-	AgentID string             `json:"agent_id"`
-	Ref     fileio.AsyncCmdRef `json:"ref"`
+	AgentID string         `json:"agent_id"`
+	Ref     commandrun.Ref `json:"ref"`
 }
 
 type CommandViewOpenRequest struct {
-	AgentID string             `json:"agent_id"`
-	Ref     fileio.AsyncCmdRef `json:"ref"`
-	Cols    int                `json:"cols"`
-	Rows    int                `json:"rows"`
+	AgentID string         `json:"agent_id"`
+	Ref     commandrun.Ref `json:"ref"`
+	Cols    int            `json:"cols"`
+	Rows    int            `json:"rows"`
 }
 
 type AgentIDRequest struct {

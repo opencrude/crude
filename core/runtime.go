@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"crude/agent/toolstore"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,11 +16,23 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/core/internal/resourcelane"
+	"crude/core/internal/saveorder"
+	"crude/core/remoteaccess"
+
+	"crude/workspace/projectstore"
+
+	"crude/agent/toolstore"
+	"crude/core/internal/receipts"
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/internal/filewatch"
+	"crude/core/internal/rpccall"
 	"crude/insight/governor"
 	"crude/internal/buildinfo"
 	"crude/internal/logger"
@@ -33,8 +44,8 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/commandrun"
 	"crude/workspace/document"
-	"crude/workspace/fileio"
 )
 
 // Factory belongs to the application configuration owner. It is invoked once
@@ -48,7 +59,7 @@ type Runtime struct {
 	clients           map[string]*Connection
 	epochs            map[string]uint64
 	factory           Factory
-	receipts          *receiptJournal
+	receipts          *receipts.Journal
 	closed            bool
 	creating          map[string]*workspaceCreation
 	factoryWG         sync.WaitGroup
@@ -76,7 +87,7 @@ type Runtime struct {
 	sessions map[string]*Connection
 	grace    time.Duration
 	remoteMu sync.Mutex // serializes remote admission with live revocation
-	remote   *RemoteAccess
+	remote   *remoteaccess.Authority
 	// Explicit reads retain bounded immutable evidence, never domain state.
 	performanceArchive string
 	inspections        inspect.Store
@@ -92,7 +103,7 @@ func New(factory Factory, receiptPath string) (*Runtime, error) {
 	if factory == nil {
 		return nil, errors.New("core workspace factory is required")
 	}
-	journal, err := openReceipts(receiptPath)
+	journal, err := receipts.Open(receiptPath)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +113,7 @@ func New(factory Factory, receiptPath string) (*Runtime, error) {
 		MaxProcesses: setting.MaxLanguageServers, MaxWaiting: 256,
 	})
 	if err != nil {
-		_ = journal.close()
+		_ = journal.Close()
 		return nil, err
 	}
 	return &Runtime{factory: factory, lifetime: lifetimePolicy{buildID: buildinfo.ExecutableID()}, receipts: journal, performanceArchive: perfdata.ArchivePathIn(filepath.Dir(receiptPath)), workspaces: make(map[string]*actor), clients: make(map[string]*Connection), epochs: make(map[string]uint64), creating: make(map[string]*workspaceCreation), sessions: make(map[string]*Connection), uploads: NewReferenceUploads(filepath.Join(filepath.Dir(receiptPath), "media-staging")), analysisGovernor: analysis}, nil
@@ -149,7 +160,7 @@ type Connection struct {
 	controlBytes       int
 	// Immutable after handshake admission. A resumed carrier never widens this
 	// session's original authority.
-	principal RemotePrincipal
+	principal remoteaccess.Principal
 	localHost bool
 }
 
@@ -340,7 +351,7 @@ func (r *Runtime) Close() error {
 	if reserved := r.analysisGovernor.Snapshot().Counts.Reserved(); reserved != 0 {
 		analysisErr = fmt.Errorf("analysis shutdown could not verify %d retained process reservation(s)", reserved)
 	}
-	r.shutdownErr = errors.Join(analysisErr, r.uploads.Close(), r.receipts.close())
+	r.shutdownErr = errors.Join(analysisErr, r.uploads.Close(), r.receipts.Close())
 	return r.shutdownErr
 }
 
@@ -352,9 +363,9 @@ func (c *Connection) Call(ctx context.Context, request coreprotocol.Request) cor
 	case response := <-result:
 		return response
 	case <-ctx.Done():
-		return fault(request, "outcome_pending", "request may have been admitted; inspect its receipt before retrying")
+		return rpccall.Fault(request, "outcome_pending", "request may have been admitted; inspect its receipt before retrying")
 	case <-c.done:
-		return fault(request, "outcome_uncertain", "connection closed; inspect its receipt before retrying")
+		return rpccall.Fault(request, "outcome_uncertain", "connection closed; inspect its receipt before retrying")
 	}
 }
 
@@ -365,24 +376,24 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	finish := func(response coreprotocol.Response) <-chan coreprotocol.Response { ready <- response; return ready }
 	request.Payload = bytes.Clone(request.Payload)
 	if request.Owner != c.Owner || !validID(request.ID) {
-		return finish(fault(request, "invalid_owner", "request owner or identity is invalid"))
+		return finish(rpccall.Fault(request, "invalid_owner", "request owner or identity is invalid"))
 	}
 	if err := ctx.Err(); err != nil {
-		return finish(fault(request, "cancelled", err.Error()))
+		return finish(rpccall.Fault(request, "cancelled", err.Error()))
 	}
 	c.runtime.mu.Lock()
 	draining := c.runtime.draining || c.runtime.stopping
 	c.runtime.mu.Unlock()
 	if draining && request.Method != coreprotocol.CoreStatusMethod && request.Method != coreprotocol.GetReceipt {
-		return finish(fault(request, "core_draining", "core is draining; only status and receipt observation remain available"))
+		return finish(rpccall.Fault(request, "core_draining", "core is draining; only status and receipt observation remain available"))
 	}
 	select {
 	case <-c.done:
-		return finish(fault(request, "detached", "connection is closed"))
+		return finish(rpccall.Fault(request, "detached", "connection is closed"))
 	default:
 	}
 	if len(request.Payload) > corewire.MaxMessage {
-		return finish(fault(request, "invalid_request", "oversized request payload"))
+		return finish(rpccall.Fault(request, "invalid_request", "oversized request payload"))
 	}
 	if result, handled := c.dispatchRemote(ctx, request); handled {
 		return finish(result)
@@ -398,8 +409,8 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	}
 	if request.Method == coreprotocol.ApplicationPreferencesSave {
 		var in coreprotocol.ApplicationPreferencesRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return finish(fault(request, "invalid_request", err.Error()))
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return finish(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
 		c.mu.Lock()
 		host := c.localHost
@@ -407,7 +418,7 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 		if !host {
 			for _, edit := range in.Edits {
 				if remotePreference(edit.Path) {
-					return finish(fault(request, "forbidden", "remote admission settings require the authenticated local host"))
+					return finish(rpccall.Fault(request, "forbidden", "remote admission settings require the authenticated local host"))
 				}
 			}
 		}
@@ -429,17 +440,17 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	}
 	if request.Method == coreprotocol.CoreMetricsMethod {
 		var query metrics.Query
-		if err := decodeRequest(request, &query); err != nil {
-			return finish(fault(request, "invalid_request", err.Error()))
+		if err := rpccall.DecodeRequest(request, &query); err != nil {
+			return finish(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
 		snapshot, err := metrics.TakeContext(ctx, query)
 		if err != nil {
-			return finish(fault(request, "metrics_unavailable", err.Error()))
+			return finish(rpccall.Fault(request, "metrics_unavailable", err.Error()))
 		}
-		return finish(response(request, snapshot))
+		return finish(rpccall.Respond(request, snapshot))
 	}
 	if request.Method == coreprotocol.CoreGoroutinesMethod {
-		return finish(response(request, coreprotocol.CoreGoroutines{Dump: string(logger.GoroutineDump(coreGoroutineLimit))}))
+		return finish(rpccall.Respond(request, coreprotocol.CoreGoroutines{Dump: string(logger.GoroutineDump(coreGoroutineLimit))}))
 	}
 	if request.Method == coreprotocol.CorePerformanceInspect || request.Method == coreprotocol.CoreDiagnosticsInspect {
 		return c.dispatchDiagnostics(ctx, request)
@@ -453,14 +464,14 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	}
 	if request.Method == coreprotocol.GetReceipt {
 		var query coreprotocol.ReceiptRequest
-		if err := decodeRequest(request, &query); err != nil {
-			return finish(fault(request, "invalid_request", err.Error()))
+		if err := rpccall.DecodeRequest(request, &query); err != nil {
+			return finish(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
-		receipt, err := c.runtime.receipts.lookup(ctx, c.Owner.ClientID, query.RequestID)
+		receipt, err := c.runtime.receipts.Lookup(ctx, c.Owner.ClientID, query.RequestID)
 		if err != nil {
-			return finish(fault(request, "receipt_unavailable", err.Error()))
+			return finish(rpccall.Fault(request, "receipt_unavailable", err.Error()))
 		}
-		return finish(response(request, receipt))
+		return finish(rpccall.Respond(request, receipt))
 	}
 	if workspaceDeletionMethod(request.Method) {
 		return c.dispatchWorkspaceDeletion(ctx, request)
@@ -469,7 +480,7 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 	a := c.attached[request.WorkspaceID]
 	c.mu.Unlock()
 	if a == nil {
-		return finish(fault(request, "not_attached", "workspace is not attached to this client"))
+		return finish(rpccall.Fault(request, "not_attached", "workspace is not attached to this client"))
 	}
 	if request.Method == coreprotocol.Detach {
 		c.mu.Lock()
@@ -479,41 +490,41 @@ func (c *Connection) Dispatch(ctx context.Context, request coreprotocol.Request)
 		c.DetachCapabilityHosts(request.WorkspaceID)
 		c.stopWorkspaceTopics(request.WorkspaceID)
 		a.unsubscribe(c)
-		return finish(response(request, coreprotocol.Empty{}))
+		return finish(rpccall.Respond(request, coreprotocol.Empty{}))
 	}
 	select {
 	case a.commands <- actorCommand{request: &request, client: c, result: ready}:
 		return ready
 	case <-ctx.Done():
-		return finish(fault(request, "cancelled", ctx.Err().Error()))
+		return finish(rpccall.Fault(request, "cancelled", ctx.Err().Error()))
 	case <-a.stop:
-		return finish(fault(request, "closed", "workspace closed"))
+		return finish(rpccall.Fault(request, "closed", "workspace closed"))
 	}
 }
 
 func (c *Connection) attach(ctx context.Context, request coreprotocol.Request) coreprotocol.Response {
 	var input coreprotocol.AttachRequest
-	if err := decodeRequest(request, &input); err != nil {
-		return fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
 	c.mu.Lock()
 	localHost := c.localHost
 	c.mu.Unlock()
 	if input.Environment != nil && !localHost {
-		return fault(request, "forbidden", "Could not open the project. Remote shells cannot supply a local terminal environment. Connect without environment variables.")
+		return rpccall.Fault(request, "forbidden", "Could not open the project. Remote shells cannot supply a local terminal environment. Connect without environment variables.")
 	}
 	if err := input.ValidateEnvironment(); err != nil {
-		return fault(request, "invalid_request", err.Error())
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
 	root, err := inspectProject(input.Root, input.Entry.Explicit)
 	if err != nil {
-		return fault(request, "project_folder_required", err.Error())
+		return rpccall.Fault(request, "project_folder_required", err.Error())
 	}
 	// Cover creation, subscription and RecordAccess, not just the factory wait.
 	// A cancelled factory may outlive this lease; deletion also checks creating.
-	release, err := c.runtime.lockWorkspaceStorage(ctx, workspace.ID(root))
+	release, err := c.runtime.lockWorkspaceStorage(ctx, projectstore.ID(root))
 	if err != nil {
-		return fault(request, "workspace_unavailable", err.Error())
+		return rpccall.Fault(request, "workspace_unavailable", err.Error())
 	}
 	defer release()
 	key := sha256.Sum256([]byte(filepath.Clean(root)))
@@ -521,24 +532,24 @@ func (c *Connection) attach(ctx context.Context, request coreprotocol.Request) c
 	r := c.runtime
 	a, err := r.workspaceForEntry(ctx, id, root, input.Entry.FileOnly)
 	if err != nil {
-		return fault(request, "workspace_unavailable", err.Error())
+		return rpccall.Fault(request, "workspace_unavailable", err.Error())
 	}
 	view, err := a.subscribe(ctx, c, input.Entry.FileOnly)
 	if err != nil {
-		return fault(request, "attach_failed", err.Error())
+		return rpccall.Fault(request, "attach_failed", err.Error())
 	}
 	// Attachment is the access boundary, including a return to a retained actor.
 	// Persist off the actor loop; background work and catalog refresh never touch it.
 	if err := a.accessDB.RecordAccess(ctx, time.Now()); err != nil {
 		a.unsubscribe(c)
-		return fault(request, "attach_failed", "record workspace access: "+err.Error())
+		return rpccall.Fault(request, "attach_failed", "record workspace access: "+err.Error())
 	}
 	c.mu.Lock()
 	select {
 	case <-c.done:
 		c.mu.Unlock()
 		a.unsubscribe(c)
-		return fault(request, "detached", "connection closed during attach")
+		return rpccall.Fault(request, "detached", "connection closed during attach")
 	default:
 	}
 	c.attached[id] = a
@@ -563,7 +574,7 @@ func (c *Connection) attach(ctx context.Context, request coreprotocol.Request) c
 			}
 		})
 	}
-	return response(request, coreprotocol.AttachResult{WorkspaceID: id, Epoch: c.Owner.Epoch, Revision: view.Revision, View: view})
+	return rpccall.Respond(request, coreprotocol.AttachResult{WorkspaceID: id, Epoch: c.Owner.Epoch, Revision: view.Revision, View: view})
 }
 
 type workspaceCreation struct {
@@ -585,7 +596,7 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 	}
 	creation := r.creating[id]
 	if creation == nil {
-		creation = &workspaceCreation{done: make(chan struct{}), savedID: workspace.ID(root)}
+		creation = &workspaceCreation{done: make(chan struct{}), savedID: projectstore.ID(root)}
 		r.creating[id] = creation
 		r.factoryWG.Add(1)
 		go func() {
@@ -666,7 +677,7 @@ type actor struct {
 	// activity is the last activity this actor's goroutine sampled for the
 	// workspace overview. A read that finds the actor busy reports it instead
 	// of dropping the workspace, so badges do not blink off during long steps.
-	activity atomic.Pointer[workspace.Activity]
+	activity atomic.Pointer[projectstore.Activity]
 	// statusVersion is the status-center version last announced to shells.
 	statusVersion uint64
 	lspVersion    uint64
@@ -681,10 +692,10 @@ type actor struct {
 	ws           *workspace.Workspace
 	// usage remembers what each session database contributed to the
 	// Workspace panel's cost report, for the folder in usageDir.
-	usage           *workspace.UsageReader
+	usage           *projectstore.UsageReader
 	usageDir        string
 	accessDB        *workspace.DB // immutable lifetime handle; sql.DB fences concurrent close
-	receipts        *receiptJournal
+	receipts        *receipts.Journal
 	commands        chan actorCommand
 	ingress         chan workspace.AgentEvent
 	serviceEvents   chan any
@@ -704,7 +715,7 @@ type actor struct {
 	historyBusy     bool           // owner-held restore exclusion through mutation and publication
 	settingsQueue   []actorCommand
 	controlQueue    []*actorControlCommand
-	resourceLane    *resourceLane
+	resourceLane    *resourcelane.Lane
 	retiring        bool // actor-owned admission fence before off-actor shutdown
 	idleFenced      bool
 	controlWorkers  atomic.Int32
@@ -715,9 +726,9 @@ type actor struct {
 	diagnosticReads   sync.WaitGroup
 	// terminalLane orders PTY effects independently of documents, files and
 	// language servers, so their slow work never delays a keystroke.
-	terminalLane     *resourceLane
-	fileWatch        *coreFileWatch
-	firstSaves       firstSaveOrder
+	terminalLane     *resourcelane.Lane
+	fileWatch        *filewatch.Watch
+	firstSaves       saveorder.Order
 	stopGitFetch     func()
 	documentReleases []document.Owner
 	maintenance      actorMaintenance
@@ -747,17 +758,17 @@ type actorCommand struct {
 func (a *actor) notifyProjectFile(ctx context.Context, path string, kind int) {
 	a.ws.LSPMgr.NotifyWatchedFilesChanged(ctx, path, kind)
 	if kind == 1 {
-		a.firstSaves.created(ctx, path)
+		a.firstSaves.Created(ctx, path)
 	}
 	a.ws.TextIndex.Changed(path)
 }
 
-func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *actor {
+func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *actor {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan workspace.AgentEvent, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]struct{}), revision: 1}
 	a.accessDB = ws.WorkspaceDB
-	a.resourceLane = newResourceLane(ctx, 32)
-	a.terminalLane = newResourceLane(ctx, 32)
+	a.resourceLane = resourcelane.New(ctx, 32)
+	a.terminalLane = resourcelane.New(ctx, 32)
 	a.serviceEvents = make(chan any, 256)
 	bus := workspace.NewEventBus()
 	bus.SetSink(a)
@@ -775,21 +786,21 @@ func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *act
 	// the changes it missed were never queued.
 	const watchIssue = "project-file-observation"
 	var watched bool // Coverage callbacks run in observation order.
-	coverage := func(c watchCoverage) {
-		ws.LSPMgr.SetProjectWatchReliable(c.complete())
-		a.firstSaves.coverage(c.complete())
+	coverage := func(c filewatch.Coverage) {
+		ws.LSPMgr.SetProjectWatchReliable(c.Complete())
+		a.firstSaves.SetCoverage(c.Complete())
 		switch {
-		case c.rootLost:
+		case c.RootLost:
 			if index != nil {
 				index.Close()
 			}
 			ws.Status.SetIssue(statuscenter.IssueSnapshot{ID: watchIssue, Severity: statuscenter.SeverityWarning, Summary: "The workspace folder changed", Detail: "Reopen the folder to watch its files."})
-		case c.excluded != "":
-			ws.Status.SetIssue(statuscenter.IssueSnapshot{ID: watchIssue, Severity: statuscenter.SeverityWarning, Summary: "Crude cannot watch every folder", Detail: "Check access to this folder: " + c.excluded + ". Crude will try again."})
-		case c.complete():
+		case c.Excluded != "":
+			ws.Status.SetIssue(statuscenter.IssueSnapshot{ID: watchIssue, Severity: statuscenter.SeverityWarning, Summary: "Crude cannot watch every folder", Detail: "Check access to this folder: " + c.Excluded + ". Crude will try again."})
+		case c.Complete():
 			ws.Status.ResolveIssue(watchIssue)
 		}
-		if c.usable {
+		if c.Usable {
 			if watched {
 				index.Rescan()
 			} else if !onDemand && index != nil {
@@ -798,8 +809,15 @@ func newActor(id string, ws *workspace.Workspace, receipts *receiptJournal) *act
 			watched = true
 		}
 	}
-	feed := fileWatchFeed{publish: func(change coreprotocol.FileChange) { a.Send(change) }, notify: a.notifyProjectFile, coverage: coverage}
-	watch, err := feed.start(ws.RootPath, onDemand, ws.AnalysisDemand(), index)
+	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Notify: a.notifyProjectFile, Coverage: coverage}
+	var promotion *filewatch.Promotion
+	if onDemand {
+		promotion = &filewatch.Promotion{Analysis: ws.AnalysisDemand(), Demand: index.Demand()}
+		if index != nil {
+			promotion.OnDemandReady = index.Start
+		}
+	}
+	watch, err := feed.Start(ws.RootPath, promotion)
 	if err != nil {
 		if ws.Logger != nil {
 			ws.Logger.Warn("CORE", "file_watch_failed", "error", err.Error())
@@ -852,7 +870,7 @@ func (a *actor) enqueue(event workspace.AgentEvent) {
 func (a *actor) Send(message any) {
 	// Grid state has its own topic and pacing. PTY ingress must never wait on
 	// the workspace actor or invalidate unrelated replicas for every read.
-	if _, grid := message.(workspace.TerminalChangedMsg); grid {
+	if _, grid := message.(terminalruntime.ChangedMsg); grid {
 		return
 	}
 	select {
@@ -868,7 +886,7 @@ func (a *actor) Send(message any) {
 
 func (a *actor) serviceEvent(message any) {
 	var id string
-	var effects *workspace.TerminalEffectsMsg
+	var effects *terminalruntime.EffectsMsg
 	switch event := message.(type) {
 	case coreprotocol.FileChange:
 		if a.ws.ProjectContext != nil {
@@ -878,18 +896,18 @@ func (a *actor) serviceEvent(message any) {
 		return
 	case workspace.DocumentChangedMsg:
 		return
-	case workspace.TerminalExitedMsg:
+	case terminalruntime.ExitedMsg:
 		id = event.ID
-	case workspace.TerminalRevivedMsg:
+	case terminalruntime.RevivedMsg:
 		id = event.ID
-	case workspace.TerminalRevivalFailedMsg:
+	case terminalruntime.RevivalFailedMsg:
 		if a.ws.Logger != nil {
 			a.ws.Logger.Warn("TERMINAL", "revival_save_failed", "error", event.Err)
 		}
 		return
-	case workspace.TerminalTitleMsg:
+	case terminalruntime.TitleMsg:
 		id = event.ID
-	case workspace.TerminalEffectsMsg:
+	case terminalruntime.EffectsMsg:
 		id = event.ID
 		effects = &event
 	default:
@@ -910,7 +928,7 @@ func (a *actor) serviceEvent(message any) {
 		return
 	}
 	for subscriber := range a.subscribers {
-		lease, ok := a.ws.Terminals.ControllerLease(id, workspace.TerminalController{ClientID: subscriber.Owner.ClientID, Epoch: subscriber.Owner.Epoch})
+		lease, ok := a.ws.Terminals.ControllerLease(id, terminalruntime.Controller{ClientID: subscriber.Owner.ClientID, Epoch: subscriber.Owner.Epoch})
 		if !ok {
 			continue
 		}
@@ -1102,23 +1120,19 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 		if command.fileOnly && a.ws.LiveDocuments != nil {
 			a.ws.LiveDocuments.SetFileOnlyOwner(document.Owner{ClientID: command.attach.Owner.ClientID, Epoch: command.attach.Owner.Epoch})
 		}
-		if w := a.fileWatch; w != nil && w.scope != nil {
-			w.scope.attach(command.attach.Owner)
-		}
+		a.fileWatch.Attach(command.attach.Owner)
 		a.subscribers[command.attach] = struct{}{}
 		a.evaluateAttention(time.Now())
 		command.view <- a.snapshot()
 		return false
 	}
 	if command.detach != nil {
-		if w := a.fileWatch; w != nil && w.scope != nil {
-			w.scope.detach(command.detach.Owner)
-		}
+		a.fileWatch.Detach(command.detach.Owner)
 		delete(a.subscribers, command.detach)
 		a.forgetPresence(command.detach.Owner)
 		a.evaluateAttention(time.Now())
 		if a.ws.Terminals != nil {
-			a.ws.Terminals.Detach(workspace.TerminalController{ClientID: command.detach.Owner.ClientID, Epoch: command.detach.Owner.Epoch})
+			a.ws.Terminals.Detach(terminalruntime.Controller{ClientID: command.detach.Owner.ClientID, Epoch: command.detach.Owner.Epoch})
 		}
 		if a.ws.LiveDocuments != nil {
 			a.ws.LiveDocuments.Detach(document.Owner{ClientID: command.detach.Owner.ClientID, Epoch: command.detach.Owner.Epoch})
@@ -1128,12 +1142,12 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 		return false
 	}
 	if !a.validClient(command.client) {
-		command.result <- fault(*command.request, "detached", "request attachment is stale")
+		command.result <- rpccall.Fault(*command.request, "detached", "request attachment is stale")
 		return false
 	}
 	if serializedSettings(command.request.Method) && a.settingsBusy {
 		if len(a.settingsQueue) >= 16 {
-			command.result <- fault(*command.request, "busy", "settings queue is full")
+			command.result <- rpccall.Fault(*command.request, "busy", "settings queue is full")
 		} else {
 			a.queueSettings(command)
 		}
@@ -1172,7 +1186,7 @@ func (a *actor) notice(notice workspace.AgentNotice) {
 	if notice.Type == workspace.NoticeMemorySaved && notice.SummaryChanged {
 		a.queueState(coreprotocol.TopicRegistry)
 	}
-	if notice.Type == workspace.NoticeAsyncCommandStatus && len(notice.Commands) > 0 && !slices.ContainsFunc(notice.Commands, func(info fileio.AsyncCmdInfo) bool { return info.Status == fileio.AsyncRunning }) {
+	if notice.Type == workspace.NoticeAsyncCommandStatus && len(notice.Commands) > 0 && !slices.ContainsFunc(notice.Commands, func(info commandrun.Info) bool { return info.Status == commandrun.AsyncRunning }) {
 		a.enqueuePlanInvestigationCleanup(notice.AgentID)
 	}
 	a.broadcast(coreprotocol.Change{Notices: []workspace.AgentNotice{notice}})
@@ -1217,7 +1231,7 @@ func (a *actor) unsubscribe(c *Connection) {
 	// Service fences happen independently of the bounded actor mailbox. They
 	// invalidate delayed acquisitions, not merely currently held leases.
 	if a.ws.Terminals != nil {
-		a.ws.Terminals.Detach(workspace.TerminalController{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
+		a.ws.Terminals.Detach(terminalruntime.Controller{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
 	}
 	if a.ws.LiveDocuments != nil {
 		a.ws.LiveDocuments.Detach(document.Owner{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
@@ -1232,17 +1246,17 @@ func (a *actor) call(ctx context.Context, c *Connection, request coreprotocol.Re
 	select {
 	case a.commands <- actorCommand{request: &request, client: c, result: ch}:
 	case <-ctx.Done():
-		return fault(request, "cancelled", ctx.Err().Error())
+		return rpccall.Fault(request, "cancelled", ctx.Err().Error())
 	case <-a.stop:
-		return fault(request, "closed", "workspace closed")
+		return rpccall.Fault(request, "closed", "workspace closed")
 	}
 	select {
 	case result := <-ch:
 		return result
 	case <-ctx.Done():
-		return fault(request, "outcome_pending", "request was admitted; inspect its receipt before retrying")
+		return rpccall.Fault(request, "outcome_pending", "request was admitted; inspect its receipt before retrying")
 	case <-a.stop:
-		return fault(request, "outcome_uncertain", "core closed; inspect its receipt before retrying")
+		return rpccall.Fault(request, "outcome_uncertain", "core closed; inspect its receipt before retrying")
 	}
 }
 func (a *actor) close() {
@@ -1255,7 +1269,7 @@ func (a *actor) close() {
 			a.projectTools.Close()
 		}
 		a.fileWatch.Close()
-		a.firstSaves.coverage(false)
+		a.firstSaves.SetCoverage(false)
 		if a.ws.TextIndex != nil {
 			a.ws.TextIndex.Close()
 		}
@@ -1265,8 +1279,8 @@ func (a *actor) close() {
 		<-a.done
 		a.diagnosticReads.Wait()
 		a.states.wg.Wait()
-		a.resourceLane.close()
-		a.terminalLane.close()
+		a.resourceLane.Close()
+		a.terminalLane.Close()
 		for _, owner := range a.documentReleases {
 			if a.ws.LiveDocuments != nil {
 				a.ws.LiveDocuments.ReleaseDetached(owner)
@@ -1296,7 +1310,7 @@ func (a *actor) drainDocumentReleases() {
 			a.documentReleases = a.documentReleases[1:]
 			continue
 		}
-		if !a.resourceLane.submit(func(context.Context) { docs.ReleaseDetached(owner) }) {
+		if !a.resourceLane.Submit(func(context.Context) { docs.ReleaseDetached(owner) }) {
 			return
 		}
 		a.documentReleases = a.documentReleases[1:]
@@ -1304,28 +1318,6 @@ func (a *actor) drainDocumentReleases() {
 }
 
 func decode(raw []byte, value coreprotocol.Target) error { return coreprotocol.Decode(raw, value) }
-
-// decodeRequest decodes a request's payload in the encoding it carries.
-func decodeRequest(request coreprotocol.Request, value coreprotocol.Target) error {
-	if request.JSON {
-		return decodeJSON(request.Payload, value)
-	}
-	return coreprotocol.Decode(request.Payload, value)
-}
-
-// decodeJSON strictly decodes one JSON document: unknown fields and trailing
-// values are errors.
-func decodeJSON(raw []byte, value any) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(value); err != nil {
-		return err
-	}
-	if d.More() {
-		return errors.New("trailing JSON")
-	}
-	return nil
-}
 
 // payload encodes a request value in the encoding request already uses.
 func payload[T any, P interface {
@@ -1336,22 +1328,6 @@ func payload[T any, P interface {
 		return json.Marshal(value)
 	}
 	return coreprotocol.Marshal(P(&value))
-}
-
-// response encodes a result value. Any value whose pointer has a generated
-// codec is accepted, so callers pass values as they hold them.
-func response[T any, P interface {
-	*T
-	coreprotocol.Value
-}](request coreprotocol.Request, value T) coreprotocol.Response {
-	data, err := coreprotocol.Marshal(P(&value))
-	if err != nil {
-		return fault(request, "encode_failed", err.Error())
-	}
-	if len(data) > corewire.MaxMessage-1024 {
-		return fault(request, "payload_limit", "result exceeds the message size limit")
-	}
-	return coreprotocol.Response{ID: request.ID, Payload: data, Value: value}
 }
 
 // wire boxes a result for a method that chooses its result type at run time;
@@ -1394,27 +1370,11 @@ func resultValue[T any](response coreprotocol.Response) (T, bool) {
 	return zero, false
 }
 
-// responseValue encodes a result boxed by wire or already a codec value.
-func responseValue(request coreprotocol.Request, v coreprotocol.Value) coreprotocol.Response {
-	data, err := coreprotocol.Marshal(v)
-	if err != nil {
-		return fault(request, "encode_failed", err.Error())
-	}
-	if len(data) > corewire.MaxMessage-1024 {
-		return fault(request, "payload_limit", "result exceeds the message size limit")
-	}
-	return coreprotocol.Response{ID: request.ID, Payload: data, Value: v}
-}
-
-func fault(request coreprotocol.Request, code, message string) coreprotocol.Response {
-	return coreprotocol.Response{ID: request.ID, Error: &coreprotocol.Fault{Code: code, Message: message}}
-}
-
 func (a *actor) execute(request coreprotocol.Request) coreprotocol.Response {
 	if request.Method == coreprotocol.AgentChanges {
 		var query coreprotocol.AgentChangesRequest
-		if err := decodeRequest(request, &query); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &query); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		out := coreprotocol.AgentChangesResult{Revision: a.revision}
 		known := make(map[string]bool)
@@ -1428,13 +1388,13 @@ func (a *actor) execute(request coreprotocol.Request) coreprotocol.Response {
 				out.Removed = append(out.Removed, id)
 			}
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	}
 	if request.Method == coreprotocol.Snapshot {
-		return response(request, a.snapshot())
+		return rpccall.Respond(request, a.snapshot())
 	}
 	if request.Method == coreprotocol.SessionSnapshots {
-		return response(request, coreprotocol.SessionSnapshotList(a.sessionSnapshots()))
+		return rpccall.Respond(request, coreprotocol.SessionSnapshotList(a.sessionSnapshots()))
 	}
 	if result, ok := a.executeOwner(request); ok {
 		return result
@@ -1443,22 +1403,22 @@ func (a *actor) execute(request coreprotocol.Request) coreprotocol.Response {
 	switch request.Method {
 	case coreprotocol.NewSession, coreprotocol.OpenSession, coreprotocol.ForkSession, coreprotocol.EnsureSession, coreprotocol.SubmitInput, coreprotocol.SteerInput, coreprotocol.Decide, coreprotocol.CancelAgent:
 	default:
-		return fault(request, "unknown_method", "method is not offered by this core")
+		return rpccall.Fault(request, "unknown_method", "method is not offered by this core")
 	}
-	prior, fresh, err := a.receipts.begin(context.Background(), request)
+	prior, fresh, err := a.receipts.Begin(context.Background(), request)
 	if err != nil {
-		return fault(request, "receipt_failed", err.Error())
+		return rpccall.Fault(request, "receipt_failed", err.Error())
 	}
 	if !fresh {
 		if prior.State == "completed" {
 			return prior.Response
 		}
-		return fault(request, "outcome_"+prior.State, "operation is not safe to replay; inspect its retained receipt")
+		return rpccall.Fault(request, "outcome_"+prior.State, "operation is not safe to replay; inspect its retained receipt")
 	}
 	result := a.mutate(request)
 	result.Revision = a.revision
-	if err := a.receipts.complete(context.Background(), request, result); err != nil {
-		return fault(request, "outcome_uncertain", "effect may have completed; receipt publication failed: "+err.Error())
+	if err := a.receipts.Complete(context.Background(), request, result); err != nil {
+		return rpccall.Fault(request, "outcome_uncertain", "effect may have completed; receipt publication failed: "+err.Error())
 	}
 	return result
 }
@@ -1467,35 +1427,35 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 	switch request.Method {
 	case coreprotocol.SteerInput:
 		var input coreprotocol.InputRequest
-		if err := decodeRequest(request, &input); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		if strings.TrimSpace(input.Text) == "" {
-			return fault(request, "invalid_input", "only nonempty human input is accepted")
+			return rpccall.Fault(request, "invalid_input", "only nonempty human input is accepted")
 		}
 		_, accepted, err := a.ws.AdmitAgentSteering(input.AgentID, humanInput(request, input))
 		if err != nil {
-			return fault(request, "steering_failed", err.Error())
+			return rpccall.Fault(request, "steering_failed", err.Error())
 		}
 		if accepted {
 			a.changed([]string{input.AgentID})
 		}
-		return response(request, coreprotocol.DecisionResult{Accepted: accepted})
+		return rpccall.Respond(request, coreprotocol.DecisionResult{Accepted: accepted})
 	case coreprotocol.Decide:
 		var input coreprotocol.DecisionRequest
-		if err := decodeRequest(request, &input); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		node := a.ws.AgentMgr.Get(input.AgentID)
 		if node == nil || node.State == nil || input.BlockID == "" || node.State.PendingBlockID != input.BlockID {
-			return fault(request, "stale_decision", "decision no longer owns this pending block")
+			return rpccall.Fault(request, "stale_decision", "decision no longer owns this pending block")
 		}
 		var accepted bool
 		if input.Reject != "" {
 			accepted = a.ws.RejectQuestion(input.AgentID, input.BlockID, input.Reject)
 		} else if input.Choice != "" {
 			if input.Choice != "allow" && input.Choice != "deny" && input.Choice != "always" && input.Choice != conversation.PlanInvestigationHostAllow && !conversation.ModelSwitchChoice(input.Choice) {
-				return fault(request, "invalid_decision", "invalid permission choice")
+				return rpccall.Fault(request, "invalid_decision", "invalid permission choice")
 			}
 			accepted = a.ws.ResolveConfirmation(input.AgentID, input.BlockID, input.Choice)
 		} else {
@@ -1504,30 +1464,30 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if accepted {
 			a.changed([]string{input.AgentID})
 		}
-		return response(request, coreprotocol.DecisionResult{Accepted: accepted})
+		return rpccall.Respond(request, coreprotocol.DecisionResult{Accepted: accepted})
 	case coreprotocol.CancelAgent:
 		var input coreprotocol.AgentRequest
-		if err := decodeRequest(request, &input); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		node := a.ws.AgentMgr.Get(input.AgentID)
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
-			return fault(request, "stale_generation", "agent generation changed")
+			return rpccall.Fault(request, "stale_generation", "agent generation changed")
 		}
 		if input.OperationID != node.State.ActiveCompaction.OperationID {
-			return fault(request, "stale_operation", "agent compaction operation changed")
+			return rpccall.Fault(request, "stale_operation", "agent compaction operation changed")
 		}
 		// Stop applies only to live work; a parked recovery is stopped by
 		// its own incident method. A Stop that arrives after the turn ended,
 		// or repeats one in progress, changes nothing.
 		if !node.State.HasCancellableWork() || !a.ws.CancelAgentWork(input.AgentID) {
-			return response(request, coreprotocol.DecisionResult{})
+			return rpccall.Respond(request, coreprotocol.DecisionResult{})
 		}
 		a.ws.BeginAgentCancellation(input.AgentID)
 		a.changed([]string{input.AgentID})
-		return response(request, coreprotocol.DecisionResult{Accepted: true})
+		return rpccall.Respond(request, coreprotocol.DecisionResult{Accepted: true})
 	}
-	return fault(request, "unknown_method", fmt.Sprintf("unknown operation %q", request.Method))
+	return rpccall.Fault(request, "unknown_method", fmt.Sprintf("unknown operation %q", request.Method))
 }
 
 func (a *actor) snapshot() coreprotocol.WorkspaceSnapshot {
@@ -1615,13 +1575,13 @@ func (a *actor) bindInputExecution(input *provider.UserInput, agentID string) {
 func (a *actor) startJob(command actorCommand) bool {
 	request := *command.request
 	if a.clearingSession {
-		command.result <- fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
+		command.result <- rpccall.Fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
 		return true
 	}
 	clearMethod := request.Method == coreprotocol.SessionClearPreview || request.Method == coreprotocol.SessionClearApply
 	historyRestore := request.Method == coreprotocol.HistoryApply
 	if a.historyBusy && (request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.SubmitInput || request.Method == coreprotocol.SteerInput || request.Method == coreprotocol.AgentRecover || request.Method == coreprotocol.AgentCompact || request.Method == coreprotocol.AgentPlanSettle) {
-		command.result <- fault(request, "restore_busy", "history restore owns admission; input and work are retained")
+		command.result <- rpccall.Fault(request, "restore_busy", "history restore owns admission; input and work are retained")
 		return true
 	}
 	lifecycle := request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
@@ -1670,21 +1630,21 @@ func (a *actor) startJob(command actorCommand) bool {
 		return false
 	}
 	if a.inFlight >= 16 || lifecycle && a.lifecycle {
-		command.result <- fault(request, "busy", "bounded workspace operation capacity is occupied; retry with a new request identity")
+		command.result <- rpccall.Fault(request, "busy", "bounded workspace operation capacity is occupied; retry with a new request identity")
 		return true
 	}
 	journal := request.Method != coreprotocol.ListSessions && request.Method != coreprotocol.SessionClearPreview && (request.Method == coreprotocol.ProjectToolsDecide || request.Method == coreprotocol.ReviewedEditApply || historyRestore || (!serviceKnown && !ownerKnown) || serviceMutation(request.Method) || resourceMutation(request.Method) || filesMutation(request.Method) || referenceMutation(request.Method) || settingsMutation(request.Method) || uploadMutation(request.Method) || ownerMutation(request.Method) || documentSnapshotSaveMutation(request.Method))
 	if journal {
-		prior, fresh, err := a.receipts.begin(a.ctx, request)
+		prior, fresh, err := a.receipts.Begin(a.ctx, request)
 		if err != nil {
-			command.result <- fault(request, "receipt_failed", err.Error())
+			command.result <- rpccall.Fault(request, "receipt_failed", err.Error())
 			return true
 		}
 		if !fresh {
 			if prior.State == "completed" {
 				command.result <- prior.Response
 			} else {
-				command.result <- fault(request, "outcome_"+prior.State, "operation cannot be replayed")
+				command.result <- rpccall.Fault(request, "outcome_"+prior.State, "operation cannot be replayed")
 			}
 			return true
 		}
@@ -1712,7 +1672,7 @@ func (a *actor) startJob(command actorCommand) bool {
 	if clearMethod {
 		service, finish, err := a.prepareClearService(request)
 		if err != nil {
-			return fail(fault(request, "session_clear_failed", err.Error()))
+			return fail(rpccall.Fault(request, "session_clear_failed", err.Error()))
 		}
 		if finish != nil {
 			historyFinish = func() { a.clearingSession = false }
@@ -1753,15 +1713,15 @@ func (a *actor) startJob(command actorCommand) bool {
 		}
 	} else if request.Method == coreprotocol.TerminateAgent {
 		var input coreprotocol.AgentRequest
-		if err := decodeRequest(request, &input); err != nil {
-			return fail(fault(request, "invalid_request", err.Error()))
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return fail(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
 		node := a.ws.AgentMgr.Get(input.AgentID)
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
-			return fail(fault(request, "stale_generation", "agent generation changed"))
+			return fail(rpccall.Fault(request, "stale_generation", "agent generation changed"))
 		}
 		if workspace.SessionIsErrand(a.ws.SessionForAgent(input.AgentID)) {
-			return fail(fault(request, "agent_permanent", "Workspace Errand cannot be terminated"))
+			return fail(rpccall.Fault(request, "agent_permanent", "Workspace Errand cannot be terminated"))
 		}
 		op := a.ws.PrepareAgentClose(input.AgentID)
 		a.lifecycle = true
@@ -1769,17 +1729,17 @@ func (a *actor) startJob(command actorCommand) bool {
 			op.Run()
 			return func() coreprotocol.Response {
 				if !a.ws.ApplyAgentClose(op) {
-					return fault(request, "stale_generation", "agent owner changed during close")
+					return rpccall.Fault(request, "stale_generation", "agent owner changed during close")
 				}
 				a.ws.ForgetAgentInventory(input.AgentID)
 				a.broadcast(coreprotocol.Change{Agents: []string{input.AgentID}, Sessions: node.Parent == nil})
-				return response(request, coreprotocol.DecisionResult{Accepted: true})
+				return rpccall.Respond(request, coreprotocol.DecisionResult{Accepted: true})
 			}
 		}
 	} else if lifecycle {
 		op, err := a.prepareInvocation(request)
 		if err != nil {
-			return fail(fault(request, "session_failed", err.Error()))
+			return fail(rpccall.Fault(request, "session_failed", err.Error()))
 		}
 		a.lifecycle = true
 		run = func() func() coreprotocol.Response {
@@ -1788,29 +1748,29 @@ func (a *actor) startJob(command actorCommand) bool {
 				out := a.ws.ApplyAgentSession(result)
 				if out.Error != "" {
 					if out.Missing {
-						return fault(request, "session_missing", out.Error)
+						return rpccall.Fault(request, "session_missing", out.Error)
 					}
 					if out.NeedsAccount {
-						return fault(request, "account_required", out.Error)
+						return rpccall.Fault(request, "account_required", out.Error)
 					}
 					if out.NeedsModel {
-						return fault(request, "model_required", out.Error)
+						return rpccall.Fault(request, "model_required", out.Error)
 					}
-					return fault(request, "session_failed", out.Error)
+					return rpccall.Fault(request, "session_failed", out.Error)
 				}
 				a.bindControlSessions()
 				a.changed([]string{out.OrchID})
 				a.broadcast(coreprotocol.Change{Sessions: true})
-				return response(request, *out)
+				return rpccall.Respond(request, *out)
 			}
 		}
 	} else if request.Method == coreprotocol.SubmitInput {
 		var input coreprotocol.InputRequest
-		if err := decodeRequest(request, &input); err != nil {
-			return fail(fault(request, "invalid_request", err.Error()))
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return fail(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
 		if strings.TrimSpace(input.Text) == "" {
-			return fail(fault(request, "invalid_input", "only nonempty human input is accepted"))
+			return fail(rpccall.Fault(request, "invalid_input", "only nonempty human input is accepted"))
 		}
 		value := humanInput(request, input)
 		a.bindInputExecution(&value, input.AgentID)
@@ -1820,16 +1780,16 @@ func (a *actor) startJob(command actorCommand) bool {
 		// confirmed refusal and cannot fall through to another publication.
 		steering, steered, err := a.ws.AdmitAgentSteering(input.AgentID, value)
 		if err != nil {
-			return fail(fault(request, "steering_failed", err.Error()))
+			return fail(rpccall.Fault(request, "steering_failed", err.Error()))
 		}
 		if steered {
 			steering.DraftRevision = input.DraftRevision
 			a.changed([]string{input.AgentID})
-			return fail(response(request, coreprotocol.InputResult{Status: workspace.InputAdmissionSteered, Receipt: steering}))
+			return fail(rpccall.Respond(request, coreprotocol.InputResult{Status: workspace.InputAdmissionSteered, Receipt: steering}))
 		}
 		intent, err := a.ws.PrepareAgentInputAdmission(input.AgentID, value, input.DraftRevision)
 		if err != nil {
-			return fail(fault(request, "input_rejected", err.Error()))
+			return fail(rpccall.Fault(request, "input_rejected", err.Error()))
 		}
 		owner := a.ws.SessionForAgent(input.AgentID)
 		backend := a.ws.BackendSession(owner.SessionID)
@@ -1851,7 +1811,7 @@ func (a *actor) startJob(command actorCommand) bool {
 				if result.Err != nil {
 					out.Error = result.Err.Error()
 				}
-				return response(request, out)
+				return rpccall.Respond(request, out)
 			}
 		}
 	} else {
@@ -1860,9 +1820,9 @@ func (a *actor) startJob(command actorCommand) bool {
 			out, err := read(a.ctx)
 			return func() coreprotocol.Response {
 				if err != nil {
-					return fault(request, "session_registry_failed", err.Error())
+					return rpccall.Fault(request, "session_registry_failed", err.Error())
 				}
-				return response(request, coreprotocol.SessionRegistry(out))
+				return rpccall.Respond(request, coreprotocol.SessionRegistry(out))
 			}
 		}
 	}
@@ -1877,7 +1837,7 @@ func (a *actor) startJob(command actorCommand) bool {
 				logger.RecoveredPanic("workspace command", recovered)
 				a.jobs <- actorJobResult{command: command, admitted: true, lifecycle: lifecycle, settings: settingsExclusive, journal: journal, finish: historyFinish,
 					apply: func() coreprotocol.Response {
-						return fault(request, "outcome_uncertain", fmt.Sprintf("operation panicked: %v; inspect receipt before retrying", recovered))
+						return rpccall.Fault(request, "outcome_uncertain", fmt.Sprintf("operation panicked: %v; inspect receipt before retrying", recovered))
 					}}
 			}
 		}()
@@ -1889,8 +1849,8 @@ func (a *actor) startJob(command actorCommand) bool {
 		if terminalMethod(request.Method) {
 			lane = a.terminalLane
 		}
-		if !lane.submit(func(context.Context) { work() }) {
-			a.finishJob(actorJobResult{command: command, admitted: true, journal: journal, finish: historyFinish, apply: func() coreprotocol.Response { return fault(request, "cancelled", "resource owner is closing") }})
+		if !lane.Submit(func(context.Context) { work() }) {
+			a.finishJob(actorJobResult{command: command, admitted: true, journal: journal, finish: historyFinish, apply: func() coreprotocol.Response { return rpccall.Fault(request, "cancelled", "resource owner is closing") }})
 		}
 	} else {
 		go work()
@@ -1924,8 +1884,8 @@ func (a *actor) finishJob(job actorJobResult) {
 	a.publishStatusIfChanged()
 	result.Revision = a.revision
 	if job.journal {
-		if err := a.receipts.complete(context.Background(), *job.command.request, result); err != nil {
-			result = fault(*job.command.request, "outcome_uncertain", "effect may have completed; receipt publication failed: "+err.Error())
+		if err := a.receipts.Complete(context.Background(), *job.command.request, result); err != nil {
+			result = rpccall.Fault(*job.command.request, "outcome_uncertain", "effect may have completed; receipt publication failed: "+err.Error())
 		}
 	}
 	job.command.result <- result
@@ -1939,7 +1899,7 @@ func (a *actor) finishJob(job actorJobResult) {
 			a.settingsQueue[0] = actorCommand{}
 			a.settingsQueue = a.settingsQueue[1:]
 			if a.ctx.Err() != nil || !a.validClient(command.client) {
-				command.result <- fault(*command.request, "detached", "settings owner is no longer attached")
+				command.result <- rpccall.Fault(*command.request, "detached", "settings owner is no longer attached")
 				continue
 			}
 			if !a.startJob(command) {
@@ -1968,7 +1928,7 @@ func applyActorJob(job actorJobResult) (result coreprotocol.Response) {
 			if job.command.request != nil {
 				request = *job.command.request
 			}
-			result = fault(request, "outcome_uncertain", fmt.Sprintf("publication panicked: %v; inspect original receipt before retrying", recovered))
+			result = rpccall.Fault(request, "outcome_uncertain", fmt.Sprintf("publication panicked: %v; inspect original receipt before retrying", recovered))
 		}
 	}()
 	return job.apply()

@@ -6,13 +6,14 @@ import (
 	"errors"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
-func (c *Connection) terminalStreamService(open coreprotocol.Open) *workspace.TerminalService {
+func (c *Connection) terminalStreamService(open coreprotocol.Open) *terminalruntime.Service {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if a := c.attached[open.WorkspaceID]; a != nil {
@@ -35,7 +36,7 @@ func (c *Connection) serveTerminalTopic(ctx context.Context, s corewire.Stream, 
 	if service == nil {
 		return
 	}
-	if err := service.CheckViewer(open.Key, workspace.TerminalController{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch}); err != nil {
+	if err := service.CheckViewer(open.Key, terminalruntime.Controller{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch}); err != nil {
 		fail(err)
 		return
 	}
@@ -191,11 +192,11 @@ type terminalViewSnapshot struct {
 	seq        uint64
 	reset      bool
 	styles     int
-	projection workspace.TerminalProjection
+	projection terminalruntime.Projection
 	packed     [][]byte
 }
 
-func (v *terminalViewState) build(base terminalViewSnapshot, p workspace.TerminalProjection, reset bool) (coreprotocol.TerminalFrame, terminalViewSnapshot) {
+func (v *terminalViewState) build(base terminalViewSnapshot, p terminalruntime.Projection, reset bool) (coreprotocol.TerminalFrame, terminalViewSnapshot) {
 	g := p.Grid
 	next := terminalViewSnapshot{seq: max(v.current.seq, base.seq) + 1, reset: reset, projection: p, packed: make([][]byte, len(g.Cells))}
 	frame := coreprotocol.TerminalFrame{Base: base.seq, Projection: p, StyleBase: base.styles}
@@ -300,7 +301,7 @@ func (c *Connection) serveTerminalInput(ctx context.Context, s corewire.Stream, 
 	if service == nil {
 		return
 	}
-	owner := workspace.TerminalController{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch}
+	owner := terminalruntime.Controller{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch}
 	for {
 		body, err := reader.Next()
 		if err != nil {
@@ -313,7 +314,7 @@ func (c *Connection) serveTerminalInput(ctx context.Context, s corewire.Stream, 
 		ack := coreprotocol.TerminalInputAck{}
 		for i, input := range batch.Inputs {
 			if input.Lease.Owner != owner || input.Lease.TerminalID != open.Key {
-				ack.Fault = &coreprotocol.Fault{Code: coreprotocol.FaultTerminalControl, Message: workspace.ErrTerminalControl.Error()}
+				ack.Fault = &coreprotocol.Fault{Code: coreprotocol.FaultTerminalControl, Message: terminalruntime.ErrControl.Error()}
 				break
 			}
 			seq := batch.First + uint64(i)
@@ -321,9 +322,9 @@ func (c *Connection) serveTerminalInput(ctx context.Context, s corewire.Stream, 
 				return
 			}
 			if err := service.ApplyInput(open.ID, seq, batch.Ack, input); err != nil {
-				if errors.Is(err, workspace.ErrTerminalInputSequence) || errors.Is(err, workspace.ErrTerminalControl) {
+				if errors.Is(err, terminalruntime.ErrInputSequence) || errors.Is(err, terminalruntime.ErrControl) {
 					ack.Fault = &coreprotocol.Fault{Code: "terminal_input", Message: err.Error()}
-					if errors.Is(err, workspace.ErrTerminalControl) {
+					if errors.Is(err, terminalruntime.ErrControl) {
 						ack.Fault.Code = coreprotocol.FaultTerminalControl
 					}
 					break

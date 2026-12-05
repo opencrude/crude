@@ -8,6 +8,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/tui/placenav"
+	"crude/tui/viewstate"
+
+	"crude/workspace/projectstore"
+
+	"crude/tui/agentnav"
+
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
@@ -67,6 +78,7 @@ const (
 type App struct {
 	launchFile              string
 	launchFileMissing       bool
+	commandExampleContext   string
 	openingEntry            shellport.Workspace
 	rememberedSidebarHidden *bool // A launch collapse does not replace this client's explicit choice.
 	ws                      shellport.Workspace
@@ -81,7 +93,7 @@ type App struct {
 	// Focus belongs to this shell, never to the workspace runtime. A second
 	// shell must not observe or reset another shell's navigation stack.
 	FocusStack *FocusStack
-	AgentView  *AgentViewState
+	AgentView  *agentnav.Selection
 	// ActiveSession selects this client's composer/settings owner. Core commands
 	// receive an explicit session or agent identity instead of reading it.
 	ActiveSession *workspace.Session
@@ -117,8 +129,8 @@ type App struct {
 	treeClip                  *treeClipboard
 	treeLastMove              *treeMove
 	TreeDeleteChoice          int
-	GitDiscardPending         *workspace.GitChange
-	gitDiscardPreview         *workspace.GitDiscardPreview
+	GitDiscardPending         *gitrepo.Change
+	gitDiscardPreview         *gitrepo.DiscardPreview
 	gitDiscardSequence        uint64
 	FilePicker                *filepickerscreen.Screen
 	diagnosticDetail          *diagnosticPopover
@@ -214,7 +226,8 @@ type App struct {
 	lastFocusedAgent      string
 	lastFocusedEditorPath string
 	// navHistory is Go Back / Go Forward (navigation_history.go).
-	navHistory              navigationHistory
+	navHistory              placenav.History
+	restoringNavigation     bool
 	ChatAreaHeight          int
 	LastInteractionTime     time.Time
 	SpinFrame               int
@@ -314,8 +327,10 @@ type App struct {
 	sidebarScreen         *shelltree.Screen
 	activityBar           *activitybar.Screen
 	activityList          *activitylist.Screen
-	agentFolded           map[string]bool      // agent IDs whose children the Agents sidebar hides
-	errandPrepared        map[string]bool      // Errand agents already minimized in this shell
+	agentFolded           map[string]bool // agent IDs whose children the Agents sidebar hides
+	errandPrepared        map[string]bool // Errand agents already minimized in this shell
+	errandMenu            *ui.ContextMenuState
+	errandMenuHasEditor   bool
 	errandEnsureInFlight  bool                 // one workspace-Errand ensure request is running
 	errandEnsureScheduled bool                 // an ensure waits for its start time and a free lifecycle slot
 	errandEnsureEarliest  time.Time            // do not start the ensure before this time
@@ -331,10 +346,10 @@ type App struct {
 	terminalClientID      string
 	lastTerminalID        string
 	wheelHost             *ui.Host
-	terminalLeases        map[string]workspace.TerminalLease
+	terminalLeases        map[string]terminalruntime.Lease
 	terminalReads         map[string]bool
 	terminalDirty         map[string]bool
-	terminalPlacements    map[string]workspace.TerminalPlacement
+	terminalPlacements    map[string]terminalruntime.Placement
 	terminalQueue         []tea.Cmd
 	terminalBusy          bool
 	terminalClipboard     map[string]string
@@ -356,7 +371,7 @@ type App struct {
 	launcherScreen        *launcher.Screen
 	onboarding            onboardingState
 	projectTools          projectToolsState
-	workspaceInfos        []workspace.Info
+	workspaceInfos        []projectstore.Info
 	workspaceActivity     workspaceActivityState
 	workspaceListLoading  bool
 	workspaceListError    string
@@ -407,14 +422,14 @@ type App struct {
 	comparisonReflow          bool
 	comparisonReflowCancel    context.CancelFunc
 	workspacePanelHeights     map[string]int
-	toolLayout                ToolLayout
+	toolLayout                viewstate.ToolLayout
 	viewMemoryVersion         uint64
 	viewMemorySaveQueued      bool
 	viewMemorySaving          bool
 	viewMemorySavedVersion    uint64
 	// viewMemory persists this client's own presentation choices for the
 	// current workspace; viewMemoryMarked is the last observation of them.
-	viewMemory           *viewMemoryStore
+	viewMemory           *viewstate.Store
 	viewMemoryMarked     viewMemoryMarks
 	viewMemoryLoadErr    error
 	incomingViewMemory   *viewMemoryArrival
@@ -583,7 +598,7 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 		ws:                  ws,
 		tuiBuildID:          buildinfo.ExecutableID(),
 		tuiStartedAt:        time.Now(),
-		AgentView:           NewAgentViewState(ws.AgentMgr()),
+		AgentView:           agentnav.New(ws.AgentMgr()),
 		FocusStack:          NewFocusStack(),
 		ModelName:           ws.InitialModelName(),
 		composerDraftOwners: make(map[*workspace.Session]*composerDraftOwner),
@@ -599,7 +614,7 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 		LSPPopup:            NewLSPPopupState(),
 		editorSettings:      ws.LoadAppSettings().Editor,
 		treeHiddenSetting:   ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault(),
-		toolLayout:          DefaultToolLayout(),
+		toolLayout:          viewstate.DefaultToolLayout(),
 		editorSaves:         make(map[string]*editorSaveState),
 		headerScreen:        headerScreen,
 		footerScreen:        footerScreen,
@@ -1089,6 +1104,32 @@ func (m *App) openSettingsTo(scope setting.Scope, accounts bool) {
 	}
 	win.MarkContentDirty()
 	m.requestSettingsShellInventory()
+}
+
+// switchSettingsScope replaces only the draft; the window and its retained
+// controls still own geometry, focus and scroll. A delayed request belongs to
+// the old draft, not the next window or scope.
+func (m *App) switchSettingsScope(msg settingsui.ScopeMsg) {
+	if m.overlayHost == nil || m.ws == nil || msg.Target == nil || msg.Scope == msg.Target.Scope() ||
+		(msg.Scope != setting.ScopeApplication && msg.Scope != setting.ScopeWorkspace) {
+		return
+	}
+	win := m.overlayHost.Window(ui.OverlayWorkspaceSettings)
+	body := m.settingsSurface(win)
+	if body == nil || body.Model() != msg.Target || msg.Target.Saving() {
+		return
+	}
+	application, effective, overrides := m.settingsLayers()
+	working := application
+	if msg.Scope == setting.ScopeWorkspace {
+		working = effective
+	}
+	next := settingsui.NewScoped(m.Theme, working, m.providerPresets, msg.Scope, application, overrides)
+	next.SetCapabilitySnapshot(m.capabilitySnapshot)
+	body.SetScopeModel(next)
+	m.bindRemoteSettings(body)
+	win.Content.(*ui.WindowFrameWidget).Host().MarkLayout()
+	win.MarkContentDirty()
 }
 
 func (m *App) updateSettingsWindowTitle() {

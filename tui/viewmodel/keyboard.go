@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -432,7 +434,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			switch match.ID {
 			case "file.save":
-				return m, m.requestActiveEditorSave(workspace.DocumentSaveManual)
+				return m, m.requestActiveEditorSave(docsave.Manual)
 			case "edit.actions":
 				return m, m.openEditorActions()
 			case "edit.undo":

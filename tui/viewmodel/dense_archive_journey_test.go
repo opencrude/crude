@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/metrics"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/workspacehub"
-	"crude/workspace"
 )
 
 // frameSample is one message the UI goroutine handled: its Update and the
@@ -202,7 +203,7 @@ func TestDenseArchiveJourney(t *testing.T) {
 	var ids []string
 	for _, archive := range archives {
 		id := strings.TrimSuffix(filepath.Base(archive), ".db")
-		target, err := workspace.SessionDBPath(root, id)
+		target, err := projectstore.SessionDBPath(root, id)
 		if err != nil {
 			t.Fatal(err)
 		}

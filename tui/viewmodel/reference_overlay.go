@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -20,7 +22,7 @@ import (
 
 type referenceOverlayState struct {
 	session *workspace.Session
-	store   workspace.SessionReferences
+	store   promptrefs.SessionStore
 	screen  *textoverlay.Screen
 	ref     sessiondb.Reference
 

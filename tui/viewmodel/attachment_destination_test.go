@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
@@ -202,7 +204,7 @@ func TestSystemAttachmentTextAndSelectedFile(t *testing.T) {
 }
 
 type foreignAttachmentMedia struct {
-	workspace.SessionReferences
+	promptrefs.SessionStore
 	data []byte
 	read func(context.Context) error
 }
@@ -224,7 +226,7 @@ func TestForeignAttachmentUsesOriginalMediaNeverLocalPath(t *testing.T) {
 	calls := recordDesktopLauncher(t, app)
 	setAttachmentDestination(t, app, "system")
 	ref := sessiondb.Reference{ID: "exact-remote-image", SessionID: app.ActiveSession.SessionID, Kind: sessiondb.KindPastedImage, Mime: "image/png", FilePath: `C:\foreign-only\CON.png`}
-	store := &foreignAttachmentMedia{SessionReferences: app.RefStore(), data: attachmentImageBytes(t)}
+	store := &foreignAttachmentMedia{SessionStore: app.RefStore(), data: attachmentImageBytes(t)}
 	store.AddExisting(ref)
 	app.ActiveSession.RefStore = store
 	app.ws = &desktopFilesPort{fakeClientFiles: fakeClientFiles{Workspace: app.ws}}
@@ -278,7 +280,7 @@ func TestAttachmentRunningDownloadIsCancelledBeforeDesktopLaunch(t *testing.T) {
 			calls := recordDesktopLauncher(t, app)
 			setAttachmentDestination(t, app, "system")
 			started := make(chan struct{})
-			store := &foreignAttachmentMedia{SessionReferences: app.RefStore(), read: func(ctx context.Context) error {
+			store := &foreignAttachmentMedia{SessionStore: app.RefStore(), read: func(ctx context.Context) error {
 				close(started)
 				<-ctx.Done()
 				return ctx.Err()

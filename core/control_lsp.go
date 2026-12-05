@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
 )
 
@@ -44,12 +45,12 @@ func (a *actor) prepareControlLSP(in control.Request, owner coreprotocol.Owner) 
 	return wrapControlOperation(in, func(ctx context.Context) coreprotocol.Response {
 		actual, err := a.controlDomainRoot(ctx, in)
 		if err != nil || actual != root {
-			return fault(request, "ownership_blocked", "The language service belongs to the attached workspace, not a different execution.")
+			return rpccall.Fault(request, "ownership_blocked", "The language service belongs to the attached workspace, not a different execution.")
 		}
 		if input.Server == "all" {
 			manager.Refresh(root)
 		} else if !manager.RestartServer(input.Server) {
-			return fault(request, "unavailable", "The server cannot restart. Read diagnostics.workspace for its current ID and state.")
+			return rpccall.Fault(request, "unavailable", "The server cannot restart. Read diagnostics.workspace for its current ID and state.")
 		}
 		// This local typed result is encoded by wrapControlOperation into the
 		// existing semantic JSON receipt, not transported as a new RPC DTO.

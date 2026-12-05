@@ -8,6 +8,9 @@ import (
 	"sync"
 	"testing"
 
+	"crude/workspace/docsave"
+	"crude/workspace/langserver"
+
 	"crude/workspace/document"
 )
 
@@ -18,8 +21,8 @@ func documentFixture(t *testing.T, text string) (*DocumentService, document.Snap
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	saves := NewDocumentSaveService()
-	lsp := NewLSPManager(nil)
+	saves := docsave.New()
+	lsp := langserver.New(nil)
 	s := NewDocumentService(root, saves, lsp)
 	t.Cleanup(func() { s.Close(); lsp.Close(); saves.Close() })
 	a, b := document.Owner{ClientID: "a", Epoch: 1}, document.Owner{ClientID: "b", Epoch: 1}
@@ -52,8 +55,8 @@ func documentText(t *testing.T, s *DocumentService, id, want string) document.Sn
 
 func TestFileOwnerPromotionAnalyzesItsUnsavedText(t *testing.T) {
 	root := t.TempDir()
-	saves := NewDocumentSaveService()
-	lsp := NewLSPManager(nil)
+	saves := docsave.New()
+	lsp := langserver.New(nil)
 	docs := NewDocumentService(root, saves, lsp)
 	t.Cleanup(func() { docs.Close(); lsp.Close(); saves.Close() })
 	first := document.Owner{ClientID: "file-one", Epoch: 1}
@@ -69,17 +72,14 @@ func TestFileOwnerPromotionAnalyzesItsUnsavedText(t *testing.T) {
 	}
 	target, peer := open(first, "first.txt"), open(second, "second.txt")
 	documentEdit(t, docs, first, target.ID, "edit", target.Revision, 0, 0, "unsaved")
-	lsp.mu.Lock()
-	started := len(lsp.documents) != 0
-	lsp.mu.Unlock()
+	started := lsp.OpenDocuments() != 0
 	if started {
 		t.Fatal("opening or editing a file-only buffer requested a language view")
 	}
 	docs.OpenFolder(first)
-	lsp.mu.Lock()
-	defer lsp.mu.Unlock()
-	view := lsp.documents[target.Path]
-	if view == nil || !view.editor || view.text != "unsaved" || lsp.documents[peer.Path] != nil {
+	text, editor, held := lsp.HeldDocument(target.Path)
+	_, _, peerHeld := lsp.HeldDocument(peer.Path)
+	if !held || !editor || text != "unsaved" || peerHeld {
 		t.Fatal("promotion did not register exactly this owner's current text")
 	}
 }
@@ -171,23 +171,21 @@ func TestDocumentServiceRequestsUTF8AndSnapshotIsolation(t *testing.T) {
 func TestDocumentServiceSaveDetachConflict(t *testing.T) {
 	s, snap, a, b := documentFixture(t, "before")
 	r := documentEdit(t, s, a, snap.ID, "edit", 1, 0, 6, "after")
-	if _, err := s.Save(context.Background(), a, snap.ID, 1, DocumentSaveManual); !errors.Is(err, document.ErrRevision) {
+	if _, err := s.Save(context.Background(), a, snap.ID, 1, docsave.Manual); !errors.Is(err, document.ErrRevision) {
 		t.Fatal(err)
 	}
 	s.Detach(a)
-	if _, err := s.Save(context.Background(), a, snap.ID, r.Revision, DocumentSaveManual); !errors.Is(err, document.ErrOwner) {
+	if _, err := s.Save(context.Background(), a, snap.ID, r.Revision, docsave.Manual); !errors.Is(err, document.ErrOwner) {
 		t.Fatal(err)
 	}
 	if !documentText(t, s, snap.ID, "after").Dirty {
 		t.Fatal("detach discarded dirty")
 	}
-	s.lsp.mu.Lock()
-	_, retained := s.lsp.documents[snap.Path]
-	s.lsp.mu.Unlock()
+	_, _, retained := s.lsp.HeldDocument(snap.Path)
 	if !retained {
 		t.Fatal("detach closed peer LSP")
 	}
-	saved, err := s.Save(context.Background(), b, snap.ID, r.Revision, DocumentSaveManual)
+	saved, err := s.Save(context.Background(), b, snap.ID, r.Revision, docsave.Manual)
 	if err != nil || saved.Dirty || string(saved.Saved) != "after" {
 		t.Fatalf("save=%v err=%v", saved, err)
 	}
@@ -195,8 +193,8 @@ func TestDocumentServiceSaveDetachConflict(t *testing.T) {
 	if err := os.WriteFile(snap.Path, []byte("external"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	conflict, err := s.Save(context.Background(), b, snap.ID, r.Revision, DocumentSaveManual)
-	if !errors.Is(err, ErrDocumentConflict) || !conflict.Dirty || !conflict.Conflict {
+	conflict, err := s.Save(context.Background(), b, snap.ID, r.Revision, docsave.Manual)
+	if !errors.Is(err, docsave.ErrConflict) || !conflict.Dirty || !conflict.Conflict {
 		t.Fatalf("conflict=%v err=%v", conflict, err)
 	}
 	disk, err := os.ReadFile(snap.Path)
@@ -295,7 +293,7 @@ func TestDocumentServiceMultiEditNewFileAndClose(t *testing.T) {
 		t.Fatalf("new=%v err=%v", newFile, err)
 	}
 	r = documentEdit(t, s, a, newFile.ID, "create", 1, 0, 0, "created")
-	if _, err = s.Save(context.Background(), a, newFile.ID, r.Revision, DocumentSaveManual); err != nil {
+	if _, err = s.Save(context.Background(), a, newFile.ID, r.Revision, docsave.Manual); err != nil {
 		t.Fatal(err)
 	}
 	disk, err := os.ReadFile(newFile.Path)

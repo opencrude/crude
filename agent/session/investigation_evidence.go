@@ -1,12 +1,7 @@
 package session
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/agent/planevidence"
 	"crude/agent/prompt"
 	"crude/agent/sessiondb"
 	"crude/agent/worktree"
@@ -31,11 +27,6 @@ const (
 	investigationBlobPrefix = "plan_evidence:"
 	maxEvidenceCommands     = 24
 	maxEvidenceArgsBytes    = 24 << 10
-	maxEvidenceOutputBytes  = 12 << 10
-	maxEvidenceExcerptBytes = 24 << 10
-	maxEvidenceArchiveRaw   = 8 << 20
-	maxEvidenceArchiveBytes = 256 << 10
-	maxEvidenceRecordBytes  = 1 << 20
 
 	errPlanEvidenceUnavailable = PlanReviewError("This investigation record is not available. Open the plan again.")
 	errPlanEvidenceChanged     = PlanReviewError("Could not verify the investigation record. The file may have changed.")
@@ -115,20 +106,20 @@ func (s *Session) beginInvestigationEvidence(ctx context.Context, generation uin
 	if err != nil {
 		return nil, fmt.Errorf("could not verify investigation files before launch: %w", err)
 	}
-	if before.ContextID != checkout.ID || !validEvidenceDigest(before.BaselineDigest) || before.BaselineDigest != checkout.BaselineDigest || !validEvidenceDigest(before.Digest) {
+	if before.ContextID != checkout.ID || !planevidence.ValidDigest(before.BaselineDigest) || before.BaselineDigest != checkout.BaselineDigest || !planevidence.ValidDigest(before.Digest) {
 		return nil, errors.New("investigation baseline identity could not be verified")
 	}
-	delta := investigationEvidenceDelta(before)
-	record := investigationEvidenceRecord{
+	delta := planevidence.Snapshot(before)
+	record := planevidence.Record{
 		ID: newMessageID(), Generation: generation,
 		Baseline: before.BaselineDigest, BaseCommit: checkout.BaseCommit,
 		CWD: strconv.Quote(cwd), Args: strings.Join(args, " "), Source: source, Before: delta,
 		Started: time.Now().UTC(), Status: conversation.PlanEvidenceInconclusive,
 		Note: "No terminal process result was recorded.",
 	}
-	label := evidenceCommandLabel(strings.Join(argv, " "))
+	label := planevidence.Label(strings.Join(argv, " "))
 	if source != "" {
-		label = evidenceCommandLabel(sourceCommand[0])
+		label = planevidence.Label(sourceCommand[0])
 	}
 	s.planReviewMu.Lock()
 	pending, err := s.stageInvestigationEvidence(ctx, checkout, record, label)
@@ -149,7 +140,7 @@ func (s *Session) beginInvestigationEvidence(ctx context.Context, generation uin
 // The lifetime owner may retain an active turn's exact binding after the user
 // changes Plan mode for future turns. Locate the exact checkout, not the
 // settings projection for the next turn.
-func (s *Session) stageInvestigationEvidence(ctx context.Context, checkout worktree.Context, record investigationEvidenceRecord, label string) (conversation.PlanEvidenceRef, error) {
+func (s *Session) stageInvestigationEvidence(ctx context.Context, checkout worktree.Context, record planevidence.Record, label string) (conversation.PlanEvidenceRef, error) {
 	bindings, err := readPlanInvestigations(ctx, s.db)
 	if err != nil {
 		return conversation.PlanEvidenceRef{}, err
@@ -177,15 +168,15 @@ func (s *Session) stageInvestigationEvidence(ctx context.Context, checkout workt
 		journal.Entries = journal.Entries[1:]
 		journal.Omitted++
 	}
-	ref, blob := record.blob(label)
+	ref, blob := record.Blob(label)
 	journal.Entries = append(journal.Entries, investigationEvidenceEntry{CheckoutID: checkout.ID, Generation: record.Generation, Ref: ref})
 	return ref, s.saveInvestigationEvidence(ctx, journal, ref, blob, retired)
 }
 
-func (s *Session) finishInvestigationEvidence(service ExecutionService, checkoutID string, pending conversation.PlanEvidenceRef, record investigationEvidenceRecord, label string, result command.Result) error {
+func (s *Session) finishInvestigationEvidence(service ExecutionService, checkoutID string, pending conversation.PlanEvidenceRef, record planevidence.Record, label string, result command.Result) error {
 	now := time.Now().UTC()
 	record.Finished = &now
-	record.Status, record.Note = investigationEvidenceOutcome(result)
+	record.Status, record.Note = planevidence.Outcome(result)
 	record.Result = &result
 	if result.OutputDescriptor.Status != command.Running && !result.Uncertain {
 		// The tool context may have been cancelled; query the captured checkout
@@ -193,21 +184,21 @@ func (s *Session) finishInvestigationEvidence(service ExecutionService, checkout
 		ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		after, err := service.Review(ctx, checkoutID)
 		stop()
-		if err != nil || after.ContextID != checkoutID || after.BaselineDigest != record.Baseline || !validEvidenceDigest(after.Digest) {
-			record.After.note = "Could not verify files after the command."
+		if err != nil || after.ContextID != checkoutID || after.BaselineDigest != record.Baseline || !planevidence.ValidDigest(after.Digest) {
+			record.After.Note = "Could not verify files after the command."
 			if evidenceExitDetermined(record.Status) {
 				record.Status = conversation.PlanEvidenceInconclusive
-				record.Note = record.After.note
+				record.Note = record.After.Note
 			}
-		} else if after.Digest == record.Before.digest {
-			record.After.digest = after.Digest
-			record.After.note = "The measured files match the before snapshot."
-			if !record.Before.exact && evidenceExitDetermined(record.Status) {
+		} else if after.Digest == record.Before.Digest {
+			record.After.Digest = after.Digest
+			record.After.Note = "The measured files match the before snapshot."
+			if !record.Before.Exact() && evidenceExitDetermined(record.Status) {
 				record.Status = conversation.PlanEvidenceInconclusive
 				record.Note = "The file changes exceed the evidence limit. The exact inputs were not saved."
 			}
 		} else {
-			record.After = investigationEvidenceDelta(after)
+			record.After = planevidence.Snapshot(after)
 			if evidenceExitDetermined(record.Status) {
 				record.Status = conversation.PlanEvidenceInconclusive
 				record.Note = "The measured files changed during the command."
@@ -227,9 +218,9 @@ func (s *Session) finishInvestigationEvidence(service ExecutionService, checkout
 	if journal.SessionID != s.sessionID || i < 0 {
 		return errPlanEvidenceUnavailable
 	}
-	ref, blob := record.blob(label)
+	ref, blob := record.Blob(label)
 	if record.Source == "" && result.Command != "" {
-		ref.Command = evidenceCommandLabel(result.Command)
+		ref.Command = planevidence.Label(result.Command)
 	}
 	journal.Entries[i].Ref = ref
 	if err := s.saveInvestigationEvidence(ctx, journal, ref, blob, []string{pending.Digest}); err != nil {
@@ -245,23 +236,8 @@ func evidenceExitDetermined(status conversation.PlanEvidenceStatus) bool {
 	return status == conversation.PlanEvidencePassed || status == conversation.PlanEvidenceFailed
 }
 
-func investigationEvidenceOutcome(r command.Result) (conversation.PlanEvidenceStatus, string) {
-	switch {
-	case r.Cancelled || r.TimedOut || r.OutputDescriptor.Status == command.Killed:
-		return conversation.PlanEvidenceInterrupted, "The command was stopped or timed out."
-	case r.Uncertain || r.ExitCode == nil || *r.ExitCode < 0:
-		return conversation.PlanEvidenceInconclusive, "No confirmed process exit code was recorded."
-	case r.OutputDescriptor.Status == command.Failed && *r.ExitCode != 0:
-		return conversation.PlanEvidenceFailed, "The command exited with a nonzero code."
-	case r.OutputDescriptor.Status == command.Completed && *r.ExitCode == 0 && r.Error == "":
-		return conversation.PlanEvidencePassed, "The command exited with code 0."
-	default:
-		return conversation.PlanEvidenceInconclusive, "The process result did not establish a pass or failure."
-	}
-}
-
 func (s *Session) saveInvestigationEvidence(ctx context.Context, journal investigationEvidenceJournal, ref conversation.PlanEvidenceRef, blob []byte, retire []string) error {
-	if len(blob) > maxEvidenceRecordBytes {
+	if len(blob) > planevidence.MaxRecordBytes {
 		return errors.New("investigation record exceeds the evidence limit")
 	}
 	raw, err := json.Marshal(journal)
@@ -292,7 +268,7 @@ func evidenceRetiredKeys(review *planReviewRecord, journal investigationEvidence
 	}
 	var keys []string
 	for _, digest := range candidates {
-		if !keep[digest] && validEvidenceDigest(digest) {
+		if !keep[digest] && planevidence.ValidDigest(digest) {
 			keys = append(keys, investigationBlobPrefix+digest)
 			keep[digest] = true
 		}
@@ -326,243 +302,15 @@ func (s *Session) proposedPlanEvidence(ctx context.Context, journal investigatio
 	return refs, journal.Omitted, nil
 }
 
-type investigationDelta struct {
-	digest, data, note string
-	archive            []byte
-	omitted            int
-	exact              bool
-}
-
-func investigationEvidenceDelta(delta worktree.PlanDelta) investigationDelta {
-	out := investigationDelta{digest: delta.Digest, exact: true}
-	var b strings.Builder
-	for _, change := range delta.Changes {
-		if len(change.Path)+investigationFileSize(change.Before)+investigationFileSize(change.After) > maxEvidenceExcerptBytes-b.Len() {
-			out.exact = false
-			break
-		}
-		line := investigationChangeEvidence(change, false)
-		if len(line) > maxEvidenceExcerptBytes-b.Len() {
-			out.exact = false
-			break
-		}
-		b.WriteString(line)
-	}
-	if !out.exact {
-		// For larger normal source files, keep a readable excerpt around the
-		// first change and the full, lossless snapshot within a separate bound.
-		b.Reset()
-		for i, change := range delta.Changes {
-			if len(change.Path) > maxEvidenceExcerptBytes-b.Len() {
-				out.omitted = len(delta.Changes) - i
-				break
-			}
-			line := investigationChangeEvidence(change, true)
-			if len(line) > maxEvidenceExcerptBytes-b.Len() {
-				out.omitted = len(delta.Changes) - i
-				break
-			}
-			b.WriteString(line)
-		}
-		out.archive = compressInvestigationDelta(delta.Changes)
-		out.exact = len(out.archive) != 0
-	}
-	out.data = b.String()
-	if len(delta.Changes) == 0 {
-		out.note = "The measured files match the accepted baseline."
-	}
-	return out
-}
-
-func investigationFileSize(file *worktree.File) int {
-	if file == nil {
-		return 0
-	}
-	return len(file.Data)
-}
-
-func investigationChangeEvidence(change worktree.Change, excerpt bool) string {
-	offset := 0
-	if excerpt && change.Before != nil && change.After != nil {
-		a, b := change.Before.Data, change.After.Data
-		for offset < min(len(a), len(b)) && a[offset] == b[offset] {
-			offset++
-		}
-		offset = max(0, offset-80)
-	}
-	return fmt.Sprintf("    %q\n%s%s", change.Path,
-		investigationFileEvidence("Baseline", change.Before, excerpt, offset),
-		investigationFileEvidence("Checkout", change.After, excerpt, offset))
-}
-
-func investigationFileEvidence(label string, f *worktree.File, excerpt bool, offset int) string {
-	if f == nil {
-		return fmt.Sprintf("      %s: absent\n", label)
-	}
-	header := fmt.Sprintf("      %s: %q, mode %#o, SHA-256 %s\n", label, f.Type, f.Mode, f.Hash)
-	if excerpt {
-		end := min(len(f.Data), offset+256)
-		return header + fmt.Sprintf("      Bytes %d–%d of %d: %q\n", offset, end, len(f.Data), f.Data[offset:end])
-	}
-	// Preserve exact bytes, including binary/invalid UTF-8, without
-	// interpreting any as markup or terminal controls.
-	return header + fmt.Sprintf("      Bytes: %q\n", f.Data)
-}
-
-type evidenceArchiveBuffer struct{ bytes.Buffer }
-
-func (b *evidenceArchiveBuffer) Write(p []byte) (int, error) {
-	if len(p) > maxEvidenceArchiveBytes-b.Len() {
-		return 0, errors.New("compressed investigation delta exceeds the evidence limit")
-	}
-	return b.Buffer.Write(p)
-}
-
-func compressInvestigationDelta(changes []worktree.Change) []byte {
-	total := 0
-	for _, change := range changes {
-		total += len(change.Path) + investigationFileSize(change.Before) + investigationFileSize(change.After) + 256
-		if total > maxEvidenceArchiveRaw {
-			return nil
-		}
-	}
-	var b evidenceArchiveBuffer
-	zip, _ := gzip.NewWriterLevel(&b, gzip.BestSpeed)
-	writeErr := json.NewEncoder(zip).Encode(changes)
-	if closeErr := zip.Close(); writeErr != nil || closeErr != nil {
-		return nil
-	}
-	return b.Bytes()
-}
-
-type investigationEvidenceRecord struct {
-	ID         string
-	Generation uint64
-	Baseline   string
-	BaseCommit string
-	CWD, Args  string
-	Source     string
-	Started    time.Time
-	Finished   *time.Time
-	Status     conversation.PlanEvidenceStatus
-	Note       string
-	Before     investigationDelta
-	After      investigationDelta
-	Result     *command.Result
-}
-
-func (r investigationEvidenceRecord) blob(label string) (conversation.PlanEvidenceRef, []byte) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Investigation command\n\nResult: **%s**. %s\n", r.Status, r.Note)
-	fmt.Fprintf(&b, "\n    Record: %s\n    Turn: %d\n    Started: %s\n", r.ID, r.Generation, r.Started.Format(time.RFC3339Nano))
-	if r.Finished != nil {
-		fmt.Fprintf(&b, "    Result recorded: %s\n", r.Finished.Format(time.RFC3339Nano))
-	}
-	fmt.Fprintf(&b, "    Accepted baseline SHA-256: %s\n    Git base: %q\n", r.Baseline, r.BaseCommit)
-	fmt.Fprintf(&b, "    Working directory: %s\n    Argv: %s\n", r.CWD, r.Args)
-	if r.Source != "" {
-		fmt.Fprintf(&b, "    Command text: %s\n", r.Source)
-	}
-	b.WriteString("\nThe file review covers accepted project files and non-ignored changes. It does not include disposable ignored output. Quoted values show exact bytes with escapes.\n")
-	writeEvidenceDelta(&b, "Before the command", r.Before)
-	writeEvidenceDelta(&b, "After the command", r.After)
-	if result := r.Result; result != nil {
-		fmt.Fprintf(&b, "\n## Process result\n\n    Process status: %q\n", result.OutputDescriptor.Status)
-		if result.ExitCode != nil {
-			fmt.Fprintf(&b, "    Exit code: %d\n", *result.ExitCode)
-		}
-		fmt.Fprintf(&b, "    Cancelled: %t; timed out: %t; uncertain: %t\n", result.Cancelled, result.TimedOut, result.Uncertain)
-		if result.Error != "" {
-			fmt.Fprintf(&b, "    Process error (excerpt): %q\n", investigationBound(result.Error, 512))
-		}
-		fmt.Fprintf(&b, "\n## Output\n\n    Captured bytes: %d; omitted by the command owner: %d\n", result.OutputDescriptor.TotalBytes, result.OutputDescriptor.OmittedBytes)
-		if result.OutputDescriptor.RetentionError != "" {
-			fmt.Fprintf(&b, "    Output retention issue: %q\n", investigationBound(result.OutputDescriptor.RetentionError, 512))
-		}
-		if result.OutputEncoding != "" {
-			fmt.Fprintf(&b, "    Encoding: %q\n", investigationBound(result.OutputEncoding, 32))
-		}
-		output := investigationBound(result.Output, maxEvidenceOutputBytes)
-		if len(output) != len(result.Output) {
-			fmt.Fprintf(&b, "    Evidence excerpt: first %d of %d presented bytes\n", len(output), len(result.Output))
-		}
-		fmt.Fprintf(&b, "    %q\n", output)
-	}
-	writeEvidenceArchive(&b, "Before", r.Before)
-	writeEvidenceArchive(&b, "After", r.After)
-	body := []byte(b.String())
-	return conversation.PlanEvidenceRef{Digest: evidenceDigest(body), Command: label, Status: r.Status}, body
-}
-
-func writeEvidenceDelta(b *strings.Builder, heading string, delta investigationDelta) {
-	fmt.Fprintf(b, "\n## %s\n\n", heading)
-	if delta.digest == "" && delta.note == "" {
-		b.WriteString("No verified snapshot was recorded.\n")
-		return
-	}
-	if delta.note != "" {
-		fmt.Fprintln(b, delta.note+"\n")
-	}
-	if delta.digest != "" {
-		fmt.Fprintf(b, "    Reviewed delta SHA-256: %s\n", delta.digest)
-	}
-	b.WriteString(delta.data)
-	if delta.omitted != 0 {
-		fmt.Fprintf(b, "\n%d changed files are not shown in the excerpt.\n", delta.omitted)
-	}
-	if !delta.exact && delta.data != "" {
-		b.WriteString("\nThe full file changes exceeded the evidence limit and were not retained.\n")
-	}
-}
-
-func writeEvidenceArchive(b *strings.Builder, name string, delta investigationDelta) {
-	if len(delta.archive) == 0 {
-		return
-	}
-	fmt.Fprintf(b, "\n## %s: Exact file changes\n\nThe file excerpts appear above. This archive preserves the exact changed files. Decode base64, then decompress gzip to read the JSON. The file `data` values are base64.\n\nArchive SHA-256: `%s`\n\n```text\n", name, evidenceDigest(delta.archive))
-	encoded := base64.StdEncoding.EncodeToString(delta.archive)
-	for len(encoded) > 0 {
-		n := min(len(encoded), 76)
-		b.WriteString(encoded[:n])
-		b.WriteByte('\n')
-		encoded = encoded[n:]
-	}
-	b.WriteString("```\n")
-}
-
-func investigationBound(value string, size int) string { return value[:min(len(value), size)] }
-
-func evidenceCommandLabel(command string) string {
-	command = strings.Join(strings.Fields(investigationBound(command, 512)), " ")
-	quoted := strconv.Quote(command)
-	label := quoted[1 : len(quoted)-1]
-	if len(label) > 120 {
-		// QuoteToASCII is only needed for a clipped label: cut ASCII without
-		// splitting a display rune, while the report still holds exact argv.
-		quoted = strconv.QuoteToASCII(command)
-		label = quoted[1:118] + "…"
-	}
-	return label
-}
-
-func evidenceDigest(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
-func validEvidenceDigest(digest string) bool {
-	return len(digest) == sha256.Size*2 && strings.Trim(digest, "0123456789abcdef") == ""
-}
-
 func (s *Session) loadPlanEvidence(ctx context.Context, digest string) ([]byte, error) {
-	if !validEvidenceDigest(digest) {
+	if !planevidence.ValidDigest(digest) {
 		return nil, errPlanEvidenceUnavailable
 	}
 	raw, err := sessiondb.LoadRuntimeState(ctx, s.db, investigationBlobPrefix+digest)
 	if err != nil || len(raw) == 0 {
 		return nil, errPlanEvidenceUnavailable
 	}
-	if len(raw) > maxEvidenceRecordBytes || evidenceDigest(raw) != digest {
+	if len(raw) > planevidence.MaxRecordBytes || planevidence.Digest(raw) != digest {
 		return nil, errPlanEvidenceChanged
 	}
 	return raw, nil
@@ -630,8 +378,8 @@ func (s *Session) materializePlanEvidence(ctx context.Context, sessionDir, diges
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 {
 		return "", errPlanEvidenceChanged
 	}
-	existing, err := fileio.ReadRegularNoFollow(ctx, path, maxEvidenceRecordBytes)
-	if err != nil || evidenceDigest(existing) != digest {
+	existing, err := fileio.ReadRegularNoFollow(ctx, path, planevidence.MaxRecordBytes)
+	if err != nil || planevidence.Digest(existing) != digest {
 		return "", errPlanEvidenceChanged
 	}
 	return path, nil

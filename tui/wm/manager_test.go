@@ -28,7 +28,7 @@ func TestNewWindowManager(t *testing.T) {
 	}
 }
 
-func TestConstrainModalsKeepsDecisionsAndFocusOnScreen(t *testing.T) {
+func TestConstrainViewportKeepsDecisionsAndFocusOnScreen(t *testing.T) {
 	mgr := NewWindowManager()
 	ordinary := NewFloatingWindow("editor", "", testWidget{}, 150, 40)
 	ordinary.SetPosition(20, 10)
@@ -41,7 +41,7 @@ func TestConstrainModalsKeepsDecisionsAndFocusOnScreen(t *testing.T) {
 	dialog.SetDragging(true)
 	dialog.SetResizing(true, EdgeBottomRight)
 	for _, size := range [][2]int{{80, 24}, {40, 10}, {160, 40}} {
-		mgr.ConstrainModals(size[0], size[1])
+		mgr.ConstrainViewport(size[0], size[1])
 		x, y := dialog.Position()
 		w, h := dialog.Size()
 		if x < 0 || y < 0 || x+w > size[0] || y+h > size[1] {

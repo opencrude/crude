@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/agent/memory"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -36,7 +38,7 @@ func (g gitService) client() *coreclient.GitService {
 	return coreclient.NewGitService(client, id).Repository(g.root)
 }
 
-func (g gitService) AnnotateFile(ctx context.Context, absPath, content string) (workspace.GitFileAnnotation, error) {
+func (g gitService) AnnotateFile(ctx context.Context, absPath, content string) (gitrepo.FileAnnotation, error) {
 	return g.client().AnnotateFile(ctx, absPath, content)
 }
 func (g gitService) Fetch(ctx context.Context) error { return g.client().Fetch(ctx) }
@@ -47,15 +49,15 @@ func (g gitService) FetchFullHistory(ctx context.Context) error {
 	return g.client().FetchFullHistory(ctx)
 }
 
-func (g gitService) Pull(ctx context.Context) (workspace.GitSyncResult, error) {
+func (g gitService) Pull(ctx context.Context) (gitrepo.SyncResult, error) {
 	return g.client().Pull(ctx)
 }
-func (g gitService) Merge(ctx context.Context, ref string) (workspace.GitSyncResult, error) {
+func (g gitService) Merge(ctx context.Context, ref string) (gitrepo.SyncResult, error) {
 	return g.client().Merge(ctx, ref)
 }
 
 // MergeWithStrategy applies a reviewed integration choice on the selected host.
-func (g gitService) MergeWithStrategy(ctx context.Context, ref string, strategy workspace.GitPullStrategy) (workspace.GitSyncResult, error) {
+func (g gitService) MergeWithStrategy(ctx context.Context, ref string, strategy gitrepo.PullStrategy) (gitrepo.SyncResult, error) {
 	return g.client().MergeWithStrategy(ctx, ref, strategy)
 }
 func (g gitService) Push(ctx context.Context) error           { return g.client().Push(ctx) }
@@ -63,7 +65,7 @@ func (g gitService) AbortOperation(ctx context.Context) error { return g.client(
 func (g gitService) ContinueOperation(ctx context.Context) error {
 	return g.client().ContinueOperation(ctx)
 }
-func (g gitService) ConflictFile(ctx context.Context, path string) (workspace.GitConflictFile, error) {
+func (g gitService) ConflictFile(ctx context.Context, path string) (gitrepo.ConflictFile, error) {
 	return g.client().ConflictFile(ctx, path)
 }
 func (g gitService) Checkout(ctx context.Context, branch string) error {
@@ -71,14 +73,14 @@ func (g gitService) Checkout(ctx context.Context, branch string) error {
 }
 
 // ReviewSwitchChanges reads the selected worktree's exact preimage on the core.
-func (g gitService) ReviewSwitchChanges(ctx context.Context, changes []workspace.GitChange) (string, error) {
+func (g gitService) ReviewSwitchChanges(ctx context.Context, changes []gitrepo.Change) (string, error) {
 	var out coreprotocol.GitSwitchChangesResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitReviewSwitchChanges, &coreprotocol.GitCompareChangesRequest{RepositoryRoot: g.root, Changes: changes}, &out)
 	return out.Token, err
 }
 
 // SwitchReviewed sends both reviewed branch tips to the owning worktree.
-func (g gitService) SwitchReviewed(ctx context.Context, plan workspace.GitBranchSwitch) (string, error) {
+func (g gitService) SwitchReviewed(ctx context.Context, plan gitrepo.BranchSwitch) (string, error) {
 	var out coreprotocol.GitCheckoutResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCheckout, &coreprotocol.GitCheckoutRequest{
 		RepositoryRoot: g.root, Reviewed: &plan,
@@ -87,7 +89,7 @@ func (g gitService) SwitchReviewed(ctx context.Context, plan workspace.GitBranch
 }
 
 // RestoreSwitchChanges applies an exact stash only at the expected checkout.
-func (g gitService) RestoreSwitchChanges(ctx context.Context, plan workspace.GitBranchSwitch, stash string) error {
+func (g gitService) RestoreSwitchChanges(ctx context.Context, plan gitrepo.BranchSwitch, stash string) error {
 	return g.w.callCancellable(ctx, coreprotocol.GitRestoreSwitchChanges, &coreprotocol.GitRestoreSwitchRequest{
 		RepositoryRoot: g.root, Plan: plan, Stash: stash,
 	}, &coreprotocol.Empty{})
@@ -95,13 +97,13 @@ func (g gitService) RestoreSwitchChanges(ctx context.Context, plan workspace.Git
 func (g gitService) CommitStaged(ctx context.Context, expected []string, message string) error {
 	return g.client().CommitStaged(ctx, expected, message)
 }
-func (g gitService) CompareChanges(ctx context.Context, changes []workspace.GitChange) ([]workspace.GitChangeComparison, error) {
+func (g gitService) CompareChanges(ctx context.Context, changes []gitrepo.Change) ([]gitrepo.ChangeComparison, error) {
 	return g.client().CompareChanges(ctx, changes)
 }
-func (g gitService) InspectCommit(ctx context.Context, hash string) (workspace.GitCommitEvidence, error) {
+func (g gitService) InspectCommit(ctx context.Context, hash string) (gitrepo.CommitEvidence, error) {
 	return g.client().InspectCommit(ctx, hash)
 }
-func (g gitService) Snapshot(ctx context.Context) (workspace.GitSnapshot, error) {
+func (g gitService) Snapshot(ctx context.Context) (gitrepo.Snapshot, error) {
 	// Refresh, fallback reconciliation and post-mutation reads must observe
 	// the core's repository now, not the last topic value applied by this UI.
 	// The response is immutable evidence; only Update installs presentation.
@@ -113,16 +115,16 @@ func (g gitService) Stage(ctx context.Context, paths ...string) error {
 func (g gitService) Unstage(ctx context.Context, paths ...string) error {
 	return g.w.call(ctx, coreprotocol.GitUnstagePaths, &coreprotocol.GitPathsRequest{RepositoryRoot: g.root, Paths: paths}, &coreprotocol.BoolResult{})
 }
-func (g gitService) StageHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) error {
+func (g gitService) StageHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) error {
 	return g.client().StageHunk(ctx, comparison, hunk)
 }
-func (g gitService) StageReviewed(ctx context.Context, comparison workspace.GitComparison) error {
+func (g gitService) StageReviewed(ctx context.Context, comparison gitrepo.Comparison) error {
 	return g.client().StageReviewed(ctx, comparison)
 }
-func (g gitService) UnstageHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) error {
+func (g gitService) UnstageHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) error {
 	return g.client().UnstageHunk(ctx, comparison, hunk)
 }
-func (g gitService) UnstageReviewed(ctx context.Context, comparison workspace.GitComparison) error {
+func (g gitService) UnstageReviewed(ctx context.Context, comparison gitrepo.Comparison) error {
 	return g.client().UnstageReviewed(ctx, comparison)
 }
 
@@ -137,14 +139,14 @@ func (w *Workspace) Repositories(ctx context.Context) ([]string, error) {
 }
 
 // RepositorySummaries reads worktree names, paths and branches on the core host.
-func (w *Workspace) RepositorySummaries(ctx context.Context) ([]workspace.GitRepositorySummary, error) {
+func (w *Workspace) RepositorySummaries(ctx context.Context) ([]gitrepo.RepositorySummary, error) {
 	var out coreprotocol.GitRepositoriesResult
 	err := w.callCancellable(ctx, coreprotocol.GitRepositories, coreprotocol.GitRepositoriesRequest{IncludeSummary: true}, &out)
 	return out.Summaries, err
 }
 
 // CreateGitRepository waits for the original core job, including on cancellation.
-func (w *Workspace) CreateGitRepository(ctx context.Context, setup workspace.GitRepositorySetup) (string, error) {
+func (w *Workspace) CreateGitRepository(ctx context.Context, setup gitrepo.Setup) (string, error) {
 	var out coreprotocol.GitCreateRepositoryResult
 	err := w.callCancellable(ctx, coreprotocol.GitCreateRepository, &coreprotocol.GitCreateRepositoryRequest{Setup: setup}, &out)
 	return out.Root, err
@@ -171,7 +173,7 @@ func (w *Workspace) GitRepositoryForPath(ctx context.Context, path string) (stri
 	return out.Root, err
 }
 
-func (g gitService) ReviewCommit(ctx context.Context) (workspace.GitCommitReview, error) {
+func (g gitService) ReviewCommit(ctx context.Context) (gitrepo.CommitReview, error) {
 	var out coreprotocol.GitReviewCommitResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitReviewCommit, &coreprotocol.GitReviewCommitRequest{RepositoryRoot: g.root}, &out)
 	return out.Review, err
@@ -184,7 +186,7 @@ func (g gitService) CommitMessageSeed(ctx context.Context) (string, error) {
 	return out.Message, err
 }
 
-func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options workspace.GitCommitOptions) error {
+func (g gitService) CommitReviewed(ctx context.Context, expected []string, message, fingerprint string, options gitrepo.CommitOptions) error {
 	return g.w.callCancellable(ctx, coreprotocol.GitCommitReviewed, &coreprotocol.GitCommitReviewedRequest{RepositoryRoot: g.root, Expected: expected, Message: message, Fingerprint: fingerprint, Options: options}, &coreprotocol.Empty{})
 }
 
@@ -198,36 +200,43 @@ func (w *Workspace) ResolveGitRepository(root string) (shellport.GitService, err
 	return w.GitRepository(root), nil
 }
 
-func (w *Workspace) PreviewGitDiscard(ctx context.Context, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+// PreviewGitDiscard reviews a tracked change in the default repository.
+func (w *Workspace) PreviewGitDiscard(ctx context.Context, change gitrepo.Change) (gitrepo.DiscardPreview, error) {
 	return w.PreviewGitDiscardAt(ctx, "", change)
 }
 
 // PreviewGitDiscardAt sends the selected worktree to the connected recovery owner.
-func (w *Workspace) PreviewGitDiscardAt(ctx context.Context, root string, change workspace.GitChange) (workspace.GitDiscardPreview, error) {
+func (w *Workspace) PreviewGitDiscardAt(ctx context.Context, root string, change gitrepo.Change) (gitrepo.DiscardPreview, error) {
 	return (gitService{w: w, root: root}).client().PreviewGitDiscard(ctx, change)
 }
-func (w *Workspace) DiscardGitReviewed(ctx context.Context, preview workspace.GitDiscardPreview) (string, error) {
+
+// DiscardGitReviewed discards a reviewed change in the default repository.
+func (w *Workspace) DiscardGitReviewed(ctx context.Context, preview gitrepo.DiscardPreview) (string, error) {
 	return w.DiscardGitReviewedAt(ctx, "", preview)
 }
 
 // DiscardGitReviewedAt sends the selected worktree to the connected recovery owner.
-func (w *Workspace) DiscardGitReviewedAt(ctx context.Context, root string, preview workspace.GitDiscardPreview) (string, error) {
+func (w *Workspace) DiscardGitReviewedAt(ctx context.Context, root string, preview gitrepo.DiscardPreview) (string, error) {
 	return (gitService{w: w, root: root}).client().DiscardGitReviewed(ctx, preview)
 }
-func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+
+// DiscardGitHunk discards one reviewed hunk in the default repository.
+func (w *Workspace) DiscardGitHunk(ctx context.Context, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) (string, error) {
 	return w.DiscardGitHunkAt(ctx, "", comparison, hunk)
 }
 
 // DiscardGitHunkAt sends the selected worktree to the connected recovery owner.
-func (w *Workspace) DiscardGitHunkAt(ctx context.Context, root string, comparison workspace.GitComparison, hunk workspace.GitHunkRange) (string, error) {
+func (w *Workspace) DiscardGitHunkAt(ctx context.Context, root string, comparison gitrepo.Comparison, hunk gitrepo.HunkRange) (string, error) {
 	return (gitService{w: w, root: root}).client().DiscardGitHunk(ctx, comparison, hunk)
 }
-func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+
+// ResolveGitConflict submits a reviewed conflict resolution in the default repository.
+func (w *Workspace) ResolveGitConflict(ctx context.Context, path, fingerprint string, choices []gitrepo.ConflictChoice) (string, error) {
 	return w.ResolveGitConflictAt(ctx, "", path, fingerprint, choices)
 }
 
 // ResolveGitConflictAt sends the selected worktree to the connected recovery owner.
-func (w *Workspace) ResolveGitConflictAt(ctx context.Context, root string, path, fingerprint string, choices []workspace.GitConflictChoice) (string, error) {
+func (w *Workspace) ResolveGitConflictAt(ctx context.Context, root string, path, fingerprint string, choices []gitrepo.ConflictChoice) (string, error) {
 	return (gitService{w: w, root: root}).client().ResolveGitConflict(ctx, path, fingerprint, choices)
 }
 

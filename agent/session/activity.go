@@ -2,7 +2,7 @@ package session
 
 import (
 	"crude/types/conversation"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // Activity is a point-in-time count of work that must not be abandoned by a
@@ -32,7 +32,7 @@ func (s *Session) Activity() Activity {
 	}
 	if s.asyncMgr != nil {
 		for _, info := range s.asyncMgr.List() {
-			if info.Status == fileio.AsyncRunning {
+			if info.Status == commandrun.AsyncRunning {
 				out.AsyncCommands++
 			}
 		}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -12,7 +14,6 @@ import (
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // launcherHelpSegments is rendered in the bottom-right status region while the
@@ -201,7 +202,7 @@ func (m *App) openLauncher() {
 // load; stale generations are dropped by the handler.
 type launcherWorkspacesMsg struct {
 	Cwd    string
-	Infos  []workspace.Info
+	Infos  []projectstore.Info
 	Gen    uint64
 	Screen *launcher.Screen
 	Err    error
@@ -234,12 +235,12 @@ func (m *App) refreshLauncherAsync(cwd string) {
 	m.workspaceListCancel = cancel
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		defer cancel()
-		var infos []workspace.Info
+		var infos []projectstore.Info
 		var err error
 		if remote {
 			infos, err = files.ListSavedWorkspaces(ctx)
 		} else {
-			infos, err = workspace.ListWorkspaceInfosContext(ctx)
+			infos, err = projectstore.List(ctx)
 		}
 		if m.launcherLoadGen.Load() != gen {
 			return nil

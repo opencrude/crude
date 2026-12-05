@@ -11,7 +11,7 @@ import (
 	"crude/internal/logger"
 	"crude/internal/providersim"
 	"crude/types/conversation"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // compactableSession is an idle session with durable context and a scripted
@@ -64,7 +64,7 @@ func compactableSession(t *testing.T) (*Session, *atomic.Int32) {
 // refused the human's /compact. None of them owns the context.
 func TestHumanCompactionIsNotBlockedByWorkThatOnlyLooksBusy(t *testing.T) {
 	s, extractions := compactableSession(t)
-	manager := fileio.NewAsyncCommandManager()
+	manager := commandrun.New()
 	defer manager.CloseAndWait()
 	s.asyncMgr = manager
 	if _, err := manager.Start("long-build", promotionHelperCommand("sleep"), t.TempDir(), 0); err != nil {
@@ -79,7 +79,7 @@ func TestHumanCompactionIsNotBlockedByWorkThatOnlyLooksBusy(t *testing.T) {
 	if result.Error != "" || result.Cancelled || extractions.Load() != 1 || len(s.activeContext) >= len(s.msgs) {
 		t.Fatalf("compact result=%+v extractions=%d active=%d", result, extractions.Load(), len(s.activeContext))
 	}
-	if running := manager.List(); len(running) != 1 || running[0].Status != fileio.AsyncRunning {
+	if running := manager.List(); len(running) != 1 || running[0].Status != commandrun.AsyncRunning {
 		t.Fatalf("compaction disturbed the background command: %+v", running)
 	}
 }

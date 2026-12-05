@@ -58,7 +58,12 @@ method. Automatic checks are restricted to installer-managed releases.
 
 ## Owners and installation
 
-`app/update.go` owns release discovery, streaming downloads, checksum validation,
+`app/internal/dataupdate` inspects saved data and runs the required format
+steps before the core opens its stores. `app/data_formats.go` supplies the
+database paths and each owner's format. The app keeps listener handoff and
+startup policy outside the update worker.
+
+`app/internal/releaseupdate/` owns release discovery, streaming downloads, checksum validation,
 installer invocation and cleanup. One core worker serializes check/install work.
 It coalesces repeated pending requests of the same kind without dropping a manual
 check, install or settings change when another kind is busy. Distinct pending

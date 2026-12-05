@@ -2,14 +2,15 @@ package workspace
 
 import (
 	"context"
-	"crude/internal/providersim"
-	"crude/types/setting"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"crude/internal/providersim"
+	"crude/types/setting"
 
 	"crude/agent/provider"
 	"crude/workspace/localhistory"

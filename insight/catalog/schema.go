@@ -108,6 +108,7 @@ type ServerRecord struct {
 	Hints                 *HintsRecord      `json:"hints,omitempty"`
 	DiagnosticScope       string            `json:"diagnostic_scope,omitempty"`
 	DiagnosticRootMarkers []string          `json:"diagnostic_root_markers,omitempty"`
+	DiagnosticDiskPull    []string          `json:"diagnostic_disk_pull,omitempty"`
 	Note                  string            `json:"note,omitempty"`
 	Sources               []string          `json:"sources,omitempty"`
 }
@@ -162,7 +163,7 @@ func Decode(data []byte) (Document, error) {
 	if err := decoder.Decode(&doc); err != nil {
 		return Document{}, fmt.Errorf("%w: %v", errInvalidInput, err)
 	}
-	if decoder.More() {
+	if len(bytes.Trim(data[decoder.InputOffset():], " \t\r\n")) != 0 {
 		return Document{}, fmt.Errorf("%w: trailing data after document", errInvalidInput)
 	}
 	if doc.Format != FormatVersion {
@@ -335,6 +336,11 @@ func validateServer(server ServerRecord) error {
 	case "", ScopeProject, ScopeOpenFiles:
 	default:
 		return fmt.Errorf("%w: server %s diagnostic_scope %q must be project, open-files or empty", errInvalidInput, server.ID, server.DiagnosticScope)
+	}
+	for _, language := range server.DiagnosticDiskPull {
+		if server.DiagnosticScope != ScopeProject || !idPattern.MatchString(language) {
+			return fmt.Errorf("%w: server %s invalid disk diagnostic language %q", errInvalidInput, server.ID, language)
+		}
 	}
 	if server.Package != "" && strings.TrimSpace(server.Package) == "" {
 		return fmt.Errorf("%w: server %s package reference", errInvalidInput, server.ID)

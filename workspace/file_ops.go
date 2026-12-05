@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 // ── File operation results ──
@@ -397,7 +398,7 @@ type workspaceEditResult struct {
 // Reviewed edits retain native preimages from their immutable preview. This
 // shares the ordinary staging/commit/rollback writer, but does not rebind equal
 // bytes to a replacement inode, parent or mode between review and approval.
-func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspaceEditFile, beforeCommit func() error, lsp *LSPManager, watch *reviewedWatchTxn) workspaceEditResult {
+func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspaceEditFile, beforeCommit func() error, lsp *langserver.Manager, watch *langserver.WatchTx) workspaceEditResult {
 	msg := workspaceEditResult{FileOperationResultMsg: FileOperationResultMsg{Op: FileOpApplyEdit, Path: "(workspace edit)"}, NoEffect: true}
 	if len(edits) == 0 {
 		msg.Err = fmt.Errorf("no edits provided")
@@ -543,7 +544,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 			err = p.checkCommit()
 		}
 		if err == nil && watch != nil {
-			err = watch.beginCommit(p.path)
+			err = watch.BeginCommit(p.path)
 		}
 		committed := false
 		if err == nil {
@@ -561,7 +562,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 			}
 			committed = err == nil || fileio.WriteCommitted(err)
 			if watch != nil {
-				watch.endCommit(p.path, committed)
+				watch.EndCommit(p.path, committed)
 			}
 		}
 		if err == nil {
@@ -616,7 +617,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 		}
 	}
 	if watch != nil {
-		if err := watch.check(); err != nil {
+		if err := watch.Check(); err != nil {
 			msg.Err = err
 			msg.Detail = "workspace edit result needs inspection"
 			return msg
@@ -799,20 +800,20 @@ func checkWorkspaceEditStage(path string, data []byte, identity os.FileInfo) err
 	return nil
 }
 
-func stageWorkspaceEditFile(path string, data []byte, mode os.FileMode, lsp *LSPManager) (name string, identity os.FileInfo, err error) {
+func stageWorkspaceEditFile(path string, data []byte, mode os.FileMode, lsp *langserver.Manager) (name string, identity os.FileInfo, err error) {
 	var f *os.File
 	for range 10 {
 		name = filepath.Join(filepath.Dir(path), ".crude-workspace-edit-"+rand.Text())
-		var stage *editStage
+		var stage *langserver.EditStage
 		if lsp != nil {
-			stage = lsp.editStages.reserve(name)
+			stage = lsp.ReserveStage(name)
 			if stage == nil {
 				continue
 			}
 		}
 		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 		if stage != nil {
-			lsp.editStages.resolve(name, stage, err == nil)
+			lsp.ResolveStage(name, stage, err == nil)
 		}
 		if err == nil {
 			break

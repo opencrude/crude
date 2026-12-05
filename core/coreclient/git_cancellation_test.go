@@ -7,9 +7,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
-	"crude/workspace"
 )
 
 func TestGitReaderCancellationRetiresTheCoreJob(t *testing.T) {
@@ -19,7 +20,7 @@ func TestGitReaderCancellationRetiresTheCoreJob(t *testing.T) {
 	}{
 		{"snapshot", func(ctx context.Context, git *GitService) error { _, err := git.Snapshot(ctx); return err }},
 		{"comparison", func(ctx context.Context, git *GitService) error {
-			_, err := git.Compare(ctx, workspace.GitChange{})
+			_, err := git.Compare(ctx, gitrepo.Change{})
 			return err
 		}},
 		{"changes", func(ctx context.Context, git *GitService) error { _, err := git.CompareChanges(ctx, nil); return err }},
@@ -34,7 +35,7 @@ func TestGitReaderCancellationRetiresTheCoreJob(t *testing.T) {
 		{"conflict", func(ctx context.Context, git *GitService) error { _, err := git.ConflictFile(ctx, "file"); return err }},
 		{"discard preview", func(ctx context.Context, git *GitService) error {
 			view := WorkspaceView{Client: git.client, ID: git.workspaceID}
-			_, err := view.PreviewGitDiscard(ctx, workspace.GitChange{})
+			_, err := view.PreviewGitDiscard(ctx, gitrepo.Change{})
 			return err
 		}},
 	} {

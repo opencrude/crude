@@ -3,15 +3,21 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"crude/text/textencoding"
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
+
+// ErrDocumentSaveUncertain requires inspecting the original operation, not
+// submitting another write.
+var ErrDocumentSaveUncertain = errors.New("save outcome requires reconciliation")
 
 // SaveUntitled creates a new file for an exact unnamed document revision.
 // The disk writer atomically refuses an existing target, including a target
@@ -47,10 +53,10 @@ func (s *DocumentService) SaveUntitled(ctx context.Context, owner document.Owner
 		return cloneDocument(d.snapshot), err
 	}
 	if s.documentAtPath(path) != nil || s.docs[path] != nil {
-		return cloneDocument(d.snapshot), ErrDocumentConflict
+		return cloneDocument(d.snapshot), docsave.ErrConflict
 	}
 	if _, err := os.Lstat(path); err == nil {
-		return cloneDocument(d.snapshot), ErrDocumentConflict
+		return cloneDocument(d.snapshot), docsave.ErrConflict
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return cloneDocument(d.snapshot), err
 	}
@@ -78,9 +84,9 @@ func (s *DocumentService) SaveUntitled(ctx context.Context, owner document.Owner
 		return cloneDocument(d.snapshot), err
 	}
 	*d = *intent
-	result := s.saves.Save(ctx, DocumentSaveRequest{
+	result := s.saves.Save(ctx, docsave.Request{
 		BufferID: id, Path: path, Data: data, Revision: revision,
-		ExpectedExist: false, Reason: DocumentSaveManual,
+		ExpectedExist: false, Reason: docsave.Manual,
 	})
 	trial := stageDocument(d)
 	trial.diskIntent = nil

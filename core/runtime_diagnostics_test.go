@@ -266,9 +266,9 @@ func TestRuntimeDiagnosticsSlowACKBesideHealthy(t *testing.T) {
 	// Receiving a second publication proves the healthy viewer's first applied ACK
 	// reached the core. The slow viewer still holds its first applied ACK.
 	slot := a.states.slots[coreprotocol.TopicStatus]
-	entry, _ := slot.hub.latest()
+	entry, _ := slot.hub.Latest()
 	var state coreprotocol.WorkspaceState
-	if err := coreprotocol.Decode(entry.body, &state); err != nil {
+	if err := coreprotocol.Decode(entry.Body, &state); err != nil {
 		t.Fatal(err)
 	}
 	state.Status.Version++
@@ -276,7 +276,7 @@ func TestRuntimeDiagnosticsSlowACKBesideHealthy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slot.hub.publishState(body)
+	slot.hub.Publish(body)
 	select {
 	case <-fastReceived:
 	case <-time.After(time.Second):
@@ -362,12 +362,4 @@ func TestRuntimeDiagnosticsQueueAggregateAndHubCapacity(t *testing.T) {
 		t.Fatal("sampler lost another actor's live queue")
 	}
 	trackActorQueue(b, false)
-	var hub topicHub
-	for range topicJournalEntries + 10 {
-		hub.publish([]byte{1})
-	}
-	v := hub.observation(false)
-	if v.Entries != 256 || v.EntryCapacity != 256 || v.Evictions != 10 || v.ByteCapacity != 8<<20 {
-		t.Fatalf("hub capacity %+v", v)
-	}
 }

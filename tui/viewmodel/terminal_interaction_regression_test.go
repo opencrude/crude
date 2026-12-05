@@ -5,21 +5,23 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/internal/clipboard"
 	"crude/internal/terminalvt"
 	"crude/internal/testterminal"
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestTerminalMenuRenamePlacementAndHidePreserveThePTY(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
 	command, args := testterminal.Command(t, "idle")
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: command, Args: args, CWD: t.TempDir()})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: command, Args: args, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func TestTerminalMenuClipboardUsesTheOwnedNativePTY(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	command, args := testterminal.Command(t, "echo", "READY")
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: command, Args: args, CWD: t.TempDir()})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: command, Args: args, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

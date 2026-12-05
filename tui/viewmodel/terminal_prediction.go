@@ -3,14 +3,14 @@ package viewmodel
 import (
 	"crude/internal/terminalvt"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/terminalruntime"
 )
 
 // Prediction is a presentation-only overlay offered by a network terminal
 // replica. It never mutates input, selection authority or the authoritative grid.
 func (m *App) predictTerminalKey(id string, key terminalvt.Key) {
 	service, ok := m.ws.Terminals().(interface {
-		PredictiveKey(string, terminalvt.Key) (workspace.TerminalProjection, bool)
+		PredictiveKey(string, terminalvt.Key) (terminalruntime.Projection, bool)
 	})
 	if !ok {
 		return

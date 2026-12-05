@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/gofrs/flock"
+	"crude/app/internal/configfile"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -67,6 +67,10 @@ func loadFileConfigFrom(path string) (FileConfig, error) {
 	if err != nil {
 		return FileConfig{}, err
 	}
+	return decodeFileConfig(data)
+}
+
+func decodeFileConfig(data []byte) (FileConfig, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil || object == nil {
 		return FileConfig{}, fmt.Errorf("configuration must contain one JSON object")
@@ -77,16 +81,14 @@ func loadFileConfigFrom(path string) (FileConfig, error) {
 	}
 	// Transport and credentials are atomic security groups: tolerant ordinary
 	// preferences must never convert a malformed proxy/account to direct access.
-	var groups map[string]json.RawMessage
-	_ = json.Unmarshal(data, &groups)
-	if raw := groups["network"]; len(raw) != 0 && string(raw) != "null" {
+	if raw := object["network"]; len(raw) != 0 && string(raw) != "null" {
 		var policy network.Settings
 		if err := json.Unmarshal(raw, &policy); err != nil {
 			policy.ProxyMode = "invalid"
 		}
 		cfg.Network = &policy
 	}
-	if raw := groups["accounts"]; len(raw) != 0 {
+	if raw := object["accounts"]; len(raw) != 0 {
 		cfg.Accounts = nil
 		if err := json.Unmarshal(raw, &cfg.Accounts); err != nil {
 			return FileConfig{}, fmt.Errorf("accounts need repair: %w", err)
@@ -113,87 +115,68 @@ func updateFileConfig(update func(*FileConfig) error) (FileConfig, error) {
 
 func updateFileConfigWithFallback(update func(*FileConfig) error, overwriteInvalid bool) (FileConfig, error) {
 	path := ConfigPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return FileConfig{}, err
-	}
-	lock := flock.New(path + ".lock")
-	if err := lock.Lock(); err != nil {
-		return FileConfig{}, err
-	}
-	defer func() { _ = lock.Unlock() }()
-
-	cfg, err := loadFileConfigFrom(path)
-	if os.IsNotExist(err) || (overwriteInvalid && err != nil) {
-		cfg = DefaultFileConfig()
-	} else if err != nil {
-		return FileConfig{}, err
-	}
-	decision := func(c FileConfig) json.RawMessage {
-		if c.Capabilities == nil {
-			return nil
+	var updated FileConfig
+	err := configfile.Rewrite(path, func(before []byte, err error) ([]byte, error) {
+		cfg := FileConfig{}
+		if err == nil {
+			cfg, err = decodeFileConfig(before)
 		}
-		return c.Capabilities.ProjectToolDecisions
-	}
-	oldDecision := append(json.RawMessage(nil), decision(cfg)...)
-	beforeData, _ := json.Marshal(cfg)
-	var before FileConfig
-	_ = json.Unmarshal(beforeData, &before)
-	originalRaw := append(json.RawMessage(nil), cfg.raw...)
-	if err := update(&cfg); err != nil {
-		return FileConfig{}, err
-	}
-	decodeDecision := func(raw json.RawMessage) (any, error) {
-		if len(raw) == 0 {
-			return nil, nil
+		if os.IsNotExist(err) || (overwriteInvalid && err != nil) {
+			cfg = DefaultFileConfig()
+		} else if err != nil {
+			return nil, err
 		}
-		var value any
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		err := decoder.Decode(&value)
-		return value, err
-	}
-	oldValue, oldErr := decodeDecision(oldDecision)
-	newValue, newErr := decodeDecision(decision(cfg))
-	if oldErr != nil || newErr != nil || (len(oldDecision) == 0) != (len(decision(cfg)) == 0) || !reflect.DeepEqual(oldValue, newValue) {
-		return FileConfig{}, fmt.Errorf("project tool decisions belong to Workspace setup")
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return FileConfig{}, err
-	}
-	if len(cfg.raw) != 0 && string(cfg.raw) != string(originalRaw) {
-		// Preference commits already addressed exact stored leaves. Do not
-		// re-encode their sparse groups through zero-valued Go structs.
-		data = cfg.raw
-	} else if len(originalRaw) != 0 {
-		data, err = setting.PatchStored(originalRaw, setting.Edits(before, cfg))
+		decision := func(c FileConfig) json.RawMessage {
+			if c.Capabilities == nil {
+				return nil
+			}
+			return c.Capabilities.ProjectToolDecisions
+		}
+		oldDecision := append(json.RawMessage(nil), decision(cfg)...)
+		beforeData, _ := json.Marshal(cfg)
+		var preimage FileConfig
+		_ = json.Unmarshal(beforeData, &preimage)
+		originalRaw := append(json.RawMessage(nil), cfg.raw...)
+		if err := update(&cfg); err != nil {
+			return nil, err
+		}
+		decodeDecision := func(raw json.RawMessage) (any, error) {
+			if len(raw) == 0 {
+				return nil, nil
+			}
+			var value any
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			err := decoder.Decode(&value)
+			return value, err
+		}
+		oldValue, oldErr := decodeDecision(oldDecision)
+		newValue, newErr := decodeDecision(decision(cfg))
+		if oldErr != nil || newErr != nil || (len(oldDecision) == 0) != (len(decision(cfg)) == 0) || !reflect.DeepEqual(oldValue, newValue) {
+			return nil, fmt.Errorf("project tool decisions belong to Workspace setup")
+		}
+		data, err := json.MarshalIndent(cfg, "", "  ")
 		if err != nil {
-			return FileConfig{}, err
+			return nil, err
 		}
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+		if len(cfg.raw) != 0 && string(cfg.raw) != string(originalRaw) {
+			// Preference commits already addressed exact stored leaves. Do not
+			// re-encode their sparse groups through zero-valued Go structs.
+			data = cfg.raw
+		} else if len(originalRaw) != 0 {
+			data, err = setting.PatchStored(originalRaw, setting.Edits(preimage, cfg))
+			if err != nil {
+				return nil, err
+			}
+		}
+		cfg.raw = append(json.RawMessage(nil), data...)
+		updated = cfg
+		return data, nil
+	})
 	if err != nil {
 		return FileConfig{}, err
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if err := tmp.Chmod(0600); err != nil {
-		return FileConfig{}, err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return FileConfig{}, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return FileConfig{}, err
-	}
-	if err := tmp.Close(); err != nil {
-		return FileConfig{}, err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return FileConfig{}, err
-	}
-	cfg.raw = append(json.RawMessage(nil), data...)
-	return cfg, nil
+	return updated, nil
 }
 
 func SaveFileConfig(cfg FileConfig) error {

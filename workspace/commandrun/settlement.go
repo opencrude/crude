@@ -1,0 +1,164 @@
+package commandrun
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"time"
+
+	"crude/types/command"
+)
+
+func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(command.Result) error, detached bool) {
+	st.mu.Lock()
+	st.processSettled = true
+	if complete == nil {
+		st.finishOutcome(ctxErr, waitErr)
+		st.mu.Unlock()
+		return
+	}
+	info := st.info
+	st.mu.Unlock()
+	info.ExitCode = -1
+	info.finishOutcome(ctxErr, waitErr)
+	info.computeDuration()
+	result := st.outputExcerpt(info)
+	result.Uncertain = result.Uncertain || detached
+	if result.ExitCode != nil && (info.ExitCode < 0 || info.Uncertain) {
+		result.ExitCode = nil
+		result.Uncertain = true
+	}
+	if err := complete(result); err != nil {
+		if info.Status == AsyncCompleted {
+			info.Status = AsyncFailed
+		}
+		info.Error = errors.Join(errors.New("could not confirm investigation evidence"), err).Error()
+		info.Uncertain = true
+	}
+	st.mu.Lock()
+	// A synchronous command may have been promoted while the receipt settled.
+	info.Handle = st.info.Handle
+	st.info = info
+	st.signalOutput()
+	st.mu.Unlock()
+}
+
+func finishStartFailure(complete func(command.Result) error, line, cwd string, resultErr *error) {
+	if complete != nil {
+		result := command.Result{
+			Command: line, CWD: cwd, Error: (*resultErr).Error(), Uncertain: true,
+			OutputDescriptor: command.OutputDescriptor{Status: command.Failed},
+		}
+		if errors.Is(*resultErr, context.Canceled) {
+			result.Cancelled, result.OutputDescriptor.Status = true, command.Killed
+		}
+		*resultErr = errors.Join(*resultErr, complete(result))
+	}
+}
+
+// settle maps exec.ErrWaitDelay, which Wait returns only when the command
+// otherwise succeeded, to success and records why output stopped.
+func (st *asyncCmdState) settle(err error) error {
+	var unverified *CommandTreeUnverifiedError
+	if errors.As(err, &unverified) {
+		return err
+	}
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	_, _ = st.Write([]byte(detachedOutputNote))
+	return nil
+}
+
+// finishOutcome runs under st.mu after waiting for the owned leader. A request
+// to stop is not evidence that the tree actually stopped.
+func (st *asyncCmdState) finishOutcome(ctxErr, waitErr error) {
+	st.info.finishOutcome(ctxErr, waitErr)
+	st.signalOutput()
+}
+
+func (info *Info) finishOutcome(ctxErr, waitErr error) {
+	info.EndedAt = time.Now()
+	if waitErr == nil {
+		info.Status, info.ExitCode = AsyncCompleted, 0
+		return
+	}
+	var unverified *CommandTreeUnverifiedError
+	if !errors.As(waitErr, &unverified) {
+		switch ctxErr {
+		case context.Canceled:
+			info.Status, info.Error = AsyncKilled, "killed"
+			return
+		case context.DeadlineExceeded:
+			info.Status, info.Error = AsyncKilled, "timed out"
+			info.TimedOut = true
+			return
+		}
+	}
+	info.Status, info.Error = AsyncFailed, waitErr.Error()
+	info.Uncertain = unverified != nil
+	var exitErr *exec.ExitError
+	if errors.As(waitErr, &exitErr) {
+		info.ExitCode = exitErr.ExitCode()
+	}
+}
+
+// detachedOutputNote marks output the owned tree no longer controls: the
+// command succeeded, but a process that left its session kept the pipe open.
+const detachedOutputNote = "\n[crude: a process started by this command detached and kept its output open; its later output is not captured]\n"
+
+// SetSettleObserver installs the owner's notification for tracked background
+// commands, so agents learn that work finished instead of polling. It runs
+// once per tracked command after its terminal state is final, including one
+// that settled while being promoted. A command that finished inside a blocking
+// call was already reported by that call and is never tracked or reported.
+func (m *Manager) SetSettleObserver(observe func(Info)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.settleObserver = observe
+}
+
+func (m *Manager) notifySettled(state *asyncCmdState) {
+	select {
+	case <-state.done:
+	default:
+		return
+	}
+	m.mu.Lock()
+	observe, closing := m.settleObserver, m.closing
+	state.mu.Lock()
+	handle := state.info.Handle
+	state.mu.Unlock()
+	tracked := handle != "" && m.commands[handle] == state
+	m.mu.Unlock()
+	if observe == nil || closing || !tracked {
+		return
+	}
+	// Owners persist and deliver asynchronously; never block process reaping.
+	go func() {
+		if state.interactionLease != nil {
+			// An exec-session call that is returning this exit already reports
+			// it. Wait for that call; its snapshot marks the outcome observed.
+			state.interactionLease <- struct{}{}
+			defer func() { <-state.interactionLease }()
+		}
+		state.settleOnce.Do(func() {
+			state.mu.Lock()
+			info := state.info
+			state.mu.Unlock()
+			state.outputMu.Lock()
+			info.OutputBytes = state.output.Len()
+			state.outputMu.Unlock()
+			info.computeDuration()
+			result := state.outputExcerpt(info)
+			info.SettledOutput = &result
+			observe(info)
+		})
+	}()
+}
+
+// markSettleObserved records that a caller already returned this command's
+// terminal state, so the owner is not told the same outcome twice.
+func (st *asyncCmdState) markSettleObserved() {
+	st.settleOnce.Do(func() {})
+}

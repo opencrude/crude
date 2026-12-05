@@ -831,7 +831,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		}
 		if next := c.model.nextScope; next != "" {
 			c.model.nextScope = ""
-			result.Cmd = func() tea.Msg { return ScopeMsg{Scope: next} }
+			result.Cmd = c.owner.scopeChange(next)
 		}
 	case "agents.stay":
 		c.confirm = ""

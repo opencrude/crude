@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/workstatus"
+
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"crude/workspace/langserver"
 )
 
 // Language-server issues are derived on the core from the one LSP owner, so
@@ -23,14 +26,14 @@ const (
 
 // SyncLSPIssues publishes the issues that the language servers' state shows
 // and resolves the ones that no longer apply.
-func SyncLSPIssues(center *StatusCenter, manager *LSPManager) {
+func SyncLSPIssues(center *workstatus.Center, manager *langserver.Manager) {
 	if center == nil || manager == nil {
 		return
 	}
-	syncLSPIssuesFrom(center, append(manager.ServerHealthSnapshots(), manager.retainedResultHealth()...), manager.Assembly())
+	syncLSPIssuesFrom(center, append(manager.ServerHealthSnapshots(), manager.RetainedResultHealth()...), manager.Assembly())
 }
 
-func syncLSPIssuesFrom(center *StatusCenter, servers []statuscenter.LSPServerHealth, plan insight.AssemblyPlan) {
+func syncLSPIssuesFrom(center *workstatus.Center, servers []statuscenter.LSPServerHealth, plan insight.AssemblyPlan) {
 	open := make(map[string]bool)
 	for _, issue := range append(lspIssues(servers), lspCommandIssues(plan)...) {
 		open[issue.ID] = true

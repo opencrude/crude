@@ -9,11 +9,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 // These tests fill the real retained workspace's provider-work budget, then
@@ -28,7 +29,7 @@ type holdingCompletionClient struct {
 	owner *holdingCompletionRuntime
 }
 
-func (r *holdingCompletionRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *holdingCompletionRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &holdingCompletionClient{typingCompletionClient: r.base.NewClient(spec, root, admit).(*typingCompletionClient), owner: r}
 }
 func (c *holdingCompletionClient) RequestCompletions(ctx context.Context, path string, line, col int, trigger insight.LSPCompletionContext) (insight.LSPCompletionResponse, error) {

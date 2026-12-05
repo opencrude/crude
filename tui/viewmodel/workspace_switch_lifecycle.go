@@ -6,6 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"crude/tui/agentnav"
+
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -163,7 +167,7 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	if m.Win != nil {
 		m.Win.CloseAll()
 	}
-	m.AgentView = NewAgentViewState(m.ws.AgentMgr())
+	m.AgentView = agentnav.New(m.ws.AgentMgr())
 	m.thinkingPresentations = nil
 	m.resetImageResidency()
 	m.closeMarkdownViews()
@@ -217,7 +221,7 @@ func (m *App) finishWorkspaceSwitch(state workspaceSwitchState) {
 	m.syncFileTreeDiagnosticsFromLSP()
 
 	if m.gitPanel != nil {
-		m.gitPanel.SetSnapshot(workspace.GitSnapshot{})
+		m.gitPanel.SetSnapshot(gitrepo.Snapshot{})
 		m.gitPanel.SetPrepared(nil)
 		m.gitPanel.SetMessage("")
 		m.gitPanel.SetRemoteBusy("")

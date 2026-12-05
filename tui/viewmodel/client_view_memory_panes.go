@@ -8,9 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"crude/tui/viewstate"
+
 	tea "charm.land/bubbletea/v2"
 
-	"crude/insight/syntax"
 	"crude/text/indentation"
 	"crude/tui/editor"
 	"crude/tui/ui"
@@ -18,42 +19,32 @@ import (
 	"crude/workspace/document"
 )
 
-// Saved pane work is deliberately bounded: a corrupt or hand-edited profile
-// must not make the shell build an unbounded layout or open an unbounded list
-// of documents.
-const (
-	maxRememberedPanes     = 16
-	maxRememberedPaneFiles = 64
-	maxRememberedPaneDepth = 12
-	maxRememberedPanePath  = 4096
-)
-
 // captureViewPanes records the docked pane tree and each pane's open documents.
 // Agent, terminal and panel tabs stay with their own owners; this memory keeps
 // the editor work a client expects to see again.
-func (m *App) captureViewPanes() ([]viewMemoryPane, *viewMemoryPaneNode, int, bool) {
+func (m *App) captureViewPanes() ([]viewstate.Pane, *viewstate.PaneNode, int, bool) {
 	if m.Win == nil {
 		return nil, nil, 0, false
 	}
 	groups := m.Win.GroupIDs()
-	if len(groups) == 0 || len(groups) > maxRememberedPanes {
+	if len(groups) == 0 || len(groups) > viewstate.MaxPanes {
 		return nil, nil, 0, false
 	}
 	index := make(map[window.GroupID]int, len(groups))
 	for i, group := range groups {
 		index[group] = i
 	}
-	panes := make([]viewMemoryPane, len(groups))
+	panes := make([]viewstate.Pane, len(groups))
 	hasFiles := false
 	for i, group := range groups {
 		for _, tab := range m.Win.GroupTabs(group) {
-			if tab.Resource.Kind != window.ResourceDocument || tab.Resource.ID == "" || len(tab.Resource.ID) > maxRememberedPanePath {
+			if tab.Resource.Kind != window.ResourceDocument || tab.Resource.ID == "" || len(tab.Resource.ID) > viewstate.MaxPathBytes {
 				continue
 			}
 			panes[i].Files = append(panes[i].Files, tab.Resource.ID)
 		}
-		if len(panes[i].Files) > maxRememberedPaneFiles {
-			panes[i].Files = panes[i].Files[:maxRememberedPaneFiles]
+		if len(panes[i].Files) > viewstate.MaxFilesPerPane {
+			panes[i].Files = panes[i].Files[:viewstate.MaxFilesPerPane]
 		}
 		if active := m.Win.GroupActiveTab(group); active != nil && active.Resource.Kind == window.ResourceDocument && slices.Contains(panes[i].Files, active.Resource.ID) {
 			panes[i].Active = active.Resource.ID
@@ -68,8 +59,8 @@ func (m *App) captureViewPanes() ([]viewMemoryPane, *viewMemoryPaneNode, int, bo
 	return panes, layout, active, layout != nil
 }
 
-func capturePaneNode(node *window.PaneNode, index map[window.GroupID]int, depth int) *viewMemoryPaneNode {
-	if node == nil || depth > maxRememberedPaneDepth {
+func capturePaneNode(node *window.PaneNode, index map[window.GroupID]int, depth int) *viewstate.PaneNode {
+	if node == nil || depth > viewstate.MaxPaneDepth {
 		return nil
 	}
 	if node.Split == nil {
@@ -77,7 +68,7 @@ func capturePaneNode(node *window.PaneNode, index map[window.GroupID]int, depth 
 		if !ok {
 			return nil
 		}
-		return &viewMemoryPaneNode{Leaf: leaf}
+		return &viewstate.PaneNode{Leaf: leaf}
 	}
 	direction := "row"
 	if node.Split.Dir() == ui.Vertical {
@@ -88,88 +79,16 @@ func capturePaneNode(node *window.PaneNode, index map[window.GroupID]int, depth 
 	if first == nil || second == nil {
 		return nil
 	}
-	return &viewMemoryPaneNode{
+	return &viewstate.PaneNode{
 		Split: true, Direction: direction, Fraction: node.Split.Fraction(),
 		First: first, Second: second,
 	}
 }
 
-// validViewPanes accepts only a complete tree that names every remembered pane
-// exactly once. A partial record would restore a layout with a lost pane.
-func validViewPanes(memory viewMemory) bool {
-	if len(memory.Panes) == 0 {
-		return memory.PaneLayout == nil
-	}
-	if len(memory.Panes) > maxRememberedPanes || memory.PaneLayout == nil {
-		return false
-	}
-	seen := make([]bool, len(memory.Panes))
-	totalFiles := 0
-	for _, pane := range memory.Panes {
-		if len(pane.Files) > maxRememberedPaneFiles {
-			return false
-		}
-		if len(pane.Indentation) > len(pane.Files) {
-			return false
-		}
-		for path, c := range pane.Indentation {
-			if !slices.Contains(pane.Files, path) || c.Validate() != nil {
-				return false
-			}
-		}
-		if len(pane.Folds) > len(pane.Files) {
-			return false
-		}
-		for path, folds := range pane.Folds {
-			if !slices.Contains(pane.Files, path) || folds == nil || len(folds.Ranges) > syntax.MaxStructure {
-				return false
-			}
-		}
-		totalFiles += len(pane.Files)
-		if totalFiles > maxRememberedPanes*maxRememberedPaneFiles {
-			return false
-		}
-		for _, path := range append(append([]string(nil), pane.Files...), pane.Active) {
-			if len(path) > maxRememberedPanePath {
-				return false
-			}
-		}
-	}
-	var visit func(*viewMemoryPaneNode, int) bool
-	visit = func(node *viewMemoryPaneNode, depth int) bool {
-		if node == nil || depth > maxRememberedPaneDepth {
-			return false
-		}
-		if !node.Split {
-			if node.Leaf < 0 || node.Leaf >= len(memory.Panes) || seen[node.Leaf] {
-				return false
-			}
-			seen[node.Leaf] = true
-			return true
-		}
-		if node.Direction != "row" && node.Direction != "column" {
-			return false
-		}
-		if node.Fraction < 0 || node.Fraction > 1 {
-			return false
-		}
-		return visit(node.First, depth+1) && visit(node.Second, depth+1)
-	}
-	if !visit(memory.PaneLayout, 0) {
-		return false
-	}
-	for _, ok := range seen {
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
 // restoreViewPanes rebuilds the saved split tree and queues each pane's files.
 // It runs before the first frame and on a workspace switch, when the window is
 // empty. Existing work always wins.
-func (m *App) restoreViewPanes(memory viewMemory) {
+func (m *App) restoreViewPanes(memory viewstate.Memory) {
 	if m.Win == nil || m.Win.TabCount() > 0 || len(memory.Panes) == 0 || memory.PaneLayout == nil {
 		return
 	}
@@ -177,7 +96,7 @@ func (m *App) restoreViewPanes(memory viewMemory) {
 	if len(groups) == 0 {
 		return
 	}
-	panes := make([]viewMemoryPane, len(memory.Panes))
+	panes := make([]viewstate.Pane, len(memory.Panes))
 	for i, pane := range memory.Panes {
 		for _, path := range pane.Files {
 			if clean, ok := m.rememberedEditorPath(path); ok {
@@ -258,7 +177,7 @@ func (m *App) restoreViewPanes(memory viewMemory) {
 // buildRememberedPaneTree recreates the exact split tree. SplitPane keeps the
 // existing leaf first, so the saved first child stays in group and the saved
 // second child takes the added group.
-func (m *App) buildRememberedPaneTree(node *viewMemoryPaneNode, group window.GroupID, groups []window.GroupID) bool {
+func (m *App) buildRememberedPaneTree(node *viewstate.PaneNode, group window.GroupID, groups []window.GroupID) bool {
 	if node == nil {
 		return false
 	}
@@ -292,7 +211,7 @@ func (m *App) rememberedEditorPath(path string) (string, bool) {
 	if document.IsUntitledID(path) && m.ws != nil {
 		return path, true
 	}
-	if path == "" || len(path) > maxRememberedPanePath || !filepath.IsAbs(path) || m.ws == nil {
+	if path == "" || len(path) > viewstate.MaxPathBytes || !filepath.IsAbs(path) || m.ws == nil {
 		return "", false
 	}
 	root := m.ws.RootPath()
@@ -332,8 +251,8 @@ func (m *App) paneMemoryMark() uint64 {
 		}
 		fmt.Fprintf(h, ">%s;", pane.Active)
 	}
-	var visit func(*viewMemoryPaneNode)
-	visit = func(node *viewMemoryPaneNode) {
+	var visit func(*viewstate.PaneNode)
+	visit = func(node *viewstate.PaneNode) {
 		if node == nil {
 			return
 		}
@@ -350,7 +269,7 @@ func (m *App) paneMemoryMark() uint64 {
 	return h.Sum64()
 }
 
-func (m *App) captureEditorFolds(panes []viewMemoryPane) {
+func (m *App) captureEditorFolds(panes []viewstate.Pane) {
 	if m.Win == nil {
 		return
 	}

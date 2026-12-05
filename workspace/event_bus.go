@@ -5,6 +5,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/types/insight"
 )
 
@@ -127,11 +129,11 @@ func msgDetail(msg any) string {
 		return fmt.Sprintf("file=%s change=%d", m.FilePath, m.ChangeType)
 	case ProjectSearchCompletedMsg:
 		return fmt.Sprintf("request=%d matches=%d", m.Result.RequestID, len(m.Result.Matches))
-	case TerminalOutputMsg:
+	case terminalruntime.OutputMsg:
 		return fmt.Sprintf("id=%s bytes=%d", m.ID, len(m.Data))
-	case TerminalExitedMsg:
+	case terminalruntime.ExitedMsg:
 		return fmt.Sprintf("id=%s code=%d", m.ID, m.ExitCode)
-	case TerminalTitleMsg:
+	case terminalruntime.TitleMsg:
 		return fmt.Sprintf("id=%s title=%s", m.ID, m.Title)
 	default:
 		return ""

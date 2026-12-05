@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/turnloop"
 	"crude/types/conversation"
 	"crude/types/recovery"
-	"crude/workspace"
 )
 
 // Sequential scripts/tuishot.sh fixture. F2 streams a multiline recovered reply,
@@ -98,7 +99,7 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for i := range messages {
 				order[i] = messages[i].InternalID
 			}
-			if err := state.Messages.InstallDelta(workspace.ConversationDelta{Reset: true, Revision: state.Messages.Version(), Order: order, Upserts: messages}); err != nil {
+			if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: state.Messages.Version(), Order: order, Upserts: messages}); err != nil {
 				m.t.Fatal(err)
 			}
 			m.syncAgentMessages("stream-owner", true)

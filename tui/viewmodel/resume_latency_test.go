@@ -1,13 +1,15 @@
 package viewmodel
 
 import (
-	"crude/internal/fileuri"
-	"crude/types/conversation"
 	"database/sql"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/types/conversation"
+	"crude/workspace/transcript"
 
 	"crude/agent/sessiondb"
 	"crude/tui/tools"
@@ -107,7 +109,7 @@ func BenchmarkResumeHydration(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		b.StopTimer()
-		conversation := workspace.NewConversation()
+		conversation := transcript.New()
 		app.ws.PaneMgr().Get("root").Messages = conversation
 		app.ws.AgentMgr().Get("root").State.Messages = conversation
 		app.subPaneProjections.Existing("root").renderer.SyncMessages(nil, 0, 0)

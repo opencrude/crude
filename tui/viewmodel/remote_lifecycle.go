@@ -5,6 +5,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/tui/viewstate"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -386,8 +388,8 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 		if err == nil && client != nil {
 			// A failed save of the old view must not block the switch.
 			_ = saveMemory()
-			store := newViewMemoryStore(&composerDraftClient{store: client.store, attachment: client.attachment, workspaceID: draftWorkspaceID(next)})
-			loaded, loadErr := store.load()
+			store := viewstate.NewStore(client.store, client.attachment, draftWorkspaceID(next))
+			loaded, loadErr := store.Load()
 			memory = &viewMemoryArrival{store: store, memory: loaded, err: loadErr}
 		}
 		if err == nil {

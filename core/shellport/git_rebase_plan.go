@@ -3,13 +3,13 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitRebasePlanner is the optional reviewed interactive rebase surface.
 type GitRebasePlanner interface {
-	PreviewRebasePlan(context.Context, workspace.GitRebaseSelection, []workspace.GitRebaseStep) (workspace.GitRebasePlan, error)
-	ApplyRebasePlan(context.Context, workspace.GitRebaseSelection, []workspace.GitRebaseStep, string) (workspace.GitSyncResult, error)
+	PreviewRebasePlan(context.Context, gitrepo.RebaseSelection, []gitrepo.RebaseStep) (gitrepo.RebasePlan, error)
+	ApplyRebasePlan(context.Context, gitrepo.RebaseSelection, []gitrepo.RebaseStep, string) (gitrepo.SyncResult, error)
 }
 
-var _ GitRebasePlanner = (*workspace.GitService)(nil)
+var _ GitRebasePlanner = (*gitrepo.Service)(nil)

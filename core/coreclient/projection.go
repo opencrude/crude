@@ -6,6 +6,8 @@ import (
 	"sort"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/setting"
@@ -74,7 +76,7 @@ func (v *WorkspaceView) InstallSnapshot(snapshot coreprotocol.WorkspaceSnapshot)
 		for i, message := range agent.Messages {
 			order[i] = message.InternalID
 		}
-		changes.Agents = append(changes.Agents, coreprotocol.AgentDelta{State: agent, Conversation: workspace.ConversationDelta{
+		changes.Agents = append(changes.Agents, coreprotocol.AgentDelta{State: agent, Conversation: transcript.Delta{
 			Reset: true, Revision: agent.ConversationRevision, Order: order, Upserts: agent.Messages}})
 	}
 	for id := range v.agents {
@@ -242,7 +244,7 @@ func (v *WorkspaceView) validateChanges(changes coreprotocol.AgentChangesResult)
 		if d.Revision != a.ConversationRevision || d.Revision < current || !d.Reset && d.BaseRevision != current || d.Reset && d.Order == nil {
 			return fmt.Errorf("%w: conversation revision for %s", ErrResync, a.ID)
 		}
-		conversation := workspace.NewConversation()
+		conversation := transcript.New()
 		if node := v.AgentMgr.Get(a.ID); node != nil {
 			conversation = node.State.Messages
 		}

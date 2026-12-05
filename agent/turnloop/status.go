@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func BuildSubAgentStatus(mgr *SubAgentManager) string {
@@ -38,7 +38,8 @@ func BuildSubAgentStatus(mgr *SubAgentManager) string {
 	return strings.TrimSpace(sb.String())
 }
 
-func BuildAsyncCommandStatus(mgr *fileio.AsyncCommandManager) string {
+// BuildAsyncCommandStatus summarizes retained command state for the next model request.
+func BuildAsyncCommandStatus(mgr *commandrun.Manager) string {
 	commands := mgr.List()
 	if len(commands) == 0 {
 		return ""
@@ -47,19 +48,19 @@ func BuildAsyncCommandStatus(mgr *fileio.AsyncCommandManager) string {
 	sb.WriteString("## Async Commands\n")
 	shown := 0
 	for _, c := range commands {
-		if c.Status != fileio.AsyncRunning && time.Since(c.EndedAt) > 60*time.Second {
+		if c.Status != commandrun.AsyncRunning && time.Since(c.EndedAt) > 60*time.Second {
 			continue
 		}
 		shown++
 		marker := "?"
 		switch c.Status {
-		case fileio.AsyncRunning:
+		case commandrun.AsyncRunning:
 			marker = "→"
-		case fileio.AsyncCompleted:
+		case commandrun.AsyncCompleted:
 			marker = "✓"
-		case fileio.AsyncFailed:
+		case commandrun.AsyncFailed:
 			marker = "✗"
-		case fileio.AsyncKilled:
+		case commandrun.AsyncKilled:
 			marker = "!"
 		}
 		dur := c.Duration.Round(time.Second).String()
@@ -68,7 +69,7 @@ func BuildAsyncCommandStatus(mgr *fileio.AsyncCommandManager) string {
 		} else {
 			fmt.Fprintf(&sb, "  %s [%s]: %s (PID %d, %s)", marker, c.Handle, c.Status, c.PID, dur)
 		}
-		if c.Status == fileio.AsyncFailed && c.Error != "" {
+		if c.Status == commandrun.AsyncFailed && c.Error != "" {
 			sb.WriteString(" — ")
 			sb.WriteString(c.Error)
 		}

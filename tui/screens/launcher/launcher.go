@@ -4,11 +4,13 @@ package launcher
 import (
 	"strings"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/text/textsearch"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -38,7 +40,7 @@ const (
 type WorkspaceEntry struct {
 	ID, Name, Path, DisplayPath string
 	SessionCount                int
-	activity                    workspace.Activity
+	activity                    projectstore.Activity
 	badges                      ui.RowBadges
 }
 type Item struct {
@@ -201,7 +203,7 @@ func (s *Screen) BeginLoad(cwd string) {
 }
 
 // FinishLoad ends the workspace load and shows either the entries or the failure.
-func (s *Screen) FinishLoad(cwd string, infos []workspace.Info, err error) {
+func (s *Screen) FinishLoad(cwd string, infos []projectstore.Info, err error) {
 	s.loading = false
 	s.rule.SetActive(false)
 	if err != nil {
@@ -213,7 +215,7 @@ func (s *Screen) FinishLoad(cwd string, infos []workspace.Info, err error) {
 }
 
 // SetData lists the saved workspaces around the current directory.
-func (s *Screen) SetData(cwd string, infos []workspace.Info) {
+func (s *Screen) SetData(cwd string, infos []projectstore.Info) {
 	selectedPath := s.SelectedWorkspacePath()
 	s.cwd, s.cwdDisplay = cwd, cwd
 	s.workspaces = nil
@@ -223,7 +225,7 @@ func (s *Screen) SetData(cwd string, infos []workspace.Info) {
 			continue
 		}
 		s.workspaces = append(s.workspaces, WorkspaceEntry{
-			ID: w.ID, Name: workspace.DisplayName(w), Path: w.ProjectDir, DisplayPath: w.ShortPath(), SessionCount: w.SessionCount,
+			ID: w.ID, Name: projectstore.DisplayName(w), Path: w.ProjectDir, DisplayPath: w.ShortPath(), SessionCount: w.SessionCount,
 		})
 	}
 	for i, w := range s.workspaces {
@@ -237,7 +239,7 @@ func (s *Screen) SetData(cwd string, infos []workspace.Info) {
 
 // SetWorkspaceActivity changes badges only. The existing virtual list keeps
 // the same resources, focus, query, and scroll geometry.
-func (s *Screen) SetWorkspaceActivity(activity map[string]workspace.Activity) bool {
+func (s *Screen) SetWorkspaceActivity(activity map[string]projectstore.Activity) bool {
 	changed := false
 	for i := range s.workspaces {
 		row := &s.workspaces[i]

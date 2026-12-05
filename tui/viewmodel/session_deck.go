@@ -13,7 +13,7 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 const (
@@ -29,7 +29,7 @@ func sessionBackgroundJobsPanel(screen *backgroundjobs.Screen, ownerID string) u
 	}
 }
 
-func (m *App) updateSessionBackgroundJobs(agentID string, commands []fileio.AsyncCmdInfo, now time.Time) {
+func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.Info, now time.Time) {
 	_, projection := m.sessionProjectionForAgent(agentID)
 	if projection == nil || projection.backgroundJobs == nil {
 		return

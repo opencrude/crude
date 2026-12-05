@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 func TestRecoveryJourneyPreservesDraftAndCanonicalHydration(t *testing.T) {
@@ -40,7 +41,7 @@ func TestRecoveryJourneyPreservesDraftAndCanonicalHydration(t *testing.T) {
 			t.Fatalf("state %s did not retain one incident: %+v", state, messages)
 		}
 		projected := ChatMessagesFromViews(messages)
-		hydrated := ChatMessagesFromViews([]conversation.Message{workspace.RecoveryMessage(status)})
+		hydrated := ChatMessagesFromViews([]conversation.Message{transcript.RecoveryMessage(status)})
 		if !reflect.DeepEqual(projected, hydrated) {
 			t.Fatalf("live/hydrated recovery changed at %s", state)
 		}

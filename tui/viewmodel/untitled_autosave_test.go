@@ -3,9 +3,10 @@ package viewmodel
 import (
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/tui/editor"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 func TestPathlessEditorNeverSchedulesOrRequestsAutomaticSave(t *testing.T) {
@@ -25,7 +26,7 @@ func TestPathlessEditorNeverSchedulesOrRequestsAutomaticSave(t *testing.T) {
 				}
 				app.applyEditorSettings(setting.Editor{AutoSave: mode, AutoSaveDelay: 1})
 				app.onEditorContentChanged(ed, "", "")
-				for _, reason := range []workspace.DocumentSaveReason{workspace.DocumentSaveAfterDelay, workspace.DocumentSaveFocusOut} {
+				for _, reason := range []docsave.Reason{docsave.AfterDelay, docsave.FocusOut} {
 					if cmd := app.requestEditorSave(ed, reason, false); cmd != nil {
 						t.Fatalf("automatic save returned a command for pathless text: %s", reason)
 					}

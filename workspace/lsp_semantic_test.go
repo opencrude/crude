@@ -11,14 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 type semanticTestCall struct{ mode, previous string }
 type semanticTestClient struct {
-	lifecycleClient
+	lspclienttest.Client
 	lock                     sync.Mutex
 	support                  insight.LSPSemanticSupport
 	unsupported              bool
@@ -29,9 +32,9 @@ type semanticTestClient struct {
 }
 
 func (c *semanticTestClient) RequestSemanticTokens(ctx context.Context, path, mode, previous string, _ insight.LSPSemanticRange) (insight.LSPSemanticResponse, error) {
-	c.mu.Lock()
-	wire := c.versions[path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	wire := c.Versions[path]
+	c.Mu.Unlock()
 	c.lock.Lock()
 	c.calls = append(c.calls, semanticTestCall{mode, previous})
 	out := insight.LSPSemanticResponse{WireVersion: wire, Support: c.support, Unsupported: c.unsupported, Boundary: insight.Boundary{Source: insight.Source{Path: "forged"}}}
@@ -59,8 +62,8 @@ func (c *semanticTestClient) RequestSemanticTokens(ctx context.Context, path, mo
 
 type semanticTestRuntime struct{ c *semanticTestClient }
 
-func (r semanticTestRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) LSPClient {
-	r.c.startAdmission = admission
+func (r semanticTestRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) lspclient.Client {
+	r.c.StartAdmission = admission
 	return r.c
 }
 
@@ -75,8 +78,8 @@ type semanticFixture struct {
 func newSemanticFixture(t *testing.T, text string) *semanticFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &semanticTestClient{lifecycleClient: lifecycleClient{runtime: &lifecycleRuntime{}, reapableClient: reapableClient{done: make(chan struct{})}}, support: insight.LSPSemanticSupport{Types: []string{"variable", "parameter"}, Modifiers: []string{"declaration"}, Full: true, Delta: true, Range: true}, full: `{"resultId":"first","data":[0,0,1,0,0]}`, delta: `{"resultId":"second","edits":[]}`, rangeResult: `{"data":[0,0,1,0,0]}`}
-	m := NewLSPManager(nil, semanticTestRuntime{c})
+	c := &semanticTestClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub()}, support: insight.LSPSemanticSupport{Types: []string{"variable", "parameter"}, Modifiers: []string{"declaration"}, Full: true, Delta: true, Range: true}, full: `{"resultId":"first","data":[0,0,1,0,0]}`, delta: `{"resultId":"second","edits":[]}`, rangeResult: `{"data":[0,0,1,0,0]}`}
+	m := langserver.New(nil, semanticTestRuntime{c})
 	trustAnalysis(t, m, root)
 	t.Cleanup(m.Close)
 	docs := NewDocumentService(root, nil, m)
@@ -90,7 +93,7 @@ func newSemanticFixture(t *testing.T, text string) *semanticFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, m, &c.lifecycleClient, snap)
+	waitDiagnosticSend(t, m, &c.Client, snap)
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snap.ID])
 	docs.mu.Unlock()
@@ -259,7 +262,7 @@ func TestSemanticDeltaUsesPreviousResultAfterCanonicalEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.c.lifecycleClient, snapshot)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.c.Client, snapshot)
 	f.w.LiveDocuments.mu.Lock()
 	f.source = f.w.LiveDocuments.analysisIdentityLocked(f.w.LiveDocuments.docs[snapshot.ID])
 	f.w.LiveDocuments.mu.Unlock()
@@ -336,7 +339,7 @@ func TestSemanticPeerEditRejectsLateProviderAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.c.lifecycleClient, current)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.c.Client, current)
 	unblock()
 	if err := <-done; err == nil {
 		t.Fatal("old semantic result survived a shared edit")
@@ -391,23 +394,19 @@ func TestSemanticFileSynchronizationPublishesReadiness(t *testing.T) {
 	if m.FileSynchronized(changed, old) || m.FileSynchronized(f.source, old+1) {
 		t.Fatal("another source/context appeared synchronized")
 	}
-	m.documentSend.Lock()
+	releaseSend := m.HoldDocumentSendForTest()
 	locked := true
 	defer func() {
 		if locked {
-			m.documentSend.Unlock()
+			releaseSend()
 		}
 	}()
-	m.mu.Lock()
-	m.advanceContextLocked("test project context")
-	current := m.contextGeneration
-	m.signalLocked()
-	m.mu.Unlock()
+	current := m.AdvanceContextForTest("test project context")
 	version, notice := m.Changed()
 	if m.FileSynchronized(f.source, current) {
 		t.Fatal("unsent context appeared synchronized")
 	}
-	m.documentSend.Unlock()
+	releaseSend()
 	locked = false
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()

@@ -9,11 +9,11 @@ import (
 
 	"crude/agent/safety"
 	"crude/types/command"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestNativeCommandSessionContinuesOnSameManager(t *testing.T) {
-	mgr := fileio.NewAsyncCommandManager()
+	mgr := commandrun.New()
 	defer mgr.CloseAndWait()
 	result, err := executeCodexCommand(t.Context(), mgr, t.TempDir(), "exec_command", map[string]any{"cmd": "read x; printf 'received:%s' \"$x\"", "shell": "/bin/sh", "login": false, "yield_time_ms": 250}, safety.DefaultCommandPolicy())
 	if err != nil {

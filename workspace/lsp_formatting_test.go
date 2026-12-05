@@ -2,17 +2,18 @@ package workspace
 
 import (
 	"context"
-	"crude/types/insight"
-	"crude/workspace/document"
 	"errors"
 	"reflect"
 	"testing"
+
+	"crude/types/insight"
+	"crude/workspace/document"
 )
 
 func (c *navigationClient) RequestRangeFormatting(_ context.Context, path string, _ insight.LSPFormattingSpan, _ insight.LSPFormattingOptions) (insight.LSPFormattingResponse, error) {
-	c.mu.Lock()
-	wire := c.versions[path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	wire := c.Versions[path]
+	c.Mu.Unlock()
 	c.navMu.Lock()
 	out := insight.LSPFormattingResponse{WireVersion: wire + c.wireDelta, JSON: []byte(c.raw), Unsupported: c.unsupported}
 	err, entered, release := c.err, c.entered, c.release
@@ -74,13 +75,5 @@ func TestRangeFormattingQualifiedPlanAndStrictBoundaries(t *testing.T) {
 	in.Source.Revision++
 	if _, err = f.w.RequestSelectionFormatting(t.Context(), f.owner, in); err == nil {
 		t.Fatal("stale source accepted")
-	}
-}
-func TestRangeFormattingRejectsInvalidSourceSelections(t *testing.T) {
-	text := "a😀=1;\r\nz"
-	for _, ranges := range [][]insight.LSPFormattingSpan{nil, {{Start: 1, End: 1}}, {{Start: 2, End: 5}}, {{Start: 0, End: 8}, {Start: 7, End: 8}}, {{Start: 0, End: 9}}, {{Start: 0, End: 200}}, make([]insight.LSPFormattingSpan, 257)} {
-		if err := validateFormattingRanges(text, insight.LSPFormattingRequest{Ranges: ranges, Options: insight.LSPFormattingOptions{TabSize: 4}}); err == nil {
-			t.Fatal("invalid ranges accepted", ranges)
-		}
 	}
 }

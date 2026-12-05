@@ -14,7 +14,7 @@ import (
 func thinkingMessageCount(state *workspace.AgentState) int {
 	n := 0
 	for _, message := range state.Messages.Messages() {
-		if message.Role == workspace.MessageRoleThinking {
+		if message.Role == conversation.RoleThinking {
 			n++
 		}
 	}

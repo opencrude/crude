@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/core/shellport"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func lspMethod(method string) bool {
@@ -58,8 +61,10 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 		return nil, false
 	}
 	var in coreprotocol.LSPRequest
-	if err := decodeRequest(request, &in); err != nil {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, true
+	if err := rpccall.DecodeRequest(request, &in); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, true
 	}
 	manager := a.ws.LSPMgr
 	service := shellport.Local(a.ws).LSPMgr()
@@ -67,27 +72,27 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 	documents := a.ws.LiveDocuments
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return fault(request, "cancelled", err.Error())
+			return rpccall.Fault(request, "cancelled", err.Error())
 		}
 		if request.Method == coreprotocol.LSPSnapshotMethod {
-			return response(request, lspSnapshot(manager))
+			return rpccall.Respond(request, lspSnapshot(manager))
 		}
 		if service == nil {
-			return fault(request, "lsp_unavailable", "workspace language service is unavailable")
+			return rpccall.Fault(request, "lsp_unavailable", "workspace language service is unavailable")
 		}
 		if (request.Method == coreprotocol.LSPStartForWorkspace || request.Method == coreprotocol.LSPRefresh) && in.Path != "" && in.Path != root {
-			return fault(request, "invalid_request", "LSP root must match attached workspace")
+			return rpccall.Fault(request, "invalid_request", "LSP root must match attached workspace")
 		}
 		if request.Method == coreprotocol.LSPNotifyWatchedFilesChanged && documents != nil {
 			if err := documents.ReconcileDisk(ctx, in.Path); err != nil {
-				return fault(request, "lsp_failed", err.Error())
+				return rpccall.Fault(request, "lsp_failed", err.Error())
 			}
 		}
 		result, err := runLSP(ctx, service, request.Method, in, root)
 		if err != nil {
-			return fault(request, "lsp_failed", err.Error())
+			return rpccall.Fault(request, "lsp_failed", err.Error())
 		}
-		return response(request, result)
+		return rpccall.Respond(request, result)
 	}, true
 }
 
@@ -119,7 +124,7 @@ func runLSP(ctx context.Context, service shellport.LSPService, method string, in
 	return out, err
 }
 
-func lspSnapshot(manager *workspace.LSPManager) coreprotocol.LSPSnapshot {
+func lspSnapshot(manager *langserver.Manager) coreprotocol.LSPSnapshot {
 	if manager == nil {
 		return coreprotocol.LSPSnapshot{}
 	}

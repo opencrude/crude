@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
 
@@ -32,7 +34,7 @@ func TestDiskChangeMergesIntoUnsavedTextWhenChangesDoNotTouch(t *testing.T) {
 	if edits := sync.Changes[0].Edits; len(edits) != 1 || edits[0].Text != "FOUR" {
 		t.Fatalf("the disk change must touch only the external line: %+v", edits)
 	}
-	saved, err := s.Save(context.Background(), a, snap.ID, current.Revision, DocumentSaveManual)
+	saved, err := s.Save(context.Background(), a, snap.ID, current.Revision, docsave.Manual)
 	if err != nil || saved.Dirty || saved.Conflict {
 		t.Fatalf("a merged document must save normally: %+v %v", saved, err)
 	}
@@ -58,7 +60,7 @@ func TestOverlappingDiskChangeStaysAConflictUntilItMerges(t *testing.T) {
 	if !current.Conflict || string(current.Saved) != "one\ntwo\nthree\n" {
 		t.Fatalf("an overlapping change must keep both versions: %+v", current)
 	}
-	if _, err := s.Save(context.Background(), a, snap.ID, current.Revision, DocumentSaveManual); err == nil {
+	if _, err := s.Save(context.Background(), a, snap.ID, current.Revision, docsave.Manual); err == nil {
 		t.Fatal("a conflicted document must not overwrite the external file")
 	}
 	if err := os.WriteFile(snap.Path, []byte("one\ntwo\nthree!\n"), 0600); err != nil {

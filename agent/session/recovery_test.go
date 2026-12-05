@@ -421,9 +421,16 @@ func TestHumanMessageContinuesParkedRootRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("human message refused while parked: %v", err)
 	}
+	if intent.MatchesTurnGeneration(parked.Generation) || intent.MatchesTurnGeneration(parked.Generation+1) {
+		t.Fatal("continuation claimed a turn before it reserved one")
+	}
 	result := session.CommitInputAdmission(context.Background(), intent)
 	if !result.Accepted() || result.Receipt.InputID != "human-next" || result.Receipt.DraftRevision != 7 {
 		t.Fatalf("human message admission = %+v", result)
+	}
+	if !intent.MatchesTurnGeneration(result.Receipt.TurnGeneration) ||
+		intent.MatchesTurnGeneration(parked.Generation) || intent.MatchesTurnGeneration(result.Receipt.TurnGeneration+1) {
+		t.Fatalf("continuation did not retain the exact new turn: %+v", result.Receipt)
 	}
 	select {
 	case <-nextTurn:

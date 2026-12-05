@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
-	"crude/workspace"
 )
 
 // TestGitPanelWheelScrollingSurvivesShellFrame guards against scroll
@@ -17,11 +18,11 @@ import (
 func TestGitPanelWheelScrollingSurvivesShellFrame(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	changes := make([]workspace.GitChange, 0, 60)
+	changes := make([]gitrepo.Change, 0, 60)
 	for i := 0; i < 60; i++ {
-		changes = append(changes, workspace.GitChange{Path: fmt.Sprintf("f%02d.go", i), Area: workspace.GitAreaWorking, Code: "M"})
+		changes = append(changes, gitrepo.Change{Path: fmt.Sprintf("f%02d.go", i), Area: gitrepo.AreaWorking, Code: "M"})
 	}
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{Branch: "main", Changes: changes})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Changes: changes})
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	app.paintShellFrame()
 

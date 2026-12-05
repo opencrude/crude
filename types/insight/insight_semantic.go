@@ -45,6 +45,15 @@ type Boundary struct {
 	Producer Producer
 }
 
+// Equal reports whether both boundaries name the same source, producer and
+// context, including the exact list of inputs the context does not know.
+func (b Boundary) Equal(other Boundary) bool {
+	return b.Source == other.Source && b.Producer == other.Producer &&
+		b.Context.ID == other.Context.ID && b.Context.Root == other.Context.Root &&
+		b.Context.Generation == other.Context.Generation &&
+		slices.Equal(b.Context.UnknownInputs, other.Context.UnknownInputs)
+}
+
 // InsightDiagnosticPublication describes a published batch in the producer's
 // UTF-16 coordinate space. WireVersion is the source's synchronized LSP version;
 // a nil ReportedVersion is unverified, never an exact version match.

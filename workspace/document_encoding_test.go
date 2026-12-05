@@ -2,12 +2,14 @@ package workspace
 
 import (
 	"bytes"
-	"crude/text/textencoding"
 	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"crude/text/textencoding"
+	"crude/workspace/docsave"
 
 	"crude/workspace/document"
 )
@@ -17,7 +19,7 @@ func TestUntitledEncodingSurvivesSaveAutosaveReconcileAndRestart(t *testing.T) {
 		t.Run(encoding.Label(), func(t *testing.T) {
 			f := newReviewedFixture(t)
 			s := f.documents
-			saves := NewDocumentSaveService()
+			saves := docsave.New()
 			t.Cleanup(saves.Close)
 			s.mu.Lock()
 			s.saves = saves
@@ -42,7 +44,7 @@ func TestUntitledEncodingSurvivesSaveAutosaveReconcileAndRestart(t *testing.T) {
 				t.Fatalf("disk bytes = %x, %v; want %x", got, err, want)
 			}
 			edit = documentEdit(t, s, f.owner, draft.ID, "later", saved.Revision, 0, 0, "x")
-			saved, err = s.Save(t.Context(), f.owner, draft.ID, edit.Revision, DocumentSaveAfterDelay)
+			saved, err = s.Save(t.Context(), f.owner, draft.ID, edit.Revision, docsave.AfterDelay)
 			want, _ = textencoding.EncodeText([]byte("x"+text), encoding)
 			got, readErr := os.ReadFile(target)
 			if err != nil || readErr != nil || !bytes.Equal(got, want) || saved.Encoding != encoding || saved.Dirty {
@@ -97,7 +99,7 @@ func TestEncodingChoiceFenceDoesNotFollowAnotherConversion(t *testing.T) {
 	}
 	// A peer can change disk encoding without changing the text revision.
 	// A save that already selected the old encoding must not silently follow it.
-	_, err = f.documents.save(t.Context(), f.owner, snapshot.ID, snapshot.Revision, DocumentSaveManual, &selected)
+	_, err = f.documents.save(t.Context(), f.owner, snapshot.ID, snapshot.Revision, docsave.Manual, &selected)
 	if !errors.Is(err, document.ErrRevision) {
 		t.Fatalf("stale encoding choice was accepted: %v", err)
 	}

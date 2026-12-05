@@ -20,6 +20,7 @@ import (
 	"crude/internal/gitplatform"
 	"crude/types/command"
 	"crude/types/toolresult"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 
 	"github.com/mattn/go-shellwords"
@@ -228,7 +229,7 @@ func sameToolPath(left, right string) bool {
 
 type planCommandRoute struct {
 	line, cwd, cwdKey string
-	inspect           *fileio.CommandOptions
+	inspect           *commandrun.Options
 	checkout          worktree.Context
 	consent           string
 }
@@ -317,7 +318,7 @@ func (s *Session) executePlanInvestigationCommand(ctx context.Context, sourceID,
 		if route.consent != "allow" {
 			return investigationDenied(errors.New("a person must allow commands for this investigation"))
 		}
-		opts = &fileio.CommandOptions{Prepare: func(cwd string, argv []string, shell command.Shell) (func(command.Result) error, error) {
+		opts = &commandrun.Options{Prepare: func(cwd string, argv []string, shell command.Shell) (func(command.Result) error, error) {
 			if !s.planInvestigationToolMu.TryLock() {
 				return nil, errors.New("an investigation operation is still running. Wait for it to finish before starting another command")
 			}
@@ -395,7 +396,7 @@ func (s *Session) preparePlanInvestigationLaunch(ctx context.Context, sourceID s
 // A general shell risk label does not prove an inspection has no executable
 // project behavior. Only literal supported invocations run against the source,
 // with a trusted executable and direct argv (no shell or project startup).
-func planInspection(ctx context.Context, line, root, cwd string) *fileio.CommandOptions {
+func planInspection(ctx context.Context, line, root, cwd string) *commandrun.Options {
 	if strings.ContainsAny(line, "\r\n;|&<>$()`%!\\") {
 		return nil
 	}
@@ -427,7 +428,7 @@ func planInspection(ctx context.Context, line, root, cwd string) *fileio.Command
 			// Git status can invoke configured clean/process filters. Read
 			// config with an exact non-executing builtin, and disable each
 			// reported driver without changing any config or source files.
-			config, err := fileio.RunOwnedCommand(ctx, fileio.OwnedCommand{Executable: real, Directory: cwd, Environment: env, OutputLimit: 64 << 10,
+			config, err := commandrun.RunOwnedCommand(ctx, commandrun.OwnedCommand{Executable: real, Directory: cwd, Environment: env, OutputLimit: 64 << 10,
 				Arguments: append(slices.Clone(gitFlags), "config", "--null", "--name-only", "--get-regexp", `^filter\.`)})
 			var exit *exec.ExitError
 			if config.Truncated || (err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || len(config.Output) != 0)) {
@@ -444,7 +445,7 @@ func planInspection(ctx context.Context, line, root, cwd string) *fileio.Command
 		args = append(append([]string{args[0]}, gitFlags...), args[1:]...)
 	}
 	args[0] = real
-	return &fileio.CommandOptions{DirectArgv: args, Environment: env}
+	return &commandrun.Options{DirectArgv: args, Environment: env}
 }
 
 func planInspectionArgs(args []string) bool {

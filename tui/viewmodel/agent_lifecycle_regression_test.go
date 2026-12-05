@@ -64,8 +64,8 @@ func TestCancelledAgentEnvelopeRetainsLateSemanticEvidenceWithoutReactivation(t 
 				state.Tick(1000)
 				tool, stream := false, false
 				for _, message := range state.Messages.Messages() {
-					tool = tool || message.Role == workspace.MessageRoleTool && message.Content == "late exact tool evidence"
-					stream = stream || message.Role == workspace.MessageRoleAssistant && strings.Contains(message.Content, "late exact stream evidence")
+					tool = tool || message.Role == conversation.RoleTool && message.Content == "late exact tool evidence"
+					stream = stream || message.Role == conversation.RoleAssistant && strings.Contains(message.Content, "late exact stream evidence")
 				}
 				if !tool || !stream {
 					t.Errorf("late semantic evidence disappeared: tool=%v stream=%v", tool, stream)
@@ -390,7 +390,7 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 		t.Fatalf("completed review advertised live input: %q", help)
 	}
 	messages := child.State.Messages.Messages()
-	if len(messages) == 0 || messages[0].Role != workspace.MessageRoleAssignment || messages[0].Content != assignment {
+	if len(messages) == 0 || messages[0].Role != conversation.RoleAssignment || messages[0].Content != assignment {
 		t.Fatalf("reopened review lost assignment: %+v", messages)
 	}
 }

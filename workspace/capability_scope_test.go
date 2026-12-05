@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/collaboration"
 	"crude/agent/skills"
 	captypes "crude/types/capability"
@@ -155,7 +157,7 @@ func TestApplicationInstallSurvivesWorkspaceDeletion(t *testing.T) {
 	}
 	// Downloaded/verified payloads must live outside the workspace store: that
 	// store is exactly what workspace deletion moves to recovery storage.
-	workspacesRoot, err := Root()
+	workspacesRoot, err := projectstore.Root()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,15 +167,15 @@ func TestApplicationInstallSurvivesWorkspaceDeletion(t *testing.T) {
 
 	projectDir := t.TempDir()
 	createSavedWorkspace(t, projectDir)
-	plan, err := PreviewWorkspaceDeletion(t.Context(), ID(projectDir), projectDir, owner.RootPath)
+	plan, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(projectDir), projectDir, owner.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := DeleteSavedWorkspace(t.Context(), plan)
+	deleted, err := projectstore.Delete(t.Context(), plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = RestoreDeletedWorkspace(context.Background(), deleted) })
+	t.Cleanup(func() { _ = projectstore.Restore(context.Background(), deleted) })
 
 	if _, err := os.Stat(installed.Path); err != nil {
 		t.Fatalf("workspace deletion destroyed the application-bound capability bytes: %v", err)
@@ -204,7 +206,7 @@ func insideDir(root, path string) bool {
 
 func createSavedWorkspace(t *testing.T, projectDir string) {
 	t.Helper()
-	dir, err := Dir(projectDir)
+	dir, err := projectstore.Dir(projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}

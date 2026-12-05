@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/agentnav"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -36,7 +38,7 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 	app.BufferMgr = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
 	wsOf(app).AgentMgr = workspace.NewAgentManager()
-	app.AgentView = NewAgentViewState(app.ws.AgentMgr())
+	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.actionRegistry = ui.DefaultRegistry()
 	if app.FocusStack == nil {
 		app.FocusStack = NewFocusStack()

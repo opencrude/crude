@@ -3,8 +3,9 @@ package shellport
 import (
 	"context"
 
+	"crude/workspace/docsave"
+
 	"crude/text/textencoding"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -12,7 +13,7 @@ import (
 // responses. A request sent again with its identity returns the outcome the
 // core recorded; the core never executes one identity twice.
 type LiveDocumentCommands interface {
-	SaveDocumentRequest(context.Context, string, uint64, workspace.DocumentSaveReason, string) (document.Snapshot, error)
+	SaveDocumentRequest(context.Context, string, uint64, docsave.Reason, string) (document.Snapshot, error)
 	FormatDocumentRequest(context.Context, string, uint64, string) (document.Snapshot, error)
 }
 

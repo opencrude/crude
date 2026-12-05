@@ -13,7 +13,7 @@ import (
 
 	"crude/agent/safety"
 	"crude/types/command"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestCodexOutputContractHelperProcess(t *testing.T) {
@@ -33,7 +33,7 @@ func codexOutputContractCommand() (string, string) {
 }
 
 func TestExecuteCodexCommandCancellationReturnsPartialEvidenceWithoutSyntheticExit(t *testing.T) {
-	mgr := fileio.NewAsyncCommandManager()
+	mgr := commandrun.New()
 	defer mgr.CloseAndWait()
 	commandLine, shell := codexOutputContractCommand()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -79,7 +79,7 @@ func TestExecuteCodexCommandCancellationReturnsPartialEvidenceWithoutSyntheticEx
 	if unmarshalErr := json.Unmarshal([]byte(toolResult.Content), &result); unmarshalErr != nil {
 		t.Fatal(unmarshalErr)
 	}
-	if result.ExitCode != nil || result.OutputDescriptor.Status != fileio.AsyncKilled ||
+	if result.ExitCode != nil || result.OutputDescriptor.Status != commandrun.AsyncKilled ||
 		!strings.Contains(result.Output, "codex partial stdout") || !strings.Contains(result.Output, "codex partial stderr") {
 		t.Fatalf("result=%+v", result)
 	}

@@ -7,10 +7,11 @@ import (
 	"sort"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"crude/internal/logger"
 	"crude/text/textdiff"
 	"crude/tui/screens/diffview"
-	"crude/workspace"
 )
 
 // ContextLines is how many unchanged lines surround each change.
@@ -50,8 +51,8 @@ type block struct {
 // File is one prepared file section. Construct with Prepare*; it is immutable.
 type File struct {
 	Key        string
-	Change     workspace.GitChange
-	Comparison workspace.GitComparison
+	Change     gitrepo.Change
+	Comparison gitrepo.Comparison
 	Historical bool
 	Note       string // replaces the body: binary, conflict, unreadable
 	Added      int
@@ -105,18 +106,19 @@ func (file *File) FirstChangedLine() int {
 }
 
 // ChangeKey is the identity of a working-tree change across snapshots.
-func ChangeKey(change workspace.GitChange) string {
+func ChangeKey(change gitrepo.Change) string {
 	return fmt.Sprintf("%d:%s", change.Area, change.Path)
 }
 
 // PrepareChanges derives presentation for a batched comparison. Call it off
 // the UI goroutine: it diffs and lexes every file.
-func PrepareChanges(items []workspace.GitChangeComparison) []File {
+func PrepareChanges(items []gitrepo.ChangeComparison) []File {
 	files, _ := PrepareChangesContext(context.Background(), items)
 	return files
 }
 
-func PrepareChangesContext(ctx context.Context, items []workspace.GitChangeComparison) (files []File, err error) {
+// PrepareChangesContext prepares changed-file comparisons and preserves per-file failures.
+func PrepareChangesContext(ctx context.Context, items []gitrepo.ChangeComparison) (files []File, err error) {
 	release, err := diffview.AcquirePreparation(ctx)
 	if err != nil {
 		return nil, err
@@ -135,7 +137,7 @@ func PrepareChangesContext(ctx context.Context, items []workspace.GitChangeCompa
 		}
 		file := File{Key: ChangeKey(item.Change), Change: item.Change}
 		switch {
-		case item.Change.Area == workspace.GitAreaConflict:
+		case item.Change.Area == gitrepo.AreaConflict:
 			file.Note = "Merge conflict · resolve the markers in the editor, then stage the file."
 		case item.Err != nil:
 			file.Note = "No comparison: " + item.Err.Error()
@@ -152,11 +154,11 @@ func PrepareChangesContext(ctx context.Context, items []workspace.GitChangeCompa
 	return files, ctx.Err()
 }
 
-func areaRank(area workspace.GitChangeArea) int {
+func areaRank(area gitrepo.ChangeArea) int {
 	switch area {
-	case workspace.GitAreaConflict:
+	case gitrepo.AreaConflict:
 		return 0
-	case workspace.GitAreaStaged:
+	case gitrepo.AreaStaged:
 		return 1
 	}
 	return 2
@@ -164,12 +166,13 @@ func areaRank(area workspace.GitChangeArea) int {
 
 // PrepareComparisons derives presentation for historical comparisons (a
 // commit's files). They are read-only: no stage, unstage or discard.
-func PrepareComparisons(comparisons []workspace.GitComparison) []File {
+func PrepareComparisons(comparisons []gitrepo.Comparison) []File {
 	files, _ := PrepareComparisonsContext(context.Background(), comparisons)
 	return files
 }
 
-func PrepareComparisonsContext(ctx context.Context, comparisons []workspace.GitComparison) (files []File, err error) {
+// PrepareComparisonsContext prepares immutable comparison rows with cancellation.
+func PrepareComparisonsContext(ctx context.Context, comparisons []gitrepo.Comparison) (files []File, err error) {
 	release, err := diffview.AcquirePreparation(ctx)
 	if err != nil {
 		return nil, err
@@ -187,7 +190,7 @@ func PrepareComparisonsContext(ctx context.Context, comparisons []workspace.GitC
 			return nil, err
 		}
 		file := File{Key: "commit:" + comparison.Path, Comparison: comparison, Historical: true}
-		file.Change = workspace.GitChange{Path: comparison.Path, AbsolutePath: comparison.AbsolutePath, Area: comparison.Area}
+		file.Change = gitrepo.Change{Path: comparison.Path, AbsolutePath: comparison.AbsolutePath, Area: comparison.Area}
 		if err := prepareBody(ctx, &file); err != nil {
 			return nil, err
 		}

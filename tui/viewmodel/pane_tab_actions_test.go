@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/agentnav"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/testterminal"
@@ -165,7 +169,7 @@ func TestPaneTabsMenuKeepsAgentDescendantInAnotherPane(t *testing.T) {
 		t.Fatal("reopening a child reopened its independently minimized parent's tab")
 	}
 	memory := app.captureViewMemory()
-	restored := NewAgentViewState(ws.AgentMgr)
+	restored := agentnav.New(ws.AgentMgr)
 	restored.Remember(memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs)
 	if !restored.IsHidden("parent") || restored.IsHidden("child") || restored.VisibleCount() != 1 {
 		t.Fatal("client view memory did not retain the independent tab choices")
@@ -231,7 +235,7 @@ func TestPaneTabsMenuReturnsTerminalToDockWithoutChangingOpenPanel(t *testing.T)
 	app.AddOrchestrator("anchor")
 	anchor := app.Win.ActiveTab().ID
 	command, args := testterminal.Command(t, "idle")
-	info, err := createAppTerminal(t, app, workspace.TerminalCreateOpts{Command: command, Args: args, CWD: t.TempDir()})
+	info, err := createAppTerminal(t, app, terminalruntime.CreateOptions{Command: command, Args: args, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

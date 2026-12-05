@@ -286,9 +286,9 @@ func (op *InvocationLifecycleOperation) run(ctx context.Context) SessionLifecycl
 	}
 	result.owner.installSettings(backend.SettingsSnapshots())
 	reader := &Workspace{Logger: op.op.logger}
-	result.views = reader.prepareSessionHydration(result.owner)
+	result.views = reader.prepareSessionHydration(ctx, result.owner, result.agentID)
 	children := backend.CompletedSubAgentSnapshots()
 	children = append(children, backend.PendingSubAgentSnapshots()...)
-	result.children = prepareSubAgentViews(children)
+	result.children = prepareSubAgentViews(ctx, children, backend.CollaborationStore(), op.op.logger)
 	return result
 }

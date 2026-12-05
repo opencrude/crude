@@ -72,7 +72,7 @@ func TestSubAgentTranscriptIsReplayable(t *testing.T) {
 		assistantTool,
 		toolResult,
 		provider.NewTextMessage("assistant", "found the bug"),
-	}, nil, time.Now())
+	}, nil, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

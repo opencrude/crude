@@ -8,12 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitSetupResultMsg struct {
@@ -32,18 +33,18 @@ func (m *App) gitSetupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
 		{Label: "Clone repository…", Action: func() {
 			if current() {
-				m.openGitSetup(port, current, workspace.GitRepositorySetup{Clone: true, Submodules: true})
+				m.openGitSetup(port, current, gitrepo.Setup{Clone: true, Submodules: true})
 			}
 		}},
 		{Label: "Create Git repository…", Action: func() {
 			if current() {
-				m.openGitSetup(port, current, workspace.GitRepositorySetup{Directory: "."})
+				m.openGitSetup(port, current, gitrepo.Setup{Directory: "."})
 			}
 		}},
 	}
 }
 
-func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() bool, setup workspace.GitRepositorySetup) {
+func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() bool, setup gitrepo.Setup) {
 	if !current() {
 		return
 	}
@@ -60,7 +61,7 @@ func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() b
 			m.openTextPrompt(ui.TextPromptGeneric, "Clone source", "Enter an HTTPS URL, SSH URL or absolute folder path.", setup.Source, func(value string) error {
 				next := setup
 				next.Source = strings.TrimSpace(value)
-				if err := workspace.ValidateGitCloneSource(next.Source); err != nil {
+				if err := gitrepo.ValidateCloneSource(next.Source); err != nil {
 					return err
 				}
 				m.openGitSetup(port, current, next)
@@ -114,10 +115,10 @@ func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() b
 			return
 		}
 		var created string
-		cmd := m.runGitRemote(label, "Created repository in "+setup.Directory, func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		cmd := m.runGitRemote(label, "Created repository in "+setup.Directory, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 			var err error
 			created, err = port.CreateGitRepository(ctx, setup)
-			return workspace.GitSyncResult{}, err
+			return gitrepo.SyncResult{}, err
 		})
 		if cmd != nil {
 			m.runDetachedAsyncCmd(func() tea.Msg { return gitSetupResultMsg{result: cmd().(sourceControlResultMsg), root: created} })

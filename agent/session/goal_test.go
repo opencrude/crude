@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/internal/providersim"
@@ -105,7 +107,7 @@ func TestGoalContinuesUntilAnIndependentVerifierConfirms(t *testing.T) {
 	s.SetYolo(true)
 	store := attachDelegationTestCollaboration(t, s)
 	s.SetHistoryHooks(func(context.Context, string, string) error { return nil }, nil)
-	s.SetHistoryMutationHook(func(context.Context, HistoryMutation) error { return nil })
+	s.SetHistoryMutationHook(func(context.Context, localhistory.AgentMutation) error { return nil })
 	sender := newMockEventSender()
 	sender.ch = make(chan agentEvent, 512)
 	root, err := s.NewOrchestrator(sender)

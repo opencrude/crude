@@ -2,9 +2,6 @@ package app
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/conversation"
-	"crude/types/setting"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -20,6 +17,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/types/conversation"
+	"crude/types/setting"
+	"crude/workspace/transcript"
 
 	"crude/agent/collaboration"
 	"crude/agent/provider"
@@ -273,7 +275,7 @@ func TestLiveAgentWaitExecutionGateObservesBothPublicationShapes(t *testing.T) {
 		for _, status := range []string{conversation.ToolStatusStreaming, conversation.ToolStatusCalling, conversation.ToolStatusSuccess} {
 			for _, owner := range []string{"parent", "child"} {
 				update := coreprotocol.WorkspaceUpdate{}
-				delta := workspace.ConversationDelta{Upserts: []conversation.Message{{ToolName: "agent_wait", ToolStatus: status}}}
+				delta := transcript.Delta{Upserts: []conversation.Message{{ToolName: "agent_wait", ToolStatus: status}}}
 				if metadata {
 					update.Changes.Agents = []coreprotocol.AgentDelta{{State: workspace.AgentSnapshot{ID: owner}, Conversation: delta}}
 				} else {

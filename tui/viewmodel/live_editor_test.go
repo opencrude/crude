@@ -2,11 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/core"
-	"crude/core/coreclient"
-	"crude/core/coreprotocol"
-	"crude/core/shellport/remote"
-	"crude/types/insight"
 	"errors"
 	"net"
 	"os"
@@ -16,9 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"crude/core"
+	"crude/core/coreclient"
+	"crude/core/coreprotocol"
+	"crude/core/shellport/remote"
+	"crude/types/insight"
+	"crude/workspace/docsave"
+
 	"crude/core/shellport"
 	"crude/tui/editor"
-	"crude/workspace"
 	"crude/workspace/document"
 
 	tea "charm.land/bubbletea/v2"
@@ -49,7 +50,7 @@ func TestLiveDocumentTopicTwoEditorsPendingPeerUndoSave(t *testing.T) {
 	a.Undo()
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, shells, func() bool { return a.Value() == "abcB" && b.Value() == "abcB" && !a.DocumentState().HistoryQueued })
-	one.app.requestEditorSaveWithFormat(a, workspace.DocumentSaveManual, false, false)
+	one.app.requestEditorSaveWithFormat(a, docsave.Manual, false, false)
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, shells, func() bool { return !a.Modified() && !b.Modified() })
 	disk, err := os.ReadFile(path)
@@ -230,7 +231,7 @@ func TestLiveEditorRealAppsShareUndoSaveAndClose(t *testing.T) {
 	if a.Value() != "abcB" || b.Value() != "abcB" {
 		t.Fatalf("author undo touched peer text: %q / %q", a.Value(), b.Value())
 	}
-	one.app.requestEditorSaveWithFormat(a, workspace.DocumentSaveManual, false, false)
+	one.app.requestEditorSaveWithFormat(a, docsave.Manual, false, false)
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	liveTestSync(t, two.app)
 	data, err := os.ReadFile(path)
@@ -301,7 +302,7 @@ func (p *lostLiveResponse) EditDocument(c context.Context, change document.Chang
 func (p *lostLiveResponse) UndoDocument(c context.Context, id, request string, r uint64, redo bool) (document.Receipt, error) {
 	return p.live.UndoDocument(c, id, request, r, redo)
 }
-func (p *lostLiveResponse) SaveDocument(c context.Context, id string, r uint64, reason workspace.DocumentSaveReason) (document.Snapshot, error) {
+func (p *lostLiveResponse) SaveDocument(c context.Context, id string, r uint64, reason docsave.Reason) (document.Snapshot, error) {
 	return p.live.SaveDocument(c, id, r, reason)
 }
 func (p *lostLiveResponse) CloseDocument(c context.Context, id string) error {
@@ -363,7 +364,7 @@ func TestLiveEditorUnsentEditReattachesAndSaves(t *testing.T) {
 	if shell.app.overlayHost.Window(liveConflictOverlay) != nil {
 		t.Fatal("a request without a known outcome opened a decision dialog")
 	}
-	runAppCommand(t, shell.app, shell.app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	runAppCommand(t, shell.app, shell.app.requestEditorSave(ed, docsave.Manual, false))
 	liveTestPump(t, []*App{shell.app}, func() bool {
 		data, err := os.ReadFile(path)
 		return err == nil && string(data) == "Xabc" && !ed.Modified()
@@ -429,7 +430,7 @@ func TestLiveEditorSaveRetainsNewerTypingAndShutdownStartsQueuedEdit(t *testing.
 	ed.InsertRune('X')
 	runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
 	liveTestSync(t, shell.app)
-	shell.app.requestEditorSaveWithFormat(ed, workspace.DocumentSaveManual, false, false)
+	shell.app.requestEditorSaveWithFormat(ed, docsave.Manual, false, false)
 	save := shell.app.drainLiveEditorCommands()
 	ed.InsertRune('Y')
 	runAppCommand(t, shell.app, save)
@@ -487,7 +488,7 @@ func TestLiveEditorFormatOnSaveIsAuthorOwnedCoreGroup(t *testing.T) {
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	a, b := liveTestOpen(t, one.app, path), liveTestOpen(t, two.app, path)
 	one.app.editorSettings.FormatOnSave = true
-	one.app.requestEditorSave(a, workspace.DocumentSaveManual, false)
+	one.app.requestEditorSave(a, docsave.Manual, false)
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	liveTestSync(t, two.app)
 	data, err := os.ReadFile(path)
@@ -521,7 +522,7 @@ func (p *lostSnapshotResponse) answer(method, request string, s document.Snapsho
 	}
 	return s, err
 }
-func (p *lostSnapshotResponse) SaveDocumentRequest(ctx context.Context, id string, rev uint64, reason workspace.DocumentSaveReason, request string) (document.Snapshot, error) {
+func (p *lostSnapshotResponse) SaveDocumentRequest(ctx context.Context, id string, rev uint64, reason docsave.Reason, request string) (document.Snapshot, error) {
 	s, err := p.commands.SaveDocumentRequest(ctx, id, rev, reason, request)
 	return p.answer("save", request, s, err)
 }
@@ -547,7 +548,7 @@ func TestLiveEditorLostSnapshotResponsesReattachWithoutReplay(t *testing.T) {
 			shell.app.ws = seam
 			ed := liveTestOpen(t, shell.app, path)
 			shell.app.editorSettings.FormatOnSave = true
-			shell.app.requestEditorSaveWithFormat(ed, workspace.DocumentSaveManual, false, kind == "format")
+			shell.app.requestEditorSaveWithFormat(ed, docsave.Manual, false, kind == "format")
 			runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
 			state := shell.app.liveEditors[ed]
 			if state.uncertain == nil || shell.app.overlayHost.Window(liveConflictOverlay) != nil {

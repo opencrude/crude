@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/toolresult"
-	"crude/workspace"
 )
 
 // Called only by the opt-in tuishot branch of the real failure journey. Live
@@ -59,7 +60,7 @@ func (m *compactResultVisualModel) install(messages []conversation.ChatMessage, 
 		snapshots = append(snapshots, workspaceMessageFromChat(message))
 		order = append(order, message.InternalID)
 	}
-	if err := state.Messages.InstallDelta(workspace.ConversationDelta{Reset: true, Revision: state.Messages.Version() + 1, Upserts: snapshots, Order: order}); err != nil {
+	if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: state.Messages.Version() + 1, Upserts: snapshots, Order: order}); err != nil {
 		m.t.Fatal(err)
 	}
 	m.syncAgentMessages("result-visual", false)

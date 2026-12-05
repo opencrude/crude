@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -26,7 +28,7 @@ type gitCommitWrittenMsg struct {
 	sequence   uint64
 	message    string
 	err        error
-	snapshot   *workspace.GitSnapshot
+	snapshot   *gitrepo.Snapshot
 	refreshErr error
 }
 

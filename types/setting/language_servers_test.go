@@ -34,6 +34,27 @@ func TestLanguageCatalogWireAndRoots(t *testing.T) {
 	}
 }
 
+func TestPreparedLSPResolverKeepsLaunchChecksAndDetachedSettings(t *testing.T) {
+	s := DefaultLSP()
+	s.Languages["fixture"] = LSPLanguage{Enabled: true, Command: "fixture-lsp", Args: []string{"original"}, Extensions: []string{".fxl"}, LanguageID: "fixture"}
+	prepared := s.PrepareResolver()
+	for _, path := range []string{"main.go", "Dockerfile", "custom.FXL", "unmatched"} {
+		originalSpec, originalOK := s.ResolveServer(path)
+		if spec, ok := prepared.ResolveServer(path); ok != originalOK || !reflect.DeepEqual(spec, originalSpec) {
+			t.Fatalf("prepared launch for %s: %+v %v, want %+v %v", path, spec, ok, originalSpec, originalOK)
+		}
+	}
+	s.Languages["fixture"].Args[0] = "changed"
+	s.Languages["fixture"].Extensions[0] = ".changed"
+	if spec, ok := prepared.ResolveServer("custom.fxl"); !ok || len(spec.Args) != 1 || spec.Args[0] != "original" {
+		t.Fatalf("changing the settings mutated an in-flight batch: %+v, %v", spec, ok)
+	}
+	s.Languages["bad"] = LSPLanguage{Enabled: true, Command: "conflicting", Extensions: []string{".changed"}, LanguageID: "conflicting"}
+	if _, ok := s.PrepareResolver().ResolveServer("custom.changed"); ok {
+		t.Fatal("prepared resolution bypassed duplicate-extension validation")
+	}
+}
+
 func TestExternalLanguagesAndAutoDetect(t *testing.T) {
 	s := DefaultLSP()
 	s.AutoDetect = false

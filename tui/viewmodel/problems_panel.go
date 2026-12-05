@@ -11,7 +11,6 @@ import (
 	"crude/tui/screens/statusoverview"
 	"crude/tui/ui"
 	"crude/types/insight"
-	"crude/workspace"
 )
 
 // problemRef names one diagnostic in one exact result batch. Opening checks
@@ -53,17 +52,17 @@ func (m *App) problemsModel() problems.Model {
 	if insights.Language.State != "" && insights.Language.State != insight.LanguageReady {
 		checked = false // a previous/other check cannot certify the waiting file
 	}
-	return problems.Model{Problems: list, Checked: checked, Status: m.problemsStatus(insights),
+	return problems.Model{Problems: list, Checked: checked, Incomplete: len(insights.Analysis) > 0, Status: m.problemsStatus(insights),
 		Refresh: insights.Language.Action == insight.LanguageActionNone}
 }
 
 func problemSeverity(severity int) problems.Severity {
 	switch severity {
-	case workspace.DiagError:
+	case insight.DiagError:
 		return problems.Error
-	case workspace.DiagWarning:
+	case insight.DiagWarning:
 		return problems.Warning
-	case workspace.DiagInfo:
+	case insight.DiagInfo:
 		return problems.Information
 	}
 	return problems.Hint
@@ -142,7 +141,7 @@ func (m *App) problemsStatus(insights insight.ProjectInsights) problems.Status {
 	return status
 }
 
-// Project analysis shows only the servers for which Crude supplies files.
+// Project analysis shows the checks Crude schedules, not inferred coverage.
 func projectAnalysisText(insights insight.ProjectInsights, root string) (string, []string) {
 	counts := map[string]int{}
 	for _, r := range insights.Analysis {
@@ -157,9 +156,17 @@ func projectAnalysisText(insights insight.ProjectInsights, root string) (string,
 				name += " (" + filepath.ToSlash(rel) + ")"
 			}
 		}
-		text := fmt.Sprintf("%s %d/%d", name, r.Checked, r.Total)
-		if r.Unchecked > 0 {
-			text += fmt.Sprintf(" (%d unchecked)", r.Unchecked)
+		text := name
+		switch {
+		case r.Status != "":
+			text += ": " + r.Status
+		case r.Checked == 0 && r.Unchecked > 0:
+			text += fmt.Sprintf(": %d unchecked", r.Unchecked)
+		default:
+			text += fmt.Sprintf(" %d/%d", r.Checked, r.Total)
+			if r.Unchecked > 0 {
+				text += fmt.Sprintf(" (%d unchecked)", r.Unchecked)
+			}
 		}
 		if r.Active {
 			active = true
@@ -168,9 +175,9 @@ func projectAnalysisText(insights insight.ProjectInsights, root string) (string,
 			parts = append(parts, text)
 		}
 	}
-	label := "Analyzing project"
-	if !active && insights.ProjectCheckUnchecked > 0 {
-		label = "Project analysis"
+	label := "Project checks"
+	if active {
+		label = "Analyzing project"
 	}
 	if insights.ProjectCheckWait != "" {
 		label = "Analysis waits " + insights.ProjectCheckWait

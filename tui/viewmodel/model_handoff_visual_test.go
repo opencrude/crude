@@ -27,7 +27,7 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("root")
 	node := ws.AgentMgr.Get("root")
 	node.Model, node.Label = "gpt-6.2-sol", "Main Agent"
-	node.State.Messages.AppendMessage(conversation.Message{Role: workspace.MessageRoleAssistant,
+	node.State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant,
 		Content: "I read the release notes. Settings now select another model; the next request uses it after Errand prepares the context."})
 	app.syncAgentMessages(node.ID, false)
 	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Reviewer", "category": "researcher", "model": "gpt-6.2-sol"}})

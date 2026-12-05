@@ -147,7 +147,7 @@ func (m *App) finishComposerProduct(done shellControlDoneMsg, admission inputAdm
 	}
 	r := admission.result.Receipt
 	queued := admission.result.Status == workspace.InputAdmissionQueued
-	if admission.intent == nil || r.SessionID != admission.session.SessionID || r.AgentID != admission.agentID || r.InputID != admission.intent.InputID || r.OwnerEpoch != admission.intent.OwnerEpoch || r.DraftRevision != admission.draftRevision || r.AcceptedAt.IsZero() || (!queued && (r.ContextRevision == 0 || r.TurnGeneration != admission.intent.TurnGeneration)) {
+	if admission.intent == nil || r.SessionID != admission.session.SessionID || r.AgentID != admission.agentID || r.InputID != admission.intent.InputID || r.OwnerEpoch != admission.intent.OwnerEpoch || r.DraftRevision != admission.draftRevision || r.AcceptedAt.IsZero() || (!queued && (r.ContextRevision == 0 || !admission.intent.MatchesTurnGeneration(r.TurnGeneration))) {
 		delete(m.pendingInputAdmissions, admission.intent)
 		return m.failShellControl(done.request, control.OperationFailed, "input not acknowledged; draft retained; inspect original control receipt before any new effect, never replay")
 	}

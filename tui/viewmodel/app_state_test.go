@@ -3,6 +3,8 @@ package viewmodel
 import (
 	"testing"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -484,7 +486,7 @@ func TestSubmitInputUsesWorkspaceTurnAdmission(t *testing.T) {
 	}
 	_ = app.applyInputAdmission(msg)
 	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
-	if len(messages) != 2 || messages[0].Content != "hello" || messages[1].Role != workspace.MessageRoleStatus {
+	if len(messages) != 2 || messages[0].Content != "hello" || messages[1].Role != conversation.RoleStatus {
 		t.Fatalf("admitted conversation=%+v", messages)
 	}
 }
@@ -761,9 +763,9 @@ func TestRejectedSteeringKeepsDraftAndDoesNotFabricateHumanEvidence(t *testing.T
 
 func TestCollaborationDeliverySettlementClearsPendingStatus(t *testing.T) {
 	app := newFullTestApp(t)
-	transcript := workspace.NewConversation()
-	first := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "first"})
-	second := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "second"})
+	transcript := transcript.New()
+	first := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "first"})
+	second := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "second"})
 	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
 	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_admitted", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
 	if got := transcript.PendingSteeringCount(); got != 1 {
@@ -781,9 +783,9 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 	other := workspace.NewSession("other", t.TempDir(), nil, nil)
 	app.ActiveSession = owner
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": owner}
-	transcript := workspace.NewConversation()
-	first := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "first note"})
-	second := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "second note"})
+	transcript := transcript.New()
+	first := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "first note"})
+	second := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "second note"})
 	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
 	app.Input.SetInput("newer draft")
 	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
@@ -795,7 +797,7 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 		t.Fatalf("stopped notes not retained as settled context: %+v", messages)
 	}
 
-	third := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "background note"})
+	third := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "background note"})
 	app.ActiveSession = other
 	app.Input.SetInput("other session draft")
 	app.handleAgentDomainEvent(workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": third}})
@@ -814,8 +816,8 @@ func TestCancelledPendingSteeringSettlesInPlaceAndIsIdempotent(t *testing.T) {
 	owner := workspace.NewSession("owner", t.TempDir(), nil, nil)
 	app.ActiveSession = owner
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": owner}
-	transcript := workspace.NewConversation()
-	id := transcript.AppendPendingSteering(conversation.Message{Role: workspace.MessageRoleUser, Content: "cancel me"})
+	transcript := transcript.New()
+	id := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "cancel me"})
 	app.ws.AgentMgr().AddOrchestrator("agent", workspace.NewAgentState("agent", transcript, nil))
 	app.Input.SetInput("typed while waiting")
 	clear := workspace.AgentEvent{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": id}}

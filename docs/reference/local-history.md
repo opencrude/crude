@@ -54,7 +54,7 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
   12.6 MB, a 10,000-path capture indexes in about 35 ms and each pruned
   snapshot commits in about 35 ms.
 - `localhistory.Store` owns immutable objects/manifests/plans and SQLite index
-  metadata. `workspace.LocalHistoryService` owns watcher lifecycle, settings,
+  metadata. `workspace/historyruntime` owns watcher lifecycle, settings,
   message scopes, reconciliation, and restore suppression. TUI only calls
   workspace methods and renders neutral plans.
 - Continuing an accepted human input reuses its existing message scope and

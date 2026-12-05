@@ -25,7 +25,7 @@ every child. The pinned entry is generated from the `GHOSTTY_PIN` commit,
 compiled with `tic -x`, committed under `internal/terminalvt/terminfo/`, and embedded via
 `internal/terminalvt/ghostty_terminfo.go`. At PTY start:
 
-1. `workspace.TerminfoDir()` materializes the compiled entry at
+1. `terminalruntime.TerminfoDir()` materializes the compiled entry at
    `~/.crude/terminfo/x/xterm-ghostty`. On macOS it also writes
    `78/xterm-ghostty` for Apple's ncurses. `CRUDE_TERMINFO_DIR` overrides both.
 2. `PTYEnviron` sets `TERMINFO` to that directory.
@@ -55,8 +55,8 @@ without this database: child rc scripts break (`tput colors` returns empty).
 | Synchronized output | DEC 2026 holds one completed active-grid render state (cells, wraps, cursor and visual metadata) until reset, resize or a one-second broken-client timeout; parsing and query replies continue |
 | Bell | BEL flags an unfocused dock tab or adds a `•` icon to an unfocused floating `WindowFrame`; focusing the terminal clears it |
 | OSC titles | Collected after Feed as application metadata; never replace the terminal's numbered or user-chosen name |
-| OSC 7 pwd | Updates `TerminalInfo.CWD` (file:// URL parsed to a path) |
-| Query replies | Only `TerminalService` enqueues DA/DSR/XTVERSION/size replies on the async `ptyWriter`; clients receive no reply bytes and cannot answer twice |
+| OSC 7 pwd | Updates `terminalruntime.Info.CWD` (file:// URL parsed to a path) |
+| Query replies | Only `terminalruntime.Service` enqueues DA/DSR/XTVERSION/size replies on the async `ptyWriter`; clients receive no reply bytes and cannot answer twice |
 
 All libghostty effect callbacks (title, bell, pwd, clipboard) are collected
 during `vt_write` and flushed after the C call returns — handlers must never
@@ -81,10 +81,12 @@ Windows detached-core startup clears the Ctrl+C-ignore policy inherited from
 `CREATE_NEW_PROCESS_GROUP` before creating any PTY children; it does not attach
 to a shell console or sacrifice core independence. A real detached-core RPC
 regression interrupts an unmodified native PowerShell foreground command.
-Both ConPTY launchers set `STARTF_USESTDHANDLES` with `INVALID_HANDLE_VALUE` for
+The shared launcher in `internal/conpty` sets `STARTF_USESTDHANDLES` with `INVALID_HANDLE_VALUE` for
 all three streams and disable general handle inheritance. This lets ConPTY supply
 console handles instead of Windows duplicating redirected host streams, including
-the detached core's log and a test runner's output pipes. See the
+the detached core's log and a test runner's output pipes. Embedded terminals,
+interactive command tools, and the demo recorder use this launcher. The command
+tool passes the same environment in pipe and ConPTY modes. See the
 [Windows Terminal discussion](https://github.com/microsoft/terminal/discussions/15814)
 and [Vim's same-path correction](https://github.com/vim/vim/pull/19589).
 ConPTY's process waiter closes the pseudoconsole exactly once on natural exit
@@ -108,9 +110,9 @@ for lifetime, history and process-control boundaries.
 
 Settings › Terminal (application, with field-level workspace overrides) owns the
 shell, arguments, login-shell flag, extra environment, scrollback and where new
-terminals open. The core resolves the launch in `TerminalManager.CreatePrepared`
+terminals open. The core resolves the launch in `terminalruntime.Manager.CreatePrepared`
 from the effective settings it was given (`Workspace.applySettingsProjection` →
-`TerminalManager.SetSettings`); shells never send a command for an ordinary new
+`terminalruntime.Manager.SetSettings`); shells never send a command for an ordinary new
 terminal, and `startTerminalIO` receives an explicit command, arguments and
 environment with no fallback of its own.
 
@@ -199,7 +201,7 @@ attached to an 8×2 PTY. The PTY resize is attempted first; on failure the
 emulator keeps its previous grid and the next layout retries rather than
 committing a desynchronized size.
 
-`workspace.TerminalService` is installed on an empty manager before PTY creation.
+`terminalruntime.Service` is installed on an empty manager before PTY creation.
 Its prepared-create hook installs the sole engine before the first output read.
 PTY bytes enter this service even without a mounted screen; downstream readers
 receive bounded detached rows, not raw output. There is no shell startup parser
@@ -425,7 +427,7 @@ history/grid transitions rather than copied from unrelated rows.
 Scroll intent, presented viewport and PTY ingress have independent clocks. The
 shell snapshots `Screen.ViewportRead` on Update, publishes its grid subscription
 anchor, and performs bounded on-demand
-`TerminalService.Rows(id, terminalvt.RowRequest)` off Update when history or copy
+`terminalruntime.Service.Rows(id, terminalvt.RowRequest)` off Update when history or copy
 needs an uncached page. Reads request the desired historical viewport directly,
 not the active grid followed by a second historical read. Count zero means one complete current-grid-height page;
 start `-1` explicitly follows the live tail, including output arriving between
@@ -484,20 +486,20 @@ from 3.39–7.91 ms, so no speedup or isolated latency-regression claim is infer
 from these host-dependent times. No allocation ceiling was raised.
 
 Terminal IDs come from one process-wide monotonic sequence, not a
-`TerminalManager`-local counter. Workspace switching replaces the manager while
+`terminalruntime.Manager`-local counter. Workspace switching replaces the manager while
 old output/title/exit messages may still be queued; a replacement manager
 therefore cannot reuse the old session's ID and stale messages cannot resolve
 to a new PTY or lazily materialize its screen.
 
 ## Terminal revival across a core stop
 
-A process cannot outlive its core, but its buffer can. `TerminalService.CloseAll`
+A process cannot outlive its core, but its buffer can. `terminalruntime.Service.CloseAll`
 first saves every live interactive terminal (the user's shell, not a terminal
 that runs its own command or has exited) to
 `workspaces/<hash>/terminal-buffers.json`: name, folder, size, placement and the
 screen with scrollback as VT bytes from `terminalvt.Engine.Snapshot` (the
 libghostty formatter; no modes, palette or cursor), at most 8 MiB per terminal,
-newest lines kept. The first attach to the next core (`TerminalService.StartRevive`)
+newest lines kept. The first attach to the next core (`terminalruntime.Service.StartRevive`)
 creates each terminal again in its folder (the project root if the folder is
 gone), feeds the saved bytes into the new engine before the new shell's output,
 adds one dim line that says a new shell started, and publishes inventory
@@ -540,8 +542,8 @@ panel. Hide only changes presentation and is never a substitute for close.
 
 | Layer | Owns |
 |-------|------|
-| `workspace.TerminalManager` | PTY process lifecycle and bounded asynchronous I/O |
-| `workspace.TerminalService` | One VT engine/reply owner, metadata, exact controller leases, deduplicated input and dirty detached rows |
+| `terminalruntime.Manager` | PTY process lifecycle and bounded asynchronous I/O |
+| `terminalruntime.Service` | One VT engine/reply owner, metadata, exact controller leases, deduplicated input and dirty detached rows |
 | `internal/terminalvt/` | Neutral libghostty-vt engine, dirty-row reuse, packed dictionary/repeat rows, encoding and effects; no TUI imports |
 | `tui/termview` | Client-local row cache, scroll, selection/copy and snapshot painting |
 | `tui/screens/shellterm` | Immutable projection reader; key/paste/mouse/resize intents + Float/Dock/Close |

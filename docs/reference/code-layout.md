@@ -12,13 +12,15 @@ again. The rules follow the Go documents and large Go projects listed in
 
 ```bash
 make hooks          # once per clone: run the gates before every git push
-make conventions    # layout, names, lint and doc comments on new code
+make conventions    # workflows, layout, names, lint and new doc comments
+make workflow-check # GitHub Actions syntax and schema
 make layout-check   # only the folder, package, file and name rules
 ```
 
 `make design-audit` and the Conventions CI workflow also run these checks.
-On Windows, use `mingw32-make hooks` if that is the name of your GNU Make
-executable. The hook runs the same `conventions` target with either name. Local
+On Windows, run Make in Git Bash when using Bash-based validation targets.
+Use `mingw32-make hooks` if that is the name of your GNU Make executable.
+The hook runs the same `conventions` target with either name. Local
 lint has no elapsed-time cutoff: a cold package load can take over five minutes
 before analysis starts. Stop the push to cancel it. A lint finding still blocks
 the push; CI has its own job deadline.
@@ -47,7 +49,9 @@ tools/        group: development programs (wiregen, namesgate, layoutcheck)
 assets/ docs/ scripts/ site/ third_party/ .github/ .githooks/
 ```
 
-The [code map](../architecture/code-map.md) names the owner of each package.
+The [code map](../architecture/code-map.md#start-with-what-you-want-to-change)
+starts with the task you want to do and points to its owner. Crude is one Go
+module. Packages are ownership boundaries, not independent deployable modules.
 
 ## Folder rules
 
@@ -62,7 +66,7 @@ the tree above in the same change.
 <a id="layout-group"></a>
 ### LAYOUT-GROUP: group folders hold packages, not files
 
-`agent`, `insight`, `internal`, `lsp`, `text`, `tools`, `types` and
+`agent`, `app/internal`, `core/internal`, `insight`, `internal`, `lsp`, `text`, `tools`, `types` and
 `tui/screens` only arrange packages, like Go's `src/go` and Kubernetes `pkg`.
 Put a Go file in the child package that owns it, or make a new child package.
 
@@ -76,14 +80,66 @@ parts (its extensions, such as a client or a test helper). `net/http`,
 Kubernetes `pkg/kubelet` and gopls `internal/cache` work this way. A child that
 the parent does not use and that does not build on the parent belongs
 somewhere else; if most children are like that, the folder must be a group.
+Use `owner/internal/<subject>` for implementation private to one owner. Use
+`owner/<subject>` for a coherent owner that other packages use directly.
 
 <a id="layout-internal"></a>
 ### LAYOUT-INTERNAL: internal packages are shared support
 
-Packages under `internal` hold support code with no product rules: build
+Packages under the root `internal/` hold support code with no product rules: build
 identity, logging, metrics, network transport, retry, clipboard, console and
 terminal parsing. They never import `app`, `core`, `agent`, `workspace` or
 `tui`. A package that needs one of those layers lives under that layer.
+
+<a id="layout-owner"></a>
+### LAYOUT-OWNER: dependencies point at owners, not callers
+
+- `workspace` and its packages do not import `app`, `core` or `tui`. Core
+  speaks to the workspace. A shell uses the shell port, not a second copy of
+  project state.
+- `core` and its packages do not import `app` or `tui`. App and shell compose
+  or consume the core; the core does not reach back into either.
+- Private implementation under `app/internal` and `core/internal` may use
+  its own private siblings, shared support, and `core/coreprotocol` contracts.
+  Core's private packages may also use `workspace/fileio` for native file
+  operations. `core/internal/gitservice` uses `workspace/gitrepo` for typed
+  repository calls, and `core/internal/rpccall` uses the Core Wire message limit.
+  `app/internal/sshclient` uses the Core Wire, core client and remote credentials
+  contracts, not the shell port. Private packages do not import actor, shell,
+  workspace, or agent composition.
+- `workspace/gitrepo` owns Git commands and reviews. `workspace/docsave` owns
+  deadlines and checked byte commits. `workspace/projectstore`,
+  `workspace/projectcontext`, `workspace/historyruntime` and
+  `workspace/workstatus` also keep their state below workspace composition.
+  These owners do not import the workspace actor or agents. `workspace/transcript`
+  owns live conversation records and their
+  deltas. It uses tool and provider metadata but not session execution or the
+  workspace actor. `tui/agentnav` consumes agent inventory without depending
+  on agent runtime, core, or UI.
+- `workspace/langserver` owns language-server lifetime and semantic evidence;
+  the actor supplies source leases. It does not import the workspace actor or
+  session runtime. Shared language-server fixtures can use the transport,
+  catalog, file URI helpers, and neutral contracts, but not the runtime owners.
+- `workspace/promptrefs` owns session attachment files and reference mutations.
+  It uses session storage, not session execution or workspace composition.
+- `core/remoteaccess` owns credentials and pairing, not listeners, sessions or
+  the actor. `tui/viewstate` and `tui/placenav` own private shell memory and
+  navigation state; the App restores the saved places. `agent/planevidence`
+  formats captured evidence without running commands or controlling a session.
+
+The gate checks direct production imports, including inactive platform files.
+Integration tests may exercise their real callers. A split moves the state,
+its implementation, and its white-box tests together. Keep the connected
+journey tests at the layer that composes the services. A folder of forwarded
+calls, aliases, or data copied from its owner does not create a boundary.
+
+<a id="layout-native"></a>
+### LAYOUT-NATIVE: one owner opens a Windows pseudo console
+
+Only `internal/conpty` calls the Windows pseudo-console creation API or
+configures its startup attribute. Terminals, agent commands, and developer
+tools share that implementation; each caller still owns its process lifetime.
+The gate reads native-only sources on every host.
 
 <a id="third-party"></a>
 ### THIRD-PARTY: one folder and one note per upstream project
@@ -114,8 +170,8 @@ folder, as `net/http/httptest` does: `core/coreclient`, `lsp/lspclient`.
 Never `util`, `common`, `helper`, `misc`, `model`, `api`, `types` or
 `interfaces`. Do not pick a name that callers use for local variables
 (`settings` and `status` are common locals in Crude, so the packages are
-`setting` and `statuscenter`). Split a package by subject, not by size; most
-Go packages have one to three files.
+`setting` and `statuscenter`). Split a package when it can own a subject and
+offer a clear interface. A file count is a cue to investigate, not a split rule.
 
 ## File names
 

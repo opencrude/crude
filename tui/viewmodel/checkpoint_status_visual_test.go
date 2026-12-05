@@ -24,7 +24,7 @@ func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	node := ws.AgentMgr.Get("root")
 	node.Model, node.Label = "gpt-6.1-sol", "Main Agent"
 	node.State.Messages.AppendMessage(conversation.Message{
-		Role: workspace.MessageRoleAssistant, Content: "Background context preparation does not block agent work. Its explanation belongs in agent details, not the telemetry header.",
+		Role: conversation.RoleAssistant, Content: "Background context preparation does not block agent work. Its explanation belongs in agent details, not the telemetry header.",
 	})
 	app.syncAgentMessages(node.ID, false)
 	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "visual-summary"}})

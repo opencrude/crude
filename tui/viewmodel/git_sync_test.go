@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreclient"
@@ -19,7 +21,6 @@ import (
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -38,7 +39,7 @@ func TestGitGroupUpdateOnlyFastForwardsCleanWorktrees(t *testing.T) {
 	syncGit(t, remote, "commit", "--allow-empty", "-m", "initial")
 	root := t.TempDir()
 	syncGit(t, root, "clone", remote, ".")
-	service := workspace.NewGitService(root)
+	service := gitrepo.New(root)
 	syncGit(t, remote, "commit", "--allow-empty", "-m", "next")
 	if err := fastForwardGitRepository(t.Context(), service); err != nil {
 		t.Fatal(err)
@@ -151,7 +152,7 @@ func gitSyncApp(t *testing.T, root string) *App {
 	app.width, app.height = 160, 48
 	ws := wsOf(app)
 	ws.RootPath = root
-	ws.Git = workspace.NewGitService(root)
+	ws.Git = gitrepo.New(root)
 	store, err := localhistory.Open(filepath.Join(t.TempDir(), "history"), root)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +199,7 @@ func TestGitPullResolveCompletePushJourney(t *testing.T) {
 	app.paintShellFrame()
 	_, follow := app.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
 	pumpGit(t, app, follow)
-	if got := resolver.Choices(); len(got) != 1 || got[0] != workspace.GitChooseIncoming {
+	if got := resolver.Choices(); len(got) != 1 || got[0] != gitrepo.ChooseIncoming {
 		t.Fatalf("choices after key 2 = %v", got)
 	}
 	_, follow = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -231,9 +232,9 @@ func TestGitRemoteStopAndRefreshNeverStrandTheBusyLabel(t *testing.T) {
 	root := conflictingClones(t)
 	app := gitSyncApp(t, root)
 	pumpGit(t, app, app.toggleGitPanel())
-	cmd := app.runGitRemote("Fetch", "Fetched", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+	cmd := app.runGitRemote("Fetch", "Fetched", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 		<-ctx.Done()
-		return workspace.GitSyncResult{}, ctx.Err()
+		return gitrepo.SyncResult{}, ctx.Err()
 	})
 	refresh := app.refreshSourceControl() // supersedes the read generation
 	pumpGit(t, app, refresh)

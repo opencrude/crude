@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"crude/internal/terminalvt"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"crude/internal/terminalvt"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -28,7 +29,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // TestBrokenActivationHelper is a local server whose runner installed it but
@@ -298,11 +299,11 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 	app.Tree.Visible = false
 	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
 	now := time.Now()
-	app.updateSessionBackgroundJobs("job-motion-agent", []fileio.AsyncCmdInfo{
-		{Handle: "tests", Command: "go test ./...", Status: fileio.AsyncRunning, StartedAt: now.Add(-4 * time.Second)},
-		{Handle: "auto-1", TaskID: "connect", Command: "Fixture server", Status: fileio.AsyncRunning, StartedAt: now.Add(-3 * time.Second), Progress: command.Progress{Phase: "Connecting"}},
-		{Handle: "auto-2", TaskID: "download", Command: "Review guide", Status: fileio.AsyncRunning, StartedAt: now.Add(-2 * time.Second), Progress: command.Progress{Phase: "Downloading skill", Current: 42, Total: 100}},
-		{Handle: "auto-3", TaskID: "failed", Command: "Local server", Status: fileio.AsyncFailed, StartedAt: now.Add(-time.Second), EndedAt: now, Error: "Missing command. Check the launch arguments."},
+	app.updateSessionBackgroundJobs("job-motion-agent", []commandrun.Info{
+		{Handle: "tests", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now.Add(-4 * time.Second)},
+		{Handle: "auto-1", TaskID: "connect", Command: "Fixture server", Status: commandrun.AsyncRunning, StartedAt: now.Add(-3 * time.Second), Progress: command.Progress{Phase: "Connecting"}},
+		{Handle: "auto-2", TaskID: "download", Command: "Review guide", Status: commandrun.AsyncRunning, StartedAt: now.Add(-2 * time.Second), Progress: command.Progress{Phase: "Downloading skill", Current: 42, Total: 100}},
+		{Handle: "auto-3", TaskID: "failed", Command: "Local server", Status: commandrun.AsyncFailed, StartedAt: now.Add(-time.Second), EndedAt: now, Error: "Missing command. Check the launch arguments."},
 	}, now)
 	model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))

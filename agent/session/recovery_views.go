@@ -60,6 +60,7 @@ func (s *Session) PendingSubAgentSnapshots() []SubAgentSnapshot {
 					meta.ToolStatus = "error"
 				}
 			}
+			meta.Observed = displayTimeFor(checkpoint.DisplayTimes, message)
 			meta = canonicalizeDisplayMeta(message, meta, args[toolResultKey(message)], i, status.StartedAt)
 			snapshot.Messages = append(snapshot.Messages, sessiondb.MessageWithMeta{
 				Msg: message, Meta: meta, Turn: 1, CreatedAt: status.StartedAt.UnixNano(),

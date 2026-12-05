@@ -14,11 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/dataupdate"
+
 	"crude/agent/sessiondb"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/internal/dataformat"
+	"crude/internal/fileuri"
 	"crude/workspace/localhistory"
 )
 
@@ -48,7 +51,7 @@ func writeDatabase(t *testing.T, path, ddl string) {
 
 func databaseVersion(t *testing.T, path string) int {
 	t.Helper()
-	db, err := openDataFile(path, true)
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,13 +138,13 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	var free sync.Mutex
 	freeBytes := int64(0)
 	logs := &recordedLog{}
-	runner := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: server, log: logs.log, grace: time.Second,
-		freeSpace: func(context.Context, string) (int64, error) { free.Lock(); defer free.Unlock(); return freeBytes, nil }}
+	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: server, Log: logs.log, Grace: time.Second,
+		FreeSpace: func(context.Context, string) (int64, error) { free.Lock(); defer free.Unlock(); return freeBytes, nil }}
 	result := make(chan error, 1)
 	var final coreprotocol.DataUpdate
 	go func() {
 		var err error
-		final, err = runner.run(ctx)
+		final, err = runner.Run(ctx)
 		result <- err
 	}()
 
@@ -213,7 +216,7 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	}
 	// Restore the backup independently. SQLite can change header counters
 	// in a backup; the rows and the old format are the recovery contract.
-	backup, err := openDataFile(filepath.Join(last.Backup, "workspaces", "ws", "sessions", "s.db"), true)
+	backup, err := sql.Open("sqlite", fileuri.SQLiteDSN(filepath.Join(last.Backup, "workspaces", "ws", "sessions", "s.db"), "mode=ro"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +227,9 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	}
 
 	// The next start finds current data and changes nothing.
-	again := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: core.NewDataUpdateServer("test-owner"), log: logs.log, grace: time.Second,
-		freeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
-	status, err := again.run(ctx)
+	again := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: core.NewDataUpdateServer("test-owner"), Log: logs.log, Grace: time.Second,
+		FreeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
+	status, err := again.Run(ctx)
 	if err != nil || !status.Quiet() || status.Backup != "" {
 		t.Fatalf("second start: %+v %v", status, err)
 	}
@@ -244,9 +247,9 @@ func TestDataUpdateRefusesToServeAfterAFailedStep(t *testing.T) {
 	writeDatabase(t, broken, fixtureSQL(t, filepath.Join("..", "agent", "sessiondb", "testdata", "format-1.sql"))+`
 		PRAGMA foreign_keys=OFF;
 		INSERT INTO agent_recovery_tail(incident_id, field, position, message_json) VALUES ('missing', 'archive', 0, '{}');`)
-	runner := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: core.NewDataUpdateServer("test-owner"), log: (&recordedLog{}).log, grace: time.Second,
-		freeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
-	status, err := runner.run(t.Context())
+	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: core.NewDataUpdateServer("test-owner"), Log: (&recordedLog{}).log, Grace: time.Second,
+		FreeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
+	status, err := runner.Run(t.Context())
 	if err == nil || status.Phase != coreprotocol.DataUpdateBlocked {
 		t.Fatalf("failed update served sessions: %+v %v", status, err)
 	}
@@ -266,10 +269,10 @@ func TestDataUpdateRefusesDataFromANewerCrude(t *testing.T) {
 	dataDir, files := oldHome(t)
 	newer := filepath.Join(dataDir, "workspaces", "other", "workspace.db")
 	writeDatabase(t, newer, fmt.Sprintf(`CREATE TABLE sessions (id TEXT); PRAGMA user_version = %d;`, sessiondb.Format.Current+1))
-	runner := &dataUpdateRunner{dataDir: dataDir, stores: dataStores(), server: core.NewDataUpdateServer("test-owner"), log: (&recordedLog{}).log, grace: 0,
-		freeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
-	status, err := runner.run(t.Context())
-	if !errors.Is(err, errDataNewer) || status.Phase != coreprotocol.DataUpdateNewer || !status.Final || len(status.Newer) != 1 || status.Newer[0].Path != "workspaces/other/workspace.db" {
+	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: core.NewDataUpdateServer("test-owner"), Log: (&recordedLog{}).log, Grace: 0,
+		FreeSpace: func(context.Context, string) (int64, error) { return 1 << 40, nil }}
+	status, err := runner.Run(t.Context())
+	if !errors.Is(err, dataupdate.ErrNewer) || status.Phase != coreprotocol.DataUpdateNewer || !status.Final || len(status.Newer) != 1 || status.Newer[0].Path != "workspaces/other/workspace.db" {
 		t.Fatalf("newer data: %+v %v", status, err)
 	}
 	if got := databaseVersion(t, files["session"]); got != 0 {
@@ -284,8 +287,8 @@ func TestDataUpdateRefusesUnknownLayoutBeforeWriting(t *testing.T) {
 	dir, files := oldHome(t)
 	bad := filepath.Join(dir, "workspaces", "ws", "sessions", "unknown.db")
 	writeDatabase(t, bad, `CREATE TABLE agent_message_lists(id);CREATE TABLE evidence(v);INSERT INTO evidence VALUES('keep')`)
-	runner := &dataUpdateRunner{dataDir: dir, stores: dataStores(), server: core.NewDataUpdateServer("test"), log: (&recordedLog{}).log}
-	s, err := runner.run(t.Context())
+	runner := &dataupdate.Runner{DataDir: dir, Stores: dataStores(), Progress: core.NewDataUpdateServer("test"), Log: (&recordedLog{}).log}
+	s, err := runner.Run(t.Context())
 	if err == nil || s.Phase != coreprotocol.DataUpdateBlocked || len(s.Problems) != 1 || !strings.HasSuffix(s.Problems[0].Path, "unknown.db") {
 		t.Fatalf("unrecognized database not reported: %+v %v", s, err)
 	}

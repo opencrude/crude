@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-shellwords"
 
@@ -14,7 +18,6 @@ import (
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 func (m *App) gitCommitChecksMenuItems(target gitRefTarget) []ui.ContextMenuItem {
@@ -136,7 +139,7 @@ func (m *App) startGitCommitTest(target gitRefTarget, args []string) tea.Cmd {
 		if msg.err = ctx.Err(); msg.err != nil {
 			return msg
 		}
-		msg.info, msg.err = service.Create(workspace.TerminalCreateOpts{
+		msg.info, msg.err = service.Create(terminalruntime.CreateOptions{
 			CWD: target.root, Title: "Tests: " + gitRefStashSubject(filepath.Base(target.root)), Command: args[0], Args: args[1:],
 			Cols: defaultTermCols, Rows: defaultTermRows,
 		})
@@ -164,7 +167,7 @@ func validateGitCommitTestRoot(ctx context.Context, target gitRefTarget) error {
 		return err
 	}
 	if service == nil {
-		return workspace.ErrGitReviewStale
+		return gitrepo.ErrReviewStale
 	}
 	snapshot, err := service.Snapshot(ctx)
 	if err != nil {

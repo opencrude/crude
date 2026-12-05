@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
@@ -29,7 +31,7 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 			snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Revision: 1,
 				Sessions: []coreprotocol.SessionSnapshot{{ID: "s", AgentID: "root"}},
 				Agents: []workspace.AgentSnapshot{{ID: "root", SessionID: "s", ConversationRevision: 1,
-					Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "OLD CORE BODY"}, workspace.RecoveryMessage(oldRecovery)}}}}
+					Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "OLD CORE BODY"}, transcript.RecoveryMessage(oldRecovery)}}}}
 			decode := func(s coreprotocol.WorkspaceSnapshot) coreprotocol.WorkspaceSnapshot {
 				t.Helper()
 				b, err := coreprotocol.Marshal(&s)
@@ -113,7 +115,7 @@ func TestV2PublicationMetadataOnlyUpdatesRepaintAttribution(t *testing.T) {
 	sync()
 	_, _, _ = r.ExportMessageRows(100)
 	message.Collaboration = &provider.CollaborationAttribution{EventID: "e", SenderName: "Casey", RecipientNames: []string{"Drew"}, Kind: "work_request", ArtifactID: "report", ArtifactRevision: 2}
-	update := coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{message}}}}}
+	update := coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: transcript.Delta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{message}}}}}
 	b, err := coreprotocol.Marshal(&update)
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +252,7 @@ func TestV2ResetRepaintsMountedAppAndFilteredThinking(t *testing.T) {
 	state := app.ws.AgentMgr().Get("root").State
 	install := func(text string) {
 		t.Helper()
-		if err := state.Messages.InstallDelta(workspace.ConversationDelta{Reset: true, Revision: 1, Order: []string{"same"}, Upserts: []conversation.Message{{InternalID: "same", Role: conversation.RoleAssistant, Content: text, Time: time.Unix(2000, 0)}}}); err != nil {
+		if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: 1, Order: []string{"same"}, Upserts: []conversation.Message{{InternalID: "same", Role: conversation.RoleAssistant, Content: text, Time: time.Unix(2000, 0)}}}); err != nil {
 			t.Fatal(err)
 		}
 		app.presentAgentReduction(workspace.AgentReduction{Accepted: true, EvidenceOnly: true, ChangedAgents: []string{"root"}})
@@ -269,7 +271,7 @@ func TestV2ResetRepaintsMountedAppAndFilteredThinking(t *testing.T) {
 	// independently from the complete-agent renderer's cursor.
 	resetThinking := func(text string) {
 		t.Helper()
-		if err := state.Messages.InstallDelta(workspace.ConversationDelta{Reset: true, Revision: 1, Order: []string{"thought"}, Upserts: []conversation.Message{{InternalID: "thought", Role: conversation.RoleThinking, Content: text, ThinkingActive: true, Time: time.Unix(2000, 0)}}}); err != nil {
+		if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: 1, Order: []string{"thought"}, Upserts: []conversation.Message{{InternalID: "thought", Role: conversation.RoleThinking, Content: text, ThinkingActive: true, Time: time.Unix(2000, 0)}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -3,6 +3,8 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/chatprojection"
@@ -85,7 +87,7 @@ func (m *App) restoreThinkingRows(reg *subPaneProjectionRegistry, paneID string)
 		m.restoreThinkingRows(child, paneID)
 	}
 }
-func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *workspace.Conversation) {
+func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *transcript.Conversation) {
 	var panes map[string]string
 	for key, pane := range m.thinkingPresentations {
 		if key.agent.Messages == conversation {

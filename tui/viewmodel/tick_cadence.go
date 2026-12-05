@@ -28,7 +28,12 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 			}
 		}
 	}
-	return workspace.IdleTickInterval
+	delay := workspace.IdleTickInterval
+	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() {
+		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
+		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)
+	}
+	return delay
 }
 
 // invalidateClockContent keeps the ordinary idle presentation opportunities,

@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func gitGroupFixtureRepo(t *testing.T, parent, name string) string {
@@ -26,9 +27,9 @@ func gitGroupFixtureRepo(t *testing.T, parent, name string) string {
 	return root
 }
 
-func gitGroupFixtureSnapshot(t *testing.T, root string) workspace.GitSnapshot {
+func gitGroupFixtureSnapshot(t *testing.T, root string) gitrepo.Snapshot {
 	t.Helper()
-	snapshot, err := workspace.NewGitService(root).Snapshot(t.Context())
+	snapshot, err := gitrepo.New(root).Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +350,7 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 	for _, repo := range []string{a, b} {
 		snapshot := gitGroupFixtureSnapshot(t, repo)
 		if snapshot.Head == initial[repo] || len(snapshot.RecentCommits) == 0 || snapshot.RecentCommits[0].Subject != "Reviewed group commit" ||
-			len(snapshot.Changes) != 1 || snapshot.Changes[0].Path != "keep.txt" || snapshot.Changes[0].Area != workspace.GitAreaUntracked {
+			len(snapshot.Changes) != 1 || snapshot.Changes[0].Path != "keep.txt" || snapshot.Changes[0].Area != gitrepo.AreaUntracked {
 			t.Fatalf("unexpected result in %s: %+v", repo, snapshot)
 		}
 	}

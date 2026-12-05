@@ -223,6 +223,8 @@ Rules:
 
 - `FloatingWindow` is the actual positioned compositor window. It owns its
   window/content surfaces and supports focus, movement, resize, and close hit regions.
+  Modal decisions and read-only job output fit the viewport when it shrinks.
+  Other floating windows keep their user-controlled geometry.
 - `OverlayHost` is the typed lifecycle and policy controller around
   `WindowManager`/`FloatingWindow`. It is not a competing visual window type and
   must not be removed when a floating window body migrates to native components.

@@ -1,18 +1,20 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
+	"crude/workspace/promptrefs"
+
 	"crude/agent/sessiondb"
 	"crude/tui/input"
-	"crude/workspace"
 )
 
 type pastedTextStoredMsg struct {
 	target     composerTarget
-	store      workspace.SessionReferences
+	store      promptrefs.SessionStore
 	generation uint64
 	event      input.PasteAttachmentEvent
 	ref        sessiondb.Reference

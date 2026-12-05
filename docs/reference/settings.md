@@ -955,8 +955,9 @@ Sub-agents start minimized in the shell; see
 **One command shell runs every agent's commands.** Main Agent settings hold
 **Command shell** (`agents.shell`): Auto (shown with the shell it resolves to)
 or a shell detected on the core's machine. Auto is stored as absent. On
-Windows it prefers PowerShell 7, Windows PowerShell, then Command Prompt.
-Select Git Bash explicitly to use Bash. A choice from another machine stays
+Windows it prefers Git Bash, then PowerShell 7, Windows PowerShell, and
+Command Prompt. Select one of the installed shells to override Auto. A choice
+from another machine stays
 selected as `name (not installed)`. Role pages and Terminal settings do not
 change it; terminals keep their own shell. See
 [background commands](background-commands.md).
@@ -1455,16 +1456,18 @@ other command runs as written. Custom languages need extensions, a language ID
 and a command, and cannot claim an extension that the catalog owns. A saved
 entry for a language the catalog does not have, with no extensions, matches no
 file and is ignored. Restore default returns a row to the catalog.
-`workspace.LSPManager` reads the **effective** `LSPSettings` and refuses to
+`langserver.Manager` reads the **effective** `LSPSettings` and refuses to
 start or request gated features. The tool inventory reads the selected core's
 shared store; it is not another launch configuration or inherited preference
 store.
 
 **Check closed files** (`lsp.project_check`) on Code Intelligence is **When
 idle** (default), **Always** or **Off**. It is the one control for files that
-are not open, whatever the server's diagnostic model: it starts and repeats the
-workspace diagnostic request of a server that offers one, and Crude checks the
-eligible files of other servers in bounded batches while the user does not type. There is no setting for push or pull; see
+are not open, whatever the server's diagnostic model. Crude uses workspace
+diagnostics when offered. For other servers it requests supported disk reports
+or checks eligible files in bounded batches while the user does not type.
+Off stops these scheduled checks; the server may still send native project
+problems. There is no setting for push or pull; see
 [pull and push diagnostics](editor.md#pull-and-push-diagnostics). When idle also waits on battery power, while the
 computer is busy and until a new server's memory hint is free. It does not
 restart language servers. See
@@ -1521,6 +1524,16 @@ source/download address, digest and checksum origin, licenses, install time,
 installer/approval, workspace use and last use. Unrecognized store entries remain
 visible for inspection. Unmanaged tools are labelled **Outside Crude** and
 cannot be removed.
+
+Right-click a tool, or select it and use **Actions** or **Shift+F10**.
+The menu acts on the clicked tool, not on another selected row. Open the
+configuration directly, or enable or disable it and select **Save**.
+For a shared command, the menu names actions that affect all its configured
+languages; open **Launch** to change one. Removing a custom configuration
+does not uninstall the program. **Review removal** is available only for tools
+installed by Crude. **Server limit** opens the workspace's process quota in
+Code Intelligence. **Restart servers** and **Stop servers** act on the tool's
+known server instances, not its saved configuration.
 
 **Set up tools** on the collection opens the project-wide native setup review.
 The same action on a missing tool's detail reviews only that tool, using the
@@ -1588,7 +1601,8 @@ Intelligence:
   200,000 tokens when first turning on; the offered value alone does not store
   a choice while Off. Enabled modes require a positive limit.
 
-To turn suggestions on from the **Errand** footer menu, choose **When I ask**
+To turn suggestions on, open an editor and select the **Errand** icon (✦) in the header and
+choose **When I ask**
 or **As I type**. If suggestions are off, Crude opens the shared confirmation
 dialog: “Turn on suggestions in this workspace?” The dialog says where the
 code goes and that requests count toward the hourly limit. **Cancel** has
@@ -1738,7 +1752,7 @@ quota permitted by Settings, with at most
 not CPU containment: a language server is idle between requests, and a small
 machine must still run one server for each language of an ordinary project.
 (The earlier ceiling of one quarter of the CPUs allowed one server in total
-below eight CPUs.) Each workspace's Running servers is an additional quota
+below eight CPUs.) Each workspace's Server limit is an additional quota
 across its retained generations, not a separate global pool.
 Quota reductions do not evict running work. An unstarted reservation can be
 cancelled; a begun lease is released only after positively verified teardown.
@@ -1746,7 +1760,7 @@ Failed cleanup retains its occupied slot and visible failure even across
 workspace reopen or core shutdown. A waiting slot is not a clean analysis result.
 An active file queued for capacity says **Waiting to start** and names the
 limit that is in the way. At the workspace quota, the next step is to stop
-unused servers or raise **Running servers**. At the maximum workspace quota or
+unused servers or raise **Server limit**. At the maximum workspace quota or
 behind the shared ceiling, the next step is to stop unused language servers in
 a workspace, and no settings action is offered because raising that setting
 cannot help. Project-scoped producers need not stop merely because files close. It is not
@@ -1896,7 +1910,7 @@ Layer coverage lives next to the code:
 - `tui/viewmodel/dirty_prompt_test.go` — cancel close re-arms After Delay
   scheduling, and bulk close (Close others / Close to the right) prompts for
   dirty buffers instead of discarding them
-- `workspace/lsp_manager_test.go` — feature gates and diagnostic filtering
+- `workspace/langserver/manager_test.go` — feature gates and diagnostic filtering
 - `tui/ui/form_select_test.go` — overlay height and paint/hit-testing
 - `tui/ui/scrollbar_paint_test.go` — on-demand scrollbar
 - `tui/screens/settingspages/settings_scope_test.go` — workspace save payload and overflow scrollbars

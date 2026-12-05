@@ -9,6 +9,7 @@ import (
 	"crude/types/setting"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 )
 
 // executeOwner serves cheap, in-memory operations on the actor goroutine, the
@@ -17,31 +18,31 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	switch request.Method {
 	case coreprotocol.StatusSnapshotMethod:
 		status := a.ws.Status
-		return response(request, coreprotocol.StatusSnapshot{
+		return rpccall.Respond(request, coreprotocol.StatusSnapshot{
 			Version: status.Version(), Agents: status.Agents(), Issues: status.Issues(), Notifications: status.Notifications(true),
 		}), true
 	case coreprotocol.StatusMutateMethod:
 		var in coreprotocol.StatusMutation
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		out, err := a.mutateStatus(in)
 		if err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		a.publishStatusIfChanged()
-		return response(request, out), true
+		return rpccall.Respond(request, out), true
 	case coreprotocol.ShellPresenceMethod:
 		var in coreprotocol.ShellPresenceReport
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		a.reportPresence(request.Owner, in, time.Now())
-		return response(request, coreprotocol.Empty{}), true
+		return rpccall.Respond(request, coreprotocol.Empty{}), true
 	case coreprotocol.CancelRequest:
 		var in coreprotocol.CancelRequestPayload
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		// Only the requester's own job is reachable: the key includes its client.
 		key := jobKey(coreprotocol.Request{Owner: request.Owner, ID: in.RequestID})
@@ -51,35 +52,35 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 		} else {
 			ok = a.cancelQueuedSettings(key)
 		}
-		return response(request, coreprotocol.BoolResult{OK: ok}), true
+		return rpccall.Respond(request, coreprotocol.BoolResult{OK: ok}), true
 	case coreprotocol.AgentYolo:
 		var in coreprotocol.AgentYoloRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		ok := a.ws.SetYoloForAgent(in.AgentID, in.Enabled)
 		if ok {
 			a.changed([]string{in.AgentID})
 		}
-		return response(request, coreprotocol.BoolResult{OK: ok}), true
+		return rpccall.Respond(request, coreprotocol.BoolResult{OK: ok}), true
 	case coreprotocol.AgentAppendMessages:
 		var in coreprotocol.AppendMessagesRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error()), true
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
 		}
 		ok := a.ws.AppendAgentMessages(in.AgentID, in.Messages, in.Stopped)
 		if ok {
 			a.changed([]string{in.AgentID})
 		}
-		return response(request, coreprotocol.BoolResult{OK: ok}), true
+		return rpccall.Respond(request, coreprotocol.BoolResult{OK: ok}), true
 	case coreprotocol.WorkspaceStartup:
 		out := coreprotocol.StartupResult{Issues: a.ws.TakeStartupIssues()}
 		if err := a.ws.LastRegistryError(); err != nil {
 			out.RegistryError = err.Error()
 		}
-		return response(request, out), true
+		return rpccall.Respond(request, out), true
 	case coreprotocol.WorkspaceOverrides:
-		return response(request, coreprotocol.OverridesResult{Overrides: publicWorkspaceOverrides(a.ws.LoadWorkspaceOverrides()), AgentDefaults: a.ws.WorkspaceAgentDefaults()}), true
+		return rpccall.Respond(request, coreprotocol.OverridesResult{Overrides: publicWorkspaceOverrides(a.ws.LoadWorkspaceOverrides()), AgentDefaults: a.ws.WorkspaceAgentDefaults()}), true
 	}
 	return coreprotocol.Response{}, false
 }

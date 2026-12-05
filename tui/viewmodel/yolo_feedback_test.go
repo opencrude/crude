@@ -1,10 +1,11 @@
 package viewmodel
 
 import (
-	"crude/tui/screens/decision"
-	"crude/types/conversation"
 	"strings"
 	"testing"
+
+	"crude/tui/screens/decision"
+	"crude/types/conversation"
 
 	"crude/tui/ui"
 	"crude/workspace"

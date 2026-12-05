@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/collaboration"
 	"crude/agent/safety"
 	"crude/agent/tools"
@@ -23,9 +25,9 @@ func TestSuccessfulFileToolReportsScopedHistoryMutation(t *testing.T) {
 	}
 	defer sess.Close()
 	sess.SetWorkDir(project)
-	var got HistoryMutation
+	var got localhistory.AgentMutation
 	committed := false
-	sess.SetHistoryMutationHook(func(_ context.Context, mutation HistoryMutation) error {
+	sess.SetHistoryMutationHook(func(_ context.Context, mutation localhistory.AgentMutation) error {
 		if mutation.Committed == nil {
 			got = mutation
 		} else {
@@ -65,9 +67,9 @@ func TestSubAgentToolPreservesMessageScopeAndReplacesActor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got HistoryMutation
+	var got localhistory.AgentMutation
 	committed := false
-	sess.SetHistoryMutationHook(func(_ context.Context, mutation HistoryMutation) error {
+	sess.SetHistoryMutationHook(func(_ context.Context, mutation localhistory.AgentMutation) error {
 		if mutation.Committed == nil {
 			got = mutation
 		} else {
@@ -124,7 +126,7 @@ func TestHistoryWALFailureAbortsAgentFileMutation(t *testing.T) {
 	defer sess.Close()
 	sess.SetWorkDir(project)
 	wantErr := errors.New("history database unavailable")
-	sess.SetHistoryMutationHook(func(context.Context, HistoryMutation) error { return wantErr })
+	sess.SetHistoryMutationHook(func(context.Context, localhistory.AgentMutation) error { return wantErr })
 	ctx := withHistoryScope(context.Background(), "session", "message", "agent")
 	result, err := sess.ExecuteToolForTest(ctx, "write_file", map[string]any{"path": "blocked.txt", "content": "must not land"})
 	if err == nil || !strings.Contains(err.Error(), wantErr.Error()) || !strings.Contains(result.Content, wantErr.Error()) {

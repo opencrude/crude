@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
@@ -202,7 +204,7 @@ func (w *Workspace) loadInitialState(ctx context.Context) error {
 	var (
 		settings                        settingsSnapshot
 		status                          statusSnapshot
-		terminals                       []workspace.TerminalInfo
+		terminals                       []terminalruntime.Info
 		lsp                             coreprotocol.LSPSnapshot
 		statusErr, terminalsErr, lspErr error
 	)
@@ -607,7 +609,7 @@ func (w *Workspace) ApplyReplicaChanges(msg shellport.ReplicaChangesMsg) shellpo
 			if private.effect.Error != "" {
 				applied.Follow = append(applied.Follow, shellport.ReplicaFailureMsg{Owner: w, Operation: "Terminal clipboard", Error: private.effect.Error})
 			} else if offer := private.effect.TerminalClipboard; offer != nil && w.terminals.ownsClipboard(*offer, private.client.Owner()) {
-				applied.Follow = append(applied.Follow, workspace.TerminalEffectsMsg{ID: offer.TerminalID, Effects: terminalvt.Effects{Clipboard: offer.Clipboard}})
+				applied.Follow = append(applied.Follow, terminalruntime.EffectsMsg{ID: offer.TerminalID, Effects: terminalvt.Effects{Clipboard: offer.Clipboard}})
 			}
 		}
 		return applied

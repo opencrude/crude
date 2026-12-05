@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
-	"crude/types/setting"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 func TestInsightAgentProbeUsesRetainedSourceWithoutDiskOrEditorViews(t *testing.T) {
@@ -40,8 +41,8 @@ func TestInsightAgentProbeUsesRetainedSourceWithoutDiskOrEditorViews(t *testing.
 	if err != nil || !settled || !view.BufferDiffers {
 		t.Fatalf("agent did not analyze retained source after the last editor closed: settled=%v view=%+v err=%v", settled, view, err)
 	}
-	clients := runtime.snapshot()
-	if len(clients) != 1 || !slices.Contains(clients[0].snapshot(), "open:main.go:go:"+unsaved) {
+	clients := runtime.Snapshot()
+	if len(clients) != 1 || !slices.Contains(clients[0].Snapshot(), "open:main.go:go:"+unsaved) {
 		t.Fatal("agent producer did not receive the unsaved canonical bytes")
 	}
 }
@@ -52,14 +53,14 @@ func TestInsightSourceLeaseFencesCanonicalRevisionAndEqualTextUndo(t *testing.T)
 	if err != nil || lease.canonical == nil || string(lease.snapshot.Text) != "canonical 😀\n" {
 		t.Fatal("analysis did not borrow canonical bytes", err)
 	}
-	if err := lease.validate(t.Context()); err != nil {
+	if err := lease.Validate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	change := documentEdit(t, sources, owner, initial.ID, "changed", initial.Revision, 0, 9, "temporary")
 	if _, err := sources.Undo(owner, initial.ID, "undo", change.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if err := lease.validate(t.Context()); !errors.Is(err, document.ErrRevision) {
+	if err := lease.Validate(t.Context()); !errors.Is(err, document.ErrRevision) {
 		t.Fatal("equal-text undo revived a retired source revision", err)
 	}
 	latest, err := sources.acquireAnalysisSource(t.Context(), initial.Path)
@@ -70,9 +71,9 @@ func TestInsightSourceLeaseFencesCanonicalRevisionAndEqualTextUndo(t *testing.T)
 	if got, err := sources.Snapshot(initial.ID); err != nil || string(got.Text) != "canonical 😀\n" {
 		t.Fatal("mutable analysis snapshot escaped into canonical text", err)
 	}
-	latest.release()
-	latest.release()
-	if err := latest.validate(t.Context()); !errors.Is(err, document.ErrOwner) {
+	latest.Release()
+	latest.Release()
+	if err := latest.Validate(t.Context()); !errors.Is(err, document.ErrOwner) {
 		t.Fatal("released analysis lease was still active", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -98,7 +99,7 @@ func TestInsightDiskLeaseIsBoundedIndependentAndCannotBecomeCanonical(t *testing
 	if len(sources.docs) != 0 {
 		t.Fatal("analysis request silently opened an editor/canonical document")
 	}
-	if err := lease.validate(t.Context()); err != nil {
+	if err := lease.Validate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	replacement := filepath.Join(root, "replacement.txt")
@@ -109,7 +110,7 @@ func TestInsightDiskLeaseIsBoundedIndependentAndCannotBecomeCanonical(t *testing
 	if err := os.Rename(replacement, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := lease.validate(t.Context()); !errors.Is(err, document.ErrRevision) {
+	if err := lease.Validate(t.Context()); !errors.Is(err, document.ErrRevision) {
 		t.Fatal("equal-byte disk replacement inherited an older lease", err)
 	}
 	lease, err = sources.acquireAnalysisSource(t.Context(), path)
@@ -119,7 +120,7 @@ func TestInsightDiskLeaseIsBoundedIndependentAndCannotBecomeCanonical(t *testing
 	if _, err := sources.Open(document.Owner{ClientID: "new-editor", Epoch: 1}, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := lease.validate(t.Context()); !errors.Is(err, document.ErrRevision) {
+	if err := lease.Validate(t.Context()); !errors.Is(err, document.ErrRevision) {
 		t.Fatal("disk answer silently rebound to a later canonical view", err)
 	}
 }
@@ -140,39 +141,16 @@ func TestInsightSourceRefusesSymlinkAndCompetingAuthority(t *testing.T) {
 	manager, runtime, project := lifecycleManager(t)
 	path := filepath.Join(project, "main.go")
 	createFile(t, path, "package main\n")
-	if _, _, _, err := manager.ProbeDiagnostics(t.Context(), path); err == nil || len(runtime.snapshot()) != 0 {
+	if _, _, _, err := manager.ProbeDiagnostics(t.Context(), path); err == nil || len(runtime.Snapshot()) != 0 {
 		t.Fatal("probe without a source authority started a producer", err)
 	}
 	first := NewDocumentService(project, nil, manager)
 	t.Cleanup(first.Close)
 	second := NewDocumentService(project, nil, manager)
 	t.Cleanup(second.Close)
-	if _, err := second.Open(document.Owner{ClientID: "foreign", Epoch: 1}, path); err == nil || manager.sources != first {
+	if _, err := second.Open(document.Owner{ClientID: "foreign", Epoch: 1}, path); err == nil || documentsOf(manager) != first {
 		t.Fatal("a competing document owner replaced canonical analysis authority", err)
 	}
-}
-
-type sourceAnswerClient struct {
-	lifecycleClient
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (c *sourceAnswerClient) AwaitDiagnostics(ctx context.Context, path string) (insight.DiagnosticPublication, bool) {
-	p := c.publication(path, []insight.LSPDiagnostic{{Message: "finding from the original source", Severity: insight.DiagError}})
-	close(c.entered)
-	select {
-	case <-ctx.Done():
-		return insight.DiagnosticPublication{}, false
-	case <-c.release:
-		return p, true
-	}
-}
-
-type sourceAnswerRuntime struct{ client *sourceAnswerClient }
-
-func (r sourceAnswerRuntime) NewClient(setting.LSPServerSpec, string, func() error) LSPClient {
-	return r.client
 }
 
 func TestInsightProbeNeverReturnsPayloadForReplacedSource(t *testing.T) {
@@ -181,8 +159,8 @@ func TestInsightProbeNeverReturnsPayloadForReplacedSource(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "main.go")
 			createFile(t, path, "package initial\n")
-			client := &sourceAnswerClient{lifecycleClient: lifecycleClient{runtime: &lifecycleRuntime{}}, entered: make(chan struct{}), release: make(chan struct{})}
-			manager := NewLSPManager(nil, sourceAnswerRuntime{client})
+			client := &lspclienttest.HeldClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}}, Entered: make(chan struct{}), Release: make(chan struct{})}
+			manager := langserver.New(nil, lspclienttest.HeldRuntime{Client: client})
 			t.Cleanup(manager.Close)
 			manager.SetWorkspaceRoot(root)
 			trustAnalysis(t, manager, root)
@@ -199,7 +177,7 @@ func TestInsightProbeNeverReturnsPayloadForReplacedSource(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			var once sync.Once
-			release := func() { once.Do(func() { close(client.release) }) }
+			release := func() { once.Do(func() { close(client.Release) }) }
 			t.Cleanup(release)
 			type result struct {
 				diagnostics insight.Diagnostics
@@ -212,7 +190,7 @@ func TestInsightProbeNeverReturnsPayloadForReplacedSource(t *testing.T) {
 				done <- result{diagnostics, settled, err}
 			}()
 			select {
-			case <-client.entered:
+			case <-client.Entered:
 			case <-ctx.Done():
 				t.Fatal("probe never reached the held producer answer")
 			}

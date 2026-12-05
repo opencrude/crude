@@ -94,7 +94,7 @@ func (a *actor) evaluateAttention(now time.Time) {
 	}
 	store, logger := a.ws.Collaboration, a.ws.Logger
 	requests = slices.Clone(requests)
-	a.resourceLane.submit(func(ctx context.Context) {
+	a.resourceLane.Submit(func(ctx context.Context) {
 		for _, request := range requests {
 			if _, err := store.Publish(ctx, request); err != nil && !errors.Is(err, collaboration.ErrNotFound) && ctx.Err() == nil && logger != nil {
 				logger.Warn("CORE", "attention_publish_failed", "error", err.Error())

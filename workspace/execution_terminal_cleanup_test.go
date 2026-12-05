@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/worktree"
 	"crude/workspace/fileio"
 )
@@ -27,13 +29,13 @@ func TestExecutionTerminalCleanupPTYChild(t *testing.T) {
 	os.Exit(0)
 }
 
-func executionTerminalCleanupOptions(t *testing.T, root string) TerminalCreateOpts {
+func executionTerminalCleanupOptions(t *testing.T, root string) terminalruntime.CreateOptions {
 	t.Helper()
 	command, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return TerminalCreateOpts{Command: command, Args: []string{"-test.run=^TestExecutionTerminalCleanupPTYChild$", "--", "execution-cleanup-pty-child"}, CWD: root, Cols: 40, Rows: 10}
+	return terminalruntime.CreateOptions{Command: command, Args: []string{"-test.run=^TestExecutionTerminalCleanupPTYChild$", "--", "execution-cleanup-pty-child"}, CWD: root, Cols: 40, Rows: 10}
 }
 
 func awaitExecutionTerminal[T any](t *testing.T, channel <-chan T) T {
@@ -65,7 +67,7 @@ func assertExecutionTerminalLeaseHeld(t *testing.T) {
 	}
 }
 
-func executionTerminalRetention(manager *TerminalManager, root string) error {
+func executionTerminalRetention(manager *terminalruntime.Manager, root string) error {
 	for _, info := range manager.List() {
 		if info.Alive && info.CWD == root {
 			return fmt.Errorf("live PTY %s retains checkout", info.ID)
@@ -81,18 +83,18 @@ func TestExecutionTerminalAdmissionVsCleanup(t *testing.T) {
 		if err := service.Unpin(c.ID, c.Owner); err != nil {
 			t.Fatal(err)
 		}
-		manager := NewTerminalManager(root)
+		manager := terminalruntime.NewManager(root)
 		t.Cleanup(manager.CloseAll)
-		prepared := make(chan TerminalInfo, 1)
+		prepared := make(chan terminalruntime.Info, 1)
 		release, unblock := executionTerminalRelease(t)
 		type terminalResult struct {
-			info TerminalInfo
+			info terminalruntime.Info
 			err  error
 		}
 		admitted := make(chan terminalResult, 1)
 		opts := executionTerminalCleanupOptions(t, c.Root)
 		go func() {
-			info, err := manager.CreatePrepared(opts, func(info TerminalInfo) error {
+			info, err := manager.CreatePrepared(opts, func(info terminalruntime.Info) error {
 				prepared <- info
 				<-release
 				return nil
@@ -147,7 +149,7 @@ func TestExecutionTerminalAdmissionVsCleanup(t *testing.T) {
 		if err := service.Unpin(c.ID, c.Owner); err != nil {
 			t.Fatal(err)
 		}
-		manager := NewTerminalManager(root)
+		manager := terminalruntime.NewManager(root)
 		t.Cleanup(manager.CloseAll)
 		checked := make(chan struct{})
 		release, unblock := executionTerminalRelease(t)
@@ -169,7 +171,7 @@ func TestExecutionTerminalAdmissionVsCleanup(t *testing.T) {
 		opts := executionTerminalCleanupOptions(t, c.Root)
 		go func() {
 			close(started)
-			_, err := manager.CreatePrepared(opts, func(TerminalInfo) error { prepared.Store(true); return nil })
+			_, err := manager.CreatePrepared(opts, func(terminalruntime.Info) error { prepared.Store(true); return nil })
 			admitted <- err
 		}()
 		awaitExecutionTerminal(t, started)
