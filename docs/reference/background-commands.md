@@ -146,6 +146,8 @@ scrollable area above the live stream, even for long scripts. **Copy command**
 copies the whole invocation. Output never scrolls or clears the command area.
 If the process has not emitted output, the reader says so. It does not invent
 progress or wait for the command to exit before displaying captured bytes.
+The shell sizes the initial grid for the mounted output area, not the full
+window. The command header does not push early output into scrollback.
 Home/End and Page Up/Down read history; End follows new output. Selection/copy,
 wheel scrolling and resize reuse the terminal view. The window stays inside
 the viewport when the terminal shrinks. New output preserves a

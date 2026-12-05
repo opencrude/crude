@@ -167,7 +167,7 @@ func commandOutputFixtureScript() string {
 		strings.Repeat("x", 170), os.Args[0])
 }
 
-func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string) {
+func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string, observers ...func(tea.Msg)) {
 	t.Helper()
 	app := shell.app
 	app.View()
@@ -182,9 +182,9 @@ func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string) {
 		}
 		x, y := app.sessionDeckRect.X+r.X+1, app.sessionDeckRect.Y+r.Y
 		_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		runAppCommand(t, app, cmd)
+		runAppCommand(t, app, cmd, observers...)
 		_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-		runAppCommand(t, app, cmd)
+		runAppCommand(t, app, cmd, observers...)
 		return
 	}
 	t.Fatalf("missing deck control %q", label)
@@ -300,8 +300,28 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 func TestConnectedCommandViewFollowsDeclaredFileWhileRunning(t *testing.T) {
 	shell, process, _ := commandOutputJourney(t, "build.log")
 	app := shell.app
-	clickCommandDeck(t, shell, "Show output of build")
+	var opened terminalruntime.Info
+	clickCommandDeck(t, shell, "Show output of build", func(msg tea.Msg) {
+		if output, ok := msg.(commandOutputOpenedMsg); ok {
+			opened = output.info
+		}
+	})
 	painted := func() string { return rendering.StripAnsi(app.View().RenderContent()) }
+	screen := app.termScreens[opened.ID]
+	if screen == nil {
+		t.Fatal("output did not mount")
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		painted()
+		return !screen.Bounds().Empty()
+	})
+	// Verify the core's initial receipt before any later resize can hide a
+	// mismatch. A short log can already have been read at the initial size.
+	bounds := screen.Bounds()
+	wantCols, wantRows := terminalruntime.NormalizeSize(bounds.W, bounds.H)
+	if opened.Cols != wantCols || opened.Rows != wantRows {
+		t.Fatalf("output opened at %dx%d but mounted at %dx%d", opened.Cols, opened.Rows, wantCols, wantRows)
+	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		text := painted()
 		return strings.Contains(text, "[build.log]") && strings.Contains(text, "READY")
