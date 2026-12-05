@@ -27,7 +27,11 @@
         [Net.ServicePointManager]::SecurityProtocol = $tls
     }
     if (-not $installer) {
-        throw "Crude installer: cannot download $url. Check your network connection, then try again. Nothing was changed."
+        # Plain text, not an error record: the record would add this script's
+        # own source line. The exit code tells a calling script what happened.
+        $Host.UI.WriteErrorLine("Crude installer: cannot download $url. Check your network connection, then try again. Nothing was changed.")
+        $global:LASTEXITCODE = 1
+        return
     }
     & ([scriptblock]::Create($installer)) @args
 } @args

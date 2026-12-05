@@ -40,6 +40,15 @@ function Write-CrudeStep([string] $Mark, [string] $Name, [string] $Detail) {
     Write-Host ('  {0} {1,-9} {2}' -f $Mark, $Name, $Detail)
 }
 
+function Get-CrudeReason([Exception] $Exception) {
+    # PowerShell wraps a failed .NET call as 'Exception calling "X" with "N"
+    # argument(s): ...'. The person installing needs the cause, not the call.
+    while ($Exception -is [Management.Automation.MethodInvocationException] -and $Exception.InnerException) {
+        $Exception = $Exception.InnerException
+    }
+    return $Exception.Message
+}
+
 function Test-CrudeInteractive {
     try {
         if (-not [Environment]::UserInteractive -or $Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
@@ -179,7 +188,7 @@ function Get-CrudeDownload([Uri] $Uri, [string] $Destination, [long] $MaximumByt
             return
         } catch {
             if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
-            if ($attempt -eq 3) { throw "Could not download $Uri after 3 attempts: $($_.Exception.Message)" }
+            if ($attempt -eq 3) { throw "Could not download $Uri after 3 attempts: $(Get-CrudeReason $_.Exception)" }
             Start-Sleep -Seconds $attempt
         }
     }
@@ -192,7 +201,7 @@ function Get-CrudeRelease([string] $Repository, [string] $Version, [string] $Wor
     try {
         Get-CrudeDownload "https://api.github.com/repos/$Repository/releases/$endpoint" $metadata 4194304
     } catch {
-        throw "Cannot resolve the public GitHub release for '$Repository' ($endpoint). There may be no public release, the tag may be missing, the repository may be private, or GitHub/network access may be unavailable. $($_.Exception.Message)"
+        throw "Cannot resolve the public GitHub release for '$Repository' ($endpoint). There may be no public release, the tag may be missing, the repository may be private, or GitHub/network access may be unavailable. $(Get-CrudeReason $_.Exception)"
     }
     try { $release = [IO.File]::ReadAllText($metadata) | ConvertFrom-Json -ErrorAction Stop } catch { throw 'GitHub returned invalid release metadata.' }
     if (-not $release -or -not $release.tag_name) { throw 'GitHub release metadata is missing tag_name.' }
@@ -215,7 +224,7 @@ function Get-CrudeRelease([string] $Repository, [string] $Version, [string] $Wor
             $assetUrls[$name] = [string] $assets[0].url
         }
     }
-    return [pscustomobject] @{ Tag = $tag; AssetName = $assetName; BaseUrl = $baseUrl; AssetUrls = $assetUrls }
+    return [pscustomobject] @{ Tag = $tag; AssetName = $assetName; BaseUrl = $baseUrl; AssetUrls = $assetUrls; From = $null }
 }
 
 function Get-CrudeLocalRelease([string] $Version, [string] $From) {
@@ -223,7 +232,7 @@ function Get-CrudeLocalRelease([string] $Version, [string] $From) {
     # the folder still decides what is accepted.
     if (-not $Version) { throw '-From needs -Version.' }
     if (-not [IO.Path]::IsPathRooted($From) -or -not [IO.Directory]::Exists($From)) { throw '-From needs the full path of a folder.' }
-    return [pscustomobject] @{ Tag = $Version; AssetName = "crude_${Version}_windows_amd64.zip"; From = $From }
+    return [pscustomobject] @{ Tag = $Version; AssetName = "crude_${Version}_windows_amd64.zip"; BaseUrl = $null; AssetUrls = @{}; From = $From }
 }
 
 function Get-CrudeReleaseFile($Release, [string] $Name, [string] $Destination, [long] $MaximumBytes) {
@@ -246,7 +255,7 @@ function Get-CrudeReleaseFile($Release, [string] $Name, [string] $Destination, [
             Get-CrudeDownload $source $Destination $MaximumBytes
             return
         } catch {
-            $failure = $_.Exception.Message
+            $failure = Get-CrudeReason $_.Exception
             if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
         }
     }
@@ -446,7 +455,7 @@ function Undo-CrudeFiles($Transaction) {
                 [IO.File]::Replace($change.Backup, $change.Target, ($change.Backup + '.replaced'))
             } else { [IO.File]::Delete($change.Target) }
             $change.Applied = $false
-        } catch { $failures.Add("$($change.Target): $($_.Exception.Message)") }
+        } catch { $failures.Add("$($change.Target): $(Get-CrudeReason $_.Exception)") }
     }
     for ($i = $Transaction.Directories.Count - 1; $i -ge 0; $i--) {
         $directory = $Transaction.Directories[$i]
@@ -711,7 +720,7 @@ function Install-CrudeGitShell([string] $WorkDir) {
                 $downloaded = $true
                 break
             } catch {
-                $failure = $_.Exception.Message
+                $failure = Get-CrudeReason $_.Exception
                 if ([IO.File]::Exists($setup)) { [IO.File]::Delete($setup) }
             }
         }
@@ -1190,7 +1199,7 @@ function Install-CrudeWindow([string] $InstallDir, [string] $Payload, [string] $
             Write-CrudeStep (Mark 'dot') 'Profile' 'Windows Terminal reads new profiles when it starts. Run Reload settings, then open Crude'
         }
     } catch {
-        Write-CrudeStep (Mark 'warn') 'Window' "the window was not installed: $($_.Exception.Message)"
+        Write-CrudeStep (Mark 'warn') 'Window' "the window was not installed: $(Get-CrudeReason $_.Exception)"
     }
 }
 
@@ -1212,6 +1221,9 @@ function Remove-CrudeFinishedWork([string] $Directory) {
 function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crude', [string] $InstallDir,
     [switch] $NoPath, [switch] $Yes, [switch] $Gui, [switch] $NoGui, [switch] $Stop, [switch] $NoStop, [string] $From) {
     $ErrorActionPreference = 'Stop'
+    # A piped run inherits the caller's strict mode, so choose one here. The
+    # strictest mode also turns a misspelled name into a clear failure.
+    Set-StrictMode -Version Latest
     Assert-CrudePlatform
     Confirm-CrudeWarning -Accepted:$Yes
     if ($Repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Repository must be a public GitHub owner/repository name.' }
@@ -1235,6 +1247,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     $path = $null
     $retainWork = $false
     $cleanupWork = $false
+    $changed = $false
     $oldTls = [Net.ServicePointManager]::SecurityProtocol
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -1282,6 +1295,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
             $journalFile.Write($bytes, 0, $bytes.Length)
             $journalFile.Flush($true)
         } finally { $journalFile.Dispose() }
+        $changed = $true
         Set-CrudeFiles $files
         if ($path) { Set-CrudePath $path }
         Write-CrudeStep (Mark 'check') 'Program' (Join-Path $InstallDir 'crude.exe')
@@ -1315,16 +1329,17 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
         [IO.File]::WriteAllText((Join-Path $work 'finished'), $release.Tag)
         $cleanupWork = $true
     } catch {
-        $failure = $_.Exception.Message
+        $failure = Get-CrudeReason $_.Exception
         $rollbackFailures = New-Object 'System.Collections.Generic.List[string]'
-        if ($path) { try { Undo-CrudePath $path } catch { $rollbackFailures.Add($_.Exception.Message) } }
-        if ($files) { try { Undo-CrudeFiles $files } catch { $rollbackFailures.Add($_.Exception.Message) } }
+        if ($path) { try { Undo-CrudePath $path } catch { $rollbackFailures.Add((Get-CrudeReason $_.Exception)) } }
+        if ($files) { try { Undo-CrudeFiles $files } catch { $rollbackFailures.Add((Get-CrudeReason $_.Exception)) } }
         if ($rollbackFailures.Count) {
             $retainWork = $true
             throw "$failure Rollback needs attention: $($rollbackFailures -join '; '). Backups and transaction details are retained in '$work'; do not delete them."
         }
         $cleanupWork = $true
-        throw "$failure No changes to the previous installation or PATH were retained. If the program is in use or access is denied, close Crude and run this installer again, or add -Stop."
+        if (-not $changed) { throw "$failure Nothing was changed." }
+        throw "$failure Crude put back the previous files and PATH. If Crude is running or access is denied, close Crude and run this installer again, or add -Stop."
     } finally {
         [Net.ServicePointManager]::SecurityProtocol = $oldTls
         if ($cleanupWork -and -not $retainWork -and [IO.Directory]::Exists($work)) {
@@ -1332,7 +1347,7 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
                 # The old program of a running Crude stays until that Crude closes.
                 Remove-CrudeFinishedWork $work
             } else {
-                try { [IO.Directory]::Delete($work, $true) } catch { Write-Warning "Could not remove installer staging directory '$work': $($_.Exception.Message)" }
+                try { [IO.Directory]::Delete($work, $true) } catch { Write-Warning "Could not remove installer staging directory '$work': $(Get-CrudeReason $_.Exception)" }
             }
         }
         # Keep the empty lock file: deleting it after closing would race a new owner.
@@ -1343,13 +1358,16 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         Install-Crude -Version $Version -Repository $Repository -InstallDir $InstallDir -NoPath:$NoPath -Yes:$Yes -Gui:$Gui -NoGui:$NoGui -Stop:$Stop -NoStop:$NoStop -From $From
+        # A piped run reports its result the same way a script file does.
+        if (-not $PSCommandPath) { $global:LASTEXITCODE = 0 }
     } catch {
-        $failure = "Crude installation failed: $($_.Exception.Message)"
+        # Show the cause and the next step as plain text. A PowerShell error
+        # record adds the installer's own source line, which does not help.
+        $Host.UI.WriteErrorLine("Crude installation failed: $(Get-CrudeReason $_.Exception)")
         # A piped run (irm ... | iex) has no script file of its own. There,
         # exit would close the PowerShell window before the message is read,
-        # so the run stops with the error and the window stays open.
-        if (-not $PSCommandPath) { throw $failure }
-        Write-Error $failure -ErrorAction Continue
-        exit 1
+        # so the run only sets the exit code and the window stays open.
+        if ($PSCommandPath) { exit 1 }
+        $global:LASTEXITCODE = 1
     }
 }

@@ -218,6 +218,36 @@ func TestTable_PaintHeaderAndCells(t *testing.T) {
 	}
 }
 
+// The caption row must never look like a row. With a fill of its own it sat
+// directly above the selected first row, and every bundled dark theme used
+// the same colour for both, so the header and the selection read as two
+// selected rows.
+func TestTableHeaderIsNotPaintedLikeASelectedRow(t *testing.T) {
+	for _, th := range theme.AllPresets() {
+		ts := NewTokenSet(th)
+		tb := NewTable("t", ts)
+		tb.SetColumns([]TableColumn{{ID: "name", Label: "Name", Track: FractionGridTrack(1)}})
+		tb.SetShowHeader(true)
+		tb.SetRows([]TableRow{{ID: "r1", Cells: []TableCell{{Text: "alpha"}}}})
+		tb.Layout(LayoutContext{}, Rect{W: 20, H: 3})
+		buf := surface.NewCellBuffer(20, 3)
+		tb.Paint(buf, 0, 0, PaintContext{})
+		_, selected := ts.ListRowColors(StateSelected)
+		for x := range 20 {
+			header := buf.Get(x, 0).BG
+			if header != ts.Color(ColorPopupBg) {
+				t.Fatalf("%s: header cell %d has fill %v, want the table fill", th.Name, x, header)
+			}
+			if header == selected {
+				t.Fatalf("%s: header cell %d uses the selection fill", th.Name, x)
+			}
+		}
+		if got := buf.Get(0, 1).BG; got != selected {
+			t.Fatalf("%s: selected row fill %v, want %v", th.Name, got, selected)
+		}
+	}
+}
+
 func TestTable_ColumnWidths(t *testing.T) {
 	ts := NewTokenSet(theme.DefaultDark())
 	tb := NewTable("t", ts)

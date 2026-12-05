@@ -56,6 +56,33 @@ function Get-TestHash([string] $Path) {
     } finally { $stream.Dispose() }
 }
 
+function ConvertTo-ChildText {
+    # Windows PowerShell wraps each native stderr line in an ErrorRecord and
+    # formats it with this script's own position. Keep the line the child
+    # wrote, so the checks see what a person at the child's console sees.
+    process {
+        if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ }
+    }
+}
+
+function Invoke-TestChild([string] $Shell, [string] $Probe) {
+    # Capture the child without letting its intentional failure abort tests.
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Probe))
+    $savedPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        return (& $Shell -NoLogo -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | ConvertTo-ChildText | Out-String)
+    } finally { $ErrorActionPreference = $savedPreference }
+}
+
+function Assert-PlainFailure([string] $Output) {
+    # A failure is one plain sentence with its next step. PowerShell error
+    # records add the installer's source line and record fields.
+    foreach ($noise in @('At line:', 'CategoryInfo', 'FullyQualifiedErrorId', 'Line \|', 'Exception calling')) {
+        Assert-True ($Output -notmatch $noise) "A failure must not show '$noise': $Output"
+    }
+}
+
 function Test-Case([string] $Name, [scriptblock] $Action) {
     try {
         & $Action
@@ -388,17 +415,26 @@ try {
     }
 
     Test-Case 'the site command tries a failed download three times, then states the next step' {
-        $stub = [IO.File]::ReadAllText($siteCommand)
-        $script:siteAttempts = 0
-        function Invoke-WebRequest {
-            [CmdletBinding()]
-            param([string] $Uri, [switch] $UseBasicParsing, [int] $TimeoutSec)
-            $script:siteAttempts++
-            throw 'The network is down.'
-        }
-        function Start-Sleep { param($Seconds) }
-        Assert-Fails { Invoke-Expression $stub } ('cannot download ' + [Regex]::Escape($latestInstaller) + '\. Check your network connection, then try again\. Nothing was changed\.')
-        Assert-Equal $script:siteAttempts 3 'A failed download must be tried three times'
+        $shell = (Get-Process -Id $PID).Path
+        # The child types the site command at a prompt, like irm ... | iex.
+        $probe = @"
+`$attempts = 0
+function Invoke-WebRequest {
+    [CmdletBinding()]
+    param([string] `$Uri, [switch] `$UseBasicParsing, [int] `$TimeoutSec)
+    `$script:attempts++
+    throw 'The network is down.'
+}
+function Start-Sleep { param(`$Seconds) }
+Invoke-Expression ([IO.File]::ReadAllText('$siteCommand'))
+"attempts=`$attempts exit=`$LASTEXITCODE"
+'window still open'
+"@
+        $output = Invoke-TestChild $shell $probe
+        Assert-True ($output -match ('cannot download ' + [Regex]::Escape($latestInstaller) + '\. Check your network connection, then try again\. Nothing was changed\.')) "A failed download must state the next step: $output"
+        Assert-True ($output -match 'attempts=3 exit=1') "A failed download must be tried three times and set the exit code: $output"
+        Assert-True ($output -match 'window still open') "A failed download must not close the PowerShell window: $output"
+        Assert-PlainFailure $output
     }
 
     Test-Case 'a failed piped installation keeps the PowerShell window open' {
@@ -412,20 +448,29 @@ function Invoke-WebRequest {
     param([string] `$Uri, [switch] `$UseBasicParsing, [int] `$TimeoutSec)
     [pscustomobject] @{ RawContentStream = New-Object IO.MemoryStream (, [IO.File]::ReadAllBytes('$installer')) }
 }
-try {
-    & ([scriptblock]::Create([IO.File]::ReadAllText('$siteCommand'))) -InstallDir '$destination' -Version 'not-a-version'
-} catch { 'stopped: ' + `$_.Exception.Message }
+# A strict caller must not change how the installer runs.
+Set-StrictMode -Version Latest
+& ([scriptblock]::Create([IO.File]::ReadAllText('$siteCommand'))) -InstallDir '$destination' -Version 'not-a-version'
+"exit=`$LASTEXITCODE"
 'window still open'
 "@
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
-        $savedPreference = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = 'Continue'
-            $output = & $shell -NoLogo -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | Out-String
-        } finally { $ErrorActionPreference = $savedPreference }
-        Assert-True ($output -match 'stopped: Crude installation failed: ') "A failed piped installation must report its error: $output"
+        $output = Invoke-TestChild $shell $probe
+        Assert-True ($output -match 'Crude installation failed: Invalid version') "A failed piped installation must report its error: $output"
+        Assert-True ($output -match 'exit=1') "A failed piped installation must set the exit code: $output"
         Assert-True ($output -match 'window still open') "A failed piped installation must not close the PowerShell window: $output"
+        Assert-PlainFailure $output
         Assert-True (-not [IO.Directory]::Exists($destination)) 'A rejected version must not create state'
+    }
+
+    Test-Case 'a caller in strict mode installs like any other caller' {
+        With-Fixture (New-Fixture) {
+            # Profiles and modules can turn strict mode on for the whole
+            # session, and a piped run inherits it.
+            Set-StrictMode -Version Latest
+            Install-Crude -Yes -Gui -InstallDir $install -NoPath
+            Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'A strict caller must get the release'
+            Assert-NoStaging $install
+        }
     }
 
     Test-Case 'release files from a folder need no download and keep the checksum' {
@@ -843,12 +888,13 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
             $savedPreference = $ErrorActionPreference
             try {
                 $ErrorActionPreference = 'Continue'
-                $output = & $shell -NoLogo -NoProfile -NonInteractive -File $installer -InstallDir $destination -Version 'not-a-version' 2>&1 | Out-String
+                $output = & $shell -NoLogo -NoProfile -NonInteractive -File $installer -InstallDir $destination -Version 'not-a-version' 2>&1 | ConvertTo-ChildText | Out-String
             } finally { $ErrorActionPreference = $savedPreference }
             Assert-True ($output -match 'active development') 'Unattended script must show the warning'
             Assert-True ($output -notmatch '\-Yes') 'Unattended script must not ask for -Yes'
             Assert-True ($output -match 'Invalid version') 'Unattended script must continue past the warning'
             Assert-True ($LASTEXITCODE -ne 0) 'A failed script file must report failure with its exit code'
+            Assert-PlainFailure $output
             Assert-True (-not [IO.Directory]::Exists($destination)) 'A rejected version must not create state'
         } else {
             . $installer
@@ -1124,7 +1170,7 @@ Test-Case 'a flaky Git Bash download retries quietly and a bad package is refuse
                 [IO.File]::Delete($binaryChange.Source)
                 & $realSetFiles $Transaction
             }
-            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'No changes to the previous installation'
+            Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'Crude put back the previous files and PATH'
             Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'Failed final replacement must leave original binary'
             Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'LICENSE-MIT'))) 'MIT license v1.2.3' 'Earlier replacement must be rolled back'
             Assert-NoStaging $install
@@ -1255,7 +1301,7 @@ class VersionFixture {
                 $fixtureState.Fixture = New-Fixture -Tag v2.3.4
                 $held = [IO.File]::Open((Join-Path $install 'crude.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
                 try {
-                    Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'in use or access is denied, close Crude and run this installer again, or add -Stop'
+                    Assert-Fails { Install-Crude -Yes -NoGui -InstallDir $install -NoPath } 'running or access is denied, close Crude and run this installer again, or add -Stop'
                     Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'crude.exe'))) 'fixture executable v1.2.3' 'Locked binary must be preserved'
                     Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'LICENSE-MIT'))) 'MIT license v1.2.3' 'Notices must roll back when binary is locked'
                 } finally { $held.Dispose() }

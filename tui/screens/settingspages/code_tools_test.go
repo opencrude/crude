@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/fileuri"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -808,6 +809,40 @@ func TestLanguageToolsRefreshIsVisibleOnNarrowPage(t *testing.T) {
 	}
 }
 
+// The server limit is a link that ends the last action row. Alone on the
+// status row it floated above the actions with nothing beside it, so the
+// more actions wrap below the primary ones before the link leaves the row.
+func TestLanguageToolsServerLimitEndsTheActionRow(t *testing.T) {
+	// Page widths 92, 87 and 47: one action row, wrapped more actions, and a
+	// page too narrow for the more actions and the link together.
+	for _, size := range []struct{ w, rows int }{{125, 1}, {120, 2}, {80, 0}} {
+		m := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
+		m.SelectCategory(catLanguageServers)
+		h := newEditorHarness(t, m, size.w, 30)
+		lsp := h.surface.lsp
+		page := lsp.Bounds()
+		limit, bar, more := lsp.capacity.Bounds(), lsp.bar.Bounds(), lsp.more.Bounds()
+		if limit.Empty() || limit.X+limit.W != page.W {
+			t.Fatalf("width %d: server limit %+v must end at the right edge of %+v", size.w, limit, page)
+		}
+		if size.rows == 0 {
+			if limit.Y != lsp.status.Y || lsp.status.Y != bar.Y-1 || lsp.status.W >= limit.X {
+				t.Fatalf("width %d: server limit %+v must end the status row %+v", size.w, limit, lsp.status)
+			}
+			continue
+		}
+		if limit.Y != page.H-1 || more.Y != limit.Y || more.X+more.W+2 > limit.X {
+			t.Fatalf("width %d: server limit %+v must end the more actions %+v on the last row", size.w, limit, more)
+		}
+		if rows := more.Y - bar.Y + 1; rows != size.rows {
+			t.Fatalf("width %d: %d action rows, want %d", size.w, rows, size.rows)
+		}
+		if lsp.status.W != page.W || lsp.status.Y != bar.Y-1 {
+			t.Fatalf("width %d: status row %+v, want the full row above the actions", size.w, lsp.status)
+		}
+	}
+}
+
 func TestLanguageToolsRemovingCustomConfigurationReturnsToList(t *testing.T) {
 	cfg := setting.DefaultLSP()
 	cfg.Languages["custom-fixture"] = setting.LSPLanguage{
@@ -859,8 +894,10 @@ func TestLanguageToolsScopeIsOneToolbarStop(t *testing.T) {
 			t.Fatalf("%s is not on the search row:\n%s", label, plain)
 		}
 	}
-	if lsp.table.Bounds().Y != lsp.rule.Bounds().Y+2 {
-		t.Fatalf("table at %d, want one breathing row below the rule at %d", lsp.table.Bounds().Y, lsp.rule.Bounds().Y)
+	// The rule is the table's top edge: the captions follow it directly,
+	// on the row where Accounts and Agents start their tables.
+	if lsp.table.Bounds().Y != lsp.rule.Bounds().Y+1 || lsp.table.Bounds().Y != 2 {
+		t.Fatalf("table at %d, want the row below the rule at %d", lsp.table.Bounds().Y, lsp.rule.Bounds().Y)
 	}
 
 	focused := func(want ui.ComponentID, step string) {
@@ -956,6 +993,15 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "/opt/bin/fixture-server", Connected: true})
 	if msg, ok := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.stop"}).Cmd().(LanguageServerControlMsg); !ok || msg.Action != "stop" || msg.IDs[0] != "fx-1" {
 		t.Fatalf("stop request = %#v", msg)
+	}
+	// The server's folder reads as a path of this system, not as a URI. On
+	// Windows the URI form was /C:/Users/... with forward slashes.
+	root := t.TempDir()
+	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "fixture-server", Connected: true, RootURI: fileuri.FromPath(root)})
+	s.lsp.showDetail()
+	overview := s.lsp.form.Field("tool-overview").FieldState().Value.String()
+	if !strings.Contains(overview, "Server: Running · "+root) || strings.Contains(overview, "file:") {
+		t.Fatalf("server folder is not a native path %q:\n%s", root, overview)
 	}
 }
 

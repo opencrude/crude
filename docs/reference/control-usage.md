@@ -79,7 +79,9 @@ short values. Memory → Prompts fits Project to its content and gives Prompt
 the rest. At constrained widths, `ui.FitTableWidths` keeps short columns whole
 when possible and protects readable minimums. Background Jobs uses the same
 fit for Job and Status after reserving its row controls. Headers and rows use
-the same column positions, independent of scrolling and selection.
+the same column positions, independent of scrolling and selection. Column
+captions are muted bold text on the table's own fill. A caption band would sit
+on the first row and look like a second selected row.
 
 | Current | Target |
 |---------|--------|

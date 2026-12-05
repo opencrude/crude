@@ -67,8 +67,11 @@ from the latest published release and run them. A new release needs no Pages
 deploy ([website](website.md#install-commands)).
 
 Run from a file, a failed installation exits with code 1. Run as piped text,
-which has no file, it stops with the error instead, so the PowerShell window
-stays open.
+which has no file, it sets `$LASTEXITCODE` to 1 instead, so the PowerShell
+window stays open. Both print one plain sentence with the cause and the next
+step, never a PowerShell error record with the installer's source line. The
+installer chooses its own strict mode, so a profile or module that turns on
+`Set-StrictMode` for the session does not change how it runs.
 
 | Action | Linux | Windows |
 |---|---|---|
