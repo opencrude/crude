@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 
 	"crude/workspace/document"
@@ -146,9 +147,9 @@ func TestDocumentRestartMissingParentDoesNotDisableWorkspace(t *testing.T) {
 					t.Fatal("opening an unretained file accepted a missing parent")
 				}
 				called := false
-				result := s.MutateFiles(t.Context(), FileOpCreate, []string{filepath.Join(root, "created.txt")}, nil, func() FileOperationResultMsg {
+				result := s.MutateFiles(t.Context(), fileops.OpCreate, []string{filepath.Join(root, "created.txt")}, nil, func() fileops.ResultMsg {
 					called = true
-					return FileOperationResultMsg{}
+					return fileops.ResultMsg{}
 				})
 				if result.Err != nil || !called {
 					t.Fatalf("removed document disabled unrelated file actions: %+v", result)

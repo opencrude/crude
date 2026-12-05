@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,7 +20,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestTerminalSynchronizedServiceJourneyDockFloatResizeAndTimeout(t *testing.T) {
@@ -245,7 +245,7 @@ func feedAppTerminal(t *testing.T, app *App, id string, data []byte) {
 		t.Fatal(err)
 	}
 	defer unsubscribe()
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	sink := &terminalJourneySink{}
 	bus.SetSink(sink)
 	wsOf(app).TermMgr.SetEventSink(bus)

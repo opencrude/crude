@@ -291,7 +291,7 @@ mutable Workspace.
   thinking panes are reversible shell projections of the canonical thought, not
   another Conversation or a core ThinkingPaneID. Each owner uses its own retained
   geometry and session latch; promotion never rewrites shared transcript content.
-- `EventBus` accepts a neutral `MessageSink`; the TUI owns the concrete program
+- `eventbus.Bus` accepts a neutral `eventbus.Sink`; the TUI owns the concrete program
   adapter. It remains synchronous single-sink ingress, not a queued/replayable
   subscription stream. Its debug log is not delivery or durable evidence.
 - `Workspace.ApplyAgentEvent` owns semantic inventory, conversation, prompt,

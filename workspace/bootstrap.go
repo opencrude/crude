@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"crude/workspace/projectstore"
+	"crude/workspace/subpane"
 
 	"crude/agent/collaboration"
 	"crude/agent/provider"
@@ -217,7 +218,7 @@ func (w *Workspace) installPreparedSubAgents(parentID string, frontendSession *S
 		if label == "" {
 			label = id
 		}
-		pane := w.PaneMgr.Ensure(id, PaneAgent, label)
+		pane := w.PaneMgr.Ensure(id, subpane.PaneAgent, label)
 		paneViews := item.views
 		for _, view := range paneViews {
 			pane.Messages.AppendMessage(messageFromView(view))

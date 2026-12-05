@@ -3,7 +3,7 @@ package chatprojection
 import (
 	"testing"
 
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func paneOpenPayloads(spans []RowSpan) []ChatAgentOpenPayload {
@@ -19,7 +19,7 @@ func paneOpenPayloads(spans []RowSpan) []ChatAgentOpenPayload {
 // A sub-agent pane offers explicit tab and window controls, right-aligned
 // within the row width; thinking panes and cramped rows offer none.
 func TestAgentPaneHeaderOffersTabAndWindow(t *testing.T) {
-	header := workspace.SubPaneHeaderView{ID: "agent-7", Title: "Nova sub Ada", Type: workspace.PaneAgent}
+	header := subpane.HeaderView{ID: "agent-7", Title: "Nova sub Ada", Type: subpane.PaneAgent}
 	line := BuildSubPaneHeaderLine(header, 80, 0)
 	got := paneOpenPayloads(line.Native.Spans)
 	if len(got) != 2 || got[0] != (ChatAgentOpenPayload{AgentID: "agent-7"}) || got[1] != (ChatAgentOpenPayload{AgentID: "agent-7", Window: true}) {
@@ -32,14 +32,14 @@ func TestAgentPaneHeaderOffersTabAndWindow(t *testing.T) {
 	if got := paneOpenPayloads(BuildSubPaneHeaderLine(header, 80, 0).Native.Spans); len(got) != 2 {
 		t.Fatalf("finished pane lost its controls: %+v", got)
 	}
-	summary := BuildSubPaneSummaryLine(workspace.SubPaneView{Header: header, Summary: &workspace.SubPaneSummaryView{Text: "Nova for 5s"}}, 80)
+	summary := BuildSubPaneSummaryLine(subpane.View{Header: header, Summary: &subpane.SummaryView{Text: "Nova for 5s"}}, 80)
 	if got := paneOpenPayloads(summary.Native.Spans); len(got) != 2 || summary.Native.VisibleWidth() != 80 {
 		t.Fatalf("collapsed summary controls = %+v width %d", got, summary.Native.VisibleWidth())
 	}
 	if got := paneOpenPayloads(BuildSubPaneHeaderLine(header, 30, 0).Native.Spans); len(got) != 0 {
 		t.Fatalf("cramped pane kept controls over its title: %+v", got)
 	}
-	thinking := workspace.SubPaneHeaderView{ID: "think-1", Title: "Thinking", Type: workspace.PaneThinking}
+	thinking := subpane.HeaderView{ID: "think-1", Title: "Thinking", Type: subpane.PaneThinking}
 	if got := paneOpenPayloads(BuildSubPaneHeaderLine(thinking, 80, 0).Native.Spans); len(got) != 0 {
 		t.Fatalf("thinking pane offered agent controls: %+v", got)
 	}

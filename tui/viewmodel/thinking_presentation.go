@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,7 +38,7 @@ func (m *App) thinkingPaneID(agent *workspace.AgentState) string {
 	}
 	return ""
 }
-func (m *App) Get(id string) *workspace.SubPane {
+func (m *App) Get(id string) *subpane.SubPane {
 	for _, pane := range m.thinkingPresentations {
 		if pane.ID == id {
 			return pane
@@ -99,12 +100,12 @@ func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *t
 	}
 	renderer.SetThinkingPanes(panes)
 }
-func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *workspace.SubPane) bool {
+func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
 	for key, local := range m.thinkingPresentations {
 		if local != pane {
 			continue
 		}
-		p := reg.Get(pane.ID, workspace.PaneThinking)
+		p := reg.Get(pane.ID, subpane.PaneThinking)
 		p.localThinking = true
 		source := key.agent.Messages
 		if len(p.renderer.Messages()) > 0 && p.renderer.SourceVersion() == source.Version() && p.renderer.SourceGeneration() == source.SourceGeneration() {
@@ -169,7 +170,7 @@ func (m *App) reconcileThinkingPresentation(agent *workspace.AgentState, rendere
 }
 
 func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversation.Message) {
-	pane := &workspace.SubPane{ID: m.nextThinkingPaneID(key.agent.ID), Type: workspace.PaneThinking,
+	pane := &subpane.SubPane{ID: m.nextThinkingPaneID(key.agent.ID), Type: subpane.PaneThinking,
 		Title: "Thinking", Messages: key.agent.Messages, StartTime: thought.Time}
 	if !thought.ThinkingActive {
 		pane.Done, pane.Title = true, "Thought"
@@ -179,7 +180,7 @@ func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversat
 		}
 	}
 	if m.thinkingPresentations == nil {
-		m.thinkingPresentations = make(map[thinkingPresentationKey]*workspace.SubPane)
+		m.thinkingPresentations = make(map[thinkingPresentationKey]*subpane.SubPane)
 	}
 	m.thinkingPresentations[key] = pane
 }

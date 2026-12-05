@@ -224,7 +224,7 @@ an `allow.txt` exception without a reason a reviewer can check.
 ## Rules that apply to every change
 
 - **Never block Bubble Tea's `Update` goroutine.** No file, clipboard, Git, DB,
-  network or subprocess I/O there; `EventBus.Send` is synchronous and must not be
+  network or subprocess I/O there; `eventbus.Bus.Send` is synchronous and must not be
   called from code already running on `Update`. Every async result carries an
   owner and generation and is dropped when stale.
 - **Workspace switch and shutdown are generation boundaries**: stop watchers,

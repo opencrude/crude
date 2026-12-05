@@ -1,4 +1,4 @@
-package workspace
+package subpane
 
 import (
 	"testing"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestSubPaneViewReturnsPlainData(t *testing.T) {
-	sp := NewSubPane("test", PaneAgent, "agent-1")
+	sp := New("test", PaneAgent, "agent-1")
 	sp.Messages.AppendMessage(conversation.Message{Role: "assistant", Content: "hello", Time: time.Now()})
 	view := sp.View()
 	if view.Messages == nil {
@@ -26,7 +26,7 @@ func TestSubPaneViewReturnsPlainData(t *testing.T) {
 }
 
 func TestSubPaneViewHeaderFields(t *testing.T) {
-	sp := NewSubPane("id-1", PaneThinking, "Thinking")
+	sp := New("id-1", PaneThinking, "Thinking")
 	sp.TokenCount = 42000
 	sp.Done = true
 	sp.EndTime = sp.StartTime.Add(5 * time.Second)
@@ -50,7 +50,7 @@ func TestSubPaneViewHeaderFields(t *testing.T) {
 }
 
 func TestSubPaneViewSummaryWhenDone(t *testing.T) {
-	sp := NewSubPane("a1", PaneAgent, "my-agent")
+	sp := New("a1", PaneAgent, "my-agent")
 	sp.TokenCount = 5200
 	sp.Collapse()
 
@@ -90,7 +90,7 @@ func TestSubPaneViewSummaryHumanDuration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sp := NewSubPane("think-dur", PaneThinking, "Thinking")
+			sp := New("think-dur", PaneThinking, "Thinking")
 			sp.Done = true
 			sp.StartTime = time.Now().Add(-tt.elapsed)
 			sp.EndTime = time.Now()
@@ -119,7 +119,7 @@ func TestSubPaneViewSummaryTokenFormatting(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sp := NewSubPane("x", PaneAgent, "ag")
+			sp := New("x", PaneAgent, "ag")
 			sp.TokenCount = tt.tokens
 			sp.Collapse()
 			view := sp.View()
@@ -131,7 +131,7 @@ func TestSubPaneViewSummaryTokenFormatting(t *testing.T) {
 }
 
 func TestSubPaneViewKeepsCanonicalToolMessages(t *testing.T) {
-	sp := NewSubPane("agent-1", PaneAgent, "my-agent")
+	sp := New("agent-1", PaneAgent, "my-agent")
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:             "tool",
 		ToolName:         "read_file",
@@ -160,7 +160,7 @@ func TestSubPaneViewKeepsCanonicalToolMessages(t *testing.T) {
 }
 
 func TestSubPaneViewKeepsThinkingMessageSource(t *testing.T) {
-	sp := NewSubPane("think-1", PaneThinking, "Thinking")
+	sp := New("think-1", PaneThinking, "Thinking")
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:       "tool",
 		ToolName:   "read_file",
@@ -175,7 +175,7 @@ func TestSubPaneViewKeepsThinkingMessageSource(t *testing.T) {
 }
 
 func TestSubPaneViewThinkingFlag(t *testing.T) {
-	sp := NewSubPane("think-1", PaneThinking, "Thinking")
+	sp := New("think-1", PaneThinking, "Thinking")
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:           "thinking",
 		Content:        "pondering...",
@@ -190,7 +190,7 @@ func TestSubPaneViewThinkingFlag(t *testing.T) {
 }
 
 func TestSubPaneViewThinkingFlagFalse(t *testing.T) {
-	sp := NewSubPane("think-1", PaneThinking, "Thinking")
+	sp := New("think-1", PaneThinking, "Thinking")
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:           "thinking",
 		Content:        "done pondering",
@@ -205,7 +205,7 @@ func TestSubPaneViewThinkingFlagFalse(t *testing.T) {
 }
 
 func TestSubPaneViewMessagesPointerIsCanonical(t *testing.T) {
-	sp := NewSubPane("a1", PaneAgent, "agent")
+	sp := New("a1", PaneAgent, "agent")
 	conv := sp.Messages
 	view := sp.View()
 	if view.Messages != conv {
@@ -214,7 +214,7 @@ func TestSubPaneViewMessagesPointerIsCanonical(t *testing.T) {
 }
 
 func TestSubPaneViewSummaryNilWhenActive(t *testing.T) {
-	sp := NewSubPane("a1", PaneAgent, "agent")
+	sp := New("a1", PaneAgent, "agent")
 	view := sp.View()
 	if view.Summary != nil {
 		t.Fatal("expected Summary to be nil when pane is not Done")

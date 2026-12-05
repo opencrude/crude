@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
-
-	"crude/workspace"
+	"crude/workspace/eventbus"
 )
 
 type documentMessageSink struct{ messages chan any }
@@ -24,7 +23,7 @@ func TestClosedDocumentServiceRefusesSnapshotRPC(t *testing.T) {
 }
 
 func TestDocumentTimerPostsOrdinaryDueMessageWithoutRPC(t *testing.T) {
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	messages := make(chan any, 4)
 	bus.SetSink(documentMessageSink{messages})
 	w := &Workspace{busSet: make(chan struct{}), stop: make(chan struct{})}

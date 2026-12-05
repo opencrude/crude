@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -19,16 +20,16 @@ import (
 
 type recursiveScrollFixture struct {
 	registry *subPaneProjectionRegistry
-	panes    *workspace.PaneManager
+	panes    *subpane.PaneManager
 	main     *chatprojection.Renderer
 }
 
 func newRecursiveScrollFixture(t *testing.T, width int, hydrate bool) recursiveScrollFixture {
 	t.Helper()
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark())
-	panes := workspace.NewPaneManager()
+	panes := subpane.NewPaneManager()
 	for _, id := range []string{"outer", "child", "leaf"} {
-		pane := panes.Ensure(id, workspace.PaneThinking, id)
+		pane := panes.Ensure(id, subpane.PaneThinking, id)
 		pane.StartTime = time.Unix(1, 0)
 		if id == "leaf" {
 			var body []string
@@ -202,8 +203,8 @@ func TestRecursiveSubpaneScrollMetadataLiveAndHydrated(t *testing.T) {
 
 func TestSubpaneScrollMetadataSourceLifetimeAndCompactRows(t *testing.T) {
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark()).ForOwner("left")
-	panes := workspace.NewPaneManager()
-	pane := panes.Ensure("compact", workspace.PaneAgent, "compact")
+	panes := subpane.NewPaneManager()
+	pane := panes.Ensure("compact", subpane.PaneAgent, "compact")
 	for row := range 8 {
 		pane.Messages.AppendMessage(conversation.Message{InternalID: fmt.Sprintf("tool-%d", row), Role: conversation.RoleTool,
 			ToolName: "read_file", ToolArgs: fmt.Sprintf("file-%d.go", row), ToolStatus: conversation.ToolStatusSuccess, SubPaneID: "not-actually-rendered"})

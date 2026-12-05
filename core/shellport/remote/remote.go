@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/provider"
@@ -73,7 +74,7 @@ type Workspace struct {
 	view *coreclient.WorkspaceView
 
 	busMu     sync.Mutex
-	bus       *workspace.EventBus
+	bus       *eventbus.Bus
 	busSet    chan struct{}
 	startOnce sync.Once
 
@@ -360,7 +361,7 @@ func (w *Workspace) send(msg any) {
 }
 
 // SetEventBus connects the shell's FIFO. Replica batches wait for it.
-func (w *Workspace) SetEventBus(bus *workspace.EventBus) {
+func (w *Workspace) SetEventBus(bus *eventbus.Bus) {
 	w.busMu.Lock()
 	w.bus = bus
 	w.busMu.Unlock()

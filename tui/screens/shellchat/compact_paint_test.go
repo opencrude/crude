@@ -10,7 +10,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestCompactNativeRowPaintGutterAlignment(t *testing.T) {
@@ -18,8 +18,8 @@ func TestCompactNativeRowPaintGutterAlignment(t *testing.T) {
 	screen := shellchat.New(th)
 	tokens := ui.NewTokenSet(th)
 
-	header := chatprojection.BuildSubPaneHeaderLine(workspace.SubPaneHeaderView{
-		Type:    workspace.PaneAgent,
+	header := chatprojection.BuildSubPaneHeaderLine(subpane.HeaderView{
+		Type:    subpane.PaneAgent,
 		Title:   "agent",
 		Elapsed: 2 * time.Second,
 	}, 28, 0)

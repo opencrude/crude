@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -44,7 +45,7 @@ func (w *Workspace) RegisterAgentRoot(id string) *AgentNode {
 	}
 	transcript := transcript.New()
 	if w.PaneMgr != nil {
-		transcript = w.PaneMgr.Ensure(id, PaneAgent, id).Messages
+		transcript = w.PaneMgr.Ensure(id, subpane.PaneAgent, id).Messages
 	}
 	state := NewAgentState(id, transcript, w.Logger)
 	if node == nil {
@@ -102,7 +103,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		}
 		transcript := transcript.New()
 		if w.PaneMgr != nil {
-			pane := w.PaneMgr.Ensure(evt.AgentID, PaneAgent, SubAgentActivityLabel(label, data["category"], ""))
+			pane := w.PaneMgr.Ensure(evt.AgentID, subpane.PaneAgent, SubAgentActivityLabel(label, data["category"], ""))
 			transcript, pane.Status = pane.Messages, "running"
 		}
 		state := NewAgentState(evt.AgentID, transcript, w.Logger)
@@ -283,7 +284,7 @@ func agentEventString(data any, key string) string {
 	}
 }
 
-func (w *Workspace) agentPane(id string) *SubPane {
+func (w *Workspace) agentPane(id string) *subpane.SubPane {
 	if w.PaneMgr == nil {
 		return nil
 	}

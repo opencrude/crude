@@ -44,7 +44,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `main.go` | The `crude` command (`go run .`). |
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
-| `workspace/` | Per-project composition plus `commandrun/`, `docsave/`, `document/`, `fileio/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
+| `workspace/` | Per-project composition plus `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
@@ -246,7 +246,8 @@ Do not drop a `go.mod` replace without reading the owning reference.
 | File | Role |
 |---|---|
 | `workspace.go` | Workspace struct (composition root: managers + references) |
-| `event_bus.go`, `view_data.go`, `subpane.go` | Neutral single-sink EventBus and its external messages; the Mode enum; the PaneType enum |
+| `eventbus/`, `messages.go` | Neutral single-sink `eventbus.Bus` with its bounded log, and the messages the workspace sends through it |
+| `subpane/` | Inline child-agent and thinking panes with their canonical messages and compact scroll |
 | `agent_manager.go` | AgentNode/AgentManager (tree + flat index) |
 | `session.go` | Exact session backend, references, settings and usage projection |
 | `agent_state.go`, `agent_effects.go` | Callback-free ApplyEvent reducer and neutral effects |
@@ -256,7 +257,7 @@ Do not drop a `go.mod` replace without reading the owning reference.
 | `langserver/manager.go`, `langserver/probe.go` | Connections, diagnostics cache, editor and probe document holders, and agent code-intelligence probes |
 | `gitrepo/status.go`, `gitrepo/remote.go`, `gitrepo/conflicts.go` | Git process boundary, remote operations, merge state, and conflict resolution |
 | `promptrefs/promptrefs.go`, `promptrefs/content.go` | Session-owned references, attachment import and checked content changes |
-| `file_ops.go` | FileOpsService (filesystem mutations) |
+| `fileops/` | `fileops.Service`: every filesystem mutation, transactional and reviewed multi-file edits |
 | `project_search.go` | ProjectSearchService (Find in Files execution) |
 | `view_data.go` | Presentation-neutral view data seams (TreeRowView, TabView, StatusView) |
 | `bootstrap.go` | Session create/resume/delete, launcher flows |

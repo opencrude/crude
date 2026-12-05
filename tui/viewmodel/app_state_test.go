@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"testing"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	tea "charm.land/bubbletea/v2"
@@ -65,8 +66,8 @@ func TestActiveMsgList_WithAgent(t *testing.T) {
 	app := newTestApp(t)
 	th := theme.DefaultDark()
 	ml := chatprojection.NewRenderer(th)
-	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", workspace.PaneAgent, "ses_1_orch_1")
-	proj := app.subPaneProjections.Get("ses_1_orch_1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
+	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
 	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")
@@ -81,8 +82,8 @@ func TestActiveMessageList_Fallback(t *testing.T) {
 	app := newTestApp(t)
 	th := theme.DefaultDark()
 	ml := chatprojection.NewRenderer(th)
-	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", workspace.PaneAgent, "ses_1_orch_1")
-	proj := app.subPaneProjections.Get("ses_1_orch_1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
+	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
 	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")
@@ -836,7 +837,7 @@ func TestCancelledPendingSteeringSettlesInPlaceAndIsIdempotent(t *testing.T) {
 func TestRemoveOrchestrator_CleansUp(t *testing.T) {
 	app := newTestApp(t)
 	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{})
-	app.subPaneProjections.Get("ses_1_orch_1", workspace.PaneAgent)
+	app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 
 	app.RemoveOrchestrator("ses_1_orch_1")
 

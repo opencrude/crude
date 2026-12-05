@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/gitrepo"
+	"crude/workspace/subpane"
 
 	"crude/workspace/terminalruntime"
 
@@ -50,7 +52,7 @@ func (l *local) InitialModelName() string          { return l.ws.InitialModelNam
 func (l *local) Logger() workspace.Logger          { return l.ws.Logger }
 
 func (l *local) AgentMgr() *workspace.AgentManager { return l.ws.AgentMgr }
-func (l *local) PaneMgr() *workspace.PaneManager   { return l.ws.PaneMgr }
+func (l *local) PaneMgr() *subpane.PaneManager     { return l.ws.PaneMgr }
 
 func (l *local) Sessions() []*workspace.Session { return l.ws.Sessions }
 func (l *local) SessionsByID() map[string]*workspace.Session {
@@ -83,7 +85,7 @@ func (l *local) Documents() DocumentService {
 	return l.ws.Documents
 }
 
-func (l *local) EnsureDocuments(bus *workspace.EventBus) DocumentService {
+func (l *local) EnsureDocuments(bus *eventbus.Bus) DocumentService {
 	return l.ws.EnsureDocumentSaves(bus)
 }
 

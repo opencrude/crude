@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/fileops"
 	"crude/workspace/projectstore"
 
 	"crude/core/coreprotocol"
@@ -108,7 +109,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	}
 	ops, store, history := a.ws.FileOps, a.ws.LocalHistory, a.ws.HistoryService
 	if root != a.ws.RootPath {
-		ops = workspace.NewFileOpsService(root, nil, a.ws.Logger)
+		ops = fileops.New(root, a.ws.Logger)
 	}
 	documents := a.ws.LiveDocuments
 	executions := a.ws.Executions
@@ -212,7 +213,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			return bad("invalid_request", err.Error())
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
-			var result workspace.FileOperationResultMsg
+			var result fileops.ResultMsg
 			if request.Method == coreprotocol.FilesEdit {
 				for i := range edits.Edits {
 					path, err := workspaceFilePath(root, edits.Edits[i].Path, false)
@@ -224,7 +225,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 				if documents == nil {
 					return nil, errors.New("shared document authority unavailable")
 				}
-				result = documents.MutateFiles(ctx, workspace.FileOpApplyEdit, nil, edits.Edits, func() workspace.FileOperationResultMsg { return ops.ApplyWorkspaceEdit(edits.Edits) })
+				result = documents.MutateFiles(ctx, fileops.OpApplyEdit, nil, edits.Edits, func() fileops.ResultMsg { return ops.ApplyWorkspaceEdit(edits.Edits) })
 			} else {
 				path, err := workspaceFilePath(root, in.Path, request.Method == coreprotocol.FilesCreate || request.Method == coreprotocol.FilesCreateFolder)
 				if err != nil {
@@ -238,7 +239,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					if documents == nil {
 						return nil, errors.New("shared document authority unavailable")
 					}
-					result = documents.MutateFiles(ctx, workspace.FileOpCreate, []string{path}, nil, func() workspace.FileOperationResultMsg { return ops.CreateFile(path) })
+					result = documents.MutateFiles(ctx, fileops.OpCreate, []string{path}, nil, func() fileops.ResultMsg { return ops.CreateFile(path) })
 				case coreprotocol.FilesCreateFolder:
 					result = ops.CreateFolder(path)
 				case coreprotocol.FilesDelete:
@@ -252,7 +253,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 						}
 					}
 					progress("Checking saved files in")
-					result = documents.MutateFiles(ctx, workspace.FileOpDelete, []string{path}, nil, func() workspace.FileOperationResultMsg {
+					result = documents.MutateFiles(ctx, fileops.OpDelete, []string{path}, nil, func() fileops.ResultMsg {
 						progress("Deleting")
 						return ops.DeletePath(path)
 					})
@@ -267,7 +268,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					if documents == nil {
 						return nil, errors.New("shared document authority unavailable")
 					}
-					result = documents.MutateFiles(ctx, workspace.FileOpCopy, []string{target}, nil, func() workspace.FileOperationResultMsg { return ops.CopyPath(path, target) })
+					result = documents.MutateFiles(ctx, fileops.OpCopy, []string{target}, nil, func() fileops.ResultMsg { return ops.CopyPath(path, target) })
 				case coreprotocol.FilesRename:
 					target, err := workspaceFilePath(root, in.NewPath, true)
 					if err != nil {
@@ -279,7 +280,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					if documents == nil {
 						return nil, errors.New("shared document authority unavailable")
 					}
-					result = documents.MutateFiles(ctx, workspace.FileOpRename, []string{path, target}, nil, func() workspace.FileOperationResultMsg { return ops.RenamePath(path, target) })
+					result = documents.MutateFiles(ctx, fileops.OpRename, []string{path, target}, nil, func() fileops.ResultMsg { return ops.RenamePath(path, target) })
 				}
 			}
 			out := coreprotocol.FileOperationResult{Op: result.Op, Path: result.Path, OldPath: result.OldPath, NewPath: result.NewPath, IsDir: result.IsDir, Detail: result.Detail}

@@ -14,13 +14,14 @@ import (
 	"crude/text/textencoding"
 
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 )
 
 // MutateFiles fences canonical edits, opens and saves through the disk operation.
 // Invoke only off the actor/UI thread. FileOps owns the nested mutation lease;
 // the lock order matches DocumentService.Save (document, then filesystem).
 // Closing a view does not discard retained work or author history.
-func (s *DocumentService) MutateFiles(ctx context.Context, op FileOperation, paths []string, edits []FileEdit, run func() FileOperationResultMsg) FileOperationResultMsg {
+func (s *DocumentService) MutateFiles(ctx context.Context, op fileops.Operation, paths []string, edits []fileops.Edit, run func() fileops.ResultMsg) fileops.ResultMsg {
 	s.mu.Lock()
 	changed := make([]string, 0, len(edits))
 	defer func() {
@@ -29,8 +30,8 @@ func (s *DocumentService) MutateFiles(ctx context.Context, op FileOperation, pat
 			s.changed(id)
 		}
 	}()
-	fail := func(err error) FileOperationResultMsg {
-		return FileOperationResultMsg{Op: op, Err: err, Detail: "shared document conflict; no files changed"}
+	fail := func(err error) fileops.ResultMsg {
+		return fileops.ResultMsg{Op: op, Err: err, Detail: "shared document conflict; no files changed"}
 	}
 	if err := ctx.Err(); err != nil {
 		return fail(err)
@@ -41,7 +42,7 @@ func (s *DocumentService) MutateFiles(ctx context.Context, op FileOperation, pat
 	if s.stateErr != nil {
 		return fail(s.stateErr)
 	}
-	if op == FileOpRename {
+	if op == fileops.OpRename {
 		return s.renameDocumentsLocked(paths, run, &changed)
 	}
 	for _, d := range s.docs {
@@ -49,7 +50,7 @@ func (s *DocumentService) MutateFiles(ctx context.Context, op FileOperation, pat
 			if !documentUnder(path, d.snapshot.Path) {
 				continue
 			}
-			if op == FileOpDelete && d.diskIntent == nil && d.relocation == nil {
+			if op == fileops.OpDelete && d.diskIntent == nil && d.relocation == nil {
 				// A missing file's checkpoint is recovery data, not a child
 				// on disk. Deleting its parent does not discard that text.
 				if _, err := os.Lstat(d.snapshot.Path); os.IsNotExist(err) {
@@ -61,7 +62,7 @@ func (s *DocumentService) MutateFiles(ctx context.Context, op FileOperation, pat
 					return fail(err)
 				}
 			}
-			if op != FileOpDelete || d.snapshot.Dirty || d.snapshot.Conflict || d.diskIntent != nil || d.relocation != nil {
+			if op != fileops.OpDelete || d.snapshot.Dirty || d.snapshot.Conflict || d.diskIntent != nil || d.relocation != nil {
 				return fail(fmt.Errorf("cannot %s %s: open %s and save or reload its changes first", op, path, d.snapshot.Path))
 			}
 			changed = append(changed, d.snapshot.ID)
@@ -173,9 +174,9 @@ func documentPreimage(path string) (documentPathPreimage, error) {
 	}
 	return p, nil
 }
-func (s *DocumentService) renameDocumentsLocked(paths []string, run func() FileOperationResultMsg, changed *[]string) FileOperationResultMsg {
-	fail := func(err error) FileOperationResultMsg {
-		return FileOperationResultMsg{Op: FileOpRename, Err: err, Detail: "shared relocation refused; no files changed"}
+func (s *DocumentService) renameDocumentsLocked(paths []string, run func() fileops.ResultMsg, changed *[]string) fileops.ResultMsg {
+	fail := func(err error) fileops.ResultMsg {
+		return fileops.ResultMsg{Op: fileops.OpRename, Err: err, Detail: "shared relocation refused; no files changed"}
 	}
 	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) || paths[0] == paths[1] || documentUnder(paths[0], paths[1]) {
 		return fail(fmt.Errorf("invalid shared relocation paths"))

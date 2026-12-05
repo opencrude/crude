@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	"crude/internal/terminalvt"
-	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -44,7 +44,7 @@ func TestTerminalReplyStormDoesNotDeadlockOrReenterBus(t *testing.T) {
 	if text := terminalProjectionText(projection); !strings.Contains(text, "REPLY_BYTES:3000 EXTRA:0") {
 		t.Fatalf("query replies missing/duplicated: %q", text)
 	}
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	wsOf(app).TermMgr.SetEventSink(bus)
 	bus.SetSink(programMessageSink{program: tea.NewProgram(noopTeaModel{})})
 	defer bus.SetSink(nil)

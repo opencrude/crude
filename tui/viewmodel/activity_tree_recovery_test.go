@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	tea "charm.land/bubbletea/v2"
@@ -184,7 +185,7 @@ func TestPromotedThinkingSettlesOnEveryLifecyclePath(t *testing.T) {
 func TestCompletedPaneAndActivityShareOneSpacer(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	child := app.ws.PaneMgr().Ensure("finished-child", workspace.PaneAgent, "Finished child")
+	child := app.ws.PaneMgr().Ensure("finished-child", subpane.PaneAgent, "Finished child")
 	app.subPaneProjections.Get(child.ID, child.Type)
 	child.Collapse()
 	state := app.ws.AgentMgr().Get("root").State
@@ -302,7 +303,7 @@ func TestActivityTreeCommandClickAndEmptyEnvelopeRecovery(t *testing.T) {
 
 func TestCompactToolStyleAndBlinkUseSharedTitles(t *testing.T) {
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark())
-	sp := workspace.NewSubPane("child", workspace.PaneAgent, "child")
+	sp := subpane.New("child", subpane.PaneAgent, "child")
 	p := reg.Get(sp.ID, sp.Type)
 	messages := []conversation.ChatMessage{{InternalID: "tool", Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: "main.go", ToolStatus: conversation.ToolStatusCalling, ToolPreviewPhase: conversation.ToolPreviewStreaming}}
 	p.renderer.SyncMessages(messages, 1, 0)

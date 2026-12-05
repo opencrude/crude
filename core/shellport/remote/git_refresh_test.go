@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/gitrepo"
 
 	"crude/core"
@@ -66,7 +67,7 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	}
 	defer w.Close()
 	messages := make(chan any, 256)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(pushSink{messages})
 	w.SetEventBus(bus)
 	w.StartReplica()

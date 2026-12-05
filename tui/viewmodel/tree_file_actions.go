@@ -11,7 +11,7 @@ import (
 	"crude/tui/filetree"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/fileops"
 )
 
 // File-tree file actions: drag and drop, cut/copy/paste, duplicate and undo
@@ -43,7 +43,7 @@ type treeMoveRequest struct {
 type treeCopyResultMsg struct {
 	owner      shellport.Workspace
 	generation uint64
-	result     workspace.FileOperationResultMsg
+	result     fileops.ResultMsg
 	verb       string
 }
 

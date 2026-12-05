@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"crude/tui/agentnav"
+	"crude/workspace/eventbus"
+	"crude/workspace/fileops"
+	"crude/workspace/subpane"
 
 	"crude/core/shellport"
 	"crude/tui/theme"
@@ -22,7 +25,7 @@ import (
 // These tests verify that tree operations (create file, create folder,
 // rename, delete) route through workspace methods and consume their returned
 // results rather than performing direct filesystem mutations or echoing
-// command results through EventBus.
+// command results through the event bus.
 
 func TestViewModel_CreateFile_RoutesThroughWorkspace(t *testing.T) {
 	dir := t.TempDir()
@@ -41,7 +44,7 @@ func TestViewModel_CreateFile_RoutesThroughWorkspace(t *testing.T) {
 	}
 
 	// Verify the operation type.
-	if msg.Op != workspace.FileOpCreate {
+	if msg.Op != fileops.OpCreate {
 		t.Fatalf("expected FileOpCreate, got %v", msg.Op)
 	}
 }
@@ -126,7 +129,7 @@ func TestViewModel_ApplyWorkspaceEdit_RoutesThroughWorkspace(t *testing.T) {
 	}
 
 	// Apply edit through workspace method.
-	edits := []workspace.FileEdit{
+	edits := []fileops.Edit{
 		{Path: path, OldContent: "old content", NewContent: "new content"},
 	}
 	msg := app.ws.ApplyWorkspaceEdit(edits)
@@ -146,7 +149,7 @@ func TestViewModel_ApplyWorkspaceEdit_RoutesThroughWorkspace(t *testing.T) {
 
 func TestViewModel_CreateFile_DoesNotEchoReturnedResult(t *testing.T) {
 	dir := t.TempDir()
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	app := newTestAppWithFileOpsAndBus(t, dir, bus)
 
 	path := filepath.Join(dir, "event-file.txt")
@@ -162,7 +165,7 @@ func TestViewModel_CreateFile_DoesNotEchoReturnedResult(t *testing.T) {
 
 func TestViewModel_DeletePath_DoesNotEchoReturnedResult(t *testing.T) {
 	dir := t.TempDir()
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	app := newTestAppWithFileOpsAndBus(t, dir, bus)
 
 	// Create and then delete a file.
@@ -307,7 +310,7 @@ func TestViewModel_ApplyWorkspaceEdit_MultipleFiles(t *testing.T) {
 	}
 
 	// Apply edits to all files.
-	edits := []workspace.FileEdit{
+	edits := []fileops.Edit{
 		{Path: filepath.Join(dir, "a.txt"), OldContent: "old", NewContent: "new-a"},
 		{Path: filepath.Join(dir, "b.txt"), OldContent: "old", NewContent: "new-b"},
 	}
@@ -341,7 +344,7 @@ func newTestAppWithFileOps(t *testing.T, dir string) *App {
 	return newTestAppWithFileOpsAndBus(t, dir, nil)
 }
 
-func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *workspace.EventBus) *App {
+func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *eventbus.Bus) *App {
 	t.Helper()
 	th := theme.DefaultDark()
 	wmgr := wm.NewWindowManager()
@@ -349,9 +352,9 @@ func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *workspace.EventB
 	ws := &workspace.Workspace{
 		RootPath:  dir,
 		AgentMgr:  workspace.NewAgentManager(),
-		PaneMgr:   workspace.NewPaneManager(),
+		PaneMgr:   subpane.NewPaneManager(),
 		StartTime: time.Now(),
-		FileOps:   workspace.NewFileOpsService(dir, bus, &testLogger{}),
+		FileOps:   fileops.New(dir, &testLogger{}),
 	}
 	if bus != nil {
 		ws.SetEventBus(bus)

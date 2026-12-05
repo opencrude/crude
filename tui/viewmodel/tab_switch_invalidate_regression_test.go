@@ -8,7 +8,7 @@ import (
 
 	"crude/tui/editor"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // tabSwitchCacheProbe returns the cached-render state of the given content in
@@ -33,7 +33,7 @@ func tabSwitchCacheProbe(app *App, paneID, content string) (cached bool, ok bool
 func TestTabSwitchSteadyStateKeepsRenderCache(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	proj := app.subPaneProjections.Get("root", workspace.PaneAgent)
+	proj := app.subPaneProjections.Get("root", subpane.PaneAgent)
 	if proj == nil {
 		t.Fatal("root projection missing")
 	}

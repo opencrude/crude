@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"crude/tui/agentnav"
+	"crude/workspace/subpane"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -85,7 +86,7 @@ func (m *App) ensureAgentProjection(id string) {
 	}
 	projection := m.subPaneProjections.Existing(id)
 	if projection == nil {
-		projection = m.subPaneProjections.Get(id, workspace.PaneAgent)
+		projection = m.subPaneProjections.Get(id, subpane.PaneAgent)
 		// Body rows, scrollbar state, and copy must come from the same
 		// embedding, even if a tab already exists for this inventory entry.
 		embedded := m.subPaneProjections.ForOwner(id)

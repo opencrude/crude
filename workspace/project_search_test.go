@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/fileio"
 )
 
@@ -71,7 +72,7 @@ func TestWorkspaceProjectSearchPublishesCompletionOnEventBus(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "event.go"), []byte("package sample\nvar EventTarget = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bus := NewEventBus()
+	bus := eventbus.New()
 	ws := &Workspace{
 		RootPath:      root,
 		ProjectSearch: NewProjectSearchService(),

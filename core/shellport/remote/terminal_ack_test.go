@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	"crude/core"
@@ -41,7 +42,7 @@ func TestTerminalFrameWaitsForUIAndFencesReopenedGrid(t *testing.T) {
 	}
 	defer port.Close()
 	messages := make(chan any, 64)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(pushSink{messages})
 	port.SetEventBus(bus)
 	port.StartReplica()

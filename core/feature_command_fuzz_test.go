@@ -15,6 +15,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -187,7 +188,7 @@ func FuzzCoreFeatureFilesHistory(f *testing.F) {
 				}
 				method = coreprotocol.FilesEdit
 				next := fmt.Sprintf("authored-%d\n", action)
-				value = coreprotocol.FileEditsRequest{Edits: []workspace.FileEdit{{Path: names[slot], OldContent: contents[slot], NewContent: next}}}
+				value = coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: names[slot], OldContent: contents[slot], NewContent: next}}}
 				contents[slot] = next
 			case 2:
 				target := (slot + 1) % len(names)

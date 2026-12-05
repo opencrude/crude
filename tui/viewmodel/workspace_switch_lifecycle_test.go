@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"crude/workspace/gitrepo"
+	"crude/workspace/subpane"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -388,7 +389,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	}
 	oldSessionProjection := oldSessionRegistry.Get(oldSession)
 	oldSubPaneRegistry := app.subPaneProjections
-	oldSubPaneRegistry.Get("old-pane", workspace.PaneAgent)
+	oldSubPaneRegistry.Get("old-pane", subpane.PaneAgent)
 
 	_, _ = app.toggleFindInFiles()
 	oldSearch := app.findInFiles

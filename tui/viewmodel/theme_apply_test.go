@@ -10,14 +10,14 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestApplyThemePreset_UpdatesAllRegisteredConsumers(t *testing.T) {
 	app := newFullTestApp(t)
 	app.renderCtx = wm.NewRenderContext(app.Theme)
 
-	proj := app.subPaneProjections.Get("pane-1", workspace.PaneAgent)
+	proj := app.subPaneProjections.Get("pane-1", subpane.PaneAgent)
 	if proj == nil || proj.renderer == nil {
 		t.Fatal("expected subpane projection with renderer")
 	}

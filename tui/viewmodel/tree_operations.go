@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"crude/core/shellport"
+	"crude/workspace/fileops"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/filetree"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 // pathUnderMouse resolves a file tree path from a screen Y.
@@ -434,7 +434,7 @@ type treeDeleteResultMsg struct {
 	owner      shellport.Workspace
 	generation uint64
 	path       string
-	result     workspace.FileOperationResultMsg
+	result     fileops.ResultMsg
 	operation  *treeDeleteOperation
 }
 

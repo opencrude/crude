@@ -1,4 +1,9 @@
-package workspace
+// Package fileops owns every filesystem mutation in a workspace: create,
+// copy, rename and delete, and transactional multi-file edits. Edits stage all
+// files first, publish them under the shared mutation lease, and roll back on
+// any failure. Reviewed edits also bind each file to the exact preimage the
+// user approved.
+package fileops
 
 import (
 	"bytes"
@@ -14,17 +19,15 @@ import (
 	"crude/workspace/langserver"
 )
 
-// ── File operation results ──
-//
 // File mutations are synchronous commands. Each operation returns its result
 // directly to the caller, which owns any follow-up UI state changes. Results
-// must not be echoed through EventBus: TUI callers execute inside Bubble Tea's
+// must not be echoed through the event bus: TUI callers execute inside Bubble Tea's
 // Update loop, where a synchronous Program.Send would recursively block.
 
-// FileOperationResultMsg is the returned result of a file mutation.
-type FileOperationResultMsg struct {
+// ResultMsg is the returned result of a file mutation.
+type ResultMsg struct {
 	// Op identifies the operation type.
-	Op FileOperation
+	Op Operation
 	// Path is the primary path acted upon.
 	Path string
 	// OldPath is set for rename operations (the original path).
@@ -39,31 +42,31 @@ type FileOperationResultMsg struct {
 	Detail string
 }
 
-// FileOperation identifies the type of file mutation.
-type FileOperation int
+// Operation identifies the type of file mutation.
+type Operation int
 
 const (
-	FileOpCreate FileOperation = iota
-	FileOpCreateFolder
-	FileOpRename
-	FileOpDelete
-	FileOpApplyEdit
-	FileOpCopy
+	OpCreate Operation = iota
+	OpCreateFolder
+	OpRename
+	OpDelete
+	OpApplyEdit
+	OpCopy
 )
 
-func (o FileOperation) String() string {
+func (o Operation) String() string {
 	switch o {
-	case FileOpCreate:
+	case OpCreate:
 		return "create"
-	case FileOpCreateFolder:
+	case OpCreateFolder:
 		return "create-folder"
-	case FileOpRename:
+	case OpRename:
 		return "rename"
-	case FileOpDelete:
+	case OpDelete:
 		return "delete"
-	case FileOpApplyEdit:
+	case OpApplyEdit:
 		return "apply-edit"
-	case FileOpCopy:
+	case OpCopy:
 		return "copy"
 	default:
 		return "unknown"
@@ -71,40 +74,45 @@ func (o FileOperation) String() string {
 }
 
 // Succeeded reports whether the operation completed without error.
-func (m FileOperationResultMsg) Succeeded() bool {
+func (m ResultMsg) Succeeded() bool {
 	return m.Err == nil
 }
 
-// ── FileOpsService ──
-
-// FileOpsService owns all filesystem mutations for a workspace.
+// Service owns all filesystem mutations for a workspace.
 // Every file creation, deletion, rename, and LSP workspace edit
 // goes through this service. The invoking command receives the typed
 // result and updates presentation state without owning filesystem handles.
-type FileOpsService struct {
+type Service struct {
 	rootPath string
-	// eventBus remains part of workspace service wiring for compatibility,
-	// but command-owned file operation results are never published through it.
-	eventBus *EventBus
 	logger   Logger
 	// commitWorkspaceEdit wraps the real publisher for instance-local fault injection.
 	commitWorkspaceEdit func(to string, publish func() error) error
 }
 
-// NewFileOpsService creates a FileOpsService rooted at the given project path.
-// File operation results are returned directly and are not sent to eventBus.
-func NewFileOpsService(rootPath string, eventBus *EventBus, logger Logger) *FileOpsService {
-	return &FileOpsService{
+// Logger receives a note for each completed mutation.
+type Logger interface {
+	Info(tag, msg string, pairs ...any)
+}
+
+// New creates a Service rooted at the given project path.
+// File operation results are returned directly to the caller.
+func New(rootPath string, logger Logger) *Service {
+	return &Service{
 		rootPath: rootPath,
-		eventBus: eventBus,
 		logger:   logger,
 	}
+}
+
+// SetCommitHook wraps the publication of each staged file. Tests use it to
+// inject a fault at an exact commit step; production code never sets it.
+func (s *Service) SetCommitHook(hook func(to string, publish func() error) error) {
+	s.commitWorkspaceEdit = hook
 }
 
 // CreateFile creates an empty file at the given path within the workspace.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (s *FileOpsService) CreateFile(path string) FileOperationResultMsg {
+func (s *Service) CreateFile(path string) ResultMsg {
 	msg := s.validatePath(path)
 	if msg.Err != nil {
 		return msg
@@ -131,7 +139,7 @@ func (s *FileOpsService) CreateFile(path string) FileOperationResultMsg {
 	}
 	_ = f.Close()
 
-	msg.Op = FileOpCreate
+	msg.Op = OpCreate
 	if s.logger != nil {
 		s.logger.Info("file-ops", "created file", "path", path)
 	}
@@ -141,7 +149,7 @@ func (s *FileOpsService) CreateFile(path string) FileOperationResultMsg {
 // CreateFolder creates a directory (and parents) at the given path.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (s *FileOpsService) CreateFolder(path string) FileOperationResultMsg {
+func (s *Service) CreateFolder(path string) ResultMsg {
 	msg := s.validatePath(path)
 	if msg.Err != nil {
 		return msg
@@ -166,7 +174,7 @@ func (s *FileOpsService) CreateFolder(path string) FileOperationResultMsg {
 		return msg
 	}
 
-	msg.Op = FileOpCreateFolder
+	msg.Op = OpCreateFolder
 	msg.IsDir = true
 	if s.logger != nil {
 		s.logger.Info("file-ops", "created folder", "path", path)
@@ -177,8 +185,8 @@ func (s *FileOpsService) CreateFolder(path string) FileOperationResultMsg {
 // RenamePath renames a file or folder from oldPath to newPath.
 // Both paths must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (s *FileOpsService) RenamePath(oldPath, newPath string) FileOperationResultMsg {
-	msg := FileOperationResultMsg{
+func (s *Service) RenamePath(oldPath, newPath string) ResultMsg {
+	msg := ResultMsg{
 		Path:    oldPath,
 		OldPath: oldPath,
 		NewPath: newPath,
@@ -224,7 +232,7 @@ func (s *FileOpsService) RenamePath(oldPath, newPath string) FileOperationResult
 		return msg
 	}
 
-	msg.Op = FileOpRename
+	msg.Op = OpRename
 	if s.logger != nil {
 		s.logger.Info("file-ops", "renamed", "from", oldPath, "to", newPath)
 	}
@@ -236,8 +244,8 @@ func (s *FileOpsService) RenamePath(oldPath, newPath string) FileOperationResult
 // rename, so a failure or cancellation never leaves a partial copy behind.
 // Folders use os.CopyFS, which copies symbolic links as links and never
 // follows them.
-func (s *FileOpsService) CopyPath(oldPath, newPath string) FileOperationResultMsg {
-	msg := FileOperationResultMsg{Op: FileOpCopy, Path: newPath, OldPath: oldPath, NewPath: newPath}
+func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
+	msg := ResultMsg{Op: OpCopy, Path: newPath, OldPath: oldPath, NewPath: newPath}
 	for _, path := range []string{oldPath, newPath} {
 		if v := s.validatePath(path); v.Err != nil {
 			msg.Err, msg.Detail = v.Err, v.Detail
@@ -334,7 +342,7 @@ func copyRegularFile(source, target string, mode os.FileMode) error {
 // Directories are removed recursively.
 // The path must be absolute and under the workspace root.
 // The result is returned directly to the caller.
-func (s *FileOpsService) DeletePath(path string) FileOperationResultMsg {
+func (s *Service) DeletePath(path string) ResultMsg {
 	msg := s.validatePath(path)
 	if msg.Err != nil {
 		return msg
@@ -366,7 +374,7 @@ func (s *FileOpsService) DeletePath(path string) FileOperationResultMsg {
 		return msg
 	}
 
-	msg.Op = FileOpDelete
+	msg.Op = OpDelete
 	if s.logger != nil {
 		s.logger.Info("file-ops", "deleted", "path", path, "isDir", info.IsDir())
 	}
@@ -375,23 +383,24 @@ func (s *FileOpsService) DeletePath(path string) FileOperationResultMsg {
 
 // ApplyWorkspaceEdit validates and stages the entire transaction before publishing
 // any edit. It holds the shared mutation lease through commit and rollback.
-func (s *FileOpsService) ApplyWorkspaceEdit(edits []FileEdit) FileOperationResultMsg {
-	return s.applyWorkspaceEdit(edits, nil, nil, nil, nil).FileOperationResultMsg
+func (s *Service) ApplyWorkspaceEdit(edits []Edit) ResultMsg {
+	return s.ApplyReviewed(edits, nil, nil, nil, nil).ResultMsg
 }
 
-// NoEffect is positive evidence that the writer never admitted a commit.
-// An attempted commit or rollback failure must not be reclassified from an
-// error string, current equal bytes, or the caller's cancelled context.
-type workspaceEditResult struct {
-	FileOperationResultMsg
+// ApplyResult is the outcome of ApplyReviewed. NoEffect is positive evidence
+// that the writer never admitted a commit. An attempted commit or rollback
+// failure must not be reclassified from an error string, current equal bytes,
+// or the caller's cancelled context.
+type ApplyResult struct {
+	ResultMsg
 	NoEffect bool
 }
 
-// Reviewed edits retain native preimages from their immutable preview. This
-// shares the ordinary staging/commit/rollback writer, but does not rebind equal
+// ApplyReviewed applies edits whose files keep the native preimages from their
+// immutable preview. It shares the ordinary staging/commit/rollback writer, but does not rebind equal
 // bytes to a replacement inode, parent or mode between review and approval.
-func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspaceEditFile, beforeCommit func() error, lsp *langserver.Manager, watch *langserver.WatchTx) workspaceEditResult {
-	msg := workspaceEditResult{Op: FileOpApplyEdit, Path: "(workspace edit)", NoEffect: true}
+func (s *Service) ApplyReviewed(edits []Edit, reviewed []Preimage, beforeCommit func() error, lsp *langserver.Manager, watch *langserver.WatchTx) ApplyResult {
+	msg := ApplyResult{Op: OpApplyEdit, Path: "(workspace edit)", NoEffect: true}
 	if len(edits) == 0 {
 		msg.Err = fmt.Errorf("no edits provided")
 		return msg
@@ -416,13 +425,13 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 	}
 	defer unlock()
 	for _, expected := range reviewed {
-		if err := expected.check(expected.data, expected.info); err != nil {
+		if err := expected.Check(expected.Data, expected.Info); err != nil {
 			msg.Err = err
 			return msg
 		}
 	}
 
-	prepared := make([]workspaceEditFile, 0, len(edits))
+	prepared := make([]Preimage, 0, len(edits))
 	defer func() {
 		for _, p := range prepared {
 			if p.next != "" {
@@ -445,22 +454,22 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 				}
 			}
 		}
-		var p workspaceEditFile
+		var p Preimage
 		var err error
 		if edit.Create {
 			if edit.OldContent != "" {
 				msg.Err = fmt.Errorf("create target has a nonempty preimage: %s", edit.Path)
 				return msg
 			}
-			p, err = absentWorkspaceEditFile(path)
+			p, err = AbsentPreimage(path)
 		} else {
-			p, err = readWorkspaceEditFileBounded(path, limit)
+			p, err = ReadPreimage(path, limit)
 		}
 		if err != nil {
 			msg.Err = err
 			return msg
 		}
-		if !edit.Create && string(p.data) != edit.OldContent {
+		if !edit.Create && string(p.Data) != edit.OldContent {
 			msg.Err = fmt.Errorf("content mismatch in %s (file changed on disk?)", edit.Path)
 			return msg
 		}
@@ -473,12 +482,12 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 				return msg
 			}
 			if edit.Create {
-				if err := expected.checkAbsent(); err != nil {
+				if err := expected.CheckAbsent(); err != nil {
 					msg.Err = err
 					return msg
 				}
 			} else {
-				if !os.SameFile(expected.info, p.info) || expected.info.Mode() != p.info.Mode() {
+				if !os.SameFile(expected.Info, p.Info) || expected.Info.Mode() != p.Info.Mode() {
 					msg.Err = fmt.Errorf("reviewed workspace edit file was replaced: %s", edit.Path)
 					return msg
 				}
@@ -491,12 +500,12 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 			}
 		}
 		for _, previous := range prepared {
-			if p.info != nil && previous.info != nil && os.SameFile(previous.info, p.info) {
+			if p.Info != nil && previous.Info != nil && os.SameFile(previous.Info, p.Info) {
 				msg.Err = fmt.Errorf("duplicate native workspace edit file: %s", edit.Path)
 				return msg
 			}
 		}
-		total += int64(len(p.data)) + int64(len(edit.NewContent))
+		total += int64(len(p.Data)) + int64(len(edit.NewContent))
 		if total > maxWorkspaceEditBytes {
 			msg.Err = fmt.Errorf("workspace edit exceeds %d MiB transaction limit", maxWorkspaceEditBytes>>20)
 			return msg
@@ -507,9 +516,9 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 		if edit.Create {
 			target.next, target.postimage, err = stageWorkspaceEditFile(p.path, p.newData, 0o644, lsp)
 		} else {
-			target.backup, target.backupImage, err = stageWorkspaceEditFile(p.path, p.data, p.info.Mode(), lsp)
+			target.backup, target.backupImage, err = stageWorkspaceEditFile(p.path, p.Data, p.Info.Mode(), lsp)
 			if err == nil {
-				target.next, target.postimage, err = stageWorkspaceEditFile(p.path, p.newData, p.info.Mode(), lsp)
+				target.next, target.postimage, err = stageWorkspaceEditFile(p.path, p.newData, p.Info.Mode(), lsp)
 			}
 		}
 		if err != nil {
@@ -519,7 +528,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 	}
 	// Recheck all preimages after staging, not only the next file in sequence.
 	for _, p := range prepared {
-		if err := p.check(p.data, p.info); err != nil {
+		if err := p.Check(p.Data, p.Info); err != nil {
 			msg.Err = err
 			return msg
 		}
@@ -528,7 +537,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 		p := &prepared[i]
 		var err error
 		if beforeCommit != nil {
-			if err = p.check(p.data, p.info); err == nil {
+			if err = p.Check(p.Data, p.Info); err == nil {
 				err = beforeCommit()
 			}
 		}
@@ -568,7 +577,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 		for j := last; j >= 0; j-- {
 			restore := &prepared[j]
 			// Never overwrite an external actor's later content during recovery.
-			rollbackErr := restore.check(restore.newData, restore.postimage)
+			rollbackErr := restore.Check(restore.newData, restore.postimage)
 			if restore.create {
 				rollbackErr = restore.checkCreated(restore.newData, restore.postimage)
 			}
@@ -580,10 +589,10 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 					}
 				} else {
 					rollbackErr = fileio.CommitAtomicFileChecked(restore.backup, restore.path, func() error {
-						if err := restore.check(restore.newData, restore.postimage); err != nil {
+						if err := restore.Check(restore.newData, restore.postimage); err != nil {
 							return err
 						}
-						return restore.checkStage(restore.backup, restore.data, restore.backupImage)
+						return restore.checkStage(restore.backup, restore.Data, restore.backupImage)
 					})
 				}
 			}
@@ -598,7 +607,7 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 	// Check the complete postimage once before claiming success. If another
 	// writer changed a committed target, do not overwrite that later work.
 	for _, p := range prepared {
-		check := p.check
+		check := p.Check
 		if p.create {
 			check = p.checkCreated
 		}
@@ -624,22 +633,26 @@ func (s *FileOpsService) applyWorkspaceEdit(edits []FileEdit, reviewed []workspa
 
 const maxWorkspaceEditBytes int64 = 256 << 20
 
-type workspaceEditFile struct {
+// Preimage is the reviewed state of one file before an edit: its bytes, its
+// identity and the identity of every parent folder. A commit fails when any
+// of them changed after review.
+type Preimage struct {
 	path          string
 	limit         int64
 	create        bool
-	data, newData []byte
-	info          os.FileInfo
+	Data, newData []byte
+	Info          os.FileInfo
 	postimage     os.FileInfo
 	backupImage   os.FileInfo
 	parents       map[string]os.FileInfo
 	next, backup  string
 }
 
-// Reject symlinks in every component, including parent directories. Capture
+// ReadPreimage reads at most limit bytes of a regular file. It rejects
+// symlinks in every component, including parent directories, and captures
 // directory identity so a replaced parent cannot redirect a later commit.
-func readWorkspaceEditFileBounded(path string, limit int64) (workspaceEditFile, error) {
-	p := workspaceEditFile{path: path, limit: limit, parents: make(map[string]os.FileInfo)}
+func ReadPreimage(path string, limit int64) (Preimage, error) {
+	p := Preimage{path: path, limit: limit, parents: make(map[string]os.FileInfo)}
 	if limit <= 0 || limit > maxWorkspaceEditBytes {
 		return p, errors.New("invalid workspace edit read bound")
 	}
@@ -668,21 +681,21 @@ func readWorkspaceEditFileBounded(path string, limit int64) (workspaceEditFile, 
 	if !os.SameFile(info, opened) {
 		return p, fmt.Errorf("workspace edit file changed: %s", path)
 	}
-	p.data, err = io.ReadAll(io.LimitReader(f, limit+1))
+	p.Data, err = io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return p, err
 	}
-	if int64(len(p.data)) > limit {
+	if int64(len(p.Data)) > limit {
 		return p, fmt.Errorf("workspace edit file exceeds size limit: %s", path)
 	}
-	p.info = info
+	p.Info = info
 	return p, nil
 }
 
 // checkCommit binds the reviewed destination and staged bytes to the actual
 // publication, including a Windows shared-reader retry.
-func (p workspaceEditFile) checkCommit() error {
-	if err := p.check(p.data, p.info); err != nil {
+func (p Preimage) checkCommit() error {
+	if err := p.Check(p.Data, p.Info); err != nil {
 		return err
 	}
 	if p.create {
@@ -691,14 +704,15 @@ func (p workspaceEditFile) checkCommit() error {
 	if err := p.checkStage(p.next, p.newData, p.postimage); err != nil {
 		return err
 	}
-	return p.checkStage(p.backup, p.data, p.backupImage)
+	return p.checkStage(p.backup, p.Data, p.backupImage)
 }
 
-func (p workspaceEditFile) check(data []byte, identity os.FileInfo) error {
+// Check reports whether the file still has the reviewed bytes and identity.
+func (p Preimage) Check(data []byte, identity os.FileInfo) error {
 	if p.create {
-		return p.checkAbsent()
+		return p.CheckAbsent()
 	}
-	current, err := readWorkspaceEditFileBounded(p.path, p.limit)
+	current, err := ReadPreimage(p.path, p.limit)
 	if err != nil {
 		return err
 	}
@@ -707,15 +721,16 @@ func (p workspaceEditFile) check(data []byte, identity os.FileInfo) error {
 			return fmt.Errorf("workspace edit parent changed: %s", path)
 		}
 	}
-	if identity == nil || !bytes.Equal(data, current.data) || current.info.Mode() != identity.Mode() ||
-		!current.info.ModTime().Equal(identity.ModTime()) || !os.SameFile(identity, current.info) {
+	if identity == nil || !bytes.Equal(data, current.Data) || current.Info.Mode() != identity.Mode() ||
+		!current.Info.ModTime().Equal(identity.ModTime()) || !os.SameFile(identity, current.Info) {
 		return fmt.Errorf("content mismatch or file identity/mode changed in %s", p.path)
 	}
 	return nil
 }
 
-func (p workspaceEditFile) checkAbsent() error {
-	current, err := absentWorkspaceEditFile(p.path)
+// CheckAbsent reports whether a create target is still absent.
+func (p Preimage) CheckAbsent() error {
+	current, err := AbsentPreimage(p.path)
 	if err != nil {
 		return err
 	}
@@ -727,8 +742,8 @@ func (p workspaceEditFile) checkAbsent() error {
 	return nil
 }
 
-func (p workspaceEditFile) checkCreated(data []byte, identity os.FileInfo) error {
-	current, err := readWorkspaceEditFileBounded(p.path, maxWorkspaceEditBytes)
+func (p Preimage) checkCreated(data []byte, identity os.FileInfo) error {
+	current, err := ReadPreimage(p.path, maxWorkspaceEditBytes)
 	if err != nil {
 		return err
 	}
@@ -737,13 +752,13 @@ func (p workspaceEditFile) checkCreated(data []byte, identity os.FileInfo) error
 			return fmt.Errorf("workspace edit parent changed: %s", path)
 		}
 	}
-	if identity == nil || !bytes.Equal(data, current.data) || !os.SameFile(identity, current.info) {
+	if identity == nil || !bytes.Equal(data, current.Data) || !os.SameFile(identity, current.Info) {
 		return fmt.Errorf("created workspace edit file changed: %s", p.path)
 	}
 	return nil
 }
 
-func captureWorkspaceEditParents(p *workspaceEditFile) error {
+func captureWorkspaceEditParents(p *Preimage) error {
 	for parent := filepath.Dir(p.path); ; parent = filepath.Dir(parent) {
 		info, err := os.Lstat(parent)
 		if err != nil {
@@ -759,10 +774,10 @@ func captureWorkspaceEditParents(p *workspaceEditFile) error {
 	}
 }
 
-// absentWorkspaceEditFile captures the parent identity and proves that the
+// AbsentPreimage captures the parent identity and proves that the
 // create target is still absent. It never follows a link or reads a file.
-func absentWorkspaceEditFile(path string) (workspaceEditFile, error) {
-	p := workspaceEditFile{path: path, create: true, parents: make(map[string]os.FileInfo)}
+func AbsentPreimage(path string) (Preimage, error) {
+	p := Preimage{path: path, create: true, parents: make(map[string]os.FileInfo)}
 	if err := captureWorkspaceEditParents(&p); err != nil {
 		return p, err
 	}
@@ -775,18 +790,18 @@ func absentWorkspaceEditFile(path string) (workspaceEditFile, error) {
 	return p, nil
 }
 
-func (p workspaceEditFile) checkStage(path string, data []byte, identity os.FileInfo) error {
+func (p Preimage) checkStage(path string, data []byte, identity os.FileInfo) error {
 	p.path = path
-	return p.check(data, identity)
+	return p.Check(data, identity)
 }
 
 func checkWorkspaceEditStage(path string, data []byte, identity os.FileInfo) error {
-	current, err := readWorkspaceEditFileBounded(path, maxWorkspaceEditBytes)
+	current, err := ReadPreimage(path, maxWorkspaceEditBytes)
 	if err != nil {
 		return err
 	}
-	if identity == nil || !bytes.Equal(data, current.data) || current.info.Mode() != identity.Mode() ||
-		!current.info.ModTime().Equal(identity.ModTime()) || !os.SameFile(identity, current.info) {
+	if identity == nil || !bytes.Equal(data, current.Data) || current.Info.Mode() != identity.Mode() ||
+		!current.Info.ModTime().Equal(identity.ModTime()) || !os.SameFile(identity, current.Info) {
 		return fmt.Errorf("content mismatch or file identity/mode changed in staged workspace edit %s", path)
 	}
 	return nil
@@ -842,8 +857,8 @@ func stageWorkspaceEditFile(path string, data []byte, mode os.FileMode, lsp *lan
 	return name, identity, err
 }
 
-// FileEdit represents a single text edit to apply to a file.
-type FileEdit struct {
+// Edit represents a single text edit to apply to a file.
+type Edit struct {
 	// Path is the absolute path to the file.
 	Path string
 	// OldContent is the exact expected current content, including an empty file.
@@ -855,8 +870,8 @@ type FileEdit struct {
 }
 
 // validatePath checks that a path is absolute and under the workspace root.
-func (s *FileOpsService) validatePath(path string) FileOperationResultMsg {
-	msg := FileOperationResultMsg{Path: path}
+func (s *Service) validatePath(path string) ResultMsg {
+	msg := ResultMsg{Path: path}
 	if path == "" {
 		msg.Err = fmt.Errorf("empty path")
 		msg.Detail = "validation"

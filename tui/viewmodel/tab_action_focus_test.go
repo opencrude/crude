@@ -11,6 +11,7 @@ import (
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // These checks drive the production Update/View path and inspect the painted
@@ -268,7 +269,7 @@ func TestBackgroundTabChangesPreserveExplicitFocus(t *testing.T) {
 			} else {
 				app.setFocusTabBar()
 			}
-			pane := app.ws.PaneMgr().Ensure("background", workspace.PaneAgent, "Background")
+			pane := app.ws.PaneMgr().Ensure("background", subpane.PaneAgent, "Background")
 			app.ws.AgentMgr().AddSubAgent("background", "alpha", "Background", "model", "researcher",
 				workspace.NewAgentState("background", pane.Messages, app.ws.Logger()))
 			app.syncAgentWindowTabs()

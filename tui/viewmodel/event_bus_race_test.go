@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"crude/workspace"
+	"crude/workspace/eventbus"
 )
 
 // TestEventBusConcurrentSendAndRecentEventsDuringTeardown mirrors the
 // workspace ingress path used by App callbacks while SetSink toggles.
 func TestEventBusConcurrentSendAndRecentEventsDuringTeardown(t *testing.T) {
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	const workers = 24
 	const perWorker = 40
 

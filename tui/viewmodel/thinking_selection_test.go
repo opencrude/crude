@@ -11,7 +11,7 @@ import (
 	"crude/tui/screens/shellchat"
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // thinkingSelectionApp streams a long thought of numbered paragraphs that
@@ -41,7 +41,7 @@ func newThinkingSelectionApp(t *testing.T, kind reasoning.Kind) *thinkingSelecti
 	if paneID == "" {
 		t.Fatal("long thought did not open a pane")
 	}
-	fixture.projection = app.subPaneProjections.ForOwner("agent").Get(paneID, workspace.PaneThinking)
+	fixture.projection = app.subPaneProjections.ForOwner("agent").Get(paneID, subpane.PaneThinking)
 	// Rendering budget is not the subject of these interaction tests.
 	fixture.projection.renderer.MaterializeClock = func() time.Time { return time.Unix(0, 0) }
 	app.chatScreen.SetClipboardCopy(func(text string) tea.Cmd { fixture.copied = text; return nil })

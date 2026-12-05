@@ -12,6 +12,7 @@ import (
 
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/fileops"
 )
 
 // Run sequentially through scripts/tuishot.sh. No model or user project is used.
@@ -34,7 +35,7 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 		}
 		app = newEditorPaintApp(t, root)
 		wsOf(app).RootPath = root
-		wsOf(app).FileOps = workspace.NewFileOpsService(root, nil, stubLogger{})
+		wsOf(app).FileOps = fileops.New(root, stubLogger{})
 		release = make(chan struct{})
 		app.ws = &blockedTreeDelete{Workspace: app.ws, release: release}
 		app.setActivity(activityFiles, true)

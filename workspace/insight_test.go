@@ -15,6 +15,7 @@ import (
 	"crude/insight/syntax"
 	"crude/types/insight"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 )
 
 func insightFixture(t *testing.T, name, source string) (*DocumentService, document.Snapshot, document.Owner) {
@@ -200,8 +201,8 @@ func TestInsightRenameChangesLanguageWithoutSourceRevision(t *testing.T) {
 	rename := func(name string) {
 		t.Helper()
 		target := filepath.Join(filepath.Dir(snapshot.Path), name)
-		ops := NewFileOpsService(filepath.Dir(snapshot.Path), nil, nil)
-		result := s.MutateFiles(t.Context(), FileOpRename, []string{snapshot.Path, target}, nil, func() FileOperationResultMsg {
+		ops := fileops.New(filepath.Dir(snapshot.Path), nil)
+		result := s.MutateFiles(t.Context(), fileops.OpRename, []string{snapshot.Path, target}, nil, func() fileops.ResultMsg {
 			return ops.RenamePath(snapshot.Path, target)
 		})
 		if result.Err != nil {

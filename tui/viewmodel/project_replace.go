@@ -20,8 +20,8 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -58,7 +58,7 @@ type clientProjectReplaceMsg struct {
 }
 type projectReplaceAppliedMsg struct {
 	review *projectReplaceReview
-	result workspace.FileOperationResultMsg
+	result fileops.ResultMsg
 	safety string
 }
 
@@ -314,23 +314,23 @@ func (m *App) handleProjectReplaceAction(msg projectReplaceActionMsg) tea.Cmd {
 	return p.start
 }
 
-func applyReviewedProjectReplacement(ctx context.Context, owner shellport.Workspace, edits []fileio.ProjectFileReplacement) (workspace.FileOperationResultMsg, string) {
-	fail := func(err error) (workspace.FileOperationResultMsg, string) {
-		return workspace.FileOperationResultMsg{Op: workspace.FileOpApplyEdit, Err: err}, ""
+func applyReviewedProjectReplacement(ctx context.Context, owner shellport.Workspace, edits []fileio.ProjectFileReplacement) (fileops.ResultMsg, string) {
+	fail := func(err error) (fileops.ResultMsg, string) {
+		return fileops.ResultMsg{Op: fileops.OpApplyEdit, Err: err}, ""
 	}
 	history := owner.LocalHistory()
 	if history == nil {
 		return fail(fmt.Errorf("local history is required for recoverable project replacement"))
 	}
 	paths := make([]string, 0, len(edits))
-	disk := make([]workspace.FileEdit, 0, len(edits))
+	disk := make([]fileops.Edit, 0, len(edits))
 	for _, edit := range edits {
 		rel, err := filepath.Rel(owner.RootPath(), edit.Path)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return fail(fmt.Errorf("replacement path is outside the workspace"))
 		}
 		paths = append(paths, filepath.ToSlash(rel))
-		disk = append(disk, workspace.FileEdit{Path: edit.Path, OldContent: edit.OldContent, NewContent: edit.NewContent})
+		disk = append(disk, fileops.Edit{Path: edit.Path, OldContent: edit.OldContent, NewContent: edit.NewContent})
 	}
 	snapshot, _, err := history.SnapshotIfChanged(ctx, localhistory.SnapshotOptions{Kind: "safety", Label: "Before project replacement", IncludePaths: paths, DisableGitIgnore: true})
 	if err != nil {

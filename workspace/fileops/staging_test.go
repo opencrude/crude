@@ -1,4 +1,4 @@
-package workspace
+package fileops
 
 import (
 	"errors"
@@ -13,9 +13,9 @@ func TestWorkspaceEditRefusesChangedStagingFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ops := NewFileOpsService(root, nil, nil)
+	ops := New(root, nil)
 	changed := false
-	result := ops.applyWorkspaceEdit([]FileEdit{{Path: path, OldContent: "before", NewContent: "after"}}, nil, func() error {
+	result := ops.ApplyReviewed([]Edit{{Path: path, OldContent: "before", NewContent: "after"}}, nil, func() error {
 		paths, err := filepath.Glob(filepath.Join(root, ".crude-workspace-edit-*"))
 		if err != nil {
 			return err
@@ -52,16 +52,16 @@ func TestWorkspaceEditChecksReviewedBytesAtPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ops := NewFileOpsService(root, nil, nil)
-	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+	ops := New(root, nil)
+	ops.SetCommitHook(func(to string, publish func() error) error {
 		if to == b {
 			if err := os.WriteFile(b, []byte("second editor"), 0600); err != nil {
 				return err
 			}
 		}
 		return publish()
-	}
-	result := ops.ApplyWorkspaceEdit([]FileEdit{{Path: a, OldContent: "before", NewContent: "first change"}, {Path: b, OldContent: "before", NewContent: "second change"}})
+	})
+	result := ops.ApplyWorkspaceEdit([]Edit{{Path: a, OldContent: "before", NewContent: "first change"}, {Path: b, OldContent: "before", NewContent: "second change"}})
 	if result.Err == nil {
 		t.Fatalf("reported success after the second file changed: %+v", result)
 	}
@@ -81,9 +81,9 @@ func TestWorkspaceEditDoesNotOverwriteChangedCommittedTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ops := NewFileOpsService(root, nil, nil)
+	ops := New(root, nil)
 	count := 0
-	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+	ops.SetCommitHook(func(to string, publish func() error) error {
 		if err := publish(); err != nil {
 			return err
 		}
@@ -92,8 +92,8 @@ func TestWorkspaceEditDoesNotOverwriteChangedCommittedTarget(t *testing.T) {
 			return os.WriteFile(a, []byte("outside change"), 0600)
 		}
 		return nil
-	}
-	result := ops.applyWorkspaceEdit([]FileEdit{
+	})
+	result := ops.ApplyReviewed([]Edit{
 		{Path: a, OldContent: "before", NewContent: "after"},
 		{Path: b, OldContent: "before", NewContent: "after"},
 	}, nil, nil, nil, nil)

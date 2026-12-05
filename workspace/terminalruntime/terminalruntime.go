@@ -129,6 +129,11 @@ type OutputMsg struct {
 	Data []byte
 }
 
+// EventDetail summarizes the message for the event bus log.
+func (m OutputMsg) EventDetail() string {
+	return fmt.Sprintf("id=%s bytes=%d", m.ID, len(m.Data))
+}
+
 // ExitedMsg is published when the PTY child process ends.
 type ExitedMsg struct {
 	ID       string
@@ -136,10 +141,20 @@ type ExitedMsg struct {
 	Err      string
 }
 
+// EventDetail summarizes the message for the event bus log.
+func (m ExitedMsg) EventDetail() string {
+	return fmt.Sprintf("id=%s code=%d", m.ID, m.ExitCode)
+}
+
 // TitleMsg is published when the child sets the window title (OSC).
 type TitleMsg struct {
 	ID    string
 	Title string
+}
+
+// EventDetail summarizes the message for the event bus log.
+func (m TitleMsg) EventDetail() string {
+	return fmt.Sprintf("id=%s title=%s", m.ID, m.Title)
 }
 
 // Manager owns workspace-scoped interactive PTY sessions.
@@ -715,7 +730,7 @@ func (m *Manager) SetPlacement(id string, p Placement) {
 //
 // Close is an explicit command, often called from Bubble Tea's Update
 // goroutine (terminal close actions and workspace switches). It deliberately
-// does not echo a completion event through EventBus: EventBus.Send calls
+// does not echo a completion event through the event bus: eventbus.Bus.Send calls
 // Program.Send synchronously, which would wait on the same Update goroutine
 // and deadlock. Callers already own the corresponding presentation teardown.
 func (m *Manager) Close(id string) {

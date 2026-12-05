@@ -1,4 +1,4 @@
-package workspace
+package fileops
 
 import (
 	"errors"
@@ -15,9 +15,9 @@ func TestWorkspaceEditRollbackPreservesEqualBytesForeignPostimageIdentity(t *tes
 			t.Fatal(err)
 		}
 	}
-	service := NewFileOpsService(root, nil, nil)
+	service := New(root, nil)
 	var foreign os.FileInfo
-	service.commitWorkspaceEdit = func(to string, publish func() error) error {
+	service.SetCommitHook(func(to string, publish func() error) error {
 		if to == b {
 			return errors.New("injected later target refusal")
 		}
@@ -35,8 +35,8 @@ func TestWorkspaceEditRollbackPreservesEqualBytesForeignPostimageIdentity(t *tes
 		var err error
 		foreign, err = os.Stat(to)
 		return err
-	}
-	result := service.ApplyWorkspaceEdit([]FileEdit{{Path: a, OldContent: "before", NewContent: "after"}, {Path: b, OldContent: "before", NewContent: "after"}})
+	})
+	result := service.ApplyWorkspaceEdit([]Edit{{Path: a, OldContent: "before", NewContent: "after"}, {Path: b, OldContent: "before", NewContent: "after"}})
 	if result.Err == nil || foreign == nil {
 		t.Fatal("regression did not reach the later failure")
 	}

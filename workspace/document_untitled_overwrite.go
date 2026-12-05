@@ -14,6 +14,7 @@ import (
 	"crude/text/textencoding"
 	"crude/types/insight"
 	"crude/workspace/docsave"
+	"crude/workspace/fileops"
 
 	"crude/internal/fileuri"
 	"crude/workspace/document"
@@ -30,7 +31,7 @@ func (s *DocumentService) PrepareUntitledOverwrite(ctx context.Context, owner do
 // SaveWithEncoding uses the same immutable preimage, safety history, receipt and
 // writer as first-save replacement. It never decodes the existing text again or
 // changes line endings. The core RPC supplies the exact operation identity.
-func (s *DocumentService) SaveWithEncoding(ctx context.Context, owner document.Owner, id string, revision uint64, encoding textencoding.Encoding, store *localhistory.Store, files *FileOpsService) (document.Snapshot, error) {
+func (s *DocumentService) SaveWithEncoding(ctx context.Context, owner document.Owner, id string, revision uint64, encoding textencoding.Encoding, store *localhistory.Store, files *fileops.Service) (document.Snapshot, error) {
 	snap, err := s.Snapshot(id)
 	if err != nil {
 		return snap, err
@@ -89,14 +90,14 @@ func (s *DocumentService) prepareDraftOverwrite(ctx context.Context, owner docum
 	if len(encoded) > reviewedEditFileBytes {
 		return ReviewedEditPreview{}, errors.New("the draft is too large for a safe replacement review")
 	}
-	file, err := readWorkspaceEditFileBounded(path, reviewedEditFileBytes)
+	file, err := fileops.ReadPreimage(path, reviewedEditFileBytes)
 	if err != nil {
 		return ReviewedEditPreview{}, err
 	}
-	if named && (!d.snapshot.DiskExists || sha256.Sum256(file.data) != d.snapshot.DiskHash) {
+	if named && (!d.snapshot.DiskExists || sha256.Sum256(file.Data) != d.snapshot.DiskHash) {
 		return ReviewedEditPreview{}, docsave.ErrConflict
 	}
-	before, after := string(file.data), string(encoded)
+	before, after := string(file.Data), string(encoded)
 	rel, err := filepath.Rel(s.root, path)
 	if err != nil {
 		return ReviewedEditPreview{}, err
@@ -107,7 +108,7 @@ func (s *DocumentService) prepareDraftOverwrite(ctx context.Context, owner docum
 		Boundary: insight.Boundary{Source: s.analysisIdentityLocked(d)},
 		Files: []ReviewedEditFile{{
 			Path: path, BeforeSHA256: reviewedHash(before), AfterSHA256: reviewedHash(after),
-			Mode: uint32(file.info.Mode()), BeforeBytes: len(before), AfterBytes: len(after),
+			Mode: uint32(file.Info.Mode()), BeforeBytes: len(before), AfterBytes: len(after),
 		}},
 	}
 	if named {
@@ -123,11 +124,11 @@ func (s *DocumentService) prepareDraftOverwrite(ctx context.Context, owner docum
 	preview.Digest = reviewedHash(string(raw))
 	plan := &reviewedEdit{
 		preview: preview, owner: owner, expires: time.Now().Add(reviewedEditLifetime),
-		files: []workspaceEditFile{file},
-		edits: []FileEdit{{Path: path, OldContent: before, NewContent: after}},
+		files: []fileops.Preimage{file},
+		edits: []fileops.Edit{{Path: path, OldContent: before, NewContent: after}},
 		check: func() error { return nil }, draftSaveID: id, draftSaveEncoding: encoding,
 	}
-	if err := file.check(file.data, file.info); err != nil {
+	if err := file.Check(file.Data, file.Info); err != nil {
 		return ReviewedEditPreview{}, err
 	}
 	if err := s.validateReviewedPlanLocked(ctx, plan); err != nil {
@@ -192,7 +193,7 @@ func (s *DocumentService) ReadUntitledOverwrite(ctx context.Context, owner docum
 	if err := s.validateReviewedPlanLocked(ctx, p); err != nil {
 		return UntitledOverwriteComparison{}, err
 	}
-	before, _, err := textencoding.DecodeText(p.files[0].data)
+	before, _, err := textencoding.DecodeText(p.files[0].Data)
 	if err != nil {
 		return UntitledOverwriteComparison{}, err
 	}

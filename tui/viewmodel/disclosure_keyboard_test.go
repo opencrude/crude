@@ -10,6 +10,7 @@ import (
 	"crude/tui/theme"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // TestCtrlAltE_TogglesNewestDisclosure verifies the keyboard shortcut toggles
@@ -20,8 +21,8 @@ func TestCtrlAltE_TogglesNewestDisclosure(t *testing.T) {
 	ml := chatprojection.NewRenderer(th)
 	ml.SetSize(80, 30)
 	ml.SetChatAreaBounds(0, 30)
-	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", workspace.PaneAgent, "ses_1_orch_1")
-	proj := app.subPaneProjections.Get("ses_1_orch_1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
+	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
 	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")

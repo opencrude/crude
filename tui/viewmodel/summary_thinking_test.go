@@ -14,6 +14,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) {
@@ -64,7 +65,7 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 				t.Fatal("keyboard disclosure did not open a thinking pane")
 			}
 			projection := app.subPaneProjections.ForOwner("summary")
-			projection.Get(paneID, workspace.PaneThinking).scroll.SetAutoScroll(false)
+			projection.Get(paneID, subpane.PaneThinking).scroll.SetAutoScroll(false)
 			first := app.subPaneContentForRegistry(projection)(paneID, width-10, 10, 0, true)
 			if !subPanePlainContains(first, "First approach") || projection.ScrollModel(paneID).MaxOffset() == 0 {
 				t.Fatal("expansion lost earlier reasoning or did not scroll")

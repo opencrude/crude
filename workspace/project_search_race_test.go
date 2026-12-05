@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/fileio"
 )
 
@@ -47,7 +48,7 @@ func TestWorkspaceProjectSearchConcurrentPublish(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "needle.go"), []byte("package sample\nvar Needle = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bus := NewEventBus()
+	bus := eventbus.New()
 	ws := &Workspace{
 		RootPath:      root,
 		ProjectSearch: NewProjectSearchService(),

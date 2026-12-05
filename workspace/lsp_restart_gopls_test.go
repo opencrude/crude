@@ -12,6 +12,7 @@ import (
 	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 )
 
@@ -111,7 +112,7 @@ func TestRealServerQuickFixWorksAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(ctx, f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(root, nil, nil))
+		f.workspace.LocalHistory, fileops.New(root, nil))
 	if result.State != "committed" || result.SafetySnapshotID == "" {
 		t.Fatalf("quick fix did not commit with recovery: %+v", result)
 	}
@@ -169,7 +170,7 @@ func TestRealServerAddTestCommandReachesReviewedCreate(t *testing.T) {
 		t.Fatalf("add-test action was not a reviewed create: %+v", preview)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(ctx, f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(root, nil, nil))
+		f.workspace.LocalHistory, fileops.New(root, nil))
 	if result.State != "committed" || result.Error != "" {
 		t.Fatalf("add-test action did not commit: %+v", result)
 	}

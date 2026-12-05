@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -279,7 +280,7 @@ func TestProjectPathRootChangeRefreshesMainAndCompactRows(t *testing.T) {
 	reg := newSubPaneProjectionRegistry(theme.DefaultDark())
 	reg.SetProjectRoot("/first")
 	embedded := reg.ForOwner("parent")
-	pane := workspace.NewSubPane("child", workspace.PaneAgent, "Child")
+	pane := subpane.New("child", subpane.PaneAgent, "Child")
 	pane.Messages.AppendMessage(conversation.Message{InternalID: "read", Role: conversation.RoleTool, ToolName: "read_file",
 		ToolArgs: "/first/src/a.go", ToolStatus: conversation.ToolStatusSuccess, ToolPreviewPhase: conversation.ToolPreviewDone})
 	p := embedded.Get(pane.ID, pane.Type)

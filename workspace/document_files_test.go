@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"crude/workspace/docsave"
+	"crude/workspace/fileops"
 
 	"crude/workspace/document"
 )
@@ -63,8 +64,8 @@ func TestDocumentDeleteSavedFolderIgnoresMissingCheckpoints(t *testing.T) {
 			if err := s.CloseView(owner, saved.ID); err != nil {
 				t.Fatal(err)
 			}
-			ops := NewFileOpsService(root, nil, nil)
-			result := s.MutateFiles(t.Context(), FileOpDelete, []string{dir}, nil, func() FileOperationResultMsg { return ops.DeletePath(dir) })
+			ops := fileops.New(root, nil)
+			result := s.MutateFiles(t.Context(), fileops.OpDelete, []string{dir}, nil, func() fileops.ResultMsg { return ops.DeletePath(dir) })
 			s.Close()
 			if result.Err != nil {
 				t.Fatal(result.Err)
@@ -110,8 +111,8 @@ func TestDocumentDeleteChecksCurrentSavedBytes(t *testing.T) {
 	if err := os.WriteFile(path, []byte("saved"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ops := NewFileOpsService(root, nil, nil)
-	got := s.MutateFiles(t.Context(), FileOpDelete, []string{path}, nil, func() FileOperationResultMsg { return ops.DeletePath(path) })
+	ops := fileops.New(root, nil)
+	got := s.MutateFiles(t.Context(), fileops.OpDelete, []string{path}, nil, func() fileops.ResultMsg { return ops.DeletePath(path) })
 	if got.Err != nil {
 		t.Fatal(got.Err)
 	}
@@ -139,7 +140,7 @@ func TestDocumentFilesRetainedDescendantAndDestinationFailBeforeEffects(t *testi
 	}
 	for _, paths := range [][]string{{dir}, {filepath.Join(root, "other"), dir}, {path}} {
 		called := false
-		got := s.MutateFiles(context.Background(), FileOpRename, paths, nil, func() FileOperationResultMsg { called = true; return FileOperationResultMsg{} })
+		got := s.MutateFiles(context.Background(), fileops.OpRename, paths, nil, func() fileops.ResultMsg { called = true; return fileops.ResultMsg{} })
 		if got.Err == nil || called {
 			t.Fatalf("retained closed-view path unprotected: %v %+v", paths, got)
 		}
@@ -163,7 +164,7 @@ func TestDocumentFilesDirtyBatchRejectsAllBeforeEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	got := s.MutateFiles(context.Background(), FileOpApplyEdit, nil, []FileEdit{{Path: filepath.Join(root, "unopened"), OldContent: "a", NewContent: "b"}, {Path: path, OldContent: "disk", NewContent: "lost"}}, func() FileOperationResultMsg { called = true; return FileOperationResultMsg{} })
+	got := s.MutateFiles(context.Background(), fileops.OpApplyEdit, nil, []fileops.Edit{{Path: filepath.Join(root, "unopened"), OldContent: "a", NewContent: "b"}, {Path: path, OldContent: "disk", NewContent: "lost"}}, func() fileops.ResultMsg { called = true; return fileops.ResultMsg{} })
 	if got.Err == nil || called {
 		t.Fatalf("dirty batch performed effects: %+v", got)
 	}
@@ -200,8 +201,8 @@ func TestDocumentRenameDirtyDirectoryDurableUndoAndPathIndex(t *testing.T) {
 		ids = append(ids, snap.ID)
 		documentEdit(t, s, owner, snap.ID, name, 1, 4, 4, " unsaved")
 	}
-	ops := NewFileOpsService(root, nil, nil)
-	result := s.MutateFiles(context.Background(), FileOpRename, []string{dir, target}, nil, func() FileOperationResultMsg { return ops.RenamePath(dir, target) })
+	ops := fileops.New(root, nil)
+	result := s.MutateFiles(context.Background(), fileops.OpRename, []string{dir, target}, nil, func() fileops.ResultMsg { return ops.RenamePath(dir, target) })
 	if result.Err != nil {
 		t.Fatal(result.Err)
 	}
@@ -266,13 +267,13 @@ func TestDocumentRenameStorageFailureBeforeAndAfterDisk(t *testing.T) {
 				inject()
 			}
 			called := false
-			result := s.MutateFiles(context.Background(), FileOpRename, []string{path, target}, nil, func() FileOperationResultMsg {
+			result := s.MutateFiles(context.Background(), fileops.OpRename, []string{path, target}, nil, func() fileops.ResultMsg {
 				called = true
 				err := os.Rename(path, target)
 				if err == nil {
 					inject()
 				}
-				return FileOperationResultMsg{Err: err}
+				return fileops.ResultMsg{Err: err}
 			})
 			if result.Err == nil || called != after {
 				t.Fatal(result, called)
@@ -299,14 +300,14 @@ func TestDocumentDeleteRetainsCleanIdentityAndRefusesDirty(t *testing.T) {
 	s, snap, a, _ := documentFixture(t, "disk")
 	documentEdit(t, s, a, snap.ID, "edit", 1, 4, 4, " unsaved")
 	called := false
-	result := s.MutateFiles(context.Background(), FileOpDelete, []string{snap.Path}, nil, func() FileOperationResultMsg { called = true; return FileOperationResultMsg{} })
+	result := s.MutateFiles(context.Background(), fileops.OpDelete, []string{snap.Path}, nil, func() fileops.ResultMsg { called = true; return fileops.ResultMsg{} })
 	if result.Err == nil || called {
 		t.Fatal(result)
 	}
 	if _, err := s.Undo(a, snap.ID, "undo", 2); err != nil {
 		t.Fatal(err)
 	}
-	result = s.MutateFiles(context.Background(), FileOpDelete, []string{snap.Path}, nil, func() FileOperationResultMsg { return FileOperationResultMsg{Err: os.Remove(snap.Path)} })
+	result = s.MutateFiles(context.Background(), fileops.OpDelete, []string{snap.Path}, nil, func() fileops.ResultMsg { return fileops.ResultMsg{Err: os.Remove(snap.Path)} })
 	if result.Err != nil {
 		t.Fatal(result.Err)
 	}

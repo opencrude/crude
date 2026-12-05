@@ -14,6 +14,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/workspace/localhistory"
+	"crude/workspace/subpane"
 )
 
 func TestSessionLifecycleWorkerDoesNotPublishCollections(t *testing.T) {
@@ -80,7 +81,7 @@ func TestSessionLifecycleCancellationDoesNotInstall(t *testing.T) {
 }
 
 func TestLifecycleEventGateInstallsEarlyEvidence(t *testing.T) {
-	ws := &Workspace{Logger: nopLogger{}, AgentMgr: NewAgentManager(), PaneMgr: NewPaneManager(), SessionsByAgent: map[string]*Session{}}
+	ws := &Workspace{Logger: nopLogger{}, AgentMgr: NewAgentManager(), PaneMgr: subpane.NewPaneManager(), SessionsByAgent: map[string]*Session{}}
 	node := ws.RegisterAgentRoot("root")
 	gate := &lifecycleEventGate{sender: &historyE2ESender{events: make(chan historyE2EEvent, 10)}}
 	gate.SendAgentEventWithID("stream_token", "early retained output", "root")

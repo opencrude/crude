@@ -13,6 +13,7 @@ import (
 	"crude/types/control"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -166,11 +167,11 @@ func TestFilesBridgeMutationsAndCapturedOwner(t *testing.T) {
 			t.Fatal(got.Error)
 		}
 	}
-	got := fileBridge(t, a, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []workspace.FileEdit{{Path: "dir/file", OldContent: "", NewContent: "hello"}}})
+	got := fileBridge(t, a, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: "dir/file", OldContent: "", NewContent: "hello"}}})
 	if got.Error != nil {
 		t.Fatal(got.Error)
 	}
-	got = fileBridge(t, a, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []workspace.FileEdit{{Path: "dir/file", OldContent: "wrong", NewContent: "overwrite"}}})
+	got = fileBridge(t, a, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: "dir/file", OldContent: "wrong", NewContent: "overwrite"}}})
 	var failed coreprotocol.FileOperationResult
 	if err := coreprotocol.Decode(got.Payload, &failed); err != nil {
 		t.Fatal(err)

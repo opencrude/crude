@@ -21,6 +21,7 @@ import (
 	"crude/types/setting"
 
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
@@ -218,7 +219,7 @@ func TestCodeActionLiteralImmutableReviewRecoverableCanonicalApply(t *testing.T)
 	f.assertUnchanged(t)
 	preview.Text, preview.Files[0].AfterSHA256 = "FORGED", "FORGED"
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "committed" || result.Error != "" || result.SafetySnapshotID == "" || result.SafetyReference != preview.ID {
 		t.Fatalf("real Apply did not establish recoverable success: %+v", result)
 	}
@@ -314,7 +315,7 @@ func TestCodeActionVersionedLiteralRequiresExactWireAndRetainsSafety(t *testing.
 				t.Fatal("versioned action lost literal changed-span review")
 			}
 			out := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, p.ID, p.Digest,
-				f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+				f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 			disk, err := os.ReadFile(f.path)
 			if out.State != "committed" || out.SafetySnapshotID == "" || err != nil || string(disk) != "var new = 1\n" {
 				t.Fatal("exact versioned literal did not use recoverable canonical mutation", out, string(disk), err)
@@ -393,7 +394,7 @@ func TestCodeActionPrivateOwnerDigestIndexAndMandatoryHistory(t *testing.T) {
 	}
 	preview := f.prepare(t, set)
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		nil, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		nil, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "refused" || result.Error == "" || result.SafetySnapshotID != "" {
 		t.Fatalf("missing mandatory history was accepted: %+v", result)
 	}
@@ -422,7 +423,7 @@ func TestCodeActionBoundedListsExpireAndReleaseRevokesPreparedApply(t *testing.T
 		t.Fatal(err)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "refused" || result.Error == "" {
 		t.Fatalf("release failed to revoke a previously prepared Apply: %+v", result)
 	}
@@ -485,7 +486,7 @@ func TestCodeActionLifecycleRevokesListsAndPreparedReview(t *testing.T) {
 				t.Fatal("invalidated list acquired another review")
 			}
 			result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-				f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+				f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 			if result.State != "refused" || result.Error == "" || result.SafetySnapshotID != "" {
 				t.Fatalf("invalidated list retained mutation authority: %+v", result)
 			}
@@ -759,7 +760,7 @@ func TestCodeActionCreateFileReviewAndApply(t *testing.T) {
 		t.Fatalf("preview created the file early: %v", err)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "committed" || result.Error != "" {
 		t.Fatalf("create action did not commit: %+v", result)
 	}
@@ -795,7 +796,7 @@ func TestCodeActionCommandEditRunsOnceAndReviewsCreate(t *testing.T) {
 		t.Fatalf("command executions = %d, want exactly one", calls)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "committed" || result.Error != "" {
 		t.Fatalf("command create did not commit: %+v", result)
 	}
@@ -835,7 +836,7 @@ func TestCodeActionMultiFileEditReviewsAndAppliesAllTargets(t *testing.T) {
 		t.Fatalf("multi-file preview = %+v", preview)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "committed" || result.Error != "" {
 		t.Fatalf("multi-file action did not commit: %+v", result)
 	}
@@ -862,7 +863,7 @@ func TestCodeActionCreateEmptyFileReviewAndApply(t *testing.T) {
 		t.Fatalf("empty create preview = %+v", preview)
 	}
 	result := f.workspace.LiveDocuments.ApplyReviewedEdit(t.Context(), f.owner, preview.ID, preview.Digest,
-		f.workspace.LocalHistory, NewFileOpsService(filepath.Dir(f.path), nil, nil))
+		f.workspace.LocalHistory, fileops.New(filepath.Dir(f.path), nil))
 	if result.State != "committed" || result.Error != "" {
 		t.Fatalf("empty create did not commit: %+v", result)
 	}
