@@ -32,7 +32,7 @@ func (m *App) showRenameReview(msg lspRenameResultMsg) {
 }
 
 // handleLSPDiagnosticsUpdate processes a diagnostics update that arrived
-// through the workspace.EventBus from the LSP server's reader goroutine. Runs on the
+// through the event bus from the LSP server's reader goroutine. Runs on the
 // main Bubble Tea goroutine, so it can safely update the tree model and editor.
 func (m *App) handleLSPDiagnosticsUpdate(msg workspace.LSPDiagnosticsMsg) {
 	if !m.acceptsLSPGeneration(msg.Generation) {
@@ -129,7 +129,7 @@ func (m *App) syncFileTreeDiagnosticsFromLSP() {
 }
 
 // handleFileWatcherEvent processes a file system change that arrived through
-// the workspace.EventBus from the file watcher goroutine. Forwards the change to the
+// the event bus from the file watcher goroutine. Forwards the change to the
 // LSP server for re-analysis.
 func (m *App) handleFileWatcherEvent(msg workspace.FileWatcherMsg) tea.Cmd {
 	if m.ws.LSPMgr() == nil {

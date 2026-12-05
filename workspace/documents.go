@@ -18,6 +18,7 @@ import (
 	"crude/text/textencoding"
 	"crude/types/insight"
 	"crude/workspace/docsave"
+	"crude/workspace/eventbus"
 	"crude/workspace/langserver"
 
 	"crude/workspace/document"
@@ -79,7 +80,7 @@ type DocumentService struct {
 	closed            bool
 	idleFenced        bool
 	watch             *documentWatch
-	bus               *EventBus
+	bus               *eventbus.Bus
 	subscribers       map[string]map[chan struct{}]bool
 	reviewed          map[string]*reviewedEdit
 	codeActions       map[string]*codeActionSet
@@ -979,8 +980,8 @@ func (s *DocumentService) syncDocumentLocked(d *liveDocument, after uint64) docu
 
 type DocumentChangedMsg struct{ ID string }
 
-func (s *DocumentService) SetEventBus(bus *EventBus) { s.mu.Lock(); s.bus = bus; s.mu.Unlock() }
-func (s *DocumentService) changed(id string)         { s.notifyDocument(id); s.watch.changed(id) }
+func (s *DocumentService) SetEventBus(bus *eventbus.Bus) { s.mu.Lock(); s.bus = bus; s.mu.Unlock() }
+func (s *DocumentService) changed(id string)             { s.notifyDocument(id); s.watch.changed(id) }
 
 func (s *DocumentService) Format(ctx context.Context, owner document.Owner, id, requestID string, revision uint64) (document.Snapshot, error) {
 	s.mu.Lock()

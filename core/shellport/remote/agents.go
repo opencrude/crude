@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/provider"
@@ -18,7 +19,7 @@ import (
 )
 
 func (w *Workspace) AgentMgr() *workspace.AgentManager { return w.view.AgentMgr }
-func (w *Workspace) PaneMgr() *workspace.PaneManager   { return w.view.PaneMgr }
+func (w *Workspace) PaneMgr() *subpane.PaneManager     { return w.view.PaneMgr }
 
 // AdvanceAgentState runs on the core owner loop; replicas receive its results.
 func (w *Workspace) AdvanceAgentState(time.Time) workspace.AgentReduction {

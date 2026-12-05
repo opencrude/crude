@@ -1,8 +1,8 @@
 package coreprotocol
 
 import (
-	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 	"crude/workspace/projectstore"
 )
@@ -70,18 +70,18 @@ type FileChunk struct {
 	EOF        bool   `json:"eof"`
 }
 type FileEditsRequest struct {
-	Edits []workspace.FileEdit `json:"edits"`
+	Edits []fileops.Edit `json:"edits"`
 }
 
-// Errors are strings on the wire, reconstructed as FileOperationResultMsg by the client.
+// Errors are strings on the wire, reconstructed as fileops.ResultMsg by the client.
 type FileOperationResult struct {
-	Op      workspace.FileOperation `json:"op"`
-	Path    string                  `json:"path"`
-	OldPath string                  `json:"old_path"`
-	NewPath string                  `json:"new_path"`
-	IsDir   bool                    `json:"is_dir"`
-	Error   string                  `json:"error,omitempty"`
-	Detail  string                  `json:"detail"`
+	Op      fileops.Operation `json:"op"`
+	Path    string            `json:"path"`
+	OldPath string            `json:"old_path"`
+	NewPath string            `json:"new_path"`
+	IsDir   bool              `json:"is_dir"`
+	Error   string            `json:"error,omitempty"`
+	Detail  string            `json:"detail"`
 }
 type FileSearchRequest struct {
 	Query   string                      `json:"query"`

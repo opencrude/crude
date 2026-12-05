@@ -16,6 +16,7 @@ import (
 	"crude/tui/wm"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
@@ -111,7 +112,7 @@ func TestReplaceInFilesAppliesToDiskAndRefreshes(t *testing.T) {
 	app.width = 120
 	app.height = 36
 	wsOf(app).RootPath = root
-	wsOf(app).FileOps = workspace.NewFileOpsService(root, nil, nil)
+	wsOf(app).FileOps = fileops.New(root, nil)
 	store, err := localhistory.Open(t.TempDir(), root)
 	if err != nil {
 		t.Fatal(err)

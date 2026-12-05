@@ -11,7 +11,9 @@ import (
 	"crude/tui/placenav"
 	"crude/tui/viewstate"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/projectstore"
+	"crude/workspace/subpane"
 
 	"crude/tui/agentnav"
 
@@ -246,7 +248,7 @@ type App struct {
 	editorSaves       map[string]*editorSaveState
 	editorChanges     *editorChangesView
 
-	eventBus *workspace.EventBus
+	eventBus *eventbus.Bus
 	width    int
 	height   int
 
@@ -366,7 +368,7 @@ type App struct {
 	thinkingPaneSequence  uint64
 	thinkingRenderAsync   bool
 	thinkingRenderBusy    atomic.Bool
-	thinkingPresentations map[thinkingPresentationKey]*workspace.SubPane
+	thinkingPresentations map[thinkingPresentationKey]*subpane.SubPane
 	editorScreen          *shelleditor.Screen
 	launcherScreen        *launcher.Screen
 	onboarding            onboardingState
@@ -557,7 +559,7 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	comp := compositor.NewCompositor(80, 24)
 	wmgr := wm.NewWindowManager()
 	rctx := wm.NewRenderContext(th)
-	eb := workspace.NewEventBus()
+	eb := eventbus.New()
 	ws.SetEventBus(eb)
 
 	// Start on workspace home; sessions remain in the Workspace panel.

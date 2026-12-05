@@ -13,6 +13,7 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 // Exercise the composer's real slash-command route and the painted shell, not
@@ -214,7 +215,7 @@ func TestFastIndicatorStaysWithItsRootSession(t *testing.T) {
 			app.ws.Status().Dismiss(n.ID)
 		}
 	}
-	pane := app.ws.PaneMgr().Ensure("fast-child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("fast-child", subpane.PaneAgent, "child")
 	child := workspace.NewAgentState("fast-child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("fast-child", first, "Child", "child-model", "researcher", child)
 	for _, agentID := range []string{second, "fast-child"} {

@@ -530,7 +530,7 @@ Connected shells detach on project switch or exit; retained PTYs remain owned by
 the core. Explicit close or core/workspace shutdown owns process termination.
 Explicit close is command-owned and does not publish a `TerminalClosedMsg`:
 workspace switches and close actions run on Bubble Tea's update goroutine, so
-synchronously echoing through `EventBus.Send` would deadlock on `Program.Send`.
+synchronously echoing through `eventbus.Bus.Send` would deadlock on `Program.Send`.
 Successful creation and explicit close publish the same actor-owned terminal
 inventory state publication for both typed RPC and semantic control completion.
 Existing peer shells discover even a silent PTY immediately; inventory never

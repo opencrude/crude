@@ -1,4 +1,4 @@
-package workspace
+package fileops
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 
 func TestFileOpsFailFastWhileMutationLeaseIsOwned(t *testing.T) {
 	dir := t.TempDir()
-	svc := NewFileOpsService(dir, NewEventBus(), testLogger{})
+	svc := New(dir, testLogger{})
 	unlock := fileio.LockTreeMutation()
 	defer unlock()
 	result := svc.CreateFile(filepath.Join(dir, "blocked.txt"))
@@ -22,12 +22,9 @@ func TestFileOpsFailFastWhileMutationLeaseIsOwned(t *testing.T) {
 	}
 }
 
-// ── FileOpsService tests ──
-
-func TestFileOpsService_CreateFile(t *testing.T) {
+func TestServiceCreateFile(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a file.
 	path := filepath.Join(dir, "new.txt")
@@ -35,7 +32,7 @@ func TestFileOpsService_CreateFile(t *testing.T) {
 	if !msg.Succeeded() {
 		t.Fatalf("CreateFile failed: %v", msg.Err)
 	}
-	if msg.Op != FileOpCreate {
+	if msg.Op != OpCreate {
 		t.Fatalf("expected FileOpCreate, got %v", msg.Op)
 	}
 
@@ -45,10 +42,9 @@ func TestFileOpsService_CreateFile(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFile_AlreadyExists(t *testing.T) {
+func TestServiceCreateFileAlreadyExists(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a file first.
 	path := filepath.Join(dir, "existing.txt")
@@ -66,10 +62,9 @@ func TestFileOpsService_CreateFile_AlreadyExists(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFile_OutsideRoot(t *testing.T) {
+func TestServiceCreateFileOutsideRoot(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Try to create a file outside workspace root.
 	msg := svc.CreateFile("/tmp/outside-workspace.txt")
@@ -78,10 +73,9 @@ func TestFileOpsService_CreateFile_OutsideRoot(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFile_RelativePath(t *testing.T) {
+func TestServiceCreateFileRelativePath(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Try to create with relative path.
 	msg := svc.CreateFile("relative/path.txt")
@@ -90,10 +84,9 @@ func TestFileOpsService_CreateFile_RelativePath(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFile_EmptyPath(t *testing.T) {
+func TestServiceCreateFileEmptyPath(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	msg := svc.CreateFile("")
 	if msg.Succeeded() {
@@ -101,30 +94,30 @@ func TestFileOpsService_CreateFile_EmptyPath(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_ReturnsResultsWithoutPublishing(t *testing.T) {
+func TestServiceReturnsResultsDirectly(t *testing.T) {
 	tests := []struct {
 		name        string
 		wantSuccess bool
-		run         func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg
+		run         func(t *testing.T, svc *Service, dir string) ResultMsg
 	}{
 		{
 			name:        "create file",
 			wantSuccess: true,
-			run: func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, dir string) ResultMsg {
 				return svc.CreateFile(filepath.Join(dir, "created.txt"))
 			},
 		},
 		{
 			name:        "create folder",
 			wantSuccess: true,
-			run: func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, dir string) ResultMsg {
 				return svc.CreateFolder(filepath.Join(dir, "created"))
 			},
 		},
 		{
 			name:        "rename",
 			wantSuccess: true,
-			run: func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, dir string) ResultMsg {
 				t.Helper()
 				oldPath := filepath.Join(dir, "old.txt")
 				if err := os.WriteFile(oldPath, []byte("old"), 0o644); err != nil {
@@ -136,7 +129,7 @@ func TestFileOpsService_ReturnsResultsWithoutPublishing(t *testing.T) {
 		{
 			name:        "delete",
 			wantSuccess: true,
-			run: func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, dir string) ResultMsg {
 				t.Helper()
 				path := filepath.Join(dir, "delete.txt")
 				if err := os.WriteFile(path, []byte("delete"), 0o644); err != nil {
@@ -148,13 +141,13 @@ func TestFileOpsService_ReturnsResultsWithoutPublishing(t *testing.T) {
 		{
 			name:        "workspace edit",
 			wantSuccess: true,
-			run: func(t *testing.T, svc *FileOpsService, dir string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, dir string) ResultMsg {
 				t.Helper()
 				path := filepath.Join(dir, "edit.txt")
 				if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				return svc.ApplyWorkspaceEdit([]FileEdit{{
+				return svc.ApplyWorkspaceEdit([]Edit{{
 					Path:       path,
 					OldContent: "old",
 					NewContent: "new",
@@ -164,7 +157,7 @@ func TestFileOpsService_ReturnsResultsWithoutPublishing(t *testing.T) {
 		{
 			name:        "validation failure",
 			wantSuccess: false,
-			run: func(t *testing.T, svc *FileOpsService, _ string) FileOperationResultMsg {
+			run: func(t *testing.T, svc *Service, _ string) ResultMsg {
 				return svc.CreateFile("relative.txt")
 			},
 		},
@@ -173,24 +166,19 @@ func TestFileOpsService_ReturnsResultsWithoutPublishing(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			bus := NewEventBus()
-			svc := NewFileOpsService(dir, bus, testLogger{})
+			svc := New(dir, testLogger{})
 
 			msg := tc.run(t, svc, dir)
 			if msg.Succeeded() != tc.wantSuccess {
 				t.Fatalf("Succeeded()=%v, want %v (error=%v)", msg.Succeeded(), tc.wantSuccess, msg.Err)
 			}
-			if events := bus.RecentEvents(1); len(events) != 0 {
-				t.Fatalf("file operation echoed a returned result through EventBus: %v", events)
-			}
 		})
 	}
 }
 
-func TestFileOpsService_CreateFolder(t *testing.T) {
+func TestServiceCreateFolder(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a folder.
 	path := filepath.Join(dir, "subdir")
@@ -198,7 +186,7 @@ func TestFileOpsService_CreateFolder(t *testing.T) {
 	if !msg.Succeeded() {
 		t.Fatalf("CreateFolder failed: %v", msg.Err)
 	}
-	if msg.Op != FileOpCreateFolder {
+	if msg.Op != OpCreateFolder {
 		t.Fatalf("expected FileOpCreateFolder, got %v", msg.Op)
 	}
 	if !msg.IsDir {
@@ -215,10 +203,9 @@ func TestFileOpsService_CreateFolder(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFolder_Nested(t *testing.T) {
+func TestServiceCreateFolderNested(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create nested folders.
 	path := filepath.Join(dir, "a", "b", "c")
@@ -233,10 +220,9 @@ func TestFileOpsService_CreateFolder_Nested(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_CreateFolder_AlreadyExists(t *testing.T) {
+func TestServiceCreateFolderAlreadyExists(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	path := filepath.Join(dir, "existing")
 	if err := os.Mkdir(path, 0o755); err != nil {
@@ -249,10 +235,9 @@ func TestFileOpsService_CreateFolder_AlreadyExists(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_RenamePath(t *testing.T) {
+func TestServiceRenamePath(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a file to rename.
 	oldPath := filepath.Join(dir, "old.txt")
@@ -265,7 +250,7 @@ func TestFileOpsService_RenamePath(t *testing.T) {
 	if !msg.Succeeded() {
 		t.Fatalf("RenamePath failed: %v", msg.Err)
 	}
-	if msg.Op != FileOpRename {
+	if msg.Op != OpRename {
 		t.Fatalf("expected FileOpRename, got %v", msg.Op)
 	}
 	if msg.OldPath != oldPath {
@@ -285,10 +270,9 @@ func TestFileOpsService_RenamePath(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_RenamePath_SourceNotFound(t *testing.T) {
+func TestServiceRenamePathSourceNotFound(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	msg := svc.RenamePath(filepath.Join(dir, "nonexistent"), filepath.Join(dir, "new"))
 	if msg.Succeeded() {
@@ -296,10 +280,9 @@ func TestFileOpsService_RenamePath_SourceNotFound(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_RenamePath_TargetExists(t *testing.T) {
+func TestServiceRenamePathTargetExists(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	oldPath := filepath.Join(dir, "old.txt")
 	newPath := filepath.Join(dir, "new.txt")
@@ -316,10 +299,9 @@ func TestFileOpsService_RenamePath_TargetExists(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_RenamePath_Directory(t *testing.T) {
+func TestServiceRenamePathDirectory(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	oldDir := filepath.Join(dir, "olddir")
 	newDir := filepath.Join(dir, "newdir")
@@ -336,10 +318,9 @@ func TestFileOpsService_RenamePath_Directory(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_DeletePath_File(t *testing.T) {
+func TestServiceDeletePathFile(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	path := filepath.Join(dir, "delete-me.txt")
 	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
@@ -350,7 +331,7 @@ func TestFileOpsService_DeletePath_File(t *testing.T) {
 	if !msg.Succeeded() {
 		t.Fatalf("DeletePath failed: %v", msg.Err)
 	}
-	if msg.Op != FileOpDelete {
+	if msg.Op != OpDelete {
 		t.Fatalf("expected FileOpDelete, got %v", msg.Op)
 	}
 	if msg.IsDir {
@@ -363,10 +344,9 @@ func TestFileOpsService_DeletePath_File(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_DeletePath_Directory(t *testing.T) {
+func TestServiceDeletePathDirectory(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a directory with files.
 	dirPath := filepath.Join(dir, "delete-dir")
@@ -391,10 +371,9 @@ func TestFileOpsService_DeletePath_Directory(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_DeletePath_NotFound(t *testing.T) {
+func TestServiceDeletePathNotFound(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	msg := svc.DeletePath(filepath.Join(dir, "nonexistent"))
 	if msg.Succeeded() {
@@ -402,10 +381,9 @@ func TestFileOpsService_DeletePath_NotFound(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit(t *testing.T) {
+func TestServiceApplyWorkspaceEdit(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create a file to edit.
 	path := filepath.Join(dir, "edit.txt")
@@ -414,14 +392,14 @@ func TestFileOpsService_ApplyWorkspaceEdit(t *testing.T) {
 	}
 
 	// Apply edit.
-	edits := []FileEdit{
+	edits := []Edit{
 		{Path: path, OldContent: "old content", NewContent: "new content"},
 	}
 	msg := svc.ApplyWorkspaceEdit(edits)
 	if !msg.Succeeded() {
 		t.Fatalf("ApplyWorkspaceEdit failed: %v", msg.Err)
 	}
-	if msg.Op != FileOpApplyEdit {
+	if msg.Op != OpApplyEdit {
 		t.Fatalf("expected FileOpApplyEdit, got %v", msg.Op)
 	}
 
@@ -435,10 +413,9 @@ func TestFileOpsService_ApplyWorkspaceEdit(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_ContentMismatch(t *testing.T) {
+func TestServiceApplyWorkspaceEditContentMismatch(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	path := filepath.Join(dir, "mismatch.txt")
 	if err := os.WriteFile(path, []byte("actual content"), 0o644); err != nil {
@@ -446,7 +423,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_ContentMismatch(t *testing.T) {
 	}
 
 	// Apply edit with wrong old content.
-	edits := []FileEdit{
+	edits := []Edit{
 		{Path: path, OldContent: "expected content", NewContent: "new content"},
 	}
 	msg := svc.ApplyWorkspaceEdit(edits)
@@ -458,10 +435,9 @@ func TestFileOpsService_ApplyWorkspaceEdit_ContentMismatch(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_MultipleFiles(t *testing.T) {
+func TestServiceApplyWorkspaceEditMultipleFiles(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	// Create multiple files.
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -472,7 +448,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_MultipleFiles(t *testing.T) {
 	}
 
 	// Apply edits to all files.
-	edits := []FileEdit{
+	edits := []Edit{
 		{Path: filepath.Join(dir, "a.txt"), OldContent: "old", NewContent: "new-a"},
 		{Path: filepath.Join(dir, "b.txt"), OldContent: "old", NewContent: "new-b"},
 		{Path: filepath.Join(dir, "c.txt"), OldContent: "old", NewContent: "new-c"},
@@ -501,10 +477,9 @@ func TestFileOpsService_ApplyWorkspaceEdit_MultipleFiles(t *testing.T) {
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_EmptyEdits(t *testing.T) {
+func TestServiceApplyWorkspaceEditEmptyEdits(t *testing.T) {
 	dir := t.TempDir()
-	bus := NewEventBus()
-	svc := NewFileOpsService(dir, bus, testLogger{})
+	svc := New(dir, testLogger{})
 
 	msg := svc.ApplyWorkspaceEdit(nil)
 	if msg.Succeeded() {
@@ -512,158 +487,11 @@ func TestFileOpsService_ApplyWorkspaceEdit_EmptyEdits(t *testing.T) {
 	}
 }
 
-// ── Workspace integration tests ──
-
-func TestWorkspace_CreateFile(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	path := filepath.Join(dir, "ws-file.txt")
-	msg := ws.CreateFile(path)
-	if !msg.Succeeded() {
-		t.Fatalf("Workspace.CreateFile failed: %v", msg.Err)
-	}
-
-	// Verify file exists.
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("file does not exist: %v", err)
-	}
-}
-
-func TestWorkspace_CreateFolder(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	path := filepath.Join(dir, "ws-folder")
-	msg := ws.CreateFolder(path)
-	if !msg.Succeeded() {
-		t.Fatalf("Workspace.CreateFolder failed: %v", msg.Err)
-	}
-
-	// Verify folder exists.
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("folder does not exist: %v", err)
-	}
-	if !info.IsDir() {
-		t.Fatal("created path is not a directory")
-	}
-}
-
-func TestWorkspace_RenamePath(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	oldPath := filepath.Join(dir, "old.txt")
-	newPath := filepath.Join(dir, "new.txt")
-	if err := os.WriteFile(oldPath, []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	msg := ws.RenamePath(oldPath, newPath)
-	if !msg.Succeeded() {
-		t.Fatalf("Workspace.RenamePath failed: %v", msg.Err)
-	}
-
-	// Verify rename.
-	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
-		t.Fatal("old path still exists")
-	}
-	if _, err := os.Stat(newPath); err != nil {
-		t.Fatalf("new path does not exist: %v", err)
-	}
-}
-
-func TestWorkspace_DeletePath(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	path := filepath.Join(dir, "delete.txt")
-	if err := os.WriteFile(path, []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	msg := ws.DeletePath(path)
-	if !msg.Succeeded() {
-		t.Fatalf("Workspace.DeletePath failed: %v", msg.Err)
-	}
-
-	// Verify deletion.
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("file still exists after deletion")
-	}
-}
-
-func TestWorkspace_ApplyWorkspaceEdit(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	path := filepath.Join(dir, "edit.txt")
-	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	edits := []FileEdit{
-		{Path: path, OldContent: "old", NewContent: "new"},
-	}
-	msg := ws.ApplyWorkspaceEdit(edits)
-	if !msg.Succeeded() {
-		t.Fatalf("Workspace.ApplyWorkspaceEdit failed: %v", msg.Err)
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "new" {
-		t.Fatalf("content mismatch: got %q", string(data))
-	}
-}
-
-func TestWorkspace_FileOps_ReturnsResultWithoutEventBusEcho(t *testing.T) {
-	dir := t.TempDir()
-	ws := testWorkspace(t, dir)
-	bus := NewEventBus()
-	ws.SetEventBus(bus)
-
-	path := filepath.Join(dir, "event-test.txt")
-	msg := ws.CreateFile(path)
-	if !msg.Succeeded() {
-		t.Fatalf("CreateFile failed: %v", msg.Err)
-	}
-
-	if events := bus.RecentEvents(1); len(events) != 0 {
-		t.Fatalf("workspace echoed a returned file result through EventBus: %v", events)
-	}
-}
-
-// ── helpers ──
-
-func testWorkspace(t *testing.T, dir string) *Workspace {
-	t.Helper()
-	ws := &Workspace{
-		RootPath: dir,
-		FileOps:  NewFileOpsService(dir, nil, testLogger{}),
-		Logger:   testLogger{},
-	}
-	return ws
-}
-
-func TestFileOpsService_ApplyWorkspaceEdit_ValidationIsTransactional(t *testing.T) {
+func TestServiceApplyWorkspaceEditValidationIsTransactional(t *testing.T) {
 	for _, kind := range []string{"later mismatch", "empty preimage", "duplicate", "outside root", "directory", "symlink", "symlink parent", "oversized"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
-			svc := NewFileOpsService(dir, nil, nil)
+			svc := New(dir, nil)
 			a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 			if err := os.WriteFile(a, []byte("old-a"), 0o751); err != nil {
 				t.Fatal(err)
@@ -671,14 +499,14 @@ func TestFileOpsService_ApplyWorkspaceEdit_ValidationIsTransactional(t *testing.
 			if err := os.WriteFile(b, []byte("old-b"), 0o640); err != nil {
 				t.Fatal(err)
 			}
-			edits := []FileEdit{{Path: a, OldContent: "old-a", NewContent: "new-a"}, {Path: b, OldContent: "old-b", NewContent: "new-b"}}
+			edits := []Edit{{Path: a, OldContent: "old-a", NewContent: "new-a"}, {Path: b, OldContent: "old-b", NewContent: "new-b"}}
 			switch kind {
 			case "later mismatch":
 				edits[1].OldContent = "wrong"
 			case "empty preimage":
 				edits[1].OldContent = ""
 			case "duplicate":
-				edits[1] = FileEdit{Path: a, OldContent: "new-a", NewContent: "second"}
+				edits[1] = Edit{Path: a, OldContent: "new-a", NewContent: "second"}
 			case "outside root":
 				edits[1].Path = filepath.Join(t.TempDir(), "outside")
 			case "directory":
@@ -725,34 +553,34 @@ func TestFileOpsService_ApplyWorkspaceEdit_ValidationIsTransactional(t *testing.
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_EmptyFileAndModes(t *testing.T) {
+func TestServiceApplyWorkspaceEditEmptyFileAndModes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "empty")
 	if err := os.WriteFile(path, nil, 0o751); err != nil {
 		t.Fatal(err)
 	}
-	svc := NewFileOpsService(dir, nil, nil)
-	if msg := svc.ApplyWorkspaceEdit([]FileEdit{{Path: path, OldContent: "", NewContent: "filled"}}); !msg.Succeeded() {
+	svc := New(dir, nil)
+	if msg := svc.ApplyWorkspaceEdit([]Edit{{Path: path, OldContent: "", NewContent: "filled"}}); !msg.Succeeded() {
 		t.Fatal(msg.Err)
 	}
 	assertWorkspaceEditFile(t, path, "filled", 0o751)
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_CommitFailureRollsBack(t *testing.T) {
+func TestServiceApplyWorkspaceEditCommitFailureRollsBack(t *testing.T) {
 	for _, afterCommit := range []bool{false, true} {
 		t.Run(fmt.Sprint(afterCommit), func(t *testing.T) {
 			dir := t.TempDir()
-			svc := NewFileOpsService(dir, nil, nil)
-			edits := make([]FileEdit, 3)
+			svc := New(dir, nil)
+			edits := make([]Edit, 3)
 			for i := range edits {
 				path := filepath.Join(dir, fmt.Sprint(i))
 				if err := os.WriteFile(path, []byte("before"), 0o751); err != nil {
 					t.Fatal(err)
 				}
-				edits[i] = FileEdit{Path: path, OldContent: "before", NewContent: "after"}
+				edits[i] = Edit{Path: path, OldContent: "before", NewContent: "after"}
 			}
 			calls := 0
-			svc.commitWorkspaceEdit = func(to string, publish func() error) error {
+			svc.SetCommitHook(func(to string, publish func() error) error {
 				calls++
 				failAt := 2
 				if afterCommit {
@@ -762,7 +590,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_CommitFailureRollsBack(t *testing.T) 
 					return fmt.Errorf("injected replacement failure")
 				}
 				return publish()
-			}
+			})
 			msg := svc.ApplyWorkspaceEdit(edits)
 			if msg.Succeeded() {
 				t.Fatal("failed transaction reported success")
@@ -777,7 +605,7 @@ func TestFileOpsService_ApplyWorkspaceEdit_CommitFailureRollsBack(t *testing.T) 
 	}
 }
 
-func TestFileOpsService_ApplyWorkspaceEdit_MutationLease(t *testing.T) {
+func TestServiceApplyWorkspaceEditMutationLease(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a")
 	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
@@ -785,8 +613,8 @@ func TestFileOpsService_ApplyWorkspaceEdit_MutationLease(t *testing.T) {
 	}
 	unlock := fileio.LockTreeMutation()
 	defer unlock()
-	svc := NewFileOpsService(dir, nil, nil)
-	if msg := svc.ApplyWorkspaceEdit([]FileEdit{{Path: path, OldContent: "old", NewContent: "new"}}); msg.Succeeded() {
+	svc := New(dir, nil)
+	if msg := svc.ApplyWorkspaceEdit([]Edit{{Path: path, OldContent: "old", NewContent: "new"}}); msg.Succeeded() {
 		t.Fatal("edit bypassed mutation lease")
 	}
 	assertWorkspaceEditFile(t, path, "old", 0o644)
@@ -825,7 +653,7 @@ func listEntries(t *testing.T, dir string) []string {
 
 func TestCopyPathCopiesFilesAndFoldersExactly(t *testing.T) {
 	dir := t.TempDir()
-	svc := NewFileOpsService(dir, NewEventBus(), testLogger{})
+	svc := New(dir, testLogger{})
 	if err := os.MkdirAll(filepath.Join(dir, "src", "nested"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +692,7 @@ func TestCopyPathCopiesFilesAndFoldersExactly(t *testing.T) {
 
 func TestCopyPathRefusesUnsafeTargetsAndLeavesNothing(t *testing.T) {
 	dir := t.TempDir()
-	svc := NewFileOpsService(dir, NewEventBus(), testLogger{})
+	svc := New(dir, testLogger{})
 	if err := os.MkdirAll(filepath.Join(dir, "a"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -912,3 +740,7 @@ func TestCopyPathRefusesUnsafeTargetsAndLeavesNothing(t *testing.T) {
 		}
 	}
 }
+
+type testLogger struct{}
+
+func (testLogger) Info(string, string, ...any) {}

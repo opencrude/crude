@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/core/coreprotocol"
@@ -24,7 +25,7 @@ type WorkspaceView struct {
 	StartTime                                time.Time
 	Logger                                   workspace.Logger
 	AgentMgr                                 *workspace.AgentManager
-	PaneMgr                                  *workspace.PaneManager
+	PaneMgr                                  *subpane.PaneManager
 	Sessions                                 []*workspace.Session
 	SessionsByID, SessionsByAgent            map[string]*workspace.Session
 	InitialSettings                          setting.Settings
@@ -35,7 +36,7 @@ type WorkspaceView struct {
 }
 
 func NewWorkspaceView(client *Client, snapshot coreprotocol.WorkspaceSnapshot) (*WorkspaceView, error) {
-	v := &WorkspaceView{Client: client, AgentMgr: workspace.NewAgentManager(), PaneMgr: workspace.NewPaneManager(),
+	v := &WorkspaceView{Client: client, AgentMgr: workspace.NewAgentManager(), PaneMgr: subpane.NewPaneManager(),
 		SessionsByID: make(map[string]*workspace.Session), SessionsByAgent: make(map[string]*workspace.Session),
 		agents: make(map[string]workspace.AgentSnapshot)}
 	if err := v.InstallSnapshot(snapshot); err != nil {
@@ -308,7 +309,7 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 			}
 			node.Label, node.Model, node.Category = a.Label, a.Model, a.Category
 			node.State.InstallSnapshot(a)
-			pane := v.PaneMgr.Ensure(a.ID, workspace.PaneAgent, a.Label)
+			pane := v.PaneMgr.Ensure(a.ID, subpane.PaneAgent, a.Label)
 			pane.Messages = node.State.Messages
 			pane.Title, pane.Done, pane.Status = a.Label, a.Completed, a.Status
 			if a.Usage.InputTotal.Known && a.Usage.Output.Known {

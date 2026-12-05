@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
 	"crude/agent/provider"
@@ -18,7 +19,7 @@ import (
 
 func newIngressWorkspace(t *testing.T) *Workspace {
 	t.Helper()
-	w := &Workspace{AgentMgr: NewAgentManager(), PaneMgr: NewPaneManager(), Status: workstatus.New(nil, nil),
+	w := &Workspace{AgentMgr: NewAgentManager(), PaneMgr: subpane.NewPaneManager(), Status: workstatus.New(nil, nil),
 		SessionsByAgent: map[string]*Session{"root": {SessionID: "session", AgentID: "root"}}}
 	t.Cleanup(w.Status.Close)
 	w.RegisterAgentRoot("root")

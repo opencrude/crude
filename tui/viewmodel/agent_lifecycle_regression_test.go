@@ -11,6 +11,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestCancelledAgentEnvelopeRetainsLateSemanticEvidenceWithoutReactivation(t *testing.T) {
@@ -21,7 +22,7 @@ func TestCancelledAgentEnvelopeRetainsLateSemanticEvidenceWithoutReactivation(t 
 				wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": {SessionID: "root", AgentID: "root"}}
 				app.AddOrchestrator("root")
 				if owner == "child" {
-					pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+					pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 					app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
 				}
 				state := app.ws.AgentMgr().Get(owner).State
@@ -108,7 +109,7 @@ func TestSubAgentTerminalStatusIsNamedRoleAwareAndForcesCachedFooterFrame(t *tes
 			app := newFullTestApp(t)
 			app.width, app.height = 120, 30
 			app.AddOrchestrator("root")
-			pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+			pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 			app.ws.AgentMgr().AddSubAgent("child", "root", "Samuel sub Rebecca", "model", "researcher", workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
 			app.framePresented, app.frameGate.deferred, app.frameGate.due = true, true, false
 			app.handleSubAgentCompleted(workspace.AgentEvent{Type: "sub_agent_completed", Data: map[string]string{
@@ -134,8 +135,8 @@ func TestClosingOrchestratorTabCleansEntireAgentSubtree(t *testing.T) {
 	app.AddOrchestrator(
 		"root")
 
-	childPane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
-	app.subPaneProjections.Get("child", workspace.PaneAgent)
+	childPane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
+	app.subPaneProjections.Get("child", subpane.PaneAgent)
 	child := app.ws.AgentMgr().AddSubAgent(
 		"child", "root", "Researcher", "child-model", "researcher",
 		workspace.NewAgentState("child", childPane.Messages, nil),
@@ -398,7 +399,7 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 func TestCompletingActiveChildSelectsVisibleRootAndPromptTarget(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "researcher", childState)
 	app.switchToAgentView("child")
@@ -439,7 +440,7 @@ func TestDangerousBackgroundAgentAlertIsVisibleWithoutChangingSelection(t *testi
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
 	app.AddOrchestrator("root")
-	pane := app.ws.PaneMgr().Ensure("child", workspace.PaneAgent, "child")
+	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "crafter", childState)
 	app.MinimizeAgent("child")

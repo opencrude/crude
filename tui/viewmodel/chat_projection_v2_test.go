@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -50,7 +51,7 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 			}
 			transcript := view.AgentMgr.Get("root").State.Messages
 			registry := newSubPaneProjectionRegistry(theme.DefaultDark())
-			projection := registry.Get("root", workspace.PaneAgent)
+			projection := registry.Get("root", subpane.PaneAgent)
 			projection.renderer.SetSize(80, 24)
 			projection.renderer.SetChatAreaBounds(0, 20)
 			registry.SyncFromWorkspace("root", transcript, false)

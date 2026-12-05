@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // noopTeaModel satisfies tea.Model so tests can stand up a Program whose
@@ -36,7 +36,7 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 	}
 	app.dockTerminal(info.ID)
 	sink := &terminalJourneySink{}
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(sink)
 	wsOf(app).TermMgr.SetEventSink(bus)
 	done := make(chan struct{})
@@ -140,7 +140,7 @@ func TestWorkspaceSwitchTerminalCloseAllDoesNotReenterEventBus(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	mgr.SetEventSink(bus)
 	// Never run this program. Its message channel has no receiver, exactly as
 	// when Program.Send is called recursively from the active Update pass.

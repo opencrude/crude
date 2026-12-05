@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 )
 
 func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
@@ -23,7 +23,7 @@ func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
 	decodeResource(t, callCore(t, b, "open-b", ws, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: path}), &snap)
 	callCore(t, b, "peer-edit", ws, coreprotocol.DocumentEdit, coreprotocol.DocumentEditRequest{ID: snap.ID, Revision: snap.Revision, Edits: []document.Edit{{Start: 4, End: 4, Text: " peer"}}})
 	var out coreprotocol.FileOperationResult
-	decodeResource(t, callCore(t, a, "disk-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []workspace.FileEdit{{Path: path, OldContent: "disk", NewContent: "overwrite"}}}), &out)
+	decodeResource(t, callCore(t, a, "disk-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: path, OldContent: "disk", NewContent: "overwrite"}}}), &out)
 	if out.Error == "" {
 		t.Fatal("disk edit discarded peer work")
 	}
@@ -67,7 +67,7 @@ func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
 	}
 	decodeResource(t, callCore(t, b, "save-undo", ws, coreprotocol.DocumentSave, coreprotocol.DocumentRevisionRequest{ID: snap.ID, Revision: snap.Revision}), &snap)
 	out = coreprotocol.FileOperationResult{}
-	decodeResource(t, callCore(t, a, "clean-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []workspace.FileEdit{{Path: path, OldContent: "disk", NewContent: "reviewed"}}}), &out)
+	decodeResource(t, callCore(t, a, "clean-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: path, OldContent: "disk", NewContent: "reviewed"}}}), &out)
 	if out.Error != "" {
 		t.Fatal(out.Error)
 	}

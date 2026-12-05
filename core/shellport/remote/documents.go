@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"crude/workspace/docsave"
+	"crude/workspace/eventbus"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 // documentService schedules locally but delegates writes to the core.
@@ -27,7 +27,7 @@ func newDocumentService(w *Workspace) *documentService {
 }
 
 func (w *Workspace) Documents() shellport.DocumentService { return w.documents }
-func (w *Workspace) EnsureDocuments(_ *workspace.EventBus) shellport.DocumentService {
+func (w *Workspace) EnsureDocuments(_ *eventbus.Bus) shellport.DocumentService {
 	return w.documents
 }
 

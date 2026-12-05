@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
 	"crude/tui/agentnav"
@@ -211,7 +212,7 @@ func newTestApp(t testing.TB) *App {
 	app := &App{
 		ws: shellport.Local(&workspace.Workspace{
 			AgentMgr:  workspace.NewAgentManager(),
-			PaneMgr:   workspace.NewPaneManager(),
+			PaneMgr:   subpane.NewPaneManager(),
 			Git:       gitrepo.New("."),
 			TermMgr:   terminalruntime.NewManager("."),
 			StartTime: time.Now(),

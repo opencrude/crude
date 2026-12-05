@@ -18,6 +18,7 @@ import (
 	"crude/workspace"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
+	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
 	"crude/workspace/localhistory"
 	"crude/workspace/projectstore"
@@ -8216,7 +8217,7 @@ func (z *FileEditsRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Edits != nil && cap(z.Edits) >= int(zb0002) {
 			z.Edits = (z.Edits)[:zb0002]
 		} else {
-			z.Edits = make([]workspace.FileEdit, zb0002)
+			z.Edits = make([]fileops.Edit, zb0002)
 		}
 		for za0001 := range z.Edits {
 			bts, err = z.Edits[za0001].UnmarshalMsg(bts)

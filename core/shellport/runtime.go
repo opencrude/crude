@@ -8,6 +8,7 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/eventbus"
 )
 
 // Runtime is the identity, lifecycle and startup surface of one project workspace.
@@ -28,7 +29,7 @@ type Runtime interface {
 	WorkspaceDB() WorkspaceStore
 	// SetEventBus connects workspace services to the workspace-to-frontend event
 	// path.
-	SetEventBus(bus *workspace.EventBus)
+	SetEventBus(bus *eventbus.Bus)
 	// SwitchProject re-roots this workspace at a new project directory.
 	// Closes open sessions and recreates every project-bound domain manager. Keeps
 	// sessionCfg, homeDir, sender, application defaults, and frontend connections

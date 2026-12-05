@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
 	"crude/workspace/transcript"
@@ -130,7 +131,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 	frontend.AgentID = "root"
 	frontend.attachBackend(backend)
 	manager := NewAgentManager()
-	panes := NewPaneManager()
+	panes := subpane.NewPaneManager()
 	ws := &Workspace{
 		RootPath: root, AgentMgr: manager, PaneMgr: panes, Status: workstatus.New(nil, nil),
 		SessionsByID:    map[string]*Session{frontend.SessionID: frontend},

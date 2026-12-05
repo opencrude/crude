@@ -6,31 +6,31 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
 	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // TestSubPaneProjectionCreation verifies that Get creates a projection with
 // a fresh MessageList and that paneType is recorded for scrollbar routing.
 func TestSubPaneProjectionCreation(t *testing.T) {
 	app := newFullTestApp(t)
-	p := app.subPaneProjections.Get("agent-x", workspace.PaneAgent)
+	p := app.subPaneProjections.Get("agent-x", subpane.PaneAgent)
 	if p == nil || p.renderer == nil {
 		t.Fatal("Get did not create a projection with a MessageList")
 	}
-	if p.paneType != workspace.PaneAgent {
+	if p.paneType != subpane.PaneAgent {
 		t.Fatalf("paneType = %v, want PaneAgent", p.paneType)
 	}
 	// A second Get updates the type but returns the same projection.
-	p2 := app.subPaneProjections.Get("agent-x", workspace.PaneThinking)
+	p2 := app.subPaneProjections.Get("agent-x", subpane.PaneThinking)
 	if p2 != p {
 		t.Fatal("Get returned a different projection for the same ID")
 	}
-	if p.paneType != workspace.PaneThinking {
+	if p.paneType != subpane.PaneThinking {
 		t.Fatalf("paneType not updated to PaneThinking")
 	}
 }
@@ -38,7 +38,7 @@ func TestSubPaneProjectionCreation(t *testing.T) {
 // TestSubPaneProjectionRemove verifies that Remove clears the projection.
 func TestSubPaneProjectionRemove(t *testing.T) {
 	app := newFullTestApp(t)
-	app.subPaneProjections.Get("gone", workspace.PaneAgent)
+	app.subPaneProjections.Get("gone", subpane.PaneAgent)
 	if !app.subPaneProjections.Has("gone") {
 		t.Fatal("Get did not register the projection")
 	}
@@ -85,8 +85,8 @@ func TestSubPaneProjectionSyncPreservesByVersion(t *testing.T) {
 // header line plus content lines for a PaneThinking pane with messages.
 func TestSubPaneProjectionRenderThinkingPane(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("think-1", workspace.PaneThinking, "Thinking")
-	app.subPaneProjections.Get("think-1", workspace.PaneThinking)
+	sp := app.ws.PaneMgr().Ensure("think-1", subpane.PaneThinking, "Thinking")
+	app.subPaneProjections.Get("think-1", subpane.PaneThinking)
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:    conversation.RoleAssistant,
 		Content: "pondering the universe",
@@ -107,8 +107,8 @@ func TestSubPaneProjectionRenderThinkingPane(t *testing.T) {
 // a header + tool lines for a PaneAgent pane with tool messages.
 func TestSubPaneProjectionRenderAgentPaneCompact(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("agent-1", workspace.PaneAgent, "my-agent")
-	app.subPaneProjections.Get("agent-1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("agent-1", subpane.PaneAgent, "my-agent")
+	app.subPaneProjections.Get("agent-1", subpane.PaneAgent)
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:             conversation.RoleTool,
 		ToolName:         "read_file",
@@ -140,10 +140,10 @@ func TestSubPaneProjectionRenderAgentPaneCompact(t *testing.T) {
 // its summary only. The transcript owns inter-item spacing.
 func TestSubPaneProjectionRenderDoneSummary(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("done-1", workspace.PaneAgent, "my-agent")
+	sp := app.ws.PaneMgr().Ensure("done-1", subpane.PaneAgent, "my-agent")
 	sp.TokenCount = 5200
 	sp.Collapse()
-	app.subPaneProjections.Get("done-1", workspace.PaneAgent)
+	app.subPaneProjections.Get("done-1", subpane.PaneAgent)
 	lines := app.subPaneProjections.Render("done-1", sp, 40, 5, 0, false)
 	if len(lines) != 1 {
 		t.Fatalf("expected summary only, got %d lines", len(lines))
@@ -159,8 +159,8 @@ func TestSubPaneProjectionRenderDoneSummary(t *testing.T) {
 // TestSubPaneProjectionCompactScrollModel verifies compact panes use ScrollModel.
 func TestSubPaneProjectionCompactScrollModel(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("scroll-1", workspace.PaneAgent, "agent")
-	app.subPaneProjections.Get("scroll-1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("scroll-1", subpane.PaneAgent, "agent")
+	app.subPaneProjections.Get("scroll-1", subpane.PaneAgent)
 	for i := range 5 {
 		sp.Messages.AppendMessage(conversation.Message{
 			Role:             conversation.RoleTool,
@@ -200,8 +200,8 @@ func scrollMax(s *ui.ScrollModel) int {
 // of appending tools to a warm compact pane.
 func TestSubPaneProjectionToolLineCacheInvalidation(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("cache-1", workspace.PaneAgent, "agent")
-	app.subPaneProjections.Get("cache-1", workspace.PaneAgent)
+	sp := app.ws.PaneMgr().Ensure("cache-1", subpane.PaneAgent, "agent")
+	app.subPaneProjections.Get("cache-1", subpane.PaneAgent)
 	sp.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "Starting"})
 	app.syncPaneMessages("cache-1", false)
 	app.subPaneProjections.Render("cache-1", sp, 30, 5, 0, true)
@@ -277,8 +277,8 @@ func TestThinkingPanePromotionRoundTrip(t *testing.T) {
 // scroll offset) and asserts content rows stay native.
 func TestThinkingSubpaneNativeRowsPreserveScrollPad(t *testing.T) {
 	app := newFullTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("think-native", workspace.PaneThinking, "Thinking")
-	app.subPaneProjections.Get("think-native", workspace.PaneThinking)
+	sp := app.ws.PaneMgr().Ensure("think-native", subpane.PaneThinking, "Thinking")
+	app.subPaneProjections.Get("think-native", subpane.PaneThinking)
 	sp.Messages.AppendMessage(conversation.Message{
 		Role:    conversation.RoleThinking,
 		Content: "thought line one\nthought line two\nthought line three",
@@ -317,8 +317,8 @@ func TestThinkingSubpaneNativeRowsPreserveScrollPad(t *testing.T) {
 	}
 
 	// Overflow viewport + non-zero scroll: pin which content rows appear.
-	spOverflow := app.ws.PaneMgr().Ensure("think-scroll", workspace.PaneThinking, "Thinking")
-	app.subPaneProjections.Get("think-scroll", workspace.PaneThinking)
+	spOverflow := app.ws.PaneMgr().Ensure("think-scroll", subpane.PaneThinking, "Thinking")
+	app.subPaneProjections.Get("think-scroll", subpane.PaneThinking)
 	var b strings.Builder
 	for i := range 12 {
 		if i > 0 {
@@ -391,8 +391,8 @@ func TestThinkingSubpaneNativeRowsPreserveScrollPad(t *testing.T) {
 
 func TestExpandedCompletedThinkingPaneRetainsScrollbar(t *testing.T) {
 	app := newTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("thinking-scroll", workspace.PaneThinking, "Thinking")
-	proj := app.subPaneProjections.Get("thinking-scroll", workspace.PaneThinking)
+	sp := app.ws.PaneMgr().Ensure("thinking-scroll", subpane.PaneThinking, "Thinking")
+	proj := app.subPaneProjections.Get("thinking-scroll", subpane.PaneThinking)
 	proj.renderer.AppendMessage(conversation.ChatMessage{
 		InternalID: "thinking-body", Role: conversation.RoleThinking,
 		Content: strings.Repeat("reasoning body that wraps across rows ", 20),
@@ -420,7 +420,7 @@ func subPanePlainContains(lines []chatprojection.SubPaneLine, sub string) bool {
 func TestSubPaneEmbeddingOwnersRetainIndependentPresentation(t *testing.T) {
 	app := newTestApp(t)
 	root := app.subPaneProjections
-	sp := app.ws.PaneMgr().Ensure("shared-child", workspace.PaneAgent, "child")
+	sp := app.ws.PaneMgr().Ensure("shared-child", subpane.PaneAgent, "child")
 	for i := range 8 {
 		sp.Messages.AppendMessage(conversation.Message{
 			Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: string(rune('a'+i)) + ".go",
@@ -488,7 +488,7 @@ func TestSubPaneEmbeddingOwnersRetainIndependentPresentation(t *testing.T) {
 
 func TestThinkingEmbeddingOwnersSyncAndScrollIndependently(t *testing.T) {
 	app := newTestApp(t)
-	sp := app.ws.PaneMgr().Ensure("shared-thought", workspace.PaneThinking, "Thinking")
+	sp := app.ws.PaneMgr().Ensure("shared-thought", subpane.PaneThinking, "Thinking")
 	sp.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking, Content: "first\nsecond\nthird\nfourth\nfifth\nsixth"})
 	left, right := app.subPaneProjections.ForOwner("left"), app.subPaneProjections.ForOwner("right")
 	left.Render(sp.ID, sp, 30, 3, 0, true)

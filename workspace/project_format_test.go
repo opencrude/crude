@@ -8,6 +8,7 @@ import (
 
 	"crude/text/textencoding"
 	"crude/workspace/document"
+	"crude/workspace/fileops"
 	"crude/workspace/localhistory"
 )
 
@@ -35,7 +36,7 @@ func TestFormatProjectFormatsSavedFilesAndSkipsOpenDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	w := &Workspace{RootPath: root, LiveDocuments: docs, LocalHistory: store, FileOps: NewFileOpsService(root, nil, nil)}
+	w := &Workspace{RootPath: root, LiveDocuments: docs, LocalHistory: store, FileOps: fileops.New(root, nil)}
 	result, err := w.FormatProject(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestFormatProjectPreservesEncodingAndContinuesPastUnreadableFiles(t *testin
 		t.Fatal(err)
 	}
 	defer func() { _ = store.Close() }()
-	w := &Workspace{RootPath: root, LiveDocuments: docs, LocalHistory: store, FileOps: NewFileOpsService(root, nil, nil)}
+	w := &Workspace{RootPath: root, LiveDocuments: docs, LocalHistory: store, FileOps: fileops.New(root, nil)}
 	result, err := w.FormatProject(t.Context())
 	if err != nil || result.Changed != 1 || result.SkippedUnreadable != 1 {
 		t.Fatalf("an unreadable file prevented unrelated formatting: %+v %v", result, err)

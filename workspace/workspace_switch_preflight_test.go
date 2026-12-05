@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
 	"crude/workspace/langserver"
+	"crude/workspace/subpane"
 
 	"crude/workspace/terminalruntime"
 
@@ -29,10 +31,10 @@ type switchPreflightSnapshot struct {
 	workspaceDB   *DB
 	collaboration *collaboration.Store
 	agentMgr      *AgentManager
-	paneMgr       *PaneManager
+	paneMgr       *subpane.PaneManager
 	lspMgr        *langserver.Manager
 	projectSearch *ProjectSearchService
-	fileOps       *FileOpsService
+	fileOps       *fileops.Service
 	git           *gitrepo.Service
 	termMgr       *terminalruntime.Manager
 	session       *Session

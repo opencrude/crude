@@ -1,4 +1,7 @@
-package workspace
+// Package subpane holds the inline panes a conversation opens beside its main
+// transcript: a child agent's live conversation or a thinking block. Each pane
+// keeps its canonical messages and its compact scroll position.
+package subpane
 
 import (
 	"time"
@@ -6,6 +9,7 @@ import (
 	"crude/workspace/transcript"
 )
 
+// SubPane is one inline pane with its messages and compact scroll position.
 type SubPane struct {
 	ID    string
 	Title string
@@ -24,7 +28,8 @@ type SubPane struct {
 	compactAutoScroll bool
 }
 
-func NewSubPane(id string, paneType PaneType, title string) *SubPane {
+// New creates an empty pane of the given type.
+func New(id string, paneType PaneType, title string) *SubPane {
 	return &SubPane{
 		ID:                id,
 		Title:             title,
@@ -134,7 +139,7 @@ func (pm *PaneManager) Ensure(id string, paneType PaneType, title string) *SubPa
 	if p, ok := pm.panes[id]; ok {
 		return p
 	}
-	sp := NewSubPane(id, paneType, title)
+	sp := New(id, paneType, title)
 	pm.panes[id] = sp
 	pm.paneOrder = append(pm.paneOrder, id)
 	return sp

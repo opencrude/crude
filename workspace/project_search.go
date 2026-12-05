@@ -26,12 +26,6 @@ type ProjectSearchResult struct {
 	Duration  time.Duration
 }
 
-// ProjectSearchCompletedMsg is published through the workspace event bus after
-// the service accepts a current (non-stale) result.
-type ProjectSearchCompletedMsg struct {
-	Result ProjectSearchResult
-}
-
 // ProjectSearchService owns recursive search execution identity and cancellation.
 // UI widgets emit search intents and display results; they never create contexts or
 // call fileio.SearchProject directly.
@@ -113,7 +107,7 @@ func (s *ProjectSearchService) Cancel() {
 }
 
 // StartProjectSearch starts a workspace-rooted search. Completion is published
-// through EventBus as ProjectSearchCompletedMsg; no domain result is returned to
+// through the event bus as ProjectSearchCompletedMsg; no domain result is returned to
 // the TUI method caller.
 func (w *Workspace) StartProjectSearch(query string, opts fileio.ProjectSearchOptions) uint64 {
 	if w.ProjectSearch == nil {

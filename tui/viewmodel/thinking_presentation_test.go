@@ -10,6 +10,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
+	"crude/workspace/subpane"
 )
 
 func TestThinkingTwoReadersShareOnlyCanonicalState(t *testing.T) {
@@ -17,8 +18,8 @@ func TestThinkingTwoReadersShareOnlyCanonicalState(t *testing.T) {
 	state := workspace.NewAgentState("shared", nil, nil)
 	for _, app := range []*App{narrow, wide} {
 		app.ws.AgentMgr().AddOrchestrator(state.ID, state)
-		app.ws.PaneMgr().Ensure(state.ID, workspace.PaneAgent, "Shared").Messages = state.Messages
-		app.subPaneProjections.Get(state.ID, workspace.PaneAgent)
+		app.ws.PaneMgr().Ensure(state.ID, subpane.PaneAgent, "Shared").Messages = state.Messages
+		app.subPaneProjections.Get(state.ID, subpane.PaneAgent)
 	}
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "prior history", Time: time.Now()})
 	state.ApplyEvent(workspace.AgentEvent{AgentID: state.ID, Type: "thinking", Data: reasoning.Delta{Text: "First update", Kind: reasoning.Summary}})
@@ -79,7 +80,7 @@ func TestThinkingGeometryUsesExactOwnerAndRetainsHiddenWidth(t *testing.T) {
 
 func TestThinkingCompletedSyntheticPanePreservesSummary(t *testing.T) {
 	app := newFullTestApp(t)
-	pane := app.ws.PaneMgr().Ensure("synthetic", workspace.PaneThinking, "Thinking")
+	pane := app.ws.PaneMgr().Ensure("synthetic", subpane.PaneThinking, "Thinking")
 	pane.TokenCount = 5200
 	pane.Collapse()
 	lines := app.subPaneProjections.Render(pane.ID, pane, 80, 5, 0, false)

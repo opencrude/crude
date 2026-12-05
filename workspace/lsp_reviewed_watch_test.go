@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/fileops"
 	"crude/workspace/langserver"
 )
 
@@ -21,14 +22,14 @@ func TestReviewedWatchMultiFileCommitAndExternalChange(t *testing.T) {
 			}
 			m := langserver.New(nil)
 			t.Cleanup(m.Close)
-			edits := []FileEdit{{Path: a, OldContent: "before", NewContent: "after"}, {Path: b, OldContent: "before", NewContent: "after"}}
+			edits := []fileops.Edit{{Path: a, OldContent: "before", NewContent: "after"}, {Path: b, OldContent: "before", NewContent: "after"}}
 			tx, err := m.BeginReviewedWatch(reviewedEditPaths(edits))
 			if err != nil {
 				t.Fatal(err)
 			}
-			ops := NewFileOpsService(root, nil, nil)
+			ops := fileops.New(root, nil)
 			commits := 0
-			ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+			ops.SetCommitHook(func(to string, publish func() error) error {
 				if err := publish(); err != nil {
 					return err
 				}
@@ -38,8 +39,8 @@ func TestReviewedWatchMultiFileCommitAndExternalChange(t *testing.T) {
 					m.NotifyWatchedFilesChanged(context.Background(), b, 2)
 				}
 				return nil
-			}
-			result := ops.applyWorkspaceEdit(edits, nil, func() error { return nil }, m, tx)
+			})
+			result := ops.ApplyReviewed(edits, nil, func() error { return nil }, m, tx)
 			if external {
 				if result.Err == nil || result.NoEffect || commits != 1 {
 					t.Fatalf("external change did not stop the second commit: %+v", result)
@@ -72,20 +73,20 @@ func TestReviewedWatchUnrelatedChangeBeforeTargetNotification(t *testing.T) {
 	}
 	m := langserver.New(nil)
 	t.Cleanup(m.Close)
-	edits := []FileEdit{{Path: target, OldContent: "before", NewContent: "after"}}
+	edits := []fileops.Edit{{Path: target, OldContent: "before", NewContent: "after"}}
 	tx, err := m.BeginReviewedWatch(reviewedEditPaths(edits))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := NewFileOpsService(root, nil, nil)
-	ops.commitWorkspaceEdit = func(to string, publish func() error) error {
+	ops := fileops.New(root, nil)
+	ops.SetCommitHook(func(to string, publish func() error) error {
 		if err := publish(); err != nil {
 			return err
 		}
 		m.NotifyWatchedFilesChanged(context.Background(), unrelated, 2)
 		return nil
-	}
-	result := ops.applyWorkspaceEdit(edits, nil, func() error { return nil }, m, tx)
+	})
+	result := ops.ApplyReviewed(edits, nil, func() error { return nil }, m, tx)
 	if result.Err == nil || result.NoEffect || result.Detail != "workspace edit result needs inspection" {
 		t.Fatalf("unrelated change during commit was reported as success: %+v", result)
 	}

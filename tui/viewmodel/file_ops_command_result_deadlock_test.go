@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"crude/workspace/docsave"
+	"crude/workspace/eventbus"
+	"crude/workspace/fileops"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -19,7 +21,7 @@ import (
 )
 
 // fileOpsUndrainedProgramModel backs a Program whose unbuffered message
-// channel is intentionally never drained. A synchronous EventBus.Send from
+// channel is intentionally never drained. A synchronous eventbus.Bus.Send from
 // App.Update would therefore block forever.
 type fileOpsUndrainedProgramModel struct{}
 
@@ -31,7 +33,7 @@ func (fileOpsUndrainedProgramModel) View() tea.View { return tea.View{} }
 
 // Regression: Replace in Files formerly applied disk edits synchronously while handling
 // findinfiles.ReplaceMsg in App.Update. FileOpsService used to echo its returned
-// FileOperationResultMsg through EventBus, whose Program.Send waited for the
+// fileops.ResultMsg through the event bus, whose Program.Send waited for the
 // same Update loop and permanently deadlocked the TUI.
 func TestProjectReplaceFileOperationDoesNotReenterEventBus(t *testing.T) {
 	root := t.TempDir()
@@ -42,8 +44,8 @@ func TestProjectReplaceFileOperationDoesNotReenterEventBus(t *testing.T) {
 
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = root
-	bus := workspace.NewEventBus()
-	wsOf(app).FileOps = workspace.NewFileOpsService(root, bus, nil)
+	bus := eventbus.New()
+	wsOf(app).FileOps = fileops.New(root, nil)
 	app.ws.SetEventBus(bus)
 	setUndrainedProgram(t, bus)
 
@@ -97,7 +99,7 @@ func TestProjectReplaceFileOperationDoesNotReenterEventBus(t *testing.T) {
 
 // Regression: tree create/folder/rename/delete handlers run synchronously from
 // App.Update. Their immediate tree refresh must not reuse the background
-// watcher path, because its callback publishes through EventBus.Send and would
+// watcher path, because its callback publishes through eventbus.Bus.Send and would
 // block against this intentionally undrained Program.
 func TestTreeMutationsDoNotReenterEventBus(t *testing.T) {
 	t.Run("create file", func(t *testing.T) {
@@ -187,13 +189,13 @@ func TestTreeMutationsDoNotReenterEventBus(t *testing.T) {
 	})
 }
 
-func newUndrainedTreeMutationApp(t *testing.T, root string) (*App, *workspace.EventBus) {
+func newUndrainedTreeMutationApp(t *testing.T, root string) (*App, *eventbus.Bus) {
 	t.Helper()
 
 	app := newFullTestApp(t)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	wsOf(app).RootPath = root
-	wsOf(app).FileOps = workspace.NewFileOpsService(root, bus, nil)
+	wsOf(app).FileOps = fileops.New(root, nil)
 	app.ws.SetEventBus(bus)
 	app.eventBus = bus
 	app.BufferMgr = editor.NewBufferManager()
@@ -209,7 +211,7 @@ func newUndrainedTreeMutationApp(t *testing.T, root string) (*App, *workspace.Ev
 	return app, bus
 }
 
-func setUndrainedProgram(t *testing.T, bus *workspace.EventBus) {
+func setUndrainedProgram(t *testing.T, bus *eventbus.Bus) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -257,7 +259,7 @@ func assertTreeContainsPath(t *testing.T, model *filetree.Model, path string, wa
 	}
 }
 
-func assertNoEventBusReentry(t *testing.T, bus *workspace.EventBus) {
+func assertNoEventBusReentry(t *testing.T, bus *eventbus.Bus) {
 	t.Helper()
 
 	if events := bus.RecentEvents(1); len(events) != 0 {

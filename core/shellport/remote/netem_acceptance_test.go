@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
 	"crude/core"
@@ -230,7 +231,7 @@ func TestNetemClientRole(t *testing.T) {
 	}
 	defer port.Close()
 	messages := make(chan any, 1024)
-	bus := workspace.NewEventBus()
+	bus := eventbus.New()
 	bus.SetSink(pushSink{messages})
 	port.SetEventBus(bus)
 	port.StartReplica()
