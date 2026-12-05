@@ -10,6 +10,7 @@ import (
 	"crude/internal/providersim"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // A user presses Stop repeatedly while a shell's view lags the core: every
@@ -40,7 +41,7 @@ func TestRepeatedStopEndsIdleNotStopping(t *testing.T) {
 	if err := gate.Wait(providerWait); err != nil {
 		t.Fatal("turn never reached the provider", err)
 	}
-	agent := func() workspace.AgentSnapshot {
+	agent := func() agentstate.Snapshot {
 		t.Helper()
 		var changes coreprotocol.AgentChangesResult
 		wire.call(t, ws, coreprotocol.AgentChanges, coreprotocol.AgentChangesRequest{}, &changes)
@@ -50,7 +51,7 @@ func TestRepeatedStopEndsIdleNotStopping(t *testing.T) {
 			}
 		}
 		t.Fatal("agent missing from inventory")
-		return workspace.AgentSnapshot{}
+		return agentstate.Snapshot{}
 	}
 	stop := func(id string) bool {
 		var out coreprotocol.DecisionResult

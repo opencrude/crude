@@ -21,6 +21,7 @@ import (
 	"crude/internal/fileuri"
 	"crude/types/conversation"
 	"crude/types/setting"
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/collaboration"
@@ -277,7 +278,7 @@ func TestLiveAgentWaitExecutionGateObservesBothPublicationShapes(t *testing.T) {
 				update := coreprotocol.WorkspaceUpdate{}
 				delta := transcript.Delta{Upserts: []conversation.Message{{ToolName: "agent_wait", ToolStatus: status}}}
 				if metadata {
-					update.Changes.Agents = []coreprotocol.AgentDelta{{State: workspace.AgentSnapshot{ID: owner}, Conversation: delta}}
+					update.Changes.Agents = []coreprotocol.AgentDelta{{State: agentstate.Snapshot{ID: owner}, Conversation: delta}}
 				} else {
 					update.Conversations = []coreprotocol.ConversationUpdate{{AgentID: owner, Delta: delta}}
 				}

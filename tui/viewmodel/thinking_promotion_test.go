@@ -43,7 +43,7 @@ func TestThinkingPaneShowsScrollbarOnFirstFrame(t *testing.T) {
 	app.AddOrchestrator(
 		"probe-agent")
 
-	node := app.ws.AgentMgr().Get("probe-agent")
+	node := app.ws.AgentMgr().Node("probe-agent")
 	agent := node.State
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "probe-agent", Data: reasoning.Delta{Text: thinkingLines(40)}})
 	if app.thinkingPaneID(agent) == "" {
@@ -87,7 +87,7 @@ func TestThinkingPanePaintsOwnGutterBeforeAndAfterOverflow(t *testing.T) {
 			app.width, app.height = 160, 44
 			app.AddOrchestrator("owner")
 			fillAgentChat(app, "owner", 18, "history")
-			agent := app.ws.AgentMgr().Get("owner").State
+			agent := app.ws.AgentMgr().Node("owner").State
 			if tc.age != 0 {
 				// Replay the timestamp of the first delta without sleeping.
 				agent.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking,
@@ -128,7 +128,7 @@ func TestRepeatedThinkingBlocksEachKeepTheirScrollbar(t *testing.T) {
 	app.AddOrchestrator(
 		"repeat-agent")
 
-	agent := app.ws.AgentMgr().Get("repeat-agent").State
+	agent := app.ws.AgentMgr().Node("repeat-agent").State
 	fillAgentChat(app, "repeat-agent", 6, "history")
 	seen := make(map[string]bool)
 
@@ -197,7 +197,7 @@ func TestThinkingScrollbarPaintsOnFirstFrameAfterReturningToActivePane(t *testin
 	mainScroll.ScrollTo(0)
 
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "scrolled-agent", Data: reasoning.Delta{Text: thinkingLines(50)}})
-	paneID := app.thinkingPaneID(app.ws.AgentMgr().Get("scrolled-agent").State)
+	paneID := app.thinkingPaneID(app.ws.AgentMgr().Node("scrolled-agent").State)
 	if paneID == "" {
 		t.Fatal("thinking was not promoted while main chat was scrolled away")
 	}
@@ -237,7 +237,7 @@ func TestThinkingPromotionContinuesIntoPane(t *testing.T) {
 
 	app.ChatAreaHeight = 6 // threshold = max(6/3, 5) = 5 wrapped lines
 
-	node := app.ws.AgentMgr().Get("promote-agent")
+	node := app.ws.AgentMgr().Node("promote-agent")
 	if node == nil || node.State == nil {
 		t.Fatal("agent not created")
 	}
@@ -285,7 +285,7 @@ func TestThinkingPromotionStartTimeCoversWholeBlock(t *testing.T) {
 
 	app.ChatAreaHeight = 6
 
-	node := app.ws.AgentMgr().Get("promote-time")
+	node := app.ws.AgentMgr().Node("promote-time")
 	if node == nil || node.State == nil {
 		t.Fatal("agent not created")
 	}
@@ -337,14 +337,14 @@ func TestThinkingPaneIDsAreUniquePerAgent(t *testing.T) {
 
 	for _, id := range []string{"promote-a", "promote-b"} {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: id, Data: reasoning.Delta{Text: thinkingLines(8)}})
-		agent := app.ws.AgentMgr().Get(id).State
+		agent := app.ws.AgentMgr().Node(id).State
 		if app.thinkingPaneID(agent) == "" {
 			t.Fatalf("agent %s: thinking not promoted", id)
 		}
 	}
 
-	a := app.ws.AgentMgr().Get("promote-a").State
-	b := app.ws.AgentMgr().Get("promote-b").State
+	a := app.ws.AgentMgr().Node("promote-a").State
+	b := app.ws.AgentMgr().Node("promote-b").State
 	if app.thinkingPaneID(a) == app.thinkingPaneID(b) {
 		t.Fatalf("two agents share the same thinking pane: %q", app.thinkingPaneID(a))
 	}
@@ -359,7 +359,7 @@ func TestThinkingPaneDemotesToSummary(t *testing.T) {
 
 	app.ChatAreaHeight = 6
 
-	node := app.ws.AgentMgr().Get("promote-done")
+	node := app.ws.AgentMgr().Node("promote-done")
 	agent := node.State
 
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "promote-done", Data: reasoning.Delta{Text: thinkingLines(8)}})
@@ -387,7 +387,7 @@ func TestThinkingPaneDemotesWhenTurnEndsDirectly(t *testing.T) {
 
 	app.ChatAreaHeight = 6
 
-	agent := app.ws.AgentMgr().Get("direct-done").State
+	agent := app.ws.AgentMgr().Node("direct-done").State
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "direct-done", Data: reasoning.Delta{Text: thinkingLines(8)}})
 	paneID := app.thinkingPaneID(agent)
 	if paneID == "" {
@@ -443,7 +443,7 @@ func TestThinkingScrollbarSurvivesInventoryBeforeProjection(t *testing.T) {
 			if !strings.Contains(chatAreaText(app), tail) {
 				t.Fatal("the streamed Markdown pane body is not painted")
 			}
-			paneID := app.thinkingPaneID(app.ws.AgentMgr().Get(id).State)
+			paneID := app.thinkingPaneID(app.ws.AgentMgr().Node(id).State)
 			main := app.chatScreen.ScrollModel()
 			if main.MaxOffset() <= 0 {
 				t.Fatal("expected scrolling history as well as a scrolling thought")

@@ -66,6 +66,7 @@ type Client struct {
 
 	onRetry           func(attempt int, delay time.Duration, err error)
 	retryInterrupt    <-chan struct{}
+	retryRouteChanged <-chan struct{}
 	onUploadProgress  func(uploaded, total int64)
 	onRequestEncoded  func(body []byte)
 	onRequestAccepted func()
@@ -126,7 +127,7 @@ func OnRetry(fn func(attempt int, delay time.Duration, err error)) ClientOption 
 }
 
 // ErrRetryWaitInterrupted reports that a wait between attempts ended because
-// the caller closed its InterruptRetryWait channel. No attempt was in flight,
+// the caller signalled an interrupt. No attempt was in flight,
 // so the caller can send the request again at once.
 var ErrRetryWaitInterrupted = errors.New("the wait before the next attempt was interrupted")
 
@@ -134,6 +135,12 @@ var ErrRetryWaitInterrupted = errors.New("the wait before the next attempt was i
 // attempt in flight is never interrupted.
 func InterruptRetryWait(interrupt <-chan struct{}) ClientOption {
 	return func(c *Client) { c.retryInterrupt = interrupt }
+}
+
+// OnRetryRouteChange ends a retry wait so the owner can apply a new route.
+// It cannot cancel an attempt already in flight.
+func OnRetryRouteChange(changed <-chan struct{}) ClientOption {
+	return func(c *Client) { c.retryRouteChanged = changed }
 }
 
 // WithMaxAttempts overrides the resolved retry-attempt count for one client.
@@ -1063,24 +1070,11 @@ func (c *Client) backoff(ctx context.Context, attempt int, resp *http.Response, 
 	}
 	modelRetries.Inc()
 	metrics.Note(metrics.GroupAgents, "Provider retry", c.proto.Info().ID, cause.Error(), "warn")
-	if c.retryInterrupt == nil {
-		return waitForRetry(ctx, delay)
-	}
-	select {
-	case <-c.retryInterrupt:
-		return ErrRetryWaitInterrupted
-	default:
-	}
-	waitCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	waited := make(chan error, 1)
-	go func() { waited <- waitForRetry(waitCtx, delay) }()
-	select {
-	case err := <-waited:
-		return err
-	case <-c.retryInterrupt:
+	err := retry.WaitInterruptible(ctx, delay, c.retryInterrupt, c.retryRouteChanged)
+	if errors.Is(err, retry.ErrInterrupted) {
 		return ErrRetryWaitInterrupted
 	}
+	return err
 }
 
 // ExhaustedError reports that every attempt failed.

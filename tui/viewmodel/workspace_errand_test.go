@@ -13,6 +13,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // The workspace's Errand is created once per attachment, never takes the user's
@@ -30,7 +31,7 @@ func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
 			AgentID:   "errand-agent",
 			Settings:  &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}},
 		}
-		base.AgentMgr.AddOrchestrator("errand-agent", workspace.NewAgentState("errand-agent", nil, nil))
+		base.AgentMgr.AddOrchestrator("errand-agent", agentstate.New("errand-agent", nil, nil))
 	}
 	cmd := app.ensureWorkspaceErrand()
 	if cmd == nil || !app.errandEnsureInFlight {
@@ -106,7 +107,7 @@ func TestWorkspaceErrandWaitsForQuietAndRestore(t *testing.T) {
 			AgentID:   "errand-agent",
 			Settings:  &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}},
 		}
-		base.AgentMgr.AddOrchestrator("errand-agent", workspace.NewAgentState("errand-agent", nil, nil))
+		base.AgentMgr.AddOrchestrator("errand-agent", agentstate.New("errand-agent", nil, nil))
 	}
 	app.requestWorkspaceErrandEnsure()
 	now := time.Now()

@@ -5,6 +5,7 @@ import (
 
 	"crude/tui/ui"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -50,7 +51,7 @@ func TestSubAgentConfirmationRoutesThroughOwningSession(t *testing.T) {
 	app.ActiveSession = session
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
+	childState := agentstate.New("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", childState)
 	app.syncAgentWindowTabs()
 	app.switchToAgentView("child")

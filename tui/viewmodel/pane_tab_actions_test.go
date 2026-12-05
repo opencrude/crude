@@ -7,6 +7,7 @@ import (
 
 	"crude/tui/agentnav"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,7 +17,6 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 func TestEmptySplitCloseButton(t *testing.T) {
@@ -89,7 +89,7 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 	dirty.InsertRune('x')
 	app.AddOrchestrator("later")
 	later := app.Win.ActiveTab().ID
-	node := ws.AgentMgr.Get("later")
+	node := ws.AgentMgr.Node("later")
 	node.State.Running, node.State.Streaming = true, true
 	tailPath := openEditorTabs(t, app, "tail.go")[0]
 	tail := app.Win.ActiveTab().ID
@@ -122,7 +122,7 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 		app.Win.IndexOf(later) >= 0 || !app.AgentView.IsHidden("later") {
 		t.Fatal("Discard did not close the dirty tab and resume the mixed batch")
 	}
-	if ws.AgentMgr.Get("later") != node || !node.State.Running || !node.State.Streaming || node.State.Cancelling {
+	if ws.AgentMgr.Node("later") != node || !node.State.Running || !node.State.Streaming || node.State.Cancelling {
 		t.Fatal("closing the agent tab altered its run")
 	}
 	if !slices.EqualFunc(app.Win.GroupTabs(group), []string{app.editorTabTitle(leftFile), app.agentTabTitle("clicked")},
@@ -147,7 +147,7 @@ func TestPaneTabsMenuKeepsAgentDescendantInAnotherPane(t *testing.T) {
 	paneJourneySize(app, 160, 40)
 	app.AddOrchestrator("parent")
 	parentTab := app.Win.ActiveTab().ID
-	ws.AgentMgr.AddSubAgent("child", "parent", "Child", "model", "researcher", workspace.NewAgentState("child", nil, nil))
+	ws.AgentMgr.AddSubAgent("child", "parent", "Child", "model", "researcher", agentstate.New("child", nil, nil))
 	app.restoreAgent("child")
 	childTab := app.Win.ActiveTab().ID
 	group := app.Win.ActiveGroup()
@@ -263,7 +263,7 @@ func TestAgentsListOffersTabActionsForItsOwnPane(t *testing.T) {
 	first := app.Win.ActiveTab().ID
 	app.AddOrchestrator("other")
 	other := app.Win.ActiveTab().ID
-	node := ws.AgentMgr.Get("other")
+	node := ws.AgentMgr.Node("other")
 	node.State.Running = true
 	group := app.Win.ActiveGroup()
 	sibling := app.Win.SplitGroup(group, ui.Horizontal, false)
@@ -288,7 +288,7 @@ func TestAgentsListOffersTabActionsForItsOwnPane(t *testing.T) {
 	}
 	checkTabsSection(t, app, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
 	paneChooseMenu(t, app, "Close other tabs", false)
-	if app.Win.GroupOf(first) != group || app.Win.TabByID(other) != nil || ws.AgentMgr.Get("other") != node || !node.State.Running || app.EditorState.ActiveView != neighbor || app.Win.ActiveGroup() != sibling {
+	if app.Win.GroupOf(first) != group || app.Win.TabByID(other) != nil || ws.AgentMgr.Node("other") != node || !node.State.Running || app.EditorState.ActiveView != neighbor || app.Win.ActiveGroup() != sibling {
 		t.Fatal("agent menu closed or focused the wrong tab, or stopped the agent")
 	}
 }

@@ -8,7 +8,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/filetree"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 type cadenceWorkspace struct {
@@ -110,10 +110,10 @@ func TestFrameGateKeepsSingleWakeAndReleaseForcesFrame(t *testing.T) {
 }
 
 func TestIdleCadenceNeverDropsBelowTwoFPS(t *testing.T) {
-	if workspace.IdleTickInterval > 500*time.Millisecond {
-		t.Fatalf("idle tick=%s is below 2 FPS", workspace.IdleTickInterval)
+	if agentstate.IdleTickInterval > 500*time.Millisecond {
+		t.Fatalf("idle tick=%s is below 2 FPS", agentstate.IdleTickInterval)
 	}
-	if workspace.IdleTickInterval < 250*time.Millisecond {
-		t.Fatalf("idle tick=%s needlessly burns CPU", workspace.IdleTickInterval)
+	if agentstate.IdleTickInterval < 250*time.Millisecond {
+		t.Fatalf("idle tick=%s needlessly burns CPU", agentstate.IdleTickInterval)
 	}
 }

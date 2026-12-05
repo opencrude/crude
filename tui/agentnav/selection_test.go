@@ -3,20 +3,20 @@ package agentnav
 import (
 	"testing"
 
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func TestAgentViewReplacementDoesNotInheritSelectionOrVisibility(t *testing.T) {
-	manager := workspace.NewAgentManager()
-	manager.AddOrchestrator("root", &workspace.AgentState{})
+	manager := agentstate.NewManager()
+	manager.AddOrchestrator("root", &agentstate.State{})
 	view := New(manager)
 	view.SetActive("root")
-	manager.AddOrchestrator("root", &workspace.AgentState{})
+	manager.AddOrchestrator("root", &agentstate.State{})
 	if view.ActiveID() != "" {
 		t.Fatal("replacement inherited prior exact-node selection")
 	}
 	view.SetHidden("root", true)
-	manager.AddOrchestrator("root", &workspace.AgentState{})
+	manager.AddOrchestrator("root", &agentstate.State{})
 	if view.IsHidden("root") || view.VisibleCount() != 1 {
 		t.Fatal("replacement inherited prior exact-node visibility")
 	}

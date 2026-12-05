@@ -27,6 +27,8 @@ func newDocumentService(w *Workspace) *documentService {
 }
 
 func (w *Workspace) Documents() shellport.DocumentService { return w.documents }
+
+// EnsureDocuments returns the document service already bound to this attachment.
 func (w *Workspace) EnsureDocuments(_ *eventbus.Bus) shellport.DocumentService {
 	return w.documents
 }

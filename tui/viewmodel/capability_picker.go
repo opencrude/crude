@@ -87,7 +87,7 @@ func (m *App) capabilityPickerSessionLabel(session *workspace.Session) string {
 	if session == nil || m.ws == nil || m.ws.AgentMgr() == nil {
 		return ""
 	}
-	if node := m.ws.AgentMgr().Get(session.AgentID); node != nil {
+	if node := m.ws.AgentMgr().Node(session.AgentID); node != nil {
 		return strings.TrimSpace(node.Label)
 	}
 	return ""

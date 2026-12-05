@@ -74,7 +74,7 @@ func TestLongMarkdownThinkingFramesStayBounded(t *testing.T) {
 			app := newFullTestApp(t)
 			app.width, app.height = 160, 44
 			app.AddOrchestrator("deep")
-			agent := app.ws.AgentMgr().Get("deep").State
+			agent := app.ws.AgentMgr().Node("deep").State
 			text := markdownThinking(200_000)
 			var frames []time.Duration
 			for start := 0; start < len(text); start += 110 {
@@ -111,7 +111,7 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	defer app.SetProgram(nil)
 	app.width, app.height = 160, 44
 	app.AddOrchestrator("history")
-	agent := app.ws.AgentMgr().Get("history").State
+	agent := app.ws.AgentMgr().Node("history").State
 	long := markdownThinking(300_000) + "The last sentence of the long thought."
 	for i := range 40 {
 		content := markdownThinking(2_000)
@@ -249,7 +249,7 @@ func TestManyThinkingSessionsSwitchWithoutLeftoverPanes(t *testing.T) {
 		for i, id := range ids {
 			app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: id, Data: conversation.TurnIdentity{Generation: uint64(turn + 1), ModelID: "open-model"}})
 			app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: id, Data: reasoning.Delta{Text: markdownThinking(1_500 + 40*i), Kind: reasoning.Provisional}})
-			if pane := app.thinkingPaneID(app.ws.AgentMgr().Get(id).State); pane != "" {
+			if pane := app.thinkingPaneID(app.ws.AgentMgr().Node(id).State); pane != "" {
 				if seen[pane] {
 					t.Fatalf("turn %d reused pane %q", turn, pane)
 				}
@@ -287,7 +287,7 @@ func TestBurstMarkdownThinkingRendersOnTheShellWorkLane(t *testing.T) {
 	defer app.SetProgram(nil)
 	app.width, app.height = 160, 44
 	app.AddOrchestrator("burst")
-	agent := app.ws.AgentMgr().Get("burst").State
+	agent := app.ws.AgentMgr().Node("burst").State
 	const final = "Finished rendering the entire burst"
 	text := markdownThinking(200_000) + "\n**" + final + "**"
 	// Hold the shell lane. Even with the whole burst admitted, painting can

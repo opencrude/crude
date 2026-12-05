@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/collaboration"
@@ -118,7 +119,7 @@ func TestIdleActorPendingToolsArmAdvanceAndDisarm(t *testing.T) {
 							if a.maintenance.timer == nil {
 								t.Error("queued lifecycle never armed maintenance")
 							}
-							if a.maintenance.ready != nil || a.ws.AgentMgr.Get("tool-owner").State.Messages.HasPendingToolLifecycles() {
+							if a.maintenance.ready != nil || a.ws.AgentMgr.Node("tool-owner").State.Messages.HasPendingToolLifecycles() {
 								t.Error("settled tool kept maintenance deadline")
 							}
 						}); err != nil {
@@ -188,9 +189,9 @@ func TestIdleActorFullLaneDocumentReleaseRetriesThenDisarms(t *testing.T) {
 }
 
 func TestActorMaintenanceCancellationStopsPendingDeadline(t *testing.T) {
-	mgr := workspace.NewAgentManager()
+	mgr := agentstate.NewManager()
 	c := transcript.New()
-	state := workspace.NewAgentState("agent", c, nil)
+	state := agentstate.New("agent", c, nil)
 	mgr.AddOrchestrator("agent", state)
 	a := &actor{ws: &workspace.Workspace{AgentMgr: mgr}}
 	defer a.maintenance.stop()
@@ -213,7 +214,7 @@ func TestActorMaintenanceCancellationStopsPendingDeadline(t *testing.T) {
 }
 
 func TestMaintenanceReportsQueueDelaySeparatelyFromWork(t *testing.T) {
-	a := &actor{ws: &workspace.Workspace{AgentMgr: workspace.NewAgentManager()}}
+	a := &actor{ws: &workspace.Workspace{AgentMgr: agentstate.NewManager()}}
 	start := time.Now()
 	// A delayed timer carries its deadline, not the time the actor starts.
 	// Use a deliberately old deadline, not a sleep or a machine-speed gate.
@@ -248,7 +249,7 @@ func TestSessionRegistryPublishesSummaryOnlyCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := a.inspect(t.Context(), func() {
-		notice, _ := workspace.NoticeFromEvent(workspace.AgentEvent{Type: workspace.NoticeMemorySaved, Data: map[string]any{"summary_changed": true}})
+		notice, _ := workspace.NoticeFromEvent(agentstate.Event{Type: workspace.NoticeMemorySaved, Data: map[string]any{"summary_changed": true}})
 		a.notice(notice)
 	}); err != nil {
 		t.Fatal(err)

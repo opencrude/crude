@@ -22,7 +22,7 @@ func (w *Workspace) recordAgentUsage(agentID string, data any) (statuscenter.Usa
 		return statuscenter.UsageSummary{}, false
 	}
 	parentID := ""
-	if node := w.AgentMgr.Get(agentID); node != nil && node.Parent != nil {
+	if node := w.AgentMgr.Node(agentID); node != nil && node.Parent != nil {
 		parentID = node.Parent.ID
 	}
 	record, ok := sessiondb.UsageRecordFromEvent(data, sess.SessionID, agentID, parentID, "")

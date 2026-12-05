@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/fileops"
 	"crude/workspace/projectstore"
@@ -100,7 +101,7 @@ type Workspace struct {
 
 	// AgentMgr owns the agent tree (orchestrator + sub-agents). Each
 	// AgentNode.State is a *Session (frontend session for one agent).
-	AgentMgr *AgentManager
+	AgentMgr *agentstate.Manager
 
 	// PaneMgr owns the sub-pane display state (thinking panes, agent panes).
 	// Sub-panes are rendered inline in the parent agent's message list.
@@ -177,7 +178,7 @@ type Workspace struct {
 	// Agent admission and snapshots share the workspace's serialized owner.
 	// These are runtime facts, never a client's selected tab or pane geometry.
 	agentRevision uint64
-	agentPrompts  map[string]AgentPrompt
+	agentPrompts  map[string]agentstate.Prompt
 
 	// ── Backend session config (set by app layer)
 	//
@@ -343,7 +344,7 @@ func NewWorkspace(
 		WorkspaceDir:       wsDir,
 		WorkspaceDB:        wsDB,
 		entry:              setting.Entry{FolderKind: location.Kind},
-		AgentMgr:           NewAgentManager(),
+		AgentMgr:           agentstate.NewManager(),
 		PaneMgr:            subpane.NewPaneManager(),
 		LSPMgr:             lspMgr,
 		ProjectSearch:      NewProjectSearchService(),
@@ -845,7 +846,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 
 	w.LSPMgr = langserver.New(w.Logger)
 	w.LSPMgr.SetWorkspaceRoot(abs)
-	w.AgentMgr = NewAgentManager()
+	w.AgentMgr = agentstate.NewManager()
 	w.agentPrompts = nil
 	w.agentRevision++
 	w.PaneMgr = subpane.NewPaneManager()

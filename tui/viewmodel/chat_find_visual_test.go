@@ -45,7 +45,7 @@ func TestChatFindVisualAcceptance(t *testing.T) {
 	app.width, app.height = 160, 40
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("find-audit")
-	state := app.ws.AgentMgr().Get("find-audit").State
+	state := app.ws.AgentMgr().Node("find-audit").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why does the chat jump when I scroll a long history?"})
 	for i := range 120 {
 		body := fmt.Sprintf("Reply %d keeps **the transcript** steady while the history grows.\n\n- item with `inline code` number %d\n- the scroll model owns the offset", i, i)
@@ -85,7 +85,7 @@ func (m *chatFindVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF2:
 			m.n++
-			state := m.ws.AgentMgr().Get(m.owner).State
+			state := m.ws.AgentMgr().Node(m.owner).State
 			state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: strings.Repeat("streamed viewport ", m.n)})
 			m.syncAgentMessages(m.owner, false)
 			return m, nil

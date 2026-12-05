@@ -106,7 +106,7 @@ func TestPreviousSessionsResumeDirectlyInsideWorkspace(t *testing.T) {
 			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" || app.termDock.IsOpen() {
 				t.Fatal("inline resume did not activate the saved session and return to chat")
 			}
-			if app.ws.AgentMgr().Get("agent-1") == nil {
+			if app.ws.AgentMgr().Node("agent-1") == nil {
 				t.Fatal("resuming a saved session discarded the existing agent")
 			}
 		})

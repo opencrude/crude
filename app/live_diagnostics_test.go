@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/internal/fileuri"
@@ -487,9 +488,9 @@ func liveDiagnosticSoak(t *testing.T, ctx context.Context, shell *liveDiagnostic
 	// Escape, never cancel a presumed generation after a fixed sleep.
 	shell.submit(t, ctx, "For a cancellation lifecycle exercise, write a long numbered explanation of at least 500 independent examples of immutable evidence ownership. Start your answer with STOP_EXERCISE_STARTED_7Q. Do not use tools. The user may stop this answer partway through.")
 	t.Log("live soak: awaiting actual response streaming before one Stop")
-	state := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "response streaming", func(a workspace.AgentSnapshot) bool { return a.Streaming })
+	state := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "response streaming", func(a agentstate.Snapshot) bool { return a.Streaming })
 	shell.program.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
-	settled := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "explicit Stop settled", func(a workspace.AgentSnapshot) bool {
+	settled := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "explicit Stop settled", func(a agentstate.Snapshot) bool {
 		return !a.Running && !a.Thinking && !a.Streaming && !a.Cancelling
 	})
 	if settled.Recovery.CanRetry() {
@@ -501,7 +502,7 @@ func liveDiagnosticSoak(t *testing.T, ctx context.Context, shell *liveDiagnostic
 	rows = liveDiagnosticMessages(t, project, created.SessionID)
 	before := len(rows)
 	shell.submit(t, ctx, "The previous long answer was deliberately stopped. Do not resume or replay it. Read ordinary.txt and answer only its first line plus AFTER_EXPLICIT_STOP_7Q.")
-	afterStop := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "post-Stop root turn settled", func(a workspace.AgentSnapshot) bool {
+	afterStop := awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "post-Stop root turn settled", func(a agentstate.Snapshot) bool {
 		return diagnosticTurnSettledAfter(a, state.TurnIdentity.Generation)
 	})
 	for len(done) > 0 {
@@ -530,14 +531,14 @@ func liveDiagnosticSoak(t *testing.T, ctx context.Context, shell *liveDiagnostic
 			t.Fatal("compaction changed accepted transcript identity", row.Msg.InternalID)
 		}
 	}
-	awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "manual compaction presentation settled", func(a workspace.AgentSnapshot) bool {
+	awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "manual compaction presentation settled", func(a agentstate.Snapshot) bool {
 		return a.ActiveCompaction.OperationID == "" && !a.Running && !a.Thinking && !a.Streaming && !a.Cancelling
 	})
 	before = len(compacted)
 	shell.submit(t, ctx, "After the deliberate Stop and completed context compaction, inspect the current core performance and this exact shell connection using supported self-control. Report the observed core PID and AFTER_COMPACTION_DIAGNOSTICS_7Q; no repair or historical replay.")
 	// A prior turn's done event may still be in transit after a Snapshot observed
 	// its settled state. Drain timing is not a generation fence for a later turn.
-	awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "post-compaction diagnostic turn settled", func(a workspace.AgentSnapshot) bool {
+	awaitLiveDiagnosticAgent(t, ctx, client, ws, created.OrchID, "post-compaction diagnostic turn settled", func(a agentstate.Snapshot) bool {
 		return diagnosticTurnSettledAfter(a, afterStop.TurnIdentity.Generation)
 	})
 	fresh := liveDiagnosticMessages(t, project, created.SessionID)
@@ -551,19 +552,19 @@ func liveDiagnosticSoak(t *testing.T, ctx context.Context, shell *liveDiagnostic
 
 // Completed is an agent lifetime fact (notably a terminated child), not the
 // completion of one reusable root turn. A root must remain usable after done.
-func diagnosticTurnSettledAfter(a workspace.AgentSnapshot, generation uint64) bool {
+func diagnosticTurnSettledAfter(a agentstate.Snapshot, generation uint64) bool {
 	return a.TurnIdentity.Generation > generation && !a.Running && !a.Thinking && !a.Streaming && !a.Cancelling
 }
 
 func TestDiagnosticsHarnessRootTurnSettlement(t *testing.T) {
-	root := workspace.AgentSnapshot{TurnIdentity: conversation.TurnIdentity{Generation: 5}}
+	root := agentstate.Snapshot{TurnIdentity: conversation.TurnIdentity{Generation: 5}}
 	if !diagnosticTurnSettledAfter(root, 4) || root.Completed {
 		t.Fatal("a reusable root's settled turn was confused with agent lifetime completion")
 	}
 	if diagnosticTurnSettledAfter(root, 5) {
 		t.Fatal("previous generation satisfied new-turn settlement")
 	}
-	for _, active := range []workspace.AgentSnapshot{
+	for _, active := range []agentstate.Snapshot{
 		{Running: true}, {Thinking: true}, {Streaming: true}, {Cancelling: true},
 	} {
 		active.TurnIdentity = root.TurnIdentity
@@ -573,11 +574,11 @@ func TestDiagnosticsHarnessRootTurnSettlement(t *testing.T) {
 	}
 }
 
-func awaitLiveDiagnosticAgent(t *testing.T, parent context.Context, c *coreclient.Client, ws, id, stage string, ready func(workspace.AgentSnapshot) bool) workspace.AgentSnapshot {
+func awaitLiveDiagnosticAgent(t *testing.T, parent context.Context, c *coreclient.Client, ws, id, stage string, ready func(agentstate.Snapshot) bool) agentstate.Snapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
-	var last workspace.AgentSnapshot
+	var last agentstate.Snapshot
 	for {
 		var snapshot coreprotocol.WorkspaceSnapshot
 		if err := c.Call(ctx, ws, coreprotocol.Snapshot, &coreprotocol.Empty{}, &snapshot); err != nil {

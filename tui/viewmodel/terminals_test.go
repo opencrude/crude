@@ -9,6 +9,7 @@ import (
 
 	"crude/tui/agentnav"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,7 +17,6 @@ import (
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestTerminalPickerUsesMatchingSuffixNumbersAndNamedPlacement(t *testing.T) {
@@ -286,7 +286,7 @@ func TestTerminalDockAvailableWithoutAISession(t *testing.T) {
 	}
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
-	wsOf(app).AgentMgr = workspace.NewAgentManager()
+	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.ActiveSession = nil
 	mgr := wsOf(app).TermMgr

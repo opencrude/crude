@@ -16,6 +16,7 @@ import (
 	"crude/tui/filetree"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Sequential scripts/tuishot.sh: F2 expands retained output, F3 hydrates the same
@@ -35,7 +36,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 	app.sidebarScreen.SetModel(filetree.NewFileTreeModel(root))
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("command-audit")
-	state := app.ws.AgentMgr().Get("command-audit").State
+	state := app.ws.AgentMgr().Node("command-audit").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Audit captured command output and file icons."})
 	for i, tc := range []struct {
 		tool, cmd, output string
@@ -50,8 +51,8 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := []string{"sync", "async", "native"}[i]
-		state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "args": `{"command":"audit"}`}})
-		state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "result": string(body)}})
+		state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "args": `{"command":"audit"}`}})
+		state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "result": string(body)}})
 	}
 	for i := range 8 {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
@@ -82,7 +83,7 @@ func (m *commandOutputVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("async")
 			return m, nil
 		case tea.KeyF3:
-			state := m.ws.AgentMgr().Get(m.owner).State
+			state := m.ws.AgentMgr().Node(m.owner).State
 			messages := state.Messages.Messages()
 			var records []sessiondb.MessageWithMeta
 			for _, message := range messages {

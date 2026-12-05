@@ -29,7 +29,7 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	app.ActiveSession = session
 	wsOf(app).SessionsByAgent = make(map[string]*workspace.Session)
 	app.ws.SessionsByAgent()["root"] = session
-	app.ws.AgentMgr().Get("root").Model = "glm-5.3"
+	app.ws.AgentMgr().Node("root").Model = "glm-5.3"
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "root"}, Label: "Main Agent", Phase: statuscenter.AgentIdle, Detail: "Idle", ModelID: "glm-5.3"})
 	wsOf(app).RecordAgentUsage("root", map[string]any{
 		"model":      "glm-5.3",

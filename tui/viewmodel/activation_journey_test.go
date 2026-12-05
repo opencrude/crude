@@ -29,6 +29,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
@@ -126,7 +127,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 		t.Fatal("ending the turn stopped a background activation")
 	default:
 	}
-	if app.nextTickDelay(time.UnixMilli(1600)) >= workspace.IdleTickInterval {
+	if app.nextTickDelay(time.UnixMilli(1600)) >= agentstate.IdleTickInterval {
 		t.Fatal("a visible job arc was left on the idle clock")
 	}
 	if os.Getenv("CRUDE_VISUAL_ACTIVATION") == "1" {
@@ -157,7 +158,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	}
 	clickCommandDeck(t, shell, "Show auto-1 in the conversation")
 	var expanded, other bool
-	for _, msg := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, msg := range app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		if job, ok := agenttools.ParseCommandResult(msg.ToolName, msg.Content); ok && msg.ToolName == "capability_activate" {
 			open := app.subPaneProjections.Existing(id).renderer.DisclosureExpanded(msg.InternalID)
 			if job.OutputDescriptor.Handle == "auto-1" {
@@ -287,7 +288,7 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 	owner := &workspace.Session{SessionID: "job-motion", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
 	wsOf(app).Username = "Tester"
 	selectDeckSession(t, app, owner, "job-motion-agent")
-	state := app.ws.AgentMgr().Get("job-motion-agent").State
+	state := app.ws.AgentMgr().Node("job-motion-agent").State
 	stamp := time.Now()
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "I am checking the jobs.", Time: stamp})
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Origin: provider.OriginPeer,

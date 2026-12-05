@@ -100,7 +100,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					app.width, app.height = width, 60
 					app.ApplyThemePreset(preset)
 					app.AddOrchestrator("background-owner")
-					state := app.ws.AgentMgr().Get("background-owner").State
+					state := app.ws.AgentMgr().Node("background-owner").State
 					state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "Regular chat before"})
 					for _, message := range c.messages {
 						state.Messages.AppendMessage(message)
@@ -151,7 +151,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					recovered.width, recovered.height = width, 60
 					recovered.ApplyThemePreset(preset)
 					recovered.AddOrchestrator(state.ID)
-					resumedState := recovered.ws.AgentMgr().Get(state.ID).State
+					resumedState := recovered.ws.AgentMgr().Node(state.ID).State
 					for _, snapshot := range workspace.ConvertMessagesForDisplay(stored) {
 						resumedState.Messages.AppendMessage(snapshot)
 					}
@@ -206,7 +206,7 @@ func TestLiveThinkingPaneBackgroundIncludesMargins(t *testing.T) {
 			app.handleAgentEvent(AgentEventMsg{AgentID: "thinking-owner", Type: "thinking",
 				Data: reasoning.Delta{Text: trace, Kind: reasoning.Raw}})
 			app.paintShellFrame()
-			state := app.ws.AgentMgr().Get("thinking-owner").State
+			state := app.ws.AgentMgr().Node("thinking-owner").State
 			if app.thinkingPaneID(state) == "" {
 				t.Fatal("raw thinking did not open a pane")
 			}

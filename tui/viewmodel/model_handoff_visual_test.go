@@ -9,7 +9,7 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // TestModelHandoffVisualAcceptance drives the real shell through a model
@@ -25,14 +25,14 @@ func TestModelHandoffVisualAcceptance(t *testing.T) {
 	app.Tree.Visible = false
 	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
 	app.AddOrchestrator("root")
-	node := ws.AgentMgr.Get("root")
+	node := ws.AgentMgr.Node("root")
 	node.Model, node.Label = "gpt-6.2-sol", "Main Agent"
 	node.State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant,
 		Content: "I read the release notes. Settings now select another model; the next request uses it after Errand prepares the context."})
 	app.syncAgentMessages(node.ID, false)
-	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Reviewer", "category": "researcher", "model": "gpt-6.2-sol"}})
-	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "Checking the diff.", Kind: reasoning.Provisional}})
-	ws.ApplyAgentEvent(workspace.AgentEvent{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "glm-5.3-flash:cloud"}})
+	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Reviewer", "category": "researcher", "model": "gpt-6.2-sol"}})
+	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "thinking", Data: reasoning.Delta{Text: "Checking the diff.", Kind: reasoning.Provisional}})
+	ws.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "glm-5.3-flash:cloud"}})
 	model := &modelHandoffVisualModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

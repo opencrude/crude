@@ -54,7 +54,7 @@ func TestCompactionVisualAcceptance(t *testing.T) {
 	evidence := os.Getenv("CRUDE_CAPTURE_EVIDENCE")
 	live := &compactionVisualModel{App: shell.app, id: id, release: gate.Release, evidence: evidence}
 	runCompactionVisualProgram(t, live)
-	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.Input.Value() != "Private draft remains" || live.ws.AgentMgr().Get(id).State.ActiveCompaction.Phase != "" {
+	if live.phase != "settled" || normal.Load() != 2 || extraction.Load() != 1 || live.Input.Value() != "Private draft remains" || live.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != "" {
 		t.Fatalf("live journey not settled: phase=%q normal=%d extraction=%d draft=%q", live.phase, normal.Load(), extraction.Load(), live.Input.Value())
 	}
 
@@ -152,7 +152,7 @@ func (m *compactionVisualModel) observePaint() tea.Cmd {
 			return m.mark("active")
 		}
 	case "active":
-		if m.ws.AgentMgr().Get(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction") {
+		if m.ws.AgentMgr().Node(m.id).State.Messages.PendingSteeringCount() == 1 && paintedCompactionChatContains(m.App, "Queue this after compaction") {
 			return m.mark("queued")
 		}
 	case "queued":

@@ -29,7 +29,7 @@ func TestStreamSeparatorVisualAcceptance(t *testing.T) {
 	app.width, app.height = 160, 40
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("ling")
-	state := app.ws.AgentMgr().Get("ling").State
+	state := app.ws.AgentMgr().Node("ling").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Redesign the website."})
 	for i := range 40 {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant,
@@ -84,7 +84,7 @@ func (m *streamSeparatorVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, id := range ids {
 				m.event("tool_result", map[string]any{"tool_id": id, "internal_id": id, "name": "read_file", "result": "export default {}"})
 			}
-			state := m.ws.AgentMgr().Get(m.owner).State
+			state := m.ws.AgentMgr().Node(m.owner).State
 			for i := range 3 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 			}

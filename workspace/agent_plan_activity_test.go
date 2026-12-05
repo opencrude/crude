@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/plan"
@@ -58,10 +59,10 @@ func TestAgentActivityUsesExactPlanOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(backend.Close)
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("root", &AgentState{Messages: transcript.New()})
-	mgr.AddSubAgent("child", "root", "Child", "model", "crafter", &AgentState{Messages: transcript.New()})
-	mgr.AddSubAgent("no-plan", "root", "Empty", "model", "crafter", &AgentState{Messages: transcript.New()})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("root", &agentstate.State{Messages: transcript.New()})
+	mgr.AddSubAgent("child", "root", "Child", "model", "crafter", &agentstate.State{Messages: transcript.New()})
+	mgr.AddSubAgent("no-plan", "root", "Empty", "model", "crafter", &agentstate.State{Messages: transcript.New()})
 	owner := &Session{AgentID: "root", backend: backend}
 	ws := &Workspace{AgentMgr: mgr, SessionsByAgent: map[string]*Session{"root": owner}}
 	root := ws.AgentActivity("root").Plan

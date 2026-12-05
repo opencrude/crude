@@ -29,7 +29,7 @@ func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
 	if anchor.Empty() {
 		t.Fatal("no Errand control in an agent-only view")
 	}
-	helper := app.ws.AgentMgr().Get("workspace-agent").State
+	helper := app.ws.AgentMgr().Node("workspace-agent").State
 	helper.Running = true
 	app.paintShellFrame()
 	if !app.headerScreen.NeedsAnimation() || app.headerActionRect(errandHeaderAction) != anchor {

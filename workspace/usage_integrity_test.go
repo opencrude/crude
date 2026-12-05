@@ -6,13 +6,14 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 func TestUsageContextIsAgentLocalAndLiveEqualsPersisted(t *testing.T) {
 	makeWorkspace := func() *Workspace {
-		manager := NewAgentManager()
-		manager.AddOrchestrator("root", NewAgentState("root", nil, nil))
-		manager.AddSubAgent("child", "root", "child", "model", "researcher", NewAgentState("child", nil, nil))
+		manager := agentstate.NewManager()
+		manager.AddOrchestrator("root", agentstate.New("root", nil, nil))
+		manager.AddSubAgent("child", "root", "child", "model", "researcher", agentstate.New("child", nil, nil))
 		return &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": NewSession("session", "root", nil, nil)}}
 	}
 	live, resumed := makeWorkspace(), makeWorkspace()
@@ -55,8 +56,8 @@ func TestUsageContextIsAgentLocalAndLiveEqualsPersisted(t *testing.T) {
 }
 
 func TestUsageRequestRevisionsInvalidateCacheWithoutDoubleCounting(t *testing.T) {
-	manager := NewAgentManager()
-	manager.AddOrchestrator("root", NewAgentState("root", nil, nil))
+	manager := agentstate.NewManager()
+	manager.AddOrchestrator("root", agentstate.New("root", nil, nil))
 	w := &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": NewSession("session", "root", nil, nil)}}
 	event := map[string]any{"request_id": "request", "reported_at": int64(10), "turn_generation": uint64(1), "prompt": 100, "completion": 10, "context_prompt": 100, "context_window": 1000}
 	w.RecordAgentUsage("root", event)

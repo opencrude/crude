@@ -13,7 +13,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/types/statuscenter"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func TestWorkspaceTwentyKBReplyCompleteCarrierByteGate(t *testing.T) {
@@ -67,7 +67,7 @@ func TestWorkspaceTwentyKBReplyCompleteCarrierByteGate(t *testing.T) {
 			return err
 		}
 		var text strings.Builder
-		for _, message := range replica.AgentMgr.Get("reply-owner").State.Messages.Messages() {
+		for _, message := range replica.AgentMgr.Node("reply-owner").State.Messages.Messages() {
 			text.WriteString(message.Content)
 		}
 		select {
@@ -116,7 +116,7 @@ func TestWorkspaceTwentyKBReplyCompleteCarrierByteGate(t *testing.T) {
 
 func TestWorkspaceMetadataComparisonDoesNotSuppressStatusTransitions(t *testing.T) {
 	clock := time.Unix(100, 0)
-	original := workspace.AgentSnapshot{ID: "owner", Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentResponding, Detail: "Receiving response", UpdatedAt: clock}}}
+	original := agentstate.Snapshot{ID: "owner", Activity: statuscenter.AgentActivityView{Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentResponding, Detail: "Receiving response", UpdatedAt: clock}}}
 	observed := original
 	observed.LastTokenTime = clock.Add(time.Second)
 	observed.ConversationRevision = 7
@@ -124,11 +124,11 @@ func TestWorkspaceMetadataComparisonDoesNotSuppressStatusTransitions(t *testing.
 	if !reflect.DeepEqual(stateMetadata(original), stateMetadata(observed)) {
 		t.Fatal("observation clocks changed semantic metadata")
 	}
-	for _, mutate := range []func(*workspace.AgentSnapshot){
-		func(s *workspace.AgentSnapshot) { s.Activity.Status.Phase = statuscenter.AgentCompleted },
-		func(s *workspace.AgentSnapshot) { s.Activity.Status.Detail = "A different status" },
-		func(s *workspace.AgentSnapshot) { s.Activity.Status.PhaseStartedAt = clock.Add(time.Second) },
-		func(s *workspace.AgentSnapshot) { s.Activity.Status.NeedsAction = true },
+	for _, mutate := range []func(*agentstate.Snapshot){
+		func(s *agentstate.Snapshot) { s.Activity.Status.Phase = statuscenter.AgentCompleted },
+		func(s *agentstate.Snapshot) { s.Activity.Status.Detail = "A different status" },
+		func(s *agentstate.Snapshot) { s.Activity.Status.PhaseStartedAt = clock.Add(time.Second) },
+		func(s *agentstate.Snapshot) { s.Activity.Status.NeedsAction = true },
 	} {
 		changed := observed
 		mutate(&changed)

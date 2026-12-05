@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/terminalruntime"
 
@@ -18,7 +19,7 @@ import (
 // Agents is the agent inventory, turn control and blocking-prompt surface.
 type Agents interface {
 	// AgentMgr is the agent tree and flat index (replicated state holder).
-	AgentMgr() *workspace.AgentManager
+	AgentMgr() *agentstate.Manager
 	// PaneMgr is the sub-pane display state (replicated state holder).
 	PaneMgr() *subpane.PaneManager
 	// AdvanceAgentState advances domain-owned lifecycle transitions. A consumer
@@ -67,19 +68,19 @@ type Agents interface {
 	// events. It never uses focus, terminal width, a renderer or a client's clock.
 	// Identity-free service events are admitted only for existing owners, except
 	// explicit child registration under an existing parent.
-	ApplyAgentEvent(evt workspace.AgentEvent) workspace.AgentReduction
+	ApplyAgentEvent(evt agentstate.Event) workspace.AgentReduction
 	// ApplyAgentStatusEvent reduces an accepted agent event into workspace status.
 	// Call after applying the event to the owning agent state; ingress owns
 	// identity and stale-upload rejection. Like AgentManager, it requires
 	// serialized admission.
-	ApplyAgentStatusEvent(evt workspace.AgentEvent)
+	ApplyAgentStatusEvent(evt agentstate.Event)
 	// AppendAgentMessages admits neutral evidence and optionally normalizes a
 	// cold stopped transcript. UI projection helpers cannot mutate Conversation
 	// directly.
 	AppendAgentMessages(id string, messages []conversation.Message, stopped bool) bool
 	// RegisterAgentRoot establishes inventory independently of any rendered shell.
 	// Workspace lifecycle and all methods in this file require serialized callers.
-	RegisterAgentRoot(id string) *workspace.AgentNode
+	RegisterAgentRoot(id string) *agentstate.Node
 	// ForgetAgentInventory removes a terminated subtree from the semantic owner.
 	// Call only after CloseAgent has routed cancellation with its ownership
 	// intact.

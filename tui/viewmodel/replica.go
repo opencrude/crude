@@ -43,7 +43,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		commands = append(commands, m.takePendingFirstInput(id))
 	}
 	for id := range m.pendingOrchestrators {
-		if m.ws.AgentMgr().Get(id) != nil {
+		if m.ws.AgentMgr().Node(id) != nil {
 			delete(m.pendingOrchestrators, id)
 			m.addOrchestrator(id, true)
 			commands = append(commands, m.takePendingFirstInput(id))
@@ -113,7 +113,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 // minimized the shell stays on the workspace home.
 func (m *App) initialAgentFocus(attached []string) string {
 	candidate := func(id string) bool {
-		return m.ws.AgentMgr().Get(id) != nil && !m.AgentView.IsHidden(id) && !workspace.SessionIsErrand(m.ws.SessionsByAgent()[id])
+		return m.ws.AgentMgr().Node(id) != nil && !m.AgentView.IsHidden(id) && !workspace.SessionIsErrand(m.ws.SessionsByAgent()[id])
 	}
 	if remembered := m.rememberedAgent; remembered != "" && slices.Contains(attached, remembered) && candidate(remembered) {
 		return remembered

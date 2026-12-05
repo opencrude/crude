@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/types/conversation"
@@ -17,7 +18,7 @@ func TestRecoveredCompletionAcknowledgesAcceptedResponse(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			w := newIngressWorkspace(t)
 			if owner == "child" {
-				w.ApplyAgentEvent(AgentEvent{AgentID: owner, Type: "sub_agent_started", Data: map[string]string{
+				w.ApplyAgentEvent(agentstate.Event{AgentID: owner, Type: "sub_agent_started", Data: map[string]string{
 					"agent_id": owner, "parent_id": "root", "agent_name": "Child",
 				}})
 			}
@@ -45,7 +46,7 @@ func TestRecoveredCompletionAcknowledgesAcceptedResponse(t *testing.T) {
 			for _, token := range strings.SplitAfter(answer, "\n") {
 				emit("stream_token", token)
 			}
-			state := w.AgentMgr.Get(owner).State
+			state := w.AgentMgr.Node(owner).State
 			accepted := state.Messages.Messages()
 			answerID := accepted[len(accepted)-1].InternalID
 			status.State, status.UpdatedAt = recovery.Recovered, time.Unix(1002, 0)
@@ -71,8 +72,8 @@ func TestRecoveredCompletionAcknowledgesAcceptedResponse(t *testing.T) {
 }
 
 func TestResponseCompletionKeepsNonstreamedAndLaterRequestText(t *testing.T) {
-	state := NewAgentState("owner", nil, nil)
-	emit := func(kind string, data any) { state.ApplyEvent(AgentEvent{Type: kind, Data: data}) }
+	state := agentstate.New("owner", nil, nil)
+	emit := func(kind string, data any) { state.ApplyEvent(agentstate.Event{Type: kind, Data: data}) }
 	emit("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})
 	emit("phase", map[string]any{"name": "preparing", "request_id": "first"})
 	emit("stream_token", "Original response")
@@ -92,8 +93,8 @@ func TestResponseCompletionKeepsNonstreamedAndLaterRequestText(t *testing.T) {
 }
 
 func TestRecoveredCompletionDoesNotRepeatContinuationSuffix(t *testing.T) {
-	state := NewAgentState("owner", nil, nil)
-	emit := func(kind string, data any) { state.ApplyEvent(AgentEvent{Type: kind, Data: data}) }
+	state := agentstate.New("owner", nil, nil)
+	emit := func(kind string, data any) { state.ApplyEvent(agentstate.Event{Type: kind, Data: data}) }
 	emit("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})
 	emit("phase", map[string]any{"name": "preparing", "request_id": "partial"})
 	emit("stream_token", "Original response. ")
@@ -114,17 +115,17 @@ func TestRecoveredCompletionDoesNotRepeatContinuationSuffix(t *testing.T) {
 
 func TestRecoveryTransitionsRetainOneCanonicalRowAndUnfinishedOwnership(t *testing.T) {
 	chat := transcript.New()
-	state := NewAgentState("owner", chat, nil)
-	handleEvent := func(event AgentEvent) {
+	state := agentstate.New("owner", chat, nil)
+	handleEvent := func(event agentstate.Event) {
 		state.ApplyEvent(event)
 	}
-	handleEvent(AgentEvent{Type: "stream_token", Data: "accepted output"})
+	handleEvent(agentstate.Event{Type: "stream_token", Data: "accepted output"})
 	status := recovery.Status{
 		ID: "incident", AgentID: "owner", Generation: 1, State: recovery.Recovering, Attempt: 1,
 		StartedAt: time.Unix(1000, 0), UpdatedAt: time.Unix(1001, 0), Summary: "Recovering connection", Detail: "HTTP 503",
 	}
 	handle := func(status recovery.Status) {
-		handleEvent(AgentEvent{Type: "recovery", Data: status})
+		handleEvent(agentstate.Event{Type: "recovery", Data: status})
 	}
 	handle(status)
 	status.State, status.Attempt, status.Summary = recovery.NeedsAttention, 2, "Check account"
@@ -156,10 +157,10 @@ func TestRecoveryTransitionsRetainOneCanonicalRowAndUnfinishedOwnership(t *testi
 }
 
 func TestStaleRecoveryCannotReplaceANewerTurn(t *testing.T) {
-	state := NewAgentState("owner", transcript.New(), nil)
+	state := agentstate.New("owner", transcript.New(), nil)
 	state.TurnIdentity = conversation.TurnIdentity{Generation: 3, ModelID: "model"}
 	state.Running = true
-	state.ApplyEvent(AgentEvent{Type: "recovery", Data: recovery.Status{ID: "old", AgentID: "owner", Generation: 2, State: recovery.NeedsAttention}})
+	state.ApplyEvent(agentstate.Event{Type: "recovery", Data: recovery.Status{ID: "old", AgentID: "owner", Generation: 2, State: recovery.NeedsAttention}})
 	if state.Recovery.ID != "" || len(state.Messages.Messages()) != 0 || !state.IsActive() {
 		t.Fatal("stale recovery changed a replacement turn")
 	}

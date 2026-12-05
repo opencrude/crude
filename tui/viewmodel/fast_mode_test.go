@@ -12,7 +12,7 @@ import (
 	"crude/internal/providersim"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -216,7 +216,7 @@ func TestFastIndicatorStaysWithItsRootSession(t *testing.T) {
 		}
 	}
 	pane := app.ws.PaneMgr().Ensure("fast-child", subpane.PaneAgent, "child")
-	child := workspace.NewAgentState("fast-child", pane.Messages, app.ws.Logger())
+	child := agentstate.New("fast-child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("fast-child", first, "Child", "child-model", "researcher", child)
 	for _, agentID := range []string{second, "fast-child"} {
 		app.switchToAgentView(agentID)

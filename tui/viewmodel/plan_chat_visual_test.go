@@ -29,7 +29,7 @@ func TestPlanChatVisualAcceptance(t *testing.T) {
 	defer ws.Close()
 	app.Tree.Visible = false
 	app.AddOrchestrator("visual-plan")
-	state := app.ws.AgentMgr().Get("visual-plan").State
+	state := app.ws.AgentMgr().Node("visual-plan").State
 	state.Running = true
 	for i := range 12 {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: fmt.Sprintf("### Accepted result %d\n\nChecked state ownership and retained completed work. The draft stays untouched while browsing the plan and older messages.", i+1), Time: time.Now()})

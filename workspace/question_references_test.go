@@ -5,17 +5,18 @@ import (
 
 	"crude/types/attachment"
 	"crude/types/conversation"
+	"crude/workspace/agentstate"
 )
 
 // A live question result names the attachments of its answers. The tool row
 // keeps them as spans of its own text, so the transcript opens them as it
 // opens prompt attachments, before the session is ever reopened.
 func TestLiveQuestionResultKeepsAnswerAttachments(t *testing.T) {
-	state := NewAgentState("root", nil, nil)
-	state.ApplyEvent(AgentEvent{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
-	state.ApplyEvent(AgentEvent{Type: "tool_call", Data: map[string]any{"internal_id": "call-1", "tool_id": "tool-1", "name": "question"}})
+	state := agentstate.New("root", nil, nil)
+	state.ApplyEvent(agentstate.Event{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"internal_id": "call-1", "tool_id": "tool-1", "name": "question"}})
 	result := "Q1: Which window?\nA1: this one [Pasted IMG1]"
-	state.ApplyEvent(AgentEvent{Type: "tool_result", Data: map[string]any{
+	state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{
 		"internal_id": "call-1", "tool_id": "tool-1", "name": "question", "result": result,
 		"references": []attachment.Target{{ReferenceID: "ref-1", Label: "[Pasted IMG1]"}},
 	}})

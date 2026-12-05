@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -25,12 +26,12 @@ func TestToolPathProjectionUsesWorkspaceRoot(t *testing.T) {
 	path := filepath.Join(root, "src", "long_filename.go")
 	app := newWorkspaceSwitchLifecycleApp(t, root)
 	app.AddOrchestrator("path-owner")
-	state := app.ws.AgentMgr().Get("path-owner").State
+	state := app.ws.AgentMgr().Node("path-owner").State
 	args, err := json.Marshal(map[string]string{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "read", "tool_id": "call", "name": "read_file", "args": string(args),
 	}})
 	app.syncAgentMessages(state.ID, false)
@@ -57,13 +58,13 @@ func TestToolPathProjectionFollowsWorkspaceSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.AddOrchestrator("second-owner")
-	state := app.ws.AgentMgr().Get("second-owner").State
+	state := app.ws.AgentMgr().Node("second-owner").State
 	path := filepath.Join(second, "src", "new.go")
 	args, err := json.Marshal(map[string]string{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "read", "tool_id": "call", "name": "read_file", "args": string(args),
 	}})
 	app.syncAgentMessages(state.ID, false)
@@ -78,8 +79,8 @@ func TestToolPathProjectionFollowsWorkspaceSwitch(t *testing.T) {
 }
 
 func TestRelativePathsInStreamingAndFailedRows(t *testing.T) {
-	state := workspace.NewAgentState("agent", transcript.New(), nil)
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
+	state := agentstate.New("agent", transcript.New(), nil)
+	state.ApplyEvent(agentstate.Event{Type: "tool_call_streaming", Data: map[string]any{
 		"internal_id": "read", "tool_id": "call", "name": "read_file",
 		"path": "/project/src/a.go", "offset": 2, "limit": 5,
 	}})
@@ -93,8 +94,8 @@ func TestRelativePathsInStreamingAndFailedRows(t *testing.T) {
 		t.Fatalf("streaming path or line range lost: %+v", rows)
 	}
 	for i, name := range []string{"lsp", "grep_files"} {
-		stream := workspace.NewAgentState("stream", transcript.New(), nil)
-		stream.ApplyEvent(workspace.AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
+		stream := agentstate.New("stream", transcript.New(), nil)
+		stream.ApplyEvent(agentstate.Event{Type: "tool_call_streaming", Data: map[string]any{
 			"internal_id": name, "tool_id": name, "name": name, "path": "/project/src/a.go",
 		}})
 		messages, _ := chatMessagesFromConversation(stream.Messages)
@@ -231,11 +232,11 @@ func TestRelativeParallelToolRowsAndDisclosure(t *testing.T) {
 	const root = "/project"
 	input := `{"tool_uses":[{"recipient_name":"functions.read_file","parameters":{"path":"/project/src/a.go"}},{"recipient_name":"functions.grep_files","parameters":{"pattern":"needle","path":"/project/src"}}]}`
 	result := `{"results":[{"recipient_name":"read_file","result":"literal /project/src/a.go","error":false},{"recipient_name":"grep_files","result":"1 match\nsrc/a.go:1: needle","error":false}]}`
-	state := workspace.NewAgentState("agent", transcript.New(), nil)
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
+	state := agentstate.New("agent", transcript.New(), nil)
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "batch", "tool_id": "call", "name": "multi_tool_use.parallel", "args": input,
 	}})
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{
+	state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{
 		"internal_id": "batch", "tool_id": "call", "name": "multi_tool_use.parallel", "result": result,
 	}})
 	snapshot := state.Messages.Messages()[0]

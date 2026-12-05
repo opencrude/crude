@@ -27,7 +27,7 @@ func addOrchestrator(app *App, id string) {
 }
 
 func fillAgentChat(app *App, agentID string, count int, prefix string) {
-	node := app.ws.AgentMgr().Get(agentID)
+	node := app.ws.AgentMgr().Node(agentID)
 	if node == nil || node.State == nil || node.State.Messages == nil {
 		panic("agent missing for fillAgentChat")
 	}
@@ -123,7 +123,7 @@ func TestAgentChatScrollStreamingDoesNotAlterSavedSnapshot(t *testing.T) {
 	switchToAgentTab(app, "agent-b")
 	renderAgentChat(app)
 
-	nodeB := app.ws.AgentMgr().Get("agent-b")
+	nodeB := app.ws.AgentMgr().Node("agent-b")
 	nodeB.State.Streaming = true
 	projB := app.subPaneProjections.Existing("agent-b")
 	projB.renderer.SetStreaming(true)
@@ -212,7 +212,7 @@ func TestAgentChatScrollContentShrinkClampsRestore(t *testing.T) {
 	switchToAgentTab(app, "agent-b")
 	renderAgentChat(app)
 
-	node := app.ws.AgentMgr().Get("agent-a")
+	node := app.ws.AgentMgr().Node("agent-a")
 	node.State.Messages = transcript.New()
 	node.State.Messages.AppendMessage(conversation.Message{
 		Role:    conversation.RoleAssistant,

@@ -51,7 +51,7 @@ func TestAppendActiveMessageUpdatesConversationAndProjection(t *testing.T) {
 
 	app.appendActiveMessage(conversation.ChatMessage{Role: conversation.RoleAssistant, Content: "hello", Time: time.Unix(1, 0)})
 
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	if node == nil || node.State == nil {
 		t.Fatal("agent state was not created")
 	}

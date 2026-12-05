@@ -4,7 +4,7 @@ package agentnav
 import (
 	"slices"
 
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Selection is one shell's navigation over a shared inventory. Exact node
@@ -15,9 +15,9 @@ import (
 // appear in their parent's transcript and the Agents list, and own a tab only
 // after someone opens them.
 type Selection struct {
-	inventory *workspace.AgentManager
-	selected  *workspace.AgentNode
-	choices   map[*workspace.AgentNode]agentTabChoice
+	inventory *agentstate.Manager
+	selected  *agentstate.Node
+	choices   map[*agentstate.Node]agentTabChoice
 	// remembered holds this client's saved choices for agents it has not seen
 	// in this attachment yet, by durable agent ID. A node adopts its choice the
 	// first time the view observes it; until then the choice is kept so it
@@ -36,8 +36,8 @@ const (
 )
 
 // New binds a new local selection to the detached inventory.
-func New(inventory *workspace.AgentManager) *Selection {
-	return &Selection{inventory: inventory, choices: make(map[*workspace.AgentNode]agentTabChoice)}
+func New(inventory *agentstate.Manager) *Selection {
+	return &Selection{inventory: inventory, choices: make(map[*agentstate.Node]agentTabChoice)}
 }
 
 // maxRememberedAgents bounds the memory of agents this client no longer sees.
@@ -108,7 +108,7 @@ func (v *Selection) Chosen(id string) bool {
 	if v == nil || v.inventory == nil {
 		return false
 	}
-	node := v.inventory.Get(id)
+	node := v.inventory.Node(id)
 	if node == nil {
 		_, remembered := v.remembered[id]
 		return remembered
@@ -124,7 +124,7 @@ func (v *Selection) Revision() uint64 {
 	return v.revision
 }
 
-func (v *Selection) choice(node *workspace.AgentNode) agentTabChoice {
+func (v *Selection) choice(node *agentstate.Node) agentTabChoice {
 	if chosen, ok := v.remembered[node.ID]; ok {
 		delete(v.remembered, node.ID)
 		if chosen != openAgentTab || node.Parent != nil {
@@ -135,13 +135,13 @@ func (v *Selection) choice(node *workspace.AgentNode) agentTabChoice {
 }
 
 // familyHidden reports whether this node's choice also hides its descendants.
-func familyHidden(node *workspace.AgentNode, choice agentTabChoice) bool {
+func familyHidden(node *agentstate.Node, choice agentTabChoice) bool {
 	return choice == minimizeAgentFamily || choice == defaultAgentTab && node.Parent != nil
 }
 
 // ActiveNode returns the active agent only while its exact inventory node is current.
-func (v *Selection) ActiveNode() *workspace.AgentNode {
-	if v == nil || v.inventory == nil || v.selected == nil || v.inventory.Get(v.selected.ID) != v.selected {
+func (v *Selection) ActiveNode() *agentstate.Node {
+	if v == nil || v.inventory == nil || v.selected == nil || v.inventory.Node(v.selected.ID) != v.selected {
 		return nil
 	}
 	return v.selected
@@ -158,7 +158,7 @@ func (v *Selection) ActiveID() string {
 // SetActive selects a visible agent in this inventory.
 func (v *Selection) SetActive(id string) {
 	if v != nil && v.inventory != nil {
-		if node := v.inventory.Get(id); node != nil && !v.IsHidden(id) {
+		if node := v.inventory.Node(id); node != nil && !v.IsHidden(id) {
 			v.selected = node
 		}
 	}
@@ -176,7 +176,7 @@ func (v *Selection) IsHidden(id string) bool {
 	if v == nil || v.inventory == nil {
 		return false
 	}
-	target := v.inventory.Get(id)
+	target := v.inventory.Node(id)
 	for node := target; node != nil; node = node.Parent {
 		choice := v.choice(node)
 		if familyHidden(node, choice) || node == target && choice == minimizeAgentTab {
@@ -188,7 +188,7 @@ func (v *Selection) IsHidden(id string) bool {
 
 // IsMinimized reports an explicit tab or family choice, not a child that
 // never had a tab or was closed automatically when it finished.
-func (v *Selection) IsMinimized(node *workspace.AgentNode) bool {
+func (v *Selection) IsMinimized(node *agentstate.Node) bool {
 	for current := node; current != nil; current = current.Parent {
 		choice := v.choice(current)
 		if choice == minimizeAgentFamily || current == node && choice == minimizeAgentTab {
@@ -203,7 +203,7 @@ func (v *Selection) SetHidden(id string, hidden bool) {
 	if v == nil || v.inventory == nil {
 		return
 	}
-	node := v.inventory.Get(id)
+	node := v.inventory.Node(id)
 	if node == nil {
 		return
 	}
@@ -216,7 +216,7 @@ func (v *Selection) SetHidden(id string, hidden bool) {
 	v.setChoice(node, choice)
 }
 
-func (v *Selection) setChoice(node *workspace.AgentNode, choice agentTabChoice) {
+func (v *Selection) setChoice(node *agentstate.Node, choice agentTabChoice) {
 	if v.choice(node) != choice {
 		v.revision++
 		if choice == defaultAgentTab {
@@ -231,32 +231,32 @@ func (v *Selection) setChoice(node *workspace.AgentNode, choice agentTabChoice) 
 }
 
 // VisibleNodes returns the visible inventory in stable forest order.
-func (v *Selection) VisibleNodes() []*workspace.AgentNode {
-	var out []*workspace.AgentNode
-	v.visitVisible(true, func(node *workspace.AgentNode) { out = append(out, node) })
+func (v *Selection) VisibleNodes() []*agentstate.Node {
+	var out []*agentstate.Node
+	v.visitVisible(true, func(node *agentstate.Node) { out = append(out, node) })
 	return out
 }
 
 // TabOrder returns the visible agent IDs in forest order.
 func (v *Selection) TabOrder() []string {
 	var ids []string
-	v.visitVisible(true, func(node *workspace.AgentNode) { ids = append(ids, node.ID) })
+	v.visitVisible(true, func(node *agentstate.Node) { ids = append(ids, node.ID) })
 	return ids
 }
 
 // VisibleCount counts visible tabs without allocating the tab list.
 func (v *Selection) VisibleCount() int {
 	var count int
-	v.visitVisible(false, func(*workspace.AgentNode) { count++ })
+	v.visitVisible(false, func(*agentstate.Node) { count++ })
 	return count
 }
 
-func (v *Selection) visitVisible(observeHidden bool, yield func(*workspace.AgentNode)) {
+func (v *Selection) visitVisible(observeHidden bool, yield func(*agentstate.Node)) {
 	if v == nil || v.inventory == nil {
 		return
 	}
-	var visit func(*workspace.AgentNode, bool)
-	visit = func(node *workspace.AgentNode, ancestorsVisible bool) {
+	var visit func(*agentstate.Node, bool)
+	visit = func(node *agentstate.Node, ancestorsVisible bool) {
 		if node == nil {
 			return
 		}
@@ -280,7 +280,7 @@ func (v *Selection) visitVisible(observeHidden bool, yield func(*workspace.Agent
 }
 
 // ForgetSubtree releases shell choices when inventory is explicitly removed.
-func (v *Selection) ForgetSubtree(node *workspace.AgentNode) {
+func (v *Selection) ForgetSubtree(node *agentstate.Node) {
 	if v == nil || node == nil {
 		return
 	}
@@ -299,7 +299,7 @@ func (v *Selection) Restore(id string) {
 	if v == nil || v.inventory == nil {
 		return
 	}
-	node := v.inventory.Get(id)
+	node := v.inventory.Node(id)
 	for current := node; current != nil; current = current.Parent {
 		if current == node || familyHidden(current, v.choice(current)) {
 			v.SetHidden(current.ID, false)
@@ -313,7 +313,7 @@ func (v *Selection) Minimize(id string, family bool) []string {
 	if v == nil || v.inventory == nil {
 		return nil
 	}
-	node := v.inventory.Get(id)
+	node := v.inventory.Node(id)
 	if node == nil {
 		return nil
 	}
@@ -327,7 +327,7 @@ func (v *Selection) Minimize(id string, family bool) []string {
 
 // Archive restores a finished agent's default tab choice without erasing
 // explicit minimize choices.
-func (v *Selection) Archive(node *workspace.AgentNode) {
+func (v *Selection) Archive(node *agentstate.Node) {
 	if v == nil || node == nil {
 		return
 	}
@@ -337,13 +337,13 @@ func (v *Selection) Archive(node *workspace.AgentNode) {
 }
 
 // SubtreeIDs returns the node and its descendants in inventory order.
-func SubtreeIDs(root *workspace.AgentNode) []string {
+func SubtreeIDs(root *agentstate.Node) []string {
 	if root == nil {
 		return nil
 	}
 	ids := make([]string, 0, 1+len(root.Children))
-	var appendTree func(*workspace.AgentNode)
-	appendTree = func(node *workspace.AgentNode) {
+	var appendTree func(*agentstate.Node)
+	appendTree = func(node *agentstate.Node) {
 		if node == nil {
 			return
 		}

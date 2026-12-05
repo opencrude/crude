@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"crude/tui/agentnav"
+	"crude/workspace/agentstate"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -14,7 +15,6 @@ import (
 	"crude/tui/filetree"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // TestStartupFocus_LauncherOwnsEnterAndHints is the behavioural contract for
@@ -37,7 +37,7 @@ func TestStartupFocus_LauncherOwnsEnterAndHints(t *testing.T) {
 	app.ChatAreaHeight = 20
 	app.BufferMgr = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
-	wsOf(app).AgentMgr = workspace.NewAgentManager()
+	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.actionRegistry = ui.DefaultRegistry()
 	if app.FocusStack == nil {

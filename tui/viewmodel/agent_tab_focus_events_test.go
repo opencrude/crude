@@ -7,6 +7,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -101,7 +102,7 @@ func TestLateBackgroundAgentInitializationPreservesEditorSelection(t *testing.T)
 	app.ws.AgentMgr().AddOrchestrator("late", nil)
 	app.handleAgentEvent(AgentEventMsg{AgentID: "late", Type: "phase", Data: map[string]any{"name": "waiting_provider"}})
 	assertEditorStillPainted(t, app, path)
-	if app.AgentView.ActiveID() != "" || app.ws.AgentMgr().Get("late").State == nil {
+	if app.AgentView.ActiveID() != "" || app.ws.AgentMgr().Node("late").State == nil {
 		t.Fatal("late initialization selected an agent or lost its state")
 	}
 }
@@ -114,7 +115,7 @@ func TestBackgroundChildPromptPreservesParentTab(t *testing.T) {
 	app.ActiveSession = session
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher",
-		workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
+		agentstate.New("child", pane.Messages, app.ws.Logger()))
 	app.syncAgentWindowTabs()
 	app.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "blocking", Data: map[string]string{
 		"block_id": "child-permission", "question": "Allow child write?", "operation": "write",

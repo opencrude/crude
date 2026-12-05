@@ -39,7 +39,7 @@ func TestRealSessionColorPersistenceReplay(t *testing.T) {
 
 	app := newFullTestApp(t)
 	app.AddOrchestrator("replay")
-	node := app.ws.AgentMgr().Get("replay")
+	node := app.ws.AgentMgr().Node("replay")
 	for _, view := range views {
 		node.State.Messages.AppendMessage(conversation.Message(view))
 	}

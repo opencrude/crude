@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
 	"crude/tui/agentnav"
@@ -15,11 +16,11 @@ import (
 )
 
 func TestAgentViewIndependentShellNavigationPreservesSharedLifecycle(t *testing.T) {
-	manager := workspace.NewAgentManager()
-	root := manager.AddOrchestrator("root", &workspace.AgentState{Running: true, Status: "running"})
-	manager.AddSubAgent("parent", "root", "Parent", "model", "crafter", &workspace.AgentState{Running: true})
-	review := manager.AddSubAgent("review", "parent", "Review", "model", "crafter", &workspace.AgentState{Completed: true, Status: "completed"})
-	sibling := manager.AddSubAgent("sibling", "parent", "Sibling", "model", "crafter", &workspace.AgentState{Completed: true})
+	manager := agentstate.NewManager()
+	root := manager.AddOrchestrator("root", &agentstate.State{Running: true, Status: "running"})
+	manager.AddSubAgent("parent", "root", "Parent", "model", "crafter", &agentstate.State{Running: true})
+	review := manager.AddSubAgent("review", "parent", "Review", "model", "crafter", &agentstate.State{Completed: true, Status: "completed"})
+	sibling := manager.AddSubAgent("sibling", "parent", "Sibling", "model", "crafter", &agentstate.State{Completed: true})
 	owner := &workspace.Workspace{AgentMgr: manager, Status: workstatus.New(nil, nil)}
 	shared := shellport.Local(owner)
 	// Navigation-only holders: no running Apps, event sinks or shared UI resources.
@@ -32,7 +33,7 @@ func TestAgentViewIndependentShellNavigationPreservesSharedLifecycle(t *testing.
 			right.AgentView.SetHidden(node.ID, false)
 		}
 	}
-	before := make(map[string]workspace.AgentState)
+	before := make(map[string]agentstate.State)
 	for _, node := range manager.AllNodes() {
 		before[node.ID] = *node.State
 	}

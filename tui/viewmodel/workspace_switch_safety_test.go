@@ -61,7 +61,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	one := newRemoteJourneyShell(t, rt, root)
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, rt, root)
-	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	app := one.app
 	first := switchTestFile(t, root, "a.txt", "first")
 	second := switchTestFile(t, root, "b.txt", "second")
@@ -137,7 +137,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 		t.Fatal("Close-view did not automatically continue the original switch")
 	}
 	liveTestSync(t, two.app)
-	if peer.Value() != "Bsecond" || !peer.Modified() || two.app.ws.AgentMgr().Get(id) == nil {
+	if peer.Value() != "Bsecond" || !peer.Modified() || two.app.ws.AgentMgr().Node(id) == nil {
 		t.Fatal("switch discarded shared unsaved text or retained agent")
 	}
 	data, err = os.ReadFile(second)

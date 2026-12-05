@@ -32,7 +32,7 @@ func (m *App) handleCancel() tea.Cmd {
 // canCancelAgent is the single cancel precondition for every entry point
 // (Esc, palette, menus, prompts): live work, or a recovery parked for retry.
 func (m *App) canCancelAgent(agentID string) bool {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	return node != nil && node.State.CanStop()
 }
 
@@ -44,7 +44,7 @@ func (m *App) cancelAgentTurn(agentID string) bool {
 	if agentID == "" || !m.canCancelAgent(agentID) {
 		return false
 	}
-	state := m.ws.AgentMgr().Get(agentID).State
+	state := m.ws.AgentMgr().Node(agentID).State
 	if status, ok := state.ActionableRecovery(); ok {
 		if cancel := m.ws.PrepareCancelAgentRecovery(agentID, status.ID, status.Generation); cancel != nil {
 			m.ws.BeginAgentCancellation(agentID)

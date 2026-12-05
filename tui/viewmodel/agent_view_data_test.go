@@ -6,14 +6,15 @@ import (
 	"crude/core/shellport"
 	"crude/tui/agentnav"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func TestAgentTabViewsExposeDomainStateWithoutTUIObjects(t *testing.T) {
-	manager := workspace.NewAgentManager()
+	manager := agentstate.NewManager()
 	app := &App{ws: shellport.Local(&workspace.Workspace{AgentMgr: manager}), AgentView: agentnav.New(manager)}
-	root := manager.AddOrchestrator("root", workspace.NewAgentState("root", nil, nil))
+	root := manager.AddOrchestrator("root", agentstate.New("root", nil, nil))
 	root.Category = "default"
-	manager.AddSubAgent("child", "root", "Research", "model", "researcher", workspace.NewAgentState("child", nil, nil))
+	manager.AddSubAgent("child", "root", "Research", "model", "researcher", agentstate.New("child", nil, nil))
 	app.AgentView.SetHidden("child", false) // opened by the user
 	app.AgentView.SetActive("child")
 

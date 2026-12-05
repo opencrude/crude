@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -31,7 +32,7 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 			oldRecovery := recovery.Status{ID: "old-incident", State: recovery.NeedsAttention, UpdatedAt: time.Unix(100, 0)}
 			snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Revision: 1,
 				Sessions: []coreprotocol.SessionSnapshot{{ID: "s", AgentID: "root"}},
-				Agents: []workspace.AgentSnapshot{{ID: "root", SessionID: "s", ConversationRevision: 1,
+				Agents: []agentstate.Snapshot{{ID: "root", SessionID: "s", ConversationRevision: 1,
 					Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "OLD CORE BODY"}, transcript.RecoveryMessage(oldRecovery)}}}}
 			decode := func(s coreprotocol.WorkspaceSnapshot) coreprotocol.WorkspaceSnapshot {
 				t.Helper()
@@ -49,7 +50,7 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			transcript := view.AgentMgr.Get("root").State.Messages
+			transcript := view.AgentMgr.Node("root").State.Messages
 			registry := newSubPaneProjectionRegistry(theme.DefaultDark())
 			projection := registry.Get("root", subpane.PaneAgent)
 			projection.renderer.SetSize(80, 24)
@@ -79,10 +80,10 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 			if !strings.Contains(text, "REPLACEMENT CORE BODY") || strings.Contains(text, "OLD CORE") || len(rows) != 1 {
 				t.Fatalf("reset left stale painted facts: %+v", rows)
 			}
-			if transcript != view.AgentMgr.Get("root").State.Messages || transcript.Version() != 1 || transcript.SourceGeneration() <= generation || projection.scroll == oldScroll {
+			if transcript != view.AgentMgr.Node("root").State.Messages || transcript.Version() != 1 || transcript.SourceGeneration() <= generation || projection.scroll == oldScroll {
 				t.Fatal("reset lost identity/cursor or retained the old source interaction lifetime")
 			}
-			if got := view.AgentMgr.Get("root").State.RecoveryStatus(); got.ID != "" {
+			if got := view.AgentMgr.Node("root").State.RecoveryStatus(); got.ID != "" {
 				t.Fatalf("removed recovery survived replacement: %+v", got)
 			}
 			// Ordinary duplicate reconciliation retains caches and scroll lifetime.
@@ -101,7 +102,7 @@ func TestV2PublicationResetRefreshesRetainedChatAndNestedProjection(t *testing.T
 func TestV2PublicationMetadataOnlyUpdatesRepaintAttribution(t *testing.T) {
 	message := conversation.Message{InternalID: "peer", Role: conversation.RoleUser, Origin: provider.OriginPeer, Content: "Review exact evidence", Time: time.Unix(2000, 0),
 		Collaboration: &provider.CollaborationAttribution{EventID: "e", SenderName: "Asha", RecipientNames: []string{"Blake"}, Kind: "peer_note", ArtifactID: "report", ArtifactRevision: 1}}
-	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Revision: 1, Sessions: []coreprotocol.SessionSnapshot{{ID: "s", AgentID: "root"}}, Agents: []workspace.AgentSnapshot{{ID: "root", SessionID: "s", ConversationRevision: 1, Messages: []conversation.Message{message}}}}
+	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Revision: 1, Sessions: []coreprotocol.SessionSnapshot{{ID: "s", AgentID: "root"}}, Agents: []agentstate.Snapshot{{ID: "root", SessionID: "s", ConversationRevision: 1, Messages: []conversation.Message{message}}}}
 	view, err := coreclient.NewWorkspaceView(nil, snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +111,8 @@ func TestV2PublicationMetadataOnlyUpdatesRepaintAttribution(t *testing.T) {
 	r.SetSize(100, 24)
 	r.SetChatAreaBounds(0, 20)
 	sync := func() {
-		messages, version := chatMessagesFromConversation(view.AgentMgr.Get("root").State.Messages)
-		r.SyncMessages(messages, version, view.AgentMgr.Get("root").State.Messages.SourceGeneration())
+		messages, version := chatMessagesFromConversation(view.AgentMgr.Node("root").State.Messages)
+		r.SyncMessages(messages, version, view.AgentMgr.Node("root").State.Messages.SourceGeneration())
 	}
 	sync()
 	_, _, _ = r.ExportMessageRows(100)
@@ -153,19 +154,19 @@ func TestV2PublicationMetadataOnlyUpdatesRepaintAttribution(t *testing.T) {
 func TestV2ProducerEnvelopesAndSQLiteHydrationPaintIdentically(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		events []workspace.AgentEvent
+		events []agentstate.Event
 		want   string
 		absent string
 	}{
-		{"automatic compaction", []workspace.AgentEvent{
+		{"automatic compaction", []agentstate.Event{
 			{Type: "context_compaction_started", Data: map[string]any{"request_id": "compact", "trigger": "automatic", "before_tokens": 12000}},
 			{Type: "context_compacted", Data: map[string]any{"request_id": "compact", "trigger": "automatic", "before_tokens": 12000, "after_tokens": 3000}},
 		}, "Compacted context", "Context compaction operation"},
-		{"authored report", []workspace.AgentEvent{
+		{"authored report", []agentstate.Event{
 			{Type: "tool_call", Data: map[string]any{"tool_id": "report-call", "internal_id": "report-call", "name": "publish_report", "args": `{"recipient_ids":["parent"],"kind":"final","summary":"Verified publication"}`}},
 			{Type: "tool_result", Data: map[string]any{"tool_id": "report-call", "internal_id": "report-call", "name": "publish_report", "result": `{"artifact":{"id":"report-1","revision":1,"author_id":"root","kind":"final","summary":"Verified publication","body":"Complete evidence retained"},"publish":{"event":{"id":"published","kind":"report_published"},"deliveries":[{"id":"delivery","state":"pending"}]}}`}},
 		}, "Verified publication", "Run succeeded"},
-		{"cancelled recovery", []workspace.AgentEvent{
+		{"cancelled recovery", []agentstate.Event{
 			{Type: "recovery", Data: recovery.Status{ID: "incident", Generation: 1, State: recovery.NeedsAttention, Summary: "Provider fault", UpdatedAt: time.Unix(2000, 0)}},
 			{Type: "recovery", Data: recovery.Status{ID: "incident", Generation: 1, State: recovery.Cancelled, Summary: "Cancelled", UpdatedAt: time.Unix(2001, 0)}},
 			{Type: "stream_token", Data: "Accepted partial evidence"},
@@ -175,11 +176,11 @@ func TestV2ProducerEnvelopesAndSQLiteHydrationPaintIdentically(t *testing.T) {
 			app := newFullTestApp(t)
 			wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": {SessionID: "root", AgentID: "root"}}
 			app.AddOrchestrator("root")
-			events := append([]workspace.AgentEvent{{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}}}, tc.events...)
+			events := append([]agentstate.Event{{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}}}, tc.events...)
 			for i, event := range events {
 				_, _ = app.Update(turnloop.AgentEvent{Type: event.Type, Data: event.Data, AgentID: "root", Identity: conversation.RuntimeEventIdentity{EventID: fmt.Sprint("event-", i), OwnerID: "root", AgentID: "root", RunID: "run", RuntimeEpoch: 1, Generation: 1, Sequence: uint64(i + 1)}})
 			}
-			state := app.ws.AgentMgr().Get("root").State
+			state := app.ws.AgentMgr().Node("root").State
 			for i := range 8 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 			}
@@ -218,8 +219,8 @@ func TestV2ProducerEnvelopesAndSQLiteHydrationPaintIdentically(t *testing.T) {
 					r.SetSize(width, 40)
 					r.SetChatAreaBounds(0, 30)
 				}
-				messages, revision := chatMessagesFromConversation(view.AgentMgr.Get("root").State.Messages)
-				live.SyncMessages(messages, revision, view.AgentMgr.Get("root").State.Messages.SourceGeneration())
+				messages, revision := chatMessagesFromConversation(view.AgentMgr.Node("root").State.Messages)
+				live.SyncMessages(messages, revision, view.AgentMgr.Node("root").State.Messages.SourceGeneration())
 				hydrated.SyncMessages(ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(stored)), 1, 0)
 				for _, expanded := range []bool{false, true} {
 					left, _, _ := live.ExportMessageRows(width)
@@ -250,7 +251,7 @@ func TestV2ResetRepaintsMountedAppAndFilteredThinking(t *testing.T) {
 	app.Tree.Visible = false
 	app.width, app.height = 120, 40
 	app.AddOrchestrator("root")
-	state := app.ws.AgentMgr().Get("root").State
+	state := app.ws.AgentMgr().Node("root").State
 	install := func(text string) {
 		t.Helper()
 		if err := state.Messages.InstallDelta(transcript.Delta{Reset: true, Revision: 1, Order: []string{"same"}, Upserts: []conversation.Message{{InternalID: "same", Role: conversation.RoleAssistant, Content: text, Time: time.Unix(2000, 0)}}}); err != nil {

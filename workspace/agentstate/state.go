@@ -1,4 +1,4 @@
-package workspace
+package agentstate
 
 import (
 	"encoding/hex"
@@ -15,9 +15,11 @@ import (
 	"crude/types/recovery"
 )
 
+// IdleTickInterval is the cadence for the idle typing indicator.
 const IdleTickInterval = 400 * time.Millisecond
 
-type AgentState struct {
+// State holds one agent's transcript and live turn state.
+type State struct {
 	ID        string
 	Messages  *transcript.Conversation
 	Streaming bool
@@ -34,7 +36,7 @@ type AgentState struct {
 	ActiveTyping     bool
 	Completed        bool
 	Status           string
-	Logger           Logger
+	Logger           stateLogger
 
 	ReasoningMode reasoning.Kind
 
@@ -59,12 +61,12 @@ type AgentState struct {
 	terminal        bool
 }
 
-// NewAgentState binds the agent reducer to the supplied transcript, or an empty one.
-func NewAgentState(id string, messages *transcript.Conversation, lg Logger) *AgentState {
+// New binds the agent reducer to the supplied transcript, or an empty one.
+func New(id string, messages *transcript.Conversation, lg stateLogger) *State {
 	if messages == nil {
 		messages = transcript.New()
 	}
-	return &AgentState{
+	return &State{
 		ID:              id,
 		Messages:        messages,
 		Logger:          lg,
@@ -75,7 +77,7 @@ func NewAgentState(id string, messages *transcript.Conversation, lg Logger) *Age
 // AcceptRuntimeEvent admits one exact backend envelope. Same-run semantic
 // evidence remains admissible after terminal UI state, while duplicates,
 // replaced runs, wrong owners and non-monotonic sequences fail closed.
-func (a *AgentState) AcceptRuntimeEvent(id conversation.RuntimeEventIdentity) bool {
+func (a *State) AcceptRuntimeEvent(id conversation.RuntimeEventIdentity) bool {
 	if a == nil || !id.Valid() || id.AgentID != a.ID || id.OwnerID == "" {
 		return false
 	}
@@ -104,30 +106,32 @@ func (a *AgentState) AcceptRuntimeEvent(id conversation.RuntimeEventIdentity) bo
 	return true
 }
 
-func (a *AgentState) Tick(spinFrame int) {
+// Tick updates the typing indicator without changing the turn lifecycle.
+func (a *State) Tick(spinFrame int) {
 	if a.Messages != nil {
 		a.Messages.AdvanceToolLifecycles(time.Now())
 	}
 	a.SpinFrame = spinFrame
 }
 
-func (a *AgentState) ComputeActiveTyping() bool {
+// ComputeActiveTyping reports whether recent output should show typing.
+func (a *State) ComputeActiveTyping() bool {
 	return (a.Streaming || a.Thinking) && !a.LastTokenTime.IsZero() && time.Since(a.LastTokenTime) < 400*time.Millisecond
 }
 
-// newerTurnRecovery reports a recovery status from a turn newer than the last
+// NewerTurnRecovery reports a recovery status from a turn newer than the last
 // announced one. A turn's preflight (history, guidance, configuration) runs
 // before turn_started, so it can need attention while the previous turn still
 // looks finished; that status must reach the user, never be dropped as late.
 // An explicit Stop in progress still wins.
-func (a *AgentState) newerTurnRecovery(evt AgentEvent) bool {
+func (a *State) NewerTurnRecovery(evt Event) bool {
 	status, ok := evt.Data.(recovery.Status)
 	return ok && evt.Type == "recovery" && !a.Cancelling && status.Generation > a.TurnIdentity.Generation
 }
 
-// applySessionFact applies a fact about the session rather than a turn (its
+// ApplySessionFact applies a fact about the session rather than a turn (its
 // goal, a recorded status row). Facts apply whatever state the turn is in.
-func (a *AgentState) applySessionFact(evt AgentEvent) bool {
+func (a *State) ApplySessionFact(evt Event) bool {
 	switch evt.Type {
 	case "goal":
 		a.applyGoalEvent(evt.Data)
@@ -136,7 +140,7 @@ func (a *AgentState) applySessionFact(evt AgentEvent) bool {
 		// detached agent snapshot for all connected shells.
 	case "status_row":
 		if row, ok := evt.Data.(sessiondb.StatusRow); ok && a.Messages != nil {
-			a.Messages.AppendMessageIfAbsent(messageFromView(statusRowView(row)))
+			a.Messages.AppendMessageIfAbsent(StatusRow(row))
 		}
 	default:
 		return false
@@ -145,17 +149,17 @@ func (a *AgentState) applySessionFact(evt AgentEvent) bool {
 }
 
 // ApplyEvent mutates canonical agent state and returns presentation-neutral effects.
-func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
-	var effects AgentEffects
-	if a.applySessionFact(evt) {
+func (a *State) ApplyEvent(evt Event) Effects {
+	var effects Effects
+	if a.ApplySessionFact(evt) {
 		return effects
 	}
 	target := a.Messages
-	if !a.acceptCompactionEvent(evt) {
+	if !a.AcceptCompactionEvent(evt) {
 		return effects
 	}
 	if evt.Type == "connection_changed" {
-		identity, ok := parseTurnIdentity(evt.Data)
+		identity, ok := ParseTurnIdentity(evt.Data)
 		if !ok || !target.SwitchConnection(identity) {
 			return effects
 		}
@@ -166,7 +170,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		return effects
 	}
 	if evt.Type == "turn_started" {
-		identity, ok := parseTurnIdentity(evt.Data)
+		identity, ok := ParseTurnIdentity(evt.Data)
 		if !ok || identity.Generation < a.TurnIdentity.Generation {
 			return effects
 		}
@@ -191,7 +195,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 	if status, ok := evt.Data.(recovery.Status); ok && evt.Type == "recovery" {
 		cancelledRecovery = status.State == recovery.Cancelled || status.State == recovery.Continued
 	}
-	inactive := (a.Cancelling || a.terminal || a.Completed) && !a.newerTurnRecovery(evt)
+	inactive := (a.Cancelling || a.terminal || a.Completed) && !a.NewerTurnRecovery(evt)
 	// Manual compaction is a separate session operation, not a new model turn.
 	// Keep the old turn terminal so late output cannot animate again, but admit
 	// the new operation's lifecycle even after that turn completed or stopped.
@@ -255,7 +259,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 	case "context_compacted":
 		status := parseCompactionStatus("compaction_completed", evt.Data)
 		target.UpdateTurnStatus(status)
-		if isSessionCompactionTrigger(status.Trigger) {
+		if IsSessionCompactionTrigger(status.Trigger) {
 			a.Running = false
 			a.Thinking = false
 			a.Streaming = false
@@ -270,7 +274,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		target.UpdateTurnStatus(status)
 		// Cancelling a turn-owned checkpoint settles its row, not the turn
 		// that is still stopping. Its own terminal event releases that fence.
-		if isSessionCompactionTrigger(status.Trigger) {
+		if IsSessionCompactionTrigger(status.Trigger) {
 			a.Running, a.Thinking, a.Streaming, a.Cancelling = false, false, false, false
 			effects.setThinking(false, false, false)
 		}
@@ -291,7 +295,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 				break
 			}
 		}
-		if isSessionCompactionTrigger(status.Trigger) {
+		if IsSessionCompactionTrigger(status.Trigger) {
 			a.Running = false
 			a.Thinking = false
 			a.Streaming = false
@@ -307,7 +311,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		status, ok := ParseAgentPhase(evt.Data)
 		if ok {
 			if status.Phase == "preparing" {
-				target.BeginResponse(agentEventString(evt.Data, "request_id"))
+				target.BeginResponse(EventString(evt.Data, "request_id"))
 			}
 			a.Running = true
 			a.Thinking = true
@@ -494,37 +498,36 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		a.BlockingMsgIdx = -1
 		a.ActiveCompaction = transcript.TurnStatus{}
 		effects.setThinking(false, false, false)
-		effects.Error = &AgentErrorResult{AgentID: a.ID, Err: errMsg}
+		effects.Error = &ErrorResult{AgentID: a.ID, Err: errMsg}
 		return effects
 	}
 
 	return effects
 }
 
-func isManualCompactionEvent(evt AgentEvent) bool {
+func isManualCompactionEvent(evt Event) bool {
 	switch evt.Type {
 	case "context_compaction_started", "context_compaction_stage", "context_compaction_retrying", "context_compaction_committing",
 		"context_compacted", "context_compaction_cancelled", "context_compaction_failed":
-		return isSessionCompactionTrigger(agentEventString(evt.Data, "trigger")) && agentEventString(evt.Data, "request_id") != ""
+		return IsSessionCompactionTrigger(EventString(evt.Data, "trigger")) && EventString(evt.Data, "request_id") != ""
 	}
 	return false
 }
 
-// isSessionCompactionTrigger reports a compaction that is its own session
+// IsSessionCompactionTrigger reports a compaction that is its own session
 // operation after a turn ended: a human /compact, or the workspace Errand's
 // compaction when its agentic loop ends. Other triggers run inside a turn.
-func isSessionCompactionTrigger(trigger string) bool {
+func IsSessionCompactionTrigger(trigger string) bool {
 	return trigger == turnloop.CompactionTriggerManual || trigger == turnloop.CompactionTriggerLoopEnd
 }
 
-// Session operations have their own identity; they must neither inherit the
-// previous model turn's terminal fence nor reopen a settled operation on a late
-// stage/start publication. Cancellation still shields active progress.
-func (a *AgentState) acceptCompactionEvent(evt AgentEvent) bool {
+// AcceptCompactionEvent reports whether a session compaction may update this
+// state. It cannot reopen a settled operation or bypass active cancellation.
+func (a *State) AcceptCompactionEvent(evt Event) bool {
 	if !isManualCompactionEvent(evt) {
 		return true
 	}
-	id := agentEventString(evt.Data, "request_id")
+	id := EventString(evt.Data, "request_id")
 	if a.Completed || a.ActiveCompaction.OperationID != "" && a.ActiveCompaction.OperationID != id {
 		return false
 	}
@@ -570,7 +573,8 @@ func parseCompactionStatus(phase string, data any) transcript.TurnStatus {
 	return status
 }
 
-func parseTurnIdentity(data any) (conversation.TurnIdentity, bool) {
+// ParseTurnIdentity decodes the producing route and generation of a turn.
+func ParseTurnIdentity(data any) (conversation.TurnIdentity, bool) {
 	identity, ok := data.(conversation.TurnIdentity)
 	if ok {
 		return identity, identity.Generation > 0 && identity.ModelID != ""
@@ -586,7 +590,8 @@ func parseTurnIdentity(data any) (conversation.TurnIdentity, bool) {
 	return identity, identity.Generation > 0 && identity.ModelID != ""
 }
 
-func (a *AgentState) SubmitInput(text string) {
+// SubmitInput starts the live state for accepted human input.
+func (a *State) SubmitInput(text string) {
 	a.Running = true
 	a.Cancelling = false
 	a.Thinking = true
@@ -601,7 +606,7 @@ func (a *AgentState) SubmitInput(text string) {
 // BeginCancellation transitions live presentation immediately while the
 // backend context shuts down. Terminal acknowledgement still owns final turn
 // completion, but queued pre-cancel events can no longer resume animation.
-func (a *AgentState) BeginCancellation() {
+func (a *State) BeginCancellation() {
 	if a == nil {
 		return
 	}
@@ -627,7 +632,8 @@ func (a *AgentState) BeginCancellation() {
 	a.BlockingMsgIdx = -1
 }
 
-func (a *AgentState) IsActive() bool {
+// IsActive reports whether the turn still owns running work.
+func (a *State) IsActive() bool {
 	return a.Running || a.Streaming || a.Thinking
 }
 
@@ -635,7 +641,7 @@ func (a *AgentState) IsActive() bool {
 // cancel can stop. A turn already stopping or a finished agent has none, so
 // repeated cancels never re-enter the stopping boundary of an idle agent.
 // Recovery parked for retry is decided by its own incident (CanRetry).
-func (a *AgentState) HasCancellableWork() bool {
+func (a *State) HasCancellableWork() bool {
 	if a == nil || a.Cancelling || a.Completed {
 		return false
 	}
@@ -645,7 +651,7 @@ func (a *AgentState) HasCancellableWork() bool {
 // CanStop is the single Stop precondition for every entry point: live work,
 // or a recovery parked for retry. Entering the stopping boundary without one
 // would never receive the terminal acknowledgement that clears it.
-func (a *AgentState) CanStop() bool {
+func (a *State) CanStop() bool {
 	if a == nil || a.Cancelling || a.Completed {
 		return false
 	}
@@ -691,7 +697,7 @@ func phaseInt64(value any) int64 {
 	}
 }
 
-func (a *AgentState) logIfInvalidUTF8(eventType, s string) {
+func (a *State) logIfInvalidUTF8(eventType, s string) {
 	if utf8.ValidString(s) {
 		return
 	}
@@ -723,4 +729,89 @@ func (a *AgentState) logIfInvalidUTF8(eventType, s string) {
 		ctx = s[start:end]
 	}
 	a.Logger.Warn("UTF8", "invalid_runes_in_event", "event_type", eventType, "agent_id", a.ID, "string_len", len(s), "first_bad_offset", badOff, "bad_bytes_hex", hex.EncodeToString(badBytes), "context", ctx)
+}
+
+// stateLogger receives warnings about malformed agent events.
+type stateLogger interface {
+	Warn(tag, msg string, pairs ...any)
+}
+
+// RuntimeIdentity is the backend run whose events this state last admitted.
+func (a *State) RuntimeIdentity() conversation.RuntimeEventIdentity {
+	return a.runtimeIdentity
+}
+
+// FinishChild settles the child's state and transcript at assignment end.
+func (a *State) FinishChild(status string) {
+	a.Status = status
+	if status == "completed" {
+		a.Messages.MarkAllThinkingDone()
+	} else {
+		a.Messages.MarkAllThinkingInterrupted()
+		a.Messages.MarkStreamingToolsCancelled()
+	}
+	a.Completed, a.terminal = true, true
+	a.Running, a.Thinking, a.Streaming, a.Cancelling = false, false, false, false
+	a.PendingBlockID = ""
+}
+
+// AllowsStatusProgress reports whether an ordinary event may update status
+// without making a stopped or finished turn look active again.
+func (a *State) AllowsStatusProgress(evt Event) bool {
+	if a.Cancelling || a.Completed {
+		return false
+	}
+	return !a.terminal || isManualCompactionEvent(evt)
+}
+
+// applyGoalEvent records the goal the session last published. Its transcript
+// row arrives separately as a status_row the session stored.
+func (a *State) applyGoalEvent(data any) {
+	if goal, ok := data.(conversation.Goal); ok {
+		a.Goal = &goal
+		return
+	}
+	a.Goal = nil
+}
+
+// RecoveryStatus returns the newest recovery incident for the current turn.
+func (a *State) RecoveryStatus() recovery.Status {
+	status := a.Recovery
+	if latest := a.Messages.LatestRecovery(); status.ID == "" || latest.UpdatedAt.After(status.UpdatedAt) {
+		status = latest
+	}
+	if status.Generation > 0 && status.Generation < a.TurnIdentity.Generation {
+		return recovery.Status{}
+	}
+	return status
+}
+
+// ActionableRecovery is the incident a run control may target now. Compaction
+// owns the controls while it runs, without settling a parked incident.
+func (a *State) ActionableRecovery() (recovery.Status, bool) {
+	if a == nil || a.Cancelling || a.Completed || a.ActiveCompaction.OperationID != "" {
+		return recovery.Status{}, false
+	}
+	status := a.RecoveryStatus()
+	return status, status.CanRetry()
+}
+
+// EventString reads a string field from a runtime event payload.
+func EventString(data any, key string) string {
+	switch values := data.(type) {
+	case map[string]string:
+		return values[key]
+	case map[string]any:
+		value, _ := values[key].(string)
+		return value
+	default:
+		return ""
+	}
+}
+
+// StatusRow is the transcript row of a session status change, identical
+// whether it arrives live or is hydrated from the session.
+func StatusRow(row sessiondb.StatusRow) conversation.Message {
+	return conversation.Message{InternalID: row.ID, Role: conversation.RoleStatus, LifecyclePhase: row.Phase,
+		LifecycleOperationID: row.ID, Content: row.Content, Time: row.CreatedAt}
 }

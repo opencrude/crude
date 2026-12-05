@@ -14,7 +14,7 @@ func (w *Workspace) PrepareControlInputAdmission(sessionID, agentID string, inpu
 		return nil, errors.New("control input workspace unavailable")
 	}
 	owner := w.SessionForAgent(agentID)
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if owner == nil || owner.SessionID != sessionID || owner.backend == nil || node == nil || !node.IsOrchestrator() || node.State == nil {
 		return nil, errors.New("exact root input owner unavailable")
 	}

@@ -365,4 +365,14 @@ func TestModelSwitchInsideOneTurnHandsOffAtTheNextRequest(t *testing.T) {
 	if !reflect.DeepEqual(normal, []string{"model-a", "model-b"}) {
 		t.Fatalf("normal requests were attributed to %v, want [model-a model-b]", normal)
 	}
+	var oldTool, newAnswer bool
+	for _, row := range sess.MessagesWithMeta() {
+		for _, snapshot := range row.Meta.Snapshots {
+			oldTool = oldTool || snapshot.ToolName == "list_directory" && snapshot.ModelID == "model-a"
+			newAnswer = newAnswer || snapshot.Content == "summary from model-b" && snapshot.ModelID == "model-b"
+		}
+	}
+	if !oldTool || !newAnswer {
+		t.Fatalf("settled transcript lost request attribution: old tool=%t new answer=%t", oldTool, newAnswer)
+	}
 }

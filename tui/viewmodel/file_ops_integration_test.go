@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/tui/agentnav"
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/fileops"
 	"crude/workspace/subpane"
@@ -351,7 +352,7 @@ func newTestAppWithFileOpsAndBus(t *testing.T, dir string, bus *eventbus.Bus) *A
 
 	ws := &workspace.Workspace{
 		RootPath:  dir,
-		AgentMgr:  workspace.NewAgentManager(),
+		AgentMgr:  agentstate.NewManager(),
 		PaneMgr:   subpane.NewPaneManager(),
 		StartTime: time.Now(),
 		FileOps:   fileops.New(dir, &testLogger{}),

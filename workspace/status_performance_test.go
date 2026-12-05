@@ -7,6 +7,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 	"crude/workspace/langserver"
 )
 
@@ -68,8 +69,8 @@ func BenchmarkUsageSummaryCached1000Requests(b *testing.B) {
 			ModelID: "model", CreatedAt: int64(index + 1), UpdatedAt: int64(index + 1),
 		}
 	}
-	workspace := &Workspace{AgentMgr: NewAgentManager(), SessionsByAgent: map[string]*Session{"root": session}}
-	workspace.AgentMgr.AddOrchestrator("root", NewAgentState("root", nil, nil))
+	workspace := &Workspace{AgentMgr: agentstate.NewManager(), SessionsByAgent: map[string]*Session{"root": session}}
+	workspace.AgentMgr.AddOrchestrator("root", agentstate.New("root", nil, nil))
 	if _, ok := workspace.UsageSummary("root", statuscenter.UsageThisAgent); !ok {
 		b.Fatal("usage fixture did not summarize")
 	}

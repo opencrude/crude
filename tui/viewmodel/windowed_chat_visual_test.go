@@ -28,13 +28,13 @@ func TestWindowedChatAndConnectionsVisualAcceptance(t *testing.T) {
 	app.SetRemoteManager(&visualConnectionManager{fakeRemoteManager: manager}, remoteconn.Local)
 	app.remotes.snapshot = manager.snapshot
 	app.AddOrchestrator("background")
-	back := app.ws.AgentMgr().Get("background").State
+	back := app.ws.AgentMgr().Node("background").State
 	back.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Origin: provider.OriginPeer,
 		Content:       strings.Repeat("Shaded peer evidence remains behind the floating chat.\n", 24),
 		Collaboration: &provider.CollaborationAttribution{SenderName: "Reviewer", Kind: "peer_reply"}})
 	app.syncAgentMessages(back.ID, false)
 	app.AddOrchestrator("window-chat")
-	state := app.ws.AgentMgr().Get("window-chat").State
+	state := app.ws.AgentMgr().Node("window-chat").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "Ordinary text and its trailing padding stay on this window's background.\n\nBlank rows stay solid too."})
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: "parser.go", ToolStatus: conversation.ToolStatusSuccess})
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool, ToolName: "update_plan", ToolStatus: conversation.ToolStatusCalling, ToolInput: `{"plan":[{"step":"Check chat padding","status":"in_progress"}]}`})

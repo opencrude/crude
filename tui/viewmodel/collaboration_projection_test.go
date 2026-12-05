@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/collaboration"
@@ -31,8 +32,8 @@ func TestCommandOutcomeLiveEventSQLiteHydrationParity(t *testing.T) {
 				if status == "failed" {
 					event.Command.ExitCode = 7
 				}
-				state := &workspace.AgentState{Messages: transcript.New()}
-				state.ApplyEvent(workspace.AgentEvent{Type: "collaboration_message", Data: event})
+				state := &agentstate.State{Messages: transcript.New()}
+				state.ApplyEvent(agentstate.Event{Type: "collaboration_message", Data: event})
 				canonical := state.Messages.Messages()[0]
 				wire := provider.NewTextMessage("user", "<workspace_event>wire-only context</workspace_event>")
 				wire.InternalID, wire.Origin, wire.DisplayContent, wire.Collaboration = canonical.InternalID, canonical.Origin, canonical.Content, canonical.Collaboration

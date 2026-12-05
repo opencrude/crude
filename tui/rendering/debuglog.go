@@ -16,6 +16,7 @@ var DebugLogEnabled = os.Getenv("CRUDE_DEBUG_FLOATING") != ""
 
 var mu sync.Mutex
 
+// Log appends one line to the opt-in floating-window diagnostic trace.
 func Log(format string, args ...any) {
 	if !DebugLogEnabled {
 		return

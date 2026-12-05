@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 func TestResolveAgentBlockRejectsMissingBackendOwner(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("first", &AgentState{})
-	mgr.AddSubAgent("child", "first", "child", "model", "category", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("first", &agentstate.State{})
+	mgr.AddSubAgent("child", "first", "child", "model", "category", &agentstate.State{})
 	ws := &Workspace{AgentMgr: mgr}
 
 	if ws.ResolveConfirmation("child", "block-1", "always") {
@@ -18,8 +19,8 @@ func TestResolveAgentBlockRejectsMissingBackendOwner(t *testing.T) {
 }
 
 func TestResolveAgentBlockRejectsMissingRequestID(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("root", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("root", &agentstate.State{})
 	ws := &Workspace{AgentMgr: mgr}
 
 	if ws.ResolveConfirmation("root", "", "allow") {
@@ -28,8 +29,8 @@ func TestResolveAgentBlockRejectsMissingRequestID(t *testing.T) {
 }
 
 func TestCloseAgentRemovesSessionOwnership(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("agent", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("agent", &agentstate.State{})
 	sess := &Session{AgentID: "agent"}
 	ws := &Workspace{
 		AgentMgr:        mgr,
@@ -50,8 +51,8 @@ func TestCloseAgentRemovesSessionOwnership(t *testing.T) {
 func TestCloseAgentPersistsRecoverableRegistryRow(t *testing.T) {
 	wdb := openTestWorkspaceDB(t)
 	sdb := openTestSessionDB(t, "sess-close-1")
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("agent", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("agent", &agentstate.State{})
 	sess := &Session{
 		SessionID: "sess-close-1",
 		AgentID:   "agent",
@@ -89,9 +90,9 @@ func TestCloseAgentPersistsRecoverableRegistryRow(t *testing.T) {
 }
 
 func TestRecordAgentUsageUpdatesOwningSession(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("first", &AgentState{})
-	mgr.AddOrchestrator("second", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("first", &agentstate.State{})
+	mgr.AddOrchestrator("second", &agentstate.State{})
 	first := &Session{AgentID: "first"}
 	second := &Session{AgentID: "second"}
 	ws := &Workspace{
@@ -131,7 +132,7 @@ func TestRecordAgentUsageUpdatesOwningSession(t *testing.T) {
 	if !ok || got.InputTotal.Value != 30 || got.Output.Value != 10 || got.CacheRead.Value != 5 || got.Cost.USD != 0.55 || got.ContextUsed.Value != 50 {
 		t.Fatalf("usage did not accumulate across calls: %#v ok=%v", got, ok)
 	}
-	mgr.AddSubAgent("child", "first", "child", "model", "researcher", &AgentState{})
+	mgr.AddSubAgent("child", "first", "child", "model", "researcher", &agentstate.State{})
 	if _, ok := ws.RecordAgentUsage("child", map[string]any{
 		"request_id": "child-request",
 		"prompt":     float64(7), "completion": float64(2), "context_window": float64(80), "context_prompt": float64(60),

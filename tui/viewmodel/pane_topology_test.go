@@ -224,7 +224,7 @@ func TestPaneContextResourceJourney(t *testing.T) {
 			if app.Win.IndexOf(tab) >= 0 {
 				t.Fatal("resource close/minimize did not remove exact tab")
 			}
-			if kind == window.ResourceAgent && (ws.AgentMgr.Get("pane-target-agent") == nil || !app.AgentView.IsHidden("pane-target-agent")) {
+			if kind == window.ResourceAgent && (ws.AgentMgr.Node("pane-target-agent") == nil || !app.AgentView.IsHidden("pane-target-agent")) {
 				t.Fatal("close terminated instead of minimizing agent")
 			}
 			if kind == window.ResourcePanel && app.placementOf(termdock.PanelNotices) != placeDock {
@@ -334,7 +334,7 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 			paneOpenTabMenu(t, app, clicked)
 			paneChooseMenu(t, app, label, false)
 			paneJourneyKey(app, 'd', 0)
-			if app.EditorState.Tabs[paths[2]] != nil || app.EditorState.Tabs[paths[3]] != nil || app.EditorState.Tabs[paths[1]] == nil || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Get("keep-agent") == nil {
+			if app.EditorState.Tabs[paths[2]] != nil || app.EditorState.Tabs[paths[3]] != nil || app.EditorState.Tabs[paths[1]] == nil || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Node("keep-agent") == nil {
 				t.Fatal("confirmed bulk close crossed group/resource boundary or did not resume")
 			}
 		})
@@ -380,7 +380,7 @@ func TestPaneContextCloseLeftSavedAndAll(t *testing.T) {
 			if got != tc.open {
 				t.Fatalf("open files = %+v, want %+v", got, tc.open)
 			}
-			if !dirty.Modified() || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Get("keep-agent") == nil {
+			if !dirty.Modified() || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Node("keep-agent") == nil {
 				t.Fatal("bulk close discarded a dirty file, crossed panes, or terminated an agent")
 			}
 			if (app.Win.GroupOf(agent) == group) != tc.agent || app.AgentView.IsHidden("keep-agent") == tc.agent {
@@ -711,7 +711,7 @@ func TestPaneAgentMinimizeLeavesDirtyFileAndTranscript(t *testing.T) {
 	bytes := ed.Value()
 	paneOpenTabMenu(t, app, agent)
 	paneChooseMenu(t, app, "Minimize", true)
-	if app.EditorState.Tabs[paths[0]].Editor != ed || ed.Value() != bytes || !ed.Modified() || app.DirtyPromptPath != "" || ws.AgentMgr.Get("pane-target-agent") == nil {
+	if app.EditorState.Tabs[paths[0]].Editor != ed || ed.Value() != bytes || !ed.Modified() || app.DirtyPromptPath != "" || ws.AgentMgr.Node("pane-target-agent") == nil {
 		t.Fatal("agent minimize consumed dirty file or terminated agent")
 	}
 	app.restoreAgent("pane-target-agent")

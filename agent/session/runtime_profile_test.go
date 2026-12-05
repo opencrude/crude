@@ -19,6 +19,57 @@ func TestNewRuntimeProfile(t *testing.T) {
 	}
 }
 
+func TestRouteWakeFollowsEffectiveModelAndAccountOnly(t *testing.T) {
+	base := modelAttributionConfig("http://unused.invalid", "model-a")
+	rp := NewRuntimeProfile(base)
+	rp.SetOrchestratorModel("pinned", "model-a")
+	_, follows := rp.configAndRouteWake("follows")
+	_, pinned := rp.configAndRouteWake("pinned")
+	passive := copyConfig(base)
+	passive.TurnLogsEnabled = !passive.TurnLogsEnabled
+	rp.UpdateBase(passive)
+	select {
+	case <-follows:
+		t.Fatal("an unrelated save woke the retry")
+	case <-pinned:
+		t.Fatal("an unrelated save woke the pinned retry")
+	default:
+	}
+
+	rp.UpdateBase(modelAttributionConfig("http://unused.invalid", "model-b"))
+	select {
+	case <-follows:
+	default:
+		t.Fatal("an inherited model change did not wake the retry")
+	}
+	select {
+	case <-pinned:
+		t.Fatal("a masked model change woke the pinned retry")
+	default:
+	}
+
+	cfg, fresh := rp.configAndRouteWake("follows")
+	if got := cfg.ActiveDefaultCategory().Model; got != "model-b" {
+		t.Fatalf("replacement request selected %q", got)
+	}
+	select {
+	case <-fresh:
+		t.Fatal("the replacement inherited the preceding request's wake")
+	default:
+	}
+	rp.SetOrchestratorAccount("pinned", "other")
+	select {
+	case <-pinned:
+	default:
+		t.Fatal("an account change did not wake its agent")
+	}
+	select {
+	case <-fresh:
+		t.Fatal("an account change leaked to another agent")
+	default:
+	}
+}
+
 func TestGetOrCreateOverride(t *testing.T) {
 	base := DefaultConfig()
 	rp := NewRuntimeProfile(base)

@@ -143,7 +143,7 @@ func TestRealFileFailuresKeepHintsPrivateAndMatchAfterResume(t *testing.T) {
 			if got, err := os.ReadFile(path); err != nil || string(got) != original {
 				t.Fatalf("failed edit changed the file: %q %v", got, err)
 			}
-			state := app.ws.AgentMgr().Get(orch.ID).State
+			state := app.ws.AgentMgr().Node(orch.ID).State
 			for i := range 8 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Hour))
 			}

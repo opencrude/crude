@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/workspace/terminalruntime"
@@ -80,10 +81,10 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	}
 	a := deletionActor(t, runtime, authorID)
 	inspectDeletionActor(t, a, func() {
-		running := workspace.NewAgentState("running", nil, a.ws.Logger)
+		running := agentstate.New("running", nil, a.ws.Logger)
 		running.Running = true
 		a.ws.AgentMgr.AddOrchestrator("running", running)
-		a.ws.AgentMgr.AddOrchestrator("idle", workspace.NewAgentState("idle", nil, a.ws.Logger))
+		a.ws.AgentMgr.AddOrchestrator("idle", agentstate.New("idle", nil, a.ws.Logger))
 	})
 	resourceTopicCall(t, author, authorID, coreprotocol.Detach, &coreprotocol.Empty{}, nil)
 	read(1, 1, 1)
@@ -109,7 +110,7 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	// the workspace from the overview, so its badges blinked off. The busy
 	// actor now reports its last sample.
 	inspectDeletionActor(t, a, func() {
-		running := workspace.NewAgentState("running", nil, a.ws.Logger)
+		running := agentstate.New("running", nil, a.ws.Logger)
 		running.Running = true
 		a.ws.AgentMgr.AddOrchestrator("running", running)
 	})

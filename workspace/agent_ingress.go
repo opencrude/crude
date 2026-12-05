@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -12,8 +13,6 @@ import (
 	"crude/agent/session"
 	"crude/types/attachment"
 	"crude/types/conversation"
-	"crude/types/reasoning"
-	"crude/types/recovery"
 	"crude/types/statuscenter"
 )
 
@@ -30,16 +29,16 @@ type AgentReduction struct {
 	// hydrate a draft in any shell.
 	EvidenceOnly  bool
 	ChangedAgents []string
-	Effects       AgentEffects
+	Effects       agentstate.Effects
 }
 
 // RegisterAgentRoot establishes inventory independently of any rendered shell.
 // Workspace lifecycle and all methods in this file require serialized callers.
-func (w *Workspace) RegisterAgentRoot(id string) *AgentNode {
+func (w *Workspace) RegisterAgentRoot(id string) *agentstate.Node {
 	if w == nil || w.AgentMgr == nil || id == "" {
 		return nil
 	}
-	node := w.AgentMgr.Get(id)
+	node := w.AgentMgr.Node(id)
 	if node != nil && node.State != nil {
 		return node
 	}
@@ -47,7 +46,7 @@ func (w *Workspace) RegisterAgentRoot(id string) *AgentNode {
 	if w.PaneMgr != nil {
 		transcript = w.PaneMgr.Ensure(id, subpane.PaneAgent, id).Messages
 	}
-	state := NewAgentState(id, transcript, w.Logger)
+	state := agentstate.New(id, transcript, w.Logger)
 	if node == nil {
 		node = w.AgentMgr.AddOrchestrator(id, state)
 	} else {
@@ -72,7 +71,7 @@ func (w *Workspace) RegisterAgentRoot(id string) *AgentNode {
 // events. It never uses focus, terminal width, a renderer or a client's clock.
 // Identity-free service events are admitted only for existing owners, except
 // explicit child registration under an existing parent.
-func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
+func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 	result := AgentReduction{AgentID: evt.AgentID}
 	if w == nil || w.AgentMgr == nil || evt.AgentID == "" || w.StaleAgentUpload(evt) {
 		return result
@@ -82,8 +81,8 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		(data == nil || data["agent_id"] != evt.AgentID) {
 		return result
 	}
-	node := w.AgentMgr.Get(evt.AgentID)
-	parent := w.AgentMgr.Get(data["parent_id"])
+	node := w.AgentMgr.Node(evt.AgentID)
+	parent := w.AgentMgr.Node(data["parent_id"])
 	structuralStart := evt.Type == "sub_agent_started" || evt.Type == "start" && parent != nil
 	if structuralStart && node != nil && (node.Parent == nil || node.Parent != parent) {
 		return result
@@ -106,7 +105,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 			pane := w.PaneMgr.Ensure(evt.AgentID, subpane.PaneAgent, SubAgentActivityLabel(label, data["category"], ""))
 			transcript, pane.Status = pane.Messages, "running"
 		}
-		state := NewAgentState(evt.AgentID, transcript, w.Logger)
+		state := agentstate.New(evt.AgentID, transcript, w.Logger)
 		node = w.AgentMgr.AddSubAgent(evt.AgentID, parent.ID, label, data["model"], data["category"], state)
 		if assignment := data["prompt"]; assignment != "" {
 			transcript.AppendMessage(conversation.Message{Role: conversation.RoleAssignment, Content: assignment, Time: time.Now()})
@@ -124,13 +123,13 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		w.RegisterAgentRoot(node.ID)
 	}
 	state := node.State
-	if state.applySessionFact(evt) {
+	if state.ApplySessionFact(evt) {
 		w.agentRevision++
 		result.ChangedAgents = append(result.ChangedAgents, node.ID)
 		result.Accepted, result.Revision = true, w.agentRevision
 		return result
 	}
-	if !state.acceptCompactionEvent(evt) {
+	if !state.AcceptCompactionEvent(evt) {
 		return result
 	}
 	if identified && !state.AcceptRuntimeEvent(evt.Identity) {
@@ -138,14 +137,14 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 	}
 	if state.Completed {
 		semantic := identified && (evt.Type == "tool_result" || evt.Type == "stream_token" || evt.Type == "thinking" || evt.Type == "reasoning_classified" || evt.Type == "usage")
-		turn, valid := parseTurnIdentity(evt.Data)
+		turn, valid := agentstate.ParseTurnIdentity(evt.Data)
 		fresh := evt.Type == "turn_started" && valid && turn.Generation > state.TurnIdentity.Generation
-		if !semantic && !fresh && !state.newerTurnRecovery(evt) {
+		if !semantic && !fresh && !state.NewerTurnRecovery(evt) {
 			return result
 		}
 	}
 	if evt.Type == "blocking_complete" && state.PendingBlockID != "" {
-		block := agentEventString(evt.Data, "block_id")
+		block := agentstate.EventString(evt.Data, "block_id")
 		if block != "" && block != state.PendingBlockID {
 			return result
 		}
@@ -176,17 +175,8 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		if node.Parent == nil || data["status"] == "" || data["status"] == "running" {
 			return result
 		}
-		state.Status = data["status"]
-		if state.Status == "completed" {
-			state.Messages.MarkAllThinkingDone()
-		} else {
-			state.Messages.MarkAllThinkingInterrupted()
-			state.Messages.MarkStreamingToolsCancelled()
-		}
-		state.Completed, state.terminal = true, true
+		state.FinishChild(data["status"])
 		node.PendingModel = ""
-		state.Running, state.Thinking, state.Streaming, state.Cancelling = false, false, false, false
-		state.PendingBlockID = ""
 		result.ChildCompleted = true
 		result.Effects.DismissPrompt = true
 		if pane := w.agentPane(node.ID); pane != nil {
@@ -194,7 +184,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 			pane.Collapse()
 		}
 	case "connection_changed":
-		if identity, ok := parseTurnIdentity(evt.Data); ok && identity.ModelID != "" {
+		if identity, ok := agentstate.ParseTurnIdentity(evt.Data); ok && identity.ModelID != "" {
 			node.Model = identity.ModelID
 		}
 		node.PendingModel = ""
@@ -215,13 +205,13 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		state.Messages.AppendMessageIfAbsent(queuedInputMessage(id, provider.UserInput{Text: text, DisplayText: display}, time.Now()))
 		result.EvidenceOnly = true
 	case "queued_input_admitted":
-		state.Messages.ConsumePendingSteering(agentEventString(evt.Data, "input_id"))
+		state.Messages.ConsumePendingSteering(agentstate.EventString(evt.Data, "input_id"))
 		result.EvidenceOnly = true
 	case "collaboration_delivery_admitted":
-		state.Messages.ConsumePendingSteering(agentEventString(evt.Data, "history_message_id"))
+		state.Messages.ConsumePendingSteering(agentstate.EventString(evt.Data, "history_message_id"))
 		result.EvidenceOnly = true
 	case "collaboration_delivery_rejected":
-		state.Messages.SettlePendingSteeringMessages([]string{agentEventString(evt.Data, "history_message_id")})
+		state.Messages.SettlePendingSteeringMessages([]string{agentstate.EventString(evt.Data, "history_message_id")})
 		result.EvidenceOnly = true
 	case "sub_agent_question":
 		if node.Parent == nil || node.Parent.State == nil || data["question"] == "" {
@@ -235,7 +225,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 	}
 	if prompt := result.Effects.Prompt; prompt != nil {
 		if w.agentPrompts == nil {
-			w.agentPrompts = make(map[string]AgentPrompt)
+			w.agentPrompts = make(map[string]agentstate.Prompt)
 		}
 		w.agentPrompts[node.ID] = *prompt
 	}
@@ -261,7 +251,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 	return result
 }
 
-func (w *Workspace) agentEventOwnerMatches(node, parent *AgentNode, id conversation.RuntimeEventIdentity) bool {
+func (w *Workspace) agentEventOwnerMatches(node, parent *agentstate.Node, id conversation.RuntimeEventIdentity) bool {
 	if node != nil && node.Parent != nil || node == nil && parent != nil {
 		return id.OwnerID == id.AgentID // child session identity is allocated with its exact agent ID
 	}
@@ -270,18 +260,6 @@ func (w *Workspace) agentEventOwnerMatches(node, parent *AgentNode, id conversat
 	}
 	owner := w.SessionForAgent(node.ID)
 	return owner != nil && owner.SessionID != "" && id.OwnerID == owner.SessionID
-}
-
-func agentEventString(data any, key string) string {
-	switch values := data.(type) {
-	case map[string]string:
-		return values[key]
-	case map[string]any:
-		value, _ := values[key].(string)
-		return value
-	default:
-		return ""
-	}
 }
 
 func (w *Workspace) agentPane(id string) *subpane.SubPane {
@@ -323,7 +301,7 @@ func (w *Workspace) BeginAgentCancellation(id string) bool {
 	if w == nil || w.AgentMgr == nil {
 		return false
 	}
-	node := w.AgentMgr.Get(id)
+	node := w.AgentMgr.Node(id)
 	if node == nil || !node.State.CanStop() {
 		return false
 	}
@@ -340,7 +318,7 @@ func (w *Workspace) RejectAgentRecoveryCancellation(id, incident string) {
 	if w == nil || w.AgentMgr == nil {
 		return
 	}
-	if node := w.AgentMgr.Get(id); node != nil && node.State != nil && node.State.RecoveryStatus().ID == incident {
+	if node := w.AgentMgr.Node(id); node != nil && node.State != nil && node.State.RecoveryStatus().ID == incident {
 		node.State.Cancelling = false
 		w.agentRevision++
 		w.SyncAgentStatusInventory()
@@ -353,7 +331,7 @@ func (w *Workspace) AppendAgentMessages(id string, messages []conversation.Messa
 	if w == nil || w.AgentMgr == nil || len(messages) == 0 {
 		return false
 	}
-	node := w.AgentMgr.Get(id)
+	node := w.AgentMgr.Node(id)
 	if node == nil || node.State == nil || node.State.Messages == nil {
 		return false
 	}
@@ -374,8 +352,8 @@ func (w *Workspace) ForgetAgentInventory(id string) {
 	if w == nil || w.AgentMgr == nil {
 		return
 	}
-	var visit func(*AgentNode)
-	visit = func(node *AgentNode) {
+	var visit func(*agentstate.Node)
+	visit = func(node *agentstate.Node) {
 		if node == nil {
 			return
 		}
@@ -390,40 +368,14 @@ func (w *Workspace) ForgetAgentInventory(id string) {
 			visit(child)
 		}
 	}
-	visit(w.AgentMgr.Get(id))
+	visit(w.AgentMgr.Node(id))
 	w.AgentMgr.Remove(id)
 	w.agentRevision++
 }
 
-// AgentSnapshot is detached semantic data; it includes no selected/hidden tab,
-// width-dependent pane, service handle, logger or producer-owned mutable value.
-type AgentSnapshot struct {
-	ID, ParentID, SessionID, Label, Model, Category     string
-	Streaming, Thinking, Running, Cancelling, Completed bool
-	Status                                              string
-	TurnIdentity                                        conversation.TurnIdentity
-	RuntimeIdentity                                     conversation.RuntimeEventIdentity
-	ReasoningMode                                       reasoning.Kind
-	Recovery                                            recovery.Status
-	Yolo                                                bool
-	PlanMode                                            bool
-	// Goal is the main agent's session goal; children have none.
-	Goal *conversation.Goal
-	// PlanReview is present only on a main agent with proposals.
-	PlanReview           *conversation.PlanReview
-	Loops                []conversation.Loop
-	ActiveCompaction     transcript.TurnStatus
-	LastTokenTime        time.Time
-	Messages             []conversation.Message
-	ConversationRevision uint64
-	Prompt               *AgentPrompt
-	Usage                statuscenter.UsageSummary
-	Activity             statuscenter.AgentActivityView
-}
-
 type AgentWorkspaceSnapshot struct {
 	Revision uint64
-	Agents   []AgentSnapshot
+	Agents   []agentstate.Snapshot
 }
 
 func (w *Workspace) SnapshotAgents() AgentWorkspaceSnapshot {
@@ -452,23 +404,23 @@ func (w *Workspace) snapshotAgents(includeMessages bool) AgentWorkspaceSnapshot 
 
 // AgentStateSnapshot publishes one changed agent without scanning inventory or
 // exporting transcript bodies. Calls are serialized with semantic ingress.
-func (w *Workspace) AgentStateSnapshot(id string) (AgentSnapshot, bool) {
+func (w *Workspace) AgentStateSnapshot(id string) (agentstate.Snapshot, bool) {
 	if w == nil || w.AgentMgr == nil {
-		return AgentSnapshot{}, false
+		return agentstate.Snapshot{}, false
 	}
-	node := w.AgentMgr.Get(id)
+	node := w.AgentMgr.Node(id)
 	if node == nil || node.State == nil {
-		return AgentSnapshot{}, false
+		return agentstate.Snapshot{}, false
 	}
 	return w.snapshotAgent(node, false), true
 }
 
-func (w *Workspace) snapshotAgent(node *AgentNode, includeMessages bool) AgentSnapshot {
+func (w *Workspace) snapshotAgent(node *agentstate.Node, includeMessages bool) agentstate.Snapshot {
 	state := node.State
-	snapshot := AgentSnapshot{ID: node.ID, Label: node.Label, Model: node.Model, Category: node.Category,
+	snapshot := agentstate.Snapshot{ID: node.ID, Label: node.Label, Model: node.Model, Category: node.Category,
 		Streaming: state.Streaming, Thinking: state.Thinking, Running: state.Running, Cancelling: state.Cancelling,
 		Completed: state.Completed, Status: state.Status, TurnIdentity: state.TurnIdentity,
-		RuntimeIdentity: state.runtimeIdentity, ReasoningMode: state.ReasoningMode, Recovery: state.RecoveryStatus(),
+		RuntimeIdentity: state.RuntimeIdentity(), ReasoningMode: state.ReasoningMode, Recovery: state.RecoveryStatus(),
 		LastTokenTime: state.LastTokenTime, ConversationRevision: state.Messages.Version(),
 		Activity: w.AgentActivity(node.ID), Yolo: w.YoloForAgent(node.ID), PlanMode: w.PlanModeForAgent(node.ID), ActiveCompaction: state.ActiveCompaction}
 	if goal, ok := w.GoalForAgent(node.ID); ok {
@@ -510,7 +462,7 @@ func (w *Workspace) snapshotAgent(node *AgentNode, includeMessages bool) AgentSn
 func (w *Workspace) ApplyAgentInputAdmission(intent *session.InputAdmissionIntent, result session.InputAdmissionResult, input provider.UserInput, labels []string) bool {
 	if w != nil && w.AgentMgr != nil && intent != nil && result.Status == InputAdmissionQueued {
 		receipt := result.Receipt
-		node := w.AgentMgr.Get(intent.AgentID)
+		node := w.AgentMgr.Node(intent.AgentID)
 		owner := w.SessionForAgent(intent.AgentID)
 		if receipt.InputID != intent.InputID || receipt.AgentID != intent.AgentID || receipt.SessionID != intent.SessionID ||
 			receipt.OwnerEpoch != intent.OwnerEpoch || receipt.DraftRevision != intent.DraftRevision || receipt.AcceptedAt.IsZero() ||
@@ -535,7 +487,7 @@ func (w *Workspace) ApplyAgentInputAdmission(intent *session.InputAdmissionInten
 		receipt.DraftRevision != intent.DraftRevision || receipt.ContextRevision == 0 || receipt.AcceptedAt.IsZero() {
 		return false
 	}
-	node := w.AgentMgr.Get(intent.AgentID)
+	node := w.AgentMgr.Node(intent.AgentID)
 	owner := w.SessionForAgent(intent.AgentID)
 	if node == nil || node.State == nil || owner == nil || owner.SessionID != receipt.SessionID {
 		return false
@@ -570,4 +522,24 @@ func inputAttachmentTargets(owner *Session, input provider.UserInput) []attachme
 // queue. Admission consumes the pending mark in place, keeping one identity.
 func queuedInputMessage(id string, input provider.UserInput, at time.Time) conversation.Message {
 	return conversation.Message{InternalID: id, Role: conversation.RoleUser, Origin: input.EffectiveOrigin(), Content: input.DisplayContent(), Time: at, PendingSteering: true}
+}
+
+// StaleAgentUpload identifies late upload callbacks after a request has begun
+// producing output. Ingress must not rewind either actor state or its status;
+// a genuinely new request has a different request identity.
+func (w *Workspace) StaleAgentUpload(evt agentstate.Event) bool {
+	if w == nil || evt.Type != "phase" || w.Status == nil {
+		return false
+	}
+	snapshot, exists := w.Status.Agent(evt.AgentID)
+	if !exists || snapshot.Phase != "thinking" && snapshot.Phase != "responding" {
+		return false
+	}
+	phase, ok := agentstate.ParseAgentPhase(evt.Data)
+	data, mapped := evt.Data.(map[string]any)
+	if !ok || !mapped {
+		return false
+	}
+	requestID, _ := data["request_id"].(string)
+	return requestID == snapshot.RequestID && (phase.Phase == "preparing" || phase.Phase == "waiting_provider")
 }

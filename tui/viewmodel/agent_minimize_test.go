@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"crude/agent/sessiondb"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func newMinimizeTestAgent(t *testing.T, app *App, id string) {
@@ -30,7 +30,7 @@ func TestClosingAgentTabMinimizesWithoutCancelling(t *testing.T) {
 		t.Fatal("closing an agent tab should not return a command")
 	}
 
-	node := app.ws.AgentMgr().Get("orch-1")
+	node := app.ws.AgentMgr().Node("orch-1")
 	if node == nil {
 		t.Fatal("closing a tab must not remove the agent")
 	}
@@ -99,7 +99,7 @@ func TestTerminateAgentCancelsAndRemoves(t *testing.T) {
 
 	app.terminateAgent("orch-1")
 
-	if app.ws.AgentMgr().Get("orch-1") != nil {
+	if app.ws.AgentMgr().Node("orch-1") != nil {
 		t.Fatal("terminate must remove the agent")
 	}
 	if app.ws.PaneMgr().Get("orch-1") != nil {
@@ -117,7 +117,7 @@ func TestMinimizeHidesSubAgentsWithTheirOrchestrator(t *testing.T) {
 	app.width, app.height = 120, 40
 	newMinimizeTestAgent(t, app, "orch-1")
 	app.ws.AgentMgr().AddSubAgent("sub-1", "orch-1", "Research", "model", "researcher",
-		workspace.NewAgentState("sub-1", nil, nil))
+		agentstate.New("sub-1", nil, nil))
 	app.RestoreAgent("sub-1") // the user opened the sub-agent
 
 	app.minimizeAgent("orch-1")
@@ -143,12 +143,12 @@ func TestRestoreRootPreservesArchivedChildrenAndRootTabOrder(t *testing.T) {
 	for i := range 24 {
 		id := fmt.Sprintf("archived-%d", i)
 		child := app.ws.AgentMgr().AddSubAgent(id, "root", "Review", "model", "researcher",
-			workspace.NewAgentState(id, nil, nil))
+			agentstate.New(id, nil, nil))
 		app.MinimizeAgent(child.ID) // hydrated completed sub-agent
 		child.State.Completed = true
 	}
 	live := app.ws.AgentMgr().AddSubAgent("live", "root", "Live", "model", "researcher",
-		workspace.NewAgentState("live", nil, nil))
+		agentstate.New("live", nil, nil))
 	app.RestoreAgent("live") // the user opened the live child
 	app.syncAgentWindowTabs()
 	app.minimizeAgent("root")
@@ -186,7 +186,7 @@ func TestRestoreChildOfMinimizedRootOnlyOpensItsPath(t *testing.T) {
 	app.AddOrchestrator("root")
 	for _, id := range []string{"review", "sibling"} {
 		child := app.ws.AgentMgr().AddSubAgent(id, "root", id, "model", "researcher",
-			workspace.NewAgentState(id, nil, nil))
+			agentstate.New(id, nil, nil))
 		app.MinimizeAgent(child.ID)
 		child.State.Completed = true
 	}
@@ -206,11 +206,11 @@ func TestRestoreNestedReviewRevealsOnlyItsAncestors(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
 	app.ws.AgentMgr().AddSubAgent("parent", "root", "parent", "model", "researcher",
-		workspace.NewAgentState("parent", nil, nil))
+		agentstate.New("parent", nil, nil))
 	app.ws.AgentMgr().AddSubAgent("review", "parent", "review", "model", "researcher",
-		workspace.NewAgentState("review", nil, nil))
+		agentstate.New("review", nil, nil))
 	sibling := app.ws.AgentMgr().AddSubAgent("sibling", "parent", "sibling", "model", "researcher",
-		workspace.NewAgentState("sibling", nil, nil))
+		agentstate.New("sibling", nil, nil))
 	app.MinimizeAgent(sibling.ID)
 	app.minimizeAgent("parent")
 	app.minimizeAgent("root")
@@ -313,7 +313,7 @@ func TestSubAgentsDoNotOpenTabsByThemselves(t *testing.T) {
 	app.width, app.height = 120, 40
 	newMinimizeTestAgent(t, app, "orch-1")
 	app.ws.AgentMgr().AddSubAgent("sub-1", "orch-1", "Research", "model", "researcher",
-		workspace.NewAgentState("sub-1", nil, nil))
+		agentstate.New("sub-1", nil, nil))
 	app.syncAgentWindowTabs()
 	if app.Win.TabByTitle(app.agentTabTitle("sub-1")) != nil || !app.AgentView.IsHidden("sub-1") {
 		t.Fatal("a new sub-agent opened a tab")

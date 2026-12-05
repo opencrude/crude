@@ -95,7 +95,7 @@ func (m *App) openAgentReceipts(session, agent string) tea.Cmd {
 		return nil
 	}
 	name := "Agent"
-	if node := m.ws.AgentMgr().Get(agent); node != nil {
+	if node := m.ws.AgentMgr().Node(agent); node != nil {
 		name = m.agentLabel(node)
 	}
 	m.historyPanel.SetMode(historyscreen.ModeAgent)
@@ -148,7 +148,7 @@ func (m *App) openLocalHistoryForMessage(sessionID, messageID, agentID string) t
 	heading := "Undo the changes of this message?"
 	if agentID != "" {
 		name := "the agent"
-		if node := m.ws.AgentMgr().Get(agentID); node != nil {
+		if node := m.ws.AgentMgr().Node(agentID); node != nil {
 			name = m.agentLabel(node)
 		}
 		heading = "Undo " + name + "'s latest changes?"

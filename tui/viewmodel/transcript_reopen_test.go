@@ -114,7 +114,7 @@ func runColdTranscriptOrder(t *testing.T, standard string, wire providersim.Wire
 
 func transcriptKinds(app *App, id string) []string {
 	var out []string
-	for _, row := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, row := range app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		switch row.Role {
 		case conversation.RoleUser, conversation.RoleAssistant:
 			out = append(out, row.Content)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/historyruntime"
 
 	"crude/workspace/docsave"
@@ -2374,7 +2375,7 @@ func (m *App) workingDir() (string, error) {
 	return os.Getwd()
 }
 
-func tickCmd() tea.Cmd { return clockTickCmd(workspace.IdleTickInterval) }
+func tickCmd() tea.Cmd { return clockTickCmd(agentstate.IdleTickInterval) }
 
 func clockTickCmd(delay time.Duration) tea.Cmd {
 	return tea.Tick(delay, func(at time.Time) tea.Msg { return TickMsg(at) })

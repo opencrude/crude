@@ -23,6 +23,7 @@ import (
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 const (
@@ -137,7 +138,7 @@ func (m *App) refreshActivityList() {
 			// Counts every agent the panel lists, minimized included:
 			// that badge is how a backgrounded agent stays discoverable.
 			count := m.ws.AgentMgr().Count()
-			if errand := m.ws.AgentMgr().Get(m.workspaceErrandAgent()); errand != nil {
+			if errand := m.ws.AgentMgr().Node(m.workspaceErrandAgent()); errand != nil {
 				descendants, _ := agentSubtreeSummary(errand)
 				count -= 1 + descendants
 			}
@@ -197,8 +198,8 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 	}
 	roots := m.ws.AgentMgr().Orchestrators()
 	searching := m.searchingAgents()
-	var appendTree func(*workspace.AgentNode, int, bool)
-	appendTree = func(n *workspace.AgentNode, depth int, last bool) {
+	var appendTree func(*agentstate.Node, int, bool)
+	appendTree = func(n *agentstate.Node, depth int, last bool) {
 		if n == nil {
 			return
 		}
@@ -270,7 +271,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 
 // agentSubtreeSummary counts the agents below n and reports whether any of
 // them is still working.
-func agentSubtreeSummary(n *workspace.AgentNode) (count int, working bool) {
+func agentSubtreeSummary(n *agentstate.Node) (count int, working bool) {
 	for _, child := range n.Children {
 		if child == nil {
 			continue
@@ -550,7 +551,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case chatprojection.ChatAgentOpenActionID:
 		payload, ok := action.Payload.(chatprojection.ChatAgentOpenPayload)
-		if !ok || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(payload.AgentID) == nil {
+		if !ok || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(payload.AgentID) == nil {
 			return nil
 		}
 		if payload.Window {
@@ -564,7 +565,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		if !ok || m.ws.AgentMgr() == nil {
 			return nil
 		}
-		node := m.ws.AgentMgr().Get(payload.AgentID)
+		node := m.ws.AgentMgr().Node(payload.AgentID)
 		if node == nil || node.State == nil {
 			return nil
 		}

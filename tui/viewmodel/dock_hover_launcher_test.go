@@ -5,12 +5,12 @@ import (
 	"testing"
 
 	"crude/tui/agentnav"
+	"crude/workspace/agentstate"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
 	"crude/tui/screens/termdock"
-	"crude/workspace"
 )
 
 // Pointer motion over the dock reaches its controls in every shell state.
@@ -22,7 +22,7 @@ func TestDockReceivesPointerMotionOverLauncher(t *testing.T) {
 	app.ChatAreaHeight = 20
 	app.BufferMgr = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
-	wsOf(app).AgentMgr = workspace.NewAgentManager()
+	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	app.launcherScreen.SetData(t.TempDir(), nil)
 	app.toggleWorkspacePanel(termdock.PanelNotices)

@@ -24,7 +24,7 @@ func TestChatBackgroundVisualAcceptance(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("background-owner")
-	state := app.ws.AgentMgr().Get("background-owner").State
+	state := app.ws.AgentMgr().Node("background-owner").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant,
 		Content: "Regular replies stay on the chat background. Special elements form distinct full-width bands."})
 	for _, c := range specialChatBackgroundCases()[:3] {
@@ -77,7 +77,7 @@ func (m *chatBackgroundVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.handleAgentEvent(AgentEventMsg{AgentID: m.ownerID, Type: "done",
 				Data: map[string]any{"reason": "completed"}})
 			renderer := m.subPaneProjections.Existing(m.ownerID).renderer
-			for _, message := range m.ws.AgentMgr().Get(m.ownerID).State.Messages.Messages() {
+			for _, message := range m.ws.AgentMgr().Node(m.ownerID).State.Messages.Messages() {
 				if message.Role == conversation.RoleThinking {
 					renderer.ToggleDisclosure(message.InternalID)
 				}
@@ -101,7 +101,7 @@ func TestDesktopActivityVisualAcceptance(t *testing.T) {
 	app.Tree.Visible = false
 	app.AddOrchestrator("desktop-work")
 	app.onboarding.trust.askedOwner, app.onboarding.trust.askedGen = app.ws, app.workspaceSwitchGen.Load()
-	state := app.ws.AgentMgr().Get("desktop-work").State
+	state := app.ws.AgentMgr().Node("desktop-work").State
 	for _, message := range []conversation.Message{{InternalID: "ask", Role: conversation.RoleUser, Content: "Inspect the settings window."}, {InternalID: "click", Role: conversation.RoleTool, ToolName: "mcp__desktop__Click", ToolStatus: "success", Content: "Clicked the settings tab."}, {InternalID: "think", Role: conversation.RoleThinking, Content: "Check the visible selection."}, {InternalID: "shot", Role: conversation.RoleTool, ToolName: "mcp__desktop__Screenshot", ToolStatus: "success", Content: "Captured the settings window."}, {InternalID: "failed", Role: conversation.RoleTool, ToolName: "mcp__desktop__App", ToolStatus: "error", Content: "Window not found."}} {
 		state.Messages.AppendMessage(message)
 	}

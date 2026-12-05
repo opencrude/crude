@@ -15,6 +15,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Native scripts/tuishot.sh journey, sequentially at 160x40 and 80x24.
@@ -34,7 +35,7 @@ func TestRegressionRepairVisualAcceptance(t *testing.T) {
 	app.ActiveSession = workspace.NewSession("draft-owner", t.TempDir(), nil, stubLogger{})
 	ws.SessionsByAgent = map[string]*workspace.Session{"draft-owner": app.ActiveSession}
 	app.maybeHydrateComposerDraft()
-	ws.AgentMgr.AddOrchestrator("errand-fixture", workspace.NewAgentState("errand-fixture", nil, nil))
+	ws.AgentMgr.AddOrchestrator("errand-fixture", agentstate.New("errand-fixture", nil, nil))
 	ws.SessionsByAgent["errand-fixture"] = &workspace.Session{
 		SessionID: "errand-fixture", AgentID: "errand-fixture",
 		Settings: &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}},

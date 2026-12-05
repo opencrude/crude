@@ -250,7 +250,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 // submitFirstInput sends a new session's first message now, or once its
 // session reaches this connected shell.
 func (m *App) submitFirstInput(agentID string, input provider.UserInput) tea.Cmd {
-	if m.ws.AgentMgr().Get(agentID) != nil {
+	if m.ws.AgentMgr().Node(agentID) != nil {
 		return m.submitPreparedInput(agentID, input, 0)
 	}
 	if m.pendingFirstInputs == nil {
@@ -263,7 +263,7 @@ func (m *App) submitFirstInput(agentID string, input provider.UserInput) tea.Cmd
 // takePendingFirstInput sends the first message held for an activated tab.
 func (m *App) takePendingFirstInput(agentID string) tea.Cmd {
 	inputs := m.pendingFirstInputs[agentID]
-	if len(inputs) == 0 || m.ws.AgentMgr().Get(agentID) == nil {
+	if len(inputs) == 0 || m.ws.AgentMgr().Node(agentID) == nil {
 		return nil
 	}
 	delete(m.pendingFirstInputs, agentID)

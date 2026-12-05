@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/agent/sessiondb"
@@ -52,8 +53,8 @@ func TestCloseAgentLeavesListableResumableRegistryRecord(t *testing.T) {
 		t.Fatalf("UpdateFirstPrompt: %v", err)
 	}
 
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("agent", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("agent", &agentstate.State{})
 	sess := &Session{SessionID: sid, AgentID: "agent", DB: sdb}
 	ws := &Workspace{
 		RootPath:        project,

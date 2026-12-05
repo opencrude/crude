@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/projectstore"
 
@@ -16,7 +17,6 @@ import (
 	"crude/agent/collaboration"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // TestAgentsAccordionNativeCapture shows the Agents view of a workspace with
@@ -95,7 +95,7 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key.Code {
 		case tea.KeyF5:
 			v.started = true
-			v.ws.AgentMgr().AddOrchestrator("capture-run", &workspace.AgentState{Streaming: true})
+			v.ws.AgentMgr().AddOrchestrator("capture-run", &agentstate.State{Streaming: true})
 			v.forceFrame()
 			return v, nil
 		case tea.KeyF6:

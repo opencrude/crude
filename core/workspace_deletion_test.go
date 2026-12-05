@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/workspace/transcript"
@@ -242,13 +243,13 @@ func TestWorkspaceDeletionRefusesCurrentPeerAndBackgroundViewsWithoutClosing(t *
 	callCore(t, peer, "peer-still-live", target, coreprotocol.Snapshot, coreprotocol.Empty{})
 	callCore(t, peer, "peer-switch-away", target, coreprotocol.Detach, coreprotocol.Empty{})
 	inspectDeletionActor(t, targetActor, func() {
-		state := workspace.NewAgentState("background-agent", transcript.New(), coreTestLogger{})
+		state := agentstate.New("background-agent", transcript.New(), coreTestLogger{})
 		state.Running = true // A provider/tool gap: neither Thinking nor Streaming.
 		targetActor.ws.AgentMgr.AddOrchestrator(state.ID, state)
 	})
 	checkIssue("refuse-running-background-turn", "background work")
 	var running bool
-	inspectDeletionActor(t, targetActor, func() { running = targetActor.ws.AgentMgr.Get("background-agent").State.Running })
+	inspectDeletionActor(t, targetActor, func() { running = targetActor.ws.AgentMgr.Node("background-agent").State.Running })
 	if !running {
 		t.Fatal("reviewing deletion stopped a background turn")
 	}
@@ -258,7 +259,7 @@ func TestWorkspaceDeletionRefusesCurrentPeerAndBackgroundViewsWithoutClosing(t *
 	if len(snapshot.Agents) != 1 || snapshot.Agents[0].ID != "background-agent" || !snapshot.Agents[0].Running {
 		t.Fatalf("refusal changed the still-running agent view: %+v", snapshot.Agents)
 	}
-	inspectDeletionActor(t, targetActor, func() { targetActor.ws.AgentMgr.Get("background-agent").State.Running = false })
+	inspectDeletionActor(t, targetActor, func() { targetActor.ws.AgentMgr.Node("background-agent").State.Running = false })
 }
 
 func TestWorkspaceDeletionRefusesInFlightResourceWithoutClosing(t *testing.T) {

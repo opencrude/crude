@@ -72,7 +72,7 @@ func TestHeaderTabCountShowsTheRevealedAgentDetails(t *testing.T) {
 	if !app.hubTabs.IsExpanded("agent:agent-29") {
 		t.Fatal("setup: the header did not open the agent's details")
 	}
-	label := app.agentLabel(app.ws.AgentMgr().Get("agent-29"))
+	label := app.agentLabel(app.ws.AgentMgr().Node("agent-29"))
 	for _, want := range []string{label, "Activity"} {
 		if _, _, ok := presentedTextAt(app, want); !ok {
 			t.Fatalf("%q is not on screen after the header opened agent-29", want)

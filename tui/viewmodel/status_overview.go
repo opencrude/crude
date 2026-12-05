@@ -208,7 +208,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			}
 			segments = append(segments, shellheader.Segment{Text: label, Role: ui.ColorAccent, Action: "loops", TargetID: target, Priority: 0})
 		}
-		if node := m.ws.AgentMgr().Get(agentID); node != nil {
+		if node := m.ws.AgentMgr().Node(agentID); node != nil {
 			usage, _ := m.ws.UsageSummary(node.ID, statuscenter.UsageThisAgent)
 			identity := m.ws.AgentModelIdentity(node.ID)
 			// The account the user chose for this session, before its model:
@@ -257,7 +257,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 // The main agent owns the configured next-request tier. A child has its own
 // connection and must never borrow the root's indicator.
 func (m *App) speedForAgent(agentID string) setting.Speed {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil || node.Parent != nil {
 		return setting.Speed{}
 	}
@@ -1023,7 +1023,7 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 
 func (m *App) noticeAgentAction(owner statuscenter.ResourceRef) (action, label, unavailable string) {
 	if m.ws.AgentMgr() != nil {
-		if node := m.ws.AgentMgr().Get(owner.ID); node != nil && node.State != nil {
+		if node := m.ws.AgentMgr().Node(owner.ID); node != nil && node.State != nil {
 			if session := m.ws.SessionForAgent(owner.ID); session != nil && session.SessionID == owner.SessionID {
 				return "status.switch", "Inspect agent", ""
 			}

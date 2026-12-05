@@ -10,6 +10,7 @@ import (
 	"crude/internal/retry"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 const (
@@ -46,7 +47,7 @@ func (m *App) isErrandAgent(id string) bool {
 // agentLabel is the shell's one display name for an agent. The workspace's
 // Errand root is always "Errand", not its generated session name, so its tab,
 // header, notices, tooltip and prompts name the same agent.
-func (m *App) agentLabel(node *workspace.AgentNode) string {
+func (m *App) agentLabel(node *agentstate.Node) string {
 	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {
 		return "Errand"
 	}
@@ -165,7 +166,7 @@ func (m *App) applyErrandEnsure(result *workspace.NewSessionResult) tea.Cmd {
 	if result != nil && result.Error == "" {
 		m.errandEnsureFailed = false
 		m.errandEnsureError = ""
-		if m.ws.AgentMgr().Get(result.OrchID) != nil {
+		if m.ws.AgentMgr().Node(result.OrchID) != nil {
 			m.addOrchestrator(result.OrchID, false)
 		}
 		return m.deliverErrandOrders(result.OrchID)
@@ -223,7 +224,7 @@ func (m *App) resetWorkspaceErrand() {
 // it, it is minimized unless the user opened it. Approval defaults belong to
 // the core session lifecycle; this presentation path does no RPC or persistence.
 func (m *App) prepareErrandAgent(id string, open bool) {
-	if id == "" || m.ws == nil || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Get(id) == nil || m.errandPrepared[id] {
+	if id == "" || m.ws == nil || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(id) == nil || m.errandPrepared[id] {
 		return
 	}
 	if m.errandPrepared == nil {

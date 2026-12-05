@@ -10,6 +10,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/commandrun"
 )
 
@@ -55,7 +56,7 @@ func TestBackgroundCommandStatusCanonicalAcrossShellsAndReconnect(t *testing.T) 
 		t.Helper()
 		if err := a.inspect(t.Context(), func() {
 			for range count {
-				notice, ok := workspace.NoticeFromEvent(workspace.AgentEvent{Type: workspace.NoticeAsyncCommandStatus, AgentID: "agent", Data: []commandrun.Info{command}})
+				notice, ok := workspace.NoticeFromEvent(agentstate.Event{Type: workspace.NoticeAsyncCommandStatus, AgentID: "agent", Data: []commandrun.Info{command}})
 				if !ok {
 					t.Error("command status did not produce a typed notice")
 					return

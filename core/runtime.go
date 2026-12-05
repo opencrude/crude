@@ -20,6 +20,7 @@ import (
 	"crude/core/internal/saveorder"
 	"crude/core/remoteaccess"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/projectstore"
 
@@ -695,7 +696,7 @@ type actor struct {
 	accessDB        *workspace.DB // immutable lifetime handle; sql.DB fences concurrent close
 	receipts        *receipts.Journal
 	commands        chan actorCommand
-	ingress         chan workspace.AgentEvent
+	ingress         chan agentstate.Event
 	serviceEvents   chan any
 	stop            chan struct{}
 	done            chan struct{}
@@ -763,7 +764,7 @@ func (a *actor) notifyProjectFile(ctx context.Context, path string, kind int) {
 
 func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *actor {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan workspace.AgentEvent, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]struct{}), revision: 1}
+	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan agentstate.Event, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]struct{}), revision: 1}
 	a.accessDB = ws.WorkspaceDB
 	a.resourceLane = resourcelane.New(ctx, 32)
 	a.terminalLane = resourcelane.New(ctx, 32)
@@ -846,12 +847,12 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 // Backend ingress never depends on a client connection or presentation cadence.
 func (a *actor) SendAgentEvent(kind string, data any) { a.SendAgentEventWithID(kind, data, "") }
 func (a *actor) SendAgentEventWithID(kind string, data any, id string) {
-	a.enqueue(workspace.AgentEvent{Type: kind, Data: data, AgentID: id})
+	a.enqueue(agentstate.Event{Type: kind, Data: data, AgentID: id})
 }
 func (a *actor) SendAgentEventEnvelope(event turnloop.AgentEvent) {
-	a.enqueue(workspace.AgentEvent{Type: event.Type, Data: event.Data, AgentID: event.AgentID, Identity: event.Identity})
+	a.enqueue(agentstate.Event{Type: event.Type, Data: event.Data, AgentID: event.AgentID, Identity: event.Identity})
 }
-func (a *actor) enqueue(event workspace.AgentEvent) {
+func (a *actor) enqueue(event agentstate.Event) {
 	select {
 	case <-a.stop:
 		return
@@ -1378,7 +1379,7 @@ func (a *actor) execute(request coreprotocol.Request) coreprotocol.Response {
 		known := make(map[string]bool)
 		for _, state := range a.ws.AgentStateSnapshots().Agents {
 			known[state.ID] = true
-			node := a.ws.AgentMgr.Get(state.ID)
+			node := a.ws.AgentMgr.Node(state.ID)
 			out.Agents = append(out.Agents, coreprotocol.AgentDelta{State: state, Conversation: node.State.Messages.ChangesSince(query.Revisions[state.ID])})
 		}
 		for id := range query.Revisions {
@@ -1444,7 +1445,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
-		node := a.ws.AgentMgr.Get(input.AgentID)
+		node := a.ws.AgentMgr.Node(input.AgentID)
 		if node == nil || node.State == nil || input.BlockID == "" || node.State.PendingBlockID != input.BlockID {
 			return rpccall.Fault(request, "stale_decision", "decision no longer owns this pending block")
 		}
@@ -1468,7 +1469,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
-		node := a.ws.AgentMgr.Get(input.AgentID)
+		node := a.ws.AgentMgr.Node(input.AgentID)
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
 			return rpccall.Fault(request, "stale_generation", "agent generation changed")
 		}
@@ -1714,7 +1715,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return fail(rpccall.Fault(request, "invalid_request", err.Error()))
 		}
-		node := a.ws.AgentMgr.Get(input.AgentID)
+		node := a.ws.AgentMgr.Node(input.AgentID)
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
 			return fail(rpccall.Fault(request, "stale_generation", "agent generation changed"))
 		}

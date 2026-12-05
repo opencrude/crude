@@ -1,19 +1,19 @@
-package workspace
+package agentstate
 
 import (
 	"testing"
 )
 
 func TestAgentManagerPreservesMultipleOrchestrators(t *testing.T) {
-	mgr := NewAgentManager()
-	first := mgr.AddOrchestrator("first", &AgentState{})
-	mgr.AddSubAgent("first-child", first.ID, "child", "model", "category", &AgentState{})
-	second := mgr.AddOrchestrator("second", &AgentState{})
+	mgr := NewManager()
+	first := mgr.AddOrchestrator("first", &State{})
+	mgr.AddSubAgent("first-child", first.ID, "child", "model", "category", &State{})
+	second := mgr.AddOrchestrator("second", &State{})
 
 	if got := mgr.Count(); got != 3 {
 		t.Fatalf("Count() = %d, want 3", got)
 	}
-	if mgr.Get(first.ID) == nil || mgr.Get("first-child") == nil || mgr.Get(second.ID) == nil {
+	if mgr.Node(first.ID) == nil || mgr.Node("first-child") == nil || mgr.Node(second.ID) == nil {
 		t.Fatal("adding a second orchestrator orphaned an existing agent tree")
 	}
 	if got := len(mgr.Orchestrators()); got != 2 {
@@ -25,17 +25,17 @@ func TestAgentManagerPreservesMultipleOrchestrators(t *testing.T) {
 }
 
 func TestAgentManagerRemoveTreePreservesOtherOrchestrators(t *testing.T) {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("first", &AgentState{})
-	mgr.AddSubAgent("first-child", "first", "child", "model", "category", &AgentState{})
-	mgr.AddOrchestrator("second", &AgentState{})
+	mgr := NewManager()
+	mgr.AddOrchestrator("first", &State{})
+	mgr.AddSubAgent("first-child", "first", "child", "model", "category", &State{})
+	mgr.AddOrchestrator("second", &State{})
 
 	mgr.Remove("first")
 
-	if mgr.Get("first") != nil || mgr.Get("first-child") != nil {
+	if mgr.Node("first") != nil || mgr.Node("first-child") != nil {
 		t.Fatal("removing an orchestrator did not remove its complete tree")
 	}
-	if mgr.Get("second") == nil || mgr.Count() != 1 {
+	if mgr.Node("second") == nil || mgr.Count() != 1 {
 		t.Fatal("removing one orchestrator removed or hid another orchestrator")
 	}
 }

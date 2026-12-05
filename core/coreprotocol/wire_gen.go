@@ -16,6 +16,7 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
 	"crude/workspace/fileops"
@@ -27824,7 +27825,7 @@ func (z *WorkspaceSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Agents != nil && cap(z.Agents) >= int(zb0002) {
 			z.Agents = (z.Agents)[:zb0002]
 		} else {
-			z.Agents = make([]workspace.AgentSnapshot, zb0002)
+			z.Agents = make([]agentstate.Snapshot, zb0002)
 		}
 		for za0001 := range z.Agents {
 			bts, err = z.Agents[za0001].UnmarshalMsg(bts)

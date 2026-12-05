@@ -26,7 +26,7 @@ func TestComposerSizingVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("draft-owner")
 	app.ActiveSession = workspace.NewSession("draft-owner", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()
-	app.ws.AgentMgr().Get("draft-owner").State.Messages.AppendMessage(conversation.Message{
+	app.ws.AgentMgr().Node("draft-owner").State.Messages.AppendMessage(conversation.Message{
 		Role:    conversation.RoleAssistant,
 		Content: "The conversation stays readable while the composer grows a little, then scrolls internally. Small notes and lists stay inline; a substantial diagnostic becomes an attachment.",
 	})

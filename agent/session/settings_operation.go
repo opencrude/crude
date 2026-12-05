@@ -151,7 +151,9 @@ func (s *Session) toggleMultiAgentLocked() error {
 			return fmt.Errorf("save session delegation: %w", err)
 		}
 	}
-	applySessionMultiAgent(s.cfg, enabled)
+	cfg := copyConfig(s.cfg)
+	applySessionMultiAgent(cfg, enabled)
+	s.cfg = cfg
 	s.multiAgentOverride = &enabled
 	s.permissionReviewRevision.Add(1)
 	if s.runtimeProfile != nil {

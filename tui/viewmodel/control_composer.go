@@ -20,7 +20,7 @@ func (m *App) productComposerOwner(r control.Request) error {
 		return errors.New("own composer not bound")
 	}
 	id := m.AgentView.ActiveID()
-	n := m.ws.AgentMgr().Get(id)
+	n := m.ws.AgentMgr().Node(id)
 	if n == nil || !n.IsOrchestrator() || id != m.activeAgentTabID() || id != r.Target.ResourceID || m.ActiveSession.SessionID != r.Target.SessionID || m.ws.SessionForAgent(id) != m.ActiveSession {
 		return errors.New("exact selected root session composer required")
 	}

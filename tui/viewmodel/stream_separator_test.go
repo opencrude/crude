@@ -18,7 +18,7 @@ func TestSeparatorDeltasKeepParallelReadsGrouped(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 40
 	app.AddOrchestrator("ling")
-	state := app.ws.AgentMgr().Get("ling").State
+	state := app.ws.AgentMgr().Node("ling").State
 	app.switchToAgentView(state.ID)
 	event := func(typ string, data any) {
 		app.handleAgentEvent(AgentEventMsg{AgentID: state.ID, Type: typ, Data: data})
@@ -80,7 +80,7 @@ func TestThinkingPaneKeepsTranscriptWidth(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 36
 	app.AddOrchestrator("thinker")
-	state := app.ws.AgentMgr().Get("thinker").State
+	state := app.ws.AgentMgr().Node("thinker").State
 	app.switchToAgentView(state.ID)
 	for i := range 20 {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant,

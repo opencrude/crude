@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/workspace/historyruntime"
@@ -119,7 +120,7 @@ func (g *lifecycleEventGate) activate(w *Workspace) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, event := range g.events {
-		w.ApplyAgentEvent(AgentEvent{Type: event.Type, Data: event.Data, AgentID: event.AgentID, Identity: event.Identity})
+		w.ApplyAgentEvent(agentstate.Event{Type: event.Type, Data: event.Data, AgentID: event.AgentID, Identity: event.Identity})
 	}
 	g.events = nil
 	g.open = true

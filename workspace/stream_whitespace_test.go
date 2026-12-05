@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"crude/types/conversation"
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/types/reasoning"
@@ -14,8 +15,8 @@ import (
 // Whitespace continues an open message but never opens one: a message made of
 // it is a blank row that splits the calls around it out of their group.
 func TestWhitespaceStreamTextNeverOpensMessage(t *testing.T) {
-	state := NewAgentState("agent", transcript.New(), nil)
-	apply := func(typ string, data any) { state.ApplyEvent(AgentEvent{Type: typ, Data: data}) }
+	state := agentstate.New("agent", transcript.New(), nil)
+	apply := func(typ string, data any) { state.ApplyEvent(agentstate.Event{Type: typ, Data: data}) }
 	apply("thinking", reasoning.Delta{Text: "Plan the reads.", Kind: reasoning.Raw})
 	apply("stream_token", "Let me check")
 	apply("stream_token", "\n\n")
@@ -43,10 +44,10 @@ func TestWhitespaceStreamTextNeverOpensMessage(t *testing.T) {
 	}
 
 	// Whitespace still continues a live thought.
-	thought := NewAgentState("thought", transcript.New(), nil)
-	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "First.", Kind: reasoning.Raw}})
-	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "\n\n", Kind: reasoning.Raw}})
-	thought.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "Second.", Kind: reasoning.Raw}})
+	thought := agentstate.New("thought", transcript.New(), nil)
+	thought.ApplyEvent(agentstate.Event{Type: "thinking", Data: reasoning.Delta{Text: "First.", Kind: reasoning.Raw}})
+	thought.ApplyEvent(agentstate.Event{Type: "thinking", Data: reasoning.Delta{Text: "\n\n", Kind: reasoning.Raw}})
+	thought.ApplyEvent(agentstate.Event{Type: "thinking", Data: reasoning.Delta{Text: "Second.", Kind: reasoning.Raw}})
 	if messages := thought.Messages.Messages(); len(messages) != 1 || messages[0].Content != "First.\n\nSecond." {
 		t.Fatalf("thought lost its paragraph break: %+v", messages)
 	}

@@ -1,13 +1,13 @@
-package workspace
+package agentstate
 
-// AgentNode is one node in the agent tree. An orchestrator is a root node
+// Node is one node in the agent tree. An orchestrator is a root node
 // with children (sub-agents). A sub-agent has a non-nil Parent pointing to
 // its orchestrator. All per-agent state lives here; there are no parallel maps.
-type AgentNode struct {
+type Node struct {
 	ID       string
-	Parent   *AgentNode
-	Children []*AgentNode
-	State    *AgentState
+	Parent   *Node
+	Children []*Node
+	State    *State
 	Label    string
 	Model    string
 	Category string
@@ -17,41 +17,41 @@ type AgentNode struct {
 }
 
 // IsOrchestrator returns true for root nodes (Parent == nil).
-func (n *AgentNode) IsOrchestrator() bool { return n.Parent == nil }
+func (n *Node) IsOrchestrator() bool { return n.Parent == nil }
 
 // IsActive reports whether the agent owns an unfinished turn, including
 // provider waits, permission prompts, and tool execution gaps.
-func (n *AgentNode) IsActive() bool {
+func (n *Node) IsActive() bool {
 	return n.State != nil && n.State.IsActive()
 }
 
 // IsCompleted returns true if the agent finished (success, error, or cancel).
-func (n *AgentNode) IsCompleted() bool {
+func (n *Node) IsCompleted() bool {
 	return n.State != nil && n.State.Completed
 }
 
-// AgentManager owns the agent forest and the flat ID index. Each orchestrator
+// Manager owns the agent forest and the flat ID index. Each orchestrator
 // is a root so multiple workspace sessions remain independently reachable.
 // It owns inventory only; client selection and visibility belong to each shell.
-// All methods assume single-goroutine use (Bubble Tea main goroutine).
-type AgentManager struct {
-	roots []*AgentNode
-	byID  map[string]*AgentNode
+// Its owner serializes all access.
+type Manager struct {
+	roots []*Node
+	byID  map[string]*Node
 }
 
-// NewAgentManager creates an empty manager.
-func NewAgentManager() *AgentManager {
-	return &AgentManager{
-		byID: make(map[string]*AgentNode),
+// NewManager creates an empty manager.
+func NewManager() *Manager {
+	return &Manager{
+		byID: make(map[string]*Node),
 	}
 }
 
 // AddOrchestrator creates a root node and registers it.
-func (m *AgentManager) AddOrchestrator(
+func (m *Manager) AddOrchestrator(
 	id string,
-	state *AgentState,
-) *AgentNode {
-	node := &AgentNode{
+	state *State,
+) *Node {
+	node := &Node{
 		ID:    id,
 		State: state,
 	}
@@ -64,12 +64,12 @@ func (m *AgentManager) AddOrchestrator(
 }
 
 // AddSubAgent creates a child node under the given parent.
-func (m *AgentManager) AddSubAgent(id, parentID, label, model, category string, state *AgentState) *AgentNode {
+func (m *Manager) AddSubAgent(id, parentID, label, model, category string, state *State) *Node {
 	parent := m.byID[parentID]
 	if parent == nil {
 		return nil
 	}
-	node := &AgentNode{
+	node := &Node{
 		ID:       id,
 		Parent:   parent,
 		State:    state,
@@ -82,13 +82,13 @@ func (m *AgentManager) AddSubAgent(id, parentID, label, model, category string, 
 	return node
 }
 
-// Get returns the node for the given ID, or nil if not found.
-func (m *AgentManager) Get(id string) *AgentNode {
+// Node returns the node for the given ID, or nil if not found.
+func (m *Manager) Node(id string) *Node {
 	return m.byID[id]
 }
 
 // Remove deletes a node and all its descendants from the tree and index.
-func (m *AgentManager) Remove(id string) {
+func (m *Manager) Remove(id string) {
 	node := m.byID[id]
 	if node == nil {
 		return
@@ -104,15 +104,15 @@ func (m *AgentManager) Remove(id string) {
 	}
 }
 
-func (m *AgentManager) removeTree(node *AgentNode) {
-	children := append([]*AgentNode(nil), node.Children...)
+func (m *Manager) removeTree(node *Node) {
+	children := append([]*Node(nil), node.Children...)
 	for _, child := range children {
 		m.removeTree(child)
 	}
 	m.removeNode(node)
 }
 
-func (m *AgentManager) removeNode(node *AgentNode) {
+func (m *Manager) removeNode(node *Node) {
 	delete(m.byID, node.ID)
 	if node.Parent != nil {
 		for i, c := range node.Parent.Children {
@@ -125,13 +125,13 @@ func (m *AgentManager) removeNode(node *AgentNode) {
 }
 
 // AllNodes returns every node in the forest (roots + all descendants).
-func (m *AgentManager) AllNodes() []*AgentNode {
+func (m *Manager) AllNodes() []*Node {
 	if len(m.roots) == 0 {
 		return nil
 	}
-	var out []*AgentNode
-	var walk func(n *AgentNode)
-	walk = func(n *AgentNode) {
+	var out []*Node
+	var walk func(n *Node)
+	walk = func(n *Node) {
 		out = append(out, n)
 		for _, c := range n.Children {
 			walk(c)
@@ -144,7 +144,7 @@ func (m *AgentManager) AllNodes() []*AgentNode {
 }
 
 // OrchestratorFor returns the root orchestrator that owns id.
-func (m *AgentManager) OrchestratorFor(id string) *AgentNode {
+func (m *Manager) OrchestratorFor(id string) *Node {
 	node := m.byID[id]
 	for node != nil && node.Parent != nil {
 		node = node.Parent
@@ -153,13 +153,13 @@ func (m *AgentManager) OrchestratorFor(id string) *AgentNode {
 }
 
 // Orchestrators returns all root orchestrators in creation order.
-func (m *AgentManager) Orchestrators() []*AgentNode {
-	return append([]*AgentNode(nil), m.roots...)
+func (m *Manager) Orchestrators() []*Node {
+	return append([]*Node(nil), m.roots...)
 }
 
 // SubAgents returns the direct children of every orchestrator.
-func (m *AgentManager) SubAgents() []*AgentNode {
-	var out []*AgentNode
+func (m *Manager) SubAgents() []*Node {
+	var out []*Node
 	for _, root := range m.roots {
 		out = append(out, root.Children...)
 	}
@@ -167,7 +167,7 @@ func (m *AgentManager) SubAgents() []*AgentNode {
 }
 
 // AnyActive returns true if any agent in the tree is streaming or thinking.
-func (m *AgentManager) AnyActive() bool {
+func (m *Manager) AnyActive() bool {
 	for _, n := range m.AllNodes() {
 		if n.IsActive() {
 			return true
@@ -178,6 +178,18 @@ func (m *AgentManager) AnyActive() bool {
 
 // Count returns the total number of agents (orchestrator + sub-agents),
 // regardless of client visibility.
-func (m *AgentManager) Count() int {
+func (m *Manager) Count() int {
 	return len(m.byID)
+}
+
+// CancellableCount counts turns and compactions that Stop can still cancel.
+// Dormant schedules and parked recovery incidents are not running work.
+func (m *Manager) CancellableCount() int {
+	count := 0
+	for _, node := range m.byID {
+		if node.State.HasCancellableWork() {
+			count++
+		}
+	}
+	return count
 }

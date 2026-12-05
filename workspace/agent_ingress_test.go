@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
@@ -19,15 +20,15 @@ import (
 
 func newIngressWorkspace(t *testing.T) *Workspace {
 	t.Helper()
-	w := &Workspace{AgentMgr: NewAgentManager(), PaneMgr: subpane.NewPaneManager(), Status: workstatus.New(nil, nil),
+	w := &Workspace{AgentMgr: agentstate.NewManager(), PaneMgr: subpane.NewPaneManager(), Status: workstatus.New(nil, nil),
 		SessionsByAgent: map[string]*Session{"root": {SessionID: "session", AgentID: "root"}}}
 	t.Cleanup(w.Status.Close)
 	w.RegisterAgentRoot("root")
 	return w
 }
 
-func ingressEnvelope(agentID, ownerID, kind string, sequence uint64, data any) AgentEvent {
-	return AgentEvent{AgentID: agentID, Type: kind, Data: data, Identity: conversation.RuntimeEventIdentity{
+func ingressEnvelope(agentID, ownerID, kind string, sequence uint64, data any) agentstate.Event {
+	return agentstate.Event{AgentID: agentID, Type: kind, Data: data, Identity: conversation.RuntimeEventIdentity{
 		EventID: fmt.Sprintf("%s-%d", agentID, sequence), OwnerID: ownerID, AgentID: agentID,
 		RunID: "run-" + agentID, RuntimeEpoch: 1, Generation: 1, Sequence: sequence,
 	}}
@@ -35,8 +36,8 @@ func ingressEnvelope(agentID, ownerID, kind string, sequence uint64, data any) A
 
 func TestAgentIngressAdvancesRootAndChildWithoutShell(t *testing.T) {
 	w := newIngressWorkspace(t)
-	root := w.AgentMgr.Get("root")
-	for _, event := range []AgentEvent{
+	root := w.AgentMgr.Node("root")
+	for _, event := range []agentstate.Event{
 		ingressEnvelope("root", "session", "turn_started", 1, conversation.TurnIdentity{Generation: 1, ModelID: "model"}),
 		ingressEnvelope("root", "session", "tool_call", 2, map[string]any{"tool_id": "launch", "internal_id": "launch-row", "name": "agent_start", "args": `{"category":"crafter"}`}),
 		{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "agent_name": "Child", "category": "crafter", "prompt": "bounded assignment", "parent_tool_id": "launch"}},
@@ -48,7 +49,7 @@ func TestAgentIngressAdvancesRootAndChildWithoutShell(t *testing.T) {
 			t.Fatalf("event rejected: %+v", event)
 		}
 	}
-	if root.State.LastTokenTime.IsZero() || w.AgentMgr.Get("child").State.LastTokenTime.IsZero() {
+	if root.State.LastTokenTime.IsZero() || w.AgentMgr.Node("child").State.LastTokenTime.IsZero() {
 		t.Fatal("semantic output still requires a shell tick")
 	}
 	snapshot := w.SnapshotAgents()
@@ -62,8 +63,8 @@ func TestAgentIngressAdvancesRootAndChildWithoutShell(t *testing.T) {
 	if got := snapshot.Agents[0].Messages; len(got) != 2 || got[0].SubPaneID != "child" || got[1].Content != "root response" {
 		t.Fatalf("headless root evidence = %+v", got)
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
-	child := w.AgentMgr.Get("child")
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
+	child := w.AgentMgr.Node("child")
 	if !child.State.Completed || child.State.IsActive() {
 		t.Fatal("headless completion did not settle child")
 	}
@@ -88,9 +89,9 @@ func TestAgentIngressRejectsInvalidOwnersBeforeMutation(t *testing.T) {
 			case "unknown-root":
 				event.AgentID, event.Identity.AgentID = "missing", "missing"
 			case "unknown-parent":
-				event = AgentEvent{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{"agent_id": "child", "parent_id": "missing"}}
+				event = agentstate.Event{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{"agent_id": "child", "parent_id": "missing"}}
 			case "child-payload":
-				event = AgentEvent{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{"agent_id": "different", "parent_id": "root"}}
+				event = agentstate.Event{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{"agent_id": "different", "parent_id": "root"}}
 			}
 			before := w.SnapshotAgents()
 			if result := w.ApplyAgentEvent(event); result.Accepted {
@@ -116,7 +117,7 @@ func TestAgentIngressDuplicateAndLateTerminalEvidence(t *testing.T) {
 	if w.ApplyAgentEvent(late).Accepted || !reflect.DeepEqual(before, w.SnapshotAgents()) {
 		t.Fatal("duplicate evidence changed accepted state")
 	}
-	state := w.AgentMgr.Get("root").State
+	state := w.AgentMgr.Node("root").State
 	status, _ := w.Status.Agent("root")
 	if state.IsActive() || status.Phase != statuscenter.AgentCancelled {
 		t.Fatal("late evidence reactivated terminal runtime")
@@ -134,7 +135,7 @@ func TestAgentIngressDuplicateAndLateTerminalEvidence(t *testing.T) {
 
 func TestAgentIngressRetainsExactPromptForObservers(t *testing.T) {
 	w := newIngressWorkspace(t)
-	first := w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "blocking", Data: map[string]string{"block_id": "block", "tool": "execute_command", "question": "Run exact command?"}})
+	first := w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "blocking", Data: map[string]string{"block_id": "block", "tool": "execute_command", "question": "Run exact command?"}})
 	if !first.Accepted || first.Effects.Prompt == nil {
 		t.Fatal("prompt was not reduced")
 	}
@@ -144,13 +145,13 @@ func TestAgentIngressRetainsExactPromptForObservers(t *testing.T) {
 		t.Fatal("observer changed pending decision")
 	}
 	snapshot.Agents[0].Prompt.Question = "observer changed snapshot"
-	if w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "blocking_complete", Data: map[string]string{"block_id": "other"}}).Accepted {
+	if w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "blocking_complete", Data: map[string]string{"block_id": "other"}}).Accepted {
 		t.Fatal("stale completion resolved replacement block")
 	}
 	if w.SnapshotAgents().Agents[0].Prompt.Question != "Run exact command?" {
 		t.Fatal("snapshot or stale completion changed prompt")
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "blocking_complete", Data: map[string]string{"block_id": "block"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "blocking_complete", Data: map[string]string{"block_id": "block"}})
 	if w.SnapshotAgents().Agents[0].Prompt != nil {
 		t.Fatal("resolved block remains available to reconnecting observer")
 	}
@@ -187,17 +188,17 @@ func TestAgentIngressInputReceiptPublishesOnce(t *testing.T) {
 
 func TestAgentIngressCompletedChildRetainsLateUsageAndClassification(t *testing.T) {
 	w := newIngressWorkspace(t)
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root"}})
 	w.ApplyAgentEvent(ingressEnvelope("child", "child", "thinking", 1, reasoning.Delta{Text: "accepted reasoning", Kind: reasoning.Provisional}))
 	usage := map[string]any{"request_id": "request", "reported_at": int64(1), "prompt": 90, "completion": 10}
 	w.ApplyAgentEvent(ingressEnvelope("child", "child", "usage", 2, usage))
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "cancelled"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "cancelled"}})
 	usage["reported_at"], usage["completion"] = int64(2), 20
 	if !w.ApplyAgentEvent(ingressEnvelope("child", "child", "usage", 3, usage)).Accepted {
 		t.Fatal("completed child rejected late authoritative usage revision")
 	}
 	w.ApplyAgentEvent(ingressEnvelope("child", "child", "reasoning_classified", 4, reasoning.InferredSummary))
-	child := w.AgentMgr.Get("child").State
+	child := w.AgentMgr.Node("child").State
 	summary, _ := w.UsageSummary("root", statuscenter.UsageSession)
 	status, _ := w.Status.Agent("child")
 	if summary.Output.Value != 20 || w.PaneMgr.Get("child").TokenCount != 110 || status.Phase != statuscenter.AgentCancelled || child.IsActive() {
@@ -214,10 +215,10 @@ func TestManualCompactionAfterTerminalTurnKeepsIndependentLifecycle(t *testing.T
 			w := newIngressWorkspace(t)
 			w.ApplyAgentEvent(ingressEnvelope("root", "session", "turn_started", 1, conversation.TurnIdentity{Generation: 1, ModelID: "model"}))
 			w.ApplyAgentEvent(ingressEnvelope("root", "session", "done", 2, map[string]any{"reason": reason}))
-			state := w.AgentMgr.Get("root").State
+			state := w.AgentMgr.Node("root").State
 			data := map[string]any{"request_id": "manual-after-turn", "trigger": "manual", "stage_count": 4, "stage_label": "Capturing intent"}
-			w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "context_compaction_started", Data: data})
-			w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "context_compaction_stage", Data: data})
+			w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_compaction_started", Data: data})
+			w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_compaction_stage", Data: data})
 			status, _ := w.Status.Agent("root")
 			if state.ActiveCompaction.Phase != "compaction_extracting" || !state.IsActive() || status.Phase != statuscenter.AgentCompacting {
 				t.Fatalf("real terminal fence hid new compaction: active=%+v status=%+v", state.ActiveCompaction, status)
@@ -228,13 +229,13 @@ func TestManualCompactionAfterTerminalTurnKeepsIndependentLifecycle(t *testing.T
 			if _, active := state.Messages.ActiveThinking(); active {
 				t.Fatal("manual operation reactivated the terminal model turn")
 			}
-			w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "context_compacted", Data: data})
+			w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_compacted", Data: data})
 			status, _ = w.Status.Agent("root")
 			if state.ActiveCompaction.Phase != "" || state.IsActive() || status.Phase != statuscenter.AgentCompactionResult {
 				t.Fatalf("manual operation did not settle: active=%+v status=%+v", state.ActiveCompaction, status)
 			}
 			for _, kind := range []string{"context_compaction_started", "context_compaction_stage"} {
-				if w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: kind, Data: data}).Accepted || state.IsActive() {
+				if w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: kind, Data: data}).Accepted || state.IsActive() {
 					t.Fatal("late lifecycle reopened settled compaction")
 				}
 			}
@@ -271,22 +272,52 @@ func TestTurnOwnedCompactionResultDoesNotReleaseStop(t *testing.T) {
 // nothing pending.
 func TestChildPendingModelChangeShowsUntilItsBoundary(t *testing.T) {
 	w := newIngressWorkspace(t)
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "model": "model-a"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "model": "model-a"}})
 	w.ApplyAgentEvent(ingressEnvelope("child", "child", "thinking", 1, reasoning.Delta{Text: "working", Kind: reasoning.Provisional}))
-	if !w.AgentMgr.Get("child").IsActive() {
+	if !w.AgentMgr.Node("child").IsActive() {
 		t.Fatal("child is not working")
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-b"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-b"}})
 	if got := w.AgentActivity("child").PendingModel; got != "model-b" {
 		t.Fatalf("pending model = %q, want model-b", got)
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_changed", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-b"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_changed", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-b"}})
 	if got := w.AgentActivity("child").PendingModel; got != "" || w.AgentModelIdentity("child").ModelID != "model-b" {
 		t.Fatalf("after the boundary pending=%q model=%q", got, w.AgentModelIdentity("child").ModelID)
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-c"}})
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_pending", Data: conversation.TurnIdentity{ModelID: "model-c"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
 	if got := w.AgentActivity("child").PendingModel; got != "" {
 		t.Fatalf("a finished child still shows a pending model %q", got)
+	}
+}
+
+func TestAgentConnectionChangeClearsOldRetryCountdown(t *testing.T) {
+	w := newIngressWorkspace(t)
+	a := conversation.TurnIdentity{Generation: 1, ModelID: "model-a", AccountID: "account-a"}
+	b := conversation.TurnIdentity{Generation: 1, ModelID: "model-b", AccountID: "account-b"}
+	apply := func(seq uint64, kind string, data any) {
+		t.Helper()
+		if !w.ApplyAgentEvent(ingressEnvelope("root", "session", kind, seq, data)).Accepted {
+			t.Fatalf("%s was not admitted", kind)
+		}
+	}
+	apply(1, "turn_started", a)
+	apply(2, "phase", map[string]any{"name": "waiting_provider", "request_id": "old-request"})
+	apply(3, "retry", map[string]any{"request_id": "old-request", "attempt": 1, "backoff": 120.0, "limit": 6})
+	node := w.AgentMgr.Node("root")
+	if rows := node.State.Messages.Messages(); len(rows) != 1 || rows[0].LifecyclePhase != "retrying" {
+		t.Fatalf("the trace did not enter the retry countdown: %+v", rows)
+	}
+	apply(4, "connection_changed", b)
+	status := requireAgentStatusPhase(t, w, "root", statuscenter.AgentPreparing, "Preparing context", false)
+	if status.ModelID != b.ModelID || status.AccountID != b.AccountID || status.RequestID != "" || !status.RetryAt.IsZero() {
+		t.Fatalf("old request remains visible after the switch: %+v", status)
+	}
+	if rows := node.State.Messages.Messages(); len(rows) != 0 {
+		t.Fatalf("stale countdown remains in the transcript: %+v", rows)
+	}
+	if operations := w.Status.Operations(); len(operations) != 1 || operations[0].ID != "old-request" || operations[0].State != statuscenter.OperationCancelled {
+		t.Fatalf("old request was not settled: %+v", operations)
 	}
 }

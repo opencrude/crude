@@ -1,4 +1,4 @@
-package workspace
+package agentstate
 
 import (
 	"strings"
@@ -12,7 +12,7 @@ import (
 )
 
 func TestAgentStateRuntimeEventIdentityRejectsDuplicateAndWrongRun(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
+	state := New("agent", nil, nil)
 	base := conversation.RuntimeEventIdentity{EventID: "one", OwnerID: "session", AgentID: "agent", RunID: "run", RuntimeEpoch: 2, Generation: 3, Sequence: 1}
 	if !state.AcceptRuntimeEvent(base) {
 		t.Fatal("first exact envelope was rejected")
@@ -49,8 +49,8 @@ func TestToolEventsNeverPublishStructuredArgumentsAsStatusOrOperand(t *testing.T
 		{"plugin_tool", `{"unrecognized":{"private":"detail"}}`, ""},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
-			state := NewAgentState("agent", nil, nil)
-			effects := state.ApplyEvent(AgentEvent{Type: "tool_call", Data: map[string]any{
+			state := New("agent", nil, nil)
+			effects := state.ApplyEvent(Event{Type: "tool_call", Data: map[string]any{
 				"internal_id": "message", "tool_id": "call", "name": tc.tool, "args": tc.args,
 			}})
 			status := effects.Status
@@ -81,8 +81,8 @@ func TestToolStatusRejectsStructuredToolNames(t *testing.T) {
 
 func TestParallelToolEventRetainsChildrenWithoutShowingAPIFields(t *testing.T) {
 	input := `{"tool_uses":[{"recipient_name":"functions.execute_command","parameters":{"command":"go test ./..."}},{"recipient_name":"functions.read_file","parameters":{"path":"main.go"}}]}`
-	state := NewAgentState("agent", nil, nil)
-	effects := state.ApplyEvent(AgentEvent{Type: "tool_call", Data: map[string]any{
+	state := New("agent", nil, nil)
+	effects := state.ApplyEvent(Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "batch", "tool_id": "call", "name": "multi_tool_use.parallel", "args": input,
 	}})
 	status := effects.Status
@@ -96,10 +96,10 @@ func TestParallelToolEventRetainsChildrenWithoutShowingAPIFields(t *testing.T) {
 }
 
 func TestExecutingPhaseRemovesOnlyTransientProviderWait(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
+	state := New("agent", nil, nil)
 	state.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "compaction_completed", OperationID: "checkpoint"})
 	state.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "waiting_provider", Provider: "gateway"})
-	state.ApplyEvent(AgentEvent{Type: "phase", Data: map[string]any{"name": "executing"}})
+	state.ApplyEvent(Event{Type: "phase", Data: map[string]any{"name": "executing"}})
 	messages := state.Messages.Messages()
 	if len(messages) != 1 || messages[0].LifecycleOperationID != "checkpoint" {
 		t.Fatalf("tool execution retained stale provider wait or cleared durable checkpoint: %+v", messages)
@@ -107,32 +107,32 @@ func TestExecutingPhaseRemovesOnlyTransientProviderWait(t *testing.T) {
 }
 
 func TestRetryUpdatesOneStatusAndStopIgnoresLateRetry(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
-	emit := func(event AgentEvent) {
+	state := New("agent", nil, nil)
+	emit := func(event Event) {
 		state.ApplyEvent(event)
 	}
 	for _, attempt := range []int{1, 2, 3} {
-		emit(AgentEvent{Type: "retry", Data: map[string]any{"attempt": attempt, "limit": 6, "backoff": float64(4), "reason": "Provider temporarily unavailable"}})
+		emit(Event{Type: "retry", Data: map[string]any{"attempt": attempt, "limit": 6, "backoff": float64(4), "reason": "Provider temporarily unavailable"}})
 	}
 	msgs := state.Messages.Messages()
 	if len(msgs) != 1 || msgs[0].LifecyclePhase != "retrying" || msgs[0].LifecycleRetryAttempt != 4 {
 		t.Fatalf("retry spammed transcript: %+v", msgs)
 	}
 	state.Cancelling = true
-	emit(AgentEvent{Type: "retry", Data: map[string]any{"attempt": 4, "limit": 6}})
+	emit(Event{Type: "retry", Data: map[string]any{"attempt": 4, "limit": 6}})
 	if state.Messages.Messages()[0].LifecycleRetryAttempt != 4 {
 		t.Fatal("late retry mutated cancelled turn")
 	}
 }
 
 func TestThinkingBlockFinalizesWhenToolActionStarts(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
-	handle := func(event AgentEvent) {
+	state := New("agent", nil, nil)
+	handle := func(event Event) {
 		state.ApplyEvent(event)
 	}
-	handle(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "brief thought"}})
+	handle(Event{Type: "thinking", Data: reasoning.Delta{Text: "brief thought"}})
 	time.Sleep(time.Millisecond)
-	handle(AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
+	handle(Event{Type: "tool_call_streaming", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "tool-1", "name": "read_file", "path": "main.go",
 	}})
 
@@ -149,17 +149,17 @@ func TestThinkingBlockFinalizesWhenToolActionStarts(t *testing.T) {
 }
 
 func TestReplyResultCreatesOneAttributedProgressMessageNotAToolRow(t *testing.T) {
-	state := NewAgentState("root", nil, nil)
+	state := New("root", nil, nil)
 	identity := conversation.TurnIdentity{Generation: 1, ProviderID: "openai", ModelID: "model"}
-	handle := func(evt AgentEvent) {
+	handle := func(evt Event) {
 		state.ApplyEvent(evt)
 	}
-	handle(AgentEvent{Type: "turn_started", Data: identity})
-	handle(AgentEvent{Type: "tool_call", Data: map[string]any{"tool_id": "progress-1", "name": "reply"}})
-	handle(AgentEvent{Type: "tool_result", Data: map[string]any{
+	handle(Event{Type: "turn_started", Data: identity})
+	handle(Event{Type: "tool_call", Data: map[string]any{"tool_id": "progress-1", "name": "reply"}})
+	handle(Event{Type: "tool_result", Data: map[string]any{
 		"tool_id": "progress-1", "name": "reply", "result": "Checking tests.",
 	}})
-	handle(AgentEvent{Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
+	handle(Event{Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
 	messages := state.Messages.Messages()
 	if len(messages) != 1 || messages[0].InternalID != "reply:progress-1" || messages[0].Role != conversation.RoleAssistant ||
 		messages[0].Content != "Checking tests." || messages[0].ProviderID != "openai" || messages[0].ModelID != "model" {
@@ -168,15 +168,15 @@ func TestReplyResultCreatesOneAttributedProgressMessageNotAToolRow(t *testing.T)
 }
 
 func TestCancellingAgentIgnoresQueuedNonTerminalEvents(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
+	state := New("agent", nil, nil)
 	state.SubmitInput("start")
-	state.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "before cancel"}})
+	state.ApplyEvent(Event{Type: "thinking", Data: reasoning.Delta{Text: "before cancel"}})
 	state.BeginCancellation()
 	if state.IsActive() {
 		t.Fatal("cancellation left the visual turn active")
 	}
 	before := state.Messages.Messages()
-	state.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: " stale"}})
+	state.ApplyEvent(Event{Type: "thinking", Data: reasoning.Delta{Text: " stale"}})
 	after := state.Messages.Messages()
 	if len(after) != len(before) || after[0].Content != before[0].Content {
 		t.Fatalf("queued event mutated cancelling state: before=%#v after=%#v", before, after)
@@ -185,16 +185,16 @@ func TestCancellingAgentIgnoresQueuedNonTerminalEvents(t *testing.T) {
 
 func TestAgentToolLifecycleRemainsActiveBetweenPermissionAndNextTurn(t *testing.T) {
 	chat := transcript.New()
-	state := NewAgentState("agent", chat, nil)
+	state := New("agent", chat, nil)
 	state.SubmitInput("edit the file")
 	initial := chat.Messages()
 	if len(initial) != 1 || initial[0].Role != conversation.RoleStatus {
 		t.Fatalf("submit lifecycle row = %#v", initial)
 	}
 	statusID := initial[0].InternalID
-	handle := func(evt AgentEvent) AgentEffects { return state.ApplyEvent(evt) }
+	handle := func(evt Event) Effects { return state.ApplyEvent(evt) }
 
-	effects := handle(AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
+	effects := handle(Event{Type: "tool_call_streaming", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "tool-1", "name": "edit_file", "path": "main.go",
 	}})
 	if !state.IsActive() || !effects.ThinkingChanged || !effects.Thinking || !effects.StatusChanged || !strings.Contains(effects.Status, "Preparing Edit File") {
@@ -203,35 +203,35 @@ func TestAgentToolLifecycleRemainsActiveBetweenPermissionAndNextTurn(t *testing.
 	if messages := chat.Messages(); len(messages) != 1 || messages[0].Role != conversation.RoleTool || messages[0].InternalID != statusID {
 		t.Fatalf("lifecycle row did not transform in place: %#v", messages)
 	}
-	handle(AgentEvent{Type: "blocking", Data: map[string]string{
+	handle(Event{Type: "blocking", Data: map[string]string{
 		"operation": "Update", "tool": "edit_file", "target": "main.go",
 	}})
-	handle(AgentEvent{Type: "permission_resolved", Data: map[string]any{
+	handle(Event{Type: "permission_resolved", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "tool-1", "tool": "edit_file", "decision": "allowed",
 	}})
-	effects = handle(AgentEvent{Type: "blocking_complete"})
+	effects = handle(Event{Type: "blocking_complete"})
 	if !state.IsActive() || !effects.ThinkingChanged || !effects.Thinking || effects.Streaming || effects.Blocking {
 		t.Fatal("blocking_complete incorrectly made the running tool idle")
 	}
 	if messages := chat.Messages(); len(messages) != 1 || messages[0].PermTag != "allowed" {
 		t.Fatalf("permission lifecycle was not attached to tool: %#v", messages)
 	}
-	effects = handle(AgentEvent{Type: "tool_result", Data: map[string]any{
+	effects = handle(Event{Type: "tool_result", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "tool-1", "name": "edit_file", "result": "ok",
 	}})
 	if !state.IsActive() || !effects.StatusChanged || !strings.Contains(effects.Status, "done") {
 		t.Fatalf("post-tool lifecycle: active=%v effects=%+v", state.IsActive(), effects)
 	}
-	handle(AgentEvent{Type: "done", Data: map[string]any{"content": "done", "reason": "completed"}})
+	handle(Event{Type: "done", Data: map[string]any{"content": "done", "reason": "completed"}})
 	if state.IsActive() {
 		t.Fatal("completed turn remained active")
 	}
 }
 
 func TestStructuredTurnPhasesExposeUploadAndProviderWait(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
+	state := New("agent", nil, nil)
 	var statusID string
-	for index, event := range []AgentEvent{
+	for index, event := range []Event{
 		{Type: "phase", Data: map[string]any{"name": "preparing", "progress": 37, "provider": "OpenAI", "uploaded_bytes": int64(37), "total_bytes": int64(100)}},
 		{Type: "phase", Data: map[string]any{"name": "waiting_provider", "provider": "OpenAI"}},
 	} {
@@ -253,7 +253,7 @@ func TestStructuredTurnPhasesExposeUploadAndProviderWait(t *testing.T) {
 			t.Fatalf("provider wait replaced rather than updated row: %#v", messages[0])
 		}
 	}
-	state.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "reasoning"}})
+	state.ApplyEvent(Event{Type: "thinking", Data: reasoning.Delta{Text: "reasoning"}})
 	messages := state.Messages.Messages()
 	if len(messages) != 1 || messages[0].Role != conversation.RoleThinking {
 		t.Fatalf("normal provider output did not consume lifecycle row: %#v", messages)

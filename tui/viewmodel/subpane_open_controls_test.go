@@ -43,7 +43,7 @@ func TestSubAgentPaneOpensAsTabOrWindow(t *testing.T) {
 	app.Tree.Visible = false
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 160, Height: 44})
 	app.AddOrchestrator("root")
-	root := app.ws.AgentMgr().Get("root").State.Messages
+	root := app.ws.AgentMgr().Node("root").State.Messages
 	root.UpdateToolCall("spawn-1", "tool-1", "agent_start", "category: researcher")
 	app.handleAgentEvent(AgentEventMsg{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{
 		"agent_id": "child", "agent_name": "Lily", "category": "researcher", "task": "Inspect recovery", "parent_id": "root", "parent_tool_id": "spawn-1",

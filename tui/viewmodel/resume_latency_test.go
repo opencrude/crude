@@ -96,7 +96,7 @@ func TestProviderWaitWithLargeDiffRemainsResponsive(t *testing.T) {
 			t.Fatalf("provider-wait tick froze: %s", elapsed)
 		}
 	}
-	rows := app.ws.AgentMgr().Get("root").State.Messages.Messages()
+	rows := app.ws.AgentMgr().Node("root").State.Messages.Messages()
 	if len(rows) == 0 || rows[len(rows)-1].LifecyclePhase != "waiting_provider" {
 		t.Fatal("wait status disappeared instead of remaining live")
 	}
@@ -111,7 +111,7 @@ func BenchmarkResumeHydration(b *testing.B) {
 		b.StopTimer()
 		conversation := transcript.New()
 		app.ws.PaneMgr().Get("root").Messages = conversation
-		app.ws.AgentMgr().Get("root").State.Messages = conversation
+		app.ws.AgentMgr().Node("root").State.Messages = conversation
 		app.subPaneProjections.Existing("root").renderer.SyncMessages(nil, 0, 0)
 		b.StartTimer()
 		app.handleAppMessages(HistoryMessagesMsg(messages))

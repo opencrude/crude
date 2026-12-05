@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // This opt-in fixture runs the production shell, compositor, routing, and
@@ -47,7 +48,7 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			root := m.ws.AgentMgr().Get(m.alpha)
+			root := m.ws.AgentMgr().Node(m.alpha)
 			if pane := m.ws.PaneMgr().Get("child-a"); pane != nil {
 				pane.Title = workspace.SubAgentActivityLabel("Samuel sub Rebecca", "researcher", "")
 			}
@@ -56,7 +57,7 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncAgentMessages(m.alpha, false)
 			return m, nil
 		case tea.KeyF4:
-			m.handleSubAgentCompleted(workspace.AgentEvent{Type: "sub_agent_completed", Data: map[string]string{
+			m.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{
 				"agent_id": "child-a", "agent_name": "Samuel sub Rebecca", "category": "researcher", "status": "completed",
 			}})
 			return m, nil
@@ -85,14 +86,14 @@ func (m *promptFamilyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF10:
 			m.switchToAgentView(m.alpha)
-			m.ws.AgentMgr().Get(m.alpha).State.Messages.UpdateToolCall("visual-deny", "visual-deny", "edit_file", "main.go")
+			m.ws.AgentMgr().Node(m.alpha).State.Messages.UpdateToolCall("visual-deny", "visual-deny", "edit_file", "main.go")
 			m.handleAgentEvent(AgentEventMsg{AgentID: m.alpha, Type: "blocking", Data: map[string]string{
 				"block_id": "visual-deny", "operation": "Update", "tool": "edit_file", "target": "main.go",
 				"question": "Allow this Update operation on main.go?", "reason": "The edit_file tool modifies files on disk",
 			}})
 			return m, nil
 		case tea.KeyF1:
-			for _, event := range []workspace.AgentEvent{
+			for _, event := range []agentstate.Event{
 				{Type: "permission_resolved", Data: map[string]any{"internal_id": "visual-deny", "tool_id": "visual-deny", "tool": "edit_file", "decision": "denied"}},
 				{Type: "blocking_complete", Data: map[string]string{"block_id": "visual-deny"}},
 				{Type: "tool_progress", Data: map[string]any{"internal_id": "visual-deny", "tool_id": "visual-deny", "name": "edit_file", "phase": "error"}},

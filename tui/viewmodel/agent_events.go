@@ -18,6 +18,7 @@ import (
 	"crude/tui/wm"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // memoryContextPaths collects IDE context for the memory system: the
@@ -69,7 +70,7 @@ type inputAdmissionMsg struct {
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
-	n := m.ws.AgentMgr().Get(sessionID)
+	n := m.ws.AgentMgr().Node(sessionID)
 	if n == nil || n.State == nil {
 		return nil
 	}
@@ -239,7 +240,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 }
 
 func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
-	n := m.ws.AgentMgr().Get(sessionID)
+	n := m.ws.AgentMgr().Node(sessionID)
 	if n == nil || n.State == nil {
 		return nil
 	}
@@ -298,14 +299,14 @@ func (m *App) referenceLabels(refIDs []string) []string {
 }
 
 func (m *App) handleAgentEvent(evt AgentEventMsg) tea.Cmd {
-	return m.handleAgentDomainEvent(workspace.AgentEvent{Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID})
+	return m.handleAgentDomainEvent(agentstate.Event{Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID})
 }
 
 func (m *App) handleAgentEnvelope(evt turnloop.AgentEvent) tea.Cmd {
-	return m.handleAgentDomainEvent(workspace.AgentEvent{Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID, Identity: evt.Identity})
+	return m.handleAgentDomainEvent(agentstate.Event{Type: evt.Type, Data: evt.Data, AgentID: evt.AgentID, Identity: evt.Identity})
 }
 
-func (m *App) handleAgentDomainEvent(evt workspace.AgentEvent) tea.Cmd {
+func (m *App) handleAgentDomainEvent(evt agentstate.Event) tea.Cmd {
 	// Service notices are already recorded by canonical ingress. Presentation
 	// never writes their status back to the owner.
 	if notice, ok := workspace.NoticeFromEvent(evt); ok {
@@ -356,7 +357,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
 	if change.ChildCompleted {
-		if node := m.ws.AgentMgr().Get(change.AgentID); node != nil {
+		if node := m.ws.AgentMgr().Node(change.AgentID); node != nil {
 			m.publishSubAgentTerminalStatus(node.ID, node.Label, node.Category, node.State.Status)
 		}
 		m.archiveSubAgentTab(change.AgentID)
@@ -368,7 +369,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	m.syncAgentWindowTabs()
 	if done := change.Effects.Done; done != nil {
 		var generation uint64
-		if node := m.ws.AgentMgr().Get(done.AgentID); node != nil && node.State != nil {
+		if node := m.ws.AgentMgr().Node(done.AgentID); node != nil && node.State != nil {
 			generation = node.State.TurnIdentity.Generation
 		}
 		return func() tea.Msg {
@@ -380,7 +381,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 
 // applyAgentEffects projects neutral reducer output into this shell. The
 // reducer owns state transitions; it never opens a UI or calls back into it.
-func (m *App) applyAgentEffects(agentID string, effects workspace.AgentEffects) {
+func (m *App) applyAgentEffects(agentID string, effects agentstate.Effects) {
 	if effects.Blocking {
 		m.OverlayState.SetBlocking(true)
 		m.Feedback.NotifyInfo("")
@@ -414,7 +415,7 @@ func (m *App) nextThinkingPaneID(agentID string) string {
 }
 
 func (m *App) handleSubPaneCompletion(agentID string) {
-	n := m.ws.AgentMgr().Get(agentID)
+	n := m.ws.AgentMgr().Node(agentID)
 	if n == nil {
 		return
 	}
@@ -436,7 +437,7 @@ type agentResultFeedbackMsg struct {
 }
 
 func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
-	node := m.ws.AgentMgr().Get(msg.agentID)
+	node := m.ws.AgentMgr().Node(msg.agentID)
 	if node == nil || node.Parent != nil || msg.reason == "" || msg.reason == "cancelled" {
 		return // child terminal feedback is richer in sub_agent_completed
 	}
@@ -461,7 +462,7 @@ func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
 
 // handleSubAgentCompleted is also used by local lifecycle fixtures. Production
 // events use handleAgentDomainEvent and the same exact domain reducer.
-func (m *App) handleSubAgentCompleted(evt workspace.AgentEvent) {
+func (m *App) handleSubAgentCompleted(evt agentstate.Event) {
 	if evt.AgentID == "" {
 		if data, ok := evt.Data.(map[string]string); ok {
 			evt.AgentID = data["agent_id"]
@@ -475,7 +476,7 @@ func (m *App) handleSubAgentCompleted(evt workspace.AgentEvent) {
 
 func (m *App) publishSubAgentTerminalStatus(agentID, name, category, status string) {
 	if name == "" {
-		if node := m.ws.AgentMgr().Get(agentID); node != nil {
+		if node := m.ws.AgentMgr().Node(agentID); node != nil {
 			name = workspace.AgentDisplayLabel(node)
 		}
 	}
@@ -507,7 +508,7 @@ func (m *App) publishSubAgentTerminalStatus(agentID, name, category, status stri
 
 // agentCompacting reports a visible context compaction on the exact agent.
 func (m *App) agentCompacting(agentID string) bool {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	return node != nil && node.State != nil && node.State.ActiveCompaction.Phase != ""
 }
 

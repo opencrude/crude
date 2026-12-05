@@ -29,6 +29,33 @@ type displayMetaTracker struct {
 	recovery        *recoveryRunState
 	pendingPermTag  string
 	pendingPermTool string
+	routeProviders  map[string]string
+}
+
+func (t *displayMetaTracker) observeRoute(p *provider.Provider) {
+	if t.routeProviders == nil {
+		t.routeProviders = make(map[string]string)
+	}
+	t.routeProviders[p.ReplayScope()] = p.ID
+}
+
+// producer preserves the request's model and account rather than using the
+// route installed at turn settlement. The replay scope identifies the exact
+// connection that produced the request, even if its account has since changed.
+func (t *displayMetaTracker) producer(message provider.ChatMessage, fallback conversation.TurnIdentity) conversation.TurnIdentity {
+	if message.ReplaySourceModel == "" || message.ReplayScope == "" {
+		return fallback
+	}
+	if t != nil {
+		if id := t.routeProviders[message.ReplayScope]; id != "" {
+			fallback.ProviderID = id
+		} else if message.ReplayAccount != fallback.AccountID {
+			fallback.ProviderID = ""
+		}
+	}
+	fallback.ModelID = message.ReplaySourceModel
+	fallback.AccountID = message.ReplayAccount
+	return fallback
 }
 
 func (t *displayMetaTracker) updateToolCall(toolID, internalID, name, args string) {

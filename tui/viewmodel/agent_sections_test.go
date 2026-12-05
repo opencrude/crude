@@ -11,6 +11,7 @@ import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/ui"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // newAgentsViewApp is a real local workspace with saved agents in its
@@ -113,7 +114,7 @@ func TestPreviousAgentsCloseOnceWhenAUserAgentStartsWork(t *testing.T) {
 	if rows := agentsPanel(t, app); panelRow(rows, "Fix compiler") < 0 {
 		t.Fatalf("Previous agents must start open:\n%s", strings.Join(rows, "\n"))
 	}
-	app.ws.AgentMgr().AddOrchestrator("busy", &workspace.AgentState{Streaming: true})
+	app.ws.AgentMgr().AddOrchestrator("busy", &agentstate.State{Streaming: true})
 	rows := agentsPanel(t, app)
 	if panelRow(rows, "Previous agents") < 0 || panelRow(rows, "Fix compiler") >= 0 {
 		t.Fatalf("a working agent did not close Previous agents:\n%s", strings.Join(rows, "\n"))
@@ -137,7 +138,7 @@ func TestPreviousAgentsCloseOnceWhenAUserAgentStartsWork(t *testing.T) {
 // section's matches. Clearing it restores the user's sections.
 func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 	app := newAgentsViewApp(t, "Fix compiler warnings", "Improve documentation")
-	app.ws.AgentMgr().AddOrchestrator("busy", &workspace.AgentState{Streaming: true})
+	app.ws.AgentMgr().AddOrchestrator("busy", &agentstate.State{Streaming: true})
 	if rows := agentsPanel(t, app); panelRow(rows, "Fix compiler") >= 0 {
 		t.Fatal("precondition: Previous agents is closed while an agent works")
 	}
@@ -262,8 +263,8 @@ func TestAgentsSearchAndHoverUseSavedSummaryAndFindFoldedChildren(t *testing.T) 
 	}
 	app.presentAgentNotice(workspace.AgentNotice{Type: workspace.NoticeMemorySaved, SummaryChanged: true})
 	mgr := app.ws.AgentMgr()
-	mgr.AddOrchestrator("root", workspace.NewAgentState("root", nil, nil))
-	mgr.AddSubAgent("child", "root", "Link flag review", "", "researcher", &workspace.AgentState{Streaming: true})
+	mgr.AddOrchestrator("root", agentstate.New("root", nil, nil))
+	mgr.AddSubAgent("child", "root", "Link flag review", "", "researcher", &agentstate.State{Streaming: true})
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: findSidebarAgent(t, app, "root")})
 	rows := agentsPanel(t, app)
 	if panelRow(rows, "Link flag") >= 0 || panelRow(rows, "running") < 0 {

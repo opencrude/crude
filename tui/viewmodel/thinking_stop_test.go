@@ -8,10 +8,10 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
-func thinkingMessageCount(state *workspace.AgentState) int {
+func thinkingMessageCount(state *agentstate.State) int {
 	n := 0
 	for _, message := range state.Messages.Messages() {
 		if message.Role == conversation.RoleThinking {
@@ -28,7 +28,7 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 40
 	app.AddOrchestrator("agent")
-	agent := app.ws.AgentMgr().Get("agent").State
+	agent := app.ws.AgentMgr().Node("agent").State
 	app.paintShellFrame()
 	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "agent", Data: conversation.TurnIdentity{Generation: 1, ModelID: "example-model"}})
 	for range 40 {

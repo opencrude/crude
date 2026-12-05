@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/terminalruntime"
 
@@ -18,8 +19,11 @@ import (
 	"crude/workspace/commandrun"
 )
 
-func (w *Workspace) AgentMgr() *workspace.AgentManager { return w.view.AgentMgr }
-func (w *Workspace) PaneMgr() *subpane.PaneManager     { return w.view.PaneMgr }
+// AgentMgr returns the shell's replica of the core agent inventory.
+func (w *Workspace) AgentMgr() *agentstate.Manager { return w.view.AgentMgr }
+
+// PaneMgr returns the shell's replica of the core pane inventory.
+func (w *Workspace) PaneMgr() *subpane.PaneManager { return w.view.PaneMgr }
 
 // AdvanceAgentState runs on the core owner loop; replicas receive its results.
 func (w *Workspace) AdvanceAgentState(time.Time) workspace.AgentReduction {
@@ -190,16 +194,17 @@ func (w *Workspace) SetYoloForAgent(agentID string, enabled bool) bool {
 
 // ApplyAgentEvent: the core is the only semantic reducer. A connected shell
 // never feeds events into its replica; reductions arrive from the core.
-func (w *Workspace) ApplyAgentEvent(workspace.AgentEvent) workspace.AgentReduction {
+func (w *Workspace) ApplyAgentEvent(agentstate.Event) workspace.AgentReduction {
 	return workspace.AgentReduction{}
 }
 
-func (w *Workspace) ApplyAgentStatusEvent(workspace.AgentEvent) {}
+// ApplyAgentStatusEvent has no effect on a replica. The core publishes status.
+func (w *Workspace) ApplyAgentStatusEvent(agentstate.Event) {}
 
 // AppendAgentMessages publishes shell-authored evidence (status rows) through
 // the core so every shell and the persisted transcript agree.
 func (w *Workspace) AppendAgentMessages(id string, messages []conversation.Message, stopped bool) bool {
-	if w.view.AgentMgr.Get(id) == nil || len(messages) == 0 {
+	if w.view.AgentMgr.Node(id) == nil || len(messages) == 0 {
 		return false
 	}
 	payload := coreprotocol.AppendMessagesRequest{AgentID: id, Messages: append([]conversation.Message(nil), messages...), Stopped: stopped}
@@ -213,7 +218,7 @@ func (w *Workspace) AppendAgentMessages(id string, messages []conversation.Messa
 }
 
 // RegisterAgentRoot returns replicated inventory; the core registered it.
-func (w *Workspace) RegisterAgentRoot(id string) *workspace.AgentNode { return w.view.AgentMgr.Get(id) }
+func (w *Workspace) RegisterAgentRoot(id string) *agentstate.Node { return w.view.AgentMgr.Node(id) }
 
 // ForgetAgentInventory is performed by the core when it terminates the subtree.
 func (w *Workspace) ForgetAgentInventory(string) {}
@@ -221,7 +226,7 @@ func (w *Workspace) ForgetAgentInventory(string) {}
 func (w *Workspace) SyncAgentStatusInventory() {}
 
 func (w *Workspace) generation(agentID string) uint64 {
-	if node := w.view.AgentMgr.Get(agentID); node != nil && node.State != nil {
+	if node := w.view.AgentMgr.Node(agentID); node != nil && node.State != nil {
 		return node.State.TurnIdentity.Generation
 	}
 	return 0
@@ -229,7 +234,7 @@ func (w *Workspace) generation(agentID string) uint64 {
 
 func (w *Workspace) CancelAgent(agentID string) {
 	request := coreprotocol.AgentRequest{AgentID: agentID, Generation: w.generation(agentID)}
-	if node := w.view.AgentMgr.Get(agentID); node != nil && node.State != nil {
+	if node := w.view.AgentMgr.Node(agentID); node != nil && node.State != nil {
 		request.OperationID = node.State.ActiveCompaction.OperationID
 	}
 	target, _ := w.stops.target(agentID)
@@ -253,7 +258,7 @@ func (w *Workspace) CancelAgent(agentID string) {
 // The boundary is fenced: publications the core produced before it admitted
 // Stop cannot resume the turn's animation (see stopFence).
 func (w *Workspace) BeginAgentCancellation(id string) bool {
-	node := w.view.AgentMgr.Get(id)
+	node := w.view.AgentMgr.Node(id)
 	if node == nil || !node.State.CanStop() {
 		return false
 	}
@@ -266,7 +271,7 @@ func (w *Workspace) BeginAgentCancellation(id string) bool {
 	return true
 }
 
-func showStopping(state *workspace.AgentState) {
+func showStopping(state *agentstate.State) {
 	state.Running, state.Thinking, state.Streaming = false, false, false
 	state.Cancelling = true
 }
@@ -277,7 +282,7 @@ type stopTarget struct {
 	operation, incident      string
 }
 
-func (t stopTarget) matches(state *workspace.AgentState) bool {
+func (t stopTarget) matches(state *agentstate.State) bool {
 	if !state.CanStop() || state.TurnIdentity.Generation != t.turn || state.ActiveCompaction.OperationID != t.operation {
 		return false
 	}
@@ -321,11 +326,11 @@ func (f *stopFence) target(id string) (stopTarget, bool) {
 
 // reconcile runs after installing a publication. Only fresh metadata for this
 // agent can acknowledge Stop; other deltas leave our optimistic state in place.
-func (f *stopFence) reconcile(agents *workspace.AgentManager, installed map[string]workspace.AgentSnapshot) {
+func (f *stopFence) reconcile(agents *agentstate.Manager, installed map[string]agentstate.Snapshot) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for id, target := range f.pending {
-		node := agents.Get(id)
+		node := agents.Node(id)
 		if node == nil {
 			delete(f.pending, id)
 			continue
@@ -351,7 +356,7 @@ func (w *Workspace) CloseAgent(agentID string) {
 }
 
 func (w *Workspace) SteerAgent(agentID string, input provider.UserInput) bool {
-	if w.view.AgentMgr.Get(agentID) == nil || input.InternalID == "" {
+	if w.view.AgentMgr.Node(agentID) == nil || input.InternalID == "" {
 		return false
 	}
 	request := coreprotocol.InputRequest{AgentID: agentID, Text: input.Text, ReferenceIDs: append([]string(nil), input.ReferenceIDs...),
@@ -366,7 +371,7 @@ func (w *Workspace) SteerAgent(agentID string, input provider.UserInput) bool {
 }
 
 func (w *Workspace) decide(request coreprotocol.DecisionRequest) bool {
-	node := w.view.AgentMgr.Get(request.AgentID)
+	node := w.view.AgentMgr.Node(request.AgentID)
 	if node == nil || node.State == nil || request.BlockID == "" {
 		return false
 	}
@@ -446,7 +451,7 @@ func (w *Workspace) PrepareCancelAgentRecovery(agentID, incidentID string, gener
 // the exact incident whose cancellation the core refused. The core never
 // enters a stopping boundary for a parked recovery, so nothing is sent.
 func (w *Workspace) RejectAgentRecoveryCancellation(id, incident string) {
-	node := w.view.AgentMgr.Get(id)
+	node := w.view.AgentMgr.Node(id)
 	if node == nil || node.State.RecoveryStatus().ID != incident {
 		return
 	}
@@ -458,7 +463,7 @@ func (w *Workspace) RejectAgentRecoveryCancellation(id, incident string) {
 
 // PrepareAsyncCommandTermination returns the request that stops the exact command in this attachment.
 func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref commandrun.Ref) (func() error, error) {
-	if w.view.AgentMgr.Get(agentID) == nil {
+	if w.view.AgentMgr.Node(agentID) == nil {
 		return nil, errors.New("command owner is unavailable")
 	}
 	request := coreprotocol.StopCommandRequest{AgentID: agentID, Ref: ref}
@@ -493,7 +498,7 @@ func (w *Workspace) PrepareOpenCommandView(agentID string, ref commandrun.Ref, _
 // PrepareCompactForAgent hands compaction to the core, which reduces its
 // boundary row once for every shell. The shell only awaits the result.
 func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedCompaction, conversation.CompactResultMsg) {
-	if w.view.AgentMgr.Get(agentID) == nil {
+	if w.view.AgentMgr.Node(agentID) == nil {
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: "This agent has no open session. Context was not compacted."}
 	}
 	request := coreprotocol.AgentIDRequest{AgentID: agentID}
@@ -509,7 +514,7 @@ func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedComp
 
 // HydrateSubAgents: the core hydrated children; report the replicated subtree.
 func (w *Workspace) HydrateSubAgents(parentID string) []string {
-	parent := w.view.AgentMgr.Get(parentID)
+	parent := w.view.AgentMgr.Node(parentID)
 	if parent == nil {
 		return nil
 	}
@@ -524,7 +529,7 @@ func (w *Workspace) HydrateSubAgents(parentID string) []string {
 // accepted input is the core's receipt, filled in by Commit.
 func (w *Workspace) PrepareAgentInputAdmission(agentID string, input provider.UserInput, draftRevision uint64) (*session.InputAdmissionIntent, error) {
 	owner := w.view.SessionForAgent(agentID)
-	if owner == nil || w.view.AgentMgr.Get(agentID) == nil {
+	if owner == nil || w.view.AgentMgr.Node(agentID) == nil {
 		return nil, errors.New("input owner is unavailable")
 	}
 	intent := &session.InputAdmissionIntent{SessionID: owner.SessionID, AgentID: agentID, DraftRevision: draftRevision}

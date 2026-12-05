@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"crude/types/setting"
+	"crude/workspace/agentstate"
 )
 
 func TestSessionForAgentReturnsExactSettingsOwner(t *testing.T) {
@@ -21,12 +22,12 @@ func TestSessionForAgentReturnsExactSettingsOwner(t *testing.T) {
 	ws := &Workspace{
 		Sessions:        []*Session{one, two},
 		SessionsByAgent: map[string]*Session{"agent-one": one, "agent-two": two},
-		AgentMgr:        NewAgentManager(),
+		AgentMgr:        agentstate.NewManager(),
 	}
-	ws.AgentMgr.AddOrchestrator("agent-one", &AgentState{})
-	ws.AgentMgr.AddOrchestrator("agent-two", &AgentState{})
-	ws.AgentMgr.AddSubAgent("child-one", "agent-one", "Child", "model", "crafter", &AgentState{})
-	ws.AgentMgr.AddSubAgent("child-two", "agent-two", "Child", "model", "crafter", &AgentState{})
+	ws.AgentMgr.AddOrchestrator("agent-one", &agentstate.State{})
+	ws.AgentMgr.AddOrchestrator("agent-two", &agentstate.State{})
+	ws.AgentMgr.AddSubAgent("child-one", "agent-one", "Child", "model", "crafter", &agentstate.State{})
+	ws.AgentMgr.AddSubAgent("child-two", "agent-two", "Child", "model", "crafter", &agentstate.State{})
 	for _, check := range []struct {
 		id    string
 		owner *Session

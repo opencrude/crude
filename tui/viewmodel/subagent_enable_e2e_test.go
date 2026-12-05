@@ -78,7 +78,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		parentAgentID.Store(orch.ID)
 		app.AddOrchestrator(orch.ID)
 		backend := app.ws.BackendSession(owner.SessionID)
-		if label := app.ws.AgentMgr().Get(orch.ID).Label; label == "" || app.Win.TabByTitle(app.agentTabTitle(orch.ID)).DisplayTitle != label {
+		if label := app.ws.AgentMgr().Node(orch.ID).Label; label == "" || app.Win.TabByTitle(app.agentTabTitle(orch.ID)).DisplayTitle != label {
 			t.Fatal("root tab did not render the allocated first name")
 		}
 		backend.SetYolo(true)
@@ -128,7 +128,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 				t.Fatalf("child start event missing after enabling delegation; requests=%d; messages=%+v", parentRequests.Load(), backend.MessagesWithMeta())
 			}
 		}
-		node := app.ws.AgentMgr().Get(childID)
+		node := app.ws.AgentMgr().Node(childID)
 		if node == nil || node.Parent == nil || node.Parent.ID != orch.ID {
 			t.Fatal("running child missing from agent tree")
 		}
@@ -139,7 +139,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		if !agentTabPresent(app, childID) {
 			t.Fatal("opened running child missing from tabs")
 		}
-		rootLabel := app.ws.AgentMgr().Get(orch.ID).Label
+		rootLabel := app.ws.AgentMgr().Node(orch.ID).Label
 		childLabel := node.Label
 		if !strings.HasSuffix(node.Label, " sub "+rootLabel) || node.Label == " sub "+rootLabel || app.Win.TabByTitle(app.agentTabTitle(childID)).DisplayTitle != node.Label {
 			t.Fatalf("child task hint replaced personal identity/parentage: %q", node.Label)
@@ -157,7 +157,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		if err := wsOf(app).HandleSettingsSaveForSession(owner.SessionID, settings); err != nil {
 			t.Fatal(err)
 		}
-		if !agentTabPresent(app, childID) || app.ws.AgentMgr().Get(childID) != node {
+		if !agentTabPresent(app, childID) || app.ws.AgentMgr().Node(childID) != node {
 			t.Fatal("disabling delegation hid or replaced the active child")
 		}
 		steering := provider.InputWithRefs("include the exact parser edge case", nil)
@@ -200,7 +200,7 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("child did not receive human steering at its safe boundary")
 		}
-		node = app.ws.AgentMgr().Get(childID)
+		node = app.ws.AgentMgr().Node(childID)
 		if node == nil || !node.State.Completed {
 			t.Fatal("completed child missing from retained agent list")
 		}

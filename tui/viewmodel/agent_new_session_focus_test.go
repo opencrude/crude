@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -201,7 +201,7 @@ func TestTabSyncWhileEditingCreatesMissingAgentTab(t *testing.T) {
 	app.ws.AgentMgr().AddOrchestrator(
 		"background-orch",
 
-		workspace.NewAgentState("background-orch", nil, nil))
+		agentstate.New("background-orch", nil, nil))
 
 	app.syncAgentWindowTabs()
 	if !agentTabPresent(app, "background-orch") {
@@ -218,7 +218,7 @@ func TestBackgroundSubAgentTabCreationDoesNotStealRootSelection(t *testing.T) {
 	app.AddOrchestrator("root")
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "researcher",
-		workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
+		agentstate.New("child", pane.Messages, app.ws.Logger()))
 	app.syncAgentWindowTabs()
 
 	active := app.Win.ActiveTab()
@@ -235,7 +235,7 @@ func TestAgentTabSyncPreservesUserOrderWithoutMovingEditorOrSelection(t *testing
 	for _, id := range []string{"older", "newer"} {
 		pane := app.ws.PaneMgr().Ensure(id, subpane.PaneAgent, id)
 		app.ws.AgentMgr().AddSubAgent(id, "root", id, "model", "researcher",
-			workspace.NewAgentState(id, pane.Messages, app.ws.Logger()))
+			agentstate.New(id, pane.Messages, app.ws.Logger()))
 		app.AgentView.SetHidden(id, false) // opened by the user
 		app.syncAgentWindowTabs()
 	}
@@ -267,11 +267,11 @@ func TestAgentTabSyncGroupsMultipleRootsWithoutStealingSelection(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("first")
 	app.ws.AgentMgr().AddSubAgent("first-child", "first", "first child", "model", "researcher",
-		workspace.NewAgentState("first-child", nil, nil))
+		agentstate.New("first-child", nil, nil))
 	app.AgentView.SetHidden("first-child", false)
 	app.AddOrchestrator("second")
 	app.ws.AgentMgr().AddSubAgent("second-child", "second", "second child", "model", "researcher",
-		workspace.NewAgentState("second-child", nil, nil))
+		agentstate.New("second-child", nil, nil))
 	app.AgentView.SetHidden("second-child", false)
 	app.syncAgentWindowTabs()
 	want := []string{"first", "first-child", "second", "second-child"}
@@ -290,7 +290,7 @@ func TestTabSyncRepairsStaleManagerSelectionFromVisibleWindow(t *testing.T) {
 	app.AddOrchestrator("root")
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "researcher",
-		workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
+		agentstate.New("child", pane.Messages, app.ws.Logger()))
 	app.AgentView.SetHidden("child", false)
 	app.syncAgentWindowTabs()
 	app.AgentView.SetActive("child") // simulate stale background/domain selection
@@ -335,7 +335,7 @@ func TestSubAgentTabCreatedWhileEditingDoesNotStealEditor(t *testing.T) {
 	childPane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
 	if app.ws.AgentMgr().AddSubAgent(
 		"child", "root", "Researcher", "child-model", "researcher",
-		workspace.NewAgentState("child", childPane.Messages, nil),
+		agentstate.New("child", childPane.Messages, nil),
 	) == nil {
 		t.Fatal("failed to create child")
 	}

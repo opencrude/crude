@@ -47,7 +47,7 @@ func TestConnectedNamedAgentSpeedJourney(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	// Create the named agent after the session is already running. The settings
 	// owner must publish the catalog to both shells and the existing session.
 	profile, err := json.Marshal(setting.AgentProfile{Category: "researcher", Model: "review-model"})

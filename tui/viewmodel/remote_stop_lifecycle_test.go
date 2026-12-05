@@ -67,7 +67,7 @@ func TestConnectedPromptAppearsWhenContinuingParkedRun(t *testing.T) {
 	}
 	send("Start a task that will be interrupted.")
 	remoteJourneyUntil(t, shells, func() bool {
-		node := sender.app.ws.AgentMgr().Get(id)
+		node := sender.app.ws.AgentMgr().Node(id)
 		return node.State.RecoveryStatus().State == recovery.NeedsAttention &&
 			!backend.HasActiveTurns() && observer.app.AgentView.ActiveID() == id
 	})
@@ -200,7 +200,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		return normal.Load() == 1 && one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
 	compacted := false
-	for _, message := range one.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, message := range one.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		compacted = compacted || message.LifecyclePhase == "compaction_completed" && message.LifecycleTrigger != "manual"
 	}
 	if !compacted {
@@ -211,13 +211,13 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		text := fmt.Sprintf("HOLD %d", cycle)
 		before := normal.Load()
 		send(owner, text)
-		remoteJourneyUntil(t, shells, func() bool { return normal.Load() > before && owner.app.ws.AgentMgr().Get(id).State.Streaming })
+		remoteJourneyUntil(t, shells, func() bool { return normal.Load() > before && owner.app.ws.AgentMgr().Node(id).State.Streaming })
 		peer.app.Input.SetInput("peer draft remains")
-		stopRevision := owner.app.ws.AgentMgr().Get(id).State.Messages.Version()
+		stopRevision := owner.app.ws.AgentMgr().Node(id).State.Messages.Version()
 		if !owner.app.cancelAgentTurn(id) {
 			t.Fatal("active turn could not be stopped")
 		}
-		if got := owner.app.ws.AgentMgr().Get(id).State.Messages.Version(); got != stopRevision {
+		if got := owner.app.ws.AgentMgr().Node(id).State.Messages.Version(); got != stopRevision {
 			t.Fatalf("Stop changed canonical replica conversation revision: %d -> %d", stopRevision, got)
 		}
 		// Repeated Stop is a no-op, never a second terminal generation.
@@ -227,7 +227,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 				if shell.app.operationIssue != nil {
 					t.Fatalf("Stop rejected a connected publication: %+v", shell.app.operationIssue.screen.Issue())
 				}
-				state := shell.app.ws.AgentMgr().Get(id).State
+				state := shell.app.ws.AgentMgr().Node(id).State
 				if shell.app.ws.AgentTurnActive(id) || state.Cancelling || state.RecoveryStatus().CanRetry() || !strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Stopped") {
 					return false
 				}
@@ -240,7 +240,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		send(owner, fmt.Sprintf("FOLLOW %d", cycle))
 		remoteJourneyUntil(t, shells, func() bool {
 			for _, shell := range shells {
-				state := shell.app.ws.AgentMgr().Get(id).State
+				state := shell.app.ws.AgentMgr().Node(id).State
 				if state.RecoveryStatus().State == recovery.NeedsAttention {
 					t.Fatalf("cycle %d stranded in recovery: %+v", cycle, state.RecoveryStatus())
 				}
@@ -262,9 +262,9 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		t.Fatalf("repeated Stop/follow-up duplicated provider work: %d", normal.Load())
 	}
 	send(one, "HOLD for genuine steering")
-	remoteJourneyUntil(t, shells, func() bool { return normal.Load() == 12 && one.app.ws.AgentMgr().Get(id).State.Streaming })
+	remoteJourneyUntil(t, shells, func() bool { return normal.Load() == 12 && one.app.ws.AgentMgr().Node(id).State.Streaming })
 	send(two, "this correction must reach the model, not just the journal")
-	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentMgr().Get(id).State.Messages.PendingSteeringCount() == 1 })
+	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentMgr().Node(id).State.Messages.PendingSteeringCount() == 1 })
 	steeringGate.Release()
 	remoteJourneyUntil(t, shells, func() bool {
 		return normal.Load() == 13 && one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted &&
@@ -284,7 +284,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 	// shell; nobody has to Stop or Retry before the next message.
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {
-			status := shell.app.ws.AgentMgr().Get(id).State.RecoveryStatus()
+			status := shell.app.ws.AgentMgr().Node(id).State.RecoveryStatus()
 			if status.State != recovery.Failed || status.CanRetry() || shell.app.ws.AgentTurnActive(id) ||
 				!strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Turn failed") {
 				return false
@@ -387,12 +387,12 @@ func TestRemoteAppJourneyStaleRunningShellSendsAfterPeerCompletion(t *testing.T)
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id).State.Streaming })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id).State.Streaming })
 	one.app.Input.SetInput("private peer draft")
 	gate.Release()
 	// Freeze two's replica while one observes actual terminal completion.
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
-	if !two.app.ws.AgentMgr().Get(id).State.IsActive() {
+	if !two.app.ws.AgentMgr().Node(id).State.IsActive() {
 		t.Fatal("fixture did not retain the stale running view")
 	}
 	two.app.Input.SetInput("Send new work after the peer finished")
@@ -407,7 +407,7 @@ func TestRemoteAppJourneyStaleRunningShellSendsAfterPeerCompletion(t *testing.T)
 		t.Fatal("completion fallback consumed the wrong draft")
 	}
 	count := 0
-	for _, message := range two.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, message := range two.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		if message.Content == "Send new work after the peer finished" {
 			count++
 		}
@@ -447,8 +447,8 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
-	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.AgentMgr().Get(id).State.Streaming })
-	if two.app.ws.AgentMgr().Get(id).State.IsActive() {
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.AgentMgr().Node(id).State.Streaming })
+	if two.app.ws.AgentMgr().Node(id).State.IsActive() {
 		t.Fatal("fixture did not retain the stale idle view")
 	}
 	ref, err := two.app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Content: "Exact steering attachment bytes"})
@@ -466,7 +466,7 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 	}
 	prompt := func(shell remoteJourneyShell) (conversation.Message, bool) {
 		var matched conversation.Message
-		for _, entry := range shell.app.ws.AgentMgr().Get(shell.app.AgentView.ActiveID()).State.Messages.Messages() {
+		for _, entry := range shell.app.ws.AgentMgr().Node(shell.app.AgentView.ActiveID()).State.Messages.Messages() {
 			if entry.Content != text {
 				continue
 			}

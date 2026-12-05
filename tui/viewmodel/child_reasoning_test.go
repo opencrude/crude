@@ -36,8 +36,8 @@ func TestChildRawReasoningStaysInItsPaneWhileParentHasCompactThinking(t *testing
 		Text: trace, Kind: reasoning.InferredRaw,
 	}})
 
-	child := app.ws.AgentMgr().Get("child")
-	parent := app.ws.AgentMgr().Get("parent")
+	child := app.ws.AgentMgr().Node("child")
+	parent := app.ws.AgentMgr().Node("parent")
 	if child == nil || app.thinkingPaneID(child.State) == "" {
 		t.Fatal("child raw trace did not promote into its own thinking pane")
 	}
@@ -85,7 +85,7 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 					// Background children must promote before their tab is selected.
 					app.switchToAgentView("parent")
 					app.paintShellFrame()
-					state := app.ws.AgentMgr().Get(owner).State
+					state := app.ws.AgentMgr().Node(owner).State
 					decoder := (&provider.OpenAIResponsesStandard{}).NewStreamDecoder()
 					stream := func(text string) {
 						t.Helper()
@@ -141,7 +141,7 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 					if strings.Contains(shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1), "MORE-EVIDENCE") {
 						t.Fatal("promoted body duplicated in activity strip")
 					}
-					if child && app.thinkingPaneID(app.ws.AgentMgr().Get("parent").State) != "" {
+					if child && app.thinkingPaneID(app.ws.AgentMgr().Node("parent").State) != "" {
 						t.Fatal("child changed parent's presentation")
 					}
 					projection := app.subPaneProjections.ForOwner(owner).Get(paneID, subpane.PaneThinking).renderer
@@ -210,7 +210,7 @@ func TestChildMeasuredRawReasoningPromotesAfterUsageArrives(t *testing.T) {
 	app.handleAgentEvent(AgentEventMsg{AgentID: "child", Type: "thinking", Data: reasoning.Delta{
 		Text: strings.Repeat("unlabelled child trace.\n", 25), Kind: reasoning.Provisional,
 	}})
-	child := app.ws.AgentMgr().Get("child")
+	child := app.ws.AgentMgr().Node("child")
 	if child == nil || app.thinkingPaneID(child.State) == "" {
 		t.Fatal("child trace did not promote through the shared overflow rule")
 	}

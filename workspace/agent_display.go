@@ -5,6 +5,7 @@ import (
 
 	"crude/agent/session"
 	"crude/types/setting"
+	"crude/workspace/agentstate"
 )
 
 // AgentDisplayLabel returns a human-readable presentation label for an agent
@@ -15,7 +16,7 @@ import (
 //  1. the reserved Errand role label, or node.Label for other roles
 //  2. CategoryDisplayName(node.Category) (role/profile name)
 //  3. empty string
-func AgentDisplayLabel(node *AgentNode) string {
+func AgentDisplayLabel(node *agentstate.Node) string {
 	if node == nil {
 		return ""
 	}
@@ -75,7 +76,7 @@ func SubAgentActivityLabel(name, category, task string) string {
 
 // agentIdentityLabel projects the owner before status is published. Toasts,
 // prompt chrome and status panels consume the same label as the agent tabs.
-func (w *Workspace) agentIdentityLabel(node *AgentNode) string {
+func (w *Workspace) agentIdentityLabel(node *agentstate.Node) string {
 	if node.Parent == nil && SessionIsErrand(w.SessionForAgent(node.ID)) {
 		return setting.ErrandName
 	}

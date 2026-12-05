@@ -251,7 +251,7 @@ func TestCorePlanReviewMirrorsCompletionAndCanonicalEditorFeedback(t *testing.T)
 	if actual := <-modelRequests; !actual.planMode || !slices.Contains(actual.users, out.Text) || slices.Contains(actual.users, out.Display) {
 		t.Fatal("provider did not receive the model review separately from its transcript summary")
 	}
-	node := port.AgentMgr().Get(agentID)
+	node := port.AgentMgr().Node(agentID)
 	var sawDisplay bool
 	for _, msg := range node.State.Messages.Messages() {
 		sawDisplay = sawDisplay || msg.Content == out.Display

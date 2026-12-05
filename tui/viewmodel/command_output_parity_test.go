@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -39,9 +40,9 @@ func TestCommandOutputLiveEventsAndSQLiteHydration(t *testing.T) {
 				}
 				content = string(body)
 			}
-			state := &workspace.AgentState{ID: "owner", Messages: transcript.New()}
-			state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "args": args}})
-			state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "result": content, "error": "true"}})
+			state := &agentstate.State{ID: "owner", Messages: transcript.New()}
+			state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "args": args}})
+			state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{"name": tool, "tool_id": "call", "internal_id": "call", "result": content, "error": "true"}})
 			for i := range 8 {
 				state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 			}

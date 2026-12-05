@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"crude/internal/metrics"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Core series. The workspace actor is the core's serialization point: any
@@ -67,7 +67,7 @@ func actorWorkKey(kind string, detail any) string {
 			return kind
 		}
 		return kind + " " + value
-	case workspace.AgentEvent:
+	case agentstate.Event:
 		return kind + " " + value.Type
 	case nil:
 		return kind

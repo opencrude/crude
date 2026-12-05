@@ -1,4 +1,4 @@
-package workspace
+package agentstate
 
 import (
 	"unicode/utf8"
@@ -7,34 +7,14 @@ import (
 	"crude/types/conversation"
 )
 
-// AgentEvent is the workspace-owned domain event produced by the backend
+// Event is the workspace-owned domain event produced by the backend
 // orchestrator. The TUI converts ttypes.AgentEventMsg to this type at the
 // boundary so workspace code never imports tui/types.
-type AgentEvent struct {
+type Event struct {
 	Type     string
 	Data     any
 	AgentID  string
 	Identity conversation.RuntimeEventIdentity
-}
-
-// StaleAgentUpload identifies late upload callbacks after a request has begun
-// producing output. Ingress must not rewind either actor state or its status;
-// a genuinely new request has a different request identity.
-func (w *Workspace) StaleAgentUpload(evt AgentEvent) bool {
-	if w == nil || evt.Type != "phase" || w.Status == nil {
-		return false
-	}
-	snapshot, exists := w.Status.Agent(evt.AgentID)
-	if !exists || snapshot.Phase != "thinking" && snapshot.Phase != "responding" {
-		return false
-	}
-	phase, ok := ParseAgentPhase(evt.Data)
-	data, mapped := evt.Data.(map[string]any)
-	if !ok || !mapped {
-		return false
-	}
-	requestID, _ := data["request_id"].(string)
-	return requestID == snapshot.RequestID && (phase.Phase == "preparing" || phase.Phase == "waiting_provider")
 }
 
 // SanitizeForTerminal removes control characters and invalid UTF-8 from

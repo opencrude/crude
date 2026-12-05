@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/gitrepo"
 
 	"crude/workspace/terminalruntime"
@@ -51,7 +52,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run := ws.PrepareAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
 		if request.Method == coreprotocol.AgentRecoverCancel {
-			if node := ws.AgentMgr.Get(in.AgentID); node != nil && node.State.ActiveCompaction.OperationID != "" {
+			if node := ws.AgentMgr.Node(in.AgentID); node != nil && node.State.ActiveCompaction.OperationID != "" {
 				return done(coreprotocol.BoolResult{Error: "Stop the compaction first."})
 			}
 			run = ws.PrepareCancelAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
@@ -211,7 +212,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		// The boundary row is reduced before the job starts, so every shell
 		// shows the admitted operation at once.
-		if reduced := ws.ApplyAgentEvent(workspace.AgentEvent{Type: "context_compaction_started", AgentID: in.AgentID, Data: prepared.Started}); reduced.Accepted {
+		if reduced := ws.ApplyAgentEvent(agentstate.Event{Type: "context_compaction_started", AgentID: in.AgentID, Data: prepared.Started}); reduced.Accepted {
 			a.reduced(reduced)
 		}
 		return func(ctx context.Context) coreprotocol.Response {

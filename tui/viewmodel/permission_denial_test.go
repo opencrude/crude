@@ -69,7 +69,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				default:
 					t.Fatal("denial did not reach the exact backend")
 				}
-				if app.ws.AgentMgr().Get("child-a").State.PendingBlockID != "" {
+				if app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "" {
 					t.Error("accepted denial left the approval pending until a backend event")
 				}
 				// No backend event has arrived yet. Immediate and settled frames,
@@ -98,7 +98,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				}
 				emitTestPermission(app, "child-a", "new-block")
 				app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "denied-block"}})
-				if app.ws.AgentMgr().Get("child-a").State.PendingBlockID != "new-block" || len(app.agentPrompts) != 1 {
+				if app.ws.AgentMgr().Node("child-a").State.PendingBlockID != "new-block" || len(app.agentPrompts) != 1 {
 					t.Error("late denial completion removed a newer request")
 				}
 				app.resolvePromptConfirmation(app.agentPrompts[0].confirmation, "deny")

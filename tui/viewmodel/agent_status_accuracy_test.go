@@ -11,7 +11,7 @@ import (
 func TestAgentStatusAutoAllowedTagsNeverRequestApproval(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	state := app.ws.AgentMgr().Get("root").State
+	state := app.ws.AgentMgr().Node("root").State
 	state.Running, state.Thinking = true, true
 	for _, decision := range []string{"auto", "allowed", "always", "denied", "reviewer-allowed", "reviewer-denied"} {
 		state.PendingPermTool, state.PendingPermTag = "execute_command", decision
@@ -27,7 +27,7 @@ func TestAgentStatusAutoAllowedTagsNeverRequestApproval(t *testing.T) {
 func TestAgentStatusYoloAndQuestionLifecycle(t *testing.T) {
 	app := newFullTestApp(t)
 	id := addBackendTestOrchestrator(t, app)
-	state := app.ws.AgentMgr().Get(id).State
+	state := app.ws.AgentMgr().Node(id).State
 	state.Running = true
 	state.PendingBlockID = "block-1"
 	if !app.ws.SetYoloForAgent(id, true) {
@@ -80,7 +80,7 @@ func TestAgentStatusUsesOwningSessionsYoloPolicy(t *testing.T) {
 	}
 	app.AddOrchestrator("foreground")
 	app.OverlayState.SetYolo(false)
-	state := app.ws.AgentMgr().Get(id).State
+	state := app.ws.AgentMgr().Node(id).State
 	state.Running, state.PendingBlockID = true, "background-block"
 	app.syncAgentStatusEvent(AgentEventMsg{AgentID: id, Type: "blocking"})
 	app.syncAgentStatusInventory()
@@ -93,7 +93,7 @@ func TestAgentStatusUsesOwningSessionsYoloPolicy(t *testing.T) {
 func TestAgentStatusInventoryPreservesPhasesAndStableRow(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	state := app.ws.AgentMgr().Get("root").State
+	state := app.ws.AgentMgr().Node("root").State
 	state.Running, state.Thinking = true, true
 	started := time.Now().Add(-10 * time.Second)
 	for _, phase := range []statuscenter.AgentPhase{statuscenter.AgentPreparing, statuscenter.AgentUploading, statuscenter.AgentWaiting, statuscenter.AgentThinking, statuscenter.AgentResponding, statuscenter.AgentTool, statuscenter.AgentChildren, statuscenter.AgentRetrying} {
@@ -204,7 +204,7 @@ func TestSafetyNoticesPreserveRealPermissionRequests(t *testing.T) {
 	if !ok || notice.Owner.ID != "root" || notice.Summary != "Blocked disk write" {
 		t.Fatal("hard block did not retain its critical notification")
 	}
-	state := app.ws.AgentMgr().Get("root").State
+	state := app.ws.AgentMgr().Node("root").State
 	state.Running, state.PendingBlockID = true, "permission-1"
 	app.syncAgentStatusEvent(AgentEventMsg{AgentID: "root", Type: "blocking", Data: map[string]any{"operation": "execute"}})
 	app.syncAgentStatusInventory()

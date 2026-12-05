@@ -56,7 +56,7 @@ func TestSubPaneProjectionSyncPreservesByVersion(t *testing.T) {
 		"sync-agent")
 
 	// Append a message to the canonical Conversation and sync.
-	node := app.ws.AgentMgr().Get("sync-agent")
+	node := app.ws.AgentMgr().Node("sync-agent")
 	if node == nil {
 		t.Fatal("orchestrator not registered")
 	}
@@ -245,7 +245,7 @@ func TestThinkingPanePromotionRoundTrip(t *testing.T) {
 	app.AddOrchestrator(
 		"promote-agent")
 
-	node := app.ws.AgentMgr().Get("promote-agent")
+	node := app.ws.AgentMgr().Node("promote-agent")
 	if node == nil || node.State == nil {
 		t.Fatal("agent not created")
 	}

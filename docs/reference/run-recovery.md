@@ -131,6 +131,12 @@ Confirmed quota or billing limits and explicit retry vetoes still take
 precedence. A confirmed rate-limit rejection is not an uncertain execution:
 do not loosen the replay guard for an unconfirmed native compaction request.
 
+A saved change to a root agent's effective model or account can end an
+ordinary request cooldown, including a wait before continuing an interrupted
+reply. The turn re-enters its request boundary and applies the normal model
+handoff policy. No in-flight attempt is cancelled, no committed tool is
+replayed, and a native compaction request retains its separate replay rules.
+
 During native compaction, Auto can use Errand on a different connection after
 a quota limit or retry veto. It cannot use another model on the refused
 connection. If no writer can finish, keep the conversation and the provider's

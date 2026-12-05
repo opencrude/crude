@@ -6,18 +6,20 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func seedNamedErrandPanel(t *testing.T, app *App) {
 	t.Helper()
 	ws := wsOf(app)
 	ws.Logger = stubLogger{}
-	ws.AgentMgr.AddOrchestrator("workspace-agent", workspace.NewAgentState("workspace-agent", nil, nil)).Label = "Naveen"
+	ws.AgentMgr.AddOrchestrator("workspace-agent", agentstate.New("workspace-agent", nil, nil)).Label = "Naveen"
 	sess := &workspace.Session{SessionID: "workspace-session", AgentID: "workspace-agent",
 		Settings: &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}}}
 	if ws.SessionsByAgent == nil {

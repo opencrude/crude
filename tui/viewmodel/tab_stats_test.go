@@ -6,7 +6,7 @@ import (
 
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // The header's tab count opens the Workspace panel's Tabs page in a window
@@ -40,7 +40,7 @@ func TestOpenAgentDetailsFollowBackgroundSummaryLifecycle(t *testing.T) {
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("root")
 	apply := func(phase string) {
-		wsOf(app).ApplyAgentEvent(workspace.AgentEvent{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": phase, "request_id": "summary"}})
+		wsOf(app).ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "context_precompaction", Data: map[string]any{"phase": phase, "request_id": "summary"}})
 	}
 	apply("started")
 	runAppCommand(t, app, app.openWorkspaceTabs("agent:root"))

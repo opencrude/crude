@@ -45,6 +45,7 @@ type ResultMsg struct {
 // Operation identifies the type of file mutation.
 type Operation int
 
+// File mutation operations carried by ResultMsg.
 const (
 	OpCreate Operation = iota
 	OpCreateFolder

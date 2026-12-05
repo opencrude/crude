@@ -86,6 +86,9 @@ func (c *Conversation) SwitchConnection(identity conversation.TurnIdentity) bool
 		return false
 	}
 	c.turnIdentity = identity
+	if status := c.activeTurnStatus(""); status != nil && status.LifecyclePhase == "retrying" {
+		c.ClearTurnStatus()
+	}
 	return true
 }
 

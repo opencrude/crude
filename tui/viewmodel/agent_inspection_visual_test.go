@@ -12,6 +12,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Sequential scripts/tuishot.sh: F2 expands evidence, F3 rehydrates it, F9
@@ -23,15 +24,15 @@ func TestAgentInspectionVisualAcceptance(t *testing.T) {
 	app := newEditorPaintApp(t, t.TempDir())
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("inspection-observer")
-	state := app.ws.AgentMgr().Get("inspection-observer").State
+	state := app.ws.AgentMgr().Node("inspection-observer").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why was Mara working? Inspect her without opening or waking her session."})
 	content := `{"agent":{"id":"mara","name":"Mara","state":"available","presence":"offline"},"run":null,"latest_run":{"id":"finished-run","agent_id":"mara","origin":"peer","state":"succeeded","outcome":"completed","version":2,"started_at":"2026-10-20T13:13:49Z","ended_at":"2026-10-20T13:15:57Z"},"trigger":{"available":true,"origin":"runtime","kind":"peer_note","preview":"Child cancelled during cleanup. No old work will resume.","event_id":"cancelled-child-event","sender_id":"old-child"},"recent_work":{"available":true,"scope":"latest_persisted_turn","turn":9,"generation":10,"messages":[{"role":"tool","tool_name":"execution.inspect","status":"success"},{"role":"assistant","text":"Checked the cancellation notice. No coding task resumed and no project files changed."}],"truncated":false},"reports":[]}`
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"tool_id": "inspect", "internal_id": "inspect", "name": "agent_inspect", "args": `{"agent_id":"mara"}`}})
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"tool_id": "inspect", "internal_id": "inspect", "name": "agent_inspect", "result": content}})
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"tool_id": "inspect", "internal_id": "inspect", "name": "agent_inspect", "args": `{"agent_id":"mara"}`}})
+	state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{"tool_id": "inspect", "internal_id": "inspect", "name": "agent_inspect", "result": content}})
 	for i := range 8 {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
-	state.ApplyEvent(workspace.AgentEvent{Type: "done", Data: map[string]any{"reason": "completed"}})
+	state.ApplyEvent(agentstate.Event{Type: "done", Data: map[string]any{"reason": "completed"}})
 	app.syncAgentMessages(state.ID, false)
 	model := &agentInspectionVisualModel{App: app, owner: state.ID, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
@@ -62,7 +63,7 @@ func (m *agentInspectionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.subPaneProjections.Existing(m.owner).renderer.ToggleDisclosure("inspect")
 			return m, nil
 		case tea.KeyF3:
-			state := m.ws.AgentMgr().Get(m.owner).State
+			state := m.ws.AgentMgr().Node(m.owner).State
 			var rows []sessiondb.MessageWithMeta
 			for _, message := range state.Messages.Messages() {
 				rows = append(rows, sessiondb.MessageWithMeta{Msg: provider.ChatMessage{Role: message.Role}, Meta: sessiondb.DisplayMeta{SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{message}}})

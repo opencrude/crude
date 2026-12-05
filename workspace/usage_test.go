@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 func TestUsageCacheReadEvidenceRemainsRequestScoped(t *testing.T) {
-	manager := NewAgentManager()
-	manager.AddOrchestrator("root", NewAgentState("root", nil, nil))
+	manager := agentstate.NewManager()
+	manager.AddOrchestrator("root", agentstate.New("root", nil, nil))
 	w := &Workspace{AgentMgr: manager, SessionsByAgent: map[string]*Session{"root": NewSession("session", "root", nil, nil)}}
 	scope := statuscenter.UsageThisAgent
 	record := func(id string, time int64, input, read, write int, readKnown, writeKnown bool) statuscenter.UsageSummary {

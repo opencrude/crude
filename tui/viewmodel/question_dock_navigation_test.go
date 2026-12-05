@@ -102,7 +102,7 @@ func questionDockAssertRetained(t *testing.T, app *App, prompt *agentPromptState
 	if app.Input.Value() != draft {
 		t.Fatalf("shell navigation changed the composer: %q", app.Input.Value())
 	}
-	if node := app.ws.AgentMgr().Get("agent"); node == nil || node.State.PendingBlockID != "question-navigation" {
+	if node := app.ws.AgentMgr().Node("agent"); node == nil || node.State.PendingBlockID != "question-navigation" {
 		t.Fatal("navigation answered, denied, or stopped the pending agent")
 	}
 }
@@ -182,9 +182,9 @@ func TestQuestionDockJourneyDeliberateComposerFocusKeepsDraftUnsubmitted(t *test
 		t.Fatal("deliberate composer focus did not edit the retained draft")
 	}
 	beforeRevision := app.Input.DraftRevision()
-	beforeMessages := app.ws.AgentMgr().Get("agent").State.Messages.Version()
+	beforeMessages := app.ws.AgentMgr().Node("agent").State.Messages.Version()
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.Input.DraftRevision() != beforeRevision || app.ws.AgentMgr().Get("agent").State.Messages.Version() != beforeMessages {
+	if app.Input.DraftRevision() != beforeRevision || app.ws.AgentMgr().Node("agent").State.Messages.Version() != beforeMessages {
 		t.Fatal("Enter submitted or changed the composer while the question was pending")
 	}
 	questionDockAssertRetained(t, app, prompt, "answer remains separate", draft+"x")
@@ -210,7 +210,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	}
 	clickMainTab(t, app, app.agentTabTitle("agent"), true)
 	questionDockPaint(app)
-	if !app.AgentView.IsHidden("agent") || app.ws.AgentMgr().Get("agent") == nil || app.Win.TabByTitle(app.agentTabTitle("agent")) != nil {
+	if !app.AgentView.IsHidden("agent") || app.ws.AgentMgr().Node("agent") == nil || app.Win.TabByTitle(app.agentTabTitle("agent")) != nil {
 		t.Fatal("closing the question owner's tab did not minimize the live agent")
 	}
 	if !app.sessionDeckRect.Empty() || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
@@ -221,7 +221,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	if !app.sidebarHostVisible() || app.activityView != activityAgents {
 		t.Fatal("Agents sidebar shortcut was swallowed by the pending question")
 	}
-	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Get("agent")))
+	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Node("agent")))
 	// Resource rows use explicit double activation rather than a command-row click.
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if app.AgentView.IsHidden("agent") || app.activeAgentTabID() != "agent" || app.sessionDeckRect.Empty() {

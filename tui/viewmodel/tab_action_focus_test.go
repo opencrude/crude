@@ -10,7 +10,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -67,7 +67,7 @@ func TestTabCloseReturnsFocusToContent(t *testing.T) {
 				assertMainTabContentFocus(t, app, wantFocus)
 				if scenario == "active agent" || scenario == "inactive agent" || scenario == "last agent" {
 					id := app.agentIDFromTabTitle(closeTitle)
-					if node := app.ws.AgentMgr().Get(id); node == nil || !app.AgentView.IsHidden(node.ID) {
+					if node := app.ws.AgentMgr().Node(id); node == nil || !app.AgentView.IsHidden(node.ID) {
 						t.Fatal("tab close must minimize the agent without destroying it")
 					}
 				}
@@ -211,7 +211,7 @@ func TestKeyboardAgentCloseUsesContentFocusHandoff(t *testing.T) {
 	app.setFocusTabBar()
 	_, _ = app.Update(tea.KeyPressMsg{Code: 'q', Mod: tea.ModCtrl})
 	assertSelectedTab(t, app, app.agentTabTitle("alpha"))
-	if node := app.ws.AgentMgr().Get("beta"); node == nil || !app.AgentView.IsHidden(node.ID) {
+	if node := app.ws.AgentMgr().Node("beta"); node == nil || !app.AgentView.IsHidden(node.ID) {
 		t.Fatal("keyboard close must minimize, not terminate, the agent")
 	}
 	assertMainTabContentFocus(t, app, FocusInput)
@@ -271,7 +271,7 @@ func TestBackgroundTabChangesPreserveExplicitFocus(t *testing.T) {
 			}
 			pane := app.ws.PaneMgr().Ensure("background", subpane.PaneAgent, "Background")
 			app.ws.AgentMgr().AddSubAgent("background", "alpha", "Background", "model", "researcher",
-				workspace.NewAgentState("background", pane.Messages, app.ws.Logger()))
+				agentstate.New("background", pane.Messages, app.ws.Logger()))
 			app.syncAgentWindowTabs()
 			_ = app.View()
 			app.completeSubAgent("background")
