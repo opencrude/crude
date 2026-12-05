@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"encoding/xml"
 	"fmt"
 	"reflect"
@@ -20,7 +21,90 @@ import (
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
+	"crude/workspace"
 )
+
+func TestConnectedPromptAppearsWhenContinuingParkedRun(t *testing.T) {
+	const prompt = "Continue with this new instruction."
+	const answer = "Provider continued the conversation."
+	gate := providersim.NewGate()
+	server := providersim.New(t)
+	var requests atomic.Int32
+	server.Respond(func(providersim.Request) providersim.Turn {
+		requests.Add(1)
+		return providersim.Text(answer).WithGate(gate)
+	})
+	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
+	root := t.TempDir()
+	sender := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, sender)
+	observer := newRemoteJourneyShell(t, runtime, root)
+	defer gate.Release()
+	shells := []remoteJourneyShell{sender, observer}
+	sessionID := sender.app.ActiveSession.SessionID
+	var backend *session.Session
+	var interrupted atomic.Bool
+	if err := runtime.Each(t.Context(), func(ws *workspace.Workspace) {
+		backend = ws.BackendSession(sessionID)
+		if backend != nil {
+			backend.SetBeforeTurnHook(func(context.Context, string) error {
+				if interrupted.CompareAndSwap(false, true) {
+					panic("interrupt the first test turn before sending a provider request")
+				}
+				return nil
+			})
+		}
+	}); err != nil || backend == nil {
+		t.Fatalf("could not configure the real recovery owner: %v", err)
+	}
+	send := func(text string) {
+		t.Helper()
+		sender.app.Input.SetInput(text)
+		sender.app.setFocusInput()
+		_, cmd := sender.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, sender.app, cmd)
+	}
+	send("Start a task that will be interrupted.")
+	remoteJourneyUntil(t, shells, func() bool {
+		node := sender.app.ws.AgentMgr().Get(id)
+		return node.State.RecoveryStatus().State == recovery.NeedsAttention &&
+			!backend.HasActiveTurns() && observer.app.AgentView.ActiveID() == id
+	})
+	if requests.Load() != 0 {
+		t.Fatal("the first run was not parked before its provider request")
+	}
+	observer.app.Input.SetInput("Private draft on the second shell.")
+	send(prompt)
+	if sender.app.Input.Value() != "" {
+		t.Fatal("new input did not receive an admission receipt")
+	}
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			frame := strings.Join(strings.Fields(ansi.Strip(shell.app.View().RenderContent())), " ")
+			if strings.Contains(frame, answer) || strings.Count(frame, prompt) > 1 {
+				t.Fatalf("unreleased provider output or duplicate prompt: %q", frame)
+			}
+			if !strings.Contains(frame, prompt) || !shell.app.ws.AgentActivity(id).Active {
+				return false
+			}
+		}
+		return requests.Load() == 1
+	})
+	if observer.app.Input.Value() != "Private draft on the second shell." {
+		t.Fatal("another shell's prompt consumed the observer's draft")
+	}
+	gate.Release()
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			frame := strings.Join(strings.Fields(ansi.Strip(shell.app.View().RenderContent())), " ")
+			start, end := strings.Index(frame, prompt), strings.Index(frame, answer)
+			if start < 0 || end <= start || strings.Count(frame, prompt) != 1 {
+				return false
+			}
+		}
+		return requests.Load() == 1
+	})
+}
 
 func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

@@ -13,6 +13,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 func TestInsightDiagnosticsTwoWireShellsAndProbeShareExactFact(t *testing.T) {
@@ -25,7 +26,7 @@ func TestInsightDiagnosticsTwoWireShellsAndProbeShareExactFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := &semanticLSPClient{version: 40, diagnostics: []insight.LSPDiagnostic{{Line: 1, Col: 15, EndLine: 1, EndCol: 22, Severity: insight.DiagError, Message: "undefined: missing", Source: "fixture"}}}
-	var service *workspace.LSPManager
+	var service *langserver.Manager
 	settings := semanticLSPFixtureSettings(t)
 	r, err := New(func(root string) (*workspace.Workspace, error) {
 		w := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})

@@ -26,7 +26,7 @@ func TestLSPResultsFromOldWorkspaceGenerationAreIgnored(t *testing.T) {
 		Generation: oldGeneration,
 		FilePath:   current.FilePath(),
 		Facts: insight.Diagnostics{ID: "stale-publication", Diagnostics: []insight.LSPDiagnostic{{
-			Severity: workspace.DiagError,
+			Severity: insight.DiagError,
 			Message:  "stale",
 		}}},
 	})

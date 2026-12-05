@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/workspace"
@@ -126,14 +128,14 @@ func (w *Workspace) ReadExternalClientFile(ctx context.Context, value string) ([
 }
 
 // ListSavedWorkspaces returns the workspaces that the core has saved.
-func (w *Workspace) ListSavedWorkspaces(ctx context.Context) ([]workspace.Info, error) {
+func (w *Workspace) ListSavedWorkspaces(ctx context.Context) ([]projectstore.Info, error) {
 	var out coreprotocol.WorkspaceInfos
 	err := w.call(ctx, coreprotocol.SavedWorkspaces, &coreprotocol.Empty{}, &out)
 	return out, err
 }
 
 // ReadWorkspaceActivity returns the recent activity of each saved workspace.
-func (w *Workspace) ReadWorkspaceActivity(ctx context.Context) (map[string]workspace.Activity, error) {
+func (w *Workspace) ReadWorkspaceActivity(ctx context.Context) (map[string]projectstore.Activity, error) {
 	var out coreprotocol.WorkspaceActivities
 	err := w.callCancellable(ctx, coreprotocol.SavedWorkspaceActivity, &coreprotocol.Empty{}, &out)
 	return out, err

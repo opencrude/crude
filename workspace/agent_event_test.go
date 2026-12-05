@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/types/conversation"
 	"crude/types/reasoning"
 )
@@ -95,8 +97,8 @@ func TestParallelToolEventRetainsChildrenWithoutShowingAPIFields(t *testing.T) {
 
 func TestExecutingPhaseRemovesOnlyTransientProviderWait(t *testing.T) {
 	state := NewAgentState("agent", nil, nil)
-	state.Messages.UpdateTurnStatus(TurnStatus{Phase: "compaction_completed", OperationID: "checkpoint"})
-	state.Messages.UpdateTurnStatus(TurnStatus{Phase: "waiting_provider", Provider: "gateway"})
+	state.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "compaction_completed", OperationID: "checkpoint"})
+	state.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "waiting_provider", Provider: "gateway"})
 	state.ApplyEvent(AgentEvent{Type: "phase", Data: map[string]any{"name": "executing"}})
 	messages := state.Messages.Messages()
 	if len(messages) != 1 || messages[0].LifecycleOperationID != "checkpoint" {
@@ -135,13 +137,13 @@ func TestThinkingBlockFinalizesWhenToolActionStarts(t *testing.T) {
 	}})
 
 	messages := state.Messages.Messages()
-	if len(messages) != 2 || messages[0].Role != MessageRoleThinking || messages[0].ThinkingActive {
+	if len(messages) != 2 || messages[0].Role != conversation.RoleThinking || messages[0].ThinkingActive {
 		t.Fatalf("thinking-to-tool transition=%#v", messages)
 	}
 	if messages[0].ThinkingDuration <= 0 {
 		t.Fatalf("finalized thinking duration=%s, want positive", messages[0].ThinkingDuration)
 	}
-	if messages[1].Role != MessageRoleTool {
+	if messages[1].Role != conversation.RoleTool {
 		t.Fatalf("next action=%#v, want tool", messages[1])
 	}
 }
@@ -159,7 +161,7 @@ func TestReplyResultCreatesOneAttributedProgressMessageNotAToolRow(t *testing.T)
 	}})
 	handle(AgentEvent{Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
 	messages := state.Messages.Messages()
-	if len(messages) != 1 || messages[0].InternalID != "reply:progress-1" || messages[0].Role != MessageRoleAssistant ||
+	if len(messages) != 1 || messages[0].InternalID != "reply:progress-1" || messages[0].Role != conversation.RoleAssistant ||
 		messages[0].Content != "Checking tests." || messages[0].ProviderID != "openai" || messages[0].ModelID != "model" {
 		t.Fatalf("reply communication should be unique and attributed: %+v", messages)
 	}
@@ -182,11 +184,11 @@ func TestCancellingAgentIgnoresQueuedNonTerminalEvents(t *testing.T) {
 }
 
 func TestAgentToolLifecycleRemainsActiveBetweenPermissionAndNextTurn(t *testing.T) {
-	conversation := NewConversation()
-	state := NewAgentState("agent", conversation, nil)
+	chat := transcript.New()
+	state := NewAgentState("agent", chat, nil)
 	state.SubmitInput("edit the file")
-	initial := conversation.Messages()
-	if len(initial) != 1 || initial[0].Role != MessageRoleStatus {
+	initial := chat.Messages()
+	if len(initial) != 1 || initial[0].Role != conversation.RoleStatus {
 		t.Fatalf("submit lifecycle row = %#v", initial)
 	}
 	statusID := initial[0].InternalID
@@ -198,7 +200,7 @@ func TestAgentToolLifecycleRemainsActiveBetweenPermissionAndNextTurn(t *testing.
 	if !state.IsActive() || !effects.ThinkingChanged || !effects.Thinking || !effects.StatusChanged || !strings.Contains(effects.Status, "Preparing Edit File") {
 		t.Fatalf("streaming tool lifecycle: active=%v effects=%+v", state.IsActive(), effects)
 	}
-	if messages := conversation.Messages(); len(messages) != 1 || messages[0].Role != MessageRoleTool || messages[0].InternalID != statusID {
+	if messages := chat.Messages(); len(messages) != 1 || messages[0].Role != conversation.RoleTool || messages[0].InternalID != statusID {
 		t.Fatalf("lifecycle row did not transform in place: %#v", messages)
 	}
 	handle(AgentEvent{Type: "blocking", Data: map[string]string{
@@ -211,7 +213,7 @@ func TestAgentToolLifecycleRemainsActiveBetweenPermissionAndNextTurn(t *testing.
 	if !state.IsActive() || !effects.ThinkingChanged || !effects.Thinking || effects.Streaming || effects.Blocking {
 		t.Fatal("blocking_complete incorrectly made the running tool idle")
 	}
-	if messages := conversation.Messages(); len(messages) != 1 || messages[0].PermTag != "allowed" {
+	if messages := chat.Messages(); len(messages) != 1 || messages[0].PermTag != "allowed" {
 		t.Fatalf("permission lifecycle was not attached to tool: %#v", messages)
 	}
 	effects = handle(AgentEvent{Type: "tool_result", Data: map[string]any{
@@ -238,7 +240,7 @@ func TestStructuredTurnPhasesExposeUploadAndProviderWait(t *testing.T) {
 			t.Fatalf("phase %#v was not active", event.Data)
 		}
 		messages := state.Messages.Messages()
-		if len(messages) != 1 || messages[0].Role != MessageRoleStatus {
+		if len(messages) != 1 || messages[0].Role != conversation.RoleStatus {
 			t.Fatalf("phase lifecycle rows = %#v", messages)
 		}
 		if index == 0 {
@@ -253,7 +255,7 @@ func TestStructuredTurnPhasesExposeUploadAndProviderWait(t *testing.T) {
 	}
 	state.ApplyEvent(AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: "reasoning"}})
 	messages := state.Messages.Messages()
-	if len(messages) != 1 || messages[0].Role != MessageRoleThinking {
+	if len(messages) != 1 || messages[0].Role != conversation.RoleThinking {
 		t.Fatalf("normal provider output did not consume lifecycle row: %#v", messages)
 	}
 }

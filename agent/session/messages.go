@@ -26,6 +26,7 @@ func childAgentIDFromResult(text string) string {
 
 type displayMetaTracker struct {
 	metas           map[string]*sessiondb.DisplayMeta
+	recovery        *recoveryRunState
 	pendingPermTag  string
 	pendingPermTool string
 }
@@ -143,6 +144,8 @@ func ensureToolSnapshot(meta *sessiondb.DisplayMeta) *conversation.Message {
 }
 
 func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.DisplayMeta, rawToolArgs string, index int, now time.Time) sessiondb.DisplayMeta {
+	observed := meta.Observed
+	meta.Observed = sessiondb.DisplayTimes{}
 	meta.SnapshotVersion = sessiondb.ConversationSnapshotVersion
 	internalID := fmt.Sprintf("persisted-%d", index)
 	if message.InternalID != "" {
@@ -173,7 +176,7 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 					role = "error"
 				}
 				meta.Snapshots = []conversation.Message{{
-					InternalID: "reply:" + toolResultKey(message), Role: role, Content: message.Content.String(), Time: now,
+					InternalID: "reply:" + toolResultKey(message), Role: role, Content: message.Content.String(), Time: atAppearance(observed.Tool, now),
 					ExecutionID: meta.ExecutionID, TurnGeneration: meta.TurnGeneration, ProviderID: meta.ProviderID, AccountID: meta.AccountID, ModelID: meta.ModelID,
 				}}
 			}
@@ -200,7 +203,7 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 		if message.ToolOutcome != nil {
 			snapshot.ToolOutcome = *message.ToolOutcome
 		}
-		snapshot.Time = now
+		snapshot.Time = atAppearance(observed.Tool, now)
 		snapshot.ToolID = message.ToolCallID
 		snapshot.ToolStatus = persistedToolStatus(message, meta.ToolStatus)
 		if snapshot.ToolStatus == "" {
@@ -227,7 +230,7 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 			}
 			thinking := conversation.Message{
 				InternalID: internalID + "-thinking", Role: "thinking", Content: content,
-				Time: now, ThinkingDuration: message.ReasoningDuration,
+				Time: atAppearance(observed.Thinking, now), ThinkingDuration: message.ReasoningDuration,
 				ThinkingDisplay: message.ReasoningDisplay,
 			}
 			applyTurnIdentity(&thinking, meta)
@@ -235,7 +238,7 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 		}
 		if message.Content.String() != "" {
 			assistant := conversation.Message{
-				InternalID: internalID + "-assistant", Role: "assistant", Content: message.Content.String(), Time: now,
+				InternalID: internalID + "-assistant", Role: "assistant", Content: message.Content.String(), Time: atAppearance(observed.Text, now),
 			}
 			applyTurnIdentity(&assistant, meta)
 			meta.Snapshots = append(meta.Snapshots, assistant)
@@ -255,7 +258,7 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 		meta.Snapshots = []conversation.Message{{
 			InternalID: internalID, Role: role, Content: content,
 			Origin: message.EffectiveOrigin(), Collaboration: cloneCollaborationAttribution(message.Collaboration),
-			ReferenceLabels: append([]string(nil), meta.ReferenceLabels...), Attachments: slices.Clone(meta.Attachments), Time: now,
+			ReferenceLabels: append([]string(nil), meta.ReferenceLabels...), Attachments: slices.Clone(meta.Attachments), Time: atAppearance(observed.Text, now),
 		}}
 	default:
 		meta.Snapshots = []conversation.Message{{
@@ -383,6 +386,7 @@ func (s *Session) MessagesWithMeta() []sessiondb.MessageWithMeta {
 	out := make([]sessiondb.MessageWithMeta, len(s.msgs))
 	for i, m := range s.msgs {
 		out[i].Msg = m
+		out[i].FirstAcceptedAt = s.firstAcceptedAt[m.InternalID]
 		out[i].Turn = 0
 		if i < len(s.msgTurns) {
 			out[i].Turn = s.msgTurns[i]

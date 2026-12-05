@@ -1,0 +1,261 @@
+// Package viewstate owns the private shell workspace view record and its validation.
+package viewstate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"crude/insight/syntax"
+	"crude/internal/clientstate"
+	"crude/text/indentation"
+	"crude/tui/editor"
+	"crude/tui/screens/activitybar"
+)
+
+// Memory is this client's presentation memory for one workspace. It is
+// stored in the private client profile (clientstate), never in workspace or
+// session storage, so each shell keeps its own choices while several shells
+// share one workspace. Inventory and canonical state stay with the workspace.
+type Memory struct {
+	Version            int                 `json:"version"`
+	Layout             ToolLayout          `json:"layout"`
+	MinimizedAgents    []string            `json:"minimized_agents,omitempty"`
+	OpenedAgents       []string            `json:"opened_agents,omitempty"`
+	MinimizedAgentTabs []string            `json:"minimized_agent_tabs,omitempty"`
+	SelectedAgent      string              `json:"selected_agent,omitempty"`
+	FoldedAgents       []string            `json:"folded_agents,omitempty"`
+	ShowHiddenFiles    *bool               `json:"show_hidden_files,omitempty"`
+	SidebarHidden      bool                `json:"sidebar_hidden,omitempty"`
+	Activity           string              `json:"activity,omitempty"`
+	GitBranchFavorites map[string][]string `json:"git_branch_favorites,omitempty"`
+	// Panes is the editor work this client had open in each docked pane,
+	// in visual left-to-right, top-to-bottom order. PaneLayout restores the
+	// split tree that held them.
+	Panes      []Pane    `json:"panes,omitempty"`
+	PaneLayout *PaneNode `json:"pane_layout,omitempty"`
+	ActivePane int       `json:"active_pane,omitempty"`
+}
+
+// Pane is one docked pane's open documents and selected document.
+type Pane struct {
+	Indentation map[string]indentation.Choices `json:"indentation,omitempty"`
+	Folds       map[string]*editor.FoldMemory  `json:"folds,omitempty"`
+	Files       []string                       `json:"files,omitempty"`
+	Active      string                         `json:"active,omitempty"`
+}
+
+// PaneNode is one node of a saved pane tree. A leaf names its pane
+// by index; a split names its axis and the divider fraction.
+type PaneNode struct {
+	Leaf      int       `json:"leaf,omitempty"`
+	Split     bool      `json:"split,omitempty"`
+	Direction string    `json:"direction,omitempty"`
+	Fraction  float64   `json:"fraction,omitempty"`
+	First     *PaneNode `json:"first,omitempty"`
+	Second    *PaneNode `json:"second,omitempty"`
+}
+
+// ToolViewState is one sidebar destination's geometry and list position.
+type ToolViewState struct {
+	Width     int      `json:"width,omitempty"`
+	Filter    string   `json:"filter,omitempty"`
+	Selection string   `json:"selection,omitempty"`
+	Offset    int      `json:"offset,omitempty"`
+	Collapsed []string `json:"collapsed,omitempty"`
+}
+
+// ToolLayout is this client's rail order, sidebar views and panel heights.
+type ToolLayout struct {
+	Rail         []string                 `json:"rail"`
+	Views        map[string]ToolViewState `json:"views,omitempty"`
+	PanelHeights map[string]int           `json:"panel_heights,omitempty"`
+}
+
+// DefaultToolLayout returns fresh sidebar geometry and the initial reorderable rail entries.
+func DefaultToolLayout() ToolLayout {
+	return ToolLayout{Rail: []string{"files", "agents", "workspaces", "skills", "mcp"}, Views: make(map[string]ToolViewState), PanelHeights: make(map[string]int)}
+}
+
+// validToolLayout rejects a record no current shell could have written.
+func validToolLayout(layout ToolLayout) bool {
+	known := DefaultToolLayout().Rail
+	seen := make(map[string]bool)
+	for _, id := range layout.Rail {
+		if !slices.Contains(known, id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	for id, view := range layout.Views {
+		if _, ok := activitybar.ViewFromID(id); !ok || view.Width < 0 || view.Width > 1000 || view.Offset < 0 || len(view.Filter)+len(view.Selection) > 4096 {
+			return false
+		}
+	}
+	for _, height := range layout.PanelHeights {
+		if height < 0 || height > 1000 {
+			return false
+		}
+	}
+	return true
+}
+
+// Format identifies the saved view record schema.
+const Format = 1
+const viewMemoryIOTimeout = 5 * time.Second
+
+// Store serializes this shell's writes for one workspace binding.
+// A write older than the last stored version is dropped, so a slow debounced
+// save can never land after the teardown flush.
+type Store struct {
+	mu          sync.Mutex
+	client      *clientstate.Store
+	attachment  clientstate.Attachment
+	workspaceID string
+	written     uint64
+}
+
+// NewStore binds version-ordered view writes to one private workspace profile.
+func NewStore(client *clientstate.Store, attachment clientstate.Attachment, workspaceID string) *Store {
+	if client == nil {
+		return nil
+	}
+	return &Store{client: client, attachment: attachment, workspaceID: workspaceID}
+}
+
+// Load reads this client's memory. Call off Update. A missing record is the
+// default view; seeded records come from the latest other client.
+func (s *Store) Load() (Memory, error) {
+	if s == nil {
+		return Memory{}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), viewMemoryIOTimeout)
+	defer cancel()
+	raw, _, err := s.client.LoadViewMemory(ctx, s.attachment, s.workspaceID)
+	if errors.Is(err, clientstate.ErrNotFound) {
+		return Memory{}, nil
+	}
+	if err != nil {
+		return Memory{}, err
+	}
+	var memory Memory
+	if err := json.Unmarshal(raw, &memory); err != nil {
+		return Memory{}, err
+	}
+	if memory.Version != Format {
+		return Memory{}, nil
+	}
+	if !validToolLayout(memory.Layout) {
+		return Memory{}, errors.New("the saved layout is not valid")
+	}
+	if !ValidPanes(memory) {
+		// Keep the client's other choices; only the unusable pane record is
+		// ignored.
+		memory.Panes, memory.PaneLayout, memory.ActivePane = nil, nil, 0
+	}
+	return memory, nil
+}
+
+// Save publishes only a newer version of the already captured view record.
+func (s *Store) Save(version uint64, raw []byte) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if version <= s.written {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), viewMemoryIOTimeout)
+	defer cancel()
+	if err := s.client.SaveViewMemory(ctx, s.attachment, s.workspaceID, raw); err != nil {
+		return err
+	}
+	s.written = version
+	return nil
+}
+
+// Saved pane work is deliberately bounded: a corrupt or hand-edited profile
+// must not make the shell build an unbounded layout or open an unbounded list
+// of documents.
+const (
+	MaxPanes        = 16
+	MaxFilesPerPane = 64
+	MaxPaneDepth    = 12
+	MaxPathBytes    = 4096
+)
+
+// ValidPanes accepts only a complete tree that names every remembered pane
+// exactly once. A partial record would restore a layout with a lost pane.
+func ValidPanes(memory Memory) bool {
+	if len(memory.Panes) == 0 {
+		return memory.PaneLayout == nil
+	}
+	if len(memory.Panes) > MaxPanes || memory.PaneLayout == nil {
+		return false
+	}
+	seen := make([]bool, len(memory.Panes))
+	totalFiles := 0
+	for _, pane := range memory.Panes {
+		if len(pane.Files) > MaxFilesPerPane {
+			return false
+		}
+		if len(pane.Indentation) > len(pane.Files) {
+			return false
+		}
+		for path, c := range pane.Indentation {
+			if !slices.Contains(pane.Files, path) || c.Validate() != nil {
+				return false
+			}
+		}
+		if len(pane.Folds) > len(pane.Files) {
+			return false
+		}
+		for path, folds := range pane.Folds {
+			if !slices.Contains(pane.Files, path) || folds == nil || len(folds.Ranges) > syntax.MaxStructure {
+				return false
+			}
+		}
+		totalFiles += len(pane.Files)
+		if totalFiles > MaxPanes*MaxFilesPerPane {
+			return false
+		}
+		for _, path := range append(append([]string(nil), pane.Files...), pane.Active) {
+			if len(path) > MaxPathBytes {
+				return false
+			}
+		}
+	}
+	var visit func(*PaneNode, int) bool
+	visit = func(node *PaneNode, depth int) bool {
+		if node == nil || depth > MaxPaneDepth {
+			return false
+		}
+		if !node.Split {
+			if node.Leaf < 0 || node.Leaf >= len(memory.Panes) || seen[node.Leaf] {
+				return false
+			}
+			seen[node.Leaf] = true
+			return true
+		}
+		if node.Direction != "row" && node.Direction != "column" {
+			return false
+		}
+		if node.Fraction < 0 || node.Fraction > 1 {
+			return false
+		}
+		return visit(node.First, depth+1) && visit(node.Second, depth+1)
+	}
+	if !visit(memory.PaneLayout, 0) {
+		return false
+	}
+	for _, ok := range seen {
+		if !ok {
+			return false
+		}
+	}
+	return true
+}

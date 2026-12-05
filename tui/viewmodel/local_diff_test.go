@@ -5,11 +5,12 @@ import (
 	"os"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/localdiff"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -169,7 +170,7 @@ func TestGitReviewAndLocalDiffPaintInIndependentGroups(t *testing.T) {
 	right := app.Win.SplitGroup(left, ui.Horizontal, false)
 	app.focusMainGroup(right)
 	app.openGitReview("", "") // no background Git work needed for this projection fixture
-	app.activeGitReview().screen.ShowChanges(gitdiff.PrepareComparisons([]workspace.GitComparison{{Path: "git.txt", BaseLabel: "HEAD", TargetLabel: "Index", Before: []byte("old git content\n"), After: []byte("new git content\n"), Fingerprint: "fixture", BeforePresent: true, AfterPresent: true}}), "main")
+	app.activeGitReview().screen.ShowChanges(gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "git.txt", BaseLabel: "HEAD", TargetLabel: "Index", Before: []byte("old git content\n"), After: []byte("new git content\n"), Fingerprint: "fixture", BeforePresent: true, AfterPresent: true}}), "main")
 	app.activeGitReview().screen.SetPresentation(gitdiff.Split)
 	_ = app.View()
 	paneJourneyRequireText(t, app, left, "local distinct content")
@@ -187,7 +188,7 @@ func TestGitReviewAndLocalDiffPaintInIndependentGroups(t *testing.T) {
 	}
 }
 
-func TestComparisonTabPlusPointerHoverLeavesStripUnpainted(t *testing.T) {
+func TestComparisonTabPlusHoverUsesTheSharedHitTarget(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
 	paneJourneySize(app, 160, 40)
@@ -204,18 +205,23 @@ func TestComparisonTabPlusPointerHoverLeavesStripUnpainted(t *testing.T) {
 	if button.H != 1 {
 		t.Fatalf("plus target must align with one-row tab labels, got %+v", button)
 	}
-	// The pointer gets no highlight on the plus at all: a cell is a whole row,
-	// so a hover fill either falls short of the bar's rule or hangs past it.
+	// A comparison mounts the same New session control as other panes.
+	// Only its hit target highlights; the line below stays passive.
+	tokens := app.rootHost.Tokens()
 	for row := 0; row < ui.StripHeight; row++ {
 		_, _ = app.Update(tea.MouseMotionMsg{X: strip.X + button.X, Y: strip.Y + row})
 		app.forceFrame()
 		_ = app.View()
+		want := tokens.Color(ui.ColorBg)
+		if row == 0 {
+			want = tokens.Color(ui.ColorHover)
+		}
 		for x := 0; x < button.W; x++ {
-			if c := app.mainSurf.Buffer().Get(strip.X+button.X+x, strip.Y); c.BG != app.rootHost.Tokens().Color(ui.ColorBg) {
-				t.Fatalf("comparison strip hover painted the label band at %d: %+v", x, c)
+			if c := app.mainSurf.Buffer().Get(strip.X+button.X+x, strip.Y); c.BG != want {
+				t.Fatalf("pointer row %d: wrong label background at %d: %+v", row, x, c)
 			}
 			c := app.mainSurf.Buffer().Get(strip.X+button.X+x, strip.Y+1)
-			if c.BG != app.rootHost.Tokens().Color(ui.ColorBg) || c.Char != '─' {
+			if c.BG != tokens.Color(ui.ColorBg) || c.Char != '─' {
 				t.Fatalf("comparison strip hover touched the separator at %d: %+v", x, c)
 			}
 		}

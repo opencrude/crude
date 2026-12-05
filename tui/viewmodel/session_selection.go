@@ -4,6 +4,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/ui"
 	"crude/workspace"
+	"crude/workspace/promptrefs"
 )
 
 // ActivateSessionByAgent selects a view owner only in this shell. Resource
@@ -32,7 +33,8 @@ func (m *App) ActivateSessionByAgent(agentID string) {
 	}
 }
 
-func (m *App) RefStore() workspace.SessionReferences {
+// RefStore returns the selected session’s attachment store, if any.
+func (m *App) RefStore() promptrefs.SessionStore {
 	if m.ActiveSession == nil {
 		return nil
 	}

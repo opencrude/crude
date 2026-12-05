@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"crude/tui/placenav"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -53,7 +55,7 @@ type paneFilesOpenedMsg struct {
 	diagnosticFacts  *insight.Diagnostics
 	position         *insight.LSPDiagnostic // raw UTF-16 range, including point locations
 	filePosition     *editor.Position       // model-authored one-based source reference, converted to zero-based
-	restore          *navLocation           // Go Back/Forward place of a reopened file
+	restore          *placenav.Location     // Go Back/Forward place of a reopened file
 	attachment       *attachmentOpenState
 	navigation       *paneNavigation
 	// window = landed tab in its own window (Open in window).

@@ -37,7 +37,7 @@ func TestChildTerminalPublicationCommitsContextTranscriptAndRecoveryTogether(t *
 	assistant := provider.NewTextMessage("assistant", "accepted partial work")
 	handle.DB = db
 	archive, active, deltas, err := childTerminalPublication(handle,
-		[]provider.ChatMessage{assignment, assistant}, canonicalContextMessages([]provider.ChatMessage{assignment, assistant}), time.Unix(100, 0))
+		[]provider.ChatMessage{assignment, assistant}, canonicalContextMessages([]provider.ChatMessage{assignment, assistant}), time.Unix(100, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestChildTerminalPublicationCommitsContextTranscriptAndRecoveryTogether(t *
 	}
 	continued := provider.NewTextMessage("assistant", "continued after explicit repair")
 	continuedArchive, continuedActive, continuedDeltas, err := childTerminalPublication(handle,
-		append(append([]provider.ChatMessage(nil), archive...), continued), append(append([]provider.ChatMessage(nil), active...), continued), time.Unix(200, 0))
+		append(append([]provider.ChatMessage(nil), archive...), continued), append(append([]provider.ChatMessage(nil), active...), continued), time.Unix(200, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,9 @@ func TestChildParkedStopRejectsObsoleteSchemaWithoutRecreatingEvidence(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`DROP TABLE immutable_message_identities`); err != nil {
+	// Keep the identity rows so the current reader can compare all transcript
+	// evidence, including first-acceptance times, after we restore the fixture.
+	if _, err := db.Exec(`ALTER TABLE immutable_message_identities RENAME TO unavailable_identities`); err != nil {
 		t.Fatal(err)
 	}
 	status := f.checkpoint.Status
@@ -647,6 +649,9 @@ func TestChildParkedStopRejectsObsoleteSchemaWithoutRecreatingEvidence(t *testin
 	var recreated int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name='immutable_message_identities'`).Scan(&recreated); err != nil || recreated != 0 {
 		t.Fatalf("Stop implicitly aligned the child schema: recreated=%d err=%v", recreated, err)
+	}
+	if _, err := db.Exec(`ALTER TABLE unavailable_identities RENAME TO immutable_message_identities`); err != nil {
+		t.Fatal(err)
 	}
 	after, err := sessiondb.LoadMessagesWithMeta(db)
 	if err != nil || !reflect.DeepEqual(before, after) || f.requests.Load() != 0 || f.effects.Load() != 0 {

@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
-	"crude/core/coreprotocol"
 	"strings"
+
+	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 )
 
 // QuestionControlMethod accepts only a still-pending admitted shell operation.
@@ -11,14 +13,14 @@ import (
 func (c *Connection) QuestionControlMethod(ctx context.Context, request coreprotocol.Request) <-chan coreprotocol.Response {
 	ready := make(chan coreprotocol.Response, 1)
 	fail := func(code, message string) <-chan coreprotocol.Response {
-		ready <- fault(request, code, message)
+		ready <- rpccall.Fault(request, code, message)
 		return ready
 	}
 	if request.Owner != c.Owner {
 		return fail("invalid_owner", "question connection owner changed")
 	}
 	var input coreprotocol.QuestionControlRequest
-	if err := decodeRequest(request, &input); err != nil {
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return fail("invalid_request", err.Error())
 	}
 	original, ok := c.ControlAdmission(input.ControlRequestID, request.WorkspaceID)
@@ -32,7 +34,7 @@ func (c *Connection) QuestionControlMethod(ctx context.Context, request coreprot
 			Verb string `json:"verb"`
 		} `json:"operation"`
 	}
-	if err := decodeJSON(original.Input, &intent); err != nil || intent.Operation.Verb != "activate" || !strings.HasPrefix(intent.ComponentID, "deck/"+input.SessionID+"/") || !strings.Contains(intent.ComponentID, "::session-question/") || (intent.ExpectedAction != "question.submit" && intent.ExpectedAction != "question.cancel") {
+	if err := rpccall.DecodeJSON(original.Input, &intent); err != nil || intent.Operation.Verb != "activate" || !strings.HasPrefix(intent.ComponentID, "deck/"+input.SessionID+"/") || !strings.Contains(intent.ComponentID, "::session-question/") || (intent.ExpectedAction != "question.submit" && intent.ExpectedAction != "question.cancel") {
 		return fail("denied", "admission is not an ordinary question decision")
 	}
 	c.mu.Lock()
@@ -44,22 +46,22 @@ func (c *Connection) QuestionControlMethod(ctx context.Context, request coreprot
 	command := actorCommand{inspect: func() {
 		// Recheck pending admission AND live caller/run at the actual effect boundary.
 		if _, ok := c.ControlAdmission(input.ControlRequestID, request.WorkspaceID); !ok {
-			ready <- fault(request, "stale", "question control admission settled")
+			ready <- rpccall.Fault(request, "stale", "question control admission settled")
 			return
 		}
 		if _, err := a.controlCaller(original.Caller, original.Target); err != nil {
-			ready <- fault(request, "denied", err.Error())
+			ready <- rpccall.Fault(request, "denied", err.Error())
 			return
 		}
 		if ctx.Err() != nil {
-			ready <- fault(request, "cancelled", ctx.Err().Error())
+			ready <- rpccall.Fault(request, "cancelled", ctx.Err().Error())
 			return
 		}
 		accepted := a.ws.ResolveQuestionControl(original.Caller, input.SessionID, input.AgentID, input.BlockID, input.Answers, input.Questions, input.References, input.Cancelled)
 		if accepted {
 			a.changed([]string{input.AgentID})
 		}
-		ready <- response(request, coreprotocol.QuestionControlResult{Accepted: accepted, BlockID: input.BlockID})
+		ready <- rpccall.Respond(request, coreprotocol.QuestionControlResult{Accepted: accepted, BlockID: input.BlockID})
 	}}
 	// No workspace maps are read on this goroutine.
 	select {

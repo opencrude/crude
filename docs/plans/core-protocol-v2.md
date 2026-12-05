@@ -70,13 +70,12 @@ every outer terminal; Tilix remains a named acceptance target.
 3. **JSON decoded twice.** Every frame is strictly scanned and then unmarshalled
    again (the deleted core/wire/frame.go); payloads nest JSON inside JSON.
 4. **Whole values instead of deltas.** `Conversation.ChangesSince` sends the whole
-   current message per change (`workspace/conversation_delta.go`), so streaming a
+   current message per change (`workspace/transcript/delta.go`), so streaming a
    reply costs O(length) per flush; text reaches shells on the workspace actor's
    100 ms tick (`core/runtime.go`).
-5. **Terminal output coupled to the workspace actor.** Each PTY read emits one
-   `TerminalChangedMsg` (`workspace/terminal_service.go`) that bumps the workspace
-   revision and fans out to every shell; the PTY reader blocks on the actor's
-   queue, shared with agent and file events.
+5. **Terminal output coupled to the workspace actor.** Each PTY read used to
+   bump the workspace revision and fan out to all shells. The PTY reader could
+   block on the same actor queue as agent and file events.
 6. **Slowness disconnects.** Subscription overflow publishes a resync that the
    client treats as connection failure; it reconnects with 100 ms–5 s backoff and
    reloads full snapshots. A full server output queue or a 17th in-flight request

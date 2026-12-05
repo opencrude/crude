@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -16,12 +18,11 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 func seedWorkspaceSession(t *testing.T, app *App, id, title string) {
 	t.Helper()
-	path, err := workspace.SessionDBPath(app.ws.RootPath(), id)
+	path, err := projectstore.SessionDBPath(app.ws.RootPath(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestWorkspaceResumeAfterNewSessionPaintsHydratedHistoryImmediately(t *testi
 	t.Cleanup(ws.Close)
 
 	seedWorkspaceSession(t, app, "saved-session", "Saved work")
-	path, err := workspace.SessionDBPath(app.ws.RootPath(), "saved-session")
+	path, err := projectstore.SessionDBPath(app.ws.RootPath(), "saved-session")
 	if err != nil {
 		t.Fatal(err)
 	}

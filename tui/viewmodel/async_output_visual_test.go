@@ -19,8 +19,18 @@ func TestAsyncOutputWindowVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_ASYNC_OUTPUT") != "1" {
 		t.Skip("requires a dedicated capture terminal")
 	}
-	shell, process, agentID := commandOutputJourney(t)
+	var logs []string
+	if os.Getenv("CRUDE_VISUAL_ASYNC_LOG") == "1" {
+		logs = []string{"build.log"}
+	}
+	shell, process, agentID := commandOutputJourney(t, logs...)
 	app := shell.app
+	if len(logs) > 0 {
+		// Use the real mounted controls for setup before the terminal driver
+		// sends live output and closes the reader with ordinary keys.
+		clickCommandDeck(t, shell, "Show build in the conversation")
+		clickCommandDeck(t, shell, "Show output of build")
+	}
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
 	app.ApplyThemePreset("dark")

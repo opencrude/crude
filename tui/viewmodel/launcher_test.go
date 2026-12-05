@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/projectstore"
+
+	"crude/types/conversation"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -26,9 +30,9 @@ func newTestAppWithLauncher(t *testing.T) *App {
 	app := newTestApp(t)
 	wsOf(app).Logger = &testLogger{}
 	// Seed enough list rows for pointer-capture geometry tests that click mid-list.
-	workspaces := make([]workspace.Info, 12)
+	workspaces := make([]projectstore.Info, 12)
 	for i := range workspaces {
-		workspaces[i] = workspace.Info{
+		workspaces[i] = projectstore.Info{
 			ID:           fmt.Sprintf("ws%d", i),
 			ProjectName:  fmt.Sprintf("proj-%02d", i),
 			ProjectDir:   fmt.Sprintf("/tmp/proj-%02d", i),
@@ -182,7 +186,7 @@ func TestSubAgentStarted_SubAgentWithParent(t *testing.T) {
 		t.Fatalf("canonical child identity was truncated: label=%q pane=%q", subAgent.Label, sp.Title)
 	}
 	messages := subAgent.State.Messages.Messages()
-	if len(messages) == 0 || messages[0].Role != workspace.MessageRoleAssignment ||
+	if len(messages) == 0 || messages[0].Role != conversation.RoleAssignment ||
 		messages[0].Content != "# Assignment\n- Description: inspect lifecycle" {
 		t.Fatalf("sub-agent assignment = %+v", messages)
 	}
@@ -238,7 +242,7 @@ func TestLauncher_NoSessions_StartActionsOnly(t *testing.T) {
 // affects workspace results; the fixed action cards remain.
 func TestLauncherWorkspaceSearchKeepsActionsFixed(t *testing.T) {
 	screen := launcher.New(theme.DefaultDark())
-	screen.SetData("/projects/current", []workspace.Info{
+	screen.SetData("/projects/current", []projectstore.Info{
 		{ProjectName: "alpha", ProjectDir: "/projects/alpha"},
 		{ProjectName: "beta", ProjectDir: "/projects/beta"},
 	})
@@ -277,9 +281,9 @@ func TestLauncherWheelOnlyScrollsWorkspacePane(t *testing.T) {
 	app.Tree = &TreeState{}
 	app.paintShellFrame()
 
-	workspaces := make([]workspace.Info, 30)
+	workspaces := make([]projectstore.Info, 30)
 	for i := range workspaces {
-		workspaces[i] = workspace.Info{
+		workspaces[i] = projectstore.Info{
 			ProjectName: fmt.Sprintf("workspace-%02d", i),
 			ProjectDir:  fmt.Sprintf("/projects/workspace-%02d", i),
 		}

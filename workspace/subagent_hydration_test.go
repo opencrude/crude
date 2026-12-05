@@ -9,6 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/workstatus"
+
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
@@ -128,12 +132,12 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 	manager := NewAgentManager()
 	panes := NewPaneManager()
 	ws := &Workspace{
-		RootPath: root, AgentMgr: manager, PaneMgr: panes, Status: NewStatusCenter(nil, nil),
+		RootPath: root, AgentMgr: manager, PaneMgr: panes, Status: workstatus.New(nil, nil),
 		SessionsByID:    map[string]*Session{frontend.SessionID: frontend},
 		SessionsByAgent: map[string]*Session{"root": frontend}, Logger: nopLogger{},
 	}
 	t.Cleanup(ws.Status.Close)
-	manager.AddOrchestrator("root", NewAgentState("root", NewConversation(), nopLogger{}))
+	manager.AddOrchestrator("root", NewAgentState("root", transcript.New(), nopLogger{}))
 	ws.HydrateSession(frontend.SessionID)
 	if usage, ok := ws.UsageSummary("root", statuscenter.UsageSession); !ok || usage.InputTotal.Value != 110 || usage.Output.Value != 29 || usage.CacheRead.Value != 2 {
 		t.Fatalf("hydrated request usage = %#v ok=%v", usage, ok)
@@ -156,7 +160,7 @@ func TestHydrateSubAgentsRestoresCompletedAndPendingReviewTree(t *testing.T) {
 		t.Fatalf("hydrated child = %#v pane=%#v", child, pane)
 	}
 	views := pane.Messages.Messages()
-	if len(views) != 2 || views[0].Role != MessageRoleAssignment || views[0].Content != "# Assignment\n- Description: preserve me" {
+	if len(views) != 2 || views[0].Role != conversation.RoleAssignment || views[0].Content != "# Assignment\n- Description: preserve me" {
 		t.Fatalf("hydrated child transcript = %+v", views)
 	}
 	pendingNode := manager.Get("pending-child")

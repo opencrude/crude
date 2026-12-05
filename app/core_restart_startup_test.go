@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/corefiles"
+
 	"crude/core/coreprotocol"
 	"crude/types/control"
 )
@@ -71,7 +73,7 @@ func makeRestartStartupManifest(t *testing.T, home string, old coreOwner) (strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := stageCoreImage(home, exe, identity.SHA256)
+	image, err := corefiles.StageImage(home, exe, identity.SHA256)
 	if err != nil {
 		t.Fatal(err)
 	}

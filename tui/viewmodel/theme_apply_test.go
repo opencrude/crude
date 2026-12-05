@@ -2,10 +2,10 @@ package viewmodel
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"crude/tui/screens/activitybar"
-	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -124,7 +124,7 @@ func TestApplyThemePreset_PreservesExplicitNerdFontPreference(t *testing.T) {
 	settings.UI.UseNerdFont = true
 	wsOf(app).SetAppDefaults(settings)
 
-	app.ApplyThemePreset("dark")
+	app.ApplyThemePreset("midnight")
 
 	if app.Theme.Tree.Config.UseNerdFont == nil || !*app.Theme.Tree.Config.UseNerdFont {
 		t.Fatal("explicit Nerd Font preference was lost while rebuilding the theme")
@@ -133,15 +133,18 @@ func TestApplyThemePreset_PreservesExplicitNerdFontPreference(t *testing.T) {
 		t.Fatal("root host did not receive the explicit Nerd Font preference")
 	}
 
-	const height = 40
-	app.activityBar.Layout(ui.LayoutContext{}, ui.Rect{W: activitybar.Width, H: height})
-	buf := surface.NewCellBuffer(activitybar.Width, height)
-	app.activityBar.Paint(buf, 0, 0, ui.PaintContext{})
-	if !bufferContainsPlain(buf, activitybar.ViewAgents.Icon(true)) {
-		t.Fatal("Agents rail entry did not paint its Nerd Font icon")
-	}
-	if !bufferContainsPlain(buf, activitybar.SettingsIcon(true)) {
-		t.Fatal("Settings rail entry did not paint its Nerd Font icon")
+	_ = app.View()
+	for _, button := range []struct{ id, icon string }{
+		{activitybar.ViewAgents.ID(), activitybar.ViewAgents.Icon(true)},
+		{"settings", activitybar.SettingsIcon(true)},
+	} {
+		bounds, ok := app.rootHost.ScreenRect(ui.NewID(activitybar.ScreenID, button.id))
+		if !ok {
+			t.Fatalf("rail button %s is not mounted", button.id)
+		}
+		if got := paneJourneyText(app, bounds); !strings.Contains(got, button.icon) {
+			t.Fatalf("rail button %s did not paint its Nerd Font icon: %q", button.id, got)
+		}
 	}
 }
 

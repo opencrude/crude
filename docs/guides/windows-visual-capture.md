@@ -206,6 +206,30 @@ Parameters may be passed directly or supplied through environment variables:
 
 Crude stderr is retained at `%TEMP%\crude-tuishot\crude.log`.
 
+## Live reply acceptance
+
+Build `go test -c ./tui/viewmodel` into a temporary executable and select it
+with `-CrudeBin`. Pass `-CrudeArgs '-test.run=^TestLiveReplyNativeVisualAcceptance$ -test.v'`.
+Run once with `CRUDE_LIVE_REPLY_VISUAL=progress` at 132×34 and once with
+`CRUDE_LIVE_REPLY_VISUAL=text` at 76×24. Set a new `CRUDE_CAPTURE_EVIDENCE`
+file for each run. Type `Please reply, then wait.`, press Return, and wait
+for `await:reply-visible-before-wait-end` before sending any further input.
+Check that the reply is visible once and the transcript shows the active
+wait; at the narrow size the reply can wrap. Use `quit:F12` to verify that
+the connected fixture made no follow-up provider request.
+
+For cold-reopen ordering, run `TestTranscriptReopenNativeVisualAcceptance`
+in the native viewmodel test binary. Put `CRUDE_TRANSCRIPT_VISUAL_DIR` in
+scratch storage and give each capture a new `CRUDE_CAPTURE_EVIDENCE` file.
+At 132×40 and 76×26, set `CRUDE_TRANSCRIPT_VISUAL_PHASE=live`, wait for
+`await:composer-ready`, type `Start and wait.`, and wait for
+`await:first-prompt-typed` before pressing Return. After
+`await:reply-before-note`, send `Please finish now.` and wait for
+`await:transcript-in-order`. Capture and use `quit:F12`. Run again with the
+same fixture folder and `CRUDE_TRANSCRIPT_VISUAL_PHASE=reopen`. Capture
+after `await:transcript-in-order` without sending any input, and verify
+clean exit. Each size uses a separate fixture folder.
+
 ## Git History acceptance
 
 Build `go test -c ./tui/viewmodel` into a temporary executable. In

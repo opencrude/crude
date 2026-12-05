@@ -2,16 +2,18 @@ package remote
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/text/indentation"
 	"crude/text/textencoding"
 	"crude/workspace"
+	"crude/workspace/docsave"
 	"crude/workspace/document"
-	"errors"
-	"sync"
-	"sync/atomic"
 )
 
 var _ shellport.LiveDocuments = (*Workspace)(nil)
@@ -132,7 +134,9 @@ func (w *Workspace) UndoDocument(ctx context.Context, id, requestID string, revi
 	}
 	return out, err
 }
-func (w *Workspace) SaveDocument(ctx context.Context, id string, revision uint64, reason workspace.DocumentSaveReason) (document.Snapshot, error) {
+
+// SaveDocument saves the selected revision through the core's document owner.
+func (w *Workspace) SaveDocument(ctx context.Context, id string, revision uint64, reason docsave.Reason) (document.Snapshot, error) {
 	var out document.Snapshot
 	err := w.call(ctx, coreprotocol.DocumentSave, &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: reason}, &out)
 	return out, err
@@ -280,7 +284,8 @@ func (w *Workspace) FormatDocument(ctx context.Context, id string, revision uint
 	return out, err
 }
 
-func (w *Workspace) SaveDocumentRequest(ctx context.Context, id string, revision uint64, reason workspace.DocumentSaveReason, requestID string) (document.Snapshot, error) {
+// SaveDocumentRequest saves with the caller's exact request identity.
+func (w *Workspace) SaveDocumentRequest(ctx context.Context, id string, revision uint64, reason docsave.Reason, requestID string) (document.Snapshot, error) {
 	var out document.Snapshot
 	err := w.documentCall(ctx, requestID, coreprotocol.DocumentSave, &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: reason}, &out)
 	return out, err
@@ -288,7 +293,7 @@ func (w *Workspace) SaveDocumentRequest(ctx context.Context, id string, revision
 
 func (w *Workspace) SaveDocumentEncodingRequest(ctx context.Context, id string, revision uint64, encoding textencoding.Encoding, requestID string) (document.Snapshot, error) {
 	var out document.Snapshot
-	err := w.documentCall(ctx, requestID, coreprotocol.DocumentSave, &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: workspace.DocumentSaveManual, Encoding: &encoding}, &out)
+	err := w.documentCall(ctx, requestID, coreprotocol.DocumentSave, &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: docsave.Manual, Encoding: &encoding}, &out)
 	return out, err
 }
 func (w *Workspace) FormatDocumentRequest(ctx context.Context, id string, revision uint64, requestID string) (document.Snapshot, error) {

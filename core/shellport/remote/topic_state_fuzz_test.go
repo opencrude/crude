@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -67,7 +69,7 @@ func stateFenceValue(topic, value int, version uint64) coreprotocol.WorkspaceSta
 		registry := coreprotocol.SessionRegistry{{ID: label, Model: label, MessageCount: value}}
 		return coreprotocol.WorkspaceState{Registry: &registry}
 	case 5:
-		return coreprotocol.WorkspaceState{Git: &coreprotocol.GitSnapshotResult{Snapshot: workspace.GitSnapshot{
+		return coreprotocol.WorkspaceState{Git: &coreprotocol.GitSnapshotResult{Snapshot: gitrepo.Snapshot{
 			Branch: label, Head: label, Ahead: value, Remotes: []string{label},
 		}}}
 	case 6:
@@ -197,7 +199,7 @@ func FuzzRemoteStateTopicFences(f *testing.F) {
 		view, err := coreclient.NewWorkspaceView(clients[0], coreprotocol.WorkspaceSnapshot{
 			ID: "fuzz-workspace", Root: "/fuzz-project", Revision: 1,
 			Agents: []workspace.AgentSnapshot{{ID: "root", ConversationRevision: 1,
-				Messages: []conversation.Message{{InternalID: "message", Role: workspace.MessageRoleAssistant, Content: "retained-log"}}}},
+				Messages: []conversation.Message{{InternalID: "message", Role: conversation.RoleAssistant, Content: "retained-log"}}}},
 		})
 		if err != nil {
 			t.Fatal(err)

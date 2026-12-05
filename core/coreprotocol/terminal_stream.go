@@ -2,14 +2,14 @@ package coreprotocol
 
 import (
 	"crude/internal/terminalvt"
-	"crude/workspace"
+	"crude/workspace/terminalruntime"
 )
 
 // TerminalFrame commits changed packed rows against Base. Metadata contains no
 // cells: row data has one bounded, compact representation on the wire.
 type TerminalFrame struct {
 	Base       uint64
-	Projection workspace.TerminalProjection
+	Projection terminalruntime.Projection
 	Rows       []TerminalRow
 	StyleBase  int
 	Styles     []terminalvt.Cell
@@ -31,7 +31,7 @@ type TerminalRow struct {
 type TerminalInputBatch struct {
 	First  uint64
 	Ack    uint64
-	Inputs []workspace.TerminalInput
+	Inputs []terminalruntime.Input
 }
 
 type TerminalInputAck struct {

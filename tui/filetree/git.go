@@ -1,5 +1,5 @@
 // This file resolves per-file Git status for the local file tree sidebar
-// through workspace.ReadGitStatus, the same authority the core uses, so
+// through gitrepo.ReadStatus, the same authority the core uses, so
 // checkout line-ending conversion never reads as a modification.
 
 package filetree
@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-git/go-git/v5"
@@ -153,7 +153,7 @@ func (r *GitStatusResolver) scan() (map[string]GitStatus, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusScanTimeout)
 	defer cancel()
-	status, err := workspace.ReadGitStatus(ctx, r.repoPath)
+	status, err := gitrepo.ReadStatus(ctx, r.repoPath)
 	if err != nil {
 		return nil, err
 	}

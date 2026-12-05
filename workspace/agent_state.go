@@ -5,11 +5,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/collaboration"
-	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
-	"crude/types/command"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/recovery"
@@ -19,7 +19,7 @@ const IdleTickInterval = 400 * time.Millisecond
 
 type AgentState struct {
 	ID        string
-	Messages  *Conversation
+	Messages  *transcript.Conversation
 	Streaming bool
 	Thinking  bool
 	// Running remains true across provider waits, permission prompts, and tool
@@ -27,7 +27,7 @@ type AgentState struct {
 	// turn lifecycle and prevents tool gaps from being reported as idle.
 	Running          bool
 	Cancelling       bool
-	ActiveCompaction TurnStatus
+	ActiveCompaction transcript.TurnStatus
 	Recovery         recovery.Status
 	LastTokenTime    time.Time
 	SpinFrame        int
@@ -59,9 +59,10 @@ type AgentState struct {
 	terminal        bool
 }
 
-func NewAgentState(id string, messages *Conversation, lg Logger) *AgentState {
+// NewAgentState binds the agent reducer to the supplied transcript, or an empty one.
+func NewAgentState(id string, messages *transcript.Conversation, lg Logger) *AgentState {
 	if messages == nil {
-		messages = NewConversation()
+		messages = transcript.New()
 	}
 	return &AgentState{
 		ID:              id,
@@ -208,26 +209,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		if !ok || event.ID == "" {
 			return effects
 		}
-		attribution := &provider.CollaborationAttribution{
-			EventID: event.ID, ThreadID: event.ThreadID, SenderID: event.SenderID,
-			SenderName: event.SenderName, Kind: string(event.Kind), RequestID: event.RequestID,
-			RequestRevision: event.RequestRevision, RunID: event.RunID,
-			Command: command.Clone(event.Command),
-		}
-		for _, recipient := range event.Recipients {
-			attribution.RecipientIDs = append(attribution.RecipientIDs, recipient.ID)
-			attribution.RecipientNames = append(attribution.RecipientNames, recipient.Name)
-		}
-		for _, reference := range event.References {
-			if reference.Kind == "report" {
-				attribution.ArtifactID, attribution.ArtifactRevision = reference.ID, reference.Revision
-				break
-			}
-		}
-		target.AppendMessageIfAbsent(conversation.Message{
-			InternalID: event.ID, Role: MessageRoleUser, Origin: provider.OriginPeer,
-			Content: event.Body, Collaboration: attribution, Time: event.CreatedAt,
-		})
+		target.AppendMessageIfAbsent(collaboration.TranscriptMessage(event))
 
 	case "context_compaction_started":
 		status := parseCompactionStatus("compaction_preparing", evt.Data)
@@ -280,7 +262,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			a.Cancelling = false
 			effects.setThinking(false, false, false)
 		}
-		a.ActiveCompaction = TurnStatus{}
+		a.ActiveCompaction = transcript.TurnStatus{}
 		effects.setStatus("Context compacted")
 
 	case "context_compaction_cancelled":
@@ -293,7 +275,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			effects.setThinking(false, false, false)
 		}
 		if a.ActiveCompaction.OperationID == status.OperationID {
-			a.ActiveCompaction = TurnStatus{}
+			a.ActiveCompaction = transcript.TurnStatus{}
 			effects.setStatus("Context compaction cancelled")
 		}
 
@@ -304,7 +286,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			if deferred, _ := values["deferred"].(bool); deferred {
 				// The run keeps its full context and continues; the boundary row
 				// records why, and nothing stays active or needs attention.
-				a.ActiveCompaction = TurnStatus{}
+				a.ActiveCompaction = transcript.TurnStatus{}
 				effects.setStatus("Compaction deferred")
 				break
 			}
@@ -315,7 +297,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 			a.Streaming = false
 			a.Cancelling = false
 			effects.setThinking(false, false, false)
-			a.ActiveCompaction = TurnStatus{}
+			a.ActiveCompaction = transcript.TurnStatus{}
 		} else {
 			a.ActiveCompaction = status
 		}
@@ -325,7 +307,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		status, ok := ParseAgentPhase(evt.Data)
 		if ok {
 			if status.Phase == "preparing" {
-				target.beginResponse(agentEventString(evt.Data, "request_id"))
+				target.BeginResponse(agentEventString(evt.Data, "request_id"))
 			}
 			a.Running = true
 			a.Thinking = true
@@ -345,7 +327,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		if data, ok := evt.Data.(map[string]any); ok && !a.Cancelling {
 			reason, _ := data["reason"].(string)
 			backoff, _ := data["backoff"].(float64)
-			target.UpdateTurnStatus(TurnStatus{Phase: "retrying", Detail: reason, RetryAttempt: int(phaseInt64(data["attempt"])) + 1, RetryLimit: int(phaseInt64(data["limit"])), RetryAt: time.Now().Add(time.Duration(backoff * float64(time.Second)))})
+			target.UpdateTurnStatus(transcript.TurnStatus{Phase: "retrying", Detail: reason, RetryAttempt: int(phaseInt64(data["attempt"])) + 1, RetryLimit: int(phaseInt64(data["limit"])), RetryAt: time.Now().Add(time.Duration(backoff * float64(time.Second)))})
 			effects.setStatus("Recovering provider connection")
 		}
 	case "recovery":
@@ -359,7 +341,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		target.ClearTurnStatus()
 		target.UpdateRecovery(status)
 		a.Recovery = status
-		a.ActiveCompaction = TurnStatus{}
+		a.ActiveCompaction = transcript.TurnStatus{}
 		a.Thinking, a.Streaming = false, false
 		// Waiting for configuration is still an owned, unfinished turn.
 		a.Running = status.State != recovery.Interrupted && status.State != recovery.Cancelled &&
@@ -368,7 +350,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		effects.setStatus(status.Summary)
 		effects.setThinking(a.Running, false, false)
 	case "thinking":
-		if delta, ok := evt.Data.(reasoning.Delta); ok && delta.Kind != reasoning.Encrypted && target.AcceptsStreamText(MessageRoleThinking, delta.Text) {
+		if delta, ok := evt.Data.(reasoning.Delta); ok && delta.Kind != reasoning.Encrypted && target.AcceptsStreamText(conversation.RoleThinking, delta.Text) {
 			a.logIfInvalidUTF8("thinking", delta.Text)
 			if inactive {
 				// Reasoning queued behind Stop or completion is not accepted
@@ -397,7 +379,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		}
 
 	case "stream_token":
-		if s, ok := evt.Data.(string); ok && target.AcceptsStreamText(MessageRoleAssistant, s) {
+		if s, ok := evt.Data.(string); ok && target.AcceptsStreamText(conversation.RoleAssistant, s) {
 			a.logIfInvalidUTF8("stream_token", s)
 			s = SanitizeForTerminal(s)
 			if !a.Streaming && !inactive {
@@ -510,7 +492,7 @@ func (a *AgentState) ApplyEvent(evt AgentEvent) AgentEffects {
 		a.PendingPermTool = ""
 		a.PendingBlockID = ""
 		a.BlockingMsgIdx = -1
-		a.ActiveCompaction = TurnStatus{}
+		a.ActiveCompaction = transcript.TurnStatus{}
 		effects.setThinking(false, false, false)
 		effects.Error = &AgentErrorResult{AgentID: a.ID, Err: errMsg}
 		return effects
@@ -546,11 +528,9 @@ func (a *AgentState) acceptCompactionEvent(evt AgentEvent) bool {
 	if a.Completed || a.ActiveCompaction.OperationID != "" && a.ActiveCompaction.OperationID != id {
 		return false
 	}
-	if row := a.Messages.activeTurnStatus(id); row != nil {
-		switch row.LifecyclePhase {
-		case "compaction_completed", "compaction_cancelled", "compaction_failed", "compaction_interrupted":
-			return false
-		}
+	switch a.Messages.OperationPhase(id) {
+	case "compaction_completed", "compaction_cancelled", "compaction_failed", "compaction_interrupted":
+		return false
 	}
 	if evt.Type == "context_compaction_started" {
 		return !a.Cancelling
@@ -558,8 +538,8 @@ func (a *AgentState) acceptCompactionEvent(evt AgentEvent) bool {
 	return a.ActiveCompaction.OperationID == id
 }
 
-func parseCompactionStatus(phase string, data any) TurnStatus {
-	status := TurnStatus{Phase: phase}
+func parseCompactionStatus(phase string, data any) transcript.TurnStatus {
+	status := transcript.TurnStatus{Phase: phase}
 	values, ok := data.(map[string]any)
 	if !ok {
 		return status
@@ -615,7 +595,7 @@ func (a *AgentState) SubmitInput(text string) {
 	a.PendingPermTool = ""
 	a.PendingBlockID = ""
 	a.BlockingMsgIdx = -1
-	a.Messages.UpdateTurnStatus(TurnStatus{Phase: "preparing"})
+	a.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "preparing"})
 }
 
 // BeginCancellation transitions live presentation immediately while the
@@ -634,7 +614,7 @@ func (a *AgentState) BeginCancellation() {
 			status.Detail = ""
 			a.Messages.UpdateTurnStatus(status)
 		} else {
-			a.Messages.UpdateTurnStatus(TurnStatus{Phase: "cancelling"})
+			a.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: "cancelling"})
 		}
 	}
 	a.Running = false
@@ -672,14 +652,14 @@ func (a *AgentState) CanStop() bool {
 	return a.HasCancellableWork() || a.RecoveryStatus().CanRetry()
 }
 
-func finishThinkingBlocks(target *Conversation) {
+func finishThinkingBlocks(target *transcript.Conversation) {
 	if target != nil {
 		target.MarkAllThinkingDone()
 	}
 }
 
 // ParseAgentPhase decodes the structured progress phase emitted by the agent.
-func ParseAgentPhase(data any) (status TurnStatus, ok bool) {
+func ParseAgentPhase(data any) (status transcript.TurnStatus, ok bool) {
 	switch value := data.(type) {
 	case map[string]any:
 		status.Phase, _ = value["name"].(string)
@@ -694,7 +674,7 @@ func ParseAgentPhase(data any) (status TurnStatus, ok bool) {
 		status.TotalBytes = phaseInt64(value["total_bytes"])
 		return status, status.Phase != ""
 	default:
-		return TurnStatus{}, false
+		return transcript.TurnStatus{}, false
 	}
 }
 

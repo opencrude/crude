@@ -13,6 +13,7 @@ import (
 	"crude/agent/tools"
 	"crude/agent/turnloop"
 	"crude/types/toolresult"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 )
 
@@ -126,23 +127,7 @@ func (s *Session) buildToolFnAtRoot(multiAgent bool, turnProvider *provider.Prov
 			if sr := safety.CheckCommandSafetyWithPolicy(command, s.logger, s.commandPolicy(tool, params)); sr.Risk.IsAlwaysBlocked() {
 				return tools.ToolResult{}, fmt.Errorf("[SAFETY BLOCK] %s", sr.Reason)
 			}
-			handle := getStrParam(params, "handle")
-			if command == "" {
-				return tools.ToolResult{}, fmt.Errorf("async_execute_command: missing 'command'")
-			}
-			if handle == "" {
-				return tools.ToolResult{}, fmt.Errorf("async_execute_command: missing 'handle'")
-			}
-			cwd := getStrParam(params, "cwd")
-			if cwd == "" {
-				cwd = root
-			}
-			timeout := tools.IntArgAny(params, "timeout_seconds", 0)
-			info, err := s.asyncMgr.Start(handle, command, cwd, timeout)
-			if err != nil {
-				return tools.ToolResult{}, fmt.Errorf("async_execute_command: %w", err)
-			}
-			return tools.ToolResult{Content: FormatCommandStart(*info)}, nil
+			return startAsyncCommand(s.asyncMgr, root, command, params)
 
 		case "check_async_command":
 			handle := getStrParam(params, "handle")
@@ -318,7 +303,7 @@ func getStrParam(params map[string]any, key string) string {
 	return ""
 }
 
-func (s *Session) executeCommandAutoPromote(ctx context.Context, params map[string]any, options ...*fileio.CommandOptions) (tools.ToolResult, error) {
+func (s *Session) executeCommandAutoPromote(ctx context.Context, params map[string]any, options ...*commandrun.Options) (tools.ToolResult, error) {
 	cmd := getStrParam(params, "command")
 	if cmd == "" {
 		return tools.ToolResult{}, fmt.Errorf("execute_command: missing 'command'")

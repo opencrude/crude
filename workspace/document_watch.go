@@ -7,9 +7,10 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/fsnotify/fsnotify"
+
 	"crude/agent/worktree"
 	"crude/workspace/document"
-	"github.com/fsnotify/fsnotify"
 )
 
 // One directory watcher follows atomic replacement as well as in-place writes.

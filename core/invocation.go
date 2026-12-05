@@ -1,17 +1,19 @@
 package core
 
 import (
+	"errors"
+
 	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
-	"errors"
 )
 
 // prepareInvocation is called on the actor before dispatching the lifecycle
 // worker. Receipts retain only a payload digest, never the write-only selection.
 func (a *actor) prepareInvocation(request coreprotocol.Request) (*workspace.InvocationLifecycleOperation, error) {
 	var input coreprotocol.InvocationSessionRequest
-	if err := decodeRequest(request, &input); err != nil {
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return nil, errors.New("invalid invocation request")
 	}
 	if request.Method == coreprotocol.EnsureSession {

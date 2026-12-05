@@ -3,9 +3,10 @@ package remote
 import (
 	"context"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 var _ shellport.GitRefActions = gitService{}
@@ -26,7 +27,7 @@ func (g gitService) DeleteBranch(ctx context.Context, name string) error {
 	return g.w.call(ctx, coreprotocol.GitDeleteBranch, &coreprotocol.GitNamedRefRequest{RepositoryRoot: g.root, Name: name}, &coreprotocol.Empty{})
 }
 
-func (g gitService) Tags(ctx context.Context) ([]workspace.GitTag, error) {
+func (g gitService) Tags(ctx context.Context) ([]gitrepo.Tag, error) {
 	var out coreprotocol.GitTagsResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitTags, &coreprotocol.GitRefListRequest{RepositoryRoot: g.root}, &out)
 	return out.Tags, err
@@ -42,46 +43,46 @@ func (g gitService) DeleteTag(ctx context.Context, name string) error {
 	return g.w.call(ctx, coreprotocol.GitDeleteTag, &coreprotocol.GitNamedRefRequest{RepositoryRoot: g.root, Name: name}, &coreprotocol.Empty{})
 }
 
-func (g gitService) Stashes(ctx context.Context) ([]workspace.GitStash, error) {
+func (g gitService) Stashes(ctx context.Context) ([]gitrepo.Stash, error) {
 	var out coreprotocol.GitStashesResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitStashes, &coreprotocol.GitRefListRequest{RepositoryRoot: g.root}, &out)
 	return out.Stashes, err
 }
 
-func (g gitService) CreateStash(ctx context.Context, options workspace.GitStashCreateOptions) error {
+func (g gitService) CreateStash(ctx context.Context, options gitrepo.StashCreateOptions) error {
 	return g.w.call(ctx, coreprotocol.GitCreateStash, &coreprotocol.GitCreateStashRequest{
 		RepositoryRoot: g.root, Options: options,
 	}, &coreprotocol.Empty{})
 }
 
-func (g gitService) ApplyStash(ctx context.Context, selection workspace.GitStashSelection, restoreIndex bool) error {
+func (g gitService) ApplyStash(ctx context.Context, selection gitrepo.StashSelection, restoreIndex bool) error {
 	return g.w.call(ctx, coreprotocol.GitApplyStash, &coreprotocol.GitApplyStashRequest{
 		RepositoryRoot: g.root, Selection: selection, RestoreIndex: restoreIndex,
 	}, &coreprotocol.Empty{})
 }
 
-func (g gitService) DropStash(ctx context.Context, selection workspace.GitStashSelection) error {
+func (g gitService) DropStash(ctx context.Context, selection gitrepo.StashSelection) error {
 	return g.w.call(ctx, coreprotocol.GitDropStash, &coreprotocol.GitDropStashRequest{
 		RepositoryRoot: g.root, Selection: selection,
 	}, &coreprotocol.Empty{})
 }
 
 // PreviewGitIgnore reads the core host's ignore file for a selected path.
-func (w *Workspace) PreviewGitIgnore(ctx context.Context, root, name string) (workspace.GitIgnorePreview, error) {
+func (w *Workspace) PreviewGitIgnore(ctx context.Context, root, name string) (gitrepo.IgnorePreview, error) {
 	var out coreprotocol.GitIgnoreRequest
 	err := w.callCancellable(ctx, coreprotocol.GitPreviewIgnore, &coreprotocol.GitNamedRefRequest{RepositoryRoot: root, Name: name}, &out)
 	return out.Preview, err
 }
 
 // ApplyGitIgnore requests one checked append on the host that owns the files.
-func (w *Workspace) ApplyGitIgnore(ctx context.Context, v workspace.GitIgnorePreview) error {
+func (w *Workspace) ApplyGitIgnore(ctx context.Context, v gitrepo.IgnorePreview) error {
 	return w.call(ctx, coreprotocol.GitApplyIgnore, &coreprotocol.GitIgnoreRequest{Preview: v}, &coreprotocol.Empty{})
 }
 
 // ApplyStashOnBranch restores a stash on a new local branch without dropping it.
-func (g gitService) ApplyStashOnBranch(ctx context.Context, selection workspace.GitStashSelection, name string) error {
+func (g gitService) ApplyStashOnBranch(ctx context.Context, selection gitrepo.StashSelection, name string) error {
 	if name == "" {
-		return workspace.ErrGitStashSelectionStale
+		return gitrepo.ErrStashSelectionStale
 	}
 	return g.w.call(ctx, coreprotocol.GitApplyStash, &coreprotocol.GitApplyStashRequest{RepositoryRoot: g.root, Selection: selection, NewBranch: name, RestoreIndex: true}, &coreprotocol.Empty{})
 }

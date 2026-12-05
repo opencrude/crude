@@ -7,26 +7,28 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // TerminalGrid is a detached grid replica; only the subscription goroutine
 // mutates it. Each published projection remains immutable after publication.
 type TerminalGrid struct {
 	sequence   uint64
-	projection workspace.TerminalProjection
+	projection terminalruntime.Projection
 	decoder    terminalvt.RowDecoder
 }
 
-func (g *TerminalGrid) Apply(header coreprotocol.TopicHeader, frame coreprotocol.TerminalFrame) (workspace.TerminalProjection, error) {
+// Apply applies one validated grid frame and returns a detached projection.
+func (g *TerminalGrid) Apply(header coreprotocol.TopicHeader, frame coreprotocol.TerminalFrame) (terminalruntime.Projection, error) {
 	if frame.Fault != nil {
-		return workspace.TerminalProjection{}, frame.Fault
+		return terminalruntime.Projection{}, frame.Fault
 	}
 	if header.Seq <= g.sequence {
-		return workspace.TerminalProjection{}, errors.New("terminal grid sequence regressed")
+		return terminalruntime.Projection{}, errors.New("terminal grid sequence regressed")
 	}
 	p := frame.Projection
 	r := &p.Grid
@@ -128,8 +130,8 @@ func (s *TerminalSubscription) SetViewport(request terminalvt.RowRequest) {
 
 // SubscribeTerminal delivers immutable frames synchronously. Returning from handle
 // means the application has installed the frame and permits its acknowledgement.
-func (c *Client) SubscribeTerminal(ctx context.Context, workspaceID, id string, handle func(workspace.TerminalProjection, error)) *TerminalSubscription {
-	return c.SubscribeTerminalApplied(ctx, workspaceID, id, func(p workspace.TerminalProjection, err error) error {
+func (c *Client) SubscribeTerminal(ctx context.Context, workspaceID, id string, handle func(terminalruntime.Projection, error)) *TerminalSubscription {
+	return c.SubscribeTerminalApplied(ctx, workspaceID, id, func(p terminalruntime.Projection, err error) error {
 		handle(p, err)
 		return nil
 	})
@@ -139,7 +141,7 @@ func (c *Client) SubscribeTerminal(ctx context.Context, workspaceID, id string, 
 // application thread to install a frame before returning nil. A handler error
 // ends the subscription without acknowledging or reopening the rejected frame.
 // Handlers must observe ctx/client cancellation while waiting for application.
-func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id string, handle func(workspace.TerminalProjection, error) error) *TerminalSubscription {
+func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id string, handle func(terminalruntime.Projection, error) error) *TerminalSubscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &TerminalSubscription{viewport: terminalvt.RowRequest{Start: -1}, display: 16 * time.Millisecond, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
 	c.wg.Add(1)
@@ -157,7 +159,7 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 				if carrierLost(conn) {
 					continue
 				}
-				_ = handle(workspace.TerminalProjection{}, err)
+				_ = handle(terminalruntime.Projection{}, err)
 				return
 			}
 			rejected := false
@@ -241,7 +243,7 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 			default:
 			}
 			if !carrierLost(conn) {
-				_ = handle(workspace.TerminalProjection{}, err)
+				_ = handle(terminalruntime.Projection{}, err)
 				return
 			}
 		}
@@ -254,18 +256,19 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 // input across carrier replacement. Only adjacent pointer motions may conflate.
 type TerminalInputStream struct {
 	mu         sync.Mutex
-	queue      []workspace.TerminalInput
+	queue      []terminalruntime.Input
 	bytes      int
 	wake       chan struct{}
 	cancel     context.CancelFunc
 	done       chan struct{}
 	err        error
-	motion     *workspace.TerminalInput
+	motion     *terminalruntime.Input
 	nextMotion time.Time
 	display    time.Duration
 }
 
-func (s *TerminalInputStream) Submit(input workspace.TerminalInput) error {
+// Submit queues an input intent on the terminal’s ordered control lane.
+func (s *TerminalInputStream) Submit(input terminalruntime.Input) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -285,7 +288,7 @@ func (s *TerminalInputStream) Submit(input workspace.TerminalInput) error {
 		s.motion = nil
 	}
 	if len(s.queue) >= 256 || s.bytes+len(input.Data) > 1<<20 {
-		return workspace.ErrTerminalBackpressure
+		return terminalruntime.ErrBackpressure
 	}
 	input.Data = append([]byte(nil), input.Data...)
 	s.queue = append(s.queue, input)
@@ -297,7 +300,7 @@ func (s *TerminalInputStream) Submit(input workspace.TerminalInput) error {
 	return nil
 }
 
-func (s *TerminalInputStream) takeBatch(dst []workspace.TerminalInput, now time.Time) ([]workspace.TerminalInput, time.Duration) {
+func (s *TerminalInputStream) takeBatch(dst []terminalruntime.Input, now time.Time) ([]terminalruntime.Input, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dst = dst[:0]
@@ -357,7 +360,7 @@ func (c *Client) OpenTerminalInput(ctx context.Context, workspaceID, id string, 
 func (c *Client) runTerminalInput(ctx context.Context, workspaceID, id string, input *TerminalInputStream, failed func(error)) error {
 	streamID := randomID()
 	var ack uint64
-	var batch []workspace.TerminalInput
+	var batch []terminalruntime.Input
 	for {
 		conn, err := c.current(ctx)
 		if err != nil {
@@ -417,7 +420,7 @@ func (c *Client) runTerminalInput(ctx context.Context, workspaceID, id string, i
 				}
 				if result.Fault != nil {
 					if result.Fault.Code == coreprotocol.FaultTerminalControl {
-						return fmt.Errorf("%w: %s", workspace.ErrTerminalControl, result.Fault.Message)
+						return fmt.Errorf("%w: %s", terminalruntime.ErrControl, result.Fault.Message)
 					}
 					return result.Fault
 				}

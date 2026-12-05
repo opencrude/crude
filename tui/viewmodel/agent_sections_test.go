@@ -204,8 +204,8 @@ func TestPreviousAgentOpensFromTheAgentsView(t *testing.T) {
 	}
 }
 
-// A saved agent's menu opens it and copies its details; the view's own
-// commands follow. A closed agent has no Stop or Terminate.
+// A saved agent's menu opens it, offers reviewed cleanup, and copies its
+// details. The view's own commands follow. A closed agent cannot be stopped.
 func TestPreviousAgentMenu(t *testing.T) {
 	app := newAgentsViewApp(t, "Fix compiler warnings")
 	rows := agentsPanel(t, app)
@@ -216,17 +216,21 @@ func TestPreviousAgentMenu(t *testing.T) {
 	}
 	var labels []string
 	var open func()
+	clearAvailable := false
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
 			labels = append(labels, item.Label)
-			if item.Label == "Open agent" && !item.Disabled {
+			switch {
+			case !item.Disabled && item.Label == "Open agent":
 				open = item.Action
+			case !item.Disabled && item.Label == "Clear session…":
+				clearAvailable = item.Action != nil
 			}
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open agent,Copy title,Copy agent name,Copy first prompt,New agent,Show previous agents" || open == nil {
-		t.Fatalf("menu=%s", got)
+	if got != "Open agent,Clear session…,Copy title,Copy agent name,Copy first prompt,New agent,Show previous agents" || open == nil || !clearAvailable {
+		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	open()
 	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {

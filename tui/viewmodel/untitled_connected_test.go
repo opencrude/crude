@@ -1,14 +1,16 @@
 package viewmodel
 
 import (
-	"crude/text/textencoding"
-	"crude/types/setting"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"crude/text/textencoding"
+	"crude/tui/viewstate"
+	"crude/types/setting"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -495,8 +497,8 @@ func TestConnectedUntitledPaneMemoryRestoresDraftAndSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var memory viewMemory
-	if err := json.Unmarshal(raw, &memory); err != nil || !validViewPanes(memory) {
+	var memory viewstate.Memory
+	if err := json.Unmarshal(raw, &memory); err != nil || !viewstate.ValidPanes(memory) {
 		t.Fatalf("invalid persisted pane memory: %s: %v", raw, err)
 	}
 	second := newRemoteJourneyShell(t, runtime, root)

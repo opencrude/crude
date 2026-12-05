@@ -13,15 +13,18 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 // This fixture acknowledges actual didOpen/didChange versions, but forges adapter
 // provenance and can return after cancellation. Neither is canonical authority.
 type completionAcceptanceClient struct {
-	lifecycleClient
+	lspclienttest.Client
 	completionMu                  sync.Mutex
 	raw, resolved                 string
 	unsupported, resolveSupported bool
@@ -42,9 +45,9 @@ type completionAcceptanceCall struct {
 }
 
 func (c *completionAcceptanceClient) answer(call completionAcceptanceCall) (insight.LSPCompletionResponse, error) {
-	c.mu.Lock()
-	wire := c.versions[call.path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	wire := c.Versions[call.path]
+	c.Mu.Unlock()
 	c.completionMu.Lock()
 	c.calls = append(c.calls, call)
 	raw := c.raw
@@ -77,8 +80,8 @@ func (c *completionAcceptanceClient) ResolveCompletion(ctx context.Context, path
 
 type completionAcceptanceRuntime struct{ client *completionAcceptanceClient }
 
-func (r completionAcceptanceRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) LSPClient {
-	r.client.startAdmission = admission
+func (r completionAcceptanceRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) lspclient.Client {
+	r.client.StartAdmission = admission
 	return r.client
 }
 
@@ -94,10 +97,10 @@ type completionAcceptanceFixture struct {
 func newCompletionAcceptanceFixture(t *testing.T, text string) *completionAcceptanceFixture {
 	t.Helper()
 	root := t.TempDir()
-	client := &completionAcceptanceClient{lifecycleClient: lifecycleClient{
-		runtime: &lifecycleRuntime{}, reapableClient: reapableClient{done: make(chan struct{})},
+	client := &completionAcceptanceClient{Client: lspclienttest.Client{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
 	}, raw: "[]"}
-	manager := NewLSPManager(nil, completionAcceptanceRuntime{client})
+	manager := langserver.New(nil, completionAcceptanceRuntime{client})
 	trustAnalysis(t, manager, root)
 	settings := manager.Settings()
 	settings.Completions = true
@@ -119,7 +122,7 @@ func newCompletionAcceptanceFixture(t *testing.T, text string) *completionAccept
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, manager, &client.lifecycleClient, snap)
+	waitDiagnosticSend(t, manager, &client.Client, snap)
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snap.ID])
 	docs.mu.Unlock()
@@ -176,7 +179,7 @@ func (f *completionAcceptanceFixture) unchanged(t *testing.T, before document.Sn
 	if after := f.history(); after != history {
 		t.Fatalf("completion changed undo history: before=%s after=%s", history, after)
 	}
-	for _, call := range f.client.snapshot() {
+	for _, call := range f.client.Snapshot() {
 		if strings.HasPrefix(call, "willSave:") || strings.HasPrefix(call, "didSave:") {
 			t.Fatal("completion observation issued a save", call)
 		}
@@ -188,7 +191,7 @@ func TestCompletionCanonicalUnsavedSnippetAndLiteralAdjunctsAreReadOnly(t *testi
 	documentEdit(t, f.w.LiveDocuments, f.owner, f.source.DocumentID, "unsaved", f.source.Revision,
 		0, 6, "a😀 fo\r\n")
 	before := f.snapshot(t)
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.lifecycleClient, before)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.Client, before)
 	f.w.LiveDocuments.mu.Lock()
 	f.source = f.w.LiveDocuments.analysisIdentityLocked(f.w.LiveDocuments.docs[before.ID])
 	f.w.LiveDocuments.mu.Unlock()
@@ -631,7 +634,7 @@ func (f *completionAcceptanceFixture) invalidate(t *testing.T, change string) {
 		settings.Completions = true
 		f.w.LSPMgr.SetSettings(settings)
 	case "provider":
-		f.w.LSPMgr.SetRuntime(&lifecycleRuntime{})
+		f.w.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 	case "expiry":
 		docs.mu.Lock()
 		for _, view := range docs.completionViews {

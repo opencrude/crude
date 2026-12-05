@@ -1,12 +1,14 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -38,6 +40,35 @@ func TestControlGatewayReadRevisionAndBoundedMutationReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := r.actors()[0]
+	// Attaching starts independent observations. Join the initial watch
+	// traversal, then wait for the actor to reduce its file and LSP evidence
+	// before measuring the revision of the passive control requests.
+	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if a.fileWatch == nil {
+		t.Fatal("workspace file watch did not start")
+	}
+	select {
+	case <-a.fileWatch.Ready():
+	case <-startup.Done():
+		t.Fatal("workspace file watch did not finish its initial traversal")
+	}
+	for {
+		settled := false
+		if err := a.inspect(startup, func() {
+			settled = len(a.serviceEvents) == 0 && a.lspVersion == a.ws.LSPMgr.Version()
+		}); err != nil {
+			t.Fatal("actor did not reduce startup observations:", err)
+		}
+		if settled {
+			break
+		}
+		select {
+		case <-time.After(time.Millisecond):
+		case <-startup.Done():
+			t.Fatal("startup observations did not settle")
+		}
+	}
 	revision := func() uint64 {
 		var value uint64
 		if err := a.inspect(ctx, func() { value = a.revision }); err != nil {

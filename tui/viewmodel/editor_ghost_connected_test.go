@@ -7,15 +7,17 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/core"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/ui"
-	"crude/workspace"
 	"crude/workspace/document"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Candidates below are explicitly INTERNAL fixture injections, not automatic
@@ -238,7 +240,7 @@ func TestConnectedGhostPrivatePaintLiteralTabHistorySaveAndReopen(t *testing.T) 
 	connectedGhostKey(t, j.one, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl | tea.ModShift})
 	j.settle(t, `base("literal`)
 	connectedGhostRest(t, j.a, 0, "")
-	j.one.app.requestEditorSaveWithFormat(j.a, workspace.DocumentSaveManual, false, false)
+	j.one.app.requestEditorSaveWithFormat(j.a, docsave.Manual, false, false)
 	j.settle(t, `base("literal`)
 	if j.a.Modified() || j.b.Modified() {
 		t.Fatal("canonical savepoint did not clear both dirty projections")

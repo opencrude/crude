@@ -3,6 +3,8 @@ package viewmodel
 import (
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,7 +13,6 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 // A dock surface becomes an ordinary main tab: it paints in the main area,
@@ -20,7 +21,7 @@ import (
 func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), workspace.GitChange{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}))
+	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
 	if !app.termDock.IsOpen() {
 		t.Fatal("git dock did not open")
@@ -62,7 +63,7 @@ func TestDockSurfaceOpensAsMainTab(t *testing.T) {
 func TestDockSurfaceOpensAsWindowAndDocks(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), workspace.GitChange{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}))
+	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsWindow, Payload: termdock.PanelGit})
 	tab := app.panelTab(termdock.PanelGit)
@@ -103,7 +104,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
-	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), workspace.GitChange{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}))
+	app.gitPanel.SetSnapshot(gitDockSnapshot(app.ws.RootPath(), gitrepo.Change{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}))
 	app.toggleGitPanel()
 	app.handleHostAction(&ui.Action{ID: termdock.ActionOpenAsWindow, Payload: termdock.PanelGit})
 	tab := app.panelTab(termdock.PanelGit)

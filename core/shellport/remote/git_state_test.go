@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/workspace"
@@ -15,7 +17,7 @@ func TestGitAndBoardTopicFaultsDoNotReportOperationFailures(t *testing.T) {
 		good  coreprotocol.WorkspaceState
 		code  string
 	}{
-		{coreprotocol.TopicGit, coreprotocol.WorkspaceState{Git: &coreprotocol.GitSnapshotResult{Snapshot: workspace.GitSnapshot{Branch: "main"}}}, "git_failed"},
+		{coreprotocol.TopicGit, coreprotocol.WorkspaceState{Git: &coreprotocol.GitSnapshotResult{Snapshot: gitrepo.Snapshot{Branch: "main"}}}, "git_failed"},
 		{coreprotocol.TopicBoard, coreprotocol.WorkspaceState{Board: &coreprotocol.BoardSnapshotResult{Snapshot: workspace.BoardSnapshot{WorkspaceID: "retained"}}}, "board_failed"},
 	} {
 		t.Run(test.topic, func(t *testing.T) {

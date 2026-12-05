@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	"crude/internal/testsymlink"
 )
 
@@ -44,14 +46,14 @@ func TestSavedWorkspaceDeleteAndUndoPreserveEveryByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, t.TempDir())
+	plan, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.SessionCount != 1 {
 		t.Fatalf("preview=%+v", plan)
 	}
-	deleted, err := DeleteSavedWorkspace(t.Context(), plan)
+	deleted, err := projectstore.Delete(t.Context(), plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +65,7 @@ func TestSavedWorkspaceDeleteAndUndoPreserveEveryByte(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = RestoreDeletedWorkspace(t.Context(), deleted); err != nil {
+	if err = projectstore.Restore(t.Context(), deleted); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(filepath.Join(saved, "workspace.db"))
@@ -81,32 +83,32 @@ func TestSavedWorkspaceDeleteAndUndoPreserveEveryByte(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal("Undo changed permissions")
 	}
-	if _, err = DeleteSavedWorkspace(t.Context(), plan); err == nil {
+	if _, err = projectstore.Delete(t.Context(), plan); err == nil {
 		t.Fatal("old preview could be replayed after restore")
 	}
 }
 
 func TestSavedWorkspaceDeletionRejectsChangesAndCurrentWorkspace(t *testing.T) {
 	project, saved := savedWorkspaceFixture(t)
-	if _, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, project); err == nil {
+	if _, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, project); err == nil {
 		t.Fatal("current workspace accepted")
 	}
-	if _, err := PreviewWorkspaceDeletion(t.Context(), "../escape", project, t.TempDir()); err == nil {
+	if _, err := projectstore.PreviewDeletion(t.Context(), "../escape", project, t.TempDir()); err == nil {
 		t.Fatal("path traversal accepted")
 	}
-	plan, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, t.TempDir())
+	plan, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(saved, "new-session"), []byte("later work"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = DeleteSavedWorkspace(t.Context(), plan); err == nil {
+	if _, err = projectstore.Delete(t.Context(), plan); err == nil {
 		t.Fatal("stale preview deleted newer work")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err = DeleteSavedWorkspace(ctx, plan); err == nil {
+	if _, err = projectstore.Delete(ctx, plan); err == nil {
 		t.Fatal("cancelled delete succeeded")
 	}
 	if _, err = os.Stat(saved); err != nil {
@@ -116,18 +118,18 @@ func TestSavedWorkspaceDeletionRejectsChangesAndCurrentWorkspace(t *testing.T) {
 
 func TestWorkspaceUndoNeverOverwritesReplacement(t *testing.T) {
 	project, saved := savedWorkspaceFixture(t)
-	plan, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, t.TempDir())
+	plan, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := DeleteSavedWorkspace(t.Context(), plan)
+	deleted, err := projectstore.Delete(t.Context(), plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.Mkdir(saved, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = RestoreDeletedWorkspace(t.Context(), deleted); err == nil {
+	if err = projectstore.Restore(t.Context(), deleted); err == nil {
 		t.Fatal("Undo replaced a later directory")
 	}
 	if _, err = os.Stat(filepath.Join(deleted.RecoveryPath, "data", "workspace.db")); err != nil {
@@ -137,7 +139,7 @@ func TestWorkspaceUndoNeverOverwritesReplacement(t *testing.T) {
 
 func TestSavedWorkspaceDeletionStillRejectsNewSQLiteWALWork(t *testing.T) {
 	project, saved := savedWorkspaceFixture(t)
-	plan, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, t.TempDir())
+	plan, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +151,7 @@ func TestSavedWorkspaceDeletionStillRejectsNewSQLiteWALWork(t *testing.T) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL; INSERT INTO workspace_metadata(key,value,updated_at) VALUES('later-work','must survive',1)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DeleteSavedWorkspace(t.Context(), plan); err == nil {
+	if _, err := projectstore.Delete(t.Context(), plan); err == nil {
 		t.Fatal("new WAL-backed work bypassed the immutable preview")
 	}
 	var value string
@@ -165,7 +167,7 @@ func TestWorkspaceDeleteRefusesSymlinkStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	testsymlink.Create(t, backup, saved)
-	if _, err := PreviewWorkspaceDeletion(t.Context(), ID(project), project, t.TempDir()); err == nil {
+	if _, err := projectstore.PreviewDeletion(t.Context(), projectstore.ID(project), project, t.TempDir()); err == nil {
 		t.Fatal("symlink storage accepted")
 	}
 }

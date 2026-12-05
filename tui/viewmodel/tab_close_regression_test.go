@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
@@ -58,7 +59,7 @@ type noopLSPRuntime struct{}
 
 type noopLSPClient struct{ admit func() error }
 
-func (noopLSPRuntime) NewClient(_ setting.LSPServerSpec, _ string, startAdmission func() error) workspace.LSPClient {
+func (noopLSPRuntime) NewClient(_ setting.LSPServerSpec, _ string, startAdmission func() error) lspclient.Client {
 	return noopLSPClient{admit: startAdmission}
 }
 

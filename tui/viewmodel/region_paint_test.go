@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
@@ -22,10 +24,9 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
-func regionTerminalFixture(t testing.TB, messages int) (*App, *streamTestService, workspace.TerminalInfo) {
+func regionTerminalFixture(t testing.TB, messages int) (*App, *streamTestService, terminalruntime.Info) {
 	t.Helper()
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
@@ -46,14 +47,14 @@ func regionTerminalFixture(t testing.TB, messages int) (*App, *streamTestService
 	settleHistory(t, app)
 	service := &streamTestService{}
 	app.ws = &streamTestWorkspace{Workspace: app.ws, terminal: service}
-	info := workspace.TerminalInfo{ID: "region-terminal", Title: "Region terminal", Alive: true}
+	info := terminalruntime.Info{ID: "region-terminal", Title: "Region terminal", Alive: true}
 	app.dockTerminalInfo(info)
 	app.forceFrame()
 	app.View()
 	return app, service, info
 }
 
-func regionTerminalFrame(service *streamTestService, info workspace.TerminalInfo, n int) shellport.TerminalFrameMsg {
+func regionTerminalFrame(service *streamTestService, info terminalruntime.Info, n int) shellport.TerminalFrameMsg {
 	text := fmt.Sprintf("FRAME %04d", n)
 	row := make([]terminalvt.Cell, 40)
 	for i := range row {
@@ -62,7 +63,7 @@ func regionTerminalFrame(service *streamTestService, info workspace.TerminalInfo
 	for i, c := range text {
 		row[i].Text = string(c)
 	}
-	return shellport.TerminalFrameMsg{Service: service, ID: info.ID, Projection: workspace.TerminalProjection{
+	return shellport.TerminalFrameMsg{Service: service, ID: info.ID, Projection: terminalruntime.Projection{
 		Info: info, Generation: uint64(n + 1), Grid: terminalvt.Projection{Cols: 40, GridRows: 4, Total: 4, Cells: [][]terminalvt.Cell{row, row, row, row}, HistoryEpoch: 1},
 	}}
 }
@@ -125,7 +126,7 @@ func TestRegionTerminalKeysRetainSiblingsAndPaintLocalState(t *testing.T) {
 	app.View()
 	app.termDockFocused = true
 	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]workspace.TerminalLease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	for _, key := range []tea.KeyPressMsg{
 		{Code: 'j', Text: "j"},
 		{Code: 'a', Mod: tea.ModCtrl | tea.ModShift}, // local selection
@@ -170,7 +171,7 @@ func TestRegionTerminalInputWithoutLocalInkRetainsPublishedFrame(t *testing.T) {
 	app.Update(regionTerminalFrame(service, info, 0))
 	app.termDockFocused = true
 	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]workspace.TerminalLease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	app.forceFrame()
 	app.View()
 	token := func() uv.SnapshotToken { return app.compositor.CurrentSurface().(uv.SnapshotSurface).SnapshotToken() }
@@ -210,7 +211,7 @@ func TestRegionTerminalInputWithoutLocalInkRetainsPublishedFrame(t *testing.T) {
 		t.Fatalf("frame retention delayed or duplicated input: %q", keys)
 	}
 	before = token()
-	service.prediction = func() (workspace.TerminalProjection, bool) {
+	service.prediction = func() (terminalruntime.Projection, bool) {
 		p := regionTerminalFrame(service, info, 2).Projection
 		return p, true
 	}
@@ -227,7 +228,7 @@ func BenchmarkRegionCleanTerminalKey(b *testing.B) {
 	app.Update(regionTerminalFrame(service, info, 0))
 	app.termDockFocused = true
 	app.termScreens[info.ID].SetControlled(true)
-	app.terminalLeases = map[string]workspace.TerminalLease{info.ID: {TerminalID: info.ID, Generation: 1}}
+	app.terminalLeases = map[string]terminalruntime.Lease{info.ID: {TerminalID: info.ID, Generation: 1}}
 	app.forceFrame()
 	app.View()
 	b.ReportAllocs()

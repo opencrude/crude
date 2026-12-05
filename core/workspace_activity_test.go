@@ -7,6 +7,10 @@ import (
 	"sync"
 	"testing"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/workspace"
@@ -30,7 +34,7 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	author, authorID := topicResourceConnection(t, runtime, root, "activity-author")
 	observer, observerID := topicResourceConnection(t, runtime, observerRoot, "activity-observer")
 	view := &coreclient.WorkspaceView{Client: observer, ID: observerID}
-	rootID, coldID := workspace.ID(root), workspace.ID(coldRoot)
+	rootID, coldID := projectstore.ID(root), projectstore.ID(coldRoot)
 	read := func(wantAgents, wantTerminals, wantEdits int) {
 		t.Helper()
 		counts, err := view.ReadWorkspaceActivity(t.Context())
@@ -46,7 +50,7 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 			!got.Unsaved.Observed || got.Unsaved.Value != wantEdits {
 			t.Fatalf("workspace activity = %+v, want observed (%d, %d, %d)", got, wantAgents, wantTerminals, wantEdits)
 		}
-		if current := counts[workspace.ID(observerRoot)]; !current.Unsaved.Observed || current.Unsaved.Value != 0 {
+		if current := counts[projectstore.ID(observerRoot)]; !current.Unsaved.Observed || current.Unsaved.Value != 0 {
 			t.Fatalf("background activity leaked into the attached workspace: %+v", current)
 		}
 	}
@@ -67,8 +71,8 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var terminal workspace.TerminalInfo
-	resourceTopicCall(t, author, authorID, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{
+	var terminal terminalruntime.Info
+	resourceTopicCall(t, author, authorID, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{
 		Command: executable, Args: []string{"-test.run=^TestResourceEventsSilentTerminalChild$"}, Cols: 40, Rows: 4,
 	}, &terminal)
 	if terminal.ID == "" || !terminal.Alive {

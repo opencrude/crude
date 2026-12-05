@@ -176,25 +176,6 @@ func TestRetainedTenClientsSameAgentAndOneSubmission(t *testing.T) {
 }
 func resultPayload(value any) []byte { raw, _ := json.Marshal(value); return raw }
 
-func TestTopicJournalEvictionRequiresResetAndRetainsCoveredOrder(t *testing.T) {
-	var hub topicHub
-	for i := 1; i <= topicJournalEntries+10; i++ {
-		hub.publish([]byte(fmt.Sprint(i)))
-	}
-	if _, _, covered := hub.next(1); covered {
-		t.Fatal("evicted cursor presented as a plausible delta")
-	}
-	for seq := uint64(11); seq < hub.sequence(); seq++ {
-		entry, _, covered := hub.next(seq)
-		if !covered || entry.seq != seq+1 || string(entry.body) != fmt.Sprint(seq+1) {
-			t.Fatalf("covered journal lost order: %+v %v", entry, covered)
-		}
-	}
-	if len(hub.entries) != topicJournalEntries || hub.bytes > topicJournalBytes {
-		t.Fatal("topic journal exceeded bounds")
-	}
-}
-
 func TestDomainPublicationNeverEntersPrivateSessionInbox(t *testing.T) {
 	r := failureRuntime(t)
 	c, ws := resourceConnection(t, r, t.TempDir(), "topic-only")
@@ -222,9 +203,9 @@ func TestDomainPublicationNeverEntersPrivateSessionInbox(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		entry, _, _ := a.topic.hub.next(a.topic.hub.sequence() - 1)
+		entry, _, _ := a.topic.hub.Next(a.topic.hub.Sequence() - 1)
 		var published coreprotocol.WorkspaceUpdate
-		if err := coreprotocol.Decode(entry.body, &published); err != nil {
+		if err := coreprotocol.Decode(entry.Body, &published); err != nil {
 			t.Error(err)
 			return
 		}

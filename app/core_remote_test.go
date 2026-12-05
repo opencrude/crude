@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/remoteaccess"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -314,7 +316,7 @@ func TestCoreRemoteDefaultsAndBootstrapAdmission(t *testing.T) {
 	}
 	s := remoteHostSettings(t)
 	h, _ := remoteHostFixture(t, s)
-	if _, err := h.access.CreatePairing(t.Context()); !errors.Is(err, core.ErrRemoteDisabled) {
+	if _, err := h.access.CreatePairing(t.Context()); !errors.Is(err, remoteaccess.ErrDisabled) {
 		t.Fatalf("disabled pairing: %v", err)
 	}
 	for _, carrier := range []string{"tls", "quic"} {

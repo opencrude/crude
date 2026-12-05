@@ -2,9 +2,6 @@ package workspace
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/insight"
-	"crude/types/setting"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -17,7 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
+	"crude/types/insight"
+	"crude/types/setting"
+
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
 
@@ -25,7 +29,7 @@ import (
 // deliberately ignore cancellation so the coordinator, not the fake, must
 // reject a late provider answer.
 type codeActionClient struct {
-	lifecycleClient
+	lspclienttest.Client
 	actionMu         sync.Mutex
 	list, resolved   []byte
 	resolveSupported bool
@@ -45,9 +49,9 @@ type codeActionClient struct {
 }
 
 func (c *codeActionClient) answer(path string, resolving bool, wire int, original []byte, position [4]int) (insight.LSPCodeActionResponse, error) {
-	c.mu.Lock()
-	currentWire := c.versions[path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	currentWire := c.Versions[path]
+	c.Mu.Unlock()
 	c.actionMu.Lock()
 	raw := c.list
 	if resolving {
@@ -93,8 +97,8 @@ func (c *codeActionClient) ExecuteCommand(_ context.Context, _ string, _ int, na
 
 type codeActionRuntime struct{ client *codeActionClient }
 
-func (r codeActionRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) LSPClient {
-	r.client.startAdmission = admission
+func (r codeActionRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) lspclient.Client {
+	r.client.StartAdmission = admission
 	return r.client
 }
 
@@ -111,10 +115,10 @@ func newCodeActionFixture(t *testing.T, text string) codeActionFixture {
 	t.Helper()
 	root := t.TempDir()
 	client := &codeActionClient{
-		lifecycleClient: lifecycleClient{runtime: &lifecycleRuntime{}, reapableClient: reapableClient{done: make(chan struct{})}},
-		list:            []byte("[]"),
+		Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub()},
+		list:   []byte("[]"),
 	}
-	manager := NewLSPManager(nil, codeActionRuntime{client})
+	manager := langserver.New(nil, codeActionRuntime{client})
 	trustAnalysis(t, manager, root)
 	t.Cleanup(manager.Close)
 	db, err := openWorkspaceDBAt(filepath.Join(t.TempDir(), "workspace.db"))
@@ -138,7 +142,7 @@ func newCodeActionFixture(t *testing.T, text string) codeActionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, manager, &client.lifecycleClient, snapshot)
+	waitDiagnosticSend(t, manager, &client.Client, snapshot)
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snapshot.ID])
 	docs.mu.Unlock()
@@ -284,9 +288,9 @@ func TestCodeActionVersionedLiteralRequiresExactWireAndRetainsSafety(t *testing.
 			f := newCodeActionFixture(t, "var old = 1\n")
 			// Initial didOpen is version 1. Do not synthesize expected source or
 			// output from the edit normalizer being exercised.
-			f.client.mu.Lock()
-			wire := f.client.versions[f.path]
-			f.client.mu.Unlock()
+			f.client.Mu.Lock()
+			wire := f.client.Versions[f.path]
+			f.client.Mu.Unlock()
 			if wire != 1 {
 				t.Fatal("fixture initial wire is not the independently expected first version", wire)
 			}
@@ -471,7 +475,7 @@ func TestCodeActionLifecycleRevokesListsAndPreparedReview(t *testing.T) {
 			case "context":
 				f.workspace.LSPMgr.NotifyWatchedFilesChanged(t.Context(), filepath.Join(filepath.Dir(f.path), "go.mod"), 2)
 			case "provider":
-				f.workspace.LSPMgr.SetRuntime(&lifecycleRuntime{})
+				f.workspace.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 			case "expiry":
 				f.workspace.LiveDocuments.mu.Lock()
 				f.workspace.LiveDocuments.codeActions[set.ID].expires = time.Now().Add(-time.Second)
@@ -552,9 +556,7 @@ func TestCodeActionSourceAndManagerAdmissionRefuseWithoutRPC(t *testing.T) {
 			case "missing-history":
 				f.workspace.LocalHistory = nil
 			case "unsynchronized":
-				f.workspace.LSPMgr.mu.Lock()
-				f.workspace.LSPMgr.documents[f.path].syncPending = true
-				f.workspace.LSPMgr.mu.Unlock()
+				f.workspace.LSPMgr.MarkSyncPendingForTest(f.path)
 				// A permanently held send must cancel without reaching the RPC.
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
@@ -626,7 +628,7 @@ func TestCodeActionLateRPCFencesIncludingNullAndEmpty(t *testing.T) {
 				case "context":
 					f.workspace.LSPMgr.NotifyWatchedFilesChanged(t.Context(), filepath.Join(filepath.Dir(f.path), "go.mod"), 2)
 				case "provider":
-					f.workspace.LSPMgr.SetRuntime(&lifecycleRuntime{})
+					f.workspace.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 				case "source":
 					_, err := f.workspace.LiveDocuments.Apply(document.Change{DocumentID: f.source.DocumentID, Owner: f.owner,
 						RequestID: "during-rpc", BaseRevision: f.source.Revision, Edits: []document.Edit{{Text: "X"}}})
@@ -665,9 +667,9 @@ func TestCodeActionLazyResolvePreservesOriginalBytesAndCurrentWire(t *testing.T)
 	}
 	f.client.resolved = []byte(strings.TrimSuffix(original, "}") + `,"edit":` + codeActionEdit(f.path) + `}`)
 	f.client.actionMu.Unlock()
-	f.client.mu.Lock()
-	wire := f.client.versions[f.path]
-	f.client.mu.Unlock()
+	f.client.Mu.Lock()
+	wire := f.client.Versions[f.path]
+	f.client.Mu.Unlock()
 	preview := f.prepare(t, set)
 	f.client.actionMu.Lock()
 	inputs, wires := f.client.resolveInputs, f.client.resolveWires
@@ -728,7 +730,7 @@ func TestCodeActionLazyResolveFencesAndRejectsChangedOriginal(t *testing.T) {
 			case "context":
 				f.workspace.LSPMgr.NotifyWatchedFilesChanged(t.Context(), filepath.Join(filepath.Dir(f.path), "go.mod"), 2)
 			case "provider":
-				f.workspace.LSPMgr.SetRuntime(&lifecycleRuntime{})
+				f.workspace.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 			}
 			unblock()
 			got := <-done

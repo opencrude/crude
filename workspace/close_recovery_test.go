@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/sessiondb"
 )
 
@@ -22,7 +24,7 @@ func TestCloseAgentLeavesListableResumableRegistryRecord(t *testing.T) {
 	t.Cleanup(func() { _ = wdb.Close() })
 
 	const sid = "2026-07-30_recovery_test"
-	wsDir, err := Dir(project)
+	wsDir, err := projectstore.Dir(project)
 	if err != nil {
 		t.Fatalf("WorkspaceDir: %v", err)
 	}

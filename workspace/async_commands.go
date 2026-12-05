@@ -3,10 +3,11 @@ package workspace
 import (
 	"fmt"
 
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
-func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref fileio.AsyncCmdRef) (func() error, error) {
+// PrepareAsyncCommandTermination binds a stop request to the exact retained session and command.
+func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref commandrun.Ref) (func() error, error) {
 	if w == nil || w.AgentMgr == nil {
 		return nil, fmt.Errorf("background command owner is no longer available")
 	}

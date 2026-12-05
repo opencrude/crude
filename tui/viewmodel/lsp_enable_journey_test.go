@@ -37,7 +37,7 @@ func TestConnectedLSPEnableSaveStartsProjectCheckAndOpenSource(t *testing.T) {
 			if err := os.WriteFile(path, []byte("package main\nvar _ = missingEnableIdentifier\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			server := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: workspace.DiagError, Message: "undefined: missingEnableIdentifier"}}}
+			server := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "undefined: missingEnableIdentifier"}}}
 			saved := filepath.Join(t.TempDir(), "application.json")
 			runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 				w.LSPMgr.SetRuntime(server)

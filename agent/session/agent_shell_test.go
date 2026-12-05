@@ -39,10 +39,15 @@ func TestAgentCommandsRunInTheConfiguredShellEndToEnd(t *testing.T) {
 	setShell := func(id string) {
 		sess.UpdateWorkspaceDefaults(setting.App{Accounts: cfg.Accounts, Agents: setting.Agents{Categories: ConfigToSettings(cfg).Agents.Categories, Shell: id}})
 	}
-	t.Run("Auto uses native PowerShell", func(t *testing.T) {
-		if !hostshell.ResolveAgent("pwsh").Usable() && !hostshell.ResolveAgent("powershell").Usable() {
+	t.Run("explicit PowerShell stays available", func(t *testing.T) {
+		shell := "pwsh"
+		if !hostshell.ResolveAgent(shell).Usable() {
+			shell = "powershell"
+		}
+		if !hostshell.ResolveAgent(shell).Usable() {
 			t.Skip("PowerShell is not installed")
 		}
+		setShell(shell)
 		if got := commandOutput(t, "execute_command", mustTool(t, sess, "execute_command", map[string]any{"command": "Write-Output 'powershell_ok'"})); got != "powershell_ok\n" {
 			t.Fatalf("PowerShell output %q", got)
 		}
@@ -59,11 +64,11 @@ while (!(Test-Path -LiteralPath 'continue')) { Start-Sleep -Milliseconds 20 }
 `)
 	})
 
-	t.Run("explicit Git Bash preserves bash behavior", func(t *testing.T) {
+	t.Run("Auto prefers Git Bash", func(t *testing.T) {
 		if !hostshell.ResolveAgent("git-bash").Usable() {
 			t.Skip("Git Bash is not installed")
 		}
-		setShell("git-bash")
+		setShell(setting.AgentShellAuto)
 		bash := `x='a\b\\c'; printf '%s\n' "$x" | sed 's/\\/\//g'; for f in 1 2; do echo "n$f"; done | tr '\n' ' '`
 		want := "a/b//c\nn1 n2 "
 		if got := commandOutput(t, "execute_command", mustTool(t, sess, "execute_command", map[string]any{"command": bash})); got != want {
@@ -99,6 +104,17 @@ while (!(Test-Path -LiteralPath 'continue')) { Start-Sleep -Milliseconds 20 }
 		if !strings.Contains(prompt, "<shell>Git Bash (") || !strings.Contains(prompt, "write bash as on Linux") || strings.Contains(prompt, "Commands are cmd.exe") {
 			t.Fatal("prompt does not describe Git Bash as the command shell")
 		}
+		checkAsyncToolCapture(t, sess, `
+printf 'out1 '; printf 'err1 ' >&2
+while [ ! -e continue ]; do sleep 0.02; done
+printf 'out2 '; printf 'err2' >&2
+`)
+		if hostshell.ResolveAgent("pwsh").Usable() {
+			override := mustTool(t, sess, "exec_command", map[string]any{"cmd": "Write-Output 'explicit_override'", "shell": "pwsh", "yield_time_ms": 5000})
+			if got := commandOutput(t, "exec_command", override); got != "explicit_override\n" || sess.agentShell().ID != "git-bash" {
+				t.Fatalf("per-call override changed Auto or ran in the wrong shell: %q, %+v", got, sess.agentShell())
+			}
+		}
 	})
 
 	setShell("cmd")
@@ -107,6 +123,45 @@ while (!(Test-Path -LiteralPath 'continue')) { Start-Sleep -Milliseconds 20 }
 	}
 	if prompt := sess.systemPrompt(false); !strings.Contains(prompt, "Commands are cmd.exe") || strings.Contains(prompt, "write bash") {
 		t.Fatal("prompt did not follow the shell setting")
+	}
+}
+
+func TestAgentCommandsFollowShellChangesOnUnix(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix shell switch fixture")
+	}
+	cfg := mediaAttributionConfig("http://127.0.0.1:1", "shell-model", "openai")
+	sess, err := NewWithSessionDir("unix-agent-shell", cfg, t.TempDir(), filepath.Join(t.TempDir(), "sessions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	sess.SetWorkDir(t.TempDir())
+	for _, spec := range []struct{ id, versionVar string }{{"bash", "BASH_VERSION"}, {"zsh", "ZSH_VERSION"}} {
+		t.Run(spec.id, func(t *testing.T) {
+			shell := hostshell.ResolveAgent(spec.id)
+			if !shell.Usable() {
+				t.Skipf("%s is not installed", spec.id)
+			}
+			agents := ConfigToSettings(cfg).Agents
+			agents.Shell = spec.id
+			sess.UpdateWorkspaceDefaults(setting.App{Accounts: cfg.Accounts, Agents: agents})
+			line := `test -n "$` + spec.versionVar + `" && printf 'configured\n'`
+			for _, call := range []struct{ tool, param string }{{"execute_command", "command"}, {"exec_command", "cmd"}} {
+				if got := commandOutput(t, call.tool, mustTool(t, sess, call.tool, map[string]any{call.param: line})); got != "configured\n" {
+					t.Errorf("%s ran outside %s: %q", call.tool, spec.id, got)
+				}
+			}
+			checkAsyncToolCapture(t, sess, `
+test -n "$`+spec.versionVar+`" || exit 9
+printf 'out1 '; printf 'err1 ' >&2
+while [ ! -e continue ]; do sleep 0.02; done
+printf 'out2 '; printf 'err2' >&2
+`)
+			if !strings.Contains(sess.systemPrompt(false), "<shell>"+shell.Label+" (") {
+				t.Fatal("system prompt did not follow the configured tool shell")
+			}
+		})
 	}
 }
 
@@ -130,7 +185,7 @@ printf 'out2 '; printf 'err2' >&2
 
 func checkAsyncToolCapture(t *testing.T, sess *Session, line string) {
 	t.Helper()
-	const handle = "combined"
+	handle := "combined-" + sess.agentShell().ID
 	dir := t.TempDir()
 	mustTool(t, sess, "async_execute_command", map[string]any{"handle": handle, "command": line, "cwd": dir, "timeout_seconds": 25})
 	info, ok := sess.asyncMgr.Check(handle)

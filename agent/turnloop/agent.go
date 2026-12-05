@@ -19,7 +19,7 @@ import (
 	"crude/types/insight"
 	"crude/types/reasoning"
 	"crude/types/setting"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // CommandPolicyFor is the command review policy for one command tool call: the
@@ -39,6 +39,9 @@ type AgentEvent struct {
 	Data     any
 	AgentID  string
 	Identity conversation.RuntimeEventIdentity
+	// ResponseMessageID links streamed output to its eventual transcript record.
+	// It is local provenance, not a provider response or prompt-cache key.
+	ResponseMessageID string
 }
 
 const (
@@ -217,7 +220,7 @@ type Agent struct {
 	// YoloMode supplies the owning session's live policy to roots and children.
 	// Yolo remains the fallback for standalone agents.
 	YoloMode    func() bool
-	AsyncMgr    *fileio.AsyncCommandManager
+	AsyncMgr    *commandrun.Manager
 	SubAgentMgr *SubAgentManager
 	// testHTTPClient, when set, is injected into the provider transport for
 	// tests. Production agents use the provider's own tuned transport.

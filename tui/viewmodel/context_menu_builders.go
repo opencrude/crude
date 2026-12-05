@@ -1,14 +1,15 @@
 package viewmodel
 
 import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
 	"crude/agent/sessiondb"
 	"crude/tui/screens/gitdiff"
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
-	"fmt"
-	"path/filepath"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -1005,14 +1006,14 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 						}
 					}
 				}
-				if role == workspace.MessageRoleStatus && canonicalFound && canonical.HistorySafetySnapshot != "" {
+				if role == conversation.RoleStatus && canonicalFound && canonical.HistorySafetySnapshot != "" {
 					snapshotID := canonical.HistorySafetySnapshot
 					st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Local history", Items: []ui.ContextMenuItem{
 						{Label: "Undo this restore", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistoryForSnapshot(snapshotID)) }},
 						{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
 					}})
 				}
-				if role == workspace.MessageRoleUser {
+				if role == conversation.RoleUser {
 					sessionID, messageID := m.ActiveSession.SessionID, row.ID
 					agentID := m.AgentView.ActiveID()
 					active := agentID != "" && m.ws.AgentTurnActive(agentID)

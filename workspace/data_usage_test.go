@@ -6,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/internal/buildinfo"
 	"crude/internal/metrics"
 )
 
-func waitDataUsage(t *testing.T, u *DataUsage) *metrics.DiskUsage {
+func waitDataUsage(t *testing.T, u *projectstore.UsageSampler) *metrics.DiskUsage {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -54,18 +56,18 @@ func TestDataUsageMeasuresPartsWorkspacesAndDeletedProjects(t *testing.T) {
 		}
 		_ = db.Close()
 	}
-	keptDir := filepath.Join(dataDir, "workspaces", ID(kept))
+	keptDir := filepath.Join(dataDir, "workspaces", projectstore.ID(kept))
 	write(filepath.Join(keptDir, "sessions", "a.db"), 6000)
 	write(filepath.Join(keptDir, "local-history", "objects", "x"), 3000)
 	write(filepath.Join(keptDir, "executions", "wt", "file"), 2000)
-	write(filepath.Join(dataDir, "workspaces", ID(gone), "sessions", "b.db"), 1000)
+	write(filepath.Join(dataDir, "workspaces", projectstore.ID(gone), "sessions", "b.db"), 1000)
 	write(filepath.Join(dataDir, "backups", "old.db"), 500)
 	write(filepath.Join(dataDir, "config.json"), 10)
 	if err := os.RemoveAll(gone); err != nil {
 		t.Fatal(err)
 	}
 
-	usage := NewDataUsage(dataDir)
+	usage := projectstore.NewUsageSampler(dataDir)
 	if first := usage.Usage(); !first.Measuring || !first.MeasuredAt.IsZero() {
 		t.Fatalf("first read should start measuring without blocking: %+v", first)
 	}

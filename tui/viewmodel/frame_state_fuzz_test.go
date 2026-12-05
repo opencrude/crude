@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"crude/internal/terminalvt"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // FuzzAppFrameState drives the product Update/View boundary, not PaintRegions
@@ -45,7 +46,7 @@ func FuzzAppFrameState(f *testing.F) {
 		// Make budgeted history progress independent of the platform timer.
 		app.activeMessageList().MaterializeClock = steppingMaterializeClock()
 		app.termScreens[info.ID].SetControlled(true)
-		app.terminalLeases = map[string]workspace.TerminalLease{
+		app.terminalLeases = map[string]terminalruntime.Lease{
 			info.ID: {TerminalID: info.ID, Generation: 1},
 		}
 		var expectedKeys []terminalvt.Key
@@ -116,7 +117,7 @@ func FuzzAppFrameState(f *testing.F) {
 					key = 'p'
 					publication++
 					p := regionTerminalFrame(service, info, publication).Projection
-					service.prediction = func() (workspace.TerminalProjection, bool) { return p, true }
+					service.prediction = func() (terminalruntime.Projection, bool) { return p, true }
 					wantText = fmt.Sprintf("FRAME %04d", publication)
 				}
 				expectedKeys = append(expectedKeys, terminalvt.Key{Code: key, Text: string(key)})

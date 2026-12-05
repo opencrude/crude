@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/core/remoteaccess"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
@@ -19,7 +21,7 @@ const handshakeTimeout = 10 * time.Second
 
 // Authenticator admits a network carrier's Hello. Local and SSH carriers are
 // authenticated by the operating system and pass nil.
-type Authenticator func(context.Context, coreprotocol.Hello) (RemotePrincipal, error)
+type Authenticator func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error)
 
 // Serve accepts local carriers (Unix socket, named pipe, SSH stdio relay).
 // It owns the listener and carrier goroutines, but never closes Runtime.
@@ -224,7 +226,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		return nil, nil, nil
 	}
 	runtime.remoteMu.Lock()
-	var principal RemotePrincipal
+	var principal remoteaccess.Principal
 	if hello.Resume == nil && auth != nil {
 		var err error
 		principal, err = auth(ctx, hello)

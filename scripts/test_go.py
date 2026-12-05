@@ -13,6 +13,7 @@ LARGE_PACKAGES = {
     "crude/agent/turnloop": "./agent/turnloop",
     "crude/tui/viewmodel": "./tui/viewmodel",
     "crude/workspace": "./workspace",
+    "crude/workspace/gitrepo": "./workspace/gitrepo",
 }
 STRESS_TESTS = {"TestUploadBlackholeRecoveryDurableOwners"}
 

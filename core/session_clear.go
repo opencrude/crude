@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
 )
 
@@ -51,7 +52,7 @@ func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool)
 
 func (a *actor) prepareClearService(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(), error) {
 	var input coreprotocol.SessionClearRequest
-	if err := decodeRequest(request, &input); err != nil {
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return nil, nil, err
 	}
 	run, finish, err := a.prepareClear(input, request.Method == coreprotocol.SessionClearApply)
@@ -61,12 +62,12 @@ func (a *actor) prepareClearService(request coreprotocol.Request) (func(context.
 	return func(ctx context.Context) coreprotocol.Response {
 		plan, err := run(ctx)
 		if err != nil {
-			return fault(request, "session_clear_failed", err.Error())
+			return rpccall.Fault(request, "session_clear_failed", err.Error())
 		}
 		if request.Method == coreprotocol.SessionClearApply {
-			return response(request, coreprotocol.Empty{})
+			return rpccall.Respond(request, coreprotocol.Empty{})
 		}
-		return response(request, plan)
+		return rpccall.Respond(request, plan)
 	}, finish, nil
 }
 

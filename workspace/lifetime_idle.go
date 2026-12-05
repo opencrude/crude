@@ -48,14 +48,14 @@ func (w *Workspace) BeginIdleLease(ctx context.Context, purpose IdlePurpose) (fu
 		releases = append(releases, unlock)
 	}
 	if w.ProjectContext != nil {
-		unlock, err := w.ProjectContext.beginIdleLease()
+		unlock, err := w.ProjectContext.BeginIdleLease()
 		if err != nil {
 			return fail(err)
 		}
 		releases = append(releases, unlock)
 	}
 	if w.Terminals != nil {
-		unlock, err := w.Terminals.beginIdleLease(purpose)
+		unlock, err := w.Terminals.BeginIdleLease(purpose == IdleExplicitStop)
 		if err != nil {
 			return fail(err)
 		}
@@ -83,33 +83,5 @@ func (s *DocumentService) beginIdleLease() (func(), error) {
 	}
 	s.idleFenced = true
 	s.pruneCodeActionSetsLocked()
-	return func() { s.mu.Lock(); s.idleFenced = false; s.mu.Unlock() }, nil
-}
-
-func (s *TerminalService) beginIdleLease(purpose IdlePurpose) (func(), error) {
-	if !s.mu.TryLock() {
-		return nil, conversation.IdleSettling("terminal operation is still running")
-	}
-	defer s.mu.Unlock()
-	if s.closed || s.idleFenced || s.creating != 0 {
-		return nil, conversation.IdleSettling("terminal creation or shutdown is in progress")
-	}
-	for id, r := range s.items {
-		if r.lease.Owner.ClientID != "" {
-			return nil, fmt.Errorf("terminal %s has a controller lease; release it", id)
-		}
-	}
-	if purpose == IdleExplicitStop {
-		if running := s.manager.RunningPrograms(); len(running) != 0 {
-			return nil, running[0]
-		}
-	} else {
-		for _, info := range s.manager.List() {
-			if info.Alive {
-				return nil, fmt.Errorf("%s is open", info.DisplayName())
-			}
-		}
-	}
-	s.idleFenced = true
 	return func() { s.mu.Lock(); s.idleFenced = false; s.mu.Unlock() }, nil
 }

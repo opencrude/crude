@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -12,7 +14,7 @@ import (
 )
 
 type heldReferenceRead struct {
-	workspace.SessionReferences
+	promptrefs.SessionStore
 	started chan struct{}
 	release chan struct{}
 }
@@ -20,7 +22,7 @@ type heldReferenceRead struct {
 func (s *heldReferenceRead) ReadReferenceContent(id string) (string, bool, error) {
 	close(s.started)
 	<-s.release
-	return s.SessionReferences.ReadReferenceContent(id)
+	return s.SessionStore.ReadReferenceContent(id)
 }
 
 func TestReferenceOverlayRunningReadCannotCrossCloseOrReplacement(t *testing.T) {
@@ -31,7 +33,7 @@ func TestReferenceOverlayRunningReadCannotCrossCloseOrReplacement(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			held := &heldReferenceRead{SessionReferences: app.RefStore(), started: make(chan struct{}), release: make(chan struct{})}
+			held := &heldReferenceRead{SessionStore: app.RefStore(), started: make(chan struct{}), release: make(chan struct{})}
 			app.ActiveSession.RefStore = held
 			command := app.beginReferencePreview(ref)
 			result := make(chan tea.Msg, 1)

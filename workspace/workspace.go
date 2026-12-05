@@ -11,6 +11,19 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/historyruntime"
+	"crude/workspace/projectcontext"
+	"crude/workspace/workstatus"
+
+	"crude/workspace/docsave"
+	"crude/workspace/langserver"
+
+	"crude/workspace/gitrepo"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/capability"
 	"crude/agent/collaboration"
 	"crude/agent/session"
@@ -39,28 +52,10 @@ type NewSessionResult struct {
 	Busy bool
 }
 
-// Workspace is the project-scoped composition root for one IDE instance.
-//
-// One Workspace per project directory, inspired by JetBrains' project model.
-// Each workspace gets:
-// - A dedicated folder under ~/.crude/workspaces/<hash>/ (hash of project dir)
-// - Its own SQLite database for workspace-level metadata
-// - Its own file tree, LSP connections, editor tabs, agent sessions
-//
-// The workspace owns ALL business state for one IDE instance:
-// - AI agent sessions and orchestrators
-// - Editor buffers and tab state
-// - LSP server connections and diagnostics cache
-// - File tree model
-// - Workspace-specific settings (inheriting from app config)
-//
-// The App struct (in tui/viewmodel) reaches a Workspace only through the
-// shellport.Workspace interface (shellport.Local adapts this type).
-// Multiple workspaces can coexist for multi-project support.
-//
-// Session-scoped state (chat input, per-agent dialogs, message lists, cost
-// tracking) lives on Session, one per agent conversation. The Workspace
-// holds the agent tree (AgentManager) which links to Sessions via AgentNode.State.
+// Workspace composes the services retained for one project root: sessions,
+// canonical documents, analysis, repository operations, and terminals. It
+// owns project settings and metadata under CRUDE_HOME. The core owns admission
+// and connection lifetimes. Each shell owns its tabs, focus, and unsent drafts.
 type Workspace struct {
 	// eventBus publishes workspace-originated events to the active frontend.
 	eventBus *EventBus
@@ -92,7 +87,7 @@ type Workspace struct {
 	// LocalHistory owns immutable project snapshots and restore plans. Capture
 	// scheduling remains opt-in until the watcher/settings phase is enabled.
 	LocalHistory    *localhistory.Store
-	HistoryService  *LocalHistoryService
+	HistoryService  *historyruntime.Service
 	localHistoryErr error
 
 	// ── Managers (workspace-scoped) ──
@@ -109,12 +104,12 @@ type Workspace struct {
 	PaneMgr *PaneManager
 
 	// LSPMgr owns all LSP server connections for this workspace's root
-	// directory. One LSPManager per workspace (rooted at RootPath).
-	LSPMgr *LSPManager
+	// directory. One langserver.Manager per workspace (rooted at RootPath).
+	LSPMgr *langserver.Manager
 
 	// ProjectContext owns passive artifact observations across shell attachments.
 	// It is not document text, a second LSP fleet or an execution authority.
-	ProjectContext *ProjectContextService
+	ProjectContext *projectcontext.Service
 
 	// ProjectSearch owns Find in Files execution identity and cancellation.
 	// The TUI owns query/result presentation only.
@@ -127,7 +122,7 @@ type Workspace struct {
 
 	// Git owns source-control reads and mutations for this workspace.
 	// Frontends consume neutral snapshots and never execute Git directly.
-	Git              *GitService
+	Git              *gitrepo.Service
 	Capabilities     *capability.Service
 	Collaboration    *collaboration.Store
 	FileOwnership    *turnloop.FileOwnership
@@ -136,7 +131,7 @@ type Workspace struct {
 	instanceID       string
 	// Documents is the single scheduler and disk-commit authority for editor
 	// buffers in this workspace.
-	Documents     *DocumentSaveService
+	Documents     *docsave.Service
 	LiveDocuments *DocumentService
 	// TextIndex is the in-memory text index of the project. The core starts
 	// it with the file watch; Find in Files and suggestions read it.
@@ -146,13 +141,13 @@ type Workspace struct {
 	Executions  *ExecutionService
 
 	// TermMgr owns in-app PTY sessions (the terminal multiplexer).
-	TermMgr *TerminalManager
+	TermMgr *terminalruntime.Manager
 	// Terminals owns the one parser/reply state for every PTY. Shells consume
 	// immutable projections; they never parse a second reply-capable byte stream.
-	Terminals *TerminalService
+	Terminals *terminalruntime.Service
 	// Status retains typed workspace-scoped lifecycle, activity, issue, and
 	// notification projections. Resource managers remain authoritative.
-	Status             *StatusCenter
+	Status             *workstatus.Center
 	registryCostWriter *registryCostWriter
 
 	// ── Sessions
@@ -257,17 +252,37 @@ func (w *Workspace) SetEventBus(bus *EventBus) {
 		w.FileOps.eventBus = bus
 	}
 	if w.TermMgr != nil {
-		w.TermMgr.SetEventBus(bus)
+		w.setTerminalEventSink(bus)
 	}
 	if w.HistoryService != nil {
-		w.HistoryService.SetEventBus(bus)
+		if bus == nil {
+			w.HistoryService.SetEventSink(nil)
+		} else {
+			w.HistoryService.SetEventSink(bus.Send)
+		}
 	}
 	if w.Documents != nil {
-		w.Documents.SetEventBus(bus)
+		w.Documents.SetDelivery(documentSaveDelivery(bus))
 	}
 	if w.LiveDocuments != nil {
 		w.LiveDocuments.SetEventBus(bus)
 	}
+}
+
+func documentSaveDelivery(bus *EventBus) func(docsave.Due) {
+	if bus == nil {
+		return nil
+	}
+	return func(due docsave.Due) { bus.Send(due) }
+}
+
+// EnsureDocumentSaves prepares the local save owner when an attachment needs it.
+func (w *Workspace) EnsureDocumentSaves(bus *EventBus) *docsave.Service {
+	if w.Documents == nil {
+		w.Documents = docsave.New()
+		w.Documents.SetDelivery(documentSaveDelivery(bus))
+	}
+	return w.Documents
 }
 
 // NewWorkspace creates an empty workspace rooted at the given directory.
@@ -292,12 +307,12 @@ func NewWorkspace(
 		rootPath, _ = os.Getwd()
 	}
 
-	lspMgr := NewLSPManager(lg)
+	lspMgr := langserver.New(lg)
 	lspMgr.SetWorkspaceRoot(rootPath)
 
 	// Initialize workspace-level persistence. Each workspace gets a
 	// dedicated folder and database based on the project directory hash.
-	wsDir, wsErr := Dir(rootPath)
+	wsDir, wsErr := projectstore.Dir(rootPath)
 	if wsErr != nil {
 		lg.Warn("WORKSPACE", "dir_create_failed", "error", wsErr.Error())
 	}
@@ -316,7 +331,7 @@ func NewWorkspace(
 	var collaborationErr error
 	if wsDB != nil {
 		collaborationStore, collaborationErr = collaboration.Attach(
-			wsDB.DB, canonicalizePath(rootPath), filepath.Join(wsDir, "collaboration-locks"),
+			wsDB.DB, projectstore.CanonicalPath(rootPath), filepath.Join(wsDir, "collaboration-locks"),
 		)
 		if collaborationErr != nil {
 			lg.Warn("WORKSPACE", "collaboration_open_failed", "error", collaborationErr.Error())
@@ -333,14 +348,14 @@ func NewWorkspace(
 		LSPMgr:             lspMgr,
 		ProjectSearch:      NewProjectSearchService(),
 		FileOps:            NewFileOpsService(rootPath, nil, lg),
-		Git:                NewGitService(rootPath),
+		Git:                gitrepo.New(rootPath),
 		Collaboration:      collaborationStore,
 		collaborationErr:   collaborationErr,
 		instanceID:         instanceID,
 		FileOwnership:      turnloop.NewFileOwnership(),
-		Documents:          NewDocumentSaveService(),
-		TermMgr:            NewTerminalManager(rootPath),
-		Status:             NewStatusCenter(workspaceSQLDB(wsDB), lg),
+		Documents:          docsave.New(),
+		TermMgr:            terminalruntime.NewManager(rootPath),
+		Status:             workstatus.New(workspaceSQLDB(wsDB), lg),
 		registryCostWriter: newRegistryCostWriter(wsDB, lg),
 		Sessions:           make([]*Session, 0),
 		SessionsByID:       make(map[string]*Session),
@@ -358,15 +373,15 @@ func NewWorkspace(
 	} else if location.Kind == "" || ws.EffectiveAppSettings().LocalHistory.EnabledValue() {
 		ws.LocalHistory, ws.localHistoryErr = openLocalHistory(rootPath, wsDir)
 		if ws.LocalHistory != nil {
-			ws.HistoryService = NewLocalHistoryService(rootPath, ws.LocalHistory, lg)
+			ws.HistoryService = historyruntime.New(rootPath, ws.LocalHistory, lg)
 		}
 	}
-	ws.Terminals, _ = NewTerminalService(ws.TermMgr) // newly allocated, empty manager
+	ws.Terminals, _ = terminalruntime.NewService(ws.TermMgr) // newly allocated, empty manager
 	if ws.Terminals != nil && wsDir != "" {
 		ws.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
 	}
 	ws.LiveDocuments = NewDocumentService(rootPath, ws.Documents, ws.LSPMgr, workspaceSQLDB(wsDB))
-	ws.ProjectContext = NewProjectContextService(rootPath, ws.LiveDocuments.Insight.generation)
+	ws.ProjectContext = projectcontext.New(rootPath, ws.LiveDocuments.Insight.generation)
 	ws.installSuggestions(rootPath, wsDB)
 
 	ws.queuePersistenceStartupIssues()
@@ -392,7 +407,7 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 			return nil
 		}
 		store, err := collaboration.Attach(
-			w.WorkspaceDB.DB, canonicalizePath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
+			w.WorkspaceDB.DB, projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
 		)
 		if err != nil {
 			w.collaborationErr = err
@@ -417,7 +432,7 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 	w.workspaceDBErr = nil
 	w.errandSessionID = db.Setting(workspaceErrandSessionKey)
 	collaborationStore, collaborationErr := collaboration.Attach(
-		db.DB, canonicalizePath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
+		db.DB, projectstore.CanonicalPath(w.RootPath), filepath.Join(w.WorkspaceDir, "collaboration-locks"),
 	)
 	if collaborationErr != nil {
 		_ = db.Close()
@@ -441,7 +456,7 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 			frontendSession.backend.StartMemoryMaintenance()
 		}
 	}
-	w.Status = NewStatusCenter(workspaceSQLDB(db), w.Logger)
+	w.Status = workstatus.New(workspaceSQLDB(db), w.Logger)
 	w.registryCostWriter = newRegistryCostWriter(db, w.Logger)
 	if oldWriter != nil {
 		oldWriter.Close()
@@ -708,7 +723,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	// Prepare all target persistence before touching current project state.
 	// WorkspaceDir and OpenWorkspaceDB perform creation/migration, so success
 	// here proves the replacement can persist state.
-	wsDir, err := Dir(abs)
+	wsDir, err := projectstore.Dir(abs)
 	if err != nil {
 		return fmt.Errorf("switch project: prepare workspace directory for %q: %w", abs, err)
 	}
@@ -720,7 +735,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 		return fmt.Errorf("switch project: prepare workspace database for %q: %w", abs, err)
 	}
 	collaborationStore, err := collaboration.Attach(
-		wsDB.DB, canonicalizePath(abs), filepath.Join(wsDir, "collaboration-locks"),
+		wsDB.DB, projectstore.CanonicalPath(abs), filepath.Join(wsDir, "collaboration-locks"),
 	)
 	if err != nil {
 		_ = wsDB.Close()
@@ -770,7 +785,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 		w.LiveDocuments.Close()
 	}
 	if w.TermMgr != nil {
-		w.TermMgr.SetEventBus(nil)
+		w.TermMgr.SetEventSink(nil)
 		if w.Terminals != nil {
 			w.Terminals.CloseAll()
 		} else {
@@ -823,12 +838,12 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.entry = entry
 	w.deferredAnalysis, w.analysisActive = nil, false
 	if historyStore != nil {
-		w.HistoryService = NewLocalHistoryService(abs, historyStore, w.Logger)
+		w.HistoryService = historyruntime.New(abs, historyStore, w.Logger)
 	}
 	w.localHistoryErr = nil
 	dbTransferred = true
 
-	w.LSPMgr = NewLSPManager(w.Logger)
+	w.LSPMgr = langserver.New(w.Logger)
 	w.LSPMgr.SetWorkspaceRoot(abs)
 	w.AgentMgr = NewAgentManager()
 	w.agentPrompts = nil
@@ -838,23 +853,23 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 		w.ProjectSearch = NewProjectSearchService()
 	}
 	w.FileOps = NewFileOpsService(abs, w.eventBus, w.Logger)
-	w.Git = NewGitService(abs)
+	w.Git = gitrepo.New(abs)
 	if w.Documents != nil {
 		w.Documents.Close()
 	}
-	w.Documents = NewDocumentSaveService()
-	w.Documents.SetEventBus(w.eventBus)
+	w.Documents = docsave.New()
+	w.Documents.SetDelivery(documentSaveDelivery(w.eventBus))
 	w.LiveDocuments = NewDocumentService(abs, w.Documents, w.LSPMgr, workspaceSQLDB(wsDB))
-	w.ProjectContext = NewProjectContextService(abs, w.LiveDocuments.Insight.generation)
+	w.ProjectContext = projectcontext.New(abs, w.LiveDocuments.Insight.generation)
 	w.installSuggestions(abs, wsDB)
 	w.Executions = nil
 	w.LiveDocuments.SetEventBus(w.eventBus)
-	w.TermMgr = NewTerminalManager(abs)
-	w.Terminals, _ = NewTerminalService(w.TermMgr)
+	w.TermMgr = terminalruntime.NewManager(abs)
+	w.Terminals, _ = terminalruntime.NewService(w.TermMgr)
 	if w.Terminals != nil && wsDir != "" {
 		w.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
 	}
-	w.Status = NewStatusCenter(workspaceSQLDB(wsDB), w.Logger)
+	w.Status = workstatus.New(workspaceSQLDB(wsDB), w.Logger)
 	w.registryCostWriter = newRegistryCostWriter(wsDB, w.Logger)
 	status := w.Status
 	bus := w.eventBus
@@ -871,7 +886,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	}()
 	w.registryErr = nil
 	if w.eventBus != nil {
-		w.TermMgr.SetEventBus(w.eventBus)
+		w.setTerminalEventSink(w.eventBus)
 	}
 	w.applyEffectiveSettings()
 
@@ -971,4 +986,12 @@ type Logger interface {
 	Warn(tag, msg string, pairs ...any)
 	Error(tag, msg string, pairs ...any)
 	Debug(tag, msg string, pairs ...any)
+}
+
+func (w *Workspace) setTerminalEventSink(bus *EventBus) {
+	if bus == nil {
+		w.TermMgr.SetEventSink(nil)
+		return
+	}
+	w.TermMgr.SetEventSink(bus)
 }

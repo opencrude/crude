@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 
 	"crude/core/shellport"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
@@ -37,7 +38,7 @@ type immediateTreeDiagClient struct {
 	admit       func() error
 }
 
-func (r *immediateTreeDiagRuntime) NewClient(spec setting.LSPServerSpec, rootURI string, startAdmission func() error) workspace.LSPClient {
+func (r *immediateTreeDiagRuntime) NewClient(spec setting.LSPServerSpec, rootURI string, startAdmission func() error) lspclient.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.rootURIs = append(r.rootURIs, rootURI)
@@ -128,7 +129,7 @@ func TestLocalEditorCannotInventCanonicalDiagnosticAuthority(t *testing.T) {
 	app := newDiagnosticsTreeApp(t, dir)
 	runtime := &immediateTreeDiagRuntime{
 		filePath: mainGo,
-		diags:    []insight.LSPDiagnostic{{Severity: workspace.DiagError, Message: "boom"}},
+		diags:    []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "boom"}},
 	}
 	wsOf(app).LSPMgr.SetRuntime(runtime)
 
@@ -175,7 +176,7 @@ func TestSwitchProjectLocalEditorCannotStartRawDiagnosticSource(t *testing.T) {
 	}
 	runtime := &immediateTreeDiagRuntime{
 		filePath: mainGo,
-		diags:    []insight.LSPDiagnostic{{Severity: workspace.DiagWarning, Message: "warn"}},
+		diags:    []insight.LSPDiagnostic{{Severity: insight.DiagWarning, Message: "warn"}},
 	}
 	wsOf(app).LSPMgr.SetRuntime(runtime)
 

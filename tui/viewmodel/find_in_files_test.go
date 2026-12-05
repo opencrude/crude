@@ -16,6 +16,7 @@ import (
 	"crude/tui/wm"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
 
@@ -280,7 +281,7 @@ func TestFindInFilesActivationOpensAndPositionsEditor(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = root
 	app.BufferMgr = editor.NewBufferManager()
-	wsOf(app).LSPMgr = workspace.NewLSPManager(nil)
+	wsOf(app).LSPMgr = langserver.New(nil)
 	app.windowManager = wm.NewWindowManager()
 	app.overlayHost = ui.NewOverlayHost(app.windowManager)
 	app.findInFiles = nil

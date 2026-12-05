@@ -13,15 +13,18 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 // Like the navigation fixture, this client really acknowledges didOpen/change.
 // It lies about provenance and deliberately ignores cancellation at RPC gates.
 type inlayAcceptanceClient struct {
-	lifecycleClient
+	lspclienttest.Client
 	inlayMu          sync.Mutex
 	raw, resolved    string
 	unsupported      bool
@@ -43,9 +46,9 @@ type inlayAcceptanceCall struct {
 }
 
 func (c *inlayAcceptanceClient) answer(call inlayAcceptanceCall) (insight.LSPInlayResponse, error) {
-	c.mu.Lock()
-	wire := c.versions[call.path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	wire := c.Versions[call.path]
+	c.Mu.Unlock()
 	c.inlayMu.Lock()
 	c.calls = append(c.calls, call)
 	raw := c.raw
@@ -80,8 +83,8 @@ func (c *inlayAcceptanceClient) ResolveInlayHint(ctx context.Context, path strin
 
 type inlayAcceptanceRuntime struct{ client *inlayAcceptanceClient }
 
-func (r inlayAcceptanceRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) LSPClient {
-	r.client.startAdmission = admission
+func (r inlayAcceptanceRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) lspclient.Client {
+	r.client.StartAdmission = admission
 	return r.client
 }
 
@@ -97,10 +100,10 @@ type inlayAcceptanceFixture struct {
 func newInlayAcceptanceFixture(t *testing.T, text string) *inlayAcceptanceFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &inlayAcceptanceClient{lifecycleClient: lifecycleClient{
-		runtime: &lifecycleRuntime{}, reapableClient: reapableClient{done: make(chan struct{})},
+	c := &inlayAcceptanceClient{Client: lspclienttest.Client{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
 	}, raw: "[]"}
-	m := NewLSPManager(nil, inlayAcceptanceRuntime{c})
+	m := langserver.New(nil, inlayAcceptanceRuntime{c})
 	trustAnalysis(t, m, root)
 	settings := m.Settings()
 	settings.InlayHints = true // Default-off is not permission to infer support.
@@ -122,7 +125,7 @@ func newInlayAcceptanceFixture(t *testing.T, text string) *inlayAcceptanceFixtur
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, m, &c.lifecycleClient, snap)
+	waitDiagnosticSend(t, m, &c.Client, snap)
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snap.ID])
 	docs.mu.Unlock()
@@ -178,7 +181,7 @@ func (f *inlayAcceptanceFixture) unchanged(t *testing.T, before document.Snapsho
 	if after := f.history(); after != history {
 		t.Fatalf("observation changed canonical undo history: before=%s after=%s", history, after)
 	}
-	for _, call := range f.client.snapshot() {
+	for _, call := range f.client.Snapshot() {
 		if strings.HasPrefix(call, "willSave:") || strings.HasPrefix(call, "didSave:") {
 			t.Fatal("read-only observation issued a save", call)
 		}
@@ -202,7 +205,7 @@ func TestInlayCanonicalUnsavedUTF16BytesOrderAndClosedEndAreReadOnly(t *testing.
 	if !before.Dirty || string(before.Saved) != "disk\r\n" || string(before.Text) != "a😀e\u0301\r\nz\r\n" {
 		t.Fatal("fixture did not establish acknowledged unsaved source", before)
 	}
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.lifecycleClient, before)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.Client, before)
 	f.w.LiveDocuments.mu.Lock()
 	f.source = f.w.LiveDocuments.analysisIdentityLocked(f.w.LiveDocuments.docs[before.ID])
 	f.w.LiveDocuments.mu.Unlock()
@@ -368,9 +371,7 @@ func TestInlaySourceRangeSettingsTrustAndWireAdmission(t *testing.T) {
 			case "trust":
 				f.w.LSPMgr.SetAnalysisPolicy(setting.DefaultWorkspaceAnalysis(), "")
 			case "unsynchronized":
-				f.w.LSPMgr.mu.Lock()
-				f.w.LSPMgr.documents[f.path].syncPending = true
-				f.w.LSPMgr.mu.Unlock()
+				f.w.LSPMgr.MarkSyncPendingForTest(f.path)
 			case "wrong-wire":
 				f.client.wireDelta = 1
 			case "unsupported-data":
@@ -553,7 +554,7 @@ func (f *inlayAcceptanceFixture) invalidate(t *testing.T, change string) {
 	case "detach":
 		s.Detach(f.owner)
 	case "provider":
-		f.w.LSPMgr.SetRuntime(&lifecycleRuntime{})
+		f.w.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 	case "expiry":
 		s.mu.Lock()
 		for _, entry := range s.inlayViews {
@@ -900,7 +901,7 @@ func TestInlayRawEvidenceBoundAndReleaseCloseShutdownReclamation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.lifecycleClient, snap)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.Client, snap)
 	f.w.LiveDocuments.mu.Lock()
 	f.source = f.w.LiveDocuments.analysisIdentityLocked(f.w.LiveDocuments.docs[snap.ID])
 	f.w.LiveDocuments.mu.Unlock()

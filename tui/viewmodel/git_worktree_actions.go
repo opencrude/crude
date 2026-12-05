@@ -6,11 +6,12 @@ import (
 	"strings"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitPatchConfirmOverlay ui.OverlayID = "git-apply-patch"
@@ -26,7 +27,7 @@ const (
 type gitWorktreeActionMsg struct {
 	target    gitRefTarget
 	kind      gitWorktreeActionKind
-	worktrees []workspace.GitWorktree
+	worktrees []gitrepo.Worktree
 	branch    string
 	path      string
 	digest    string
@@ -195,7 +196,7 @@ func (m *App) openGitPatchExport(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	item := func(label string, area workspace.GitChangeArea) ui.ContextMenuItem {
+	item := func(label string, area gitrepo.ChangeArea) ui.ContextMenuItem {
 		return ui.ContextMenuItem{Label: label, Action: func() {
 			m.promptGitHostPath(target, "Export patch", "Enter a new file path relative to the workspace.", "changes.patch", func(path string) error {
 				return m.runGitWorktreeMutation(target, "Exported patch to "+path, func(ctx context.Context, service shellport.GitWorktreeActions) error {
@@ -205,8 +206,8 @@ func (m *App) openGitPatchExport(target gitRefTarget) {
 		}}
 	}
 	m.openGitPushMenu("Export patch", []ui.ContextMenuItem{
-		item("Staged changes", workspace.GitAreaStaged),
-		item("Unstaged tracked changes", workspace.GitAreaWorking),
+		item("Staged changes", gitrepo.AreaStaged),
+		item("Unstaged tracked changes", gitrepo.AreaWorking),
 	})
 }
 

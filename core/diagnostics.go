@@ -10,6 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"crude/core/internal/resourcelane"
+
+	"crude/core/internal/topiclog"
+
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
 	"crude/types/inspect"
@@ -170,27 +174,27 @@ func (c *Connection) diagnosticClient(workspaceID string) clientDiagnostic {
 }
 
 type workspaceDiagnostic struct {
-	ID              string                   `json:"workspace_id"`
-	Available       bool                     `json:"available"`
-	Unavailable     string                   `json:"unavailable,omitempty"`
-	Revision        uint64                   `json:"revision"`
-	Subscribers     int                      `json:"subscribers"`
-	Sessions        int                      `json:"model_sessions"`
-	Operations      int                      `json:"operations"`
-	SettingsBusy    bool                     `json:"settings_busy"`
-	SettingsQueued  int                      `json:"settings_queued"`
-	ControlQueued   int                      `json:"control_queued"`
-	Retiring        bool                     `json:"retiring"`
-	IdleFenced      bool                     `json:"idle_fenced"`
-	Lifecycle       bool                     `json:"lifecycle"`
-	Commands        int                      `json:"queued_commands"`
-	CommandCapacity int                      `json:"command_capacity"`
-	Ingress         int                      `json:"queued_agent_events"`
-	IngressCapacity int                      `json:"agent_event_capacity"`
-	Services        int                      `json:"queued_service_events"`
-	ServiceCapacity int                      `json:"service_event_capacity"`
-	Resources       *resourceLaneObservation `json:"resource_lane"`
-	Terminals       *resourceLaneObservation `json:"terminal_lane"`
+	ID              string                    `json:"workspace_id"`
+	Available       bool                      `json:"available"`
+	Unavailable     string                    `json:"unavailable,omitempty"`
+	Revision        uint64                    `json:"revision"`
+	Subscribers     int                       `json:"subscribers"`
+	Sessions        int                       `json:"model_sessions"`
+	Operations      int                       `json:"operations"`
+	SettingsBusy    bool                      `json:"settings_busy"`
+	SettingsQueued  int                       `json:"settings_queued"`
+	ControlQueued   int                       `json:"control_queued"`
+	Retiring        bool                      `json:"retiring"`
+	IdleFenced      bool                      `json:"idle_fenced"`
+	Lifecycle       bool                      `json:"lifecycle"`
+	Commands        int                       `json:"queued_commands"`
+	CommandCapacity int                       `json:"command_capacity"`
+	Ingress         int                       `json:"queued_agent_events"`
+	IngressCapacity int                       `json:"agent_event_capacity"`
+	Services        int                       `json:"queued_service_events"`
+	ServiceCapacity int                       `json:"service_event_capacity"`
+	Resources       *resourcelane.Observation `json:"resource_lane"`
+	Terminals       *resourcelane.Observation `json:"terminal_lane"`
 }
 
 func diagnosticWorkspace(ctx context.Context, a *actor) workspaceDiagnostic {
@@ -215,7 +219,7 @@ func diagnosticWorkspace(ctx context.Context, a *actor) workspaceDiagnostic {
 	v.Commands, v.CommandCapacity = len(a.commands), cap(a.commands)
 	v.Ingress, v.IngressCapacity = len(a.ingress), cap(a.ingress)
 	v.Services, v.ServiceCapacity = len(a.serviceEvents), cap(a.serviceEvents)
-	v.Resources, v.Terminals = a.resourceLane.observation(), a.terminalLane.observation()
+	v.Resources, v.Terminals = a.resourceLane.Observation(), a.terminalLane.Observation()
 	return v
 }
 
@@ -278,9 +282,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		} else {
 			// Configuration is not a listening socket. The admission owner already
 			// receives exact live endpoints from the listener lifecycle owner.
-			r.remote.mu.Lock()
-			config, endpoints := r.remote.config, r.remote.endpoints
-			r.remote.mu.Unlock()
+			config, endpoints := r.remote.ListenerState()
 			appendRecord("listeners", "listeners", map[string]any{"available": true, "enabled": config.Enabled, "configured_quic": config.QUICAddress, "configured_tls": config.TLSAddress, "live_quic": endpoints.QUICAddress, "live_tls": endpoints.TLSAddress, "session_grace_seconds": config.GracePeriod.Seconds()})
 		}
 	case "summary":
@@ -331,7 +333,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		}
 	case "replication":
 		for _, a := range actors {
-			appendRecord("topic_hub", a.id+"/workspace", a.topic.hub.observation(false))
+			appendRecord("topic_hub", a.id+"/workspace", a.topic.hub.Observe())
 			for _, name := range workspaceStateTopics {
 				slot := a.states.slots[name]
 				if slot == nil {
@@ -341,10 +343,10 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 				wanted, published := slot.wanted, slot.published
 				slot.mu.Unlock()
 				appendRecord("state_topic", a.id+"/"+name, struct {
-					Wanted    uint64              `json:"wanted_generation"`
-					Published uint64              `json:"published_generation"`
-					Hub       topicHubObservation `json:"hub"`
-				}{wanted, published, slot.hub.observation(true)})
+					Wanted    uint64               `json:"wanted_generation"`
+					Published uint64               `json:"published_generation"`
+					Hub       topiclog.Observation `json:"hub"`
+				}{wanted, published, slot.hub.Observe()})
 			}
 		}
 		visited := 0

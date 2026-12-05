@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"crude/app/internal/corefiles"
 )
 
 func TestCoreRestartIdentityProcessRealSelfDigestAndEmptyEnvironment(t *testing.T) {
@@ -64,7 +66,7 @@ func TestCoreRestartExactOwnerHelperNeverSelectsReplacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := stageCoreImage(f.host.home, helper, digest)
+			image, err := corefiles.StageImage(f.host.home, helper, digest)
 			if err != nil {
 				t.Fatal(err)
 			}

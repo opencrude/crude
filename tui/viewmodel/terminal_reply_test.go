@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
 	"crude/workspace"
 
@@ -22,13 +24,13 @@ func TestTerminalReplyStormDoesNotDeadlockOrReenterBus(t *testing.T) {
 	app := newFullTestApp(t)
 	service := app.terminalService()
 	script := `stty raw -echo; i=0; while [ "$i" -lt 500 ]; do printf '\033[6n'; i=$((i+1)); done; n=$(dd bs=1 count=3000 2>/dev/null | wc -c); stty min 0 time 1; extra=$(dd bs=1 count=100 2>/dev/null | wc -c); printf '\r\nREPLY_BYTES:%s EXTRA:%s\r\n' "$n" "$extra"; sleep 30`
-	info, err := service.Create(workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", script}, CWD: t.TempDir(), Cols: 80, Rows: 10})
+	info, err := service.Create(terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", script}, CWD: t.TempDir(), Cols: 80, Rows: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { service.Close(info.ID) })
 	deadline := time.Now().Add(5 * time.Second)
-	var projection workspace.TerminalProjection
+	var projection terminalruntime.Projection
 	for time.Now().Before(deadline) {
 		projection, err = service.Rows(info.ID, terminalvt.RowRequest{Start: -1, Count: 0})
 		if err != nil {
@@ -43,12 +45,12 @@ func TestTerminalReplyStormDoesNotDeadlockOrReenterBus(t *testing.T) {
 		t.Fatalf("query replies missing/duplicated: %q", text)
 	}
 	bus := workspace.NewEventBus()
-	wsOf(app).TermMgr.SetEventBus(bus)
+	wsOf(app).TermMgr.SetEventSink(bus)
 	bus.SetSink(programMessageSink{program: tea.NewProgram(noopTeaModel{})})
 	defer bus.SetSink(nil)
 	done := make(chan struct{})
 	go func() {
-		_, cmd := app.Update(workspace.TerminalChangedMsg{ID: info.ID, Generation: projection.Generation})
+		_, cmd := app.Update(terminalruntime.ChangedMsg{ID: info.ID, Generation: projection.Generation})
 		runTerminalCommand(t, app, cmd)
 		app.dockTerminal(info.ID)
 		app.paintShellFrame()

@@ -3,13 +3,13 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitCommitActions is the optional reviewed commit-action surface of a Git service.
 type GitCommitActions interface {
-	PreviewCommitAction(context.Context, workspace.GitCommitSelection) (workspace.GitCommitActionPreview, error)
-	ApplyCommitAction(ctx context.Context, selection workspace.GitCommitSelection, token, message string) (workspace.GitSyncResult, error)
+	PreviewCommitAction(context.Context, gitrepo.CommitSelection) (gitrepo.CommitActionPreview, error)
+	ApplyCommitAction(ctx context.Context, selection gitrepo.CommitSelection, token, message string) (gitrepo.SyncResult, error)
 }
 
-var _ GitCommitActions = (*workspace.GitService)(nil)
+var _ GitCommitActions = (*gitrepo.Service)(nil)

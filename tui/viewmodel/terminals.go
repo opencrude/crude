@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -14,12 +16,11 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/tui/wm"
-	"crude/workspace"
 )
 
 const (
-	defaultTermCols       = workspace.DefaultTerminalCols
-	defaultTermRows       = workspace.DefaultTerminalRows
+	defaultTermCols       = terminalruntime.DefaultCols
+	defaultTermRows       = terminalruntime.DefaultRows
 	defaultTermDockHeight = 12
 	minTermDockHeight     = 6
 	minMainAboveDock      = 8
@@ -39,18 +40,18 @@ func (m *App) termMgr() shellport.TerminalManager {
 // terminalInfo applies this shell's close fence over its canonical inventory.
 // Close unmounts synchronously while the core mutation and removal publication
 // finish asynchronously. Neither a stale picker nor a late result may reopen it.
-func (m *App) terminalInfo(id string) (workspace.TerminalInfo, bool) {
+func (m *App) terminalInfo(id string) (terminalruntime.Info, bool) {
 	if !m.terminalClosed[id] {
 		if manager := m.termMgr(); manager != nil {
 			return manager.Get(id)
 		}
 	}
-	return workspace.TerminalInfo{}, false
+	return terminalruntime.Info{}, false
 }
 
-func (m *App) terminalInfos() []workspace.TerminalInfo {
+func (m *App) terminalInfos() []terminalruntime.Info {
 	if manager := m.termMgr(); manager != nil {
-		return slices.DeleteFunc(manager.List(), func(info workspace.TerminalInfo) bool { return m.terminalClosed[info.ID] })
+		return slices.DeleteFunc(manager.List(), func(info terminalruntime.Info) bool { return m.terminalClosed[info.ID] })
 	}
 	return nil
 }
@@ -104,7 +105,7 @@ func (m *App) openTerminalAsTab(id string) {
 	m.termDock.Unmount(id)
 	screen.SetFloating(false)
 	m.termDock.SetPanel(key, screen)
-	m.setTerminalPlacement(id, workspace.TerminalTab)
+	m.setTerminalPlacement(id, terminalruntime.Tab)
 	m.openPanelAsTab(key)
 	m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimMount))
 }
@@ -234,11 +235,11 @@ func (m *App) openTerminalAt(root, title string, validate func(context.Context) 
 				return terminalCreatedMsg{service: service, generation: generation, err: err}
 			}
 		}
-		info, err := service.Create(workspace.TerminalCreateOpts{CWD: root, Title: title, Cols: defaultTermCols, Rows: defaultTermRows})
+		info, err := service.Create(terminalruntime.CreateOptions{CWD: root, Title: title, Cols: defaultTermCols, Rows: defaultTermRows})
 		if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
 			err = barrier.AwaitInventory(ctx)
 		}
-		var lease workspace.TerminalLease
+		var lease terminalruntime.Lease
 		if err == nil {
 			lease, err = service.Acquire(info.ID, controller)
 		}
@@ -259,11 +260,11 @@ func (m *App) dockTerminal(id string) {
 
 // Placement consumes a detached inventory value. Connected creation crosses its
 // UI-applied inventory barrier before mounting; a private receipt is not a clock.
-func (m *App) dockTerminalInfo(info workspace.TerminalInfo) {
+func (m *App) dockTerminalInfo(info terminalruntime.Info) {
 	m.placeTerminalInDock(info, true)
 }
 
-func (m *App) placeTerminalInDock(info workspace.TerminalInfo, activate bool) {
+func (m *App) placeTerminalInDock(info terminalruntime.Info, activate bool) {
 	if m.termDock == nil {
 		return
 	}
@@ -278,7 +279,7 @@ func (m *App) placeTerminalInDock(info workspace.TerminalInfo, activate bool) {
 		m.overlayHost.Close(ui.TerminalOverlayID(id))
 		m.suppressTermClose = ""
 	}
-	m.setTerminalPlacement(id, workspace.TerminalDocked)
+	m.setTerminalPlacement(id, terminalruntime.Docked)
 	if !activate {
 		m.termDock.MountInactive(id, screen)
 		return
@@ -300,7 +301,7 @@ func (m *App) promoteTerminal(id string) {
 }
 
 // floatTerminalInfo opens a terminal window from an exact inventory identity.
-func (m *App) floatTerminalInfo(info workspace.TerminalInfo) {
+func (m *App) floatTerminalInfo(info terminalruntime.Info) {
 	id := info.ID
 	m.releasePlacement("terminal/" + id)
 	m.lastTerminalID = id
@@ -311,7 +312,7 @@ func (m *App) floatTerminalInfo(info workspace.TerminalInfo) {
 	}
 	screen.SetFloating(true)
 	screen.SetAttention(false)
-	m.setTerminalPlacement(id, workspace.TerminalFloating)
+	m.setTerminalPlacement(id, terminalruntime.Floating)
 	m.setTermDockFocused(false)
 	m.openTerminalWindow(id, screen)
 	m.runDetachedAsyncCmd(m.claimTerminalInput(id, claimMount))
@@ -341,12 +342,16 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 		return
 	}
 	w, h := m.floatingTerminalSize()
+	var body ui.Component = screen
+	if view := m.commandOutputForTerminal(id); view != nil {
+		body = m.commandOutputBody(view, screen)
+	}
 	frame := ui.NewWindowFrameWidget(
 		m.Theme,
 		ui.NewID(ui.RootID, string(oid)+"-frame"),
 		ui.FrameWindow,
 		screen.Title(),
-		screen,
+		body,
 		nil,
 		true,
 		w,
@@ -368,6 +373,7 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 		wm.WithClosable(true),
 		wm.WithFocusable(true),
 		wm.WithMinSize(min(40, w), min(10, h)),
+		wm.WithViewportFit(screen.ReadOnly()),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute),
 	)
 	// The dock title action owns its title-bar cells; clicks there must not
@@ -393,10 +399,10 @@ func (m *App) focusTerminal(id string) {
 	if !ok {
 		return
 	}
-	if m.terminalPlacement(id) == workspace.TerminalTab && m.revealPlacedPanel("terminal/"+id) {
+	if m.terminalPlacement(id) == terminalruntime.Tab && m.revealPlacedPanel("terminal/"+id) {
 		return
 	}
-	if m.terminalPlacement(info.ID) == workspace.TerminalFloating {
+	if m.terminalPlacement(info.ID) == terminalruntime.Floating {
 		oid := ui.TerminalOverlayID(id)
 		if !m.overlayHost.IsOpen(oid) {
 			m.promoteTerminal(id)
@@ -521,7 +527,7 @@ func (m *App) setFloatingTerminalAttention(id string, attention bool) {
 	}
 }
 
-func (m *App) handleTerminalExited(msg workspace.TerminalExitedMsg) {
+func (m *App) handleTerminalExited(msg terminalruntime.ExitedMsg) {
 	if m.handleGitCommitTestExit(msg.ID) {
 		return
 	}
@@ -530,6 +536,12 @@ func (m *App) handleTerminalExited(msg workspace.TerminalExitedMsg) {
 
 func (m *App) handleTerminalAction(action ui.Action) bool {
 	switch action.ID {
+	case copyJobCommand:
+		id, _ := action.Payload.(string)
+		if view := m.commandOutputForTerminal(id); view != nil {
+			m.copyToClipboard(view.command)
+		}
+		return true
 	case shellterm.ActionPromote:
 		id, _ := action.Payload.(string)
 		m.promoteTerminal(id)
@@ -556,7 +568,7 @@ func (m *App) handleTerminalAction(action ui.Action) bool {
 // yet: after reattaching, a workspace switch or another window's creation the
 // user gets all retained terminals back as tabs, not only the last one. It
 // returns the terminal to focus: the last one used here, else the newest.
-func (m *App) adoptRetainedTerminals(list []workspace.TerminalInfo) string {
+func (m *App) adoptRetainedTerminals(list []terminalruntime.Info) string {
 	target := list[len(list)-1].ID
 	if _, ok := m.terminalInfo(m.lastTerminalID); ok {
 		target = m.lastTerminalID

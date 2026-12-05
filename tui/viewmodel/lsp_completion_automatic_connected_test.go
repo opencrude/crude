@@ -10,6 +10,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/lsp/lspclient"
 	"crude/tui/editor"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
@@ -36,7 +38,7 @@ type typingCompletionClient struct {
 	owner *typingCompletionRuntime
 }
 
-func (r *typingCompletionRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *typingCompletionRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &typingCompletionClient{r.base.NewClient(spec, root, admit).(*renameConnectedClient), r}
 }
 
@@ -73,7 +75,7 @@ func newTypingCompletionFixture(t *testing.T, initial string) ([]remoteJourneySh
 	return shells, eds, owned, engine, path
 }
 
-func newTypingCompletionFixtureWithRuntime(t *testing.T, initial string, engine workspace.LSPRuntime) ([]remoteJourneyShell, []*editor.Editor, *workspace.Workspace, string) {
+func newTypingCompletionFixtureWithRuntime(t *testing.T, initial string, engine lspclient.Runtime) ([]remoteJourneyShell, []*editor.Editor, *workspace.Workspace, string) {
 	t.Helper()
 	root := t.TempDir()
 	path := filepath.Join(root, "main.go")

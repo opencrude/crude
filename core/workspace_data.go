@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/worktree"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
 	"crude/workspace/localhistory"
 )
@@ -26,13 +29,15 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 		open[session.SessionID] = true
 	}
 	if a.usage == nil || a.usageDir != dir {
-		a.usage, a.usageDir = workspace.NewUsageReader(dir), dir
+		a.usage, a.usageDir = projectstore.NewUsageReader(dir), dir
 	}
 	usage := a.usage
 	var cleanup coreprotocol.WorkspaceCleanupRequest
 	if request.Method == coreprotocol.WorkspaceCleanup {
-		if err := decodeRequest(request, &cleanup); err != nil {
-			return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, true
+		if err := rpccall.DecodeRequest(request, &cleanup); err != nil {
+			return func(context.Context) coreprotocol.Response {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}, true
 		}
 	}
 	store, settings := a.ws.LocalHistory, a.ws.LoadAppSettings().LocalHistory
@@ -43,48 +48,48 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if dir == "" {
-			return fault(request, "unavailable", "this workspace has no saved data folder")
+			return rpccall.Fault(request, "unavailable", "this workspace has no saved data folder")
 		}
 		switch request.Method {
 		case coreprotocol.WorkspaceUsage:
 			report, err := usage.Report(ctx)
 			if err != nil {
-				return fault(request, "workspace_data_failed", err.Error())
+				return rpccall.Fault(request, "workspace_data_failed", err.Error())
 			}
-			return response(request, coreprotocol.WorkspaceUsageResult{Report: report})
+			return rpccall.Respond(request, coreprotocol.WorkspaceUsageResult{Report: report})
 		case coreprotocol.WorkspaceStorage:
-			report, err := workspace.MeasureStorage(ctx, dir, open)
+			report, err := projectstore.MeasureStorage(ctx, dir, open)
 			if err != nil {
-				return fault(request, "workspace_data_failed", err.Error())
+				return rpccall.Fault(request, "workspace_data_failed", err.Error())
 			}
 			if executions != nil {
-				report.SetItems(workspace.StorageWorktrees, separateCheckouts(executions.List()))
+				report.SetItems(projectstore.StorageWorktrees, separateCheckouts(executions.List()))
 			}
-			return response(request, coreprotocol.WorkspaceStorageResult{Report: report})
+			return rpccall.Respond(request, coreprotocol.WorkspaceStorageResult{Report: report})
 		}
-		var result workspace.CleanupResult
+		var result projectstore.CleanupResult
 		var err error
 		switch cleanup.Kind {
-		case workspace.StorageTemporary:
-			result, err = workspace.RemoveTemporaryFiles(ctx, dir, open)
-		case workspace.StorageHistory:
+		case projectstore.StorageTemporary:
+			result, err = projectstore.RemoveTemporaryFiles(ctx, dir, open)
+		case projectstore.StorageHistory:
 			result, err = pruneHistory(ctx, store, settings.RetentionKeepHours, settings.RetentionKeepDaily, settings.RetentionMaxSnapshots, settings.StorageBudgetMB)
-		case workspace.StorageWorktrees:
+		case projectstore.StorageWorktrees:
 			result, err = removeFinishedWorktrees(ctx, executions, retention)
 		default:
-			return fault(request, "invalid_request", fmt.Sprintf("unknown cleanup %q", cleanup.Kind))
+			return rpccall.Fault(request, "invalid_request", fmt.Sprintf("unknown cleanup %q", cleanup.Kind))
 		}
 		if err != nil {
-			return fault(request, "workspace_cleanup_failed", err.Error())
+			return rpccall.Fault(request, "workspace_cleanup_failed", err.Error())
 		}
-		return response(request, coreprotocol.WorkspaceCleanupResult{Result: result})
+		return rpccall.Respond(request, coreprotocol.WorkspaceCleanupResult{Result: result})
 	}, true
 }
 
 // pruneHistory applies the configured retention now, as the idle background
 // cleanup does. Snapshots that protect a reviewed edit or a restore stay.
-func pruneHistory(ctx context.Context, store *localhistory.Store, keepHours, keepDaily, maxSnapshots, budgetMB int) (workspace.CleanupResult, error) {
-	result := workspace.CleanupResult{Kind: workspace.StorageHistory}
+func pruneHistory(ctx context.Context, store *localhistory.Store, keepHours, keepDaily, maxSnapshots, budgetMB int) (projectstore.CleanupResult, error) {
+	result := projectstore.CleanupResult{Kind: projectstore.StorageHistory}
 	if store == nil {
 		return result, errors.New("local history is off for this workspace")
 	}
@@ -107,8 +112,8 @@ func separateCheckouts(contexts []worktree.Context) int {
 // removeFinishedWorktrees removes the checkouts that worktree cleanup accepts:
 // settled, not kept, and integrated or unchanged. Each refusal is kept with
 // its reason, so a checkout with work in it is never lost.
-func removeFinishedWorktrees(ctx context.Context, service *workspace.ExecutionService, retention func(context.Context, worktree.Owner, string, string) error) (workspace.CleanupResult, error) {
-	result := workspace.CleanupResult{Kind: workspace.StorageWorktrees}
+func removeFinishedWorktrees(ctx context.Context, service *workspace.ExecutionService, retention func(context.Context, worktree.Owner, string, string) error) (projectstore.CleanupResult, error) {
+	result := projectstore.CleanupResult{Kind: projectstore.StorageWorktrees}
 	if service == nil || retention == nil {
 		return result, errors.New("worktrees are not available in this workspace")
 	}
@@ -143,7 +148,7 @@ func removeFinishedWorktrees(ctx context.Context, service *workspace.ExecutionSe
 		}
 		size := int64(0)
 		if c.Mode != worktree.Shared {
-			size = workspace.DirectorySize(c.Root)
+			size = projectstore.DirectorySize(c.Root)
 		}
 		owner, id, root := c.Owner, c.ID, c.Root
 		err = service.Cleanup(ctx, id, owner, worktree.CleanupOptions{Check: func(ctx context.Context) error { return retention(ctx, owner, id, root) }})

@@ -23,6 +23,8 @@ import (
 	"crude/agent/toolstore"
 	"crude/insight/catalog"
 	"crude/internal/network"
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/document"
@@ -120,15 +122,15 @@ func setupServiceFixture(t *testing.T) (*Workspace, *ProjectToolSetupOwner, *set
 	}
 	t.Cleanup(func() { catalog.UsePacks(filepath.Join(dir, "none")) })
 	w, _ := decisionFixture(t)
-	w.LSPMgr.SetRuntime(&lifecycleRuntime{})
+	w.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 	trustAnalysis(t, w.LSPMgr, w.RootPath)
-	w.LSPMgr.mu.Lock()
-	w.LSPMgr.assembly.Languages = []insight.AssemblyLanguage{
-		{ID: "a", ServerID: "a", Sample: filepath.Join(w.RootPath, "main.setup-a"), Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
-		{ID: "b", ServerID: "b", Sample: filepath.Join(w.RootPath, "main.setup-b"), Status: insight.ToolMissing, Package: "setup-beta", Command: "serve"},
-		{ID: "c", ServerID: "c", Status: insight.ToolMissing, Package: "setup-unknown", Command: "serve"},
-	}
-	w.LSPMgr.mu.Unlock()
+	w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		plan.Languages = []insight.AssemblyLanguage{
+			{ID: "a", ServerID: "a", Sample: filepath.Join(w.RootPath, "main.setup-a"), Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
+			{ID: "b", ServerID: "b", Sample: filepath.Join(w.RootPath, "main.setup-b"), Status: insight.ToolMissing, Package: "setup-beta", Command: "serve"},
+			{ID: "c", ServerID: "c", Status: insight.ToolMissing, Package: "setup-unknown", Command: "serve"},
+		}
+	})
 	s := &setupStoreFake{}
 	o := NewProjectToolSetupOwner(w, nil)
 	o.store = s
@@ -185,12 +187,12 @@ func TestProjectToolSetupDeclinePersistsAcrossReopenAndOnlyNewNeedAppears(t *tes
 	if got := setupReview(t, reopened, owner); got.NeedsDecision || got.ID != "" || len(got.Review.Items) != 0 {
 		t.Fatalf("repeated a saved refusal: %+v", got)
 	}
-	w.LSPMgr.mu.Lock()
-	w.LSPMgr.assemblyRequested++
-	w.LSPMgr.assembly.Generation = w.LSPMgr.assemblyRequested
-	w.LSPMgr.assembly.Languages = append(w.LSPMgr.assembly.Languages,
-		insight.AssemblyLanguage{ID: "new", ServerID: "new", Status: insight.ToolMissing, Package: "setup-new", Command: "new"})
-	w.LSPMgr.mu.Unlock()
+	w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		*requested++
+		plan.Generation = *requested
+		plan.Languages = append(plan.Languages,
+			insight.AssemblyLanguage{ID: "new", ServerID: "new", Status: insight.ToolMissing, Package: "setup-new", Command: "new"})
+	})
 	next := setupReview(t, reopened, owner)
 	if !next.NeedsDecision || !next.Quiet || len(next.Review.Items) != 1 || next.Review.Items[0].Package != "setup-new" {
 		t.Fatalf("new need repeated existing choices: %+v", next)
@@ -312,10 +314,10 @@ func TestProjectToolSetupPartialFailureAccountsSuccessfulToolAndDoesNotLoop(t *t
 	})
 	// Simulate a reopen that discovers the failed candidate again. Saved
 	// approvals suppress the automatic question, but never start another worker.
-	w.LSPMgr.mu.Lock()
-	original.Generation = w.LSPMgr.assemblyRequested
-	w.LSPMgr.assembly = original
-	w.LSPMgr.mu.Unlock()
+	w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		original.Generation = *requested
+		*plan = original
+	})
 	o.Close()
 	reopened := NewProjectToolSetupOwner(w, nil)
 	reopened.store = s
@@ -366,10 +368,9 @@ func TestProjectToolSetupRevocationStopsDownloadAndLateEffects(t *testing.T) {
 			case "trust":
 				w.LSPMgr.SetAnalysisPolicy(setting.DefaultWorkspaceAnalysis(), "")
 			case "assembly":
-				w.LSPMgr.mu.Lock()
-				w.LSPMgr.assemblyRequested++
-				w.LSPMgr.bumpVersionLocked()
-				w.LSPMgr.mu.Unlock()
+				w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+					*requested++
+				})
 			case "root":
 				if err := os.Rename(w.RootPath, w.RootPath+"-old"); err != nil {
 					t.Fatal(err)
@@ -433,9 +434,9 @@ func TestProjectToolSetupOwnerAndWorkspaceIsolation(t *testing.T) {
 		t.Fatal("another shell repeated an already committed decision")
 	}
 	w2, _ := decisionFixture(t)
-	w2.LSPMgr.mu.Lock()
-	w2.LSPMgr.assembly.Languages = w.LSPMgr.Assembly().Languages
-	w2.LSPMgr.mu.Unlock()
+	w2.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		plan.Languages = w.LSPMgr.Assembly().Languages
+	})
 	o2 := NewProjectToolSetupOwner(w2, nil)
 	o2.store = s
 	defer o2.Close()
@@ -747,7 +748,7 @@ func serveCatalogArtifact(t *testing.T, archive []byte, requestPath string) {
 func TestProjectToolSetupRealCatalogInstallAndSharedStoreReopen(t *testing.T) {
 	root := temporaryToolStore(t)
 	w, o, _, owner := setupServiceFixture(t)
-	w.LSPMgr.SetRuntime(NewLSPRuntime())
+	w.LSPMgr.SetRuntime(lspclient.NewRuntime())
 	serveSetupCatalogArtifact(t)
 	store, err := toolstore.Open(root)
 	if err != nil {
@@ -833,11 +834,11 @@ func TestProjectToolSetupRealCatalogInstallAndSharedStoreReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	w2, _ := decisionFixture(t)
-	w2.LSPMgr.mu.Lock()
-	w2.LSPMgr.assembly.Languages = []insight.AssemblyLanguage{
-		{ID: "other", ServerID: "other", Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
-	}
-	w2.LSPMgr.mu.Unlock()
+	w2.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		plan.Languages = []insight.AssemblyLanguage{
+			{ID: "other", ServerID: "other", Status: insight.ToolMissing, Package: "setup-alpha", Command: "serve"},
+		}
+	})
 	o2 := NewProjectToolSetupOwner(w2, reopened)
 	defer o2.Close()
 	if got := setupReview(t, o2, owner); got.NeedsDecision || len(got.Review.Items) != 0 {

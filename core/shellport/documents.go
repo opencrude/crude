@@ -4,13 +4,13 @@ import (
 	"context"
 	"time"
 
-	"crude/workspace"
+	"crude/workspace/docsave"
 )
 
 // DocumentService is the editor autosave scheduler and disk-commit authority.
 type DocumentService interface {
-	AcceptDue(msg workspace.DocumentAutosaveDueMsg) bool
+	AcceptDue(msg docsave.Due) bool
 	Cancel(bufferID string)
-	Save(ctx context.Context, request workspace.DocumentSaveRequest) workspace.DocumentSaveResult
+	Save(ctx context.Context, request docsave.Request) docsave.Result
 	Schedule(bufferID, path string, revision uint64, delay time.Duration)
 }

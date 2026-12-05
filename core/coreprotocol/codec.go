@@ -3,11 +3,14 @@ package coreprotocol
 import (
 	"errors"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/terminalruntime"
+
 	"github.com/tinylib/msgp/msgp"
 
 	"crude/agent/sessiondb"
 	"crude/types/control"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -79,8 +82,8 @@ type (
 	SessionRegistry        []sessiondb.SessionMeta
 	SessionSnapshotList    []SessionSnapshot
 	SnapshotRecords        []localhistory.SnapshotRecord
-	TerminalInfos          []workspace.TerminalInfo
-	WorkspaceInfos         []workspace.Info
+	TerminalInfos          []terminalruntime.Info
+	WorkspaceInfos         []projectstore.Info
 )
 
 // Ptr boxes a value whose codec has pointer receivers.

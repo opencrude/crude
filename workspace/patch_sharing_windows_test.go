@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/tools"
@@ -138,7 +140,7 @@ func TestPatchWithSharedReaderReconcilesDirtyDocument(t *testing.T) {
 			if current.Conflict != tc.conflict || !current.Dirty {
 				t.Fatalf("dirty document state = %+v", current)
 			}
-			_, err = s.Save(context.Background(), owner, snap.ID, current.Revision, DocumentSaveManual)
+			_, err = s.Save(context.Background(), owner, snap.ID, current.Revision, docsave.Manual)
 			if tc.conflict && err == nil {
 				t.Fatal("save overwrote the conflicting patch")
 			}

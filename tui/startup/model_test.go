@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
@@ -362,7 +364,7 @@ func TestProjectSelectionInspectsExactPath(t *testing.T) {
 }
 func TestPreviousWorkspaceNativeListKeyboard(t *testing.T) {
 	f := &fakeStartup{}
-	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Workspaces: []workspace.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
+	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Workspaces: []projectstore.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
 	t.Cleanup(m.Close)
 	if !strings.Contains(paintText(m), "Previous project") {
 		t.Fatal("native recent row absent")
@@ -666,7 +668,7 @@ func TestSnapshotIssuesRemainVisibleAndSurviveSelection(t *testing.T) {
 			f := &fakeStartup{inspect: func(_ context.Context, root string) (coreprotocol.StartupSnapshot, error) {
 				return coreprotocol.StartupSnapshot{Root: root, Issues: []statuscenter.OperationIssue{issue, later}}, nil
 			}}
-			m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Issues: []statuscenter.OperationIssue{issue}, Workspaces: []workspace.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
+			m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Issues: []statuscenter.OperationIssue{issue}, Workspaces: []projectstore.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
 			t.Cleanup(m.Close)
 			send(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			for _, picker := range []bool{false, true} {
@@ -693,7 +695,7 @@ func TestSnapshotIssuesRemainVisibleAndSurviveSelection(t *testing.T) {
 }
 
 func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
-	m := NewModel(context.Background(), &fakeStartup{}, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Issues: []statuscenter.OperationIssue{{Title: "Configuration needs repair", Path: "/profile/config.json", Detail: strings.Repeat("Long error evidence. ", 100) + "END OF ERROR"}}, Workspaces: []workspace.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
+	m := NewModel(context.Background(), &fakeStartup{}, coreprotocol.StartupSnapshot{Root: fixturePath("/home/demo"), FolderKind: "home", Issues: []statuscenter.OperationIssue{{Title: "Configuration needs repair", Path: "/profile/config.json", Detail: strings.Repeat("Long error evidence. ", 100) + "END OF ERROR"}}, Workspaces: []projectstore.Info{{ProjectName: "Previous project", ProjectDir: fixturePath("/previous/project")}}})
 	t.Cleanup(m.Close)
 	text := paintText(m)
 	if strings.Contains(text, "END OF ERROR") || !strings.Contains(text, "Previous project") || !strings.Contains(text, "New workspace") || !strings.Contains(text, "Quit") {
@@ -742,7 +744,7 @@ func TestPreviousTopLevelOpensInspectedLocation(t *testing.T) {
 		browsed = append(browsed, r.Path)
 		return coreprotocol.StartupBrowseResult{Path: r.Path, NextOffset: -1}, nil
 	}}
-	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []workspace.Info{{ProjectName: "Downloads", ProjectDir: fixturePath("/saved/Downloads")}}})
+	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []projectstore.Info{{ProjectName: "Downloads", ProjectDir: fixturePath("/saved/Downloads")}}})
 	t.Cleanup(m.Close)
 	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))
@@ -758,7 +760,7 @@ func TestPreviousPathFailureKeepsOtherRowsUsable(t *testing.T) {
 		}
 		return coreprotocol.StartupSnapshot{Root: root}, nil
 	}}
-	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []workspace.Info{{ProjectName: "Missing", ProjectDir: fixturePath("/missing")}, {ProjectName: "Good project", ProjectDir: fixturePath("/good/project")}}})
+	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []projectstore.Info{{ProjectName: "Missing", ProjectDir: fixturePath("/missing")}, {ProjectName: "Good project", ProjectDir: fixturePath("/good/project")}}})
 	t.Cleanup(m.Close)
 	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))

@@ -177,7 +177,7 @@ func (w *Workspace) RequestLSPInlayHints(ctx context.Context, owner document.Own
 	if err != nil {
 		return insight.LSPInlaySet{}, err
 	}
-	check, err := w.LSPMgr.inlayFence(response.Boundary, response.WireVersion)
+	check, err := w.LSPMgr.InlayFence(response.Boundary, response.WireVersion)
 	if err != nil {
 		return insight.LSPInlaySet{}, err
 	}

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -398,7 +400,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	}
 
 	oldGitGen := app.gitRefreshGen.Add(1)
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{
 		RepositoryRoot: oldRoot,
 		Branch:         "old-branch",
 	})
@@ -464,7 +466,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	}
 	app.applySourceControlResult(sourceControlResultMsg{
 		gen: oldGitGen,
-		snapshot: workspace.GitSnapshot{
+		snapshot: gitrepo.Snapshot{
 			RepositoryRoot: oldRoot,
 			Branch:         "stale-branch",
 		},

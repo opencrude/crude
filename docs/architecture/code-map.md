@@ -7,6 +7,32 @@ rules in the root [`AGENTS.md`](../../AGENTS.md) decide what each owner may
 import; the topic references under [`docs/reference/`](../README.md) hold the
 detailed contracts.
 
+## Start with what you want to change
+
+| I want to change… | Start here | Keep this separate |
+|---|---|---|
+| How Crude starts, selects a workspace, or connects to a core | `app/cli.go`, `app/startup.go`, `app/shell_client.go`, `app/core_host.go` | A shell connects to existing state; it does not load a second workspace. |
+| Checking, downloading, or installing a release | [`app/internal/releaseupdate/`](../../app/internal/releaseupdate/) | App/core coordinate restart and relaunch; the update worker does not own them. |
+| Updating saved databases before a core starts | [`app/internal/dataupdate/`](../../app/internal/dataupdate/), `app/data_formats.go` | Database packages own format steps. App chooses when to run them and serves startup progress. |
+| Publishing and verifying the executable for a detached core | [`app/internal/corefiles/`](../../app/internal/corefiles/) | The file owner checks native permissions and exact bytes. `app/core_host.go` and `app/core_restart.go` choose what to start and when. |
+| Whether a request runs, and what happens if its client reconnects | `core/runtime.go`, `core/server.go`; the record is in [`core/internal/receipts/`](../../core/internal/receipts/) | The journal stores intent and outcome; the core decides admission and replay. |
+| Saved workspaces, disk usage, or deletion and Undo | [`workspace/projectstore/`](../../workspace/projectstore/) | The core decides whether storage is free to move. The workspace actor owns open databases and reports live activity. |
+| Local History capture, message scopes and restore scheduling | [`workspace/historyruntime/`](../../workspace/historyruntime/) | `workspace/localhistory/` verifies and persists snapshots; the runtime owns their workers and leases. |
+| Workspace status, notices and background job rows | [`workspace/workstatus/`](../../workspace/workstatus/) | Workspace ingress resolves resource identity. The status projection does not own job or agent lifetimes. |
+| Publication cursors, retained bytes, and replay coverage | [`core/internal/topiclog/`](../../core/internal/topiclog/) | The core derives publications and admits ACKs; the log only retains immutable bytes. |
+| Which file changes the project can observe | [`core/internal/filewatch/`](../../core/internal/filewatch/) | `core/runtime.go` maps coverage to text-index and analysis policy. `workspace/document_watch.go` watches open documents. |
+| Editor save deadlines or checked disk writes | [`workspace/docsave/`](../../workspace/docsave/) | The live document owner keeps text, revision and savepoint authority. Shells share the timer implementation but do not write files. |
+| Writing or safely replacing other files | `workspace/fileio/`; `workspace/documents.go` for shared document ownership, `workspace/localhistory/` for snapshots | Disk effects, canonical editor text, and history evidence have separate owners. |
+| Commands, background jobs, or process output | [`workspace/commandrun/`](../../workspace/commandrun/) (`start.go`, `stop.go`, `output.go`, `settlement.go`) | `agent/session/` admits agent tools. `workspace/` resolves session and execution ownership. |
+| The embedded terminal, including PTY I/O, grids, or input leases | [`workspace/terminalruntime/`](../../workspace/terminalruntime/) (`terminalruntime.go`, `service.go`, `revive.go`) | `core/terminal_stream.go` streams grids; `tui/screens/shellterm/` handles local interaction and paint. |
+| Git worktree or repository behavior | [`workspace/gitrepo/`](../../workspace/gitrepo/) (`service.go`, `comparison.go`, `worktree_manage.go`) | `workspace/git_integration.go` binds live documents, managed folders, and Local History. Core admits the requests; `core/internal/gitservice/` binds the repository-only calls. |
+| Language-server lifetime, synchronization, assembly, and provider evidence | [`workspace/langserver/`](../../workspace/langserver/) | `workspace/lsp_sources.go` provides canonical source snapshots and leases. `lsp/lspclient/` runs the transport. |
+| Which agents appear in each shell and which one is selected | [`tui/agentnav/`](../../tui/agentnav/) | The shell binds tabs and panes. Navigation cannot change agent lifecycle or canonical inventory. |
+| Prompt attachments, captured media and reference labels | [`workspace/promptrefs/`](../../workspace/promptrefs/) | Session storage records the references. Core resolves the exact session; the shell owns chip interaction. |
+| Live transcript rows, tool completion facts or conversation deltas | [`workspace/transcript/`](../../workspace/transcript/) | Workspace admits the events. Session storage owns the saved archive, and the shell owns layout and scroll. |
+| Agent turns, provider requests, or saved conversation history | `agent/turnloop/`, `agent/provider/`, or `agent/sessiondb/` respectively | `agent/session/` composes the conversation lifecycle. |
+| A control, screen, or shell interaction | `tui/ui/`, the named `tui/screens/` package, or `tui/viewmodel/` respectively | Change domain state through the shell port. Do not start a second owner in the view. |
+
 ## Repository layout
 
 A folder is one Go package. Group folders hold only packages; a package folder
@@ -16,26 +42,37 @@ them, are in [code layout](../reference/code-layout.md).
 | Folder | Members |
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
-| `app/` | IDE shell entry, config, core spawning. |
-| `core/` | `core/` itself is the retained actor; its parts `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteconn/`, and the test extensions `wiretest/`, `wirefault/`. |
-| `workspace/` | Per-project state machine (`workspace/` itself) plus `document/`, `fileio/`, `localhistory/`. |
+| `app/` | CLI, application config, core spawning. Private owners: `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`. |
+| `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
+| `workspace/` | Per-project composition plus `commandrun/`, `docsave/`, `document/`, `fileio/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
 | `text/` | Group: `anchor/`, `indentation/`, `jsonrepair/`, `snippet/`, `textdiff/`, `textencoding/`, `textsearch/`, `unidiff/`. |
 | `types/` | Group of neutral contracts by subject: `setting/`, `conversation/`, `insight/`, `statuscenter/`, `syntaxdata/`, `accounting/`, `activity/`, `attachment/`, `capability/`, `command/`, `control/`, `handover/`, `inspect/`, `jsondoc/`, `reasoning/`, `recovery/`, `toolresult/`. |
-| `internal/` | Group of shared support with no product rules: `buildinfo/`, `clientstate/`, `clipboard/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `retry/`, `sysload/`, `terminalvt/`, `testhome/`, `testsymlink/`, `testterminal/`. |
+| `internal/` | Group of shared support with no product rules: `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `retry/`, `sysload/`, `terminalvt/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`. |
 | `tools/` | Group of development programs: `wiregen/`, `namesgate/`, `layoutcheck/`, `catalogimport/`, `coreshellobserver/`, `castrec/`. |
 
 ## Application and runtime
 
 | Package | Owns |
 |---|---|
-| `main.go`, `app/` | CLI parsing, application config, core spawning (`core_image.go` staged executable, detach), MCP control entry. No session or orchestrator knowledge. |
+| `main.go`, `app/` | CLI parsing, application config, core spawning and handover, MCP control entry. |
+| `app/internal/configfile/` | Sidecar lock, atomic configuration replacement and joined file-change watch. The app decodes and publishes committed settings. |
+| `app/internal/corefiles/` | Private core image paths, full-digest checks, immutable staging, and owner-file permissions. |
+| `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
+| `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
+| `app/internal/sshclient/` | SSH admission, pinned carrier upgrade and exact-image installation review; app selects the connection. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |
 | `internal/crashlog/` | Process-local synchronous fatal output and recovered TUI panic reports; no event-loop or normal-log dependency. |
-| `core/` | Retained workspace actors, serialized ingress lanes, snapshot/subscription admission, mutation receipts. `core/attention.go` sends the workspace Errand one notice per Investigate issue; `core/presence.go` elects the shell that shows desktop notifications. |
+| `core/` | Retained workspace actors, serialized ingress lanes, snapshot/subscription admission, receipt decisions. `core/attention.go` sends the workspace Errand one notice per Investigate issue; `core/presence.go` elects the shell that shows desktop notifications. |
+| `core/internal/receipts/` | Durable SQLite request journal, exact intent digest, private file permissions and exclusive writer lock. |
+| `core/internal/filewatch/` | Native observation, pinned folder identity, listing interest, coverage promotion and ordered notifications. No analysis or index policy. |
+| `core/internal/gitservice/` | Typed repository RPCs and checkout selection. Core owns worker admission and composes operations that need live documents or Local History. |
+| `core/internal/rpccall/` | Typed request validation and result encoding shared by core handlers. |
+| `core/remoteaccess/` | Host credential hashes, pairing and SSH bootstrap. The app owns listeners; core owns session admission and revocation. |
+| `core/internal/resourcelane/`, `core/internal/saveorder/` | Joined FIFO resource effects and watched first-save ordering. The actor admits and applies effects. |
 | `core/coreprotocol/` | Versioned, presentation-neutral core API types. |
 | `core/projectpath/` | Bounded directory browsing and folder creation before attachment. `workspace/folderkind` owns native directory identity and home, personal-folder and volume-root classification for admission and service defaults. |
 | `core/corewire/` | Bounded framed transport (local socket, SSH stdio bridge). |
@@ -44,7 +81,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/desktopnotify/` | Native desktop notifications for one shell process: `backend_windows.go` (WinRT toasts), `backend_linux.go` (freedesktop D-Bus), `backend_darwin.go` (not yet implemented), `backend_other.go`. Delivery only; policy is in `tui/viewmodel/desktop_notices.go` ([desktop notifications](../reference/desktop-notifications.md)). |
 | `assets/` | Brand images; `assets.IconPNG` is the notification icon. `assets/fonts/` holds Crude RTL, the right-to-left fallback font the installers register (built by `scripts/build_rtl_font.py`, [bidi](../reference/bidi.md#fonts)). |
 | `internal/clientstate/` | Client-private composer and unresolved-editor persistence with profile locks and epochs. |
-| `workspace/` | Per-project state machine: sessions, agent inventory, conversation, LSP manager, documents, file ops, search, terminals, Git, Local History lifecycle. Never imports `tui/`. |
+| `workspace/` | Per-project state machine: sessions, agent inventory, conversation, LSP manager, live documents, file and search policy, and lifecycle coordination for terminals, Git, and Local History. Never imports `tui/`. |
 | `types/setting/` | Application and workspace settings: the stored shape, defaults, sparse edits and validation ([settings](../reference/settings.md)). |
 | `types/conversation/` | Conversation messages, turn identity, roles, goals, loops, plan review and runtime events. |
 | `types/insight/` | Code-intelligence contracts: insight states, LSP results, assembly, project tools and editor prediction. |
@@ -85,7 +122,11 @@ them, are in [code layout](../reference/code-layout.md).
 
 | Package | Owns |
 |---|---|
-| `workspace/fileio/` | Bounded reads, atomic commit (`CommitAtomicFile`), mutation leases, command execution, desktop open. |
+| `workspace/fileio/` | Bounded reads, native filesystem identity, search, atomic commit (`CommitAtomicFile`), mutation leases, desktop open. |
+| `workspace/commandrun/` | Process-tree ownership for tracked and blocking commands, interactive sessions, activation jobs, and retained stdout/stderr. |
+| `workspace/terminalruntime/` | Embedded PTY inventory, single parser/reply owner, grids, input leases, revival, and read-only views of retained command output. |
+| `workspace/gitrepo/` | Git discovery, repository and remote lanes, immutable reviews, repo commands and undo evidence. Guarded document changes take a callback; worktree moves and removals require the workspace's closed-folder guard. |
+| `internal/conpty/` | Opens the Windows pseudo console and builds its process startup parameters for agent commands, the terminal, and the recorder. Callers own process trees and I/O policy. |
 | `internal/fileuri/` | Native path, local file URI and SQLite file DSN conversion. |
 | `workspace/document/` | Presentation-neutral shared text commands. |
 | `insight/syntax/` | Bounded native syntax sessions, selected grammar/query pins, byte spans and syntax findings; not the canonical text owner or a semantic engine ([native syntax](../reference/native-syntax.md)). |
@@ -98,11 +139,12 @@ them, are in [code layout](../reference/code-layout.md).
 | `insight/predictioncontext/`, `agent/prompt/editor_prediction.go` | Bounded exact-source diagnostic subset, source window, digest and explicit missing-input coverage; narrow escaped insertion prompt, not complete semantic/project context. |
 | `types/insight/editor_prediction*.go`, `types/setting/editor_prediction*.go`, `workspace/editor_prediction_preferences.go`, `tui/screens/settingspages/prediction.go` | Workspace-only human consent, strict authority decoding, one shared literal insertion contract and native preference rows; application/session inheritance and caller-generated grants are refused. |
 | `workspace/editor_prediction_service.go` | Internal bounded invocation/cancellation/cache and sessionless accounting composition; not yet constructed by the live workspace or connected to an editor RPC, source intent or visible meter. |
-| `workspace/project_context.go`, `workspace/project_artifact.go` | Retained explicit artifact-selection/observation owner, native root/file identity, coalesced worker, stale evidence and joined lifecycle ([project context](../reference/project-context.md)); not autonomous selection, provider configuration or complete semantic context. |
+| [`workspace/projectcontext/`](../../workspace/projectcontext/) | Retained explicit artifact-selection/observation owner, native root/file identity, coalesced worker, stale evidence and joined lifecycle ([project context](../reference/project-context.md)); not autonomous selection, provider configuration or complete semantic context. |
 | `text/textsearch/` | Shared exact/regex source-span matching and replacement expansion; established fzf ranking for project discovery only. |
 | `workspace/localhistory/` | Immutable snapshots, restore plans, verification, retention ([local history](../reference/local-history.md)). |
 | `text/textdiff/`, `text/unidiff/` | Exact line changes from immutable text; unified diff helpers. |
 | `agent/prompthistory/` | Prompt history with score-based eviction. |
+| `agent/planevidence/` | Immutable bounded excerpts and exact archives of planning measurements. Session admits commands and commits their evidence journal. |
 | `lsp/lspclient/` | Nonvisual LSP subprocess transport and pipe monitor, including pull and push diagnostics ([editor](../reference/editor.md#pull-and-push-diagnostics)). |
 | `lsp/lspedit/` | Passive bounded original-JSON text-edit normalization and strict bidirectional UTF-8-byte/UTF-16 source positions; preserves nullable wire versions without filesystem or execution authority ([reviewed rename](../reference/editor.md#reviewed-symbol-rename)). |
 | `lsp/lspaction/` | Passive bounded original-JSON literal-action parsing and edit-only resolve comparison; preserves opaque data and unsupported rows without provider, URI, source or mutation authority ([manual code actions](../reference/editor.md#manual-code-actions)). |
@@ -110,7 +152,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `lsp/lspinlay/` | Passive bounded original-JSON inlay parsing and tooltip-only resolve comparison; original opaque data and inert adjuncts carry no source, navigation, mutation or execution authority ([inlay hints](../reference/editor.md#read-only-inlay-hints)). |
 | `lsp/lspcompletion/` | Passive bounded original completion parsing, documentation/detail-only resolve comparison and one strict initial-primary-edit/snippet normalizer; no provider, source mutation or execution authority ([completion documentation](../reference/editor.md#completion-documentation-and-original-insertion)). |
 | `workspace/reviewed_edit.go`, `workspace/lsp_reviewed_edit.go` | Immutable canonical language-edit review, source/provider/context/native preconditions, non-agent safety reference and durable original mutation outcome; FileOps remains the only disk writer. |
-| `workspace/lsp_code_action.go`, `workspace/lsp_code_action_request.go` | Bounded original action-set ownership, source-byte selection, synchronized provider/context fencing and edit-only review composition; no action execution or second mutation writer. |
+| `workspace/lsp_code_action.go`, `workspace/langserver/code_action_request.go` | Bounded original action-set ownership, source-byte selection, synchronized provider/context fencing and edit-only review composition; no action execution or second mutation writer. |
 | `workspace/lsp_highlight.go`, `lsp/lspclient/lsp_highlight.go`, `core/lsp_highlight.go` | Occurrences of the symbol at a caret: static-provider bridge, strict source-fitted ranges and the same semantic fence as navigation; presentation evidence only. |
 | `workspace/lsp_navigation*.go`, `lsp/lspclient/lsp_navigation.go`, `core/lsp_navigation.go` | One qualified navigation request/negative-answer family, raw synchronized-provider bridge, strict URI/range policy and explicit selected-source observation; shell-port commands never confer target-version, execution or edit authority. |
 | `workspace/lsp_inlay*.go`, `lsp/lspclient/lsp_inlay.go`, `core/lsp_inlay.go` | Canonical visible-range read evidence, exact owner/view/sequence retention and original tooltip-only observation; separate feature epoch, cancellation and bounded expiry. No hint edit, command or label-location execution. |
@@ -124,6 +166,7 @@ them, are in [code layout](../reference/code-layout.md).
 
 | Package | Owns |
 |---|---|
+| `tui/viewstate/`, `tui/placenav/` | Private workspace layout records, ordered saves, and bounded Back/Forward state; App binds these to live panes. |
 | `tui/viewmodel/` | The Bubble Tea `App`: presentation state, root Host, key/mouse dispatch, shell geometry ([shell host](shell-host.md)). |
 | `tui/startup/` | Detached native introduction and project selection before workspace attachment. Uses the shared folder picker and request-owned startup services. |
 | `tui/ui/` | The native component system: Host, Form, List, Tabs, TextArea/TextField, ScrollbarControl, WindowFrame. |
@@ -209,17 +252,15 @@ Do not drop a `go.mod` replace without reading the owning reference.
 | `agent_state.go`, `agent_effects.go` | Callback-free ApplyEvent reducer and neutral effects |
 | `agent_status_events.go` | Accepted-event status reduction |
 | `agent_state_events.go` | Tool handling sub-methods on AgentState |
-| `conversation.go` | Canonical live message store (Conversation/Message) |
-| `lsp_manager.go` | LSPManager (connections, diagnostics cache, editor/probe document holders) |
-| `lsp_probe.go` | Agent code-intelligence probes (diagnostics, definition, references, hover, symbols) |
-| `git_status.go` | Git executable boundary: porcelain status, checkout-form reads, clean-filtered blob writes, `ErrGitNotInstalled` |
-| `git_remote.go`, `git_conflicts.go` | Remote Git operations, merge state, conflict parsing and Local-History-backed resolution |
-| `references.go` | ReferenceStore (SQLite-backed @references) |
+| `transcript/conversation.go` | Canonical live message store (Conversation/Message) |
+| `langserver/manager.go`, `langserver/probe.go` | Connections, diagnostics cache, editor and probe document holders, and agent code-intelligence probes |
+| `gitrepo/status.go`, `gitrepo/remote.go`, `gitrepo/conflicts.go` | Git process boundary, remote operations, merge state, and conflict resolution |
+| `promptrefs/promptrefs.go`, `promptrefs/content.go` | Session-owned references, attachment import and checked content changes |
 | `file_ops.go` | FileOpsService (filesystem mutations) |
 | `project_search.go` | ProjectSearchService (Find in Files execution) |
 | `view_data.go` | Presentation-neutral view data seams (TreeRowView, TabView, StatusView) |
 | `bootstrap.go` | Session create/resume/delete, launcher flows |
-| `db.go` / `paths.go` | Workspace DB + `<CRUDE_HOME>/.crude/workspaces/<hash>/` paths |
+| `db.go`, `projectstore/projectstore.go` | Open workspace DB and cold catalog paths under `<CRUDE_HOME>/.crude/workspaces/<hash>/` |
 
 ### `tui/editor/`
 | File | Role |

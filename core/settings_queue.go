@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 )
 
 // settingsHolder names the operation that holds the settings lane, so a
@@ -47,7 +48,7 @@ func (a *actor) cancelQueuedSettings(key string) bool {
 			a.ws.Logger.Warn("CONFIG", "settings_cancelled_while_queued", "method", command.request.Method,
 				"behind", a.settingsHolder.method, "running_for", time.Since(a.settingsHolder.since).Round(time.Second))
 		}
-		command.result <- fault(*command.request, "cancelled",
+		command.result <- rpccall.Fault(*command.request, "cancelled",
 			"Nothing was changed: "+settingsOperationName(a.settingsHolder.method)+" is still running")
 		return true
 	}

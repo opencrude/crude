@@ -3,10 +3,12 @@ package workspace
 import (
 	"strings"
 	"testing"
+
+	"crude/workspace/gitrepo"
 )
 
 func TestCommitMessageDiffIsBoundedAndNamesBinaryFiles(t *testing.T) {
-	diff := commitMessageDiff([]GitComparison{
+	diff := commitMessageDiff([]gitrepo.Comparison{
 		{Path: "a.go", Before: []byte("one\n"), After: []byte("two\n"), BeforePresent: true, AfterPresent: true},
 		{Path: "logo.png", Binary: true, BeforePresent: true, AfterPresent: true},
 		{Path: "big.txt", After: []byte(strings.Repeat("x\n", 20000)), AfterPresent: true},

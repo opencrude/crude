@@ -3,14 +3,15 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
-	"crude/types/insight"
 	"crypto/rand"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"sync/atomic"
+
+	"crude/text/textencoding"
+	"crude/types/insight"
 
 	"crude/workspace/document"
 	"crude/workspace/fileio"
@@ -52,9 +53,7 @@ func (s *DocumentService) observeAnalysisLocked(d *liveDocument) {
 	if s.lsp != nil && d.lspOpen {
 		s.lsp.QueueFileUpdate(ref, string(d.snapshot.Text))
 	} else if changed && s.lsp != nil {
-		s.lsp.mu.Lock()
-		s.lsp.bumpVersionLocked()
-		s.lsp.mu.Unlock()
+		s.lsp.FactsChanged()
 	}
 }
 
@@ -115,7 +114,8 @@ func (s *DocumentService) acquireAnalysisSource(ctx context.Context, path string
 		snapshot: document.Snapshot{ID: path, Path: path, Revision: 1, Text: text, DiskExists: true}}, nil
 }
 
-func (s *analysisSourceLease) release() { s.released.Store(true) }
+// Release returns the lease. A released lease no longer validates.
+func (s *analysisSourceLease) Release() { s.released.Store(true) }
 
 // The caller holds the document authority through registration/publication.
 func (s *analysisSourceLease) validateLocked() error {
@@ -135,7 +135,8 @@ func (s *analysisSourceLease) validateLocked() error {
 	return nil
 }
 
-func (s *analysisSourceLease) validate(ctx context.Context) error {
+// Validate confirms that the source is still the current one.
+func (s *analysisSourceLease) Validate(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -155,7 +156,7 @@ func (s *analysisSourceLease) validate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !sameAnalysisDisk(s.disk, info) || !bytes.Equal(text, s.snapshot.Text) {
+	if !fileio.SameFileStamp(s.disk, info) || !bytes.Equal(text, s.snapshot.Text) {
 		return document.ErrRevision
 	}
 	// Opening a view during validation must not bind disk answers to that view.
@@ -166,11 +167,6 @@ func (s *analysisSourceLease) validate(ctx context.Context) error {
 		return err
 	}
 	return ctx.Err()
-}
-
-func sameAnalysisDisk(a, b os.FileInfo) bool {
-	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() &&
-		a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
 }
 
 // Validate both the opened handle and its path before returning bounded bytes.
@@ -210,7 +206,7 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if err != nil {
 		return nil, before, err
 	}
-	if !sameAnalysisDisk(before, opened) {
+	if !fileio.SameFileStamp(before, opened) {
 		return nil, before, document.ErrRevision
 	}
 	text, err := io.ReadAll(io.LimitReader(file, document.MaxBytes+1))
@@ -225,7 +221,7 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if err != nil {
 		return nil, before, err
 	}
-	if !sameAnalysisDisk(opened, after) || !sameAnalysisDisk(after, current) {
+	if !fileio.SameFileStamp(opened, after) || !fileio.SameFileStamp(after, current) {
 		return nil, before, document.ErrRevision
 	}
 	if err := fileio.CheckDirectoryNoSymlinks(filepath.Dir(path)); err != nil {

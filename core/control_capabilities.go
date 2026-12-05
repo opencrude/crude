@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	captypes "crude/types/capability"
 	"crude/types/control"
 )
@@ -218,7 +219,7 @@ func (a *actor) prepareControlCapabilities(in control.Request, owner coreprotoco
 		}
 		result, ok := resultValue[coreprotocol.CapabilityResult](response)
 		if !ok {
-			return fault(rpc, "operation_failed", "capability result is unreadable")
+			return rpccall.Fault(rpc, "operation_failed", "capability result is unreadable")
 		}
 		view := capabilityControlView(result, input.ID)
 		if action.Operation == captypes.TestWebSearchRoute || action.Operation == "test" {

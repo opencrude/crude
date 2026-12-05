@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/text/textdiff"
@@ -19,7 +21,6 @@ import (
 	"crude/tui/screens/diffview"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -52,7 +53,7 @@ type Decision struct {
 	Kind        string
 	Path        string
 	Fingerprint string
-	Choices     []workspace.GitConflictChoice
+	Choices     []gitrepo.ConflictChoice
 	Line        int
 }
 
@@ -66,7 +67,7 @@ type Resolver struct {
 	decide    func(Decision) tea.Cmd
 	operation string
 	conflicts []string
-	file      *workspace.GitConflictFile
+	file      *gitrepo.ConflictFile
 	loading   string
 	busy      string
 	errText   string
@@ -101,7 +102,7 @@ func (r *Resolver) DocumentID() ui.ComponentID { return r.viewer.DocumentID() }
 // Prepare builds the comparison of a conflicted file off the UI goroutine:
 // the current side on the left, the incoming side on the right, one change
 // for each conflict region.
-func Prepare(ctx context.Context, file workspace.GitConflictFile) (diffview.Prepared, error) {
+func Prepare(ctx context.Context, file gitrepo.ConflictFile) (diffview.Prepared, error) {
 	var before, after strings.Builder
 	var changes []textdiff.Hunk
 	current, incoming := "", ""
@@ -199,7 +200,7 @@ func (r *Resolver) SetLoading(path string) {
 
 // SetFile shows a conflicted file and its prepared comparison. Choices stay
 // when the same bytes are shown again.
-func (r *Resolver) SetFile(file workspace.GitConflictFile, prepared diffview.Prepared) {
+func (r *Resolver) SetFile(file gitrepo.ConflictFile, prepared diffview.Prepared) {
 	same := r.file != nil && r.file.Path == file.Path && r.file.Fingerprint == file.Fingerprint
 	previous := r.viewer.Choices()
 	copy := file
@@ -213,25 +214,25 @@ func (r *Resolver) SetFile(file workspace.GitConflictFile, prepared diffview.Pre
 }
 
 // File is the conflicted file being resolved.
-func (r *Resolver) File() (workspace.GitConflictFile, bool) {
+func (r *Resolver) File() (gitrepo.ConflictFile, bool) {
 	if r.file == nil {
-		return workspace.GitConflictFile{}, false
+		return gitrepo.ConflictFile{}, false
 	}
 	return *r.file, true
 }
 
 // Choices returns the decided choice of every conflict in the file.
-func (r *Resolver) Choices() []workspace.GitConflictChoice {
+func (r *Resolver) Choices() []gitrepo.ConflictChoice {
 	choices := r.viewer.Choices()
-	out := make([]workspace.GitConflictChoice, len(choices))
+	out := make([]gitrepo.ConflictChoice, len(choices))
 	for i, choice := range choices {
 		switch choice {
 		case diffview.ChoiceLeft:
-			out[i] = workspace.GitChooseCurrent
+			out[i] = gitrepo.ChooseCurrent
 		case diffview.ChoiceRight:
-			out[i] = workspace.GitChooseIncoming
+			out[i] = gitrepo.ChooseIncoming
 		case diffview.ChoiceBoth:
-			out[i] = workspace.GitChooseBoth
+			out[i] = gitrepo.ChooseBoth
 		}
 	}
 	return out
@@ -260,11 +261,11 @@ func operationLabel(operation string) (doing, finish string) {
 	switch operation {
 	case "":
 		return "Working tree", ""
-	case workspace.GitOperationRebase:
+	case gitrepo.OperationRebase:
 		return "Rebasing", "Continue rebase"
-	case workspace.GitOperationCherryPick:
+	case gitrepo.OperationCherryPick:
 		return "Cherry-picking", "Continue cherry-pick"
-	case workspace.GitOperationRevert:
+	case gitrepo.OperationRevert:
 		return "Reverting", "Continue revert"
 	}
 	return "Merging", "Complete merge"

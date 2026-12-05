@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
 	"crude/workspace"
 )
@@ -18,7 +20,7 @@ type ClientFiles interface {
 	CatalogFiles(context.Context, bool) (workspace.BrowserCatalog, error)
 	ReadClientFile(context.Context, string) ([]byte, error)
 	ReadExternalClientFile(context.Context, string) ([]byte, error)
-	ListSavedWorkspaces(context.Context) ([]workspace.Info, error)
+	ListSavedWorkspaces(context.Context) ([]projectstore.Info, error)
 	CanonicalClientPath(string) string
 }
 

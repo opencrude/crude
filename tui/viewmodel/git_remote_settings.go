@@ -5,11 +5,12 @@ import (
 	"errors"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitNewRemoteURLMsg struct {
@@ -68,7 +69,7 @@ func (m *App) promptGitRemoteURL(owner uint64, root, name string, add bool) {
 	})
 }
 
-func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote workspace.GitRemote) {
+func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote gitrepo.Remote) {
 	if !m.gitPushCurrent(owner, root) {
 		return
 	}

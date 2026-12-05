@@ -3,7 +3,7 @@ package shellport
 import (
 	"context"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // GitRefActions is the optional local branch, tag and stash surface of a Git service.
@@ -12,14 +12,14 @@ type GitRefActions interface {
 	CreateBranch(ctx context.Context, name, startPoint string) error
 	RenameBranch(ctx context.Context, oldName, newName string) error
 	DeleteBranch(ctx context.Context, name string) error
-	Tags(ctx context.Context) ([]workspace.GitTag, error)
+	Tags(ctx context.Context) ([]gitrepo.Tag, error)
 	CreateTag(ctx context.Context, name, target, message string) error
 	DeleteTag(ctx context.Context, name string) error
-	Stashes(ctx context.Context) ([]workspace.GitStash, error)
-	CreateStash(ctx context.Context, options workspace.GitStashCreateOptions) error
-	ApplyStash(ctx context.Context, selection workspace.GitStashSelection, restoreIndex bool) error
-	ApplyStashOnBranch(context.Context, workspace.GitStashSelection, string) error
-	DropStash(ctx context.Context, selection workspace.GitStashSelection) error
+	Stashes(ctx context.Context) ([]gitrepo.Stash, error)
+	CreateStash(ctx context.Context, options gitrepo.StashCreateOptions) error
+	ApplyStash(ctx context.Context, selection gitrepo.StashSelection, restoreIndex bool) error
+	ApplyStashOnBranch(context.Context, gitrepo.StashSelection, string) error
+	DropStash(ctx context.Context, selection gitrepo.StashSelection) error
 }
 
-var _ GitRefActions = (*workspace.GitService)(nil)
+var _ GitRefActions = (*gitrepo.Service)(nil)

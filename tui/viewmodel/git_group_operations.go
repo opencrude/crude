@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreclient"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 type gitGroupKind string
@@ -30,7 +31,7 @@ const (
 )
 
 type gitGroupTarget struct {
-	updateMethod                     workspace.GitPullStrategy
+	updateMethod                     gitrepo.PullStrategy
 	owner, generation, repositoryGen uint64
 	kind                             gitGroupKind
 	port                             shellport.GitRepositories
@@ -39,10 +40,10 @@ type gitGroupTarget struct {
 
 type gitGroupRow struct {
 	root, label    string
-	snapshot       workspace.GitSnapshot
-	remotes        []workspace.GitRemote
+	snapshot       gitrepo.Snapshot
+	remotes        []gitrepo.Remote
 	remote, branch string
-	preview        workspace.GitPushPreview
+	preview        gitrepo.PushPreview
 	switchToken    string
 	commitToken    string
 	commitPaths    []string
@@ -163,13 +164,13 @@ func (m *App) gitGroupRootLabel(root string) string {
 	return gitRefStashSubject(root)
 }
 
-func loadGitGroupSnapshot(ctx context.Context, port shellport.GitRepositories, root string) (shellport.GitService, workspace.GitSnapshot, error) {
+func loadGitGroupSnapshot(ctx context.Context, port shellport.GitRepositories, root string) (shellport.GitService, gitrepo.Snapshot, error) {
 	service, err := port.ResolveGitRepository(root)
 	if err != nil {
-		return nil, workspace.GitSnapshot{}, err
+		return nil, gitrepo.Snapshot{}, err
 	}
 	if service == nil {
-		return nil, workspace.GitSnapshot{}, errors.New("Git repository is unavailable")
+		return nil, gitrepo.Snapshot{}, errors.New("Git repository is unavailable")
 	}
 	snapshot, err := service.Snapshot(ctx)
 	if err == nil && snapshot.RepositoryRoot != root {
@@ -211,7 +212,7 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 	if target.kind == gitGroupCheckout && row.branch != "" && row.snapshot.RepositoryRoot != "" &&
 		(snapshot.Head != row.snapshot.Head || snapshot.Branch != row.snapshot.Branch ||
 			gitGroupBranchTip(snapshot, row.branch) != gitGroupBranchTip(row.snapshot, row.branch)) {
-		row.err = workspace.ErrGitReviewStale
+		row.err = gitrepo.ErrReviewStale
 		return
 	}
 	row.snapshot = snapshot
@@ -234,13 +235,13 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 		case snapshot.Operation != "" || len(snapshot.ConflictedPaths()) != 0:
 			row.err = errors.New("finish the current Git operation before switching branches")
 		case row.branch != "" && gitGroupBranchTip(snapshot, row.branch) == "":
-			row.err = workspace.ErrGitReviewStale
+			row.err = gitrepo.ErrReviewStale
 		case len(gitGroupLocalBranches(snapshot)) == 0:
 			row.err = errors.New("create a local branch before checking out branches")
 		case len(snapshot.Changes) != 0:
 			row.switchToken, row.err = switcher.ReviewSwitchChanges(ctx, snapshot.Changes)
 			if row.err == nil && row.switchToken == "" {
-				row.err = workspace.ErrGitReviewStale
+				row.err = gitrepo.ErrReviewStale
 			}
 		}
 		return
@@ -253,7 +254,7 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 			if len(snapshot.Changes) != 0 {
 				switcher, ok := service.(shellport.GitReviewedSwitch)
 				if !ok {
-					row.err = workspace.ErrGitReviewStale
+					row.err = gitrepo.ErrReviewStale
 				} else {
 					row.switchToken, row.err = switcher.ReviewSwitchChanges(ctx, snapshot.Changes)
 				}
@@ -285,43 +286,43 @@ func readGitGroupRow(ctx context.Context, target gitGroupTarget, row *gitGroupRo
 	}
 	row.preview, row.err = remotes.PreviewPush(ctx, row.remote, row.branch, false)
 	if row.err == nil && (row.preview.Head != snapshot.Head || row.preview.LocalBranch != snapshot.Branch || row.preview.Remote != row.remote || row.preview.Branch != row.branch || row.preview.SetUpstream || row.preview.Token == "") {
-		row.err = workspace.ErrGitPushPreviewStale
+		row.err = gitrepo.ErrPushPreviewStale
 	}
 }
 
-func gitGroupCommitReview(ctx context.Context, service shellport.GitService, snapshot workspace.GitSnapshot) (workspace.GitCommitReview, error) {
+func gitGroupCommitReview(ctx context.Context, service shellport.GitService, snapshot gitrepo.Snapshot) (gitrepo.CommitReview, error) {
 	if snapshot.Operation != "" {
-		return workspace.GitCommitReview{}, errors.New("finish the current Git operation before committing here")
+		return gitrepo.CommitReview{}, errors.New("finish the current Git operation before committing here")
 	}
 	if len(snapshot.StagedPaths()) == 0 {
-		return workspace.GitCommitReview{}, errors.New("stage changes before committing here")
+		return gitrepo.CommitReview{}, errors.New("stage changes before committing here")
 	}
 	committer, ok := service.(shellport.GitReviewedCommit)
 	if !ok {
-		return workspace.GitCommitReview{}, errors.New("this repository does not support reviewed commits")
+		return gitrepo.CommitReview{}, errors.New("this repository does not support reviewed commits")
 	}
 	review, err := committer.ReviewCommit(ctx)
 	if err != nil {
-		return workspace.GitCommitReview{}, err
+		return gitrepo.CommitReview{}, err
 	}
 	if review.RepositoryRoot != snapshot.RepositoryRoot || review.Head != snapshot.Head || review.Fingerprint == "" || len(review.Comparisons) == 0 {
-		return workspace.GitCommitReview{}, workspace.ErrGitReviewStale
+		return gitrepo.CommitReview{}, gitrepo.ErrReviewStale
 	}
 	return review, nil
 }
 
-func gitGroupClean(snapshot workspace.GitSnapshot) error {
+func gitGroupClean(snapshot gitrepo.Snapshot) error {
 	if snapshot.Operation != "" || len(snapshot.Changes) != 0 {
 		return errors.New("finish Git operations. Then commit or stash changes")
 	}
 	return nil
 }
 
-func gitGroupSameCheckout(before, current workspace.GitSnapshot) bool {
+func gitGroupSameCheckout(before, current gitrepo.Snapshot) bool {
 	return before.SourceID == current.SourceID && before.Head == current.Head && before.Branch == current.Branch
 }
 
-func gitGroupUpstream(snapshot workspace.GitSnapshot) (remote, branch string) {
+func gitGroupUpstream(snapshot gitrepo.Snapshot) (remote, branch string) {
 	if !slices.Contains(gitGroupLocalBranches(snapshot), snapshot.Branch) {
 		return "", ""
 	}
@@ -333,7 +334,7 @@ func gitGroupUpstream(snapshot workspace.GitSnapshot) (remote, branch string) {
 	return remote, branch
 }
 
-func gitGroupLocalBranches(snapshot workspace.GitSnapshot) []string {
+func gitGroupLocalBranches(snapshot gitrepo.Snapshot) []string {
 	var names []string
 	for _, b := range snapshot.Branches {
 		if !b.Remote && b.Name != "" {
@@ -480,7 +481,7 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 			var items []ui.ContextMenuItem
 			for _, option := range gitIntegrationChoices(true) {
 				switch option.value {
-				case workspace.GitPullFastForward, workspace.GitPullMerge, workspace.GitPullRebase, workspace.GitPullMergeStash, workspace.GitPullRebaseStash:
+				case gitrepo.PullFastForward, gitrepo.PullMerge, gitrepo.PullRebase, gitrepo.PullMergeStash, gitrepo.PullRebaseStash:
 				default:
 					continue
 				}
@@ -617,8 +618,8 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 	for i, row := range rows {
 		outcomes[i] = gitGroupOutcome{label: row.label, state: "Not run"}
 	}
-	run := m.runGitRemote(string(target.kind), "", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
-		return workspace.GitSyncResult{}, executeGitGroup(ctx, target, rows, outcomes)
+	run := m.runGitRemote(string(target.kind), "", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
+		return gitrepo.SyncResult{}, executeGitGroup(ctx, target, rows, outcomes)
 	})
 	if run == nil {
 		return nil
@@ -645,7 +646,7 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 	}
 	if target.kind == gitGroupCommit {
 		if !slices.Equal(row.snapshot.StagedPaths(), snapshot.StagedPaths()) || snapshot.Operation != "" {
-			return nil, workspace.ErrGitReviewStale
+			return nil, gitrepo.ErrReviewStale
 		}
 		if preflight {
 			review, err := gitGroupCommitReview(ctx, service, snapshot)
@@ -653,26 +654,26 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 				return nil, err
 			}
 			if review.Fingerprint != row.commitToken {
-				return nil, workspace.ErrGitReviewStale
+				return nil, gitrepo.ErrReviewStale
 			}
 		}
 		return service, nil // CommitReviewed revalidates the index and HEAD at use.
 	}
 	if target.kind == gitGroupCheckout {
 		if snapshot.Operation != "" || !slices.Equal(row.snapshot.Changes, snapshot.Changes) {
-			return nil, workspace.ErrGitReviewStale
+			return nil, gitrepo.ErrReviewStale
 		}
 		if row.switchToken != "" {
 			switcher, ok := service.(shellport.GitReviewedSwitch)
 			if !ok {
-				return nil, workspace.ErrGitReviewStale
+				return nil, gitrepo.ErrReviewStale
 			}
 			token, err := switcher.ReviewSwitchChanges(ctx, snapshot.Changes)
 			if err != nil {
 				return nil, err
 			}
 			if token != row.switchToken {
-				return nil, workspace.ErrGitReviewStale
+				return nil, gitrepo.ErrReviewStale
 			}
 		}
 		tip := gitGroupBranchTip(row.snapshot, row.branch)
@@ -683,19 +684,19 @@ func validateGitGroupRow(ctx context.Context, target gitGroupTarget, row gitGrou
 	}
 	if target.updateMethod.AutoStash() {
 		if snapshot.Operation != "" || !slices.Equal(row.snapshot.Changes, snapshot.Changes) {
-			return nil, workspace.ErrGitReviewStale
+			return nil, gitrepo.ErrReviewStale
 		}
 		if len(snapshot.Changes) != 0 {
 			switcher, ok := service.(shellport.GitReviewedSwitch)
 			if !ok {
-				return nil, workspace.ErrGitReviewStale
+				return nil, gitrepo.ErrReviewStale
 			}
 			token, err := switcher.ReviewSwitchChanges(ctx, snapshot.Changes)
 			if err != nil {
 				return nil, err
 			}
 			if token == "" || token != row.switchToken {
-				return nil, workspace.ErrGitReviewStale
+				return nil, gitrepo.ErrReviewStale
 			}
 		}
 	} else if err := gitGroupClean(snapshot); err != nil {
@@ -759,7 +760,7 @@ func applyGitGroupRow(ctx context.Context, target gitGroupTarget, service shellp
 		if !ok || row.commitToken == "" || target.message == "" {
 			return "Not run", errors.New("review the staged changes and enter a commit message")
 		}
-		return "Committed", committer.CommitReviewed(ctx, row.snapshot.StagedPaths(), target.message, row.commitToken, workspace.GitCommitOptions{})
+		return "Committed", committer.CommitReviewed(ctx, row.snapshot.StagedPaths(), target.message, row.commitToken, gitrepo.CommitOptions{})
 	case gitGroupUpdate:
 		remotes, ok := service.(shellport.GitRemoteSelection)
 		if !ok {
@@ -767,7 +768,7 @@ func applyGitGroupRow(ctx context.Context, target gitGroupTarget, service shellp
 		}
 		method := target.updateMethod
 		if method == "" {
-			method = workspace.GitPullFastForward
+			method = gitrepo.PullFastForward
 		}
 		result, err := remotes.PullRemote(ctx, row.remote, row.branch, method)
 		if err == nil && len(result.Conflicts) != 0 {
@@ -802,7 +803,7 @@ func settleGitGroupRow(state string, err error) (string, error) {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return "Stopped", nil
-	case errors.Is(err, workspace.ErrGitPushPreviewStale):
+	case errors.Is(err, gitrepo.ErrPushPreviewStale):
 		return "Not run", err
 	case err != nil && state != "Not run":
 		return "Failed", err

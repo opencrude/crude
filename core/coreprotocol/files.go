@@ -4,6 +4,7 @@ import (
 	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
+	"crude/workspace/projectstore"
 )
 
 const (
@@ -37,7 +38,7 @@ const (
 
 // WorkspaceActivities is a retained-only read keyed by the catalog's stable
 // workspace IDs. Absent IDs were not observed, not measured at zero.
-type WorkspaceActivities map[string]workspace.Activity
+type WorkspaceActivities map[string]projectstore.Activity
 
 const MaxFileChunk = 256 << 10
 const MaxFileRead = 64 << 20

@@ -14,6 +14,7 @@ import (
 	"crude/types/insight"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 const codeActionsOverlay ui.OverlayID = "lsp-code-actions"
@@ -157,7 +158,7 @@ func (m *App) requestCodeActionsCmd() tea.Cmd {
 		workspace: m.ws, editor: ed, path: ed.FilePath(), revision: ed.Revision(),
 		generation: generation, source: source, selection: currentCodeActionSelection(ed),
 		start: start, end: end, port: port, reviews: reviews,
-		screen: codeactions.New(m.Theme), ctx: ctx, cancel: cancel, deadline: time.Now().Add(workspace.ManualLSPRequestTimeout + 5*time.Second),
+		screen: codeactions.New(m.Theme), ctx: ctx, cancel: cancel, deadline: time.Now().Add(langserver.ManualRequestTimeout + 5*time.Second),
 	}
 	m.codeActions = s
 	w, h := min(104, max(1, m.width-4)), min(28, max(1, m.height-4))
@@ -174,7 +175,7 @@ func (m *App) requestCodeActionsCmd() tea.Cmd {
 		}
 	})
 	return func() tea.Msg {
-		requestCtx, stop := context.WithTimeout(s.ctx, workspace.ManualLSPRequestTimeout)
+		requestCtx, stop := context.WithTimeout(s.ctx, langserver.ManualRequestTimeout)
 		defer stop()
 		set, err := port.RequestLSPCodeActions(requestCtx, source, start, end)
 		return codeActionListResultMsg{owner: s, set: set, err: err}
@@ -284,7 +285,7 @@ func (m *App) prepareCodeAction(msg codeactions.PrepareMsg) tea.Cmd {
 	s.sequence++
 	sequence := s.sequence
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(s.ctx, workspace.ManualLSPRequestTimeout)
+		ctx, cancel := context.WithTimeout(s.ctx, langserver.ManualRequestTimeout)
 		defer cancel()
 		preview, err := s.port.PrepareLSPCodeAction(ctx, s.set.ID, s.set.Digest, msg.Index)
 		return codeActionPreparedMsg{owner: s, sequence: sequence, preview: preview, err: err}

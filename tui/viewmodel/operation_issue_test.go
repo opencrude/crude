@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/workstatus"
+
 	"crude/tui/editor"
 	"crude/tui/screens/operationissue"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -38,7 +39,7 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		app := newTestAppWithLauncher(t)
 		app.width, app.height = size[0], size[1]
-		wsOf(app).Status = workspace.NewStatusCenter(nil, &testLogger{})
+		wsOf(app).Status = workstatus.New(nil, &testLogger{})
 		t.Cleanup(wsOf(app).Status.Close)
 		app.registerOverlayHandlers()
 		app.launcherNewSession() // the real failure entry point, no configured backend

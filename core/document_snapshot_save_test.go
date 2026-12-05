@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/core/coreprotocol"
 	"crude/workspace"
 )
@@ -20,11 +22,11 @@ func TestDocumentSnapshotSaveExpectedPreimageAndCapturedAuthority(t *testing.T) 
 	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	service := workspace.NewDocumentSaveService()
+	service := docsave.New()
 	t.Cleanup(service.Close)
 	a := &actor{ws: &workspace.Workspace{Documents: service}}
-	in := workspace.DocumentSaveRequest{BufferID: "buffer", Path: path, Data: []byte("replacement"), Revision: 19,
-		ExpectedExist: true, ExpectedHash: sha256.Sum256(before), Reason: workspace.DocumentSaveManual}
+	in := docsave.Request{BufferID: "buffer", Path: path, Data: []byte("replacement"), Revision: 19,
+		ExpectedExist: true, ExpectedHash: sha256.Sum256(before), Reason: docsave.Manual}
 	payload, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentSnapshotSaveRequest{Request: in}))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +63,7 @@ func TestDocumentSnapshotSaveExpectedPreimageAndCapturedAuthority(t *testing.T) 
 		t.Fatal(err)
 	}
 	result = wire.DocumentResult()
-	if !errors.Is(result.Err, workspace.ErrDocumentConflict) || result.Committed {
+	if !errors.Is(result.Err, docsave.ErrConflict) || result.Committed {
 		t.Fatalf("stale preimage accepted: %+v", result)
 	}
 	data, err = os.ReadFile(path)
@@ -71,10 +73,10 @@ func TestDocumentSnapshotSaveExpectedPreimageAndCapturedAuthority(t *testing.T) 
 }
 
 func TestDocumentSnapshotSaveResultSerialization(t *testing.T) {
-	for _, original := range []workspace.DocumentSaveResult{
+	for _, original := range []docsave.Result{
 		{Committed: true, DiskHash: sha256.Sum256([]byte("saved")), Err: errors.New("replacement committed but durability failed")},
 		{Unchanged: true},
-		{Err: workspace.ErrDocumentConflict},
+		{Err: docsave.ErrConflict},
 		{Err: errors.New("permission denied")},
 	} {
 		encoded, err := json.Marshal(coreprotocol.NewDocumentSnapshotSaveResult(original))
@@ -86,7 +88,7 @@ func TestDocumentSnapshotSaveResultSerialization(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := wire.DocumentResult()
-		if got.Committed != original.Committed || got.Unchanged != original.Unchanged || got.DiskHash != original.DiskHash || (got.Err == nil) != (original.Err == nil) || errors.Is(got.Err, workspace.ErrDocumentConflict) != errors.Is(original.Err, workspace.ErrDocumentConflict) {
+		if got.Committed != original.Committed || got.Unchanged != original.Unchanged || got.DiskHash != original.DiskHash || (got.Err == nil) != (original.Err == nil) || errors.Is(got.Err, docsave.ErrConflict) != errors.Is(original.Err, docsave.ErrConflict) {
 			t.Fatalf("result classification lost: %+v => %+v", original, got)
 		}
 		if original.Err != nil && !wire.Conflict && got.Err.Error() != original.Err.Error() {

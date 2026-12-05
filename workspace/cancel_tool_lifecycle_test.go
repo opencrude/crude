@@ -4,20 +4,22 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/types/conversation"
 )
 
 // Stop must settle the audit outcome, rather than replay dwell frames after the
 // provider has stopped. Results received before stop are not cancelled results.
 func TestCancelSettlesQueuedToolResultsWithoutReplayingAnimation(t *testing.T) {
-	c := NewConversation()
+	c := transcript.New()
 	state := NewAgentState("agent", c, nil)
 	state.SubmitInput("inspect and build")
 	for _, tool := range []struct{ id, name string }{{"read", "read_file"}, {"search", "grep_files"}, {"build", "execute_command"}} {
 		c.UpdateToolCall(tool.id, tool.id, tool.name, "test")
 	}
-	c.UpdateToolResult("read", "read", "read_file", "file contents", false, 0, 0, 0)
-	c.UpdateToolResult("search", "search", "grep_files", "search failed", true, 0, 0, 0)
+	c.UpdateToolResult("read", "read", "file contents", transcript.ToolResult{})
+	c.UpdateToolResult("search", "search", "search failed", transcript.ToolResult{Failed: true})
 	// The result is known but dwell has not yet shown its terminal phase.
 	if !c.HasPendingToolLifecycles() {
 		t.Fatal("missing queued result phases")
@@ -58,16 +60,16 @@ func TestCancelSettlesQueuedToolResultsWithoutReplayingAnimation(t *testing.T) {
 		t.Fatal("next turn rejected")
 	}
 	c.UpdateToolCall("next", "next", "read_file", "next.go")
-	c.UpdateToolResult("next", "next", "read_file", "next contents", false, 0, 0, 0)
+	c.UpdateToolResult("next", "next", "next contents", transcript.ToolResult{})
 	c.AdvanceToolLifecycles(time.Now().Add(time.Second))
 	c.AdvanceToolLifecycles(time.Now().Add(2 * time.Second))
 	assert()
 }
 
 func TestCancelKeepsAlreadyPaintedResultWhenOtherFramesQueued(t *testing.T) {
-	c := NewConversation()
+	c := transcript.New()
 	c.UpdateToolCall("finished", "finished", "read_file", "file.go")
-	c.UpdateToolResult("finished", "finished", "read_file", "real result", false, 0, 0, 0)
+	c.UpdateToolResult("finished", "finished", "real result", transcript.ToolResult{})
 	c.AdvanceToolLifecycles(time.Now().Add(time.Second))
 	c.AdvanceToolLifecycles(time.Now().Add(2 * time.Second))
 	c.MarkStreamingToolsCancelled()

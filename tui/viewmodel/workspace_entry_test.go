@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/viewstate"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
@@ -101,7 +103,7 @@ func TestFileEntryOpenFolderPreservesLiveWork(t *testing.T) {
 	shell := newRemoteJourneyShellWithEntry(t, remoteJourneyRuntime(t, "http://unused.invalid"), root, coreprotocol.EntryIntent{Explicit: true, FileOnly: true})
 	app := shell.app
 	app.SetLaunchFile(path, false)
-	app.installViewMemory(viewMemory{})
+	app.installViewMemory(viewstate.Memory{})
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return app.EditorState.ActiveView == path && app.liveEditors[app.EditorState.Editor].topicReady

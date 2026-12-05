@@ -71,7 +71,8 @@ One delivery. Each line is required.
   transport, modes Off / When I ask / As I type, triggers and cancellation,
   context (cursor block, recent edits with authors, diagnostics, completion
   candidates, related snippets), multi-line inline text, checks before
-  showing, footer status, workspace consent and hourly cap, latency stages in
+  showing, workspace Errand header menu with suggestion controls only while an
+  editable source pane is visible, workspace consent and hourly cap, latency stages in
   the performance dashboard.
 - Workspace text index for related snippets and Find in Files.
 - Next edit: nearby edits and the next place, from region-rewrite formats.
@@ -494,9 +495,9 @@ index that the core keeps current:
 - **Next place**: a muted `⇥ line 61` at the end of the caret line and a
   gutter arrow at the target when it is visible. First Tab moves the caret
   there and shows the change; second Tab accepts.
-- **Status**: a quiet **Errand** footer item with one state (ready, working,
-  off, limit reached, connection problem). Its menu changes the mode, opens
-  Settings and shows the measured speed and the meter.
+- **Status**: one **Errand** icon in the header, not a panel destination.
+  The icon animates only while a suggestion is running. Its menu changes the
+  mode, opens Settings and shows the measured speed and the meter.
 - **Never**: hide the caret, scroll, open a list, change the selection, show
   with a selection or several carets, show in read-only or conflicted
   documents, or show while an agent is editing that region.

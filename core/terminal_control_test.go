@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
-	"crude/workspace"
 )
 
 // Input control follows the window the user works in. A present controller
@@ -45,29 +46,29 @@ func TestTerminalControlPassesFromAwayWindowAndOnlyExplicitlyFromPresentOne(t *t
 	if err := first.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached); err != nil {
 		t.Fatal(err)
 	}
-	var info workspace.TerminalInfo
-	if err := first.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "cat"}, Cols: 80, Rows: 4}, &info); err != nil {
+	var info terminalruntime.Info
+	if err := first.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "cat"}, Cols: 80, Rows: 4}, &info); err != nil {
 		t.Fatal(err)
 	}
 	firstView := coreclient.WorkspaceView{Client: first, ID: attached.WorkspaceID}
-	if _, err := firstView.ControlTerminal(ctx, info.ID, workspace.ClaimFree); err != nil {
+	if _, err := firstView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimFree); err != nil {
 		t.Fatal(err)
 	}
 	second := newResourceWire(t, r, "terminal-second-window")
 	var peer coreprotocol.AttachResult
 	second.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &peer)
 	secondView := coreclient.WorkspaceView{Client: second.c, ID: peer.WorkspaceID}
-	if _, err := secondView.ControlTerminal(ctx, info.ID, workspace.ClaimFree); !errors.Is(err, workspace.ErrTerminalControl) {
+	if _, err := secondView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimFree); !errors.Is(err, terminalruntime.ErrControl) {
 		t.Fatal("an automatic claim took control from a present window", err)
 	}
-	taken, err := secondView.ControlTerminal(ctx, info.ID, workspace.ClaimTakeOver)
+	taken, err := secondView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimTakeOver)
 	if err != nil || taken.Owner.ClientID != "terminal-second-window" {
 		t.Fatal("explicit takeover failed", taken, err)
 	}
-	if _, err := firstView.ControlTerminal(ctx, info.ID, workspace.ClaimFree); !errors.Is(err, workspace.ErrTerminalControl) {
+	if _, err := firstView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimFree); !errors.Is(err, terminalruntime.ErrControl) {
 		t.Fatal("the previous controller reclaimed control without asking", err)
 	}
-	if _, err := firstView.ControlTerminal(ctx, info.ID, workspace.ClaimTakeOver); err != nil {
+	if _, err := firstView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimTakeOver); err != nil {
 		t.Fatal("the first window could not take control back", err)
 	}
 	// Close the first window's carrier and keep it from reconnecting: its
@@ -95,10 +96,10 @@ func TestTerminalControlPassesFromAwayWindowAndOnlyExplicitlyFromPresentOne(t *t
 	}
 	// A plain claim keeps an absent controller's lease, so a brief network
 	// loss never moves control; typing in the window in use takes it.
-	if _, err := secondView.ControlTerminal(ctx, info.ID, workspace.ClaimFree); !errors.Is(err, workspace.ErrTerminalControl) {
+	if _, err := secondView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimFree); !errors.Is(err, terminalruntime.ErrControl) {
 		t.Fatal("a plain claim took an absent controller's lease", err)
 	}
-	lease, err := secondView.ControlTerminal(ctx, info.ID, workspace.ClaimFromAbsent)
+	lease, err := secondView.ControlTerminal(ctx, info.ID, terminalruntime.ClaimFromAbsent)
 	if err != nil || lease.Owner.ClientID != "terminal-second-window" {
 		t.Fatal("a closed window's retained lease locked out the window in use", lease, err)
 	}

@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"crude/tui/screens/termdock"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/tui/screens/termdock"
+	"crude/workspace/gitrepo"
+
 	"crude/tui/filetree"
-	"crude/workspace"
 )
 
 // newGitRepoFixture creates a real repository with one commit and one
@@ -43,7 +44,7 @@ func runGitFixture(t *testing.T, dir string, args ...string) {
 
 // readGitSnapshotNow runs one silent reconcile read to completion, exactly as
 // the tick loop would, and applies its result.
-func readGitSnapshotNow(t *testing.T, app *App) workspace.GitSnapshot {
+func readGitSnapshotNow(t *testing.T, app *App) gitrepo.Snapshot {
 	t.Helper()
 	cmd := app.startGitSnapshotRead()
 	if cmd == nil {
@@ -128,7 +129,7 @@ func TestRepositoryEventReconcilesHeaderWithoutOpeningPanel(t *testing.T) {
 	app := newTestApp(t)
 	root := newGitRepoFixture(t)
 	wsOf(app).RootPath = root
-	wsOf(app).Git = workspace.NewGitService(root)
+	wsOf(app).Git = gitrepo.New(root)
 	treeModel := filetree.NewFileTreeModel(root)
 	app.Tree = NewTreeState(treeModel, 24)
 	t.Cleanup(treeModel.StopWatcher)
@@ -157,7 +158,7 @@ func TestRepositoryEventReconcilesHeaderWithoutOpeningPanel(t *testing.T) {
 		t.Fatal("reconcile superseded the in-flight read")
 	}
 	gen := app.gitRefreshGen.Load()
-	app.applySourceControlResult(sourceControlResultMsg{gen: gen, snapshot: workspace.GitSnapshot{Branch: "work"}})
+	app.applySourceControlResult(sourceControlResultMsg{gen: gen, snapshot: gitrepo.Snapshot{Branch: "work"}})
 	if app.gitReadsInFlight != 0 {
 		t.Fatalf("in-flight reads = %d after settling, want 0", app.gitReadsInFlight)
 	}
@@ -173,7 +174,7 @@ func TestHeaderGitIdentityFollowsRepository(t *testing.T) {
 	app := newTestApp(t)
 	root := newGitRepoFixture(t)
 	wsOf(app).RootPath = root
-	wsOf(app).Git = workspace.NewGitService(root)
+	wsOf(app).Git = gitrepo.New(root)
 
 	snapshot := readGitSnapshotNow(t, app)
 	if snapshot.Branch != "work" {
@@ -209,13 +210,13 @@ func TestHeaderGitIdentityFollowsRepository(t *testing.T) {
 func TestSilentGitSnapshotSkipsUnchangedProjection(t *testing.T) {
 	app := newTestApp(t)
 	newSaveTestEditorAt(t, app, filepath.Join(t.TempDir(), "edit.go"), "package main\n")
-	snapshot := workspace.GitSnapshot{
+	snapshot := gitrepo.Snapshot{
 		Branch:  "main",
-		Changes: []workspace.GitChange{{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}},
+		Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}},
 	}
 	app.gitPanel.SetSnapshot(snapshot)
 
-	apply := func(next workspace.GitSnapshot) {
+	apply := func(next gitrepo.Snapshot) {
 		t.Helper()
 		gen := app.gitRefreshGen.Add(1)
 		app.gitReadsInFlight++
@@ -231,8 +232,8 @@ func TestSilentGitSnapshotSkipsUnchangedProjection(t *testing.T) {
 	}
 
 	changed := snapshot
-	changed.Changes = append(append([]workspace.GitChange(nil), snapshot.Changes...),
-		workspace.GitChange{Path: "b.go", Area: workspace.GitAreaUntracked, Code: "U"})
+	changed.Changes = append(append([]gitrepo.Change(nil), snapshot.Changes...),
+		gitrepo.Change{Path: "b.go", Area: gitrepo.AreaUntracked, Code: "U"})
 	apply(changed)
 	if !app.editorGitStale.Load() {
 		t.Fatal("moved repository state must invalidate the gutter annotation")
@@ -250,11 +251,11 @@ func TestSilentGitSnapshotStaysSilent(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	// No read in this test is executed: it asserts the presentation a read is
 	// allowed to produce, so the service never touches a real repository.
-	wsOf(app).Git = workspace.NewGitService(t.TempDir())
+	wsOf(app).Git = gitrepo.New(t.TempDir())
 	app.Tree.Visible = true
-	snapshot := workspace.GitSnapshot{
+	snapshot := gitrepo.Snapshot{
 		Branch:  "main",
-		Changes: []workspace.GitChange{{Path: "a.go", Area: workspace.GitAreaWorking, Code: "M"}},
+		Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}},
 	}
 	app.gitPanel.SetSnapshot(snapshot)
 	app.toggleWorkspacePanel(termdock.PanelGit)
@@ -320,7 +321,7 @@ func TestWorkspaceSwitchRebasesInFlightGitReads(t *testing.T) {
 		t.Fatalf("switch left %d abandoned reads owning the new project's slot", app.gitReadsInFlight)
 	}
 	app.applySourceControlResult(sourceControlResultMsg{
-		gen: 7, silent: true, snapshot: workspace.GitSnapshot{Branch: "old-branch"},
+		gen: 7, silent: true, snapshot: gitrepo.Snapshot{Branch: "old-branch"},
 	})
 	if app.gitReadsInFlight != 0 {
 		t.Fatal("an abandoned read stole a slot from the replacement project")

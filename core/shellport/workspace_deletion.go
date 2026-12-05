@@ -3,16 +3,17 @@ package shellport
 import (
 	"context"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 // SavedWorkspaceManagement is host-owned filesystem and lifetime work. Every
 // call runs off Update; connected shells always delegate to their selected core.
 type SavedWorkspaceManagement interface {
-	PreviewWorkspaceDeletion(context.Context, string, string) (workspace.Deletion, error)
-	DeleteSavedWorkspace(context.Context, workspace.Deletion) (workspace.DeletedWorkspace, error)
-	RestoreDeletedWorkspace(context.Context, workspace.DeletedWorkspace) error
+	PreviewWorkspaceDeletion(context.Context, string, string) (projectstore.Deletion, error)
+	DeleteSavedWorkspace(context.Context, projectstore.Deletion) (projectstore.Deleted, error)
+	RestoreDeletedWorkspace(context.Context, projectstore.Deleted) error
 }
 
 // SavedWorkspaceDeletionReceipts observes a lost acknowledgement without
@@ -21,14 +22,14 @@ type SavedWorkspaceDeletionReceipts interface {
 	WorkspaceDeletionReceipt(context.Context, string) (coreprotocol.Receipt, error)
 }
 
-func (l *local) PreviewWorkspaceDeletion(ctx context.Context, id, projectDir string) (workspace.Deletion, error) {
-	return workspace.PreviewWorkspaceDeletion(ctx, id, projectDir, l.ws.RootPath)
+func (l *local) PreviewWorkspaceDeletion(ctx context.Context, id, projectDir string) (projectstore.Deletion, error) {
+	return projectstore.PreviewDeletion(ctx, id, projectDir, l.ws.RootPath)
 }
 
-func (l *local) DeleteSavedWorkspace(ctx context.Context, plan workspace.Deletion) (workspace.DeletedWorkspace, error) {
-	return workspace.DeleteSavedWorkspace(ctx, plan)
+func (l *local) DeleteSavedWorkspace(ctx context.Context, plan projectstore.Deletion) (projectstore.Deleted, error) {
+	return projectstore.Delete(ctx, plan)
 }
 
-func (l *local) RestoreDeletedWorkspace(ctx context.Context, deleted workspace.DeletedWorkspace) error {
-	return workspace.RestoreDeletedWorkspace(ctx, deleted)
+func (l *local) RestoreDeletedWorkspace(ctx context.Context, deleted projectstore.Deleted) error {
+	return projectstore.Restore(ctx, deleted)
 }

@@ -13,7 +13,6 @@ import (
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 func TestActivityStripShowsUploadThenOwningThinkingInsteadOfPrompt(t *testing.T) {
@@ -160,7 +159,7 @@ func TestAgentActivityStripHasStableGeometryAndPaintOnlyTide(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("agent")
 	state := app.ws.AgentMgr().Get("agent").State
-	state.Messages.AppendMessage(conversation.Message{InternalID: "static", Role: workspace.MessageRoleAssistant, Content: "static body"})
+	state.Messages.AppendMessage(conversation.Message{InternalID: "static", Role: conversation.RoleAssistant, Content: "static body"})
 	state.Messages.AppendReasoning(reasoning.Delta{Text: "Inspecting the actual state", Kind: reasoning.Summary})
 	state.Running = true
 	state.TurnIdentity.Generation = 3

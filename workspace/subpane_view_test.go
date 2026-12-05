@@ -1,9 +1,10 @@
 package workspace
 
 import (
-	"crude/types/conversation"
 	"testing"
 	"time"
+
+	"crude/types/conversation"
 )
 
 func TestSubPaneViewReturnsPlainData(t *testing.T) {

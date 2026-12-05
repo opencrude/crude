@@ -112,6 +112,35 @@ func TestProjectToolReview(t *testing.T) {
 	}
 }
 
+// A tool shared by several languages should be offered for the files it serves
+// in total. Changing prevalence must not change the tool's remembered identity.
+func TestProjectToolReviewOrdersOffersByFilesServed(t *testing.T) {
+	c := reviewCatalog(t, "pkg:github/owner/repo@v1", "tool.zip", "bin/serve", "MIT")
+	plan := insight.AssemblyPlan{State: insight.AssemblyReady, Generation: 9, Languages: []insight.AssemblyLanguage{
+		{ID: "first", ServerID: "first-server", Status: insight.ToolMissing, Package: "fixture", Command: "serve", Files: 8},
+		{ID: "second", ServerID: "second-server", Status: insight.ToolMissing, Package: "fixture", Command: "serve", Files: 9},
+		{ID: "third", ServerID: "other-server", Status: insight.ToolMissing, Package: "other", Command: "other", Files: 12},
+	}}
+	build := func() insight.ProjectToolReview {
+		t.Helper()
+		review, err := buildProjectToolReview("project", "root", plan, c, []string{"linux_x64_gnu"})
+		if err != nil || len(review.Items) != 2 {
+			t.Fatalf("tool review: %+v, %v", review, err)
+		}
+		return review
+	}
+	sharedFirst := build()
+	if sharedFirst.Items[0].Package != "fixture" {
+		t.Fatalf("the shared tool serves more files: %+v", sharedFirst.Items)
+	}
+	plan.Languages[2].Files = 31
+	otherFirst := build()
+	if otherFirst.Items[0].Package != "other" || otherFirst.Items[0].ID != sharedFirst.Items[1].ID ||
+		otherFirst.Items[1].ID != sharedFirst.Items[0].ID {
+		t.Fatalf("file counts did not change presentation independently of identity: %+v", otherFirst.Items)
+	}
+}
+
 func TestProjectToolReviewNamesPackageManagerPrerequisites(t *testing.T) {
 	c, err := catalog.Builtin()
 	if err != nil {

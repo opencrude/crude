@@ -30,9 +30,9 @@ import (
 // server offers workspace diagnostics. Push (publishDiagnostics) keeps working
 // beside it; each source is one part of a document's publication.
 //
-// A document is pulled only while the server holds it open: servers answer a
-// pull for a file they have not opened with an empty full report, which would
-// erase real problems.
+// Ordinary document pulls require an open document. Some providers return
+// an empty report for unopened files. Only a provider with explicit catalog
+// evidence of disk support may use PullDiskDiagnostics.
 
 const (
 	pushPart = "push"
@@ -52,6 +52,55 @@ var (
 // ErrWorkspacePullRefresh ends a workspace pull that the server asked to
 // start again (workspace/diagnostic/refresh or ServerCancelled).
 var ErrWorkspacePullRefresh = errors.New("the language server asked for its workspace diagnostics again")
+
+// ErrDiskDiagnosticsUnavailable means the running provider does not offer a
+// diagnostic request for the file.
+var ErrDiskDiagnosticsUnavailable = errors.New("the language server does not offer this file check")
+
+// PullDiskDiagnostics uses the live document diagnostic capability, but
+// creates no document state and sends no text or editor notifications.
+func (l *LSPIntegration) PullDiskDiagnostics(ctx context.Context, path, language string) (insight.DiagnosticPublication, error) {
+	l.mu.Lock()
+	launch, client := l.launch, l.client
+	if launch == nil || client == nil || l.openFiles[path] != nil {
+		l.mu.Unlock()
+		return insight.DiagnosticPublication{}, context.Canceled
+	}
+	ids := launch.pull.documentIdentifiers(path, language)
+	if len(ids) == 0 {
+		l.mu.Unlock()
+		return insight.DiagnosticPublication{}, ErrDiskDiagnosticsUnavailable
+	}
+	launch.pull.wg.Add(1)
+	l.mu.Unlock()
+	defer launch.pull.wg.Done()
+
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(launch.pull.work, cancel)
+	defer stop()
+	defer cancel()
+	var all []protocol.Diagnostic
+	for _, id := range ids {
+		documentPulls.Inc()
+		raw, err := client.RequestDocumentDiagnostics(ctx, protocol.URIFromPath(path), id, "")
+		if err != nil {
+			return insight.DiagnosticPublication{}, err
+		}
+		part, _, ok := documentReportPart(raw, &documentPull{})
+		if !ok {
+			return insight.DiagnosticPublication{}, errors.New("the language server did not send a full report")
+		}
+		all = append(all, part.diags...)
+	}
+	l.mu.Lock()
+	valid := l.launch == launch && l.openFiles[path] == nil && ctx.Err() == nil
+	l.mu.Unlock()
+	if !valid {
+		return insight.DiagnosticPublication{}, context.Canceled
+	}
+	diags, limited, detail := transportDiagnostics(all)
+	return insight.DiagnosticPublication{Diagnostics: diags, Limited: limited, Detail: detail}, nil
+}
 
 // diagnosticPart is one source's report for the document's current version.
 type diagnosticPart struct {
@@ -444,20 +493,26 @@ func (l *LSPIntegration) runDocumentPull(ctx context.Context, r documentPullRequ
 // report repeats the kept full report for its result ID.
 func documentReportPart(raw json.RawMessage, pull *documentPull) (diagnosticPart, string, bool) {
 	var report struct {
-		Kind     string            `json:"kind"`
+		Kind     *string           `json:"kind"`
 		ResultID string            `json:"resultId"`
 		Items    []json.RawMessage `json:"items"`
 	}
-	if json.Unmarshal(raw, &report) != nil {
+	if json.Unmarshal(raw, &report) != nil || report.Kind == nil {
 		return diagnosticPart{}, "", false
 	}
-	switch report.Kind {
+	switch *report.Kind {
 	case "unchanged":
 		if report.ResultID == "" || report.ResultID != pull.resultID {
 			return diagnosticPart{}, "", false
 		}
 		return pull.kept, report.ResultID, true
-	case "full":
+	case "full", "":
+		// Some servers serialize the required union tag as its zero value
+		// (gopls's experimental document diagnostics). Accept only an
+		// explicit array of items, not a missing or null report.
+		if report.Items == nil || *report.Kind == "" && report.ResultID != "" {
+			return diagnosticPart{}, "", false
+		}
 		part, ok := reportItemsPart(report.Items, validOriginalDiagnosticJSON(raw))
 		return part, report.ResultID, ok
 	}
@@ -530,12 +585,34 @@ func (l *LSPIntegration) publishPartsLocked(launch *lspLaunch, path string, stat
 	var diags []protocol.Diagnostic
 	var raw []json.RawMessage
 	exact, originals := true, true
+	var seen map[insight.LSPDiagnostic]json.RawMessage
+	if len(keys) > 1 {
+		seen = make(map[insight.LSPDiagnostic]json.RawMessage)
+	}
 	for _, key := range keys {
 		part := state.parts[key]
-		diags = append(diags, part.diags...)
-		raw = append(raw, part.raw...)
 		exact = exact && !part.unversioned
 		originals = originals && (part.raw != nil || len(part.diags) == 0)
+		if seen == nil {
+			diags, raw = part.diags, part.raw
+			continue
+		}
+		for i, diagnostic := range part.diags {
+			var original json.RawMessage
+			if i < len(part.raw) {
+				original = part.raw[i]
+			}
+			visible := projectDiagnostic(diagnostic)
+			if previous, duplicate := seen[visible]; duplicate {
+				// Display an identical problem once. Do not select one
+				// provider's opaque action data if the originals disagree.
+				originals = originals && bytes.Equal(previous, original)
+				continue
+			}
+			seen[visible] = original
+			diags = append(diags, diagnostic)
+			raw = append(raw, original)
+		}
 	}
 	publication := insight.DiagnosticPublication{
 		Boundary: cloneBoundary(state.boundary), WireVersion: state.version, Sequence: l.sequence + 1,

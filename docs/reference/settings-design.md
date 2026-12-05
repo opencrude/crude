@@ -76,6 +76,9 @@ format. The reference implementation is `tui/screens/settingspages/surface.go` (
 - **Navigation** has one path, `openCategory`, shared by rail clicks and search
   Enter: a clean editor closes, a dirty one asks first and the navigation resumes
   after the decision. Hover and wheel over the rail never navigate.
+  The Application/Workspace switch loads the other layer in the same window.
+  It keeps the current page and scroll where available, and asks before it
+  discards unsaved work.
 
 General groups update policy with layout, attachment opening and text direction;
 Appearance remains the theme and palette page. Updates is a section, not another

@@ -2,13 +2,15 @@ package core
 
 import (
 	"context"
+	"reflect"
+	"testing"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
-	"reflect"
-	"testing"
+	"crude/workspace/langserver"
 )
 
 func TestLSPDiagnosticConsumersIndependentAndClears(t *testing.T) {
@@ -52,7 +54,7 @@ func TestLSPTypedRenameRequiresCoreReviewInsteadOfRawShellEdits(t *testing.T) {
 	}
 }
 func TestLSPPrepareWorkerCaptureAndCancellation(t *testing.T) {
-	manager := workspace.NewLSPManager(nil)
+	manager := langserver.New(nil)
 	t.Cleanup(manager.Close)
 	a := &actor{ws: &workspace.Workspace{RootPath: "/project", LSPMgr: manager}}
 	run, ok := a.prepareLSP(coreprotocol.Request{Method: coreprotocol.LSPSnapshotMethod, Payload: mustTestPayload(coreprotocol.LSPRequest{})})
@@ -78,7 +80,7 @@ func TestLSPPrepareWorkerCaptureAndCancellation(t *testing.T) {
 	}
 }
 func TestLSPSnapshotSettingsDetached(t *testing.T) {
-	manager := workspace.NewLSPManager(nil)
+	manager := langserver.New(nil)
 	t.Cleanup(manager.Close)
 	manager.SetSettings(setting.LSP{Languages: map[string]setting.LSPLanguage{"go": {Command: "test", Args: []string{"serve"}}}})
 	s := lspSnapshot(manager)

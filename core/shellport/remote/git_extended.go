@@ -5,10 +5,11 @@ import (
 	"errors"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 var (
@@ -16,7 +17,7 @@ var (
 	_ shellport.GitHistory         = gitService{}
 )
 
-func (g gitService) Remotes(ctx context.Context) ([]workspace.GitRemote, error) {
+func (g gitService) Remotes(ctx context.Context) ([]gitrepo.Remote, error) {
 	var out coreprotocol.GitRemotesResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitRemotes, &coreprotocol.GitRemotesRequest{RepositoryRoot: g.root}, &out)
 	return out.Remotes, err
@@ -38,7 +39,7 @@ func (g gitService) FetchRemote(ctx context.Context, remote string) error {
 	return g.callRemoteTransfer(ctx, coreprotocol.GitFetchRemote, &coreprotocol.GitNamedRemoteRequest{RepositoryRoot: g.root, Remote: remote}, &coreprotocol.Empty{})
 }
 
-func (g gitService) PullRemote(ctx context.Context, remote, branch string, strategy workspace.GitPullStrategy) (workspace.GitSyncResult, error) {
+func (g gitService) PullRemote(ctx context.Context, remote, branch string, strategy gitrepo.PullStrategy) (gitrepo.SyncResult, error) {
 	var out coreprotocol.GitRemoteResult
 	err := g.callRemoteTransfer(ctx, coreprotocol.GitPullRemote, &coreprotocol.GitPullRemoteRequest{
 		RepositoryRoot: g.root, Remote: remote, Branch: branch, Strategy: strategy,
@@ -46,7 +47,7 @@ func (g gitService) PullRemote(ctx context.Context, remote, branch string, strat
 	return out.Sync, err
 }
 
-func (g gitService) PreviewPush(ctx context.Context, remote, branch string, setUpstream bool) (workspace.GitPushPreview, error) {
+func (g gitService) PreviewPush(ctx context.Context, remote, branch string, setUpstream bool) (gitrepo.PushPreview, error) {
 	var out coreprotocol.GitPreviewPushResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewPush, &coreprotocol.GitPreviewPushRequest{
 		RepositoryRoot: g.root, Remote: remote, Branch: branch, SetUpstream: setUpstream,
@@ -54,7 +55,7 @@ func (g gitService) PreviewPush(ctx context.Context, remote, branch string, setU
 	return out.Preview, err
 }
 
-func (g gitService) PushReviewed(ctx context.Context, preview workspace.GitPushPreview) error {
+func (g gitService) PushReviewed(ctx context.Context, preview gitrepo.PushPreview) error {
 	return g.callRemoteTransfer(ctx, coreprotocol.GitPushReviewed, &coreprotocol.GitPushReviewedRequest{RepositoryRoot: g.root, Preview: preview}, &coreprotocol.Empty{})
 }
 
@@ -76,27 +77,27 @@ func (g gitService) callRemoteTransfer(ctx context.Context, method string, in co
 	return err
 }
 
-func (g gitService) Log(ctx context.Context, query workspace.GitLogQuery) (workspace.GitLogPage, error) {
+func (g gitService) Log(ctx context.Context, query gitrepo.LogQuery) (gitrepo.LogPage, error) {
 	var out coreprotocol.GitLogResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitLog, &coreprotocol.GitLogRequest{RepositoryRoot: g.root, Query: query}, &out)
 	return out.Page, err
 }
 
-func (g gitService) CompareBranches(ctx context.Context, query workspace.GitBranchCompareQuery) (workspace.GitBranchComparison, error) {
+func (g gitService) CompareBranches(ctx context.Context, query gitrepo.BranchCompareQuery) (gitrepo.BranchComparison, error) {
 	var out coreprotocol.GitCompareBranchesResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCompareBranches, &coreprotocol.GitCompareBranchesRequest{RepositoryRoot: g.root, Query: query}, &out)
 	return out.Comparison, err
 }
 
 // CompareRevisionFile reads the reviewed path from exact host-side objects.
-func (g gitService) CompareRevisionFile(ctx context.Context, file workspace.GitRevisionFile) (workspace.GitComparison, error) {
+func (g gitService) CompareRevisionFile(ctx context.Context, file gitrepo.RevisionFile) (gitrepo.Comparison, error) {
 	var out coreprotocol.GitCompareResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCompareRevisionFile, &coreprotocol.GitRevisionFileRequest{RepositoryRoot: g.root, File: file}, &out)
 	return out.Comparison, err
 }
 
 // PreviewLeasePush checks the fetched tip against the exact push destination.
-func (g gitService) PreviewLeasePush(ctx context.Context, remote, branch string) (workspace.GitPushPreview, error) {
+func (g gitService) PreviewLeasePush(ctx context.Context, remote, branch string) (gitrepo.PushPreview, error) {
 	var out coreprotocol.GitPreviewPushResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewPush, &coreprotocol.GitPreviewPushRequest{RepositoryRoot: g.root, Remote: remote, Branch: branch, WithLease: true}, &out)
 	return out.Preview, err

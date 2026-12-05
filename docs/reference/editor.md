@@ -699,9 +699,10 @@ refresh after success without dropping the query/replacement draft.
   an LF file under `core.autocrlf`, is never "Not committed yet"; a pure
   terminator change is reported by Git status, not the gutter.
 - `editor.Buffer` is the one live-text/savepoint authority shared by views.
-  `workspace.DocumentSaveService` is the one autosave-deadline and disk-commit
-  authority. Editor, PieceTable, watchers, and LSP must never write files or
-  maintain competing dirty flags.
+  `workspace/docsave` owns checked disk commits. Its scheduler also serves
+  connected shells: they own their deadlines, but ask the core to write bytes.
+  Editor, PieceTable, watchers, and LSP must never write files or maintain
+  competing dirty flags.
 - An unnamed connected document has a core-owned identity and no disk path.
   Its edits, undo history and shared views use the ordinary document owner.
   Automatic saves do not schedule or write it. Its first manual Save asks for a
@@ -879,7 +880,7 @@ Tea's update goroutine (the tab-close hang).
   Writer Close shares one bounded join and reports an unjoined worker, never
   silent success after a timeout or a fresh detached waiter per caller.
 - `lspPipeMonitor.Done()` closes when the connection dies for any reason (read
-  EOF, write error, queue cap, graceful close). `workspace.LSPManager` observes
+  EOF, write error, queue cap, graceful close). `langserver.Manager` observes
   `LSPClient.Done()`, marks that producer's retained diagnostics stale, marks it `LSPFailed` and
   stops the process. An unexpected exit then restarts that server with its open
   documents, at most four times in three minutes
@@ -976,8 +977,8 @@ Tea's update goroutine (the tab-close hang).
   and a quiet interval) under the caller's deadline. This is observed quiescence,
   not proof of complete indexing, exact publication revision or whole-project
   coverage. Diagnostics carry `source` and `code`.
-- `LSPManager` documents have holders: the editor view flag and a refcount of
-  agent probes (`workspace/lsp_probe.go`). A document closes on the server only
+- `langserver.Manager` documents have holders: the editor view flag and a refcount of
+  agent probes (`workspace/langserver/probe.go`). A document closes on the server only
   when no holder remains. Probes are allowed when the session's agent code
   intelligence is on and workspace execution Trust permits them even if editor
   LSP is off; a user-paused server refuses both. Probe results are plain data
@@ -1868,7 +1869,7 @@ full-sync servers. A server that declines changes is not queried on unsent text.
 ### Shared diagnostic facts
 
 `DocumentService.Insight` owns the bounded published diagnostic store in
-`insight/facts`. `LSPManager` remains the sole server/transport lifetime owner,
+`insight/facts`. `langserver.Manager` remains the sole server/transport lifetime owner,
 not another raw diagnostic cache. A batch identifies the workspace generation,
 canonical document ID/path/revision and runtime lifetime, context generation,
 actual producer instance, launch-configuration identity, publication sequence,
@@ -1931,7 +1932,7 @@ an exact source match replaces it through the normal projection.
 
 #### Project producers and unopened files
 
-`LSPManager.SetProjectProducers` takes project-scoped servers (a root and a
+`langserver.Manager.SetProjectProducers` takes project-scoped servers (a root and a
 launch spec). A project producer starts without an open document, through the
 same trust, master switch, start policy, pause, `MaxServers` and governor
 admission as document servers, and shares a process with documents that resolve
@@ -1946,6 +1947,9 @@ manager publishes such a report as a `disk` fact with document ID
 `unopened:<path>`, bound to the producer instance and its context key, not to a
 text revision. `InsightDiagnostics.FromProjectCheck` identifies these facts.
 Only reports inside both the workspace root and the producer root are accepted.
+For a discovered file, the same resolved root and launch own the closed file
+and its editor. An enclosing root cannot overwrite the nested project's report,
+even with an earlier empty result.
 
 - An open document owns its file: opening it removes the project fact, and
   unopened reports for it are ignored until it closes.
@@ -1987,8 +1991,10 @@ Code's language client (`vscode-languageserver-node`,
   pulls again unless `retriggerRequest` is false. With inter-file dependencies,
   an edit's pull is followed by the provider's other open documents, one at a
   time, 500 ms apart.
-- **Only open documents are pulled.** Servers answer a pull for a file they
-  have not opened with an empty full report, which would erase real problems.
+- **Document pulls normally require an open file.** Some servers answer an
+  unopened file with an empty report. Crude sends pulls directly to disk
+  only for a catalog-declared provider and language that support them, and
+  only when the running server offers that request.
   Closed files get pull answers through a disk view of the project check or
   from workspace pull.
 - **Parts.** Push and each pull provider are separate parts of the document's
@@ -2005,7 +2011,7 @@ Code's language client (`vscode-languageserver-node`,
   therefore get an answer for each file instead of "did not report in time".
 - **Workspace pull.** A provider with `workspaceDiagnostics` makes the server a
   project reporter (`reportsProjectLocked`): coverage says "Checks the whole
-  project" and the project check skips its files. `workspace/lsp_workspace_pull.go`
+  project" and the project check skips its files. `workspace/langserver/workspace_pull.go`
   keeps one `workspace/diagnostic` request per server with `previousResultIds`
   and a partial result token. If the provider registers while the project check
   is borrowing files for the same server and root, Crude ends that fallback pass
@@ -2062,7 +2068,18 @@ roots before a slow fallback can delay native reporting. A server that offers
 workspace diagnostics supplies its own project results. A report about one unopened file establishes a result for
 that file, not project-wide coverage for its process or for other roots.
 
-The fallback (`workspace/lsp_project_check.go`) covers the entire group, not
+For providers that push a subset of the available diagnostics, the same
+scheduler can ask for a complete document report without sending `didOpen`
+or a copy of the text. Gopls, for example, pushes project type errors but does
+not run all its analyzers for unopened packages; its Go-source pulls supply
+those additional findings. The workspace checks the disk source and producer
+before accepting the result. A later partial push cannot erase a fuller disk
+report. A watched source or same-directory change invalidates that check. A
+changed project manifest assigned to that launch invalidates checks in its root.
+The result describes the provider's active build context, not every target or
+set of build flags.
+
+The scheduler (`workspace/langserver/project_check.go`) covers the eligible group, not
 just files that happen to be closed when the pass starts:
 
 - Current results count, including clean and open files. The editor owns open
@@ -2080,10 +2097,15 @@ just files that happen to be closed when the pass starts:
   system-load waits, not foreground priority or capacity limits. A file that
   times out under contention is retried later. On a quiet computer an
   unanswered file stays unchecked, but does not disqualify its neighbors.
-- Problems shows `Analyzing project: server checked/total` per fallback launch.
-  Unanswered files are marked unchecked. Narrow panes put counters above the
-  actions when needed; **+N more** shows the next servers. Native reporters
-  have no fabricated file count. **Refresh** restarts the servers and rechecks.
+  When idle project-only servers hold every slot, an admitted disk check can
+  borrow one slot. It does not stop an editor's server, an active probe, or a
+  server that reports indexing work. The governor still checks every launch.
+- Problems shows progress per scheduled launch. A failed launch says
+  **Could not start**, not `0/12`; the server's error remains in language-server
+  health and Notices. Incomplete checks say **No problems reported** rather
+  than declaring the project clean. Narrow panes page the results with
+  **+N more**. Native pushes have no fabricated file count. **Refresh**
+  restarts the servers and rechecks.
   Some push servers do not process outside edits until a refresh. Changed native
   results stay out of date until the server replaces them. Losing the root or
   its watcher never turns an old error into a clean answer.
@@ -2094,7 +2116,7 @@ is no protocol preference. For the isolated forced-fallback load test, see
 
 #### Assembly service and coverage
 
-The assembly service (`workspace/lsp_assembly.go`) plans the project's code
+The assembly service (`workspace/langserver/assembly.go`) plans the project's code
 intelligence from data. It runs no project code.
 
 1. **Discovery.** A bounded listing of file names (`third_party/fastwalk`, two
@@ -2105,7 +2127,8 @@ intelligence from data. It runs no project code.
    counting. Ignore inputs use bounded no-follow regular-file reads; links and
    special files supply no rules. Read/traversal errors fail discovery instead of
    claiming a complete plan. A larger project is marked limited, not complete.
-2. **Resolution.** For each language, launch resolution picks the server. The
+2. **Resolution.** The batch validates the settings and indexes custom file
+   extensions once. For each language, launch resolution picks the server. The
    program is looked up without starting it: an absolute path from settings,
    then the tool store, then the system path. Path folders inside the
    workspace are skipped for ambient lookup, so a project cannot supply its own
@@ -2119,8 +2142,11 @@ intelligence from data. It runs no project code.
    diagnostics `lsp` view lists it.
 4. **Activation.** A ready server whose catalog scope is `project` becomes a
    project producer at its project root. A server found in the tool store
-   launches from there. A server that is not installed never launches: the
-   status names the missing program, and editing stays usable.
+   launches from there. Background starts give priority to roots with more
+   matching files; opening a file takes priority over background analysis.
+   Crude does not allocate a process or admission ticket for every discovered
+   root. A server that is not installed never launches: the status names the
+   missing program, and editing stays usable.
 
 The workspace starts the service when its analysis runtime starts. Settings
 changes and **Start Language Servers** run it again; a newer run cancels an

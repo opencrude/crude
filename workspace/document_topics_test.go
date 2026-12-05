@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
 
@@ -44,7 +46,7 @@ func TestDocumentTopicOrderedDeltasSavepointAndGap(t *testing.T) {
 	if string(text) != "XabcY" || delta.Snapshot.Revision != 3 || !delta.Snapshot.Dirty {
 		t.Fatalf("wrong bytes/metadata: %q %+v", text, delta)
 	}
-	if _, err := s.Save(t.Context(), a, snapshot.ID, 3, DocumentSaveManual); err != nil {
+	if _, err := s.Save(t.Context(), a, snapshot.ID, 3, docsave.Manual); err != nil {
 		t.Fatal(err)
 	}
 	metadata, saved, err := s.TopicDocument(b, snapshot.ID, 3, initial.Snapshot.Saved)

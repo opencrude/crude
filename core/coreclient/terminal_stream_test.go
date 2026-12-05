@@ -7,10 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 func TestTerminalAppliedSubscriptionWithholdsAckAndEndsRejectedOwner(t *testing.T) {
@@ -25,7 +26,7 @@ func TestTerminalAppliedSubscriptionWithholdsAckAndEndsRejectedOwner(t *testing.
 			close(c.ready)
 			ctx, cancel := context.WithCancel(t.Context())
 			entered, applied := make(chan struct{}), make(chan error, 1)
-			sub := c.SubscribeTerminalApplied(ctx, "workspace", "terminal", func(_ workspace.TerminalProjection, err error) error {
+			sub := c.SubscribeTerminalApplied(ctx, "workspace", "terminal", func(_ terminalruntime.Projection, err error) error {
 				if err != nil {
 					return err
 				}
@@ -54,7 +55,7 @@ func TestTerminalAppliedSubscriptionWithholdsAckAndEndsRejectedOwner(t *testing.
 				row[i] = terminalvt.Cell{Text: "x", Width: 1}
 			}
 			packed := terminalvt.AppendRow(nil, row, false)
-			frame := coreprotocol.TerminalFrame{Projection: workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: packed}, {Index: 1, Data: packed}}}
+			frame := coreprotocol.TerminalFrame{Projection: terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: packed}, {Index: 1, Data: packed}}}
 			if err := sendValues(s, &coreprotocol.TopicHeader{Seq: 1, Reset: true}, &frame); err != nil {
 				t.Fatal(err)
 			}
@@ -108,11 +109,11 @@ func TestTerminalAppliedSubscriptionWithholdsAckAndEndsRejectedOwner(t *testing.
 func TestTerminalMotionFloodKeepsLatestAndOrderedQuit(t *testing.T) {
 	s := &TerminalInputStream{wake: make(chan struct{}, 1)}
 	for i := range 300 {
-		if err := s.Submit(workspace.TerminalInput{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
+		if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Submit(workspace.TerminalInput{Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}}); err != nil {
+	if err := s.Submit(terminalruntime.Input{Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -121,11 +122,11 @@ func TestTerminalMotionFloodKeepsLatestAndOrderedQuit(t *testing.T) {
 		t.Fatalf("motion backlog %#v", batch)
 	}
 	for i := range 300 {
-		if err := s.Submit(workspace.TerminalInput{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
+		if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Submit(workspace.TerminalInput{Kind: "key", Key: terminalvt.Key{Text: "z"}}); err != nil {
+	if err := s.Submit(terminalruntime.Input{Kind: "key", Key: terminalvt.Key{Text: "z"}}); err != nil {
 		t.Fatal(err)
 	}
 	batch, delay := s.takeBatch(batch[:0], now.Add(time.Millisecond))
@@ -142,21 +143,21 @@ func TestTerminalMotionFloodKeepsLatestAndOrderedQuit(t *testing.T) {
 func TestTerminalInputNeverSilentlyOverflows(t *testing.T) {
 	s := &TerminalInputStream{wake: make(chan struct{}, 1)}
 	for range 256 {
-		if err := s.Submit(workspace.TerminalInput{Kind: "key"}); err != nil {
+		if err := s.Submit(terminalruntime.Input{Kind: "key"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Submit(workspace.TerminalInput{Kind: "key"}); !errors.Is(err, workspace.ErrTerminalBackpressure) || len(s.queue) != 256 {
+	if err := s.Submit(terminalruntime.Input{Kind: "key"}); !errors.Is(err, terminalruntime.ErrBackpressure) || len(s.queue) != 256 {
 		t.Fatal("overflow changed accepted queue", err)
 	}
 }
 
 func TestTerminalMotionCannotReplayDragAfterRelease(t *testing.T) {
 	s := &TerminalInputStream{wake: make(chan struct{}, 1)}
-	if err := s.Submit(workspace.TerminalInput{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: 3}}); err != nil {
+	if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Submit(workspace.TerminalInput{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseRelease, X: 4}}); err != nil {
+	if err := s.Submit(terminalruntime.Input{Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseRelease, X: 4}}); err != nil {
 		t.Fatal(err)
 	}
 	batch, _ := s.takeBatch(nil, time.Now())
@@ -173,7 +174,7 @@ func TestTerminalGridChangedRowsAreImmutableAndSequenceFenced(t *testing.T) {
 		}
 		return terminalvt.AppendRow(nil, cells, false)
 	}
-	frame := coreprotocol.TerminalFrame{Projection: workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("a")}, {Index: 1, Data: row("b")}}}
+	frame := coreprotocol.TerminalFrame{Projection: terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("a")}, {Index: 1, Data: row("b")}}}
 	g := &TerminalGrid{}
 	p, err := g.Apply(coreprotocol.TopicHeader{Seq: 1, Reset: true}, frame)
 	if err != nil {

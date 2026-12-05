@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"sync"
 
+	"crude/core/internal/resourcelane"
+
+	"crude/workspace/projectstore"
+
 	"crude/types/conversation"
 	"crude/workspace"
 )
@@ -19,7 +23,7 @@ func (r *Runtime) reserveIdle(ctx context.Context, purpose workspace.IdlePurpose
 			releases[i]()
 		}
 	}
-	storage, ok := workspace.TryIdleStorageLease()
+	storage, ok := projectstore.TryIdleStorageLease()
 	if !ok {
 		return nil, conversation.IdleSettling("saved workspace catalog or storage operation is still running")
 	}
@@ -40,8 +44,8 @@ func (r *Runtime) reserveIdle(ctx context.Context, purpose workspace.IdlePurpose
 					local[i]()
 				}
 			}
-			for _, lane := range []*resourceLane{a.resourceLane, a.terminalLane} {
-				u, ok := lane.beginIdleLease()
+			for _, lane := range []*resourcelane.Lane{a.resourceLane, a.terminalLane} {
+				u, ok := lane.BeginIdleLease()
 				if !ok {
 					rollback()
 					refusal = conversation.IdleSettling("resource operation is still running")

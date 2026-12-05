@@ -5,10 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/tui/editor"
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/workspace"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -24,9 +25,8 @@ func newSaveTestEditor(t *testing.T, app *App, content string) *editor.Editor {
 func newAutosaveTestApp(t *testing.T) *App {
 	t.Helper()
 	app := newFullTestApp(t)
-	wsOf(app).Documents = workspace.NewDocumentSaveService()
-	wsOf(app).Documents.SetEventBus(app.eventBus)
-	t.Cleanup(wsOf(app).Documents.Close)
+	saves := wsOf(app).EnsureDocumentSaves(app.eventBus)
+	t.Cleanup(saves.Close)
 	return app
 }
 
@@ -77,7 +77,7 @@ func TestEditorSaveSnapshotDoesNotClearNewerEdits(t *testing.T) {
 	app := newFullTestApp(t)
 	ed := newSaveTestEditor(t, app, "base")
 	ed.InsertRune('x')
-	cmd := app.requestEditorSave(ed, workspace.DocumentSaveManual, false)
+	cmd := app.requestEditorSave(ed, docsave.Manual, false)
 	if cmd == nil {
 		t.Fatal("missing save command")
 	}
@@ -90,7 +90,7 @@ func TestEditorSaveSnapshotDoesNotClearNewerEdits(t *testing.T) {
 	if string(data) != "xbase" || ed.Value() != "xybase" || !ed.Modified() {
 		t.Fatalf("disk=%q editor=%q dirty=%v", data, ed.Value(), ed.Modified())
 	}
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	if ed.Modified() {
 		t.Fatal("latest revision did not become clean")
 	}
@@ -127,7 +127,7 @@ func TestLateSaveAckAfterUndoClosesWithoutSavePrompt(t *testing.T) {
 	app := newFullTestApp(t)
 	ed := newSaveTestEditor(t, app, "base")
 	ed.InsertRune('x')
-	cmd := app.requestEditorSave(ed, workspace.DocumentSaveManual, false)
+	cmd := app.requestEditorSave(ed, docsave.Manual, false)
 	ed.InsertRune('y')
 	ed.Undo()
 	finishSaveCommand(t, app, cmd)
@@ -144,11 +144,11 @@ func TestAutosavePreservesTextWhileManualSaveFormats(t *testing.T) {
 	ed := newSaveTestEditor(t, app, "package main\nfunc f(){println(1)}\n")
 	ed.InsertRune(' ')
 	exact, revision, cursor := ed.Value(), ed.Revision(), ed.CursorCol()
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveAfterDelay, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.AfterDelay, false))
 	if ed.Value() != exact || ed.Revision() != revision || ed.CursorCol() != cursor || ed.Modified() {
 		t.Fatal("autosave mutated document or view state")
 	}
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	if ed.Value() == exact || ed.Modified() {
 		t.Fatal("explicit formatting did not save formatted content")
 	}
@@ -165,7 +165,7 @@ func TestExternalWriteBlocksSaveWithoutLosingLocalText(t *testing.T) {
 	if err := os.WriteFile(ed.FilePath(), []byte("external"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveAfterDelay, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.AfterDelay, false))
 	data, err := os.ReadFile(ed.FilePath())
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestExternalWriteBlocksSaveWithoutLosingLocalText(t *testing.T) {
 	if string(data) != "external" || ed.Value() != "xbase" || !ed.Modified() {
 		t.Fatal("conflict lost content")
 	}
-	if cmd := app.requestEditorSave(ed, workspace.DocumentSaveAfterDelay, false); cmd != nil {
+	if cmd := app.requestEditorSave(ed, docsave.AfterDelay, false); cmd != nil {
 		t.Fatal("conflict repeated automatic write")
 	}
 }
@@ -183,7 +183,7 @@ func TestDiscardCancelsQueuedSaveBeforeClosing(t *testing.T) {
 	ed := newSaveTestEditor(t, app, "base")
 	path := ed.FilePath()
 	ed.InsertRune('x')
-	cmd := app.requestEditorSave(ed, workspace.DocumentSaveAfterDelay, false)
+	cmd := app.requestEditorSave(ed, docsave.AfterDelay, false)
 	app.closeEditorTabForce(path)
 	if !ed.IsOpen() {
 		t.Fatal("closed before owned writer settled")
@@ -205,7 +205,7 @@ func TestSavedWatcherEchoDoesNotReloadOrClearUndo(t *testing.T) {
 	app := newFullTestApp(t)
 	ed := newSaveTestEditor(t, app, "base")
 	ed.InsertRune('x')
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	revision := ed.Revision()
 	app.applyEditorDisk(app.refreshEditorDiskCmd(ed)().(editorDiskResultMsg))
 	if ed.Revision() != revision {
@@ -221,7 +221,7 @@ func TestDisableCancelsInFlightAutomaticSave(t *testing.T) {
 	app := newFullTestApp(t)
 	ed := newSaveTestEditor(t, app, "base")
 	ed.InsertRune('x')
-	cmd := app.requestEditorSave(ed, workspace.DocumentSaveAfterDelay, false)
+	cmd := app.requestEditorSave(ed, docsave.AfterDelay, false)
 	app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveOff})
 	finishSaveCommand(t, app, cmd)
 	if !ed.Modified() {
@@ -248,7 +248,7 @@ func TestExternalDeletionBecomesExplicitRecreatableConflict(t *testing.T) {
 	if !ed.Modified() || app.editorSaves[ed.BufferID()] == nil {
 		t.Fatal("deletion did not become a visible conflict")
 	}
-	finishSaveCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestInactiveBufferAutosaveDoesNotStealActiveEditor(t *testing.T) {
 	first.InsertRune('x')
 	second := newSaveTestEditor(t, app, "second")
 	secondPath := second.FilePath()
-	finishSaveCommand(t, app, app.requestEditorSave(first, workspace.DocumentSaveAfterDelay, false))
+	finishSaveCommand(t, app, app.requestEditorSave(first, docsave.AfterDelay, false))
 	if app.EditorState.Editor != second || app.EditorState.ActiveView != secondPath {
 		t.Fatal("inactive save stole active editor")
 	}
@@ -324,7 +324,7 @@ func TestRenameBeforeSaveAcknowledgementKeepsCommittedBaseline(t *testing.T) {
 	}
 	ed := app.EditorState.Editor
 	ed.InsertRune('x')
-	msg := app.requestEditorSave(ed, workspace.DocumentSaveManual, false)().(editorSaveResultMsg)
+	msg := app.requestEditorSave(ed, docsave.Manual, false)().(editorSaveResultMsg)
 	if msg.result.Err != nil || !msg.result.Committed {
 		t.Fatalf("save committed=%v err=%v", msg.result.Committed, msg.result.Err)
 	}
@@ -342,7 +342,7 @@ func TestRenameBeforeSaveAcknowledgementKeepsCommittedBaseline(t *testing.T) {
 	if ed.Modified() {
 		t.Fatal("rename discarded the committed save acknowledgement")
 	}
-	if cmd := app.requestEditorSave(ed, workspace.DocumentSaveManual, false); cmd != nil {
+	if cmd := app.requestEditorSave(ed, docsave.Manual, false); cmd != nil {
 		t.Fatal("clean renamed buffer requested another save")
 	}
 	data, err := os.ReadFile(newPath)

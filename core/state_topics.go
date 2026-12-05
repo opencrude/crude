@@ -1,10 +1,11 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"sync"
 	"time"
+
+	"crude/core/internal/topiclog"
 
 	"crude/agent/collaboration"
 	"crude/core/coreprotocol"
@@ -26,7 +27,7 @@ type stateSlot struct {
 	changed   chan struct{}
 	pending   func(context.Context) coreprotocol.WorkspaceState
 	wake      chan struct{}
-	hub       topicHub
+	hub       topiclog.Log
 }
 
 type workspaceStates struct {
@@ -37,10 +38,10 @@ type workspaceStates struct {
 func (a *actor) startStateTopics() {
 	// Zero is reserved for a fresh subscriber; an empty log still has an exact
 	// resume boundary, without a fabricated publication or a reset on reconnect.
-	a.topic.hub.seq = 1
+	a.topic.hub = topiclog.At(1)
 	a.states.slots = make(map[string]*stateSlot, len(workspaceStateTopics))
 	for _, topic := range workspaceStateTopics {
-		slot := &stateSlot{wake: make(chan struct{}, 1)}
+		slot := &stateSlot{wake: make(chan struct{}, 1), hub: topiclog.LatestState(corewire.MaxMessage)}
 		a.states.slots[topic] = slot
 		a.states.wg.Add(1)
 		go func() {
@@ -73,7 +74,7 @@ func (a *actor) startStateTopics() {
 				}
 				slot.mu.Lock()
 				if gen == slot.wanted && a.ctx.Err() == nil {
-					slot.hub.publishState(body)
+					slot.hub.Publish(body)
 					slot.published = gen
 					// Generation completion is independent of byte deduplication.
 					if slot.changed != nil {
@@ -218,33 +219,6 @@ func stateFailure(code string, err error) coreprotocol.WorkspaceState {
 	return coreprotocol.WorkspaceState{Fault: &coreprotocol.Fault{Code: code, Message: err.Error()}}
 }
 
-func (h *topicHub) publishState(body []byte) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.entries) > 0 && bytes.Equal(h.entries[0].body, body) {
-		return
-	}
-	h.seq++
-	if h.wake != nil {
-		close(h.wake)
-	}
-	h.wake = make(chan struct{})
-	h.entries = []topicEntry{{h.seq, body}}
-	h.bytes = len(body)
-}
-
-func (h *topicHub) latest() (topicEntry, <-chan struct{}) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.wake == nil {
-		h.wake = make(chan struct{})
-	}
-	if len(h.entries) == 0 {
-		return topicEntry{}, h.wake
-	}
-	return h.entries[len(h.entries)-1], h.wake
-}
-
 func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open) {
 	c.mu.Lock()
 	a := c.attached[open.WorkspaceID]
@@ -265,10 +239,10 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 		slot.mu.Lock()
 		idle := slot.wanted == slot.published
 		slot.mu.Unlock()
-		current, _ := slot.hub.latest()
+		current, _ := slot.hub.Latest()
 		// Settings opens/resets are explicit observation boundaries. Reuse any
 		// already scheduled derivation; do not start a second polling path.
-		if idle && (current.body == nil || open.Topic == coreprotocol.TopicSettings) {
+		if idle && (current.Body == nil || open.Topic == coreprotocol.TopicSettings) {
 			a.queueState(open.Topic)
 		}
 		slot.mu.Lock()
@@ -303,8 +277,8 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 	}
 	var since uint64
 	for {
-		entry, wake := slot.hub.latest()
-		if entry.body == nil || entry.seq == since {
+		entry, wake := slot.hub.Latest()
+		if entry.Body == nil || entry.Sequence == since {
 			select {
 			case <-wake:
 				continue
@@ -317,24 +291,24 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 			}
 		}
 		m := corewire.NewMessage()
-		m.B, _ = (&coreprotocol.TopicHeader{Seq: entry.seq, Reset: true}).MarshalMsg(m.B)
-		m.B = append(m.B, entry.body...)
+		m.B, _ = (&coreprotocol.TopicHeader{Seq: entry.Sequence, Reset: true}).MarshalMsg(m.B)
+		m.B = append(m.B, entry.Body...)
 		err := m.Send(s)
 		m.Release()
 		if err != nil {
 			return
 		}
-		observeTopicSent(ctx, entry.seq, "latest_state")
+		observeTopicSent(ctx, entry.Sequence, "latest_state")
 		body, err := reader.Next()
 		if err != nil {
 			return
 		}
 		var ack coreprotocol.TopicAck
-		if coreprotocol.Decode(body, &ack) != nil || ack.Seq != entry.seq {
+		if coreprotocol.Decode(body, &ack) != nil || ack.Seq != entry.Sequence {
 			return
 		}
 		observeTopicAck(ctx, ack.Seq, ack.DisplayIntervalNS)
-		since = entry.seq
+		since = entry.Sequence
 		display := clampDisplay(ack.DisplayIntervalNS)
 		_, rtt := c.Carrier()
 		interval := max(display, min(rtt/2, 250*time.Millisecond))

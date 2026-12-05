@@ -3,6 +3,8 @@ package shellport
 import (
 	"context"
 
+	"crude/workspace/gitrepo"
+
 	"crude/workspace"
 )
 
@@ -22,7 +24,7 @@ type PreferencesSaveProgressMsg struct {
 // Its attachment token prevents a queued old workspace from changing the UI.
 type GitSnapshotChangedMsg struct {
 	Owner    Workspace
-	Snapshot workspace.GitSnapshot
+	Snapshot gitrepo.Snapshot
 	// Stale reports that the topic read failed; keep the displayed snapshot.
 	Stale bool
 }

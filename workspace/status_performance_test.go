@@ -7,6 +7,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/types/insight"
 	"crude/types/statuscenter"
+	"crude/workspace/langserver"
 )
 
 func BenchmarkProjectInsightsCached10kDiagnostics(b *testing.B) {
@@ -18,9 +19,9 @@ func BenchmarkProjectInsightsCached10kDiagnostics(b *testing.B) {
 	}
 }
 
-func diagnosticSummaryFixture(b testing.TB) *LSPManager {
+func diagnosticSummaryFixture(b testing.TB) *langserver.Manager {
 	b.Helper()
-	manager := NewLSPManager(nil)
+	manager := langserver.New(nil)
 	docs := NewDocumentService(b.TempDir(), nil, manager)
 	b.Cleanup(manager.Close)
 	b.Cleanup(docs.Close)

@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
@@ -13,7 +15,7 @@ import (
 )
 
 func TestLiveFinishAndHydratedStopPreserveContentWithoutTranscriptNotice(t *testing.T) {
-	transcript := workspace.NewConversation()
+	transcript := transcript.New()
 	transcript.AppendMessage(conversation.Message{InternalID: "partial", Role: conversation.RoleAssistant, Content: "Accepted partial investigation"})
 	transcript.Finish("", "cancelled", "stop")
 	live, version := chatMessagesFromConversation(transcript)

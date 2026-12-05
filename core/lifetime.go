@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
 	"crude/types/conversation"
@@ -240,8 +241,8 @@ func (r *Runtime) BeginDrain() bool {
 // administrative query, not an attached shell, so it is excluded from counts.
 func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request coreprotocol.Request) coreprotocol.Response {
 	if request.Method == coreprotocol.CoreStatusMethod {
-		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		status, err := r.Status(ctx)
 		if caller != nil && status.Clients > 0 {
@@ -251,13 +252,13 @@ func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request co
 		// preserves healthy peers plus explicit per-owner failures instead of
 		// discarding the evidence an operator needs to diagnose the stall.
 		_ = err
-		return response(request, status)
+		return rpccall.Respond(request, status)
 	}
 	var input coreprotocol.ShutdownRequest
-	if err := decodeRequest(request, &input); err != nil {
-		return fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
-	return response(request, r.shutdown(ctx, caller, input))
+	return rpccall.Respond(request, r.shutdown(ctx, caller, input))
 }
 
 func (r *Runtime) shutdown(ctx context.Context, caller *Connection, input coreprotocol.ShutdownRequest) coreprotocol.ShutdownResult {

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	captypes "crude/types/capability"
 )
 
@@ -159,39 +160,39 @@ func (c *Connection) CapabilityHostMethod(request coreprotocol.Request) coreprot
 	attached := c.attached[request.WorkspaceID] != nil
 	c.mu.Unlock()
 	if !attached {
-		return fault(request, "detached", "MCP workspace detached")
+		return rpccall.Fault(request, "detached", "MCP workspace detached")
 	}
 	h := c.hostChannel()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if request.Method == coreprotocol.CapabilityHostRegister {
 		var empty coreprotocol.Empty
-		if err := decodeRequest(request, &empty); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &empty); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		h.registered[request.WorkspaceID] = true
-		return response(request, coreprotocol.Empty{})
+		return rpccall.Respond(request, coreprotocol.Empty{})
 	}
 	var reply captypes.HostReply
-	if err := decodeRequest(request, &reply); err != nil {
-		return fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &reply); err != nil {
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
 	if len(request.Payload) > coreprotocol.CapabilityHostMaxBytes {
-		return fault(request, "invalid_request", "MCP reply too large")
+		return rpccall.Fault(request, "invalid_request", "MCP reply too large")
 	}
 	p := h.receipts[reply.ID]
 	if p == nil || p.workspace != request.WorkspaceID || !h.registered[request.WorkspaceID] {
-		return fault(request, "stale", "MCP reply has no exact request")
+		return rpccall.Fault(request, "stale", "MCP reply has no exact request")
 	}
 	if p.finished {
 		old, _ := json.Marshal(p.reply)
 		next, _ := json.Marshal(reply)
 		if string(old) != string(next) {
-			return fault(request, "stale", "MCP outcome is immutable")
+			return rpccall.Fault(request, "stale", "MCP outcome is immutable")
 		}
 	} else {
 		if h.bytes-p.bytes+len(request.Payload) > 4<<20 {
-			return fault(request, "busy", "MCP receipt byte budget exceeded")
+			return rpccall.Fault(request, "busy", "MCP receipt byte budget exceeded")
 		}
 		h.bytes += len(request.Payload) - p.bytes
 		p.bytes = len(request.Payload)
@@ -200,5 +201,5 @@ func (c *Connection) CapabilityHostMethod(request coreprotocol.Request) coreprot
 		p.finished = true
 		close(p.done)
 	}
-	return response(request, coreprotocol.Empty{})
+	return rpccall.Respond(request, coreprotocol.Empty{})
 }

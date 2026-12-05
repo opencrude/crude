@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/agent/worktree"
 	"crude/workspace/document"
 	"crude/workspace/localhistory"
@@ -41,19 +43,18 @@ func executionFixture(t *testing.T) (*ExecutionService, *sql.DB, string) {
 		t.Fatal(e)
 	}
 	db.SetMaxOpenConns(1)
-	saves := NewDocumentSaveService()
+	saves := docsave.New()
 	docs := NewDocumentService(root, saves, nil, db)
 	store, e := localhistory.Open(t.TempDir(), root)
 	if e != nil {
 		t.Fatal(e)
 	}
-	history := NewLocalHistoryService(root, store, nopLogger{})
 	service, e := worktree.Open(root, t.TempDir(), worktree.Options{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { docs.Close(); saves.Close(); history.Stop(); _ = store.Close(); _ = db.Close() })
-	return &ExecutionService{Service: service, documents: docs, history: history}, db, root
+	t.Cleanup(func() { docs.Close(); saves.Close(); _ = store.Close(); _ = db.Close() })
+	return &ExecutionService{Service: service, documents: docs, history: store}, db, root
 }
 func executionPut(t *testing.T, root, p, text string) {
 	t.Helper()
@@ -129,7 +130,7 @@ func TestExecutionApplyMixedDirtyDocumentsAndUndo(t *testing.T) {
 	if e != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0755 {
 		t.Fatalf("mode %v %v", fi, e)
 	}
-	if _, e = s.history.store.LoadManifest(receipt.SafetySnapshotID); e != nil {
+	if _, e = s.history.LoadManifest(receipt.SafetySnapshotID); e != nil {
 		t.Fatal("missing safety", e)
 	}
 	dup, e := s.Apply(ctx, p)

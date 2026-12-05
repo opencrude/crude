@@ -7,12 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
@@ -32,7 +33,7 @@ func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
 	app := gitSyncApp(t, root)
 	app.width, app.height = 160, 44
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{}) // the folder itself is not a repository
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{}) // the folder itself is not a repository
 	scan := app.tickGitRepositoryCatalog(time.Now())
 	if scan == nil {
 		t.Fatal("visible Git panel did not request its catalog")
@@ -110,7 +111,7 @@ func TestGitRepositoryForFileIsTheDeepestWorktree(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sites")
 	shop := filepath.Join(root, "shop")
 	nested := filepath.Join(shop, "vendor", "kit")
-	rows := []workspace.GitRepositorySummary{{Root: shop}, {Root: nested}, {Root: filepath.Join(root, "shop-admin")}}
+	rows := []gitrepo.RepositorySummary{{Root: shop}, {Root: nested}, {Root: filepath.Join(root, "shop-admin")}}
 	for path, want := range map[string]string{
 		filepath.Join(shop, "index.html"):               shop,
 		filepath.Join(nested, "kit.js"):                 nested,
@@ -138,7 +139,7 @@ func TestGitPanelOpensTheOnlyRepositoryOfAFolder(t *testing.T) {
 	syncGit(t, site, "init", "-b", "main")
 	app := gitSyncApp(t, root)
 	app.toggleWorkspacePanel(termdock.PanelGit)
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{})
 	app.Update(app.tickGitRepositoryCatalog(time.Now())())
 	if app.gitPanel.Mode() != gitpanel.ModeChanges {
 		t.Fatalf("a folder with one repository opened on %s", app.gitPanel.Mode())

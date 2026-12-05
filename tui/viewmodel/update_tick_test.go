@@ -1,14 +1,15 @@
 package viewmodel
 
 import (
+	"strings"
+	"testing"
+	"time"
+
 	"crude/tui/rendering"
 	"crude/types/command"
 	"crude/types/setting"
 	"crude/workspace"
-	"crude/workspace/fileio"
-	"strings"
-	"testing"
-	"time"
+	"crude/workspace/commandrun"
 )
 
 // The idle launcher previously scheduled the 16 ms streaming tick forever
@@ -43,9 +44,9 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 		t.Fatal("baseline unexpectedly animating")
 	}
 	now := time.Now()
-	job := fileio.AsyncCmdInfo{Handle: "test", Command: "go test", Status: fileio.AsyncRunning, StartedAt: now}
+	job := commandrun.Info{Handle: "test", Command: "go test", Status: commandrun.AsyncRunning, StartedAt: now}
 	show := func() string {
-		app.presentAgentNotice(workspace.AgentNotice{Type: workspace.NoticeAsyncCommandStatus, AgentID: "bar-agent", Commands: []fileio.AsyncCmdInfo{job}})
+		app.presentAgentNotice(workspace.AgentNotice{Type: workspace.NoticeAsyncCommandStatus, AgentID: "bar-agent", Commands: []commandrun.Info{job}})
 		app.forceFrame()
 		return rendering.StripAnsi(app.View().RenderContent())
 	}

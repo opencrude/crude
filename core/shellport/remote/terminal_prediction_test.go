@@ -1,11 +1,12 @@
 package remote
 
 import (
-	"crude/core/corewire"
-	"crude/internal/terminalvt"
-	"crude/workspace"
 	"testing"
 	"time"
+
+	"crude/core/corewire"
+	"crude/internal/terminalvt"
+	"crude/workspace/terminalruntime"
 )
 
 func TestTerminalPredictionImmutableAndUnsafeModes(t *testing.T) {
@@ -37,7 +38,7 @@ func TestTerminalPredictionImmutableAndUnsafeModes(t *testing.T) {
 	for i := range row {
 		row[i] = terminalvt.Cell{Text: " ", Width: 1}
 	}
-	p := workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2, Cells: [][]terminalvt.Cell{row, row}, Cursor: terminalvt.Cursor{Visible: true}}}
+	p := terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2, Cells: [][]terminalvt.Cell{row, row}, Cursor: terminalvt.Cursor{Visible: true}}}
 	key := terminalvt.Key{Text: "q", Code: 'q'}
 	next, ok := terminalPrediction(p, key, true)
 	if !ok || next.Grid.Cells[0][0].Text != "q" || !next.Grid.Cells[0][0].Style.Underline || next.Grid.Cursor.X != 1 {
@@ -49,12 +50,12 @@ func TestTerminalPredictionImmutableAndUnsafeModes(t *testing.T) {
 	if p.Grid.Cells[0][0].Text != " " || p.Grid.Cells[0][0].Style.Underline {
 		t.Fatal("prediction mutated authoritative cells")
 	}
-	for _, change := range []func(*workspace.TerminalProjection){
-		func(p *workspace.TerminalProjection) { p.Grid.Synchronized = true },
-		func(p *workspace.TerminalProjection) { p.Grid.Modes.AltScreen = true },
-		func(p *workspace.TerminalProjection) { p.Grid.Modes.MouseTracking = true },
-		func(p *workspace.TerminalProjection) { p.Grid.Cursor.Visible = false },
-		func(p *workspace.TerminalProjection) { p.Grid.Total = 10 },
+	for _, change := range []func(*terminalruntime.Projection){
+		func(p *terminalruntime.Projection) { p.Grid.Synchronized = true },
+		func(p *terminalruntime.Projection) { p.Grid.Modes.AltScreen = true },
+		func(p *terminalruntime.Projection) { p.Grid.Modes.MouseTracking = true },
+		func(p *terminalruntime.Projection) { p.Grid.Cursor.Visible = false },
+		func(p *terminalruntime.Projection) { p.Grid.Total = 10 },
 	} {
 		q := p
 		change(&q)
@@ -75,7 +76,7 @@ func TestTerminalEchoKeepsOnlyMatchingUnconfirmedSuffix(t *testing.T) {
 		row[i] = terminalvt.Cell{Text: " ", Width: 1}
 	}
 	row[0].Text = "$"
-	base := workspace.TerminalProjection{Grid: terminalvt.Projection{Cols: 12, GridRows: 1, Total: 1, Cells: [][]terminalvt.Cell{row}, Cursor: terminalvt.Cursor{X: 1, Visible: true}}}
+	base := terminalruntime.Projection{Grid: terminalvt.Projection{Cols: 12, GridRows: 1, Total: 1, Cells: [][]terminalvt.Cell{row}, Cursor: terminalvt.Cursor{X: 1, Visible: true}}}
 	predicted := base
 	for _, key := range []terminalvt.Key{{Text: "a"}, {Text: "B", Mod: terminalvt.ModShift}, {Code: terminalvt.KeySpace}, {Text: "c"}} {
 		var ok bool

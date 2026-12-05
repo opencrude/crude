@@ -544,6 +544,24 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 	s.syncModel()
 }
 
+// SetScopeModel binds a fresh draft from the other settings layer. Keep the
+// existing controls and view position when the page belongs to both scopes.
+func (s *WorkspaceSettingsSurface) SetScopeModel(model *Model) {
+	previous := s.model
+	model.SetSearchQuery(previous.searchText())
+	model.SelectCategory(previous.SelectedCategory())
+	if model.SelectedCategory() == previous.SelectedCategory() {
+		model.pane = previous.pane
+	}
+	s.CancelRemoteAccess()
+	s.SetModel(model)
+}
+
+func (s *WorkspaceSettingsSurface) scopeChange(scope setting.Scope) tea.Cmd {
+	msg := ScopeMsg{Target: s.model, Scope: scope}
+	return func() tea.Msg { return msg }
+}
+
 func (s *WorkspaceSettingsSurface) Model() *Model { return s.model }
 
 // RailScrollForTest exposes the category rail's viewport so tests can assert
@@ -1717,7 +1735,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 				return result
 			}
 		}
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ScopeMsg{Scope: next} }}
+		return ui.EventResult{Handled: true, Cmd: s.scopeChange(next)}
 	case "settings.cancel":
 		return s.cancelSettings()
 	case "settings.close":
@@ -1732,7 +1750,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 			if s.model.nextScope != "" {
 				scope := s.model.nextScope
 				s.model.nextCategory, s.model.nextScope = -1, ""
-				return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ScopeMsg{Scope: scope} }}
+				return ui.EventResult{Handled: true, Cmd: s.scopeChange(scope)}
 			}
 			s.model.nextCategory, s.model.nextScope = -1, ""
 			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CancelMsg{} }}
@@ -1755,7 +1773,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(_ ui.EventContext, action ui.Act
 		if s.model.nextScope != "" {
 			scope := s.model.nextScope
 			s.model.nextCategory, s.model.nextScope = -1, ""
-			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ScopeMsg{Scope: scope} }}
+			return ui.EventResult{Handled: true, Cmd: s.scopeChange(scope)}
 		}
 		if s.model.nextCategory >= 0 {
 			s.model.SelectCategory(s.model.nextCategory)

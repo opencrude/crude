@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/projectstore"
+)
 
 // Workspace data methods serve the Workspace panel's Overview and Storage
 // tabs. Reads walk the workspace folder in the core; cleanup uses the owner
@@ -15,17 +17,17 @@ const (
 type WorkspaceUsageRequest struct{}
 
 // WorkspaceUsageResult carries the summed report.
-type WorkspaceUsageResult struct{ Report workspace.UsageReport }
+type WorkspaceUsageResult struct{ Report projectstore.UsageReport }
 
 // WorkspaceStorageRequest asks for the size of the workspace folder.
 type WorkspaceStorageRequest struct{}
 
 // WorkspaceStorageResult carries the measured categories.
-type WorkspaceStorageResult struct{ Report workspace.StorageReport }
+type WorkspaceStorageResult struct{ Report projectstore.StorageReport }
 
-// WorkspaceCleanupRequest removes one kind of data: workspace.StorageTemporary,
-// workspace.StorageHistory or workspace.StorageWorktrees.
+// WorkspaceCleanupRequest removes one kind of data: projectstore.StorageTemporary,
+// projectstore.StorageHistory or projectstore.StorageWorktrees.
 type WorkspaceCleanupRequest struct{ Kind string }
 
 // WorkspaceCleanupResult reports what the cleanup removed and kept.
-type WorkspaceCleanupResult struct{ Result workspace.CleanupResult }
+type WorkspaceCleanupResult struct{ Result projectstore.CleanupResult }

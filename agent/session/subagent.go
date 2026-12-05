@@ -2,9 +2,6 @@ package session
 
 import (
 	"context"
-	captypes "crude/types/capability"
-	"crude/types/conversation"
-	"crude/types/setting"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -16,6 +13,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	captypes "crude/types/capability"
+	"crude/types/conversation"
+	"crude/types/setting"
 
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ import (
 	"crude/internal/logger"
 	recoverytypes "crude/types/recovery"
 	"crude/types/toolresult"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 type SubAgentRunner struct {
@@ -678,7 +679,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	a.Policy = spec.Policy
 	r.session.bindAgentPermissionPolicy(a)
 	childTempDir := r.childTempDir(spec.ID)
-	a.AsyncMgr = fileio.NewAsyncCommandManagerWithLogger(r.session.logger)
+	a.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	a.AsyncMgr.SetShell(r.session.agentShell)
 	a.CommandShell = r.session.agentShell
 	r.session.observeCommandOutcomes(a.AsyncMgr, string(spec.ID))
@@ -837,6 +838,9 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	assignment.DisplayContent = assignmentInput.DisplayText
 	assignment.Origin = provider.OriginAssignment
 	recoveryState := newRecoveryRunState(assignmentInput, nil)
+	recoveryState.displayTimes = map[string]sessiondb.DisplayTimes{
+		assignment.InternalID: {Text: handle.StartedAt.UnixNano()},
+	}
 	recoveryState.inputAdmitted = true
 	recoveryState.archive = []provider.ChatMessage{assignment}
 	recoveryState.active = []provider.ChatMessage{assignment}
@@ -1019,7 +1023,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	if err != nil {
 		return fmt.Errorf("open the child session database: %w", err)
 	}
-	var recoveryAsync *fileio.AsyncCommandManager
+	var recoveryAsync *commandrun.Manager
 	fail := func(err error) error {
 		if recoveryAsync != nil {
 			recoveryAsync.CloseAndWait()
@@ -1175,7 +1179,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	live.Depth, live.ParentID, live.Policy = spec.Depth, spec.ParentID, spec.Policy
 	r.session.bindAgentPermissionPolicy(live)
 	childTempDir := r.childTempDir(spec.ID)
-	live.AsyncMgr = fileio.NewAsyncCommandManagerWithLogger(r.session.logger)
+	live.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	live.AsyncMgr.SetShell(r.session.agentShell)
 	live.CommandShell = r.session.agentShell
 	r.session.observeCommandOutcomes(live.AsyncMgr, string(spec.ID))
@@ -1699,6 +1703,9 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	eventSource := &runtimeEventSource{ownerID: handle.SessionID, agentID: string(handle.Spec.ID), runID: childRunID, runtimeEpoch: handle.RuntimeEpoch, generation: turnGeneration}
 	childEmit := func(evt turnloop.AgentEvent) {
 		evt = eventSource.bind(evt)
+		if evt.AgentID == string(handle.Spec.ID) {
+			recoveryState.observeDisplay(evt)
+		}
 		if err := r.session.persistCompactionEvent(handle.DB, handle.SessionID, evt.AgentID, evt); err != nil {
 			r.session.logger.Warn("COMPACT", "child_lifecycle_persist_failed", "agent_id", evt.AgentID, "error", err.Error())
 		}
@@ -1829,7 +1836,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		if err == nil {
 			agentMsgs, active = recoveryState.contexts()
 			var archive, context []provider.ChatMessage
-			archive, context, transcriptAppend, err = childTerminalPublication(handle, agentMsgs, active, time.Now())
+			archive, context, transcriptAppend, err = childTerminalPublication(handle, agentMsgs, active, time.Now(), recoveryState.copyDisplayTimes())
 			if err == nil {
 				agentMsgs, active = archive, context
 				recoveryState.snapshot(agentMsgs, active)
@@ -1967,7 +1974,7 @@ func publishChildTerminalStop(handle *turnloop.SubAgentHandle, run *recoveryRunS
 		boundary.InternalID, boundary.Origin, boundary.Visibility = boundaryID, provider.OriginTurnStopped, provider.VisibilityContextOnly
 		archive, active = append(archive, boundary), append(active, boundary)
 	}
-	archive, active, deltas, err := childTerminalPublication(handle, archive, active, time.Now())
+	archive, active, deltas, err := childTerminalPublication(handle, archive, active, time.Now(), run.copyDisplayTimes())
 	if err != nil {
 		return err
 	}
@@ -2001,6 +2008,7 @@ func childTerminalPublication(
 	handle *turnloop.SubAgentHandle,
 	archive, active []provider.ChatMessage,
 	createdAt time.Time,
+	observed map[string]sessiondb.DisplayTimes,
 ) ([]provider.ChatMessage, []provider.ChatMessage, []sessiondb.ContextMessageDelta, error) {
 	archive = append([]provider.ChatMessage(nil), archive...)
 	active = append([]provider.ChatMessage(nil), active...)
@@ -2112,6 +2120,7 @@ func childTerminalPublication(
 			meta.ProviderID, meta.AccountID, meta.ModelID = turnIdentity.ProviderID, turnIdentity.AccountID, turnIdentity.ModelID
 		}
 		stamp := createdAt.Add(time.Duration(index) * time.Nanosecond)
+		meta.Observed = displayTimeFor(observed, message)
 		meta = canonicalizeDisplayMeta(message, meta, rawToolArgs[toolResultKey(message)], index, stamp)
 		deltas = append(deltas, contextDelta(message, meta, 1, stamp, agentID))
 	}
@@ -2828,23 +2837,7 @@ func (r *SubAgentRunner) executeSubAgentAsyncCommand(handle *turnloop.SubAgentHa
 		if sr := safety.CheckCommandSafetyWithPolicy(command, r.session.logger, handle.Agent.CommandPolicyFor(tool, params)); sr.Risk.IsAlwaysBlocked() {
 			return tools.ToolResult{}, fmt.Errorf("[SAFETY BLOCK] %s", sr.Reason)
 		}
-		handleName := getStrParam(params, "handle")
-		if command == "" {
-			return tools.ToolResult{}, fmt.Errorf("async_execute_command: missing 'command'")
-		}
-		if handleName == "" {
-			return tools.ToolResult{}, fmt.Errorf("async_execute_command: missing 'handle'")
-		}
-		cwd := getStrParam(params, "cwd")
-		if cwd == "" {
-			cwd = handle.Agent.WorkDir
-		}
-		timeout := tools.IntArgAny(params, "timeout_seconds", 0)
-		info, err := mgr.Start(handleName, command, cwd, timeout)
-		if err != nil {
-			return tools.ToolResult{Content: fmt.Sprintf("Error: %s", err)}, fmt.Errorf("async_execute_command: %w", err)
-		}
-		return tools.ToolResult{Content: FormatCommandStart(*info)}, nil
+		return startAsyncCommand(mgr, handle.Agent.WorkDir, command, params)
 
 	case "check_async_command":
 		handleName := getStrParam(params, "handle")

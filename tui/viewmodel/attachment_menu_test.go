@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/types/conversation"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -133,7 +135,7 @@ func TestSubmitInputCarriesReferenceLabelsIntoLiveConversation(t *testing.T) {
 	messages := node.State.Messages.Messages()
 	if len(messages) != 2 || len(messages[0].ReferenceLabels) != 1 ||
 		messages[0].ReferenceLabels[0] != ref.DisplayName() ||
-		messages[1].Role != workspace.MessageRoleStatus {
+		messages[1].Role != conversation.RoleStatus {
 		t.Fatalf("live message reference labels = %+v", messages)
 	}
 }

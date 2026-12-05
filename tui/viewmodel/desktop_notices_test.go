@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/workstatus"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -50,7 +52,7 @@ type noticeHarness struct {
 	app    *App
 	ws     *presenceWorkspace
 	sink   *recordingNotifier
-	status *workspace.StatusCenter
+	status *workstatus.Center
 	now    time.Time
 }
 
@@ -59,7 +61,7 @@ type noticeHarness struct {
 func newNoticeHarness(t *testing.T) *noticeHarness {
 	t.Helper()
 	app := newTestApp(t)
-	status, ok := app.ws.Status().(*workspace.StatusCenter)
+	status, ok := app.ws.Status().(*workstatus.Center)
 	if !ok {
 		t.Fatalf("test workspace status is %T", app.ws.Status())
 	}
@@ -148,7 +150,7 @@ func TestDesktopNoticeNeverAnnouncesWhatTheUserSaw(t *testing.T) {
 
 func TestDesktopNoticeBaselineIsNotNews(t *testing.T) {
 	app := newTestApp(t)
-	status := app.ws.Status().(*workspace.StatusCenter)
+	status := app.ws.Status().(*workstatus.Center)
 	status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "old"}, Label: "Old", Phase: statuscenter.AgentQuestion, NeedsAction: true})
 	ws := &presenceWorkspace{Workspace: app.ws}
 	app.ws = ws

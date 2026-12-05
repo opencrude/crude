@@ -8,7 +8,6 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
 )
 
 // Replays the event shape inclusionai/ling-3.1 streams over the Responses
@@ -68,7 +67,7 @@ func TestSeparatorDeltasKeepParallelReadsGrouped(t *testing.T) {
 		t.Fatalf("answer at row %d, reads at row %d: want exactly one blank row between them:\n%s", answer, group, strings.Join(painted, "\n"))
 	}
 	for _, message := range state.Messages.Messages() {
-		if message.Role == workspace.MessageRoleAssistant && strings.TrimSpace(message.Content) == "" {
+		if message.Role == conversation.RoleAssistant && strings.TrimSpace(message.Content) == "" {
 			t.Fatalf("separator delta opened a blank reply: %+v", message)
 		}
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/screens/diffview"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // ActionFile carries a FileIntent from a header action or document key.
@@ -38,12 +39,12 @@ const (
 type FileIntent struct {
 	Op         Op
 	Key        string
-	Change     workspace.GitChange
-	Comparison workspace.GitComparison
+	Change     gitrepo.Change
+	Comparison gitrepo.Comparison
 	Historical bool
 	Line       int // one-based new-side line for OpOpen; zero = first change
 	// Hunk is the displayed hunk a *Hunk op targets, in comparison lines.
-	Hunk          workspace.GitHunkRange
+	Hunk          gitrepo.HunkRange
 	SelectedLines bool
 }
 
@@ -506,11 +507,11 @@ func (document *Document) actionsFor(file *File) []headerAction {
 	add := func(op Op, label string) { actions = append(actions, headerAction{op: op, label: label}) }
 	if !document.readOnly && !file.Historical {
 		switch file.Change.Area {
-		case workspace.GitAreaStaged:
+		case gitrepo.AreaStaged:
 			add(OpUnstage, "Unstage")
-		case workspace.GitAreaConflict:
+		case gitrepo.AreaConflict:
 			add(OpStage, "Mark Resolved")
-		case workspace.GitAreaUntracked:
+		case gitrepo.AreaUntracked:
 			add(OpStage, "Stage")
 		default:
 			add(OpStage, "Stage")
@@ -676,19 +677,19 @@ func areaLabel(file *File) string {
 		return ""
 	}
 	switch file.Change.Area {
-	case workspace.GitAreaStaged:
+	case gitrepo.AreaStaged:
 		return "staged"
-	case workspace.GitAreaUntracked:
+	case gitrepo.AreaUntracked:
 		return "untracked"
-	case workspace.GitAreaConflict:
+	case gitrepo.AreaConflict:
 		return "conflict"
 	}
 	return ""
 }
 
 // CodeRole colors a status letter consistently across the panel and review.
-func CodeRole(code string, area workspace.GitChangeArea) ui.SemanticColor {
-	if area == workspace.GitAreaConflict {
+func CodeRole(code string, area gitrepo.ChangeArea) ui.SemanticColor {
+	if area == gitrepo.AreaConflict {
 		return ui.ColorError
 	}
 	switch code {
@@ -858,7 +859,7 @@ func (document *Document) hunkIntent(op Op, fileIndex, blockIndex int) *ui.Actio
 	}
 	b := document.files[fileIndex].blocks[blockIndex]
 	intent := action.Payload.(FileIntent)
-	intent.Hunk = workspace.GitHunkRange{OldStart: b.oldStart, OldEnd: b.oldEnd, NewStart: b.newStart, NewEnd: b.newEnd}
+	intent.Hunk = gitrepo.HunkRange{OldStart: b.oldStart, OldEnd: b.oldEnd, NewStart: b.newStart, NewEnd: b.newEnd}
 	action.Payload = intent
 	return action
 }
@@ -1035,7 +1036,7 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		}
 		if fileIndex, blockIndex, ok := document.currentHunk(); ok {
 			op := OpStageHunk
-			if document.files[fileIndex].Change.Area == workspace.GitAreaStaged {
+			if document.files[fileIndex].Change.Area == gitrepo.AreaStaged {
 				op = OpUnstageHunk
 			}
 			if document.hunkAllowed(fileIndex, op) {
@@ -1098,7 +1099,7 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 	case "s":
 		if current >= 0 {
 			op := OpStage
-			if document.files[current].Change.Area == workspace.GitAreaStaged {
+			if document.files[current].Change.Area == gitrepo.AreaStaged {
 				op = OpUnstage
 			}
 			paint.Action = document.intent(op, current, 0)

@@ -13,6 +13,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 func decisionFixture(t *testing.T) (*Workspace, insight.ProjectToolReview) {
@@ -37,19 +38,18 @@ func decisionFixture(t *testing.T) (*Workspace, insight.ProjectToolReview) {
 	if err := db.SetSetting(workspaceSettingsKey, string(settings)); err != nil {
 		t.Fatal(err)
 	}
-	m := NewLSPManager(nil)
+	m := langserver.New(nil)
 	t.Cleanup(m.Close)
-	m.mu.Lock()
-	m.workspaceRoot = root
-	m.analysisRootIdentity = identity
-	m.analysisSettings = setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}
-	m.assemblyRequested = 3
-	m.assembly = insight.AssemblyPlan{State: insight.AssemblyReady, Generation: 3, Languages: []insight.AssemblyLanguage{
-		{ID: "fixture", ServerID: "fixture", Status: insight.ToolMissing, Package: "amber-lsp", Command: "amber-lsp"},
-		{ID: "unknown", ServerID: "unknown", Status: insight.ToolMissing, Package: "not-in-catalog", Command: "unknown"},
-	}}
-	plan := insight.CloneAssemblyPlan(m.assembly)
-	m.mu.Unlock()
+	m.SetWorkspaceRoot(root)
+	m.SetAnalysisPolicy(setting.WorkspaceAnalysis{Trust: setting.AnalysisTrusted}, identity)
+	m.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		*requested = 3
+		*plan = insight.AssemblyPlan{State: insight.AssemblyReady, Generation: 3, Languages: []insight.AssemblyLanguage{
+			{ID: "fixture", ServerID: "fixture", Status: insight.ToolMissing, Package: "amber-lsp", Command: "amber-lsp"},
+			{ID: "unknown", ServerID: "unknown", Status: insight.ToolMissing, Package: "not-in-catalog", Command: "unknown"},
+		}}
+	})
+	plan := m.Assembly()
 	w := &Workspace{RootPath: root, WorkspaceDB: db, LSPMgr: m, Logger: testLogger{}}
 	review, err := BuildProjectToolReview(root, identity, plan)
 	if err != nil {
@@ -120,9 +120,9 @@ func TestProjectToolDecisionRejectsStaleAndCancellation(t *testing.T) {
 	if _, err := work(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
-	w.LSPMgr.mu.Lock()
-	w.LSPMgr.assemblyRequested++
-	w.LSPMgr.mu.Unlock()
+	w.LSPMgr.EditAssemblyForTest(func(plan *insight.AssemblyPlan, requested *uint64) {
+		*requested++
+	})
 	if _, err := work(context.Background()); err == nil {
 		t.Fatal("accepted superseded assembly")
 	}

@@ -9,8 +9,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"crude/core/coreprotocol"
 	"github.com/charmbracelet/x/ansi"
+
+	"crude/core/coreprotocol"
 )
 
 // A short update can finish before the first frame. The shell must not wait

@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // scripts/tuishot.sh drives the real pointer/key routes on this isolated shell.
@@ -51,7 +50,7 @@ func (m *tabActionFocusVisualModel) openTabs() {
 		node.Label = id
 		if len(node.State.Messages.Messages()) == 0 {
 			node.State.Messages.AppendMessage(conversation.Message{
-				Role: workspace.MessageRoleAssistant, Content: "Closing an agent tab minimizes it without stopping its work. The remaining content receives keyboard focus, not the tab strip.",
+				Role: conversation.RoleAssistant, Content: "Closing an agent tab minimizes it without stopping its work. The remaining content receives keyboard focus, not the tab strip.",
 			})
 		}
 		m.syncAgentMessages(id, false)

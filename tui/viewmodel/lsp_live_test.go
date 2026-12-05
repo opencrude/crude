@@ -13,40 +13,42 @@ import (
 	"testing"
 	"time"
 
+	"crude/lsp/lspclient"
 	"crude/lsp/lspcompletion"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 // These acceptance tests never install servers or touch application settings.
 // Run explicitly with CRUDE_LSP_LIVE=1 GOMAXPROCS=2 go test -p 2
 // ./tui/viewmodel -run '^TestLiveLSP' -count=1 -v.
 type liveLSPRuntime struct {
-	workspace.LSPRuntime
+	lspclient.Runtime
 	mu      sync.Mutex
 	created int
 	opened  []string
 }
 
 type liveLSPClient struct {
-	workspace.LSPClient
+	lspclient.Client
 	owner *liveLSPRuntime
 }
 
-func (r *liveLSPRuntime) NewClient(spec setting.LSPServerSpec, root string, startAdmission func() error) workspace.LSPClient {
+func (r *liveLSPRuntime) NewClient(spec setting.LSPServerSpec, root string, startAdmission func() error) lspclient.Client {
 	r.mu.Lock()
 	r.created++
 	r.mu.Unlock()
-	return &liveLSPClient{LSPClient: r.LSPRuntime.NewClient(spec, root, startAdmission), owner: r}
+	return &liveLSPClient{Client: r.Runtime.NewClient(spec, root, startAdmission), owner: r}
 }
 
 func (c *liveLSPClient) OpenFile(ctx context.Context, path, language, text string, boundary insight.Boundary) (int, error) {
 	c.owner.mu.Lock()
 	c.owner.opened = append(c.owner.opened, path)
 	c.owner.mu.Unlock()
-	return c.LSPClient.OpenFile(ctx, path, language, text, boundary)
+	return c.Client.OpenFile(ctx, path, language, text, boundary)
 }
 
 func liveLSPContext(t *testing.T) context.Context {
@@ -77,10 +79,10 @@ func liveLSPExecutable(t *testing.T, ctx context.Context, name string) string {
 	return path
 }
 
-func liveLSPManager(t *testing.T, root string) (*workspace.LSPManager, *liveLSPRuntime, *workspace.DocumentService) {
+func liveLSPManager(t *testing.T, root string) (*langserver.Manager, *liveLSPRuntime, *workspace.DocumentService) {
 	t.Helper()
-	r := &liveLSPRuntime{LSPRuntime: workspace.NewLSPRuntime()}
-	m := workspace.NewLSPManager(nil, r)
+	r := &liveLSPRuntime{Runtime: lspclient.NewRuntime()}
+	m := langserver.New(nil, r)
 	t.Cleanup(m.Close) // Only this manager's exact owned processes are stopped.
 	admitSemanticManager(t, m, root)
 	s := setting.DefaultLSP()
@@ -131,7 +133,7 @@ func liveLSPReplace(t *testing.T, documents *workspace.DocumentService, snapshot
 	return current
 }
 
-func liveLSPWait(t *testing.T, ctx context.Context, m *workspace.LSPManager, label string, ready func() bool) {
+func liveLSPWait(t *testing.T, ctx context.Context, m *langserver.Manager, label string, ready func() bool) {
 	t.Helper()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -140,7 +142,7 @@ func liveLSPWait(t *testing.T, ctx context.Context, m *workspace.LSPManager, lab
 			return
 		}
 		_, status, reason := m.Status()
-		if status == workspace.LSPFailed {
+		if status == insight.LSPFailed {
 			t.Fatalf("%s: server failed: %s", label, reason)
 		}
 		select {
@@ -169,7 +171,7 @@ func liveLSPOpenOnly(t *testing.T, r *liveLSPRuntime, path string) {
 	}
 }
 
-func liveLSPSemantics(t *testing.T, ctx context.Context, m *workspace.LSPManager, path, text string, line, col, completionCol int) {
+func liveLSPSemantics(t *testing.T, ctx context.Context, m *langserver.Manager, path, text string, line, col, completionCol int) {
 	t.Helper()
 	liveLSPWait(t, ctx, m, "semantic hover", func() bool {
 		hover, err := m.RequestHover(ctx, path, line, col)

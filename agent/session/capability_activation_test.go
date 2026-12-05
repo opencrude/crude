@@ -16,7 +16,7 @@ import (
 	"crude/agent/tools"
 	"crude/agent/turnloop"
 	captypes "crude/types/capability"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // The package is already local. Its actual executable bootstraps before it can
@@ -62,8 +62,8 @@ func TestSlowActivationSettlesWithDiscoveredToolsWithoutReplay(t *testing.T) {
 	live := sharingAgentFor(t, s, captypes.RuntimeActor{ID: "root"}, "Root")
 	manager, _ := promotionTestManager(t)
 	live.AsyncMgr, live.WorkDir = manager, root
-	settled := make(chan fileio.AsyncCmdInfo, 2)
-	manager.SetSettleObserver(func(info fileio.AsyncCmdInfo) { settled <- info })
+	settled := make(chan commandrun.Info, 2)
+	manager.SetSettleObserver(func(info commandrun.Info) { settled <- info })
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	result := make(chan string, 1)
@@ -79,7 +79,7 @@ func TestSlowActivationSettlesWithDiscoveredToolsWithoutReplay(t *testing.T) {
 	select {
 	case content := <-result:
 		job, ok := tools.ParseCommandResult("capability_activate", content)
-		if !ok || job.OutputDescriptor.Status != fileio.AsyncRunning || job.ExecutionID == "" {
+		if !ok || job.OutputDescriptor.Status != commandrun.AsyncRunning || job.ExecutionID == "" {
 			t.Fatalf("activation did not return an exact running job: %s", content)
 		}
 		handle = job.OutputDescriptor.Handle
@@ -95,12 +95,12 @@ func TestSlowActivationSettlesWithDiscoveredToolsWithoutReplay(t *testing.T) {
 	}
 	ref := info.Ref()
 	ref.StartedAt = ref.StartedAt.Add(time.Second)
-	if err := manager.KillRef(ref); !errors.Is(err, fileio.ErrAsyncCommandReplaced) {
+	if err := manager.KillRef(ref); !errors.Is(err, commandrun.ErrAsyncCommandReplaced) {
 		t.Fatalf("stale control was accepted: %v", err)
 	}
 	if os.Getenv("CRUDE_LONG_ACTIVATION_PROOF") == "1" {
 		time.Sleep(31 * time.Second)
-		if info, ok := manager.Check(handle); !ok || info.Status != fileio.AsyncRunning {
+		if info, ok := manager.Check(handle); !ok || info.Status != commandrun.AsyncRunning {
 			t.Fatalf("default handshake deadline killed activation: %+v", info)
 		}
 	}
@@ -109,7 +109,7 @@ func TestSlowActivationSettlesWithDiscoveredToolsWithoutReplay(t *testing.T) {
 	}
 	select {
 	case final := <-settled:
-		if final.Handle != handle || final.Status != fileio.AsyncCompleted || final.SettledOutput == nil || !strings.Contains(final.SettledOutput.Output, "lookup") || final.SettledOutput.ExitCode != nil {
+		if final.Handle != handle || final.Status != commandrun.AsyncCompleted || final.SettledOutput == nil || !strings.Contains(final.SettledOutput.Output, "lookup") || final.SettledOutput.ExitCode != nil {
 			t.Fatalf("settlement is not activation evidence: %+v", final)
 		}
 	case <-time.After(6 * time.Second):

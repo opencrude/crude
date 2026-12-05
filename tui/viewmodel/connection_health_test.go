@@ -123,7 +123,7 @@ func TestConnectionHealthWordmarkStatesAndFastClock(t *testing.T) {
 func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	app, w := newConnectionHealthApp(t)
 	app.remotes = &remoteManagerState{current: "development", snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "development", Name: "Development"}}}}
-	anchor := app.connectionActionRect(shellheader.ConnectionAction)
+	anchor := app.headerActionRect(shellheader.ConnectionAction)
 	focus, agent, group := app.rootHost.Focused(), app.AgentView.ActiveID(), app.Win.ActiveGroup()
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 2, Y: anchor.Y})
 	if app.connectionHover == nil {
@@ -211,7 +211,7 @@ func TestConnectionHealthDismissalAndLifetimeBoundaries(t *testing.T) {
 	for _, scenario := range []string{"leave", "escape", "outside", "modal", "workspace", "replacement", "capture", "tiny"} {
 		t.Run(scenario, func(t *testing.T) {
 			app, _ := newConnectionHealthApp(t)
-			anchor := app.connectionActionRect(shellheader.ConnectionAction)
+			anchor := app.headerActionRect(shellheader.ConnectionAction)
 			app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 2, Y: anchor.Y})
 			old := app.connectionHover
 			if old == nil {
@@ -253,7 +253,7 @@ func TestConnectionHealthDismissalAndLifetimeBoundaries(t *testing.T) {
 func TestConnectionHealthClickAndKeyboardAccess(t *testing.T) {
 	app, _ := newConnectionHealthApp(t)
 	focus := app.rootHost.Focused()
-	anchor := app.connectionActionRect(shellheader.ConnectionAction)
+	anchor := app.headerActionRect(shellheader.ConnectionAction)
 	_, cmd := app.dispatchMouseClick(tea.MouseClickMsg{X: anchor.X + 2, Y: anchor.Y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	app.dispatchMouseRelease(tea.MouseReleaseMsg{X: anchor.X + 2, Y: anchor.Y, Button: tea.MouseLeft})
@@ -305,7 +305,7 @@ func TestConnectionHealthRoundTripIsMeasuredNotInvented(t *testing.T) {
 
 func TestConnectionHealthSelectionKeepsOwnershipAndCopies(t *testing.T) {
 	app, w := newConnectionHealthApp(t)
-	anchor := app.connectionActionRect(shellheader.ConnectionAction)
+	anchor := app.headerActionRect(shellheader.ConnectionAction)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 2, Y: anchor.Y})
 	h := app.connectionHover
 	if h == nil {
@@ -379,7 +379,7 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 				t.Fatalf("RTT %s: remote marker or rightmost signal missing from %q", rtt, line)
 			}
 		}
-		signal := app.connectionActionRect(shellheader.ConnectionSignalAction)
+		signal := app.headerActionRect(shellheader.ConnectionSignalAction)
 		if signal.Empty() || !app.mainSurf.Buffer().Get(signal.X, signal.Y).BG.Equal(app.rootHost.Tokens().Color(ui.ColorRemoteHeaderBg)) {
 			t.Fatal("signal was not painted on the remote header tint")
 		}
@@ -390,7 +390,7 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 		app.clearConnectionHover()
 		w.status.Carrier = "local"
 		app.paintShellFrame()
-		if !app.connectionActionRect(shellheader.ConnectionSignalAction).Empty() || strings.Contains(shellBufferRow(app, app.frameTopRow()), mark+" Crude") || app.mainSurf.Buffer().Get(signal.X, signal.Y).BG.Equal(app.rootHost.Tokens().Color(ui.ColorRemoteHeaderBg)) {
+		if !app.headerActionRect(shellheader.ConnectionSignalAction).Empty() || strings.Contains(shellBufferRow(app, app.frameTopRow()), mark+" Crude") || app.mainSurf.Buffer().Get(signal.X, signal.Y).BG.Equal(app.rootHost.Tokens().Color(ui.ColorRemoteHeaderBg)) {
 			t.Fatal("remote chrome survived return to the local core")
 		}
 	}
@@ -402,7 +402,7 @@ func TestRemoteHeaderTintStaysCloseToTheThemeBackground(t *testing.T) {
 	for _, preset := range []string{"dark", "light"} {
 		app.ApplyThemePreset(preset)
 		app.paintShellFrame()
-		anchor := app.connectionActionRect(shellheader.ConnectionAction)
+		anchor := app.headerActionRect(shellheader.ConnectionAction)
 		if anchor.Empty() {
 			t.Fatalf("%s has no remote wordmark", preset)
 		}

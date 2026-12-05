@@ -33,7 +33,7 @@ func TestInsightDiskProbeCannotReuseRelocatedCanonicalIdentity(t *testing.T) {
 
 func TestInsightRootReplacementInvalidatesSourceContextBeforeReuse(t *testing.T) {
 	m, c, initial := diagnosticFixture(t)
-	c.emit(c.publication(initial.Path, []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "retained root warning"}}))
+	c.Emit(c.Publication(initial.Path, []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "retained root warning"}}))
 	first := requireDiagnostic(t, m, initial.Path, "retained root warning")
 	m.SetWorkspaceRoot(filepath.Dir(filepath.Dir(initial.Path)))
 	after, ok := m.FileDiagnostics(initial.Path)

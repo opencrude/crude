@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // workspaceSessionCache is the shell's one read of the saved-session
@@ -124,7 +125,7 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 		return append(items, statusoverview.Item{ID: "sessions-empty", Label: "No previous sessions yet", Header: true})
 	}
 	items[0].Label = fmt.Sprintf("Previous Sessions (%d)", len(sessions))
-	costs := map[string]workspace.SessionCost{}
+	costs := map[string]projectstore.SessionCost{}
 	for _, cost := range m.hubReads.usage.Sessions {
 		costs[cost.SessionID] = cost
 	}
@@ -161,7 +162,7 @@ func (m *App) workspaceSessionItems() []statusoverview.Item {
 }
 
 // sessionCostText is a session's recorded cost and use, sub-agents included.
-func sessionCostText(cost workspace.SessionCost, priced bool) string {
+func sessionCostText(cost projectstore.SessionCost, priced bool) string {
 	if !priced || cost.Requests == 0 {
 		return "No priced requests"
 	}

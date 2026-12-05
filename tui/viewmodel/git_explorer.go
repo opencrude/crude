@@ -7,18 +7,19 @@ import (
 	"path/filepath"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // gitChangesUnder returns the repository-relative scope for an absolute
 // workspace path and every listed change at or below it. A path outside the
 // repository has no scope.
-func (m *App) gitChangesUnder(path string) (string, []workspace.GitChange, bool) {
+func (m *App) gitChangesUnder(path string) (string, []gitrepo.Change, bool) {
 	if m.gitPanel == nil {
 		return "", nil, false
 	}
@@ -51,11 +52,11 @@ func gitPathScope(root, path string) (string, bool) {
 	return rel, true
 }
 
-func gitChangesInScope(list []workspace.GitChange, scope string) []workspace.GitChange {
+func gitChangesInScope(list []gitrepo.Change, scope string) []gitrepo.Change {
 	if scope == "" {
 		return list
 	}
-	var changes []workspace.GitChange
+	var changes []gitrepo.Change
 	for _, change := range list {
 		if change.Path == scope || strings.HasPrefix(change.Path, scope+"/") {
 			changes = append(changes, change)
@@ -89,7 +90,7 @@ func (m *App) cancelExplorerGitReview() {
 // explorerGitAction resolves ownership before a menu callback can open a review
 // or use the panel's snapshot to perform a write. expectedRoot is empty for a
 // review (no panel dependency), or the menu's captured panel root for a write.
-func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, changes []workspace.GitChange, write func()) tea.Cmd {
+func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, changes []gitrepo.Change, write func()) tea.Cmd {
 	resolver, ok := m.ws.(shellport.GitFileRepository)
 	if !ok {
 		return nil
@@ -153,13 +154,13 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 		panelRoot = m.gitPanel.Snapshot().RepositoryRoot
 	}
 	files := make(map[string]bool)
-	var unstaged, staged, discardable []workspace.GitChange
+	var unstaged, staged, discardable []gitrepo.Change
 	for _, change := range changes {
 		files[change.Path] = true
 		switch change.Area {
-		case workspace.GitAreaStaged:
+		case gitrepo.AreaStaged:
 			staged = append(staged, change)
-		case workspace.GitAreaWorking:
+		case gitrepo.AreaWorking:
 			unstaged = append(unstaged, change)
 			discardable = append(discardable, change)
 		default:
@@ -192,7 +193,7 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 	if !inPanel || !hasPathResolver {
 		return section, true
 	}
-	withPanelOwner := func(changes []workspace.GitChange, write func()) func() {
+	withPanelOwner := func(changes []gitrepo.Change, write func()) func() {
 		return func() {
 			if owner != m.workspaceSwitchGen.Load() || m.gitPanel == nil || m.gitPanel.Snapshot().RepositoryRoot != panelRoot {
 				return

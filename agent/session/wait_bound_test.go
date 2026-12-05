@@ -9,7 +9,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/tools"
 	"crude/types/setting"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestWaitBoundFollowsSettingsAndAuto(t *testing.T) {
@@ -74,7 +74,7 @@ func TestHumanMessagePromotesBlockingCommandAtOnce(t *testing.T) {
 				t.Fatalf("the message waited %v for the command", elapsed)
 			}
 			info, ok := mgr.Check(promotedHandle(t, result.Content))
-			if !ok || info.Status != fileio.AsyncRunning {
+			if !ok || info.Status != commandrun.AsyncRunning {
 				t.Fatalf("command was not handed back as a running background command: %+v", info)
 			}
 			page, err := store.Page(t.Context(), collaboration.PageQuery{RecipientID: recipient.ID, Unadmitted: true})
@@ -151,7 +151,7 @@ func TestHumanCompactionEndsWaitsAtOnce(t *testing.T) {
 	if err != nil || time.Since(started) > 10*time.Second {
 		t.Fatalf("command held the compaction for %v: %v", time.Since(started), err)
 	}
-	if info, ok := mgr.Check(promotedHandle(t, result.Content)); !ok || info.Status != fileio.AsyncRunning {
+	if info, ok := mgr.Check(promotedHandle(t, result.Content)); !ok || info.Status != commandrun.AsyncRunning {
 		t.Fatalf("command was not handed back as a running background command: %+v", info)
 	}
 }

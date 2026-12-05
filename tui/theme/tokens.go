@@ -8,6 +8,8 @@ type Glyphs struct {
 	Search         string
 	Replace        string
 	Close          string
+	Errand         string // workspace assistant
+	ErrandWorking  string // alternate shape on the shared activity clock
 	CornerTL       string
 	CornerTR       string
 	CornerBL       string
@@ -67,6 +69,8 @@ func DefaultGlyphs() Glyphs {
 		Search:           "⌕",
 		Replace:          "⇄",
 		Close:            "✕",
+		Errand:           "✦",
+		ErrandWorking:    "✧",
 		CornerTL:         "╭",
 		CornerTR:         "╮",
 		CornerBL:         "╰",

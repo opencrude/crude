@@ -29,7 +29,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -59,7 +61,7 @@ var topLevel = map[string]bool{
 }
 
 // groups are folders that only arrange packages. They hold no Go files.
-var groups = []string{"agent", "insight", "internal", "lsp", "text", "tools", "types", "tui/screens"}
+var groups = []string{"agent", "app/internal", "core/internal", "insight", "internal", "lsp", "text", "tools", "types", "tui/screens"}
 
 // runtimeLayers may not be imported by packages under internal.
 var runtimeLayers = []string{"app", "core", "agent", "workspace", "tui"}
@@ -166,6 +168,7 @@ func run(root, allow string) ([]finding, error) {
 	}
 	c.checkTree()
 	c.checkPackages()
+	c.checkNativeOwners()
 	c.checkThirdParty()
 	c.checkAllowUsed()
 	return c.findings, nil
@@ -359,7 +362,6 @@ func (c *checker) checkPackages() {
 		}
 		c.checkName(p, rel, base)
 		c.checkChildren(p, rel)
-		c.checkInternal(p, rel)
 		c.checkFiles(p, rel, base)
 	}
 }
@@ -435,17 +437,121 @@ func (c *checker) reach(from string) map[string]bool {
 	return seen
 }
 
-func (c *checker) checkInternal(p *pkg, rel string) {
-	if !strings.HasPrefix(rel, "internal/") {
-		return
-	}
-	for _, imp := range p.Imports {
-		for _, layer := range runtimeLayers {
-			if imp == module+"/"+layer || strings.HasPrefix(imp, module+"/"+layer+"/") {
-				c.add("LAYOUT-INTERNAL", rel, strings.TrimPrefix(imp, module+"/"),
-					fmt.Sprintf("%s imports %s; packages under internal/ are shared support and never import app, core, agent, workspace or tui", rel, strings.TrimPrefix(imp, module+"/")),
-					"Move the package under the layer it depends on, or move the needed type down into internal/ or types/.")
+func belongsTo(pkg, dir string) bool { return pkg == dir || strings.HasPrefix(pkg, dir+"/") }
+
+// checkNativeOwners uses the repository file list: a Windows-only tool may
+// have no package in go list on Linux or macOS.
+func (c *checker) checkNativeOwners() {
+	fset := token.NewFileSet()
+	for _, file := range c.files {
+		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") ||
+			strings.Contains(file, "/testdata/") || belongsTo(file, "third_party") || path.Dir(file) == "internal/conpty" {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(c.root, file))
+		if err != nil || !bytes.Contains(src, []byte("PseudoConsole")) && !bytes.Contains(src, []byte("PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE")) {
+			continue
+		}
+		f, err := parser.ParseFile(fset, file, src, 0)
+		if err != nil {
+			continue
+		}
+		for _, imp := range f.Imports {
+			if imp.Path.Value != `"golang.org/x/sys/windows"` {
+				continue
 			}
+			name := "windows"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			ast.Inspect(f, func(node ast.Node) bool {
+				var matched *ast.Ident
+				switch expr := node.(type) {
+				case *ast.SelectorExpr:
+					if alias, ok := expr.X.(*ast.Ident); ok && alias.Name == name && alias.Obj == nil {
+						matched = expr.Sel
+					}
+				case *ast.Ident:
+					if name == "." && expr.Obj == nil {
+						matched = expr
+					}
+				}
+				if matched != nil && (matched.Name == "CreatePseudoConsole" || matched.Name == "PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE") {
+					place := fmt.Sprintf("%s:%d", file, fset.Position(matched.Pos()).Line)
+					c.add("LAYOUT-NATIVE", place, matched.Name, "Windows pseudo-console creation belongs to internal/conpty",
+						"Use internal/conpty; keep process lifetime and ownership with the caller.")
+				}
+				return true
+			})
+		}
+	}
+}
+
+// Leaf workspace owners never depend on the actor or agent execution.
+var workspaceLeafOwners = []string{
+	"workspace/docsave", "workspace/gitrepo", "workspace/historyruntime",
+	"workspace/projectcontext", "workspace/projectstore", "workspace/workstatus",
+}
+
+// checkImports reads all production variants, not just Imports for this host.
+// Tests may drive the real composition path without adding a product dependency.
+func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel string) {
+	layer, _, _ := strings.Cut(rel, "/")
+	private := belongsTo(rel, "app/internal") || belongsTo(rel, "core/internal")
+	for _, spec := range f.Imports {
+		ip, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		dep, local := strings.CutPrefix(ip, module+"/")
+		if !local {
+			continue
+		}
+		depLayer, _, _ := strings.Cut(dep, "/")
+		place := fmt.Sprintf("%s:%d", file, fset.Position(spec.Pos()).Line)
+		if layer == "internal" && slices.Contains(runtimeLayers, depLayer) {
+			c.add("LAYOUT-INTERNAL", place, dep,
+				fmt.Sprintf("shared support cannot import %s", dep),
+				"Move product code under its owner, or use a contract in types/.")
+			continue
+		}
+		if dep == "lsp/lspclient/lspclienttest" || dep == "agent/toolstore/toolstoretest" || dep == "internal/testssh" {
+			c.add("LAYOUT-OWNER", place, dep, "test fixtures must not be linked into production",
+				"Use the fixture from a _test.go file.")
+			continue
+		}
+		if private && slices.Contains(runtimeLayers, depLayer) {
+			switch {
+			case dep == "core/coreprotocol", layer == "core" && dep == "workspace/fileio":
+				continue
+			case rel == "core/internal/gitservice" && dep == "workspace/gitrepo",
+				rel == "core/internal/rpccall" && dep == "core/corewire",
+				rel == "app/internal/sshclient" && (dep == "core/corewire" || dep == "core/coreclient" || dep == "core/remoteconn"):
+				continue
+			case belongsTo(dep, layer+"/internal"):
+				continue
+			default:
+				c.add("LAYOUT-OWNER", place, dep,
+					fmt.Sprintf("%s is private implementation, not composition; it cannot import %s", rel, dep),
+					"Keep lifecycle and product policy in the parent. Pass data or a narrow callback into the private package.")
+			}
+			continue
+		}
+		if layer == "workspace" && (depLayer == "app" || depLayer == "core" || depLayer == "tui") ||
+			layer == "core" && (depLayer == "app" || depLayer == "tui") ||
+			slices.Contains(workspaceLeafOwners, rel) && (dep == "workspace" || depLayer == "agent") ||
+			rel == "core/remoteaccess" && (dep == "core" || belongsTo(dep, "core/shellport") || dep == "workspace") ||
+			(rel == "tui/viewstate" || rel == "tui/placenav") && (dep == "tui" || belongsTo(dep, "tui/viewmodel") || depLayer == "core" || depLayer == "workspace" || depLayer == "agent") ||
+			rel == "agent/planevidence" && (belongsTo(dep, "agent/session") || depLayer == "core" || depLayer == "tui" || depLayer == "workspace") ||
+			rel == "workspace/transcript" && (dep == "workspace" || depLayer == "agent" && dep != "agent/tools" && dep != "agent/provider") ||
+			rel == "workspace/langserver" && (dep == "workspace" || belongsTo(dep, "agent/session")) ||
+			rel == "workspace/promptrefs" && (dep == "workspace" || belongsTo(dep, "agent/session")) ||
+			rel == "lsp/lspclient/lspclienttest" && dep != "lsp/lspclient" && dep != "insight/catalog" &&
+				dep != "internal/fileuri" && depLayer != "types" ||
+			rel == "tui/agentnav" && (depLayer == "core" || depLayer == "agent" || depLayer == "tui") {
+			c.add("LAYOUT-OWNER", place, dep,
+				fmt.Sprintf("%s cannot import its caller %s", rel, dep),
+				"Keep the effect with its owner; pass neutral requests and events across the boundary.")
 		}
 	}
 }
@@ -470,6 +576,7 @@ func (c *checker) checkFiles(p *pkg, rel, base string) {
 		if f.Doc != nil {
 			commented = append(commented, name)
 		}
+		c.checkImports(fset, f, file, rel)
 		c.checkPlatform(file, name, src)
 		if p.Name != "main" {
 			c.checkDecls(fset, f, file, p.Name)

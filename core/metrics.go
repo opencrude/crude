@@ -27,13 +27,6 @@ var (
 	_ = metrics.NewGauge(metrics.Meta{Name: "core.queue", Group: metrics.GroupCore, Title: "Actor backlog", Unit: "items",
 		Help: "Aggregate requests, agent events and service events waiting across retained workspace actors. A growing backlog means actors cannot keep up.",
 		Warn: 64, Crit: 512}, sampleActorQueues)
-	fileEvents = metrics.NewCounter(metrics.Meta{Name: "files.events", Group: metrics.GroupFiles, Title: "File system events",
-		Help: "Project file changes observed by the watcher. Builds and installs produce bursts."})
-	fileWatchStart = metrics.NewLatency(metrics.Meta{Name: "files.watch", Group: metrics.GroupFiles, Title: "Watcher setup",
-		Help: "Walking the project to register directory watches.", Warn: 2_000_000, Crit: 10_000_000})
-	receiptLatency = metrics.NewLatency(metrics.Meta{Name: "storage.receipts", Group: metrics.GroupStorage, Title: "Receipt journal commit",
-		Help: "Durable request receipts written on the workspace actor before and after each mutation. Slow disks (fsync) show here.",
-		Warn: 5_000, Crit: 30_000})
 )
 
 var actorQueues = struct {

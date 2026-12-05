@@ -4,10 +4,11 @@ import (
 	"sort"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type graphSpan struct{ start, end int }
@@ -26,7 +27,7 @@ type HistoryGraph struct {
 // row-by-column bitmap. Call it off the UI thread for paged history.
 // Only connect actual parent IDs in the loaded log; a filtered-out commit
 // is not evidence that two visible commits are immediate relatives.
-func PrepareHistoryGraph(entries []workspace.GitLogEntry) HistoryGraph {
+func PrepareHistoryGraph(entries []gitrepo.LogEntry) HistoryGraph {
 	g := HistoryGraph{nodes: make(map[string]graphNode, len(entries))}
 	position := make(map[string]int, len(entries))
 	for row, e := range entries {
@@ -129,7 +130,7 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	// Reserve room for the subject even when many branches are open.
 	item.Label = panel.graph.prefix(item.ID, width/3) + item.Label
 	const subjectColumns = 22
-	if commit, ok := item.Payload.(workspace.GitCommitSummary); ok && width-rendering.VisibleWidth(item.Detail)-repositoryColumnGap < subjectColumns {
+	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok && width-rendering.VisibleWidth(item.Detail)-repositoryColumnGap < subjectColumns {
 		item.Detail = commit.ShortHash
 	}
 	paintLabelRow(buf, x, y, width, item, state, ctx, tokens)

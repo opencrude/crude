@@ -11,7 +11,7 @@ import (
 	"crude/agent/provider"
 	"crude/types/command"
 	"crude/types/conversation"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func idleSession() *Session {
@@ -193,26 +193,26 @@ func TestIdleLeaseRefusesAutonomousGoalAndChildWithoutStoppingThem(t *testing.T)
 
 func TestIdleLeaseIgnoresRetainedCommandResults(t *testing.T) {
 	s := idleSession()
-	manager := fileio.NewAsyncCommandManager()
+	manager := commandrun.New()
 	defer manager.CloseAndWait()
 	s.asyncMgr = manager
-	settled := make(chan fileio.AsyncCmdInfo, 3)
-	manager.SetSettleObserver(func(info fileio.AsyncCmdInfo) { settled <- info })
+	settled := make(chan commandrun.Info, 3)
+	manager.SetSettleObserver(func(info commandrun.Info) { settled <- info })
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	for _, test := range []struct {
 		handle, command string
 		want            command.Status
 	}{
-		{"completed", "exit 0", fileio.AsyncCompleted},
-		{"failed", "exit 7", fileio.AsyncFailed},
-		{"cancelled", promotionHelperCommand("sleep"), fileio.AsyncKilled},
+		{"completed", "exit 0", commandrun.AsyncCompleted},
+		{"failed", "exit 7", commandrun.AsyncFailed},
+		{"cancelled", promotionHelperCommand("sleep"), commandrun.AsyncKilled},
 	} {
 		started, err := manager.Start(test.handle, test.command, t.TempDir(), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if test.want == fileio.AsyncKilled {
+		if test.want == commandrun.AsyncKilled {
 			if s.Activity().AsyncCommands != 1 {
 				t.Fatal("running command was not counted as active work")
 			}

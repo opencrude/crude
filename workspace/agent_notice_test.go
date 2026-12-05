@@ -1,17 +1,18 @@
 package workspace
 
 import (
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
+	"crude/workspace/workstatus"
+
 	"crude/types/conversation"
 	"crude/types/statuscenter"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
-func commandNoticeWorkspace(center *StatusCenter) *Workspace {
+func commandNoticeWorkspace(center *workstatus.Center) *Workspace {
 	mgr := NewAgentManager()
 	mgr.AddOrchestrator("agent", &AgentState{})
 	return &Workspace{AgentMgr: mgr, Status: center, SessionsByAgent: map[string]*Session{
@@ -21,18 +22,18 @@ func commandNoticeWorkspace(center *StatusCenter) *Workspace {
 
 func failedCommandNotice() AgentNotice {
 	now := time.Now()
-	return AgentNotice{Type: NoticeAsyncCommandStatus, AgentID: "agent", Commands: []fileio.AsyncCmdInfo{{
-		Handle: "reused", Command: "test command", PID: 123, Status: fileio.AsyncFailed,
+	return AgentNotice{Type: NoticeAsyncCommandStatus, AgentID: "agent", Commands: []commandrun.Info{{
+		Handle: "reused", Command: "test command", PID: 123, Status: commandrun.AsyncFailed,
 		StartedAt: now.Add(-time.Second), EndedAt: now, Error: "exit status 1",
 	}}}
 }
 
 func TestAgentCommandNoticeRepeatsPreserveOutcomeAndUserState(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	defer center.Close()
 	ws := commandNoticeWorkspace(center)
 	notice := failedCommandNotice()
-	notice.Commands[0].Status = fileio.AsyncRunning
+	notice.Commands[0].Status = commandrun.AsyncRunning
 	notice.Commands[0].EndedAt = time.Time{}
 	notice.Commands[0].Error = ""
 	ws.ApplyAgentNotice(notice)
@@ -41,7 +42,7 @@ func TestAgentCommandNoticeRepeatsPreserveOutcomeAndUserState(t *testing.T) {
 		len(center.Notifications(true)) != 0 {
 		t.Fatalf("running command was not recorded quietly: %+v", operations)
 	}
-	notice.Commands[0].Status = fileio.AsyncFailed
+	notice.Commands[0].Status = commandrun.AsyncFailed
 	notice.Commands[0].EndedAt = time.Now()
 	notice.Commands[0].Error = "exit status 1"
 	ws.ApplyAgentNotice(notice)
@@ -80,7 +81,7 @@ func TestAgentCommandNoticeRepeatsPreserveOutcomeAndUserState(t *testing.T) {
 		})
 	}
 	// A delayed running projection must not reopen a final outcome.
-	notice.Commands[0].Status = fileio.AsyncRunning
+	notice.Commands[0].Status = commandrun.AsyncRunning
 	version := center.Version()
 	ws.ApplyAgentNotice(notice)
 	if center.Version() != version || center.Operations()[0].State != statuscenter.OperationFailed {
@@ -91,7 +92,7 @@ func TestAgentCommandNoticeRepeatsPreserveOutcomeAndUserState(t *testing.T) {
 func TestAgentCommandNoticeExactExecutionIdentity(t *testing.T) {
 	for _, identity := range []string{"start", "pid", "agent", "session"} {
 		t.Run(identity, func(t *testing.T) {
-			center := NewStatusCenter(nil, nil)
+			center := workstatus.New(nil, nil)
 			defer center.Close()
 			ws := commandNoticeWorkspace(center)
 			notice := failedCommandNotice()
@@ -123,7 +124,7 @@ func TestAgentCommandNoticeExactExecutionIdentity(t *testing.T) {
 
 func TestAgentCommandNoticeReopenPreservesPersistedEvidence(t *testing.T) {
 	db := openTestWorkspaceDB(t)
-	center := NewStatusCenter(db.DB, nil)
+	center := workstatus.New(db.DB, nil)
 	ws := commandNoticeWorkspace(center)
 	notice := failedCommandNotice()
 	ws.ApplyAgentNotice(notice)
@@ -138,7 +139,7 @@ func TestAgentCommandNoticeReopenPreservesPersistedEvidence(t *testing.T) {
 	before[0].ResolvedAt = before[0].ResolvedAt.Round(0)
 	center.Close()
 
-	reopened := NewStatusCenter(db.DB, nil)
+	reopened := workstatus.New(db.DB, nil)
 	defer reopened.Close()
 	if err := reopened.Hydrate(); err != nil {
 		t.Fatal(err)
@@ -154,56 +155,8 @@ func TestAgentCommandNoticeReopenPreservesPersistedEvidence(t *testing.T) {
 	}
 }
 
-func TestAgentCommandNoticePruningCannotReplayRetainedJobs(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
-	defer center.Close()
-	ws := commandNoticeWorkspace(center)
-	notice := failedCommandNotice()
-	notice.Commands[0].StartedAt = time.Now().Add(-2 * time.Hour)
-	notice.Commands[0].EndedAt = time.Now().Add(-time.Hour)
-	ws.ApplyAgentNotice(notice)
-	id := center.Notifications(true)[0].ID
-	opID := center.Operations()[0].ID
-	for i := range statusNotificationLimit {
-		center.Notify(statuscenter.NotificationRecord{Summary: fmt.Sprintf("different failure %d", i), Severity: statuscenter.SeverityError})
-	}
-	for i := range statusOperationLimit {
-		center.SetOperation(statuscenter.OperationSnapshot{ID: fmt.Sprintf("other-operation-%d", i), State: statuscenter.OperationSucceeded})
-	}
-	for _, n := range center.Notifications(true) {
-		if n.ID == id {
-			t.Fatal("fixture did not prune the command notification")
-		}
-	}
-	for _, op := range center.Operations() {
-		if op.ID == opID {
-			t.Fatal("fixture did not prune the command operation")
-		}
-	}
-	version := center.Version()
-	for range 200 {
-		ws.ApplyAgentNotice(notice)
-	}
-	if center.Version() != version {
-		t.Fatal("a repeated retained job republished pruned display history")
-	}
-	if got := len(center.backgroundCommands["agent"]); got != 1 {
-		t.Fatalf("source observations are not bounded to current jobs: %d", got)
-	}
-	ws.ApplyAgentNotice(AgentNotice{Type: NoticeAsyncCommandStatus, AgentID: "agent"})
-	if len(center.backgroundCommands) != 0 {
-		t.Fatal("complete empty snapshot retained command tombstones")
-	}
-	notice.Commands[0].StartedAt = time.Now()
-	ws.ApplyAgentNotice(notice)
-	center.RemoveAgent("agent")
-	if len(center.backgroundCommands) != 0 {
-		t.Fatal("removed agent retained command observations")
-	}
-}
-
 func TestAgentCommandNoticeRejectsMissingOwnersAndUnknownStatus(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	defer center.Close()
 	ws := commandNoticeWorkspace(center)
 	notice := failedCommandNotice()
@@ -213,7 +166,7 @@ func TestAgentCommandNoticeRejectsMissingOwnersAndUnknownStatus(t *testing.T) {
 	notice.Commands[0].Status = "unknown"
 	ws.ApplyAgentNotice(notice)
 	delete(ws.SessionsByAgent, "agent")
-	notice.Commands[0].Status = fileio.AsyncFailed
+	notice.Commands[0].Status = commandrun.AsyncFailed
 	ws.ApplyAgentNotice(notice)
 	if center.Version() != 0 {
 		t.Fatal("unowned or unknown command evidence was recorded")
@@ -234,7 +187,7 @@ func TestAgentServiceNoticeExactEventsPreserveUserState(t *testing.T) {
 			"Responses delta unavailable: the endpoint declined server storage; full uploads continue", true},
 	} {
 		t.Run(test.kind, func(t *testing.T) {
-			center := NewStatusCenter(nil, nil)
+			center := workstatus.New(nil, nil)
 			defer center.Close()
 			ws := commandNoticeWorkspace(center)
 			identity := conversation.RuntimeEventIdentity{EventID: "source-event", OwnerID: "session", AgentID: "agent", RuntimeEpoch: 1, Generation: 1, Sequence: 1}
@@ -268,7 +221,7 @@ func TestAgentServiceNoticeExactEventsPreserveUserState(t *testing.T) {
 }
 
 func TestAgentServiceBareNoticesRecordEachCanonicalEvent(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	defer center.Close()
 	ws := commandNoticeWorkspace(center)
 	ws.RootPath = "project"
@@ -304,11 +257,11 @@ func TestAgentServiceBareNoticesRecordEachCanonicalEvent(t *testing.T) {
 func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 	for _, event := range []string{"done", "error"} {
 		t.Run(event, func(t *testing.T) {
-			center := NewStatusCenter(nil, nil)
+			center := workstatus.New(nil, nil)
 			defer center.Close()
 			ws := commandNoticeWorkspace(center)
 			notice := failedCommandNotice()
-			notice.Commands[0].Status, notice.Commands[0].EndedAt, notice.Commands[0].Error = fileio.AsyncRunning, time.Time{}, ""
+			notice.Commands[0].Status, notice.Commands[0].EndedAt, notice.Commands[0].Error = commandrun.AsyncRunning, time.Time{}, ""
 			ws.ApplyAgentNotice(notice)
 			commandID := center.Operations()[0].ID
 			center.SetOperation(statuscenter.OperationSnapshot{ID: "request", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "agent"},
@@ -330,7 +283,7 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 					}
 				}
 			}
-			notice.Commands[0].Status, notice.Commands[0].EndedAt, notice.Commands[0].Error = fileio.AsyncFailed, time.Now(), "exit status 1"
+			notice.Commands[0].Status, notice.Commands[0].EndedAt, notice.Commands[0].Error = commandrun.AsyncFailed, time.Now(), "exit status 1"
 			ws.ApplyAgentNotice(notice)
 			version := center.Version()
 			for range 200 {
@@ -353,7 +306,7 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 }
 
 func TestAgentCommandNoticeLeavesProcessExitInJobs(t *testing.T) {
-	c := NewStatusCenter(nil, nil)
+	c := workstatus.New(nil, nil)
 	defer c.Close()
 	w := commandNoticeWorkspace(c)
 	n := failedCommandNotice()

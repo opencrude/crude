@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/core/projectpath"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
 	"crude/workspace/folderkind"
 )
 
@@ -48,7 +50,7 @@ func (c *Connection) dispatchStartup(ctx context.Context, request coreprotocol.R
 	c.runtime.mu.Lock()
 	if c.runtime.closed {
 		c.runtime.mu.Unlock()
-		result <- fault(request, "closed", "core is closed")
+		result <- rpccall.Fault(request, "closed", "core is closed")
 		return result
 	}
 	c.runtime.factoryWG.Add(1)
@@ -63,22 +65,22 @@ func (c *Connection) dispatchStartup(ctx context.Context, request coreprotocol.R
 			result <- c.startupCall(ctx, request)
 			return
 		}
-		prior, fresh, err := c.runtime.receipts.begin(ctx, request)
+		prior, fresh, err := c.runtime.receipts.Begin(ctx, request)
 		if err != nil {
-			result <- fault(request, "receipt_failed", err.Error())
+			result <- rpccall.Fault(request, "receipt_failed", err.Error())
 			return
 		}
 		if !fresh {
 			if prior.State == "completed" {
 				result <- prior.Response
 			} else {
-				result <- fault(request, "outcome_"+prior.State, "Folder creation may have completed; inspect the original receipt, not a repeated request.")
+				result <- rpccall.Fault(request, "outcome_"+prior.State, "Folder creation may have completed; inspect the original receipt, not a repeated request.")
 			}
 			return
 		}
 		out := c.startupCall(ctx, request)
-		if err := c.runtime.receipts.complete(context.WithoutCancel(ctx), request, out); err != nil {
-			out = fault(request, "outcome_uncertain", "Folder creation may have completed; inspect the original receipt: "+err.Error())
+		if err := c.runtime.receipts.Complete(context.WithoutCancel(ctx), request, out); err != nil {
+			out = rpccall.Fault(request, "outcome_uncertain", "Folder creation may have completed; inspect the original receipt: "+err.Error())
 		}
 		result <- out
 	}()
@@ -87,16 +89,16 @@ func (c *Connection) dispatchStartup(ctx context.Context, request coreprotocol.R
 
 func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Request) coreprotocol.Response {
 	if err := ctx.Err(); err != nil {
-		return fault(request, "cancelled", err.Error())
+		return rpccall.Fault(request, "cancelled", err.Error())
 	}
-	bad := func(err error) coreprotocol.Response { return fault(request, "startup_failed", err.Error()) }
+	bad := func(err error) coreprotocol.Response { return rpccall.Fault(request, "startup_failed", err.Error()) }
 	switch request.Method {
 	case coreprotocol.StartupOnboarding:
-		if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		if c.runtime.startup == nil {
-			return fault(request, "settings_unavailable", "application startup settings are unavailable")
+			return rpccall.Fault(request, "settings_unavailable", "application startup settings are unavailable")
 		}
 		settings, err := c.runtime.startup.ReadStartupSettings(ctx)
 		if err != nil {
@@ -106,11 +108,11 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		for id, account := range settings.Accounts {
 			out.Accounts[id] = publicAccount(account)
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	case coreprotocol.StartupInspect:
 		var in coreprotocol.StartupInspectRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		var out coreprotocol.StartupSnapshot
 		if owner := c.runtime.startup; owner != nil {
@@ -140,7 +142,7 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		// Established project launches need no previous-workspace scan.
 		out.ChooseWorkspace = out.PathError != "" || !in.Explicit && (out.ShowIntroduction || out.FolderKind != "")
 		if out.ChooseWorkspace {
-			infos, listErr := workspace.ListWorkspaceInfosContext(ctx)
+			infos, listErr := projectstore.List(ctx)
 			if listErr != nil {
 				out.WorkspacesError = listErr.Error()
 			} else {
@@ -151,11 +153,11 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 				out.Workspaces = infos
 			}
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	case coreprotocol.StartupBrowse:
 		var in coreprotocol.StartupBrowseRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		directory, err := projectpath.Browse(ctx, in.Path, in.Offset)
 		if err != nil {
@@ -165,11 +167,11 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		for _, entry := range directory.Entries {
 			out.Entries = append(out.Entries, coreprotocol.ClientDirectoryEntry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, IsSymlink: entry.IsSymlink})
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	case coreprotocol.StartupCatalog:
 		var in coreprotocol.StartupCatalogRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		location, err := folderkind.Inspect(in.Root)
 		if err != nil {
@@ -179,39 +181,39 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		if err != nil {
 			return bad(err)
 		}
-		return response(request, catalog)
+		return rpccall.Respond(request, catalog)
 	case coreprotocol.StartupCreateFolder:
 		var in coreprotocol.StartupCreateFolderRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		path, err := projectpath.CreateFolder(ctx, in.Parent, in.Name)
 		if err != nil {
 			if errors.Is(err, projectpath.ErrParentMovedAfterCreate) {
-				return fault(request, "outcome_uncertain", err.Error())
+				return rpccall.Fault(request, "outcome_uncertain", err.Error())
 			}
 			return bad(err)
 		}
-		return response(request, coreprotocol.StartupCreateFolderResult{Path: path})
+		return rpccall.Respond(request, coreprotocol.StartupCreateFolderResult{Path: path})
 	case coreprotocol.StartupSave:
 		var in coreprotocol.StartupSaveRequest
-		if err := decodeRequest(request, &in); err != nil {
-			return fault(request, "invalid_request", err.Error())
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		if err := validateStartupEdits(in.Edits); err != nil {
-			return fault(request, "invalid_request", err.Error())
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
 		owner := c.runtime.startup
 		if owner == nil {
-			return fault(request, "settings_unavailable", "application startup settings are unavailable")
+			return rpccall.Fault(request, "settings_unavailable", "application startup settings are unavailable")
 		}
 		out, err := owner.SaveStartup(ctx, in.Edits)
 		if err != nil {
 			return bad(err)
 		}
-		return response(request, out)
+		return rpccall.Respond(request, out)
 	}
-	return fault(request, "unknown_method", "unknown startup operation")
+	return rpccall.Fault(request, "unknown_method", "unknown startup operation")
 }
 
 func validateStartupEdits(edits []setting.Edit) error {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/tui/chatprojection"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -53,7 +55,7 @@ func TestCompactChildPaneUpdatesRetainUnchangedRows(t *testing.T) {
 	render := func() []chatprojection.SubPaneLine {
 		return reg.Render(pane.ID, pane, width, 20, 0, true)
 	}
-	apply := func(delta workspace.ConversationDelta) {
+	apply := func(delta transcript.Delta) {
 		delta.BaseRevision = pane.Messages.Version()
 		delta.Revision = delta.BaseRevision + 1
 		if err := pane.Messages.InstallDelta(delta); err != nil {
@@ -79,7 +81,7 @@ func TestCompactChildPaneUpdatesRetainUnchangedRows(t *testing.T) {
 	}
 	msg, _ := pane.Messages.Message("second")
 	msg.ToolStatus, msg.ToolPreviewPhase, msg.Content = conversation.ToolStatusError, conversation.ToolPreviewError, "File is missing."
-	apply(workspace.ConversationDelta{Upserts: []conversation.Message{msg}})
+	apply(transcript.Delta{Upserts: []conversation.Message{msg}})
 	changed := render()
 	compareFresh(changed)
 	if initial[1].Native != changed[1].Native || initial[3].Native != changed[3].Native {
@@ -112,7 +114,7 @@ func TestCompactChildPaneUpdatesRetainUnchangedRows(t *testing.T) {
 	if narrow[1].Native == closed[1].Native || narrow[1].Native.VisibleWidth() != width {
 		t.Fatal("compact tool row did not reflow at the new width")
 	}
-	apply(workspace.ConversationDelta{Removed: []string{"second"}, Order: []string{"third", "first", "text"}})
+	apply(transcript.Delta{Removed: []string{"second"}, Order: []string{"third", "first", "text"}})
 	reordered := render()
 	compareFresh(reordered)
 	// The middle failure can wrap at width 34; the third tool is the

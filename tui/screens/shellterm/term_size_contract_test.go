@@ -1,16 +1,17 @@
 package shellterm
 
 import (
-	"crude/tui/ui"
-	"crude/workspace"
 	"testing"
+
+	"crude/tui/ui"
+	"crude/workspace/terminalruntime"
 )
 
 func TestScreenTinyLayoutRequestsSizeWithoutPreclaim(t *testing.T) {
 	s, _ := newTestScreen(t)
 	s.Layout(ui.LayoutContext{}, ui.Rect{W: 2, H: 1})
 	commands := s.TakePendingCommands()
-	if len(commands) != 1 || commands[0].Kind != CommandResize || commands[0].Cols != workspace.MinTerminalCols || commands[0].Rows != workspace.MinTerminalRows {
+	if len(commands) != 1 || commands[0].Kind != CommandResize || commands[0].Cols != terminalruntime.MinCols || commands[0].Rows != terminalruntime.MinRows {
 		t.Fatalf("intents=%+v", commands)
 	}
 	if s.cols != 40 || s.rows != 11 {

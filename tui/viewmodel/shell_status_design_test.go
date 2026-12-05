@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -206,7 +208,7 @@ func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 	defer ed.Close()
 	app.EditorState.Editor, app.EditorState.ActiveView = ed, path
 	ed.SetGitAnnotation(ed.Revision(), ed.Value(), nil, []editor.GitBlameLine{{Line: 1, Hash: "abcdef123456", ShortHash: "abcdef1", Author: "Ada", When: time.Now().Add(-2 * time.Hour), Subject: "test"}}, false)
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{Branch: "main", Ahead: 1, Behind: 2, Changes: []workspace.GitChange{{Path: "one"}, {Path: "two"}}})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Ahead: 1, Behind: 2, Changes: []gitrepo.Change{{Path: "one"}, {Path: "two"}}})
 	app.paintShellFrame()
 	header, footer := rowText(app, 0), rowText(app, app.height-1)
 	for _, fact := range []string{"main", "1:1", "Ada", "abcdef1"} {
@@ -231,7 +233,7 @@ func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 		}
 	}
 	// One-sided tracking paints like the Git panel: no "↑0" noise.
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{Branch: "main", Behind: 1})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main", Behind: 1})
 	app.paintShellFrame()
 	if header = rowText(app, 0); !strings.Contains(header, "↓1") || strings.Contains(header, "↑0") {
 		t.Fatalf("header tracking for a branch only behind: %q", header)

@@ -1,15 +1,17 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/workspace/terminalruntime"
 
 	"crude/tui/screens/problems"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func (m *App) initWorkspacePanels() {
@@ -161,9 +163,9 @@ func (m *App) openTerminalPicker() {
 	for _, terminal := range m.terminalInfos() {
 		id := terminal.ID
 		placement := "Docked"
-		if m.terminalPlacement(terminal.ID) == workspace.TerminalFloating {
+		if m.terminalPlacement(terminal.ID) == terminalruntime.Floating {
 			placement = "Floating"
-		} else if m.terminalPlacement(terminal.ID) == workspace.TerminalTab {
+		} else if m.terminalPlacement(terminal.ID) == terminalruntime.Tab {
 			placement = "Tab"
 		}
 		items = append(items, ui.ContextMenuItem{Label: terminal.DisplayName(), Detail: placement, Action: func() { m.focusTerminal(id) }})

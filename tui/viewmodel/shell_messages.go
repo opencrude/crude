@@ -1,9 +1,10 @@
 package viewmodel
 
 import (
+	"time"
+
 	"crude/types/conversation"
 	"crude/types/setting"
-	"time"
 )
 
 // AgentEventMsg carries one agent event into the shell.
@@ -27,12 +28,6 @@ type AgentMsg AgentEventMsg
 
 // OpenSettingsMsg asks the shell to open the settings window.
 type OpenSettingsMsg struct{}
-
-// ConfigReloadedMsg is emitted when ~/.crude/config.json changes on disk so
-// the TUI can hot-reload live preferences such as the theme preset.
-type ConfigReloadedMsg struct {
-	ThemePreset string
-}
 
 // FetchModelsMsg asks for the models of an account.
 type FetchModelsMsg struct {

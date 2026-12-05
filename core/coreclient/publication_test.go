@@ -1,11 +1,13 @@
 package coreclient
 
 import (
-	"crude/core/coreprotocol"
-	"crude/workspace"
 	"errors"
 	"strings"
 	"testing"
+
+	"crude/core/coreprotocol"
+	"crude/workspace"
+	"crude/workspace/transcript"
 )
 
 func TestPublicationCandidateSessionsAtomic(t *testing.T) {
@@ -13,8 +15,8 @@ func TestPublicationCandidateSessionsAtomic(t *testing.T) {
 	owner := v.Sessions[0]
 	root := v.AgentMgr.Get("root")
 	sessions := coreprotocol.SessionSnapshotList{{ID: "s", AgentID: "root"}, {ID: "next", AgentID: "next-root"}}
-	added := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "next-root", SessionID: "next", ConversationRevision: 1}, Conversation: workspace.ConversationDelta{Reset: true, Revision: 1, Order: []string{}}}
-	invalid := coreprotocol.ConversationUpdate{AgentID: "root", Delta: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Appends: []workspace.ConversationTextAppend{{InternalID: "m", Offset: 99, Text: "bad"}}}}
+	added := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "next-root", SessionID: "next", ConversationRevision: 1}, Conversation: transcript.Delta{Reset: true, Revision: 1, Order: []string{}}}
+	invalid := coreprotocol.ConversationUpdate{AgentID: "root", Delta: transcript.Delta{BaseRevision: 1, Revision: 2, Appends: []transcript.TextAppend{{InternalID: "m", Offset: 99, Text: "bad"}}}}
 	u := coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{added}}, Sessions: &sessions, Conversations: []coreprotocol.ConversationUpdate{invalid}}
 	if _, err := v.ApplyPublication(u); !errors.Is(err, ErrResync) {
 		t.Fatalf("invalid append accepted: %v", err)
@@ -39,7 +41,7 @@ func TestPublicationLongTranscriptAppendAndNewDomain(t *testing.T) {
 	const count = 1500
 	for i := 1; i <= count; i++ {
 		revision := uint64(i + 1)
-		_, err := v.ApplyPublication(coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: revision}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: workspace.ConversationDelta{BaseRevision: revision - 1, Revision: revision, Appends: []workspace.ConversationTextAppend{{InternalID: "m", Offset: uint64(i), Text: "x"}}}}}})
+		_, err := v.ApplyPublication(coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: revision}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: transcript.Delta{BaseRevision: revision - 1, Revision: revision, Appends: []transcript.TextAppend{{InternalID: "m", Offset: uint64(i), Text: "x"}}}}}})
 		if err != nil {
 			t.Fatalf("append %d: %v", i, err)
 		}

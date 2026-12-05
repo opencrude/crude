@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 )
 
 func groupFileViews(app *App, group window.GroupID, path string) int {
@@ -229,7 +230,7 @@ func TestConnectedLinkedPanesEditAndSaveKeepViewports(t *testing.T) {
 	if rv.Editor.ScrollY() != beforeScroll || rv.Editor.CursorLine() != 50 {
 		t.Fatalf("ack moved sibling: %d/%d", rv.Editor.CursorLine(), rv.Editor.ScrollY())
 	}
-	app.requestEditorSaveWithFormat(lv.Editor, workspace.DocumentSaveManual, false, false)
+	app.requestEditorSaveWithFormat(lv.Editor, docsave.Manual, false, false)
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !lv.Editor.Modified() })
 	_ = app.View()

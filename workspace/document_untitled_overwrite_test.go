@@ -2,11 +2,12 @@ package workspace
 
 import (
 	"bytes"
-	"crude/text/textencoding"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"crude/text/textencoding"
 
 	"crude/workspace/document"
 	"crude/workspace/localhistory"

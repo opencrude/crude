@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -13,7 +15,6 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/control"
-	"crude/workspace"
 )
 
 func paint(t *testing.T, component ui.Component, w, h int) string {
@@ -36,22 +37,22 @@ func paint(t *testing.T, component ui.Component, w, h int) string {
 	return text.String()
 }
 
-func usageReport(now time.Time) workspace.UsageReport {
-	days := make([]workspace.DayCost, workspace.UsageReportDays)
+func usageReport(now time.Time) projectstore.UsageReport {
+	days := make([]projectstore.DayCost, projectstore.UsageReportDays)
 	for i := range days {
 		day := now.AddDate(0, 0, i-len(days)+1)
-		days[i] = workspace.DayCost{Day: day.Format("2006-01-02")}
+		days[i] = projectstore.DayCost{Day: day.Format("2006-01-02")}
 	}
-	days[len(days)-1] = workspace.DayCost{Day: days[len(days)-1].Day, Requests: 40, CostUSD: 12.5}
-	days[len(days)-3] = workspace.DayCost{Day: days[len(days)-3].Day, Requests: 10, CostUSD: 2.5}
-	return workspace.UsageReport{
+	days[len(days)-1] = projectstore.DayCost{Day: days[len(days)-1].Day, Requests: 40, CostUSD: 12.5}
+	days[len(days)-3] = projectstore.DayCost{Day: days[len(days)-3].Day, Requests: 10, CostUSD: 2.5}
+	return projectstore.UsageReport{
 		Requests: 50, CostUSD: 15, UnknownCost: 2, First: now.AddDate(0, 0, -2).UnixNano(), Last: now.UnixNano(),
-		Models: []workspace.ModelCost{
+		Models: []projectstore.ModelCost{
 			{ModelID: "claude-opus-5-5", ProviderID: "proxy", Requests: 30, InputTokens: 4_200_000, CachedTokens: 3_900_000, OutputTokens: 52_000, CostUSD: 12},
 			{ModelID: "deepseek-v4.1-flash", Requests: 20, InputTokens: 900_000, OutputTokens: 31_000, CostUSD: 3},
 		},
 		Days:     days,
-		Sessions: []workspace.SessionCost{{SessionID: "a", Requests: 50, CostUSD: 15}},
+		Sessions: []projectstore.SessionCost{{SessionID: "a", Requests: 50, CostUSD: 15}},
 	}
 }
 
@@ -161,14 +162,14 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 	now := time.Now()
 	storage := NewStorage(ui.NewTokenSet(theme.DefaultDark()))
 	storage.now = func() time.Time { return now }
-	storage.SetData(StorageData{Read: now, Report: workspace.StorageReport{Bytes: 5 << 30, Categories: []workspace.StorageCategory{
-		{ID: workspace.StorageSessions, Bytes: 3 << 30, Items: 72, Oldest: now.AddDate(0, -2, 0).UnixNano(), Newest: now.UnixNano()},
-		{ID: workspace.StorageSubagents, Bytes: 500 << 20, Items: 140},
-		{ID: workspace.StorageTemporary, Bytes: 226 << 20, Items: 50, Reclaimable: 200 << 20},
-		{ID: workspace.StorageHistory, Bytes: 213 << 20},
-		{ID: workspace.StorageWorktrees, Bytes: 1 << 30, Items: 2},
-		{ID: workspace.StorageIndex, Bytes: 75 << 20},
-		{ID: workspace.StorageOther},
+	storage.SetData(StorageData{Read: now, Report: projectstore.StorageReport{Bytes: 5 << 30, Categories: []projectstore.StorageCategory{
+		{ID: projectstore.StorageSessions, Bytes: 3 << 30, Items: 72, Oldest: now.AddDate(0, -2, 0).UnixNano(), Newest: now.UnixNano()},
+		{ID: projectstore.StorageSubagents, Bytes: 500 << 20, Items: 140},
+		{ID: projectstore.StorageTemporary, Bytes: 226 << 20, Items: 50, Reclaimable: 200 << 20},
+		{ID: projectstore.StorageHistory, Bytes: 213 << 20},
+		{ID: projectstore.StorageWorktrees, Bytes: 1 << 30, Items: 2},
+		{ID: projectstore.StorageIndex, Bytes: 75 << 20},
+		{ID: projectstore.StorageOther},
 	}}})
 	screen := paint(t, storage, 140, 30)
 	for _, want := range []string{"Crude keeps 5 GB for this workspace", "Sessions", "3 GB", "72 sessions", "Temporary files", "200 MB in closed sessions can be removed", "Remove…", "Local History", "Clean up…", "Worktrees", "Remove finished…", "Workspace index", "Measure again"} {
@@ -179,13 +180,13 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 	if bar := strings.Split(screen, "\n")[3]; !strings.Contains(bar, "█") || strings.Contains(bar, "·") {
 		t.Fatalf("the size bar does not fill its row:\n%s", screen)
 	}
-	result := storage.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCleanup + ":" + workspace.StorageTemporary})
-	if result.Action == nil || result.Action.ID != ActionCleanup || result.Action.Payload != workspace.StorageTemporary {
+	result := storage.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCleanup + ":" + projectstore.StorageTemporary})
+	if result.Action == nil || result.Action.ID != ActionCleanup || result.Action.Payload != projectstore.StorageTemporary {
 		t.Fatalf("cleanup intent = %+v", result.Action)
 	}
 	// While a cleanup runs, every action waits.
 	data := storage.Data()
-	data.Busy = workspace.StorageTemporary
+	data.Busy = projectstore.StorageTemporary
 	storage.SetData(data)
 	if !strings.Contains(paint(t, storage, 140, 30), "Working…") {
 		t.Fatal("a running cleanup is not shown")

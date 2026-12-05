@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitPreviewShelf reviews selected working files.
@@ -22,13 +24,13 @@ type GitPreviewShelfRequest struct {
 }
 
 // GitPreviewShelfResult carries the exact selected-set review.
-type GitPreviewShelfResult struct{ Preview workspace.GitShelfPreview }
+type GitPreviewShelfResult struct{ Preview gitrepo.ShelfPreview }
 
 // GitCreateShelfRequest names the shelf and binds its reviewed preimages.
 type GitCreateShelfRequest struct {
 	RepositoryRoot string
 	Name           string
-	Preview        workspace.GitShelfPreview
+	Preview        gitrepo.ShelfPreview
 }
 
 // GitCreateShelfResult identifies the created shelf.
@@ -38,7 +40,7 @@ type GitCreateShelfResult struct{ ID string }
 type GitListShelvesRequest struct{ RepositoryRoot string }
 
 // GitListShelvesResult carries the selected repository's saved shelves.
-type GitListShelvesResult struct{ Shelves []workspace.GitShelfSummary }
+type GitListShelvesResult struct{ Shelves []gitrepo.ShelfSummary }
 
 // GitPreviewUnshelfRequest selects a saved shelf in one repository.
 type GitPreviewUnshelfRequest struct {
@@ -49,7 +51,7 @@ type GitPreviewUnshelfRequest struct {
 // GitRestoreShelfRequest binds restore to reviewed files and content.
 type GitRestoreShelfRequest struct {
 	RepositoryRoot string
-	Preview        workspace.GitShelfPreview
+	Preview        gitrepo.ShelfPreview
 }
 
 // GitRestoreShelfResult identifies the Local History safety copy.

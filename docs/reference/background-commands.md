@@ -4,12 +4,16 @@
 
 ## Lifetime and termination
 
+`workspace/commandrun` owns process launch, stop, settlement, and retained
+output. Workspace and session code admit exact calls; `workspace/fileio` owns
+files and does not launch agent commands.
+
 - The background-jobs session deck opens passively; each running row has a
   native Output and Stop buttons. Output remains available on retained
   finished rows. Explicit button interaction retains keyboard focus;
   Esc returns it to the composer. Finished rows have no termination target.
 - Termination captures the exact owning backend and the observed
-  `fileio.AsyncCmdRef` (handle, PID, start time), never the active session or a
+  `commandrun.Ref` (handle, PID, start time), never the active session or a
   process-name search. Replaced, missing and settled references fail closed.
   Stopping one command must leave neighboring commands and the session usable.
 - Command-tree lifetime owns all signals. Unix observes exit without reaping,
@@ -42,18 +46,21 @@
 - **One agent command shell.** Settings › Agents › Main Agent › Command shell
   (`agents.shell`; empty is Auto) chooses the shell for every agent's
   commands: blocking, background, `exec_command` and sub-agents. Auto is the
-  first installed of PowerShell 7 → Windows PowerShell → Command Prompt →
-  Git Bash on Windows; Unix keeps its Bash preference. Like
+  first installed of Git Bash → PowerShell 7 → Windows PowerShell → Command
+  Prompt on Windows; Unix keeps its Bash preference. Like
   [Claude Code on Windows](https://code.claude.com/docs/en/setup#install-on-native-windows),
-  Crude supports both native PowerShell and Git Bash. Crude makes the native
-  shell the default even when Git is installed. WSL is never offered because it runs in a separate file
-  system. `hostshell.ResolveAgent` resolves the choice for each command, so a
+  Crude uses Git Bash when it is available and can run PowerShell without it.
+  The shell for tool calls does not set the shell for examples in replies:
+  use the shell the user names or the submitting shell's available launch
+  evidence. Windows Terminal and desktop launchers alone do not identify a
+  shell. Crude does not infer a preference from an installed executable, run
+  login profiles to inspect them, or send executable paths to the model.
+  WSL is never offered because it runs in a separate file system. `hostshell.ResolveAgent` resolves the choice for each command, so a
   settings change applies to the next command. A chosen shell that is not
   installed is never replaced: the command fails with the Settings path, and the
   prompt says commands cannot run. Windows discovery recognizes Git for Windows
   wrappers and its MinGW `git.exe` locations without using the WSL `bash.exe`.
-  `fileio.shellCommand` is the only place that
-  turns an agent command into a process:
+  `commandrun` uses one `shellCommand` implementation to prepare all agent shell lines:
   - Git Bash on Windows runs the command from a temporary `.sh` file. Passing it
     with `-c` goes through the Windows command line, which the MSYS runtime
     re-parses: `a\b\\c` became `a\b\c` and a `sed 's/\\/\//g'` expression broke.
@@ -73,7 +80,7 @@
     Bash, never the WSL launcher on PATH.
 - Command Prompt agent commands run from a temporary `.cmd` file (cmd `/C`
   strips quotes unpredictably), but keep their command-line meaning:
-  `fileio.windowsBatchScript` keeps `%NAME%` for defined variables (environment,
+  `windowsBatchScript` keeps `%NAME%` for defined variables (environment,
   cmd dynamic variables, `set` in the same script, `:~` and `:x=y` forms) and
   doubles every other `%`, so URLs (`%20`), format strings (`%H`) and loop
   variables (`%i`) survive the batch parser. A quoted argument that spans a line
@@ -83,7 +90,7 @@
 - Noninteractive Windows commands use `CREATE_NO_WINDOW` plus `HideWindow`;
   package managers such as WinGet must never attach to or paint into Crude's host
   console. Stdout/stderr is visible only through the captured tool/job result.
-- `fileio.RunOwnedCommand` is the non-shell invocation primitive for a caller
+- `commandrun.RunOwnedCommand` is the non-shell invocation primitive for a caller
   that owns a specific installation process. It requires an absolute program
   and working directory, explicit environment and bounded output. Cancellation
   stops the retained tree and joins its leader. If an escaped process retains
@@ -133,20 +140,26 @@ width. Only that retained item is invalidated; no transcript regrouping or
 second scroll model runs on each click.
 
 Output opens the established floating `WindowFrame` and `shellterm` reader.
-It echoes the complete command and displays captured output with libghostty
-colors, carriage-return progress and scrollback, not the bounded chat preview.
+It displays live output with libghostty colors, carriage-return progress and
+scrollback, not the bounded chat preview. The exact launch command has its own
+scrollable area above the live stream, even for long scripts. **Copy command**
+copies the whole invocation. Output never scrolls or clears the command area.
+If the process has not emitted output, the reader says so. It does not invent
+progress or wait for the command to exit before displaying captured bytes.
 Home/End and Page Up/Down read history; End follows new output. Selection/copy,
-wheel scrolling and resize reuse the terminal view. New output preserves a
+wheel scrolling and resize reuse the terminal view. The window stays inside
+the viewport when the terminal shrinks. New output preserves a
 historical viewport. Escape clears selection first, then closes the reader.
 Closing the window never stops the command; Stop remains the explicit
 process action in the deck. Typing and paste cannot write to a command viewer.
 The window title shows completion, failure, a time limit or an unknown outcome.
 
-The core installs a private read-only resource in `TerminalService`; it does not
-create a PTY or a new command. Fileio output/status broadcasts wake a bounded
+The core installs a private read-only resource in `terminalruntime.Service`; it does not
+create a PTY or a new command. Command output and status changes wake a bounded
 64-KiB catch-up reader without changing the model's output cursor. The existing
-acknowledged terminal topic owns pacing, incremental rows and reconnect; idle
-viewers do not poll. The original shell attachment owns each mirror and its
+acknowledged terminal topic owns pacing, incremental rows and reconnect.
+Console-only readers wait for a write. While a reader is open, it also checks
+the registered log files and labels each source as it switches. The original shell attachment owns each mirror and its
 resize-only lease. Close cancels its reader; detach retires its resources;
 workspace shutdown joins all readers. Late opens cannot revive detached owners.
 At most eight viewers per attachment are retained; reaching the limit refuses a
@@ -222,8 +235,21 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   beginning. Both modes use the manager's same retained stream; it never
   opens paths provided in arguments, commands or output. Stdout and stderr
   share one pipe and appear in the order their bytes reach it. A program
-  can buffer writes before they reach the pipe. Output explicitly redirected
-  to another destination is not in this stream.
+  can buffer writes before they reach the pipe. Output redirected to a file
+  has its own byte cursor. To show that output in Background Jobs:
+  - Pass `log_files` to `async_execute_command`, for example `["build.log"]`.
+    Crude creates those files in the job's `CRUDE_JOB_LOG_DIR`. Write or append
+    to them instead of replacing their names with other files. The monitored
+    files also work with program logging and cross-shell launchers; translate
+    the job directory when entering WSL from Windows (`WSLENV` with `/p`).
+  - Select **Output** in Background Jobs. Console and registered logs appear
+    together, with source labels. Crude follows the original file descriptors,
+    never filenames guessed from scripts or printed by a process. Only up to
+    four simple file names are accepted; paths and duplicates are refused.
+    Each file is read in its own byte order, up to the size seen at job exit.
+  - To page a registered file from an agent, use `read_async_output` with
+    `log_file` set to its declared name. A cursor for one source is not a
+    cursor for any other. Files not declared for the job are not monitored.
 - `types/command.Result` is the shared command-tool result envelope, consumed by
   one tool-layer decoder for live, batch-child and resumed display. Captured bytes
   are not normalized at process read time: byte cursors address raw bytes, while

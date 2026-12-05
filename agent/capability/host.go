@@ -3,7 +3,6 @@ package capability
 import (
 	"bytes"
 	"context"
-	"crude/workspace/fileio"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +11,8 @@ import (
 	"reflect"
 	"sync"
 	"time"
+
+	"crude/workspace/commandrun"
 
 	"crude/agent/mcpclient"
 	captypes "crude/types/capability"
@@ -66,7 +67,7 @@ func (s *Service) hostRequest(ctx context.Context, actor captypes.RuntimeActor, 
 		defer cancel()
 		ack, stopErr := host.DispatchHost(cleanup, stop)
 		if stopErr != nil || ack.ID != stop.ID || ack.Error != "" {
-			return captypes.HostReply{}, &fileio.CommandTreeUnverifiedError{Err: fmt.Errorf("shell did not confirm stopping the launch: %v %s", stopErr, ack.Error)}
+			return captypes.HostReply{}, &commandrun.CommandTreeUnverifiedError{Err: fmt.Errorf("shell did not confirm stopping the launch: %v %s", stopErr, ack.Error)}
 		}
 		if len(ack.States) > 0 {
 			ack.ID = request.ID

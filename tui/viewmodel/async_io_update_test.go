@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/clipboard"
@@ -263,11 +265,11 @@ func TestAsyncClipboardImageResultDoesNotCrossSessions(t *testing.T) {
 
 	first := &workspace.Session{
 		SessionID: "first",
-		RefStore:  workspace.NewReferenceStore("first", t.TempDir(), nil),
+		RefStore:  promptrefs.New("first", t.TempDir(), nil),
 	}
 	second := &workspace.Session{
 		SessionID: "second",
-		RefStore:  workspace.NewReferenceStore("second", t.TempDir(), nil),
+		RefStore:  promptrefs.New("second", t.TempDir(), nil),
 	}
 	app.ActiveSession = first
 
@@ -307,7 +309,7 @@ func TestClipboardImagePersistenceRunsOutsideUpdate(t *testing.T) {
 	t.Cleanup(func() { resetAsyncIOStateForTest(app) })
 	active := &workspace.Session{
 		SessionID: "active",
-		RefStore:  workspace.NewReferenceStore("active", t.TempDir(), nil),
+		RefStore:  promptrefs.New("active", t.TempDir(), nil),
 	}
 	app.ActiveSession = active
 

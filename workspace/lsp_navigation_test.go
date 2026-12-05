@@ -2,9 +2,6 @@ package workspace
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/insight"
-	"crude/types/setting"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -17,13 +14,21 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/internal/fileuri"
+	"crude/lsp/lspclient"
+	"crude/lsp/lspclient/lspclienttest"
+	"crude/lsp/lspnav"
+	"crude/types/insight"
+	"crude/types/setting"
+
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 // This fake uses real didOpen/didChange synchronization. It deliberately lies
 // about adapter provenance and ignores RPC cancellation: neither is authority.
 type navigationClient struct {
-	lifecycleClient
+	lspclienttest.Client
 	navMu       sync.Mutex
 	raw         string
 	unsupported bool
@@ -42,9 +47,9 @@ type navigationCall struct {
 }
 
 func (c *navigationClient) RequestNavigation(_ context.Context, path, kind string, line, col int, include bool) (insight.LSPNavigationResponse, error) {
-	c.mu.Lock()
-	wire := c.versions[path]
-	c.mu.Unlock()
+	c.Mu.Lock()
+	wire := c.Versions[path]
+	c.Mu.Unlock()
 	c.navMu.Lock()
 	c.requests = append(c.requests, navigationCall{path, kind, line, col, include})
 	response := insight.LSPNavigationResponse{
@@ -67,8 +72,8 @@ func (c *navigationClient) RequestNavigation(_ context.Context, path, kind strin
 
 type navigationRuntime struct{ client *navigationClient }
 
-func (r navigationRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) LSPClient {
-	r.client.startAdmission = admission
+func (r navigationRuntime) NewClient(_ setting.LSPServerSpec, _ string, admission func() error) lspclient.Client {
+	r.client.StartAdmission = admission
 	return r.client
 }
 
@@ -84,10 +89,10 @@ type navigationFixture struct {
 func newNavigationFixture(t *testing.T, text string) *navigationFixture {
 	t.Helper()
 	root := t.TempDir()
-	c := &navigationClient{lifecycleClient: lifecycleClient{
-		runtime: &lifecycleRuntime{}, reapableClient: reapableClient{done: make(chan struct{})},
+	c := &navigationClient{Client: lspclienttest.Client{
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
 	}, raw: "[]"}
-	m := NewLSPManager(nil, navigationRuntime{c})
+	m := langserver.New(nil, navigationRuntime{c})
 	trustAnalysis(t, m, root)
 	t.Cleanup(m.Close)
 	db, err := openWorkspaceDBAt(filepath.Join(t.TempDir(), "workspace.db"))
@@ -106,7 +111,7 @@ func newNavigationFixture(t *testing.T, text string) *navigationFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDiagnosticSend(t, m, &c.lifecycleClient, snap)
+	waitDiagnosticSend(t, m, &c.Client, snap)
 	docs.mu.Lock()
 	source := docs.analysisIdentityLocked(docs.docs[snap.ID])
 	docs.mu.Unlock()
@@ -153,7 +158,7 @@ func (f *navigationFixture) unchanged(t *testing.T, before document.Snapshot) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("navigation changed canonical text/savepoint/revision: before=%+v after=%+v err=%v", before, after, err)
 	}
-	for _, call := range f.client.snapshot() {
+	for _, call := range f.client.Snapshot() {
 		if strings.HasPrefix(call, "willSave:") || strings.HasPrefix(call, "didSave:") {
 			t.Fatalf("navigation issued a save notification: %q", call)
 		}
@@ -264,9 +269,7 @@ func TestNavigationStrictSourcePositionAndAdmissionReturnNoPayload(t *testing.T)
 			case "cancel":
 				cancel()
 			case "unsynchronized":
-				f.w.LSPMgr.mu.Lock()
-				f.w.LSPMgr.documents[f.path].syncPending = true
-				f.w.LSPMgr.mu.Unlock()
+				f.w.LSPMgr.MarkSyncPendingForTest(f.path)
 				// A manual request now waits for synchronization. This fault
 				// never completes its send, so exercise its bounded cancellation
 				// rather than consume the full interactive wait budget.
@@ -324,7 +327,7 @@ func TestNavigationLocalURIPolicy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "space # target.go")
 	valid := navigationTestURI(path)
 	for _, raw := range []string{valid, strings.Replace(valid, "file:///", "file://localhost/", 1)} {
-		got, err := navigationURIPath(raw)
+		got, err := lspnav.URIPath(raw)
 		if err != nil || got != path {
 			t.Fatalf("local escaped path %q = %q %v", raw, got, err)
 		}
@@ -337,7 +340,7 @@ func TestNavigationLocalURIPolicy(t *testing.T) {
 		"file:///tmp/%0A.go", "file:///tmp/\t.go", "file:///tmp/" + string([]byte{0xff}),
 	} {
 		t.Run(fmt.Sprintf("%q", raw), func(t *testing.T) {
-			if got, err := navigationURIPath(raw); err == nil || got != "" {
+			if got, err := lspnav.URIPath(raw); err == nil || got != "" {
 				t.Fatalf("untrusted URI became a local path: %q => %q %v", raw, got, err)
 			}
 		})
@@ -391,7 +394,7 @@ func TestNavigationUnsavedCanonicalSourceAndSelectedRetainedTarget(t *testing.T)
 	if err != nil || string(sourceSnap.Text) != "a😀source\n" || !sourceSnap.Dirty || receipt.Revision != sourceSnap.Revision {
 		t.Fatalf("unsaved source fixture failed: %+v %v", sourceSnap, err)
 	}
-	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.lifecycleClient, sourceSnap)
+	waitDiagnosticSend(t, f.w.LSPMgr, &f.client.Client, sourceSnap)
 	docs.mu.Lock()
 	f.source = docs.analysisIdentityLocked(docs.docs[sourceSnap.ID])
 	docs.mu.Unlock()
@@ -602,7 +605,7 @@ func mutateNavigationSource(t *testing.T, f *navigationFixture, change string) {
 	case "detach":
 		docs.Detach(f.owner)
 	case "provider":
-		f.w.LSPMgr.SetRuntime(&lifecycleRuntime{})
+		f.w.LSPMgr.SetRuntime(&lspclienttest.Runtime{})
 	case "context":
 		f.w.LSPMgr.NotifyWatchedFilesChanged(t.Context(), filepath.Join(filepath.Dir(f.path), "go.mod"), 2)
 	case "reconfigure":

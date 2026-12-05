@@ -1,12 +1,14 @@
 package launcher
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"crude/tui/compositor"
-	"crude/tui/ui"
-	"crude/workspace"
 	"os"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/compositor"
+	"crude/tui/ui"
+	"crude/workspace/projectstore"
 )
 
 // Opt-in native inspection of the exact golden fixture. F9 exits; tests never
@@ -15,7 +17,7 @@ func TestLauncherNativeGolden(t *testing.T) {
 	if os.Getenv("CRUDE_POLISH_CAPTURE") != "1" {
 		t.Skip("native capture only")
 	}
-	_, host, _ := testScreen(t, 110, 16, []workspace.Info{{ID: "alpha", ProjectName: "alpha", ProjectDir: "/projects/alpha", SessionCount: 2}})
+	_, host, _ := testScreen(t, 110, 16, []projectstore.Info{{ID: "alpha", ProjectName: "alpha", ProjectDir: "/projects/alpha", SessionCount: 2}})
 	m := &nativeLauncher{host: host, paint: compositor.NewCompositor(110, 16)}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		t.Fatal(err)

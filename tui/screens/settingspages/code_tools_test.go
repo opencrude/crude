@@ -958,3 +958,66 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 		t.Fatalf("stop request = %#v", msg)
 	}
 }
+
+func TestLanguageToolActionsStageOnlyTheExactConfiguration(t *testing.T) {
+	m, s, _ := codeToolsFixture(t)
+	c := s.lsp
+	m.lspLanguages = map[string]setting.LSPLanguage{
+		"fixture-one": {Enabled: true, Command: "one-lsp", Extensions: []string{".fixtureone"}},
+		"fixture-two": {Enabled: true, Command: "two-lsp", Extensions: []string{".fixturetwo"}},
+	}
+	c.setScope(c.all)
+	var one, two string
+	for _, row := range c.table.Rows() {
+		switch c.rows[row.ID].command {
+		case "one-lsp":
+			one = row.ID
+		case "two-lsp":
+			two = row.ID
+		}
+	}
+	if one == "" || two == "" {
+		t.Fatal("fixture rows missing")
+	}
+	for i, row := range c.table.Rows() {
+		if row.ID == two {
+			c.table.SelectIndex(i)
+			break
+		}
+	}
+	apply := func(ui.EventResult) {}
+	choose := func(id, label string) {
+		t.Helper()
+		menu := s.LanguageToolActions(LanguageToolActionsMsg{Target: m, ToolID: id}, apply)
+		if menu == nil {
+			t.Fatal("menu missing for ", id)
+		}
+		for _, section := range menu.Sections {
+			for _, action := range section.Items {
+				if action.Label == label && !action.Disabled {
+					action.Action()
+					return
+				}
+			}
+		}
+		t.Fatalf("menu did not offer %s", label)
+	}
+	choose(one, "Disable configuration")
+	selected, _ := c.table.Selected()
+	if selected.ID != two || m.lspLanguages["fixture-one"].Enabled || !m.lspLanguages["fixture-two"].Enabled {
+		t.Fatal("menu acted on the selected row instead of its origin")
+	}
+	choose(one, "Enable configuration")
+	choose(one, "Edit configuration")
+	if c.editing != "fixture-one" {
+		t.Fatal("Edit did not go directly to the chosen configuration")
+	}
+	c.back()
+	choose(one, "Remove configuration")
+	if _, present := m.lspLanguages["fixture-one"]; present || m.lspLanguages["fixture-two"].Command != "two-lsp" {
+		t.Fatal("remove draft affected the wrong configuration")
+	}
+	if result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.capacity"}); !result.Handled || m.SelectedCategory() != catLSP || s.form.Field("max-servers") == nil {
+		t.Fatal("Server limit did not open the resource setting")
+	}
+}

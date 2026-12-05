@@ -4,21 +4,23 @@ import (
 	"context"
 	"errors"
 
+	"crude/workspace/projectstore"
+
+	"fmt"
+	"strconv"
+	"strings"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
-	"fmt"
-	"strconv"
-	"strings"
 )
 
 // WorkspaceBadges is the same compact presentation in each recent-workspace
 // collection. Unknown and zero counts have no badge.
-func WorkspaceBadges(summary workspace.Activity) ui.RowBadges {
+func WorkspaceBadges(summary projectstore.Activity) ui.RowBadges {
 	var badges ui.RowBadges
-	for i, value := range [3]workspace.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
+	for i, value := range [3]projectstore.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
 		if value.Observed && value.Value > 0 {
 			digits := "99+"
 			if value.Value < 100 {
@@ -32,11 +34,11 @@ func WorkspaceBadges(summary workspace.Activity) ui.RowBadges {
 
 // WorkspaceTooltip disambiguates shortened paths and names the exact counts.
 // A cold or busy workspace makes no cleanliness or inactivity claim.
-func WorkspaceTooltip(path string, summary workspace.Activity) string {
+func WorkspaceTooltip(path string, summary projectstore.Activity) string {
 	var lines [5]string
 	lines[0] = path
 	n := 1
-	for i, count := range [3]workspace.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
+	for i, count := range [3]projectstore.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
 		if count.Observed && count.Value > 0 {
 			labels := [...]string{"Running agents", "Open terminals", "Unsaved documents"}
 			lines[n] = labels[i] + ": " + strconv.Itoa(count.Value)

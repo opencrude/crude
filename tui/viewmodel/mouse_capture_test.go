@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/chatprojection"
@@ -16,7 +18,6 @@ import (
 	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // chatViewportApp sizes the app so the chat viewport (chatRect.H) equals
@@ -398,9 +399,9 @@ func TestDispatchMouseRelease_CapturedLauncherOutsideRegion(t *testing.T) {
 	app.Tree = NewTreeState(nil, 30)
 	app.Tree.Visible = false
 
-	workspaces := make([]workspace.Info, 8)
+	workspaces := make([]projectstore.Info, 8)
 	for i := range workspaces {
-		workspaces[i] = workspace.Info{
+		workspaces[i] = projectstore.Info{
 			ProjectName: fmt.Sprintf("workspace-%02d", i),
 			ProjectDir:  fmt.Sprintf("/tmp/workspace-%02d", i),
 		}

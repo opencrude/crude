@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -14,7 +16,6 @@ import (
 	"crude/tui/editor"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -255,7 +256,7 @@ func (m *App) resolveLiveDisk(ed *editor.Editor, resolve *document.Resolution, r
 		return false
 	}
 	state.reload, state.resolve, state.resolveRevision = true, resolve, revision
-	state.save, state.reason = true, workspace.DocumentSaveManual
+	state.save, state.reason = true, docsave.Manual
 	state.format = m.editorSettings.FormatOnSave
 	state.closeAfter, state.closeView, state.due = closeAfter, false, time.Time{}
 	if state.uncertain == nil {
@@ -312,7 +313,7 @@ func (m *App) applyLocalDiskResolved(msg localDiskResolvedMsg) tea.Cmd {
 	delete(m.editorSaves, ed.BufferID())
 	if msg.keep {
 		ed.AcceptDiskBaseline(msg.data, msg.hash, msg.exists)
-		return m.requestEditorSave(ed, workspace.DocumentSaveManual, msg.closeAfter)
+		return m.requestEditorSave(ed, docsave.Manual, msg.closeAfter)
 	}
 	if !msg.exists {
 		m.Feedback.NotifyError("The file no longer exists. Save it with a new name or restore it from Local History.")

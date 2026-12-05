@@ -312,7 +312,7 @@ func (a *actor) admitControl(command *actorControlCommand) {
 		return
 	}
 	if command.observe != nil {
-		prior, lookupErr := a.receipts.lookup(command.ctx, owner.ClientID, command.request.ID)
+		prior, lookupErr := a.receipts.Lookup(command.ctx, owner.ClientID, command.request.ID)
 		if lookupErr != nil {
 			if errors.Is(lookupErr, sql.ErrNoRows) {
 				command.observe <- controlObserveResult{}
@@ -322,7 +322,7 @@ func (a *actor) admitControl(command *actorControlCommand) {
 			return
 		}
 		journal := coreprotocol.Request{ID: command.request.ID, Owner: owner, WorkspaceID: a.id, Method: coreprotocol.ControlExecute, Payload: mustPayload(command.request)}
-		if _, fresh, beginErr := a.receipts.begin(command.ctx, journal); beginErr != nil || fresh {
+		if _, fresh, beginErr := a.receipts.Begin(command.ctx, journal); beginErr != nil || fresh {
 			command.observe <- controlObserveResult{found: true, result: failedControl(*command.request, control.Invalid, "original receipt preimage changed")}
 			return
 		}
@@ -356,9 +356,9 @@ func (a *actor) admitControl(command *actorControlCommand) {
 	request := command.request.Clone()
 	// Recovery observes the immutable caller-owned receipt before another UI
 	// resolution. A component may have legitimately closed after its effect.
-	if prior, lookupErr := a.receipts.lookup(command.ctx, owner.ClientID, request.ID); lookupErr == nil {
+	if prior, lookupErr := a.receipts.Lookup(command.ctx, owner.ClientID, request.ID); lookupErr == nil {
 		journal := coreprotocol.Request{ID: request.ID, Owner: owner, WorkspaceID: a.id, Method: coreprotocol.ControlExecute, Payload: mustPayload(&request)}
-		if _, fresh, beginErr := a.receipts.begin(command.ctx, journal); beginErr != nil || fresh {
+		if _, fresh, beginErr := a.receipts.Begin(command.ctx, journal); beginErr != nil || fresh {
 			command.result <- failedControl(request, control.Invalid, "original receipt preimage changed")
 			return
 		}
@@ -464,7 +464,7 @@ func (a *actor) executeShellControl(ctx context.Context, owner coreprotocol.Owne
 	journal := descriptor.Effect != control.Read
 	request := coreprotocol.Request{ID: in.ID, Owner: owner, WorkspaceID: a.id, Method: coreprotocol.ControlExecute, Payload: mustPayload(&in)}
 	if journal {
-		prior, fresh, err := a.receipts.begin(ctx, request)
+		prior, fresh, err := a.receipts.Begin(ctx, request)
 		if err != nil {
 			return failedControl(in, control.OperationFailed, err.Error())
 		}
@@ -482,7 +482,7 @@ func (a *actor) executeShellControl(ctx context.Context, owner coreprotocol.Owne
 	}
 	result = coreprotocol.BoundControlResult(in, result, journal)
 	if journal {
-		if err := a.receipts.complete(context.WithoutCancel(ctx), request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)}); err != nil {
+		if err := a.receipts.Complete(context.WithoutCancel(ctx), request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)}); err != nil {
 			return uncertainControl(in.ID)
 		}
 	}
@@ -516,7 +516,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		a.controlWorkers.Add(1)
 		go func() {
 			defer a.controlWorkers.Add(-1)
-			receipt, err := a.receipts.lookup(command.ctx, owner.ClientID, input.RequestID)
+			receipt, err := a.receipts.Lookup(command.ctx, owner.ClientID, input.RequestID)
 			if err != nil || receipt.WorkspaceID != a.id {
 				command.result <- failedControl(in, control.Unavailable, "receipt unavailable for this exact caller/workspace")
 				return
@@ -541,7 +541,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 	request := coreprotocol.Request{ID: in.ID, Owner: owner, WorkspaceID: a.id, Method: coreprotocol.ControlExecute, Payload: mustPayload(&in)}
 	journal := descriptor.Effect != control.Read
 	if journal {
-		prior, fresh, err := a.receipts.begin(a.ctx, request)
+		prior, fresh, err := a.receipts.Begin(a.ctx, request)
 		if err != nil {
 			command.result <- failedControl(in, control.OperationFailed, err.Error())
 			return true
@@ -580,7 +580,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 	if !handled {
 		result := failedControl(in, control.Unavailable, "domain control command unavailable")
 		if journal {
-			_ = a.receipts.complete(a.ctx, request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)})
+			_ = a.receipts.Complete(a.ctx, request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)})
 		}
 		command.result <- result
 		return true
@@ -637,7 +637,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 				}
 				result = coreprotocol.BoundControlResult(in, result, journal)
 				if journal {
-					if err := a.receipts.complete(context.Background(), request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)}); err != nil {
+					if err := a.receipts.Complete(context.Background(), request, coreprotocol.Response{ID: in.ID, Payload: mustPayload(&result)}); err != nil {
 						result = uncertainControl(in.ID)
 					}
 				}
@@ -668,7 +668,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		}}
 	}
 	if strings.HasPrefix(in.CommandID, "terminal.") {
-		if !a.terminalLane.submit(func(context.Context) { work() }) {
+		if !a.terminalLane.Submit(func(context.Context) { work() }) {
 			command.result <- failedControl(in, control.Unavailable, "terminal owner closing")
 			a.inFlight--
 			if settings {
@@ -676,7 +676,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 			}
 		}
 	} else if strings.HasPrefix(in.CommandID, "document.") || strings.HasPrefix(in.CommandID, "files.") {
-		if !a.resourceLane.submit(func(context.Context) { work() }) {
+		if !a.resourceLane.Submit(func(context.Context) { work() }) {
 			command.result <- failedControl(in, control.Unavailable, "resource owner closing")
 			a.inFlight--
 			if settings {

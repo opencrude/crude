@@ -2,11 +2,12 @@ package workspace
 
 import (
 	"context"
-	"crude/workspace/document"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"crude/workspace/document"
 )
 
 func TestDocumentEditorConfigRequiresLiveOwnerAndPreservesSource(t *testing.T) {

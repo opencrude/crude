@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
+
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 func TestEditorTabPolicySharedCompletionUndoAndSave(t *testing.T) {
@@ -58,7 +60,7 @@ func TestEditorTabPolicySharedCompletionUndoAndSave(t *testing.T) {
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == accepted && eds[1].Value() == accepted })
-	app.requestEditorSaveWithFormat(eds[0], workspace.DocumentSaveManual, false, false)
+	app.requestEditorSaveWithFormat(eds[0], docsave.Manual, false, false)
 	liveTestSync(t, app)
 	if data, err := os.ReadFile(path); err != nil || string(data) != accepted || eds[0].Modified() {
 		t.Fatal("geometry entered saved source", err)

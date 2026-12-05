@@ -1,14 +1,15 @@
 package viewmodel
 
 import (
-	"crude/tui/screens/decision"
-	"crude/types/setting"
 	"testing"
 	"time"
 
+	"crude/tui/screens/decision"
+	"crude/types/setting"
+
 	"crude/tui/screens/question"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestSessionDeckIsRetainedPerSession(t *testing.T) {
@@ -141,8 +142,8 @@ func TestBackgroundJobsUpdateOwningInactiveSessionWithoutStealingFocus(t *testin
 	selectDeckSession(t, app, second, "second-agent")
 	secondProjection := app.activeSessionProjection()
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-	app.updateSessionBackgroundJobs("first-agent", []fileio.AsyncCmdInfo{{
-		Handle: "tests", Command: "go test ./...", Status: fileio.AsyncFailed, EndedAt: now, ExitCode: 1,
+	app.updateSessionBackgroundJobs("first-agent", []commandrun.Info{{
+		Handle: "tests", Command: "go test ./...", Status: commandrun.AsyncFailed, EndedAt: now, ExitCode: 1,
 	}}, now)
 
 	if app.ActiveSession != second || secondProjection.deck.IsOpen() {
@@ -163,8 +164,8 @@ func TestBackgroundJobsPanelClosesAfterCompletedRowsExpire(t *testing.T) {
 	app.ws.SessionsByAgent()["agent"] = session
 	selectDeckSession(t, app, session, "agent")
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-	app.updateSessionBackgroundJobs("agent", []fileio.AsyncCmdInfo{{
-		Handle: "done", Command: "true", Status: fileio.AsyncCompleted, EndedAt: now,
+	app.updateSessionBackgroundJobs("agent", []commandrun.Info{{
+		Handle: "done", Command: "true", Status: commandrun.AsyncCompleted, EndedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
 	if !projection.deck.IsOpen() || projection.deckFocused {
@@ -183,8 +184,8 @@ func TestBackgroundJobsDoesNotRetainFocusAfterBlockingPanelCloses(t *testing.T) 
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": session}
 	selectDeckSession(t, app, session, "agent")
 	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
-	app.updateSessionBackgroundJobs("agent", []fileio.AsyncCmdInfo{{
-		Handle: "running", Command: "go test ./...", Status: fileio.AsyncRunning, StartedAt: now,
+	app.updateSessionBackgroundJobs("agent", []commandrun.Info{{
+		Handle: "running", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
 	prompt := openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Proceed?", tool: "bash"})

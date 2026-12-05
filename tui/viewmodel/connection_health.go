@@ -205,23 +205,6 @@ type connectionHoverState struct {
 	height     int
 }
 
-func (m *App) connectionActionRect(action string) ui.Rect {
-	if m.headerScreen == nil || m.rootHost == nil {
-		return ui.Rect{}
-	}
-	r, ok := m.screenRectOf(m.headerScreen.ID())
-	if !ok || r.Empty() {
-		return ui.Rect{}
-	}
-	local := m.headerScreen.ActionBounds(action)
-	if local.Empty() {
-		return ui.Rect{}
-	}
-	local.X += r.X
-	local.Y += r.Y
-	return local
-}
-
 func (m *App) clearConnectionHover() {
 	if m.overlayHost != nil {
 		m.overlayHost.Close(ui.OverlayConnectionHealth)
@@ -261,7 +244,7 @@ func (m *App) routeConnectionHoverMotion(msg tea.MouseMotionMsg) bool {
 		m.clearConnectionHover()
 	}
 	for _, action := range [...]string{shellheader.ConnectionAction, shellheader.ConnectionSignalAction} {
-		if m.connectionActionRect(action).Contains(msg.X, msg.Y) {
+		if m.headerActionRect(action).Contains(msg.X, msg.Y) {
 			m.openConnectionHover(action)
 			break
 		}
@@ -270,7 +253,7 @@ func (m *App) routeConnectionHoverMotion(msg tea.MouseMotionMsg) bool {
 }
 
 func (m *App) openConnectionHover(action string) {
-	anchor := m.connectionActionRect(action)
+	anchor := m.headerActionRect(action)
 	if anchor.Empty() || m.width < 24 || m.height-anchor.Y < 9 {
 		return
 	}
@@ -295,7 +278,7 @@ func (m *App) syncConnectionHover() {
 	if h == nil {
 		return
 	}
-	anchor := m.connectionActionRect(h.action)
+	anchor := m.headerActionRect(h.action)
 	fw := m.overlayHost.Window(ui.OverlayConnectionHealth)
 	if fw == nil || h.owner != m.ws || h.generation != m.workspaceSwitchGen.Load() || anchor.Empty() ||
 		m.windowManager.TopWindow() != fw || m.width < 24 || m.height-anchor.Y < 9 {

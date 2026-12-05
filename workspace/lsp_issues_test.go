@@ -3,6 +3,8 @@ package workspace
 import (
 	"testing"
 
+	"crude/workspace/workstatus"
+
 	"crude/types/insight"
 	"crude/types/statuscenter"
 )
@@ -12,7 +14,7 @@ import (
 // problem yet; once its restart budget is used up it is, and the workspace
 // Errand may investigate it. The issue exists on the core, without a shell.
 func TestLSPIssuesFollowTheRestartBudget(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	restarting := statuscenter.LSPServerHealth{ID: "clangd-key", Name: "clangd", Status: "Failed",
 		Error: "clangd stopped unexpectedly. Crude is starting it again.", Restarting: true, Restarts: 2}
 	for _, issue := range lspIssues([]statuscenter.LSPServerHealth{restarting}) {
@@ -62,7 +64,7 @@ func TestLSPIssueForAServerThatCannotSeeTheProject(t *testing.T) {
 // Errand never heard about it. While Crude checks files, the report and its
 // time do not change.
 func TestLSPIssueStaysTheSameReportWhileCountsChange(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	pyright := statuscenter.LSPServerHealth{ID: "py", Name: "pyright-langserver", Status: "Connected", Scope: insight.CoverageOpenFiles,
 		FilesTracked: 3, FilesAffected: 2, Errors: 5}
 	syncLSPIssuesFrom(center, []statuscenter.LSPServerHealth{pyright}, insight.AssemblyPlan{})
@@ -96,7 +98,7 @@ func TestLSPIssueForAServerErrorMessage(t *testing.T) {
 // setup choice and raises nothing. The issue resolves when the command is
 // corrected.
 func TestLSPIssueForAMissingCommandFromSettings(t *testing.T) {
-	center := NewStatusCenter(nil, nil)
+	center := workstatus.New(nil, nil)
 	typo := insight.AssemblyLanguage{ID: "bash", Name: "Shell", Command: "bash-language-servr", Status: insight.ToolMissing,
 		Source: insight.ToolSourceSettings, Reason: "Shell needs bash-language-servr, which is not installed. Install it yourself, then check again."}
 	catalogMissing := insight.AssemblyLanguage{ID: "java", Name: "Java", Command: "jdtls", Status: insight.ToolMissing,

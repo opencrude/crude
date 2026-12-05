@@ -1792,6 +1792,15 @@ one per process with the same 180-second budget per case and unchanged data
 sizes/assertions. Each passed in 1.2–15.4 seconds, with no exclusions. This
 separates accumulated suite duration from a stalled or weakened allocator test.
 
+## Large language inventories (2026-12-04)
+
+`BenchmarkResolveAssemblyManyCustomLanguages` resolves 2,048 custom language
+identities in one assembly without starting a process. On Windows amd64 the
+single before sample took 3.17 s and 799 MB of allocation. Three after runs
+measured 8.8–11.1 ms, 2.58 MB and 4,164 allocations per assembly. The allocation
+ceiling is 3,200,000 B and 5,200 allocations. Prepared resolution validates and
+indexes the same settings and catalog once per batch.
+
 ## Sparse Git History searches (2026-12-03)
 
 `BenchmarkGitLogSparseSearch` scans 100,000 nonmatching native log records
@@ -2469,7 +2478,7 @@ Two by-design carve-outs keep the budgets honest:
   Status work is counted separately via `StatusRenders` and never counted
   in the item/line budgets. The seed keeps status-row count FIXED across
   session sizes so the scaling guard measures only real work. Note that
-  `workspace.Conversation.insertMessage` keeps the last turn-status row pinned
+  `transcript.Conversation.insertMessage` keeps the last turn-status row pinned
   at the visual tail; the budget tests call `clearTurnTail` (a thin
   `ClearTurnStatus` wrapper) so steady state matches a completed turn.
 - **Streaming rows are exempt while live** (`nilCacheExempt`): the streaming

@@ -296,7 +296,7 @@ selectors. See the [Windows emoji regression](../issues/2026-11-25-windows-emoji
 - Prompt history entries retain exact chip spans and immutable attachment
   snapshots, not session-local labels alone. `history.Store` is the sole recall
   source; input emits owner/generation-keyed recall events, and
-  `workspace.ReferenceStore.RestorePrompt` imports session-owned media off the UI
+  `promptrefs.Store.RestorePrompt` imports session-owned media off the UI
   thread. A late result never overwrites a newer draft. Missing media fails
   closed; history eviction must not delete a session's restored attachments.
   **Memory → Prompts** reads the application store in any project. Its Project

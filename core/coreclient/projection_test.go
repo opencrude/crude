@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
@@ -24,9 +26,9 @@ func projectionFixture() coreprotocol.WorkspaceSnapshot {
 			References: []sessiondb.Reference{{ID: "ref", SessionID: "s", Kind: sessiondb.KindPastedImage, Content: "not-decoded-or-written", Label: "[image]"}}}},
 		Agents: []workspace.AgentSnapshot{
 			{ID: "child", ParentID: "root", SessionID: "s", Label: "Child", ConversationRevision: 1,
-				Messages: []conversation.Message{{InternalID: "c", Role: workspace.MessageRoleAssistant, Content: "child text"}}},
+				Messages: []conversation.Message{{InternalID: "c", Role: conversation.RoleAssistant, Content: "child text"}}},
 			{ID: "root", SessionID: "s", Label: "Root", Running: true, Yolo: true, ConversationRevision: 1,
-				Messages: []conversation.Message{{InternalID: "m", Role: workspace.MessageRoleAssistant, Content: "a", ReferenceLabels: []string{"original"},
+				Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "a", ReferenceLabels: []string{"original"},
 					Collaboration: &provider.CollaborationAttribution{RecipientIDs: []string{"recipient"}}}},
 				Activity: statuscenter.AgentActivityView{Active: true, Plan: &activity.Plan{Steps: []activity.Step{{Text: "original"}}}}},
 		}}
@@ -44,7 +46,7 @@ func newProjection(t *testing.T, snapshot coreprotocol.WorkspaceSnapshot) *Works
 func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 	snapshot := projectionFixture()
 	a, b := newProjection(t, snapshot), newProjection(t, snapshot)
-	node, state, transcript := a.AgentMgr.Get("root"), a.AgentMgr.Get("root").State, a.AgentMgr.Get("root").State.Messages
+	node, state, retained := a.AgentMgr.Get("root"), a.AgentMgr.Get("root").State, a.AgentMgr.Get("root").State.Messages
 	session, settings, refs := a.Sessions[0], a.Sessions[0].Settings, a.Sessions[0].RefStore
 	if a.AgentMgr.Get("child").Parent != node || a.SessionForAgent("child") != session || session.AgentState != state {
 		t.Fatal("family not installed")
@@ -57,10 +59,10 @@ func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 	if node == b.AgentMgr.Get("root") || state == b.AgentMgr.Get("root").State {
 		t.Fatal("clients share mutable state")
 	}
-	message := conversation.Message{InternalID: "m", Role: workspace.MessageRoleAssistant, Content: "accepted whole token body"}
+	message := conversation.Message{InternalID: "m", Role: conversation.RoleAssistant, Content: "accepted whole token body"}
 	delta := coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{{
 		State:        workspace.AgentSnapshot{ID: "root", SessionID: "s", Label: "Root", Running: true, ConversationRevision: 2},
-		Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{message}},
+		Conversation: transcript.Delta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{message}},
 	}}}
 	for _, view := range []*WorkspaceView{a, b} {
 		// Each client decodes its own batch from the wire.
@@ -76,7 +78,7 @@ func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 			t.Fatalf("tokens duplicated or wrong cursor: %+v", messages)
 		}
 	}
-	if a.AgentMgr.Get("root") != node || node.State != state || state.Messages != transcript || a.Sessions[0] != session {
+	if a.AgentMgr.Get("root") != node || node.State != state || state.Messages != retained || a.Sessions[0] != session {
 		t.Fatal("delta replaced stable identities")
 	}
 	snapshot.Revision = 3
@@ -85,7 +87,7 @@ func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 	if err := a.InstallSnapshot(snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if a.AgentMgr.Get("root") != node || node.State != state || state.Messages != transcript || a.Sessions[0] != session || session.Settings != settings || session.RefStore != refs {
+	if a.AgentMgr.Get("root") != node || node.State != state || state.Messages != retained || a.Sessions[0] != session || session.Settings != settings || session.RefStore != refs {
 		t.Fatal("resync replaced identities")
 	}
 	if !a.YoloForAgent("root") || !a.AgentTurnActive("root") || a.AgentModelIdentity("root").ModelID != "next-model" {
@@ -136,7 +138,7 @@ func TestWorkspaceViewDetachedNestedData(t *testing.T) {
 	delta := coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{{
 		State: workspace.AgentSnapshot{ID: "root", SessionID: "s", ConversationRevision: 2,
 			Activity: statuscenter.AgentActivityView{Plan: &activity.Plan{Steps: []activity.Step{{Text: "delta plan"}}}}},
-		Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{{InternalID: "m", ReferenceLabels: []string{"delta label"}}}},
+		Conversation: transcript.Delta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{{InternalID: "m", ReferenceLabels: []string{"delta label"}}}},
 	}}}
 	if _, err := v.ApplyChanges(mustDetach(t, delta)); err != nil {
 		t.Fatal(err)
@@ -152,9 +154,9 @@ func TestWorkspaceViewRejectsGapAndInvalidBatchAtomically(t *testing.T) {
 	v := newProjection(t, projectionFixture())
 	root := v.AgentMgr.Get("root")
 	valid := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "root", SessionID: "s", ConversationRevision: 2},
-		Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{{InternalID: "m", Content: "new"}}}}
+		Conversation: transcript.Delta{BaseRevision: 1, Revision: 2, Upserts: []conversation.Message{{InternalID: "m", Content: "new"}}}}
 	invalid := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "s", ConversationRevision: 3},
-		Conversation: workspace.ConversationDelta{BaseRevision: 2, Revision: 3}}
+		Conversation: transcript.Delta{BaseRevision: 2, Revision: 3}}
 	if _, err := v.ApplyChanges(coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{valid, invalid}}); !errors.Is(err, ErrResync) {
 		t.Fatalf("gap accepted: %v", err)
 	}
@@ -172,23 +174,23 @@ func TestWorkspaceViewRejectsGapAndInvalidBatchAtomically(t *testing.T) {
 
 func TestWorkspaceViewTextAppendBatchAtomicAndIdentity(t *testing.T) {
 	v := newProjection(t, projectionFixture())
-	transcript := v.AgentMgr.Get("root").State.Messages
+	retained := v.AgentMgr.Get("root").State.Messages
 	root := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "root", SessionID: "s", ConversationRevision: 2},
-		Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 2,
-			Appends: []workspace.ConversationTextAppend{{InternalID: "m", Offset: 1, Text: " new content"}}}}
+		Conversation: transcript.Delta{BaseRevision: 1, Revision: 2,
+			Appends: []transcript.TextAppend{{InternalID: "m", Offset: 1, Text: " new content"}}}}
 	child := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "child", ParentID: "root", SessionID: "s", ConversationRevision: 2},
-		Conversation: workspace.ConversationDelta{BaseRevision: 1, Revision: 2,
-			Appends: []workspace.ConversationTextAppend{{InternalID: "c", Offset: 999, Text: "must fail"}}}}
+		Conversation: transcript.Delta{BaseRevision: 1, Revision: 2,
+			Appends: []transcript.TextAppend{{InternalID: "c", Offset: 999, Text: "must fail"}}}}
 	if _, err := v.ApplyChanges(coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{root, child}}); !errors.Is(err, ErrResync) {
 		t.Fatalf("invalid append accepted: %v", err)
 	}
-	if v.Revision() != 1 || transcript.Messages()[0].Content != "a" {
+	if v.Revision() != 1 || retained.Messages()[0].Content != "a" {
 		t.Fatal("batch partially applied before offset validation")
 	}
 	if _, err := v.ApplyChanges(coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{root}}); err != nil {
 		t.Fatal(err)
 	}
-	if v.AgentMgr.Get("root").State.Messages != transcript || v.PaneMgr.Get("root").Messages != transcript || transcript.Messages()[0].Content != "a new content" {
+	if v.AgentMgr.Get("root").State.Messages != retained || v.PaneMgr.Get("root").Messages != retained || retained.Messages()[0].Content != "a new content" {
 		t.Fatal("append did not update retained renderer conversation identity")
 	}
 }

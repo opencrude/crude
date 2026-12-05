@@ -94,7 +94,7 @@ func TestResumedManualCompactionBoundaryShowsReadyStatus(t *testing.T) {
 	planView := &activity.Plan{ID: "resumed-plan", Status: "active", Total: 4, Completed: 3,
 		Current: []activity.Step{{Number: 4, Text: "Run build, tests, and lint"}}}
 	app.ws.AgentMgr().Get(id).State.Messages.AppendMessage(conversation.Message{
-		InternalID: "resumed-compaction", Role: workspace.MessageRoleStatus,
+		InternalID: "resumed-compaction", Role: conversation.RoleStatus,
 		LifecyclePhase: "compaction_completed", LifecycleOperationID: "resumed-compaction",
 		LifecycleTrigger: "manual", LifecycleCompleted: 4, LifecycleStageCount: 4,
 		LifecycleBeforeTokens: 510100, LifecycleAfterTokens: 20500, Time: time.Now(),
@@ -139,7 +139,7 @@ func TestCompactionBoundaryPaintsIdenticallyLiveAndHydrated(t *testing.T) {
 			})
 			hydrated := compactionBoundaryLines(t, func(app *App, id string) {
 				app.ws.AgentMgr().Get(id).State.Messages.AppendMessage(conversation.Message{
-					InternalID: "compact-operation", Role: workspace.MessageRoleStatus, LifecyclePhase: "compaction_extracting",
+					InternalID: "compact-operation", Role: conversation.RoleStatus, LifecyclePhase: "compaction_extracting",
 					LifecycleOperationID: "compact-operation", LifecycleTrigger: tc.trigger,
 					LifecycleStageName: "Distilling work", LifecycleStageIndex: 2, LifecycleCompleted: 1, LifecycleStageCount: 4,
 					LifecycleBeforeTokens: 420000, Time: time.Now(),

@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/screens/diffview"
 	"crude/tui/screens/localdiff"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // settleLive runs queued editor commands until every reply is applied.
@@ -47,7 +48,7 @@ func TestDiskConflictDialogOverwriteDiscardAndCompare(t *testing.T) {
 				t.Fatal(err)
 			}
 			liveTestPump(t, []*App{app}, ed.DiskConflict)
-			runAppCommand(t, app, app.requestEditorSave(ed, workspace.DocumentSaveManual, false))
+			runAppCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 			settleLive(t, app)
 			prompt := app.diskConflict
 			if prompt == nil || app.overlayHost.Window(diskConflictOverlay) == nil {

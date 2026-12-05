@@ -3,13 +3,14 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/rendering"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -28,7 +29,7 @@ func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
 	if msg.Err != nil {
 		m.workspaceListError = launcher.LoadErrorText(msg.Err)
 	} else {
-		m.workspaceInfos = append([]workspace.Info(nil), msg.Infos...)
+		m.workspaceInfos = append([]projectstore.Info(nil), msg.Infos...)
 		m.refreshWorkspaceSwitcher()
 	}
 	if m.launcherScreen != nil && msg.Screen == m.launcherScreen {
@@ -44,7 +45,7 @@ func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
 // state. Activity installation invalidates it. The per-frame sidebar bind
 // reuses rows instead of formatting every path, badge and tooltip again.
 type workspaceRowsCache struct {
-	first     *workspace.Info
+	first     *projectstore.Info
 	size      int
 	root, err string
 	loading   bool
@@ -64,7 +65,7 @@ func (m *App) workspaceRootMatches(path string) bool {
 func (m *App) workspaceSidebarItems() []ui.ListItem {
 	state := &m.workspaceActivity
 	root := m.ws.RootPath()
-	var first *workspace.Info
+	var first *projectstore.Info
 	if len(m.workspaceInfos) != 0 {
 		first = &m.workspaceInfos[0]
 	}
@@ -85,7 +86,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		}
 		summary := state.counts[info.ID]
 		items = append(items, ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
-			Label: workspace.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
+			Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
 			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
 	}
 	if m.workspaceListError != "" {
@@ -154,7 +155,7 @@ func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
 			detail = "current"
 		}
 		items = append(items, ui.ContextMenuItem{
-			ID: path, Label: workspace.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
+			ID: path, Label: projectstore.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
 			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaceActivity.counts[info.ID]),
 			Action: func() {
 				if m.ws == owner && m.workspaceSwitchGen.Load() == generation {
@@ -216,7 +217,7 @@ func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuS
 	if item, hit := m.activityItemAtMouse(mouse); hit {
 		for _, info := range m.workspaceInfos {
 			if item.ID == sidebarItemWorkspacePrefix+info.ProjectDir {
-				entry := launcher.WorkspaceEntry{ID: info.ID, Name: workspace.DisplayName(info), Path: info.ProjectDir, SessionCount: info.SessionCount}
+				entry := launcher.WorkspaceEntry{ID: info.ID, Name: projectstore.DisplayName(info), Path: info.ProjectDir, SessionCount: info.SessionCount}
 				menu = m.workspaceResourceMenu(entry)
 				break
 			}

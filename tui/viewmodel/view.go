@@ -523,6 +523,10 @@ func (m *App) configureHeaderScreen() {
 		left[0].Text = icon + " " + left[0].Text
 		right = append(right, health.signal(nerdFont))
 	}
+	m.reconcileErrandMenu()
+	if errand, ok := m.errandHeaderSegment(); ok {
+		right = append(right, errand)
+	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
 		ModelName: m.ModelName,
 		StartTime: m.ws.StartTime(),
@@ -534,7 +538,7 @@ func (m *App) configureHeaderScreen() {
 		RightSegments: right,
 		Connection:    health.brand,
 		Remote:        health.remote,
-	}) {
+	}) || m.headerScreen.NeedsAnimation() {
 		m.rootHost.MarkComponentPaint(m.headerScreen.ID())
 	}
 }

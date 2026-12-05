@@ -1,9 +1,10 @@
 package workspace
 
 import (
+	"errors"
+
 	"crude/agent/provider"
 	"crude/agent/session"
-	"errors"
 )
 
 // PrepareControlInputAdmission shares normal immutable admission, but does not

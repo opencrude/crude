@@ -33,12 +33,10 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 		} else if !view.Active && node.State.Messages != nil {
 			// The last durable boundary is the authority until another turn starts.
 			// A completed manual /compact is an operation result, not plan progress.
-			if last := node.State.Messages.lastNonPending(); last != nil &&
-				last.Role == MessageRoleStatus && isSessionCompactionTrigger(last.LifecycleTrigger) &&
-				last.LifecycleOperationID != "" {
-				switch last.LifecyclePhase {
+			if last, ok := node.State.Messages.LastStatus(); ok && isSessionCompactionTrigger(last.Trigger) && last.OperationID != "" {
+				switch last.Phase {
 				case "compaction_completed", "compaction_cancelled", "compaction_failed", "compaction_interrupted":
-					view.CompactionPhase = last.LifecyclePhase
+					view.CompactionPhase = last.Phase
 				}
 			}
 		}
@@ -59,9 +57,9 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 			view.Summary = brief
 		}
 		if view.Status.Phase == statuscenter.AgentRetrying {
-			if retry := node.State.Messages.lastNonPending(); retry != nil && retry.LifecyclePhase == "retrying" {
-				view.RetryAttempt, view.RetryLimit, view.RetryReason = retry.LifecycleRetryAttempt, retry.LifecycleRetryLimit, retry.Content
-				view.Status.RetryAt = retry.LifecycleRetryAt
+			if retry, ok := node.State.Messages.LastStatus(); ok && retry.Phase == "retrying" {
+				view.RetryAttempt, view.RetryLimit, view.RetryReason = retry.RetryAttempt, retry.RetryLimit, retry.Detail
+				view.Status.RetryAt = retry.RetryAt
 			}
 		}
 		if view.Status.Phase == statuscenter.AgentThinking {

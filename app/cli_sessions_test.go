@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/sessiondb"
 	"crude/internal/buildinfo"
 	"crude/workspace"
@@ -34,7 +36,7 @@ func createCLISessionFixture(t *testing.T, projectDir, id string, createdAt int6
 	if err := wdb.Close(); err != nil {
 		t.Fatal(err)
 	}
-	dbPath, err := workspace.SessionDBPath(projectDir, id)
+	dbPath, err := projectstore.SessionDBPath(projectDir, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ func TestDeleteSessionRemovesExactClosedWorkspaceSession(t *testing.T) {
 	projectB := t.TempDir()
 	dbA := createCLISessionFixture(t, projectA, "same-id", 1, true)
 	dbB := createCLISessionFixture(t, projectB, "same-id", 2, true)
-	sessionDir, err := workspace.SessionDir(projectA, "same-id")
+	sessionDir, err := projectstore.SessionDir(projectA, "same-id")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package turnloop
 
 import (
 	"context"
-	captypes "crude/types/capability"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	captypes "crude/types/capability"
 
 	"crude/agent/codexio"
 	"crude/agent/prompt"
@@ -217,8 +218,9 @@ func (a *Agent) publishToolResult(tc provider.ToolCall, result execResult, emit 
 	result.result = tools.SettleResult(tc.Function.Name, result.result, result.toolError)
 	result.result.Outcome.CallID = tc.InternalID
 	if tc.Function.Name == "reply" {
+		// The collector publishes replies from the completed result prefix.
 		return result
-	} // accepted in request order
+	}
 	data := map[string]any{
 		"internal_id": tc.InternalID, "tool_id": tc.ID, "name": tc.Function.Name,
 		"result": result.result.Content, "outcome": result.result.Outcome,
@@ -329,8 +331,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		content := getStr(params, "content")
 		*lastReply = content
 		a.logger.Debug("AGENT", "goroutine_reply", "content_len", len(content), "tool_id", tc.ID)
-		// Deliver progress in the ordered result loop: a parallel reply must
-		// occupy the same position live and in the persisted transcript.
 		return execResult{id: tc.ID, params: params, name: tc.Function.Name, result: tools.ToolResult{Content: content}}
 	}
 

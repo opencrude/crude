@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
-	"crude/workspace"
 	"crude/workspace/document"
 )
 
@@ -25,9 +26,9 @@ func TestSessionCleanCloseReleasesResourcesBeforeReturning(t *testing.T) {
 	peer.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &peerAttached)
 	var opened document.Snapshot
 	first.call(t, attached.WorkspaceID, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: "unsaved.txt"}, &opened)
-	var terminal workspace.TerminalInfo
-	first.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "cat"}, Cols: 40, Rows: 4}, &terminal)
-	var lease workspace.TerminalLease
+	var terminal terminalruntime.Info
+	first.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "cat"}, Cols: 40, Rows: 4}, &terminal)
+	var lease terminalruntime.Lease
 	first.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: terminal.ID}, &lease)
 	r.mu.Lock()
 	retained := r.clients[first.owner.ClientID]
@@ -46,7 +47,7 @@ func TestSessionCleanCloseReleasesResourcesBeforeReturning(t *testing.T) {
 	}
 	// Another owner can acquire the lease immediately; no grace expiry, sleep,
 	// runtime close or explicit release is needed to recover input authority.
-	var next workspace.TerminalLease
+	var next terminalruntime.Lease
 	peer.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, coreprotocol.TerminalIDRequest{ID: terminal.ID}, &next)
 	if next.Owner.ClientID != peer.owner.ClientID || next.Owner.Epoch != peer.owner.Epoch || next.Generation <= lease.Generation {
 		t.Fatalf("closing owner retained terminal authority: old=%+v next=%+v", lease, next)

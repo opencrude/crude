@@ -72,7 +72,7 @@ type Problem struct {
 type Status struct {
 	Text        string
 	Servers     string   // running and failed servers, beside severity counts during analysis
-	Progress    []string // one complete counter per server; narrow layouts page these
+	Progress    []string // one check status per server and root; narrow layouts page these
 	Attention   bool
 	Action      string
 	ActionLabel string
@@ -90,7 +90,9 @@ type Model struct {
 	Problems []Problem
 	// Checked is false until any check produced results.
 	Checked bool
-	Status  Status
+	// Incomplete distinguishes observed clean results from complete checking.
+	Incomplete bool
+	Status     Status
 	// Refresh shows the Refresh link. It is off while language servers cannot
 	// run, because the status action is then the next step.
 	Refresh bool
@@ -600,6 +602,8 @@ func (s *Screen) countParts(problems []Problem) []countPart {
 			parts = append(parts, countPart{"No problems match the filter.", ui.ColorMuted})
 		case !s.model.Checked:
 			parts = append(parts, countPart{"No results yet.", ui.ColorMuted})
+		case s.model.Incomplete:
+			parts = append(parts, countPart{"No problems reported.", ui.ColorMuted})
 		default:
 			parts = append(parts, countPart{"No problems.", ui.ColorMuted})
 		}

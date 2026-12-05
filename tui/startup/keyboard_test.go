@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
 	"crude/tui/screens/filepicker"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func keyboardChooser(t *testing.T, count int) *Model {
@@ -20,7 +21,7 @@ func keyboardChooser(t *testing.T, count int) *Model {
 	initial := coreprotocol.StartupSnapshot{Root: root, FolderKind: "home"}
 	for i := 0; i < count; i++ {
 		name := string(rune('A' + i))
-		initial.Workspaces = append(initial.Workspaces, workspace.Info{ProjectName: name, ProjectDir: filepath.Join(root, name)})
+		initial.Workspaces = append(initial.Workspaces, projectstore.Info{ProjectName: name, ProjectDir: filepath.Join(root, name)})
 	}
 	m := NewModel(context.Background(), &fakeStartup{}, initial)
 	t.Cleanup(m.Close)

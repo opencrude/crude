@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/internal/providersim"
@@ -60,7 +62,7 @@ func TestAccountSelectionSurvivesMainAgentSwitchAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := first.SessionID
-	dbPath, err := SessionDBPath(root, id)
+	dbPath, err := projectstore.SessionDBPath(root, id)
 	if err != nil {
 		t.Fatal(err)
 	}

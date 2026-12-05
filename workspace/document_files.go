@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"crude/text/textencoding"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"crude/text/textencoding"
 
 	"crude/workspace/document"
 )

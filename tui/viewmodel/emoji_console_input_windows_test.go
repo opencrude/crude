@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
-
-	"crude/workspace"
 )
 
 const consoleTextProbe = "CRUDE_TEST_CONPTY_TEXT_PROBE"
@@ -80,9 +80,9 @@ func TestWindowsConsoleEmojiReachesEachFocusedControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pty := workspace.NewTerminalManager(dir)
+	pty := terminalruntime.NewManager(dir)
 	defer pty.CloseAll()
-	child, err := pty.Create(workspace.TerminalCreateOpts{
+	child, err := pty.Create(terminalruntime.CreateOptions{
 		Command: exe, Args: []string{"-test.run=^TestPrivateConsoleTextProbe$"}, CWD: dir, Cols: 80, Rows: 24,
 	})
 	if err != nil {

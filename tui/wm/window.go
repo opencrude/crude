@@ -45,7 +45,8 @@ type FloatingWindow struct {
 	// closable controls whether the window has a close button.
 	closable bool
 	// modal controls whether the window blocks input to windows below.
-	modal bool
+	modal       bool
+	viewportFit bool
 	// visible controls whether the window is rendered.
 	visible bool
 	// state is the current window state (normal, minimized, etc.).

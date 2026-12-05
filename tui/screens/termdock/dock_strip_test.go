@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -15,7 +17,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestDockUsesNumberedTerminalTabsAndFullWidthBody(t *testing.T) {
@@ -37,7 +38,7 @@ func TestDockUsesNumberedTerminalTabsAndFullWidthBody(t *testing.T) {
 	if got := second.Bounds().Y; got != dividerH+ui.StripHeight {
 		t.Fatalf("terminal body starts at y=%d want %d", got, dividerH+ui.StripHeight)
 	}
-	if MinRenderableHeight != dividerH+ui.StripHeight+workspace.MinTerminalRows {
+	if MinRenderableHeight != dividerH+ui.StripHeight+terminalruntime.MinRows {
 		t.Fatalf("MinRenderableHeight=%d want divider+strip+PTY rows", MinRenderableHeight)
 	}
 	if second.Bounds().W != 80 {

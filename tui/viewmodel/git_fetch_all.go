@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitFetchAllOverlay ui.OverlayID = "git-fetch-all"
@@ -45,12 +46,12 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 				}
 			}
 		}
-		return m.runGitRemote(title, title+" complete", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
+		return m.runGitRemote(title, title+" complete", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 			var failures []string
 			var completed []string
 			for _, root := range msg.roots {
 				if err := ctx.Err(); err != nil {
-					return workspace.GitSyncResult{}, err
+					return gitrepo.SyncResult{}, err
 				}
 				service, err := port.ResolveGitRepository(root)
 				if err == nil {
@@ -62,7 +63,7 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 				}
 				if err != nil {
 					if errors.Is(err, context.Canceled) && len(completed) == 0 {
-						return workspace.GitSyncResult{}, err
+						return gitrepo.SyncResult{}, err
 					}
 					failures = append(failures, root+": "+err.Error())
 					if update {
@@ -76,9 +77,9 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 				if len(completed) != 0 {
 					failures = append(failures, "Completed: "+strings.Join(completed, ", "))
 				}
-				return workspace.GitSyncResult{}, errors.New(strings.Join(failures, "\n"))
+				return gitrepo.SyncResult{}, errors.New(strings.Join(failures, "\n"))
 			}
-			return workspace.GitSyncResult{}, nil
+			return gitrepo.SyncResult{}, nil
 		})
 	})
 }
@@ -104,7 +105,7 @@ func fastForwardGitRepository(ctx context.Context, service shellport.GitService)
 	if !ok {
 		return errors.New("fast-forward update is unavailable")
 	}
-	result, err := selected.PullRemote(ctx, remote, branch, workspace.GitPullFastForward)
+	result, err := selected.PullRemote(ctx, remote, branch, gitrepo.PullFastForward)
 	if err == nil && len(result.Conflicts) != 0 {
 		return errors.New("resolve Git conflicts before continuing")
 	}

@@ -6,15 +6,16 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/shellport"
 	"crude/tui/cell"
 	"crude/tui/ui"
 	"crude/types/reasoning"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
-func launcherClockFixture(t testing.TB, mode string) (*App, *streamTestService, workspace.TerminalInfo) {
+func launcherClockFixture(t testing.TB, mode string) (*App, *streamTestService, terminalruntime.Info) {
 	t.Helper()
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
@@ -23,7 +24,7 @@ func launcherClockFixture(t testing.TB, mode string) (*App, *streamTestService, 
 	app.onboarding.trust.askedGen = app.workspaceSwitchGen.Load()
 	app.launcherScreen.BeginLoad(app.ws.RootPath())
 	service := &streamTestService{}
-	info := workspace.TerminalInfo{ID: "clock-terminal", Number: 1, Alive: true}
+	info := terminalruntime.Info{ID: "clock-terminal", Number: 1, Alive: true}
 	if mode != "closed" {
 		app.ws = &streamTestWorkspace{Workspace: app.ws, terminal: service}
 		app.dockTerminalInfo(info)

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
@@ -24,7 +26,7 @@ import (
 // cannot open an OS application after its session, pane or reference changes.
 type attachmentOpenState struct {
 	session     *workspace.Session
-	store       workspace.SessionReferences
+	store       promptrefs.SessionStore
 	ref         sessiondb.Reference
 	generation  uint64
 	agentID     string
@@ -185,7 +187,7 @@ func (m *App) openPasteDocument(state *attachmentOpenState, ref sessiondb.Refere
 	return func() tea.Msg { msg := cmd().(paneFilesOpenedMsg); msg.attachment = state; return msg }
 }
 
-func prepareAttachmentCopy(ctx context.Context, async *appAsyncIOState, store workspace.SessionReferences, ref sessiondb.Reference) (string, error) {
+func prepareAttachmentCopy(ctx context.Context, async *appAsyncIOState, store promptrefs.SessionStore, ref sessiondb.Reference) (string, error) {
 	data := []byte(ref.Content)
 	name := ref.DisplayName() + ".txt"
 	if ref.FilePath != "" {

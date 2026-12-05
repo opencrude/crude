@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectcontext"
+
 	"crude/core/coreprotocol"
 	"crude/types/setting"
 	"crude/workspace"
@@ -36,15 +38,15 @@ func TestRetainedCoreWatcherInvalidatesSelectedArtifactsWithoutAShell(t *testing
 	if a.fileWatch == nil {
 		t.Fatal("real retained-core watcher unavailable (not a pass)")
 	}
-	<-a.fileWatch.ready
+	<-a.fileWatch.Ready()
 	owner := a.ws.ProjectContext
 	if owner == nil {
 		t.Fatal("factory did not retain its context owner")
 	}
-	if err := owner.Select([]workspace.ProjectArtifactSet{{ID: "build", CompilationDatabase: "compile_commands.json"}}); err != nil {
+	if err := owner.Select([]projectcontext.Selection{{ID: "build", CompilationDatabase: "compile_commands.json"}}); err != nil {
 		t.Fatal(err)
 	}
-	wait := func(greaterThan uint64, digest string) workspace.ProjectContextSnapshot {
+	wait := func(greaterThan uint64, digest string) projectcontext.Snapshot {
 		t.Helper()
 		timer := time.NewTimer(5 * time.Second)
 		defer timer.Stop()

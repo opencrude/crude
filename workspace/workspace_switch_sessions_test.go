@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/projectstore"
+
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/internal/providersim"
@@ -67,7 +69,7 @@ func TestWorkspaceSwitchLauncherStartsAndResumesSessions(t *testing.T) {
 			t.Fatalf("inspect launcher agent: %v", err)
 		}
 		if registered.SessionID != frontend.SessionID ||
-			ws.Collaboration.WorkspaceID() != canonicalizePath(root) ||
+			ws.Collaboration.WorkspaceID() != projectstore.CanonicalPath(root) ||
 			registered.Presence != collaboration.RuntimeAttached {
 			t.Fatalf("agent registered to the wrong workspace or lifetime: %+v", registered)
 		}
@@ -106,7 +108,7 @@ func TestWorkspaceSwitchLauncherStartsAndResumesSessions(t *testing.T) {
 		// Go through the same launcher action that failed in the product, before
 		// checking implementation details, so the regression fails for that error.
 		start(root, index > 0)
-		if ws.Collaboration == oldStore || ws.Collaboration.WorkspaceID() != canonicalizePath(root) {
+		if ws.Collaboration == oldStore || ws.Collaboration.WorkspaceID() != projectstore.CanonicalPath(root) {
 			t.Fatal("workspace switch retained the previous collaboration service")
 		}
 		if err := oldDB.DB.Ping(); err == nil {

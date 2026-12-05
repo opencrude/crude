@@ -18,7 +18,10 @@ import (
 	"crude/workspace"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
+	"crude/workspace/gitrepo"
 	"crude/workspace/localhistory"
+	"crude/workspace/projectstore"
+	"crude/workspace/terminalruntime"
 	"crypto/sha256"
 
 	"github.com/tinylib/msgp/msgp"
@@ -3439,7 +3442,7 @@ func (z *Change) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		z.TerminalEffects = nil
 	} else {
 		if z.TerminalEffects == nil {
-			z.TerminalEffects = new(workspace.TerminalEffectsMsg)
+			z.TerminalEffects = new(terminalruntime.EffectsMsg)
 		}
 		bts, err = z.TerminalEffects.UnmarshalMsg(bts)
 		if err != nil {
@@ -8944,7 +8947,7 @@ func (z *GitApplyRebasePlanRequest) UnmarshalMsg(bts []byte) (o []byte, err erro
 		if z.Steps != nil && cap(z.Steps) >= int(zb0002) {
 			z.Steps = (z.Steps)[:zb0002]
 		} else {
-			z.Steps = make([]workspace.GitRebaseStep, zb0002)
+			z.Steps = make([]gitrepo.RebaseStep, zb0002)
 		}
 		for za0001 := range z.Steps {
 			bts, err = z.Steps[za0001].UnmarshalMsg(bts)
@@ -9448,7 +9451,7 @@ func (z *GitCheckoutRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		z.Reviewed = nil
 	} else {
 		if z.Reviewed == nil {
-			z.Reviewed = new(workspace.GitBranchSwitch)
+			z.Reviewed = new(gitrepo.BranchSwitch)
 		}
 		bts, err = z.Reviewed.UnmarshalMsg(bts)
 		if err != nil {
@@ -10028,7 +10031,7 @@ func (z *GitCompareChangesRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 		if z.Changes != nil && cap(z.Changes) >= int(zb0002) {
 			z.Changes = (z.Changes)[:zb0002]
 		} else {
-			z.Changes = make([]workspace.GitChange, zb0002)
+			z.Changes = make([]gitrepo.Change, zb0002)
 		}
 		for za0001 := range z.Changes {
 			bts, err = z.Changes[za0001].UnmarshalMsg(bts)
@@ -11258,7 +11261,7 @@ func (z *GitListShelvesResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Shelves != nil && cap(z.Shelves) >= int(zb0002) {
 			z.Shelves = (z.Shelves)[:zb0002]
 		} else {
-			z.Shelves = make([]workspace.GitShelfSummary, zb0002)
+			z.Shelves = make([]gitrepo.ShelfSummary, zb0002)
 		}
 		for za0001 := range z.Shelves {
 			bts, err = z.Shelves[za0001].UnmarshalMsg(bts)
@@ -11374,7 +11377,7 @@ func (z *GitListWorktreesResult) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		if z.Worktrees != nil && cap(z.Worktrees) >= int(zb0002) {
 			z.Worktrees = (z.Worktrees)[:zb0002]
 		} else {
-			z.Worktrees = make([]workspace.GitWorktree, zb0002)
+			z.Worktrees = make([]gitrepo.Worktree, zb0002)
 		}
 		for za0001 := range z.Worktrees {
 			bts, err = z.Worktrees[za0001].UnmarshalMsg(bts)
@@ -12124,7 +12127,7 @@ func (z *GitPreviewRebasePlanRequest) UnmarshalMsg(bts []byte) (o []byte, err er
 		if z.Steps != nil && cap(z.Steps) >= int(zb0002) {
 			z.Steps = (z.Steps)[:zb0002]
 		} else {
-			z.Steps = make([]workspace.GitRebaseStep, zb0002)
+			z.Steps = make([]gitrepo.RebaseStep, zb0002)
 		}
 		for za0001 := range z.Steps {
 			bts, err = z.Steps[za0001].UnmarshalMsg(bts)
@@ -12892,7 +12895,7 @@ func (z *GitRemotesResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Remotes != nil && cap(z.Remotes) >= int(zb0002) {
 			z.Remotes = (z.Remotes)[:zb0002]
 		} else {
-			z.Remotes = make([]workspace.GitRemote, zb0002)
+			z.Remotes = make([]gitrepo.Remote, zb0002)
 		}
 		for za0001 := range z.Remotes {
 			bts, err = z.Remotes[za0001].UnmarshalMsg(bts)
@@ -13095,7 +13098,7 @@ func (z *GitRepositoriesResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Summaries != nil && cap(z.Summaries) >= int(zb0003) {
 			z.Summaries = (z.Summaries)[:zb0003]
 		} else {
-			z.Summaries = make([]workspace.GitRepositorySummary, zb0003)
+			z.Summaries = make([]gitrepo.RepositorySummary, zb0003)
 		}
 		for za0002 := range z.Summaries {
 			bts, err = z.Summaries[za0002].UnmarshalMsg(bts)
@@ -13953,7 +13956,7 @@ func (z *GitStashesResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Stashes != nil && cap(z.Stashes) >= int(zb0002) {
 			z.Stashes = (z.Stashes)[:zb0002]
 		} else {
-			z.Stashes = make([]workspace.GitStash, zb0002)
+			z.Stashes = make([]gitrepo.Stash, zb0002)
 		}
 		for za0001 := range z.Stashes {
 			bts, err = z.Stashes[za0001].UnmarshalMsg(bts)
@@ -14069,7 +14072,7 @@ func (z *GitTagsResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Tags != nil && cap(z.Tags) >= int(zb0002) {
 			z.Tags = (z.Tags)[:zb0002]
 		} else {
-			z.Tags = make([]workspace.GitTag, zb0002)
+			z.Tags = make([]gitrepo.Tag, zb0002)
 		}
 		for za0001 := range z.Tags {
 			bts, err = z.Tags[za0001].UnmarshalMsg(bts)
@@ -20927,7 +20930,7 @@ func (z *ResolveGitConflictRequest) UnmarshalMsg(bts []byte) (o []byte, err erro
 		if z.Choices != nil && cap(z.Choices) >= int(zb0002) {
 			z.Choices = (z.Choices)[:zb0002]
 		} else {
-			z.Choices = make([]workspace.GitConflictChoice, zb0002)
+			z.Choices = make([]gitrepo.ConflictChoice, zb0002)
 		}
 		for za0001 := range z.Choices {
 			bts, err = z.Choices[za0001].UnmarshalMsg(bts)
@@ -24926,7 +24929,7 @@ func (z *StartupSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Workspaces != nil && cap(z.Workspaces) >= int(zb0002) {
 			z.Workspaces = (z.Workspaces)[:zb0002]
 		} else {
-			z.Workspaces = make([]workspace.Info, zb0002)
+			z.Workspaces = make([]projectstore.Info, zb0002)
 		}
 		for za0001 := range z.Workspaces {
 			bts, err = z.Workspaces[za0001].UnmarshalMsg(bts)
@@ -26155,7 +26158,7 @@ func (z *TerminalInputBatch) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Inputs != nil && cap(z.Inputs) >= int(zb0002) {
 			z.Inputs = (z.Inputs)[:zb0002]
 		} else {
-			z.Inputs = make([]workspace.TerminalInput, zb0002)
+			z.Inputs = make([]terminalruntime.Input, zb0002)
 		}
 		for za0001 := range z.Inputs {
 			bts, err = z.Inputs[za0001].UnmarshalMsg(bts)
@@ -27276,7 +27279,7 @@ func (z *WorkspaceActivities) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	var field []byte
 	_ = field
 	for zb0003 > 0 {
-		var zb0002 workspace.Activity
+		var zb0002 projectstore.Activity
 		zb0003--
 		var zb0001 string
 		zb0001, bts, err = msgp.ReadStringBytes(bts)
@@ -28809,7 +28812,7 @@ func (z *WorkspaceUpdate) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.TerminalEffects != nil && cap(z.TerminalEffects) >= int(zb0008) {
 			z.TerminalEffects = (z.TerminalEffects)[:zb0008]
 		} else {
-			z.TerminalEffects = make([]workspace.TerminalEffectsMsg, zb0008)
+			z.TerminalEffects = make([]terminalruntime.EffectsMsg, zb0008)
 		}
 		for za0006 := range z.TerminalEffects {
 			bts, err = z.TerminalEffects[za0006].UnmarshalMsg(bts)

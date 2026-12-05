@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"crude/workspace/projectstore"
 )
 
 func TestWorkspaceDisplayName_NeverShowsRawHash(t *testing.T) {
 	const hash = "84db4726b4a4528b"
 
 	t.Run("empty_name_uses_path_basename", func(t *testing.T) {
-		got := DisplayName(Info{
+		got := projectstore.DisplayName(projectstore.Info{
 			ID:          hash,
 			ProjectName: "",
 			ProjectDir:  "/home/example/projects/my-project",
@@ -25,7 +27,7 @@ func TestWorkspaceDisplayName_NeverShowsRawHash(t *testing.T) {
 	})
 
 	t.Run("name_equal_to_id_uses_path", func(t *testing.T) {
-		got := DisplayName(Info{
+		got := projectstore.DisplayName(projectstore.Info{
 			ID:          hash,
 			ProjectName: hash,
 			ProjectDir:  "/tmp/crude-probe",
@@ -36,7 +38,7 @@ func TestWorkspaceDisplayName_NeverShowsRawHash(t *testing.T) {
 	})
 
 	t.Run("stored_name_preferred", func(t *testing.T) {
-		got := DisplayName(Info{
+		got := projectstore.DisplayName(projectstore.Info{
 			ID:          hash,
 			ProjectName: "Friendly",
 			ProjectDir:  "/home/example/projects/other",
@@ -47,7 +49,7 @@ func TestWorkspaceDisplayName_NeverShowsRawHash(t *testing.T) {
 	})
 
 	t.Run("no_name_no_path_placeholder", func(t *testing.T) {
-		got := DisplayName(Info{ID: hash})
+		got := projectstore.DisplayName(projectstore.Info{ID: hash})
 		if got == hash || strings.Contains(got, hash) {
 			t.Fatalf("got %q — must not show raw id", got)
 		}
@@ -70,12 +72,12 @@ func TestListWorkspaceInfos_EmptyNameUsesPath(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wdb.Close() })
 
-	infos, err := ListWorkspaceInfos()
+	infos, err := projectstore.ListRecent()
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantID := ID(project)
-	var found *Info
+	wantID := projectstore.ID(project)
+	var found *projectstore.Info
 	for i := range infos {
 		if infos[i].ID == wantID {
 			found = &infos[i]
@@ -123,14 +125,14 @@ func TestListWorkspaceInfosIncludesCurrentAndHidesMissingProjects(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	infos, err := ListWorkspaceInfos()
+	infos, err := projectstore.ListRecent()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(infos) != 1 {
 		t.Fatalf("workspace infos = %+v, want only existing current project", infos)
 	}
-	if infos[0].ProjectDir != canonicalizePath(current) || infos[0].ProjectName != "crude" || infos[0].SessionCount != 1 {
+	if infos[0].ProjectDir != projectstore.CanonicalPath(current) || infos[0].ProjectName != "crude" || infos[0].SessionCount != 1 {
 		t.Fatalf("current workspace identity/metrics = %+v", infos[0])
 	}
 }

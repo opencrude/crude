@@ -148,7 +148,7 @@ func TestSharedDocumentsPendingFirstOpenRejectedAfterDisconnect(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	if !actor.resourceLane.submit(func(context.Context) { close(entered); <-release }) {
+	if !actor.resourceLane.Submit(func(context.Context) { close(entered); <-release }) {
 		t.Fatal("could not hold resource lane")
 	}
 	<-entered

@@ -4,7 +4,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
+	"crude/workspace/docsave"
 )
 
 // LSP snapshot serves every synchronous shell read without remote I/O. Other
@@ -24,14 +24,14 @@ const (
 )
 
 type LSPRequest struct {
-	Trigger    insight.LSPSignatureContext  `json:"trigger"`
-	Path       string                       `json:"path,omitempty"`
-	Line       int                          `json:"line,omitempty"`
-	Col        int                          `json:"col,omitempty"`
-	Reason     workspace.DocumentSaveReason `json:"reason,omitempty"`
-	Before     bool                         `json:"before,omitempty"`
-	ChangeType int                          `json:"change_type,omitempty"`
-	ServerID   string                       `json:"server_id,omitempty"`
+	Trigger    insight.LSPSignatureContext `json:"trigger"`
+	Path       string                      `json:"path,omitempty"`
+	Line       int                         `json:"line,omitempty"`
+	Col        int                         `json:"col,omitempty"`
+	Reason     docsave.Reason              `json:"reason,omitempty"`
+	Before     bool                        `json:"before,omitempty"`
+	ChangeType int                         `json:"change_type,omitempty"`
+	ServerID   string                      `json:"server_id,omitempty"`
 }
 
 type LSPResult struct {

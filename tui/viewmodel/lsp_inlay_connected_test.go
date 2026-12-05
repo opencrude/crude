@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core"
+	"crude/lsp/lspclient"
 	"crude/tui/editor"
 	"crude/tui/screens/inlay"
 	"crude/tui/ui"
@@ -51,7 +52,7 @@ type inlayConnectedClient struct {
 	engine *inlayConnectedRuntime
 }
 
-func (r *inlayConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *inlayConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	base := r.renameConnectedRuntime.NewClient(spec, root, admit).(*renameConnectedClient)
 	return &inlayConnectedClient{renameConnectedClient: base, engine: r}
 }

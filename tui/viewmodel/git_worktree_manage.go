@@ -3,11 +3,12 @@ package viewmodel
 import (
 	"context"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitWorktreeManageOverlay ui.OverlayID = "git-worktree-review"
@@ -15,12 +16,12 @@ const gitWorktreeManageOverlay ui.OverlayID = "git-worktree-review"
 type gitWorktreeManageReviewMsg struct {
 	target    gitRefTarget
 	port      shellport.GitWorktreeManagement
-	selection workspace.GitWorktreeSelection
-	review    workspace.GitWorktreeReview
+	selection gitrepo.WorktreeSelection
+	review    gitrepo.WorktreeReview
 	err       error
 }
 
-func (m *App) gitWorktreeManageRow(target gitRefTarget, tree workspace.GitWorktree, label string) ui.ContextMenuItem {
+func (m *App) gitWorktreeManageRow(target gitRefTarget, tree gitrepo.Worktree, label string) ui.ContextMenuItem {
 	row := ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(tree.Path), Disabled: true}
 	port, ok := m.ws.(shellport.GitWorktreeManagement)
 	if !ok || tree.Bare || tree.Path == target.root || tree.Prunable && (tree.Locked || tree.Detached || tree.Branch == "") {
@@ -35,12 +36,12 @@ func (m *App) gitWorktreeManageRow(target gitRefTarget, tree workspace.GitWorktr
 	return row
 }
 
-func (m *App) openGitWorktreeRowActions(target gitRefTarget, port shellport.GitWorktreeManagement, tree workspace.GitWorktree) {
-	item := func(action workspace.GitWorktreeAction) ui.ContextMenuItem {
+func (m *App) openGitWorktreeRowActions(target gitRefTarget, port shellport.GitWorktreeManagement, tree gitrepo.Worktree) {
+	item := func(action gitrepo.WorktreeAction) ui.ContextMenuItem {
 		copy, _ := gitWorktreeActionText(action)
 		return ui.ContextMenuItem{Label: copy + "…", Action: func() {
-			msg := gitWorktreeManageReviewMsg{target: target, port: port, selection: workspace.GitWorktreeSelection{Action: action, Path: tree.Path}}
-			if action == workspace.GitWorktreeMove {
+			msg := gitWorktreeManageReviewMsg{target: target, port: port, selection: gitrepo.WorktreeSelection{Action: action, Path: tree.Path}}
+			if action == gitrepo.WorktreeMove {
 				m.promptGitHostPath(target, copy, "Enter a new folder path relative to the workspace.", "", func(path string) error {
 					msg.selection.Destination = path
 					m.readGitWorktreeManageReview(msg)
@@ -54,13 +55,13 @@ func (m *App) openGitWorktreeRowActions(target gitRefTarget, port shellport.GitW
 	var items []ui.ContextMenuItem
 	switch {
 	case tree.Prunable:
-		items = append(items, item(workspace.GitWorktreePrune))
+		items = append(items, item(gitrepo.WorktreePrune))
 	case tree.Locked:
-		items = append(items, item(workspace.GitWorktreeUnlock))
+		items = append(items, item(gitrepo.WorktreeUnlock))
 	default:
-		items = append(items, item(workspace.GitWorktreeMove), item(workspace.GitWorktreeLock))
+		items = append(items, item(gitrepo.WorktreeMove), item(gitrepo.WorktreeLock))
 		if !tree.Detached && tree.Branch != "" {
-			items = append(items, item(workspace.GitWorktreeRemove))
+			items = append(items, item(gitrepo.WorktreeRemove))
 		}
 	}
 	m.openGitPushMenu(gitRefStashSubject(tree.Path), items)
@@ -97,7 +98,7 @@ func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 	}
 	severity := ui.ConfirmPromptQuestion
 	actionID := ui.ConfirmActionYes
-	if msg.selection.Action == workspace.GitWorktreeRemove || msg.selection.Action == workspace.GitWorktreePrune {
+	if msg.selection.Action == gitrepo.WorktreeRemove || msg.selection.Action == gitrepo.WorktreePrune {
 		severity = ui.ConfirmPromptWarning
 		actionID = ui.ConfirmActionDiscard
 	}
@@ -119,33 +120,33 @@ func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 	})
 }
 
-func gitWorktreeActionText(action workspace.GitWorktreeAction) (label, summary string) {
+func gitWorktreeActionText(action gitrepo.WorktreeAction) (label, summary string) {
 	switch action {
-	case workspace.GitWorktreeMove:
+	case gitrepo.WorktreeMove:
 		return "Move worktree", "The worktree and its files move to the new folder."
-	case workspace.GitWorktreeRemove:
+	case gitrepo.WorktreeRemove:
 		return "Remove worktree", "This removes the clean checkout. Git keeps the branch and its commits."
-	case workspace.GitWorktreeLock:
+	case gitrepo.WorktreeLock:
 		return "Lock worktree", "Git will not move, remove, or prune this checkout while it is locked."
-	case workspace.GitWorktreeUnlock:
+	case gitrepo.WorktreeUnlock:
 		return "Unlock worktree", "Git can move or remove this checkout again."
-	case workspace.GitWorktreePrune:
+	case gitrepo.WorktreePrune:
 		return "Prune registration", "Git stops listing this missing checkout. No working files or branches are removed."
 	}
 	return "", ""
 }
 
-func gitWorktreeActionNotice(action workspace.GitWorktreeAction) string {
+func gitWorktreeActionNotice(action gitrepo.WorktreeAction) string {
 	switch action {
-	case workspace.GitWorktreeMove:
+	case gitrepo.WorktreeMove:
 		return "Moved worktree"
-	case workspace.GitWorktreeRemove:
+	case gitrepo.WorktreeRemove:
 		return "Removed worktree"
-	case workspace.GitWorktreeLock:
+	case gitrepo.WorktreeLock:
 		return "Locked worktree"
-	case workspace.GitWorktreeUnlock:
+	case gitrepo.WorktreeUnlock:
 		return "Unlocked worktree"
-	case workspace.GitWorktreePrune:
+	case gitrepo.WorktreePrune:
 		return "Pruned worktree registration"
 	}
 	return "Updated worktree"

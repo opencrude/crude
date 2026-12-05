@@ -7,24 +7,26 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/prompthistory"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
-	"crude/workspace"
 )
 
 func (c *Connection) dispatchApplicationHistory(ctx context.Context, request coreprotocol.Request) <-chan coreprotocol.Response {
 	ready := make(chan coreprotocol.Response, 1)
 	var input coreprotocol.HistoryCommand
-	if err := decodeRequest(request, &input); err != nil {
-		ready <- fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		ready <- rpccall.Fault(request, "invalid_request", err.Error())
 		return ready
 	}
 	r := c.runtime
 	r.mu.Lock()
 	if r.closed || r.draining || r.stopping || r.history == nil {
 		r.mu.Unlock()
-		ready <- fault(request, "history_unavailable", "Prompt history is not available.")
+		ready <- rpccall.Fault(request, "history_unavailable", "Prompt history is not available.")
 		return ready
 	}
 	r.factoryWG.Add(1)
@@ -33,16 +35,16 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 		defer r.factoryWG.Done()
 		mutation := request.Method == coreprotocol.HistoryDelete
 		if mutation {
-			prior, fresh, err := r.receipts.begin(ctx, request)
+			prior, fresh, err := r.receipts.Begin(ctx, request)
 			if err != nil {
-				ready <- fault(request, "receipt_failed", err.Error())
+				ready <- rpccall.Fault(request, "receipt_failed", err.Error())
 				return
 			}
 			if !fresh {
 				if prior.State == "completed" {
 					ready <- prior.Response
 				} else {
-					ready <- fault(request, "outcome_"+prior.State, "Check the original removal request before retrying.")
+					ready <- rpccall.Fault(request, "outcome_"+prior.State, "Check the original removal request before retrying.")
 				}
 				return
 			}
@@ -50,13 +52,13 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 		value, err := runHistoryCommand(r.history, r.historyPath, "", nil, request.Method, input)
 		var result coreprotocol.Response
 		if err != nil {
-			result = fault(request, "history_failed", err.Error())
+			result = rpccall.Fault(request, "history_failed", err.Error())
 		} else {
-			result = responseValue(request, value)
+			result = rpccall.RespondValue(request, value)
 		}
 		if mutation {
-			if err := r.receipts.complete(context.WithoutCancel(ctx), request, result); err != nil {
-				result = fault(request, "outcome_uncertain", "Check the original removal request before retrying.")
+			if err := r.receipts.Complete(context.WithoutCancel(ctx), request, result); err != nil {
+				result = rpccall.Fault(request, "outcome_uncertain", "Check the original removal request before retrying.")
 			}
 		}
 		ready <- result
@@ -75,14 +77,16 @@ func historyView(e prompthistory.Entry) coreprotocol.HistoryEntry {
 func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Context) coreprotocol.Response {
 	if a.runtime == nil || a.runtime.history == nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "history_unavailable", "application-owned prompt history has not been injected into the core")
+			return rpccall.Fault(request, "history_unavailable", "application-owned prompt history has not been injected into the core")
 		}
 	}
 	var in coreprotocol.HistoryCommand
-	if err := decodeRequest(request, &in); err != nil {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }
+	if err := rpccall.DecodeRequest(request, &in); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}
 	}
-	var store workspace.SessionReferences
+	var store promptrefs.SessionStore
 	for _, owner := range a.ws.Sessions {
 		if owner.SessionID == in.SessionID {
 			store = owner.RefStore
@@ -93,17 +97,17 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	project := a.ws.RootPath
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return fault(request, "cancelled", err.Error())
+			return rpccall.Fault(request, "cancelled", err.Error())
 		}
 		value, err := runHistoryCommand(h, path, project, store, request.Method, in)
 		if err != nil {
-			return fault(request, "history_failed", err.Error())
+			return rpccall.Fault(request, "history_failed", err.Error())
 		}
-		return responseValue(request, value)
+		return rpccall.RespondValue(request, value)
 	}
 }
 
-func runHistoryCommand(h *prompthistory.Store, path, project string, store workspace.SessionReferences, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
+func runHistoryCommand(h *prompthistory.Store, path, project string, store promptrefs.SessionStore, method string, in coreprotocol.HistoryCommand) (coreprotocol.Value, error) {
 	referenceCommandMu.Lock()
 	defer referenceCommandMu.Unlock()
 	list := func() coreprotocol.HistoryListResult {

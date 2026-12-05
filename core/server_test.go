@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/core/remoteaccess"
+
 	"github.com/tinylib/msgp/msgp"
 
 	"crude/core/coreclient"
@@ -74,9 +76,9 @@ func TestLifecycleChannelRejectsNetworkAndMalformedRequests(t *testing.T) {
 			a, b := net.Pipe()
 			var auth Authenticator
 			if mode == "network" {
-				auth = func(context.Context, coreprotocol.Hello) (RemotePrincipal, error) {
+				auth = func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error) {
 					t.Error("lifecycle request reached app authentication")
-					return RemotePrincipal{}, nil
+					return remoteaccess.Principal{}, nil
 				}
 			}
 			go func() { _ = ServeCarrier(t.Context(), r, corewire.NewMux(b, corewire.CarrierLocal, false), auth) }()

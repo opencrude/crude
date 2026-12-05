@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitListWorktrees lists the worktrees registered with the selected repository.
@@ -22,7 +24,7 @@ type GitListWorktreesRequest struct {
 
 // GitListWorktreesResult contains the registered worktrees.
 type GitListWorktreesResult struct {
-	Worktrees []workspace.GitWorktree `json:"worktrees"`
+	Worktrees []gitrepo.Worktree `json:"worktrees"`
 }
 
 // GitCreateWorktreeRequest selects a source and a new workspace-relative folder and branch.
@@ -34,14 +36,14 @@ type GitCreateWorktreeRequest struct {
 
 // GitCreateWorktreeResult identifies the created worktree.
 type GitCreateWorktreeResult struct {
-	Worktree workspace.GitWorktree `json:"worktree"`
+	Worktree gitrepo.Worktree `json:"worktree"`
 }
 
 // GitExportPatchRequest selects a change area and a new workspace-relative file.
 type GitExportPatchRequest struct {
-	RepositoryRoot string                  `json:"repository_root"`
-	Path           string                  `json:"path"`
-	Area           workspace.GitChangeArea `json:"area"`
+	RepositoryRoot string             `json:"repository_root"`
+	Path           string             `json:"path"`
+	Area           gitrepo.ChangeArea `json:"area"`
 }
 
 // GitCheckPatchRequest selects a host file or supplies clipboard text, never both.

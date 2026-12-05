@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func openTestGitLog(t *testing.T, app *App) tea.Cmd {
@@ -66,34 +67,34 @@ func TestGitLogFilterOpensCommitEvidence(t *testing.T) {
 
 type scriptedGitLog struct {
 	shellport.GitService
-	log func(workspace.GitLogQuery) (workspace.GitLogPage, error)
+	log func(gitrepo.LogQuery) (gitrepo.LogPage, error)
 }
 
-func (s scriptedGitLog) Log(_ context.Context, query workspace.GitLogQuery) (workspace.GitLogPage, error) {
+func (s scriptedGitLog) Log(_ context.Context, query gitrepo.LogQuery) (gitrepo.LogPage, error) {
 	return s.log(query)
 }
 
-func (s scriptedGitLog) CompareBranches(context.Context, workspace.GitBranchCompareQuery) (workspace.GitBranchComparison, error) {
-	return workspace.GitBranchComparison{}, nil
+func (s scriptedGitLog) CompareBranches(context.Context, gitrepo.BranchCompareQuery) (gitrepo.BranchComparison, error) {
+	return gitrepo.BranchComparison{}, nil
 }
 
 func TestGitLogPagesRejectOldResults(t *testing.T) {
 	root := newGitRepoFixture(t)
 	app := gitSyncApp(t, root)
 	snapshot := app.gitPanel.Snapshot()
-	entry := workspace.GitLogEntry{GitCommitSummary: snapshot.RecentCommits[0]}
-	synthetic := workspace.GitLogEntry{GitCommitSummary: workspace.GitCommitSummary{Hash: "page-two", Subject: "More history"}}
-	app.gitRepositoryService = scriptedGitLog{GitService: app.ws.Git(), log: func(query workspace.GitLogQuery) (workspace.GitLogPage, error) {
+	entry := gitrepo.LogEntry{CommitSummary: snapshot.RecentCommits[0]}
+	synthetic := gitrepo.LogEntry{CommitSummary: gitrepo.CommitSummary{Hash: "page-two", Subject: "More history"}}
+	app.gitRepositoryService = scriptedGitLog{GitService: app.ws.Git(), log: func(query gitrepo.LogQuery) (gitrepo.LogPage, error) {
 		if query.Ref != snapshot.Head || query.Limit != gitLogPageSize {
 			t.Fatalf("pagination did not bind the observed HEAD and page size: %+v", query)
 		}
-		page := workspace.GitLogPage{RepositoryRoot: snapshot.RepositoryRoot}
+		page := gitrepo.LogPage{RepositoryRoot: snapshot.RepositoryRoot}
 		switch query.Offset {
 		case 0:
-			page.Entries, page.HasMore = []workspace.GitLogEntry{entry}, true
+			page.Entries, page.HasMore = []gitrepo.LogEntry{entry}, true
 			page.NextOffset = 1
 		case 1:
-			page.Entries = []workspace.GitLogEntry{entry, synthetic}
+			page.Entries = []gitrepo.LogEntry{entry, synthetic}
 			page.NextOffset = 3
 		default:
 			t.Fatalf("unexpected page offset: %+v", query)
@@ -130,7 +131,7 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 }
 
 func TestGitLogFilterValidatesPathAndDates(t *testing.T) {
-	var query workspace.GitLogQuery
+	var query gitrepo.LogQuery
 	for _, value := range []string{"../outside", "dir/../other", "dir/.git/name", "/absolute"} {
 		if err := setGitLogPath(&query, value); err == nil {
 			t.Errorf("accepted %q as a repository path", value)

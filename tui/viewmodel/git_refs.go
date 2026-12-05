@@ -6,11 +6,12 @@ import (
 	"strings"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitRefTarget struct {
@@ -29,8 +30,8 @@ const (
 type gitRefListMsg struct {
 	target  gitRefTarget
 	kind    gitRefListKind
-	tags    []workspace.GitTag
-	stashes []workspace.GitStash
+	tags    []gitrepo.Tag
+	stashes []gitrepo.Stash
 	err     error
 }
 
@@ -159,7 +160,7 @@ func (m *App) applyGitRefList(msg gitRefListMsg) {
 	}
 }
 
-func (m *App) openGitRefTags(target gitRefTarget, tags []workspace.GitTag) {
+func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 	head := m.gitPanel.Snapshot().Head
 	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, head, "Create local tag…", true, false), m.gitCreateRefItem(target, head, "Create annotated tag…", true, true)}
 	if len(tags) == 0 {
@@ -180,7 +181,7 @@ func (m *App) openGitRefTags(target gitRefTarget, tags []workspace.GitTag) {
 	m.openGitPushMenu("Local tags", items)
 }
 
-func (m *App) deleteGitLocalTag(target gitRefTarget, tag workspace.GitTag) {
+func (m *App) deleteGitLocalTag(target gitRefTarget, tag gitrepo.Tag) {
 	m.confirmGitRefRemoval(target, "Delete local tag", "Enter the exact tag name. This does not delete a remote tag.", tag.Name, "Deleted local tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
 		current, err := refs.Tags(ctx)
 		if err != nil {
@@ -195,15 +196,15 @@ func (m *App) deleteGitLocalTag(target gitRefTarget, tag workspace.GitTag) {
 	})
 }
 
-func (m *App) openGitRefStashes(target gitRefTarget, stashes []workspace.GitStash) {
+func (m *App) openGitRefStashes(target gitRefTarget, stashes []gitrepo.Stash) {
 	items := []ui.ContextMenuItem{
-		{Label: "Stash tracked changes…", Action: func() { m.promptGitRefStash(target, "Stash tracked changes", workspace.GitStashCreateOptions{}) }},
+		{Label: "Stash tracked changes…", Action: func() { m.promptGitRefStash(target, "Stash tracked changes", gitrepo.StashCreateOptions{}) }},
 		{Label: "Stash changes and untracked files…", Action: func() {
-			m.promptGitRefStash(target, "Stash changes and untracked files", workspace.GitStashCreateOptions{IncludeUntracked: true})
+			m.promptGitRefStash(target, "Stash changes and untracked files", gitrepo.StashCreateOptions{IncludeUntracked: true})
 		}},
 	}
 	items = append(items, ui.ContextMenuItem{Label: "Stash and keep staged changes…", Action: func() {
-		m.promptGitRefStash(target, "Stash and keep staged changes", workspace.GitStashCreateOptions{KeepIndex: true})
+		m.promptGitRefStash(target, "Stash and keep staged changes", gitrepo.StashCreateOptions{KeepIndex: true})
 	}}, ui.ContextMenuItem{Label: "Stash selected files…", Action: func() { m.chooseGitStashFiles(target) }})
 	if len(stashes) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No stashes", Disabled: true})
@@ -213,7 +214,7 @@ func (m *App) openGitRefStashes(target gitRefTarget, stashes []workspace.GitStas
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
-			selection := workspace.GitStashSelection{Selector: stash.Selector, Hash: stash.Hash, Token: stash.Token}
+			selection := gitrepo.StashSelection{Selector: stash.Selector, Hash: stash.Hash, Token: stash.Token}
 			apply := func(restoreIndex bool) {
 				if err := m.runGitRefMutation(target, "Applied "+stash.Selector, func(ctx context.Context, refs shellport.GitRefActions) error {
 					return refs.ApplyStash(ctx, selection, restoreIndex)
@@ -242,7 +243,7 @@ func (m *App) openGitRefStashes(target gitRefTarget, stashes []workspace.GitStas
 	m.openGitPushMenu("Stashes", items)
 }
 
-func (m *App) promptGitRefStash(target gitRefTarget, title string, options workspace.GitStashCreateOptions) {
+func (m *App) promptGitRefStash(target gitRefTarget, title string, options gitrepo.StashCreateOptions) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
@@ -329,14 +330,14 @@ func (m *App) chooseGitStashFiles(target gitRefTarget) {
 	}
 	snapshot := m.gitPanel.Snapshot()
 	seen := map[string]bool{}
-	var files []workspace.GitChange
+	var files []gitrepo.Change
 	for _, c := range snapshot.Changes {
-		if c.Area != workspace.GitAreaConflict && c.Code != "R" && c.Code != "C" && !strings.HasSuffix(c.Path, "/") && !seen[c.Path] {
+		if c.Area != gitrepo.AreaConflict && c.Code != "R" && c.Code != "C" && !strings.HasSuffix(c.Path, "/") && !seen[c.Path] {
 			files = append(files, c)
 			seen[c.Path] = true
 		}
 	}
-	m.openGitFileSelection(target, "Select files to stash", "No changed files to stash", files, func(selected []workspace.GitChange) {
-		m.promptGitRefStash(target, "Stash selected files", workspace.GitStashCreateOptions{OnlySelected: true, Paths: gitChangePaths(selected), IncludeUntracked: true, Head: snapshot.Head, Branch: snapshot.Branch})
+	m.openGitFileSelection(target, "Select files to stash", "No changed files to stash", files, func(selected []gitrepo.Change) {
+		m.promptGitRefStash(target, "Stash selected files", gitrepo.StashCreateOptions{OnlySelected: true, Paths: gitChangePaths(selected), IncludeUntracked: true, Head: snapshot.Head, Branch: snapshot.Branch})
 	})
 }

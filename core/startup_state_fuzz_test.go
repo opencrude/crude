@@ -3,8 +3,6 @@ package core_test
 import (
 	"bytes"
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/setting"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,6 +11,10 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
+	"crude/types/setting"
+	"crude/workspace/projectstore"
 
 	"crude/app"
 	"crude/core"
@@ -200,8 +202,8 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 		call("", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: roots[0]}, &current, "")
 		var target coreprotocol.AttachResult
 		targetSaved, targetAttached := false, false
-		var deleted workspace.DeletedWorkspace
-		savedDir := filepath.Join(workspaceRoot, workspace.ID(roots[1]))
+		var deleted projectstore.Deleted
+		savedDir := filepath.Join(workspaceRoot, projectstore.ID(roots[1]))
 		for i, action := range sequence[:min(len(sequence), 8)] {
 			t.Logf("action %d: %d", i, action)
 			switch action % 12 {
@@ -251,7 +253,7 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 			case 5:
 				invalid := []string{home, filepath.Join(projects, "missing"), filepath.Join(roots[1], "project.txt")}[int(action/12)%3]
 				call("", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: invalid}, nil, "project_folder_required")
-				if _, err := os.Stat(filepath.Join(workspaceRoot, workspace.ID(invalid))); !os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Join(workspaceRoot, projectstore.ID(invalid))); !os.IsNotExist(err) {
 					t.Fatal("refused path constructed saved workspace storage")
 				}
 			case 6:
@@ -263,8 +265,8 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 				if !targetSaved || deleted.RecoveryPath != "" {
 					break
 				}
-				var plan workspace.Deletion
-				call(current.WorkspaceID, coreprotocol.WorkspaceDeletePreview, &coreprotocol.WorkspaceDeletePreviewRequest{ID: workspace.ID(roots[1]), ProjectDir: roots[1]}, &plan, "")
+				var plan projectstore.Deletion
+				call(current.WorkspaceID, coreprotocol.WorkspaceDeletePreview, &coreprotocol.WorkspaceDeletePreviewRequest{ID: projectstore.ID(roots[1]), ProjectDir: roots[1]}, &plan, "")
 				if targetAttached {
 					if plan.Issue == nil || plan.Token != "" {
 						t.Fatal("attached target admitted deletion")
@@ -281,7 +283,7 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 				var result coreprotocol.WorkspaceDeletionResult
 				call(current.WorkspaceID, coreprotocol.WorkspaceDelete, &coreprotocol.WorkspaceDeleteRequest{Token: plan.Token}, &result, "")
 				deleted, targetSaved = result.Deleted, false
-				if deleted.ID != workspace.ID(roots[1]) || deleted.ProjectDir != roots[1] || deleted.RecoveryPath == "" {
+				if deleted.ID != projectstore.ID(roots[1]) || deleted.ProjectDir != roots[1] || deleted.RecoveryPath == "" {
 					t.Fatal("delete lost saved/recovery identity")
 				}
 				after, err := os.ReadFile(filepath.Join(deleted.RecoveryPath, "data", "workspace.db"))
@@ -302,7 +304,7 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 					if _, err := os.Stat(filepath.Join(deleted.RecoveryPath, "data")); !os.IsNotExist(err) {
 						t.Fatal("restore left duplicate recovery source")
 					}
-					targetSaved, deleted = true, workspace.DeletedWorkspace{}
+					targetSaved, deleted = true, projectstore.Deleted{}
 				}
 			case 9:
 				var dirs coreprotocol.StartupBrowseResult
@@ -323,7 +325,7 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 					t.Fatalf("saved catalog contains deleted or missing workspace: %+v", infos)
 				}
 				for _, info := range infos {
-					if info.ID != workspace.ID(info.ProjectDir) || info.ProjectDir != roots[0] && (info.ProjectDir != roots[1] || !targetSaved) {
+					if info.ID != projectstore.ID(info.ProjectDir) || info.ProjectDir != roots[0] && (info.ProjectDir != roots[1] || !targetSaved) {
 						t.Fatalf("saved catalog reported a foreign project identity: %+v", info)
 					}
 				}
@@ -338,7 +340,7 @@ func FuzzCoreStartupWorkspaces(f *testing.F) {
 				if raw, err := os.ReadFile(filepath.Join(root, "project.txt")); err != nil || string(raw) != "project content\n" {
 					t.Fatal("saved-workspace lifecycle changed project files")
 				}
-				path := filepath.Join(workspaceRoot, workspace.ID(root), "workspace.db")
+				path := filepath.Join(workspaceRoot, projectstore.ID(root), "workspace.db")
 				if slot == 0 || targetSaved {
 					startupFuzzDatabase(t, path, root)
 				} else if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {

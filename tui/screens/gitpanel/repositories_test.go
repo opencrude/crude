@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func repositoryRows(n int) []RepositoryRow {
@@ -32,7 +33,7 @@ func checkAction(t *testing.T, result ui.EventResult, id string, payload any) {
 func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 	panel := New(nil)
 	const first, second = "/one/project", "/two/project"
-	panel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: first, Branch: "main"})
+	panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: first, Branch: "main"})
 	panel.SetRepositories([]RepositoryRow{
 		{Root: first, Name: "project", Path: "one/project", Branch: "main"},
 		{Root: second, Name: "project", Path: "two/project", Branch: "feature"},
@@ -116,7 +117,7 @@ func TestRepositoriesLeaveChangesAndPreviewFullWidth(t *testing.T) {
 
 func TestRepositoriesTabEmptyLoadingAndErrorStates(t *testing.T) {
 	panel := New(nil)
-	panel.SetSnapshot(workspace.GitSnapshot{})
+	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetMode(ModeRepositories)
 	host, text := mount(t, panel, 120, 12)
 	if !strings.Contains(text, "No Git repositories found in this workspace. Use Open path to choose one.") {
@@ -142,7 +143,7 @@ func TestRepositoriesTabEmptyLoadingAndErrorStates(t *testing.T) {
 func TestRepositoriesTabRefreshKeepsCursorAndWheelScroll(t *testing.T) {
 	panel := New(nil)
 	rows := repositoryRows(30)
-	panel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: rows[0].Root})
+	panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: rows[0].Root})
 	panel.SetRepositories(rows, "")
 	panel.SetMode(ModeRepositories)
 	host, _ := mount(t, panel, 152, 12)
@@ -174,7 +175,7 @@ func TestRepositoriesTabRefreshKeepsCursorAndWheelScroll(t *testing.T) {
 
 func TestRepositoryFilterFindsOneAmongTwoThousand(t *testing.T) {
 	panel := New(nil)
-	panel.SetSnapshot(workspace.GitSnapshot{})
+	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetRepositories(repositoryRows(2000), "")
 	if panel.Mode() != ModeRepositories {
 		t.Fatalf("a folder of repositories opened on %s, want Repositories", panel.Mode())
@@ -214,7 +215,7 @@ func TestRepositoryFilterFindsOneAmongTwoThousand(t *testing.T) {
 
 func TestRepositoriesTabNarrowDockKeepsFilterAndNames(t *testing.T) {
 	panel := New(nil)
-	panel.SetSnapshot(workspace.GitSnapshot{})
+	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetRepositories(repositoryRows(5), "")
 	host, text := mount(t, panel, 44, 9)
 	if !strings.Contains(text, "Find repository") || !strings.Contains(text, "Repository  Branch") || !strings.Contains(text, "site-0003") {
@@ -267,13 +268,13 @@ func TestChangeRowsAlignWithSectionHeaders(t *testing.T) {
 func TestRepositoryRowsShowStatusUnderAlignedTitles(t *testing.T) {
 	panel := New(nil)
 	rows := repositoryRows(4)
-	panel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: rows[0].Root, Branch: "main", Ahead: 2, Behind: 1,
-		Changes:       []workspace.GitChange{{Path: "a.html"}, {Path: "b.css"}, {Path: "a.html", Area: workspace.GitAreaStaged}},
-		RecentCommits: []workspace.GitCommitSummary{{Subject: "Add tax helper", When: time.Now().Add(-2 * time.Hour)}}})
+	panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: rows[0].Root, Branch: "main", Ahead: 2, Behind: 1,
+		Changes:       []gitrepo.Change{{Path: "a.html"}, {Path: "b.css"}, {Path: "a.html", Area: gitrepo.AreaStaged}},
+		RecentCommits: []gitrepo.CommitSummary{{Subject: "Add tax helper", When: time.Now().Add(-2 * time.Hour)}}})
 	panel.SetRepositories(rows, "")
 	panel.SetRepositoryStates(map[string]RepositoryState{
 		rows[1].Root: {Known: true},
-		rows[2].Root: {Known: true, Operation: workspace.GitOperationMerge, Changes: 1},
+		rows[2].Root: {Known: true, Operation: gitrepo.OperationMerge, Changes: 1},
 	})
 	panel.SetMode(ModeRepositories)
 	_, text := mount(t, panel, 150, 12)

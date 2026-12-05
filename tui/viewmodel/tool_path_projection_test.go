@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
@@ -75,7 +77,7 @@ func TestToolPathProjectionFollowsWorkspaceSwitch(t *testing.T) {
 }
 
 func TestRelativePathsInStreamingAndFailedRows(t *testing.T) {
-	state := workspace.NewAgentState("agent", workspace.NewConversation(), nil)
+	state := workspace.NewAgentState("agent", transcript.New(), nil)
 	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
 		"internal_id": "read", "tool_id": "call", "name": "read_file",
 		"path": "/project/src/a.go", "offset": 2, "limit": 5,
@@ -90,7 +92,7 @@ func TestRelativePathsInStreamingAndFailedRows(t *testing.T) {
 		t.Fatalf("streaming path or line range lost: %+v", rows)
 	}
 	for i, name := range []string{"lsp", "grep_files"} {
-		stream := workspace.NewAgentState("stream", workspace.NewConversation(), nil)
+		stream := workspace.NewAgentState("stream", transcript.New(), nil)
 		stream.ApplyEvent(workspace.AgentEvent{Type: "tool_call_streaming", Data: map[string]any{
 			"internal_id": name, "tool_id": name, "name": name, "path": "/project/src/a.go",
 		}})
@@ -228,7 +230,7 @@ func TestRelativeParallelToolRowsAndDisclosure(t *testing.T) {
 	const root = "/project"
 	input := `{"tool_uses":[{"recipient_name":"functions.read_file","parameters":{"path":"/project/src/a.go"}},{"recipient_name":"functions.grep_files","parameters":{"pattern":"needle","path":"/project/src"}}]}`
 	result := `{"results":[{"recipient_name":"read_file","result":"literal /project/src/a.go","error":false},{"recipient_name":"grep_files","result":"1 match\nsrc/a.go:1: needle","error":false}]}`
-	state := workspace.NewAgentState("agent", workspace.NewConversation(), nil)
+	state := workspace.NewAgentState("agent", transcript.New(), nil)
 	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
 		"internal_id": "batch", "tool_id": "call", "name": "multi_tool_use.parallel", "args": input,
 	}})

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -14,7 +16,6 @@ import (
 	"crude/core/shellport"
 	"crude/core/wiretest"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // TestTerminalEchoChild is the program of the retained terminals below when
@@ -31,13 +32,13 @@ func TestTerminalEchoChild(t *testing.T) {
 }
 
 // echoTerminal describes a terminal that runs TestTerminalEchoChild.
-func echoTerminal(t *testing.T, marker string, rows int) *workspace.TerminalCreateOpts {
+func echoTerminal(t *testing.T, marker string, rows int) *terminalruntime.CreateOptions {
 	t.Helper()
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &workspace.TerminalCreateOpts{Command: bin, Args: []string{"-test.run=^TestTerminalEchoChild$", "--", "crude-echo-child", marker}, Cols: 80, Rows: rows}
+	return &terminalruntime.CreateOptions{Command: bin, Args: []string{"-test.run=^TestTerminalEchoChild$", "--", "crude-echo-child", marker}, Cols: 80, Rows: rows}
 }
 
 // retainedTerminal creates a real PTY through a core connection that is not a
@@ -49,7 +50,7 @@ func retainedTerminal(t *testing.T, call func(string, string, any) coreprotocol.
 		t.Fatal(got.Error)
 	}
 	created := call("create", coreprotocol.TerminalCreate, echoTerminal(t, "OUTPUT-BEFORE-CLOSE", 8))
-	var info workspace.TerminalInfo
+	var info terminalruntime.Info
 	if created.Error != nil || coreprotocol.Decode(created.Payload, &info) != nil || info.ID == "" {
 		t.Fatalf("create: %+v", created)
 	}
@@ -235,7 +236,7 @@ func TestConnectedReattachedShellRestoresEveryRetainedTerminal(t *testing.T) {
 	ids := make([]string, count)
 	for i := range count {
 		created := call(fmt.Sprintf("create-%d", i), coreprotocol.TerminalCreate, echoTerminal(t, fmt.Sprintf("BUFFER-%02d", i), 6))
-		var info workspace.TerminalInfo
+		var info terminalruntime.Info
 		if created.Error != nil || coreprotocol.Decode(created.Payload, &info) != nil {
 			t.Fatalf("create %d: %+v", i, created)
 		}

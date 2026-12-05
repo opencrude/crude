@@ -33,7 +33,7 @@ already keeps a bounded input intent until its exact edit is acknowledged.
 ## Other findings before the repair
 
 - **Both paths can discard a reply after an unrelated workspace event.** The
-  [core completion fence](../../workspace/lsp_completion_request.go) and
+  [core completion fence](../../workspace/langserver/completion_request.go) and
   [editor presentation](../../tui/viewmodel/lsp_completion.go) require the
   workspace-wide LSP context generation to match. A watched-file event or
   another server stopping can advance that generation even when the invoking

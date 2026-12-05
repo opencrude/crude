@@ -4,13 +4,14 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestImmutableSDKProjectionPaintCopyAndNextFramePreserveSource(t *testing.T) {
@@ -24,7 +25,7 @@ func TestImmutableSDKProjectionPaintCopyAndNextFramePreserveSource(t *testing.T)
 		}
 		return terminalvt.AppendRow(nil, cells, wrapped)
 	}
-	frame := coreprotocol.TerminalFrame{Projection: workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "sdk", Alive: true}, Generation: 1, Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("hello   ", true)}, {Index: 1, Data: row("world", false)}}}
+	frame := coreprotocol.TerminalFrame{Projection: terminalruntime.Projection{Info: terminalruntime.Info{ID: "sdk", Alive: true}, Generation: 1, Grid: terminalvt.Projection{Cols: 8, GridRows: 2, Total: 2}}, Rows: []coreprotocol.TerminalRow{{Index: 0, Data: row("hello   ", true)}, {Index: 1, Data: row("world", false)}}}
 	var grid coreclient.TerminalGrid
 	p, err := grid.Apply(coreprotocol.TopicHeader{Seq: 1, Reset: true}, frame)
 	if err != nil {

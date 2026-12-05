@@ -15,8 +15,8 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/insight"
-	"crude/workspace"
 	"crude/workspace/document"
+	"crude/workspace/langserver"
 )
 
 const navigationOverlay = ui.OverlayNavigation
@@ -142,7 +142,7 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 		workspace: m.ws, editor: ed, source: source, selection: currentCodeActionSelection(ed),
 		path: ed.FilePath(), kind: kind, group: m.Win.ActiveGroup(), line: line, col: col, revision: ed.Revision(),
 		generation: generation, port: port, screen: navigation.New(m.Theme), ctx: ctx, cancel: cancel,
-		deadline: time.Now().Add(workspace.ManualLSPRequestTimeout + 5*time.Second), selected: -1,
+		deadline: time.Now().Add(langserver.ManualRequestTimeout + 5*time.Second), selected: -1,
 		direct: direct,
 	}
 	if m.FocusStack != nil {
@@ -154,7 +154,7 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 		m.openNavigationPopup(s)
 	}
 	return func() tea.Msg {
-		request, stop := context.WithTimeout(s.ctx, workspace.ManualLSPRequestTimeout)
+		request, stop := context.WithTimeout(s.ctx, langserver.ManualRequestTimeout)
 		defer stop()
 		result, err := port.RequestLSPNavigation(request, source, kind, line, col, kind == insight.LSPNavigationReferences)
 		return navigationResultMsg{owner: s, result: result, err: err}

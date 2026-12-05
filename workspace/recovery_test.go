@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/types/conversation"
 	"crude/types/recovery"
 )
@@ -54,7 +56,7 @@ func TestRecoveredCompletionAcknowledgesAcceptedResponse(t *testing.T) {
 			emit("done", map[string]any{"content": answer, "reason": "completed"})
 			var responses []conversation.Message
 			for _, message := range state.Messages.Messages() {
-				if message.Role == MessageRoleAssistant && strings.Contains(message.Content, "What changed") {
+				if message.Role == conversation.RoleAssistant && strings.Contains(message.Content, "What changed") {
 					responses = append(responses, message)
 				}
 			}
@@ -101,7 +103,7 @@ func TestRecoveredCompletionDoesNotRepeatContinuationSuffix(t *testing.T) {
 	emit("done", map[string]any{"content": "### What changed\nAccepted continuation.", "reason": "completed"})
 	var text strings.Builder
 	for _, row := range state.Messages.Messages() {
-		if row.Role == MessageRoleAssistant {
+		if row.Role == conversation.RoleAssistant {
 			text.WriteString(row.Content)
 		}
 	}
@@ -111,8 +113,8 @@ func TestRecoveredCompletionDoesNotRepeatContinuationSuffix(t *testing.T) {
 }
 
 func TestRecoveryTransitionsRetainOneCanonicalRowAndUnfinishedOwnership(t *testing.T) {
-	conversation := NewConversation()
-	state := NewAgentState("owner", conversation, nil)
+	chat := transcript.New()
+	state := NewAgentState("owner", chat, nil)
 	handleEvent := func(event AgentEvent) {
 		state.ApplyEvent(event)
 	}
@@ -131,12 +133,12 @@ func TestRecoveryTransitionsRetainOneCanonicalRowAndUnfinishedOwnership(t *testi
 	if !state.IsActive() || state.Completed {
 		t.Fatal("attention was treated as task death/completion")
 	}
-	messages := conversation.Messages()
+	messages := chat.Messages()
 	var incidents, accepted int
 	for _, message := range messages {
 		if message.Recovery != nil {
 			incidents++
-			if !reflect.DeepEqual(message, RecoveryMessage(status)) {
+			if !reflect.DeepEqual(message, transcript.RecoveryMessage(status)) {
 				t.Fatal("live projection differs from durable incident projection")
 			}
 		}
@@ -147,14 +149,14 @@ func TestRecoveryTransitionsRetainOneCanonicalRowAndUnfinishedOwnership(t *testi
 	if incidents != 1 || accepted != 1 {
 		t.Fatalf("recovery lost/spammed accepted content: %+v", messages)
 	}
-	conversation.ClearTurnStatus()
-	if len(conversation.Messages()) != len(messages) {
+	chat.ClearTurnStatus()
+	if len(chat.Messages()) != len(messages) {
 		t.Fatal("ordinary phase cleanup consumed a durable recovery row")
 	}
 }
 
 func TestStaleRecoveryCannotReplaceANewerTurn(t *testing.T) {
-	state := NewAgentState("owner", NewConversation(), nil)
+	state := NewAgentState("owner", transcript.New(), nil)
 	state.TurnIdentity = conversation.TurnIdentity{Generation: 3, ModelID: "model"}
 	state.Running = true
 	state.ApplyEvent(AgentEvent{Type: "recovery", Data: recovery.Status{ID: "old", AgentID: "owner", Generation: 2, State: recovery.NeedsAttention}})

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"crude/types/conversation"
 )
 
 func TestAgentEffectsPermissionPromptRetainsPayloadAndIdentity(t *testing.T) {
@@ -104,7 +106,7 @@ func TestAgentEffectsErrorRetainsTerminalData(t *testing.T) {
 		t.Fatalf("error did not settle lifecycle: effects=%+v state=%+v", effects, state)
 	}
 	messages := state.Messages.Messages()
-	if len(messages) != 1 || messages[0].Role != MessageRoleError || messages[0].Content != "connection failed" {
+	if len(messages) != 1 || messages[0].Role != conversation.RoleError || messages[0].Content != "connection failed" {
 		t.Fatalf("error lost canonical evidence: %+v", messages)
 	}
 }

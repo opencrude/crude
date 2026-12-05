@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
 
@@ -42,7 +44,7 @@ func (s *DocumentService) Reload(ctx context.Context, owner document.Owner, id, 
 		return cloneDocument(d.snapshot), errors.New("an unnamed document has no file to resolve against")
 	}
 	if resolve != nil && resolve.DiskHash != ([32]byte{}) && resolve.DiskHash != disk.Hash {
-		return cloneDocument(d.snapshot), fmt.Errorf("%w again. Compare the versions again", ErrDocumentConflict)
+		return cloneDocument(d.snapshot), fmt.Errorf("%w again. Compare the versions again", docsave.ErrConflict)
 	}
 	if d.snapshot.Path != "" && !disk.Exists && resolve == nil {
 		return cloneDocument(d.snapshot), errors.New("file no longer exists. Save with a new name or restore it from Local History")

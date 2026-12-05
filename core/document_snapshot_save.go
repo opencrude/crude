@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 )
 
 func documentSnapshotSaveMutation(method string) bool {
@@ -18,20 +19,20 @@ func (a *actor) prepareDocumentSnapshotSave(request coreprotocol.Request) (func(
 		return nil, false
 	}
 	var input coreprotocol.DocumentSnapshotSaveRequest
-	if err := decodeRequest(request, &input); err != nil {
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "invalid_request", err.Error())
+			return rpccall.Fault(request, "invalid_request", err.Error())
 		}, true
 	}
 	service := a.ws.Documents
 	if service == nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "document_service_missing", "document disk authority is unavailable")
+			return rpccall.Fault(request, "document_service_missing", "document disk authority is unavailable")
 		}, true
 	}
 	input.Request.Data = slices.Clone(input.Request.Data)
 	return func(ctx context.Context) coreprotocol.Response {
 		result := service.Save(ctx, input.Request)
-		return response(request, coreprotocol.NewDocumentSnapshotSaveResult(result))
+		return rpccall.Respond(request, coreprotocol.NewDocumentSnapshotSaveResult(result))
 	}, true
 }

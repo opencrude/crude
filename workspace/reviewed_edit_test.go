@@ -2,14 +2,15 @@ package workspace
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/insight"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"crude/internal/fileuri"
+	"crude/types/insight"
 
 	"crude/lsp/lspedit"
 	"crude/workspace/document"

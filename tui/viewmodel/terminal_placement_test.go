@@ -3,9 +3,10 @@ package viewmodel
 import (
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 func TestNewTerminalOpensWhereSettingsPlaceIt(t *testing.T) {
@@ -26,7 +27,7 @@ func TestNewTerminalOpensWhereSettingsPlaceIt(t *testing.T) {
 	if app.termDock.ActiveID() == created.info.ID {
 		t.Fatal("a floating terminal was also mounted in the dock")
 	}
-	if app.terminalPlacement(created.info.ID) != workspace.TerminalFloating {
+	if app.terminalPlacement(created.info.ID) != terminalruntime.Floating {
 		t.Fatalf("placement = %v; want floating", app.terminalPlacement(created.info.ID))
 	}
 }

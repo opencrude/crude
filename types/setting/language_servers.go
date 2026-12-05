@@ -17,50 +17,84 @@ import (
 // admission ceiling must not make an allowed workspace quota unreachable.
 const MaxLanguageServers = 32
 
-// languageForPath returns the language of a file: a catalog language first,
-// then a custom language by extension. Validation rejects a custom language
-// that claims a catalog extension, so the order is unambiguous.
-func (s LSP) languageForPath(path string) (id string, language catalog.Language, builtin bool) {
-	if language, ok := catalog.Current().LanguageForPath(path, nil); ok {
-		return language.ID, language, true
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	if ext == "" {
-		return "", catalog.Language{}, false
-	}
-	ids := make([]string, 0, len(s.Languages))
-	for id := range s.Languages {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		for _, candidate := range s.Languages[id].Extensions {
-			if candidate == ext {
-				return id, catalog.Language{}, false
+// LSPResolver is a detached, validated settings and catalog snapshot for
+// resolving many files. Large projects pay validation and indexing once, not
+// for every file or language in an assembly.
+type LSPResolver struct {
+	settings   LSP
+	catalog    *catalog.Catalog
+	extensions map[string]string
+	canLaunch  bool
+}
+
+// PrepareResolver fixes the catalog and preferences for one batch.
+func (s LSP) PrepareResolver() LSPResolver {
+	s = CloneLSP(s)
+	c := catalog.Current()
+	r := LSPResolver{settings: s, catalog: c, extensions: make(map[string]string, len(s.Languages)),
+		canLaunch: s.Enabled && s.validateCatalog(c) == nil}
+	for id, cfg := range s.Languages {
+		for _, ext := range cfg.Extensions {
+			if old := r.extensions[ext]; old == "" || id < old {
+				r.extensions[ext] = id
 			}
 		}
 	}
+	return r
+}
+
+func (r LSPResolver) customLanguage(ext string) string { return r.extensions[ext] }
+
+func (s LSP) customLanguage(ext string) string {
+	var best string
+	for id, cfg := range s.Languages {
+		if (best == "" || id < best) && slices.Contains(cfg.Extensions, ext) {
+			best = id
+		}
+	}
+	return best
+}
+
+// languageForPath uses the catalog first and then an exact custom extension.
+// A duplicate custom extension is rejected for launch; detection alone is
+// still deterministic when it sees unvalidated choices.
+func languageForPath(c *catalog.Catalog, path string, custom func(string) string) (id string, language catalog.Language, builtin bool) {
+	if language, ok := c.LanguageForPath(path, nil); ok {
+		return language.ID, language, true
+	}
+	if ext := strings.ToLower(filepath.Ext(path)); ext != "" {
+		return custom(ext), catalog.Language{}, false
+	}
 	return "", catalog.Language{}, false
+}
+
+func languageName(id string, language catalog.Language, builtin bool) (string, string, bool) {
+	if id == "" {
+		return "", "", false
+	}
+	if builtin && language.Name != "" {
+		return id, language.Name, true
+	}
+	return id, id, true
+}
+
+// LanguageForPath names a catalog or custom language in the prepared batch.
+func (r LSPResolver) LanguageForPath(path string) (id, name string, ok bool) {
+	if r.catalog == nil {
+		return "", "", false
+	}
+	return languageName(languageForPath(r.catalog, path, r.customLanguage))
 }
 
 // LanguageForPath names the language of a file the way launch resolution
 // sees it: a catalog language, or a custom language by extension.
 func (s LSP) LanguageForPath(path string) (id, name string, ok bool) {
-	id, language, builtin := s.languageForPath(path)
-	if id == "" {
-		return "", "", false
-	}
-	name = id
-	if builtin && language.Name != "" {
-		name = language.Name
-	}
-	return id, name, true
+	return languageName(languageForPath(catalog.Current(), path, s.customLanguage))
 }
 
 // defaultServer returns the catalog server for a language: the one whose
 // command matches command when it is set, otherwise the first server.
-func defaultServer(language catalog.Language, command string) (catalog.Server, bool) {
-	c := catalog.Current()
+func defaultServer(c *catalog.Catalog, language catalog.Language, command string) (catalog.Server, bool) {
 	for _, id := range language.Servers {
 		server, ok := c.Server(id)
 		if !ok {
@@ -148,7 +182,9 @@ func cloneJSONReflect(value reflect.Value) reflect.Value {
 
 // Validate checks persisted configuration before any launch. Zero resource
 // values mean inherit; negative and excessive values are not normalized away.
-func (s LSP) Validate() error {
+func (s LSP) Validate() error { return s.validateCatalog(catalog.Current()) }
+
+func (s LSP) validateCatalog(c *catalog.Catalog) error {
 	for _, bound := range []struct {
 		name           string
 		value, maximum int
@@ -166,7 +202,6 @@ func (s LSP) Validate() error {
 	default:
 		return fmt.Errorf("invalid minimum severity")
 	}
-	c := catalog.Current()
 	extensions := map[string]string{}
 	ids := make([]string, 0, len(s.Languages))
 	for id := range s.Languages {

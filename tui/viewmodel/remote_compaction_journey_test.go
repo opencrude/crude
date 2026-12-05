@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/types/conversation"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -60,7 +64,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 		return first.app.ws.AgentMgr().Get(id).State.Streaming
 	})
 	sessionID := first.app.ActiveSession.SessionID
-	path, err := workspace.SessionDBPath(root, sessionID)
+	path, err := projectstore.SessionDBPath(root, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,10 +282,10 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 			count := 0
 			answers := 0
 			for _, message := range shell.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
-				if message.Role == workspace.MessageRoleAssistant && message.Content == "ANSWER TO "+text {
+				if message.Role == conversation.RoleAssistant && message.Content == "ANSWER TO "+text {
 					answers++
 				}
-				if message.Role == workspace.MessageRoleUser && message.Content == text {
+				if message.Role == conversation.RoleUser && message.Content == text {
 					count++
 					if message.PendingSteering {
 						t.Fatal("executed prompt is still pending")
@@ -410,7 +414,7 @@ func requirePaintedCompactionTitle(t *testing.T, app *App, title string) string 
 
 func pendingJourneyPrompt(app *App, id, text string) bool {
 	for _, message := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
-		if message.Role == workspace.MessageRoleUser && message.Content == text && message.PendingSteering {
+		if message.Role == conversation.RoleUser && message.Content == text && message.PendingSteering {
 			return strings.Contains(ansi.Strip(app.View().RenderContent()), text)
 		}
 	}

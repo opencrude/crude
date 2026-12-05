@@ -1,12 +1,11 @@
 package workspace
 
 import (
-	"crypto/sha256"
 	"fmt"
 
 	"crude/types/conversation"
 	"crude/types/statuscenter"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // Agent service notices change no conversation. Canonical ingress records their
@@ -36,7 +35,7 @@ type AgentNotice struct {
 	// did not save a separate memory to notify the user about.
 	SummaryChanged bool `json:"summary_changed,omitempty"`
 	// Commands is the owner's complete background-command snapshot.
-	Commands []fileio.AsyncCmdInfo `json:"commands,omitempty"`
+	Commands []commandrun.Info `json:"commands,omitempty"`
 }
 
 // NoticeFromEvent recognizes a service notice. It reports false for every
@@ -53,11 +52,11 @@ func NoticeFromEvent(evt AgentEvent) (AgentNotice, bool) {
 		notice.Titles, _ = data["titles"].([]string)
 		notice.SummaryChanged, _ = data["summary_changed"].(bool)
 	case NoticeAsyncCommandStatus:
-		commands, ok := evt.Data.([]fileio.AsyncCmdInfo)
+		commands, ok := evt.Data.([]commandrun.Info)
 		if !ok {
 			return AgentNotice{}, false
 		}
-		notice.Commands = append([]fileio.AsyncCmdInfo(nil), commands...)
+		notice.Commands = append([]commandrun.Info(nil), commands...)
 	default:
 		return AgentNotice{}, false
 	}
@@ -96,7 +95,7 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 	switch notice.Type {
 	case NoticeAsyncCommandStatus:
 		if node != nil {
-			w.Status.recordBackgroundCommands(owner, notice.Commands)
+			w.Status.ObserveCommands(owner, notice.Commands)
 		}
 		return
 	case NoticeCompactionRoute:
@@ -132,76 +131,8 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 	}
 	if notice.Identity.Valid() {
 		n.ID = "agent-notice:" + notice.Identity.EventID
-		w.Status.notifyOnce(n)
+		w.Status.NotifyOnce(n)
 	} else {
 		w.Status.Notify(n)
 	}
-}
-
-func backgroundCommandID(owner statuscenter.ResourceRef, command fileio.AsyncCmdInfo) string {
-	// Quote variable-length fields and normalize time to its instant: local
-	// timezone and monotonic-clock metadata are not execution identity.
-	key := fmt.Sprintf("%q:%q:%q:%d:%d", owner.ID, owner.SessionID, command.Handle, command.PID, command.StartedAt.UnixNano())
-	return fmt.Sprintf("command:%x", sha256.Sum256([]byte(key)))
-}
-
-func (c *StatusCenter) recordBackgroundCommands(owner statuscenter.ResourceRef, commands []fileio.AsyncCmdInfo) {
-	c.commandMu.Lock()
-	defer c.commandMu.Unlock()
-	previous := c.backgroundCommands[owner.ID]
-	current := make(map[string]statuscenter.OperationSnapshot, len(commands))
-	for _, command := range commands {
-		if command.Handle == "" || command.Ref().ExecutionID() == "" {
-			continue
-		}
-		state := statuscenter.OperationRunning
-		switch command.Status {
-		case fileio.AsyncRunning:
-		case fileio.AsyncCompleted:
-			state = statuscenter.OperationSucceeded
-		case fileio.AsyncFailed:
-			state = statuscenter.OperationFailed
-		case fileio.AsyncKilled:
-			state = statuscenter.OperationCancelled
-		default:
-			continue
-		}
-		id := backgroundCommandID(owner, command)
-		op := statuscenter.OperationSnapshot{
-			ID: id, Owner: owner, Kind: "background-command", Label: command.Command,
-			State: state, StartedAt: command.StartedAt, EndedAt: command.EndedAt,
-			Detail: command.Progress.Phase, Progress: command.Progress.Current, Total: command.Progress.Total, Error: command.Error, OutputRef: command.Handle, Cancellable: state == statuscenter.OperationRunning,
-		}
-		old, observed := previous[id]
-		if observed && (operationTerminal(old.State) || operationEquivalent(old, op)) {
-			current[id] = old
-			continue
-		}
-		current[id] = op
-		c.SetOperation(op)
-		// A process exit is already delivered to its caller and remains in
-		// Background Jobs. A nonzero exit (including a failed test or a search
-		// with no matches) is not also an IDE failure.
-		if state == statuscenter.OperationFailed &&
-			(command.TaskID != "" || command.Uncertain || command.ExitCode <= 0) {
-			label := command.Handle
-			if command.TaskID != "" {
-				label = command.Command
-			}
-			c.notifyOnce(statuscenter.NotificationRecord{
-				ID: id + ":failed", DedupKey: id + ":failed", Owner: owner,
-				Severity: statuscenter.SeverityError, Source: "background-command",
-				Summary: fmt.Sprintf("Background job failed: %s", label), Detail: command.Error,
-				Actions: []statuscenter.Action{{ID: "status.switch", Label: "Inspect agent", Enabled: true}},
-			})
-		}
-	}
-	if len(current) == 0 {
-		delete(c.backgroundCommands, owner.ID)
-		return
-	}
-	if c.backgroundCommands == nil {
-		c.backgroundCommands = make(map[string]map[string]statuscenter.OperationSnapshot)
-	}
-	c.backgroundCommands[owner.ID] = current
 }

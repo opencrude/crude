@@ -642,6 +642,9 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 			if state := m.searchRowMenuAt(hitWin, mouse); state != nil {
 				return m, m.openContextMenuState(mouse, state)
 			}
+			if state := m.languageToolMenuAt(hitWin, mouse); state != nil {
+				return m, m.openContextMenuState(mouse, state)
+			}
 			if hit, ok := windowTextClipboardHit(hitWin, mouse); ok {
 				return m, m.openContextMenuState(mouse, m.textClipboardMenu(hitWin.Title, hit))
 			}

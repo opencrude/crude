@@ -12,6 +12,7 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/langserver"
 )
 
 func TestControlLSPRestartOneAndAllUseManagerAndRetainReceipt(t *testing.T) {
@@ -73,7 +74,7 @@ func TestControlLSPRestartOneAndAllUseManagerAndRetainReceipt(t *testing.T) {
 }
 
 func TestControlLSPRestartRejectsInvalidTargetsAndCancellation(t *testing.T) {
-	manager := workspace.NewLSPManager(nil)
+	manager := langserver.New(nil)
 	t.Cleanup(manager.Close)
 	a := &actor{ws: &workspace.Workspace{RootPath: t.TempDir(), LSPMgr: manager}}
 	owner := coreprotocol.Owner{ClientID: "trusted", Epoch: 1}

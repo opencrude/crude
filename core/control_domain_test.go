@@ -2,18 +2,19 @@ package core
 
 import (
 	"context"
-	"crude/workspace"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
+
+	"crude/workspace/terminalruntime"
 
 	"crude/core/coreprotocol"
 	"crude/types/control"
 )
 
 func TestControlCatalogNestedDTOProperties(t *testing.T) {
-	for id, dto := range map[string]any{"terminal.create": workspace.TerminalCreateOpts{}, "terminal.input": coreprotocol.TerminalInputRequest{}, "files.search": coreprotocol.FileSearchRequest{}, "git.review": coreprotocol.GitCompareRequest{}, "git.stage_reviewed": coreprotocol.GitStageReviewedRequest{}, "git.discard_reviewed": coreprotocol.DiscardGitReviewedRequest{}, "history.plan": coreprotocol.HistoryPlanRequest{}, "history.apply": coreprotocol.HistoryApplyRequest{}} {
+	for id, dto := range map[string]any{"terminal.create": terminalruntime.CreateOptions{}, "terminal.input": coreprotocol.TerminalInputRequest{}, "files.search": coreprotocol.FileSearchRequest{}, "git.review": coreprotocol.GitCompareRequest{}, "git.stage_reviewed": coreprotocol.GitStageReviewedRequest{}, "git.discard_reviewed": coreprotocol.DiscardGitReviewedRequest{}, "history.plan": coreprotocol.HistoryPlanRequest{}, "history.apply": coreprotocol.HistoryApplyRequest{}} {
 		d, ok := control.Lookup(id)
 		if !ok {
 			t.Fatal(id)

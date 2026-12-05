@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // Exercise the real argv, core process, shell attachment and terminal UI. The
@@ -33,12 +34,12 @@ func TestDirectFileProcessOpensEditorWithoutFolderTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(DataDir(profile), "config.json"), []byte(`{"onboarding":{"introduction_completed":true,"ai_setup_reminder_hidden":true}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	shell, err := workspace.NewTerminalService(workspace.NewTerminalManager(t.TempDir()))
+	shell, err := terminalruntime.NewService(terminalruntime.NewManager(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer shell.CloseAll()
-	info, err := shell.Create(workspace.TerminalCreateOpts{Command: os.Args[0], Args: []string{"--client-profile", "direct-file-test", "--", path}, Cols: 160, Rows: 40})
+	info, err := shell.Create(terminalruntime.CreateOptions{Command: os.Args[0], Args: []string{"--client-profile", "direct-file-test", "--", path}, Cols: 160, Rows: 40})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestDirectFileProcessOpensEditorWithoutFolderTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unsubscribe()
-	lease, err := shell.Acquire(info.ID, workspace.TerminalController{ClientID: "input", Epoch: 1})
+	lease, err := shell.Acquire(info.ID, terminalruntime.Controller{ClientID: "input", Epoch: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

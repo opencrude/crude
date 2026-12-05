@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/screens/diffview"
 	"crude/tui/screens/gitdiff"
-	"crude/workspace"
 )
 
 func calibratedProfile(t *testing.T, width int) {
@@ -119,8 +120,8 @@ func TestComparisonGeometryRejectsClosedReplacedAndWorkspaceResults(t *testing.T
 func TestComparisonGeometryGitSharesSourcesAndRejectsOlderCalibration(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 40
-	change := workspace.GitChange{Path: "geometry.txt", Area: workspace.GitAreaWorking}
-	files := gitdiff.PrepareChanges([]workspace.GitChangeComparison{{Change: change, Comparison: workspace.GitComparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
+	change := gitrepo.Change{Path: "geometry.txt", Area: gitrepo.AreaWorking}
+	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
 	app.gitPanel.SetPrepared(files)
 	app.openGitFileReview(change)
 	source := files[0].SourceGeometry()[1]
@@ -150,8 +151,8 @@ func TestComparisonGeometryGitSharesSourcesAndRejectsOlderCalibration(t *testing
 func TestComparisonGeometryFailedWorkspaceSwitchRestartsCancelledPass(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 160, 40
-	change := workspace.GitChange{Path: "geometry.txt", Area: workspace.GitAreaWorking}
-	files := gitdiff.PrepareChanges([]workspace.GitChangeComparison{{Change: change, Comparison: workspace.GitComparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
+	change := gitrepo.Change{Path: "geometry.txt", Area: gitrepo.AreaWorking}
+	files := gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{Change: change, Comparison: gitrepo.Comparison{Before: []byte("old"), After: []byte(strings.Repeat("☰", 4096)), Fingerprint: "fixture"}}})
 	app.gitPanel.SetPrepared(files)
 	app.openGitFileReview(change)
 	source := files[0].SourceGeometry()[1]

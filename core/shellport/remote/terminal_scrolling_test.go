@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/internal/terminalvt"
@@ -56,7 +58,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"300"}, Cols: 30, Rows: 4}
+	opts := terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"300"}, Cols: 30, Rows: 4}
 	if runtime.GOOS == "windows" {
 		opts.Command, opts.Args = "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Write-Output CONNECTED_CHILD_READY; Start-Sleep -Seconds 300"}
 	}
@@ -67,7 +69,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := func(p workspace.TerminalProjection) string {
+	text := func(p terminalruntime.Projection) string {
 		var b strings.Builder
 		for _, row := range p.Grid.Cells {
 			for _, c := range row {
@@ -102,7 +104,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	for i := 0; i < 160; i++ {
 		fmt.Fprintf(&source, "connected-%05d\r\n", i)
 	}
-	retained.Terminals.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte("\x1bc" + source.String())})
+	retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte("\x1bc" + source.String())})
 	p, err := service.Rows(info.ID, terminalvt.RowRequest{Start: 16})
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +116,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	anchoredRow := uint64(p.Grid.Start) + p.Grid.HistoryBase
 	initialBase := p.Grid.HistoryBase
 	for i := 160; i < 168; i++ {
-		retained.Terminals.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("connected-%05d\r\n", i))})
+		retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("connected-%05d\r\n", i))})
 		q, err := service.Rows(info.ID, terminalvt.RowRequest{Start: p.Grid.Start, HistoryEpoch: p.Grid.HistoryEpoch, HistoryBase: p.Grid.HistoryBase})
 		// ConPTY can publish additional startup/cursor output between the
 		// synthetic ingress and RPC. The connected contract is exact source
@@ -128,7 +130,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	if p.Grid.HistoryBase <= initialBase {
 		t.Fatal("fixture never exercised anchored eviction over the wire")
 	}
-	retained.Terminals.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte("\x1bcreset-row\r\nother-row")})
+	retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte("\x1bcreset-row\r\nother-row")})
 	q, err := service.Rows(info.ID, terminalvt.RowRequest{Start: p.Grid.Start, Count: 1, HistoryEpoch: p.Grid.HistoryEpoch, HistoryBase: p.Grid.HistoryBase})
 	if err != nil || q.Grid.HistoryEpoch == p.Grid.HistoryEpoch || len(q.Grid.Cells) != 4 || !strings.Contains(text(q), "reset-row") {
 		t.Fatalf("connected old epoch did not recover whole current viewport: rows=%d text=%q err=%v", len(q.Grid.Cells), text(q), err)

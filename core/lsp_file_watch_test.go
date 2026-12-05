@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"crude/insight/governor"
+	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 // watchFixtureClient keeps the real manager and fact store in the test. It
@@ -57,7 +59,7 @@ type watchMultiRuntime struct {
 	clients []*watchFixtureClient
 }
 
-func (r *watchMultiRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) workspace.LSPClient {
+func (r *watchMultiRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	c := &watchFixtureClient{semanticLSPClient: &semanticLSPClient{admit: admit}, path: r.path, events: make(chan string, 4096)}
 	r.mu.Lock()
 	r.clients = append(r.clients, c)
@@ -113,7 +115,7 @@ func watchManagerFixture(t *testing.T, root, path string) (*workspace.Workspace,
 	return w, r
 }
 
-func installWatchProducer(m *workspace.LSPManager, root string) {
+func installWatchProducer(m *langserver.Manager, root string) {
 	m.SetProjectProducers([]insight.LSPProjectProducer{{Root: root, Spec: setting.LSPServerSpec{Command: "fixture-server", DiagnosticScope: insight.CoverageProject}}})
 }
 
@@ -139,7 +141,7 @@ func TestWatchGapFencesInflightCallbackFromReplacement(t *testing.T) {
 	}
 	t.Cleanup(watch.Close)
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	<-watch.ready
+	<-watch.Ready()
 	installWatchProducer(m, root)
 	watchAwait(t, "first producer", func() bool { connected, _, _ := m.Status(); return connected && len(r.snapshot()) == 1 })
 	old := r.snapshot()[0]
@@ -162,7 +164,7 @@ func TestWatchGapFencesInflightCallbackFromReplacement(t *testing.T) {
 	if err := os.MkdirAll(big, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i <= coreWatchSubtreeLimit; i++ {
+	for i := range oversizedWatchFixture {
 		if err := os.WriteFile(filepath.Join(big, fmt.Sprintf("f-%04d", i)), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +234,7 @@ func TestWatchRootLossRemainsUnreliable(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(watch.Close)
-			<-watch.ready
+			<-watch.Ready()
 			if <-states || !<-states {
 				t.Fatal("startup was not fenced and admitted")
 			}
@@ -332,7 +334,7 @@ func (c *watchFixtureClient) check() {
 
 type watchFixtureRuntime struct{ client *watchFixtureClient }
 
-func (r watchFixtureRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) workspace.LSPClient {
+func (r watchFixtureRuntime) NewClient(_ setting.LSPServerSpec, _ string, admit func() error) lspclient.Client {
 	r.client.mu.Lock()
 	r.client.admit = admit
 	r.client.mu.Unlock()
@@ -368,7 +370,7 @@ func TestRetainedCoreRefreshesUnopenedDiagnosticAfterDiskReplacement(t *testing.
 	if a.fileWatch == nil {
 		t.Fatal("retained core watcher is unavailable")
 	}
-	<-a.fileWatch.ready
+	<-a.fileWatch.Ready()
 	manager := a.ws.LSPMgr
 	settings := manager.Settings()
 	settings.Enabled, settings.StartOnOpen = true, true

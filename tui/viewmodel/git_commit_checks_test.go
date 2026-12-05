@@ -7,11 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/types/insight"
-	"crude/workspace"
 )
 
 func TestGitCommitTestArgs(t *testing.T) {
@@ -104,7 +105,7 @@ func TestGitCommitTestOptInRetainsFastExitWithoutGitMutation(t *testing.T) {
 				t.Fatalf("wrong terminal result: %+v", info)
 			}
 			// The actual exit can reach Update before the Create message.
-			app.Update(workspace.TerminalExitedMsg{ID: id, ExitCode: info.ExitCode, Err: info.ExitErr})
+			app.Update(terminalruntime.ExitedMsg{ID: id, ExitCode: info.ExitCode, Err: info.ExitErr})
 			break
 		}
 		if time.Now().After(deadline) {

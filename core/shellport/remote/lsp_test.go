@@ -2,13 +2,13 @@ package remote
 
 import (
 	"context"
+	"testing"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/insight"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/workspace"
-	"testing"
 )
 
 func TestLSPReplicaReadIsolationAndClear(t *testing.T) {
@@ -18,7 +18,7 @@ func TestLSPReplicaReadIsolationAndClear(t *testing.T) {
 		Diagnostics: map[string]insight.Diagnostics{"a.go": {ID: "shared-fact", ReportedVersion: &version, Boundary: insight.Boundary{Context: insight.Context{UnknownInputs: []string{"unknown build"}}}, Diagnostics: []insight.LSPDiagnostic{{Message: "original"}}}},
 		Symbols:     map[string][]insight.LSPSymbol{"a.go": {{Name: "parent", Children: []insight.LSPSymbol{{Name: "child"}}}}},
 		Settings:    setting.LSP{Languages: map[string]setting.LSPLanguage{"go": {Command: "gopls", Args: []string{"serve"}}}},
-		Health:      []statuscenter.LSPServerHealth{{ID: "one"}}, Connected: true, Ready: true, Status: workspace.LSPConnected}
+		Health:      []statuscenter.LSPServerHealth{{ID: "one"}}, Connected: true, Ready: true, Status: insight.LSPConnected}
 	l.install(s)
 	if owner, context := l.ContextCursor(""); owner != "owner-1" || context != 3 {
 		t.Fatal("replica lost the independent semantic-context cursor", owner, context)

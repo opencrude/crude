@@ -2,7 +2,9 @@ package shellport
 
 import (
 	"context"
+
 	"crude/text/textencoding"
+	"crude/workspace/docsave"
 
 	"crude/core/coreprotocol"
 	"crude/text/indentation"
@@ -19,7 +21,7 @@ type LiveDocuments interface {
 	SyncDocument(context.Context, string, uint64) (document.SyncResult, error)
 	EditDocument(context.Context, document.Change) (document.Receipt, error)
 	UndoDocument(context.Context, string, string, uint64, bool) (document.Receipt, error)
-	SaveDocument(context.Context, string, uint64, workspace.DocumentSaveReason) (document.Snapshot, error)
+	SaveDocument(context.Context, string, uint64, docsave.Reason) (document.Snapshot, error)
 	CloseDocument(context.Context, string) error
 }
 

@@ -82,7 +82,7 @@ func TestLiveLSPDiagnosticsRecoverAfterWatchGap(t *testing.T) {
 	if err := os.MkdirAll(unpacked, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i <= coreWatchSubtreeLimit; i++ {
+	for i := range oversizedWatchFixture {
 		if err := os.WriteFile(filepath.Join(unpacked, fmt.Sprintf("out-%04d.txt", i)), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestLiveLSPDiagnosticsRecoverAfterWatchGap(t *testing.T) {
 		watch.Close()
 		t.Fatal(err)
 	}
-	<-watch.ready
+	<-watch.Ready()
 	var source document.Snapshot
 	wire.call(t, attached.WorkspaceID, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: path}, &source)
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)

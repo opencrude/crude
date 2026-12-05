@@ -10,13 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
+	"crude/workspace/docsave"
+
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/internal/clientstate"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func switchTestFile(t *testing.T, root, name, text string) string {
@@ -87,7 +92,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := workspace.TerminalCreateOpts{CWD: root, Command: "/bin/sleep", Args: []string{"300"}, Cols: 60, Rows: 12, Title: "retained switch PTY"}
+	opts := terminalruntime.CreateOptions{CWD: root, Command: "/bin/sleep", Args: []string{"300"}, Cols: 60, Rows: 12, Title: "retained switch PTY"}
 	if runtime.GOOS == "windows" {
 		opts.Command, opts.Args = "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"}
 	}
@@ -97,7 +102,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 	}
 	t.Cleanup(func() { two.app.ws.Terminals().Close(terminal.ID) })
 	app.setActivity(activityWorkspaces, true)
-	app.workspaceInfos = []workspace.Info{{ID: "target", ProjectName: "Target workspace", ProjectDir: target}}
+	app.workspaceInfos = []projectstore.Info{{ID: "target", ProjectName: "Target workspace", ProjectDir: target}}
 	app.forceFrame()
 	if !strings.Contains(ansi.Strip(app.View().RenderContent()), "Target workspace") {
 		t.Fatal("rail catalog entry is not painted")
@@ -375,7 +380,7 @@ func TestConnectedWorkspaceSwitchPendingSaveWaitsForAcknowledgement(t *testing.T
 	ed.InsertRune('S')
 	runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
 	liveTestSync(t, shell.app)
-	shell.app.requestEditorSaveWithFormat(ed, workspace.DocumentSaveManual, false, false)
+	shell.app.requestEditorSaveWithFormat(ed, docsave.Manual, false, false)
 	held := shell.app.drainLiveEditorCommands()
 	old := shell.app.ws
 	if cmd := confirmWorkspaceSwitchTest(t, shell.app, target); cmd != nil || shell.app.workspaceSwitchIntent == nil || shell.app.workspaceSwitchIntent.attaching {
@@ -402,7 +407,7 @@ func TestConnectedWorkspaceSwitchSaveReceiptBeforePublication(t *testing.T) {
 	ed.InsertRune('S')
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	liveTestSync(t, app)
-	app.requestEditorSaveWithFormat(ed, workspace.DocumentSaveManual, false, false)
+	app.requestEditorSaveWithFormat(ed, docsave.Manual, false, false)
 	_ = app.drainLiveEditorCommands()
 	save := app.liveEditors[ed].start
 	if save == nil {

@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/agent/memory"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/setting"
 	"crude/workspace"
 
@@ -30,7 +33,7 @@ func TestGitServiceFacadeWireAndReviewedMutation(t *testing.T) {
 	}
 	ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
 	defer ws.Close()
-	ws.Git = workspace.NewGitService(root)
+	ws.Git = gitrepo.New(root)
 	actor := &actor{ws: ws}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -40,7 +43,7 @@ func TestGitServiceFacadeWireAndReviewedMutation(t *testing.T) {
 		done <- fakeCore(ctx, right, 5, func(request coreprotocol.Request) coreprotocol.Response {
 			run, ok := actor.prepareService(request)
 			if !ok {
-				return fault(request, "unknown_method", request.Method)
+				return rpccall.Fault(request, "unknown_method", request.Method)
 			}
 			return run(ctx)
 		})
@@ -123,6 +126,24 @@ func TestServiceDispatcherClosedAndValidation(t *testing.T) {
 	for _, method := range []string{coreprotocol.GitSnapshot, coreprotocol.PreviewGitDiscard, coreprotocol.SearchMemories, coreprotocol.BoardSnapshot} {
 		if serviceMutation(method) {
 			t.Fatal("read classified as mutation", method)
+		}
+	}
+}
+
+func TestServiceDispatcherRejectsTrailingJSON(t *testing.T) {
+	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
+	defer ws.Close()
+	a := &actor{ws: ws}
+	for _, method := range []string{coreprotocol.GitSnapshot, coreprotocol.SearchMemories} {
+		for _, suffix := range []string{"}", "]", " {}", " invalid"} {
+			run, ok := a.prepareService(coreprotocol.Request{ID: "strict-json", Method: method, JSON: true, Payload: []byte("{}" + suffix)})
+			if !ok {
+				t.Fatalf("known operation absent: %s", method)
+			}
+			result := run(t.Context())
+			if result.ID != "strict-json" || result.Error == nil || result.Error.Code != "invalid_request" || len(result.Payload) != 0 {
+				t.Fatalf("%s with suffix %q: %+v", method, suffix, result)
+			}
 		}
 	}
 }

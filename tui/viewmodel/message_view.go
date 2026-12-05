@@ -1,13 +1,14 @@
 package viewmodel
 
 import (
+	"slices"
+
 	"crude/agent/provider"
 	"crude/tui/chatprojection"
 	"crude/types/command"
 	"crude/types/conversation"
 	"crude/types/recovery"
-	"crude/workspace"
-	"slices"
+	"crude/workspace/transcript"
 )
 
 // ChatMessagesFromViews projects workspace hydration data into frontend-owned
@@ -86,7 +87,7 @@ func chatMessageFromCanonical(view conversation.Message) conversation.ChatMessag
 	}
 }
 
-func chatMessagesFromConversation(transcript *workspace.Conversation) ([]conversation.ChatMessage, uint64) {
+func chatMessagesFromConversation(transcript *transcript.Conversation) ([]conversation.ChatMessage, uint64) {
 	if transcript == nil {
 		return nil, 0
 	}
@@ -103,7 +104,7 @@ func chatMessagesFromConversation(transcript *workspace.Conversation) ([]convers
 // token or tool update is independent of transcript length. It reports false
 // when only a complete export can be exact (a new source, a generation change
 // or a journal gap); the caller then performs SyncMessages.
-func syncConversationChanges(renderer *chatprojection.Renderer, transcript *workspace.Conversation) bool {
+func syncConversationChanges(renderer *chatprojection.Renderer, transcript *transcript.Conversation) bool {
 	base := renderer.SourceVersion()
 	if base == 0 || renderer.SourceGeneration() != transcript.SourceGeneration() {
 		return false

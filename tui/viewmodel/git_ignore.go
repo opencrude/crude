@@ -5,11 +5,12 @@ import (
 	"errors"
 	"path/filepath"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const gitIgnoreOverlay ui.OverlayID = "git-ignore-file"
@@ -17,13 +18,13 @@ const gitIgnoreOverlay ui.OverlayID = "git-ignore-file"
 type gitIgnoreMsg struct {
 	target  gitRefTarget
 	port    shellport.GitIgnoreRules
-	preview workspace.GitIgnorePreview
+	preview gitrepo.IgnorePreview
 	err     error
 }
 
-func (m *App) gitIgnoreItem(change workspace.GitChange) (ui.ContextMenuItem, bool) {
+func (m *App) gitIgnoreItem(change gitrepo.Change) (ui.ContextMenuItem, bool) {
 	port, ok := m.ws.(shellport.GitIgnoreRules)
-	if !ok || change.Area != workspace.GitAreaUntracked || filepath.Base(change.Path) == ".gitignore" {
+	if !ok || change.Area != gitrepo.AreaUntracked || filepath.Base(change.Path) == ".gitignore" {
 		return ui.ContextMenuItem{}, false
 	}
 	target := gitRefTarget{owner: m.workspaceSwitchGen.Load(), repositoryGen: m.gitRepositoryGen, root: m.gitPanel.Snapshot().RepositoryRoot}
@@ -50,7 +51,7 @@ func (m *App) applyGitIgnorePreview(msg gitIgnoreMsg) {
 	}
 	v := msg.preview
 	if v.Root != msg.target.root || v.Token == "" {
-		m.reportGitRefError(workspace.ErrGitReviewStale)
+		m.reportGitRefError(gitrepo.ErrReviewStale)
 		return
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Ignore untracked file", Question: "Add a rule to " + v.IgnoreFile + "?", Detail: v.Rule + "\nThe file stays on disk. Remove this line to show it again.", FocusedIndex: 1,
@@ -59,7 +60,7 @@ func (m *App) applyGitIgnorePreview(msg gitIgnoreMsg) {
 		if index != 0 || !m.gitRefTargetCurrent(msg.target) {
 			return nil
 		}
-		if m.gitDirtyEditor([]workspace.GitChange{{Path: v.IgnoreFile, AbsolutePath: filepath.Join(v.Root, filepath.FromSlash(v.IgnoreFile))}}) != "" {
+		if m.gitDirtyEditor([]gitrepo.Change{{Path: v.IgnoreFile, AbsolutePath: filepath.Join(v.Root, filepath.FromSlash(v.IgnoreFile))}}) != "" {
 			m.reportGitRefError(errors.New("save the open ignore file first"))
 			return nil
 		}

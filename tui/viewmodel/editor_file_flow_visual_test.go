@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -339,7 +341,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				if len(choices) != 2 {
 					return fmt.Errorf("expected two Git conflict regions: %v", choices)
 				}
-				if m.phase == 1 && (choices[0] != workspace.GitChooseCurrent || choices[1] != workspace.GitChooseIncoming) {
+				if m.phase == 1 && (choices[0] != gitrepo.ChooseCurrent || choices[1] != gitrepo.ChooseIncoming) {
 					return fmt.Errorf("Git choices = %v", choices)
 				}
 				// The bar names the sides ("Keep current", or "[ Current ]"

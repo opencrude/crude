@@ -5,12 +5,13 @@ import (
 	"errors"
 	"path/filepath"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitRepositoriesMsg struct {
@@ -22,7 +23,7 @@ type gitRepositorySelectedMsg struct {
 	owner, sequence uint64
 	root            string
 	service         shellport.GitService
-	snapshot        workspace.GitSnapshot
+	snapshot        gitrepo.Snapshot
 	err             error
 	manual          bool
 	// mode is the tab shown after the switch; empty keeps the current tab.
@@ -37,7 +38,7 @@ func (m *App) gitPanelService() shellport.GitService {
 	return m.ws.Git()
 }
 
-func (m *App) gitPanelOwnsChanges(changes []workspace.GitChange) bool {
+func (m *App) gitPanelOwnsChanges(changes []gitrepo.Change) bool {
 	root := m.gitPanel.Snapshot().RepositoryRoot
 	for _, change := range changes {
 		path := filepath.FromSlash(change.Path)
@@ -134,7 +135,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 	if root := m.gitPanel.Snapshot().RepositoryRoot; root != "" {
 		items = append(items, m.gitTrackingLogItems(msg)...)
 		items = append(items, m.gitCommitWorkflowMenuItems(msg.owner, root)...)
-		var selected []workspace.GitChange
+		var selected []gitrepo.Change
 		if change, ok := m.gitPanel.SelectedChange(); ok {
 			selected = append(selected, change)
 			if item, ok := m.gitIgnoreItem(change); ok {
@@ -172,8 +173,8 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.gitPanel.Snapshot().Shallow {
 			items = append(items, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
 				if valid() && m.gitPanel.Snapshot().Shallow {
-					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (workspace.GitSyncResult, error) {
-						return workspace.GitSyncResult{}, service.FetchFullHistory(ctx)
+					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
+						return gitrepo.SyncResult{}, service.FetchFullHistory(ctx)
 					}))
 				}
 			}})
@@ -236,14 +237,14 @@ func (m *App) openGitConsole(root string) tea.Cmd {
 			return err
 		}
 		if service == nil {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		snapshot, err := service.Snapshot(ctx)
 		if err != nil {
 			return err
 		}
 		if snapshot.RepositoryRoot != root {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		return ctx.Err()
 	})

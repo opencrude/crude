@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/sshclient"
+
 	"crude/agent/sessiondb"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -45,7 +47,7 @@ func TestLiveDiagnosticsRemoteInspectExisting(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	c, err := liveDiagnosticRemoteDialer("")(ctx, "diagnostics-harness-observer")
+	c, err := liveDiagnosticRemoteDialer()(ctx, "diagnostics-harness-observer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +81,12 @@ func liveDiagnosticRemoteConfig() (liveDiagnosticRemote, error) {
 	return r, nil
 }
 
-func liveDiagnosticRemoteDialer(home string) remote.Dialer {
+func liveDiagnosticRemoteDialer() remote.Dialer {
 	r, err := liveDiagnosticRemoteConfig()
 	if err != nil {
 		return func(context.Context, string) (*coreclient.Client, error) { return nil, err }
 	}
-	return remoteSSHDialer(home, r.options)
+	return sshclient.Dialer(r.options)
 }
 
 func diagnosticQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
@@ -246,11 +248,11 @@ func TestLiveDiagnosticsRemoteCarriers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quic, err := sshDirectAddress(bootstrap.QUICAddress, r.options.Host)
+	quic, err := sshclient.DirectAddress(bootstrap.QUICAddress, r.options.Host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tls, err := sshDirectAddress(bootstrap.TLSAddress, r.options.Host)
+	tls, err := sshclient.DirectAddress(bootstrap.TLSAddress, r.options.Host)
 	if err != nil {
 		t.Fatal(err)
 	}

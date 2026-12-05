@@ -19,7 +19,7 @@ import (
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T) {
@@ -78,14 +78,14 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	if !backend.SubmitInput(orchestrator.ID, provider.PlainInput("start independent commands")) {
 		t.Fatal("turn not admitted")
 	}
-	commands := make(map[string]fileio.AsyncCmdInfo)
+	commands := make(map[string]commandrun.Info)
 	consume := func(event AgentEventMsg) {
 		app.handleAgentEvent(event)
 		if event.Type == "error" {
 			t.Fatalf("backend error: %v", event.Data)
 		}
 		if event.Type == "async_command_status" {
-			for _, command := range event.Data.([]fileio.AsyncCmdInfo) {
+			for _, command := range event.Data.([]commandrun.Info) {
 				commands[command.Handle] = command
 			}
 		}
@@ -129,7 +129,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 		t.Fatal("inactive termination changed the active session")
 	}
 	app.ActiveSession = owner
-	for commands["selected-job"].Status != fileio.AsyncKilled {
+	for commands["selected-job"].Status != commandrun.AsyncKilled {
 		select {
 		case event := <-sender.events:
 			consume(event)
@@ -137,7 +137,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 			t.Fatal("selected command was not terminated")
 		}
 	}
-	if commands["neighbor-job"].Status != fileio.AsyncRunning || app.ws.AgentMgr().Get(orchestrator.ID) == nil {
+	if commands["neighbor-job"].Status != commandrun.AsyncRunning || app.ws.AgentMgr().Get(orchestrator.ID) == nil {
 		t.Fatal("termination killed another command or its session")
 	}
 	app.forceFrame()
@@ -194,9 +194,9 @@ func TestBackgroundJobNoticesOnlyUpdateShellProjection(t *testing.T) {
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": owner}
 	app.ActiveSession = owner
 	now := time.Now()
-	commands := []fileio.AsyncCmdInfo{
-		{Handle: "failed-job", Command: "test failed command", PID: 123, StartedAt: now.Add(-time.Second), EndedAt: now, Status: fileio.AsyncFailed, Error: "exit status 1"},
-		{Handle: "running-job", Command: "test running command", PID: 124, StartedAt: now, Status: fileio.AsyncRunning},
+	commands := []commandrun.Info{
+		{Handle: "failed-job", Command: "test failed command", PID: 123, StartedAt: now.Add(-time.Second), EndedAt: now, Status: commandrun.AsyncFailed, Error: "exit status 1"},
+		{Handle: "running-job", Command: "test running command", PID: 124, StartedAt: now, Status: commandrun.AsyncRunning},
 	}
 	center := wsOf(app).Status
 	version := center.Version()

@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/lsp/lspclient"
 	"crude/tui/editor"
 	"crude/tui/screens/shellterm"
 	"crude/tui/screens/termdock"
@@ -48,7 +49,7 @@ type automaticSignatureClient struct {
 	owner *automaticSignatureRuntime
 }
 
-func (r *automaticSignatureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *automaticSignatureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &automaticSignatureClient{r.base.NewClient(spec, root, admit).(*renameConnectedClient), r}
 }
 

@@ -6,20 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestGitDiffDragKeepsReadableSyntax(t *testing.T) {
 	const source = "var greeting = \"hello\"\n"
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("example.go", "", source, workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("example.go", "", source, gitrepo.AreaWorking),
 	}))
 	document.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 12})
 	buf := surface.NewCellBuffer(80, 12)
@@ -64,10 +65,10 @@ func lines(n int, replace map[int]string) string {
 	return text.String()
 }
 
-func comparisonItem(path, before, after string, area workspace.GitChangeArea) workspace.GitChangeComparison {
-	return workspace.GitChangeComparison{
-		Change: workspace.GitChange{Path: path, AbsolutePath: "/repo/" + path, Area: area, Code: "M"},
-		Comparison: workspace.GitComparison{Path: path, AbsolutePath: "/repo/" + path, Area: area, Before: []byte(before), After: []byte(after),
+func comparisonItem(path, before, after string, area gitrepo.ChangeArea) gitrepo.ChangeComparison {
+	return gitrepo.ChangeComparison{
+		Change: gitrepo.Change{Path: path, AbsolutePath: "/repo/" + path, Area: area, Code: "M"},
+		Comparison: gitrepo.Comparison{Path: path, AbsolutePath: "/repo/" + path, Area: area, Before: []byte(before), After: []byte(after),
 			BeforePresent: true, AfterPresent: true, Fingerprint: "fp:" + path},
 	}
 }
@@ -95,8 +96,8 @@ func paint(document *Document, width, height int) string {
 }
 
 func TestBlocksKeepThreeContextLinesAndMergeTouchingChanges(t *testing.T) {
-	files := PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", lines(100, nil), lines(100, map[int]string{10: "ten", 15: "fifteen", 60: "sixty"}), workspace.GitAreaWorking),
+	files := PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", lines(100, nil), lines(100, map[int]string{10: "ten", 15: "fifteen", 60: "sixty"}), gitrepo.AreaWorking),
 	})
 	file := files[0]
 	if len(file.blocks) != 2 {
@@ -116,8 +117,8 @@ func TestBlocksKeepThreeContextLinesAndMergeTouchingChanges(t *testing.T) {
 
 func TestDocumentFoldsUnchangedRunsAndExpandsOnClick(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", lines(100, nil), lines(100, map[int]string{50: "fifty"}), workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", lines(100, nil), lines(100, map[int]string{50: "fifty"}), gitrepo.AreaWorking),
 	}))
 	text := paint(document, 100, 30)
 	for _, want := range []string{"a.txt", "+1 −1", "46 unchanged lines", "@@ −47,7 +47,7 @@", "fifty", "47 unchanged lines"} {
@@ -143,11 +144,11 @@ func TestDocumentFoldsUnchangedRunsAndExpandsOnClick(t *testing.T) {
 
 func TestDocumentStacksFilesWithStickyHeaderAndFold(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("one.txt", lines(30, nil), lines(30, map[int]string{5: "a", 12: "b", 20: "c"}), workspace.GitAreaWorking),
-		comparisonItem("two.txt", "x\n", "y\n", workspace.GitAreaStaged),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("one.txt", lines(30, nil), lines(30, map[int]string{5: "a", 12: "b", 20: "c"}), gitrepo.AreaWorking),
+		comparisonItem("two.txt", "x\n", "y\n", gitrepo.AreaStaged),
 	}))
-	if document.files[0].Key != ChangeKey(workspace.GitChange{Path: "two.txt", Area: workspace.GitAreaStaged}) {
+	if document.files[0].Key != ChangeKey(gitrepo.Change{Path: "two.txt", Area: gitrepo.AreaStaged}) {
 		t.Fatal("staged files must lead the document, matching the Git panel")
 	}
 	document.RevealFile(document.files[1].Key)
@@ -167,8 +168,8 @@ func TestDocumentStacksFilesWithStickyHeaderAndFold(t *testing.T) {
 
 func TestDoubleClickOpensTheExactLine(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", lines(20, nil), lines(20, map[int]string{10: "ten"}), workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", lines(20, nil), lines(20, map[int]string{10: "ten"}), gitrepo.AreaWorking),
 	}))
 	paint(document, 100, 30)
 	target := -1
@@ -191,8 +192,8 @@ func TestDoubleClickOpensTheExactLine(t *testing.T) {
 
 func TestHeaderActionsMatchAreaAndReadOnly(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("w.txt", "a\n", "b\n", workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("w.txt", "a\n", "b\n", gitrepo.AreaWorking),
 	}))
 	text := paint(document, 100, 10)
 	if !strings.Contains(text, "Stage") || !strings.Contains(text, "Discard") || !strings.Contains(text, "Open") {
@@ -213,7 +214,7 @@ func TestHeaderActionsMatchAreaAndReadOnly(t *testing.T) {
 func TestDiffRowButtonsShareHoverAndExactTargets(t *testing.T) {
 	const w, h = 100, 10
 	th := theme.DefaultDark()
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	host := ui.NewHost(th, document)
 	host.Resize(w, h)
 	buf := surface.NewCellBuffer(w, h)
@@ -251,8 +252,8 @@ func TestDiffRowButtonsShareHoverAndExactTargets(t *testing.T) {
 
 func TestSplitPresentationAlignsSidesAndFallsBackWhenNarrow(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", lines(10, nil), lines(10, map[int]string{5: "five"}), workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", lines(10, nil), lines(10, map[int]string{5: "five"}), gitrepo.AreaWorking),
 	}))
 	document.SetPresentation(Split)
 	text := paint(document, 140, 20)
@@ -274,8 +275,8 @@ func TestSplitDocumentDividerMovesPaintAndHitTestingTogether(t *testing.T) {
 	const width, height = 140, 20
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
 	document.SetReadOnly(true)
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", "old line\n", "new line\n", workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", "old line\n", "new line\n", gitrepo.AreaWorking),
 	}))
 	document.SetPresentation(Split)
 	host := ui.NewHost(theme.DefaultDark(), document)
@@ -305,10 +306,10 @@ func TestSplitDocumentDividerMovesPaintAndHitTestingTogether(t *testing.T) {
 	}
 }
 
-func twoHunkDocument(t *testing.T, area workspace.GitChangeArea) *Document {
+func twoHunkDocument(t *testing.T, area gitrepo.ChangeArea) *Document {
 	t.Helper()
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
 		comparisonItem("a.txt", lines(60, nil), lines(60, map[int]string{10: "ten", 40: "forty"}), area),
 	}))
 	paint(document, 120, 40)
@@ -329,7 +330,7 @@ func rowOf(t *testing.T, document *Document, text string) int {
 }
 
 func TestDragSelectsAndCopiesSourceTextOnly(t *testing.T) {
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	start, end := rowOf(t, document, "line 8"), rowOf(t, document, "ten")
 	gutter := document.unifiedGutter()
 	click := ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}}
@@ -345,7 +346,7 @@ func TestDragSelectsAndCopiesSourceTextOnly(t *testing.T) {
 }
 
 func TestKeyboardSelectionAndCopyChord(t *testing.T) {
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	document.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift}})
 	document.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift}})
 	if got := document.SelectedText(); strings.Count(got, "\n") != 1 {
@@ -362,7 +363,7 @@ func TestKeyboardSelectionAndCopyChord(t *testing.T) {
 }
 
 func TestFindMatchesAcrossHunksAndSteps(t *testing.T) {
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	document.SetQuery("FORTY")
 	settleDocumentSearch(t, document)
 	if document.SearchStatus() != "1 / 1 matches" {
@@ -388,7 +389,7 @@ func TestFindMatchesAcrossHunksAndSteps(t *testing.T) {
 }
 
 func TestHunkKeysTargetTheCurrentHunkRange(t *testing.T) {
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	paint(document, 120, 8)
 	document.NavigateHunk(1)
 	document.NavigateHunk(1)
@@ -401,7 +402,7 @@ func TestHunkKeysTargetTheCurrentHunkRange(t *testing.T) {
 	if intent := result.Action.Payload.(FileIntent); intent.Op != OpDiscardHunk {
 		t.Fatalf("discard hunk intent=%+v", intent)
 	}
-	staged := twoHunkDocument(t, workspace.GitAreaStaged)
+	staged := twoHunkDocument(t, gitrepo.AreaStaged)
 	result = staged.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventKey, Key: tea.KeyPressMsg{Code: '+', Text: "+"}})
 	if intent := result.Action.Payload.(FileIntent); intent.Op != OpUnstageHunk {
 		t.Fatalf("staged + must unstage the hunk, got %s", intent.Op)
@@ -415,7 +416,7 @@ func TestHunkKeysTargetTheCurrentHunkRange(t *testing.T) {
 }
 
 func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
-	doc := twoHunkDocument(t, workspace.GitAreaWorking)
+	doc := twoHunkDocument(t, gitrepo.AreaWorking)
 	paint(doc, 80, 40)
 	first := rowOf(t, doc, "ten")
 	doc.selection = selection{anchor: point{row: first}, end: point{row: first, column: 3}, side: sideUnified, active: true}
@@ -425,7 +426,7 @@ func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
 		t.Fatal("selected diff line did not produce an action")
 	}
 	intent := result.Action.Payload.(FileIntent)
-	if !intent.SelectedLines || intent.Op != OpStageHunk || intent.Hunk != (workspace.GitHunkRange{OldStart: 10, OldEnd: 10, NewStart: 9, NewEnd: 10}) {
+	if !intent.SelectedLines || intent.Op != OpStageHunk || intent.Hunk != (gitrepo.HunkRange{OldStart: 10, OldEnd: 10, NewStart: 9, NewEnd: 10}) {
 		t.Fatalf("stage selection intent = %+v", intent)
 	}
 	doc.selection.end = point{row: rowOf(t, doc, "forty"), column: 5}
@@ -435,10 +436,10 @@ func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
 }
 
 func TestUnchangedRereadKeepsSelection(t *testing.T) {
-	document := twoHunkDocument(t, workspace.GitAreaWorking)
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	document.selectCurrentFile()
-	document.SetFiles(PrepareChanges([]workspace.GitChangeComparison{
-		comparisonItem("a.txt", lines(60, nil), lines(60, map[int]string{10: "ten", 40: "forty"}), workspace.GitAreaWorking),
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
+		comparisonItem("a.txt", lines(60, nil), lines(60, map[int]string{10: "ten", 40: "forty"}), gitrepo.AreaWorking),
 	}))
 	if !document.selection.active {
 		t.Fatal("an identical re-read cleared the selection")

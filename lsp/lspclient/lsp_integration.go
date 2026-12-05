@@ -908,15 +908,20 @@ func transportDiagnostics(diags []protocol.Diagnostic) ([]insight.LSPDiagnostic,
 	var out []insight.LSPDiagnostic
 	bytes := 0
 	for _, d := range diags {
-		code := diagnosticCode(d.Code)
-		size := len(d.Message) + len(d.Source) + len(code)
+		projected := projectDiagnostic(d)
+		size := len(d.Message) + len(d.Source) + len(projected.Code)
 		if len(out) == maxTransportDiagnostics || size > maxTransportDiagnosticBytes-bytes {
 			return out, true, "LSP transport publication exceeded 4096 diagnostics or 1 MiB of diagnostic text"
 		}
 		bytes += size
-		out = append(out, insight.LSPDiagnostic{Line: int(d.Range.Start.Line), Col: int(d.Range.Start.Character), EndLine: int(d.Range.End.Line), EndCol: int(d.Range.End.Character), Message: d.Message, Severity: int(d.Severity), Source: d.Source, Code: code})
+		out = append(out, projected)
 	}
 	return out, false, ""
+}
+
+func projectDiagnostic(d protocol.Diagnostic) insight.LSPDiagnostic {
+	return insight.LSPDiagnostic{Line: int(d.Range.Start.Line), Col: int(d.Range.Start.Character), EndLine: int(d.Range.End.Line), EndCol: int(d.Range.End.Character),
+		Message: d.Message, Severity: int(d.Severity), Source: d.Source, Code: diagnosticCode(d.Code)}
 }
 
 // diagnosticCode renders the protocol's integer-or-string code.

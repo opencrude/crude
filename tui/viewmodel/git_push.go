@@ -6,26 +6,27 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitPushRemotesMsg struct {
 	operation string
 	owner     uint64
-	snapshot  workspace.GitSnapshot
-	remotes   []workspace.GitRemote
+	snapshot  gitrepo.Snapshot
+	remotes   []gitrepo.Remote
 	err       error
 }
 
 type gitPushPreviewMsg struct {
 	owner      uint64
 	root       string
-	preview    workspace.GitPushPreview
-	comparison *workspace.GitBranchComparison
+	preview    gitrepo.PushPreview
+	comparison *gitrepo.BranchComparison
 	err        error
 }
 
@@ -81,7 +82,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 			m.openTextPrompt(ui.TextPromptGeneric, "Push to "+remote.Name, "Destination branch", branch, func(value string) error {
 				current := m.gitPanel.Snapshot()
 				if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
-					return workspace.ErrGitReviewStale
+					return gitrepo.ErrReviewStale
 				}
 				value = strings.TrimSpace(value)
 				if value == "" {
@@ -100,11 +101,11 @@ func (m *App) openGitFetchRemotes(msg gitPushRemotesMsg) {
 		if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
 			return
 		}
-		m.runDetachedAsyncCmd(m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+		m.runDetachedAsyncCmd(m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			if remote == "" {
-				return workspace.GitSyncResult{}, service.Fetch(ctx)
+				return gitrepo.SyncResult{}, service.Fetch(ctx)
 			}
-			return workspace.GitSyncResult{}, service.(shellport.GitRemoteSelection).FetchRemote(ctx, remote)
+			return gitrepo.SyncResult{}, service.(shellport.GitRemoteSelection).FetchRemote(ctx, remote)
 		}))
 	}
 	items := []ui.ContextMenuItem{{Label: "All remotes in this repository", Action: func() { fetch("") }}}
@@ -134,13 +135,13 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 						if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
 							return
 						}
-						m.runDetachedAsyncCmd(m.runGitRemote("Pull", "Pulled from "+prefix+branch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
+						m.runDetachedAsyncCmd(m.runGitRemote("Pull", "Pulled from "+prefix+branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 							current, err := service.Snapshot(ctx)
 							if err != nil {
-								return workspace.GitSyncResult{}, err
+								return gitrepo.SyncResult{}, err
 							}
 							if current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
-								return workspace.GitSyncResult{}, workspace.ErrGitReviewStale
+								return gitrepo.SyncResult{}, gitrepo.ErrReviewStale
 							}
 							return service.(shellport.GitRemoteSelection).PullRemote(ctx, remote.Name, branch, strategy.value)
 						}))
@@ -173,7 +174,7 @@ func (m *App) readGitPushMode(remote, branch string, setUpstream, lease bool) te
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
-		var preview workspace.GitPushPreview
+		var preview gitrepo.PushPreview
 		var err error
 		if lease {
 			reader, ok := service.(shellport.GitLeasePush)
@@ -190,7 +191,7 @@ func (m *App) readGitPushMode(remote, branch string, setUpstream, lease bool) te
 			if lease {
 				base = preview.Lease
 			}
-			comparison, compareErr := history.CompareBranches(ctx, workspace.GitBranchCompareQuery{Base: base, Target: preview.Head, Limit: 20})
+			comparison, compareErr := history.CompareBranches(ctx, gitrepo.BranchCompareQuery{Base: base, Target: preview.Head, Limit: 20})
 			if compareErr == nil {
 				msg.comparison = &comparison
 			}
@@ -217,8 +218,8 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		if !m.gitPushCurrent(msg.owner, msg.root) {
 			return
 		}
-		m.runDetachedAsyncCmd(m.runGitRemote("Push", "Pushed "+preview.LocalBranch, func(ctx context.Context, service shellport.GitService) (workspace.GitSyncResult, error) {
-			return workspace.GitSyncResult{}, service.(shellport.GitRemoteSelection).PushReviewed(ctx, preview)
+		m.runDetachedAsyncCmd(m.runGitRemote("Push", "Pushed "+preview.LocalBranch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+			return gitrepo.SyncResult{}, service.(shellport.GitRemoteSelection).PushReviewed(ctx, preview)
 		}))
 	}}}
 	if preview.SetUpstream {
@@ -284,10 +285,10 @@ func (m *App) openLeasePushReview(msg gitPushPreviewMsg) {
 				return errors.New("enter the exact remote and branch name")
 			}
 			if !m.gitPushCurrent(msg.owner, msg.root) {
-				return workspace.ErrGitPushPreviewStale
+				return gitrepo.ErrPushPreviewStale
 			}
-			m.runDetachedAsyncCmd(m.runGitRemote("Push", "Updated "+dest+" with lease", func(ctx context.Context, s shellport.GitService) (workspace.GitSyncResult, error) {
-				return workspace.GitSyncResult{}, s.(shellport.GitRemoteSelection).PushReviewed(ctx, p)
+			m.runDetachedAsyncCmd(m.runGitRemote("Push", "Updated "+dest+" with lease", func(ctx context.Context, s shellport.GitService) (gitrepo.SyncResult, error) {
+				return gitrepo.SyncResult{}, s.(shellport.GitRemoteSelection).PushReviewed(ctx, p)
 			}))
 			return nil
 		})

@@ -9,10 +9,12 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
-	"crude/workspace"
+	"crude/core/internal/rpccall"
 )
 
 type uploadOwner struct {
@@ -22,7 +24,7 @@ type uploadOwner struct {
 type referenceUpload struct {
 	owner uploadOwner
 	input coreprotocol.ReferenceUploadCommand
-	store workspace.SessionReferences
+	store promptrefs.SessionStore
 	file  *os.File
 	next  int64
 }
@@ -55,10 +57,12 @@ func (a *actor) prepareUpload(request coreprotocol.Request) (func(context.Contex
 		return nil, false
 	}
 	var in coreprotocol.ReferenceUploadCommand
-	if err := decodeRequest(request, &in); err != nil {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, true
+	if err := rpccall.DecodeRequest(request, &in); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, true
 	}
-	var store workspace.SessionReferences
+	var store promptrefs.SessionStore
 	for _, owner := range a.ws.Sessions {
 		if owner.SessionID == in.SessionID {
 			store = owner.RefStore
@@ -67,16 +71,16 @@ func (a *actor) prepareUpload(request coreprotocol.Request) (func(context.Contex
 	}
 	if store == nil || a.runtime == nil || a.runtime.uploads == nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "upload_unavailable", "exact session or upload owner is unavailable")
+			return rpccall.Fault(request, "upload_unavailable", "exact session or upload owner is unavailable")
 		}, true
 	}
 	manager := a.runtime.uploads
 	return func(ctx context.Context) coreprotocol.Response {
 		value, err := manager.run(ctx, request.Owner, request.WorkspaceID, store, request.Method, in)
 		if err != nil {
-			return fault(request, "upload_failed", err.Error())
+			return rpccall.Fault(request, "upload_failed", err.Error())
 		}
-		return responseValue(request, value)
+		return rpccall.RespondValue(request, value)
 	}, true
 }
 
@@ -120,7 +124,7 @@ func (m *ReferenceUploads) Close() error {
 	return nil
 }
 
-func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, workspaceID string, store workspace.SessionReferences, method string, in coreprotocol.ReferenceUploadCommand) (coreprotocol.Value, error) {
+func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, workspaceID string, store promptrefs.SessionStore, method string, in coreprotocol.ReferenceUploadCommand) (coreprotocol.Value, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := uploadOwner{owner, workspaceID}

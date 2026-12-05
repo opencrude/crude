@@ -7,6 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/transcript"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/types/setting"
@@ -212,10 +216,10 @@ type Change struct {
 	// LSP announces a new diagnostic, outline or server-health projection.
 	LSP bool `json:"lsp,omitempty"`
 	// Documents advertises changed live text or savepoints, never client cursors.
-	Documents       []string                      `json:"documents,omitempty"`
-	Files           []FileChange                  `json:"files,omitempty"`
-	Terminals       []string                      `json:"terminals,omitempty"`
-	TerminalEffects *workspace.TerminalEffectsMsg `json:"terminal_effects,omitempty"`
+	Documents       []string                    `json:"documents,omitempty"`
+	Files           []FileChange                `json:"files,omitempty"`
+	Terminals       []string                    `json:"terminals,omitempty"`
+	TerminalEffects *terminalruntime.EffectsMsg `json:"terminal_effects,omitempty"`
 }
 
 // Session clear previews and applies the same exact selection for shells and controls.
@@ -288,8 +292,8 @@ type AgentChangesRequest struct {
 }
 
 type AgentDelta struct {
-	State        workspace.AgentSnapshot     `json:"state"`
-	Conversation workspace.ConversationDelta `json:"conversation"`
+	State        workspace.AgentSnapshot `json:"state"`
+	Conversation transcript.Delta        `json:"conversation"`
 }
 
 type AgentChangesResult struct {

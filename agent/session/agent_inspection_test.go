@@ -218,7 +218,7 @@ func TestAgentInspectChildContinuationLabelsAssignmentHistoryHonestly(t *testing
 	handle := &turnloop.SubAgentHandle{Spec: turnloop.SubAgentSpec{ID: turnloop.AgentID(child.ID)}, Agent: &turnloop.Agent{TurnGeneration: 1}, DB: s.db}
 	assignment := provider.NewTextMessage("user", "original child assignment")
 	first := provider.NewTextMessage("assistant", "accepted before continuation")
-	archive, active, deltas, err := childTerminalPublication(handle, []provider.ChatMessage{assignment, first}, []provider.ChatMessage{assignment, first}, time.Now())
+	archive, active, deltas, err := childTerminalPublication(handle, []provider.ChatMessage{assignment, first}, []provider.ChatMessage{assignment, first}, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestAgentInspectChildContinuationLabelsAssignmentHistoryHonestly(t *testing
 	}
 	handle.Agent.TurnGeneration = 2
 	continued := provider.NewTextMessage("assistant", "accepted after explicit continuation")
-	_, active, deltas, err = childTerminalPublication(handle, append(archive, continued), append(active, continued), time.Now())
+	_, active, deltas, err = childTerminalPublication(handle, append(archive, continued), append(active, continued), time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

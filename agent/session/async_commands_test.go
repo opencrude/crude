@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestKillAsyncCommandLeavesSessionUsable(t *testing.T) {
-	manager := fileio.NewAsyncCommandManager()
+	manager := commandrun.New()
 	defer manager.CloseAndWait()
 	session := &Session{asyncMgr: manager}
 	command := fmt.Sprintf(`CRUDE_SESSION_JOB_HELPER=1 %q -test.run=^TestAsyncSessionJobHelper$`, os.Args[0])
@@ -33,7 +33,7 @@ func TestKillAsyncCommandLeavesSessionUsable(t *testing.T) {
 	if _, err := manager.Start("follow-up", "exit 0", t.TempDir(), 0); err != nil {
 		t.Fatalf("session command manager was shut down: %v", err)
 	}
-	if err := session.KillAsyncCommand(fileio.AsyncCmdRef{Handle: "missing", PID: 1, StartedAt: time.Now()}); !errors.Is(err, fileio.ErrAsyncCommandNotFound) {
+	if err := session.KillAsyncCommand(commandrun.Ref{Handle: "missing", PID: 1, StartedAt: time.Now()}); !errors.Is(err, commandrun.ErrAsyncCommandNotFound) {
 		t.Fatalf("missing command returned %v", err)
 	}
 }

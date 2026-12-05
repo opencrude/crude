@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/types/setting"
 	"crude/workspace/document"
 )
@@ -30,7 +31,7 @@ func TestFolderServicesFollowLocationAndExplicitChoices(t *testing.T) {
 			if w.WorkspaceDB.Setting(workspaceSettingsKey) != "" {
 				t.Fatal("opening stored implicit choices")
 			}
-			factory := &lifecycleRuntime{}
+			factory := &lspclienttest.Runtime{}
 			w.LSPMgr.SetRuntime(factory)
 			trustAnalysis(t, w.LSPMgr, root)
 			path := filepath.Join(root, "main.go")
@@ -39,11 +40,11 @@ func TestFolderServicesFollowLocationAndExplicitChoices(t *testing.T) {
 				t.Fatal(err)
 			}
 			if want {
-				awaitLSP(t, func() bool { return len(factory.snapshot()) == 1 })
+				awaitLSP(t, func() bool { return len(factory.Snapshot()) == 1 })
 				return
 			}
 			w.LSPMgr.Close()
-			if len(factory.snapshot()) != 0 {
+			if len(factory.Snapshot()) != 0 {
 				t.Fatal("home constructed a language server after opening Go source")
 			}
 		})

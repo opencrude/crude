@@ -7,16 +7,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
-	"crude/workspace"
 )
 
 func TestReferenceUploadFullSizeAndPreimage(t *testing.T) {
 	root := t.TempDir()
 	m := NewReferenceUploads(root)
 	t.Cleanup(func() { _ = m.Close() })
-	s := workspace.NewReferenceStore("s", t.TempDir(), nil)
+	s := promptrefs.New("s", t.TempDir(), nil)
 	owner := coreprotocol.Owner{ClientID: "client", Epoch: 1}
 	run := func(method string, in coreprotocol.ReferenceUploadCommand) (any, error) {
 		return m.run(context.Background(), owner, "workspace", s, method, in)
@@ -82,7 +83,7 @@ func TestReferenceUploadFullSizeAndPreimage(t *testing.T) {
 func TestReferenceUploadQuotaDigestDetach(t *testing.T) {
 	root := t.TempDir()
 	m := NewReferenceUploads(root)
-	s := workspace.NewReferenceStore("s", t.TempDir(), nil)
+	s := promptrefs.New("s", t.TempDir(), nil)
 	o := coreprotocol.Owner{ClientID: "client", Epoch: 1}
 	begin := coreprotocol.ReferenceUploadCommand{SessionID: "s", Purpose: coreprotocol.ReferenceUploadCreate, Size: 3, Digest: contentDigest([]byte("yes")), Create: &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindPastedTextFile}}
 	first, err := m.run(context.Background(), o, "w", s, coreprotocol.ReferenceUploadBegin, begin)
@@ -135,7 +136,7 @@ func TestReferenceUploadQuotaDigestDetach(t *testing.T) {
 func TestReferenceUploadCreatesCodeSelectionWithItsFile(t *testing.T) {
 	m := NewReferenceUploads(t.TempDir())
 	t.Cleanup(func() { _ = m.Close() })
-	s := workspace.NewReferenceStore("s", t.TempDir(), nil)
+	s := promptrefs.New("s", t.TempDir(), nil)
 	owner := coreprotocol.Owner{ClientID: "client", Epoch: 1}
 	run := func(method string, in coreprotocol.ReferenceUploadCommand) (any, error) {
 		return m.run(context.Background(), owner, "workspace", s, method, in)
@@ -169,7 +170,7 @@ func TestReferenceUploadCreatesCodeSelectionWithItsFile(t *testing.T) {
 // file's bytes; the session stores its own copy with the file's extension.
 // Before this, the core refused every uploaded selected file.
 func TestReferenceCreateStoresAnUploadedSelectedFile(t *testing.T) {
-	s := workspace.NewReferenceStore("s", t.TempDir(), nil)
+	s := promptrefs.New("s", t.TempDir(), nil)
 	data := []byte("ATTACHED_FILE_MARKER\n")
 	create := &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindSelectedFile, Title: "notes.txt", Mime: "text/plain", Data: data}
 	value, err := runReferenceCommand(context.Background(), s, coreprotocol.ReferenceCreate, coreprotocol.ReferenceCommand{SessionID: "s", Create: create})

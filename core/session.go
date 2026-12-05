@@ -13,6 +13,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/internal/rpccall"
 )
 
 // DefaultSessionGrace is how long a session outlives its last carrier. Within
@@ -264,7 +265,7 @@ func (c *Connection) admit(ctx context.Context, request coreprotocol.Request, on
 		select {
 		case cmd.response = <-pending:
 		case <-c.done:
-			cmd.response = fault(request, "outcome_uncertain", "session ended; inspect the receipt before retrying")
+			cmd.response = rpccall.Fault(request, "outcome_uncertain", "session ended; inspect the receipt before retrying")
 		}
 		finished(cmd.response)
 		cmd.completed = time.Now()

@@ -351,12 +351,14 @@ var AgentTools = []ToolDef{
 				"Best for: dev servers, watchers, long builds, any command you want to run while doing other work. " +
 				"Each handle must be unique — kill or wait for completion before reusing. " +
 				"Write the command in the configured shell's syntax. Leave stdout and stderr connected for live output. " +
+				"If output must go to a file, declare it in log_files and write to that name in CRUDE_JOB_LOG_DIR. " +
 				"Programs that buffer output may need their own unbuffered or flush option.",
 			Parameters: json.RawMessage(`{
 				"type":"object",
 				"properties":{
 					"command":{"type":"string","description":"Shell command to run in background"},
 					"handle":{"type":"string","description":"Unique name to track this command (e.g. 'dev_server', 'build')"},
+					"log_files":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"File names to monitor inside CRUDE_JOB_LOG_DIR. Use bare names such as build.log. Write to these new files; do not rename a different file over them."},
 					"cwd":{"type":"string","description":"Working directory for the command (optional)"},
 					"timeout_seconds":{"type":"integer","description":"Auto-kill after this many seconds; default=0=no limit (optional)"}
 				},
@@ -404,11 +406,12 @@ var AgentTools = []ToolDef{
 				"Use tail=true for the latest bytes; otherwise start at since_byte=0 and pass next_byte to continue. " +
 				"The result reports the exact byte range, status, and whether more captured bytes remain. " +
 				"If a completed synchronous/native command retained a real handle, read that handle instead of rerunning the command or polling status for content. " +
-				"For large captures, read only the bytes you need. Output redirected to a separate file is not part of this stream.",
+				"For large captures, read only the bytes you need. Use log_file to read a declared job log instead of the console. Keep its cursor separate.",
 			Parameters: json.RawMessage(`{
 				"type":"object",
 				"properties":{
 					"handle":{"type":"string","description":"Handle of the async command to read output from"},
+					"log_file":{"type":"string","description":"Name declared in log_files at launch. Omit to read the console."},
 					"tail":{"type":"boolean","description":"Read the latest bytes instead of reading from a cursor. Omit since_byte when true."},
 					"since_byte":{"type":"integer","description":"Raw byte offset to read from; use the previous next_byte for the next page (optional)"},
 					"max_bytes":{"type":"integer","minimum":1,"maximum":65536,"description":"Maximum raw bytes returned in this page; default 32768"}

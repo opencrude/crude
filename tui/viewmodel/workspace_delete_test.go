@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/projectstore"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/tui/screens/launcher"
@@ -38,7 +40,7 @@ func TestWorkspaceDeleteMenuPreviewCancelDeleteAndUndo(t *testing.T) {
 	wsOf(app).RootPath = t.TempDir()
 	app.width, app.height = 130, 36
 	app.Tree = &TreeState{}
-	app.launcherScreen.SetData(app.ws.RootPath(), []workspace.Info{{ID: workspace.ID(project), ProjectDir: project}})
+	app.launcherScreen.SetData(app.ws.RootPath(), []projectstore.Info{{ID: projectstore.ID(project), ProjectDir: project}})
 	app.paintShellFrame()
 	messages := make(chan tea.Msg, 4)
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })
@@ -138,7 +140,7 @@ func TestWorkspaceDeleteFeedbackAndNarrowResize(t *testing.T) {
 	}
 	frame := app.overlayHost.Window(ui.OverlayWorkspaceDelete).Content.(*ui.WindowFrameWidget)
 	p := frame.Body().(*workspaceDeletePrompt)
-	app.applyWorkspaceDeletePreview(workspaceDeletePreviewMsg{target: p, plan: workspace.Deletion{Issue: &statuscenter.OperationIssue{
+	app.applyWorkspaceDeletePreview(workspaceDeletePreviewMsg{target: p, plan: projectstore.Deletion{Issue: &statuscenter.OperationIssue{
 		Title: "Workspace is in use", Summary: "This workspace is open in 2 views.", Detail: "Deleting it would disconnect those views.", Guidance: "Switch those views to another workspace or close them.",
 	}}})
 	frame.Host().Resize(78, 16)

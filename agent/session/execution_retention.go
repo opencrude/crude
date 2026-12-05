@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"crude/agent/sessiondb"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 // ExecutionRetention checks local runtime owners without changing their state.
@@ -24,7 +24,7 @@ func (s *Session) ExecutionRetention(id, root string) error {
 	s.admissionMu.Unlock()
 	if s.asyncMgr != nil {
 		for _, command := range s.asyncMgr.List() {
-			if command.Status == fileio.AsyncRunning && pathInside(root, command.CWD) {
+			if command.Status == commandrun.AsyncRunning && pathInside(root, command.CWD) {
 				return fmt.Errorf("running command %s uses the checkout", command.Handle)
 			}
 		}

@@ -362,7 +362,9 @@ before application traffic. Different native images of that same cohort are
 admitted; image hashes are installation identities, not authentication. See the
 [identity and generation contract](core-client-protocol.md#wire-format-and-bounded-delivery).
 
-A mismatched/missing SSH image uses a fixed user-consented exact-image helper,
+`app/internal/sshclient` owns SSH admission, pinned direct-carrier upgrade and
+matching-image review. The shell selects a connection; it does not implement
+its transport. A mismatched/missing SSH image uses a fixed user-consented exact-image helper,
 with expiring host/image review, digest recheck and safe staging. A running older
 core is not killed or replaced to make the new connection succeed. Unsupported
 platform/artifact sources fail explicitly; no backwards-protocol adapter is

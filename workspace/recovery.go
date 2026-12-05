@@ -1,78 +1,12 @@
 package workspace
 
 import (
-	"slices"
-
 	"crude/agent/sessiondb"
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
+	"crude/workspace/transcript"
 )
-
-// RecoveryMessage is the one live/hydrated presentation of a retained incident.
-// The runtime owns its lifecycle; this projection never schedules a retry.
-func RecoveryMessage(status recovery.Status) conversation.Message {
-	copy := status
-	timestamp := status.StartedAt
-	if status.State == recovery.Failed && !status.UpdatedAt.IsZero() || timestamp.IsZero() {
-		// A terminal verdict belongs where it happened, even on cold resume
-		// after a previously recoverable interruption in the same turn.
-		timestamp = status.UpdatedAt
-	}
-	return conversation.Message{
-		InternalID: status.ID, Role: MessageRoleStatus, Content: status.Detail,
-		Time: timestamp, TurnGeneration: status.Generation,
-		LifecycleOperationID: status.ID, LifecyclePhase: "recovery_" + string(status.State),
-		LifecycleRetryAttempt: status.Attempt, LifecycleRetryAt: status.RetryAt,
-		Recovery: &copy,
-	}
-}
-
-// UpdateRecovery replaces one stable row, rather than adding a diagnostic for
-// each failed attempt. A later incident keeps its own immutable identity.
-func (c *Conversation) UpdateRecovery(status recovery.Status) bool {
-	if c == nil || status.ID == "" {
-		return false
-	}
-	message := c.byID[status.ID]
-	if message == nil {
-		c.AppendMessage(RecoveryMessage(status))
-		return true
-	}
-	if message.Recovery != nil && *message.Recovery == status {
-		return false
-	}
-	terminalFailure := status.State == recovery.Failed && (message.Recovery == nil || message.Recovery.State != recovery.Failed)
-	*message = RecoveryMessage(status)
-	if terminalFailure {
-		// Move the same incident into the normal terminal position. Publish
-		// order and contents together, without touching accepted work or queued input.
-		if index := slices.Index(c.messages, message); index >= 0 && index < len(c.messages)-1 {
-			c.messages = slices.Delete(c.messages, index, index+1)
-			c.insertMessage(message)
-		}
-	}
-	c.lastRecovery = status
-	c.commitChange(message)
-	return true
-}
-
-func mergeRecoveryViews(views []conversation.Message, records []recovery.Status) []conversation.Message {
-	byID := make(map[string]int, len(views))
-	for index, view := range views {
-		byID[view.InternalID] = index
-	}
-	for _, record := range records {
-		message := RecoveryMessage(record)
-		if index, exists := byID[record.ID]; exists {
-			views[index] = message
-		} else {
-			byID[record.ID] = len(views)
-			views = append(views, message)
-		}
-	}
-	return views
-}
 
 // RetryAgentRecovery captures an exact owner in the UI and does its durable
 // resume work off Update. It never switches tabs or consumes the composer.
@@ -94,8 +28,8 @@ func (w *Workspace) PrepareCancelAgentRecovery(agentID, incidentID string, gener
 
 func (a *AgentState) RecoveryStatus() recovery.Status {
 	status := a.Recovery
-	if a.Messages != nil && (status.ID == "" || a.Messages.lastRecovery.UpdatedAt.After(status.UpdatedAt)) {
-		status = a.Messages.lastRecovery
+	if latest := a.Messages.LatestRecovery(); status.ID == "" || latest.UpdatedAt.After(status.UpdatedAt) {
+		status = latest
 	}
 	if status.Generation > 0 && status.Generation < a.TurnIdentity.Generation {
 		return recovery.Status{}
@@ -122,7 +56,7 @@ func (w *Workspace) hydrateRecoveryViews(views []conversation.Message, owner *Se
 		w.Logger.Warn("RECOVERY", "hydrate_failed", "error", err.Error())
 		return views
 	}
-	return mergeRecoveryViews(views, records)
+	return transcript.MergeRecoveryRows(views, records)
 }
 
 func recoveryPhase(status recovery.Status) (statuscenter.AgentPhase, bool) {

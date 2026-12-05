@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/core/remoteaccess"
+
 	"crude/core"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -21,7 +23,7 @@ import (
 type coreRemote struct {
 	mu      sync.Mutex
 	runtime *core.Runtime
-	access  *core.RemoteAccess
+	access  *remoteaccess.Authority
 	logger  workspace.Logger
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -56,7 +58,7 @@ type remoteEndpoint struct {
 type remoteListenerChange struct {
 	host      *coreRemote
 	config    coreprotocol.RemoteAccessConfig
-	endpoints core.SSHUpgradeEndpoints
+	endpoints remoteaccess.Endpoints
 	quic      *remoteEndpoint
 	tls       *remoteEndpoint
 	newQUIC   bool
@@ -78,14 +80,14 @@ func remoteListenerConfig(settings network.Settings) (coreprotocol.RemoteAccessC
 		Enabled: settings.RemoteAccessEnabled, QUICAddress: settings.RemoteQUICAddress,
 		TLSAddress: settings.RemoteTLSAddress, GracePeriod: time.Duration(settings.SessionGraceSeconds) * time.Second,
 	}
-	return config, core.ValidateRemoteAccessConfig(config)
+	return config, remoteaccess.ValidateConfig(config)
 }
 
 // A nil host with an error is fatal: private identity/admission could not be
 // installed safely. A non-nil host with an error retains a usable local core and
 // can be repaired by a later Prepare/Commit; the caller must surface that error.
 func newCoreRemote(ctx context.Context, runtime *core.Runtime, dir string, settings network.Settings, logger workspace.Logger) (*coreRemote, error) {
-	access, err := core.OpenRemoteAccess(dir, core.RemoteAccessOptions{})
+	access, err := remoteaccess.Open(dir, remoteaccess.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("initialize private remote identity: %w", err)
 	}
@@ -176,7 +178,7 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 		h.recordErrorLocked(err)
 		return nil, err
 	}
-	c.endpoints = core.SSHUpgradeEndpoints{QUICAddress: c.quic.address, TLSAddress: c.tls.address}
+	c.endpoints = remoteaccess.Endpoints{QUICAddress: c.quic.address, TLSAddress: c.tls.address}
 	h.pending = c
 	return c, nil
 }
@@ -313,11 +315,11 @@ func (h *coreRemote) startLocked(endpoint *remoteEndpoint) {
 	}()
 }
 
-func (e *remoteEndpoint) upgradeEndpoints() core.SSHUpgradeEndpoints {
+func (e *remoteEndpoint) upgradeEndpoints() remoteaccess.Endpoints {
 	if e.kind == "QUIC" {
-		return core.SSHUpgradeEndpoints{QUICAddress: e.address}
+		return remoteaccess.Endpoints{QUICAddress: e.address}
 	}
-	return core.SSHUpgradeEndpoints{TLSAddress: e.address}
+	return remoteaccess.Endpoints{TLSAddress: e.address}
 }
 
 // Close cancels and joins every carrier and accept worker, including carriers on
@@ -330,7 +332,7 @@ func (h *coreRemote) Close() error {
 		return nil
 	}
 	h.closed = true
-	var endpoints core.SSHUpgradeEndpoints
+	var endpoints remoteaccess.Endpoints
 	for _, endpoint := range []*remoteEndpoint{h.quic, h.tls} {
 		if endpoint != nil {
 			if endpoint.kind == "QUIC" {

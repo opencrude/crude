@@ -16,12 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -147,7 +148,7 @@ func (c *sessionTerminalFuzzCarrier) command(t *testing.T, ctx context.Context, 
 type sessionTerminalFuzzPeer struct {
 	carrier *sessionTerminalFuzzCarrier
 	welcome coreprotocol.Welcome
-	latest  workspace.TerminalLease
+	latest  terminalruntime.Lease
 	cursor  uint64
 	grid    coreclient.TerminalGrid
 }
@@ -231,14 +232,14 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 		r, root := resourceRuntime(t)
 		var peers [2]sessionTerminalFuzzPeer
 		ids := [2]string{"integrated-author", "integrated-peer"}
-		var known []workspace.TerminalController
+		var known []terminalruntime.Controller
 		for i := range peers {
 			p := &peers[i]
 			p.carrier, p.welcome = sessionTerminalFuzzDial(t, ctx, r, coreprotocol.Hello{ClientID: ids[i]})
 			if p.welcome.Fault != nil || p.welcome.Resumed || p.welcome.Owner != (coreprotocol.Owner{ClientID: ids[i], Epoch: 1}) {
 				t.Fatalf("fresh owner: %+v", p.welcome)
 			}
-			known = append(known, workspace.TerminalController{ClientID: ids[i], Epoch: 1})
+			known = append(known, terminalruntime.Controller{ClientID: ids[i], Epoch: 1})
 		}
 		nextID := 0
 		call := func(i int, ws, method string, value coreprotocol.Value, out coreprotocol.Target) coreprotocol.Response {
@@ -270,8 +271,8 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 		if err := watcher.Add(filepath.Dir(capture)); err != nil {
 			t.Fatal(err)
 		}
-		var info workspace.TerminalInfo
-		must(call(0, ws, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{
+		var info terminalruntime.Info
+		must(call(0, ws, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{
 			Command: "/bin/sh", Args: []string{"-c", `stty raw -echo; printf READY; exec tee "$1"`, "integrated-fuzz", capture}, Cols: 120, Rows: 4,
 		}, &info))
 		r.mu.Lock()
@@ -281,7 +282,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 		peers[0].frame(t, ctx, ws, info.ID, "READY")
 
 		// Model state is intent-owned, never filled from ControllerLease/rows.
-		var active workspace.TerminalLease
+		var active terminalruntime.Lease
 		var generation, sequence uint64
 		modelStream := ""
 		failures := make(map[uint64]string)
@@ -292,7 +293,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 			for _, owner := range known {
 				got, ok := service.ControllerLease(info.ID, owner)
 				want := active.Generation != 0 && active.Owner == owner
-				if ok != want || ok && got != active || !ok && got != (workspace.TerminalLease{}) {
+				if ok != want || ok && got != active || !ok && got != (terminalruntime.Lease{}) {
 					t.Fatalf("actions=%x controller=%v got=%v/%v active=%v", actions, owner, got, ok, active)
 				}
 				if ok {
@@ -313,9 +314,9 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 		}
 		acquire := func(i int) {
 			t.Helper()
-			owner := workspace.TerminalController{ClientID: ids[i], Epoch: peers[i].welcome.Owner.Epoch}
+			owner := terminalruntime.Controller{ClientID: ids[i], Epoch: peers[i].welcome.Owner.Epoch}
 			allowed := active.Generation == 0 || active.Owner == owner
-			var got workspace.TerminalLease
+			var got terminalruntime.Lease
 			response := call(i, ws, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &got)
 			if allowed != (response.Error == nil) || !allowed && response.Error.Code != coreprotocol.FaultTerminalControl {
 				t.Fatalf("acquire allowed=%v fault=%v", allowed, response.Error)
@@ -323,7 +324,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 			if allowed {
 				if active.Generation == 0 {
 					generation++
-					active = workspace.TerminalLease{TerminalID: info.ID, Owner: owner, Generation: generation}
+					active = terminalruntime.Lease{TerminalID: info.ID, Owner: owner, Generation: generation}
 					sequence, failures = 0, make(map[uint64]string)
 					modelStream = ""
 				}
@@ -377,10 +378,10 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 		retryReceipt()
 
 		streamID := func() string { return fmt.Sprintf("lease-%d", generation) }
-		input := func(i int, name string, seq, ack uint64, item workspace.TerminalInput, retryAfterCut bool) {
+		input := func(i int, name string, seq, ack uint64, item terminalruntime.Input, retryAfterCut bool) {
 			t.Helper()
 			wantFault, wantFailure := "", ""
-			owner := workspace.TerminalController{ClientID: ids[i], Epoch: peers[i].welcome.Owner.Epoch}
+			owner := terminalruntime.Controller{ClientID: ids[i], Epoch: peers[i].welcome.Owner.Epoch}
 			switch {
 			case item.Lease.Generation == 0 || item.Lease != active || item.Lease.Owner != owner:
 				wantFault = "terminal_control"
@@ -399,7 +400,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 					wantBytes = append(wantBytes, item.Data...)
 				}
 			}
-			batch := coreprotocol.TerminalInputBatch{First: seq, Ack: ack, Inputs: []workspace.TerminalInput{item}}
+			batch := coreprotocol.TerminalInputBatch{First: seq, Ack: ack, Inputs: []terminalruntime.Input{item}}
 			submit := func(read bool) {
 				s, err := peers[i].carrier.conn.OpenStream(ctx, corewire.ClassInput)
 				if err != nil {
@@ -453,7 +454,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 			token := byte('A' + step)
 			switch action & 7 {
 			case 0, 1, 7:
-				item := workspace.TerminalInput{Lease: p.latest, Kind: "paste", Data: []byte{token}}
+				item := terminalruntime.Input{Lease: p.latest, Kind: "paste", Data: []byte{token}}
 				if action&128 != 0 {
 					item.Kind, item.Key = "key", terminalvt.Key{Code: rune(token), Text: string(token)}
 				}
@@ -488,7 +489,7 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 					t.Fatalf("release allowed=%v fault=%v", allowed, response.Error)
 				}
 				if allowed {
-					active = workspace.TerminalLease{}
+					active = terminalruntime.Lease{}
 				}
 			case 4:
 				old, oldCarrier := p.welcome, p.carrier
@@ -498,9 +499,9 @@ func FuzzCoreSessionTerminalLifecycle(f *testing.F) {
 				}
 				oldCarrier.cut(t, ctx)
 				if active.Owner.ClientID == ids[i] {
-					active = workspace.TerminalLease{}
+					active = terminalruntime.Lease{}
 				}
-				known = append(known, workspace.TerminalController{ClientID: ids[i], Epoch: p.welcome.Owner.Epoch})
+				known = append(known, terminalruntime.Controller{ClientID: ids[i], Epoch: p.welcome.Owner.Epoch})
 				p.cursor, p.grid = 0, coreclient.TerminalGrid{}
 				must(call(i, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, nil))
 				_, refused := sessionTerminalFuzzDial(t, ctx, r, coreprotocol.Hello{ClientID: ids[i], Resume: &coreprotocol.SessionResume{SessionID: old.SessionID, Secret: old.Secret}})

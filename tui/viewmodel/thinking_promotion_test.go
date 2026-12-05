@@ -9,7 +9,6 @@ import (
 
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
 )
 
 func TestThinkingPaneIDsAreNotReusedAfterRemoval(t *testing.T) {
@@ -266,7 +265,7 @@ func TestThinkingPromotionContinuesIntoPane(t *testing.T) {
 	}
 	var paneContent strings.Builder
 	for _, msg := range sp.Messages.Messages() {
-		if msg.Role == workspace.MessageRoleThinking {
+		if msg.Role == conversation.RoleThinking {
 			paneContent.WriteString(msg.Content)
 		}
 	}
@@ -305,7 +304,7 @@ func TestThinkingPromotionStartTimeCoversWholeBlock(t *testing.T) {
 	// The thinking message in the pane keeps the block start time.
 	var msgTime time.Time
 	for _, msg := range sp.Messages.Messages() {
-		if msg.Role == workspace.MessageRoleThinking {
+		if msg.Role == conversation.RoleThinking {
 			msgTime = msg.Time
 			break
 		}

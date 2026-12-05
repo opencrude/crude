@@ -20,7 +20,7 @@ import (
 	"crude/types/control"
 	"crude/types/conversation"
 	recoverytypes "crude/types/recovery"
-	"crude/workspace/fileio"
+	"crude/workspace/commandrun"
 )
 
 func TestPlanModeRecoveryKeepsStartingPolicyAndOriginalInput(t *testing.T) {
@@ -374,7 +374,7 @@ func TestPlanInvestigationApprovalWhileTerminalPinWriteIsPending(t *testing.T) {
 	if !ok {
 		t.Fatal("verification command is missing")
 	}
-	if result := waitInvestigationToolCommand(t, s, info.Ref()); result.Status != fileio.AsyncCompleted || result.ExitCode != 0 {
+	if result := waitInvestigationToolCommand(t, s, info.Ref()); result.Status != commandrun.AsyncCompleted || result.ExitCode != 0 {
 		t.Fatalf("verification command did not settle: %+v", result)
 	}
 	if err := s.recordProposedPlan(2, planReply(plan), cycle, ""); err != nil {
@@ -512,7 +512,7 @@ func TestPlanInvestigationRetainsPrelaunchCommandWhenRunFinishes(t *testing.T) {
 	if !ok {
 		t.Fatal("verification command is missing")
 	}
-	if result := waitInvestigationToolCommand(t, s, info.Ref()); result.Status != fileio.AsyncCompleted || result.ExitCode != 0 {
+	if result := waitInvestigationToolCommand(t, s, info.Ref()); result.Status != commandrun.AsyncCompleted || result.ExitCode != 0 {
 		t.Fatalf("verification command did not settle: %+v", result)
 	}
 	s.reconcileRootExecutionPins()

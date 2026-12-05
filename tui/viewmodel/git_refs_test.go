@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestGitRefMenuJourney(t *testing.T) {
@@ -138,14 +139,14 @@ func TestGitRefMenuJourney(t *testing.T) {
 func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 	app := newFullTestApp(t)
 	root := t.TempDir()
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: root, Head: "abcdef"})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root, Head: "abcdef"})
 	target := gitRefTarget{owner: app.workspaceSwitchGen.Load(), repositoryGen: app.gitRepositoryGen, root: root}
 	moved := filepath.Join(root, "another")
 	app.openGitRefBranches(target)
 	item := findGitRefMenuItem(t, app, "Create branch…")
 	app.closeContextMenu()
 	item.Action()
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: moved})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: moved})
 	app.TextPrompt.Edit.SetValue("topic")
 	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if app.TextPrompt == nil || app.TextPrompt.Error == "" || app.gitReadsInFlight != 0 {
@@ -156,7 +157,7 @@ func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 	if app.LastContextMenu != nil {
 		t.Fatal("A list from a different repository opened")
 	}
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{RepositoryRoot: root})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: root})
 	app.workspaceSwitchGen.Add(1)
 	app.applyGitRefList(gitRefListMsg{target: target, kind: gitTagList})
 	if app.LastContextMenu != nil {

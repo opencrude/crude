@@ -5,10 +5,12 @@ import (
 	"errors"
 	"sync"
 
+	"crude/workspace/gitrepo"
+
 	"crude/agent/collaboration"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/types/control"
-	"crude/workspace"
 	"crude/workspace/localhistory"
 )
 
@@ -55,7 +57,7 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 	request := coreprotocol.Request{ID: in.ID, Owner: owner, WorkspaceID: in.Target.WorkspaceID, Payload: in.Input, JSON: true}
 	work := func(ctx context.Context) coreprotocol.Response {
 		fail := func(err error) coreprotocol.Response {
-			return fault(request, "ownership_blocked", err.Error())
+			return rpccall.Fault(request, "ownership_blocked", err.Error())
 		}
 		actual, err := a.controlDomainRoot(ctx, authority)
 		if err != nil || actual != root {
@@ -94,7 +96,7 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 			return coreprotocol.Response{ID: request.ID, Value: out}
 		case "history.timeline":
 			var p coreprotocol.HistoryListRequest
-			if err := decodeJSON(in.Input, &p); err != nil {
+			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
 				return fail(err)
 			}
 			if p.Limit <= 0 || p.Limit > 1000 {
@@ -104,20 +106,20 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 			if err != nil {
 				return fail(err)
 			}
-			return response(request, coreprotocol.SnapshotRecords(out))
+			return rpccall.Respond(request, coreprotocol.SnapshotRecords(out))
 		case "history.plan":
 			var p coreprotocol.HistoryPlanRequest
-			if err := decodeJSON(in.Input, &p); err != nil {
+			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
 				return fail(err)
 			}
 			out, err := store.PlanRestore(ctx, p.SnapshotID, p.Options)
 			if err != nil {
 				return fail(err)
 			}
-			return response(request, out)
+			return rpccall.Respond(request, out)
 		case "git.discard_preview":
 			var p coreprotocol.GitCompareRequest
-			if err := decodeJSON(in.Input, &p); err != nil {
+			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
 				return fail(err)
 			}
 			path := p.Change.Path
@@ -129,14 +131,14 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 				return fail(err)
 			}
 			p.Change.AbsolutePath = checked
-			out, err := workspace.PreviewGitDiscardAt(ctx, workspace.NewGitService(root), store, p.Change)
+			out, err := gitrepo.PreviewDiscard(ctx, gitrepo.New(root), store, p.Change)
 			if err != nil {
 				return fail(err)
 			}
-			return response(request, out)
+			return rpccall.Respond(request, out)
 		case "git.discard_reviewed":
 			var p coreprotocol.DiscardGitReviewedRequest
-			if err := decodeJSON(in.Input, &p); err != nil {
+			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
 				return fail(err)
 			}
 			if p.Preview.Comparison.RepositoryRoot != root {
@@ -151,7 +153,7 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 				return fail(err)
 			}
 			defer unlock()
-			id, err := workspace.DiscardGitReviewedAt(ctx, workspace.NewGitService(root), store, documents, p.Preview)
+			id, err := gitrepo.DiscardReviewed(ctx, gitrepo.New(root), store, documents.HistoryMutationGuard(), p.Preview)
 			if err != nil {
 				if id == "" {
 					return fail(err)
@@ -161,10 +163,10 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 				publicationErr = err
 			}
 			committed = true
-			return response(request, coreprotocol.DiscardGitReviewedResult{SafetyID: id})
+			return rpccall.Respond(request, coreprotocol.DiscardGitReviewedResult{SafetyID: id})
 		case "history.apply":
 			var p coreprotocol.HistoryApplyRequest
-			if err := decodeJSON(in.Input, &p); err != nil {
+			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
 				return fail(err)
 			}
 			activeHistory := history
@@ -181,9 +183,9 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 				}
 				// Retain known effects; owner publication must not label them no-effect.
 				publicationErr = err
-				return response(request, restored)
+				return rpccall.Respond(request, restored)
 			}
-			return response(request, restored)
+			return rpccall.Respond(request, restored)
 		}
 		return fail(errors.New("unknown history operation"))
 	}

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -20,7 +22,6 @@ import (
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
@@ -109,7 +110,7 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 
 func TestGitFreshReadBoundarySurvivesEquivalentAndLateSnapshots(t *testing.T) {
 	app := newFullTestApp(t)
-	first := workspace.GitSnapshot{SourceID: "owner", Sequence: 10, Branch: "work", Head: "current", RepositoryRoot: app.ws.RootPath()}
+	first := gitrepo.Snapshot{SourceID: "owner", Sequence: 10, Branch: "work", Head: "current", RepositoryRoot: app.ws.RootPath()}
 	app.presentGitSnapshot(first)
 	app.gitPanel.SetMessage("retain this draft")
 	same := first
@@ -118,7 +119,7 @@ func TestGitFreshReadBoundarySurvivesEquivalentAndLateSnapshots(t *testing.T) {
 	app.applySourceControlResult(sourceControlResultMsg{gen: 1, silent: true, snapshot: same})
 	old := first
 	old.Sequence, old.Head = 11, "old"
-	old.Changes = []workspace.GitChange{{Path: "already-committed.txt", Area: workspace.GitAreaWorking, Code: "M"}}
+	old.Changes = []gitrepo.Change{{Path: "already-committed.txt", Area: gitrepo.AreaWorking, Code: "M"}}
 	if app.presentGitSnapshot(old) || app.gitPanel.Snapshot().Sequence != 12 ||
 		strings.Contains(headerGitSegment(t, app), "✎") || app.gitPanel.Message() != "retain this draft" {
 		t.Fatal("equivalent fresh read did not fence an older, visibly different snapshot")
@@ -139,8 +140,8 @@ type gitFailingStatusRead struct {
 	shellport.GitService
 }
 
-func (g gitFailingStatusRead) Snapshot(context.Context) (workspace.GitSnapshot, error) {
-	return workspace.GitSnapshot{}, errors.New("status read unavailable")
+func (g gitFailingStatusRead) Snapshot(context.Context) (gitrepo.Snapshot, error) {
+	return gitrepo.Snapshot{}, errors.New("status read unavailable")
 }
 
 type gitReadFailurePort struct {
@@ -156,7 +157,7 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	runGitFixture(t, root, "config", "user.name", "Crude Test")
 	runGitFixture(t, root, "config", "user.email", "crude@example.test")
 	runGitFixture(t, root, "add", "--", "tracked.txt")
-	service := workspace.NewGitService(root)
+	service := gitrepo.New(root)
 	snapshot, err := service.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +207,7 @@ func TestGitCompletedCommitAndPushSurviveStatusReadFailure(t *testing.T) {
 	app.applySourceControlResult(push().(sourceControlResultMsg))
 	published := filepath.Join(t.TempDir(), "published")
 	runGitFixture(t, root, "clone", "--branch", actual.Branch, remote, published)
-	received, err := workspace.NewGitService(published).Snapshot(t.Context())
+	received, err := gitrepo.New(published).Snapshot(t.Context())
 	if err != nil || received.Head != actual.Head {
 		t.Fatalf("the commit did not reach the real remote: %+v %v", received, err)
 	}

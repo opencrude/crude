@@ -6,8 +6,11 @@ import (
 	"strings"
 	"sync"
 
+	"crude/core/remoteaccess"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/internal/rpccall"
 )
 
 func remotePreference(path []string) bool {
@@ -29,7 +32,7 @@ func remotePreference(path []string) bool {
 
 // ConfigureRemoteAccess publishes committed application choices. The host owns
 // prepared listener resources; this boundary serializes admission/revocation.
-func (r *Runtime) ConfigureRemoteAccess(config coreprotocol.RemoteAccessConfig, endpoints SSHUpgradeEndpoints) error {
+func (r *Runtime) ConfigureRemoteAccess(config coreprotocol.RemoteAccessConfig, endpoints remoteaccess.Endpoints) error {
 	r.remoteMu.Lock()
 	defer r.remoteMu.Unlock()
 	if r.remote == nil {
@@ -60,7 +63,7 @@ func (r *Runtime) ConfigureRemoteAccess(config coreprotocol.RemoteAccessConfig, 
 
 // SetRemoteAccess installs the host's single admission owner before serving.
 // Configuration and device persistence remain with their existing owners.
-func (r *Runtime) SetRemoteAccess(access *RemoteAccess) error {
+func (r *Runtime) SetRemoteAccess(access *remoteaccess.Authority) error {
 	if access == nil {
 		return errors.New("remote admission owner is required")
 	}
@@ -78,9 +81,9 @@ func (r *Runtime) SetRemoteAccess(access *RemoteAccess) error {
 // A resumed session is authenticated by its independent secret and its retained
 // device is rechecked under the runtime's revocation/admission boundary.
 func (r *Runtime) RemoteAuthenticator() Authenticator {
-	return func(ctx context.Context, hello coreprotocol.Hello) (RemotePrincipal, error) {
+	return func(ctx context.Context, hello coreprotocol.Hello) (remoteaccess.Principal, error) {
 		if r.remote == nil || hello.SSHRelay {
-			return RemotePrincipal{}, ErrRemoteCredential
+			return remoteaccess.Principal{}, remoteaccess.ErrCredential
 		}
 		return r.remote.AuthenticateCredential(ctx, hello.Credential)
 	}
@@ -94,13 +97,13 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 	}
 	service := c.runtime.remote
 	if service == nil {
-		return fault(request, "remote_unavailable", "remote access is not configured on this core"), true
+		return rpccall.Fault(request, "remote_unavailable", "remote access is not configured on this core"), true
 	}
 	c.mu.Lock()
 	local, ssh := c.localHost, c.principal.SSHBootstrap
 	c.mu.Unlock()
 	if !local && (request.Method != coreprotocol.RemoteSSHBootstrap || !ssh) {
-		return fault(request, "forbidden", "this operation requires an authenticated local host session"), true
+		return rpccall.Fault(request, "forbidden", "this operation requires an authenticated local host session"), true
 	}
 	var value coreprotocol.Value
 	var err error
@@ -111,14 +114,14 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 		value = &out
 	case coreprotocol.RemotePairingCreate:
 		var in coreprotocol.Empty
-		if err = decodeRequest(request, &in); err == nil {
+		if err = rpccall.DecodeRequest(request, &in); err == nil {
 			var out coreprotocol.RemotePairingCode
 			out, err = service.CreatePairing(ctx)
 			value = &out
 		}
 	case coreprotocol.RemoteDeviceRevoke:
 		var in coreprotocol.RemoteRevokeRequest
-		if err = decodeRequest(request, &in); err == nil {
+		if err = rpccall.DecodeRequest(request, &in); err == nil {
 			c.runtime.remoteMu.Lock()
 			err = service.Revoke(ctx, in.DeviceID)
 			if err == nil {
@@ -142,19 +145,19 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 		value = &coreprotocol.Empty{}
 	case coreprotocol.RemoteSSHBootstrap:
 		if !ssh {
-			return fault(request, "forbidden", "SSH upgrade requires an authenticated SSH session"), true
+			return rpccall.Fault(request, "forbidden", "SSH upgrade requires an authenticated SSH session"), true
 		}
 		var in coreprotocol.RemoteSSHBootstrapRequest
-		if err = decodeRequest(request, &in); err == nil {
+		if err = rpccall.DecodeRequest(request, &in); err == nil {
 			var out coreprotocol.RemoteSSHBootstrapResult
 			out, err = service.BootstrapSSH(ctx, in.DeviceName)
 			value = &out
 		}
 	}
 	if err != nil {
-		return fault(request, "remote_failed", err.Error()), true
+		return rpccall.Fault(request, "remote_failed", err.Error()), true
 	}
-	return responseValue(request, value), true
+	return rpccall.RespondValue(request, value), true
 }
 
 func ServeTLS(ctx context.Context, runtime *Runtime, listener *corewire.TLSListener, auth Authenticator) error {

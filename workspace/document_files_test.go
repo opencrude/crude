@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
 
@@ -23,7 +25,7 @@ func TestDocumentDeleteSavedFolderIgnoresMissingCheckpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = db.Close() }()
-			saves := NewDocumentSaveService()
+			saves := docsave.New()
 			defer saves.Close()
 			s := NewDocumentService(root, saves, nil, db.DB)
 			owner := document.Owner{ClientID: "author", Epoch: 1}
@@ -312,7 +314,7 @@ func TestDocumentDeleteRetainsCleanIdentityAndRefusesDirty(t *testing.T) {
 	if !got.Conflict {
 		t.Fatal(got)
 	}
-	if _, err := s.Save(context.Background(), a, snap.ID, got.Revision, DocumentSaveManual); err == nil {
+	if _, err := s.Save(context.Background(), a, snap.ID, got.Revision, docsave.Manual); err == nil {
 		t.Fatal("deleted file silently recreated")
 	}
 }

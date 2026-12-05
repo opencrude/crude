@@ -2,12 +2,14 @@ package core
 
 import (
 	"context"
-	"crude/agent/provider"
-	"crude/core/coreprotocol"
-	"crude/internal/logger"
-	"crude/types/control"
 	"fmt"
 	"strings"
+
+	"crude/agent/provider"
+	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
+	"crude/internal/logger"
+	"crude/types/control"
 )
 
 // ControlInputMethod accepts captured shell input only for the original admitted
@@ -16,14 +18,14 @@ import (
 func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotocol.Request) <-chan coreprotocol.Response {
 	ready := make(chan coreprotocol.Response, 1)
 	fail := func(code, message string) <-chan coreprotocol.Response {
-		ready <- fault(request, code, message)
+		ready <- rpccall.Fault(request, code, message)
 		return ready
 	}
 	if request.Owner != c.Owner {
 		return fail("invalid_owner", "control input connection owner changed")
 	}
 	var input coreprotocol.ControlInputRequest
-	if err := decodeRequest(request, &input); err != nil {
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return fail("invalid_request", err.Error())
 	}
 	original, ok := c.ControlAdmission(input.ControlRequestID, request.WorkspaceID)
@@ -41,16 +43,16 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 	}
 	command := actorCommand{inspect: func() {
 		if !a.validClient(c) || ctx.Err() != nil {
-			ready <- fault(request, "detached", "control input attachment no longer current")
+			ready <- rpccall.Fault(request, "detached", "control input attachment no longer current")
 			return
 		}
 		if _, pending := c.ControlAdmission(input.ControlRequestID, request.WorkspaceID); !pending {
-			ready <- fault(request, "stale", "original control admission settled")
+			ready <- rpccall.Fault(request, "stale", "original control admission settled")
 			return
 		}
 		callerOwner, err := a.controlCaller(original.Caller, original.Target)
 		if err != nil {
-			ready <- fault(request, "denied", err.Error())
+			ready <- rpccall.Fault(request, "denied", err.Error())
 			return
 		}
 		// The original gateway checked agent approval; external grants remain
@@ -60,27 +62,27 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 			client := a.runtime.clients[callerOwner.ClientID]
 			a.runtime.mu.Unlock()
 			if client == nil {
-				ready <- fault(request, "denied", "external caller detached")
+				ready <- rpccall.Fault(request, "denied", "external caller detached")
 				return
 			}
 			client.mu.Lock()
 			allowed := client.controlExternal[a.id][control.Communication]
 			client.mu.Unlock()
 			if !allowed {
-				ready <- fault(request, "denied", "communication effect not granted")
+				ready <- rpccall.Fault(request, "denied", "communication effect not granted")
 				return
 			}
 		}
 		if a.inFlight >= 16 {
-			ready <- fault(request, "busy", "input capacity occupied; draft retained")
+			ready <- rpccall.Fault(request, "busy", "input capacity occupied; draft retained")
 			return
 		}
 		// A separate domain intent uses the ORIGINAL caller/control identity.
 		// Repeated shell RPCs cannot reserve or dispatch a second provider turn.
 		domain := coreprotocol.Request{ID: original.ID + "/input", Owner: callerOwner, WorkspaceID: a.id, Method: coreprotocol.SubmitControlInput, Payload: request.Payload, JSON: request.JSON}
-		prior, fresh, err := a.receipts.begin(a.ctx, domain)
+		prior, fresh, err := a.receipts.Begin(a.ctx, domain)
 		if err != nil {
-			ready <- fault(request, "receipt_failed", err.Error())
+			ready <- rpccall.Fault(request, "receipt_failed", err.Error())
 			return
 		}
 		if !fresh {
@@ -89,7 +91,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 				out.ID = request.ID
 				ready <- out
 			} else {
-				ready <- fault(request, "outcome_uncertain", "original input intent cannot be replayed")
+				ready <- rpccall.Fault(request, "outcome_uncertain", "original input intent cannot be replayed")
 			}
 			return
 		}
@@ -102,9 +104,9 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 		}
 		intent, err := a.ws.PrepareControlInputAdmission(input.SessionID, input.AgentID, value, input.DraftRevision)
 		if err != nil {
-			out := fault(domain, "input_rejected", err.Error())
-			if err := a.receipts.complete(a.ctx, domain, out); err != nil {
-				out = fault(domain, "outcome_uncertain", "input rejection receipt failed")
+			out := rpccall.Fault(domain, "input_rejected", err.Error())
+			if err := a.receipts.Complete(a.ctx, domain, out); err != nil {
+				out = rpccall.Fault(domain, "outcome_uncertain", "input rejection receipt failed")
 			}
 			out.ID = request.ID
 			ready <- out
@@ -127,7 +129,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 					a.jobs <- actorJobResult{command: actorCommand{result: ready}, admitted: true, apply: func() coreprotocol.Response {
 						// Leave the durable domain intent pending/uncertain. A
 						// panic is not evidence of no effect or permission to replay.
-						return fault(request, "outcome_uncertain", fmt.Sprintf("control input panicked: %v; inspect original receipt, never replay", recovered))
+						return rpccall.Fault(request, "outcome_uncertain", fmt.Sprintf("control input panicked: %v; inspect original receipt, never replay", recovered))
 					}}
 				}
 			}()
@@ -142,9 +144,9 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 				}
 				// Journal the domain response under its original identity, then
 				// return this transport await's identity without changing evidence.
-				durable := response(domain, out)
-				if err := a.receipts.complete(context.Background(), domain, durable); err != nil {
-					return fault(request, "outcome_uncertain", "input may be committed; domain receipt publication failed; never replay")
+				durable := rpccall.Respond(domain, out)
+				if err := a.receipts.Complete(context.Background(), domain, durable); err != nil {
+					return rpccall.Fault(request, "outcome_uncertain", "input may be committed; domain receipt publication failed; never replay")
 				}
 				durable.ID = request.ID
 				return durable

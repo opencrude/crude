@@ -25,11 +25,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/terminalvt"
-	"crude/workspace"
 
 	"golang.org/x/sys/unix"
 )
@@ -143,22 +144,22 @@ func (w *tortureClient) call(t *testing.T, ws, method string, input coreprotocol
 	}
 }
 
-func tortureTerminal(t *testing.T, w *tortureClient, root string, opts workspace.TerminalCreateOpts) (string, workspace.TerminalInfo, workspace.TerminalLease) {
+func tortureTerminal(t *testing.T, w *tortureClient, root string, opts terminalruntime.CreateOptions) (string, terminalruntime.Info, terminalruntime.Lease) {
 	t.Helper()
 	var attached coreprotocol.AttachResult
 	w.call(t, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached)
-	var info workspace.TerminalInfo
+	var info terminalruntime.Info
 	w.call(t, attached.WorkspaceID, coreprotocol.TerminalCreate, &opts, &info)
-	var lease workspace.TerminalLease
+	var lease terminalruntime.Lease
 	w.call(t, attached.WorkspaceID, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &lease)
 	return attached.WorkspaceID, info, lease
 }
 
-func tortureFrames(t *testing.T, w *tortureClient, ws, id string) <-chan workspace.TerminalProjection {
+func tortureFrames(t *testing.T, w *tortureClient, ws, id string) <-chan terminalruntime.Projection {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	frames := make(chan workspace.TerminalProjection, 256)
-	sub := w.c.SubscribeTerminal(ctx, ws, id, func(p workspace.TerminalProjection, err error) {
+	frames := make(chan terminalruntime.Projection, 256)
+	sub := w.c.SubscribeTerminal(ctx, ws, id, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			t.Errorf("terminal subscription: %v", err)
 			return
@@ -172,7 +173,7 @@ func tortureFrames(t *testing.T, w *tortureClient, ws, id string) <-chan workspa
 	return frames
 }
 
-func tortureWait(t *testing.T, frames <-chan workspace.TerminalProjection, predicate func(workspace.TerminalProjection) bool) workspace.TerminalProjection {
+func tortureWait(t *testing.T, frames <-chan terminalruntime.Projection, predicate func(terminalruntime.Projection) bool) terminalruntime.Projection {
 	t.Helper()
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
@@ -188,7 +189,7 @@ func tortureWait(t *testing.T, frames <-chan workspace.TerminalProjection, predi
 	}
 }
 
-func tortureSubmit(t *testing.T, input *coreclient.TerminalInputStream, item workspace.TerminalInput) {
+func tortureSubmit(t *testing.T, input *coreclient.TerminalInputStream, item terminalruntime.Input) {
 	t.Helper()
 	if err := input.Submit(item); err != nil {
 		t.Fatal(err)
@@ -205,9 +206,9 @@ func TestProtocolTortureHtopNativeExit(t *testing.T) {
 	t.Setenv("HTOPRC", config)
 	r, root := resourceRuntime(t)
 	w := newTortureClient(t, r, "torture-htop")
-	ws, info, lease := tortureTerminal(t, w, root, workspace.TerminalCreateOpts{Command: htop, Args: []string{"--delay=1"}, Cols: 200, Rows: 50})
+	ws, info, lease := tortureTerminal(t, w, root, terminalruntime.CreateOptions{Command: htop, Args: []string{"--delay=1"}, Cols: 200, Rows: 50})
 	frames := tortureFrames(t, w, ws, info.ID)
-	p := tortureWait(t, frames, func(p workspace.TerminalProjection) bool {
+	p := tortureWait(t, frames, func(p terminalruntime.Projection) bool {
 		return p.Grid.Modes.MouseTracking && strings.Contains(projectionText(p), "Quit")
 	})
 	t.Logf("real htop pid=%d tracking=%v alt=%v", info.PID, p.Grid.Modes.MouseTracking, p.Grid.Modes.AltScreen)
@@ -220,10 +221,10 @@ func TestProtocolTortureHtopNativeExit(t *testing.T) {
 	defer input.Close()
 	started := time.Now()
 	for i := range 300 {
-		tortureSubmit(t, input, workspace.TerminalInput{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 190, Y: i % 45}})
+		tortureSubmit(t, input, terminalruntime.Input{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 190, Y: i % 45}})
 	}
 	key := time.Now()
-	tortureSubmit(t, input, workspace.TerminalInput{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}})
+	tortureSubmit(t, input, terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 'q', Text: "q"}})
 	poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 	n, err := unix.Poll(poll, 2000)
 	elapsed := time.Since(key)
@@ -244,9 +245,9 @@ func TestProtocolTortureCarrierCutsThreeViewers(t *testing.T) {
 	r, root := resourceRuntime(t)
 	w := newTortureClient(t, r, "torture-cuts")
 	// This fixture checks exactly-once bytes; htop above is the real quit gate.
-	ws, info, lease := tortureTerminal(t, w, root, workspace.TerminalCreateOpts{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 200, Rows: 50})
+	ws, info, lease := tortureTerminal(t, w, root, terminalruntime.CreateOptions{Command: "/bin/sh", Args: []string{"-c", "stty raw -echo; printf READY; cat"}, Cols: 200, Rows: 50})
 	frames := tortureFrames(t, w, ws, info.ID)
-	tortureWait(t, frames, func(p workspace.TerminalProjection) bool { return strings.Contains(projectionText(p), "READY") })
+	tortureWait(t, frames, func(p terminalruntime.Projection) bool { return strings.Contains(projectionText(p), "READY") })
 	peer := newTortureClient(t, r, "torture-fast-peer")
 	slow := newTortureClient(t, r, "torture-held-peer")
 	for _, client := range []*tortureClient{peer, slow} {
@@ -256,7 +257,7 @@ func TestProtocolTortureCarrierCutsThreeViewers(t *testing.T) {
 	peerFrames := tortureFrames(t, peer, ws, info.ID)
 	holdCtx, release := context.WithCancel(t.Context())
 	blocked := make(chan struct{}, 1)
-	held := slow.c.SubscribeTerminal(holdCtx, ws, info.ID, func(_ workspace.TerminalProjection, err error) {
+	held := slow.c.SubscribeTerminal(holdCtx, ws, info.ID, func(_ terminalruntime.Projection, err error) {
 		if err == nil {
 			select {
 			case blocked <- struct{}{}:
@@ -276,20 +277,20 @@ func TestProtocolTortureCarrierCutsThreeViewers(t *testing.T) {
 	want := "READY"
 	for cut := range 12 {
 		for i := range 300 {
-			tortureSubmit(t, input, workspace.TerminalInput{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 190}})
+			tortureSubmit(t, input, terminalruntime.Input{Lease: lease, Kind: "mouse", Mouse: terminalvt.Mouse{Action: terminalvt.MouseMotion, X: i % 190}})
 		}
 		token := fmt.Sprintf("[%02d]", cut)
 		w.mu.Lock()
 		conn := w.latest
 		w.mu.Unlock()
 		started := time.Now()
-		tortureSubmit(t, input, workspace.TerminalInput{Lease: lease, Kind: "paste", Data: []byte(token)})
+		tortureSubmit(t, input, terminalruntime.Input{Lease: lease, Kind: "paste", Data: []byte(token)})
 		if err := conn.Close(); err != nil {
 			t.Fatal(err)
 		}
 		want += token
-		p := tortureWait(t, frames, func(p workspace.TerminalProjection) bool { return strings.Contains(projectionText(p), want) })
-		q := tortureWait(t, peerFrames, func(p workspace.TerminalProjection) bool { return strings.Contains(projectionText(p), want) })
+		p := tortureWait(t, frames, func(p terminalruntime.Projection) bool { return strings.Contains(projectionText(p), want) })
+		q := tortureWait(t, peerFrames, func(p terminalruntime.Projection) bool { return strings.Contains(projectionText(p), want) })
 		if strings.Count(projectionText(p), token) != 1 || strings.Count(projectionText(q), token) != 1 {
 			t.Fatal("lost or duplicate PTY input")
 		}
@@ -300,7 +301,7 @@ func TestProtocolTortureCarrierCutsThreeViewers(t *testing.T) {
 	}
 }
 
-func tortureFingerprint(p workspace.TerminalProjection) uint64 {
+func tortureFingerprint(p terminalruntime.Projection) uint64 {
 	h := fnv.New64a()
 	for _, row := range p.Grid.Cells {
 		for _, c := range row {
@@ -346,7 +347,7 @@ func TestProtocolTortureMPVPTYResponse(t *testing.T) {
 	socket := filepath.Join(socketDir, "ipc")
 	r, root := resourceRuntime(t)
 	w := newTortureClient(t, r, "torture-mpv")
-	ws, info, lease := tortureTerminal(t, w, root, workspace.TerminalCreateOpts{Command: mpv, Args: []string{"--vo=tct", "--no-audio", "--no-config", "--really-quiet", "--input-terminal=yes", "--input-conf=" + inputConf, "--input-ipc-server=" + socket, "--loop-file=inf", video}, Cols: 200, Rows: 50})
+	ws, info, lease := tortureTerminal(t, w, root, terminalruntime.CreateOptions{Command: mpv, Args: []string{"--vo=tct", "--no-audio", "--no-config", "--really-quiet", "--input-terminal=yes", "--input-conf=" + inputConf, "--input-ipc-server=" + socket, "--loop-file=inf", video}, Cols: 200, Rows: 50})
 	var observed struct {
 		sync.Mutex
 		measuring bool
@@ -355,7 +356,7 @@ func TestProtocolTortureMPVPTYResponse(t *testing.T) {
 	}
 	ready := make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(t.Context())
-	sub := w.c.SubscribeTerminal(ctx, ws, info.ID, func(p workspace.TerminalProjection, err error) {
+	sub := w.c.SubscribeTerminal(ctx, ws, info.ID, func(p terminalruntime.Projection, err error) {
 		if err != nil {
 			t.Errorf("mpv subscription: %v", err)
 			return
@@ -428,7 +429,7 @@ func TestProtocolTortureMPVPTYResponse(t *testing.T) {
 	var latencies []time.Duration
 	for range 100 {
 		key := time.Now()
-		tortureSubmit(t, input, workspace.TerminalInput{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 't', Text: "t"}})
+		tortureSubmit(t, input, terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: 't', Text: "t"}})
 		select {
 		case event := <-events:
 			if event.value == state {
@@ -479,7 +480,7 @@ func TestProtocolTorturePlainFrameWireBytes(t *testing.T) {
 	requireProtocolTorture(t)
 	r, root := resourceRuntime(t)
 	w := newTortureClient(t, r, "torture-text-frame")
-	ws, info, _ := tortureTerminal(t, w, root, workspace.TerminalCreateOpts{Command: "/bin/sleep", Args: []string{"60"}, Cols: 200, Rows: 50})
+	ws, info, _ := tortureTerminal(t, w, root, terminalruntime.CreateOptions{Command: "/bin/sleep", Args: []string{"60"}, Cols: 200, Rows: 50})
 	r.mu.Lock()
 	service := r.workspaces[ws].ws.Terminals
 	r.mu.Unlock()
@@ -491,9 +492,9 @@ func TestProtocolTorturePlainFrameWireBytes(t *testing.T) {
 			text.WriteByte(byte('a' + (row*7+col)%26))
 		}
 	}
-	service.Send(workspace.TerminalOutputMsg{ID: info.ID, Data: []byte(text.String())})
+	service.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(text.String())})
 	frames := tortureFrames(t, w, ws, info.ID)
-	p := tortureWait(t, frames, func(p workspace.TerminalProjection) bool {
+	p := tortureWait(t, frames, func(p terminalruntime.Projection) bool {
 		return len(p.Grid.Cells) == 50 && p.Grid.Cells[0][0].Text == "a"
 	})
 	if p.Grid.Cols != 200 || p.Grid.GridRows != 50 {
@@ -554,7 +555,7 @@ func FuzzTerminalGridAuthorityStream(f *testing.F) {
 				t.Fatal(err)
 			}
 			reset := base.seq == 0 || grid.Cols != base.projection.Grid.Cols || grid.GridRows != base.projection.Grid.GridRows || grid.HistoryEpoch != base.projection.Grid.HistoryEpoch
-			frame, next := view.build(base, workspace.TerminalProjection{Grid: grid}, reset)
+			frame, next := view.build(base, terminalruntime.Projection{Grid: grid}, reset)
 			got, err := replica.Apply(coreprotocol.TopicHeader{Seq: next.seq, Reset: reset}, frame)
 			if err != nil {
 				for _, row := range frame.Rows {

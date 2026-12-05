@@ -10,10 +10,13 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
 )
 
@@ -45,8 +48,10 @@ func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Co
 		return nil, false
 	}
 	var input coreprotocol.ReferenceCommand
-	if err := decodeRequest(request, &input); err != nil {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, true
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, true
 	}
 	var owner *workspace.Session
 	for _, candidate := range a.ws.Sessions {
@@ -57,7 +62,7 @@ func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Co
 	}
 	if input.SessionID == "" || owner == nil || owner.RefStore == nil {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "session_missing", "exact reference session is not open")
+			return rpccall.Fault(request, "session_missing", "exact reference session is not open")
 		}, true
 	}
 	store := owner.RefStore
@@ -66,20 +71,20 @@ func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Co
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return fault(request, "cancelled", err.Error())
+			return rpccall.Fault(request, "cancelled", err.Error())
 		}
 		value, err := runReferenceCommand(ctx, store, request.Method, input)
 		if err != nil {
-			return fault(request, "reference_failed", err.Error())
+			return rpccall.Fault(request, "reference_failed", err.Error())
 		}
-		return responseValue(request, value)
+		return rpccall.RespondValue(request, value)
 	}, true
 }
 
 // prepareCrossSessionImport copies one exact attachment revision from another
 // open session of this workspace into the destination session's own storage.
-func (a *actor) prepareCrossSessionImport(request coreprotocol.Request, input coreprotocol.ReferenceCommand, store workspace.SessionReferences) func(context.Context) coreprotocol.Response {
-	var source workspace.SessionReferences
+func (a *actor) prepareCrossSessionImport(request coreprotocol.Request, input coreprotocol.ReferenceCommand, store promptrefs.SessionStore) func(context.Context) coreprotocol.Response {
+	var source promptrefs.SessionStore
 	for _, candidate := range a.ws.Sessions {
 		if candidate.SessionID == input.SourceSessionID && candidate.RefStore != nil {
 			source = candidate.RefStore
@@ -88,29 +93,29 @@ func (a *actor) prepareCrossSessionImport(request coreprotocol.Request, input co
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return fault(request, "cancelled", err.Error())
+			return rpccall.Fault(request, "cancelled", err.Error())
 		}
 		if source == nil {
-			return fault(request, "session_missing", "the session the attachment came from is not open")
+			return rpccall.Fault(request, "session_missing", "the session the attachment came from is not open")
 		}
 		referenceCommandMu.Lock()
 		defer referenceCommandMu.Unlock()
 		ref, ok := source.Reference(input.ID)
 		if !ok || !ref.Active() || ref.SessionID != input.SourceSessionID {
-			return fault(request, "reference_failed", "reference is missing, inactive, or belongs to another session")
+			return rpccall.Fault(request, "reference_failed", "reference is missing, inactive, or belongs to another session")
 		}
 		if input.Revision == "" || input.Revision != entityRevision(ref) {
-			return fault(request, "reference_failed", "reference changed since it was copied")
+			return rpccall.Fault(request, "reference_failed", "reference changed since it was copied")
 		}
 		created, err := store.ImportReference(ref)
 		if err != nil {
-			return fault(request, "reference_failed", err.Error())
+			return rpccall.Fault(request, "reference_failed", err.Error())
 		}
-		return responseValue(request, wire(referenceView(created)))
+		return rpccall.RespondValue(request, wire(referenceView(created)))
 	}
 }
 
-func runReferenceCommand(ctx context.Context, store workspace.SessionReferences, method string, in coreprotocol.ReferenceCommand) (coreprotocol.Value, error) {
+func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, method string, in coreprotocol.ReferenceCommand) (coreprotocol.Value, error) {
 	referenceCommandMu.Lock()
 	defer referenceCommandMu.Unlock()
 	if method == coreprotocol.ReferenceList {

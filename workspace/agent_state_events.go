@@ -5,13 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/tools"
 	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/types/toolresult"
 )
 
-func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	origData, ok := evt.Data.(map[string]any)
 	if !ok {
 		return
@@ -169,7 +171,7 @@ func (a *AgentState) handleToolCallStreaming(evt AgentEvent, target *Conversatio
 	}
 }
 
-func (a *AgentState) handleToolCall(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleToolCall(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -214,7 +216,7 @@ func (a *AgentState) handleToolCall(evt AgentEvent, target *Conversation, effect
 	}
 }
 
-func (a *AgentState) handleToolProgress(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleToolProgress(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -240,7 +242,7 @@ func (a *AgentState) handleToolProgress(evt AgentEvent, target *Conversation, ef
 	}
 }
 
-func (a *AgentState) handleToolResult(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleToolResult(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	if data, ok := evt.Data.(map[string]any); ok {
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
@@ -252,11 +254,12 @@ func (a *AgentState) handleToolResult(evt AgentEvent, target *Conversation, effe
 		errFlag, _ := data["error"].(string)
 		isError := errFlag == "true"
 		outcome, _ := data["outcome"].(toolresult.Outcome)
+		identity := target.TurnIdentity()
 		if name == "reply" {
 			if result != "" {
-				role := MessageRoleAssistant
+				role := conversation.RoleAssistant
 				if isError {
-					role = MessageRoleError
+					role = conversation.RoleError
 				}
 				replyID := internalID
 				if replyID == "" {
@@ -264,16 +267,16 @@ func (a *AgentState) handleToolResult(evt AgentEvent, target *Conversation, effe
 				}
 				target.AppendMessage(conversation.Message{InternalID: "reply:" + replyID, Role: role,
 					Content: SanitizeForTerminal(result), Time: time.Now(),
-					TurnGeneration: target.turnIdentity.Generation, AccountID: target.turnIdentity.AccountID,
-					ProviderID: target.turnIdentity.ProviderID, ModelID: target.turnIdentity.ModelID})
+					TurnGeneration: identity.Generation, AccountID: identity.AccountID,
+					ProviderID: identity.ProviderID, ModelID: identity.ModelID})
 			}
 			return
 		}
 		if !target.HasToolMessage(toolID, internalID) && result != "" {
-			target.AppendMessage(conversation.Message{InternalID: internalID, Role: MessageRoleTool,
+			target.AppendMessage(conversation.Message{InternalID: internalID, Role: conversation.RoleTool,
 				ToolID: toolID, ToolName: name, Content: SanitizeForTerminal(result), Time: time.Now(),
-				TurnGeneration: target.turnIdentity.Generation, AccountID: target.turnIdentity.AccountID,
-				ProviderID: target.turnIdentity.ProviderID, ModelID: target.turnIdentity.ModelID})
+				TurnGeneration: identity.Generation, AccountID: identity.AccountID,
+				ProviderID: identity.ProviderID, ModelID: identity.ModelID})
 		}
 		estTokens := toInt(data["tool_est_tokens"])
 		linesAdded := toInt(data["lines_added"])
@@ -283,17 +286,14 @@ func (a *AgentState) handleToolResult(evt AgentEvent, target *Conversation, effe
 		} else {
 			effects.setStatus(toolOperationStatus(name, "done"))
 		}
-		if message := target.findTool(internalID, toolID); message != nil {
-			message.ToolOutcome = outcome
+		facts := transcript.ToolResult{Failed: isError, Tokens: int(estTokens), LinesAdded: int(linesAdded), LinesRemoved: int(linesRemoved), Outcome: &outcome}
+		if duration, present := data["tool_dur_ms"]; present {
+			span := time.Duration(toInt(duration)) * time.Millisecond
+			facts.Duration = &span
 		}
-		target.UpdateToolResult(toolID, internalID, name, result, isError, int(estTokens), int(linesAdded), int(linesRemoved))
+		target.UpdateToolResult(toolID, internalID, result, facts)
 		if references, _ := data["references"].([]attachment.Target); len(references) > 0 {
 			target.SetToolReferences(toolID, internalID, references)
-		}
-		if duration, present := data["tool_dur_ms"]; present {
-			if message := target.findTool(internalID, toolID); message != nil {
-				message.ToolDuration = time.Duration(toInt(duration)) * time.Millisecond
-			}
 		}
 		if interrupted, _ := data["interrupted"].(bool); interrupted {
 			target.MarkToolNotExecuted(toolID, internalID)
@@ -322,7 +322,7 @@ func toolOperationStatus(name, phase string) string {
 	return PascalCaseTool(name) + " done"
 }
 
-func (a *AgentState) handlePermissionResolved(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handlePermissionResolved(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	data, ok := evt.Data.(map[string]any)
 	if !ok {
 		return
@@ -352,7 +352,7 @@ func (a *AgentState) handlePermissionResolved(evt AgentEvent, target *Conversati
 	}
 }
 
-func (a *AgentState) handleBlocking(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleBlocking(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	var data map[string]string
 	questionsJSON := ""
 	if d, ok := evt.Data.(map[string]any); ok {
@@ -398,7 +398,7 @@ func (a *AgentState) handleBlocking(evt AgentEvent, target *Conversation, effect
 // previously chose "Always Allow". It stores a compact permission tag that will
 // be applied to the next matching tool_call message, instead of showing a
 // separate verbose message.
-func (a *AgentState) handleBlockingAuto(evt AgentEvent, target *Conversation) {
+func (a *AgentState) handleBlockingAuto(evt AgentEvent, target *transcript.Conversation) {
 	var data map[string]string
 	if d, ok := evt.Data.(map[string]any); ok {
 		data = make(map[string]string, len(d))
@@ -417,7 +417,7 @@ func (a *AgentState) handleBlockingAuto(evt AgentEvent, target *Conversation) {
 	a.PendingPermTool = tool
 }
 
-func (a *AgentState) handleDone(evt AgentEvent, target *Conversation, effects *AgentEffects) {
+func (a *AgentState) handleDone(evt AgentEvent, target *transcript.Conversation, effects *AgentEffects) {
 	var content, reason string
 	switch d := evt.Data.(type) {
 	case string:

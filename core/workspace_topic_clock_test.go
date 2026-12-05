@@ -37,9 +37,9 @@ func TestWorkspacePublicationClockSleepsUntilAcceptedMutation(t *testing.T) {
 		if a.topic.ready != nil {
 			t.Error("completed publication kept an idle clock armed")
 		}
-		entry, _, _ := a.topic.hub.next(a.topic.hub.sequence() - 1)
+		entry, _, _ := a.topic.hub.Next(a.topic.hub.Sequence() - 1)
 		var update coreprotocol.WorkspaceUpdate
-		if err := coreprotocol.Decode(entry.body, &update); err != nil {
+		if err := coreprotocol.Decode(entry.Body, &update); err != nil {
 			t.Fatal(err)
 		}
 		if len(update.Files) != 100 {
@@ -61,9 +61,9 @@ func TestWorkspacePublicationClockSleepsUntilAcceptedMutation(t *testing.T) {
 	deadline := time.NewTimer(time.Second)
 	defer deadline.Stop()
 	for {
-		entry, wake, _ := a.topic.hub.next(a.topic.hub.sequence() - 1)
+		entry, wake, _ := a.topic.hub.Next(a.topic.hub.Sequence() - 1)
 		var update coreprotocol.WorkspaceUpdate
-		if coreprotocol.Decode(entry.body, &update) == nil && len(update.Files) == 1 && update.Files[0].Path == "next-burst" {
+		if coreprotocol.Decode(entry.Body, &update) == nil && len(update.Files) == 1 && update.Files[0].Path == "next-burst" {
 			break
 		}
 		select {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"crude/app/internal/corefiles"
 )
 
 func installRestartRefusalHelper(t *testing.T, fixture *restartFixture, behavior string) coreOwner {
@@ -19,7 +21,7 @@ func installRestartRefusalHelper(t *testing.T, fixture *restartFixture, behavior
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := stageCoreImage(fixture.host.home, path, digest)
+	image, err := corefiles.StageImage(fixture.host.home, path, digest)
 	if err != nil {
 		t.Fatal(err)
 	}

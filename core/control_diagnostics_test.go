@@ -16,6 +16,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/wiretest"
+	"crude/lsp/lspclient"
 	"crude/types/control"
 	"crude/types/insight"
 	"crude/types/inspect"
@@ -211,7 +212,7 @@ func TestDiagnosticWorkspaceDenseGatewayPreservesCanonicalStatusAndRevision(t *t
 	// Join that producer, then drain its already-queued owner messages before
 	// measuring read-only behavior. A command FIFO barrier alone cannot order
 	// the actor's independent service-event channel.
-	<-a.fileWatch.ready
+	<-a.fileWatch.Ready()
 	// Watch recovery schedules a debounced second assembly. Replace it with
 	// one explicit setup generation and observe its completion, not elapsed time.
 	a.ws.LSPMgr.RefreshAssembly()
@@ -540,10 +541,10 @@ func TestDiagnosticWorkspaceLSPIncludesProgressAndBoundedServerEvidence(t *testi
 	}
 }
 
-type diagnosticEvidenceRuntime struct{ base workspace.LSPRuntime }
-type diagnosticEvidenceClient struct{ workspace.LSPClient }
+type diagnosticEvidenceRuntime struct{ base lspclient.Runtime }
+type diagnosticEvidenceClient struct{ lspclient.Client }
 
-func (r diagnosticEvidenceRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r diagnosticEvidenceRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return diagnosticEvidenceClient{r.base.NewClient(spec, root, admit)}
 }
 func (diagnosticEvidenceClient) Evidence() []string {

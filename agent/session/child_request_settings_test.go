@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
@@ -80,7 +82,7 @@ func newChildWireHarness(t *testing.T, role CategoryConfig) *childWireHarness {
 	s.SetYolo(true)
 	attachDelegationTestCollaboration(t, s)
 	s.SetHistoryHooks(func(context.Context, string, string) error { return nil }, nil)
-	s.SetHistoryMutationHook(func(context.Context, HistoryMutation) error { return nil })
+	s.SetHistoryMutationHook(func(context.Context, localhistory.AgentMutation) error { return nil })
 	h.sender = newMockEventSender()
 	h.sender.ch = make(chan agentEvent, 512)
 	root, err := s.NewOrchestrator(h.sender)

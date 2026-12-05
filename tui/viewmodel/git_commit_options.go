@@ -6,12 +6,13 @@ import (
 	"strings"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // The input is the reviewed index, not working files or dirty editor text.
-func gitCommitWarnings(review workspace.GitCommitReview, detached bool) []string {
+func gitCommitWarnings(review gitrepo.CommitReview, detached bool) []string {
 	var out []string
 	if detached {
 		out = append(out, "No branch will point to this commit.")
@@ -77,15 +78,15 @@ func (m *App) openStagedCommitReview(msg gitCommitWorkflowMsg) {
 			return nil
 		})
 	}})
-	choice := func(label string, on bool, change func(*workspace.GitCommitOptions)) {
+	choice := func(label string, on bool, change func(*gitrepo.CommitOptions)) {
 		prefix := "[ ] "
 		if on {
 			prefix = "[x] "
 		}
 		items = append(items, ui.ContextMenuItem{Label: prefix + label, Action: func() { next := msg; change(&next.options); m.openStagedCommitReview(next) }})
 	}
-	choice("Sign off", msg.options.SignOff, func(o *workspace.GitCommitOptions) { o.SignOff = !o.SignOff })
-	choice("Run Git verification hooks", !msg.options.SkipHooks, func(o *workspace.GitCommitOptions) { o.SkipHooks = !o.SkipHooks })
+	choice("Sign off", msg.options.SignOff, func(o *gitrepo.CommitOptions) { o.SignOff = !o.SignOff })
+	choice("Run Git verification hooks", !msg.options.SkipHooks, func(o *gitrepo.CommitOptions) { o.SkipHooks = !o.SkipHooks })
 	signing := "Git defaults"
 	if msg.options.SigningFormat != "" {
 		signing = msg.options.SigningFormat

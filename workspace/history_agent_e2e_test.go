@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/historyruntime"
+
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/turnloop"
@@ -143,7 +147,7 @@ func TestPromptWithFreshHistoryReachesProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws.AgentMgr.AddOrchestrator(orchestrator.ID, NewAgentState(orchestrator.ID, NewConversation(), &testLogger{}))
+	ws.AgentMgr.AddOrchestrator(orchestrator.ID, NewAgentState(orchestrator.ID, transcript.New(), &testLogger{}))
 	if !ws.SubmitAgentInput(orchestrator.ID, provider.PlainInput("hello")) {
 		t.Fatal("prompt was not admitted")
 	}
@@ -161,7 +165,7 @@ func TestPromptWithFreshHistoryReachesProvider(t *testing.T) {
 	}
 }
 
-func waitAgentHistoryScopes(t *testing.T, service *LocalHistoryService, sessionID, agentID string) []localhistory.MessageScope {
+func waitAgentHistoryScopes(t *testing.T, service *historyruntime.Service, sessionID, agentID string) []localhistory.MessageScope {
 	t.Helper()
 	var scopes []localhistory.MessageScope
 	var err error

@@ -23,6 +23,10 @@ completed plan item.
   Problems, agents and controls consume the same source-qualified results.
 - Let servers analyze their own projects. Crude's responsive closed-file check is
   the fallback, not a second competing project index or a server restart cycle.
+- Rank optional setup and background starts from bounded evidence about the
+  attached workspace and each resolved project root. Open files and explicit
+  actions keep foreground priority. Neither repository size nor a guessed
+  language order grants authority or increases the process or load budget.
 - Workspace Errand handles setup and investigates failures through normal tools,
   permissions and modal questions. It has no separate installer or agent sidebar.
   [Setup](code-intelligence-setup.md) owns its remaining work.
@@ -43,7 +47,7 @@ completed plan item.
 
 | Area | Remaining work | Owner/reference |
 |---|---|---|
-| Detection and resolution | Content-based disambiguation where needed; evaluate tool/runtime compatibility instead of assuming it from discovery. | `insight/catalog/`, `workspace/lsp_assembly.go`; [catalog](../reference/code-intelligence-catalog.md) |
+| Detection and resolution | Content-based disambiguation where needed; evaluate tool/runtime compatibility instead of assuming it from discovery. | `insight/catalog/`, `workspace/langserver/assembly.go`; [catalog](../reference/code-intelligence-catalog.md) |
 | Project configuration | Bind retained build artifacts to autonomous configuration selection, provider scope and invalidation. Keep inferred versus observed flags/targets distinct. | `insight/project/`; [project context](../reference/project-context.md) |
 | Acquisition | Broader Errand setup acceptance; private runtime handling and store-owned package-manager methods remain separate gaps, not a blocker on the working setup screen. | [Setup](code-intelligence-setup.md) |
 | Evaluation and facts | Independent per-feature/configuration fixtures; richer fact kinds and dependency-aware invalidation beyond diagnostics. | `insight/facts/`; [workflow acceptance](ide-workflow-acceptance.md) |
@@ -55,10 +59,17 @@ completed plan item.
 
 ## Current checkpoint
 
-Project checks and policy: the Git review can show existing Problems evidence
-for changed paths and start an explicit user-supplied test command in the
-normal terminal. Git uses the existing facts and terminal owners. Missing or
-stale facts do not certify the staged changes, and tests never commit or push.
+Make ordinary language-tool actions accessible from the Language Tools list.
+Keep per-language preferences in the current Settings draft, and keep removal
+behind the exact managed-store review. Link from the list to the server limit.
+Verify pointer and keyboard routes, shared-command tools, external tools and
+changes of Settings scope.
+
+Extend installed-provider acceptance to large mixed projects on the supported
+native platforms. Include nested repositories, distinct build roots and an
+inventory that reaches the scan limit. Compare workspace and closed-file
+results without opening their files. Preserve existing foreground admission,
+process and system-load budgets when measuring broader coverage.
 
 ## Integration and exit checks
 

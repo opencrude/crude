@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -17,7 +19,7 @@ import (
 	"crude/workspace"
 )
 
-func invoiceBranches(t *testing.T) (string, workspace.GitBranchSummary) {
+func invoiceBranches(t *testing.T) (string, gitrepo.BranchSummary) {
 	t.Helper()
 	root := gitGroupFixtureRepo(t, t.TempDir(), "billing")
 	write := func(name, value string) {
@@ -42,7 +44,7 @@ func invoiceBranches(t *testing.T) (string, workspace.GitBranchSummary) {
 		}
 	}
 	t.Fatal("missing comparison branch")
-	return "", workspace.GitBranchSummary{}
+	return "", gitrepo.BranchSummary{}
 }
 
 func TestConnectedGitBranchFileReviewPinsBothTips(t *testing.T) {
@@ -203,7 +205,7 @@ func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 type gitDailyVisual struct {
 	*App
 	child  string
-	branch workspace.GitBranchSummary
+	branch gitrepo.BranchSummary
 	marked string
 }
 
@@ -230,7 +232,7 @@ func TestGitReviewDecisionsVisual(t *testing.T) {
 		t.Fatal("could not load both commits", plan.err)
 	}
 	steps := gitRebaseSteps(plan.plan.Rows)
-	steps[1].Action = workspace.GitRebaseFixup
+	steps[1].Action = gitrepo.RebaseFixup
 	runAppCommand(t, app, app.readGitRebasePlan(plan, steps))
 	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Review rebase plan" {
 		t.Fatal("review did not open")

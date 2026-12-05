@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitPreviewIgnore reads a literal ignore rule for an untracked file.
@@ -48,7 +50,7 @@ type GitCommonBranchesResult struct {
 
 // GitCreateRepositoryRequest identifies the destination and clone options.
 type GitCreateRepositoryRequest struct {
-	Setup workspace.GitRepositorySetup `json:"setup"`
+	Setup gitrepo.Setup `json:"setup"`
 }
 
 // GitCreateRepositoryResult names the checkout that was created.
@@ -88,7 +90,7 @@ type GitRefListRequest struct {
 
 // GitTagsResult contains local tags and their object IDs.
 type GitTagsResult struct {
-	Tags []workspace.GitTag `json:"tags"`
+	Tags []gitrepo.Tag `json:"tags"`
 }
 
 // GitCreateTagRequest supplies a name, optional target revision and optional annotation.
@@ -101,30 +103,30 @@ type GitCreateTagRequest struct {
 
 // GitStashesResult contains the stash list and its exact selection evidence.
 type GitStashesResult struct {
-	Stashes []workspace.GitStash `json:"stashes"`
+	Stashes []gitrepo.Stash `json:"stashes"`
 }
 
 // GitCreateStashRequest selects the worktree and which changes to save.
 type GitCreateStashRequest struct {
-	RepositoryRoot string                          `json:"repository_root,omitempty"`
-	Options        workspace.GitStashCreateOptions `json:"options"`
+	RepositoryRoot string                     `json:"repository_root,omitempty"`
+	Options        gitrepo.StashCreateOptions `json:"options"`
 }
 
 // GitApplyStashRequest binds apply to a selected stash and controls index restoration.
 type GitApplyStashRequest struct {
-	RepositoryRoot string                      `json:"repository_root,omitempty"`
-	Selection      workspace.GitStashSelection `json:"selection"`
-	RestoreIndex   bool                        `json:"restore_index"`
-	NewBranch      string                      `json:"new_branch,omitempty"`
+	RepositoryRoot string                 `json:"repository_root,omitempty"`
+	Selection      gitrepo.StashSelection `json:"selection"`
+	RestoreIndex   bool                   `json:"restore_index"`
+	NewBranch      string                 `json:"new_branch,omitempty"`
 }
 
 // GitDropStashRequest carries the exact selection evidence from GitStashes.
 type GitDropStashRequest struct {
-	RepositoryRoot string                      `json:"repository_root,omitempty"`
-	Selection      workspace.GitStashSelection `json:"selection"`
+	RepositoryRoot string                 `json:"repository_root,omitempty"`
+	Selection      gitrepo.StashSelection `json:"selection"`
 }
 
 // GitIgnoreRequest carries an exact preview from the selected repository.
 type GitIgnoreRequest struct {
-	Preview workspace.GitIgnorePreview `json:"preview"`
+	Preview gitrepo.IgnorePreview `json:"preview"`
 }

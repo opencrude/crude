@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/tui/chatprojection"
 	"crude/tui/ui"
 	"crude/types/conversation"
@@ -504,7 +506,7 @@ func TestThinkingEmbeddingOwnersSyncAndScrollIndependently(t *testing.T) {
 		}
 	}
 	// Replacement conversations may have the same version, but not the same source.
-	sp.Messages = workspace.NewConversation()
+	sp.Messages = transcript.New()
 	sp.Messages.AppendMessage(conversation.Message{Role: conversation.RoleThinking, Content: "replacement thought"})
 	if !subPanePlainContains(left.Render(sp.ID, sp, 30, 8, 0, true), "replacement thought") {
 		t.Fatal("same-version replacement retained stale source")

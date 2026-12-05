@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/workstatus"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/metrics"
 	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // statusSnapshot is the replicated part of the workspace status center.
@@ -174,7 +175,7 @@ func (s *statusReplica) Notify(n statuscenter.NotificationRecord) string {
 		s.transient = append(s.transient, n)
 		// Only this shell shows a short notice, so only its log records it.
 		if s.w != nil {
-			workspace.LogNotice(s.w.logger, n)
+			workstatus.LogNotice(s.w.logger, n)
 		}
 		if len(s.transient) > maxTransientNotices {
 			s.transient = slices.Delete(s.transient, 0, len(s.transient)-maxTransientNotices)

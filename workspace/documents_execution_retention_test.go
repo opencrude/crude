@@ -29,16 +29,16 @@ func TestExecutionRetentionPreservesUndoAndCleanup(t *testing.T) {
 			prune := func() {
 				t.Helper()
 				executionPut(t, root, "later.txt", name)
-				if _, err := s.history.store.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "timeline"}); err != nil {
+				if _, err := s.history.Snapshot(ctx, localhistory.SnapshotOptions{Kind: "timeline"}); err != nil {
 					t.Fatal(err)
 				}
 				// The physical quota path ignores age/count preferences and
 				// previously removed the integration backup (and its scope WAL).
-				if _, err := s.history.store.Prune(ctx, localhistory.RetentionPolicy{BudgetBytes: 1, MaxSnapshots: 1, KeepHours: 24}); err != nil {
+				if _, err := s.history.Prune(ctx, localhistory.RetentionPolicy{BudgetBytes: 1, MaxSnapshots: 1, KeepHours: 24}); err != nil {
 					t.Fatal(err)
 				}
 				for _, id := range safeties {
-					if err := s.history.store.Verify(ctx, id); err != nil {
+					if err := s.history.Verify(ctx, id); err != nil {
 						t.Fatalf("receipt safety evidence pruned: %s: %v", id, err)
 					}
 				}
@@ -70,7 +70,7 @@ func TestExecutionRetentionPreservesUndoAndCleanup(t *testing.T) {
 				t.Fatalf("cleanup did not archive result: %+v %v", saved, err)
 			}
 			for _, id := range safeties {
-				if err := s.history.store.Verify(ctx, id); err != nil {
+				if err := s.history.Verify(ctx, id); err != nil {
 					t.Fatalf("cleanup removed safety evidence: %s: %v", id, err)
 				}
 			}
@@ -92,7 +92,7 @@ func TestExecutionRetentionMissingOrCorruptSafetyStillBlocksCleanup(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			manifest := filepath.Join(s.history.store.Root(), "manifests", receipt.SafetySnapshotID+".json")
+			manifest := filepath.Join(s.history.Root(), "manifests", receipt.SafetySnapshotID+".json")
 			if damage == "missing" {
 				err = os.Remove(manifest)
 			} else {

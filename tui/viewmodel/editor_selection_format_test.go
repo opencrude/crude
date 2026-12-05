@@ -1,15 +1,7 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"context"
-	"crude/lsp/lspedit"
-	"crude/text/indentation"
-	"crude/tui/editor"
-	"crude/types/control"
-	"crude/types/insight"
-	"crude/types/setting"
-	"crude/workspace"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +9,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/lsp/lspclient"
+	"crude/lsp/lspedit"
+	"crude/text/indentation"
+	"crude/tui/editor"
+	"crude/types/control"
+	"crude/types/insight"
+	"crude/types/setting"
+	"crude/workspace"
 )
 
 type formatCall struct {
@@ -37,7 +40,7 @@ type selectionFormattingClient struct {
 	owner *selectionFormattingRuntime
 }
 
-func (r *selectionFormattingRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *selectionFormattingRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &selectionFormattingClient{r.base.NewClient(spec, root, admit).(*renameConnectedClient), r}
 }
 func (c *selectionFormattingClient) RequestRangeFormatting(_ context.Context, path string, span insight.LSPFormattingSpan, options insight.LSPFormattingOptions) (insight.LSPFormattingResponse, error) {

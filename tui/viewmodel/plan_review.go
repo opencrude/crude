@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -18,7 +20,6 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/conversation"
-	"crude/workspace"
 )
 
 // Plan review: every plan a session proposes in Plan mode is a revision with
@@ -649,7 +650,7 @@ func (m *App) settlePlanReview(agentID string, number int, action conversation.P
 				ed := views[0].Editor
 				settle.Text = ed.Value()
 				if ed.Modified() && !ed.ReadOnly() {
-					save = m.requestEditorSave(ed, workspace.DocumentSaveManual, false)
+					save = m.requestEditorSave(ed, docsave.Manual, false)
 				}
 			}
 		}

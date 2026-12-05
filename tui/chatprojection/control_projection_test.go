@@ -1,12 +1,13 @@
 package chatprojection
 
 import (
-	"crude/tui/theme"
-	"crude/types/conversation"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+
+	"crude/tui/theme"
+	"crude/types/conversation"
 )
 
 func TestControlAndClaimsRenderedParity(t *testing.T) {

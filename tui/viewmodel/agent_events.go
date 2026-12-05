@@ -43,6 +43,9 @@ func (m *App) memoryContextPaths() []string {
 	return paths
 }
 
+// SetCommandExampleContext sets shell-local context before the first frame.
+func (m *App) SetCommandExampleContext(text string) { m.commandExampleContext = text }
+
 func (m *App) submitInput(sessionID, text string, refIDs []string) tea.Cmd {
 	return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
 }
@@ -69,6 +72,9 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	n := m.ws.AgentMgr().Get(sessionID)
 	if n == nil || n.State == nil {
 		return nil
+	}
+	if m.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {
+		input.ContextParts = append(append([]string(nil), input.ContextParts...), m.commandExampleContext)
 	}
 	input.ActivePaths = m.memoryContextPaths()
 	owner := m.ws
@@ -197,7 +203,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 			// Queued input has no context revision yet; steering instead carries
 			// the immutable journal event and exact run that accepted it.
 			steered && (receipt.EventID == "" || receipt.RunID == "" || receipt.OwnerEpoch == 0) ||
-			!queued && !steered && (receipt.TurnGeneration != msg.intent.TurnGeneration || receipt.ContextRevision == 0) {
+			!queued && !steered && (!msg.intent.MatchesTurnGeneration(receipt.TurnGeneration) || receipt.ContextRevision == 0) {
 			return nil
 		}
 		delete(m.pendingInputAdmissions, msg.intent)

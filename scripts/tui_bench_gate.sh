@@ -149,7 +149,8 @@ run_bench '^BenchmarkLargeDiffPreview$' ./tui/chatprojection
 run_bench '^BenchmarkDenseCommand(SettlementPresentedFrame|Reveal)$' ./tui/chatprojection
 run_bench '^BenchmarkDense(Syntax)?DiffPaint$' ./tui/screens/diffview
 run_bench '^BenchmarkGitDiffLongLine(Paint|FarRightPaint)$' ./tui/screens/gitdiff
-run_bench '^BenchmarkGitLogSparseSearch$' ./workspace
+run_bench '^BenchmarkGitLogSparseSearch$' ./workspace/gitrepo
+run_bench '^BenchmarkResolveAssemblyManyCustomLanguages$' ./workspace/langserver
 run_bench '^BenchmarkOpenIndexedHistory$' ./workspace/localhistory
 run_bench '^BenchmarkPublishContext(ReplaceUnrelatedArchiveHistory|RecoveryImage)$' ./agent/sessiondb
 run_bench '^BenchmarkDenseRecoverySnapshot$' ./agent/session

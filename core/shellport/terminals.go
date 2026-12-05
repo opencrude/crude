@@ -3,8 +3,9 @@ package shellport
 import (
 	"context"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
-	"crude/workspace"
 )
 
 // TerminalHost exposes the in-app PTY services.
@@ -19,25 +20,25 @@ type TerminalHost interface {
 
 // TerminalService owns the one parser and reply state for every PTY.
 type TerminalService interface {
-	Acquire(id string, owner workspace.TerminalController) (workspace.TerminalLease, error)
+	Acquire(id string, owner terminalruntime.Controller) (terminalruntime.Lease, error)
 	// AcquireFromAbsent claims control for input typed in this window: it
 	// also replaces a controller whose window lost its connection.
-	AcquireFromAbsent(id string, owner workspace.TerminalController) (workspace.TerminalLease, error)
+	AcquireFromAbsent(id string, owner terminalruntime.Controller) (terminalruntime.Lease, error)
 	// TakeOver is the explicit "Take input control" choice: it also replaces
 	// a controller in another window. Acquire never does.
-	TakeOver(id string, owner workspace.TerminalController) (workspace.TerminalLease, error)
+	TakeOver(id string, owner terminalruntime.Controller) (terminalruntime.Lease, error)
 	Close(id string)
-	Clear(lease workspace.TerminalLease) error
-	Create(opts workspace.TerminalCreateOpts) (workspace.TerminalInfo, error)
-	Detach(owner workspace.TerminalController)
-	Focus(lease workspace.TerminalLease, focused bool) error
-	Key(lease workspace.TerminalLease, key terminalvt.Key) error
-	Mouse(lease workspace.TerminalLease, mouse terminalvt.Mouse) error
-	Paste(lease workspace.TerminalLease, data []byte) error
-	Rename(lease workspace.TerminalLease, name string) error
-	Resize(lease workspace.TerminalLease, cols, rows int) error
+	Clear(lease terminalruntime.Lease) error
+	Create(opts terminalruntime.CreateOptions) (terminalruntime.Info, error)
+	Detach(owner terminalruntime.Controller)
+	Focus(lease terminalruntime.Lease, focused bool) error
+	Key(lease terminalruntime.Lease, key terminalvt.Key) error
+	Mouse(lease terminalruntime.Lease, mouse terminalvt.Mouse) error
+	Paste(lease terminalruntime.Lease, data []byte) error
+	Rename(lease terminalruntime.Lease, name string) error
+	Resize(lease terminalruntime.Lease, cols, rows int) error
 	// Rows returns a detached bounded page; start=-1 requests the active grid.
-	Rows(id string, request terminalvt.RowRequest) (workspace.TerminalProjection, error)
+	Rows(id string, request terminalvt.RowRequest) (terminalruntime.Projection, error)
 }
 
 // TerminalInventoryBarrier is supplied by asynchronous connected replicas.
@@ -53,7 +54,7 @@ type TerminalInventoryBarrier interface {
 type StreamingTerminals interface {
 	StartGrid(id string)
 	SetViewport(id string, request terminalvt.RowRequest)
-	SendInput(workspace.TerminalInput) error
+	SendInput(terminalruntime.Input) error
 	// ApplyTerminalFrame validates exact stream ownership and installs replica
 	// caches on Update. It may supply the latest authoritative error rollback.
 	// Rejection must leave both the message and replica unchanged.
@@ -63,10 +64,10 @@ type StreamingTerminals interface {
 // TerminalFrameMsg is installed on the shell's Update thread, never by the
 // subscription worker. Service identity fences workspace switches.
 type TerminalFrameMsg struct {
-	Prediction *workspace.TerminalProjection // optional local ink, never acknowledged as PTY output
+	Prediction *terminalruntime.Projection // optional local ink, never acknowledged as PTY output
 	Service    TerminalService
 	ID         string
-	Projection workspace.TerminalProjection
+	Projection terminalruntime.Projection
 	Err        error
 	// Frame is the service's opaque stream-generation/input owner token.
 	Frame any
@@ -78,7 +79,7 @@ type TerminalFrameMsg struct {
 // TerminalManager owns the PTY sessions.
 type TerminalManager interface {
 	// Get returns one session snapshot.
-	Get(id string) (workspace.TerminalInfo, bool)
+	Get(id string) (terminalruntime.Info, bool)
 	// List returns terminals in creation order.
-	List() []workspace.TerminalInfo
+	List() []terminalruntime.Info
 }

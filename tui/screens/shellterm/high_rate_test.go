@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/internal/terminalvt"
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Split at PTY-read boundaries, not VT-command boundaries: a movie-like child
@@ -41,7 +42,7 @@ func TestHighRateSynchronizedOutputNeverPresentsPartialFrame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.SetProjection(workspace.TerminalProjection{Info: workspace.TerminalInfo{ID: "movie", Alive: true}, Grid: grid, Generation: generation})
+		s.SetProjection(terminalruntime.Projection{Info: terminalruntime.Info{ID: "movie", Alive: true}, Grid: grid, Generation: generation})
 		buf := surface.NewCellBuffer(40, 11)
 		s.Paint(buf, 0, 0, ui.PaintContext{})
 		return compositor.GenerateANSI(buf), buf.Get(0, 0).Attr&cell.AttrReverse != 0

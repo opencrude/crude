@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // This opt-in fixture is driven sequentially by scripts/tuishot.sh. It uses a
@@ -60,14 +61,14 @@ func TestTerminalSnapshotVisualAcceptance(t *testing.T) {
 type terminalSnapshotVisualModel struct {
 	*App
 	failures                                     []string
-	latest, retained                             workspace.TerminalProjection
+	latest, retained                             terminalruntime.Projection
 	retainedText                                 string
 	created, checkpoint, menu, resized, finished bool
 }
 
 func (*terminalSnapshotVisualModel) Init() tea.Cmd { return tickCmd() }
 
-func terminalVisualText(p workspace.TerminalProjection) string {
+func terminalVisualText(p terminalruntime.Projection) string {
 	var out strings.Builder
 	for _, row := range p.Grid.Cells {
 		for _, c := range row {

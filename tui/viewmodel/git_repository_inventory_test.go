@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func openRepoActionsForTest(t *testing.T, app *App) {
@@ -119,7 +120,7 @@ func TestGitRepositoryInventoryRefreshFencesOldMenuAndWorkspace(t *testing.T) {
 	app.toggleWorkspacePanel(termdock.PanelGit)
 	app.Update(app.tickGitRepositoryCatalog(time.Now())())
 	list := repositoryList(t, app)
-	old.rows = []workspace.GitRepositorySummary{{Root: filepath.Join(root, "stale")}}
+	old.rows = []gitrepo.RepositorySummary{{Root: filepath.Join(root, "stale")}}
 	app.Update(old)
 	if repositoryList(t, app) != list {
 		t.Fatal("Old scan replaced the reopened menu")
@@ -138,7 +139,7 @@ func TestGitRepositoryInventoryRefreshFencesOldMenuAndWorkspace(t *testing.T) {
 		t.Fatal("Failed inventory read did not release its slot")
 	}
 	result = cmd().(gitRepositoryCatalogMsg)
-	result.rows = []workspace.GitRepositorySummary{{Root: filepath.Join(root, "stale")}}
+	result.rows = []gitrepo.RepositorySummary{{Root: filepath.Join(root, "stale")}}
 	app.workspaceSwitchGen.Add(1)
 	app.Update(result)
 	assertGitRepositorySelection(t, app, filepath.Base(root))
@@ -181,7 +182,7 @@ func TestFindAndSwitchRepositoryAmongTwoThousand(t *testing.T) {
 	msg.rows = msg.rows[:1]
 	for i := range 2000 {
 		path := fmt.Sprintf("group-%04d/library", i)
-		msg.rows = append(msg.rows, workspace.GitRepositorySummary{Root: filepath.Join(root, filepath.FromSlash(path)), Name: "library", Path: path})
+		msg.rows = append(msg.rows, gitrepo.RepositorySummary{Root: filepath.Join(root, filepath.FromSlash(path)), Name: "library", Path: path})
 	}
 	replies := make(chan tea.Msg, 8)
 	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { replies <- msg }))

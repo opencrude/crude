@@ -4,21 +4,28 @@ import (
 	"errors"
 	"testing"
 
+	"crude/workspace/projectstore"
+
+	"crude/internal/testterminal"
 	"crude/workspace/document"
+	"crude/workspace/terminalruntime"
 )
 
 func TestWorkspaceRecentActivityCountsOnlyRetainedResourceState(t *testing.T) {
 	ws := &Workspace{
 		AgentMgr: NewAgentManager(),
-		TermMgr: &TerminalManager{items: map[string]*terminalSession{
-			"open shell": {alive: true, interactive: true},
-			"exited":     {alive: false},
-		}},
+		TermMgr:  terminalruntime.NewManager(t.TempDir()),
 		LiveDocuments: &DocumentService{docs: map[string]*liveDocument{
 			"saved":   {snapshot: document.Snapshot{Path: "saved.txt"}},
 			"edited":  {snapshot: document.Snapshot{Path: "edited.txt", Dirty: true}},
 			"unnamed": {snapshot: document.Snapshot{Dirty: true}},
 		}},
+	}
+	t.Cleanup(ws.TermMgr.CloseAll)
+	command, args := testterminal.Command(t, "idle")
+	term, err := ws.TermMgr.Create(terminalruntime.CreateOptions{Command: command, Args: args})
+	if err != nil {
+		t.Fatal(err)
 	}
 	root := &AgentState{Running: true}
 	waiting := &AgentState{PendingBlockID: "question"}
@@ -27,30 +34,28 @@ func TestWorkspaceRecentActivityCountsOnlyRetainedResourceState(t *testing.T) {
 	ws.AgentMgr.AddSubAgent("done", "root", "", "", "", &AgentState{Completed: true})
 	ws.AgentMgr.AddOrchestrator("idle", &AgentState{})
 
-	if got := ws.RecentActivity(); got != (Activity{
-		Agents: ActivityCount{2, true}, Terminals: ActivityCount{1, true}, Unsaved: ActivityCount{2, true},
+	if got := ws.RecentActivity(); got != (projectstore.Activity{
+		Agents: projectstore.ActivityCount{Value: 2, Observed: true}, Terminals: projectstore.ActivityCount{Value: 1, Observed: true}, Unsaved: projectstore.ActivityCount{Value: 2, Observed: true},
 	}) {
 		t.Fatalf("retained activity = %+v", got)
 	}
 	root.Running, root.Completed, waiting.PendingBlockID = false, true, ""
-	ws.TermMgr.items["open shell"].alive = false
+	ws.TermMgr.Close(term.ID)
 	ws.LiveDocuments.docs["edited"].snapshot.Dirty = false
 	ws.LiveDocuments.docs["unnamed"].snapshot.Dirty = false
-	if got := ws.RecentActivity(); got != (Activity{
-		Agents: ActivityCount{Observed: true}, Terminals: ActivityCount{Observed: true}, Unsaved: ActivityCount{Observed: true},
+	if got := ws.RecentActivity(); got != (projectstore.Activity{
+		Agents: projectstore.ActivityCount{Observed: true}, Terminals: projectstore.ActivityCount{Observed: true}, Unsaved: projectstore.ActivityCount{Observed: true},
 	}) {
 		t.Fatalf("settled resources did not read as observed zero: %+v", got)
 	}
 }
 
 func TestWorkspaceRecentActivityDoesNotWaitForResourceLocks(t *testing.T) {
-	ws := &Workspace{AgentMgr: NewAgentManager(), TermMgr: &TerminalManager{}, LiveDocuments: &DocumentService{}}
-	ws.TermMgr.mu.Lock()
+	ws := &Workspace{AgentMgr: NewAgentManager(), LiveDocuments: &DocumentService{}}
 	ws.LiveDocuments.mu.Lock()
-	if got := ws.RecentActivity(); !got.Agents.Observed || got.Terminals.Observed || got.Unsaved.Observed {
+	if got := ws.RecentActivity(); !got.Agents.Observed || !got.Terminals.Observed || got.Unsaved.Observed {
 		t.Fatalf("unavailable resources were reported as measured zero: %+v", got)
 	}
-	ws.TermMgr.mu.Unlock()
 	ws.LiveDocuments.mu.Unlock()
 	ws.LiveDocuments.stateErr = errors.New("recovery not available")
 	if ws.RecentActivity().Unsaved.Observed {

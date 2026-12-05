@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/projectstore"
+
+	"crude/tui/agentnav"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
@@ -28,7 +32,7 @@ func TestFocusPrecedence_TreeWinsOverVisibleLauncher(t *testing.T) {
 	app.BufferMgr = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
 	wsOf(app).AgentMgr = workspace.NewAgentManager()
-	app.AgentView = NewAgentViewState(app.ws.AgentMgr())
+	app.AgentView = agentnav.New(app.ws.AgentMgr())
 
 	app.launcherScreen.SetData(dir, nil)
 	app.paintShellFrame()
@@ -70,12 +74,12 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
 	wsOf(app).AgentMgr = workspace.NewAgentManager()
-	app.AgentView = NewAgentViewState(app.ws.AgentMgr())
+	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 28)
 	app.Tree.Visible = true
 	app.sidebarScreen.SetModel(model)
-	app.launcherScreen.SetData(dir, []workspace.Info{{
+	app.launcherScreen.SetData(dir, []projectstore.Info{{
 		ID: "other", ProjectDir: filepath.Join(t.TempDir(), "other"),
 	}})
 	app.paintShellFrame()

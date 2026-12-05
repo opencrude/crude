@@ -12,6 +12,7 @@ import (
 
 	"crude/lsp/lspcompletion"
 	"crude/lsp/lspedit"
+	"crude/lsp/lspnav"
 	"crude/types/insight"
 	"crude/workspace/document"
 )
@@ -101,7 +102,7 @@ func (w *Workspace) RequestLSPCompletions(ctx context.Context, owner document.Ow
 	s.pruneCompletionViewsLocked()
 	text, err := s.readOnlyLSPSourceLocked(owner, source)
 	if err == nil {
-		err = validateNavigationPosition(string(text), line, col)
+		err = lspnav.ValidatePosition(string(text), line, col)
 	}
 	previous := s.completionViews[key]
 	if err == nil && previous != nil && sequence <= previous.sequence {
@@ -163,7 +164,7 @@ func (w *Workspace) RequestLSPCompletions(ctx context.Context, owner document.Ow
 	if err != nil {
 		return insight.LSPCompletionSet{}, err
 	}
-	check, err := w.LSPMgr.completionFence(response.Boundary, response.WireVersion, response.FeatureGeneration)
+	check, err := w.LSPMgr.CompletionFence(response.Boundary, response.WireVersion, response.FeatureGeneration)
 	if err != nil {
 		return insight.LSPCompletionSet{}, err
 	}

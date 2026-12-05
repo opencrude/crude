@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -11,7 +13,6 @@ import (
 	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type section uint8
@@ -28,7 +29,7 @@ type entry struct {
 	header  bool
 	section section
 	count   int
-	change  workspace.GitChange
+	change  gitrepo.Change
 }
 
 // changeList keeps the preview cursor separate from the checked file sets.
@@ -36,7 +37,7 @@ type changeList struct {
 	ui.Base
 	owner    *Panel
 	entries  []entry
-	groups   [sectionCount][]workspace.GitChange
+	groups   [sectionCount][]gitrepo.Change
 	checked  [sectionCount]map[string]bool
 	folded   [sectionCount]bool
 	selected int
@@ -59,20 +60,20 @@ func newChangeList(owner *Panel) *changeList {
 func (list *changeList) setTokens(tokens *ui.TokenSet) { list.bar.SetTokens(tokens) }
 
 // setChanges rebuilds the rows, keeping the selected change by identity.
-func (list *changeList) setChanges(changes []workspace.GitChange) {
+func (list *changeList) setChanges(changes []gitrepo.Change) {
 	selectedKey, previous := list.selectedKey(), list.selected
 	selectedHeader := sectionCount
 	if previous >= 0 && previous < len(list.entries) && list.entries[previous].header {
 		selectedHeader = list.entries[previous].section
 	}
-	var groups [sectionCount][]workspace.GitChange
+	var groups [sectionCount][]gitrepo.Change
 	for _, change := range changes {
 		switch change.Area {
-		case workspace.GitAreaConflict:
+		case gitrepo.AreaConflict:
 			groups[sectionConflicts] = append(groups[sectionConflicts], change)
-		case workspace.GitAreaUntracked:
+		case gitrepo.AreaUntracked:
 			groups[sectionUntracked] = append(groups[sectionUntracked], change)
-		case workspace.GitAreaStaged:
+		case gitrepo.AreaStaged:
 			groups[sectionStaged] = append(groups[sectionStaged], change)
 		default:
 			groups[sectionChanges] = append(groups[sectionChanges], change)
@@ -140,9 +141,9 @@ func (list *changeList) selectedKey() string {
 	return ""
 }
 
-func (list *changeList) selectedChange() (workspace.GitChange, bool) {
+func (list *changeList) selectedChange() (gitrepo.Change, bool) {
 	if list.selected < 0 || list.selected >= len(list.entries) || list.entries[list.selected].header {
-		return workspace.GitChange{}, false
+		return gitrepo.Change{}, false
 	}
 	return list.entries[list.selected].change, true
 }
@@ -184,8 +185,8 @@ func (list *changeList) stageSelection() (int, int) {
 		len(list.groups[sectionChanges]) + len(list.groups[sectionUntracked])
 }
 
-func (list *changeList) checkedChanges(sections ...section) []workspace.GitChange {
-	var changes []workspace.GitChange
+func (list *changeList) checkedChanges(sections ...section) []gitrepo.Change {
+	var changes []gitrepo.Change
 	for _, sec := range sections {
 		for _, change := range list.groups[sec] {
 			if list.checked[sec][change.Path] {
@@ -444,7 +445,7 @@ func (list *changeList) intent(id string, index int) *ui.Action {
 	if id == ActionDiscard || id == ActionOpenFile {
 		return &ui.Action{ID: id, Payload: item.change}
 	}
-	return &ui.Action{ID: id, Payload: []workspace.GitChange{item.change}}
+	return &ui.Action{ID: id, Payload: []gitrepo.Change{item.change}}
 }
 
 func (list *changeList) move(direction int) bool {
@@ -531,7 +532,7 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 			paint.Action = list.intent(ActionOpenFile, list.selected)
 		}
 	case "d", "delete":
-		if change, ok := list.selectedChange(); ok && change.Area == workspace.GitAreaWorking {
+		if change, ok := list.selectedChange(); ok && change.Area == gitrepo.AreaWorking {
 			paint.Action = list.intent(ActionDiscard, list.selected)
 		}
 	case "ctrl+a":

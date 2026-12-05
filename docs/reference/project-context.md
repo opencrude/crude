@@ -5,7 +5,7 @@
 
 ## Owner and scope
 
-`Workspace.ProjectContext` owns one `ProjectContextService` for a retained
+`Workspace.ProjectContext` holds one `projectcontext.Service` for a retained
 workspace generation. It consumes explicit inert artifact selections through
 the passive compilation-database and CMake File API importers in
 `insight/project/` and `insight/project/cmake/`. Those libraries still perform no
@@ -66,7 +66,7 @@ queue, per-event worker or source-text mirror is retained.
 
 ## Generations and stale evidence
 
-`ProjectContextSnapshot` separates the current input generation from its last
+`projectcontext.Snapshot` separates the current input generation from its last
 accepted observation generation. Artifacts identify the exact bytes and byte
 count, including whitespace; they do not establish producer authenticity.
 Snapshots detach their slices. Imported models are immutable with detached

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	"github.com/aymanbagabas/go-udiff"
 
 	"crude/agent/prompt"
@@ -25,11 +27,11 @@ var ErrGitNoChanges = errors.New("there are no changes to describe")
 type CommitMessageWriter struct {
 	Model     string
 	completer session.TextCompleter
-	git       *GitService
+	git       *gitrepo.Service
 }
 
 // ForRepository binds this writer's reads to the selected worktree.
-func (writer CommitMessageWriter) ForRepository(service *GitService) CommitMessageWriter {
+func (writer CommitMessageWriter) ForRepository(service *gitrepo.Service) CommitMessageWriter {
 	writer.git = service
 	return writer
 }
@@ -46,7 +48,7 @@ func (w *Workspace) PrepareCommitMessageWriter() (CommitMessageWriter, error) {
 	}
 	service := w.Git
 	if service == nil {
-		service = NewGitService(w.RootPath)
+		service = gitrepo.New(w.RootPath)
 	}
 	return CommitMessageWriter{Model: completer.Model, completer: completer, git: service}, nil
 }
@@ -64,7 +66,7 @@ func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit
 	if stageAll && len(snapshot.Changes) == 0 || !stageAll && len(snapshot.StagedPaths()) == 0 {
 		return "", ErrGitNoChanges
 	}
-	var comparisons []GitComparison
+	var comparisons []gitrepo.Comparison
 	if stageAll {
 		results, err := writer.git.CompareChanges(ctx, snapshot.Changes)
 		if err != nil {
@@ -103,7 +105,7 @@ func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit
 
 // commitMessageDiff renders bounded unified diffs; binary and oversized files
 // are named rather than dumped.
-func commitMessageDiff(comparisons []GitComparison) string {
+func commitMessageDiff(comparisons []gitrepo.Comparison) string {
 	var out strings.Builder
 	for _, comparison := range comparisons {
 		if out.Len() >= commitMessageDiffLimit {

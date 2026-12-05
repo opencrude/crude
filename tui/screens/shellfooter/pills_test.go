@@ -102,3 +102,52 @@ func TestWorkspaceSurvivesNarrowFooter(t *testing.T) {
 		}
 	}
 }
+
+func TestTouchingPillsWithEqualHuesKeepVisibleBoundaries(t *testing.T) {
+	for _, th := range theme.AllPresets() {
+		for _, width := range []int{24, 49, 100} {
+			segments := stripSegments()
+			// A repeated hue can come from shared attention or from fitting
+			// away the normally intervening panel, including beside More.
+			for i := range segments {
+				segments[i].FillRole = ui.ColorMuted
+			}
+			screen, _, buf := paintFooterBuffer(th, Projection{Right: segments}, width)
+			for i, child := range screen.Children() {
+				bounds := child.Bounds()
+				color := buf.Get(bounds.X, 1)
+				if cell.ContrastRatio(color.FG, color.BG) < 4.5 {
+					t.Fatalf("%s width %d unreadable pill at %d", th.Name, width, bounds.X)
+				}
+				if i > 0 && buf.Get(bounds.X-1, 1).BG.Equal(color.BG) {
+					t.Fatalf("%s width %d merged neighboring controls at %d", th.Name, width, bounds.X)
+				}
+			}
+		}
+	}
+}
+
+func TestThemeSwitchRecolorsMountedPillsWithoutMovingThem(t *testing.T) {
+	segments := []Segment{
+		{Text: "Memory", FillRole: ui.ColorStatusMemory, Pill: true, Action: "memory"},
+		{Text: "Performance", FillRole: ui.ColorMuted, Pill: true, Action: "performance"},
+	}
+	screen, host, buf := paintFooterBuffer(theme.DefaultDark(), Projection{Right: segments}, 52)
+	bounds := make(map[string]ui.Rect)
+	before := make(map[string]cell.Color)
+	for _, s := range segments {
+		bounds[s.Action], _ = screen.SegmentBounds(s.Action)
+		before[s.Action] = buf.Get(bounds[s.Action].X, 1).BG
+	}
+	light := theme.DefaultLight()
+	host.SetTheme(light)
+	host.Paint(buf)
+	for _, s := range segments {
+		b, ok := screen.SegmentBounds(s.Action)
+		got := buf.Get(b.X, 1).BG
+		_, want := ui.NewTokenSet(light).StatusStripColors(s.FillRole, false, false)
+		if !ok || b != bounds[s.Action] || got.Equal(before[s.Action]) || !got.Equal(want) {
+			t.Fatalf("%s did not adopt the new theme at the same bounds: %+v %+v", s.Action, b, got)
+		}
+	}
+}

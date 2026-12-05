@@ -6,6 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+	"crude/workspace/langserver"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/agent/collaboration"
 	"crude/types/setting"
 	"crude/workspace/fileio"
@@ -25,11 +30,11 @@ type switchPreflightSnapshot struct {
 	collaboration *collaboration.Store
 	agentMgr      *AgentManager
 	paneMgr       *PaneManager
-	lspMgr        *LSPManager
+	lspMgr        *langserver.Manager
 	projectSearch *ProjectSearchService
 	fileOps       *FileOpsService
-	git           *GitService
-	termMgr       *TerminalManager
+	git           *gitrepo.Service
+	termMgr       *terminalruntime.Manager
 	session       *Session
 	search        ProjectSearchRequest
 }

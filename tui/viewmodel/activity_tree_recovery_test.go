@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
@@ -216,7 +218,7 @@ func TestCompletedPaneAndActivityShareOneSpacer(t *testing.T) {
 // and permit a click on a redacted command leaf to reveal the full command.
 func TestActivityTreeCommandClickAndEmptyEnvelopeRecovery(t *testing.T) {
 	const command = "echo alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"
-	conv := workspace.NewConversation()
+	conv := transcript.New()
 	conv.AppendMessage(conversation.Message{InternalID: "reply:progress", Role: "assistant", Content: "Checking.", Time: time.Unix(1, 0)})
 	conv.AppendMessage(conversation.Message{InternalID: "empty", Role: "assistant", Time: time.Unix(2, 0)})
 	conv.AppendMessage(conversation.Message{InternalID: "read", Role: "tool", ToolName: "read_file", ToolArgs: "one.go", ToolStatus: "success", Content: "file", Time: time.Unix(3, 0)})

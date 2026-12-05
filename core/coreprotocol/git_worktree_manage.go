@@ -1,6 +1,8 @@
 package coreprotocol
 
-import "crude/workspace"
+import (
+	"crude/workspace/gitrepo"
+)
 
 const (
 	// GitReviewWorktreeAction checks one linked worktree without changing it.
@@ -11,18 +13,18 @@ const (
 
 // GitReviewWorktreeActionRequest selects an exact worktree and action.
 type GitReviewWorktreeActionRequest struct {
-	RepositoryRoot string                         `json:"repository_root"`
-	Selection      workspace.GitWorktreeSelection `json:"selection"`
+	RepositoryRoot string                    `json:"repository_root"`
+	Selection      gitrepo.WorktreeSelection `json:"selection"`
 }
 
 // GitReviewWorktreeActionResult includes the current review and its token.
 type GitReviewWorktreeActionResult struct {
-	Review workspace.GitWorktreeReview `json:"review"`
+	Review gitrepo.WorktreeReview `json:"review"`
 }
 
 // GitApplyWorktreeActionRequest binds the effect to the exact review.
 type GitApplyWorktreeActionRequest struct {
-	RepositoryRoot string                         `json:"repository_root"`
-	Selection      workspace.GitWorktreeSelection `json:"selection"`
-	Token          string                         `json:"token"`
+	RepositoryRoot string                    `json:"repository_root"`
+	Selection      gitrepo.WorktreeSelection `json:"selection"`
+	Token          string                    `json:"token"`
 }

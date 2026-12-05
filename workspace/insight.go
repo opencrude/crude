@@ -33,24 +33,18 @@ type insightEntry struct {
 // mutation only offers identities; the worker reads immutable text off-thread.
 // No parser, query, I/O or full-text copy runs in the mutation path.
 type InsightService struct {
-	documents                *DocumentService
-	mu                       sync.Mutex
-	entries                  map[string]*insightEntry
-	queue                    []*insightEntry
-	version                  uint64
-	generation               string
-	bytes                    int
-	ctx                      context.Context
-	cancel                   context.CancelFunc
-	wake                     chan struct{}
-	done                     chan struct{}
-	diagnostics              *facts.Store
-	diagnosticDetail         string
-	diagnosticSummaryVersion uint64
-	diagnosticSummaryEnabled bool
-	diagnosticSummaryFloor   string
-	diagnosticSummaryCached  bool
-	diagnosticSummary        insight.ProjectInsights
+	documents   *DocumentService
+	mu          sync.Mutex
+	entries     map[string]*insightEntry
+	queue       []*insightEntry
+	version     uint64
+	generation  string
+	bytes       int
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wake        chan struct{}
+	done        chan struct{}
+	diagnostics *facts.Store
 }
 
 func newInsightService(documents *DocumentService) *InsightService {

@@ -134,6 +134,7 @@ type authoredServer struct {
 	Package               *string              `json:"package"`
 	DiagnosticScope       string               `json:"diagnostic_scope"`
 	DiagnosticRootMarkers []string             `json:"diagnostic_root_markers,omitempty"`
+	DiagnosticDiskPull    []string             `json:"diagnostic_disk_pull,omitempty"`
 	Hints                 *catalog.HintsRecord `json:"hints"`
 }
 
@@ -456,6 +457,7 @@ func Import(pins Pins, helixTOML, masonJSON, authoredJSON []byte) (catalog.Docum
 		}
 		server.DiagnosticScope = patch.DiagnosticScope
 		server.DiagnosticRootMarkers = patch.DiagnosticRootMarkers
+		server.DiagnosticDiskPull = patch.DiagnosticDiskPull
 		server.Hints = patch.Hints
 		server.Note = patch.Note
 		server.Sources = appendUnique(server.Sources, sourceAuthored)

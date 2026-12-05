@@ -13,11 +13,13 @@ are not restored.
 | Owner | Responsibility |
 |-------|----------------|
 | `tui/window/window.go`, `tui/window/groups.go` | One resource-tab identity, group membership/order, selected tab per group, focused group, recursive `PaneNode` topology |
+| `tui/agentnav/` | Shell-local agent selection and tab visibility over exact inventory nodes; no lifecycle or transcript state |
 | `tui/viewmodel/main_panes.go` | Retained group controls and per-tab views, parent-local geometry, compact presentation, session-family chrome placement |
 | `tui/viewmodel/main_pane_actions.go` | Input policy, group activation, split/move/merge/resize commands, open/move beside, drop targets and preview, owner-bound file picker |
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
-| `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places and their restore |
+| `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
+| `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
 | `tui/viewmodel/floating_panes.go` | Pane windows: one WM window per floating group, window/group focus agreement, host resolution for focus and geometry |
 | `tui/viewmodel/panel_placement.go` | Workspace surfaces (Git, Problems, Notices, Workspace, Memory, Board) placed in the dock, a main tab or a pane window |
 | `tui/ui/action_registry.go` | Shared shortcut and palette metadata |
@@ -231,10 +233,9 @@ editor/chat facts. Workspace status remains workspace-owned.
   the shared baseline spans the group, including the action. It creates a
   session in that group, not a new empty split. The bold accent glyph has a
   five-column label-row target (clamped only on tiny grids). Pointer hover
-  paints no highlight: the strip is two rows of cells, so any fill either falls
-  short of the bar's bottom rule or hangs past it. Keyboard focus still fills
-  the label band with the accent chip. `ui.Tabs` alone paints the continuous
-  baseline beneath the action; that row does not activate **+**.
+  highlights only that label row, including in comparison panes. Keyboard
+  focus fills the same row with the accent chip. `ui.Tabs` alone paints the
+  continuous baseline beneath the action; that row does not activate **+**.
 - Double-clicking the empty label band after **+** opens an unnamed buffer in
   that pane. It does not change the **+** New Session action. The buffer has no
   disk path until the user saves it.

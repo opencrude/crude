@@ -19,6 +19,8 @@ type SpanStyle struct {
 	PadLeft                 int
 	TideWidth               int
 	AccentSuffix            string
+	ActivityText            string // equal-width alternate label on the shared activity clock
+	Tooltip                 string
 	SuffixInk               SemanticColor
 }
 
@@ -34,10 +36,14 @@ type ActionSpans struct {
 
 type actionSpan struct {
 	*Button
-	target string
-	style  SpanStyle
-	used   bool
-	tide   TextTideMotion
+	target         string
+	style          SpanStyle
+	used           bool
+	tide           TextTideMotion
+	previousPill   *actionSpan
+	pillTokens     *TokenSet
+	pillVersion    uint64
+	pillFG, pillBG cell.Color
 }
 
 // Begin starts a new strip layout while keeping retained control identities.
@@ -81,6 +87,13 @@ func (s *ActionSpans) Place(ctx LayoutContext, r Rect, text, action, target stri
 	selected.SetTokens(s.tokens)
 	selected.Layout(ctx, r)
 	selected.style, selected.used = style, true
+	selected.pillTokens, selected.previousPill = nil, nil
+	if n := len(s.visible); style.Pill && n > 0 {
+		previous := s.visible[n-1].(*actionSpan)
+		if bounds := previous.Bounds(); previous.style.Pill && bounds.Y == r.Y && bounds.X+bounds.W == r.X {
+			selected.previousPill = previous
+		}
+	}
 	s.visible = append(s.visible, selected)
 }
 
@@ -127,6 +140,19 @@ func (c *actionSpan) HandleControl(ctx EventContext, op ControlOperation) (Event
 	return r, err
 }
 
+func (c *actionSpan) Tooltip() (string, Rect, bool) {
+	r := c.Bounds()
+	return c.style.Tooltip, Rect{W: r.W, H: r.H}, c.style.Tooltip != "" && !r.Empty()
+}
+
+func (c *actionSpan) Semantics() Semantics {
+	sem := c.Button.Semantics()
+	if c.style.Tooltip != "" {
+		sem.Label = c.style.Tooltip
+	}
+	return sem
+}
+
 func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 	r := c.Bounds()
 	if r.Empty() {
@@ -138,7 +164,7 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		bg = t.Color(style.Surface)
 	}
 	if style.Pill {
-		fg, bg = t.StatusStripColors(style.Fill, style.Active, style.Attention)
+		fg, bg = c.pillColors(t)
 	}
 	var attr cell.Attrs
 	if style.Bold || style.Active {
@@ -156,6 +182,9 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x, y := ox+r.X, oy+r.Y
 	text := c.label // the strip has already measured and fitted this exact label
+	if style.ActivityText != "" && !BlinkOn(ctx.Frame) {
+		text = style.ActivityText
+	}
 	if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
@@ -175,4 +204,19 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 			buf.Set(x+i, y, cellAt)
 		}
 	}
+}
+
+// Resolve colors against the current theme without recalculating hit geometry.
+func (c *actionSpan) pillColors(tokens *TokenSet) (fg, bg cell.Color) {
+	if c.pillTokens == tokens && c.pillVersion == tokens.ColorVersion {
+		return c.pillFG, c.pillBG
+	}
+	previous := cell.NoColor
+	if c.previousPill != nil {
+		_, previous = c.previousPill.pillColors(tokens)
+	}
+	bg = tokens.StatusStripFillBeside(c.style.Fill, c.style.Active, c.style.Attention, previous)
+	fg = cell.ContrastInk(bg)
+	c.pillTokens, c.pillVersion, c.pillFG, c.pillBG = tokens, tokens.ColorVersion, fg, bg
+	return fg, bg
 }

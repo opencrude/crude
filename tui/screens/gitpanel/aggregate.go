@@ -3,9 +3,10 @@ package gitpanel
 import (
 	"fmt"
 
+	"crude/workspace/gitrepo"
+
 	"crude/tui/screens/gitdiff"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 const (
@@ -26,7 +27,7 @@ type RepositoryChange struct{ Root, Key string }
 // RepositoryChanges is one worktree's group in the workspace Changes list.
 type RepositoryChanges struct {
 	Root, Label string
-	Changes     []workspace.GitChange
+	Changes     []gitrepo.Change
 	Stale       bool
 }
 
@@ -61,7 +62,7 @@ func (panel *Panel) SetAllChanges(groups []RepositoryChanges, status string, row
 		for _, change := range group.Changes {
 			key := gitdiff.ChangeKey(change)
 			detail := change.Description
-			if change.Area == workspace.GitAreaStaged {
+			if change.Area == gitrepo.AreaStaged {
 				detail = "Staged · " + detail
 			}
 			rows = append(rows, ui.ListItem{ID: group.Root + "\x00" + key, Label: "  " + change.Path, Detail: detail, Payload: RepositoryChange{Root: group.Root, Key: key}})

@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 // Exercise the detached core and actual CLI/helper, not just a terminal manager
@@ -58,11 +59,11 @@ func TestCoreStopAndHandoverAfterTerminalCommandCompletes(t *testing.T) {
 					}
 					defer func(c *coreclient.Client) { _ = c.Close() }(client)
 					attached := attach(t, client, root)
-					var info workspace.TerminalInfo
-					if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &workspace.TerminalCreateOpts{Cols: 120, Rows: 18}, &info); err != nil {
+					var info terminalruntime.Info
+					if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalCreate, &terminalruntime.CreateOptions{Cols: 120, Rows: 18}, &info); err != nil {
 						t.Fatal(err)
 					}
-					var lease workspace.TerminalLease
+					var lease terminalruntime.Lease
 					if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.TerminalControl, &coreprotocol.TerminalIDRequest{ID: info.ID}, &lease); err != nil {
 						t.Fatal(err)
 					}
@@ -145,7 +146,7 @@ func TestCoreStopAndHandoverAfterTerminalCommandCompletes(t *testing.T) {
 func awaitCoreTerminalLine(t *testing.T, ctx context.Context, client *coreclient.Client, workspaceID, terminalID, line string) {
 	t.Helper()
 	for {
-		var p workspace.TerminalProjection
+		var p terminalruntime.Projection
 		if err := client.Call(ctx, workspaceID, coreprotocol.TerminalRows, &coreprotocol.TerminalRowsRequest{ID: terminalID, Start: -1}, &p); err != nil {
 			t.Fatal(err)
 		}

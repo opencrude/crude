@@ -17,6 +17,14 @@ import (
 
 const ConversationSnapshotVersion = 1
 
+// DisplayTimes records the first visible occurrence of each row represented
+// by a provider message or tool result. Zero means no time was observed.
+type DisplayTimes struct {
+	Text     int64 `json:"text,omitempty"`
+	Thinking int64 `json:"thinking,omitempty"`
+	Tool     int64 `json:"tool,omitempty"`
+}
+
 type DisplayMeta struct {
 	ExecutionID     string                 `json:"execution_id,omitempty"`
 	SnapshotVersion int                    `json:"snapshot_version,omitempty"`
@@ -31,6 +39,7 @@ type DisplayMeta struct {
 	// Writer inputs that session canonicalization projects into Snapshots;
 	// hydration reads only Snapshots. DisplayRole also marks assignment and
 	// hidden runtime-context rows.
+	Observed        DisplayTimes        `json:"-"`
 	DisplayRole     string              `json:"display_role,omitempty"`
 	DisplayContent  string              `json:"display_content,omitempty"`
 	ReferenceLabels []string            `json:"reference_labels,omitempty"`
@@ -70,6 +79,7 @@ type MessageRow struct {
 	AgentID          sql.NullString
 	CreatedAt        int64
 	DisplayMeta      sql.NullString
+	FirstAcceptedAt  int64
 }
 
 type MessageWithMeta struct {
@@ -77,6 +87,9 @@ type MessageWithMeta struct {
 	Meta      DisplayMeta
 	Turn      int
 	CreatedAt int64
+	// FirstAcceptedAt is independent durable order evidence. It is not a
+	// substitute for the stored timestamp or part of transcript identity.
+	FirstAcceptedAt int64
 }
 
 type persistedMessage struct {
@@ -520,11 +533,12 @@ func LoadMessages(db *sql.DB) ([]provider.ChatMessage, []int, error) {
 
 func LoadMessagesWithMeta(db *sql.DB) ([]MessageWithMeta, error) {
 	rows, err := db.Query(`
-		SELECT role, origin, visibility, internal_id, collaboration_json, content, content_type, reasoning_content, reasoning,
-		       tool_calls, tool_name, tool_result, tool_call_id,
-		       tool_error, provider_items, cache_control, token_count, sequence_num, turn_number,
-		       agent_id, created_at, display_meta
-		FROM messages ORDER BY sequence_num
+		SELECT m.role, m.origin, m.visibility, m.internal_id, m.collaboration_json, m.content, m.content_type, m.reasoning_content, m.reasoning,
+		       m.tool_calls, m.tool_name, m.tool_result, m.tool_call_id,
+		       m.tool_error, m.provider_items, m.cache_control, m.token_count, m.sequence_num, m.turn_number,
+		       m.agent_id, m.created_at, m.display_meta, COALESCE(i.created_at,0)
+		FROM messages m LEFT JOIN immutable_message_identities i ON i.internal_id=m.internal_id
+		ORDER BY m.sequence_num
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: load messages with meta: %w", err)
@@ -542,7 +556,7 @@ func LoadMessagesWithMeta(db *sql.DB) ([]MessageWithMeta, error) {
 			&r.Content, &r.ContentType, &r.ReasoningContent, &r.Reasoning,
 			&r.ToolCalls, &r.ToolName, &r.ToolResult, &r.ToolCallID,
 			&r.ToolError, &r.ProviderItems, &r.CacheControl, &r.TokenCount, &r.SequenceNum, &r.TurnNumber,
-			&r.AgentID, &r.CreatedAt, &r.DisplayMeta,
+			&r.AgentID, &r.CreatedAt, &r.DisplayMeta, &r.FirstAcceptedAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("sessiondb: load messages with meta scan: %w", err)
@@ -626,10 +640,11 @@ func messageWithMetaFromRow(r *MessageRow) MessageWithMeta {
 	}
 
 	return MessageWithMeta{
-		Msg:       m,
-		Meta:      meta,
-		Turn:      turn,
-		CreatedAt: r.CreatedAt,
+		Msg:             m,
+		Meta:            meta,
+		Turn:            turn,
+		CreatedAt:       r.CreatedAt,
+		FirstAcceptedAt: r.FirstAcceptedAt,
 	}
 }
 

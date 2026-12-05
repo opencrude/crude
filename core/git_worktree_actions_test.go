@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
 	"crude/workspace"
@@ -46,7 +48,7 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	documents := workspace.NewDocumentService(root, nil, nil)
 	t.Cleanup(documents.Close)
-	ws := &workspace.Workspace{RootPath: root, Git: workspace.NewGitService(root), LiveDocuments: documents}
+	ws := &workspace.Workspace{RootPath: root, Git: gitrepo.New(root), LiveDocuments: documents}
 	a := &actor{ws: ws}
 	call := func(method string, in, out any, wantError string) {
 		t.Helper()
@@ -81,7 +83,7 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 	}
 	write(file, "after\n")
 	patch := "changes.patch"
-	export := coreprotocol.GitExportPatchRequest{RepositoryRoot: root, Path: patch, Area: workspace.GitAreaWorking}
+	export := coreprotocol.GitExportPatchRequest{RepositoryRoot: root, Path: patch, Area: gitrepo.AreaWorking}
 	call(coreprotocol.GitExportPatch, export, nil, "")
 	patchPath := filepath.Join(root, patch)
 	payload, err := os.ReadFile(patchPath)

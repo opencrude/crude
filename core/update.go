@@ -8,8 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
-	"crude/workspace"
+	"crude/core/internal/rpccall"
 )
 
 // UpdateService finds and installs Crude releases for this core. The
@@ -127,21 +129,21 @@ func (r *Runtime) updateStatus() *coreprotocol.UpdateStatus {
 }
 
 func (r *Runtime) updateMethod(caller *Connection, request coreprotocol.Request) coreprotocol.Response {
-	if err := decodeRequest(request, &coreprotocol.Empty{}); err != nil {
-		return fault(request, "invalid_request", err.Error())
+	if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
+		return rpccall.Fault(request, "invalid_request", err.Error())
 	}
 	r.update.mu.Lock()
 	service := r.update.service
 	r.update.mu.Unlock()
 	if service == nil {
-		return fault(request, "update_unavailable", "This Crude core does not install updates.")
+		return rpccall.Fault(request, "update_unavailable", "This Crude core does not install updates.")
 	}
 	if request.Method != coreprotocol.UpdateCheckMethod && caller != nil {
 		caller.mu.Lock()
 		local := caller.localHost
 		caller.mu.Unlock()
 		if !local {
-			return fault(request, "forbidden", "Only a Crude window on the core's computer can install updates or restart Crude.")
+			return rpccall.Fault(request, "forbidden", "Only a Crude window on the core's computer can install updates or restart Crude.")
 		}
 	}
 	var checkRequest uint64
@@ -157,7 +159,7 @@ func (r *Runtime) updateMethod(caller *Connection, request coreprotocol.Request)
 	}
 	status := *r.updateStatus()
 	status.CheckRequest = checkRequest
-	return response(request, status)
+	return rpccall.Respond(request, status)
 }
 
 func (r *Runtime) updateLog(level, msg string, pairs ...any) {
@@ -316,7 +318,7 @@ func (r *Runtime) updateRestartBlocker(ctx context.Context) string {
 		}
 	}
 	for _, a := range r.actors() {
-		var running []workspace.TerminalWork
+		var running []terminalruntime.Work
 		readCtx, cancel := context.WithTimeout(ctx, diagnosticActorTimeout)
 		err := a.inspect(readCtx, func() { running = a.ws.TermMgr.RunningPrograms() })
 		cancel()

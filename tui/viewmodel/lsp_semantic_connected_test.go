@@ -11,6 +11,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/lsp/lspclient"
 	"crude/tui/cell"
 	"crude/tui/editor"
 	"crude/tui/rendering"
@@ -32,7 +34,7 @@ type semanticConnectedClient struct {
 	engine *semanticConnectedRuntime
 }
 
-func (r *semanticConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) workspace.LSPClient {
+func (r *semanticConnectedRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
 	return &semanticConnectedClient{r.renameConnectedRuntime.NewClient(spec, root, admit).(*renameConnectedClient), r}
 }
 func (c *semanticConnectedClient) RequestSemanticTokens(_ context.Context, path, mode, previous string, _ insight.LSPSemanticRange) (insight.LSPSemanticResponse, error) {

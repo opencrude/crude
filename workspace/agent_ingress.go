@@ -5,6 +5,8 @@ import (
 	"slices"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/types/attachment"
@@ -40,7 +42,7 @@ func (w *Workspace) RegisterAgentRoot(id string) *AgentNode {
 	if node != nil && node.State != nil {
 		return node
 	}
-	transcript := NewConversation()
+	transcript := transcript.New()
 	if w.PaneMgr != nil {
 		transcript = w.PaneMgr.Ensure(id, PaneAgent, id).Messages
 	}
@@ -98,7 +100,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		if label == "" {
 			label = evt.AgentID
 		}
-		transcript := NewConversation()
+		transcript := transcript.New()
 		if w.PaneMgr != nil {
 			pane := w.PaneMgr.Ensure(evt.AgentID, PaneAgent, SubAgentActivityLabel(label, data["category"], ""))
 			transcript, pane.Status = pane.Messages, "running"
@@ -106,7 +108,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		state := NewAgentState(evt.AgentID, transcript, w.Logger)
 		node = w.AgentMgr.AddSubAgent(evt.AgentID, parent.ID, label, data["model"], data["category"], state)
 		if assignment := data["prompt"]; assignment != "" {
-			transcript.AppendMessage(conversation.Message{Role: MessageRoleAssignment, Content: assignment, Time: time.Now()})
+			transcript.AppendMessage(conversation.Message{Role: conversation.RoleAssignment, Content: assignment, Time: time.Now()})
 		}
 		result.Added = true
 		if parent.State != nil && parent.State.Messages != nil &&
@@ -224,7 +226,7 @@ func (w *Workspace) ApplyAgentEvent(evt AgentEvent) AgentReduction {
 		if node.Parent == nil || node.Parent.State == nil || data["question"] == "" {
 			return result
 		}
-		node.Parent.State.Messages.AppendMessage(conversation.Message{Role: MessageRoleTool,
+		node.Parent.State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleTool,
 			Content: fmt.Sprintf("[%s:%s] asks: %s", node.Category, node.Label, data["question"]), Time: time.Now()})
 		result.ChangedAgents = append(result.ChangedAgents, node.Parent.ID)
 	default:
@@ -409,7 +411,7 @@ type AgentSnapshot struct {
 	// PlanReview is present only on a main agent with proposals.
 	PlanReview           *conversation.PlanReview
 	Loops                []conversation.Loop
-	ActiveCompaction     TurnStatus
+	ActiveCompaction     transcript.TurnStatus
 	LastTokenTime        time.Time
 	Messages             []conversation.Message
 	ConversationRevision uint64
@@ -528,7 +530,7 @@ func (w *Workspace) ApplyAgentInputAdmission(intent *session.InputAdmissionInten
 	}
 	receipt := result.Receipt
 	if receipt.InputID != intent.InputID || receipt.AgentID != intent.AgentID || receipt.SessionID != intent.SessionID ||
-		receipt.OwnerEpoch != intent.OwnerEpoch || receipt.TurnGeneration != intent.TurnGeneration ||
+		receipt.OwnerEpoch != intent.OwnerEpoch || !intent.MatchesTurnGeneration(receipt.TurnGeneration) ||
 		receipt.DraftRevision != intent.DraftRevision || receipt.ContextRevision == 0 || receipt.AcceptedAt.IsZero() {
 		return false
 	}
@@ -538,7 +540,7 @@ func (w *Workspace) ApplyAgentInputAdmission(intent *session.InputAdmissionInten
 		return false
 	}
 	state := node.State
-	if !state.Messages.AppendMessageIfAbsent(conversation.Message{InternalID: receipt.InputID, Role: MessageRoleUser,
+	if !state.Messages.AppendMessageIfAbsent(conversation.Message{InternalID: receipt.InputID, Role: conversation.RoleUser,
 		Origin: input.EffectiveOrigin(), Content: input.DisplayContent(), ReferenceLabels: labels, Attachments: inputAttachmentTargets(owner, input), Time: receipt.AcceptedAt}) {
 		return true
 	}
@@ -566,5 +568,5 @@ func inputAttachmentTargets(owner *Session, input provider.UserInput) []attachme
 // queuedInputMessage is the pending row for a prompt waiting in the durable
 // queue. Admission consumes the pending mark in place, keeping one identity.
 func queuedInputMessage(id string, input provider.UserInput, at time.Time) conversation.Message {
-	return conversation.Message{InternalID: id, Role: MessageRoleUser, Origin: input.EffectiveOrigin(), Content: input.DisplayContent(), Time: at, PendingSteering: true}
+	return conversation.Message{InternalID: id, Role: conversation.RoleUser, Origin: input.EffectiveOrigin(), Content: input.DisplayContent(), Time: at, PendingSteering: true}
 }

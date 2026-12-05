@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/docsave"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompt"
@@ -121,7 +123,7 @@ func (m *App) askSave(ed *editor.Editor, req *askRequest) []tea.Cmd {
 		req.saving, req.want, req.before = ed, ed.Value(), string(ed.DocumentSnapshot().Saved)
 		req.deadline = time.Now().Add(askSaveWait)
 	}
-	return []tea.Cmd{m.requestEditorSave(ed, workspace.DocumentSaveFocusOut, false)}
+	return []tea.Cmd{m.requestEditorSave(ed, docsave.FocusOut, false)}
 }
 
 // askSendAfterSave sends a prepared prompt now, or once its file is saved.

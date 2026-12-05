@@ -5,6 +5,10 @@ import (
 	"slices"
 	"testing"
 
+	"crude/workspace/workstatus"
+
+	"crude/tui/agentnav"
+
 	"crude/core/shellport"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -16,11 +20,11 @@ func TestAgentViewIndependentShellNavigationPreservesSharedLifecycle(t *testing.
 	manager.AddSubAgent("parent", "root", "Parent", "model", "crafter", &workspace.AgentState{Running: true})
 	review := manager.AddSubAgent("review", "parent", "Review", "model", "crafter", &workspace.AgentState{Completed: true, Status: "completed"})
 	sibling := manager.AddSubAgent("sibling", "parent", "Sibling", "model", "crafter", &workspace.AgentState{Completed: true})
-	owner := &workspace.Workspace{AgentMgr: manager, Status: workspace.NewStatusCenter(nil, nil)}
+	owner := &workspace.Workspace{AgentMgr: manager, Status: workstatus.New(nil, nil)}
 	shared := shellport.Local(owner)
 	// Navigation-only holders: no running Apps, event sinks or shared UI resources.
-	left := &App{ws: shared, AgentView: NewAgentViewState(manager)}
-	right := &App{ws: shared, AgentView: NewAgentViewState(manager)}
+	left := &App{ws: shared, AgentView: agentnav.New(manager)}
+	right := &App{ws: shared, AgentView: agentnav.New(manager)}
 	// Both shells start with every sub-agent opened.
 	for _, node := range manager.AllNodes() {
 		if node.Parent != nil {
@@ -69,26 +73,5 @@ func TestAgentViewIndependentShellNavigationPreservesSharedLifecycle(t *testing.
 		if !reflect.DeepEqual(*node.State, before[node.ID]) {
 			t.Fatalf("navigation mutated %s lifecycle", node.ID)
 		}
-	}
-}
-
-func TestAgentViewReplacementDoesNotInheritSelectionOrVisibility(t *testing.T) {
-	manager := workspace.NewAgentManager()
-	manager.AddOrchestrator("root", &workspace.AgentState{})
-	view := NewAgentViewState(manager)
-	view.SetActive("root")
-	manager.AddOrchestrator("root", &workspace.AgentState{})
-	if view.ActiveID() != "" {
-		t.Fatal("replacement inherited prior exact-node selection")
-	}
-	view.SetHidden("root", true)
-	manager.AddOrchestrator("root", &workspace.AgentState{})
-	if view.IsHidden("root") || view.VisibleCount() != 1 {
-		t.Fatal("replacement inherited prior exact-node visibility")
-	}
-	view.SetActive("root")
-	manager.Remove("root")
-	if view.ActiveNode() != nil || view.ActiveID() != "" || view.VisibleCount() != 0 {
-		t.Fatal("removed inventory retained a selected or visible node")
 	}
 }

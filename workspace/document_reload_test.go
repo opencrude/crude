@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"crude/workspace/docsave"
+
 	"crude/workspace/document"
 )
 
@@ -50,7 +52,7 @@ func TestReloadKeepThenSaveOverwrites(t *testing.T) {
 	if err != nil || string(got.Text) != "ONE\ntwo\n" || got.Conflict || !got.Dirty {
 		t.Fatalf("keep: %q conflict=%v dirty=%v err=%v", got.Text, got.Conflict, got.Dirty, err)
 	}
-	if _, err := s.Save(context.Background(), owner, snap.ID, got.Revision, DocumentSaveManual); err != nil {
+	if _, err := s.Save(context.Background(), owner, snap.ID, got.Revision, docsave.Manual); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(snap.Path); string(data) != "ONE\ntwo\n" {
@@ -67,7 +69,7 @@ func TestReloadReplaceRequiresTheReviewedDiskVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := s.Reload(context.Background(), owner, snap.ID, "stale", snap.Revision, &document.Resolution{Text: []byte("ONE\nTWO\n"), Replace: true, DiskHash: reviewed})
-	if !errors.Is(err, ErrDocumentConflict) {
+	if !errors.Is(err, docsave.ErrConflict) {
 		t.Fatalf("an unseen disk version must be refused, got %v", err)
 	}
 	documentText(t, s, snap.ID, "ONE\ntwo\n")

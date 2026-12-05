@@ -16,6 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/workspace/localhistory"
+
 	"crude/agent/collaboration"
 	"crude/agent/docconv"
 	rootprompt "crude/agent/prompt"
@@ -682,7 +684,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	historyCtx := ctx
 	if historyStart != nil && humanTurn {
 		if err := historyStart(ctx, s.sessionID, currentMsgID); err != nil {
-			if errors.Is(err, ErrHistoryDisabled) || errors.Is(err, ErrHistoryRecorded) {
+			if errors.Is(err, localhistory.ErrDisabled) || errors.Is(err, localhistory.ErrRecorded) {
 				l.Debug("HISTORY", "message_scope_disabled", "msg_id", currentMsgID)
 				if historyContinue != nil {
 					if !recoverStep(turnloop.RecoveryFailureStorage, func() error {
@@ -693,7 +695,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 					historyContinuationStarted = true
 					historyContinuationID = currentMsgID
 				}
-				if errors.Is(err, ErrHistoryRecorded) {
+				if errors.Is(err, localhistory.ErrRecorded) {
 					historyCtx = withHistoryScope(ctx, s.sessionID, currentMsgID, o.ID)
 				}
 			} else {
@@ -1164,7 +1166,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	prompt := s.rootBase(rootOptions(effectiveCfg))
 
 	displayTracker := &displayMetaTracker{
-		metas: make(map[string]*sessiondb.DisplayMeta),
+		metas:    make(map[string]*sessiondb.DisplayMeta),
+		recovery: recoveryState,
 	}
 
 	ag.Ctx = historyCtx
@@ -1234,6 +1237,9 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		}
 		if err := s.persistCompactionEvent(s.db, s.sessionID, agentID, evt); err != nil {
 			s.logger.Warn("COMPACT", "lifecycle_persist_failed", "agent_id", agentID, "error", err.Error())
+		}
+		if agentID == o.ID {
+			recoveryState.observeDisplay(evt)
 		}
 		if evt.Type == "done" {
 			copy := evt
@@ -1821,6 +1827,9 @@ func (s *Session) finalizeTurnLocked(
 			dm.ExecutionID = turnIdentity.ExecutionID
 		}
 		if m.Role != "system" {
+			if tracker != nil {
+				dm.Observed = tracker.recovery.displayTime(m)
+			}
 			dm = canonicalizeDisplayMeta(m, dm, rawToolArgs[toolResultKey(m)], len(s.msgs)+i, createdAt)
 		}
 		additionMetas = append(additionMetas, dm)

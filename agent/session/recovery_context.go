@@ -250,6 +250,7 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 		if message.Role == "assistant" || message.Role == "tool" {
 			meta.TurnGeneration = checkpoint.Status.Generation
 		}
+		meta.Observed = displayTimeFor(checkpoint.DisplayTimes, message)
 		meta = canonicalizeDisplayMeta(message, meta, args[toolResultKey(message)], i, when)
 		metas = append(metas, meta)
 		turns = append(turns, s.turnNumber)

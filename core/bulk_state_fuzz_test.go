@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/promptrefs"
+
 	"crude/agent/sessiondb"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -165,7 +167,7 @@ func FuzzCoreBulkLifecycle(f *testing.F) {
 		root := t.TempDir()
 		r, err := New(func(root string) (*workspace.Workspace, error) {
 			ws := workspace.NewWorkspace(root, "", "semantic-bulk", setting.Settings{}, coreTestLogger{})
-			ws.Sessions = append(ws.Sessions, &workspace.Session{SessionID: "bulk-session", RefStore: workspace.NewReferenceStore("bulk-session", t.TempDir(), nil)})
+			ws.Sessions = append(ws.Sessions, &workspace.Session{SessionID: "bulk-session", RefStore: promptrefs.New("bulk-session", t.TempDir(), nil)})
 			return ws, nil
 		}, filepath.Join(t.TempDir(), "receipts.db"))
 		if err != nil {

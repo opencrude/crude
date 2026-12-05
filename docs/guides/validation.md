@@ -16,8 +16,10 @@ build, full tests and full race tests. A native Windows job builds/tests with
 cgo and exercises both PowerShell 5.1 and 7 installers. Release jobs reuse these
 checks; see [releases](releases.md). Native CI configuration is not proof that the
 corresponding run has passed. These verification and release workflows require
-explicit dispatch. On pushes and pull requests, the Conventions workflow runs
-`make test-ui-state` in the same required job as the design audit, layout and
+explicit dispatch. The local pre-push hook runs `make workflow-check` to reject
+invalid Actions YAML and schema before a push. Conventions runs the same pinned
+checker on pushes and pull requests. It also runs
+`make test-ui-state` in the same job as the design audit, layout and
 lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 It also replays the shell's frame-state seeds against a full reference paint.
@@ -31,6 +33,9 @@ commit row and checks both the confirmation and the new Git revision. It also
 checks fuzzy search with combined filters and end-of-list paging.
 The connected Changes journey verifies that checking does not change the Git
 index and that Stage selected and Unstage selected affect only checked files.
+The connected reply journey checks plain text and progress replies on OpenAI
+Chat and Anthropic Messages. The reply must paint once while the later
+collaboration wait is live, before any follow-up input or provider request.
 The command tool journey verifies ordered stdout and stderr, newest-byte
 reads, cursor paging and refusal of file paths as output handles.
 It checks mounted hover, focus and activation for shell actions, compact panel
@@ -42,6 +47,8 @@ job-notice filtering.
 It reopens a trusted folder through the real core attach and confirms that
 Problems reports no folder error and analysis can start. It also checks that
 saved editor suggestions resume only for the same folder and connection.
+It checks the Language Tools removal review, the Errand header and suggestion
+cancellation, and the exact command and live output in the job viewer.
 Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
 not mask a deletion.
@@ -50,6 +57,13 @@ startup. The test holds the prior owner's lifetime lock past both old startup
 deadlines and requires the same shell to open a file through exactly one
 successor, without touching the old owner before release. It also checks startup
 during a typed drain refusal. Run `make test-core-startup` locally.
+`make test-runtime-owners` runs the update worker, receipt journal, watcher,
+command process, terminal, Git, language-server manager, and prompt attachment
+suites. Conventions runs these on Linux and
+Windows, including the native file, process-tree, and PTY cases. The Windows
+job also tests the shared pseudo-console adapter. Workspace integration tests
+verify that opening a file after a worktree review blocks the move and that
+patch and shelf operations preserve accepted unsaved text.
 `make test-request-prefix` checks every registered wire and wire transition,
 including complete offered tool declarations, stored and stateless requests,
 tool-free turns, settings and guidance, blocked children of every role, and
@@ -85,8 +99,9 @@ make test-race-tui                    # exhaustive repository race suite
 ```
 
 CI and the Make targets share `python scripts/test_go.py` (normal) and
-`python scripts/test_go.py --race`. They run every package, with app, core, session, turnloop, workspace and
-viewmodel exhaustively grouped by discovered top-level test/example/fuzz name,
+`python scripts/test_go.py --race`. They run every package. App, core, session,
+turnloop, viewmodel, workspace and gitrepo use groups formed from discovered
+top-level test, example and fuzz names,
 each exactly once, with at most 200 cases per group. The multi-megabyte upload
 recovery stress case has its own group. Each normal group keeps the 180-second
 safety deadline; race groups keep
@@ -247,6 +262,14 @@ Bitdefender, use **Protection → Antivirus → Open → Settings → Manage
 exceptions → Add an exception**, and enable the on-access and on-demand scans
 for the exception. Report the detection to the antivirus vendor as a false
 positive.
+
+### When the Windows build volume fills
+
+Set `GOTMPDIR` for the build process to move compiler intermediates without
+changing the Go cache or the test process's temporary storage. Keep `TMP` and
+`TEMP` on private Windows profile storage for connected tests. The core refuses
+receipt files that grant access to other identities, including Everyone; do not
+relax that check to run a test on a shared drive.
 
 ### When a test fails only under `-race`
 
@@ -717,7 +740,7 @@ agent tab. F9 exits. `CRUDE_ERRAND_VISUAL_RESULT` receives
 `TestErrandPanelAndBuildsVisualAcceptance` (`CRUDE_VISUAL_ERRAND_PANEL=1`) checks
 the corrected panel placement and connection version reader. Run it sequentially
 at 160x40 and 80x24. F2 opens Workspace, F3 observes the underlined panel link and absence
-of Errand/Naveen rows and application-header links. Tab/Enter or the pointer opens
+of Errand/Naveen rows and a duplicate text link in the application header. Tab/Enter or the pointer opens
 the existing Errand; F4 verifies its normal composer. F5 restores the main draft.
 Move the pointer away, then hover the Crude wordmark; F6 verifies both distinct
 native build hashes. F9 checks all observations and writes `CRUDE_VISUAL_PROOF`.
@@ -727,6 +750,15 @@ dark/light themes and constrained widths. The shared `ActionLink` regression
 also checks that idle, hovered and focused labels stay underlined.
 `TestConnectedConnectionDetailsUsesServerImage` separately checks propagation
 from a real core handshake through the remote port into the painted reader.
+
+`TestErrandHeaderNativeCapture` (`CRUDE_VISUAL_ERRAND_HEADER=1`) opens the
+workspace menu with a real header click. In chat it shows only **Open workspace
+Errand**. F2 selects the source pane; the next click must also show the
+suggestion controls. F7 cycles through the four alternate themes without
+changing the current file or menu. Capture at desktop and constrained sizes,
+then exit with F9. `TestErrandHeaderChangesMenuWithVisibleSource` also checks an
+editor beside a focused chat and hides its suggestion items when the split no
+longer fits.
 
 ### Workspace panel acceptance
 
@@ -806,6 +838,15 @@ producer instance. Preserve negative-overlay evidence for those invariants.
 uses installed servers and real canonical unsaved edits. A skipped provider is
 not acceptance. `TestLSPVisualHarnessHeadless` checks the mounted local framed
 core journey at desktop and constrained sizes, without claiming native pixels.
+
+`TestClosedGoProblemsConnected` uses real gopls and a separate failed secondary
+server. It requires the Go warning in Problems and in the Files tree before any
+editor opens, then fixes the fixture on disk and requires both to clear.
+`TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush` tests the same
+coverage contract with a catalog pack unrelated to Go. For Windows capture,
+set `CRUDE_CAPTURE_CLOSED_GO=1`, select `TestClosedGoProblemsNativeCapture` and
+use `tuishot.ps1` sequentially at desktop and constrained sizes. Finish with
+`quit:F9`; a missing provider is not a successful capture.
 
 For native Linux acceptance, compile the viewmodel test binary and select it
 with `CRUDE_BIN`, `CRUDE_VISUAL_LSP=1` and

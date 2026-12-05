@@ -1,18 +1,21 @@
 package workspace
 
 import (
-	"crude/agent/collaboration"
-	"crude/types/setting"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"crude/workspace/projectstore"
+
+	"crude/agent/collaboration"
+	"crude/types/setting"
 )
 
 func TestWorkspaceStorageFailureStillConstructsShellWithIssue(t *testing.T) {
 	setTestHome(t)
 	root := t.TempDir()
-	path, err := DBPath(root)
+	path, err := projectstore.DBPath(root)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,11 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/lsp/lspclient/lspclienttest"
 	"crude/tui/filetree"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
@@ -140,7 +143,7 @@ func TestGitTopicFollowCannotPresentAnotherAttachment(t *testing.T) {
 	replica := &gitFollowFixture{Workspace: port}
 	app.ws = replica
 	t.Cleanup(func() { app.ws = port })
-	replica.follow = shellport.GitSnapshotChangedMsg{Owner: port, Snapshot: workspace.GitSnapshot{Branch: "stale"}}
+	replica.follow = shellport.GitSnapshotChangedMsg{Owner: port, Snapshot: gitrepo.Snapshot{Branch: "stale"}}
 	app.Update(shellport.ReplicaChangesMsg{Owner: replica})
 	if got := app.gitPanel.Snapshot().Branch; got != "" {
 		t.Fatalf("another attachment changed Git projection: %q", got)
@@ -199,7 +202,7 @@ func TestRemoteShellColdLauncherLoadsCapabilitiesWithoutSession(t *testing.T) {
 func TestRemoteShellLSPDiagnosticsReachBothTreesBeforeBrowse(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	root, path := createDiagnosticsProject(t)
-	lsp := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: workspace.DiagError, Message: "Connected diagnostic evidence"}}}
+	lsp := &immediateTreeDiagRuntime{filePath: path, diags: []insight.LSPDiagnostic{{Severity: insight.DiagError, Message: "Connected diagnostic evidence"}}}
 	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
 		w.LSPMgr.SetRuntime(lsp)
 		grantSemanticFixture(t, w)
@@ -226,6 +229,67 @@ func TestRemoteShellLSPDiagnosticsReachBothTreesBeforeBrowse(t *testing.T) {
 	client.publishDiagnostics(nil)
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
 		return one.app.Tree.Model.Root.DiagErrors == 0 && two.app.Tree.Model.Root.DiagErrors == 0
+	})
+}
+
+func TestRemoteShellShowsWarningsAndHintsForAnUnopenedFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "closed.fixture")
+	if err := os.WriteFile(path, []byte("source\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	retained := make(chan *workspace.Workspace, 1)
+	transport := &lspclienttest.Runtime{}
+	runtime := remoteJourneyRuntime(t, "http://unused.invalid", func(w *workspace.Workspace) {
+		w.LSPMgr.SetRuntime(transport)
+		grantSemanticFixture(t, w)
+		retained <- w
+	})
+	one := newRemoteJourneyShell(t, runtime, root)
+	two := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	own := <-retained
+	remoteJourneyUntil(t, shells, func() bool { return own.LSPMgr.Assembly().State == insight.AssemblyReady })
+	own.LSPMgr.SetProjectProducers([]insight.LSPProjectProducer{{Root: root, Spec: setting.LSPServerSpec{Command: "fixture-project"}}})
+	remoteJourneyUntil(t, shells, func() bool {
+		clients := transport.Snapshot()
+		if len(clients) != 1 {
+			return false
+		}
+		clients[0].Mu.Lock()
+		defer clients[0].Mu.Unlock()
+		return clients[0].Started && clients[0].Unopened != nil
+	})
+	client := transport.Snapshot()[0]
+	client.EmitUnopened(path,
+		insight.LSPDiagnostic{Severity: insight.DiagWarning, Message: "Closed file warning"},
+		insight.LSPDiagnostic{Severity: insight.DiagHint, Message: "Closed file hint"})
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			node := shell.app.Tree.Model.Root
+			if node.DiagWarnings != 1 || node.DiagHints != 1 || len(shell.app.problemsModel().Problems) != 2 {
+				return false
+			}
+		}
+		return true
+	})
+	for _, shell := range shells {
+		runAppCommand(t, shell.app, shell.app.beginClientFileTreeLoad())
+		if node := shell.app.Tree.Model.NodeByPath(path); node == nil || node.DiagWarnings != 1 || node.DiagHints != 1 {
+			t.Fatalf("diagnostics did not attach to the unopened file row: %+v", node)
+		}
+	}
+	if calls := client.Snapshot(); len(calls) != 0 {
+		t.Fatalf("a native project report opened a document: %v", calls)
+	}
+	client.EmitUnopened(path)
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			if node := shell.app.Tree.Model.NodeByPath(path); node.DiagWarnings != 0 || node.DiagHints != 0 || len(shell.app.problemsModel().Problems) != 0 {
+				return false
+			}
+		}
+		return true
 	})
 }
 

@@ -6,20 +6,21 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type gitCommitWorkflowMsg struct {
 	target          gitRefTarget
 	request         gitpanel.CommitRequest
-	review          workspace.GitCommitReview
+	review          gitrepo.CommitReview
 	messages        []gitCommitMessage
-	options         workspace.GitCommitOptions
+	options         gitrepo.CommitOptions
 	push            bool
 	warnings        []string
 	selectedMessage string
@@ -60,7 +61,7 @@ func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
 		if !ok {
 			return errors.New("commit message history is unavailable")
 		}
-		page, err := history.Log(ctx, workspace.GitLogQuery{Limit: 30})
+		page, err := history.Log(ctx, gitrepo.LogQuery{Limit: 30})
 		for _, entry := range page.Entries {
 			msg.messages = append(msg.messages, gitCommitMessage{entry.Hash, entry.Subject})
 		}
@@ -92,7 +93,7 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 			return err
 		}
 		if review.RepositoryRoot != target.root || review.Head != snapshot.Head || len(review.Comparisons) == 0 {
-			return workspace.ErrGitReviewStale
+			return gitrepo.ErrReviewStale
 		}
 		msg.request, msg.review = request, review
 		msg.push = push
@@ -147,7 +148,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
 	if !m.gitRefTargetCurrent(msg.target) || m.gitPanel.Message() != msg.request.Message || m.gitPanel.Snapshot().Head != msg.review.Head {
-		m.reportGitRefError(workspace.ErrGitReviewStale)
+		m.reportGitRefError(gitrepo.ErrReviewStale)
 		return nil
 	}
 	if m.gitReadsInFlight != 0 || m.gitPanel.RemoteBusy() != "" || m.gitPanel.Writing() {

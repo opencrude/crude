@@ -6,6 +6,7 @@ import (
 	"crude/insight/governor"
 	"crude/types/setting"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 // InitializeAnalysisRuntime runs on the retained factory worker, before actor
@@ -56,7 +57,7 @@ func boundWorkspaceSettings(defaults setting.App, overrides setting.WorkspaceOve
 // boundAnalysis keeps Trust only for the folder it was granted to.
 func boundAnalysis(analysis setting.WorkspaceAnalysis, overrides setting.WorkspaceOverrides, observedRoot string) setting.WorkspaceAnalysis {
 	if analysis.Trusted() {
-		if !validAnalysisIdentity(overrides.AnalysisRootIdentity) {
+		if !langserver.ValidAnalysisIdentity(overrides.AnalysisRootIdentity) {
 			return setting.DefaultWorkspaceAnalysis()
 		}
 		if observedRoot == "" {
@@ -74,7 +75,7 @@ func boundAnalysis(analysis setting.WorkspaceAnalysis, overrides setting.Workspa
 // observe the folder. The manager owns the result of a later Retry.
 func (w *Workspace) analysisBindingNeedsCheck(choice setting.WorkspaceAnalysis, binding string) bool {
 	// Applying defaults before the first observation is not a failed check.
-	return w.analysisRootChecked && choice.Trusted() && w.analysisRootIdentity == "" && validAnalysisIdentity(binding)
+	return w.analysisRootChecked && choice.Trusted() && w.analysisRootIdentity == "" && langserver.ValidAnalysisIdentity(binding)
 }
 
 func (w *Workspace) publishAnalysisPolicy() {
@@ -85,7 +86,7 @@ func (w *Workspace) publishAnalysisPolicy() {
 	choice := setting.WorkspaceAnalysisChoice(overrides)
 	binding := overrides.AnalysisRootIdentity
 	if w.analysisBindingNeedsCheck(choice, binding) {
-		w.LSPMgr.setAnalysisPolicy(choice, binding, analysisBindingUnreadable)
+		w.LSPMgr.ObserveAnalysisPolicy(choice, binding, langserver.BindingUnreadable)
 		return
 	}
 	w.LSPMgr.SetAnalysisPolicy(boundAnalysis(choice, overrides, w.analysisRootIdentity), binding)

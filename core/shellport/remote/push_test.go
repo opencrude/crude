@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
+	"github.com/go-git/go-git/v5"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -18,7 +22,6 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
-	"github.com/go-git/go-git/v5"
 )
 
 type pushSink struct{ messages chan any }
@@ -115,7 +118,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 	for i := 0; i < 280; i++ {
 		text := fmt.Sprintf("entry-%03d", i)
 		var out coreprotocol.BoolResult
-		if err := fast.call(t.Context(), coreprotocol.AgentAppendMessages, &coreprotocol.AppendMessagesRequest{AgentID: "root", Messages: []conversation.Message{{InternalID: text, Role: workspace.MessageRoleAssistant, Content: strings.Repeat("x", 30)}}}, &out); err != nil || !out.OK {
+		if err := fast.call(t.Context(), coreprotocol.AgentAppendMessages, &coreprotocol.AppendMessagesRequest{AgentID: "root", Messages: []conversation.Message{{InternalID: text, Role: conversation.RoleAssistant, Content: strings.Repeat("x", 30)}}}, &out); err != nil || !out.OK {
 			t.Fatalf("append %d: %+v %v", i, out, err)
 		}
 		pushUntil(t, fast, fastMessages, func() bool { return len(fast.view.AgentMgr.Get("root").State.Messages.Messages()) == i+1 })
@@ -158,7 +161,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 }
 
 func TestPushRejectsMalformedAtomicallyAndCancelsStaleGeneration(t *testing.T) {
-	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []workspace.AgentSnapshot{{ID: "root", ConversationRevision: 1, Messages: []conversation.Message{{InternalID: "m", Role: workspace.MessageRoleAssistant, Content: "a"}}}}}
+	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []workspace.AgentSnapshot{{ID: "root", ConversationRevision: 1, Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "a"}}}}}
 	view, err := coreclient.NewWorkspaceView(nil, snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +169,7 @@ func TestPushRejectsMalformedAtomicallyAndCancelsStaleGeneration(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	w := &Workspace{ctx: ctx, view: view, initialized: true, logger: nopLogger{}, topicClients: make(map[string]*coreclient.Client), topicCursors: map[string]uint64{coreprotocol.TopicWorkspace: 1}}
-	malformed := publicationBatch{ctx: ctx, topic: coreprotocol.TopicWorkspace, header: coreprotocol.TopicHeader{Seq: 2}, done: make(chan error, 1), update: coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: workspace.ConversationDelta{BaseRevision: 1, Revision: 2, Appends: []workspace.ConversationTextAppend{{InternalID: "m", Offset: 9, Text: "bad"}}}}}, Notices: []workspace.AgentNotice{{}}}}
+	malformed := publicationBatch{ctx: ctx, topic: coreprotocol.TopicWorkspace, header: coreprotocol.TopicHeader{Seq: 2}, done: make(chan error, 1), update: coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2}, Conversations: []coreprotocol.ConversationUpdate{{AgentID: "root", Delta: transcript.Delta{BaseRevision: 1, Revision: 2, Appends: []transcript.TextAppend{{InternalID: "m", Offset: 9, Text: "bad"}}}}}, Notices: []workspace.AgentNotice{{}}}}
 	applied := w.ApplyReplicaChanges(shellport.ReplicaChangesMsg{Owner: w, Batch: malformed})
 	if err := <-malformed.done; !errors.Is(err, coreclient.ErrTopicReset) {
 		t.Fatalf("bad update acknowledged: %v", err)

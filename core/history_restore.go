@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"sync"
 
+	"crude/workspace/historyruntime"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
 	"crude/workspace"
 	"crude/workspace/localhistory"
 )
@@ -14,7 +17,7 @@ import (
 // restoreHistoryChoices is the common disk/document owner for native UI RPCs
 // and semantic controls. Its caller holds session admission through publication.
 // committed distinguishes a known disk effect from a pre-effect refusal.
-func restoreHistoryChoices(ctx context.Context, root string, store *localhistory.Store, history *workspace.LocalHistoryService, documents *workspace.DocumentService, input coreprotocol.HistoryApplyRequest, claim func(context.Context, []string) (func(), error)) (result localhistory.RestoreResult, committed bool, err error) {
+func restoreHistoryChoices(ctx context.Context, root string, store *localhistory.Store, history *historyruntime.Service, documents *workspace.DocumentService, input coreprotocol.HistoryApplyRequest, claim func(context.Context, []string) (func(), error)) (result localhistory.RestoreResult, committed bool, err error) {
 	if store == nil || documents == nil {
 		return result, false, errors.New("mandatory history/document authority is unavailable")
 	}
@@ -80,11 +83,15 @@ func restoreHistoryChoices(ctx context.Context, root string, store *localhistory
 // admission. No replay can acquire a second lease or repeat the disk mutation.
 func (a *actor) prepareHistoryApply(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response) error, func()) {
 	refuse := func(err error) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response) error, func()) {
-		return func(context.Context) coreprotocol.Response { return fault(request, "ownership_blocked", err.Error()) }, nil, nil
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "ownership_blocked", err.Error())
+		}, nil, nil
 	}
 	var input coreprotocol.HistoryApplyRequest
-	if err := decodeRequest(request, &input); err != nil {
-		return func(context.Context) coreprotocol.Response { return fault(request, "invalid_request", err.Error()) }, nil, nil
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, nil, nil
 	}
 	if a.historyBusy || a.lifecycle {
 		return refuse(errors.New("history restore or session creation owns admission"))
@@ -105,10 +112,10 @@ func (a *actor) prepareHistoryApply(request coreprotocol.Request) (func(context.
 		var err error
 		restored, committed, err = restoreHistoryChoices(ctx, root, store, history, documents, input, nil)
 		if err != nil && !committed {
-			return fault(request, "history_failed", err.Error())
+			return rpccall.Fault(request, "history_failed", err.Error())
 		}
 		publicationErr = err
-		return response(request, restored)
+		return rpccall.Respond(request, restored)
 	}
 	publish := func(coreprotocol.Response) error {
 		if committed && restored.SessionID != "" {

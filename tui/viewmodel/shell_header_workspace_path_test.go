@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"crude/workspace"
+	"crude/workspace/gitrepo"
 )
 
 // shortWorkspacePath keeps the header identity short for real workspaces and
@@ -44,7 +44,7 @@ func TestHeaderShowsWorkspacePathWhenFolderMatchesAppName(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
 	wsOf(app).RootPath = filepath.Join(home, "projects", "crude")
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{Branch: "feature/x"})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "feature/x"})
 	app.paintShellFrame()
 
 	wantPath := "~" + string(filepath.Separator) + filepath.Join("projects", "crude")
@@ -71,7 +71,7 @@ func TestHeaderShowsWorkspacePathWhenFolderMatchesAppName(t *testing.T) {
 func TestHeaderOmitsUnresolvedWorkspacePath(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
-	app.gitPanel.SetSnapshot(workspace.GitSnapshot{Branch: "main"})
+	app.gitPanel.SetSnapshot(gitrepo.Snapshot{Branch: "main"})
 	app.paintShellFrame()
 
 	segments := app.statusHeaderLeftSegments()

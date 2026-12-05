@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"crude/agent/planevidence"
+
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -77,7 +79,7 @@ func (s *Session) loadPlanReview() error {
 			return errors.New("invalid plan revision")
 		}
 		for _, ref := range r.Evidence {
-			if !validEvidenceDigest(ref.Digest) {
+			if !planevidence.ValidDigest(ref.Digest) {
 				return errors.New("invalid plan evidence digest")
 			}
 		}

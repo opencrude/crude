@@ -1,25 +1,10 @@
-// Package app is the IDE shell and workspace lifecycle manager.
-//
-// Following the JetBrains model, app/ is the outermost layer that:
-// - Owns the app config (crude.json / config.json)
-// - Manages workspace lifecycle (create, list, resume, delete)
-// - Handles CLI flags and dispatching
-//
-// app/ does NOT know about:
-// - Session internals (that's workspace/ + session/)
-// - LSP connections (that's workspace/)
-// - Agent orchestration (that's session/)
-// - TUI wiring or callbacks (that's tui/ ↔ workspace/)
-// - Rendering or input handling (that's tui/)
-//
-// The app creates a workspace (the IDE instance) and hands it to the TUI.
-// The workspace owns all business state; the TUI owns all rendering.
+// Package app owns CLI entry, application configuration, workspace selection,
+// and the core process lifecycle. It connects shells to the retained core;
+// session state, language analysis, and presentation belong to their owners.
 package app
 
 import (
 	"context"
-	"crude/internal/buildinfo"
-	"crude/internal/fileuri"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -29,6 +14,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"crude/workspace/projectstore"
+
+	"crude/internal/buildinfo"
+	"crude/internal/fileuri"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -284,7 +274,7 @@ func resolveCLISessionStore(home, projectDir string) (cliSessionStore, error) {
 	if err != nil {
 		return cliSessionStore{}, fmt.Errorf("resolve workspace path: %w", err)
 	}
-	dir := filepath.Join(DataDir(home), "workspaces", workspace.ID(abs))
+	dir := filepath.Join(DataDir(home), "workspaces", projectstore.ID(abs))
 	return cliSessionStore{workspaceDB: filepath.Join(dir, "workspace.db"), sessionsDir: filepath.Join(dir, "sessions")}, nil
 }
 

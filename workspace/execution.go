@@ -11,6 +11,7 @@ import (
 	"crude/agent/session"
 	"crude/agent/worktree"
 	"crude/workspace/fileio"
+	"crude/workspace/localhistory"
 )
 
 // ExecutionService borrows the logical workspace's document/history owners.
@@ -18,7 +19,7 @@ import (
 type ExecutionService struct {
 	*worktree.Service
 	documents *DocumentService
-	history   *LocalHistoryService
+	history   *localhistory.Store
 }
 
 var _ session.ExecutionService = (*ExecutionService)(nil)
@@ -36,7 +37,7 @@ func (w *Workspace) ensureExecutions() error {
 	if err != nil {
 		return err
 	}
-	w.Executions = &ExecutionService{Service: service, documents: w.LiveDocuments, history: w.HistoryService}
+	w.Executions = &ExecutionService{Service: service, documents: w.LiveDocuments, history: w.LocalHistory}
 	return nil
 }
 
@@ -81,7 +82,7 @@ func (s *ExecutionService) Apply(ctx context.Context, plan worktree.PlanDelta) (
 	if c.Investigation != nil {
 		return worktree.Receipt{}, worktree.ErrInvestigationIntegration
 	}
-	if s.documents == nil || s.history == nil || s.history.store == nil {
+	if s.documents == nil || s.history == nil {
 		return worktree.Receipt{}, errors.New("execution integration requires document authority and Local History")
 	}
 	return s.documents.applyExecution(ctx, s.Service, s.history, plan)
@@ -172,7 +173,7 @@ func (s *ExecutionService) RecoverIntegration(ctx context.Context, operationID s
 	return s.documents.recoverExecution(ctx, s.Service, operationID)
 }
 func (s *ExecutionService) Undo(ctx context.Context, operationID string) (worktree.Receipt, error) {
-	if s.documents == nil || s.history == nil || s.history.store == nil {
+	if s.documents == nil || s.history == nil {
 		return worktree.Receipt{}, errors.New("integration authority unavailable")
 	}
 	return s.documents.undoExecution(ctx, s.Service, s.history, operationID)
@@ -202,10 +203,10 @@ func (s *ExecutionService) Cleanup(ctx context.Context, id string, owner worktre
 		if (j.State != "committed" && j.State != "undone") || j.Receipt != *c.Integration || j.Plan.Owner != owner {
 			return errors.New("integration receipt unavailable for cleanup")
 		}
-		if s.history == nil || s.history.store == nil {
+		if s.history == nil {
 			return errors.New("integration backup authority unavailable")
 		}
-		if _, err = s.history.store.LoadManifest(j.Receipt.SafetySnapshotID); err != nil {
+		if _, err = s.history.LoadManifest(j.Receipt.SafetySnapshotID); err != nil {
 			return err
 		}
 	}

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/shellport"
@@ -173,7 +175,7 @@ func TestGitSnapshotRefreshReadsRepositoryWithoutReplicaDelivery(t *testing.T) {
 	if err != nil || token == "" {
 		t.Fatalf("Nested checkout review: %q, %v", token, err)
 	}
-	plan := workspace.GitBranchSwitch{SourceID: before.SourceID, From: before.Branch, Head: before.Head, To: "feature", Tip: before.Head, ChangesToken: token}
+	plan := gitrepo.BranchSwitch{SourceID: before.SourceID, From: before.Branch, Head: before.Head, To: "feature", Tip: before.Head, ChangesToken: token}
 	stash, err := switcher.SwitchReviewed(ctx, plan)
 	if err != nil || stash == "" {
 		t.Fatalf("Nested Smart Checkout returned stash %q: %v", stash, err)

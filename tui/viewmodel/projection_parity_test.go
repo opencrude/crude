@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/transcript"
+
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
@@ -35,7 +37,7 @@ type projectionCase struct {
 // The transcript is filled from two directions: live agent events through the
 // workspace conversation, and a resumed session's persisted history; both
 // must land in the same projection authority with identical rows. Each case runs
-// through both real entry points: workspace.Conversation for live, and the
+// through both real entry points: transcript.Conversation for live, and the
 // canonical DisplayMeta snapshot the session writes
 // (session/canonicalizeDisplayMeta) through workspace.ConvertMessagesForDisplay
 // and viewmodel.ChatMessagesFromViews for hydration.
@@ -254,10 +256,10 @@ func TestLiveAndHydratedParallelAgentIdentitiesAreIdentical(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := string(resultBytes)
-	conv := workspace.NewConversation()
+	conv := transcript.New()
 	conv.UpdateToolCall("call", "batch", "multi_tool_use.parallel", "2 tools")
 	conv.SetToolInput("call", "batch", input, "")
-	conv.UpdateToolResult("call", "batch", "multi_tool_use.parallel", result, false, 0, 0, 0)
+	conv.UpdateToolResult("call", "batch", result, transcript.ToolResult{})
 	for i := range 8 {
 		conv.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
@@ -353,7 +355,7 @@ func TestLiveAndHydratedCollaborationOutcomeRows(t *testing.T) {
 // helper. The messages intentionally include a progress boundary, a mutation,
 // and a failure so grouping cannot cross any of them.
 func TestLiveAndHydratedActivityGroupsAreIdentical(t *testing.T) {
-	conv := workspace.NewConversation()
+	conv := transcript.New()
 	conv.AppendMessage(conversation.Message{InternalID: "progress", Role: "assistant", Content: "Checking the workspace.", Time: time.Unix(1, 0)})
 	for i, c := range []projectionCase{
 		{tool: "read_file", rawArgs: `path: one.go`, content: "package one"},
@@ -362,7 +364,7 @@ func TestLiveAndHydratedActivityGroupsAreIdentical(t *testing.T) {
 		id := "call-" + string(rune('a'+i))
 		conv.UpdateToolStreaming(id, "persisted-"+id, c.tool, map[string]any{"command": operandString(c.operands, "command")})
 		conv.UpdateToolCall(id, "persisted-"+id, c.tool, workspace.SummarizeToolArgs(c.tool, c.rawArgs))
-		conv.UpdateToolResult(id, "persisted-"+id, c.tool, c.content, false, 0, 0, 0)
+		conv.UpdateToolResult(id, "persisted-"+id, c.content, transcript.ToolResult{})
 	}
 	for i := 0; i < 8; i++ {
 		if !conv.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second)) {
@@ -460,7 +462,7 @@ func exportRows(t *testing.T, r *chatprojection.Renderer, expanded bool) []chatp
 // the projections the viewmodel publishes for it.
 func liveToolMessages(t *testing.T, toolID string, c projectionCase) []conversation.ChatMessage {
 	t.Helper()
-	conv := workspace.NewConversation()
+	conv := transcript.New()
 	internalID := "live-1"
 	data := map[string]any{"name": c.tool, "args": c.rawArgs}
 	for key, value := range c.operands {
@@ -471,7 +473,7 @@ func liveToolMessages(t *testing.T, toolID string, c projectionCase) []conversat
 	if c.pathLabel != "" {
 		conv.UpdateToolProgress(toolID, internalID, c.tool, "streaming", "", c.pathLabel, c.added, c.removed, c.estTokens)
 	}
-	conv.UpdateToolResult(toolID, internalID, c.tool, c.content, c.isError, c.estTokens, c.added, c.removed)
+	conv.UpdateToolResult(toolID, internalID, c.content, transcript.ToolResult{Failed: c.isError, Tokens: c.estTokens, LinesAdded: c.added, LinesRemoved: c.removed})
 	// Phase transitions are ticked rather than applied inline: drain them until
 	// the row reaches its terminal state, exactly as the running app does.
 	for i := 0; i < 8; i++ {
@@ -601,7 +603,7 @@ func TestPaintedCommandRowShowsRealOperators(t *testing.T) {
 		t.Fatalf("fixture is not the HTML-escaped form the provider sends: %s", payload)
 	}
 
-	conv := workspace.NewConversation()
+	conv := transcript.New()
 	state := workspace.NewAgentState("agent", conv, nil)
 	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "call-1", "name": "execute_command",

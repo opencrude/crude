@@ -7,6 +7,10 @@ import (
 	"sync"
 	"time"
 
+	"crude/core/internal/topiclog"
+
+	"crude/workspace/terminalruntime"
+
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/types/conversation"
@@ -16,7 +20,7 @@ import (
 // workspaceTopicState belongs to the actor. It materializes only changed
 // identities, once per publication, independent of subscriber count.
 type workspaceTopicState struct {
-	hub     topicHub
+	hub     topiclog.Log
 	pending coreprotocol.Change
 	dirty   bool
 	// A publication opportunity exists only while there are accepted facts to
@@ -25,7 +29,7 @@ type workspaceTopicState struct {
 	ready   <-chan time.Time
 	cursors map[string]uint64
 	states  map[string]workspace.AgentSnapshot
-	effects []workspace.TerminalEffectsMsg
+	effects []terminalruntime.EffectsMsg
 }
 
 func appendUnique(dst []string, values ...string) []string {
@@ -158,7 +162,7 @@ func (a *actor) flushTopic() error {
 		a.armTopicPublication()
 		return err
 	}
-	a.topic.hub.publish(body)
+	a.topic.hub.Publish(body)
 	for _, cursor := range next {
 		if cursor.removed {
 			delete(a.topic.cursors, cursor.id)
@@ -186,7 +190,7 @@ func (c *Connection) workspaceTopicSnapshot(ctx context.Context, a *actor) (core
 		}
 		snapshot := a.snapshot()
 		out.Snapshot = &snapshot
-		seq = a.topic.hub.sequence()
+		seq = a.topic.hub.Sequence()
 	})
 	if err != nil {
 		return out, 0, err
@@ -319,11 +323,11 @@ func (c *Connection) serveWorkspaceTopic(ctx context.Context, s corewire.Stream,
 		var wake <-chan struct{}
 		if !resetPending && outstanding < workspaceTopicFlightLimit {
 			if resetReason == "" {
-				entry, ready, covered := a.topic.hub.next(since)
+				entry, ready, covered := a.topic.hub.Next(since)
 				if !covered {
 					resetReason = "journal_gap"
-				} else if entry.body != nil {
-					if !write(entry.seq, "", entry.body, nil) {
+				} else if entry.Body != nil {
+					if !write(entry.Sequence, "", entry.Body, nil) {
 						return
 					}
 					continue

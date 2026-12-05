@@ -12,10 +12,10 @@ import (
 // The backend shows a model only to a client new enough for it: /models filters
 // the roster by the client_version query parameter, and inference rejects a
 // model the client is too old for. It must therefore track a current release
-// (@openai/codex 0.173.0), not a fixed value from an older build: an older one
+// (@openai/codex 0.174.0), not a fixed value from an older build: an older one
 // hides whole model families from the picker. TestCodexClientReleaseIsCurrent
 // compares it with the npm registry. A var so tests can pin a value.
-var codexClientVersion = "0.173.0"
+var codexClientVersion = "0.174.0"
 
 // CodexStandard is the OpenAI Responses wire protocol spoken by the ChatGPT
 // subscription backend at https://chatgpt.com/backend-api/codex. Chat, request

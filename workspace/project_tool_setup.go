@@ -18,6 +18,7 @@ import (
 	"crude/types/setting"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
+	"crude/workspace/langserver"
 )
 
 const projectToolPreviewLimit = 16
@@ -45,7 +46,7 @@ type projectToolSetupPreview struct {
 	full             insight.ProjectToolReview
 	offered          insight.ProjectToolReview
 	db               *DB
-	manager          *LSPManager
+	manager          *langserver.Manager
 	policyGeneration uint64
 	catalog          *catalog.Catalog
 	selected         map[string]bool
@@ -249,9 +250,7 @@ func (o *ProjectToolSetupOwner) snapshot(ctx context.Context) (*projectToolSetup
 		return nil, err
 	}
 	c := catalog.Current()
-	m.mu.Lock()
-	plan, policyGeneration := insight.CloneAssemblyPlan(m.assembly), m.settingsGeneration
-	m.mu.Unlock()
+	plan, policyGeneration := m.AssemblySnapshot()
 	review, err := buildProjectToolReview(root, identity, plan, c, catalog.CurrentTargets())
 	if err != nil {
 		return nil, err
@@ -345,7 +344,7 @@ func (o *ProjectToolSetupOwner) Decide(ctx context.Context, owner document.Owner
 		defer close(watching)
 		for {
 			_, changed := p.manager.Changed()
-			if err := authority.gate(p.ctx, "", nil); err != nil {
+			if err := authority.gate(p.ctx, "", false); err != nil {
 				p.cancel()
 				return
 			}
@@ -452,7 +451,7 @@ type projectToolSetupAuthority struct {
 }
 
 func (a *projectToolSetupAuthority) validateReview(ctx context.Context) error {
-	if err := a.gate(ctx, "", nil); err != nil {
+	if err := a.gate(ctx, "", false); err != nil {
 		return err
 	}
 	p := a.p
@@ -477,23 +476,23 @@ func (a *projectToolSetupAuthority) validateReview(ctx context.Context) error {
 	if !boundWorkspaceSettings(a.o.w.AppDefaults(), overrides, p.full.RootIdentity).Analysis.Trusted() {
 		return errors.New("the project is not trusted")
 	}
-	return a.gate(ctx, "", nil)
+	return a.gate(ctx, "", false)
 }
 
 func (a *projectToolSetupAuthority) Validate(ctx context.Context, id string) error {
-	if err := a.gate(ctx, id, nil); err != nil {
+	if err := a.gate(ctx, id, false); err != nil {
 		return err
 	}
 	return a.validateReview(ctx)
 }
 
 func (a *projectToolSetupAuthority) AdmitPublication(ctx context.Context, id string) error {
-	return a.gate(ctx, id, nil)
+	return a.gate(ctx, id, false)
 }
 
 // gate performs no filesystem, database or store calls. Both publication and
 // usage serialize here against Detach/Close and the manager's trust generation.
-func (a *projectToolSetupAuthority) gate(ctx context.Context, id string, apply func(*LSPManager)) error {
+func (a *projectToolSetupAuthority) gate(ctx context.Context, id string, refresh bool) error {
 	o, p := a.o, a.p
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -512,17 +511,9 @@ func (a *projectToolSetupAuthority) gate(ctx context.Context, id string, apply f
 	if w.WorkspaceDB != p.db || w.RootPath != p.full.Project || w.LSPMgr != p.manager {
 		return errors.New("the project changed; review the tools again")
 	}
-	m := p.manager
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed || m.workspaceRoot != p.full.Project || !m.analysisTrustedLocked() ||
-		m.settingsGeneration != p.policyGeneration ||
-		m.analysisRootIdentity != p.full.RootIdentity || m.assemblyRequested != p.full.AssemblyGeneration ||
-		m.assembly.Generation != p.full.AssemblyGeneration {
+	fence := langserver.AssemblyFence{Root: p.full.Project, RootIdentity: p.full.RootIdentity, Generation: p.full.AssemblyGeneration}
+	if !p.manager.HoldReviewedAssembly(fence, p.policyGeneration, refresh) {
 		return errors.New("the project setup changed; review the tools again")
-	}
-	if apply != nil {
-		apply(m)
 	}
 	return nil
 }
@@ -531,11 +522,7 @@ func (a *projectToolSetupAuthority) refresh(ctx context.Context) error {
 	if err := a.validateReview(ctx); err != nil {
 		return err
 	}
-	return a.gate(ctx, "", func(m *LSPManager) {
-		m.discovery = nil
-		m.assemblyActive = true
-		m.requestAssemblyLocked()
-	})
+	return a.gate(ctx, "", true)
 }
 
 func (o *ProjectToolSetupOwner) Detach(owner document.Owner) {

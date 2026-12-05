@@ -3,10 +3,11 @@ package termdock
 import (
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	"crude/tui/screens/shellterm"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestDockMinimumHeightPreservesUsableTerminalBody(t *testing.T) {
@@ -20,8 +21,8 @@ func TestDockMinimumHeightPreservesUsableTerminalBody(t *testing.T) {
 	if !dock.renderable {
 		t.Fatal("minimum-height dock was not renderable")
 	}
-	if got := screen.Bounds().H; got != workspace.MinTerminalRows {
-		t.Fatalf("terminal body height=%d want=%d", got, workspace.MinTerminalRows)
+	if got := screen.Bounds().H; got != terminalruntime.MinRows {
+		t.Fatalf("terminal body height=%d want=%d", got, terminalruntime.MinRows)
 	}
 	if len(dock.Children()) != 5 {
 		t.Fatalf("renderable dock children=%d want divider, terminal, tabs, new button and header", len(dock.Children()))

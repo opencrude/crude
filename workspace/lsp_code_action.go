@@ -125,7 +125,7 @@ func (w *Workspace) RequestLSPCodeActions(ctx context.Context, owner document.Ow
 	if err != nil {
 		return CodeActionSet{}, err
 	}
-	fence, err := w.LSPMgr.reviewedEditFence(response.Boundary, response.WireVersion, nil)
+	fence, err := w.LSPMgr.ReviewedEditFence(response.Boundary, response.WireVersion, nil)
 	if err != nil {
 		return CodeActionSet{}, err
 	}

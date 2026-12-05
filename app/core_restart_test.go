@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"crude/app/internal/corefiles"
+
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/types/control"
@@ -91,7 +93,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{DataDir(home), filepath.Dir(coreOwnerPath(home))} {
-		if err := secureOwnerPath(dir, true); err != nil {
+		if err := corefiles.SecurePath(dir, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,7 +105,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldImage, err := stageCoreImage(home, oldSource, oldDigest)
+	oldImage, err := corefiles.StageImage(home, oldSource, oldDigest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +204,7 @@ func TestCoreRestartScheduleDurablePrivateAndIdempotent(t *testing.T) {
 		t.Fatalf("receipt %+v", r)
 	}
 	for _, name := range []string{path, filepath.Join(filepath.Dir(path), "receipt-000001.json")} {
-		if err := validateOwnerPath(name, false); err != nil {
+		if err := corefiles.ValidatePath(name, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -655,7 +657,7 @@ func TestCoreRestartPrivatePublicationNeverReplaces(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := secureOwnerPath(dir, true); err != nil {
+	if err := corefiles.SecurePath(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "record.json")

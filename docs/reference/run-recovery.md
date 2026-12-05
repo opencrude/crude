@@ -376,9 +376,12 @@ settlement (committed context, unknown tool outcomes, finished turn record, a
 `turn-continued:` context-only boundary from `prompt.TurnContinuedBoundary`)
 and then admits the message as the next ordinary turn. Nothing is replayed, no
 cancellation or goal pause is published, and a stale intent (Retry, Stop or
-another shell settled first) is rejected with the draft kept. A live retry
-attempt, a child's task and a pending terminal publication keep their exact
-Retry/Stop; the composer refuses a child's ordinary send before consuming the
+another shell settled first) is rejected with the draft kept. The accepted
+receipt belongs to the newly reserved turn, not the parked one. The live
+transcript uses that receipt to show the prompt once, without waiting for
+the model to answer. A live retry attempt, a child's task and a pending
+terminal publication keep their exact Retry/Stop; the composer refuses a
+child's ordinary send before consuming the
 draft. Retry now/Stop and slash remediation remain available.
 
 Human steering admission shares the execution owner's Stop and terminal-seal

@@ -3,6 +3,8 @@ package viewmodel
 import (
 	"time"
 
+	"crude/tui/agentnav"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -35,7 +37,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	}
 	if !activate {
 		m.ensureAgentProjection(orchID)
-		for _, childID := range agentSubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
+		for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
 			if childID == orchID {
 				continue
 			}
@@ -56,7 +58,7 @@ func (m *App) addOrchestrator(orchID string, activate bool) {
 	m.ws.HydrateSubAgents(orchID)
 	// Cold lifecycle preparation may have installed child inventory before the
 	// shell sees it. Sync its transcript without creating a tab choice.
-	for _, childID := range agentSubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
+	for _, childID := range agentnav.SubtreeIDs(m.ws.AgentMgr().Get(orchID)) {
 		if childID == orchID {
 			continue
 		}
@@ -101,23 +103,14 @@ func (m *App) RemoveOrchestrator(orchID string) {
 // Agents panel so one click brings it back. Closing a tab must never kill
 // work in flight; terminating is the explicit cleanupAgent path.
 func (m *App) minimizeAgent(agentID string) {
-	m.minimizeAgentView(agentID, minimizeAgentFamily)
+	m.minimizeAgentView(agentID, true)
 }
 
-func (m *App) minimizeAgentView(agentID string, choice agentTabChoice) {
-	mgr := m.ws.AgentMgr()
-	if agentID == "" || mgr == nil {
+func (m *App) minimizeAgentView(agentID string, family bool) {
+	ids := m.AgentView.Minimize(agentID, family)
+	if len(ids) == 0 {
 		return
 	}
-	node := mgr.Get(agentID)
-	if node == nil {
-		return
-	}
-	ids := []string{agentID}
-	if choice == minimizeAgentFamily {
-		ids = agentSubtreeIDs(node)
-	}
-	m.AgentView.setChoice(node, choice)
 	for _, id := range ids {
 		if m.Win == nil {
 			break
@@ -167,7 +160,7 @@ func (m *App) cleanupAgent(agentID string) {
 	ids := []string{agentID}
 	if m.ws.AgentMgr() != nil {
 		if node := m.ws.AgentMgr().Get(agentID); node != nil {
-			ids = agentSubtreeIDs(node)
+			ids = agentnav.SubtreeIDs(node)
 		}
 	}
 	for intent := range m.pendingInputAdmissions {
@@ -196,7 +189,7 @@ func (m *App) cleanupAgent(agentID string) {
 	}
 	m.ws.CloseAgent(agentID)
 	if m.ws.AgentMgr() != nil {
-		m.AgentView.forgetSubtree(m.ws.AgentMgr().Get(agentID))
+		m.AgentView.ForgetSubtree(m.ws.AgentMgr().Get(agentID))
 		m.ws.ForgetAgentInventory(agentID)
 	}
 
@@ -220,25 +213,6 @@ func (m *App) cleanupAgent(agentID string) {
 			}
 		}
 	}
-}
-
-func agentSubtreeIDs(root *workspace.AgentNode) []string {
-	if root == nil {
-		return nil
-	}
-	ids := make([]string, 0, 1+len(root.Children))
-	var appendTree func(*workspace.AgentNode)
-	appendTree = func(node *workspace.AgentNode) {
-		if node == nil {
-			return
-		}
-		ids = append(ids, node.ID)
-		for _, child := range node.Children {
-			appendTree(child)
-		}
-	}
-	appendTree(root)
-	return ids
 }
 
 func (m *App) activeMsgList() *chatprojection.Renderer {
@@ -273,15 +247,13 @@ func (m *App) archiveSubAgentTab(agentID string) {
 	if node == nil {
 		return
 	}
-	for _, id := range agentSubtreeIDs(node) {
+	for _, id := range agentnav.SubtreeIDs(node) {
 		m.dismissAgentPromptFor(id)
 	}
 	if tab := m.Win.TabByTitle(m.agentTabTitle(agentID)); tab != nil {
 		m.Win.CloseTabByID(tab.ID)
 	}
-	if choice := m.AgentView.choice(node); choice != minimizeAgentFamily && choice != minimizeAgentTab {
-		m.AgentView.setChoice(node, defaultAgentTab)
-	}
+	m.AgentView.Archive(node)
 	if node.Parent != nil {
 		m.subPaneProjections.InvalidateSubPane(node.Parent.ID, agentID)
 	}

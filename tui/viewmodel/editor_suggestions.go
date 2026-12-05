@@ -11,7 +11,6 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/editor"
-	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -27,7 +26,6 @@ const (
 	suggestionMinPause   = 0
 	suggestionMaxPause   = 150 * time.Millisecond
 	suggestionStartPause = 50 * time.Millisecond
-	suggestionFooter     = "errand-suggestions"
 )
 
 type suggestionState struct {
@@ -352,7 +350,7 @@ func (m *App) requestSuggestionNow() tea.Cmd {
 	ed := m.EditorState.Editor
 	switch {
 	case m.suggestionMode() == setting.PredictionOff:
-		m.Feedback.NotifyInfo("Errand suggestions are off. Turn them on from Errand in the footer.")
+		m.Feedback.NotifyInfo("Errand suggestions are off. Use the Errand icon in the header to turn them on.")
 		return nil
 	case !m.suggestionEditorOwnsInput(ed):
 		m.Feedback.NotifyInfo("Put one caret in the code, without a selection, to ask for a suggestion.")
@@ -640,30 +638,11 @@ func (m *App) applySuggestionStatus(msg suggestionStatusMsg) {
 	m.forceFrame()
 }
 
-// suggestionFooterSegment is the quiet Errand item. It shows one state.
-func (m *App) suggestionFooterSegment() (shellfooter.Segment, bool) {
+// suggestionMenuSections extends the workspace Errand menu while an editor
+// is visible. The normal input owner still controls 'Suggest now'.
+func (m *App) suggestionMenuSections() []ui.ContextMenuSection {
 	mode := m.suggestionMode()
-	if m.EditorState == nil || m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() {
-		if mode == setting.PredictionOff {
-			return shellfooter.Segment{}, false
-		}
-	}
-	segment := shellfooter.Segment{Text: "Errand", FillRole: ui.ColorAccent2, Pill: true, Action: suggestionFooter, Priority: 0}
-	switch {
-	case mode == setting.PredictionOff:
-		segment.Text, segment.FillRole = "Errand off", ui.ColorMuted
-	case m.suggest.problem != "":
-		segment.Text, segment.FillRole, segment.Attention = "Errand !", ui.ColorWarning, true
-	case m.suggest.request != nil:
-		segment.Text, segment.Attention = "Errand …", true
-	}
-	return segment, true
-}
-
-// openSuggestionMenu is the Errand item's menu: the mode, Suggest now, the
-// measured speed, the hourly meter and Settings.
-func (m *App) openSuggestionMenu() tea.Cmd {
-	mode := m.suggestionMode()
+	canSuggest := m.EditorState != nil && m.suggestionEditorOwnsInput(m.EditorState.Editor)
 	choice := func(label string, value setting.EditorPredictionMode, detail string) ui.ContextMenuItem {
 		mark := "  "
 		if mode == value {
@@ -689,7 +668,7 @@ func (m *App) openSuggestionMenu() tea.Cmd {
 		info = append(info, ui.ContextMenuItem{Label: fmt.Sprintf("This hour: %s of %s tokens", groupDigits(used), groupDigits(status.LimitTokens)), Disabled: true})
 	}
 	actions := ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-		{Label: "Suggest now", Detail: "Alt+\\", Disabled: mode == setting.PredictionOff, Action: func() {
+		{Label: "Suggest now", Detail: "Alt+\\", Disabled: mode == setting.PredictionOff || !canSuggest, Action: func() {
 			m.runDetachedAsyncCmd(m.requestSuggestionNow())
 		}},
 		{Label: "Suggestion settings", Action: func() { m.runDetachedAsyncCmd(m.openApplicationAgentPage("role/errand", "suggestions")) }},
@@ -698,13 +677,7 @@ func (m *App) openSuggestionMenu() tea.Cmd {
 	if len(info) > 0 {
 		sections = append(sections, ui.ContextMenuSection{Items: info})
 	}
-	sections = append(sections, actions)
-	menu := &ui.ContextMenuState{Title: "Errand", Sections: sections}
-	if anchor, ok := m.footerSegmentRect(suggestionFooter); ok {
-		return tea.Batch(m.openMenuFor(anchor, menu), m.refreshSuggestionStatus())
-	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width-30), Y: max(0, m.height-m.chromeBottomRows()-10)}, menu)
-	return m.refreshSuggestionStatus()
+	return append(sections, actions)
 }
 
 func groupDigits(n int64) string {

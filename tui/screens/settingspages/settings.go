@@ -146,8 +146,11 @@ type ResetSectionMsg struct {
 	Edits    []setting.Edit
 }
 
-// ScopeMsg switches the settings dialog between application and workspace.
-type ScopeMsg struct{ Scope setting.Scope }
+// ScopeMsg switches the settings dialog that issued the request.
+type ScopeMsg struct {
+	Target *Model
+	Scope  setting.Scope
+}
 
 // ChatGPTSignInResultMsg delivers the outcome of a "Sign in with ChatGPT" run.
 // On success Creds holds the tokens to persist; on failure Err is set (and may

@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/terminalruntime"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"crude/internal/terminalvt"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 // Compare terminal escape output, not just UV's intended grid: terminal scrolling
@@ -76,7 +77,7 @@ func TestNativeFrameTerminalDockBand(t *testing.T) {
 		}
 	}
 	present("editor")
-	info := workspace.TerminalInfo{ID: "native-band-terminal", Title: "Terminal 1", Alive: true}
+	info := terminalruntime.Info{ID: "native-band-terminal", Title: "Terminal 1", Alive: true}
 	for i, rows := range []int{12, 8, 0, 8, 0} {
 		if rows == 0 {
 			app.termDock.ClosePanel()

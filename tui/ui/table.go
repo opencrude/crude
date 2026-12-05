@@ -61,6 +61,7 @@ type Table struct {
 	widthGen   uint64
 	hoverIdx   int
 	activate   string
+	context    string
 }
 
 // NewTable creates a table (clamp navigation, not wrap).
@@ -157,6 +158,9 @@ func (t *Table) Selected() (TableRow, bool) {
 
 // SetActivateAction sets the action ID emitted on activation.
 func (t *Table) SetActivateAction(id string) { t.activate = id }
+
+// SetContextAction gives the selected row a Shift+F10 context action.
+func (t *Table) SetContextAction(id string) { t.context = id }
 
 // Selection returns the shared selection model.
 func (t *Table) Selection() *SelectionModel { return t.sel }
@@ -395,6 +399,10 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{}
 		}
 		switch evt.Key.Code {
+		case tea.KeyF10:
+			if row, ok := t.Selected(); ok && t.context != "" && evt.Key.Mod == tea.ModShift {
+				return EventResult{Handled: true, Action: &Action{ID: t.context, Payload: row}}
+			}
 		case tea.KeyUp:
 			t.sel.MoveUp()
 			t.scroll.EnsureVisible(t.sel.Index())

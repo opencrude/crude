@@ -12,7 +12,11 @@ import (
 	"strings"
 	"unicode"
 
+	"crude/workspace/gitrepo"
+
 	"crude/core/coreprotocol"
+	"crude/core/internal/gitservice"
+	"crude/core/internal/rpccall"
 	"crude/internal/buildinfo"
 	"crude/workspace"
 	"crude/workspace/fileio"
@@ -20,22 +24,22 @@ import (
 
 const gitPatchFileLimit = 16 << 20
 
-func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.Workspace, git *workspace.GitService, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
+func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.Workspace, git *gitrepo.Service, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
 	if !canSelect {
 		return func(context.Context) coreprotocol.Response {
-			return fault(request, "ownership_blocked", "Use the Git repositories menu for worktree and patch actions.")
+			return rpccall.Fault(request, "ownership_blocked", "Use the Git repositories menu for worktree and patch actions.")
 		}, true
 	}
 	root, store, documents := ws.RootPath, ws.LocalHistory, ws.LiveDocuments
-	resolve := func(ctx context.Context, selected string) (*workspace.GitService, error) {
+	resolve := func(ctx context.Context, selected string) (*gitrepo.Service, error) {
 		if selected == "" {
 			return nil, errors.New("select a Git repository first")
 		}
-		return resolveGitRepository(ctx, git, selected, true)
+		return gitservice.ResolveRepository(ctx, git, selected, true)
 	}
 	switch request.Method {
 	case coreprotocol.GitListWorktrees:
-		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitListWorktreesRequest) (coreprotocol.GitListWorktreesResult, error) {
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitListWorktreesRequest) (coreprotocol.GitListWorktreesResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.GitListWorktreesResult{}, err
@@ -44,7 +48,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			return coreprotocol.GitListWorktreesResult{Worktrees: worktrees}, err
 		})
 	case coreprotocol.GitCreateWorktree:
-		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCreateWorktreeRequest) (coreprotocol.GitCreateWorktreeResult, error) {
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitCreateWorktreeRequest) (coreprotocol.GitCreateWorktreeResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.GitCreateWorktreeResult{}, err
@@ -62,7 +66,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			return coreprotocol.GitCreateWorktreeResult{Worktree: worktree}, err
 		})
 	case coreprotocol.GitExportPatch:
-		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitExportPatchRequest) (coreprotocol.Empty, error) {
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitExportPatchRequest) (coreprotocol.Empty, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.Empty{}, err
@@ -70,7 +74,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			return coreprotocol.Empty{}, exportGitPatchFile(ctx, service, root, in.Path, in.Area)
 		})
 	case coreprotocol.GitCheckPatch:
-		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitCheckPatchRequest) (coreprotocol.GitCheckPatchResult, error) {
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitCheckPatchRequest) (coreprotocol.GitCheckPatchResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.GitCheckPatchResult{}, err
@@ -86,7 +90,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			return coreprotocol.GitCheckPatchResult{Digest: digest, Paths: paths}, nil
 		})
 	case coreprotocol.GitApplyPatch:
-		return serviceCall(request, func(ctx context.Context, in coreprotocol.GitApplyPatchRequest) (coreprotocol.GitApplyPatchResult, error) {
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitApplyPatchRequest) (coreprotocol.GitApplyPatchResult, error) {
 			if store == nil || documents == nil {
 				return coreprotocol.GitApplyPatchResult{}, errors.New("applying a patch needs Local History. Check Workspace settings and try again")
 			}
@@ -101,7 +105,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			if in.Digest != digest {
 				return coreprotocol.GitApplyPatchResult{}, errors.New("the patch changed or was not checked. Check it again before applying it")
 			}
-			safetyID, err := workspace.ApplyGitPatchAt(ctx, service, store, documents, data)
+			safetyID, err := gitrepo.ApplyPatch(ctx, service, store, documents.HistoryMutationGuard(), data)
 			return coreprotocol.GitApplyPatchResult{SafetyID: safetyID}, err
 		})
 	default:
@@ -138,7 +142,7 @@ func gitWorkspacePath(root, name string, create bool) (string, error) {
 	return absolute, nil
 }
 
-func readGitPatchSource(ctx context.Context, service *workspace.GitService, root, path, text string) ([]byte, string, error) {
+func readGitPatchSource(ctx context.Context, service *gitrepo.Service, root, path, text string) ([]byte, string, error) {
 	if text == "" {
 		return readGitPatchFile(ctx, service, root, path)
 	}
@@ -150,7 +154,7 @@ func readGitPatchSource(ctx context.Context, service *workspace.GitService, root
 	return data, hex.EncodeToString(digest[:]), nil
 }
 
-func readGitPatchFile(ctx context.Context, service *workspace.GitService, root, name string) ([]byte, string, error) {
+func readGitPatchFile(ctx context.Context, service *gitrepo.Service, root, name string) ([]byte, string, error) {
 	path, err := gitWorkspacePath(root, name, false)
 	if err != nil {
 		return nil, "", err
@@ -194,7 +198,7 @@ func readGitPatchFile(ctx context.Context, service *workspace.GitService, root, 
 	return data, hex.EncodeToString(digest[:]), nil
 }
 
-func exportGitPatchFile(ctx context.Context, service *workspace.GitService, root, name string, area workspace.GitChangeArea) error {
+func exportGitPatchFile(ctx context.Context, service *gitrepo.Service, root, name string, area gitrepo.ChangeArea) error {
 	path, err := gitWorkspacePath(root, name, true)
 	if err != nil {
 		return err

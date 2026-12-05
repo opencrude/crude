@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/gitrepo"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func TestSourceControlMutationHasDeadline(t *testing.T) {
@@ -43,9 +44,9 @@ func TestSourceControlMutationHasDeadline(t *testing.T) {
 
 func TestDiscardGitChangeUsesSafeConfirmation(t *testing.T) {
 	app := newFullTestApp(t)
-	change := workspace.GitChange{
+	change := gitrepo.Change{
 		Path: "main.go", AbsolutePath: app.ws.RootPath() + "/main.go",
-		Area: workspace.GitAreaWorking, Code: "M", Description: "Modified",
+		Area: gitrepo.AreaWorking, Code: "M", Description: "Modified",
 	}
 	app.startDiscardGitChange(change)
 	if !app.overlayHost.IsOpen(ui.OverlayTreeDelete) {

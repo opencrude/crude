@@ -1,10 +1,10 @@
 package shellport
 
-import "crude/workspace"
+import "crude/workspace/langserver"
 
 // localLSP adds the versioned diagnostic read to the in-process manager. It
 // does not change client fakes or drain the shared manager's diagnostics.
-type localLSP struct{ *workspace.LSPManager }
+type localLSP struct{ *langserver.Manager }
 
 var _ LSPService = (*localLSP)(nil)
 
