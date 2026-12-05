@@ -21,7 +21,7 @@ func TestScreenSelectionThemeSwitchPreservesChildInk(t *testing.T) {
 	s, _ := newTestScreen(t)
 	fixture(s, "abc", 11, terminalvt.Modes{})
 	p := s.projection
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		p.Grid.Cells[0][i].FG = terminalvt.Color{Explicit: true, R: 200, G: 10, B: 20}
 		p.Grid.Cells[0][i].BG = terminalvt.Color{Explicit: true, R: 30, G: 40, B: 50}
 		p.Grid.Cells[0][i].Style = terminalvt.Style{Faint: true, Inverse: true}

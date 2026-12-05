@@ -2,6 +2,7 @@ package localhistory
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -590,13 +591,13 @@ func (p *Panel) rowButtons() []*ui.Button {
 // left for text. A button that does not fit stays hidden.
 func placeEnd(ctx ui.LayoutContext, row ui.Rect, buttons []*ui.Button, keep int) int {
 	end := row.X + row.W
-	for i := len(buttons) - 1; i >= 0; i-- {
-		w := buttons[i].Measure(ctx, ui.Loose(30, 1)).W
+	for _, button := range slices.Backward(buttons) {
+		w := button.Measure(ctx, ui.Loose(30, 1)).W
 		if end-w < row.X+keep {
 			break
 		}
 		end -= w
-		buttons[i].Layout(ctx, ui.Rect{X: end, Y: row.Y, W: w, H: 1})
+		button.Layout(ctx, ui.Rect{X: end, Y: row.Y, W: w, H: 1})
 		end--
 	}
 	return max(0, end-row.X)

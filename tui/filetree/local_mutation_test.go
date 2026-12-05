@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -66,13 +67,7 @@ func assertTreePathState(t *testing.T, model *Model, path string, wantPresent, w
 		t.Fatalf("NodeByPath(%q).IsDir=%v, want %v", path, node.IsDir, wantDir)
 	}
 
-	visible := false
-	for _, row := range model.VisibleRows() {
-		if row == path {
-			visible = true
-			break
-		}
-	}
+	visible := slices.Contains(model.VisibleRows(), path)
 	if visible != wantPresent {
 		t.Fatalf("VisibleRows contains %q=%v, want %v; rows=%v", path, visible, wantPresent, model.VisibleRows())
 	}
@@ -156,10 +151,7 @@ func assertTreeSelectionInvariant(t *testing.T, model *Model) {
 	if vh <= 0 {
 		vh = 10
 	}
-	maxOffset := len(nodes) - vh
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
+	maxOffset := max(len(nodes)-vh, 0)
 	if offset := model.ScrollOffset(); offset < 0 || offset > maxOffset {
 		t.Fatalf("scroll=%d outside [0,%d] for %d rows", offset, maxOffset, len(nodes))
 	}

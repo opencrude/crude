@@ -112,7 +112,7 @@ func TestLiveOllamaConfiguredContextCompaction(t *testing.T) {
 	t.Cleanup(func() { provider.SetModelContext(liveOllamaFlashModel, previousWindow) })
 	a.ContextCompactionPercent = 85
 	var history []provider.ChatMessage
-	for i := 0; i < 18; i++ {
+	for i := range 18 {
 		history = append(history,
 			provider.NewTextMessage("user", fmt.Sprintf("Older request %d: %s", i, strings.Repeat("context ", 120))),
 			provider.NewTextMessage("assistant", fmt.Sprintf("Older answer %d: %s", i, strings.Repeat("result ", 120))),

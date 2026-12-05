@@ -31,7 +31,7 @@ func TestDockedRowsNeverReintroduceTextBackgrounds(t *testing.T) {
 				host.Paint(buf)
 				ground := ui.NewTokenSet(th).Color(ui.ColorBg)
 				for y := screen.list.Bounds().Y; y < 24; y++ {
-					for x := 0; x < 80; x++ {
+					for x := range 80 {
 						if !buf.Get(x, y).BG.Equal(ground) {
 							t.Fatalf("focused=%v cell %d,%d has a text/selection slab: %+v", focused, x, y, buf.Get(x, y))
 						}

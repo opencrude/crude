@@ -122,10 +122,7 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	global := 0
 	for i, row := range rows {
 		starts[i] = global
-		h := len(row.Lines)
-		if h < 1 {
-			h = 1
-		}
+		h := max(len(row.Lines), 1)
 		if index, ok := items[i].Payload.(int); ok && index == i && items[i].ID == row.ID {
 			items[i].Height = h
 		} else {
@@ -209,7 +206,7 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		if localRow == row.ContextBoundaryStart || localRow == len(row.Lines)-1 {
 			fg := tokens.Color(ui.ColorAccent)
 			rule := ui.FirstRune(ui.DefaultGlyphsFromTokens(tokens).BorderH, '─')
-			for col := 0; col < width; col++ {
+			for col := range width {
 				cellFG, cellBG := fg, bg
 				contentCol := col - layout.PadLeft
 				if selStart < selEnd && contentCol >= selStart && contentCol < selEnd {

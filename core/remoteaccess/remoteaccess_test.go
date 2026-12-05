@@ -172,9 +172,7 @@ func TestRemoteBootstrapOneUseConcurrentAndOptIn(t *testing.T) {
 	var mu sync.Mutex
 	success := 0
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			p, e := s.AuthenticateCredential(t.Context(), b.Credential.Bearer())
 			if e == nil {
 				if !p.SSHBootstrap {
@@ -184,7 +182,7 @@ func TestRemoteBootstrapOneUseConcurrentAndOptIn(t *testing.T) {
 				success++
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if success != 1 {
@@ -320,16 +318,14 @@ func TestRemotePairingConcurrentOneUseAndWriteFailure(t *testing.T) {
 	var mu sync.Mutex
 	success := 0
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, e := s.Pair(t.Context(), coreprotocol.RemotePairRequest{Code: code.Code, DeviceName: "concurrent"})
 			if e == nil {
 				mu.Lock()
 				success++
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if success != 1 {

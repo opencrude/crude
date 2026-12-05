@@ -101,13 +101,11 @@ func TestCopyCoreImageAcrossProcesses(t *testing.T) {
 	errs := make([]error, shells)
 	var wg sync.WaitGroup
 	for i := range shells {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			cmd := exec.CommandContext(ctx, exe, "-test.run=^TestCopyCoreImageAcrossProcesses$")
 			cmd.Env = append(os.Environ(), "CRUDE_TEST_COPY_CORE_IMAGE="+home)
 			outputs[i], errs[i] = cmd.CombinedOutput()
-		}()
+		})
 	}
 	wg.Wait()
 	for i, err := range errs {

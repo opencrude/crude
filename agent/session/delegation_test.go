@@ -190,7 +190,7 @@ func TestConcurrentLazyRunnerAndDisableKeepsChildControl(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	runners := make(chan *SubAgentRunner, 16)
-	for i := 0; i < 16; i++ {
+	for range 16 {
 		wg.Go(func() {
 			if !sess.initSubAgentRunner() {
 				t.Error("lazy initialization failed")

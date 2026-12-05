@@ -32,13 +32,11 @@ func TestSSHWriteFailureJoinsDiagnosticCapture(t *testing.T) {
 	result := make(chan error, 1)
 	started := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		close(started)
 		_, err := conn.Write([]byte("hello"))
 		result <- err
-	}()
+	})
 	<-started
 	select {
 	case err := <-result:

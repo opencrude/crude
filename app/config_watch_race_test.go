@@ -46,7 +46,7 @@ func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 	var wg sync.WaitGroup
 	const writers = 8
 	wg.Add(writers)
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		go func(n int) {
 			defer wg.Done()
 			cfg := LoadFileConfig()
@@ -65,11 +65,9 @@ func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 	wg.Wait()
 
 	var stopWG sync.WaitGroup
-	stopWG.Add(1)
-	go func() {
-		defer stopWG.Done()
+	stopWG.Go(func() {
 		stop()
-	}()
+	})
 	wg.Wait()
 	stopWG.Wait()
 }

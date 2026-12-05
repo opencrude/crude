@@ -171,8 +171,8 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 		label = "Session"
 	}
 	op.sessionIDs = sessionIDs
-	token = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q:%q:%d:%d:%d:%d:%q:%q:%q:%+v",
-		op.root, op.id, created, closed, turns, messages, op.stamp, agentIDs, sessionIDs, op.keep))))
+	token = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q:%q:%d:%d:%d:%d:%q:%q:%q:%+v",
+		op.root, op.id, created, closed, turns, messages, op.stamp, agentIDs, sessionIDs, op.keep)))
 	return
 }
 

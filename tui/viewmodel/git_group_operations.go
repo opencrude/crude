@@ -786,8 +786,7 @@ func applyGitGroupRow(ctx context.Context, target gitGroupTarget, service shellp
 }
 
 func settleGitGroupRow(state string, err error) (string, error) {
-	var uncertain *coreclient.UncertainError
-	if errors.As(err, &uncertain) {
+	if uncertain, ok := errors.AsType[*coreclient.UncertainError](err); ok {
 		if !uncertain.ResultKnown {
 			return "Outcome unknown", errors.New("check the repository before you try again")
 		}

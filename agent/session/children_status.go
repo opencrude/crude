@@ -25,7 +25,10 @@ func (s *Session) childrenStatusNotice(ctx context.Context, parentID, previous s
 	for _, child := range children {
 		state := childStateLabel(ctx, store, child)
 		statuses = append(statuses, rootprompt.ChildStatus{Name: child.Name, Category: child.Category, State: state})
-		digest.WriteString(child.ID + "=" + state + ";")
+		digest.WriteString(child.ID)
+		digest.WriteString("=")
+		digest.WriteString(state)
+		digest.WriteString(";")
 	}
 	if digest.String() == previous {
 		return nil, previous

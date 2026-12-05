@@ -186,9 +186,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 	ctx, cancel := context.WithCancel(w.ctx)
 	token := &liveDocumentTopic{path: path, client: client, cancel: cancel}
 	w.liveDocumentTopics[id] = token
-	w.wg.Add(1)
-	go func() {
-		defer w.wg.Done()
+	w.wg.Go(func() {
 		defer cancel()
 		defer token.ended.Store(true)
 		if reopen {
@@ -209,9 +207,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 			}
 		}
 		_, workspaceID := w.conn()
-		w.wg.Add(1)
-		go func() {
-			defer w.wg.Done()
+		w.wg.Go(func() {
 			insight := client.Subscribe(ctx, workspaceID, coreprotocol.TopicInsight, id, func(_ coreprotocol.TopicHeader, body []byte) error {
 				var update coreprotocol.InsightUpdate
 				if err := coreprotocol.Decode(body, &update); err != nil {
@@ -236,7 +232,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 				}
 			})
 			<-insight.Done()
-		}()
+		})
 		sub := client.Subscribe(ctx, workspaceID, coreprotocol.TopicDocument, id, func(header coreprotocol.TopicHeader, body []byte) error {
 			var update coreprotocol.DocumentUpdate
 			if err := coreprotocol.Decode(body, &update); err != nil {
@@ -276,7 +272,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 			}
 		})
 		<-sub.Done()
-	}()
+	})
 }
 func (w *Workspace) FormatDocument(ctx context.Context, id string, revision uint64) (document.Snapshot, error) {
 	var out document.Snapshot

@@ -69,8 +69,8 @@ func TestLatestDenseHydratedWidthReflowPaintsTailAndPreservesOtherPaneAndDraft(t
 	buttonX, buttonY := -1, -1
 	for y := r.Y; y < r.Y+r.H; y++ {
 		row := shellchat.PlainRow(app.mainSurf.Buffer(), y, app.mainSurf.Buffer().Width())
-		if index := strings.Index(row, "[ ↓ Latest ]"); index >= 0 {
-			buttonX = rendering.VisibleWidth(row[:index]) + 2
+		if before, _, ok := strings.Cut(row, "[ ↓ Latest ]"); ok {
+			buttonX = rendering.VisibleWidth(before) + 2
 			buttonY = y
 			break
 		}

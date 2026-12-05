@@ -58,7 +58,7 @@ func TestActionBarSetSameLabelRetainsButtonBounds(t *testing.T) {
 		ActionBarButton{Label: "Open Workspace", Action: "open", Enabled: true},
 		ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true})
 	bar.Layout(LayoutContext{}, Rect{X: 2, Y: 1, W: 42, H: 1})
-	for frame := 0; frame < 20; frame++ {
+	for frame := range 20 {
 		if !bar.SetLabel("open", "Open Workspace") {
 			t.Fatalf("frame %d did not find stable action", frame)
 		}
@@ -194,7 +194,7 @@ func TestActionBarPaintsHintOppositeTheButtons(t *testing.T) {
 	buf := surface.NewCellBuffer(60, 2)
 	bar.Paint(buf, 0, 0, PaintContext{})
 	var row strings.Builder
-	for x := 0; x < 60; x++ {
+	for x := range 60 {
 		row.WriteRune(buf.Get(x, 1).Char)
 	}
 	if !strings.HasSuffix(strings.TrimRight(row.String(), " "), "Tab: actions") {
@@ -212,7 +212,7 @@ func TestActionBarPaintsHintOppositeTheButtons(t *testing.T) {
 		buf = surface.NewCellBuffer(60, 2)
 		bar.Paint(buf, 0, 0, PaintContext{})
 		text := ""
-		for x := 0; x < 60; x++ {
+		for x := range 60 {
 			text += string(buf.Get(x, 1).Char)
 		}
 		end, _ := bar.ButtonBounds("cancel")

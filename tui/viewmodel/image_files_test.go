@@ -31,8 +31,8 @@ func writeImageFixture(t *testing.T, root, name string) string {
 func writeSizedImageFixture(t *testing.T, root, name string, width, height int) string {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
+	for y := range height {
+		for x := range width {
 			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 3), G: uint8(y * 6), B: 80, A: 255})
 		}
 	}
@@ -261,7 +261,7 @@ func TestImagePlacementPublicationIsStableAndAllocationFree(t *testing.T) {
 		t.Fatalf("split published %d images, want 2", len(app.imagePlacements))
 	}
 	first, second := app.imagePlacements[0], app.imagePlacements[1]
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		app.captureTerminalImages()
 		if len(app.imagePlacements) != 2 || app.imagePlacements[0] != first || app.imagePlacements[1] != second {
 			t.Fatal("unchanged split images changed publication order")

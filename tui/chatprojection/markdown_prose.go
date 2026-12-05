@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -333,8 +334,8 @@ func (p *proseLine) arrangeLine(width int, generation uint64) *bidi.Line {
 		runs = append(runs, bidi.LineRun{Column: edge.start + p.shift, Width: edge.end - edge.start})
 	}
 	runs = append(runs, bidi.LineRun{Column: p.shift + p.boxStart, Width: bodyWidth, Line: body})
-	for i := len(p.boxRight) - 1; i >= 0; i-- {
-		edge := p.boxRight[i]
+	for _, edge := range slices.Backward(p.boxRight) {
+
 		runs = append(runs, bidi.LineRun{Column: edge.start + p.shift, Width: edge.end - edge.start,
 			Line: arrangeProseEdge(edge.text, edge.end-edge.start)})
 	}

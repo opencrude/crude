@@ -128,20 +128,16 @@ func TestDocumentTopicConcurrentAdmissionReadAndRelease(t *testing.T) {
 	const count = 40
 	var workers sync.WaitGroup
 	errors := make(chan error, 3)
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		for i := range count {
 			if _, err := s.Apply(document.Change{Owner: a, DocumentID: snapshot.ID, RequestID: fmt.Sprintf("concurrent-%d", i), BaseRevision: uint64(i + 1), Edits: []document.Edit{{Start: 0, End: 0, Text: "X"}}}); err != nil {
 				errors <- err
 				return
 			}
 		}
-	}()
+	})
 	for range 2 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			var revision uint64
 			for range count {
 				_, unsubscribe, err := s.SubscribeDocument(b, snapshot.ID)
@@ -162,7 +158,7 @@ func TestDocumentTopicConcurrentAdmissionReadAndRelease(t *testing.T) {
 				}
 				revision = update.Snapshot.Revision
 			}
-		}()
+		})
 	}
 	workers.Wait()
 	close(errors)

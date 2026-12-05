@@ -229,8 +229,8 @@ func TestDiskComparisonClosesWhenTheConflictIsSettledElsewhere(t *testing.T) {
 // paintedCell finds text in the painted frame and returns its screen cell.
 func paintedCell(app *App, text string) (x, y int, ok bool) {
 	for row, line := range strings.Split(ansi.Strip(app.View().RenderContent()), "\n") {
-		if i := strings.Index(line, text); i >= 0 {
-			return len([]rune(line[:i])), row, true
+		if before, _, ok := strings.Cut(line, text); ok {
+			return len([]rune(before)), row, true
 		}
 	}
 	return 0, 0, false

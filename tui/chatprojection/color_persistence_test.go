@@ -72,7 +72,7 @@ func TestColorPersistenceAcrossTurns(t *testing.T) {
 	count := func(tag string, id string) int {
 		idx := -1
 		for i, m := range r.sync.Messages {
-			if m.InternalID == "a1" {
+			if m.InternalID == id {
 				idx = i
 				break
 			}
@@ -164,7 +164,7 @@ func TestColorPersistenceAcrossTurns(t *testing.T) {
 	}
 
 	// Stream the second assistant in.
-	for step := 0; step < 5; step++ {
+	for step := range 5 {
 		content := markdownBody
 		for range step {
 			content += "\nmore tokens per chunk"
@@ -190,7 +190,7 @@ func TestColorPersistenceAcrossTurns(t *testing.T) {
 	}
 
 	// Toast an idle tick churn: parity checks.
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		r.InvalidateCache()
 		_ = r.Render(120)
 		if got := count(fmt.Sprintf("idle%d", i), "a1"); got != base {

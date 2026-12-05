@@ -19,7 +19,7 @@ import (
 )
 
 type promptHistoryQuery struct {
-	Page         inspect.Request `json:"page,omitempty,omitzero"`
+	Page         inspect.Request `json:"page,omitzero"`
 	AgentID      string          `json:"agent_id,omitempty"`
 	Category     string          `json:"category,omitempty"`
 	Model        string          `json:"model,omitempty"`

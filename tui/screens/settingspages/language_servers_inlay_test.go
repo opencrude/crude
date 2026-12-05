@@ -100,7 +100,7 @@ func TestInlayHintsNativeControlMetadataAndPaint(t *testing.T) {
 				host.Paint(buf)
 				painted := bufferPlain(buf)
 				var row string
-				for _, line := range strings.Split(painted, "\n") {
+				for line := range strings.SplitSeq(painted, "\n") {
 					if strings.Contains(line, "Inlay hints") {
 						row = line
 						break

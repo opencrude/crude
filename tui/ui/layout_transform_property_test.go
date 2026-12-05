@@ -100,7 +100,7 @@ func assertHitMatchesPaint(t *testing.T, host *Host, buf *surface.CellBuffer, bo
 
 // buildNestedTree builds Flex → Inset → Flex(Column) → [boxes] plus a sibling
 // box, exercising nested local↔screen transforms.
-func buildNestedTree(th *theme.Theme) (Component, []*testBox) {
+func buildNestedTree() (Component, []*testBox) {
 	boxA := newTestBox(NewID(RootID, "ins/inner/a"), 2, 2, 'a')
 	boxB := newTestBox(NewID(RootID, "ins/inner/b"), 3, 1, 'b')
 	inner := NewFlex(NewID(RootID, "ins/inner"), FlexColumn, 1,
@@ -124,7 +124,7 @@ func TestLayoutTransform_CanonicalSizes(t *testing.T) {
 		for _, h := range heights {
 			name := fmt.Sprintf("%dx%d", w, h)
 			t.Run(name, func(t *testing.T) {
-				root, boxes := buildNestedTree(th)
+				root, boxes := buildNestedTree()
 				host := NewHost(th, root)
 				host.Resize(w, h)
 				buf := surface.NewCellBuffer(w, h)
@@ -180,7 +180,7 @@ func TestLayoutTransform_StretchMatchesPaint(t *testing.T) {
 		if r.W != 8 {
 			t.Fatalf("%s stretched width %d", box.ID(), r.W)
 		}
-		for x := 0; x < 8; x++ {
+		for x := range 8 {
 			y := r.Y
 			if buf.Get(x, y).Char != box.ch {
 				t.Fatalf("%s paint at (%d,%d): %q", box.ID(), x, y, buf.Get(x, y).Char)

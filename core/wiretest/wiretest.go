@@ -16,7 +16,7 @@ func Marshal(v any) ([]byte, error) {
 	if !ok {
 		p := reflect.New(reflect.TypeOf(v))
 		p.Elem().Set(reflect.ValueOf(v))
-		if value, ok = p.Interface().(coreprotocol.Value); !ok {
+		if value, ok = reflect.TypeAssert[coreprotocol.Value](p); !ok {
 			return nil, fmt.Errorf("%T has no protocol codec", v)
 		}
 	}

@@ -179,7 +179,6 @@ func ServeTLS(ctx context.Context, runtime *Runtime, listener *corewire.TLSListe
 			}
 			return err
 		}
-		workers.Add(1)
-		go func() { defer workers.Done(); _ = ServeCarrier(ctx, runtime, conn, auth) }()
+		workers.Go(func() { ; _ = ServeCarrier(ctx, runtime, conn, auth) })
 	}
 }

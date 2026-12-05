@@ -185,7 +185,7 @@ func fail(err error) {
 
 func words(s string) map[string]bool {
 	out := map[string]bool{}
-	for _, w := range strings.Fields(s) {
+	for w := range strings.FieldsSeq(s) {
 		out[w] = true
 	}
 	return out
@@ -215,7 +215,7 @@ func (c *checker) load() error {
 	if err != nil {
 		return fmt.Errorf("git ls-files: %w", err)
 	}
-	for _, f := range bytes.Split(out, []byte{0}) {
+	for f := range bytes.SplitSeq(out, []byte{0}) {
 		if len(f) == 0 {
 			continue
 		}
@@ -249,8 +249,8 @@ func (c *checker) load() error {
 // add records a finding unless allow.txt excuses it.
 func (c *checker) add(rule, place, name, message, fix string) {
 	file := place
-	if i := strings.Index(place, ":"); i >= 0 {
-		file = place[:i]
+	if before, _, ok := strings.Cut(place, ":"); ok {
+		file = before
 	}
 	key := rule + "\t" + file + "\t" + name
 	if _, ok := c.allow[key]; ok {
@@ -296,7 +296,7 @@ func report(w io.Writer, findings []finding) int {
 func (c *checker) checkTree() {
 	seenTop := map[string]bool{}
 	for _, f := range c.files {
-		top := strings.SplitN(f, "/", 2)[0]
+		top, _, _ := strings.Cut(f, "/")
 		if !topLevel[top] && !seenTop[top] {
 			seenTop[top] = true
 			c.add("LAYOUT-TOP", top, "-", fmt.Sprintf("%q is not one of the top-level entries", top),
@@ -452,7 +452,7 @@ func (c *checker) checkNativeOwners() {
 		if err != nil || !bytes.Contains(src, []byte("PseudoConsole")) && !bytes.Contains(src, []byte("PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE")) {
 			continue
 		}
-		f, err := parser.ParseFile(fset, file, src, 0)
+		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
 		if err != nil {
 			continue
 		}
@@ -467,12 +467,15 @@ func (c *checker) checkNativeOwners() {
 			ast.Inspect(f, func(node ast.Node) bool {
 				var matched *ast.Ident
 				switch expr := node.(type) {
+				// Names are matched without scope: a local value that shadows
+				// the import and has a member with this exact name is reported
+				// too, which only makes the gate stricter.
 				case *ast.SelectorExpr:
-					if alias, ok := expr.X.(*ast.Ident); ok && alias.Name == name && alias.Obj == nil {
+					if alias, ok := expr.X.(*ast.Ident); ok && alias.Name == name {
 						matched = expr.Sel
 					}
 				case *ast.Ident:
-					if name == "." && expr.Obj == nil {
+					if name == "." {
 						matched = expr
 					}
 				}

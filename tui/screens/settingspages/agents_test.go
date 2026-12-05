@@ -131,7 +131,7 @@ func TestAgentCatalogPaintsNativeTabsAndToolControls(t *testing.T) {
 func TestInactiveAgentCatalogDoesNotPaintItsActions(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	firstRow := strings.SplitN(bufferPlain(paintAccountSurface(t, s, 120, 32)), "\n", 2)[0]
+	firstRow, _, _ := strings.Cut(bufferPlain(paintAccountSurface(t, s, 120, 32)), "\n")
 	if strings.Contains(firstRow, "Add") || strings.Contains(firstRow, "Clone") {
 		t.Fatal("hidden agent catalog painted its action bar over another settings page")
 	}

@@ -79,8 +79,7 @@ func TestRuntimeOwnershipAcrossProcessExit(t *testing.T) {
 			}
 			waitErr := command.Wait()
 			if abrupt {
-				var exit *exec.ExitError
-				if !errors.As(waitErr, &exit) {
+				if _, ok := errors.AsType[*exec.ExitError](waitErr); !ok {
 					t.Fatalf("terminated fixture did not exit: %v", waitErr)
 				}
 			} else if waitErr != nil {

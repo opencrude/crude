@@ -152,7 +152,7 @@ func TestSharedDocumentsPendingFirstOpenRejectedAfterDisconnect(t *testing.T) {
 		t.Fatal("could not hold resource lane")
 	}
 	<-entered
-	raw, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentOpenRequest{Path: "pending.txt"}))
+	raw, err := coreprotocol.Marshal(new(coreprotocol.DocumentOpenRequest{Path: "pending.txt"}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -46,7 +46,7 @@ func CategoryToolDefaults(category string) CategoryToolConfig {
 }
 
 func FilterTools(allTools []tools.ToolDef, specAllowed []string, specDenied []string, category string, isSubAgent bool) []tools.ToolDef {
-	return filterToolsWithCategory(allTools, specAllowed, specDenied, CategoryToolDefaults(category), isSubAgent)
+	return filterToolsWithCategory(allTools, specAllowed, specDenied, CategoryToolDefaults(category))
 }
 
 // FilterToolsForModel resolves tool identity before applying allow/deny lists.
@@ -58,7 +58,7 @@ func FilterToolsForModel(allTools []tools.ToolDef, specAllowed, specDenied []str
 	cat := CategoryToolDefaults(category)
 	cat.AllowedTools = patchToolNames(cat.AllowedTools)
 	cat.DeniedTools = patchToolNames(cat.DeniedTools)
-	return filterToolsWithCategory(tools.WithModelCommands(tools.ForModel(allTools, model), model), patchToolNames(specAllowed), patchToolNames(specDenied), cat, isSubAgent)
+	return filterToolsWithCategory(tools.WithModelCommands(tools.ForModel(allTools, model), model), patchToolNames(specAllowed), patchToolNames(specDenied), cat)
 }
 
 // ModelToolSelection resolves the same native aliases used by schema filtering.
@@ -85,7 +85,7 @@ func patchToolNames(names []string) []string {
 	return result
 }
 
-func filterToolsWithCategory(allTools []tools.ToolDef, specAllowed, specDenied []string, catCfg CategoryToolConfig, isSubAgent bool) []tools.ToolDef {
+func filterToolsWithCategory(allTools []tools.ToolDef, specAllowed, specDenied []string, catCfg CategoryToolConfig) []tools.ToolDef {
 	filtered := allTools
 
 	if len(catCfg.DeniedTools) > 0 {

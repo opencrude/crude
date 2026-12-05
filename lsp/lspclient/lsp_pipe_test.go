@@ -71,7 +71,7 @@ func TestAsyncPipeWriter_WriteNeverBlocksOnSlowSink(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			if _, err := w.Write([]byte("payload")); err != nil {
 				t.Errorf("write %d: %v", i, err)
 				break
@@ -93,7 +93,7 @@ func TestAsyncPipeWriter_FIFOOrdering(t *testing.T) {
 	w := newAsyncPipeWriter(sink)
 	defer func() { _ = w.Close() }()
 
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		if _, err := w.Write([]byte{byte('a' + i%26)}); err != nil {
 			t.Fatal(err)
 		}

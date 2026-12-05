@@ -23,7 +23,7 @@ func fixedClock(t *testing.T, start time.Time) *time.Time {
 func TestLatencyWindowPercentilesAndRollover(t *testing.T) {
 	clock := fixedClock(t, time.Unix(1_000_000, 0))
 	l := NewLatency(Meta{Name: "test.latency", Title: "Test", Crit: 50_000})
-	for i := 0; i < 99; i++ {
+	for range 99 {
 		l.Observe(200 * time.Microsecond)
 	}
 	l.ObserveLabeled(80*time.Millisecond, "slow-message")
@@ -46,7 +46,7 @@ func TestLatencyWindowPercentilesAndRollover(t *testing.T) {
 func TestLatencySummaryAndStallEvent(t *testing.T) {
 	_ = fixedClock(t, time.Unix(2_000_000, 0))
 	l := NewLatency(Meta{Name: "test.summary", Title: "Summary", Crit: 50_000})
-	for i := 0; i < 99; i++ {
+	for range 99 {
 		l.Observe(200 * time.Microsecond)
 	}
 	l.ObserveLabeled(80*time.Millisecond, "slow-message")
@@ -69,7 +69,7 @@ func TestLatencySummaryAndStallEvent(t *testing.T) {
 func TestSnapshotStepsFoldSeconds(t *testing.T) {
 	clock := fixedClock(t, time.Unix(3_000_000, 0))
 	c := NewCounter(Meta{Name: "test.counter", Title: "Counter"})
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		c.Add(uint64(i + 1))
 		*clock = clock.Add(time.Second)
 	}
@@ -101,7 +101,7 @@ func TestTableRanksByTimeAndFoldsExcessKeys(t *testing.T) {
 	table.Observe("cheap", time.Millisecond)
 	table.Observe("cheap", time.Millisecond)
 	table.Observe("costly", 9*time.Millisecond)
-	for i := 0; i < maxTableKeys+5; i++ {
+	for i := range maxTableKeys + 5 {
 		table.Observe(fmt.Sprintf("key-%d", i), time.Microsecond)
 	}
 	series := findTable(t, Take(Query{Seconds: 10}), "test.table")
@@ -139,8 +139,7 @@ func TestBlockingRecordsOnlyOnUIGoroutine(t *testing.T) {
 	t.Cleanup(ResetUIGoroutineForTest)
 	MarkUIGoroutine()
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { defer wg.Done(); Blocking("core request", "background", time.Millisecond) }()
+	wg.Go(func() { ; Blocking("core request", "background", time.Millisecond) })
 	wg.Wait()
 	Blocking("core request", "settings.load", 12*time.Millisecond)
 	events := Take(Query{Seconds: 10}).Events
@@ -154,16 +153,14 @@ func TestConcurrentRecordingIsRaceFree(t *testing.T) {
 	l := NewLatency(Meta{Name: "test.concurrent", Title: "Concurrent"})
 	table := NewTable(Meta{Name: "test.concurrent.table", Title: "Concurrent"})
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 500; j++ {
+	for range 8 {
+		wg.Go(func() {
+			for j := range 500 {
 				l.Observe(time.Duration(j) * time.Microsecond)
 				table.Observe("k", time.Microsecond)
 				_ = Take(Query{Seconds: 5})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := findLatency(t, Take(Query{Seconds: 5}), "test.concurrent").Window.Count; got != 4000 {
@@ -174,7 +171,7 @@ func TestConcurrentRecordingIsRaceFree(t *testing.T) {
 func BenchmarkLatencyObserve(b *testing.B) {
 	l := NewLatency(Meta{Name: "bench.latency", Title: "Bench"})
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		l.Observe(time.Duration(i%5000) * time.Microsecond)
 	}
 }
@@ -182,7 +179,7 @@ func BenchmarkLatencyObserve(b *testing.B) {
 func BenchmarkTableObserve(b *testing.B) {
 	table := NewTable(Meta{Name: "bench.table", Title: "Bench"})
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		table.Observe("tea.KeyPressMsg", time.Microsecond)
 	}
 }

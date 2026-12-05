@@ -9,9 +9,14 @@ func memoryEvidenceText(result StructuredResult) string {
 	var text strings.Builder
 	text.WriteString(result.Summary)
 	for _, section := range result.Sections {
-		text.WriteString(section.Title + section.Metadata + section.Body)
+		text.WriteString(section.Title)
+		text.WriteString(section.Metadata)
+		text.WriteString(section.Body)
 		for _, field := range section.Details {
-			text.WriteString("\n" + field.Label + ": " + field.Value)
+			text.WriteString("\n")
+			text.WriteString(field.Label)
+			text.WriteString(": ")
+			text.WriteString(field.Value)
 		}
 	}
 	return text.String()

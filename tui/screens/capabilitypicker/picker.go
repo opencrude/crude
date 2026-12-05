@@ -2,6 +2,7 @@ package capabilitypicker
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -508,8 +509,8 @@ func (s *Screen) layoutList(ctx ui.LayoutContext, body ui.Rect) {
 // fill height rows; 0 when every card fits.
 func (s *Screen) lastFirst(width, height int) int {
 	used := 0
-	for index := len(s.visible) - 1; index >= 0; index-- {
-		next := min(s.visible[index].height(width), height)
+	for index, v := range slices.Backward(s.visible) {
+		next := min(v.height(width), height)
 		if used > 0 {
 			next += cardGap
 		}

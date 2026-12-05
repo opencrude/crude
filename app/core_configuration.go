@@ -295,9 +295,8 @@ func applyPreferenceEdits(current *FileConfig, desired setting.App, edits []sett
 
 func categoryStoredName(name string) string {
 	t := reflect.TypeFor[setting.Category]()
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
-		jsonName := strings.Split(field.Tag.Get("json"), ",")[0]
+	for field := range t.Fields() {
+		jsonName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if jsonName == "" {
 			jsonName = field.Name
 		}

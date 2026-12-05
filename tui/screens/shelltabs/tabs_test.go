@@ -147,7 +147,7 @@ func TestMainBarInsetsLabelContentNotItsUnderline(t *testing.T) {
 	host.Paint(buf)
 
 	// Content: the inset column is empty and the label starts right after it.
-	for x := 0; x < RailInset; x++ {
+	for x := range RailInset {
 		if c := buf.Get(x, 0); c.Char != 0 && c.Char != ' ' {
 			t.Fatalf("label row carries ink at x=%d: %q", x, c.Char)
 		}
@@ -196,7 +196,7 @@ func TestRailInsetIsMainBarOnly(t *testing.T) {
 
 func readRow(buf *surface.CellBuffer, y, w int) string {
 	var b strings.Builder
-	for x := 0; x < w; x++ {
+	for x := range w {
 		c := buf.Get(x, y)
 		if c.Char != 0 && c.Width != 0 {
 			b.WriteRune(c.Char)
@@ -231,7 +231,7 @@ func TestShellTabsPaintFileIconBeforeLabel(t *testing.T) {
 		t.Fatalf("file tab must lead with its icon, other tabs keep the label only: %q", row0)
 	}
 	found := false
-	for x := 0; x < 60; x++ {
+	for x := range 60 {
 		if c := buf.Get(x, 0); c.Char == '\ue7ba' {
 			found = c.FG == ink
 		}

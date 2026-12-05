@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -142,11 +143,11 @@ func (c *Center) Hydrate() error {
 	c.mu.Lock()
 	before := len(c.notifications)
 	added := false
-	for i := len(loaded) - 1; i >= 0; i-- {
-		if _, exists := c.byNoticeID[loaded[i].ID]; exists {
+	for _, l := range slices.Backward(loaded) {
+		if _, exists := c.byNoticeID[l.ID]; exists {
 			continue
 		}
-		c.notifications = append(c.notifications, loaded[i])
+		c.notifications = append(c.notifications, l)
 		added = true
 	}
 	c.reindexLocked()
@@ -547,8 +548,8 @@ func (c *Center) Notifications(includeHistory bool) []statuscenter.NotificationR
 	}
 	c.mu.RLock()
 	out := make([]statuscenter.NotificationRecord, 0, len(c.notifications))
-	for i := len(c.notifications) - 1; i >= 0; i-- {
-		n := c.notifications[i]
+	for _, n := range slices.Backward(c.notifications) {
+
 		if includeHistory || n.VisibleInNotices() {
 			out = append(out, n)
 		}

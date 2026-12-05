@@ -180,7 +180,7 @@ func TestHeaderRightRunStaysInsidePaddedSlot(t *testing.T) {
 	// The right-run ends just before the slot's right inner edge.
 	clockVisible := false
 	for y := app.frameTopRow(); y < app.frameTopRow()+2; y++ {
-		for x := 0; x < rightEdge; x++ {
+		for x := range rightEdge {
 			if strings.ContainsRune("0123456789msdhs", buf.Get(x, y).Char) {
 				clockVisible = true
 			}

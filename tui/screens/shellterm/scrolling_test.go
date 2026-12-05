@@ -26,8 +26,8 @@ func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	for i := 0; i < 80; i++ {
-		e.Feed([]byte(fmt.Sprintf("row-%04d\r\n", i)))
+	for i := range 80 {
+		e.Feed(fmt.Appendf(nil, "row-%04d\r\n", i))
 	}
 	s := New(theme.DefaultDark(), "stream", "Stream")
 	defer s.Close()
@@ -44,7 +44,7 @@ func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
 	s.SetProjection(read(Command{Start: -1}))
 	settle := func() {
 		t.Helper()
-		for n := 0; n < 8; n++ {
+		for range 8 {
 			commands := s.TakePendingCommands()
 			if len(commands) == 0 {
 				return
@@ -61,8 +61,8 @@ func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
 		buf := surface.NewCellBuffer(24, 6)
 		s.Paint(buf, 0, 0, ui.PaintContext{})
 		var out strings.Builder
-		for y := 0; y < 6; y++ {
-			for x := 0; x < 20; x++ {
+		for y := range 6 {
+			for x := range 20 {
 				out.WriteRune(buf.Get(x, y).Char)
 			}
 			out.WriteByte('\n')
@@ -86,7 +86,7 @@ func TestStreamingPrimaryScrollSelectionScrollbarAndEviction(t *testing.T) {
 		t.Fatal("missing history selection")
 	}
 	for i := 80; i < 84; i++ {
-		e.Feed([]byte(fmt.Sprintf("row-%04d\r\n", i)))
+		e.Feed(fmt.Appendf(nil, "row-%04d\r\n", i))
 		gen++
 		s.SetProjection(read(s.ViewportRead()))
 		if got := paint(); got != before {

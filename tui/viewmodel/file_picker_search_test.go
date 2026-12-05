@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -47,13 +48,7 @@ func TestFilePickerSearchFindsUnloadedDescendant(t *testing.T) {
 	app.handleAppMessages(cmds[0]())
 
 	paths := app.FilePicker.VisiblePaths()
-	seen := false
-	for _, path := range paths {
-		if path == target {
-			seen = true
-			break
-		}
-	}
+	seen := slices.Contains(paths, target)
 	if !seen {
 		t.Fatalf("recursive search paths=%v, missing %q", paths, target)
 	}

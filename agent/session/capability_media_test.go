@@ -52,8 +52,7 @@ func TestCapabilityMediaAdmissionEvidenceAndErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			original := &mediaTypedError{}
 			result, err := capabilityMediaResult(captypes.Result{Content: []captypes.Content{{Type: tc.typ, Data: tc.data, MIMEType: tc.mime, URI: "file:///never-open", Text: "retained text"}}, Structured: json.RawMessage(`{"external_prompt":true}`), IsError: true, Unknown: true}, original, policy)
-			var typed *mediaTypedError
-			if !errors.As(err, &typed) {
+			if _, ok := errors.AsType[*mediaTypedError](err); !ok {
 				t.Fatal("typed original error lost")
 			}
 			if (len(result.Attachments) > 0) == tc.deny {

@@ -406,8 +406,8 @@ func TestSafetyDetachedEvidenceAndTinyBounds(t *testing.T) {
 		if page {
 			s.SetPage(workspace.HistorySafetyPage{})
 		}
-		for w := 0; w < 9; w++ {
-			for h := 0; h < 6; h++ {
+		for w := range 9 {
+			for h := range 6 {
 				host := ui.NewHost(theme.DefaultDark(), s)
 				host.Resize(w, h)
 				host.Layout()

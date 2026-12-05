@@ -24,7 +24,7 @@ func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
 			app.syncAgentMessages("owner", false)
 			draft := strings.Repeat("A draft line with substantial detail.\n", 60) + "EXACT-DRAFT-END"
 			app.Input.SetInput(draft)
-			for frame := 0; frame < 2; frame++ {
+			for range 2 {
 				app.paintShellFrame()
 				if app.inputRect.H > 7 || app.inputRect.H > (app.height-app.chromeTopRow()-app.chromeBottomRows())/3 {
 					t.Fatalf("composer swallowed the conversation: input=%+v chat=%+v", app.inputRect, app.chatRect)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	rand2 "math/rand/v2"
 	"slices"
 	"strings"
@@ -502,7 +503,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	sections := make(map[string]string, len(stages))
 	// Every request of this compaction shares one state: the stages and the
 	// parts of a long source run at the same time and read the source once.
-	shared := newExtractionShared(a)
+	shared := newExtractionShared()
 	spent := func() provider.TokenUsage {
 		shared.mu.Lock()
 		defer shared.mu.Unlock()
@@ -535,9 +536,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 		switch {
 		case combinedErr == nil:
 			parsed, missing := rootprompt.ParseCombinedCompaction(text)
-			for name, body := range parsed {
-				sections[name] = body
-			}
+			maps.Copy(sections, parsed)
 			if len(missing) > 0 {
 				limits.recordSectioned()
 			}
@@ -908,8 +907,8 @@ func compactErrorText(err error) string {
 func retainRecentUserContext(msgs []provider.ChatMessage, role string, budget int, model string) []provider.ChatMessage {
 	var selected []provider.ChatMessage
 	used := 0
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
+	for _, m := range slices.Backward(msgs) {
+
 		keep := m.IsGenuineUserInput()
 		if role == "child" && m.EffectiveOrigin() == provider.OriginAssignment {
 			keep = true

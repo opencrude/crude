@@ -27,7 +27,7 @@ func TestDocumentSnapshotSaveExpectedPreimageAndCapturedAuthority(t *testing.T) 
 	a := &actor{ws: &workspace.Workspace{Documents: service}}
 	in := docsave.Request{BufferID: "buffer", Path: path, Data: []byte("replacement"), Revision: 19,
 		ExpectedExist: true, ExpectedHash: sha256.Sum256(before), Reason: docsave.Manual}
-	payload, err := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.DocumentSnapshotSaveRequest{Request: in}))
+	payload, err := coreprotocol.Marshal(new(coreprotocol.DocumentSnapshotSaveRequest{Request: in}))
 	if err != nil {
 		t.Fatal(err)
 	}

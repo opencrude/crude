@@ -224,9 +224,9 @@ func observationsFromMessages(sessionID string, turn int, messages []provider.Ch
 	var observations []memory.Observation
 	for _, message := range messages {
 		if message.IsGenuineUserInput() && message.InternalID != "" {
-			observations = append(observations, memory.Observation{Evidence: memory.Evidence{
+			observations = append(observations, memory.Observation{
 				SessionID: sessionID, MessageID: message.InternalID, Kind: memory.EvidenceUser,
-				Summary: humanText(message), Outcome: memory.OutcomeUnmeasured}, Turn: turn})
+				Summary: humanText(message), Outcome: memory.OutcomeUnmeasured, Turn: turn})
 			continue
 		}
 		if message.EffectiveOrigin() != provider.OriginTool || message.ToolCallID == "" {
@@ -314,9 +314,9 @@ func observationsFromMessages(sessionID string, turn int, messages []provider.Ch
 		if messageID == "" {
 			messageID = call.InternalID
 		}
-		observations = append(observations, memory.Observation{Evidence: memory.Evidence{
+		observations = append(observations, memory.Observation{
 			SessionID: sessionID, MessageID: messageID, ToolCallID: message.ToolCallID,
-			Kind: kind, Summary: summary, Outcome: outcome}, Turn: turn,
+			Kind: kind, Summary: summary, Outcome: outcome, Turn: turn,
 			Method: method, Conditions: conditions, Paths: pathsFromToolArgs(call.Function.Arguments)})
 	}
 	return memory.SanitizeObservations(observations)
@@ -354,7 +354,7 @@ func memoryObservableTool(name string) bool {
 
 func memoryValidationObserved(command, output string) bool {
 	if strings.HasPrefix(strings.TrimSpace(command), "go test") {
-		for _, line := range strings.Split(output, "\n") {
+		for line := range strings.SplitSeq(output, "\n") {
 			if line == "PASS" || strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "ok ") {
 				return true
 			}

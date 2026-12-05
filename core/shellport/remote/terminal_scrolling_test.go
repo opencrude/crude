@@ -41,8 +41,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	t.Cleanup(func() { stopServers(); servers.Wait() })
 	dial := func(ctx context.Context, id string) (*coreclient.Client, error) {
 		a, b := net.Pipe()
-		servers.Add(1)
-		go func() { defer servers.Done(); _ = core.ServeConnection(serverContext, server, a) }()
+		servers.Go(func() { ; _ = core.ServeConnection(serverContext, server, a) })
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(b), id)
 	}
 	port, err := Attach(t.Context(), Options{Root: t.TempDir(), Dial: dial})
@@ -101,7 +100,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	// The connected viewer holds no controller lease. Only the retained core
 	// owns ingestion; detached Rows passes through real client/wire/actor/service.
 	var source strings.Builder
-	for i := 0; i < 160; i++ {
+	for i := range 160 {
 		fmt.Fprintf(&source, "connected-%05d\r\n", i)
 	}
 	retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte("\x1bc" + source.String())})
@@ -116,7 +115,7 @@ func TestConnectedTerminalRowsCarryAnchoredHistoryAndRecoverReset(t *testing.T) 
 	anchoredRow := uint64(p.Grid.Start) + p.Grid.HistoryBase
 	initialBase := p.Grid.HistoryBase
 	for i := 160; i < 168; i++ {
-		retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: []byte(fmt.Sprintf("connected-%05d\r\n", i))})
+		retained.Terminals.Send(terminalruntime.OutputMsg{ID: info.ID, Data: fmt.Appendf(nil, "connected-%05d\r\n", i)})
 		q, err := service.Rows(info.ID, terminalvt.RowRequest{Start: p.Grid.Start, HistoryEpoch: p.Grid.HistoryEpoch, HistoryBase: p.Grid.HistoryBase})
 		// ConPTY can publish additional startup/cursor output between the
 		// synthetic ingress and RPC. The connected contract is exact source

@@ -82,7 +82,7 @@ func TestSubAgentToolPreservesMessageScopeAndReplacesActor(t *testing.T) {
 	policy := safety.DefaultPolicy()
 	policy.AllowedCapabilities[safety.CanUpdate] = true
 	spec := turnloop.SubAgentSpec{ID: "child-agent", Name: "child", PolicyName: "workspace-write", Policy: policy}
-	toolFn := runner.buildProxiedToolFn(spec, nil, nil)
+	toolFn := runner.buildProxiedToolFn(spec, nil)
 	ctx := withHistoryScope(context.Background(), "session", "root-message", "root-agent")
 	ctx = context.WithValue(ctx, tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: "child-agent", RunID: run.ID, ToolCallID: "file-effect"})
 	if _, err := toolFn(ctx, "write_file", map[string]any{"path": "child.txt", "content": "child data"}); err != nil {

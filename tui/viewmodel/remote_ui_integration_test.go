@@ -321,7 +321,7 @@ func TestRemoteUIInstallConsentCancelApproveAndStale(t *testing.T) {
 				w, h := fw.Size()
 				clicked := false
 				for y := 0; y < h && !clicked; y++ {
-					for x := 0; x < w; x++ {
+					for x := range w {
 						if confirmFrameButtonAt(fw, x, y) == 0 {
 							_, cmd := app.Update(tea.MouseClickMsg{X: px + x, Y: py + y, Button: tea.MouseLeft})
 							runAppCommand(t, app, cmd)

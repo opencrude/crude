@@ -543,7 +543,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 	}
 
 	x := inset
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i < t.scroll {
 			ranges[i] = tabRange{start: -1, end: -1, closeStart: -1, labelStart: -1}
 			continue
@@ -630,7 +630,7 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			ruleFG, attr = accent, cell.AttrBold
 			glyph = FirstRune("━", '-')
 		}
-		for x := 0; x < ruleW; x++ {
+		for x := range ruleW {
 			buf.Set(originX+r.X+ruleX+x, originY+r.Y+1, cell.NewCell(glyph, ruleFG, bg, attr))
 		}
 	}

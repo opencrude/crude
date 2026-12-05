@@ -12,10 +12,10 @@ import (
 	"crude/tui/ui"
 )
 
-var nextTabID uint64
+var nextTabID atomic.Uint64
 
 func allocTabID() TabID {
-	return TabID(atomic.AddUint64(&nextTabID, 1))
+	return TabID(nextTabID.Add(1))
 }
 
 type TabID uint64
@@ -561,10 +561,7 @@ func (w *Window) computeTabWidths() []int {
 	// exist. tabMinWidth is the preferred readable size, not permission to
 	// overflow a narrow terminal.
 	tabSpace := max(0, available-(n-1)*tabGap)
-	perTab := tabSpace / n
-	if perTab > tabMaxWidth {
-		perTab = tabMaxWidth
-	}
+	perTab := min(tabSpace/n, tabMaxWidth)
 
 	result := make([]int, n)
 	total := 0

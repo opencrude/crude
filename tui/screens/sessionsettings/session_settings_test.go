@@ -698,19 +698,19 @@ func rowContaining(buf *surface.CellBuffer, want string) string {
 }
 
 func colOf(row, needle string) int {
-	i := strings.Index(row, needle)
-	if i < 0 {
+	before, _, ok := strings.Cut(row, needle)
+	if !ok {
 		return -1
 	}
-	return len([]rune(row[:i]))
+	return len([]rune(before))
 }
 
 func lastColOf(row, needle string) int {
-	i := strings.LastIndex(row, needle)
-	if i < 0 {
+	before, _, ok := strings.CutLast(row, needle)
+	if !ok {
 		return -1
 	}
-	return len([]rune(row[:i]))
+	return len([]rune(before))
 }
 
 func bufferString(buf *surface.CellBuffer) string {

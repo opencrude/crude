@@ -52,7 +52,7 @@ func containsAnyLineNum(s string) bool {
 func TestBuildBandedDiffRows_BandsAndVisualBudget(t *testing.T) {
 	var body strings.Builder
 	body.WriteString("```diff\n--- a/main.go\n+++ b/main.go\n@@ -1,40 +1,40 @@\n")
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		body.WriteString("-old value that wraps across several visual columns\n")
 		body.WriteString("+new value that wraps across several visual columns\n")
 	}
@@ -105,8 +105,8 @@ func TestBuildBandedDiffRowsPreservesRelativeSourceIndentation(t *testing.T) {
 	for _, row := range chatprojection.BuildBandedDiffRows(raw, 60, 80, true) {
 		plain := row.PlainText()
 		for _, marker := range []string{"+ ", "- "} {
-			if i := strings.Index(plain, marker); i >= 0 {
-				contentRows = append(contentRows, plain[i+len(marker):])
+			if _, after, ok := strings.Cut(plain, marker); ok {
+				contentRows = append(contentRows, after)
 			}
 		}
 	}
@@ -125,8 +125,8 @@ func TestBuildBandedDiffRowsNormalizesSourceTabsAfterGutter(t *testing.T) {
 	for _, row := range chatprojection.BuildBandedDiffRows(raw, 60, 80, true) {
 		plain := row.PlainText()
 		for _, marker := range []string{"+ ", "- "} {
-			if i := strings.Index(plain, marker); i >= 0 {
-				content := plain[i+len(marker):]
+			if _, after, ok := strings.Cut(plain, marker); ok {
+				content := after
 				if strings.ContainsRune(content, '\t') {
 					t.Fatalf("tab-indented content after gutter = %q", content)
 				}

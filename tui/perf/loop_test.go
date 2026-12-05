@@ -33,13 +33,11 @@ func TestDisplayCadenceMeasuresWritesNotIdleGaps(t *testing.T) {
 		}
 	}
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for range 1000 {
 			observer.ObserveFlush(tea.FlushSample{Duration: 30 * time.Millisecond, Bytes: 50})
 		}
-	}()
+	})
 	for range 1000 {
 		_ = observer.DisplayInterval()
 	}

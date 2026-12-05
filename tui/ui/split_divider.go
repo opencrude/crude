@@ -132,10 +132,7 @@ func (d *SplitDivider) crossAxis(x, y int) int {
 func (d *SplitDivider) Measure(_ LayoutContext, cs Constraints) Size {
 	thick := 1
 	if d.model != nil {
-		thick = d.model.DividerSize()
-		if thick < 1 {
-			thick = 1
-		}
+		thick = max(d.model.DividerSize(), 1)
 	}
 	if d.model != nil && d.model.Dir() == Vertical {
 		return cs.ClampSize(Size{W: cs.MaxW, H: thick})

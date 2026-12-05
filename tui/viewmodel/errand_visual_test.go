@@ -56,9 +56,7 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 	model.SetProgram(program)
 	ctx, cancel := context.WithCancel(t.Context())
 	var pump sync.WaitGroup
-	pump.Add(1)
-	go func() {
-		defer pump.Done()
+	pump.Go(func() {
 		for {
 			select {
 			case message := <-shell.fifo:
@@ -67,7 +65,7 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 				return
 			}
 		}
-	}()
+	})
 	_, err := program.Run()
 	cancel()
 	pump.Wait()

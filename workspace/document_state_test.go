@@ -125,7 +125,7 @@ func TestDocumentRestartMissingParentDoesNotDisableWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for restart := 0; restart < 2; restart++ {
+			for restart := range 2 {
 				s = NewDocumentService(root, nil, nil, db.DB)
 				t.Cleanup(s.Close)
 				if _, err := s.Open(owner, healthyPath); err != nil {
@@ -245,7 +245,7 @@ func TestDocumentDetachDoesNotWaitForSaveMutationLease(t *testing.T) {
 
 func TestDocumentRollingHistoryKeepsTypingAndExplicitReset(t *testing.T) {
 	s, snap, a, _ := documentFixture(t, "x")
-	for i := 0; i < documentHistoryLimit+10; i++ {
+	for i := range documentHistoryLimit + 10 {
 		documentEdit(t, s, a, snap.ID, fmt.Sprint(i), uint64(i+1), 0, 1, []string{"a", "b"}[i%2])
 	}
 	sync, err := s.Sync(a, snap.ID, 1)

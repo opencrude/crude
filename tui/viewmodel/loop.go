@@ -24,8 +24,8 @@ type loopActionResultMsg struct {
 
 func parseLoopInterval(value string) (time.Duration, error) {
 	value = strings.ToLower(value)
-	if strings.HasSuffix(value, "d") {
-		days, err := strconv.ParseInt(strings.TrimSuffix(value, "d"), 10, 32)
+	if before, ok := strings.CutSuffix(value, "d"); ok {
+		days, err := strconv.ParseInt(before, 10, 32)
 		if err != nil || days < 1 || days > 7 {
 			return 0, fmt.Errorf("use an interval between 1m and 7d")
 		}
@@ -121,7 +121,8 @@ func loopDetails(loops []conversation.Loop, planMode, goalActive bool) string {
 		}
 		fmt.Fprintf(&text, "\nExpires %s\n\n%s", loop.ExpiresAt.Local().Format("2006-01-02 15:04"), loop.Prompt)
 		if loop.Reason != "" {
-			text.WriteString("\n\n" + loop.Reason)
+			text.WriteString("\n\n")
+			text.WriteString(loop.Reason)
 		}
 	}
 	text.WriteString("\n\n" + loopUsage + "\nPausing or clearing does not stop an iteration already running.")

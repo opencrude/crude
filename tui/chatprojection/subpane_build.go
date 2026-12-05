@@ -395,8 +395,7 @@ func (c *CompactToolRows) AppendVisible(dst []SubPaneLine, start, height, frame 
 }
 
 func (r *Renderer) appendSubPaneToolLines(lines []SubPaneLine, msg *conversation.ChatMessage, width, frame int, disclosure DisclosureState) ([]SubPaneLine, bool) {
-	body := renderProjectToolMessageLines(*msg, nil, width-toolBodyGutterWidth, width, width, frame, 12,
-		msg.ToolPreviewPhase, disclosure, r.projectPaths)
+	body := renderProjectToolMessageLines(*msg, nil, width-toolBodyGutterWidth, width, frame, 12, msg.ToolPreviewPhase, disclosure, r.projectPaths)
 	for _, line := range body.native {
 		row := NativeLine(padPaintLine(line, width))
 		row.FrameSensitive = body.syntaxPending
@@ -421,10 +420,7 @@ func BuildCompactWorkingLine(thinking bool, width int) SubPaneLine {
 
 func padPaintLine(pl PaintLine, width int) PaintLine {
 	visW := pl.VisibleWidth()
-	padR := width - visW
-	if padR < 0 {
-		padR = 0
-	}
+	padR := max(width-visW, 0)
 	if padR > 0 {
 		pl.Spans = append(pl.Spans, RowSpan{Text: strings.Repeat(" ", padR), Role: ui.ColorFg})
 	}

@@ -92,9 +92,9 @@ func TestWindowsKillRefStopsOwnedTreeAndPreservesUnrelatedProcess(t *testing.T) 
 		if err != nil {
 			t.Fatalf("TODO(Windows): cannot read child identity: %v", err)
 		}
-		for _, line := range strings.Split(output, "\n") {
-			if strings.HasPrefix(line, "CHILD_PID=") {
-				childPID, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "CHILD_PID=")))
+		for line := range strings.SplitSeq(output, "\n") {
+			if after, ok := strings.CutPrefix(line, "CHILD_PID="); ok {
+				childPID, _ = strconv.Atoi(strings.TrimSpace(after))
 			}
 		}
 		time.Sleep(10 * time.Millisecond)

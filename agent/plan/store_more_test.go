@@ -72,16 +72,13 @@ func TestStore_ConcurrentRevisionCAS(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for _, objective := range []string{"O2", "O3"} {
-		objective := objective
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, _, updateErr := s.Update(ctx, UpdateRequest{
 				PlanID: "p1", Revision: 1, Objective: objective, Status: StatusActive,
 				Steps: []Step{{ID: "a", Description: "A", Status: StepPending}},
 			})
 			errs <- updateErr
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

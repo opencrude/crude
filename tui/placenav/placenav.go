@@ -5,6 +5,7 @@ package placenav
 import (
 	"crude/tui/editor"
 	"crude/tui/window"
+	"slices"
 )
 
 const jumpLines = 10
@@ -99,7 +100,7 @@ func (h *History) stacks(back bool) (src, dst *[]Location) {
 // CanMove reports whether a path contains at least one reachable place.
 func (h *History) CanMove(back bool, reachable func(Location) bool) bool {
 	src, _ := h.stacks(back)
-	for i := len(*src) - 1; i >= 0; i-- {
+	for i := range slices.Backward(*src) {
 		if reachable((*src)[i]) {
 			return true
 		}

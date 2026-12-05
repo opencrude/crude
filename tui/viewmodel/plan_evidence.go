@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,8 +30,8 @@ func (m *App) browsePlanEvidence() tea.Cmd {
 func (m *App) planEvidenceMenu(agentID string, revisions []conversation.PlanRevision) tea.Cmd {
 	menu := &ui.ContextMenuState{Title: "Investigation evidence"}
 	owner, gen := m.ws, m.workspaceSwitchGen.Load()
-	for n := len(revisions) - 1; n >= 0; n-- {
-		rev := revisions[n]
+	for _, rev := range slices.Backward(revisions) {
+
 		if len(rev.Evidence) == 0 {
 			continue
 		}

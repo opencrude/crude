@@ -67,7 +67,7 @@ func (e *Editor) prepareMinimap(height int) *ui.ScrollbarOverview {
 	// Braille's two columns of four dots preserve indentation and line density.
 	dots := [4][2]rune{{1, 8}, {2, 16}, {4, 32}, {64, 128}}
 	samples := min(rows, height*4)
-	for sample := 0; sample < samples; sample++ {
+	for sample := range samples {
 		index := sample * (rows - 1) / max(1, samples-1)
 		pixelRow := sample * (height*4 - 1) / max(1, samples-1)
 		row := e.rowAt(index)

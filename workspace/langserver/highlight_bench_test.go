@@ -22,8 +22,8 @@ func BenchmarkHighlightNormalizationLongLine(b *testing.B) {
 	}
 	response := insight.LSPHighlightResponse{WireVersion: 1, JSON: raw}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		if _, err := normalizeHighlights(text, response, 0, 0); err != nil {
 			b.Fatal(err)
 		}

@@ -85,24 +85,33 @@ func EditorSuggestionInput(p SuggestionPrompt) string {
 		for _, e := range p.Edits {
 			fmt.Fprintf(&b, "--- %s line %d, by %s\n", e.Path, e.Line, suggestionAuthor(e.Author))
 			for _, line := range diffLines(e.Removed) {
-				b.WriteString("-" + neutralizeMarkers(line) + "\n")
+				b.WriteString("-")
+				b.WriteString(neutralizeMarkers(line))
+				b.WriteString("\n")
 			}
 			for _, line := range diffLines(e.Inserted) {
-				b.WriteString("+" + neutralizeMarkers(line) + "\n")
+				b.WriteString("+")
+				b.WriteString(neutralizeMarkers(line))
+				b.WriteString("\n")
 			}
 		}
 	}
 	if len(p.Problems) > 0 {
 		b.WriteString("\nProblems near the cursor:\n")
 		for _, problem := range p.Problems {
-			b.WriteString(neutralizeMarkers(problem) + "\n")
+			b.WriteString(neutralizeMarkers(problem))
+			b.WriteString("\n")
 		}
 	}
 	if len(p.Completions) > 0 {
-		b.WriteString("\nCompletion candidates at the cursor: " + neutralizeMarkers(strings.Join(p.Completions, ", ")) + "\n")
+		b.WriteString("\nCompletion candidates at the cursor: ")
+		b.WriteString(neutralizeMarkers(strings.Join(p.Completions, ", ")))
+		b.WriteString("\n")
 	}
 	b.WriteString("\n" + SuggestionRegionStart + "\n")
-	b.WriteString(p.Region[:p.Caret] + SuggestionCursor + p.Region[p.Caret:])
+	b.WriteString(p.Region[:p.Caret])
+	b.WriteString(SuggestionCursor)
+	b.WriteString(p.Region[p.Caret:])
 	if !strings.HasSuffix(p.Region, "\n") {
 		b.WriteString("\n")
 	}

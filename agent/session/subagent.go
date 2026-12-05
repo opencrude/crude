@@ -891,7 +891,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		}
 	}()
 
-	a.ToolFn = r.buildProxiedToolFn(spec, blockCh, handle)
+	a.ToolFn = r.buildProxiedToolFn(spec, handle)
 	a.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
 		return tools.ForModel(turnloop.FilterToolsForModel(allToolDefs, spec.AllowedTools, spec.DeniedTools, spec.Category, true, a.Model), a.Model), nil
 	}
@@ -1258,7 +1258,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	}
 	restoreChildReportArtifact(handle, recoveryState.archive)
 	r.SetParentToolFn(r.session.buildToolFn(false, p, spec.ModelModalities))
-	live.ToolFn = r.buildProxiedToolFn(spec, blockCh, handle)
+	live.ToolFn = r.buildProxiedToolFn(spec, handle)
 	live.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
 		return tools.ForModel(turnloop.FilterToolsForModel(tools.AgentTools, spec.AllowedTools, spec.DeniedTools, spec.Category, true, live.Model), live.Model), nil
 	}
@@ -1861,8 +1861,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 			break
 		}
 		terminalPublicationErr = err
-		var conflict *sessiondb.ContextRevisionConflictError
-		if errors.As(err, &conflict) {
+		if _, ok := errors.AsType[*sessiondb.ContextRevisionConflictError](err); ok {
 			continue // Reconcile the actual new source; do not park stale bytes.
 		}
 		if !supervisor.Await(ctx, turnloop.AttentionRecovery(turnloop.RecoveryFailureStorage, err)) {
@@ -2314,8 +2313,8 @@ func (r *SubAgentRunner) buildSubAgentResult(handle *turnloop.SubAgentHandle, ms
 	}
 
 	if gist == "" {
-		for i := len(msgs) - 1; i >= 0; i-- {
-			m := msgs[i]
+		for _, m := range slices.Backward(msgs) {
+
 			mc := m.ContentString()
 			if m.Role == "assistant" && len(m.ToolCalls) == 0 && mc != "" {
 				gist = mc
@@ -2342,14 +2341,14 @@ func (r *SubAgentRunner) buildSubAgentResult(handle *turnloop.SubAgentHandle, ms
 	}
 }
 
-func (r *SubAgentRunner) buildProxiedToolFn(spec turnloop.SubAgentSpec, blockCh chan conversation.BlockResponse, handle *turnloop.SubAgentHandle) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
+func (r *SubAgentRunner) buildProxiedToolFn(spec turnloop.SubAgentSpec, handle *turnloop.SubAgentHandle) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 	root := childExecutionRoot(spec, r.session.WorkDir())
 	privateDir := r.childTempDir(spec.ID)
 	var turnProvider *provider.Provider
 	if handle != nil && handle.Agent != nil {
 		turnProvider = handle.Agent.Provider
 	}
-	nativeFn := r.session.buildToolFnAtRoot(false, turnProvider, spec.ModelModalities, root)
+	nativeFn := r.session.buildToolFnAtRoot(turnProvider, spec.ModelModalities, root)
 	return func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 		if !turnloop.PolicyAllows(spec.Policy, tool) {
 			return tools.ToolResult{AgentHint: rootprompt.HintDenied, Outcome: toolresult.Outcome{State: toolresult.Denied}},

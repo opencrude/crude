@@ -86,7 +86,7 @@ func TestBodyWidthLeavesScrollbarTrack(t *testing.T) {
 }
 
 func TestNarrowChromeNeverFabricatesWidth(t *testing.T) {
-	for w := 0; w < 20; w++ {
+	for w := range 20 {
 		body := BodyWidth(w)
 		r := (Title{Icon: "▦", Badge: "100"}).FieldRect(body)
 		if body < 0 || body > w || r.X < 0 || r.W < 0 || r.X+r.W > body {

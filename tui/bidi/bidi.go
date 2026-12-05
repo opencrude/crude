@@ -429,17 +429,16 @@ func (l *Layout) Line(colStart, colEnd, span int) *Line {
 			continue
 		}
 		if gap != noGap && len(items) > 0 {
-			items = append(items, item{Block: Block{Unit: separator, Level: gap}, class: gt.PDI})
+			items = append(items, item{Unit: separator, Level: gap, class: gt.PDI})
 		}
 		gap = noGap
 		lo, hi := max(from, colStart), min(to, colEnd)
-		items = append(items, item{Block: Block{
+		items = append(items, item{
 			Unit: u, Logical: lo - colStart, Start: from - colStart, Width: hi - lo,
-			Level: l.level[u], Source: l.source[u], Display: l.display[u],
-		}, class: l.class[u]})
+			Level: l.level[u], Source: l.source[u], Display: l.display[u], class: l.class[u]})
 	}
 	for c := text; c < span; c++ {
-		items = append(items, item{Block: Block{Unit: -1, Logical: c, Start: c, Width: 1, Level: base}, class: gt.WS})
+		items = append(items, item{Unit: -1, Logical: c, Start: c, Width: 1, Level: base, class: gt.WS})
 	}
 
 	// Rule L1: segment and paragraph separators, the whitespace before

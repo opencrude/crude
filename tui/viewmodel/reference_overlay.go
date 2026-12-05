@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,19 +107,10 @@ func (m *App) openChatAttachment(payload chatprojection.ChatAttachmentOpenPayloa
 	if message == nil || !payload.Target.Valid(message.Content) {
 		return nil
 	}
-	retained := false
-	for _, target := range message.Attachments {
-		if target == payload.Target {
-			retained = true
-			break
-		}
-	}
+	retained := slices.Contains(message.Attachments, payload.Target)
 	if !retained && payload.Target.ReferenceID == "" {
-		for _, label := range message.ReferenceLabels {
-			if label == payload.Target.Label {
-				retained = true
-				break
-			}
+		if slices.Contains(message.ReferenceLabels, payload.Target.Label) {
+			retained = true
 		}
 	}
 	if !retained {

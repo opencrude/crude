@@ -549,7 +549,7 @@ func (s *Screen) progressPage(width int) (text, more string, next int) {
 	if s.progressWidth <= width {
 		return s.fullProgress, "", 0
 	}
-	for count := 0; count < n; count++ {
+	for count := range n {
 		entry := p[(offset+count)%n]
 		prefix := text + " · "
 		if count == 0 {

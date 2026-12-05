@@ -266,13 +266,16 @@ func (s *Screen) prepareDocumentation() {
 		var b strings.Builder
 		b.WriteString(literal(e.Label))
 		if e.Detail != "" {
-			b.WriteString("\n" + literal(e.Detail))
+			b.WriteString("\n")
+			b.WriteString(literal(e.Detail))
 		}
 		if e.DocumentationState != "" {
-			b.WriteString("\n" + singleLine(e.DocumentationState))
+			b.WriteString("\n")
+			b.WriteString(singleLine(e.DocumentationState))
 		}
 		if e.Documentation != "" {
-			b.WriteString("\n\n" + literal(e.Documentation))
+			b.WriteString("\n\n")
+			b.WriteString(literal(e.Documentation))
 		} else {
 			b.WriteString("\n\nNo documentation available.")
 		}

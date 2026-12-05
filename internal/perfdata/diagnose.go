@@ -392,9 +392,9 @@ func FirstSet(series metrics.GaugeSeries) int64 {
 }
 
 func LastSet(series metrics.GaugeSeries) int64 {
-	for i := len(series.Points) - 1; i >= 0; i-- {
-		if series.Points[i].Set {
-			return series.Points[i].Last
+	for _, v := range slices.Backward(series.Points) {
+		if v.Set {
+			return v.Last
 		}
 	}
 	return series.Current

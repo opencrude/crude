@@ -444,7 +444,7 @@ func TestAnalysisRevocationRejectsLateProbePayload(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.go")
 	createFile(t, path, "package main\n")
-	c := &lspclienttest.HeldClient{Client: lspclienttest.Client{Owner: &lspclienttest.Runtime{}},
+	c := &lspclienttest.HeldClient{Owner: &lspclienttest.Runtime{},
 		Entered: make(chan struct{}), Release: make(chan struct{})}
 	m := New(nil, lspclienttest.HeldRuntime{Client: c})
 	t.Cleanup(m.Close)

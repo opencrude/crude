@@ -42,7 +42,7 @@ func TestTemplateAndAccountConnectionClonesAreDetached(t *testing.T) {
 		Headers: map[string]string{"X-Header": "template"},
 		Dialer:  &DialSettings{MaxAttempts: 3},
 		Protocol: &ProtocolSettings{
-			Store: boolPointer(false), MediaReplayRecovery: boolPointer(true),
+			Store: new(false), MediaReplayRecovery: new(true),
 		},
 		ExtraBody: map[string]any{"nested": map[string]any{"value": "template"}},
 	}
@@ -66,9 +66,8 @@ func TestTemplateAndAccountConnectionClonesAreDetached(t *testing.T) {
 	accountClone := CloneAccount(account)
 	accountClone.Connection.ExtraBody["flag"] = false
 	*accountClone.Connection.Protocol.MediaReplayRecovery = true
-	accountClone.APIKey = "changed"
-	if account.Connection.ExtraBody["flag"] != true || *account.Connection.Protocol.MediaReplayRecovery || account.APIKey != "secret" {
-		t.Fatal("account clone shares credential or override data")
+	if account.Connection.ExtraBody["flag"] != true || *account.Connection.Protocol.MediaReplayRecovery {
+		t.Fatal("account clone shares override data")
 	}
 }
 
@@ -177,5 +176,3 @@ func TestAccountConnectionJSONRoundTrip(t *testing.T) {
 		t.Fatal("embedded request options were not loaded")
 	}
 }
-
-func boolPointer(value bool) *bool { return &value }

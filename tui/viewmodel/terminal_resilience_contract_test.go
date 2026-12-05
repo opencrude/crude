@@ -195,7 +195,7 @@ func floatingTerminalFrameHasAttention(t *testing.T, window *wm.FloatingWindow) 
 	frame.Host().Resize(w, h)
 	buf := surface.NewCellBuffer(w, h)
 	frame.Host().Paint(buf)
-	for x := 0; x < w; x++ {
+	for x := range w {
 		if buf.Get(x, 0).Char == '•' {
 			return true
 		}

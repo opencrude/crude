@@ -23,12 +23,12 @@ func TestAgentSpeedSchemaDoesNotConstrainAccountProtocolTiers(t *testing.T) {
 		"memory.memory_category.service_tier",
 		"safety.auto_permission.service_tier",
 	} {
-		schema := controlFieldSchema(reflect.TypeOf(""), path)
+		schema := controlFieldSchema(reflect.TypeFor[string](), path)
 		if got, ok := schema["enum"].([]string); !ok || !strings.Contains(strings.Join(got, ","), "fast") {
 			t.Fatalf("%s lacks agent speed choices: %#v", path, schema)
 		}
 	}
-	schema := controlFieldSchema(reflect.TypeOf(""), "accounts.example.connection.protocol.service_tier")
+	schema := controlFieldSchema(reflect.TypeFor[string](), "accounts.example.connection.protocol.service_tier")
 	if _, constrained := schema["enum"]; constrained {
 		t.Fatalf("role speed choices wrongly constrain account protocol tiers: %#v", schema)
 	}
@@ -128,14 +128,14 @@ func TestControlFieldsProgressiveRedactedExact(t *testing.T) {
 	setting.ApplyAppDefaults(&app)
 	app.Agents.Categories = setting.DefaultAgentRoleCategories()
 	app.Agents.AgentProfiles = map[string]setting.AgentProfile{}
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		app.Agents.AgentProfiles[fmt.Sprintf("profile-%02d", i)] = setting.AgentProfile{Model: "model", Instructions: "lower-priority overlay"}
 	}
 	ws.SetAppDefaults(app)
 	a := &actor{ws: ws}
 	cursor := ""
 	seen := map[string]controlSettingsField{}
-	for pages := 0; pages < 30; pages++ {
+	for range 30 {
 		raw, _ := json.Marshal(controlSettingsFieldsInput{Scope: "workspace", Limit: 128, Cursor: cursor})
 		run, _, ok := a.prepareControlDomain(control.Request{ID: "fields", CommandID: "settings.fields", Input: raw}, coreprotocol.Owner{ClientID: "test", Epoch: 1})
 		if !ok {

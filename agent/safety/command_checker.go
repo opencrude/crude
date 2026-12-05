@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"crude/internal/logger"
@@ -365,11 +366,8 @@ func extractCmdsSimple(cmd string) (calls []string, pipedToShell bool, redirectT
 		allArgs = append(allArgs, tokens...)
 		if i > 0 {
 			lowBase := strings.ToLower(tokens[0])
-			for _, s := range shellNames {
-				if lowBase == s {
-					pipedToShell = true
-					break
-				}
+			if slices.Contains(shellNames, lowBase) {
+				pipedToShell = true
 			}
 		}
 	}
@@ -565,12 +563,7 @@ func isShellSink(call *syntax.CallExpr) bool {
 // isShellInterpreter reports whether a command name can execute piped input.
 func isShellInterpreter(name string) bool {
 	base := strings.ToLower(filepath.Base(strings.TrimSpace(name)))
-	for _, shell := range shellInterpreters {
-		if base == shell {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(shellInterpreters, base)
 }
 
 // pipelineFetchesRemote reports whether any command in a pipeline can move
@@ -975,8 +968,8 @@ func classifyCall(call shellCall) *CommandSafetyResult {
 
 	case "dd":
 		for _, a := range args {
-			if strings.HasPrefix(a, "of=") {
-				target := strings.TrimPrefix(a, "of=")
+			if after, ok := strings.CutPrefix(a, "of="); ok {
+				target := after
 				for _, sp := range systemPrefixes {
 					if isPathUnderPrefix(target, sp) {
 						res.Risk = RiskBlocked
@@ -1214,29 +1207,17 @@ func hasArgPrefix(args []string, prefix string) bool {
 }
 
 func containsFlag(args []string, flag string) bool {
-	for _, a := range args {
-		if a == flag {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(args, flag)
 }
 
 func containsArg(args []string, arg string) bool {
-	for _, a := range args {
-		if a == arg {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(args, arg)
 }
 
 func hasAnyArg(args []string, targets ...string) bool {
 	for _, a := range args {
-		for _, t := range targets {
-			if a == t {
-				return true
-			}
+		if slices.Contains(targets, a) {
+			return true
 		}
 	}
 	return false

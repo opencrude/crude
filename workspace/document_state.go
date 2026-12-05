@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 
 	"crude/workspace/document"
@@ -72,9 +73,7 @@ func stageDocument(d *liveDocument) *liveDocument {
 	c.undo = cloneHistory(d.undo)
 	c.redo = cloneHistory(d.redo)
 	c.requests = make(map[string]documentRequest, len(d.requests))
-	for key, value := range d.requests {
-		c.requests[key] = value
-	}
+	maps.Copy(c.requests, d.requests)
 	return &c
 }
 func cloneHistory(src map[document.Owner][]documentUndoUnit) map[document.Owner][]documentUndoUnit {
@@ -235,9 +234,7 @@ func (s *DocumentService) persistDocuments(docs []*liveDocument) error {
 	}
 	payloads := make(map[string][]byte, len(docs))
 	sizes := make(map[string]int, len(s.stateSizes))
-	for id, size := range s.stateSizes {
-		sizes[id] = size
-	}
+	maps.Copy(sizes, s.stateSizes)
 	for _, d := range docs {
 		data, err := encodeDocument(d)
 		if err != nil {

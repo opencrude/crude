@@ -22,7 +22,7 @@ func parallelMessages(msg *conversation.ChatMessage) []*conversation.ChatMessage
 	stopped := msg.ToolStatus == conversation.ToolStatusSuccess || msg.ToolStatus == conversation.ToolStatusError ||
 		msg.ToolStatus == conversation.ToolStatusCancelled || msg.ToolStatus == "interrupted"
 	children := make([]*conversation.ChatMessage, 0, count)
-	for i := 0; i < count; i++ {
+	for i := range count {
 		child := &conversation.ChatMessage{InternalID: fmt.Sprintf("%s:%d", msg.InternalID, i), ToolID: fmt.Sprintf("%s:%d", msg.ToolID, i), ToolRoundID: roundID, Role: conversation.RoleTool, Time: msg.Time, ToolStatus: "streaming", ToolPreviewPhase: conversation.ToolPreviewPreparing}
 		if i < len(input.Uses) {
 			use := input.Uses[i]

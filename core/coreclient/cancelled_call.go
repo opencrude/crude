@@ -88,9 +88,8 @@ func (c *Client) callJoinedJob(ctx context.Context, workspaceID, method string, 
 	cancelErr := <-helperDone // no cancellation helper or timer outlives the call
 	if cancelErr != nil {
 		known := err == nil
-		var uncertain *UncertainError
 		var fault *coreprotocol.Fault
-		if errors.As(err, &uncertain) {
+		if uncertain, ok := errors.AsType[*UncertainError](err); ok {
 			known = uncertain.ResultKnown
 			fault = uncertain.ResultFault
 		} else if errors.As(err, &fault) {

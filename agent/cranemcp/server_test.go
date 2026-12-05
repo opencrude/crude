@@ -100,7 +100,7 @@ func (c *interruptedMutation) Call(ctx context.Context, _ string, method string,
 	if c.disconnected {
 		return coreclient.ErrClosed
 	}
-	payload, _ := coreprotocol.Marshal(coreprotocol.Ptr(control.Result{RequestID: c.requestID, OperationID: c.requestID, State: control.Committed}))
+	payload, _ := coreprotocol.Marshal(new(control.Result{RequestID: c.requestID, OperationID: c.requestID, State: control.Committed}))
 	*output.(*coreprotocol.Receipt) = coreprotocol.Receipt{State: c.receiptState, Response: coreprotocol.Response{Payload: payload}}
 	return nil
 }

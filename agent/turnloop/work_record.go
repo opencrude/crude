@@ -237,8 +237,8 @@ func fitWorkRecord(record provider.WorkRecord, tree *insight.WorkingTreeEvidence
 	// Entries are separated by a few characters of punctuation.
 	cost := func(parts ...string) int { return provider.EstimateTokens(strings.Join(parts, " "), model) + 2 }
 
-	for i := len(record.Models) - 1; i >= 0; i-- {
-		m := record.Models[i]
+	for i, m := range slices.Backward(record.Models) {
+
 		if !take(cost(m.Model, fmt.Sprint(m.Replies)), budget) {
 			fitted.Omitted += i + 1
 			break
@@ -255,8 +255,8 @@ func fitWorkRecord(record provider.WorkRecord, tree *insight.WorkingTreeEvidence
 	}
 
 	actionLimit := used + max(0, budget-used)/4
-	for i := len(record.Actions) - 1; i >= 0; i-- {
-		a := record.Actions[i]
+	for i, a := range slices.Backward(record.Actions) {
+
 		if !take(cost(a.Tool, a.Operand, a.Outcome), actionLimit) {
 			fitted.Omitted += i + 1
 			break

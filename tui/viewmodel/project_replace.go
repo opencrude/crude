@@ -236,10 +236,14 @@ func projectReplacementPreview(edits []fileio.ProjectFileReplacement, skipped in
 		for _, h := range textdiff.Hunks(string(before), string(after)) {
 			fmt.Fprintf(&detail, "@@ line %d @@\n", h.OldStart+1)
 			for _, line := range h.OldLines {
-				detail.WriteString("- " + strings.TrimSuffix(line, "\n") + "\n")
+				detail.WriteString("- ")
+				detail.WriteString(strings.TrimSuffix(line, "\n"))
+				detail.WriteString("\n")
 			}
 			for _, line := range h.NewLines {
-				detail.WriteString("+ " + strings.TrimSuffix(line, "\n") + "\n")
+				detail.WriteString("+ ")
+				detail.WriteString(strings.TrimSuffix(line, "\n"))
+				detail.WriteString("\n")
 			}
 		}
 		if detail.Len() > 1<<20 {

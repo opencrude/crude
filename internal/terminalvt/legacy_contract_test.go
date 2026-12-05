@@ -65,7 +65,7 @@ func TestTerminalControlKeysPreserveTTYBytes(t *testing.T) {
 			// Ghostty deliberately disambiguates Ctrl+I/M from physical
 			// Tab/Enter (fixterms). Preserve that established protocol.
 			if code == 'i' || code == 'm' {
-				want = []byte(fmt.Sprintf("\x1b[%d;5u", c))
+				want = fmt.Appendf(nil, "\x1b[%d;5u", c)
 			}
 			if !bytes.Equal(got, want) {
 				t.Errorf("Ctrl+%c=%q", c, got)

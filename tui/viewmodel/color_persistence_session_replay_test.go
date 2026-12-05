@@ -55,7 +55,7 @@ func TestRealSessionColorPersistenceReplay(t *testing.T) {
 		t.Fatal("real session produced no styled message rows")
 	}
 
-	for frame := 0; frame < 12; frame++ {
+	for frame := range 12 {
 		app.syncAgentMessages("replay", false)
 		renderer.SetSpinFrame(frame * 117)
 		if frame%3 == 0 {

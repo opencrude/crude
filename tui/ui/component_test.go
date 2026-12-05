@@ -186,8 +186,8 @@ func TestHost_LayoutHitFocusPaint(t *testing.T) {
 	h.Paint(buf)
 	// Should contain 'S' from Save
 	found := false
-	for y := 0; y < 5; y++ {
-		for x := 0; x < 40; x++ {
+	for y := range 5 {
+		for x := range 40 {
 			if buf.Get(x, y).Char == 'S' {
 				found = true
 			}

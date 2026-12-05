@@ -151,7 +151,7 @@ type Agent struct {
 	CurrentRequestID string          `json:"current_request_id,omitempty"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
-	HeartbeatAt      time.Time       `json:"heartbeat_at,omitempty"`
+	HeartbeatAt      time.Time       `json:"heartbeat_at"`
 }
 
 type AgentRegistration struct {
@@ -198,7 +198,7 @@ type Run struct {
 	ContextCommitID string    `json:"context_commit_id,omitempty"`
 	StartedAt       time.Time `json:"started_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
-	EndedAt         time.Time `json:"ended_at,omitempty"`
+	EndedAt         time.Time `json:"ended_at"`
 }
 
 type StartRunRequest struct {
@@ -292,7 +292,7 @@ type Delivery struct {
 	Reason          string        `json:"reason,omitempty"`
 	CreatedAt       time.Time     `json:"created_at"`
 	UpdatedAt       time.Time     `json:"updated_at"`
-	AdmittedAt      time.Time     `json:"admitted_at,omitempty"`
+	AdmittedAt      time.Time     `json:"admitted_at"`
 }
 
 type PublishResult struct {
@@ -410,7 +410,7 @@ type Claim struct {
 	RequestID  string    `json:"request_id,omitempty"`
 	Version    uint64    `json:"version"`
 	AcquiredAt time.Time `json:"acquired_at"`
-	ReleasedAt time.Time `json:"released_at,omitempty"`
+	ReleasedAt time.Time `json:"released_at"`
 }
 
 type AcquireClaimsRequest struct {

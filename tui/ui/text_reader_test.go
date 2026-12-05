@@ -47,7 +47,7 @@ func TestTextReaderScrollAndResizeKeepTextReachable(t *testing.T) {
 	}
 	buf := paint()
 	var line strings.Builder
-	for x := 0; x < 39; x++ {
+	for x := range 39 {
 		line.WriteRune(buf.Get(x, 7).Char)
 	}
 	if !strings.Contains(line.String(), "Last line") {

@@ -75,7 +75,7 @@ func TestScreenDividerConsumesBorderVGlyph(t *testing.T) {
 	th.Glyphs.BorderV = "!"
 	screen := shelltree.New(th, model)
 	buf := screen.PaintTestBuffer(30, 6)
-	for y := 0; y < 6; y++ {
+	for y := range 6 {
 		if c := buf.Get(29, y).Char; c != '!' {
 			t.Fatalf("divider row %d char=%q want '!' (BorderV token)", y, string(c))
 		}
@@ -181,7 +181,7 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 	const width = 42
 	buf := screen.PaintTestBuffer(width, 8)
 	rows := map[string]string{}
-	for y := 0; y < 8; y++ {
+	for y := range 8 {
 		row := shelltree.PlainRow(buf, y, width-1)
 		for name := range paths {
 			if strings.Contains(row, name) {

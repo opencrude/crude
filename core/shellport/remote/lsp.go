@@ -118,8 +118,7 @@ func (w *Workspace) callCancellableWithProgress(ctx context.Context, method stri
 		}
 	}()
 	err := client.CallCancellableWithProgress(ctx, id, method, input, out, progress)
-	var uncertain *coreclient.UncertainError
-	if errors.As(err, &uncertain) {
+	if uncertain, ok := errors.AsType[*coreclient.UncertainError](err); ok {
 		// Some older slice-only port methods cannot return errors. Preserve the
 		// exact cleanup identity here without logging request/source contents.
 		w.logger.Warn("REMOTE", "connected_call_cleanup_unconfirmed", "method", method,

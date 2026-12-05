@@ -23,8 +23,8 @@ func BenchmarkOccurrenceProjectionLongLine(b *testing.B) {
 	}
 	result := insight.LSPHighlights{Boundary: insight.Boundary{Source: source}, Highlights: marks}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		if err := ed.SetOccurrences(&result); err != nil {
 			b.Fatal(err)
 		}

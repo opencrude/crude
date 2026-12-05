@@ -245,7 +245,7 @@ func TestFindInFilesNavigationClampsAndOpens(t *testing.T) {
 	if screen.Selected() != 1 || screen.SelectedRowIsHeader() {
 		t.Fatalf("down onto b.go match: selection=%d header=%v", screen.Selected(), screen.SelectedRowIsHeader())
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if screen.Selected() != 2 || screen.SelectedRow() != 5 {

@@ -229,7 +229,7 @@ func TestEditorGhostSearchAndDiagnosticDecorationsRemainSourceOnly(t *testing.T)
 	ghostEntry(t, e, 0, "foo ")
 	b := renderTestInlays(e, 40, 8, false)
 	x := e.gutterWidth()
-	for col := 0; col < 4; col++ {
+	for col := range 4 {
 		c := b.Get(x+col, 0)
 		if c.BG != e.cellColor(e.th.Colors.Bg) || c.Attr.Has(cell.AttrUndercurl) || c.Attr.Has(cell.AttrUnderline) {
 			t.Fatal("prediction inherited a source diagnostic or search highlight", col, c)
@@ -352,7 +352,7 @@ func TestEditorGhostDenseWarmFramesDoNotRebuildOrExportSource(t *testing.T) {
 	exports := 0
 	e.SetOnContentChanged(func(string, string) { exports++ })
 	s := surface.NewSurface("warm-ghost", 80, 16, cell.TransparentBlank())
-	for frame := 0; frame < 30; frame++ {
+	for frame := range 30 {
 		e.Render(s, ui.PaintContext{Frame: frame})
 		pos, ok := e.PositionAt(e.gutterWidth()+8, 0)
 		if !ok || pos != (Position{Line: 0, Col: 6}) {

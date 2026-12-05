@@ -152,8 +152,7 @@ func (a *adapter) invoke(ctx context.Context, call *mcp.CallToolRequest) (any, s
 		}
 		var outcome control.Result
 		err = a.request(ctx, coreprotocol.ControlExecute, request, &outcome)
-		var uncertain *coreclient.UncertainError
-		if errors.As(err, &uncertain) {
+		if _, ok := errors.AsType[*coreclient.UncertainError](err); ok {
 			observe, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			var receipt coreprotocol.Receipt

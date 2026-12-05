@@ -81,7 +81,7 @@ func permanentAPIError(code string) bool {
 
 func quotaAPIError(code string) bool {
 	code = strings.ToLower(code)
-	for _, token := range strings.Fields(code) {
+	for token := range strings.FieldsSeq(code) {
 		// https://aistudio.google.com/docs/api-errors.md#api-error-codes
 		// Interactions distinguishes its daily quota from short throttling.
 		switch token {
@@ -98,7 +98,7 @@ func quotaAPIError(code string) bool {
 }
 
 func rateLimitAPIError(codes string) bool {
-	for _, code := range strings.Fields(strings.ToLower(codes)) {
+	for code := range strings.FieldsSeq(strings.ToLower(codes)) {
 		switch code {
 		case "429", "rate_limit", "rate_limit_error", "rate_limit_exceeded", "too_many_requests":
 			return true
@@ -151,23 +151,20 @@ func (e *AccountRejection) Action() string {
 // RejectedAccount returns only positive quota or retry-veto evidence. It
 // retains the original error for recovery and diagnostics.
 func RejectedAccount(err error) *AccountRejection {
-	var prior *AccountRejection
-	if errors.As(err, &prior) {
+	if prior, ok := errors.AsType[*AccountRejection](err); ok {
 		return prior
 	}
 	if err == nil || errors.Is(err, context.Canceled) {
 		return nil
 	}
-	var s *StatusError
-	var a *APIError
 	var veto *streamRetryVetoError
 	vetoed := errors.As(err, &veto)
 	var codes string
 	var until time.Time
-	if errors.As(err, &s) {
+	if s, ok := errors.AsType[*StatusError](err); ok {
 		codes, until = s.Code+" "+s.APIType+" "+s.APICode, s.recheckAt
 		vetoed = s.RetryHint == "false"
-	} else if errors.As(err, &a) {
+	} else if a, ok := errors.AsType[*APIError](err); ok {
 		codes = a.codes()
 		if a.details.RetryDelay > 0 {
 			until = time.Now().Add(a.details.RetryDelay)
@@ -193,7 +190,7 @@ func retryableAPIStatus(status int, codes, param, retryHint string) bool {
 	if retryHint == "false" || param != "" {
 		return false
 	}
-	for _, code := range strings.Fields(strings.ToLower(codes)) {
+	for code := range strings.FieldsSeq(strings.ToLower(codes)) {
 		if (code == "invalid_request" || code == "invalid_request_error") && param == "" {
 			continue
 		}
@@ -237,12 +234,10 @@ func Classify(err error) FailureClass {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return FailureTransient
 	}
-	var veto *streamRetryVetoError
-	if errors.As(err, &veto) {
+	if _, ok := errors.AsType[*streamRetryVetoError](err); ok {
 		return FailurePermanent
 	}
-	var interrupted *StreamInterruptionError
-	if errors.As(err, &interrupted) {
+	if _, ok := errors.AsType[*StreamInterruptionError](err); ok {
 		// Typed interruption evidence was classified at the stream boundary,
 		// where permanent in-stream evidence already outranked it.
 		return FailureTransient
@@ -250,15 +245,13 @@ func Classify(err error) FailureClass {
 	if errors.Is(err, ErrResponseTooLarge) {
 		return FailurePermanent
 	}
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		if status.Retryable() {
 			return FailureTransient
 		}
 		return FailurePermanent
 	}
-	var api *APIError
-	if errors.As(err, &api) {
+	if api, ok := errors.AsType[*APIError](err); ok {
 		if api.Param != "" {
 			return FailurePermanent
 		}
@@ -311,12 +304,10 @@ func Retryable(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || Classify(err) != FailureTransient {
 		return false
 	}
-	var interrupted *StreamInterruptionError
-	if errors.As(err, &interrupted) {
+	if _, ok := errors.AsType[*StreamInterruptionError](err); ok {
 		return true
 	}
-	var exhausted *ExhaustedError
-	if errors.As(err, &exhausted) {
+	if _, ok := errors.AsType[*ExhaustedError](err); ok {
 		return false
 	}
 	var dns *net.DNSError
@@ -336,12 +327,10 @@ func ErrorSummary(err error) string {
 		}
 		return "Provider quota or billing limit reached"
 	}
-	var exhausted *ExhaustedError
-	if errors.As(err, &exhausted) {
+	if exhausted, ok := errors.AsType[*ExhaustedError](err); ok {
 		err = exhausted.Cause
 	}
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		codes := status.Code + " " + status.APIType + " " + status.APICode
 		if strings.Contains(strings.ToLower(codes), "api_key_invalid") || strings.Contains(strings.ToLower(codes), "unauthenticated") {
 			return "Provider authentication failed"
@@ -367,12 +356,10 @@ func ErrorSummary(err error) string {
 			}
 		}
 	}
-	var interrupted *StreamInterruptionError
-	if errors.As(err, &interrupted) {
+	if _, ok := errors.AsType[*StreamInterruptionError](err); ok {
 		return "Connection to the provider was interrupted"
 	}
-	var api *APIError
-	if errors.As(err, &api) {
+	if api, ok := errors.AsType[*APIError](err); ok {
 		code := api.codes()
 		if rateLimitAPIError(code) {
 			return "Provider rate limit reached"
@@ -397,16 +384,13 @@ func ErrorSummary(err error) string {
 // ceiling, or zero when the server advised none. Every automatic retry waits
 // at least this long.
 func AdvisedRetryDelay(err error) time.Duration {
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		return retry.Clamp(status.RetryAfter)
 	}
-	var cooldown *nativeCooldown
-	if errors.As(err, &cooldown) {
+	if cooldown, ok := errors.AsType[*nativeCooldown](err); ok {
 		return retry.Clamp(time.Until(cooldown.until))
 	}
-	var api *APIError
-	if errors.As(err, &api) {
+	if api, ok := errors.AsType[*APIError](err); ok {
 		return retry.Clamp(api.details.RetryDelay)
 	}
 	return 0

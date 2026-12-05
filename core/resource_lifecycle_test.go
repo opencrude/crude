@@ -179,7 +179,7 @@ func TestResourceWireTerminalInputPreservesFrameOrder(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	const want = "AbCdEfGhIjKl"
-	for round := 0; round < 5; round++ {
+	for range 5 {
 		for i, ch := range want {
 			input := terminalruntime.Input{Lease: lease, Kind: "key", Key: terminalvt.Key{Code: ch, Text: string(ch)}}
 			if i%2 == 1 {

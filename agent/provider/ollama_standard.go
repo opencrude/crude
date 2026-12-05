@@ -345,7 +345,7 @@ func decodeOllamaNDJSON(body []byte) (*ChatResponse, error) {
 	resp := &ChatResponse{}
 	choice := &ChatChoice{}
 	sawChunk := false
-	for _, line := range strings.Split(string(body), "\n") {
+	for line := range strings.SplitSeq(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

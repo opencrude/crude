@@ -68,7 +68,7 @@ func TestRetentionBudgetIgnoresReusableMetadataSpace(t *testing.T) {
 		writeTestFile(t, workspace, fmt.Sprintf("tree/file-%03d.txt", i), []byte("same\n"), 0o644)
 	}
 	for i := range 30 {
-		writeTestFile(t, workspace, "tree/changing.txt", []byte(fmt.Sprintf("revision %d\n", i)), 0o644)
+		writeTestFile(t, workspace, "tree/changing.txt", fmt.Appendf(nil, "revision %d\n", i), 0o644)
 		if _, err := store.Snapshot(ctx, SnapshotOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestRetentionBudgetIgnoresReusableMetadataSpace(t *testing.T) {
 	// Recent ordinary history the user can still restore.
 	var recent []Manifest
 	for i := range 3 {
-		writeTestFile(t, workspace, "tree/changing.txt", []byte(fmt.Sprintf("kept %d\n", i)), 0o644)
+		writeTestFile(t, workspace, "tree/changing.txt", fmt.Appendf(nil, "kept %d\n", i), 0o644)
 		manifest, err := store.Snapshot(ctx, SnapshotOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -143,7 +143,7 @@ func TestSnapshotIndexStaysProportionalToSnapshots(t *testing.T) {
 		writeTestFile(t, workspace, fmt.Sprintf("tree/dir-%02d/file-with-a-realistic-name-%04d.go", i%40, i), []byte("same\n"), 0o644)
 	}
 	for i := range snapshots {
-		writeTestFile(t, workspace, "tree/changing.txt", []byte(fmt.Sprintf("revision %d\n", i)), 0o644)
+		writeTestFile(t, workspace, "tree/changing.txt", fmt.Appendf(nil, "revision %d\n", i), 0o644)
 		if _, err := store.Snapshot(ctx, SnapshotOptions{}); err != nil {
 			t.Fatal(err)
 		}

@@ -82,6 +82,9 @@ func ListSubAgentResults(db *sql.DB, parentSessionID string) ([]SubAgentResultRo
 		_ = json.Unmarshal([]byte(errorsJSON), &r.Errors)
 		results = append(results, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sessiondb: list sub_agent_results: %w", err)
+	}
 	return results, nil
 }
 

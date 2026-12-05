@@ -20,7 +20,7 @@ const (
 
 func currentRows(n int) []ui.ListItem {
 	items := []ui.ListItem{{ID: "agent.new", Label: "New Agent", Icon: "+", Command: true}}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		items = append(items, ui.ListItem{ID: fmt.Sprintf("agent:a%d", i), Label: fmt.Sprintf("Agent%d", i), Icon: "◆"})
 	}
 	return items
@@ -28,7 +28,7 @@ func currentRows(n int) []ui.ListItem {
 
 func previousRows(n int) []ui.ListItem {
 	items := make([]ui.ListItem, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		items = append(items, ui.ListItem{ID: fmt.Sprintf("session:s%02d", i), Label: fmt.Sprintf("Old%02d", i), Icon: "○", Detail: "3d",
 			Subtitle: fmt.Sprintf("fix the flaky build number %02d and keep the tests quiet", i), Prose: true, SearchText: fmt.Sprintf("prompt%02d", i)})
 	}
@@ -321,7 +321,7 @@ func TestRepublishingSectionsKeepsCursorAndSwitchingViewsKeepsNoHeaders(t *testi
 	}
 	host.Focus(ListID)
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		s.SetSections(agentSections(currentRows(2), previous, true, true))
 		paintFrame(host, accordionW, accordionH)
 	}

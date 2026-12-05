@@ -15,10 +15,10 @@ func TestEventBusConcurrentSendAndRecentEvents(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Add(workers)
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		go func(id int) {
 			defer wg.Done()
-			for i := 0; i < perWorker; i++ {
+			for i := range perWorker {
 				bus.Send(FileWatcherMsg{
 					FilePath:   fmt.Sprintf("/tmp/w%d-%d.go", id, i),
 					ChangeType: i % 3,
@@ -50,14 +50,14 @@ func TestEventBusConcurrentSetSinkAndSend(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		for i := 0; i < n; i++ {
+		for range n {
 			bus.SetSink(second)
 			bus.SetSink(first)
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		for i := 0; i < n; i++ {
+		for range n {
 			bus.Send(FileWatcherMsg{FilePath: "x", ChangeType: 1})
 			_ = bus.RecentEvents(8)
 		}

@@ -64,6 +64,11 @@ func TestCommandOutputHelper(t *testing.T) {
 			}
 		}
 	}
+	// The journey ends the fixture with "exit". A broken control link fails
+	// the job, so the journey sees it instead of a quiet stop.
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("control connection: %v", err)
+	}
 }
 
 type outputCloseRecorder struct {

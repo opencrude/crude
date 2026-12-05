@@ -16,8 +16,8 @@ func TestCellBuffer_NewClearDimensions(t *testing.T) {
 	if len(b.Cells()) != 12 {
 		t.Fatalf("cells len %d", len(b.Cells()))
 	}
-	for y := 0; y < 3; y++ {
-		for x := 0; x < 4; x++ {
+	for y := range 3 {
+		for x := range 4 {
 			c := b.Get(x, y)
 			if !c.Transparent || c.Char != ' ' {
 				t.Fatalf("expected transparent blank at %d,%d: %+v", x, y, c)

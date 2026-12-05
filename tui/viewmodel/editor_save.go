@@ -288,7 +288,7 @@ func (m *App) markEditorDiskConflict(ed *editor.Editor, removed bool) {
 	m.observeDiskState(ed, false, false)
 }
 
-func (m *App) onEditorContentChanged(ed *editor.Editor, filePath, text string) {
+func (m *App) onEditorContentChanged(ed *editor.Editor, filePath string) {
 	m.projectTreeDiagnostic(filePath, m.lspFacts[filePath])
 	if m.FindReplace != nil && m.EditorState != nil && m.EditorState.Editor == ed {
 		state := ed.Search()

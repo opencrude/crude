@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
@@ -84,10 +86,8 @@ func (m *App) diagnosticForNavigation(path string, d insight.LSPDiagnostic) (ins
 	if !ok {
 		return facts, false
 	}
-	for _, observed := range facts.Diagnostics {
-		if observed == d {
-			return facts, true
-		}
+	if slices.Contains(facts.Diagnostics, d) {
+		return facts, true
 	}
 	return facts, false
 }

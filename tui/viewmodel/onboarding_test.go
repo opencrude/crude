@@ -99,7 +99,7 @@ func TestOnboardingReminderAsksForErrandModelInFull(t *testing.T) {
 		m.Update(TickMsg{})
 		painted := paintOnboarding(t, m)
 		var text []string
-		for _, line := range strings.Split(painted, "\n") {
+		for line := range strings.SplitSeq(painted, "\n") {
 			text = append(text, strings.Fields(strings.Trim(line, " │╭╮╰╯─"))...)
 		}
 		flat := strings.Join(text, " ")
@@ -350,8 +350,8 @@ func TestOnboardingReminderMouseOKAndHoverUseNativeHitGeometry(t *testing.T) {
 	frame := window.Content.(*ui.ComponentWidget)
 	w, h := window.Size()
 	buttonX, buttonY := -1, -1
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if frame.Host().HitTest(x, y) == ui.ConfirmButtonID(1) {
 				buttonX, buttonY = x, y
 				break

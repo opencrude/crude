@@ -76,8 +76,8 @@ func (g *Grid) Measure(ctx LayoutContext, cs Constraints) Size {
 	}
 	rows := (n + cols - 1) / cols
 	sizes := g.measureChildren(ctx, Loose(cs.MaxW, cs.MaxH))
-	widths := g.trackSizes(ctx, cols, g.colSizes, cs.MaxW, sizes, true)
-	heights := g.trackSizes(ctx, rows, g.rowSizes, cs.MaxH, sizes, false)
+	widths := func() []int { rules := g.colSizes; return g.trackSizes(cols, rules, cs.MaxW, sizes, true) }()
+	heights := func() []int { rules := g.rowSizes; return g.trackSizes(rows, rules, cs.MaxH, sizes, false) }()
 	totalW := sumInts(widths) + g.gap*(cols-1)
 	totalH := sumInts(heights) + g.gap*(rows-1)
 	return cs.ClampSize(Size{W: totalW, H: totalH})
@@ -93,22 +93,22 @@ func (g *Grid) Layout(ctx LayoutContext, r Rect) {
 	}
 	rows := (n + cols - 1) / cols
 	sizes := g.measureChildren(ctx, Loose(r.W, r.H))
-	widths := g.trackSizes(ctx, cols, g.colSizes, r.W, sizes, true)
-	heights := g.trackSizes(ctx, rows, g.rowSizes, r.H, sizes, false)
+	widths := func() []int { rules := g.colSizes; return g.trackSizes(cols, rules, r.W, sizes, true) }()
+	heights := func() []int { rules := g.rowSizes; return g.trackSizes(rows, rules, r.H, sizes, false) }()
 
 	colX := make([]int, cols)
 	rowY := make([]int, rows)
 	cx := 0
-	for c := 0; c < cols; c++ {
+	for c := range cols {
 		colX[c] = cx
 		cx += widths[c] + g.gap
 	}
 	cy := 0
-	for rw := 0; rw < rows; rw++ {
+	for rw := range rows {
 		rowY[rw] = cy
 		cy += heights[rw] + g.gap
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		c, rw := i%cols, i/cols
 		g.children[i].Layout(ctx, Rect{X: colX[c], Y: rowY[rw], W: widths[c], H: heights[rw]})
 	}
@@ -124,12 +124,12 @@ func (g *Grid) measureChildren(ctx LayoutContext, cs Constraints) []Size {
 
 // trackSizes computes sizes for count tracks within avail main extent.
 // horizontal selects whether a track measures children by width (columns).
-func (g *Grid) trackSizes(ctx LayoutContext, count int, rules []GridTrack, avail int, sizes []Size, horizontal bool) []int {
+func (g *Grid) trackSizes(count int, rules []GridTrack, avail int, sizes []Size, horizontal bool) []int {
 	out := make([]int, count)
 	consumed := 0
 	totalFrac := 0
 	fracWeight := make([]int, count)
-	for t := 0; t < count; t++ {
+	for t := range count {
 		rule := trackAt(rules, t)
 		switch rule.Kind {
 		case GridTrackFixed:
@@ -159,11 +159,8 @@ func (g *Grid) trackSizes(ctx LayoutContext, count int, rules []GridTrack, avail
 		}
 	}
 	if totalFrac > 0 {
-		remain := avail - consumed - g.gap*(count-1)
-		if remain < 0 {
-			remain = 0
-		}
-		for t := 0; t < count; t++ {
+		remain := max(avail-consumed-g.gap*(count-1), 0)
+		for t := range count {
 			if fracWeight[t] > 0 {
 				out[t] = remain * fracWeight[t] / totalFrac
 			}

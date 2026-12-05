@@ -275,7 +275,8 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 		fmt.Fprintf(&text, "Connection: %s\nSource: %s\nFetched preview: %s\n\n", message.Action.ID, message.Action.Arguments["source"], time.Now().UTC().Format(time.RFC3339))
 		for _, item := range response.Content {
 			if item.Text != "" {
-				text.WriteString(item.Text + "\n")
+				text.WriteString(item.Text)
+				text.WriteString("\n")
 			} else if item.Data != "" {
 				result.Err = fmt.Errorf("binary MCP context needs an explicit media attachment; this preview is text-only")
 				return func() tea.Msg { return result }

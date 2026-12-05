@@ -27,10 +27,13 @@ func numbered(n int, replace map[int]string) string {
 	var text strings.Builder
 	for line := 1; line <= n; line++ {
 		if value, ok := replace[line]; ok {
-			text.WriteString(value + "\n")
+			text.WriteString(value)
+			text.WriteString("\n")
 			continue
 		}
-		text.WriteString("line " + string(rune('a'+line%26)) + "\n")
+		text.WriteString("line ")
+		text.WriteString(string(rune('a' + line%26)))
+		text.WriteString("\n")
 	}
 	return text.String()
 }

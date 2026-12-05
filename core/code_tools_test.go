@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,8 @@ func codeToolsStoreFixture(t *testing.T) (*toolstore.Store, string, string) {
 		t.Fatal(err)
 	}
 	stamp := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	for i := len(paths) - 1; i >= 0; i-- {
-		if err := os.Chtimes(paths[i], stamp, stamp); err != nil {
+	for _, path := range slices.Backward(paths) {
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}

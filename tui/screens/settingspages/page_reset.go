@@ -114,8 +114,7 @@ func appendRemovals(edits []setting.Edit, path []string, t reflect.Type, exclude
 	if !nested || t.Kind() != reflect.Struct {
 		return append(edits, setting.Edit{Path: slices.Clone(path)})
 	}
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		name := jsonName(f)
 		if name == "" {
 			continue
@@ -134,9 +133,9 @@ func fieldType(t reflect.Type, path []string) (reflect.Type, bool) {
 			return nil, false
 		}
 		found := false
-		for i := 0; i < t.NumField(); i++ {
-			if jsonName(t.Field(i)) == key {
-				t, found = t.Field(i).Type, true
+		for field := range t.Fields() {
+			if jsonName(field) == key {
+				t, found = field.Type, true
 				break
 			}
 		}
@@ -152,7 +151,7 @@ func jsonName(f reflect.StructField) string {
 	if f.PkgPath != "" {
 		return ""
 	}
-	name := strings.Split(f.Tag.Get("json"), ",")[0]
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 	if name == "-" {
 		return ""
 	}

@@ -184,8 +184,7 @@ func TestWireTimestampRejectsMalformedBeforeFollowingFields(t *testing.T) {
 			t.Fatalf("timestamp did not reject before following field: %v", err)
 		}
 		if vector != "c70c05000000000000000000000000" {
-			var invalid msgp.InvalidTimestamp
-			if !errors.As(err, &invalid) {
+			if _, ok := errors.AsType[msgp.InvalidTimestamp](err); !ok {
 				t.Fatalf("bad nanoseconds not rejected as timestamp: %v", err)
 			}
 		}

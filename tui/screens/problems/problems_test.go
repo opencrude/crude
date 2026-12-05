@@ -181,8 +181,8 @@ func TestProblemsStatusActionsShareHoverAndKeyboard(t *testing.T) {
 			// Find the painted action rather than using a private hit-test map.
 			var x, y int
 			for row, text := range paint(host, width, 10) {
-				if col := strings.Index(text, "Refresh"); col >= 0 {
-					x, y = len([]rune(text[:col])), row
+				if before, _, ok := strings.Cut(text, "Refresh"); ok {
+					x, y = len([]rune(before)), row
 					break
 				}
 			}

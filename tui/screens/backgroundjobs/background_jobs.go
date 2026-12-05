@@ -486,10 +486,7 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, x, y, width int, text string
 		return
 	}
 	text = rendering.TruncateLine(text, width)
-	tw := rendering.VisibleWidth(text)
-	if tw > width {
-		tw = width
-	}
+	tw := min(rendering.VisibleWidth(text), width)
 	var cx int
 	switch align {
 	case ui.TableAlignRight:

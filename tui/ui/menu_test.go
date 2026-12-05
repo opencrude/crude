@@ -175,7 +175,7 @@ func TestMenu_PaintAccelSubmenu(t *testing.T) {
 
 func menuRowText(buf *surface.CellBuffer, y, x, w int) string {
 	out := make([]rune, 0, w)
-	for i := 0; i < w; i++ {
+	for i := range w {
 		c := buf.Get(x+i, y)
 		if c.Char == 0 {
 			break

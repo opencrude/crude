@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 
@@ -244,9 +245,7 @@ func scopeOf(config captypes.ConnectionConfig) captypes.Scope {
 
 func cloneGrants(grants map[string]captypes.ToolGrant) map[string]captypes.ToolGrant {
 	out := make(map[string]captypes.ToolGrant, len(grants)+1)
-	for name, grant := range grants {
-		out[name] = grant
-	}
+	maps.Copy(out, grants)
 	return out
 }
 

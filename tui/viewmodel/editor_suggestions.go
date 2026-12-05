@@ -707,7 +707,7 @@ func (m *App) chooseSuggestionMode(mode setting.EditorPredictionMode) {
 	if limit <= 0 {
 		limit = setting.DefaultPredictionHourlyTokens
 	}
-	edits = append(edits, setting.Edit{Path: []string{"prediction", "hourly_token_limit"}, After: []byte(fmt.Sprint(limit))})
+	edits = append(edits, setting.Edit{Path: []string{"prediction", "hourly_token_limit"}, After: fmt.Append(nil, limit)})
 	label := "Errand suggests when you press Alt+\\."
 	if mode == setting.PredictionType {
 		label = "Errand suggests as you type."

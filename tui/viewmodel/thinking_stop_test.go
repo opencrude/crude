@@ -31,7 +31,7 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 	agent := app.ws.AgentMgr().Get("agent").State
 	app.paintShellFrame()
 	app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "agent", Data: conversation.TurnIdentity{Generation: 1, ModelID: "example-model"}})
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "agent", Data: reasoning.Delta{Text: strings.Repeat("reasoning word ", 12), Kind: reasoning.Raw}})
 	}
 	paneID := app.thinkingPaneID(agent)
@@ -51,7 +51,7 @@ func TestStopWithPromotedRawThinkingKeepsOneThoughtAndNoNewPanes(t *testing.T) {
 		t.Fatal("stop left the thinking pane promoted")
 	}
 	stopped := thinkingMessageCount(agent)
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "agent", Data: reasoning.Delta{Text: "late", Kind: reasoning.Raw}})
 		app.paintShellFrame()
 		if id := app.thinkingPaneID(agent); id != "" {

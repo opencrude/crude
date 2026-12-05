@@ -282,7 +282,7 @@ func (x *extractor) ensureDir(name string) error {
 		return nil
 	}
 	current := ""
-	for _, part := range strings.Split(name, "/") {
+	for part := range strings.SplitSeq(name, "/") {
 		current = path.Join(current, part)
 		if x.dirs[current] {
 			continue

@@ -47,7 +47,7 @@ func TestPlanDriftReminderBacksOffAndResets(t *testing.T) {
 func TestPlanDriftFollowsThePlansOwnPace(t *testing.T) {
 	d := &planDiscipline{limit: planDriftFloor}
 	d.step("run", activePlan(1, 0))
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		_ = d.step("run", activePlan(1, 0)) // one reminder fires inside this stretch
 	}
 	d.step("run", activePlan(2, 1)) // 20 steps per completed step so far

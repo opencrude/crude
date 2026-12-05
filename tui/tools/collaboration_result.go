@@ -10,7 +10,7 @@ import (
 	"crude/agent/collaboration"
 )
 
-func buildCollaborationResult(name, content, input string) StructuredResult {
+func buildCollaborationResult(name, content string) StructuredResult {
 	switch name {
 	case "agent_start":
 		var started struct {

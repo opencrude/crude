@@ -52,7 +52,7 @@ func TestCharPool_OverflowReset(t *testing.T) {
 	// Practical overflow test: intern maxPoolSize entries is ~65k map ops
 	// which is fine for unit tests (<1s).
 	const n = 1000
-	for i := 0; i < n; i++ {
+	for i := range n {
 		p.Intern(rune(i + 1))
 	}
 	if p.Len() != n {
@@ -73,7 +73,7 @@ func TestCharPool_FullOverflow(t *testing.T) {
 		t.Skip("full pool overflow is slow")
 	}
 	p := NewCharPool()
-	for i := 0; i < maxPoolSize; i++ {
+	for i := range maxPoolSize {
 		p.Intern(rune(i + 1))
 	}
 	if p.Len() != maxPoolSize {
@@ -122,13 +122,13 @@ func TestStylePool_FullOverflow(t *testing.T) {
 	}
 	p := NewStylePool()
 	// Distinct styles via palette index
-	for i := 0; i < maxPoolSize; i++ {
+	for i := range maxPoolSize {
 		p.Intern(NewPaletteColor(uint8(i%256)), NoColor, Attrs(i%16))
 	}
 	// Force collision-free entries: if some collide due to limited palette*attrs,
 	// we may not reach max. Build unique with truecolor.
 	p.Reset()
-	for i := 0; i < maxPoolSize; i++ {
+	for i := range maxPoolSize {
 		r := uint8(i)
 		g := uint8(i >> 8)
 		b := uint8(i)

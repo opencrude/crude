@@ -85,8 +85,7 @@ func newNativeWatcher(pin watchRoot) (*windowsWatcher, error) {
 	}
 	var readers sync.WaitGroup
 	for _, scope := range w.scopes {
-		readers.Add(1)
-		go func() { defer readers.Done(); w.read(scope) }()
+		readers.Go(func() { ; w.read(scope) })
 	}
 	go func() {
 		readers.Wait()

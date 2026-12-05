@@ -226,10 +226,7 @@ func (v *VirtualList) rebuildPrefix() {
 	total := 0
 	for i, it := range v.items {
 		v.prefix[i] = total
-		h := it.Height
-		if h < 1 {
-			h = 1
-		}
+		h := max(it.Height, 1)
 		total += h
 	}
 	v.prefix[len(v.items)] = total
@@ -358,7 +355,7 @@ func (v *VirtualList) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 			gravityTop = vh - content
 		}
 	}
-	for row := 0; row < vh; row++ {
+	for row := range vh {
 		absRow := off + row
 		if gravityTop > 0 {
 			if row < gravityTop {

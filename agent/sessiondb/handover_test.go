@@ -100,7 +100,7 @@ func TestGoalHandoverDatabaseConcurrentConsumeAndControlFence(t *testing.T) {
 	}
 	defer other.Close()
 	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		wg.Add(1)
 		target := d.db
 		if i%2 == 1 {

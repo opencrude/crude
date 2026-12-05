@@ -342,11 +342,9 @@ func TestConcurrentInstallsOfOneVersionDownloadOnce(t *testing.T) {
 	results := make([]Tool, installs)
 	errs := make([]error, installs)
 	for i := range installs {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			results[i], errs[i] = store.Install(context.Background(), request(server.URL+"/tool.tar.gz", ArchiveTarGz, "bin/tool"))
-		}()
+		})
 	}
 	wait.Wait()
 	for i := range installs {

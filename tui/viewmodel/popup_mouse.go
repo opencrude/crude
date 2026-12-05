@@ -431,7 +431,7 @@ func (m *App) findReplaceToggleAt(localX, localY int) int {
 	if !ok || cw == nil {
 		return -1
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if r, ok := ui.FindReplaceFrameToggleBounds(cw, i); ok && r.Contains(localX, localY) {
 			return i
 		}
@@ -672,7 +672,7 @@ func (m *App) clickOutline(localX, localY int) tea.Cmd {
 	return nil
 }
 
-func (m *App) hoverOutline(localX, localY int) {
+func (m *App) hoverOutline(localY int) {
 	if m.LSPPopup.OutlineRows == nil || m.windowManager == nil {
 		return
 	}

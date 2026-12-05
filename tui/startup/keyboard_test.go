@@ -19,7 +19,7 @@ func keyboardChooser(t *testing.T, count int) *Model {
 	t.Helper()
 	root := t.TempDir()
 	initial := coreprotocol.StartupSnapshot{Root: root, FolderKind: "home"}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		name := string(rune('A' + i))
 		initial.Workspaces = append(initial.Workspaces, projectstore.Info{ProjectName: name, ProjectDir: filepath.Join(root, name)})
 	}

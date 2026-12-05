@@ -79,7 +79,7 @@ func (m *ideQualityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error("read-only review destroyed dirty source")
 			}
 			if out := os.Getenv("CRUDE_VISUAL_PROOF"); out != "" {
-				if err := os.WriteFile(out, []byte(fmt.Sprintf("completed tabs=%d local-comparisons=%d\n", m.Win.TabCount(), len(m.localDiffs))), 0o600); err != nil {
+				if err := os.WriteFile(out, fmt.Appendf(nil, "completed tabs=%d local-comparisons=%d\n", m.Win.TabCount(), len(m.localDiffs)), 0o600); err != nil {
 					m.t.Error(err)
 				}
 			}

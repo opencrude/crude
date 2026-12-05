@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // sealTree makes every file and directory below dir read-only, children
@@ -32,20 +33,20 @@ func sealTree(dir string) error {
 	if err != nil {
 		return err
 	}
-	for i := len(items) - 1; i >= 0; i-- {
+	for _, item := range slices.Backward(items) {
 		switch {
-		case items[i].mode.IsDir():
-			if err := sealDir(items[i].path); err != nil {
+		case item.mode.IsDir():
+			if err := sealDir(item.path); err != nil {
 				return err
 			}
-			if err := syncDir(items[i].path); err != nil {
+			if err := syncDir(item.path); err != nil {
 				return err
 			}
-		case items[i].mode.IsRegular():
-			if err := sealFile(items[i].path, items[i].mode&0o111 != 0); err != nil {
+		case item.mode.IsRegular():
+			if err := sealFile(item.path, item.mode&0o111 != 0); err != nil {
 				return err
 			}
-			if err := syncFile(items[i].path); err != nil {
+			if err := syncFile(item.path); err != nil {
 				return err
 			}
 		}

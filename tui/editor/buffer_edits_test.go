@@ -3,6 +3,7 @@ package editor
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,8 +113,8 @@ func FuzzPieceTableByteBatches(f *testing.F) {
 				edits = append(edits, document.Edit{Start: start, End: len(before), Text: string(data[step+3 : step+4])})
 			}
 			want := before
-			for i := len(edits) - 1; i >= 0; i-- {
-				e := edits[i]
+			for _, e := range slices.Backward(edits) {
+
 				want = want[:e.Start] + e.Text + want[e.End:]
 			}
 			if _, err := pt.applyOffsets(edits); err != nil {

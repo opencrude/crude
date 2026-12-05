@@ -14,7 +14,7 @@ func TestANSILineArrangesAcrossStyleChanges(t *testing.T) {
 	buf := surface.NewCellBuffer(20, 2)
 	RenderToBufferAt(buf, 0, 0, "\x1b[31mאב\x1b[32mגד\x1b[0m ok\nplain")
 	var row strings.Builder
-	for x := 0; x < 7; x++ {
+	for x := range 7 {
 		row.WriteRune(buf.Get(x, 0).Char)
 	}
 	if got := row.String(); got != "ok דגבא" {

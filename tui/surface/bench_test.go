@@ -11,8 +11,8 @@ func BenchmarkBlit_80x24(b *testing.B) {
 	src := NewCellBuffer(40, 12)
 	src.Fill(cell.NewCell('x', cell.Red, cell.Blue, 0))
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		Blit(dst, 10, 5, src, nil)
 	}
 }
@@ -21,26 +21,26 @@ func BenchmarkWriteString_Line(b *testing.B) {
 	buf := NewCellBuffer(120, 1)
 	text := "package surface // the quick brown fox jumps over the lazy dog 中文测试"
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		buf.WriteString(0, 0, text, cell.NoColor, cell.NoColor, 0)
 	}
 }
 
 func BenchmarkFlattenZOrder_Nested(b *testing.B) {
 	root := NewSurface("root", 80, 24, cell.TransparentBlank())
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		child := NewSurface("c", 10, 5, cell.TransparentBlank())
 		child.SetZOrder(i)
 		root.AddChild(child)
-		for j := 0; j < 3; j++ {
+		for range 3 {
 			g := NewSurface("g", 2, 2, cell.TransparentBlank())
 			child.AddChild(g)
 		}
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		_ = root.FlattenZOrder()
 	}
 }

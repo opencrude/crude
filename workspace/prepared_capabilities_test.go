@@ -28,8 +28,7 @@ func TestProjectToolDecisionConcurrentPreferenceSaves(t *testing.T) {
 	var wg sync.WaitGroup
 	errors := make(chan error, len(saves))
 	for _, save := range saves {
-		wg.Add(1)
-		go func() { defer wg.Done(); errors <- save().Err }()
+		wg.Go(func() { ; errors <- save().Err })
 	}
 	wg.Wait()
 	close(errors)

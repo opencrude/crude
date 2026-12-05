@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-func intPtr(n int) *int { return &n }
-
 // TestThemeFramePadSparseMerge verifies frame paddings inherit leaf-by-leaf
 // through the workspace overlay: naming one side keeps the others live.
 func TestThemeFramePadSparseMerge(t *testing.T) {
@@ -32,9 +30,9 @@ func TestThemeFramePadSparseMerge(t *testing.T) {
 // one edited side stores only that side, so app-level edits to the others
 // keep flowing through.
 func TestThemeFramePadDiffRecordsOnlyChangedLeaves(t *testing.T) {
-	app := App{Theme: Theme{Preset: "dark", PadTop: intPtr(1), PadRight: intPtr(2)}}
+	app := App{Theme: Theme{Preset: "dark", PadTop: new(1), PadRight: new(2)}}
 	working := app
-	working.Theme.PadBottom = intPtr(4)
+	working.Theme.PadBottom = new(4)
 
 	overrides := OverridesFromDiff(app, working)
 	if len(overrides.Theme) == 0 {
@@ -55,7 +53,7 @@ func TestThemeFramePadDiffRecordsOnlyChangedLeaves(t *testing.T) {
 // TestThemeFramePadNegativeTreatedAsUnset verifies negative stored values are
 // configuration noise and resolve to the zero default.
 func TestThemeFramePadNegativeTreatedAsUnset(t *testing.T) {
-	th := Theme{PadTop: intPtr(-1), PadBottom: intPtr(-9), PadLeft: intPtr(-2), PadRight: intPtr(-7)}
+	th := Theme{PadTop: new(-1), PadBottom: new(-9), PadLeft: new(-2), PadRight: new(-7)}
 	if th.PadTopOrDefault() != 0 || th.PadBottomOrDefault() != 0 || th.PadLeftOrDefault() != 0 || th.PadRightOrDefault() != 0 {
 		t.Fatal("negative paddings must resolve to the zero default")
 	}
@@ -72,7 +70,7 @@ func TestThemeFramePadJSONRoundTrip(t *testing.T) {
 		t.Fatalf("nil paddings must marshal as absent keys, got %s", empty)
 	}
 
-	data, err := json.Marshal(Theme{PadTop: intPtr(2), PadRight: intPtr(0)})
+	data, err := json.Marshal(Theme{PadTop: new(2), PadRight: new(0)})
 	if err != nil {
 		t.Fatal(err)
 	}

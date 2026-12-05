@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -711,10 +712,8 @@ func cleanEntryName(name string) (string, error) {
 			return "", fmt.Errorf("archive path %q contains a character that is not permitted", name)
 		}
 	}
-	for _, part := range strings.Split(name, "/") {
-		if part == ".." {
-			return "", fmt.Errorf("archive path %q goes outside the tool folder", name)
-		}
+	if slices.Contains(strings.Split(name, "/"), "..") {
+		return "", fmt.Errorf("archive path %q goes outside the tool folder", name)
 	}
 	if path.Clean(name) != name {
 		return "", fmt.Errorf("archive path %q is not in its simplest form", name)
@@ -758,12 +757,7 @@ func readBoundedContext(ctx context.Context, name string, limit int64) ([]byte, 
 }
 
 func containsString(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, value)
 }
 
 // lockKeys takes the in-process locks for the given install keys in sorted
@@ -773,8 +767,8 @@ func (s *Store) lockKeys(ctx context.Context, keys []string) (func(), error) {
 	sort.Strings(keys)
 	var held []string
 	release := func() {
-		for i := len(held) - 1; i >= 0; i-- {
-			s.unlockKey(held[i])
+		for _, h := range slices.Backward(held) {
+			s.unlockKey(h)
 		}
 	}
 	for i, key := range keys {

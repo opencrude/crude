@@ -22,7 +22,8 @@ func paint(t *testing.T, host *ui.Host, w, h int) string {
 	host.Paint(buf)
 	var text strings.Builder
 	for y := range h {
-		text.WriteString(plain(buf, y) + "\n")
+		text.WriteString(plain(buf, y))
+		text.WriteString("\n")
 	}
 	return text.String()
 }

@@ -69,7 +69,7 @@ func TestReviewCardsPlaceStackAndActivateWithoutMovingCaret(t *testing.T) {
 			if b.Get(x, cardY+2).Char != 'e' || e.ScrollModel().Content() != cardY+3 {
 				t.Fatal("source, cards, and scroll model disagree")
 			}
-			for at := 0; at < x; at++ {
+			for at := range x {
 				if b.Get(at, cardY).Char != ' ' {
 					t.Fatalf("card gutter contains ink at x=%d", at)
 				}
@@ -391,8 +391,8 @@ func TestSelectionOffsetsUsePrimaryTabAndUTF8Source(t *testing.T) {
 		t.Fatalf("after a tab, caret offsets are %d:%d, want 2:2", a, b)
 	}
 	if err := e.setSelections([]selectionSpan{
-		{SourceSelection: SourceSelection{Anchor: 8, Cursor: 1}, primary: true},
-		{SourceSelection: SourceSelection{Anchor: 12, Cursor: 14}},
+		{Anchor: 8, Cursor: 1, primary: true},
+		{Anchor: 12, Cursor: 14},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func BenchmarkReviewCommentsWarmPaint(b *testing.B) {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			var src strings.Builder
 			var comments []ReviewComment
-			for i := 0; i < count; i++ {
+			for i := range count {
 				n := src.Len()
 				line := fmt.Sprintf("Step %05d: use a canary to validate the change before deployment.\n", i)
 				src.WriteString(line)

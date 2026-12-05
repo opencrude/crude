@@ -457,6 +457,10 @@ func (s *Store) RecoverInterruptedScopes(afterSnapshotID string, closedAt time.T
 		}
 		scopes = append(scopes, p)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
 	if err := rows.Close(); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"crude/core/internal/resourcelane"
@@ -19,8 +20,8 @@ import (
 func (r *Runtime) reserveIdle(ctx context.Context, purpose workspace.IdlePurpose) (func(), error) {
 	var releases []func()
 	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		for _, release := range slices.Backward(releases) {
+			release()
 		}
 	}
 	storage, ok := projectstore.TryIdleStorageLease()
@@ -40,8 +41,8 @@ func (r *Runtime) reserveIdle(ctx context.Context, purpose workspace.IdlePurpose
 			}
 			var local []func()
 			rollback := func() {
-				for i := len(local) - 1; i >= 0; i-- {
-					local[i]()
+				for _, l := range slices.Backward(local) {
+					l()
 				}
 			}
 			for _, lane := range []*resourcelane.Lane{a.resourceLane, a.terminalLane} {

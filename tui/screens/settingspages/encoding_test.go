@@ -31,7 +31,7 @@ func TestNewFileEncodingIsSparseAndInheritsLive(t *testing.T) {
 	if !root.form.FocusField("new-file-encoding") {
 		t.Fatal("encoding field is not focusable")
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft})
 	}
 	edits := m.Edits()

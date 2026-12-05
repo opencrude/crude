@@ -78,7 +78,7 @@ type AgentsConfig struct {
 	// MaxWaitMinutes bounds one agent wait; zero is Auto.
 	MaxWaitMinutes int `json:"max_wait_minutes,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions.
-	Suggestions setting.Suggestion `json:"suggestions,omitempty"`
+	Suggestions setting.Suggestion `json:"suggestions"`
 }
 
 // DefaultAgentsConfig returns the built-in agent scaffolding. No category

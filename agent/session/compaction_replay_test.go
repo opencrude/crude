@@ -36,7 +36,7 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		return providersim.Text("continued after checkpoint").WithoutUsage()
 	})
 	var history []provider.ChatMessage
-	for turn := 0; turn < 5; turn++ {
+	for turn := range 5 {
 		history = append(history,
 			provider.NewTextMessage("user", fmt.Sprintf("requirement %d", turn)),
 			provider.NewTextMessage("assistant", strings.Repeat("older evidence ", 6000)),

@@ -8,17 +8,17 @@ import (
 )
 
 func TestRestoreRollbackAtEveryApplyBoundary(t *testing.T) {
-	for failAt := 0; failAt < 3; failAt++ {
+	for failAt := range 3 {
 		t.Run(fmt.Sprintf("step-%d", failAt), func(t *testing.T) {
 			store, workspace := newTestStore(t)
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				writeTestFile(t, workspace, fmt.Sprintf("%d.txt", i), []byte("base"), 0o644)
 			}
 			base, err := store.Snapshot(context.Background(), SnapshotOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				writeTestFile(t, workspace, fmt.Sprintf("%d.txt", i), []byte("current"), 0o644)
 			}
 			plan, err := store.PlanRestore(context.Background(), base.ID, SnapshotOptions{})
@@ -34,7 +34,7 @@ func TestRestoreRollbackAtEveryApplyBoundary(t *testing.T) {
 			if _, err := store.ApplyRestore(context.Background(), plan.ID, nil); err == nil {
 				t.Fatal("fault was ignored")
 			}
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				if got := string(readTestFile(t, workspace, fmt.Sprintf("%d.txt", i))); got != "current" {
 					t.Fatalf("file %d after rollback=%q", i, got)
 				}

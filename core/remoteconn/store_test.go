@@ -35,9 +35,7 @@ func TestStoreDurableConcurrentHandles(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for i := range 24 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s := a
 			if i%2 == 0 {
 				s = b
@@ -45,7 +43,7 @@ func TestStoreDurableConcurrentHandles(t *testing.T) {
 			if err := s.Save(t.Context(), Connection{ID: fmt.Sprint(i), Name: fmt.Sprint("Host ", i), Kind: "ssh", Host: "config-alias"}); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	c, err := Open(path)

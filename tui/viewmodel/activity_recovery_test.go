@@ -31,7 +31,7 @@ func TestActivityReadStormSurvivesDBRecoveryAndDisclosure(t *testing.T) {
 		event("tool_call", map[string]any{"tool_id": id, "internal_id": internal, "name": "read_file", "args": `{"path":"` + path + `"}`})
 		event("tool_result", map[string]any{"tool_id": id, "internal_id": internal, "name": "read_file", "result": "package fixture"})
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if !state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second)) {
 			break
 		}

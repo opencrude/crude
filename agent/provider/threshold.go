@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -160,8 +161,8 @@ func (x *compactExchange) boundaryOption() ClientOption {
 }
 
 func lastSeal(items []Item) int {
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Type == "compaction" {
+	for i, item := range slices.Backward(items) {
+		if item.Type == "compaction" {
 			return i
 		}
 	}

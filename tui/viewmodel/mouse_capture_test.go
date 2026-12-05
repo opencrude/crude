@@ -274,7 +274,7 @@ func TestDispatchMouseMotion_CapturedChatDoesNotDuplicateSidebar(t *testing.T) {
 func setupScrollableSidebarCapture(t *testing.T, app *App) (*ui.Host, *filetree.Model, int) {
 	t.Helper()
 	dir := t.TempDir()
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		path := filepath.Join(dir, fmt.Sprintf("file%02d.go", i))
 		if err := os.WriteFile(path, []byte("package x\n"), 0o644); err != nil {
 			t.Fatal(err)

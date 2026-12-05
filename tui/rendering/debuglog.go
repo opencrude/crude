@@ -16,7 +16,7 @@ var DebugLogEnabled = os.Getenv("CRUDE_DEBUG_FLOATING") != ""
 
 var mu sync.Mutex
 
-func Log(format string, args ...interface{}) {
+func Log(format string, args ...any) {
 	if !DebugLogEnabled {
 		return
 	}

@@ -105,7 +105,7 @@ func (s *Service) CheckPatchFilePath(ctx context.Context, absolutePath string) e
 	if !filepath.IsAbs(absolutePath) || filepath.Clean(absolutePath) != absolutePath {
 		return errors.New("select an absolute patch file path")
 	}
-	for _, part := range strings.Split(filepath.ToSlash(absolutePath), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(absolutePath), "/") {
 		if strings.EqualFold(part, ".git") {
 			return errors.New("the path is in Git administration")
 		}

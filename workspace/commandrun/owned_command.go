@@ -192,8 +192,7 @@ func commandStopError(cause, stopErr, waitErr error) error {
 		stopErr = &CommandTreeUnverifiedError{Err: stopErr}
 	}
 	if waitErr != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(waitErr, &exitErr) {
+		if _, ok := errors.AsType[*exec.ExitError](waitErr); !ok {
 			waitErr = &CommandTreeUnverifiedError{Err: waitErr}
 		}
 	}

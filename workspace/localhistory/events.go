@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -221,7 +222,7 @@ func (s *Store) eventChanges(ctx context.Context, records []SnapshotRecord) (map
 	var base Manifest // the loaded manifest of baseID, when it was needed
 	baseID := ""
 	var loaded map[string]Manifest
-	for i := len(records) - 1; i >= 0; i-- {
+	for i, record := range slices.Backward(records) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -231,7 +232,7 @@ func (s *Store) eventChanges(ctx context.Context, records []SnapshotRecord) (map
 				return nil, err
 			}
 		}
-		record := records[i]
+		record := record
 		change, ok := s.events.changes[record.ID]
 		if !ok || change.base != baseID {
 			manifest, preloaded := loaded[record.ID]

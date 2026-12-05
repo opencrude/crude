@@ -14,7 +14,7 @@ func TestTextTideReversesOnlyBeforeReasoningIsConfirmed(t *testing.T) {
 	var motion TextTideMotion
 	crest := func(frame int, forward bool) int {
 		center := motion.Advance(frame, 40, forward)
-		for column := 0; column < 40; column++ {
+		for column := range 40 {
 			_, attr := TextTide(tokens.Color(ColorActivityText), 0, tokens, center, column)
 			if attr&cell.AttrBold != 0 {
 				return column
@@ -52,7 +52,7 @@ func TestTextTideForwardLeavesAndEntersGradually(t *testing.T) {
 						}
 						lastLit = false
 					}
-					for col := 0; col < width; col++ {
+					for col := range width {
 						fg, attr := TextTide(ink, cell.AttrItalic, tokens, center, col)
 						if attr&cell.AttrItalic == 0 {
 							t.Fatal("tide removed the original emphasis")

@@ -527,8 +527,7 @@ func connectCoreMismatchWithoutOwner(t *testing.T, encode func([]byte) ([]byte, 
 		done <- err
 	}()
 	_, err = ConnectCore(ctx, home, core.NewClientID())
-	var handover *CoreHandoverError
-	if !errors.As(err, &handover) {
+	if _, ok := errors.AsType[*CoreHandoverError](err); !ok {
 		t.Fatalf("mismatch did not expose safe handover failure: %v", err)
 	}
 	if err := <-done; err != nil {

@@ -19,9 +19,9 @@ func BenchmarkDirectTrueColorFrame(b *testing.B) {
 	dst := benchmarkSnapshot{uv.NewBuffer(width, height)}
 	s := cellSurface{buffer: src, row: make([]uv.Cell, width)}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for frame := 0; frame < b.N; frame++ {
-		for y := 0; y < height; y++ {
+
+	for frame := 0; b.Loop(); frame++ {
+		for y := range height {
 			for x := range src.Row(y) {
 				n := uint32(frame*width*height + y*width + x)
 				src.Row(y)[x] = cell.NewCell('X', cell.NewTrueColor(uint8(n>>16), uint8(n>>8), uint8(n)), cell.NewTrueColor(uint8(n), uint8(n>>16), uint8(n>>8)), 0)
@@ -37,11 +37,11 @@ func TestDirectNewTrueColorsPreserveSnapshotsAndCrops(t *testing.T) {
 			c := NewCompositor(12, 3)
 			var saved benchmarkSnapshot
 			var savedCell uv.Cell
-			for frame := 0; frame < 4; frame++ {
+			for frame := range 4 {
 				c.BeginFrame()
 				root := c.Root().Buffer()
-				for y := 0; y < 3; y++ {
-					for x := 0; x < 12; x++ {
+				for y := range 3 {
+					for x := range 12 {
 						root.Set(x, y, cell.NewCell('X', cell.NewTrueColor(uint8(frame*31+x), uint8(y+32), 253), cell.NewTrueColor(uint8(255-x), uint8(frame*71+y), uint8(x*21)), 0))
 					}
 				}
@@ -82,7 +82,7 @@ func TestDirectTrueColorsDoNotAllocatePerCell(t *testing.T) {
 	s := cellSurface{buffer: src, row: make([]uv.Cell, width)}
 	frame := 0
 	if got := testing.AllocsPerRun(10, func() {
-		for y := 0; y < height; y++ {
+		for y := range height {
 			for x := range src.Row(y) {
 				n := uint32(frame*width*height + y*width + x)
 				src.Row(y)[x] = cell.NewCell('X', cell.NewTrueColor(uint8(n>>16), uint8(n>>8), uint8(n)), cell.NewTrueColor(uint8(n), uint8(n>>16), uint8(n>>8)), 0)

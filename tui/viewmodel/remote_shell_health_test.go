@@ -76,7 +76,7 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 		if paint := ansi.Strip(shell.app.View().RenderContent()); strings.Contains(paint, "Changes 1") || !strings.Contains(paint, "Working tree clean") {
 			t.Fatalf("clean Git topic did not replace panel contents: %s", paint)
 		}
-		if header := strings.Split(ansi.Strip(shell.app.View().RenderContent()), "\n")[0]; strings.Contains(header, gitChangesIcon()+" 1") {
+		if header, _, _ := strings.Cut(ansi.Strip(shell.app.View().RenderContent()), "\n"); strings.Contains(header, gitChangesIcon()+" 1") {
 			t.Fatalf("clean Git topic retained header change count: %s", header)
 		}
 	}

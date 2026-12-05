@@ -278,8 +278,8 @@ func BenchmarkDiagnosticHoverWithinSpan(b *testing.B) {
 	x := e.gutterWidth()
 	e.refreshMouseHover(x+3, 0)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		e.refreshMouseHover(x+3+i%8, 0)
 	}
 }
@@ -311,8 +311,8 @@ func BenchmarkDiagnosticHoverPrevious(b *testing.B) {
 	renderTestInlays(e, 40, 8, false)
 	x := e.gutterWidth()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		px := x + 3 + i%8
 		if e.inlineInsertionAt(px, 0) {
 			e.ClearHover()

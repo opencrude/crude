@@ -248,7 +248,7 @@ func controlValue(c Component) any {
 	}
 	return nil
 }
-func collectionActions(c Component, activate string) []control.Descriptor {
+func collectionActions(activate string) []control.Descriptor {
 	return controlActions(true, "select", "set_offset", "scroll", activate)
 }
 
@@ -351,7 +351,7 @@ func collectionControl(c Component, op ControlOperation, activate string) (Event
 func isControlTabs(c Component) bool { _, ok := c.(*Tabs); return ok }
 
 // ControlActions lists the operations that a list offers to the control API.
-func (l *List) ControlActions() []control.Descriptor { return collectionActions(l, l.activate) }
+func (l *List) ControlActions() []control.Descriptor { return collectionActions(l.activate) }
 
 // HandleControl runs a select, activate or scroll operation on the list.
 func (l *List) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
@@ -359,7 +359,7 @@ func (l *List) HandleControl(_ EventContext, op ControlOperation) (EventResult, 
 }
 
 // ControlActions lists the operations that a menu offers to the control API.
-func (m *Menu) ControlActions() []control.Descriptor { return collectionActions(m, m.activate) }
+func (m *Menu) ControlActions() []control.Descriptor { return collectionActions(m.activate) }
 
 // HandleControl runs a select or activate operation on the menu.
 func (m *Menu) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
@@ -367,7 +367,7 @@ func (m *Menu) HandleControl(_ EventContext, op ControlOperation) (EventResult, 
 }
 
 // ControlActions lists the operations that a table offers to the control API.
-func (t *Table) ControlActions() []control.Descriptor { return collectionActions(t, t.activate) }
+func (t *Table) ControlActions() []control.Descriptor { return collectionActions(t.activate) }
 
 // HandleControl runs a select, activate or scroll operation on the table.
 func (t *Table) HandleControl(_ EventContext, op ControlOperation) (EventResult, error) {
@@ -376,7 +376,7 @@ func (t *Table) HandleControl(_ EventContext, op ControlOperation) (EventResult,
 
 // ControlActions lists the operations that a tree offers, expand and collapse included.
 func (t *Tree) ControlActions() []control.Descriptor {
-	return append(collectionActions(t, t.activate), controlActions(true, t.toggle)...)
+	return append(collectionActions(t.activate), controlActions(true, t.toggle)...)
 }
 
 // HandleControl runs a select, activate or toggle operation on the tree.
@@ -407,7 +407,7 @@ func (v *VirtualList) ControlActions() []control.Descriptor {
 	if v.pointerPolicy == PointerPolicyPassthrough {
 		return nil
 	}
-	return collectionActions(v, v.activate)
+	return collectionActions(v.activate)
 }
 
 // HandleControl runs a list operation unless the list passes pointers through.

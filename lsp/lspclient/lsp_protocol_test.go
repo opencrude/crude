@@ -52,8 +52,8 @@ func TestProtocolServerHelper(t *testing.T) {
 			if line == "\r\n" {
 				break
 			}
-			if strings.HasPrefix(line, "Content-Length:") {
-				length, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "Content-Length:")))
+			if after, ok := strings.CutPrefix(line, "Content-Length:"); ok {
+				length, _ = strconv.Atoi(strings.TrimSpace(after))
 			}
 		}
 		data := make([]byte, length)
@@ -357,7 +357,7 @@ func TestProtocolServerHelper(t *testing.T) {
 func writeProtocolPublications(write func(any), mode string, doc map[string]any) {
 	// A known obsolete explicit version must never be mistaken for the new
 	// source, including equal-text revisions and close/reopen.
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		p := map[string]any{"uri": doc["uri"], "diagnostics": []any{
 			map[string]any{"range": map[string]any{"start": map[string]any{"line": 0, "character": 3},
 				"end": map[string]any{"line": 0, "character": 4}}, "message": "current input", "source": "test", "code": 42},
@@ -444,7 +444,7 @@ func TestLSPProtocolConfigurationAndDuplicateOpen(t *testing.T) {
 	var trace []map[string]any
 	// Two barriers allow the server-initiated configuration response to arrive
 	// even when it races the first outgoing hover request.
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		value, err := l.RequestHover(ctx, path, 0, 3)
 		if err != nil {
 			t.Fatal(err)

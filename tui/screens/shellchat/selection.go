@@ -137,10 +137,7 @@ func extractSelectedText(rows []chatprojection.MessageRow, startLine, startCol, 
 func flattenMessageLines(rows []chatprojection.MessageRow) []string {
 	total := 0
 	for _, row := range rows {
-		h := len(row.Lines)
-		if h < 1 {
-			h = 1
-		}
+		h := max(len(row.Lines), 1)
 		total += h
 	}
 	all := make([]string, 0, total)
@@ -200,10 +197,7 @@ func (s *Screen) chatAreaContentBounds() (firstLine, lastLine int) {
 		return -1, -1
 	}
 	scrollY := scroll.Offset()
-	endLine := scrollY + viewportH
-	if endLine > contentH {
-		endLine = contentH
-	}
+	endLine := min(scrollY+viewportH, contentH)
 	startLine := scrollY
 	if startLine >= contentH {
 		return -1, -1
@@ -403,7 +397,7 @@ func (s *Screen) holdSelectionView(localY int) {
 	}
 }
 
-func (s *Screen) handleSelectionMotion(ctx ui.EventContext, msg tea.MouseMotionMsg) ui.EventResult {
+func (s *Screen) handleSelectionMotion(ctx ui.EventContext) ui.EventResult {
 	if !s.selection.selecting {
 		return ui.EventResult{}
 	}

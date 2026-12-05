@@ -284,12 +284,25 @@ func (c *lspCatalog) refreshRows() {
 			continue
 		}
 		languages := tool.languages()
-		search := tool.name + " " + tool.command + " " + languages
+		var search strings.Builder
+		search.WriteString(tool.name)
+		search.WriteString(" ")
+		search.WriteString(tool.command)
+		search.WriteString(" ")
+		search.WriteString(languages)
 		for _, server := range tool.servers {
-			search += " " + server.id + " " + server.name + " " + strings.Join(server.def.Exts, " ") +
-				" " + strings.Join(server.cfg.Extensions, " ") + " " + strings.Join(server.cfg.Args, " ")
+			search.WriteString(" ")
+			search.WriteString(server.id)
+			search.WriteString(" ")
+			search.WriteString(server.name)
+			search.WriteString(" ")
+			search.WriteString(strings.Join(server.def.Exts, " "))
+			search.WriteString(" ")
+			search.WriteString(strings.Join(server.cfg.Extensions, " "))
+			search.WriteString(" ")
+			search.WriteString(strings.Join(server.cfg.Args, " "))
 		}
-		if query != "" && !strings.Contains(strings.ToLower(search), query) {
+		if query != "" && !strings.Contains(strings.ToLower(search.String()), query) {
 			continue
 		}
 		owner := c.installedBy(tool)
@@ -491,9 +504,13 @@ func (c *lspCatalog) showDetail() {
 		default:
 			// The subtitle states who installed the tool; Overview gives the
 			// facts. Long paths and digests keep the full row width.
-			languages := "Languages: " + mapDefault(tool.languages(), "None") + "\n"
+			var languages strings.Builder
+			languages.WriteString("Languages: ")
+			languages.WriteString(mapDefault(tool.languages(), "None"))
+			languages.WriteString("\n")
 			if problem := tool.launchProblem(r.inventory.Project); problem != "" {
-				languages += problem + "\n"
+				languages.WriteString(problem)
+				languages.WriteString("\n")
 			}
 			for _, server := range tool.instances(m.lspHealth) {
 				line := "Server: " + mapDefault(runtimeState([]statuscenter.LSPServerHealth{server}), "Stopped")
@@ -507,14 +524,15 @@ func (c *lspCatalog) showDetail() {
 				if server.Error != "" {
 					line += "\n" + server.Error
 				}
-				languages += line + "\n"
+				languages.WriteString(line)
+				languages.WriteString("\n")
 			}
 			switch {
 			case tool.managed != nil:
 				fields = append(fields, codeToolText("tool-overview", "Details", toolDescription(*tool.managed)))
 			case tool.external != nil:
 				t := tool.external
-				fields = append(fields, codeToolText("tool-overview", "Details", languages+
+				fields = append(fields, codeToolText("tool-overview", "Details", languages.String()+
 					"Command: "+t.Command+"\nExecutable: "+t.Executable+"\n\nCrude did not install this tool and cannot remove it."))
 			default:
 				// The subtitle already says the tool was not checked.
@@ -534,7 +552,7 @@ func (c *lspCatalog) showDetail() {
 						status = "Project status: " + state + ". Open Launch to review its configuration."
 					}
 				}
-				fields = append(fields, codeToolText("tool-overview", "Details", languages+
+				fields = append(fields, codeToolText("tool-overview", "Details", languages.String()+
 					strings.TrimSpace("Command: "+mapDefault(tool.command, "Not set")+"\n\n"+status)))
 			}
 		}
@@ -765,8 +783,8 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 	if m == nil || m.Saving() {
 		return ui.EventResult{Handled: true}
 	}
-	if strings.HasPrefix(string(action.ID), "lsp.configure/") {
-		c.begin(strings.TrimPrefix(string(action.ID), "lsp.configure/"))
+	if after, ok := strings.CutPrefix(string(action.ID), "lsp.configure/"); ok {
+		c.begin(after)
 		return c.changed()
 	}
 	switch action.ID {

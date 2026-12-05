@@ -109,7 +109,7 @@ func (p *Provider) CompleteFIMOnce(ctx context.Context, req FIMOnceRequest) (res
 	reader := NewSSEReader(limited)
 	reader.SetMaxEventBytes(fimEventBytes)
 	var inputKnown, outputKnown bool
-	for count := 0; count < fimEventCount; count++ {
+	for range fimEventCount {
 		if err = ctx.Err(); err != nil {
 			return result, err
 		}
@@ -157,7 +157,7 @@ func (p *Provider) validateFIM(req FIMOnceRequest) error {
 		strings.HasPrefix(path, "//") || strings.TrimSpace(path) != path || !utf8.ValidString(path) {
 		return fmt.Errorf("invalid explicit FIM endpoint path")
 	}
-	for _, segment := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+	for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 		if segment == "" || segment == "." || segment == ".." {
 			return fmt.Errorf("invalid FIM path segment")
 		}
@@ -190,7 +190,7 @@ func (p *Provider) validateFIM(req FIMOnceRequest) error {
 		strings.ContainsAny(base.Path, "\\%") || base.RawPath != "" {
 		return fmt.Errorf("invalid FIM account base URL")
 	}
-	for _, segment := range strings.Split(base.Path, "/") {
+	for segment := range strings.SplitSeq(base.Path, "/") {
 		if segment == "." || segment == ".." {
 			return fmt.Errorf("invalid FIM base traversal")
 		}

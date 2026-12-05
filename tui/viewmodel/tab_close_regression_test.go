@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -189,13 +188,13 @@ func assertLauncherBack(t *testing.T, app *App, retainedAgents int) {
 	if app.shellSlotActive(shellChatSlot) || app.shellSlotActive(shellEditorSlot) {
 		t.Fatal("chat/editor slot must be inactive after last tab close")
 	}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		app.paintShellFrame()
 	}
 	if n := countNonBlankGlyphs(app.mainSurf.Buffer()); n < 50 {
 		t.Fatalf("launcher frame after close too sparse: %d glyphs", n)
 	}
-	_, _ = app.handleTick(TickMsg(time.Now()))
+	_, _ = app.handleTick()
 	_ = app.View()
 }
 

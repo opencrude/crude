@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,11 +45,9 @@ func (s *Session) SetCollaboration(store *collaboration.Store, instanceID string
 	if store != nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.collaborationCancel = cancel
-		s.collaborationWg.Add(1)
-		go func() {
-			defer s.collaborationWg.Done()
+		s.collaborationWg.Go(func() {
 			s.runCollaborationControls(ctx, store)
-		}()
+		})
 	}
 	s.mu.Unlock()
 }
@@ -360,10 +359,7 @@ func (s *Session) humanSteeringMessages(
 					return nil
 				}
 				delivery := deliveries[0]
-				runtime := s.newHumanSteeringRuntimeMessage(
-					store, db, sessionID, agentID, runID, runtimeEpoch,
-					generation, model, sender, delivery,
-				)
+				runtime := s.newHumanSteeringRuntimeMessage(store, db, sessionID, agentID, runID, runtimeEpoch, model, sender, delivery)
 				// A preserved, unfinished preparation may continue in a replacement
 				// run. Its immutable original is the authority, not the old run ID.
 				ownerID := agentID
@@ -432,16 +428,7 @@ func (s *Session) humanSteeringMessages(
 	return messages, done, flush
 }
 
-func (s *Session) newHumanSteeringRuntimeMessage(
-	store *collaboration.Store,
-	db *sql.DB,
-	sessionID, agentID, runID string,
-	runtimeEpoch uint64,
-	generation func() uint64,
-	model string,
-	sender EventSender,
-	delivery collaboration.PendingDelivery,
-) turnloop.RuntimeMessage {
+func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db *sql.DB, sessionID, agentID, runID string, runtimeEpoch uint64, model string, sender EventSender, delivery collaboration.PendingDelivery) turnloop.RuntimeMessage {
 	var mu sync.Mutex
 	settled := false
 	historyMessageID := collaborationHistoryMessageID(delivery.Event)
@@ -1252,9 +1239,7 @@ func (s *Session) executeCollaborationTool(ctx context.Context, actorID, name st
 				return tools.ToolResult{}, true, errors.New(`a goal verifier's report needs verdict "achieved" or "not_achieved"`)
 			}
 			typed := make(map[string]any, len(metadata)+1)
-			for key, value := range metadata {
-				typed[key] = value
-			}
+			maps.Copy(typed, metadata)
 			typed["goal_verdict"] = verdict
 			metadata = typed
 		}

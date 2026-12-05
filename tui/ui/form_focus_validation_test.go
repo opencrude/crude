@@ -30,8 +30,8 @@ func TestFormFocusUsesCurrentValidationGeometry(t *testing.T) {
 	buf := surface.NewCellBuffer(38, 4)
 	host.Paint(buf)
 	var plain strings.Builder
-	for y := 0; y < 4; y++ {
-		for x := 0; x < 38; x++ {
+	for y := range 4 {
+		for x := range 38 {
 			plain.WriteRune(buf.Get(x, y).Char)
 		}
 	}

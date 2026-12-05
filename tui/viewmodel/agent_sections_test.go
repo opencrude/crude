@@ -122,7 +122,7 @@ func TestPreviousAgentsCloseOnceWhenAUserAgentStartsWork(t *testing.T) {
 		t.Fatalf("Current agents does not show the working agent:\n%s", strings.Join(rows, "\n"))
 	}
 	clickAgentsPanel(t, app, rows, "Previous agents")
-	for frame := 0; frame < 3; frame++ {
+	for frame := range 3 {
 		if rows = agentsPanel(t, app); panelRow(rows, "Fix compiler") < 0 {
 			t.Fatalf("frame %d closed the section the user opened:\n%s", frame, strings.Join(rows, "\n"))
 		}

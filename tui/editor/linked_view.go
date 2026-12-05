@@ -130,12 +130,7 @@ func (e *Editor) linked() bool {
 	if e == nil || e.buf == nil {
 		return false
 	}
-	for _, v := range e.buf.views {
-		if v == e {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(e.buf.views, e)
 }
 
 // LinkedViews returns every open view of this document, primary first. An

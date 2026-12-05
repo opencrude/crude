@@ -290,7 +290,7 @@ func TestSelectedRestorePathSubsetDoesNotReadOtherScopedKeys(t *testing.T) {
 }
 
 func TestSelectedRestoreUsesCanonicalRollbackAtEveryApplyBoundary(t *testing.T) {
-	for failAt := 0; failAt < 2; failAt++ {
+	for failAt := range 2 {
 		t.Run(fmt.Sprint(failAt), func(t *testing.T) {
 			store, workspace := newTestStore(t)
 			before := selectedSnapshot(t, store, "before",

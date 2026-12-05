@@ -12,6 +12,7 @@ package catalog
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -197,18 +198,10 @@ func build(base *Catalog, doc Document) (*Catalog, error) {
 		packages:  map[string]PackageRecord{},
 	}
 	if base != nil {
-		for id, v := range base.sources {
-			c.sources[id] = v
-		}
-		for id, v := range base.languages {
-			c.languages[id] = v
-		}
-		for id, v := range base.servers {
-			c.servers[id] = v
-		}
-		for id, v := range base.packages {
-			c.packages[id] = v
-		}
+		maps.Copy(c.sources, base.sources)
+		maps.Copy(c.languages, base.languages)
+		maps.Copy(c.servers, base.servers)
+		maps.Copy(c.packages, base.packages)
 	}
 	for _, v := range doc.Sources {
 		c.sources[v.ID] = v
@@ -498,9 +491,7 @@ func cloneStrings(m map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 

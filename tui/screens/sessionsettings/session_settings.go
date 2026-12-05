@@ -281,7 +281,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				ScreenX: ctx.ScreenX, ScreenY: ctx.ScreenY,
 			}, evt)
 			if res.Action != nil && s.isPickerSelectAction(res.Action.ID) {
-				return s.commitPickerAction(res)
+				return s.commitPickerAction()
 			}
 			return res
 		}
@@ -301,7 +301,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeyEnter:
 		res := s.modelList.Handle(ctx, evt)
 		if res.Action != nil && s.isPickerSelectAction(res.Action.ID) {
-			return s.commitPickerAction(res)
+			return s.commitPickerAction()
 		}
 		return res
 	case tea.KeyTab:
@@ -314,7 +314,7 @@ func (s *Screen) isPickerSelectAction(id string) bool {
 	return id == "session-settings.model.select" || id == "session-settings.provider.select" || id == "session-settings.agent.select"
 }
 
-func (s *Screen) commitPickerAction(res ui.EventResult) ui.EventResult {
+func (s *Screen) commitPickerAction() ui.EventResult {
 	switch s.page {
 	case agentPage:
 		if selected, ok := s.modelList.Selected(); ok && selected.Selectable() {
@@ -416,7 +416,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.openAgentPicker()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Action: &ui.Action{ID: "ui.focus", Payload: ScreenID}}
 	case "session-settings.agent.select":
-		return s.commitPickerAction(ui.EventResult{})
+		return s.commitPickerAction()
 	case "session-settings.model.open":
 		if !s.stageRoleBeforePicker() {
 			return focusFormResult(0)
@@ -1162,11 +1162,11 @@ func (s *Screen) applyRootForm() {
 	// Pin code intelligence only when the user changed it; an untouched row
 	// keeps following the workspace.
 	if field := s.formModel.Field(fieldCodeIntelligence); field != nil && ui.BoolFieldValue(field) != s.codeIntelligenceEnabled() {
-		s.effective.SessionCodeIntelligence = boolPtr(ui.BoolFieldValue(field))
+		s.effective.SessionCodeIntelligence = new(ui.BoolFieldValue(field))
 		field.Inherited, field.InheritedFrom = false, ""
 	}
 	if field := s.formModel.Field(fieldMemory); field != nil && ui.BoolFieldValue(field) != s.memoryEnabled() {
-		s.effective.SessionMemoryEnabled = boolPtr(ui.BoolFieldValue(field))
+		s.effective.SessionMemoryEnabled = new(ui.BoolFieldValue(field))
 	}
 	field := s.formModel.Field(fieldMultiAgent)
 	if field == nil {
@@ -1175,7 +1175,7 @@ func (s *Screen) applyRootForm() {
 	if !field.Value.Equal(field.Initial) {
 		enabled := ui.BoolFieldValue(field)
 		s.effective.Agents.Enabled = enabled
-		s.effective.SessionMultiAgent = boolPtr(enabled)
+		s.effective.SessionMultiAgent = new(enabled)
 		field.Inherited, field.InheritedFrom = false, ""
 	}
 }
@@ -1199,8 +1199,8 @@ func (s *Screen) selectMainAgent(id string) {
 	selected := base
 	if id != "" {
 		role := id
-		if strings.HasPrefix(id, "profile/") {
-			profile := s.effective.Agents.AgentProfiles[strings.TrimPrefix(id, "profile/")]
+		if after, ok := strings.CutPrefix(id, "profile/"); ok {
+			profile := s.effective.Agents.AgentProfiles[after]
 			role = profile.Category
 		}
 		if configured, ok := s.base.Agents.Categories[role]; ok {
@@ -1226,8 +1226,8 @@ func (s *Screen) selectMainAgent(id string) {
 				selected.Model = base.Model
 			}
 		}
-		if strings.HasPrefix(id, "profile/") {
-			profile := s.effective.Agents.AgentProfiles[strings.TrimPrefix(id, "profile/")]
+		if after, ok := strings.CutPrefix(id, "profile/"); ok {
+			profile := s.effective.Agents.AgentProfiles[after]
 			if profile.AccountID != "" {
 				selected.AccountID = profile.AccountID
 			}
@@ -1267,8 +1267,6 @@ func (s *Screen) selectMainAgent(id string) {
 		field.Columns = []string{selected.Model, s.accountLabel(selected.AccountID)}
 	}
 }
-
-func boolPtr(v bool) *bool { return &v }
 
 func cloneIntPtr(src *int) *int {
 	if src == nil {

@@ -397,9 +397,7 @@ func uploadJourneyTCPBlackhole(t *testing.T, upstream string) (string, *atomic.I
 	holes := make(map[string]*atomic.Bool)
 	var workers sync.WaitGroup
 	acceptDone := make(chan struct{})
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		defer close(acceptDone)
 		for {
 			client, err := listener.Accept()
@@ -436,7 +434,7 @@ func uploadJourneyTCPBlackhole(t *testing.T, upstream string) (string, *atomic.I
 				}(pair[0], pair[1])
 			}
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = listener.Close()
 		<-acceptDone

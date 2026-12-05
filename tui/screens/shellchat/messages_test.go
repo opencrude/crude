@@ -53,7 +53,7 @@ func TestWindowedChatPaddingKeepsItsBackground(t *testing.T) {
 				composed := surface.NewCellBuffer(width, 8)
 				composed.Fill(cell.BlankCell(paneBG))
 				surface.Blit(composed, 0, 0, window.Buffer(), nil)
-				for row := 0; row < 6; row++ {
+				for row := range 6 {
 					for x := 1; x < width-1; x++ {
 						want := bg
 						switch {
@@ -269,15 +269,15 @@ func TestHistoryRestorePaintsAccentRulesOnChatBackground(t *testing.T) {
 	buf := s.PaintTestBuffer(40, 5)
 	tokens := ui.NewTokenSet(th)
 	wantBG := tokens.Color(ui.ColorBg)
-	for y := 0; y < 5; y++ {
-		for x := 0; x < 40; x++ {
+	for y := range 5 {
+		for x := range 40 {
 			if got := buf.Get(x, y).BG; got != wantBG {
 				t.Fatalf("cell (%d,%d) background=%v want context band", x, y, got)
 			}
 		}
 	}
 	for _, y := range []int{0, 4} {
-		for x := 0; x < 40; x++ {
+		for x := range 40 {
 			got := buf.Get(x, y)
 			if got.Char != '─' || got.FG != tokens.Color(ui.ColorAccent) {
 				t.Fatalf("rule cell (%d,%d)=%+v want active-rail accent separator", x, y, got)
@@ -321,7 +321,7 @@ func TestShellChatScrollModelStickToBottom(t *testing.T) {
 	scroll.SetAutoScroll(true)
 
 	rows := make([]chatprojection.MessageRow, 5)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		ch := string(rune('a' + i))
 		rows[i] = chatprojection.MessageRow{
 			ID:    ch,

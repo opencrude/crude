@@ -175,9 +175,7 @@ func TestMuxManyConcurrentStreams(t *testing.T) {
 	}()
 	var wg sync.WaitGroup
 	for i := range 200 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s, err := client.OpenStream(context.Background(), Class(i%int(classCount)))
 			if err != nil {
 				t.Error(err)
@@ -189,7 +187,7 @@ func TestMuxManyConcurrentStreams(t *testing.T) {
 			if err != nil || !bytes.Equal(got, want) {
 				t.Errorf("stream %d: %d bytes, %v", i, len(got), err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

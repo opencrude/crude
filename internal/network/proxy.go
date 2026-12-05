@@ -794,11 +794,11 @@ func readProxyConnectHeader(reader *bufio.Reader) ([]byte, error) {
 }
 
 func proxyConnectStatus(header []byte) (int, error) {
-	lineEnd := bytes.Index(header, []byte("\r\n"))
-	if lineEnd < 0 {
+	before, _, ok := bytes.Cut(header, []byte("\r\n"))
+	if !ok {
 		return 0, errors.New("proxy CONNECT response is malformed")
 	}
-	fields := strings.Fields(string(header[:lineEnd]))
+	fields := strings.Fields(string(before))
 	if len(fields) < 2 || (fields[0] != "HTTP/1.0" && fields[0] != "HTTP/1.1") {
 		return 0, errors.New("proxy CONNECT response has an invalid status line")
 	}

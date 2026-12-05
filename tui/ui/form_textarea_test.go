@@ -232,7 +232,7 @@ func TestReadOnlyFormTextAreaReadsThroughMountedInput(t *testing.T) {
 	state := TextAreaFieldState("reader", "Details", text, "")
 	state.ReadOnly, state.Rows = true, 2
 	model.AddField(state)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		model.AddField(TextFieldState(string(NewID("other", string(rune('a'+i)))), "Other", "", ""))
 	}
 	form := NewForm("reader-form", model, "", "", NewTokenSet(theme.DefaultDark()))

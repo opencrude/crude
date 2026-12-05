@@ -54,7 +54,7 @@ func TestSettingsLaneCapturesOnlyAfterPriorPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := coreprotocol.AccountDraft{ID: "one", ProviderID: "p", Label: "after", Endpoint: coreprotocol.SecretString{Keep: true}}
-	body, _ := coreprotocol.Marshal(coreprotocol.Ptr(coreprotocol.AccountChangeRequest{ID: "one", After: &draft}))
+	body, _ := coreprotocol.Marshal(new(coreprotocol.AccountChangeRequest{ID: "one", After: &draft}))
 	changed := c.Dispatch(context.Background(), coreprotocol.Request{ID: "change", Owner: c.Owner, WorkspaceID: owner.WorkspaceID, Method: coreprotocol.AccountChange, Payload: body})
 	select {
 	case <-entered:

@@ -183,7 +183,7 @@ func TestParseBoundsBeforeReturningAnyEdits(t *testing.T) {
 	for _, count := range []int{MaxDocuments, MaxDocuments + 1} {
 		var raw strings.Builder
 		raw.WriteString(`{"changes":{`)
-		for i := 0; i < count; i++ {
+		for i := range count {
 			if i != 0 {
 				raw.WriteByte(',')
 			}
@@ -215,7 +215,7 @@ func TestParseBoundsBeforeReturningAnyEdits(t *testing.T) {
 	for _, count := range []int{MaxDocuments, MaxDocuments + 1} {
 		var raw strings.Builder
 		raw.WriteString(`{"documentChanges":[`)
-		for i := 0; i < count; i++ {
+		for i := range count {
 			if i != 0 {
 				raw.WriteByte(',')
 			}

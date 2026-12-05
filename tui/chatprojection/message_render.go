@@ -2,6 +2,7 @@ package chatprojection
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -53,8 +54,8 @@ func (ml messageLines) withCursor(cursorIdx, spinFrame int, activeTyping bool) m
 // sourceTextEnd returns the span index after the last span that shows source
 // text, or 0 when the row has none.
 func sourceTextEnd(pl PaintLine) int {
-	for i := len(pl.Spans) - 1; i >= 0; i-- {
-		if span := pl.Spans[i]; span.Copy.Valid() && strings.TrimSpace(span.Text) != "" {
+	for i, v := range slices.Backward(pl.Spans) {
+		if span := v; span.Copy.Valid() && strings.TrimSpace(span.Text) != "" {
 			return i + 1
 		}
 	}
@@ -475,7 +476,7 @@ func renderNoticeMessage(msg conversation.ChatMessage, ctx renderContext, title 
 	if ctx.contentWidth > 0 {
 		width = min(width, ctx.contentWidth)
 	}
-	for _, paragraph := range strings.Split(msg.Content, "\n") {
+	for paragraph := range strings.SplitSeq(msg.Content, "\n") {
 		for _, line := range rendering.WordWrap(paragraph, width) {
 			body := buildPlainBodyLine(line)
 			ml.lines = append(ml.lines, body.PlainText())
@@ -826,7 +827,7 @@ func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppr
 				break
 			}
 		}
-		ml = renderProjectToolMessageLines(msg, ctx.th, ctx.contentWidth, ctx.innerW, ctx.width, ctx.spinFrame, ctx.chatHeight, ctx.phase, ctx.disclosure, ctx.projectPaths)
+		ml = renderProjectToolMessageLines(msg, ctx.th, ctx.contentWidth, ctx.innerW, ctx.spinFrame, ctx.chatHeight, ctx.phase, ctx.disclosure, ctx.projectPaths)
 	case conversation.RoleError:
 		ml = renderErrorMessage(msg, ctx)
 	case conversation.RoleStatus:

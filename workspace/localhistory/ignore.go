@@ -75,7 +75,7 @@ func gitAdministration(root string) ([]string, error) {
 }
 
 func (m *ignoreMatcher) hardExcluded(path string) bool {
-	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(path)), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(filepath.Clean(path)), "/") {
 		if strings.EqualFold(part, ".git") {
 			return true
 		}
@@ -191,6 +191,11 @@ func readIgnoreFile(path string, domain []string) []gitignore.Pattern {
 		if !strings.HasPrefix(line, "#") && strings.TrimSpace(line) != "" {
 			patterns = append(patterns, gitignore.ParsePattern(line, domain))
 		}
+	}
+	if scanner.Err() != nil {
+		// Part of a file is not the file: a read that stops early adds no
+		// patterns, like a file that cannot be opened.
+		return nil
 	}
 	return patterns
 }

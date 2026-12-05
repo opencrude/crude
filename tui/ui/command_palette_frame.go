@@ -32,17 +32,8 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 	}
 	tokens := NewTokenSet(th)
 
-	w := spec.Width
-	if w < 40 {
-		w = 40
-	}
-	if w > 80 {
-		w = 80
-	}
-	h := spec.Height
-	if h < 6 {
-		h = 6
-	}
+	w := min(max(spec.Width, 40), 80)
+	h := max(spec.Height, 6)
 
 	search := NewTextField(CPSearchField, tokens)
 	search.SetPrompt(SearchGlyphEnd(tokens))

@@ -3,6 +3,7 @@ package chatprojection
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,10 +67,7 @@ func BuildDiffRows(raw string, maxLines, maxWidth int) []PaintLine {
 		}
 
 		gutterWidth := maxNumWidth + 3 + 2 // numStr + " │ " + "IND "
-		contentWidth := maxWidth - gutterWidth
-		if contentWidth < 10 {
-			contentWidth = 10
-		}
+		contentWidth := max(maxWidth-gutterWidth, 10)
 
 		for _, r := range rows {
 			if r.Ellipsis {
@@ -245,9 +243,9 @@ func buildBandedDiffRows(raw string, textWidth, totalWidth int, expanded bool) (
 
 // lastOwner is the last diff line any painted row shows, or -1.
 func lastOwner(owner []int) int {
-	for i := len(owner) - 1; i >= 0; i-- {
-		if owner[i] >= 0 {
-			return owner[i]
+	for _, o := range slices.Backward(owner) {
+		if o >= 0 {
+			return o
 		}
 	}
 	return -1
@@ -712,8 +710,8 @@ func planWindowBounds(steps []PlanStepView) (int, int, bool) {
 	if cur < 0 {
 		// No live step (a finished, failed, or cancelled plan): anchor on the
 		// most recently touched step so the tail of the work stays visible.
-		for i := len(steps) - 1; i >= 0; i-- {
-			if steps[i].Status != "pending" {
+		for i, step := range slices.Backward(steps) {
+			if step.Status != "pending" {
 				cur = i
 				break
 			}
@@ -813,12 +811,12 @@ func buildPlanViewHeader(view *PlanViewData, contentWidth int) []PaintLine {
 	}
 	const prefix = "Plan:"
 	words := []headerWord{{text: prefix, role: ui.ColorAccent, attr: cell.AttrBold}}
-	for _, word := range strings.Fields(objective) {
+	for word := range strings.FieldsSeq(objective) {
 		words = append(words, headerWord{text: word, role: ui.ColorAccent, attr: cell.AttrBold})
 	}
 	suffix := fmt.Sprintf("(%s · %d/%d)", status, done, len(view.Steps))
 	suffixRole := planStatusRole(status)
-	for _, word := range strings.Fields(suffix) {
+	for word := range strings.FieldsSeq(suffix) {
 		words = append(words, headerWord{text: word, role: suffixRole})
 	}
 
@@ -927,7 +925,7 @@ func planStepText(step PlanStepView) string {
 func wrapPlanText(text string, width int) []string {
 	var rows []string
 	cur := ""
-	for _, word := range strings.Fields(text) {
+	for word := range strings.FieldsSeq(text) {
 		for _, chunk := range planTextChunks(word, width) {
 			switch {
 			case cur == "":

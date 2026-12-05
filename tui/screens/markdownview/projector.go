@@ -143,9 +143,7 @@ func (p *Projector) render(r Request) *Document {
 		var wg sync.WaitGroup
 		workers := min(len(missing), max(1, runtime.GOMAXPROCS(0)-1))
 		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				// Each worker owns its renderer and tokens; neither is
 				// shared between goroutines.
 				md := rendering.MakeMdRenderer(width, r.Theme)
@@ -158,7 +156,7 @@ func (p *Projector) render(r Request) *Document {
 					i := missing[k]
 					blocks[i] = renderBlock(md, tokens, parsed.Blocks[i].Document)
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if p.closed.Load() {

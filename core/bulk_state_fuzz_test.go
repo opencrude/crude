@@ -76,8 +76,7 @@ func newSemanticFuzzWire(t *testing.T, r *Runtime, id string) *semanticFuzzWire 
 		w.mu.Lock()
 		w.carrier = peer
 		w.mu.Unlock()
-		w.wg.Add(1)
-		go func() { defer w.wg.Done(); _ = ServeCarrier(w.ctx, r, server, nil) }()
+		w.wg.Go(func() { ; _ = ServeCarrier(w.ctx, r, server, nil) })
 		return peer, nil
 	}
 	var err error

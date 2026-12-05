@@ -128,13 +128,10 @@ func HexDump(data []byte, maxBytes int) string {
 	}
 	var b strings.Builder
 	for off := 0; off < maxBytes; off += 16 {
-		end := off + 16
-		if end > maxBytes {
-			end = maxBytes
-		}
+		end := min(off+16, maxBytes)
 		row := data[off:end]
 		fmt.Fprintf(&b, "%08x ", off)
-		for i := 0; i < 16; i++ {
+		for i := range 16 {
 			if i == 8 {
 				b.WriteByte(' ')
 			}

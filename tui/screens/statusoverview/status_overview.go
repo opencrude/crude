@@ -662,7 +662,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	}
 	if payload.Action != "" && !payload.Detail {
-		button := ui.RowButton{Rect: ui.Rect{X: expandedDetailIndent, W: max(0, min(ui.ButtonWidth(item.Label), width-expandedDetailIndent)), H: 1}, Label: item.Label, Variant: ui.VariantPrimary}
+		button := ui.RowButton{X: expandedDetailIndent, W: max(0, min(ui.ButtonWidth(item.Label), width-expandedDetailIndent)), H: 1, Label: item.Label, Variant: ui.VariantPrimary}
 		button.Paint(buf, x, y, tokens, bg, state)
 		return
 	}
@@ -681,7 +681,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 			valueX += labelW
 		}
 		if payload.Action != "" {
-			link := ui.RowLink{Rect: ui.Rect{W: max(0, min(x+width-valueX, rendering.VisibleWidth(payload.Line.Value))), H: 1}, Label: payload.Line.Value, Ink: ui.ColorAccent2}
+			link := ui.RowLink{W: max(0, min(x+width-valueX, rendering.VisibleWidth(payload.Line.Value))), H: 1, Label: payload.Line.Value, Ink: ui.ColorAccent2}
 			link.Paint(buf, valueX, y, tokens, bg, state)
 		} else {
 			buf.WriteString(valueX, y, rendering.TruncateVisual(payload.Line.Value, max(0, x+width-valueX), "…"), tokens.Color(role), bg, 0)
@@ -848,8 +848,8 @@ func (s *Surface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResu
 		s.FocusList()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
-	if strings.HasPrefix(action.ID, "status.action:") {
-		index, err := strconv.Atoi(strings.TrimPrefix(action.ID, "status.action:"))
+	if after, ok := strings.CutPrefix(action.ID, "status.action:"); ok {
+		index, err := strconv.Atoi(after)
 		if item, ok := s.Selected(); err == nil && ok && index >= 0 && index < len(item.Actions) && item.Actions[index].Enabled {
 			selectedAction := item.Actions[index].ID
 			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return NavigateMsg{Item: item, Action: selectedAction} }}

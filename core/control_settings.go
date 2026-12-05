@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -116,9 +117,7 @@ func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Ow
 		value.TurnLogs = snap.Effective.SessionTurnLogs
 		// The session persists exact role pins, not the effective display fields.
 		value.Overrides = make(map[string]setting.Category, len(snap.Overrides)+1)
-		for id, cfg := range snap.Overrides {
-			value.Overrides[id] = cfg
-		}
+		maps.Copy(value.Overrides, snap.Overrides)
 		path := input.Path
 		if path == "value.TurnLogsEnabled" {
 			path = "turn_logs"
@@ -288,7 +287,7 @@ func controlField(v reflect.Value, parts []string) (reflect.Value, error) {
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		name := strings.Split(f.Tag.Get("json"), ",")[0]
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "-" || f.PkgPath != "" {
 			continue
 		}
@@ -348,9 +347,8 @@ func controlExactJSONKeys(t reflect.Type, value any) error {
 				return nil
 			}
 			matched := false
-			for i := 0; i < t.NumField(); i++ {
-				f := t.Field(i)
-				name := strings.Split(f.Tag.Get("json"), ",")[0]
+			for f := range t.Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 				if name == "" {
 					name = f.Name
 				}

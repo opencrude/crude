@@ -382,7 +382,7 @@ func (p *painter) link(x, y, maxW int, label string, hovered bool) int {
 	}
 	label = rendering.TruncateVisual(label, maxW, "…")
 	w := rendering.VisibleWidth(label)
-	link := ui.RowLink{Rect: ui.Rect{W: w, H: 1}, Label: label, Ink: ui.ColorAccent2}
+	link := ui.RowLink{W: w, H: 1, Label: label, Ink: ui.ColorAccent2}
 	link.Paint(p.buf, x, y, p.tokens, p.bg, ui.ResolveControlState(false, false, false, false, hovered))
 	return x + w
 }
@@ -595,13 +595,13 @@ func (b *body) paintCard(p *painter, c *card, x, y, w, hoverCol int, linked, lin
 	if c.warn > 0 && c.kind != chartRate && c.warn <= scale {
 		warnLevel = int(math.Round(c.warn / scale * float64(levels)))
 	}
-	for col := 0; col < w; col++ {
+	for col := range w {
 		cellBg := bg
 		if col == hoverCol {
 			cellBg = hoverBg
 		}
 		i := first + col - (w - shown)
-		for row := 0; row < chartRows; row++ {
+		for row := range chartRows {
 			yy := y + chartRows - row
 			if i < first || i < 0 {
 				p.set(x+col, yy, ' ', fg, cellBg)
@@ -670,11 +670,13 @@ func (b *body) paintTable(p *painter, blk *block, x, y, w int) {
 		}
 	}
 	keyW := max(8, w-fixed)
-	header := strings.Repeat(" ", min(keyW, w))
+	var header strings.Builder
+	header.WriteString(strings.Repeat(" ", min(keyW, w)))
 	for _, c := range shown {
-		header += " " + padLeft(c.title, c.width)
+		header.WriteString(" ")
+		header.WriteString(padLeft(c.title, c.width))
 	}
-	p.text(x, y+1, w, header, muted, 0)
+	p.text(x, y+1, w, header.String(), muted, 0)
 	for i, row := range t.rows {
 		if i >= blk.rowLimit {
 			break

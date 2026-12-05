@@ -144,7 +144,7 @@ func TestStreamedStatusPreservesInvalidParameterEvidence(t *testing.T) {
 		},
 	} {
 		for _, param := range []string{"", "tools[0]"} {
-			err := decode([]byte(fmt.Sprintf(`{"error":{"type":"invalid_request_error","code":503,"param":%q,"message":"gateway failure"}}`, param)))
+			err := decode(fmt.Appendf(nil, `{"error":{"type":"invalid_request_error","code":503,"param":%q,"message":"gateway failure"}}`, param))
 			var api *APIError
 			if !errors.As(err, &api) || api.Param != param || Retryable(err) != (param == "") {
 				t.Fatalf("adapter lost status/parameter evidence: %T %+v retryable=%t", err, err, Retryable(err))

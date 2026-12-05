@@ -103,10 +103,7 @@ func (s *ScrollModel) ThumbBounds(trackH int) (thumbTop, thumbH int) {
 	if maxScroll <= 0 {
 		return 0, trackH
 	}
-	thumbH = s.viewport * trackH / s.content
-	if thumbH < 1 {
-		thumbH = 1
-	}
+	thumbH = max(s.viewport*trackH/s.content, 1)
 	available := trackH - thumbH
 	if available <= 0 {
 		return 0, trackH

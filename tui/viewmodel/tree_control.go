@@ -40,7 +40,7 @@ func (m *App) beginTreeControl(msg shellport.ControlRequestMsg) tea.Cmd {
 	if _, ok := m.ws.(shellport.ClientFiles); !ok {
 		return m.failShellControl(msg, control.Unavailable, "connected tree service required")
 	}
-	c := treeControlCompletion{treeRevealTraversal: treeRevealTraversal{model: m.Tree.Model, screen: m.sidebarScreen}}
+	c := treeControlCompletion{model: m.Tree.Model, screen: m.sidebarScreen}
 	r := msg.Envelope.Request
 	if r.CommandID == "tree.filter" {
 		var in struct {

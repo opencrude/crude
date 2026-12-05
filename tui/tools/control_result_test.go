@@ -15,7 +15,12 @@ func structuredText(result StructuredResult) string {
 	var b strings.Builder
 	b.WriteString(result.Summary)
 	for _, section := range result.Sections {
-		b.WriteString("|" + section.Title + "|" + section.Metadata + "|" + section.Body)
+		b.WriteString("|")
+		b.WriteString(section.Title)
+		b.WriteString("|")
+		b.WriteString(section.Metadata)
+		b.WriteString("|")
+		b.WriteString(section.Body)
 	}
 	return b.String()
 }

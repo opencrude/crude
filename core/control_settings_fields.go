@@ -195,7 +195,7 @@ func controlSettingsWalk(v reflect.Value, path string, visit func(string, reflec
 	if v.Kind() == reflect.Struct {
 		for i := 0; i < v.NumField(); i++ {
 			f := v.Type().Field(i)
-			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if name == "-" || f.PkgPath != "" {
 				continue
 			}
@@ -289,7 +289,7 @@ func (a *actor) prepareControlSettingsFields(in control.Request) (func(context.C
 		inherited := false
 		if input.Scope == "workspace" {
 			var node any = overlay
-			for _, part := range strings.Split(path, ".") {
+			for part := range strings.SplitSeq(path, ".") {
 				m, _ := node.(map[string]any)
 				node = m[part]
 			}

@@ -10,7 +10,9 @@ import (
 func TestRegionIsWholeLinesAroundTheCaret(t *testing.T) {
 	var src strings.Builder
 	for i := range 40 {
-		src.WriteString("line " + string(rune('A'+i%26)) + "\n")
+		src.WriteString("line ")
+		src.WriteString(string(rune('A' + i%26)))
+		src.WriteString("\n")
 	}
 	text := []byte(src.String())
 	caret := strings.Index(src.String(), "line U") + len("line ")
@@ -91,7 +93,9 @@ func TestDiagnosticsNearTheRegionAndUTF8Bounds(t *testing.T) {
 func BenchmarkBuildDense(b *testing.B) {
 	var src strings.Builder
 	for i := 0; src.Len() < MaxSourceBytes-200; i++ {
-		src.WriteString("func handler(request Request) Response { return serve(request, " + strings.Repeat("x", i%40) + ") }\n")
+		src.WriteString("func handler(request Request) Response { return serve(request, ")
+		src.WriteString(strings.Repeat("x", i%40))
+		src.WriteString(") }\n")
 	}
 	text := []byte(src.String())
 	in := Input{Path: "pkg/dense.go", Language: "go", Text: text, Caret: len(text) / 2}

@@ -68,8 +68,7 @@ func newRemoteJourneyShellWithEntry(t *testing.T, runtime *core.Runtime, root st
 			return nil, context.Canceled
 		}
 		server, client := net.Pipe()
-		servers.Add(1)
-		go func() { defer servers.Done(); _ = core.ServeConnection(serverContext, runtime, server) }()
+		servers.Go(func() { ; _ = core.ServeConnection(serverContext, runtime, server) })
 		serversMu.Unlock()
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(client), id)
 	}

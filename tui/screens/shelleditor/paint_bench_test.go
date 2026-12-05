@@ -15,10 +15,10 @@ import (
 
 // buildGoFile creates a synthetic Go file with funcBodyLines distinct
 // function bodies so chroma sees a realistic token mix.
-func buildGoFile(tb testing.TB, funcCount int) string {
+func buildGoFile(funcCount int) string {
 	var b strings.Builder
 	b.WriteString("package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\n")
-	for i := 0; i < funcCount; i++ {
+	for i := range funcCount {
 		b.WriteString("// helper ")
 		b.WriteString(strings.Repeat("x", 40))
 		b.WriteString("\nfunc helper")
@@ -32,7 +32,7 @@ func buildGoFile(tb testing.TB, funcCount int) string {
 }
 
 func benchEditorPaint(b *testing.B, w, h, funcCount int) {
-	body := buildGoFile(b, funcCount)
+	body := buildGoFile(funcCount)
 	path := filepath.Join(b.TempDir(), "main.go")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		b.Fatal(err)
@@ -83,7 +83,7 @@ func BenchmarkEditorPaint_LargeFile_120x40(b *testing.B) {
 // BenchmarkEditorScrollRepaint_120x40 measures repaint after a scroll step
 // (new line window, cached chroma entries).
 func BenchmarkEditorScrollRepaint_120x40(b *testing.B) {
-	body := buildGoFile(b, 1000)
+	body := buildGoFile(1000)
 	path := filepath.Join(b.TempDir(), "main.go")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		b.Fatal(err)
@@ -104,8 +104,8 @@ func BenchmarkEditorScrollRepaint_120x40(b *testing.B) {
 	screen.Paint(buf, 0, 0, ui.PaintContext{Focused: true})
 
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for b.Loop() {
 		ed.ScrollModel().ScrollBy(1)
 		screen.Paint(buf, 0, 0, ui.PaintContext{Focused: true})
 	}

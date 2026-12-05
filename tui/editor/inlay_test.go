@@ -168,7 +168,7 @@ func TestEditorInlaySelectionSearchDiagnosticsRemainSourceOnly(t *testing.T) {
 	}
 	b := renderTestInlays(e, 40, 8, false)
 	x, bg := e.gutterWidth(), e.cellColor(e.th.Colors.Bg)
-	for col := 0; col < 4; col++ {
+	for col := range 4 {
 		c := b.Get(x+col, 0)
 		if c.BG != bg || c.Attr.Has(cell.AttrUnderline) || c.Attr.Has(cell.AttrUndercurl) {
 			t.Fatalf("label/padding inherited source search/diagnostic paint at col %d: %+v", col, c)
@@ -182,7 +182,7 @@ func TestEditorInlaySelectionSearchDiagnosticsRemainSourceOnly(t *testing.T) {
 	}
 	e.SetSelection(0, 0, 0, 3)
 	b = renderTestInlays(e, 40, 8, false)
-	for col := 0; col < 7; col++ {
+	for col := range 7 {
 		selected := b.Get(x+col, 0).BG == e.tokens.Color(ui.ColorTextSelection)
 		if selected != (col >= 4) {
 			t.Fatalf("selection paint col %d = %v, want source cells 4..6 only", col, selected)
@@ -202,7 +202,7 @@ func TestEditorInlayHoverNeverBorrowsTheFollowingSourceDiagnostic(t *testing.T) 
 	e.SetDiagnostics(testDiagnosticFacts(e, []insight.LSPDiagnostic{{Line: 0, Col: 0, EndCol: 3, Severity: DiagError, Message: "source-only issue"}}))
 	renderTestInlays(e, 40, 8, false)
 	x := e.gutterWidth()
-	for col := 0; col < 5; col++ {
+	for col := range 5 {
 		e.HandleEvent(tea.MouseMotionMsg{X: x + col})
 		if len(e.HoverState().Messages) != 0 {
 			t.Fatalf("hint/padding cell %d borrowed an unrelated source diagnostic", col)
@@ -514,7 +514,7 @@ func TestEditorInlayDenseWarmRenderAndLookupRetainProjection(t *testing.T) {
 	exports := 0
 	e.SetOnContentChanged(func(string, string) { exports++ })
 	s := surface.NewSurface("warm-inlay", 80, 16, cell.TransparentBlank())
-	for frame := 0; frame < 20; frame++ {
+	for frame := range 20 {
 		e.Render(s, ui.PaintContext{Frame: frame})
 		if index, ok := e.InlayHintAt(e.gutterWidth()+8, 0); !ok || index != 0 {
 			t.Fatal("warm label lookup lost its identity")

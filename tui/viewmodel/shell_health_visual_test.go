@@ -91,12 +91,12 @@ type shellHealthVisualModel struct {
 func (m *shellHealthVisualModel) footerClick(label string) tea.Cmd {
 	m.View()
 	row := rowText(m.App, m.height-1)
-	index := strings.Index(row, label)
-	if index < 0 {
+	before, _, ok := strings.Cut(row, label)
+	if !ok {
 		m.t.Errorf("footer has no %s target: %q", label, row)
 		return nil
 	}
-	x := len([]rune(row[:index])) + 1
+	x := len([]rune(before)) + 1
 	_, command := m.App.Update(tea.MouseClickMsg{X: x, Y: m.height - 1, Button: tea.MouseLeft})
 	return command
 }
@@ -127,7 +127,7 @@ func (m *shellHealthVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Error("Notices -> Terminal journey did not replace the rendered panel")
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				if err := os.WriteFile(path, []byte(fmt.Sprintf("connected-shell health %dx%d; failed=%v\n", m.width, m.height, m.t.Failed())), 0600); err != nil {
+				if err := os.WriteFile(path, fmt.Appendf(nil, "connected-shell health %dx%d; failed=%v\n", m.width, m.height, m.t.Failed()), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}

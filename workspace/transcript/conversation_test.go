@@ -45,7 +45,7 @@ func TestConversationKeepsImmutableIdentityPerTurnDerivedMessage(t *testing.T) {
 }
 
 func TestMessageContainsNoPresentationCacheFields(t *testing.T) {
-	typeOfMessage := reflect.TypeOf(conversation.Message{})
+	typeOfMessage := reflect.TypeFor[conversation.Message]()
 	for _, name := range []string{"CachedLines", "CursorLine", "StreamCompletedLines", "StreamCompletedLen", "SessionPickerSessions"} {
 		if _, ok := typeOfMessage.FieldByName(name); ok {
 			t.Fatalf("workspace Message contains TUI presentation field %s", name)

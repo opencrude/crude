@@ -72,7 +72,7 @@ func highlightRest(t *testing.T, shell remoteJourneyShell) {
 
 func TestConnectedOccurrencesFollowTheRestingCaretOnly(t *testing.T) {
 	root := t.TempDir()
-	engine := &highlightConnectedRuntime{renameConnectedRuntime: renameConnectedRuntime{main: filepath.Join(root, "source.go")}}
+	engine := &highlightConnectedRuntime{main: filepath.Join(root, "source.go")}
 	for path, text := range map[string]string{engine.main: highlightConnectedSource, filepath.Join(root, "go.mod"): "module journey\n\ngo 1.22\n"} {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)

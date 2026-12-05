@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"testing"
 
 	"crude/workspace/transcript"
@@ -61,9 +62,7 @@ func TestAgentStateCompactionRetryAndCancellationRemainOneQuietBoundary(t *testi
 	}
 	handle(AgentEvent{Type: "context_compaction_started", Data: base})
 	retry := make(map[string]any, len(base)+2)
-	for key, value := range base {
-		retry[key] = value
-	}
+	maps.Copy(retry, base)
 	retry["retry"] = 2
 	retry["retry_limit"] = 3
 	retry["error"] = "download stalled"

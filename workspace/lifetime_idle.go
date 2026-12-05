@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"crude/types/conversation"
@@ -25,8 +26,8 @@ const (
 func (w *Workspace) BeginIdleLease(ctx context.Context, purpose IdlePurpose) (func(), error) {
 	var releases []func()
 	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
+		for _, release := range slices.Backward(releases) {
+			release()
 		}
 	}
 	fail := func(err error) (func(), error) { release(); return nil, err }

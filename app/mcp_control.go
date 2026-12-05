@@ -48,7 +48,7 @@ func mcpGrant(flags CLIFlags) (coreprotocol.ControlClientGrant, error) {
 		effects = "read"
 	}
 	seen := map[control.Effect]bool{}
-	for _, part := range strings.Split(effects, ",") {
+	for part := range strings.SplitSeq(effects, ",") {
 		effect := control.Effect(strings.TrimSpace(part))
 		switch effect {
 		case control.Read, control.Write, control.Delete, control.Execute, control.Communication:

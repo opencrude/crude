@@ -301,8 +301,7 @@ func partialStream(t *testing.T, w wireProfile, cut bool) {
 		}
 		return
 	}
-	var api *provider.APIError
-	if !errors.As(err, &api) {
+	if _, ok := errors.AsType[*provider.APIError](err); !ok {
 		t.Fatalf("expected an in-stream provider error, got %T: %v", err, err)
 	}
 	want := provider.FailureTransient

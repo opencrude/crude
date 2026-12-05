@@ -555,7 +555,7 @@ func (m *lspVisualModel) journeyLSPNumericSnippet(phase int, do func(string, any
 			for index, entry := range app.completion.set.Entries {
 				item := entry.Insertion
 				if strings.HasPrefix(item.Label, "Repeat") && item.Snippet != nil {
-					for i := 0; i < index; i++ {
+					for range index {
 						app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 					}
 					if app.completion.screen.SelectedID() != entry.ID {

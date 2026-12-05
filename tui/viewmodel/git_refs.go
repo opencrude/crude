@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -187,10 +188,8 @@ func (m *App) deleteGitLocalTag(target gitRefTarget, tag gitrepo.Tag) {
 		if err != nil {
 			return err
 		}
-		for _, candidate := range current {
-			if candidate == tag {
-				return refs.DeleteTag(ctx, tag.Name)
-			}
+		if slices.Contains(current, tag) {
+			return refs.DeleteTag(ctx, tag.Name)
 		}
 		return errors.New("the tag changed. Open Manage local tags and select it again")
 	})

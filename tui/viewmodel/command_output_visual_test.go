@@ -53,7 +53,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 		state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "args": `{"command":"audit"}`}})
 		state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"tool_id": id, "internal_id": id, "name": tc.tool, "result": string(body)}})
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
 	}
 	app.syncAgentMessages(state.ID, false)

@@ -179,7 +179,7 @@ func TestLSPCloseJoinsServersAcrossWorkerWake(t *testing.T) {
 	// publishing server health do during real core teardown. A returned Close
 	// must mean the transport was stopped, not just that its worker disappeared.
 	root := t.TempDir()
-	for attempt := 0; attempt < 250; attempt++ {
+	for attempt := range 250 {
 		r := &lspclienttest.Runtime{}
 		m := New(nil, r)
 		t.Cleanup(m.Close)

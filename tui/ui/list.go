@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -221,12 +222,12 @@ func (l *List) moveToSelectable(from, dir int) int {
 	n := len(l.items)
 	wrap := l.sel != nil && l.sel.wrap
 	i := from
-	for step := 0; step < n; step++ {
+	for range n {
 		i += dir
 		if i < 0 {
 			if !wrap {
 				// clamp: walk forward from 0
-				for j := 0; j < n; j++ {
+				for j := range n {
 					if l.items[j].Selectable() {
 						return j
 					}
@@ -558,8 +559,8 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyEnd:
-			for i := len(l.items) - 1; i >= 0; i-- {
-				if l.items[i].Selectable() {
+			for i, v := range slices.Backward(l.items) {
+				if v.Selectable() {
 					l.sel.SetIndex(i)
 					l.ensureVisible(i)
 					break

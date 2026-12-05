@@ -45,7 +45,7 @@ func TestPendingProgressPrecedesFinal(t *testing.T) {
 	if err = corewire.WriteMessage(&wire, raw); err != nil {
 		t.Fatal(err)
 	}
-	for attempt := 0; attempt < 64; attempt++ {
+	for range 64 {
 		c := &Connection{Owner: coreprotocol.Owner{ClientID: "probe", Epoch: 1}, done: make(chan struct{})}
 		open := coreprotocol.Open{ID: "request", WorkspaceID: "workspace", Method: coreprotocol.FilesDelete}
 		request := coreprotocol.Request{ID: open.ID, Owner: c.Owner, WorkspaceID: open.WorkspaceID, Method: open.Method}

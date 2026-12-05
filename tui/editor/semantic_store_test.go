@@ -59,7 +59,7 @@ func extractState(e *Editor) []string {
 	var out []string
 	lineStart := 0
 	tokens := e.semantic.tokens
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		lineEnd := lineStart + len(line)
 		var b strings.Builder
 		at := lineStart
@@ -68,7 +68,9 @@ func extractState(e *Editor) []string {
 				continue
 			}
 			b.WriteString(text[at:t.start])
-			b.WriteString("|" + text[t.start:min(t.end, lineEnd)] + "|")
+			b.WriteString("|")
+			b.WriteString(text[t.start:min(t.end, lineEnd)])
+			b.WriteString("|")
 			at = min(t.end, lineEnd)
 		}
 		b.WriteString(text[at:lineEnd])

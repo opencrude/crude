@@ -39,17 +39,17 @@ func referenceBlit(dst *CellBuffer, x, y int, src *CellBuffer, clip *ClipStack) 
 
 func TestBlitBulkRowsMatchCellPainter(t *testing.T) {
 	rng := rand.New(rand.NewPCG(47, 99))
-	for trial := 0; trial < 300; trial++ {
+	for trial := range 300 {
 		src := NewCellBuffer(19, 4)
 		dst := NewCellBuffer(19, 4)
 		src.Fill(cell.BlankCell(cell.Blue))
 		dst.Fill(cell.BlankCell(cell.Green))
-		for y := 0; y < 4; y++ {
+		for y := range 4 {
 			src.WriteString(0, y, "a 界 é 🧑‍🌾 end", cell.White, cell.Blue, cell.AttrBold)
 			dst.WriteString(0, y, "界界界界界界界", cell.Red, cell.Green, 0)
 		}
 		if trial%3 != 0 {
-			for n := 0; n < 8; n++ {
+			for range 8 {
 				x, y := rng.IntN(19), rng.IntN(4)
 				c := &src.Row(y)[x]
 				switch rng.IntN(4) {
@@ -191,7 +191,7 @@ func TestBlit_ClipStack(t *testing.T) {
 	dst := NewCellBuffer(5, 1)
 	dst.Fill(opaqueLetter('.'))
 	src := NewCellBuffer(5, 1)
-	for x := 0; x < 5; x++ {
+	for x := range 5 {
 		src.Set(x, 0, opaqueLetter('X'))
 	}
 	cs := NewClipStack()

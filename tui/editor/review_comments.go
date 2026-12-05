@@ -306,7 +306,7 @@ func (e *Editor) paintReviewRow(buf *surface.CellBuffer, y, left, right int, row
 	if card.muted {
 		bar = muted
 	}
-	for x := 0; x < left; x++ {
+	for x := range left {
 		buf.Set(x, y, gutter)
 	}
 	for x := left; x < right; x++ {

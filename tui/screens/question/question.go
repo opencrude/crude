@@ -4,6 +4,7 @@ package question
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -168,12 +169,7 @@ func (s *Screen) SetComposerFactory(factory ComposerFactory) {
 
 // OwnsComposer reports whether composer is one of this request's write-ins.
 func (s *Screen) OwnsComposer(composer *input.Model) bool {
-	for _, owned := range s.composers {
-		if owned == composer {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.composers, composer)
 }
 
 // ComposerChanged publishes an edit the shell made to a write-in, such as an
@@ -1026,12 +1022,7 @@ func optionIndex(id string) int {
 }
 
 func containsCustom(values []string) bool {
-	for _, value := range values {
-		if value == customOptionID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, customOptionID)
 }
 
 // withoutCustom returns values with the write-in membership removed; the

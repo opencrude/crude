@@ -115,11 +115,9 @@ func deliveryClient(t *testing.T, r *Runtime, cut func(coreprotocol.Open, bool) 
 	c, err := coreclient.Dial(ctx, func(context.Context) (corewire.Conn, error) {
 		a, b := net.Pipe()
 		written := make(chan struct{}, 32)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = ServeCarrier(ctx, r, &deliveryObservedCarrier{Conn: corewire.NewMux(b, corewire.CarrierLocal, false), written: written}, nil)
-		}()
+		})
 		return &deliveryCutCarrier{Conn: corewire.NewMux(a, corewire.CarrierLocal, true), cut: cut, written: written}, nil
 	}, "delivery-client")
 	if err != nil {

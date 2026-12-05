@@ -206,10 +206,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		}
 		meta.AgentName.String, meta.AgentName.Valid = name, true
 	}
-	resumeTurnNumber := maxTurn
-	if meta.TurnCount > maxTurn {
-		resumeTurnNumber = meta.TurnCount
-	}
+	resumeTurnNumber := max(meta.TurnCount, maxTurn)
 	activeContext := append([]provider.ChatMessage(nil), msgs...)
 	contextGeneration := uint64(1)
 	contextRevision := uint64(0)

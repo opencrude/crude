@@ -180,8 +180,8 @@ func (m *App) headerActionRect(action string) ui.Rect {
 func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 	var segments []shellheader.Segment
 	context, metrics, target := m.activeHeaderContext()
-	if strings.HasPrefix(target, "agent:") {
-		agentID := strings.TrimPrefix(target, "agent:")
+	if after, ok := strings.CutPrefix(target, "agent:"); ok {
+		agentID := after
 		if m.ws.YoloForAgent(agentID) {
 			segments = append(segments, shellheader.Segment{Text: "! YOLO", Role: ui.ColorError, Action: "tabs", TargetID: target, Priority: 0})
 		}
@@ -522,8 +522,8 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	}
 	if len(segments) == 0 {
 		_, _, target := m.activeHeaderContext()
-		if strings.HasPrefix(target, "agent:") {
-			agentID := strings.TrimPrefix(target, "agent:")
+		if after, ok := strings.CutPrefix(target, "agent:"); ok {
+			agentID := after
 			if m.ws.PlanModeForAgent(agentID) {
 				segments = append(segments, shellfooter.Segment{Text: "Plan · next turn", Role: ui.ColorAccent2, Priority: 0})
 			}

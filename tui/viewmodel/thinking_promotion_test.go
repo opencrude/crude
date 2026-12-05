@@ -25,7 +25,7 @@ func TestThinkingPaneIDsAreNotReusedAfterRemoval(t *testing.T) {
 func thinkingLines(n int) string {
 	line := strings.Repeat("x", 60)
 	var b strings.Builder
-	for i := 0; i < n; i++ {
+	for range n {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
@@ -49,7 +49,7 @@ func TestThinkingPaneShowsScrollbarOnFirstFrame(t *testing.T) {
 	if app.thinkingPaneID(agent) == "" {
 		t.Fatal("thinking was not promoted")
 	}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "probe-agent", Data: reasoning.Delta{Text: thinkingLines(5)}})
 	}
 
@@ -132,7 +132,7 @@ func TestRepeatedThinkingBlocksEachKeepTheirScrollbar(t *testing.T) {
 	fillAgentChat(app, "repeat-agent", 6, "history")
 	seen := make(map[string]bool)
 
-	for cycle := 0; cycle < 4; cycle++ {
+	for cycle := range 4 {
 		app.handleAgentEvent(AgentEventMsg{Type: "turn_started", AgentID: "repeat-agent", Data: conversation.TurnIdentity{Generation: uint64(cycle + 1), ModelID: "model"}})
 		app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "repeat-agent", Data: reasoning.Delta{Text: thinkingLines(40)}})
 		paneID := app.thinkingPaneID(agent)
@@ -143,7 +143,7 @@ func TestRepeatedThinkingBlocksEachKeepTheirScrollbar(t *testing.T) {
 			t.Fatalf("cycle %d reused completed thinking pane %q", cycle, paneID)
 		}
 		seen[paneID] = true
-		for i := 0; i < 4; i++ {
+		for range 4 {
 			app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "repeat-agent", Data: reasoning.Delta{Text: thinkingLines(5)}})
 		}
 

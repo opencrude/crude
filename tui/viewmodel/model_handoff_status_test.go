@@ -37,7 +37,8 @@ func TestModelHandoffShowsErrandPreparationAndSettledRow(t *testing.T) {
 	app.View()
 	var transcript strings.Builder
 	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
-		transcript.WriteString(shellBufferRow(app, y) + "\n")
+		transcript.WriteString(shellBufferRow(app, y))
+		transcript.WriteString("\n")
 	}
 	if got := transcript.String(); !strings.Contains(got, "Model change") || !strings.Contains(got, "Errand") || !strings.Contains(got, "ready for the new model") {
 		t.Fatalf("settled handoff row is not named:\n%s", got)

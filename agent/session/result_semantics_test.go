@@ -40,7 +40,7 @@ func TestChildPolicyRefusalsKeepHintsPrivateAndCannotPerformEffects(t *testing.T
 	live := turnloop.NewAgent(nil, "policy-test", s.logger)
 	live.Policy = policy
 	handle := &turnloop.SubAgentHandle{Agent: live}
-	fn := runner.buildProxiedToolFn(turnloop.SubAgentSpec{ID: "child", PolicyName: "read-only", Policy: policy}, nil, handle)
+	fn := runner.buildProxiedToolFn(turnloop.SubAgentSpec{ID: "child", PolicyName: "read-only", Policy: policy}, handle)
 	for _, test := range []struct {
 		tool   string
 		params map[string]any

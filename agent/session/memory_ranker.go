@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -109,9 +110,13 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 			continue
 		}
 		key := fmt.Sprintf("m%d", len(pool))
-		item := rankExcerpt(rec.Title, 64) + ": " + rankExcerpt(rec.Content, 216)
+		var item strings.Builder
+		item.WriteString(rankExcerpt(rec.Title, 64))
+		item.WriteString(": ")
+		item.WriteString(rankExcerpt(rec.Content, 216))
 		if rec.AppliesWhen != "" {
-			item += "; when: " + rankExcerpt(rec.AppliesWhen, 80)
+			item.WriteString("; when: ")
+			item.WriteString(rankExcerpt(rec.AppliesWhen, 80))
 		}
 		// Evidence-backed feedback about this revision can change the next decision.
 		// Exposure, popularity and a successful turn are deliberately not rewards.
@@ -121,11 +126,15 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		}
 		for _, f := range feedback {
 			if f.Revision == rec.Revision && len(f.Evidence) > 0 {
-				item += "; prior feedback: " + f.Kind + " (" + rankExcerpt(f.Evidence[0].Summary, 72) + ")"
+				item.WriteString("; prior feedback: ")
+				item.WriteString(f.Kind)
+				item.WriteString(" (")
+				item.WriteString(rankExcerpt(f.Evidence[0].Summary, 72))
+				item.WriteString(")")
 				break
 			}
 		}
-		state.Candidates[key] = item
+		state.Candidates[key] = item.String()
 		pool = append(pool, rec)
 		questions = append(questions, prompt.MemoryRelevanceQuestion(key))
 		if len(pool) == setting.MaxRankedMemories {
@@ -213,8 +222,8 @@ func rankExcerpt(text string, limit int) string {
 // begins with delivery instructions that would fill the whole task excerpt.
 func actionRankingState(active, batch []provider.ChatMessage, root string, typed func(provider.ChatMessage) string) (actionMemoryState, []string) {
 	state := actionMemoryState{Candidates: map[string]string{}}
-	for i := len(active) - 1; i >= 0; i-- {
-		m := active[i]
+	for _, m := range slices.Backward(active) {
+
 		if m.IsGenuineUserInput() || m.Origin == provider.OriginAssignment {
 			state.Task = rankExcerpt(typed(m), 384)
 			break

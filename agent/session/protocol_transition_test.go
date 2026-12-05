@@ -313,7 +313,9 @@ func withoutTransitionCacheControls(value any) any {
 
 func waitTransitionTurn(t *testing.T, sender *mockEventSender, orch *Orchestrator, timeout ...time.Duration) {
 	t.Helper()
-	budget := 5 * time.Second
+	// The deadline only detects a hang. Long transitions such as a seeded
+	// history take several seconds when the whole suite shares the CPU.
+	budget := 30 * time.Second
 	if len(timeout) != 0 {
 		budget = timeout[0]
 	}

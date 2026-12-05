@@ -60,7 +60,7 @@ type UpdateStatus struct {
 	// Program is the installed program that a restart opens.
 	Program   string    `json:"program,omitempty"`
 	Message   string    `json:"message,omitempty"`
-	CheckedAt time.Time `json:"checked_at,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
 	// CheckEpoch is a public fingerprint of the core owning these check numbers.
 	CheckEpoch string `json:"check_epoch,omitempty"`
 	// CheckSequence is the latest completed manual check, including failures.

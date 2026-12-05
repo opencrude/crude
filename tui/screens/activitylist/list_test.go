@@ -20,7 +20,7 @@ const (
 
 func gitItems(n int) []ui.ListItem {
 	items := make([]ui.ListItem, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		items = append(items, ui.ListItem{
 			ID:     fmt.Sprintf("git:/repo/file%02d.go", i),
 			Label:  fmt.Sprintf("file%02d.go", i),
@@ -91,7 +91,7 @@ func TestWheelScrollsViewportAndReachesEnd(t *testing.T) {
 		t.Fatalf("first visible row = %q want file03.go", rowText(buf, listTop))
 	}
 
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 6, Button: tea.MouseWheelDown})
 	}
 	maxOff := s.list.inner.Scroll().MaxOffset()
@@ -141,7 +141,7 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	if sel, ok := s.list.inner.Selected(); !ok || sel.ID != "git:/repo/file03.go" {
 		t.Fatalf("selected after click = %+v", sel)
 	}
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 6, Button: tea.MouseWheelDown})
 	}
 	if got := s.list.inner.Scroll().Offset(); got != 12 {
@@ -174,7 +174,7 @@ func TestKeyboardNavigationFollowsSelectionPastViewport(t *testing.T) {
 	paintFrame(host, testW, testH)
 	host.Focus(ListID)
 
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if idx := s.list.inner.SelectedIndex(); idx != 15 {
@@ -690,7 +690,7 @@ func TestResourceSubtitlesShareGeometryAndFollowTheme(t *testing.T) {
 
 func TestResourcePathScrollAndClippedViewportUseOneHeightIndex(t *testing.T) {
 	items := []ui.ListItem{{ID: "new", Label: "New", Command: true}}
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		items = append(items, ui.ListItem{ID: fmt.Sprint(i), Label: fmt.Sprintf("Project %02d", i), Subtitle: fmt.Sprintf("/src/project%02d", i)})
 	}
 	s, host := newTestScreen(t, items)

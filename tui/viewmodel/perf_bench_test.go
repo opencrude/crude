@@ -25,7 +25,7 @@ import (
 func BenchmarkIdleTick_200Msgs(b *testing.B) {
 	app := newFullTestApp(b)
 	app.AddOrchestrator("root")
-	enableIdleTicksB(b, app)
+	enableIdleTicksB(app)
 	for _, msg := range seedBudgetSession(200, 4) {
 		app.appendActiveMessage(msg)
 	}
@@ -37,7 +37,7 @@ func BenchmarkIdleTick_200Msgs(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		app.handleTick(TickMsg(time.Now()))
+		app.handleTick()
 		app.paintShellFrame()
 	}
 }
@@ -199,7 +199,7 @@ func BenchmarkDenseChatWidthCommit_500HeavyMsgs(b *testing.B) {
 	app := newFullTestApp(b)
 	app.AddOrchestrator("root")
 	body := strings.Repeat("A heavyweight markdown paragraph with `inline code`, unicode 界, and wrapping content for resize.\n", 12)
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		app.appendActiveMessage(conversation.ChatMessage{InternalID: fmt.Sprintf("heavy-%d", i), Role: conversation.RoleAssistant, Content: body, Time: time.Now()})
 	}
 	tree := filetree.NewFileTreeModel(b.TempDir())
@@ -231,7 +231,7 @@ func BenchmarkDenseChatWidthCommit_500HeavyMsgs(b *testing.B) {
 func BenchmarkTabRederive_80Msgs(b *testing.B) {
 	app := newFullTestApp(b)
 	app.AddOrchestrator("root")
-	enableIdleTicksB(b, app)
+	enableIdleTicksB(app)
 	for _, msg := range seedBudgetSession(80, 2) {
 		app.appendActiveMessage(msg)
 	}
@@ -248,7 +248,7 @@ func BenchmarkTabRederive_80Msgs(b *testing.B) {
 }
 
 // enableIdleTicksB is enableIdleTicks for benchmarks.
-func enableIdleTicksB(tb testing.TB, app *App) {
+func enableIdleTicksB(app *App) {
 	if app.EditorState == nil {
 		app.EditorState = NewEditorState()
 	}

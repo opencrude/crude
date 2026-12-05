@@ -108,8 +108,8 @@ func liveMediaImageURL(t *testing.T) string {
 	t.Helper()
 	const size = 128
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
+	for y := range size {
+		for x := range size {
 			var pixel color.RGBA
 			switch {
 			case x < size/2 && y < size/2:

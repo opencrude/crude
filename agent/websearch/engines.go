@@ -588,8 +588,7 @@ func parseExaResults(text string, limit int) ([]SearchResult, error) {
 // *url.Error embeds the full request URL, which for Exa carries the API key;
 // engine errors reach logs and the model's tool result.
 func redactRequestURL(err error) error {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		if parsed, parseErr := url.Parse(urlErr.URL); parseErr == nil && parsed.RawQuery != "" {
 			parsed.RawQuery = "redacted"
 			redacted := *urlErr

@@ -184,10 +184,8 @@ func (s *Session) recordProposedPlan(generation uint64, reply, investigationCycl
 	}
 	title := conversation.PlanTitle(proposal)
 	revision := planRevisionRecord{
-		PlanRevision: conversation.PlanRevision{
-			Number: number, Generation: generation, Title: title,
-			Path: planRevisionPath(title, number), CreatedAt: time.Now().UTC(), Evidence: evidence, EvidenceOmitted: omitted,
-		},
+		Number: number, Generation: generation, Title: title,
+		Path: planRevisionPath(title, number), CreatedAt: time.Now().UTC(), Evidence: evidence, EvidenceOmitted: omitted,
 		Proposal: proposal,
 	}
 	if investigationCycle != "" {
@@ -753,8 +751,7 @@ func (s *Session) submitPlanReview(ctx context.Context, agentID string, input pr
 }
 
 func (s *Session) planReviewAdmissionError(err error) error {
-	var refusal PlanReviewError
-	if errors.As(err, &refusal) {
+	if refusal, ok := errors.AsType[PlanReviewError](err); ok {
 		return refusal
 	}
 	s.logger.Warn("SESSION", "plan_review_input_rejected", "error", err.Error())

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -133,11 +134,11 @@ func (m *Menu) moveToSelectable(from, dir int) int {
 	n := len(m.items)
 	wrap := m.sel != nil && m.sel.wrap
 	i := from
-	for step := 0; step < n; step++ {
+	for range n {
 		i += dir
 		if i < 0 {
 			if !wrap {
-				for j := 0; j < n; j++ {
+				for j := range n {
 					if m.items[j].Selectable() {
 						return j
 					}
@@ -180,7 +181,7 @@ func (m *Menu) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	}
 	off := m.scroll.Offset()
 	vh := m.scroll.Viewport()
-	for row := 0; row < vh; row++ {
+	for row := range vh {
 		idx := off + row
 		y := originY + r.Y + row
 		x := originX + r.X
@@ -306,8 +307,8 @@ func (m *Menu) Handle(ctx EventContext, evt Event) EventResult {
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyEnd:
-			for i := len(m.items) - 1; i >= 0; i-- {
-				if m.items[i].Selectable() {
+			for i, v := range slices.Backward(m.items) {
+				if v.Selectable() {
 					m.sel.SetIndex(i)
 					m.scroll.EnsureVisible(i)
 					break

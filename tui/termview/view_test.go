@@ -113,7 +113,7 @@ func TestEngineOutputPreservesScrolledSelectionAndInvalidatesEviction(t *testing
 	if c := buf.Get(0, 0); c.Char != 's' || c.BG != tokens.Color(ui.ColorTextSelection) {
 		t.Fatalf("selected history not painted after output: %+v", c)
 	}
-	for i := 0; i < 800; i++ {
+	for range 800 {
 		e.Feed([]byte("more\r\n"))
 	}
 	g, err = e.Rows(terminalvt.RowRequest{Start: -1, Count: 0})

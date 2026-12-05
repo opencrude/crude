@@ -94,21 +94,16 @@ func (st *TextPromptState) CursorPos() int {
 
 // TextPromptPopupWidth computes the popup total width.
 func TextPromptPopupWidth(st *TextPromptState) int {
-	w := len(st.Prompt) + 12
-	// A rejected value's message occupies the guidance row; the dialog widens
-	// to show it whole instead of clipping the reason.
-	if len(st.Error)+12 > w {
-		w = len(st.Error) + 12
-	}
-	if len(st.Title)+12 > w {
-		w = len(st.Title) + 12
-	}
-	if w < 50 {
-		w = 50
-	}
-	if w > 70 {
-		w = 70
-	}
+	w := min(
+		// A rejected value's message occupies the guidance row; the dialog widens
+		// to show it whole instead of clipping the reason.
+		max(
+
+			max(
+
+				len(st.Title)+12, max(
+
+					len(st.Error)+12, len(st.Prompt)+12)), 50), 70)
 	return w
 }
 

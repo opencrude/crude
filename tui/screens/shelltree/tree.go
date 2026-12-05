@@ -557,10 +557,7 @@ func (s *Screen) headerRows() int {
 }
 
 func (s *Screen) viewportHeight() int {
-	h := s.height
-	if h < 1 {
-		h = 1
-	}
+	h := max(s.height, 1)
 	if rows := s.headerRows(); rows > 0 && h > 0 {
 		if rows >= h {
 			return 1
@@ -578,10 +575,7 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 	if r.W > 1 {
 		treePanelW = r.W - 1
 	}
-	treeW := filetree.SidebarContentWidth(treePanelW)
-	if treeW < 1 {
-		treeW = 1
-	}
+	treeW := max(filetree.SidebarContentWidth(treePanelW), 1)
 	treeH := r.H
 	if panelchrome.HeaderRows > 0 && treeH > 0 {
 		if panelchrome.HeaderRows >= treeH {

@@ -22,7 +22,7 @@ type Message struct {
 	Content         string                             `json:"content,omitempty"`
 	ReferenceLabels []string                           `json:"reference_labels,omitempty"`
 	Attachments     []attachment.Target                `json:"attachments,omitempty"`
-	Time            time.Time                          `json:"time,omitempty"`
+	Time            time.Time                          `json:"time"`
 	TurnGeneration  uint64                             `json:"turn_generation,omitempty"`
 	ProviderID      string                             `json:"provider_id,omitempty"`
 	AccountID       string                             `json:"account_id,omitempty"`
@@ -37,7 +37,7 @@ type Message struct {
 	ToolID              string             `json:"tool_id,omitempty"`
 	ToolRoundID         string             `json:"tool_round_id,omitempty"`
 	ToolStatus          string             `json:"tool_status,omitempty"`
-	ToolOutcome         toolresult.Outcome `json:"tool_outcome,omitempty,omitzero"`
+	ToolOutcome         toolresult.Outcome `json:"tool_outcome,omitzero"`
 	ToolIndex           int                `json:"tool_index,omitempty"`
 	ToolProgressPhase   string             `json:"tool_progress_phase,omitempty"`
 	ToolProgressMessage string             `json:"tool_progress_message,omitempty"`
@@ -46,13 +46,13 @@ type Message struct {
 	ToolEstTokens       int                `json:"tool_est_tokens,omitempty"`
 	ToolLinesAdded      int                `json:"tool_lines_added,omitempty"`
 	ToolLinesRemoved    int                `json:"tool_lines_removed,omitempty"`
-	ToolStartTime       time.Time          `json:"tool_start_time,omitempty"`
+	ToolStartTime       time.Time          `json:"tool_start_time"`
 	ToolDuration        time.Duration      `json:"tool_duration,omitempty"`
 
 	ThinkingActive         bool              `json:"thinking_active,omitempty"`
 	ThinkingInterrupted    bool              `json:"thinking_interrupted,omitempty"`
 	ThinkingDuration       time.Duration     `json:"thinking_duration,omitempty"`
-	ThinkingDisplay        reasoning.Display `json:"thinking_display,omitempty"`
+	ThinkingDisplay        reasoning.Display `json:"thinking_display"`
 	LifecyclePhase         string            `json:"lifecycle_phase,omitempty"`
 	LifecycleProgress      int               `json:"lifecycle_progress,omitempty"`
 	LifecycleProvider      string            `json:"lifecycle_provider,omitempty"`
@@ -67,7 +67,7 @@ type Message struct {
 	LifecycleCompleted     int               `json:"lifecycle_completed,omitempty"`
 	LifecycleStageCount    int               `json:"lifecycle_stage_count,omitempty"`
 	LifecycleRetryAttempt  int               `json:"lifecycle_retry_attempt,omitempty"`
-	LifecycleRetryAt       time.Time         `json:"lifecycle_retry_at,omitempty"`
+	LifecycleRetryAt       time.Time         `json:"lifecycle_retry_at"`
 	LifecycleRetryLimit    int               `json:"lifecycle_retry_limit,omitempty"`
 	LifecycleContextWindow int               `json:"lifecycle_context_window,omitempty"`
 	HistoryPathCount       int               `json:"history_path_count,omitempty"`

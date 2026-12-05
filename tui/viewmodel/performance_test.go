@@ -145,7 +145,7 @@ func TestFooterMoreOpensPerformanceWithoutSession(t *testing.T) {
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
 	defer restore()
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyHome})
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

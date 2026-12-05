@@ -65,9 +65,7 @@ func RelaySSH(parent context.Context, incoming, local corewire.Conn) (result err
 		}
 		cancel()
 	}
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	workers.Go(func() {
 		// Reader may already hold bytes after Hello. It must remain the sole
 		// decoder until clean FIN; forwarding from control directly loses them.
 		for {
@@ -87,10 +85,8 @@ func RelaySSH(parent context.Context, incoming, local corewire.Conn) (result err
 				return
 			}
 		}
-	}()
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
+	})
+	workers.Go(func() {
 		_, err := io.Copy(control, upstream)
 		if err == nil {
 			err = control.CloseWrite()
@@ -98,7 +94,7 @@ func RelaySSH(parent context.Context, incoming, local corewire.Conn) (result err
 			_ = control.Close()
 		}
 		finish(err)
-	}()
+	})
 	for {
 		s, err := incoming.AcceptStream(ctx)
 		if err != nil {
@@ -109,16 +105,14 @@ func RelaySSH(parent context.Context, incoming, local corewire.Conn) (result err
 				return err
 			}
 		}
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			u, err := local.OpenStream(ctx, s.Class())
 			if err != nil {
 				_ = s.Close()
 				return
 			}
 			bridgeStreams(s, u)
-		}()
+		})
 	}
 }
 

@@ -74,15 +74,13 @@ func TestChildPlanActivityIsolatedRetainedAndRebound(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				if s.ChildPlanActivity("b") != other {
 					t.Error("closed DB projection changed")
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	// Explicit recovery binds the new DB authority; it must not reuse a closed store.
@@ -107,16 +105,14 @@ func TestChildPlanActivityIsolatedRetainedAndRebound(t *testing.T) {
 	// settlement. Old snapshots must remain immutable throughout publication.
 	var readers sync.WaitGroup
 	for range 4 {
-		readers.Add(1)
-		go func() {
-			defer readers.Done()
+		readers.Go(func() {
 			for range 1000 {
 				view := s.ChildPlanActivity("b")
 				if view == nil || len(view.Steps) != 1 || view.Steps[0].Text == "" {
 					t.Error("incomplete concurrent projection")
 				}
 			}
-		}()
+		})
 	}
 	for revision := 2; revision < 12; revision++ {
 		update := params("Concurrent work")

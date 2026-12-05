@@ -418,8 +418,8 @@ func BenchmarkInlineProjectionWarmLookup(b *testing.B) {
 		b.Fatalf("literal lookup precondition failed: width=%d caret=%d hit=%+v", p.DisplayWidth, p.sourceToDisplay(1), p.displayHit(2047))
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		inlineBenchmarkCol = p.sourceToDisplay(i % 2049)
 		inlineBenchmarkHit = p.displayHit(i % 2054)
 	}

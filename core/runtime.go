@@ -329,8 +329,7 @@ func (r *Runtime) Close() error {
 	r.mu.Unlock()
 	var clientsClosed sync.WaitGroup
 	for _, c := range clients {
-		clientsClosed.Add(1)
-		go func() { defer clientsClosed.Done(); c.Close() }()
+		clientsClosed.Go(func() { ; c.Close() })
 	}
 	clientsClosed.Wait()
 	r.diagnosticWG.Wait()
@@ -598,9 +597,7 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 	if creation == nil {
 		creation = &workspaceCreation{done: make(chan struct{}), savedID: projectstore.ID(root)}
 		r.creating[id] = creation
-		r.factoryWG.Add(1)
-		go func() {
-			defer r.factoryWG.Done()
+		r.factoryWG.Go(func() {
 			ws, err := r.factory(root)
 			if err == nil && ws != nil {
 				// Retained resources initialize before an actor or shell can read
@@ -662,7 +659,7 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 				r.mu.Unlock()
 			}
 			close(creation.done)
-		}()
+		})
 	}
 	r.mu.Unlock()
 	select {

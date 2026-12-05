@@ -10,8 +10,8 @@ import (
 
 func TestAnchoredRowsFollowIdentityThroughEvictionAndRejectResetCoordinates(t *testing.T) {
 	e := newTestEngine(t, Options{Cols: 24, Rows: 4, ScrollbackLines: 32})
-	for i := 0; i < 40; i++ {
-		e.Feed([]byte(fmt.Sprintf("identity-%04d\r\n", i)))
+	for i := range 40 {
+		e.Feed(fmt.Appendf(nil, "identity-%04d\r\n", i))
 	}
 	p, err := e.Rows(RowRequest{Start: 16})
 	if err != nil {
@@ -19,7 +19,7 @@ func TestAnchoredRowsFollowIdentityThroughEvictionAndRejectResetCoordinates(t *t
 	}
 	want := text(p)
 	for i := 40; i < 52; i++ {
-		e.Feed([]byte(fmt.Sprintf("identity-%04d\r\n", i)))
+		e.Feed(fmt.Appendf(nil, "identity-%04d\r\n", i))
 		q, err := e.Rows(RowRequest{Start: p.Start, HistoryEpoch: p.HistoryEpoch, HistoryBase: p.HistoryBase})
 		if err != nil {
 			t.Fatal(err)

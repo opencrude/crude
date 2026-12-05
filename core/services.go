@@ -181,11 +181,17 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			}
 			query := strings.ToLower(strings.TrimSpace(in.Query))
 			for _, episode := range episodes {
-				text := strings.Join([]string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}, " ")
+				var text strings.Builder
+				text.WriteString(strings.Join([]string{episode.ID, episode.SessionID, episode.Situation, episode.Method, episode.Outcome, episode.Conditions}, " "))
 				for _, evidence := range episode.Evidence {
-					text += " " + evidence.Summary + " " + evidence.MessageID + " " + evidence.ToolCallID
+					text.WriteString(" ")
+					text.WriteString(evidence.Summary)
+					text.WriteString(" ")
+					text.WriteString(evidence.MessageID)
+					text.WriteString(" ")
+					text.WriteString(evidence.ToolCallID)
 				}
-				if query == "" || strings.Contains(strings.ToLower(text), query) {
+				if query == "" || strings.Contains(strings.ToLower(text.String()), query) {
 					out.Episodes = append(out.Episodes, episode)
 				}
 			}

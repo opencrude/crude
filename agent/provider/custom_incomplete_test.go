@@ -30,7 +30,7 @@ func TestChatCustomPatchWithoutFinishReasonIsIncomplete(t *testing.T) {
 		`{"index":0,"type":"function","id":"p","function":{"name":"apply_patch","arguments":"{\"input\":\"*** Begin Patch\\n*** End Patch\"}"}}`,
 	} {
 		d := (&OpenAIStandard{}).NewStreamDecoder()
-		_, err := d.Decode(StreamEvent{Data: []byte(fmt.Sprintf(`{"choices":[{"delta":{"tool_calls":[%s]}}]}`, call))})
+		_, err := d.Decode(StreamEvent{Data: fmt.Appendf(nil, `{"choices":[{"delta":{"tool_calls":[%s]}}]}`, call)})
 		if err != nil {
 			t.Fatal(err)
 		}

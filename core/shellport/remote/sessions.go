@@ -43,8 +43,7 @@ func (w *Workspace) lifecycle(method string, payload coreprotocol.Value) *worksp
 	defer cancel()
 	var result workspace.NewSessionResult
 	if err := w.call(ctx, method, payload, &result); err != nil {
-		var fault *coreprotocol.Fault
-		if errors.As(err, &fault) {
+		if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 			result.Error = fault.Message
 			result.Missing = fault.Code == "session_missing"
 			result.NeedsAccount = fault.Code == "account_required"

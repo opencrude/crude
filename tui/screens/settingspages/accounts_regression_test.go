@@ -16,7 +16,7 @@ import (
 func TestAccountCatalogFilterAndScrollbarWithThousandAccounts(t *testing.T) {
 	th := theme.DefaultDark()
 	accounts := make(map[string]provider.Account, 1000)
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		id := fmt.Sprintf("account-%04d", i)
 		accounts[id] = provider.Account{ID: id, ProviderID: "openrouter", Label: id, APIKey: "not-for-display", Connection: provider.DefaultTemplates()["openrouter"]}
 	}
@@ -174,7 +174,7 @@ func accountSettingsFixture() setting.App {
 func TestAccountTableShowsEveryConnectionAndKeepsButtonsStable(t *testing.T) {
 	th := theme.DefaultDark()
 	settings := accountSettingsFixture()
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		id, service := fmt.Sprintf("account-%d", i), fmt.Sprintf("service-%d", i)
 		settings.Accounts[id] = provider.Account{ID: id, ProviderID: service, Label: fmt.Sprintf("Account %d", i), APIKey: fmt.Sprintf("private-%d", i), Connection: provider.Template{Name: fmt.Sprintf("Service %d", i), ProviderURL: "https://example.invalid/v1", APIStandard: "openai", AuthType: provider.AuthProtocol}}
 	}
@@ -191,14 +191,14 @@ func TestAccountTableShowsEveryConnectionAndKeepsButtonsStable(t *testing.T) {
 		host.Paint(buf)
 		return bufferPlain(buf)
 	}
-	for frame := 0; frame < 20; frame++ {
+	for frame := range 20 {
 		out := paint(124, 24)
 		for _, want := range []string{"Connection", "Account", "Credentials", "OpenRouter", "Home", "Work", "Add account", "Clone", "Remove"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("frame %d missing %q:\n%s", frame, want, out)
 			}
 		}
-		for i := 0; i < 6; i++ {
+		for i := range 6 {
 			if !strings.Contains(out, fmt.Sprintf("Account %d", i)) || strings.Contains(out, fmt.Sprintf("private-%d", i)) {
 				t.Fatalf("frame %d hid or leaked account %d:\n%s", frame, i, out)
 			}

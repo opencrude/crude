@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -180,9 +181,7 @@ func maps0Clone(in map[string]bool) map[string]bool {
 		return nil
 	}
 	out := make(map[string]bool, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
+	maps.Copy(out, in)
 	return out
 }
 
@@ -391,8 +390,8 @@ func geminiMediaOf(part ContentPart) (geminiMedia, bool, error) {
 		return geminiMedia{}, false, fmt.Errorf("gemini media part has no bytes or URL")
 	}
 	value := part.ImageURL.URL
-	if strings.HasPrefix(value, "data:") {
-		metadata, data, ok := strings.Cut(strings.TrimPrefix(value, "data:"), ",")
+	if after, ok := strings.CutPrefix(value, "data:"); ok {
+		metadata, data, ok := strings.Cut(after, ",")
 		mediaType, encoding, hasEncoding := strings.Cut(metadata, ";")
 		if !ok || mediaType == "" || !hasEncoding || encoding != "base64" {
 			return geminiMedia{}, false, fmt.Errorf("gemini image data URL must be base64")

@@ -309,7 +309,7 @@ func (m *multipleVisualModel) observeMultiple(phase int) error {
 			hit = fmt.Sprintf("MULTIPLE_RECT from=%d,%d to=%d,%d", m.x, m.y, m.x+1, m.y+2)
 		}
 		if phase == 1 || phase == 3 || phase == 5 {
-			for line := 0; line < 3; line++ {
+			for line := range 3 {
 				selected := v.mainSurf.Buffer().Get(x+1, y+line)
 				outside := v.mainSurf.Buffer().Get(x+5, y+line)
 				if selected.BG.Equal(outside.BG) {

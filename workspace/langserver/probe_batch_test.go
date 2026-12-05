@@ -40,7 +40,7 @@ func batchProbeFixture(t *testing.T) (*Manager, *batchProbeClient, []string) {
 	t.Helper()
 	root := t.TempDir()
 	client := &batchProbeClient{
-		Client:  lspclienttest.Client{Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub()},
+		Owner: &lspclienttest.Runtime{}, Stub: lspclienttest.NewStub(),
 		entered: make(chan string, 10), release: make(chan struct{}),
 	}
 	m := New(nil, batchProbeRuntime{client})

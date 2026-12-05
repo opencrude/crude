@@ -50,7 +50,7 @@ func resultCount(count int, singular, plural string) string {
 
 func BuildStructuredResult(name, content, input string) StructuredResult {
 	if IsCollaborationTool(name) {
-		return buildCollaborationResult(name, content, input)
+		return buildCollaborationResult(name, content)
 	}
 	if IsGoalTool(name) {
 		return buildGoalResult(content)

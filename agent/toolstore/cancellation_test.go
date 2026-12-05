@@ -57,7 +57,7 @@ func TestInspectionCancelsWhileStoreLocked(t *testing.T) {
 
 func TestInspectionCancelsDuringTraversal(t *testing.T) {
 	s := newStore(t)
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		if err := os.Mkdir(filepath.Join(s.root, fmt.Sprintf("pkg%d", i)), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestInspectionCancelsDuringTraversal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		_, _ = fmt.Fprintln(f, `{"kind":"use"}`)
 	}
 	_ = f.Close()
@@ -95,7 +95,7 @@ func TestHistoryLargePages(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := bufio.NewWriter(f)
-	for i := 0; i < 20000; i++ {
+	for i := range 20000 {
 		_, _ = fmt.Fprintf(w, "{\"kind\":\"use\",\"tool_id\":\"%d\"}\n", i)
 	}
 	_, _ = w.WriteString("{bad\n{\"kind\":")

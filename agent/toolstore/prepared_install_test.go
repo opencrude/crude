@@ -185,8 +185,7 @@ func TestPreparedInstallRetainsUncertainTreeAndRefusesRetry(t *testing.T) {
 		return &commandrun.CommandTreeUnverifiedError{Err: errors.New("escaped process")}
 	}
 	_, err := store.Install(t.Context(), req)
-	var uncertain *PreparationUnverifiedError
-	if !errors.As(err, &uncertain) {
+	if _, ok := errors.AsType[*PreparationUnverifiedError](err); !ok {
 		t.Fatalf("uncertain preparation was not reported: %v", err)
 	}
 	if readFile(t, filepath.Join(output, "still-owned")) != "bytes" {
@@ -402,8 +401,7 @@ func TestPreparedInstallRetainsReservationIfStagingIsReplaced(t *testing.T) {
 		}
 		return
 	}
-	var uncertain *PreparationUnverifiedError
-	if !errors.As(err, &uncertain) {
+	if _, ok := errors.AsType[*PreparationUnverifiedError](err); !ok {
 		t.Fatalf("replaced staging was not reported as uncertain: %v", err)
 	}
 	if readFile(t, filepath.Join(staging, "unrelated")) != "keep" {
@@ -434,8 +432,7 @@ func TestPreparedInstallDoesNotRemoveReplacedStageMarker(t *testing.T) {
 		return os.WriteFile(marker, []byte("replacement data"), 0o600)
 	}
 	_, err := store.Install(t.Context(), req)
-	var uncertain *PreparationUnverifiedError
-	if !errors.As(err, &uncertain) {
+	if _, ok := errors.AsType[*PreparationUnverifiedError](err); !ok {
 		t.Fatalf("replacement marker was not treated as uncertain: %v", err)
 	}
 	if got := readFile(t, marker); got != "replacement data" {

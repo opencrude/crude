@@ -380,9 +380,7 @@ func (rp *RuntimeProfile) SnapshotOverrides(orchID string) *OverrideSnapshot {
 	}
 	if len(oo.CategoryOverrides) > 0 {
 		snap.CategoryOverrides = make(map[string]CategoryConfig, len(oo.CategoryOverrides))
-		for k, v := range oo.CategoryOverrides {
-			snap.CategoryOverrides[k] = v
-		}
+		maps.Copy(snap.CategoryOverrides, oo.CategoryOverrides)
 	}
 	return snap
 }

@@ -1301,13 +1301,7 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 		boxW = m.width - 4
 	}
 	// chrome (2) + rows
-	boxH := len(listItems) + 2
-	if boxH > m.height-4 {
-		boxH = m.height - 4
-	}
-	if boxH < 6 {
-		boxH = 6
-	}
+	boxH := max(min(len(listItems)+2, m.height-4), 6)
 	if m.LSPPopup.OutlineCursor >= len(listItems) {
 		m.LSPPopup.OutlineCursor = 0
 	}

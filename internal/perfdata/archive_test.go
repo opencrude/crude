@@ -37,8 +37,8 @@ func TestArchiveSurvivesReopenAndComparesExactBuilds(t *testing.T) {
 		}
 		return obs
 	}
-	old := ArchiveSource{ArchiveProcess: metrics.ArchiveProcess{Incarnation: "o"}, Role: "core", Build: "first-dev", Cohort: "before", Version: "dev"}
-	newer := ArchiveSource{ArchiveProcess: metrics.ArchiveProcess{Incarnation: "n"}, Role: "core", Build: "second-dev", Cohort: "after", Version: "dev"}
+	old := ArchiveSource{Incarnation: "o", Role: "core", Build: "first-dev", Cohort: "before", Version: "dev"}
+	newer := ArchiveSource{Incarnation: "n", Role: "core", Build: "second-dev", Cohort: "after", Version: "dev"}
 	for range 20 {
 		measure.Observe(90 * time.Microsecond)
 	}

@@ -226,7 +226,7 @@ func isToolRichBody(msg conversation.ChatMessage, resultContent string) bool {
 	return tools.IsPatchCardTool(msg.ToolName) && tools.IsDiffContent(resultContent)
 }
 
-func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme, contentWidth, innerW, width, spinFrame, height int, phase string, disclosure DisclosureState, paths *tools.ProjectPaths) messageLines {
+func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, paths *tools.ProjectPaths) messageLines {
 	commandResult, commandOK := toolargs.ParseCommandResult(msg.ToolName, msg.Content)
 	if commandOK {
 		if commandResult.Cancelled {
@@ -319,7 +319,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 			case tools.IsPlanTool(msg.ToolName) && msg.ToolOutcome.Code == "no_active_plan":
 				// The owner supplied an empty, successful lookup, not a plan card.
 			case isToolRichBody(msg, resultContent):
-				out.appendRichToolBody(msg, resultContent, th, contentWidth, innerW, height, expanded)
+				out.appendRichToolBody(msg, resultContent, th, contentWidth, innerW, expanded)
 			case tools.IsSummaryOnlyTool(msg.ToolName) && !expanded:
 				// title only
 			case isCompactEvidenceTool(msg.ToolName) && !expanded:
@@ -340,7 +340,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, th *theme.Theme
 			prose := msg
 			prose.Content = prefix
 			out.appendPlainToolBody(msg.ToolName, prose.Content, innerW, height, false, true)
-			out.appendRichToolBody(msg, msg.Content, th, contentWidth, innerW, height, true)
+			out.appendRichToolBody(msg, msg.Content, th, contentWidth, innerW, true)
 		} else if msg.Content != "" {
 			if tools.IsPlanTool(msg.ToolName) && strings.HasPrefix(strings.TrimSpace(msg.Content), "{") {
 				out.appendStructuredToolBody(tools.BuildReadableResult(msg.Content), "", innerW, height, true)
@@ -568,7 +568,7 @@ func buildPlainToolResultLine(text string) PaintLine {
 	}}
 }
 
-func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultContent string, th *theme.Theme, contentWidth, innerW, height int, expanded bool) {
+func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultContent string, th *theme.Theme, contentWidth, innerW int, expanded bool) {
 	_ = th
 	if tools.IsPlanTool(msg.ToolName) {
 		// Collapsed renders the windowed card around the live step; expanding
@@ -600,7 +600,7 @@ func (ml *messageLines) appendRichToolBody(msg conversation.ChatMessage, resultC
 			ml.native = append(ml.native, pl)
 		}
 	} else {
-		firstLine := strings.SplitN(resultContent, "\n", 2)[0]
+		firstLine, _, _ := strings.Cut(resultContent, "\n")
 		pl := buildToolPlainResultLine("│   ", firstLine, false)
 		ml.lines = append(ml.lines, pl.PlainText())
 		ml.native = append(ml.native, pl)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -79,11 +80,11 @@ func planResponseContinuation(req *ChatRequest, applyLearnedLimitations bool) Re
 	// one written on a wire without storage) travels in the delta after it.
 	// The ID of a cut response is never stored, so it cannot be the anchor.
 	last, unanchored := -1, false
-	for i := len(req.Messages) - 1; i >= 0; i-- {
-		if req.Messages[i].Role != "assistant" {
+	for i, v := range slices.Backward(req.Messages) {
+		if v.Role != "assistant" {
 			continue
 		}
-		if ref := req.Messages[i].ResponseReference; ref != nil && ref.ID != "" {
+		if ref := v.ResponseReference; ref != nil && ref.ID != "" {
 			last = i
 			break
 		}
@@ -195,8 +196,7 @@ func continuationMediaReplayRejected(req *ChatRequest, plan ResponseContinuation
 		return false
 	}
 	message := ""
-	var status *StatusError
-	if errors.As(cause, &status) {
+	if status, ok := errors.AsType[*StatusError](cause); ok {
 		if status.StatusCode != http.StatusBadRequest && status.StatusCode != http.StatusUnprocessableEntity {
 			return false
 		}
@@ -221,8 +221,7 @@ func responseContinuation(req *ChatRequest) (string, int) {
 }
 
 func continuationUnavailable(err error) bool {
-	var status *StatusError
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[*StatusError](err); ok {
 		return (status.StatusCode == http.StatusBadRequest || status.StatusCode == http.StatusNotFound || status.StatusCode == http.StatusUnprocessableEntity) &&
 			(status.Param == "previous_response_id" || status.APICode == "previous_response_not_found")
 	}

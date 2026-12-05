@@ -87,4 +87,6 @@ type (
 )
 
 // Ptr boxes a value whose codec has pointer receivers.
-func Ptr[T any](v T) *T { return &v }
+//
+//go:fix inline
+func Ptr[T any](v T) *T { return new(v) }

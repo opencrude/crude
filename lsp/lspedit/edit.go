@@ -19,7 +19,7 @@ func Offset(text string, line, col int) (int, error) {
 		return 0, fmt.Errorf("LSP edit: invalid position or document encoding")
 	}
 	start := 0
-	for n := 0; n < line; n++ {
+	for range line {
 		next := strings.IndexByte(text[start:], '\n')
 		if next < 0 {
 			return 0, fmt.Errorf("LSP edit: line outside document")

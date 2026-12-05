@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"crude/tui/ui"
 	"crude/workspace"
@@ -178,9 +177,9 @@ func TestTabSyncWhileEditingDoesNotStealEditor(t *testing.T) {
 	}
 	assertEditorStillPainted(t, app, paths[0])
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		app.syncAgentWindowTabs()
-		_, _ = app.handleTick(TickMsg(time.Now()))
+		_, _ = app.handleTick()
 	}
 	if !agentTabPresent(app, "orch-1") {
 		t.Fatal("tick must keep the agent tab")

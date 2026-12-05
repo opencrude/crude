@@ -25,7 +25,7 @@ func TestMarkdownFileReferencesAreLinksWithoutChangingTheirText(t *testing.T) {
 				}
 				parser := projection.Parser()
 				var linked, copied strings.Builder
-				for _, line := range strings.Split(projection.ANSI, "\n") {
+				for line := range strings.SplitSeq(projection.ANSI, "\n") {
 					for _, run := range parser.ParseLine(line) {
 						if run.Link.Target() == "tui/rendering/markdown.go:32:2" {
 							linked.WriteString(run.Text)

@@ -231,12 +231,10 @@ func TestFetchConcurrentPagesShareOneRequestAndEndCleanly(t *testing.T) {
 	var workers sync.WaitGroup
 	errors := make(chan error, 12)
 	for range 12 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			_, err := client.Fetch(t.Context(), server.URL+"#anchor", 1, 3)
 			errors <- err
-		}()
+		})
 	}
 	<-entered
 	close(release)
