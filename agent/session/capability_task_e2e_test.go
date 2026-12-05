@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/capability"
 	"crude/agent/collaboration"
@@ -36,7 +37,19 @@ func TestTaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively(test *testing.
 		mutations.Add(1)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "real SDK tool evidence"}}}, nil
 	})
-	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
+	var gateReconnect atomic.Bool
+	reconnect := make(chan struct{})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gateReconnect.Load() {
+			select {
+			case <-reconnect:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	defer endpoint.Close()
 	database, err := sql.Open("sqlite", filepath.Join(test.TempDir(), "workspace.db")+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -64,6 +77,7 @@ func TestTaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively(test *testing.
 	if err := runtime.Disconnect("task"); err != nil {
 		test.Fatal(err)
 	}
+	gateReconnect.Store(true)
 	requests := make(chan map[string]any, 8)
 	var requestCount atomic.Int32
 	providerServer := providersim.New(test)
@@ -105,12 +119,26 @@ func TestTaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively(test *testing.
 	}
 	defer owner.Close()
 	owner.SetWorkDir(root)
-	owner.SetCapabilities(runtime, turnloop.NewFileOwnership())
 	store, err := collaboration.Attach(database, root, filepath.Join(home, "locks"))
 	if err != nil {
 		test.Fatal(err)
 	}
 	defer func() { _ = store.Close() }()
+	// Settle both jobs after the model's fourth tool snapshot is taken. An
+	// outcome delivered with that stale snapshot would leave the model
+	// waiting for a job that already finished, without the installed tool.
+	var gateHit bool
+	var gateErr error
+	gated := &capabilityTaskGatedSnapshot{Runtime: runtime, afterPrepare: func(ctx context.Context, actor captypes.RuntimeActor) error {
+		if gateHit || requestCount.Load() != 3 {
+			return nil
+		}
+		gateHit = true
+		close(reconnect)
+		gateErr = waitCapabilityTaskOutcomes(ctx, store, actor.ID)
+		return gateErr
+	}}
+	owner.SetCapabilities(gated, turnloop.NewFileOwnership())
 	owner.SetCollaboration(store, "yolo-capability-fixture")
 	runtime.SetRuntimeAuthority(sessionAutonomyAuthority{store: store})
 	owner.SetYolo(true)
@@ -133,6 +161,9 @@ func TestTaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively(test *testing.
 		}
 	}
 	waitTurnDone(test, sender, orchestrator.ID)
+	if !gateHit || gateErr != nil {
+		test.Fatalf("reconnect did not settle at the scripted boundary: reached=%t error=%v", gateHit, gateErr)
+	}
 	waitAssistantCount(test, owner, 1)
 	beforeResume := requestCount.Load()
 	if mutations.Load() != 1 {
@@ -153,6 +184,43 @@ func TestTaskAcquiresSkillActivatesMCPUsesToolAndResumesPassively(test *testing.
 	defer resumed.Close()
 	if requestCount.Load() != beforeResume || mutations.Load() != 1 {
 		test.Fatal("resume started a provider request or replayed a tool")
+	}
+}
+
+type capabilityTaskGatedSnapshot struct {
+	captypes.Runtime
+	afterPrepare func(context.Context, captypes.RuntimeActor) error
+}
+
+func (r *capabilityTaskGatedSnapshot) Prepare(ctx context.Context, actor captypes.RuntimeActor) (captypes.RuntimeSnapshot, error) {
+	snapshot, err := r.Runtime.Prepare(ctx, actor)
+	if err != nil {
+		return snapshot, err
+	}
+	return snapshot, r.afterPrepare(ctx, actor)
+}
+
+func waitCapabilityTaskOutcomes(ctx context.Context, store *collaboration.Store, agentID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	notify, unsubscribe := store.Subscribe()
+	defer unsubscribe()
+	for {
+		page, err := store.Page(ctx, collaboration.PageQuery{RecipientID: agentID, Kind: collaboration.EventCommandOutcome, Limit: 2})
+		if err != nil {
+			return err
+		}
+		if len(page.Events) == 2 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case _, open := <-notify:
+			if !open {
+				return fmt.Errorf("capability outcome store closed")
+			}
+		}
 	}
 }
 
