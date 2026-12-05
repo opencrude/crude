@@ -62,6 +62,18 @@ func (m *App) commandOutputBody(view *commandOutputWindow, output *shellterm.Scr
 	return body
 }
 
+// Size the parser from the same layout that will paint it. If early output
+// arrives in a taller grid, the first layout's shrink can send it all into
+// scrollback before the shell presents a frame.
+func (m *App) commandOutputGridSize(command string, w, h int) (int, int) {
+	output := shellterm.New(m.Theme, "measure-job-output", "")
+	frame := ui.NewWindowFrame(ui.NewID(ui.RootID, "measure-job-frame"), ui.FrameWindow, m.rootHost.Tokens())
+	frame.SetContent(m.commandOutputBody(&commandOutputWindow{command: command}, output))
+	frame.Layout(ui.LayoutContext{}, ui.Rect{W: w, H: h})
+	r := output.Bounds()
+	return terminalruntime.NormalizeSize(r.W, r.H)
+}
+
 func (m *App) commandOutputForTerminal(id string) *commandOutputWindow {
 	for _, view := range m.commandOutputs {
 		if view.id == id {
@@ -101,7 +113,8 @@ func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	}
 	controller := m.terminalController()
 	w, h := m.floatingTerminalSize()
-	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, max(8, w-2), max(2, h-2))
+	cols, rows := m.commandOutputGridSize(job.Command, w, h)
+	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, cols, rows)
 	if err != nil {
 		m.Feedback.NotifyError(err.Error())
 		return nil
