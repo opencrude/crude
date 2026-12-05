@@ -21,7 +21,7 @@ type SplitDivider struct {
 	surfaceRole  SemanticColor
 	surfaceSet   bool
 	fixed        bool
-	currentFirst int // last laid-out first-pane size; drag deltas start here
+	currentFirst int // first-pane size from layout or the latest active drag
 	mainTotal    int // positive when placed by LayoutSplit
 	visibleAt    func(offset int) bool
 	wheelTarget  ComponentID
@@ -79,11 +79,14 @@ func (d *SplitDivider) SetSurfaceBackground(role SemanticColor) {
 	d.surfaceSet = true
 }
 
-// SetCurrentFirst records the first-pane size that Layout assigned this
-// frame. BeginDrag snapshots it so the handle can live in a parent that is
-// positioned by another owner (for example, the shell sidebar).
+// SetCurrentFirst supplies an externally laid-out size for the next drag.
+// During a drag, the parent can still lay out its last presented slot. That
+// stale size must not replace the divider's most recent resize.
 func (d *SplitDivider) SetCurrentFirst(n int) {
-	d.currentFirst, d.mainTotal = n, 0
+	d.mainTotal = 0
+	if !d.model.Dragging() {
+		d.currentFirst = n
+	}
 }
 
 // Model returns the bound split model.
