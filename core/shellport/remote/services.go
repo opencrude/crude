@@ -586,26 +586,35 @@ func (w *Workspace) fileContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), callTimeout)
 }
 
+// CreateFile creates an empty file in the attached workspace.
 func (w *Workspace) CreateFile(path string) fileops.ResultMsg {
 	ctx, cancel := w.fileContext()
 	defer cancel()
 	return w.rpc().CreateFile(ctx, path)
 }
+
+// CreateFolder creates a folder in the attached workspace.
 func (w *Workspace) CreateFolder(path string) fileops.ResultMsg {
 	ctx, cancel := w.fileContext()
 	defer cancel()
 	return w.rpc().CreateFolder(ctx, path)
 }
+
+// RenamePath renames or moves a file or folder in the attached workspace.
 func (w *Workspace) RenamePath(oldPath, newPath string) fileops.ResultMsg {
 	ctx, cancel := w.fileContext()
 	defer cancel()
 	return w.rpc().RenamePath(ctx, oldPath, newPath)
 }
+
+// CopyPath copies a file or folder in the attached workspace.
 func (w *Workspace) CopyPath(oldPath, newPath string) fileops.ResultMsg {
 	ctx, cancel := w.fileContext()
 	defer cancel()
 	return w.rpc().CopyPath(ctx, oldPath, newPath)
 }
+
+// DeletePath deletes a file or folder through the core and reports its progress.
 func (w *Workspace) DeletePath(ctx context.Context, path string, progress func(string)) fileops.ResultMsg {
 	var out coreprotocol.FileOperationResult
 	err := w.callCancellableWithProgress(ctx, coreprotocol.FilesDelete, coreprotocol.FilePathRequest{Path: path}, &out, progress)
@@ -614,6 +623,8 @@ func (w *Workspace) DeletePath(ctx context.Context, path string, progress func(s
 	}
 	return fileops.ResultMsg{Op: fileops.OpDelete, Path: path, IsDir: out.IsDir, Err: err, Detail: out.Detail}
 }
+
+// ApplyWorkspaceEdit applies a checked batch of file edits through the core.
 func (w *Workspace) ApplyWorkspaceEdit(edits []fileops.Edit) fileops.ResultMsg {
 	ctx, cancel := w.fileContext()
 	defer cancel()

@@ -6,22 +6,22 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 )
 
 func TestPublicationCandidateSessionsAtomic(t *testing.T) {
 	v := newProjection(t, projectionFixture())
 	owner := v.Sessions[0]
-	root := v.AgentMgr.Get("root")
+	root := v.AgentMgr.Node("root")
 	sessions := coreprotocol.SessionSnapshotList{{ID: "s", AgentID: "root"}, {ID: "next", AgentID: "next-root"}}
-	added := coreprotocol.AgentDelta{State: workspace.AgentSnapshot{ID: "next-root", SessionID: "next", ConversationRevision: 1}, Conversation: transcript.Delta{Reset: true, Revision: 1, Order: []string{}}}
+	added := coreprotocol.AgentDelta{State: agentstate.Snapshot{ID: "next-root", SessionID: "next", ConversationRevision: 1}, Conversation: transcript.Delta{Reset: true, Revision: 1, Order: []string{}}}
 	invalid := coreprotocol.ConversationUpdate{AgentID: "root", Delta: transcript.Delta{BaseRevision: 1, Revision: 2, Appends: []transcript.TextAppend{{InternalID: "m", Offset: 99, Text: "bad"}}}}
 	u := coreprotocol.WorkspaceUpdate{Changes: coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{added}}, Sessions: &sessions, Conversations: []coreprotocol.ConversationUpdate{invalid}}
 	if _, err := v.ApplyPublication(u); !errors.Is(err, ErrResync) {
 		t.Fatalf("invalid append accepted: %v", err)
 	}
-	if v.Revision() != 1 || len(v.Sessions) != 1 || v.Sessions[0] != owner || v.AgentMgr.Get("next-root") != nil || root.State.Messages.Messages()[0].Content != "a" {
+	if v.Revision() != 1 || len(v.Sessions) != 1 || v.Sessions[0] != owner || v.AgentMgr.Node("next-root") != nil || root.State.Messages.Messages()[0].Content != "a" {
 		t.Fatal("failed candidate partially changed replica")
 	}
 	u.Conversations = nil
@@ -35,7 +35,7 @@ func TestPublicationCandidateSessionsAtomic(t *testing.T) {
 
 func TestPublicationLongTranscriptAppendAndNewDomain(t *testing.T) {
 	v := newProjection(t, projectionFixture())
-	node := v.AgentMgr.Get("root")
+	node := v.AgentMgr.Node("root")
 	conversation := node.State.Messages
 	owner := v.Sessions[0]
 	const count = 1500
@@ -60,7 +60,7 @@ func TestPublicationLongTranscriptAppendAndNewDomain(t *testing.T) {
 	if err := v.InstallPublicationSnapshot(snapshot, true); err != nil {
 		t.Fatal(err)
 	}
-	if v.AgentMgr.Get("root") != node || node.State.Messages != conversation || v.Sessions[0] != owner || conversation.Version() != 1 || conversation.Messages()[0].Content != "cold core text" || owner.SettingsRevision() != 1 {
+	if v.AgentMgr.Node("root") != node || node.State.Messages != conversation || v.Sessions[0] != owner || conversation.Version() != 1 || conversation.Messages()[0].Content != "cold core text" || owner.SettingsRevision() != 1 {
 		t.Fatal("new domain lost identities or refused lower revision")
 	}
 	bad := projectionFixture()

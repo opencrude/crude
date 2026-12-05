@@ -26,27 +26,6 @@ func (w *Workspace) PrepareCancelAgentRecovery(agentID, incidentID string, gener
 	return nil
 }
 
-func (a *AgentState) RecoveryStatus() recovery.Status {
-	status := a.Recovery
-	if latest := a.Messages.LatestRecovery(); status.ID == "" || latest.UpdatedAt.After(status.UpdatedAt) {
-		status = latest
-	}
-	if status.Generation > 0 && status.Generation < a.TurnIdentity.Generation {
-		return recovery.Status{}
-	}
-	return status
-}
-
-// ActionableRecovery is the incident a run control may target now. Compaction
-// owns the controls while it runs, without settling a parked incident.
-func (a *AgentState) ActionableRecovery() (recovery.Status, bool) {
-	if a == nil || a.Cancelling || a.Completed || a.ActiveCompaction.OperationID != "" {
-		return recovery.Status{}, false
-	}
-	status := a.RecoveryStatus()
-	return status, status.CanRetry()
-}
-
 func (w *Workspace) hydrateRecoveryViews(views []conversation.Message, owner *Session) []conversation.Message {
 	if owner == nil || owner.DB == nil {
 		return views

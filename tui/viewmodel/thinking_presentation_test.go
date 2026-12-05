@@ -9,20 +9,20 @@ import (
 	"crude/tui/window"
 	"crude/types/conversation"
 	"crude/types/reasoning"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
 func TestThinkingTwoReadersShareOnlyCanonicalState(t *testing.T) {
 	narrow, wide := newFullTestApp(t), newFullTestApp(t)
-	state := workspace.NewAgentState("shared", nil, nil)
+	state := agentstate.New("shared", nil, nil)
 	for _, app := range []*App{narrow, wide} {
 		app.ws.AgentMgr().AddOrchestrator(state.ID, state)
 		app.ws.PaneMgr().Ensure(state.ID, subpane.PaneAgent, "Shared").Messages = state.Messages
 		app.subPaneProjections.Get(state.ID, subpane.PaneAgent)
 	}
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "prior history", Time: time.Now()})
-	state.ApplyEvent(workspace.AgentEvent{AgentID: state.ID, Type: "thinking", Data: reasoning.Delta{Text: "First update", Kind: reasoning.Summary}})
+	state.ApplyEvent(agentstate.Event{AgentID: state.ID, Type: "thinking", Data: reasoning.Delta{Text: "First update", Kind: reasoning.Summary}})
 	thought, _ := state.Messages.ActiveThinking()
 	version := state.Messages.Version()
 	for _, app := range []*App{narrow, wide} {
@@ -37,7 +37,7 @@ func TestThinkingTwoReadersShareOnlyCanonicalState(t *testing.T) {
 	if state.Messages.Version() != version || state.Messages.Messages()[1].Content != thought.Content || state.Messages.Messages()[1].SubPaneID != "" {
 		t.Fatal("disclosure mutated canonical evidence")
 	}
-	state.ApplyEvent(workspace.AgentEvent{AgentID: state.ID, Type: "thinking", Data: reasoning.Delta{Text: " LATEST-EVIDENCE", Kind: reasoning.Summary}})
+	state.ApplyEvent(agentstate.Event{AgentID: state.ID, Type: "thinking", Data: reasoning.Delta{Text: " LATEST-EVIDENCE", Kind: reasoning.Summary}})
 	for _, app := range []*App{narrow, wide} {
 		app.syncAgentMessages(state.ID, false)
 	}
@@ -71,7 +71,7 @@ func TestThinkingGeometryUsesExactOwnerAndRetainsHiddenWidth(t *testing.T) {
 	if app.thinkingPreviewWidth("background") != expected {
 		t.Fatal("hidden owner lost last-known width")
 	}
-	child := workspace.NewAgentState("nested", nil, nil)
+	child := agentstate.New("nested", nil, nil)
 	app.ws.AgentMgr().AddSubAgent("nested", "background", "Child", "", "researcher", child)
 	if app.thinkingPreviewWidth("nested") != expected {
 		t.Fatal("nested owner did not use parent embedding geometry")

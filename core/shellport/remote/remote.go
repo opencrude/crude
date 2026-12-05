@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/terminalruntime"
 
@@ -665,7 +666,7 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		blocks[node.ID] = node.State.PendingBlockID
 	}
 	var ids []string
-	snapshots := make(map[string]workspace.AgentSnapshot)
+	snapshots := make(map[string]agentstate.Snapshot)
 	if u.Snapshot != nil {
 		if len(u.Changes.Agents)+len(u.Changes.Removed)+len(u.Conversations) != 0 || u.Sessions != nil {
 			return applied, fmt.Errorf("snapshot mixed with incremental state")
@@ -701,10 +702,10 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 	applied.Notices = u.Notices
 	applied.Reductions = u.Reductions
 	for _, id := range ids {
-		node := w.view.AgentMgr.Get(id)
+		node := w.view.AgentMgr.Node(id)
 		previous := blocks[id]
 		if previous != "" && (node == nil || node.State.PendingBlockID != previous) {
-			applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: workspace.AgentEffects{DismissPrompt: true, DismissBlockID: previous}})
+			applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{DismissPrompt: true, DismissBlockID: previous}})
 		}
 	}
 	for _, node := range w.view.AgentMgr.Orchestrators() {
@@ -713,9 +714,9 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		}
 	}
 	for _, id := range ids {
-		if node := w.view.AgentMgr.Get(id); node != nil {
+		if node := w.view.AgentMgr.Node(id); node != nil {
 			if prompt := snapshots[id].Prompt; prompt != nil && (applied.Initial || prompt.BlockID != blocks[id]) {
-				applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: workspace.AgentEffects{Prompt: prompt}})
+				applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{Prompt: prompt}})
 			}
 		}
 	}

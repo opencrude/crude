@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/types/conversation"
@@ -13,7 +14,7 @@ import (
 // provider has stopped. Results received before stop are not cancelled results.
 func TestCancelSettlesQueuedToolResultsWithoutReplayingAnimation(t *testing.T) {
 	c := transcript.New()
-	state := NewAgentState("agent", c, nil)
+	state := agentstate.New("agent", c, nil)
 	state.SubmitInput("inspect and build")
 	for _, tool := range []struct{ id, name string }{{"read", "read_file"}, {"search", "grep_files"}, {"build", "execute_command"}} {
 		c.UpdateToolCall(tool.id, tool.id, tool.name, "test")
@@ -47,10 +48,10 @@ func TestCancelSettlesQueuedToolResultsWithoutReplayingAnimation(t *testing.T) {
 	if c.AdvanceToolLifecycles(time.Now().Add(10 * time.Second)) {
 		t.Fatal("old dwell frame resurrected stopped tools")
 	}
-	state.ApplyEvent(AgentEvent{Type: "tool_result", Data: map[string]any{
+	state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{
 		"tool_id": "build", "internal_id": "build", "name": "execute_command", "result": "late result",
 	}})
-	state.ApplyEvent(AgentEvent{Type: "done", Data: map[string]any{"reason": "cancelled"}})
+	state.ApplyEvent(agentstate.Event{Type: "done", Data: map[string]any{"reason": "cancelled"}})
 	want["build"] = struct{ status, preview, result string }{"success", "done", "late result"}
 	assert()
 	if state.IsActive() || c.HasPendingToolLifecycles() {

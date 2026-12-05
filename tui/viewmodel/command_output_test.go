@@ -201,7 +201,7 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	clickCommandDeck(t, shell, "Show build in the conversation")
 	renderer := app.subPaneProjections.Existing(agentID).renderer
 	expanded := false
-	for _, msg := range app.ws.AgentMgr().Get(agentID).State.Messages.Messages() {
+	for _, msg := range app.ws.AgentMgr().Node(agentID).State.Messages.Messages() {
 		if msg.ToolName == "async_execute_command" {
 			expanded = renderer.DisclosureExpanded(msg.InternalID)
 		}

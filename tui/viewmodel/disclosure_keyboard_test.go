@@ -9,7 +9,7 @@ import (
 	"crude/tui/chatprojection"
 	"crude/tui/theme"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -24,7 +24,7 @@ func TestCtrlAltE_TogglesNewestDisclosure(t *testing.T) {
 	sp := app.ws.PaneMgr().Ensure("ses_1_orch_1", subpane.PaneAgent, "ses_1_orch_1")
 	proj := app.subPaneProjections.Get("ses_1_orch_1", subpane.PaneAgent)
 	proj.renderer = ml
-	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &workspace.AgentState{Messages: sp.Messages})
+	app.ws.AgentMgr().AddOrchestrator("ses_1_orch_1", &agentstate.State{Messages: sp.Messages})
 	app.AgentView.SetActive("ses_1_orch_1")
 
 	// Seed two expandable messages: an early completed thought (collapsed by

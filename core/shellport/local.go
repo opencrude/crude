@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/gitrepo"
 	"crude/workspace/subpane"
@@ -51,8 +52,8 @@ func (l *local) InitialSettings() setting.Settings { return l.ws.InitialSettings
 func (l *local) InitialModelName() string          { return l.ws.InitialModelName }
 func (l *local) Logger() workspace.Logger          { return l.ws.Logger }
 
-func (l *local) AgentMgr() *workspace.AgentManager { return l.ws.AgentMgr }
-func (l *local) PaneMgr() *subpane.PaneManager     { return l.ws.PaneMgr }
+func (l *local) AgentMgr() *agentstate.Manager { return l.ws.AgentMgr }
+func (l *local) PaneMgr() *subpane.PaneManager { return l.ws.PaneMgr }
 
 func (l *local) Sessions() []*workspace.Session { return l.ws.Sessions }
 func (l *local) SessionsByID() map[string]*workspace.Session {

@@ -276,7 +276,7 @@ func askProblem(diags []insight.LSPDiagnostic) string {
 // use: a root agent with a composer, never the workspace Errand. Prepared
 // prompts also need an idle agent, so they never steer a running turn.
 func (m *App) askEligible(agentID string, idle bool) bool {
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil || node.State == nil || node.Parent != nil || m.AgentView.IsHidden(agentID) {
 		return false
 	}
@@ -367,7 +367,7 @@ func (m *App) finishAskChat(agentID string) tea.Cmd {
 		return nil
 	}
 	tab := m.Win.TabByTitle(m.agentTabTitle(agentID))
-	if m.ws.AgentMgr().Get(agentID) == nil || tab == nil {
+	if m.ws.AgentMgr().Node(agentID) == nil || tab == nil {
 		return nil
 	}
 	delete(m.askArrivals, agentID)

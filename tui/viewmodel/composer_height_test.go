@@ -18,7 +18,7 @@ func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
 			app.width, app.height = size[0], size[1]
 			app.AddOrchestrator("owner")
 			app.maybeHydrateComposerDraft()
-			app.ws.AgentMgr().Get("owner").State.Messages.AppendMessage(conversation.Message{
+			app.ws.AgentMgr().Node("owner").State.Messages.AppendMessage(conversation.Message{
 				Role: conversation.RoleAssistant, Content: "The transcript must remain visible while drafting.",
 			})
 			app.syncAgentMessages("owner", false)

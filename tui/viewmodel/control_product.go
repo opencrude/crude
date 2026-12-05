@@ -168,7 +168,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if err := decodeShellInput(r.Input, &in); err != nil {
 			return invalid(err)
 		}
-		if in.ID != r.Target.ResourceID || m.ws.AgentMgr().Get(in.ID) == nil {
+		if in.ID != r.Target.ResourceID || m.ws.AgentMgr().Node(in.ID) == nil {
 			return fail(control.Unavailable, "exact agent missing")
 		}
 		if r.CommandID == "agent.minimize" {
@@ -190,7 +190,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if in.ID != r.Target.ResourceID || !m.canRetryAgentRecovery(in.ID) {
 			return fail(control.Unavailable, "recovery unavailable")
 		}
-		status := m.ws.AgentMgr().Get(in.ID).State.RecoveryStatus()
+		status := m.ws.AgentMgr().Node(in.ID).State.RecoveryStatus()
 		if status.ID != in.Incident || status.Generation != in.Generation {
 			return fail(control.Stale, "recovery incident changed")
 		}

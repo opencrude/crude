@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
 	"crude/agent/collaboration"
@@ -83,12 +84,12 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 		if owner.backend.IsTurnActive() || activity.Children+activity.AsyncCommands+activity.Compaction > 0 || goals+loops > 0 || len(owner.backend.QueuedInputs()) > 0 {
 			return nil, errors.New("stop the session’s work and remove queued input before clearing it")
 		}
-		root := w.AgentMgr.Get(owner.AgentID)
+		root := w.AgentMgr.Node(owner.AgentID)
 		if root == nil {
 			return nil, errors.New("the session is still opening. Try again when it is open")
 		}
-		var scan func(*AgentNode) error
-		scan = func(node *AgentNode) error {
+		var scan func(*agentstate.Node) error
+		scan = func(node *agentstate.Node) error {
 			op.ownedAgentIDs = append(op.ownedAgentIDs, node.ID)
 			if node.State != nil {
 				if _, pending := node.State.ActionableRecovery(); pending {

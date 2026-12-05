@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -149,9 +148,4 @@ func backoffDelay(attempt int, cfg DialConfig) time.Duration {
 // All hints obey the same absolute ceiling as every other automatic retry.
 func serverHintedDelay(resp *http.Response, attempt int, cfg DialConfig) time.Duration {
 	return retry.ServerDelay(resp, backoffDelay(attempt, cfg), time.Now())
-}
-
-// waitForRetry blocks for delay or until ctx is cancelled.
-func waitForRetry(ctx context.Context, delay time.Duration) error {
-	return retry.Wait(ctx, delay)
 }

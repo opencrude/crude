@@ -11,13 +11,7 @@ func (w *Workspace) RecentActivity() projectstore.Activity {
 	var out projectstore.Activity
 	if w.AgentMgr != nil {
 		out.Agents.Observed = true
-		for _, node := range w.AgentMgr.byID {
-			// Live turns include provider and tool waits and prompts. A parked
-			// recovery or a dormant schedule is not a running agent.
-			if node.State.HasCancellableWork() {
-				out.Agents.Value++
-			}
-		}
+		out.Agents.Value = w.AgentMgr.CancellableCount()
 	}
 	out.Terminals.Value, out.Terminals.Observed = w.TermMgr.TryAliveCount()
 	out.Unsaved = recentUnsavedDocuments(w.LiveDocuments)

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/tui/agentnav"
@@ -14,7 +15,6 @@ import (
 	"crude/tui/editor"
 	"crude/tui/filetree"
 	"crude/tui/screens/launcher"
-	"crude/workspace"
 )
 
 // TestFocusPrecedence_TreeWinsOverVisibleLauncher verifies sidebar keyboard
@@ -31,7 +31,7 @@ func TestFocusPrecedence_TreeWinsOverVisibleLauncher(t *testing.T) {
 	app.ChatAreaHeight = 20
 	app.BufferMgr = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
-	wsOf(app).AgentMgr = workspace.NewAgentManager()
+	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 
 	app.launcherScreen.SetData(dir, nil)
@@ -73,7 +73,7 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 	dir := t.TempDir()
 	app := newFullTestApp(t)
 	app.width, app.height = 100, 30
-	wsOf(app).AgentMgr = workspace.NewAgentManager()
+	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 28)

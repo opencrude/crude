@@ -6,6 +6,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/workspace/agentstate"
 )
 
 func TestQueuedInputShowsOnePendingRowAndAdmitsInPlace(t *testing.T) {
@@ -17,9 +18,9 @@ func TestQueuedInputShowsOnePendingRowAndAdmitsInPlace(t *testing.T) {
 		t.Fatal("queued receipt was not accepted")
 	}
 	// The session also announces the queued row; it must not duplicate.
-	w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "input_queued", Data: map[string]any{"input_id": "queued-1", "text": "after compaction"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "input_queued", Data: map[string]any{"input_id": "queued-1", "text": "after compaction"}})
 	rows := 0
-	for _, message := range w.AgentMgr.Get("root").State.Messages.Messages() {
+	for _, message := range w.AgentMgr.Node("root").State.Messages.Messages() {
 		if message.InternalID == "queued-1" {
 			rows++
 			if !message.PendingSteering || message.Content != "after compaction" {
@@ -30,8 +31,8 @@ func TestQueuedInputShowsOnePendingRowAndAdmitsInPlace(t *testing.T) {
 	if rows != 1 {
 		t.Fatalf("queued input rendered %d rows", rows)
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "root", Type: "queued_input_admitted", Data: map[string]any{"input_id": "queued-1"}})
-	for _, message := range w.AgentMgr.Get("root").State.Messages.Messages() {
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: "queued_input_admitted", Data: map[string]any{"input_id": "queued-1"}})
+	for _, message := range w.AgentMgr.Node("root").State.Messages.Messages() {
 		if message.InternalID == "queued-1" && message.PendingSteering {
 			t.Fatal("admitted input is still pending")
 		}

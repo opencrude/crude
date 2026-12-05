@@ -19,7 +19,7 @@ func (m *App) canRetryAgentRecovery(agentID string) bool {
 	if m.ws.AgentMgr() == nil {
 		return false
 	}
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil {
 		return false
 	}
@@ -34,7 +34,7 @@ func (m *App) retryAgentRecovery(agentID string) tea.Cmd {
 		}
 		return nil
 	}
-	status := m.ws.AgentMgr().Get(agentID).State.RecoveryStatus()
+	status := m.ws.AgentMgr().Node(agentID).State.RecoveryStatus()
 	run := m.ws.PrepareAgentRecovery(agentID, status.ID, status.Generation)
 	if run == nil {
 		return nil
@@ -49,7 +49,7 @@ func (m *App) applyRecoveryRetryResult(result recoveryRetryResultMsg) {
 	if result.generation != m.workspaceSwitchGen.Load() || m.ws.AgentMgr() == nil || m.Feedback == nil {
 		return
 	}
-	if node := m.ws.AgentMgr().Get(result.agentID); node == nil || node.State == nil ||
+	if node := m.ws.AgentMgr().Node(result.agentID); node == nil || node.State == nil ||
 		node.State.RecoveryStatus().ID != result.incidentID {
 		return
 	}
@@ -63,7 +63,7 @@ func (m *App) applyRecoveryCancelResult(result recoveryCancelResultMsg) {
 	if result.generation != m.workspaceSwitchGen.Load() || m.ws.AgentMgr() == nil || result.err == nil {
 		return
 	}
-	node := m.ws.AgentMgr().Get(result.agentID)
+	node := m.ws.AgentMgr().Node(result.agentID)
 	if node == nil || node.State == nil || node.State.RecoveryStatus().ID != result.incidentID {
 		return
 	}

@@ -149,7 +149,7 @@ func TestPastedTextSendsCompleteContentButKeepsChatCompact(t *testing.T) {
 				t.Fatalf("turn settled before provider request: type=%s data=%+v", event.Type, event.Data)
 			}
 		case <-requestTimer.C:
-			node := app.ws.AgentMgr().Get(orch.ID)
+			node := app.ws.AgentMgr().Node(orch.ID)
 			var messages []conversation.Message
 			if node != nil && node.State != nil && node.State.Messages != nil {
 				messages = node.State.Messages.Messages()

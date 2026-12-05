@@ -92,7 +92,7 @@ func liveReplyShell(t *testing.T, standard string, wire providersim.Wire, progre
 }
 
 func liveReplyWaiting(app *App, id string) bool {
-	for _, message := range app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+	for _, message := range app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 		if message.ToolName == "agent_wait" && message.ToolStatus == conversation.ToolStatusCalling {
 			return true
 		}

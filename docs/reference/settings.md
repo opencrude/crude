@@ -82,6 +82,16 @@ Read/request snapshots and publication generations are detached projections, not
 extra configuration authorities. Parent changes affect later requests without
 relabeling old output or scanning and rewriting closed sessions.
 
+The same model-switch rule applies to Session, Workspace, and Application
+Settings. Only a change to the running agent's effective model or account
+ends a provider retry wait. A session pin takes precedence over a
+workspace choice, and a workspace choice takes precedence over the application
+default. Reset removes the pin and can expose a different inherited model.
+If the agent is waiting to retry a provider request, it ends that wait and
+continues the same turn on the new connection. Requests already in flight
+and their tool rounds are not interrupted, and the context-switch preference
+still applies. Unrelated or masked edits do not interrupt a wait.
+
 A connected preference save waits for the post-save settings publication to be
 installed by its owning shell before reporting success or rebasing the form.
 The core's derivation-generation fence prevents a reset from returning an older

@@ -68,3 +68,18 @@ func TestWaitAlwaysHonorsCancellation(t *testing.T) {
 		t.Fatalf("long cooldown is not promptly cancellable: %v", err)
 	}
 }
+
+func TestInterruptOutranksCooldownExpiryButNotCancellation(t *testing.T) {
+	wake := make(chan struct{})
+	close(wake)
+	for _, delay := range []time.Duration{0, MaxCooldown} {
+		if err := WaitInterruptible(t.Context(), delay, nil, wake); !errors.Is(err, ErrInterrupted) {
+			t.Fatalf("delay=%s: published wake was lost: %v", delay, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := WaitInterruptible(ctx, 0, wake, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("wake overrode Stop: %v", err)
+	}
+}

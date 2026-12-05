@@ -38,7 +38,7 @@ func launcherClockFixture(t testing.TB, mode string) (*App, *streamTestService, 
 
 func TestTerminalFocusKeepsChatActivityAnimating(t *testing.T) {
 	app, _, _ := regionTerminalFixture(t, 200)
-	state := app.ws.AgentMgr().Get("region-root").State
+	state := app.ws.AgentMgr().Node("region-root").State
 	state.Messages.AppendReasoning(reasoning.Delta{Text: "Inspecting the actual state", Kind: reasoning.Summary})
 	state.Running = true
 	app.syncAgentMessages("region-root", false)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -364,7 +365,7 @@ func TestLiveAndHydratedActivityGroupsAreIdentical(t *testing.T) {
 	} {
 		id := "call-" + string(rune('a'+i))
 		conv.UpdateToolStreaming(id, "persisted-"+id, c.tool, map[string]any{"command": operandString(c.operands, "command")})
-		conv.UpdateToolCall(id, "persisted-"+id, c.tool, workspace.SummarizeToolArgs(c.tool, c.rawArgs))
+		conv.UpdateToolCall(id, "persisted-"+id, c.tool, agentstate.SummarizeToolArgs(c.tool, c.rawArgs))
 		conv.UpdateToolResult(id, "persisted-"+id, c.content, transcript.ToolResult{})
 	}
 	for i := range 8 {
@@ -468,7 +469,7 @@ func liveToolMessages(t *testing.T, toolID string, c projectionCase) []conversat
 	data := map[string]any{"name": c.tool, "args": c.rawArgs}
 	maps.Copy(data, c.operands)
 	conv.UpdateToolStreaming(toolID, internalID, c.tool, data)
-	conv.UpdateToolCall(toolID, internalID, c.tool, workspace.SummarizeToolArgs(c.tool, c.rawArgs))
+	conv.UpdateToolCall(toolID, internalID, c.tool, agentstate.SummarizeToolArgs(c.tool, c.rawArgs))
 	if c.pathLabel != "" {
 		conv.UpdateToolProgress(toolID, internalID, c.tool, "streaming", "", c.pathLabel, c.added, c.removed, c.estTokens)
 	}
@@ -603,8 +604,8 @@ func TestPaintedCommandRowShowsRealOperators(t *testing.T) {
 	}
 
 	conv := transcript.New()
-	state := workspace.NewAgentState("agent", conv, nil)
-	state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{
+	state := agentstate.New("agent", conv, nil)
+	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{
 		"internal_id": "internal-1", "tool_id": "call-1", "name": "execute_command",
 		"args": string(payload),
 	}})

@@ -50,7 +50,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	right := newRemoteJourneyShell(t, runtime, root)
 	attachViewMemoryProfile(t, store, right, "right-terminal")
 	shells := []remoteJourneyShell{left, right}
-	remoteJourneyUntil(t, shells, func() bool { return right.app.ws.AgentMgr().Get(kept) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return right.app.ws.AgentMgr().Node(kept) != nil })
 
 	_, cmd := left.app.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // any input ends the frame
 	runAppCommand(t, left.app, cmd)
@@ -77,7 +77,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	attachViewMemoryProfile(t, store, back, "left-terminal")
 	shells = append(shells, back)
 	remoteJourneyUntil(t, shells, func() bool {
-		return back.app.ws.AgentMgr().Get(minimized) != nil && back.app.AgentView.ActiveID() == kept
+		return back.app.ws.AgentMgr().Node(minimized) != nil && back.app.AgentView.ActiveID() == kept
 	})
 	assertAgentIsPaintedView(t, back.app, kept)
 	if agentTabPresent(back.app, minimized) || !back.app.AgentView.IsHidden(minimized) {

@@ -62,7 +62,7 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	app.width = 80
 	app.height = 24
 	setupReproAgent(t, app, "repro-agent")
-	node := app.ws.AgentMgr().Get("repro-agent")
+	node := app.ws.AgentMgr().Node("repro-agent")
 	agent := node.State
 
 	// Long chat so the MAIN chat overflows too.
@@ -157,7 +157,7 @@ func TestThinkingScrolledWindowStable(t *testing.T) {
 	app.width = 80
 	app.height = 24
 	setupReproAgent(t, app, "scro-agent")
-	node := app.ws.AgentMgr().Get("scro-agent")
+	node := app.ws.AgentMgr().Node("scro-agent")
 	agent := node.State
 
 	app.handleAgentEvent(AgentEventMsg{Type: "thinking", AgentID: "scro-agent", Data: reasoning.Delta{Text: thinkingLines(40)}})
@@ -188,7 +188,7 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	app.height = 24
 	setupReproAgent(t, app, "done-scroll")
 	fillAgentChat(app, "done-scroll", 12, "earlier exchange")
-	node := app.ws.AgentMgr().Get("done-scroll")
+	node := app.ws.AgentMgr().Node("done-scroll")
 	state := node.State
 
 	var uniqueThinking strings.Builder

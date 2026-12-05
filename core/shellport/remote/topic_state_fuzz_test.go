@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/gitrepo"
 
 	"crude/core/coreclient"
@@ -153,7 +154,7 @@ func (a *stateFenceOracle) check(t *testing.T, w *Workspace) {
 			t.Fatalf("%s fault diverged: %v", stateFenceNames[i], got)
 		}
 	}
-	if w.view.Revision() != 1 || w.view.AgentMgr.Get("root").State.Messages.Messages()[0].Content != "retained-log" || w.topicCursors[coreprotocol.TopicWorkspace] != 1 {
+	if w.view.Revision() != 1 || w.view.AgentMgr.Node("root").State.Messages.Messages()[0].Content != "retained-log" || w.topicCursors[coreprotocol.TopicWorkspace] != 1 {
 		t.Fatal("state publication overwrote workspace log")
 	}
 }
@@ -198,7 +199,7 @@ func FuzzRemoteStateTopicFences(f *testing.F) {
 		clients := [2]*coreclient.Client{{}, {}}
 		view, err := coreclient.NewWorkspaceView(clients[0], coreprotocol.WorkspaceSnapshot{
 			ID: "fuzz-workspace", Root: "/fuzz-project", Revision: 1,
-			Agents: []workspace.AgentSnapshot{{ID: "root", ConversationRevision: 1,
+			Agents: []agentstate.Snapshot{{ID: "root", ConversationRevision: 1,
 				Messages: []conversation.Message{{InternalID: "message", Role: conversation.RoleAssistant, Content: "retained-log"}}}},
 		})
 		if err != nil {

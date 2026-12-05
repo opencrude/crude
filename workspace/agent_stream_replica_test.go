@@ -8,7 +8,7 @@ import (
 
 func TestConversationStreamImmediateIndependentReaders(t *testing.T) {
 	w := newIngressWorkspace(t)
-	c := w.AgentMgr.Get("root").State.Messages
+	c := w.AgentMgr.Node("root").State.Messages
 	readers := []*transcript.Conversation{transcript.New(), transcript.New(), transcript.New()}
 	want := ""
 	for i := range 600 {

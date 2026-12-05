@@ -11,7 +11,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/types/command"
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Opt-in production-shell capture with no provider calls or real user data.
@@ -24,7 +24,7 @@ func TestCommandOutcomeVisualAcceptance(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("outcome-owner")
-	state := app.ws.AgentMgr().Get("outcome-owner").State
+	state := app.ws.AgentMgr().Node("outcome-owner").State
 	state.Messages.AppendMessage(conversation.Message{Role: "user", Content: "Verify background command completion."})
 	state.Messages.AppendMessage(conversation.Message{InternalID: "build-call", Role: "tool", ToolName: "async_execute_command",
 		ToolCommand: "go build ./...", ToolStatus: "success", ToolPreviewPhase: "done"})
@@ -32,7 +32,7 @@ func TestCommandOutcomeVisualAcceptance(t *testing.T) {
 		{Handle: "settings-repro-build", Command: "go build ./...", PID: 41, Status: "completed", Duration: 4 * time.Second, ExitKnown: true, OutputBytes: 14},
 		{Handle: "tests", Command: "go test ./...", PID: 42, Status: "failed", Duration: 6 * time.Second, ExitKnown: true, ExitCode: 7, OutputBytes: 120, Error: "one test failed"},
 	} {
-		state.ApplyEvent(workspace.AgentEvent{Type: "collaboration_message", Data: collaboration.Event{
+		state.ApplyEvent(agentstate.Event{Type: "collaboration_message", Data: collaboration.Event{
 			ID: "outcome-" + info.Handle, Kind: collaboration.EventCommandOutcome, Origin: collaboration.OriginRuntime,
 			SenderName: "Background command " + info.Handle, Command: &info,
 			Body: "Model-only runtime guidance: read_async_output; do not rerun completed effects.",

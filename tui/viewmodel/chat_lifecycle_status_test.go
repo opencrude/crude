@@ -13,6 +13,7 @@ import (
 	"crude/types/reasoning"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func TestManualCompactionShowsOperationStatusInsteadOfIdlePlan(t *testing.T) {
@@ -93,7 +94,7 @@ func TestResumedManualCompactionBoundaryShowsReadyStatus(t *testing.T) {
 	id := addBackendTestOrchestrator(t, app)
 	planView := &activity.Plan{ID: "resumed-plan", Status: "active", Total: 4, Completed: 3,
 		Current: []activity.Step{{Number: 4, Text: "Run build, tests, and lint"}}}
-	app.ws.AgentMgr().Get(id).State.Messages.AppendMessage(conversation.Message{
+	app.ws.AgentMgr().Node(id).State.Messages.AppendMessage(conversation.Message{
 		InternalID: "resumed-compaction", Role: conversation.RoleStatus,
 		LifecyclePhase: "compaction_completed", LifecycleOperationID: "resumed-compaction",
 		LifecycleTrigger: "manual", LifecycleCompleted: 4, LifecycleStageCount: 4,
@@ -134,11 +135,11 @@ func TestCompactionBoundaryPaintsIdenticallyLiveAndHydrated(t *testing.T) {
 					"stage": 2, "completed_stages": 1, "stage_count": 4, "stage_label": "Distilling work",
 					"before_tokens": 420000,
 				}
-				_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "context_compaction_started", AgentID: id, Data: data})
-				_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "context_compaction_stage", AgentID: id, Data: data})
+				_ = app.handleAgentDomainEvent(agentstate.Event{Type: "context_compaction_started", AgentID: id, Data: data})
+				_ = app.handleAgentDomainEvent(agentstate.Event{Type: "context_compaction_stage", AgentID: id, Data: data})
 			})
 			hydrated := compactionBoundaryLines(t, func(app *App, id string) {
-				app.ws.AgentMgr().Get(id).State.Messages.AppendMessage(conversation.Message{
+				app.ws.AgentMgr().Node(id).State.Messages.AppendMessage(conversation.Message{
 					InternalID: "compact-operation", Role: conversation.RoleStatus, LifecyclePhase: "compaction_extracting",
 					LifecycleOperationID: "compact-operation", LifecycleTrigger: tc.trigger,
 					LifecycleStageName: "Distilling work", LifecycleStageIndex: 2, LifecycleCompleted: 1, LifecycleStageCount: 4,
@@ -177,7 +178,7 @@ func TestSubmitProjectsLifecycleIntoChatNotBottomStatus(t *testing.T) {
 	agentID := addBackendTestOrchestrator(t, app)
 
 	runAppCommand(t, app, app.submitInput(agentID, "inspect lifecycle", nil))
-	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	if len(messages) != 2 || messages[1].Role != conversation.RoleStatus || messages[1].LifecyclePhase != "preparing" {
 		t.Fatalf("submitted conversation = %#v", messages)
 	}
@@ -199,13 +200,13 @@ func TestPostCompactionThinkingCoalescesAndPaintsAfterBoundary(t *testing.T) {
 		"stage": 4, "completed_stages": 4, "stage_count": 4,
 		"before_tokens": 155955, "after_tokens": 10476,
 	}
-	_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "context_compaction_started", AgentID: agentID, Data: base})
-	_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "context_compacted", AgentID: agentID, Data: base})
+	_ = app.handleAgentDomainEvent(agentstate.Event{Type: "context_compaction_started", AgentID: agentID, Data: base})
+	_ = app.handleAgentDomainEvent(agentstate.Event{Type: "context_compacted", AgentID: agentID, Data: base})
 	app.appendAgentMessage(agentID, conversation.ChatMessage{Role: conversation.RoleUser, Content: "continue after compact"})
-	_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "thinking", AgentID: agentID, Data: reasoning.Delta{Text: "first "}})
-	_ = app.handleAgentDomainEvent(workspace.AgentEvent{Type: "thinking", AgentID: agentID, Data: reasoning.Delta{Text: "second"}})
+	_ = app.handleAgentDomainEvent(agentstate.Event{Type: "thinking", AgentID: agentID, Data: reasoning.Delta{Text: "first "}})
+	_ = app.handleAgentDomainEvent(agentstate.Event{Type: "thinking", AgentID: agentID, Data: reasoning.Delta{Text: "second"}})
 
-	messages := app.ws.AgentMgr().Get(agentID).State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
 	statusAt, userAt, thinkingAt, thinkingCount := -1, -1, -1, 0
 	for index, message := range messages {
 		switch {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/workspace/terminalruntime"
@@ -168,14 +169,14 @@ type SessionSnapshot struct {
 // WorkspaceSnapshot intentionally excludes services and credentials. It is a
 // boundary snapshot, never a per-frame or per-token export.
 type WorkspaceSnapshot struct {
-	ID        string                    `json:"id"`
-	Root      string                    `json:"root"`
-	Username  string                    `json:"username"`
-	StartedAt time.Time                 `json:"started_at"`
-	Revision  uint64                    `json:"revision"`
-	Agents    []workspace.AgentSnapshot `json:"agents"`
-	Sessions  []SessionSnapshot         `json:"sessions"`
-	Settings  ShellSettings             `json:"settings"`
+	ID        string                `json:"id"`
+	Root      string                `json:"root"`
+	Username  string                `json:"username"`
+	StartedAt time.Time             `json:"started_at"`
+	Revision  uint64                `json:"revision"`
+	Agents    []agentstate.Snapshot `json:"agents"`
+	Sessions  []SessionSnapshot     `json:"sessions"`
+	Settings  ShellSettings         `json:"settings"`
 }
 
 // Only display preferences and connection identifiers belong in unsolicited
@@ -292,8 +293,8 @@ type AgentChangesRequest struct {
 }
 
 type AgentDelta struct {
-	State        workspace.AgentSnapshot `json:"state"`
-	Conversation transcript.Delta        `json:"conversation"`
+	State        agentstate.Snapshot `json:"state"`
+	Conversation transcript.Delta    `json:"conversation"`
 }
 
 type AgentChangesResult struct {

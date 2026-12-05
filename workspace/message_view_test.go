@@ -11,6 +11,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/types/attachment"
 	"crude/types/conversation"
+	"crude/workspace/agentstate"
 )
 
 func TestRestoredTranscriptKeepsAddressedDeliveryOrder(t *testing.T) {
@@ -98,8 +99,8 @@ func TestRestoredTranscriptKeepsAddressedDeliveryOrder(t *testing.T) {
 			}
 			// Live delivery has one canonical row with original evidence. A
 			// previously saved projection must not cause another copy.
-			live := NewAgentState(relation.to, nil, nil)
-			live.ApplyEvent(AgentEvent{Type: "collaboration_message", Data: note})
+			live := agentstate.New(relation.to, nil, nil)
+			live.ApplyEvent(agentstate.Event{Type: "collaboration_message", Data: note})
 			for _, old := range [][]conversation.Message{restore, append(append([]conversation.Message(nil), restore...), live.Messages.Messages()[0])} {
 				got := orderRestoredTranscript(ctx, board, relation.to, old, nil)
 				if len(got) != 4 || got[0].InternalID != "first-prompt" || got[1].InternalID != "progress" ||
@@ -273,24 +274,24 @@ func TestConvertMessagesForDisplayKeepsExplicitContextBoundarySnapshots(t *testi
 // trigger alone, so a resumed record that lost the trigger, the stage label or
 // the token result would paint a different row for the same operation.
 func TestAutomaticCompactionBoundaryFieldsMatchLiveAndResumed(t *testing.T) {
-	state := NewAgentState("agent", nil, nil)
+	state := agentstate.New("agent", nil, nil)
 	data := map[string]any{
 		"request_id": "compact-auto", "trigger": "automatic", "role": "root",
 		"stage": 2, "completed_stages": 1, "stage_count": 4, "stage_label": "Distilling work",
 		"before_tokens": 420000, "context_window": 500000,
 	}
-	state.ApplyEvent(AgentEvent{Type: "context_compaction_started", Data: data})
-	state.ApplyEvent(AgentEvent{Type: "context_compaction_stage", Data: data})
+	state.ApplyEvent(agentstate.Event{Type: "context_compaction_started", Data: data})
+	state.ApplyEvent(agentstate.Event{Type: "context_compaction_stage", Data: data})
 	messages := state.Messages.Messages()
 	if len(messages) != 1 {
 		t.Fatalf("live compaction rows = %+v", messages)
 	}
 	live := messages[0]
-	resumed := messageFromView(compactionRecordView(sessiondb.CompactionRecord{
+	resumed := compactionRecordView(sessiondb.CompactionRecord{
 		OperationID: "compact-auto", SessionID: "session", AgentID: "agent", Trigger: "automatic", Role: "root",
 		State: sessiondb.CompactionExtracting, StageName: "work", StageIndex: 2,
 		CompletedStages: 1, StageCount: 4, BeforeTokens: 420000, ContextWindow: 500000,
-	}))
+	})
 	if live.LifecyclePhase != "compaction_extracting" || live.LifecyclePhase != resumed.LifecyclePhase {
 		t.Fatalf("phase live=%q resumed=%q", live.LifecyclePhase, resumed.LifecyclePhase)
 	}

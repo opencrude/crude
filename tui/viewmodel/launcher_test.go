@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/types/conversation"
@@ -15,7 +16,6 @@ import (
 	"crude/tui/screens/launcher"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 type testLogger struct{}
@@ -78,7 +78,7 @@ func TestLauncher_AddOrchestrator_CreatesAgent(t *testing.T) {
 	if app.launcherScreen != nil {
 		t.Fatal("launcher should be cleared by AddOrchestrator")
 	}
-	n := app.ws.AgentMgr().Get("ses_1_orch_1")
+	n := app.ws.AgentMgr().Node("ses_1_orch_1")
 	if n == nil {
 		t.Fatal("orchestrator agent should exist")
 	}
@@ -100,7 +100,7 @@ func TestLauncher_AddOrchestrator_ClearsLauncher(t *testing.T) {
 	if app.launcherScreen != nil {
 		t.Fatal("launcher should be cleared by AddOrchestrator")
 	}
-	if app.ws.AgentMgr().Get("ses_1_orch_1") == nil {
+	if app.ws.AgentMgr().Node("ses_1_orch_1") == nil {
 		t.Fatal("orchestrator agent should exist")
 	}
 	if app.AgentView.ActiveID() != "ses_1_orch_1" {
@@ -148,7 +148,7 @@ func TestSubAgentStarted_SubAgentWithParent(t *testing.T) {
 
 	// Create the parent orchestrator via AddOrchestrator
 	app.AddOrchestrator("ses_1_orch_1")
-	parent := app.ws.AgentMgr().Get("ses_1_orch_1")
+	parent := app.ws.AgentMgr().Node("ses_1_orch_1")
 	parent.State.Messages.UpdateToolCall("tool-1", "internal-1", "agent_start", "category: researcher description: inspect lifecycle")
 
 	// Create a sub-agent with parent_id
@@ -165,7 +165,7 @@ func TestSubAgentStarted_SubAgentWithParent(t *testing.T) {
 	}
 	app.handleAgentEvent(subEvt)
 
-	subAgent := app.ws.AgentMgr().Get("ses_1_orch_1_sub_abc")
+	subAgent := app.ws.AgentMgr().Node("ses_1_orch_1_sub_abc")
 	if subAgent == nil {
 		t.Fatal("sub-agent should exist")
 	}
@@ -203,16 +203,16 @@ func TestMultipleOrchestrators(t *testing.T) {
 	app.AddOrchestrator("ses_1_orch_1")
 
 	// Add a sub-agent via the manager (simulating handleAgentEvent flow)
-	app.ws.AgentMgr().AddSubAgent("ses_1_sub_abc", "ses_1_orch_1", "helper", "", "", &workspace.AgentState{})
+	app.ws.AgentMgr().AddSubAgent("ses_1_sub_abc", "ses_1_orch_1", "helper", "", "", &agentstate.State{})
 	app.syncAgentWindowTabs()
 
 	if app.ws.AgentMgr().Count() != 2 {
 		t.Fatalf("expected 2 agents (orchestrator + sub), got %d", app.ws.AgentMgr().Count())
 	}
-	if app.ws.AgentMgr().Get("ses_1_orch_1") == nil {
+	if app.ws.AgentMgr().Node("ses_1_orch_1") == nil {
 		t.Fatal("orchestrator should exist")
 	}
-	if app.ws.AgentMgr().Get("ses_1_sub_abc") == nil {
+	if app.ws.AgentMgr().Node("ses_1_sub_abc") == nil {
 		t.Fatal("sub-agent should exist")
 	}
 

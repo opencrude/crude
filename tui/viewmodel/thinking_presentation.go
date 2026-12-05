@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -19,14 +20,14 @@ import (
 // into a second store or changing what goes to the model or the session DB.
 type thinkingPresentationKey struct {
 	session *workspace.Session
-	agent   *workspace.AgentState
+	agent   *agentstate.State
 	thought string
 }
 
-func (m *App) thinkingKey(agent *workspace.AgentState) thinkingPresentationKey {
+func (m *App) thinkingKey(agent *agentstate.State) thinkingPresentationKey {
 	return thinkingPresentationKey{session: m.ws.SessionForAgent(agent.ID), agent: agent}
 }
-func (m *App) thinkingPaneID(agent *workspace.AgentState) string {
+func (m *App) thinkingPaneID(agent *agentstate.State) string {
 	if agent == nil {
 		return ""
 	}
@@ -38,6 +39,8 @@ func (m *App) thinkingPaneID(agent *workspace.AgentState) string {
 	}
 	return ""
 }
+
+// Get looks up an inline pane, including thinking panes owned by this shell.
 func (m *App) Get(id string) *subpane.SubPane {
 	for _, pane := range m.thinkingPresentations {
 		if pane.ID == id {
@@ -49,7 +52,7 @@ func (m *App) Get(id string) *subpane.SubPane {
 
 // dropThinkingPresentation ends the agent's live pane. Expanded done panes
 // stay until the user collapses them.
-func (m *App) dropThinkingPresentation(agent *workspace.AgentState) {
+func (m *App) dropThinkingPresentation(agent *agentstate.State) {
 	if agent == nil {
 		return
 	}
@@ -72,7 +75,7 @@ func (m *App) dropThinkingPane(key thinkingPresentationKey) {
 
 // clearThinkingPresentationOwner releases shell state for an exact removed
 // agent. Workspace switches can instead discard the entire local registry.
-func (m *App) clearThinkingPresentationOwner(agent *workspace.AgentState) {
+func (m *App) clearThinkingPresentationOwner(agent *agentstate.State) {
 	for key := range m.thinkingPresentations {
 		if key.agent == agent {
 			m.dropThinkingPane(key)
@@ -129,7 +132,7 @@ func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *subpane.Su
 // reconcileThinkingPresentation assigns the active thought to either the strip
 // or a pane, and gives each explicitly expanded settled thought its own pane.
 // This runs on conversation sync and disclosure, never on a paint tick.
-func (m *App) reconcileThinkingPresentation(agent *workspace.AgentState, renderer *chatprojection.Renderer) {
+func (m *App) reconcileThinkingPresentation(agent *agentstate.State, renderer *chatprojection.Renderer) {
 	active, live := agent.Messages.ActiveThinking()
 	live = live && !agent.Cancelling && active.Content != ""
 	owner := m.thinkingKey(agent)
@@ -190,7 +193,7 @@ func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversat
 // selected split's width. Raw thinking does not need geometry at all.
 func (m *App) thinkingPreviewWidth(id string) int {
 	if m.mainPanes != nil {
-		for node := m.ws.AgentMgr().Get(id); node != nil; node = node.Parent {
+		for node := m.ws.AgentMgr().Node(id); node != nil; node = node.Parent {
 			view := m.mainPanes.agentViews[node.ID]
 			if view == nil {
 				continue

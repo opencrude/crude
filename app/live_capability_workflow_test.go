@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"crude/agent/turnloop"
+	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
 	"crude/agent/provider"
@@ -234,7 +235,7 @@ verification codes; never invent a record identifier or reuse an old remote code
 	visual := startLiveCapabilityVisual(t, ws, firstOrchestrator.ID, firstSender)
 	if visual == nil {
 		ws.AgentMgr.AddOrchestrator(firstOrchestrator.ID,
-			workspace.NewAgentState(firstOrchestrator.ID, transcript.New(), &appLogger{}))
+			agentstate.New(firstOrchestrator.ID, transcript.New(), &appLogger{}))
 	}
 	if !ws.SetYoloForAgent(firstOrchestrator.ID, false) {
 		ws.Close()
@@ -332,7 +333,7 @@ verification codes; never invent a record identifier or reuse an old remote code
 		t.Fatal(err)
 	}
 	reopened.AgentMgr.AddOrchestrator(resumedOrchestrator.ID,
-		workspace.NewAgentState(resumedOrchestrator.ID, transcript.New(), &appLogger{}))
+		agentstate.New(resumedOrchestrator.ID, transcript.New(), &appLogger{}))
 	if !reopened.SetYoloForAgent(resumedOrchestrator.ID, true) {
 		t.Fatal("failed to enable resumed read-only policy")
 	}
@@ -357,7 +358,7 @@ verification codes; never invent a record identifier or reuse an old remote code
 		t.Fatal(err)
 	}
 	reopened.AgentMgr.AddOrchestrator(secondOrchestrator.ID,
-		workspace.NewAgentState(secondOrchestrator.ID, transcript.New(), &appLogger{}))
+		agentstate.New(secondOrchestrator.ID, transcript.New(), &appLogger{}))
 	if !reopened.SetYoloForAgent(secondOrchestrator.ID, true) {
 		reopened.Close()
 		t.Fatal("failed to enable second isolated read-only YOLO policy")

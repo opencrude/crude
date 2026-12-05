@@ -122,7 +122,7 @@ func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFram
 	title := "Chat"
 	if m.findChatTitle != "" {
 		title = m.findChatTitle
-	} else if node := m.ws.AgentMgr().Get(m.findChat.AgentID()); node != nil {
+	} else if node := m.ws.AgentMgr().Node(m.findChat.AgentID()); node != nil {
 		if label := m.agentLabel(node); label != "" {
 			title = label
 		}

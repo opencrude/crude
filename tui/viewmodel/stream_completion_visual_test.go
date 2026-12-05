@@ -79,7 +79,7 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.emit("recovery", m.status)
 			cmd := m.emit("done", map[string]any{"reason": "completed", "content": streamParityAnswer})
 			var answers []string
-			for _, message := range m.ws.AgentMgr().Get("stream-owner").State.Messages.Messages() {
+			for _, message := range m.ws.AgentMgr().Node("stream-owner").State.Messages.Messages() {
 				if message.Role == conversation.RoleAssistant && message.TurnGeneration == 1 {
 					answers = append(answers, message.Content)
 				}
@@ -93,7 +93,7 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.completed {
 				return m, nil
 			}
-			state := m.ws.AgentMgr().Get("stream-owner").State
+			state := m.ws.AgentMgr().Node("stream-owner").State
 			messages := state.Messages.Messages()
 			order := make([]string, len(messages))
 			for i := range messages {

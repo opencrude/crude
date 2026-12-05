@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/promptrefs"
 
 	"crude/agent/session"
@@ -47,7 +48,7 @@ type Session struct {
 
 	// AgentState holds the streaming/thinking state and live conversation data
 	// for this session's orchestrator. This is what AgentNode.State points to.
-	AgentState *AgentState
+	AgentState *agentstate.State
 
 	// Settings is the domain snapshot for this conversation's provider/model/
 	// thinking overrides. The TUI creates a retained presentation projection

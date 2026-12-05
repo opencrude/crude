@@ -37,7 +37,7 @@ func newThinkingSelectionApp(t *testing.T, kind reasoning.Kind) *thinkingSelecti
 		fmt.Fprintf(&trace, "Paragraph %02d holds evidence.\n\n", i)
 	}
 	fixture.stream(trace.String() + "selectable tokens stay here")
-	paneID := app.thinkingPaneID(app.ws.AgentMgr().Get("agent").State)
+	paneID := app.thinkingPaneID(app.ws.AgentMgr().Node("agent").State)
 	if paneID == "" {
 		t.Fatal("long thought did not open a pane")
 	}

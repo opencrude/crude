@@ -41,12 +41,12 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	}
 	send("Keep this prompt")
 	remoteJourneyUntil(t, shells, func() bool {
-		node := one.app.ws.AgentMgr().Get(id)
+		node := one.app.ws.AgentMgr().Node(id)
 		return requests.Load() == 1 && node != nil && !node.IsActive() && strings.Contains(one.app.View().RenderContent(), "SAVED answer")
 	})
 	send("HOLD until terminated")
 	remoteJourneyUntil(t, shells, func() bool {
-		node := one.app.ws.AgentMgr().Get(id)
+		node := one.app.ws.AgentMgr().Node(id)
 		return requests.Load() == 2 && node != nil && node.State.Streaming
 	})
 
@@ -65,7 +65,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		noIssue()
 		for _, shell := range shells {
-			if shell.app.ws.AgentMgr().Get(id) != nil {
+			if shell.app.ws.AgentMgr().Node(id) != nil {
 				return false
 			}
 		}
@@ -80,7 +80,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		noIssue()
 		for index, shell := range shells {
-			if shell.app.ws.AgentMgr().Get(id) != nil {
+			if shell.app.ws.AgentMgr().Node(id) != nil {
 				t.Fatalf("shell %d shows the terminated agent again", index)
 			}
 			if strings.Contains(shell.app.View().RenderContent(), "resynchron") {
@@ -117,7 +117,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 		view := two.app.View().RenderContent()
 		return strings.Contains(view, "SAVED answer") && strings.Contains(view, "HOLD until terminated")
 	})
-	if requests.Load() != 2 || two.app.ws.AgentMgr().Get(two.app.AgentView.ActiveID()).IsActive() {
+	if requests.Load() != 2 || two.app.ws.AgentMgr().Node(two.app.AgentView.ActiveID()).IsActive() {
 		t.Fatal("reopening started the terminated turn again")
 	}
 	if rows := agentsPanel(t, two.app); panelRow(rows, previousAgentsEmpty) < 0 {

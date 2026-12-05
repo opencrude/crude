@@ -45,7 +45,7 @@ func setupChatRoutingApp(t *testing.T, viewportH int, rows []chatprojection.Mess
 	app.AddOrchestrator(
 		"agent")
 
-	node := app.ws.AgentMgr().Get("agent")
+	node := app.ws.AgentMgr().Node("agent")
 	node.State.Completed = false
 	node.State.Streaming = false
 	node.State.Thinking = false
@@ -158,7 +158,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 
 	t.Run("esc_clears_nonempty_input_when_agent_idle", func(t *testing.T) {
 		app, _ := setupChatRoutingApp(t, 3, []chatprojection.MessageRow{{ID: "m1", Lines: []string{"x"}}})
-		node := app.ws.AgentMgr().Get("agent")
+		node := app.ws.AgentMgr().Node("agent")
 		node.State.Completed = true
 		node.State.Streaming = false
 		node.State.Thinking = false
@@ -210,7 +210,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		}
 
 		scroll.StickToBottom()
-		node := app.ws.AgentMgr().Get("agent")
+		node := app.ws.AgentMgr().Node("agent")
 		node.State.Messages.AppendMessage(conversation.Message{
 			Role: conversation.RoleAssistant, Content: "another chunk\nmore lines", Time: time.Now(),
 		})
@@ -238,7 +238,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 			t.Fatalf("setup: need disarmed mid-scroll offset, off=%d max=%d", wantOff, maxBefore)
 		}
 
-		node := app.ws.AgentMgr().Get("agent")
+		node := app.ws.AgentMgr().Node("agent")
 		node.State.Messages.AppendMessage(conversation.Message{
 			Role: conversation.RoleAssistant, Content: strings.Repeat("appended line\n", 8), Time: time.Now(),
 		})

@@ -16,7 +16,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/recovery"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // Wire timestamps carry an instant, not a Go location. In particular decoding
@@ -60,8 +60,8 @@ func TestWireTimestampRenderedSemantics(t *testing.T) {
 					t.Fatalf("wire and hydrated clock paint differ: %v vs %v", decoded.Time, hydrated.Time.UTC())
 				}
 			}
-			snapshot := workspace.AgentSnapshot{LastTokenTime: instant}
-			var snapshotOut workspace.AgentSnapshot
+			snapshot := agentstate.Snapshot{LastTokenTime: instant}
+			var snapshotOut agentstate.Snapshot
 			wireTimeRoundTrip(t, &snapshot, &snapshotOut)
 			assertWireInstant(t, snapshotOut.LastTokenTime, instant)
 			update := coreprotocol.ConversationUpdate{LastTokenTime: instant}

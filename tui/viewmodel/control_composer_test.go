@@ -24,7 +24,7 @@ func TestProductComposerExactOwnDraftStaging(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	m := one.app
 	remoteJourneyUntil(t, shells, func() bool { return m.composerHydratedFor == m.ActiveSession && !m.draftOwner(m.ActiveSession).loading })
 	session := m.ActiveSession.SessionID
@@ -92,7 +92,7 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 	remoteJourneyUntil(t, shells, func() bool {
 		// Inventory delivery can precede mounting the peer's root session.
 		// A draft typed into its launcher is not a draft for this session.
-		return two.app.ws.AgentMgr().Get(id) != nil &&
+		return two.app.ws.AgentMgr().Node(id) != nil &&
 			two.app.ActiveSession != nil && two.app.ActiveSession.SessionID == one.app.ActiveSession.SessionID &&
 			two.app.composerHydratedFor == two.app.ActiveSession && !two.app.draftOwner(two.app.ActiveSession).loading &&
 			one.app.composerHydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
@@ -157,7 +157,7 @@ func TestConnectedExternalComposerSendReachesProviderWithOriginalProvenance(t *t
 		t.Fatal("real provider request lost control provenance", request.Messages)
 	}
 	remoteJourneyUntil(t, shells, func() bool {
-		for _, message := range one.app.ws.AgentMgr().Get(id).State.Messages.Messages() {
+		for _, message := range one.app.ws.AgentMgr().Node(id).State.Messages.Messages() {
 			if message.Content == "externally submitted captured draft" {
 				if message.Origin != provider.OriginRuntimeContext {
 					t.Fatal("external input became human", message.Origin)

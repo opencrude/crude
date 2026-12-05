@@ -52,13 +52,13 @@ func TestConnectedSessionDeckThinkingSaveReceipt(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	one.app.Input.SetInput("owner draft")
 	two.app.Input.SetInput("peer draft")
 	// A distinct session on the peer does not authorize addressing this deck
 	// with its session ID, even though both sessions belong to one workspace.
 	otherID := remoteJourneyCreate(t, two)
-	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentMgr().Get(otherID) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentMgr().Node(otherID) != nil })
 	foreignSession := two.app.ActiveSession.SessionID
 	two.app.Input.SetInput("peer draft")
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "session"}, nil)
@@ -179,7 +179,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
 	admitDeckController(t, runtime, root)
-	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Get(id) != nil })
+	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	runAppCommand(t, one.app, one.app.submitInput(id, "Ask fixture", nil))
 	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agentPrompts) == 1 && len(two.app.agentPrompts) == 1 })
 	one.app.Input.SetInput("preserved composer")

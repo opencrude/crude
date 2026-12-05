@@ -11,6 +11,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
 
@@ -23,9 +24,9 @@ func TestCancelledAgentEnvelopeRetainsLateSemanticEvidenceWithoutReactivation(t 
 				app.AddOrchestrator("root")
 				if owner == "child" {
 					pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-					app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
+					app.ws.AgentMgr().AddSubAgent("child", "root", "Child", "model", "researcher", agentstate.New("child", pane.Messages, app.ws.Logger()))
 				}
-				state := app.ws.AgentMgr().Get(owner).State
+				state := app.ws.AgentMgr().Node(owner).State
 				sequence := uint64(0)
 				deliver := func(kind string, data any) turnloop.AgentEvent {
 					sequence++
@@ -110,9 +111,9 @@ func TestSubAgentTerminalStatusIsNamedRoleAwareAndForcesCachedFooterFrame(t *tes
 			app.width, app.height = 120, 30
 			app.AddOrchestrator("root")
 			pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-			app.ws.AgentMgr().AddSubAgent("child", "root", "Samuel sub Rebecca", "model", "researcher", workspace.NewAgentState("child", pane.Messages, app.ws.Logger()))
+			app.ws.AgentMgr().AddSubAgent("child", "root", "Samuel sub Rebecca", "model", "researcher", agentstate.New("child", pane.Messages, app.ws.Logger()))
 			app.framePresented, app.frameGate.deferred, app.frameGate.due = true, true, false
-			app.handleSubAgentCompleted(workspace.AgentEvent{Type: "sub_agent_completed", Data: map[string]string{
+			app.handleSubAgentCompleted(agentstate.Event{Type: "sub_agent_completed", Data: map[string]string{
 				"agent_id": "child", "agent_name": "Samuel sub Rebecca", "category": "researcher", "status": tc.status,
 			}})
 			if app.shouldDeferFrame() {
@@ -139,7 +140,7 @@ func TestClosingOrchestratorTabCleansEntireAgentSubtree(t *testing.T) {
 	app.subPaneProjections.Get("child", subpane.PaneAgent)
 	child := app.ws.AgentMgr().AddSubAgent(
 		"child", "root", "Researcher", "child-model", "researcher",
-		workspace.NewAgentState("child", childPane.Messages, nil),
+		agentstate.New("child", childPane.Messages, nil),
 	)
 	if child == nil {
 		t.Fatal("failed to create child agent")
@@ -211,7 +212,7 @@ func TestLateSubAgentStartAfterParentCloseIsDropped(t *testing.T) {
 		},
 	})
 
-	if app.ws.AgentMgr().Get("late-child") != nil {
+	if app.ws.AgentMgr().Node("late-child") != nil {
 		t.Fatal("late child was added without a live parent")
 	}
 	if app.ws.PaneMgr().Has("late-child") {
@@ -231,7 +232,7 @@ func TestRetryEventReachesCanonicalTranscript(t *testing.T) {
 	for _, attempt := range []int{1, 2} {
 		app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "retry", Data: map[string]any{"attempt": attempt, "limit": 6, "backoff": float64(3), "reason": "Provider temporarily unavailable"}})
 	}
-	messages := app.ws.AgentMgr().Get("root").State.Messages.Messages()
+	messages := app.ws.AgentMgr().Node("root").State.Messages.Messages()
 	count := 0
 	for _, message := range messages {
 		if message.LifecyclePhase == "retrying" {
@@ -270,7 +271,7 @@ func TestSubAgentTerminalEventCannotRecreateGhostIdleStatus(t *testing.T) {
 		},
 	})
 
-	child := app.ws.AgentMgr().Get("child")
+	child := app.ws.AgentMgr().Node("child")
 	if child == nil || child.State == nil || !child.State.Completed || child.State.Status != "cancelled" {
 		t.Fatalf("terminal child state = %#v", child)
 	}
@@ -282,7 +283,7 @@ func TestSubAgentTerminalEventCannotRecreateGhostIdleStatus(t *testing.T) {
 func TestFailedSubAgentParentRowAndReviewPaneRemainAuditable(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	root := app.ws.AgentMgr().Get("root").State.Messages
+	root := app.ws.AgentMgr().Node("root").State.Messages
 	root.UpdateToolCall("spawn-1", "tool-1", "agent_start", "category: researcher")
 	app.handleAgentEvent(AgentEventMsg{Type: "sub_agent_started", AgentID: "child", Data: map[string]string{
 		"agent_id": "child", "agent_name": "Lily", "category": "researcher", "task": "Inspect recovery", "parent_id": "root", "parent_tool_id": "spawn-1",
@@ -311,7 +312,7 @@ func TestFailedSubAgentParentRowAndReviewPaneRemainAuditable(t *testing.T) {
 func TestParallelSubAgentStartsLinkToTheirOwnParentCalls(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
-	parent := app.ws.AgentMgr().Get("root").State.Messages
+	parent := app.ws.AgentMgr().Node("root").State.Messages
 	parent.UpdateToolCall("first", "first-msg", "agent_start", "description: inspect")
 	parent.UpdateToolCall("second", "second-msg", "agent_start", "description: test")
 	for _, start := range []struct{ id, name, call string }{
@@ -355,7 +356,7 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 			"agent_id": "child", "agent_name": "Child", "status": "completed",
 		},
 	})
-	child := app.ws.AgentMgr().Get("child")
+	child := app.ws.AgentMgr().Node("child")
 	if child == nil || !child.IsCompleted() || !app.AgentView.IsHidden(child.ID) {
 		t.Fatalf("completed child was not archived: %#v", child)
 	}
@@ -400,7 +401,7 @@ func TestCompletingActiveChildSelectsVisibleRootAndPromptTarget(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
+	childState := agentstate.New("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "researcher", childState)
 	app.switchToAgentView("child")
 	if app.activeAgentTabID() != "child" {
@@ -441,7 +442,7 @@ func TestDangerousBackgroundAgentAlertIsVisibleWithoutChangingSelection(t *testi
 	defer ws.Close()
 	app.AddOrchestrator("root")
 	pane := app.ws.PaneMgr().Ensure("child", subpane.PaneAgent, "child")
-	childState := workspace.NewAgentState("child", pane.Messages, app.ws.Logger())
+	childState := agentstate.New("child", pane.Messages, app.ws.Logger())
 	app.ws.AgentMgr().AddSubAgent("child", "root", "child", "model", "crafter", childState)
 	app.MinimizeAgent("child")
 	path := openEditorTabs(t, app, "main.go")[0]
@@ -451,7 +452,7 @@ func TestDangerousBackgroundAgentAlertIsVisibleWithoutChangingSelection(t *testi
 		Data: map[string]any{"risk": "blocked", "reason": "Blocked disk write"},
 	})
 	app.paintShellFrame()
-	child := app.ws.AgentMgr().Get("child")
+	child := app.ws.AgentMgr().Node("child")
 	if !app.AgentView.IsHidden(child.ID) || app.AgentView.ActiveID() == "child" || app.EditorState.ActiveView != path {
 		t.Fatalf("background alert changed navigation: hidden=%v active=%q editor=%q", app.AgentView.IsHidden(child.ID), app.AgentView.ActiveID(), app.EditorState.ActiveView)
 	}

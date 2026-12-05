@@ -3,12 +3,13 @@ package workspace
 import (
 	"crude/types/conversation"
 	"crude/types/statuscenter"
+	"crude/workspace/agentstate"
 )
 
 // AgentActivity projects one owner's lifecycle and conversation without I/O or
 // inferring status from the presence of a rendered leaf.
 func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView {
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if node == nil {
 		return statuscenter.AgentActivityView{}
 	}
@@ -33,7 +34,7 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 		} else if !view.Active && node.State.Messages != nil {
 			// The last durable boundary is the authority until another turn starts.
 			// A completed manual /compact is an operation result, not plan progress.
-			if last, ok := node.State.Messages.LastStatus(); ok && isSessionCompactionTrigger(last.Trigger) && last.OperationID != "" {
+			if last, ok := node.State.Messages.LastStatus(); ok && agentstate.IsSessionCompactionTrigger(last.Trigger) && last.OperationID != "" {
 				switch last.Phase {
 				case "compaction_completed", "compaction_cancelled", "compaction_failed", "compaction_interrupted":
 					view.CompactionPhase = last.Phase
@@ -94,7 +95,7 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 // AgentModelIdentity is the current configuration for a root and the producing
 // identity for a retained child. It never borrows another tab's active backend.
 func (w *Workspace) AgentModelIdentity(agentID string) conversation.TurnIdentity {
-	node := w.AgentMgr.Get(agentID)
+	node := w.AgentMgr.Node(agentID)
 	if node == nil {
 		return conversation.TurnIdentity{}
 	}

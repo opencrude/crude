@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
 	"crude/types/conversation"
@@ -13,8 +14,8 @@ import (
 )
 
 func commandNoticeWorkspace(center *workstatus.Center) *Workspace {
-	mgr := NewAgentManager()
-	mgr.AddOrchestrator("agent", &AgentState{})
+	mgr := agentstate.NewManager()
+	mgr.AddOrchestrator("agent", &agentstate.State{})
 	return &Workspace{AgentMgr: mgr, Status: center, SessionsByAgent: map[string]*Session{
 		"agent": {SessionID: "session", AgentID: "agent"},
 	}}
@@ -104,7 +105,7 @@ func TestAgentCommandNoticeExactExecutionIdentity(t *testing.T) {
 			case "pid":
 				notice.Commands[0].PID++
 			case "agent":
-				ws.AgentMgr.AddOrchestrator("other", &AgentState{})
+				ws.AgentMgr.AddOrchestrator("other", &agentstate.State{})
 				ws.SessionsByAgent["other"] = ws.SessionsByAgent["agent"]
 				notice.AgentID = "other"
 			case "session":
@@ -191,7 +192,7 @@ func TestAgentServiceNoticeExactEventsPreserveUserState(t *testing.T) {
 			defer center.Close()
 			ws := commandNoticeWorkspace(center)
 			identity := conversation.RuntimeEventIdentity{EventID: "source-event", OwnerID: "session", AgentID: "agent", RuntimeEpoch: 1, Generation: 1, Sequence: 1}
-			notice, ok := NoticeFromEvent(AgentEvent{Type: test.kind, AgentID: "agent", Data: test.data, Identity: identity})
+			notice, ok := NoticeFromEvent(agentstate.Event{Type: test.kind, AgentID: "agent", Data: test.data, Identity: identity})
 			if !ok || notice.Identity != identity {
 				t.Fatal("typed notice lost exact event identity")
 			}
@@ -227,7 +228,7 @@ func TestAgentServiceBareNoticesRecordEachCanonicalEvent(t *testing.T) {
 	ws.RootPath = "project"
 	// Memory extraction currently emits a workspace service event, without an
 	// agent identity. Never infer its owner from an attached shell's focus.
-	notice, ok := NoticeFromEvent(AgentEvent{Type: NoticeMemorySaved, Data: map[string]any{"count": 1}})
+	notice, ok := NoticeFromEvent(agentstate.Event{Type: NoticeMemorySaved, Data: map[string]any{"count": 1}})
 	if !ok {
 		t.Fatal("bare memory event did not become a typed notice")
 	}
@@ -266,7 +267,7 @@ func TestAgentCommandNoticeLifetimeOutlivesAgentTurn(t *testing.T) {
 			commandID := center.Operations()[0].ID
 			center.SetOperation(statuscenter.OperationSnapshot{ID: "request", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "agent"},
 				Kind: "agent-request", State: statuscenter.OperationRunning})
-			ws.ApplyAgentStatusEvent(AgentEvent{Type: event, AgentID: "agent", Data: map[string]any{"reason": "completed"}})
+			ws.ApplyAgentStatusEvent(agentstate.Event{Type: event, AgentID: "agent", Data: map[string]any{"reason": "completed"}})
 			requestState := statuscenter.OperationSucceeded
 			if event == "error" {
 				requestState = statuscenter.OperationFailed

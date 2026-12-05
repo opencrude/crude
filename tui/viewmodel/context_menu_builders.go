@@ -452,7 +452,7 @@ func (m *App) buildAgentSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState
 	if hit && strings.HasPrefix(item.ID, "agent:") {
 		agentID = strings.TrimPrefix(item.ID, "agent:")
 	}
-	node := m.ws.AgentMgr().Get(agentID)
+	node := m.ws.AgentMgr().Node(agentID)
 	title := activitybar.ViewAgents.Glyph() + " Agents"
 	if node != nil {
 		label := m.agentLabel(node)
@@ -946,7 +946,7 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st := &ui.ContextMenuState{Title: "Chat"}
 	agentID := m.AgentView.ActiveID()
 	if m.canRetryAgentRecovery(agentID) {
-		status := m.ws.AgentMgr().Get(agentID).State.RecoveryStatus()
+		status := m.ws.AgentMgr().Node(agentID).State.RecoveryStatus()
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Run recovery",
 			Items: []ui.ContextMenuItem{

@@ -46,7 +46,7 @@ type tabActionFocusVisualModel struct {
 func (m *tabActionFocusVisualModel) openTabs() {
 	for _, id := range []string{"Alpha", "Beta"} {
 		m.AddOrchestrator(id)
-		node := m.ws.AgentMgr().Get(id)
+		node := m.ws.AgentMgr().Node(id)
 		node.Label = id
 		if len(node.State.Messages.Messages()) == 0 {
 			node.State.Messages.AppendMessage(conversation.Message{

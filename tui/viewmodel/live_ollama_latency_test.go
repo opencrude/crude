@@ -2,13 +2,15 @@ package viewmodel
 
 import (
 	"context"
-	"crude/agent/turnloop"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"crude/agent/turnloop"
+	"crude/workspace/agentstate"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -108,7 +110,7 @@ func TestLiveOllamaWaitLatency(t *testing.T) {
 		case event := <-sender.events:
 			update = time.Now()
 			if event.Type == "phase" {
-				if phase, ok := workspace.ParseAgentPhase(event.Data); ok {
+				if phase, ok := agentstate.ParseAgentPhase(event.Data); ok {
 					t.Logf("phase=%s elapsed=%s uploaded=%d/%d", phase.Phase, time.Since(start), phase.UploadedBytes, phase.TotalBytes)
 				}
 			}

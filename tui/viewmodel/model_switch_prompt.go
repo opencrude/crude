@@ -15,7 +15,7 @@ func (m *App) resolveModelSwitch(state *agentPromptState, choice string, remembe
 	}
 	req := state.request
 	current := func() bool {
-		node := m.ws.AgentMgr().Get(req.agentID)
+		node := m.ws.AgentMgr().Node(req.agentID)
 		return m.promptForScreen(state.confirmation) == state && node != nil && node.State != nil && node.State.PendingBlockID == req.blockID
 	}
 	if !current() {

@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // The dedicated tuishot process uses real app/event rendering and no model
@@ -23,7 +23,7 @@ func TestToolPathVisualAcceptance(t *testing.T) {
 	root := t.TempDir()
 	app := newWorkspaceSwitchLifecycleApp(t, root)
 	app.AddOrchestrator("path-visual")
-	state := app.ws.AgentMgr().Get("path-visual").State
+	state := app.ws.AgentMgr().Node("path-visual").State
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Inspect the parser and show the exact retained evidence."})
 	for _, tc := range []struct {
 		id, name string
@@ -39,8 +39,8 @@ func TestToolPathVisualAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"internal_id": tc.id, "tool_id": tc.id, "name": tc.name, "args": string(args)}})
-		state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"internal_id": tc.id, "tool_id": tc.id, "name": tc.name, "result": tc.result}})
+		state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"internal_id": tc.id, "tool_id": tc.id, "name": tc.name, "args": string(args)}})
+		state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{"internal_id": tc.id, "tool_id": tc.id, "name": tc.name, "result": tc.result}})
 	}
 	for i := range 8 {
 		state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))

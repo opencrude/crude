@@ -4,6 +4,7 @@ package retry
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -99,7 +100,16 @@ func AdvisedDelay(resp *http.Response, now time.Time) (time.Duration, bool) {
 
 // Wait is cancellation-aware and applies the ceiling again at the timer boundary.
 func Wait(ctx context.Context, delay time.Duration) error {
-	if err := ctx.Err(); err != nil {
+	return WaitInterruptible(ctx, delay, nil, nil)
+}
+
+// ErrInterrupted means the owner ended a cooldown without cancelling its work.
+var ErrInterrupted = errors.New("retry wait interrupted")
+
+// WaitInterruptible also ends the cooldown when either optional wake channel
+// closes. Cancellation and an already-published wake take priority over expiry.
+func WaitInterruptible(ctx context.Context, delay time.Duration, wake, other <-chan struct{}) error {
+	if err := waitState(ctx, wake, other); err != nil {
 		return err
 	}
 	delay = Clamp(delay)
@@ -111,7 +121,23 @@ func Wait(ctx context.Context, delay time.Duration) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-wake:
+	case <-other:
 	case <-timer.C:
-		return ctx.Err()
+	}
+	return waitState(ctx, wake, other)
+}
+
+func waitState(ctx context.Context, wake, other <-chan struct{}) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-wake:
+		return ErrInterrupted
+	case <-other:
+		return ErrInterrupted
+	default:
+		return nil
 	}
 }

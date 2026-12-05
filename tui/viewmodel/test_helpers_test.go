@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 	"crude/workspace/workstatus"
 
@@ -140,12 +141,12 @@ func openTestAgentPrompt(t testing.TB, app *App, projection *sessionProjection, 
 	if req.blockID == "" {
 		req.blockID = "block-1"
 	}
-	if app.ws.AgentMgr().Get(req.agentID) == nil {
-		app.ws.AgentMgr().AddOrchestrator(req.agentID, &workspace.AgentState{})
+	if app.ws.AgentMgr().Node(req.agentID) == nil {
+		app.ws.AgentMgr().AddOrchestrator(req.agentID, &agentstate.State{})
 	}
 	// A prompt is admitted only from a live turn's permission event, which
 	// records its block as pending (AgentState.handleBlocking).
-	if node := app.ws.AgentMgr().Get(req.agentID); node.State != nil {
+	if node := app.ws.AgentMgr().Node(req.agentID); node.State != nil {
 		node.State.PendingBlockID = req.blockID
 	}
 	state := &agentPromptState{request: req, projection: projection}
@@ -176,7 +177,7 @@ func (s sessionFactSender) SendAgentEvent(typ string, data any) {
 }
 func (s sessionFactSender) SendAgentEventWithID(typ string, data any, id string) {
 	if typ == "status_row" || typ == "goal" {
-		s.ws.ApplyAgentEvent(workspace.AgentEvent{Type: typ, Data: data, AgentID: id})
+		s.ws.ApplyAgentEvent(agentstate.Event{Type: typ, Data: data, AgentID: id})
 	}
 }
 func (sessionFactSender) SendAgentEventEnvelope(turnloop.AgentEvent) {}
@@ -211,7 +212,7 @@ func newTestApp(t testing.TB) *App {
 
 	app := &App{
 		ws: shellport.Local(&workspace.Workspace{
-			AgentMgr:  workspace.NewAgentManager(),
+			AgentMgr:  agentstate.NewManager(),
 			PaneMgr:   subpane.NewPaneManager(),
 			Git:       gitrepo.New("."),
 			TermMgr:   terminalruntime.NewManager("."),

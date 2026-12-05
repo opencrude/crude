@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
 	"crude/workspace/langserver"
@@ -30,7 +31,7 @@ type switchPreflightSnapshot struct {
 	workspaceDir  string
 	workspaceDB   *DB
 	collaboration *collaboration.Store
-	agentMgr      *AgentManager
+	agentMgr      *agentstate.Manager
 	paneMgr       *subpane.PaneManager
 	lspMgr        *langserver.Manager
 	projectSearch *ProjectSearchService

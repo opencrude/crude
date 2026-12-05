@@ -49,7 +49,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 		text := "Q1: What should the demo open with?\nA1: A clean question window [Pasted IMG1].\n\nQ2: What should viewers remember?\nA2: Select thinking text while new tokens arrive.\n\n" +
 			"Q3: " + strings.TrimSpace(strings.Repeat("Which parts of the pane layout should stay fixed when the window narrows, and why? ", 4)) + "\n" +
 			"A3: " + strings.TrimSpace(strings.Repeat("Keep the header and the composer fixed; let the transcript scroll under them.\n", 9))
-		app.ws.AgentMgr().Get("agent").State.Messages.AppendMessage(conversation.Message{
+		app.ws.AgentMgr().Node("agent").State.Messages.AppendMessage(conversation.Message{
 			InternalID: "question-result", Role: conversation.RoleTool, ToolName: "question", ToolStatus: "success",
 			Content: text, ToolDuration: 234 * time.Second,
 			Attachments: attachment.Locate(text, []attachment.Target{{ReferenceID: "fixture-image", Label: "[Pasted IMG1]"}}),

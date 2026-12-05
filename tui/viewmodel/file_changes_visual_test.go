@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/types/conversation"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/fileops"
 )
 
@@ -59,7 +59,7 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 	default:
 		app = newEditorPaintApp(t, root)
 		app.AddOrchestrator("file-changes")
-		state := app.ws.AgentMgr().Get("file-changes").State
+		state := app.ws.AgentMgr().Node("file-changes").State
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Show the plan and file changes."})
 		for _, item := range []struct{ id, name, args, result string }{
 			{"plan", "update_plan", `{}`, `{"id":"plan-1","revision":1,"objective":"Make file changes visible","status":"active","steps":[{"id":"one","description":"Show the full plan","status":"completed"},{"id":"two","description":"Show each file diff","status":"in_progress"}]}`},
@@ -67,8 +67,8 @@ func TestFileChangesVisualAcceptance(t *testing.T) {
 			{"edit", "edit_file", `{"path":"main.go"}`, "```diff\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old_value()\n+edited_value()\n```"},
 			{"patch", "apply_patch", `{"patch":"*** Begin Patch\n*** Update File: other.go\n*** End Patch"}`, "```diff\n--- a/other.go\n+++ b/other.go\n@@ -1 +1 @@\n-before_patch()\n+after_patch()\n```"},
 		} {
-			state.ApplyEvent(workspace.AgentEvent{Type: "tool_call", Data: map[string]any{"tool_id": item.id, "internal_id": item.id, "name": item.name, "args": item.args}})
-			state.ApplyEvent(workspace.AgentEvent{Type: "tool_result", Data: map[string]any{"tool_id": item.id, "internal_id": item.id, "name": item.name, "result": item.result}})
+			state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"tool_id": item.id, "internal_id": item.id, "name": item.name, "args": item.args}})
+			state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{"tool_id": item.id, "internal_id": item.id, "name": item.name, "result": item.result}})
 		}
 		for i := range 4 {
 			state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))

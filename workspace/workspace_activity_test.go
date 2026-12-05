@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 
 	"crude/internal/testterminal"
@@ -13,7 +14,7 @@ import (
 
 func TestWorkspaceRecentActivityCountsOnlyRetainedResourceState(t *testing.T) {
 	ws := &Workspace{
-		AgentMgr: NewAgentManager(),
+		AgentMgr: agentstate.NewManager(),
 		TermMgr:  terminalruntime.NewManager(t.TempDir()),
 		LiveDocuments: &DocumentService{docs: map[string]*liveDocument{
 			"saved":   {snapshot: document.Snapshot{Path: "saved.txt"}},
@@ -27,12 +28,12 @@ func TestWorkspaceRecentActivityCountsOnlyRetainedResourceState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := &AgentState{Running: true}
-	waiting := &AgentState{PendingBlockID: "question"}
+	root := &agentstate.State{Running: true}
+	waiting := &agentstate.State{PendingBlockID: "question"}
 	ws.AgentMgr.AddOrchestrator("root", root)
 	ws.AgentMgr.AddSubAgent("waiting", "root", "", "", "", waiting)
-	ws.AgentMgr.AddSubAgent("done", "root", "", "", "", &AgentState{Completed: true})
-	ws.AgentMgr.AddOrchestrator("idle", &AgentState{})
+	ws.AgentMgr.AddSubAgent("done", "root", "", "", "", &agentstate.State{Completed: true})
+	ws.AgentMgr.AddOrchestrator("idle", &agentstate.State{})
 
 	if got := ws.RecentActivity(); got != (projectstore.Activity{
 		Agents: projectstore.ActivityCount{Value: 2, Observed: true}, Terminals: projectstore.ActivityCount{Value: 1, Observed: true}, Unsaved: projectstore.ActivityCount{Value: 2, Observed: true},
@@ -51,7 +52,7 @@ func TestWorkspaceRecentActivityCountsOnlyRetainedResourceState(t *testing.T) {
 }
 
 func TestWorkspaceRecentActivityDoesNotWaitForResourceLocks(t *testing.T) {
-	ws := &Workspace{AgentMgr: NewAgentManager(), LiveDocuments: &DocumentService{}}
+	ws := &Workspace{AgentMgr: agentstate.NewManager(), LiveDocuments: &DocumentService{}}
 	ws.LiveDocuments.mu.Lock()
 	if got := ws.RecentActivity(); !got.Agents.Observed || !got.Terminals.Observed || got.Unsaved.Observed {
 		t.Fatalf("unavailable resources were reported as measured zero: %+v", got)

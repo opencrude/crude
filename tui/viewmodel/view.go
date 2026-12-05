@@ -23,7 +23,7 @@ import (
 	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
-	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 func (m *App) View() tea.View {
@@ -624,8 +624,8 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	screen.SetActivity(activity, m.SpinFrame)
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
-	var activeAgent *workspace.AgentState
-	if node := m.ws.AgentMgr().Get(agentID); node != nil {
+	var activeAgent *agentstate.State
+	if node := m.ws.AgentMgr().Node(agentID); node != nil {
 		activeAgent = node.State
 	}
 	activeTyping := false

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
 	"crude/workspace/transcript"
@@ -16,11 +17,11 @@ import (
 	"crude/types/statuscenter"
 )
 
-func newAgentStatusEventWorkspace(t *testing.T) (*Workspace, *AgentNode) {
+func newAgentStatusEventWorkspace(t *testing.T) (*Workspace, *agentstate.Node) {
 	t.Helper()
-	w := &Workspace{AgentMgr: NewAgentManager(), Status: workstatus.New(nil, nil), SessionsByAgent: map[string]*Session{}}
+	w := &Workspace{AgentMgr: agentstate.NewManager(), Status: workstatus.New(nil, nil), SessionsByAgent: map[string]*Session{}}
 	t.Cleanup(w.Status.Close)
-	node := w.AgentMgr.AddOrchestrator("root", NewAgentState("root", transcript.New(), nil))
+	node := w.AgentMgr.AddOrchestrator("root", agentstate.New("root", transcript.New(), nil))
 	w.SessionsByAgent[node.ID] = &Session{SessionID: "session", AgentID: node.ID, backend: &session.Session{}}
 	return w, node
 }
@@ -39,7 +40,7 @@ func TestApplyAgentStatusEventLifecycleAndRequestDetails(t *testing.T) {
 	identity := conversation.TurnIdentity{Generation: 9, ModelID: "runtime-model", AccountID: "account", ProviderID: "provider"}
 	node.Model, node.State.TurnIdentity, node.State.Running = "configured-model", identity, true
 	apply := func(kind string, data any) {
-		w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: kind, Data: data})
+		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: kind, Data: data})
 	}
 	apply("turn_started", identity)
 	got := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentPreparing, "Preparing context", false)
@@ -82,10 +83,10 @@ func TestApplyAgentStatusEventLifecycleAndRequestDetails(t *testing.T) {
 func TestProgressReplyKeepsTheRunningSiblingStatus(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
 	node.State.Running = true
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "tool_call", Data: map[string]any{"name": "agent_wait"}})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "tool_call", Data: map[string]any{"name": "agent_wait"}})
 	before := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
 	for _, kind := range []string{"tool_call_streaming", "tool_call", "tool_update", "tool_result"} {
-		w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: kind, Data: map[string]any{
+		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: kind, Data: map[string]any{
 			"name": "reply", "result": "I will stay here until you need me.",
 		}})
 		got := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentTool, "Running agent_wait", false)
@@ -98,9 +99,9 @@ func TestProgressReplyKeepsTheRunningSiblingStatus(t *testing.T) {
 func TestBackgroundSummaryStatusSettlesAndRejectsStaleProgress(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
 	node.State.Running = true
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "thinking"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "thinking"})
 	apply := func(id, phase string) {
-		w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": phase, "request_id": id, "stage_label": "Summarizing prior work"}})
+		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "context_precompaction", Data: map[string]any{"phase": phase, "request_id": id, "stage_label": "Summarizing prior work"}})
 	}
 	apply("old", "started")
 	apply("old", "discarded")
@@ -125,7 +126,7 @@ func TestBackgroundSummaryStatusSettlesAndRejectsStaleProgress(t *testing.T) {
 	if state, _ := w.Status.Agent(node.ID); state.Checkpoint != "ready" || state.Phase != statuscenter.AgentThinking {
 		t.Fatalf("late progress replaced readiness or changed agent work: %+v", state)
 	}
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "context_compacted", Data: map[string]any{"request_id": "ready"}})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "context_compacted", Data: map[string]any{"request_id": "ready"}})
 	apply("ready", "ready")
 	if state, _ := w.Status.Agent(node.ID); state.Checkpoint != "" || state.CheckpointDetail != "" {
 		t.Fatalf("adopted summary remained in details: %+v", state)
@@ -139,13 +140,13 @@ func TestBackgroundSummaryStatusSettlesAndRejectsStaleProgress(t *testing.T) {
 
 func TestCompletedChildDoesNotRetainBackgroundSummaryDetails(t *testing.T) {
 	w := newIngressWorkspace(t)
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root"}})
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "summary"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "context_precompaction", Data: map[string]any{"phase": "started", "request_id": "summary"}})
 	if state, _ := w.Status.Agent("child"); state.Checkpoint != "preparing" {
 		t.Fatal("setup: child summary never started")
 	}
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
-	w.ApplyAgentEvent(AgentEvent{AgentID: "child", Type: "context_precompaction", Data: map[string]any{"phase": "progress", "request_id": "summary"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_completed", Data: map[string]string{"agent_id": "child", "status": "completed"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "context_precompaction", Data: map[string]any{"phase": "progress", "request_id": "summary"}})
 	if state, _ := w.Status.Agent("child"); state.Checkpoint != "" || state.CheckpointDetail != "" || state.Phase != statuscenter.AgentCompleted {
 		t.Fatalf("terminal child retained or reopened background work: %+v", state)
 	}
@@ -153,9 +154,9 @@ func TestCompletedChildDoesNotRetainBackgroundSummaryDetails(t *testing.T) {
 
 func TestApplyAgentStatusEventPermissionsUseFamilyPolicy(t *testing.T) {
 	w, root := newAgentStatusEventWorkspace(t)
-	child := w.AgentMgr.AddSubAgent("child", root.ID, "Edward", "model", "crafter", NewAgentState("child", transcript.New(), nil))
+	child := w.AgentMgr.AddSubAgent("child", root.ID, "Edward", "model", "crafter", agentstate.New("child", transcript.New(), nil))
 	apply := func(kind string, data any) {
-		w.ApplyAgentStatusEvent(AgentEvent{AgentID: child.ID, Type: kind, Data: data})
+		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: child.ID, Type: kind, Data: data})
 	}
 	apply("blocking", map[string]string{"operation": "execute"})
 	got := requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentApproval, "Needs approval", true)
@@ -170,7 +171,7 @@ func TestApplyAgentStatusEventPermissionsUseFamilyPolicy(t *testing.T) {
 		t.Fatal("could not update owning policy")
 	}
 	// A different selected root must not supply this family's permission policy.
-	w.AgentMgr.AddOrchestrator("foreground", NewAgentState("foreground", nil, nil))
+	w.AgentMgr.AddOrchestrator("foreground", agentstate.New("foreground", nil, nil))
 	apply("confirmation", map[string]any{"operation": "execute"})
 	requireAgentStatusPhase(t, w, child.ID, statuscenter.AgentTool, "Working", false)
 	apply("blocking", map[string]string{"operation": conversation.PlanInvestigationHostOperation})
@@ -188,7 +189,7 @@ func TestApplyAgentStatusEventRecoveryAcknowledgementAndError(t *testing.T) {
 	status := recovery.Status{ID: "incident", AgentID: node.ID, Generation: 3, State: recovery.NeedsAttention, Summary: "Check account", Detail: "Exact diagnostic", Action: "Repair account"}
 	applyRecovery := func() {
 		node.State.Recovery = status
-		w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "recovery", Data: status})
+		w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "recovery", Data: status})
 	}
 	applyRecovery()
 	requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentNeedsAttention, "Check account", true)
@@ -201,17 +202,17 @@ func TestApplyAgentStatusEventRecoveryAcknowledgementAndError(t *testing.T) {
 	status.RetryAt = time.Time{}
 	applyRecovery()
 	requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentPreparing, "Resuming run", false)
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "phase", Data: map[string]any{"name": "waiting_provider"}})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "phase", Data: map[string]any{"name": "waiting_provider"}})
 	requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentWaiting, "Waiting for provider", false)
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "thinking"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "thinking"})
 	before := requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentThinking, "Reasoning", false)
 	stale := status
 	stale.State = recovery.NeedsAttention
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "recovery", Data: stale})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "recovery", Data: stale})
 	if after, _ := w.Status.Agent(node.ID); after != before {
 		t.Fatal("unaccepted recovery rewound current phase")
 	}
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "error", Data: "Exact provider failure"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "error", Data: "Exact provider failure"})
 	requireAgentStatusPhase(t, w, node.ID, statuscenter.AgentFailed, "Exact provider failure", false)
 	for _, op := range w.Status.Operations() {
 		if op.State != statuscenter.OperationFailed {
@@ -231,14 +232,14 @@ func TestApplyAgentStatusEventRecoveryAcknowledgementAndError(t *testing.T) {
 
 func TestApplyAgentStatusEventSafetyAndMissingOwners(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: "missing", Type: "error", Data: "missing"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: "missing", Type: "error", Data: "missing"})
 	if len(w.Status.Agents()) != 0 || len(w.Status.Notifications(false)) != 0 {
 		t.Fatal("unknown owner created status")
 	}
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "done"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "done"})
 	before, _ := w.Status.Agent(node.ID)
 	const reason = "Blocked exact command: rm /protected"
-	w.ApplyAgentStatusEvent(AgentEvent{AgentID: node.ID, Type: "safety_alert", Data: map[string]any{"risk": "blocked", "reason": reason}})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "safety_alert", Data: map[string]any{"risk": "blocked", "reason": reason}})
 	if after, _ := w.Status.Agent(node.ID); after != before {
 		t.Fatal("safety history replaced terminal status")
 	}
@@ -257,15 +258,15 @@ func TestApplyAgentStatusEventSafetyAndMissingOwners(t *testing.T) {
 // late output of the finished turn, leaving the shell on "Preparing" forever.
 func TestPreflightRecoveryAfterACompletedTurnNeedsAttention(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}})
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "stream_token", Data: "pong"})
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "done", Data: map[string]any{"content": "pong", "reason": "completed"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "stream_token", Data: "pong"})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "done", Data: map[string]any{"content": "pong", "reason": "completed"}})
 	if node.State.IsActive() {
 		t.Fatal("the first turn did not finish")
 	}
 	status := recovery.Status{ID: "incident", AgentID: node.ID, Generation: 2, State: recovery.NeedsAttention,
 		Summary: "Recovery state could not be saved", Detail: "open mutation.lock: no such file or directory"}
-	if reduction := w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "recovery", Data: status}); !reduction.Accepted {
+	if reduction := w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "recovery", Data: status}); !reduction.Accepted {
 		t.Fatal("the next turn's preflight recovery was dropped")
 	}
 	if node.State.Recovery.ID != "incident" || !node.State.IsActive() {
@@ -275,7 +276,7 @@ func TestPreflightRecoveryAfterACompletedTurnNeedsAttention(t *testing.T) {
 	// The finished turn's own late status stays rejected.
 	stale := status
 	stale.ID, stale.Generation = "stale", 1
-	if reduction := w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "recovery", Data: stale}); reduction.Accepted && node.State.Recovery.ID == "stale" {
+	if reduction := w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "recovery", Data: stale}); reduction.Accepted && node.State.Recovery.ID == "stale" {
 		t.Fatal("a finished turn's recovery replaced the current one")
 	}
 }
@@ -284,16 +285,16 @@ func TestPreflightRecoveryAfterACompletedTurnNeedsAttention(t *testing.T) {
 // idle; they apply then, once, exactly as hydration paints the stored row.
 func TestSessionFactsApplyWhileTheAgentIsIdle(t *testing.T) {
 	w, node := newAgentStatusEventWorkspace(t)
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}})
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
 	row := sessiondb.StatusRow{ID: "plan_mode_on:1", Phase: "plan_mode_on", Content: "Plan mode on.", CreatedAt: time.Unix(10, 0)}
 	for range 2 {
-		if !w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "status_row", Data: row}).Accepted {
+		if !w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "status_row", Data: row}).Accepted {
 			t.Fatal("an idle agent dropped a status row")
 		}
 	}
 	goal := conversation.Goal{ID: "g", Objective: "Ship it", Status: conversation.GoalPaused}
-	w.ApplyAgentEvent(AgentEvent{AgentID: node.ID, Type: "goal", Data: goal})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: node.ID, Type: "goal", Data: goal})
 	if node.State.Goal == nil || node.State.Goal.Status != conversation.GoalPaused {
 		t.Fatalf("idle agent dropped the goal: %+v", node.State.Goal)
 	}
@@ -303,7 +304,7 @@ func TestSessionFactsApplyWhileTheAgentIsIdle(t *testing.T) {
 			rows = append(rows, message)
 		}
 	}
-	if len(rows) != 1 || !reflect.DeepEqual(rows[0], messageFromView(statusRowView(row))) {
+	if len(rows) != 1 || !reflect.DeepEqual(rows[0], agentstate.StatusRow(row)) {
 		t.Fatalf("live row %+v differs from the hydrated row or repeated", rows)
 	}
 }

@@ -23,7 +23,7 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 			app := newFullTestApp(t)
 			app.width, app.height = width, 40
 			app.AddOrchestrator("summary")
-			state := app.ws.AgentMgr().Get("summary").State
+			state := app.ws.AgentMgr().Node("summary").State
 			deltas := []reasoning.Delta{{Text: "**First approach**\n\nInspect the ownership and geometry.", Kind: kind, BlockID: "first"}}
 			for i := range 20 {
 				deltas = append(deltas, reasoning.Delta{Text: "Another brief update inspects ownership and geometry.", Kind: kind, BlockID: fmt.Sprintf("update-%d", i)})
@@ -125,7 +125,7 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 	}})
 	app.paintShellFrame()
 	renderer := app.activeMessageList()
-	id := app.ws.AgentMgr().Get("thinking").State.Messages.Messages()[0].InternalID
+	id := app.ws.AgentMgr().Node("thinking").State.Messages.Messages()[0].InternalID
 	if rows := renderer.ExportMessageRowsSnapshot(app.chatReflowInnerW).Rows; len(rows) != 0 {
 		t.Fatalf("collapsed live thought left a stray node: %+v", rows)
 	}

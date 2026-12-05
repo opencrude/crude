@@ -233,13 +233,13 @@ func TestDenseArchiveJourney(t *testing.T) {
 		ok := j.pump(60*time.Second, 300*time.Millisecond, func() bool {
 			active := app.AgentView.ActiveID()
 			return active != "" && app.ActiveSession != nil && app.ActiveSession.SessionID == id &&
-				app.ws.AgentMgr().Get(active) != nil && len(app.ws.AgentMgr().Get(active).State.Messages.Messages()) > 0
+				app.ws.AgentMgr().Node(active) != nil && len(app.ws.AgentMgr().Node(active).State.Messages.Messages()) > 0
 		})
 		if !ok {
 			t.Fatalf("session %s did not open", id)
 		}
 		agents[id] = app.AgentView.ActiveID()
-		t.Logf("open %s: %s until settled, %d rows", id, time.Since(start).Round(time.Millisecond), len(app.ws.AgentMgr().Get(agents[id]).State.Messages.Messages()))
+		t.Logf("open %s: %s until settled, %d rows", id, time.Since(start).Round(time.Millisecond), len(app.ws.AgentMgr().Node(agents[id]).State.Messages.Messages()))
 	}
 	open(ids[0])
 	j.scenario = "idle"

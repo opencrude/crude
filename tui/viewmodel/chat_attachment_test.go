@@ -298,7 +298,7 @@ func TestPostedAttachmentRenderedClickOpensNativePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := app.ws.AgentMgr().Get("attachment-owner").State
+	state := app.ws.AgentMgr().Node("attachment-owner").State
 	state.Messages.AppendMessage(conversation.Message{InternalID: "posted-attachment", Role: conversation.RoleUser,
 		Content: "Inspect " + ref.DisplayName(), ReferenceLabels: []string{ref.DisplayName()}, Attachments: attachment.Locate("Inspect "+ref.DisplayName(), []attachment.Target{{ReferenceID: ref.ID, Label: ref.DisplayName()}})})
 	app.syncAgentMessages("attachment-owner", false)

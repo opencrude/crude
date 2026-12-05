@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/historyruntime"
 
 	"crude/workspace/transcript"
@@ -147,7 +148,7 @@ func TestPromptWithFreshHistoryReachesProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws.AgentMgr.AddOrchestrator(orchestrator.ID, NewAgentState(orchestrator.ID, transcript.New(), &testLogger{}))
+	ws.AgentMgr.AddOrchestrator(orchestrator.ID, agentstate.New(orchestrator.ID, transcript.New(), &testLogger{}))
 	if !ws.SubmitAgentInput(orchestrator.ID, provider.PlainInput("hello")) {
 		t.Fatal("prompt was not admitted")
 	}

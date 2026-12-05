@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 	"crude/workspace/transcript"
 
@@ -122,7 +123,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 		if err := fast.call(t.Context(), coreprotocol.AgentAppendMessages, &coreprotocol.AppendMessagesRequest{AgentID: "root", Messages: []conversation.Message{{InternalID: text, Role: conversation.RoleAssistant, Content: strings.Repeat("x", 30)}}}, &out); err != nil || !out.OK {
 			t.Fatalf("append %d: %+v %v", i, out, err)
 		}
-		pushUntil(t, fast, fastMessages, func() bool { return len(fast.view.AgentMgr.Get("root").State.Messages.Messages()) == i+1 })
+		pushUntil(t, fast, fastMessages, func() bool { return len(fast.view.AgentMgr.Node("root").State.Messages.Messages()) == i+1 })
 	}
 	// No second log batch may be admitted before the UI acknowledges the held
 	// snapshot. Independent state topics remain free to publish in the meantime.
@@ -142,9 +143,9 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 	}
 	slow.ApplyReplicaChanges(held)
 	pushUntil(t, slow, slowMessages, func() bool {
-		return slow.initialized && len(slow.view.AgentMgr.Get("root").State.Messages.Messages()) == 280
+		return slow.initialized && len(slow.view.AgentMgr.Node("root").State.Messages.Messages()) == 280
 	})
-	if fast.view.AgentMgr.Get("root") == slow.view.AgentMgr.Get("root") {
+	if fast.view.AgentMgr.Node("root") == slow.view.AgentMgr.Node("root") {
 		t.Fatal("connected shells share mutable nodes")
 	}
 	var notice coreprotocol.StatusMutationResult
@@ -162,7 +163,7 @@ func TestPushConnectedTwoShellsSlowUIAndReset(t *testing.T) {
 }
 
 func TestPushRejectsMalformedAtomicallyAndCancelsStaleGeneration(t *testing.T) {
-	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []workspace.AgentSnapshot{{ID: "root", ConversationRevision: 1, Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "a"}}}}}
+	snapshot := coreprotocol.WorkspaceSnapshot{ID: "w", Root: "/project", Revision: 1, Agents: []agentstate.Snapshot{{ID: "root", ConversationRevision: 1, Messages: []conversation.Message{{InternalID: "m", Role: conversation.RoleAssistant, Content: "a"}}}}}
 	view, err := coreclient.NewWorkspaceView(nil, snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +176,7 @@ func TestPushRejectsMalformedAtomicallyAndCancelsStaleGeneration(t *testing.T) {
 	if err := <-malformed.done; !errors.Is(err, coreclient.ErrTopicReset) {
 		t.Fatalf("bad update acknowledged: %v", err)
 	}
-	if view.Revision() != 1 || w.topicCursors[coreprotocol.TopicWorkspace] != 1 || len(applied.Notices) != 0 || len(applied.Reductions) != 0 || view.AgentMgr.Get("root").State.Messages.Messages()[0].Content != "a" {
+	if view.Revision() != 1 || w.topicCursors[coreprotocol.TopicWorkspace] != 1 || len(applied.Notices) != 0 || len(applied.Reductions) != 0 || view.AgentMgr.Node("root").State.Messages.Messages()[0].Content != "a" {
 		t.Fatal("malformed publication advanced cursor/state/effects")
 	}
 	staleCtx, staleCancel := context.WithCancel(ctx)
