@@ -29,7 +29,7 @@ func TestStreamCompletionVisualAcceptance(t *testing.T) {
 	for _, message := range seedBudgetSession(80, 0) {
 		app.appendActiveMessage(message)
 	}
-	app.Input.SetInput("This next draft must stay unsent.")
+	app.composer.input.SetInput("This next draft must stay unsent.")
 	m := &streamCompletionVisualModel{App: app, t: t}
 	program := tea.NewProgram(m, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -84,7 +84,7 @@ func (m *streamCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					answers = append(answers, message.Content)
 				}
 			}
-			if len(answers) != 1 || answers[0] != streamParityAnswer || m.Input.Value() != "This next draft must stay unsent." {
+			if len(answers) != 1 || answers[0] != streamParityAnswer || m.composer.input.Value() != "This next draft must stay unsent." {
 				m.t.Fatalf("completion repeated response or consumed draft: %q", answers)
 			}
 			m.completed = true

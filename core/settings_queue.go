@@ -49,7 +49,7 @@ func (a *actor) cancelQueuedSettings(key string) bool {
 				"behind", a.settingsHolder.method, "running_for", time.Since(a.settingsHolder.since).Round(time.Second))
 		}
 		command.result <- rpccall.Fault(*command.request, "cancelled",
-			"Nothing was changed: "+settingsOperationName(a.settingsHolder.method)+" is still running")
+			"Nothing changed because "+settingsOperationName(a.settingsHolder.method)+" is still running. Try again when it finishes.")
 		return true
 	}
 	return false

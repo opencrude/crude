@@ -29,7 +29,7 @@ type viewMemoryMarks struct {
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
-	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activityView, panes: m.paneMemoryMark()}
+	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
 	if m.tree.hiddenChoice != nil {
 		marks.showHidden = 1
@@ -58,41 +58,41 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	if layout.PanelHeights == nil {
 		layout.PanelHeights = make(map[string]int)
 	}
-	m.toolLayout = layout
+	m.activity.toolLayout = layout
 	m.hub.heights = maps.Clone(layout.PanelHeights)
-	if m.activityBar != nil {
-		m.activityBar.SetOrder(layout.Rail)
+	if m.activity.bar != nil {
+		m.activity.bar.SetOrder(layout.Rail)
 	}
 	m.AgentView.Remember(memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs)
-	m.rememberedAgent = memory.SelectedAgent
+	m.savedViews.agent = memory.SelectedAgent
 	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents))
 	for _, id := range memory.FoldedAgents {
 		m.agents.folded[id] = true
 	}
 	m.tree.hiddenChoice = memory.ShowHiddenFiles
 	if m.Tree != nil {
-		m.rememberedSidebarHidden = nil
+		m.savedViews.sidebarHidden = nil
 		m.Tree.Visible = !memory.SidebarHidden
-		if m.launchFile != "" {
-			m.rememberedSidebarHidden = &memory.SidebarHidden
+		if m.savedViews.launchFile != "" {
+			m.savedViews.sidebarHidden = &memory.SidebarHidden
 			m.Tree.Visible = false
 		}
-		if m.sidebarScreen != nil {
+		if m.tree.screen != nil {
 			// No search is active in a freshly built view, so no command.
-			_ = m.sidebarScreen.SetShowHidden(m.treeShowHidden())
+			_ = m.tree.screen.SetShowHidden(m.tree.showHidden())
 		} else if m.Tree.Model != nil {
-			m.Tree.Model.SetShowHidden(m.treeShowHidden())
+			m.Tree.Model.SetShowHidden(m.tree.showHidden())
 		}
 	}
 	view, ok := activitybar.ViewFromID(memory.Activity)
 	if !ok {
-		view = m.activityView
+		view = m.activity.view
 	}
 	// Select the view first so setActivity does not capture the previous
 	// view's geometry into the layout just installed.
-	m.activityView = view
+	m.activity.view = view
 	m.setActivity(view, false)
-	if m.launchFile != "" {
+	if m.savedViews.launchFile != "" {
 		if memory.PaneLayout == nil || len(memory.Panes) == 0 {
 			memory.Panes = []viewstate.Pane{{}}
 			memory.PaneLayout = &viewstate.PaneNode{}
@@ -133,32 +133,32 @@ type viewMemoryArrival struct {
 func (m *App) reportViewMemoryLoadError() {
 	if err := m.savedViews.loadErr; err != nil && m.Feedback != nil {
 		m.savedViews.loadErr = nil
-		m.Feedback.NotifyErrorDetail(usertext.Join("Could not load your layout and view choices", usertext.Reason(err), "Crude shows the default view"), usertext.Detail(err))
+		m.Feedback.NotifyErrorDetail(usertext.Join("Could not load your layout and view choices", usertext.Reason(err), "Crude shows the default layout"), usertext.Detail(err))
 	}
 }
 
-// treeShowHidden is this client's explicit choice, else the setting.
-func (m *App) treeShowHidden() bool {
-	if m.tree.hiddenChoice != nil {
-		return *m.tree.hiddenChoice
+// showHidden is this client's explicit choice, else the setting.
+func (t *treeFeature) showHidden() bool {
+	if t.hiddenChoice != nil {
+		return *t.hiddenChoice
 	}
-	return m.tree.hiddenSetting
+	return t.hiddenSetting
 }
 
 func (m *App) captureViewMemory() viewstate.Memory {
 	m.captureToolView()
-	layout := m.toolLayout
+	layout := m.activity.toolLayout
 	if layout.Rail == nil {
 		layout.Rail = viewstate.DefaultToolLayout().Rail
 	}
 	layout.PanelHeights, layout.Views = maps.Clone(m.hub.heights), maps.Clone(layout.Views)
 	layout.Rail = slices.Clone(layout.Rail)
-	memory := viewstate.Memory{Version: viewstate.Format, Layout: layout, Activity: m.activityView.ID()}
+	memory := viewstate.Memory{Version: viewstate.Format, Layout: layout, Activity: m.activity.view.ID()}
 	memory.GitBranchFavorites = m.git.branchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
 	memory.SelectedAgent = m.AgentView.ActiveID()
 	if memory.SelectedAgent == "" {
-		memory.SelectedAgent = m.rememberedAgent
+		memory.SelectedAgent = m.savedViews.agent
 	}
 	for id := range m.agents.folded {
 		memory.FoldedAgents = append(memory.FoldedAgents, id)
@@ -169,8 +169,8 @@ func (m *App) captureViewMemory() viewstate.Memory {
 		memory.ShowHiddenFiles = &show
 	}
 	memory.SidebarHidden = m.Tree != nil && !m.Tree.Visible
-	if m.rememberedSidebarHidden != nil && memory.SidebarHidden {
-		memory.SidebarHidden = *m.rememberedSidebarHidden
+	if m.savedViews.sidebarHidden != nil && memory.SidebarHidden {
+		memory.SidebarHidden = *m.savedViews.sidebarHidden
 	}
 	memory.Panes, memory.PaneLayout, memory.ActivePane, _ = m.captureViewPanes()
 	m.captureEditorFolds(memory.Panes)
@@ -188,12 +188,12 @@ func (m *App) noteViewMemoryChange() tea.Cmd {
 	// The tree owns its toggle (Ctrl+., its menu); a value that differs from
 	// the setting is this client's choice.
 	if m.Tree != nil && m.Tree.Model != nil {
-		if show := m.Tree.Model.ShowHidden(); show != m.treeShowHidden() {
+		if show := m.Tree.Model.ShowHidden(); show != m.tree.showHidden() {
 			m.tree.hiddenChoice = &show
 		}
 	}
 	if m.Tree != nil && m.Tree.Visible {
-		m.rememberedSidebarHidden = nil
+		m.savedViews.sidebarHidden = nil
 	}
 	if marks := m.viewMemoryMarks(); marks != m.savedViews.marked {
 		m.savedViews.marked = marks

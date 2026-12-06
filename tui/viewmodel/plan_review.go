@@ -112,10 +112,10 @@ func planFilePath(path string) bool {
 	return strings.HasSuffix(dir, "/plans") || strings.HasSuffix(dir, "\\plans")
 }
 
-// planReviewChanged starts a new plan review epoch: the next frame reads the
+// reviewChanged starts a new plan review epoch: the next frame reads the
 // mirrored records again.
-func (m *App) planReviewChanged() {
-	m.plans.reviewEpoch++
+func (p *plansFeature) reviewChanged() {
+	p.reviewEpoch++
 }
 
 // latestPlanRevision is the newest revision of the session whose main agent
@@ -142,7 +142,7 @@ const planBarFullWidth = 72
 // is not a plan.
 func (m *App) planReviewChrome(v *mainPaneView, tab window.TabID, ed *editor.Editor, width int) *ui.NoticeBar {
 	doc, ok := m.planDocumentOf(ed)
-	m.syncPlanComments(ed, doc, ok)
+	m.plans.syncComments(ed, doc, ok)
 	if !ok || v == nil {
 		return nil
 	}
@@ -192,16 +192,16 @@ func (m *App) planReviewChrome(v *mainPaneView, tab window.TabID, ed *editor.Edi
 	return v.planBar
 }
 
-// syncPlanComments gives an editor the comments of the revision it shows.
+// syncComments gives an editor the comments of the revision it shows.
 // The fingerprint keeps an unchanged record from rebuilding the list.
-func (m *App) syncPlanComments(ed *editor.Editor, doc planDocument, ok bool) {
+func (p *plansFeature) syncComments(ed *editor.Editor, doc planDocument, ok bool) {
 	if ed == nil {
 		return
 	}
-	previous, seen := m.plans.commentPrints[ed]
+	previous, seen := p.commentPrints[ed]
 	if !ok {
 		if seen {
-			delete(m.plans.commentPrints, ed)
+			delete(p.commentPrints, ed)
 			ed.SetReviewComments(nil)
 		}
 		return
@@ -209,10 +209,10 @@ func (m *App) syncPlanComments(ed *editor.Editor, doc planDocument, ok bool) {
 	if seen && previous == doc.print {
 		return
 	}
-	if m.plans.commentPrints == nil {
-		m.plans.commentPrints = make(map[*editor.Editor]uint64)
+	if p.commentPrints == nil {
+		p.commentPrints = make(map[*editor.Editor]uint64)
 	}
-	m.plans.commentPrints[ed] = doc.print
+	p.commentPrints[ed] = doc.print
 	comments := make([]editor.ReviewComment, 0, len(doc.revision.Comments))
 	for _, comment := range doc.revision.Comments {
 		status := ""
@@ -244,11 +244,11 @@ func planCommentsFingerprint(doc planDocument) uint64 {
 
 var planPrintSeed = maphash.MakeSeed()
 
-// forgetPlanEditor drops a closed editor's fingerprint and cached record.
-func (m *App) forgetPlanEditor(ed *editor.Editor) {
-	delete(m.plans.commentPrints, ed)
+// forgetEditor drops a closed editor's fingerprint and cached record.
+func (p *plansFeature) forgetEditor(ed *editor.Editor) {
+	delete(p.commentPrints, ed)
 	if ed != nil {
-		delete(m.plans.docs, ed.FilePath())
+		delete(p.docs, ed.FilePath())
 	}
 }
 
@@ -324,7 +324,7 @@ func (m *App) applyPlanRevisionOpened(msg planRevisionOpenedMsg) tea.Cmd {
 	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	m.planReviewChanged()
+	m.plans.reviewChanged()
 	if msg.err != nil {
 		m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Could not open the plan."), usertext.Detail(msg.err))
 		return nil
@@ -336,7 +336,7 @@ func (m *App) applyPlanRevisionOpened(msg planRevisionOpenedMsg) tea.Cmd {
 	group, split, dir := m.planReviewPlacement(msg.agentID)
 	cmd := m.openPaneFiles([]string{msg.path}, group)
 	if split {
-		m.plans.split = &planSplitRequest{seq: m.paneFileOpenSeq, path: msg.path, dir: dir}
+		m.plans.split = &planSplitRequest{seq: m.panes.fileOpenSeq, path: msg.path, dir: dir}
 	}
 	return cmd
 }
@@ -544,7 +544,7 @@ func (m *App) applyPlanCommentEdited(msg planCommentEditedMsg) tea.Cmd {
 	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	m.planReviewChanged()
+	m.plans.reviewChanged()
 	if msg.err == nil {
 		switch msg.edit.Op {
 		case conversation.PlanCommentAdd:
@@ -690,7 +690,7 @@ func (m *App) applyPlanSettled(msg planSettledMsg) tea.Cmd {
 		}
 		m.sessions.lifecyclePending = false
 	}
-	m.planReviewChanged()
+	m.plans.reviewChanged()
 	if msg.err != nil {
 		summary := usertext.ReasonOr(msg.err, "Could not finish the plan review.")
 		if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.err); uncertain {
@@ -730,7 +730,7 @@ func (m *App) reofferPlanDecision(msg planSettledMsg) {
 // plan: the session recorded it as the newest revision. It asks only in the
 // session the user is looking at, and only for that turn's proposal.
 func (m *App) offerPlanReview(agentID string, generation uint64) {
-	m.planReviewChanged()
+	m.plans.reviewChanged()
 	if !m.ws.PlanModeForAgent(agentID) || m.ActiveSession == nil || m.ws.SessionsByAgent()[agentID] != m.ActiveSession {
 		return
 	}

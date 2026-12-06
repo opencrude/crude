@@ -164,7 +164,7 @@ func TestSafetyNoticeDoesNotReplaceLiveOrFinishedAgentStatus(t *testing.T) {
 					t.Errorf("concise presentation discarded the diagnostic: %+v", status)
 				}
 				app.paintShellFrame()
-				line := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+				line := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 				if strings.Contains(line, "Command targets") || !strings.Contains(line, wantText) {
 					t.Errorf("finished strip=%q, want %q", line, wantText)
 				}

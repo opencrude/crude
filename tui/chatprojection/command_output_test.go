@@ -17,7 +17,7 @@ func TestCommandOutputReadableAcrossAllToolEntryPoints(t *testing.T) {
 			content := `{"command":"go test ./...","cwd":"/project","exit_code":7,"output_descriptor":{"handle":"build","status":"failed","total_bytes":123,"shown_ranges":[{"start_byte":0,"end_byte":123}]},"retrieval":"MODEL ONLY: never paint this","output":"\u001b[31mFAIL\u001b[0m\r\n    expected true\n\tactual false\n/home/u/a.go:2: evidence\n/home/u/b.go:3: evidence\n"}`
 			msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: tool, ToolStatus: conversation.ToolStatusSuccess, Content: content}
 			for _, disclosure := range []DisclosureState{DisclosureCollapsed, DisclosureExpanded} {
-				rows := renderToolMessageLines(msg, theme.DefaultDark(), 116, 116, 120, 0, 30, "done", disclosure)
+				rows := renderToolMessageLines(msg, theme.DefaultDark(), 116, 116, 0, 30, "done", disclosure)
 				text := strings.Join(rows.lines, "\n")
 				for _, want := range []string{"Command failed", "exit 7", "handle build"} {
 					if !strings.Contains(text, want) {
@@ -84,7 +84,7 @@ func BenchmarkCommandOutputDisclosure(b *testing.B) {
 			th := theme.DefaultDark()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				rows := renderToolMessageLines(msg, th, 116, 116, 120, 0, 40, "done", state.disclosure)
+				rows := renderToolMessageLines(msg, th, 116, 116, 0, 40, "done", state.disclosure)
 				if len(rows.lines) == 0 {
 					b.Fatal("missing command row")
 				}
@@ -101,7 +101,7 @@ func TestCommandDoesNotConfuseOmittedOutputWithEmptyCapture(t *testing.T) {
 		{"exec_command", `{"output":"\u001b[2K","output_descriptor":{"status":"completed","total_bytes":4}}`, "The command sent terminal controls but no text."},
 	} {
 		msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: tc.tool, ToolStatus: conversation.ToolStatusSuccess, Content: tc.content}
-		rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 104, 0, 20, "done", DisclosureExpanded)
+		rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 0, 20, "done", DisclosureExpanded)
 		if text := strings.Join(rows.lines, "\n"); !strings.Contains(text, tc.want) {
 			t.Fatalf("%s misreported empty result: %s", tc.tool, text)
 		}
@@ -111,7 +111,7 @@ func TestCommandDoesNotConfuseOmittedOutputWithEmptyCapture(t *testing.T) {
 func TestCancelledCommandKeepsPartialOutputWithoutCallingItFailure(t *testing.T) {
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "exec_command", ToolCommand: "long build", ToolStatus: conversation.ToolStatusSuccess,
 		Content: `{"cancelled":true,"output":"partial stderr evidence","error":"interrupted","output_descriptor":{"handle":"job","status":"killed","total_bytes":23}}`}
-	rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 104, 0, 20, "done", DisclosureExpanded)
+	rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 0, 20, "done", DisclosureExpanded)
 	text := strings.Join(rows.lines, "\n")
 	if !strings.Contains(text, "Command stopped") || !strings.Contains(text, "partial stderr evidence") || strings.Contains(text, "Command failed") || strings.Contains(text, "×") {
 		t.Fatalf("cancelled command evidence was lost or falsely failed: %s", text)
@@ -124,7 +124,7 @@ func TestCancelledCommandKeepsPartialOutputWithoutCallingItFailure(t *testing.T)
 func TestMultilineCommandKeepsExactReadableInputInDisclosure(t *testing.T) {
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "execute_command", ToolStatus: conversation.ToolStatusSuccess,
 		Content: `{"command":"python3 - <<'PY'\n    print('audit')\nPY","output":"audit","output_descriptor":{"status":"completed","total_bytes":5}}`}
-	rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 104, 0, 20, "done", DisclosureExpanded)
+	rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 0, 20, "done", DisclosureExpanded)
 	text := strings.Join(rows.lines, "\n")
 	if !strings.Contains(text, "Command:") || !strings.Contains(text, "    print('audit')") || !strings.Contains(text, "│   PY") {
 		t.Fatalf("multiline command input was lost: %s", text)
@@ -141,12 +141,12 @@ func TestCommandCompactHidesAllOutputAndDisclosureRestoresEveryRow(t *testing.T)
 		content.WriteString("\n")
 	}
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "execute_command", ToolStatus: conversation.ToolStatusSuccess, Content: content.String()}
-	collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 84, 0, 30, "done", DisclosureCollapsed)
+	collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 0, 30, "done", DisclosureCollapsed)
 	text := strings.Join(collapsed.lines, "\n")
 	if len(collapsed.lines) != 1 || strings.Contains(text, "first") || strings.Contains(text, "last") || strings.Contains(text, "more lines") {
 		t.Fatalf("compact command contains output teasers: %s", text)
 	}
-	expanded := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 84, 0, 30, "done", DisclosureExpanded)
+	expanded := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 0, 30, "done", DisclosureExpanded)
 	for line := range strings.SplitSeq(strings.TrimSpace(content.String()), "\n") {
 		if !strings.Contains(strings.Join(expanded.lines, "\n"), line) {
 			t.Fatalf("disclosure lost retained output row %q", line)
@@ -163,7 +163,7 @@ func TestCommandOutputBinaryEmptyAndLiteralJSON(t *testing.T) {
 		{`{"output":"dGV4dA==","output_encoding":"base64","exit_code":0,"output_descriptor":{"status":"completed","total_bytes":4}}`, "text"},
 	} {
 		msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "exec_command", ToolStatus: conversation.ToolStatusSuccess, Content: tc.content}
-		rows := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 84, 0, 20, "done", DisclosureExpanded)
+		rows := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 0, 20, "done", DisclosureExpanded)
 		if text := strings.Join(rows.lines, "\n"); !strings.Contains(text, tc.want) {
 			t.Fatalf("missing %q: %s", tc.want, text)
 		}

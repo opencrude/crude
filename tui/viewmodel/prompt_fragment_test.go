@@ -35,19 +35,19 @@ func TestCopiedPromptPartPastesWithItsAttachments(t *testing.T) {
 			source := workspace.NewSession("source", t.TempDir(), db, stubLogger{})
 			app.ActiveSession = source
 			app.maybeHydrateComposerDraft()
-			app.Input.SetReferenceStore(app.RefStore())
+			app.composer.input.SetReferenceStore(app.RefStore())
 			content := strings.Repeat("panic trace line\n", 40) + "tail"
 			ref, err := source.RefStore.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Title: "trace", Mime: "text/plain", Content: content, Inline: true})
 			if err != nil {
 				t.Fatal(err)
 			}
-			app.Input.SetInput("look at " + ref.Label + " and fix it")
-			draft := app.Input.Value()
+			app.composer.input.SetInput("look at " + ref.Label + " and fix it")
+			draft := app.composer.input.Value()
 			selection := []rune("look at " + ref.Label + " and")
 			awaitCopy := recordingClipboard(t, app)
 			switch route {
 			case "copy-same-session", "cut-same-session":
-				app.Input.SetSelection(0, len(selection))
+				app.composer.input.SetSelection(0, len(selection))
 				code := 'c'
 				if route == "cut-same-session" {
 					code = 'x'
@@ -60,29 +60,29 @@ func TestCopiedPromptPartPastesWithItsAttachments(t *testing.T) {
 				target := workspace.NewSession("target", t.TempDir(), db, stubLogger{})
 				app.ActiveSession = target
 				app.maybeHydrateComposerDraft()
-				app.Input.SetReferenceStore(app.RefStore())
+				app.composer.input.SetReferenceStore(app.RefStore())
 			}
 			copied := awaitCopy()
 			if copied != string(selection) {
 				t.Fatalf("system clipboard got %q, want %q", copied, string(selection))
 			}
 			if route == "cut-same-session" {
-				if app.Input.Value() != " fix it" {
-					t.Fatalf("cut left %q", app.Input.Value())
+				if app.composer.input.Value() != " fix it" {
+					t.Fatalf("cut left %q", app.composer.input.Value())
 				}
 				if !source.RefStore.ListReferences()[0].Active() {
 					t.Fatal("cut deleted the attachment the clipboard still needs")
 				}
 			}
-			app.Input.SetInput("before ")
+			app.composer.input.SetInput("before ")
 			_, cmd := app.Update(tea.PasteMsg{Content: copied})
 			if cmd == nil {
 				t.Fatal("paste did not schedule attachment reproduction")
 			}
 			runAppCommand(t, app, cmd)
-			ids := app.Input.ReferencedIDs()
+			ids := app.composer.input.ReferencedIDs()
 			if len(ids) != 1 {
-				t.Fatalf("pasted text has %d attachments, want 1: %q", len(ids), app.Input.Value())
+				t.Fatalf("pasted text has %d attachments, want 1: %q", len(ids), app.composer.input.Value())
 			}
 			pasted, ok := app.RefStore().Reference(ids[0])
 			if !ok || pasted.Content != content {
@@ -96,8 +96,8 @@ func TestCopiedPromptPartPastesWithItsAttachments(t *testing.T) {
 				t.Fatal("a paste in the same session duplicated the attachment")
 			}
 			want := "before " + strings.Replace(string(selection), ref.Label, pasted.Label, 1)
-			if app.Input.Value() != want {
-				t.Fatalf("pasted draft=%q want %q", app.Input.Value(), want)
+			if app.composer.input.Value() != want {
+				t.Fatalf("pasted draft=%q want %q", app.composer.input.Value(), want)
 			}
 			app.paintShellFrame()
 			if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), pasted.Label) {
@@ -115,7 +115,7 @@ func TestPlainPasteNeverReusesAnOlderAttachmentCopy(t *testing.T) {
 	app.AddOrchestrator("source")
 	app.ActiveSession = workspace.NewSession("source", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()
-	app.Input.SetReferenceStore(app.RefStore())
+	app.composer.input.SetReferenceStore(app.RefStore())
 	ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindPastedText, Title: "x", Mime: "text/plain", Content: "payload", Inline: true})
 	if err != nil {
 		t.Fatal(err)
@@ -125,18 +125,18 @@ func TestPlainPasteNeverReusesAnOlderAttachmentCopy(t *testing.T) {
 		writeText: func(string) error { return nil },
 	})
 	defer restore()
-	app.Input.SetInput(ref.Label)
-	app.Input.SetSelection(0, len([]rune(ref.Label)))
+	app.composer.input.SetInput(ref.Label)
+	app.composer.input.SetSelection(0, len([]rune(ref.Label)))
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
-	app.Input.SetInput("plain words")
-	app.Input.SetSelection(0, 5)
+	app.composer.input.SetInput("plain words")
+	app.composer.input.SetSelection(0, 5)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
-	app.Input.SetInput("")
+	app.composer.input.SetInput("")
 	_, cmd = app.Update(tea.PasteMsg{Content: ref.Label})
 	runAppCommand(t, app, cmd)
-	if app.Input.Value() != ref.Label {
-		t.Fatalf("draft=%q", app.Input.Value())
+	if app.composer.input.Value() != ref.Label {
+		t.Fatalf("draft=%q", app.composer.input.Value())
 	}
 }

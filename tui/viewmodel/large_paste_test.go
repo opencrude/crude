@@ -28,7 +28,7 @@ func TestLargeMultilinePasteBecomesAttachmentAcrossClipboardRoutes(t *testing.T)
 			app.AddOrchestrator("paste-owner")
 			app.ActiveSession = workspace.NewSession("paste-owner", t.TempDir(), nil, stubLogger{})
 			app.maybeHydrateComposerDraft()
-			app.Input.SetInput("Investigate this:\n")
+			app.composer.input.SetInput("Investigate this:\n")
 			content := strings.Repeat("goroutine stack frame\n", 60) + "diagnostic-tail"
 			var command tea.Cmd
 			if route == "terminal" {
@@ -54,7 +54,7 @@ func TestLargeMultilinePasteBecomesAttachmentAcrossClipboardRoutes(t *testing.T)
 				}
 				_, command = app.Update(read())
 			}
-			if strings.Contains(app.Input.Value(), "goroutine stack frame") {
+			if strings.Contains(app.composer.input.Value(), "goroutine stack frame") {
 				t.Fatal("multiline wall of text flooded the composer instead of becoming an attachment")
 			}
 			if command == nil {
@@ -69,7 +69,7 @@ func TestLargeMultilinePasteBecomesAttachmentAcrossClipboardRoutes(t *testing.T)
 				t.Fatalf("paste content was not preserved as one attachment: %+v", refs)
 			}
 			app.paintShellFrame()
-			if got := app.Input.Value(); !strings.HasPrefix(got, "Investigate this:\n") || !strings.Contains(got, refs[0].Label) || len(got) > 100 {
+			if got := app.composer.input.Value(); !strings.HasPrefix(got, "Investigate this:\n") || !strings.Contains(got, refs[0].Label) || len(got) > 100 {
 				t.Fatalf("composer is not compact/preserved: %q", got)
 			}
 			if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), refs[0].Label) {
@@ -154,7 +154,7 @@ func TestPastedTextSendsCompleteContentButKeepsChatCompact(t *testing.T) {
 			if node != nil && node.State != nil && node.State.Messages != nil {
 				messages = node.State.Messages.Messages()
 			}
-			t.Fatalf("composer did not submit its pasted-text attachment: input=%q refs=%v messages=%+v", app.Input.Value(), app.Input.ReferencedIDs(), messages)
+			t.Fatalf("composer did not submit its pasted-text attachment: input=%q refs=%v messages=%+v", app.composer.input.Value(), app.composer.input.ReferencedIDs(), messages)
 		}
 	}
 	timeout := time.NewTimer(5 * time.Second)
@@ -191,8 +191,8 @@ func TestPastedTextReferencesStayOrderedAndRestoreTheSavedDraft(t *testing.T) {
 	app.ActiveSession = workspace.NewSession("owner", t.TempDir(), db, stubLogger{})
 	app.composer.hydratedFor = app.ActiveSession
 	app.composer.draftEpoch = 1
-	app.draftOwner(app.ActiveSession).epoch = 1
-	app.Input.SetReferenceStore(app.RefStore())
+	app.composer.draftOwner(app.ActiveSession).epoch = 1
+	app.composer.input.SetReferenceStore(app.RefStore())
 	first := strings.Repeat("first payload with its complete diagnostic context\n", 25)
 	second := strings.Repeat("second payload with its complete diagnostic context\n", 25)
 	_, one := app.Update(tea.PasteMsg{Content: first})
@@ -201,11 +201,11 @@ func TestPastedTextReferencesStayOrderedAndRestoreTheSavedDraft(t *testing.T) {
 		t.Fatal("paste operations were not scheduled")
 	}
 	_, _ = app.Update(two())
-	if app.Input.Value() != "" {
+	if app.composer.input.Value() != "" {
 		t.Fatal("out-of-order storage reordered the paste gestures")
 	}
 	_, _ = app.Update(one())
-	ids := app.Input.ReferencedIDs()
+	ids := app.composer.input.ReferencedIDs()
 	if len(ids) != 2 {
 		t.Fatal("ordered paste attachments missing")
 	}
@@ -215,18 +215,18 @@ func TestPastedTextReferencesStayOrderedAndRestoreTheSavedDraft(t *testing.T) {
 		t.Fatal("paste order did not match the user's gestures")
 	}
 	raw, err := json.Marshal(composerDraftSnapshot{
-		Text: app.Input.Value(), RefIDs: ids, Cursor: app.Input.CursorFlat(), Spans: composerDraftRefSpans(app.Input.RefRanges()),
+		Text: app.composer.input.Value(), RefIDs: ids, Cursor: app.composer.input.CursorFlat(), Spans: composerDraftRefSpans(app.composer.input.RefRanges()),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	configureComposerDraftTest(t, app)
-	_ = app.saveComposerDraftMsg(app.ActiveSession, app.composer.draftEpoch, raw)
-	app.Input.ClearInput()
-	app.draftOwner(app.ActiveSession).loadRevision = app.Input.DraftRevision()
-	requestRevision := app.Input.DraftRevision()
-	_, _ = app.Update(app.loadComposerDraftMsg(app.ActiveSession, app.composer.draftEpoch, requestRevision))
-	if len(app.Input.ReferencedIDs()) != 2 || app.Input.Value() != ref1.Label+ref2.Label {
+	_ = app.composer.saveDraftMsg(app.ActiveSession, app.composer.draftEpoch, raw)
+	app.composer.input.ClearInput()
+	app.composer.draftOwner(app.ActiveSession).loadRevision = app.composer.input.DraftRevision()
+	requestRevision := app.composer.input.DraftRevision()
+	_, _ = app.Update(app.composer.loadDraftMsg(app.ActiveSession, app.composer.draftEpoch, requestRevision))
+	if len(app.composer.input.ReferencedIDs()) != 2 || app.composer.input.Value() != ref1.Label+ref2.Label {
 		t.Fatal("draft resume lost pasted-text attachment identities")
 	}
 }
@@ -249,13 +249,13 @@ func TestPastedTextFileChipOpensCompleteEditorTabAndSaves(t *testing.T) {
 	if len(refs) != 1 || refs[0].Kind != sessiondb.KindPastedTextFile {
 		t.Fatalf("paste is not file-backed: %+v", refs)
 	}
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	app.paintShellFrame()
-	chips := app.Input.ReferenceChips(app.inputRect.W)
+	chips := app.composer.input.ReferenceChips(app.composer.rect.W)
 	if len(chips) != 1 {
 		t.Fatal("paste has no attachment chip")
 	}
-	x, y := app.inputRect.X+chips[0].Body.X+1, app.inputRect.Y+chips[0].Body.Y
+	x, y := app.composer.rect.X+chips[0].Body.X+1, app.composer.rect.Y+chips[0].Body.Y
 	_, open := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, open)
 	ed := app.EditorState.Editor
@@ -270,7 +270,7 @@ func TestPastedTextFileChipOpensCompleteEditorTabAndSaves(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	runAppCommand(t, app, cmd)
 	saved, _, err := app.RefStore().ReadReferenceContent(refs[0].ID)
-	if err != nil || saved != "EDITED "+content || ed.Modified() || app.Input.Value() != draft {
+	if err != nil || saved != "EDITED "+content || ed.Modified() || app.composer.input.Value() != draft {
 		t.Fatalf("attachment save did not preserve the edited text and composer: err=%v dirty=%t", err, ed.Modified())
 	}
 
@@ -284,20 +284,20 @@ func TestPastedTextPendingOwnershipAndFailureDoNotFloodDraft(t *testing.T) {
 			app.AddOrchestrator("paste-owner")
 			app.ActiveSession = workspace.NewSession("paste-owner", t.TempDir(), nil, stubLogger{})
 			app.maybeHydrateComposerDraft()
-			app.Input.SetInput("original ")
+			app.composer.input.SetInput("original ")
 			_, command := app.Update(tea.PasteMsg{Content: strings.Repeat("substantial diagnostic line\n", 30)})
 			if command == nil {
 				t.Fatal("large paste did not start")
 			}
 			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			if app.Input.Value() != "original " {
+			if app.composer.input.Value() != "original " {
 				t.Fatal("pending paste allowed send to consume the draft")
 			}
 			switch scenario {
 			case "clear":
-				app.Input.ClearInput()
+				app.composer.input.ClearInput()
 			case "replace":
-				app.Input.SetInput("new instruction")
+				app.composer.input.SetInput("new instruction")
 			case "session":
 				app.ActiveSession = workspace.NewSession("another", t.TempDir(), nil, stubLogger{})
 				app.maybeHydrateComposerDraft()
@@ -310,13 +310,13 @@ func TestPastedTextPendingOwnershipAndFailureDoNotFloodDraft(t *testing.T) {
 			if scenario == "failure" {
 				result.err = fmt.Errorf("storage unavailable")
 			}
-			before := app.Input.Value()
+			before := app.composer.input.Value()
 			_, _ = app.Update(result)
 			if scenario == "typing" {
-				if !strings.HasPrefix(app.Input.Value(), "original x") || len(app.Input.ReferencedIDs()) != 1 {
+				if !strings.HasPrefix(app.composer.input.Value(), "original x") || len(app.composer.input.ReferencedIDs()) != 1 {
 					t.Fatal("typing while paste stores lost the new draft or attachment")
 				}
-			} else if app.Input.Value() != before || len(app.Input.ReferencedIDs()) != 0 {
+			} else if app.composer.input.Value() != before || len(app.composer.input.ReferencedIDs()) != 0 {
 				t.Fatal("late/failed paste attached to a different draft or dumped its raw content")
 			}
 		})
@@ -332,7 +332,7 @@ func TestPasteEditorRejectsSupersededOpen(t *testing.T) {
 	}
 	cmd := app.openAttachment(ref.ID, false)
 	prepared := cmd()
-	app.cancelAttachmentOpen()
+	app.composer.cancelAttachmentOpen()
 	app.Update(prepared)
 	if len(app.EditorState.Tabs) != 0 || app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
 		t.Fatal("superseded paste opened on the replacement tab")
@@ -346,7 +346,7 @@ func TestLargeClipboardPasteCannotCrossDraftReplacement(t *testing.T) {
 			app.AddOrchestrator("owner")
 			app.ActiveSession = workspace.NewSession("owner", t.TempDir(), nil, stubLogger{})
 			app.maybeHydrateComposerDraft()
-			app.Input.SetInput("old draft")
+			app.composer.input.SetInput("old draft")
 			restore := installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
 				read: func(format clipboard.Format) []byte {
 					if format == clipboard.FmtText {
@@ -364,15 +364,15 @@ func TestLargeClipboardPasteCannotCrossDraftReplacement(t *testing.T) {
 			result := read()
 			switch boundary {
 			case "clear":
-				app.Input.ClearInput()
+				app.composer.input.ClearInput()
 			case "replace":
-				app.Input.SetInput("new draft")
+				app.composer.input.SetInput("new draft")
 			case "workspace":
 				app.workspaces.switchGen.Add(1)
 			}
-			before := app.Input.Value()
+			before := app.composer.input.Value()
 			_, store := app.Update(result)
-			if store != nil || app.Input.Value() != before || len(app.RefStore().ListReferences()) != 0 {
+			if store != nil || app.composer.input.Value() != before || len(app.RefStore().ListReferences()) != 0 {
 				t.Fatal("late system-clipboard result attached into a different draft")
 			}
 		})

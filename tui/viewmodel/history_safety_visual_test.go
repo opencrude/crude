@@ -279,7 +279,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			if len(view.page.Records) != 1 || view.page.Records[0].Reference != m.original.SafetyReference || view.page.RetainedCount != 1 {
 				return fmt.Errorf("exact retained safety page is not ready")
 			}
-			return featureVisualPaint(v, "Review safety", "retained")
+			return featureVisualPaint(v, "Protected reviews", "Protected")
 		}
 		detail, ready := view.screen.SelectedDetail()
 		if !ready || detail.Result != m.original || detail.Reference != m.original.SafetyReference {
@@ -290,7 +290,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			if !detail.Retained || !detail.CanRelease || view.confirm != nil || v.history.safetyOperation != nil || detail.Revision != 0 {
 				return fmt.Errorf("initial detail or cancelled consent lost protection")
 			}
-			return featureVisualPaint(v, "Review safety reference", "Release protection", "Back")
+			return featureVisualPaint(v, "Protected review", "Release protection", "Back")
 		case 3:
 			fw := v.overlayHost.Window(historySafetyConfirmOverlay)
 			if fw == nil || view.confirm == nil {

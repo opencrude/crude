@@ -55,7 +55,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 	first := newRemoteJourneyShell(t, runtime, root)
 	id := remoteJourneyCreate(t, first)
 	send := func(shell remoteJourneyShell, text string) tea.Cmd {
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		return cmd
@@ -119,7 +119,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		return extraction.Load() == 1 && state(one).ActiveCompaction.OperationID != "" && state(two).ActiveCompaction.OperationID != ""
 	})
-	two.app.Input.SetInput("Keep my unsent draft.")
+	two.app.composer.input.SetInput("Keep my unsent draft.")
 	// Esc takes the same Stop path as the menus, without touching peer drafts.
 	one.app.setFocusInput()
 	_, _ = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -146,7 +146,7 @@ func TestRemoteAppJourneyStopCompactionOverInterruptedRun(t *testing.T) {
 		return state(one).RecoveryStatus().State == recovery.Cancelled && state(two).RecoveryStatus().State == recovery.Cancelled &&
 			!state(one).Cancelling && !state(two).Cancelling
 	})
-	if two.app.Input.Value() != "Keep my unsent draft." || normal.Load() != 1 {
+	if two.app.composer.input.Value() != "Keep my unsent draft." || normal.Load() != 1 {
 		t.Fatal("Stop consumed a private draft or sent a provider request")
 	}
 	runAppCommand(t, one.app, send(one, "Start a new turn."))
@@ -203,7 +203,7 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
 	send := func(shell remoteJourneyShell, text string) {
 		t.Helper()
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, shell.app, cmd)
@@ -213,7 +213,7 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 		return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted &&
 			two.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
-	one.app.Input.SetInput("/compact")
+	one.app.composer.input.SetInput("/compact")
 	_, compactCmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if compactCmd == nil {
 		t.Fatal("/compact did not schedule a command after the completed turn")
@@ -234,21 +234,21 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 	for _, shell := range shells {
 		requirePaintedCompactionTitle(t, shell.app, "Compacting context (Manual - Errand) ")
 	}
-	two.app.Input.SetInput("peer private draft")
+	two.app.composer.input.SetInput("peer private draft")
 	send(one, "queued prompt one")
 	remoteJourneyUntil(t, shells, func() bool {
 		return pendingJourneyPrompt(one.app, id, "queued prompt one") && pendingJourneyPrompt(two.app, id, "queued prompt one")
 	})
-	if one.app.Input.Value() != "" || two.app.Input.Value() != "peer private draft" {
+	if one.app.composer.input.Value() != "" || two.app.composer.input.Value() != "peer private draft" {
 		t.Fatal("queued acknowledgement did not consume only its originating draft")
 	}
 	send(two, "queued prompt two")
 	remoteJourneyUntil(t, shells, func() bool { return pendingJourneyPrompt(one.app, id, "queued prompt two") })
-	if two.app.Input.Value() != "" || normal.Load() != 1 {
-		t.Fatalf("input ran before extraction finished: draft=%q requests=%d", two.app.Input.Value(), normal.Load())
+	if two.app.composer.input.Value() != "" || normal.Load() != 1 {
+		t.Fatalf("input ran before extraction finished: draft=%q requests=%d", two.app.composer.input.Value(), normal.Load())
 	}
-	one.app.Input.SetInput("new private draft one")
-	two.app.Input.SetInput("new private draft two")
+	one.app.composer.input.SetInput("new private draft one")
+	two.app.composer.input.SetInput("new private draft two")
 	gate.Release()
 	select {
 	case result := <-compactDone:
@@ -276,7 +276,7 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 	}
 	for i, shell := range shells {
 		requirePaintedCompactionTitle(t, shell.app, "Compacted context (Manual - Errand) ")
-		if shell.app.Input.Value() != fmt.Sprintf("new private draft %s", []string{"one", "two"}[i]) {
+		if shell.app.composer.input.Value() != fmt.Sprintf("new private draft %s", []string{"one", "two"}[i]) {
 			t.Fatal("completion replaced a newer private draft")
 		}
 		for _, text := range []string{"queued prompt one", "queued prompt two"} {
@@ -325,22 +325,22 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 	t.Cleanup(gate.Release)
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
-	one.app.Input.SetInput("Keep complete context.\n" + strings.Repeat("evidence\n", 7_000))
+	one.app.composer.input.SetInput("Keep complete context.\n" + strings.Repeat("evidence\n", 7_000))
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
 	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
-	one.app.Input.SetInput("/compact")
+	one.app.composer.input.SetInput("/compact")
 	_, cmd = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	compactDone := make(chan tea.Msg, 1)
 	go func() { compactDone <- cmd() }()
 	remoteJourneyUntil(t, shells, func() bool {
 		return extraction.Load() != 0 && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != ""
 	})
-	two.app.Input.SetInput("queued prompt survives Stop")
+	two.app.composer.input.SetInput("queued prompt survives Stop")
 	_, cmd = two.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, two.app, cmd)
 	remoteJourneyUntil(t, shells, func() bool { return pendingJourneyPrompt(one.app, id, "queued prompt survives Stop") })
-	two.app.Input.SetInput("newer private draft")
+	two.app.composer.input.SetInput("newer private draft")
 	one.app.cancelAgentTurn(id)
 	select {
 	case msg := <-compactDone:
@@ -352,7 +352,7 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 	remoteJourneyUntil(t, shells, func() bool {
 		return one.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "" && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == ""
 	})
-	if normal.Load() != 1 || !pendingJourneyPrompt(two.app, id, "queued prompt survives Stop") || two.app.Input.Value() != "newer private draft" {
+	if normal.Load() != 1 || !pendingJourneyPrompt(two.app, id, "queued prompt survives Stop") || two.app.composer.input.Value() != "newer private draft" {
 		t.Fatal("Stop started queued work or consumed accepted input/private draft")
 	}
 	liveRow := requirePaintedCompactionTitle(t, two.app, "Compaction cancelled (Manual - Errand) ")
@@ -407,7 +407,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
 	send := func(shell remoteJourneyShell, text string) tea.Cmd {
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		return cmd
@@ -493,7 +493,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 // Read the terminal cell buffer, not the activity strip or a serialized
 // transcript. Only the ordinary tool title has a rail and one-cell marker.
 func paintedCompactionTitle(app *App, title string) string {
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H-1; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H-1; y++ {
 		before, after, found := strings.Cut(shellBufferRow(app, y), title)
 		if !found {
 			continue
@@ -568,7 +568,7 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 	t.Cleanup(compactGate.Release)
 	id := remoteJourneyCreate(t, shell)
 	shells := []remoteJourneyShell{shell}
-	shell.app.Input.SetInput("Keep the complete evidence.\n" + strings.Repeat("source evidence\n", 4_000))
+	shell.app.composer.input.SetInput("Keep the complete evidence.\n" + strings.Repeat("source evidence\n", 4_000))
 	shell.app.setFocusInput()
 	_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, shell.app, cmd)
@@ -579,7 +579,7 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 	}
 	remoteJourneyUntil(t, shells, func() bool { return shell.app.ws.AgentTurnActive(id) })
 
-	shell.app.Input.SetInput("/compact")
+	shell.app.composer.input.SetInput("/compact")
 	_, compactCmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if compactCmd == nil {
 		t.Fatal("/compact during an active turn did not reach the session")
@@ -665,7 +665,7 @@ func TestRemoteAppJourneyAutomaticCompactionTitleSurvivesColdResume(t *testing.T
 	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.UserInput{
 		Text:        "Review the evidence.\n" + strings.Repeat("retained source evidence\n", 4_000),
 		DisplayText: "Review the retained source evidence.",
-	}, shell.app.Input.DraftRevision()))
+	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, shells, func() bool {
 		return normal.Load() == 1 && shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})

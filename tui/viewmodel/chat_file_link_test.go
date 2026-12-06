@@ -30,7 +30,7 @@ func fileLinkApp(t *testing.T, width, height int) (*App, string) {
 	root := t.TempDir()
 	wsOf(app).RootPath = root
 	app.Tree.Visible = false
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	path := filepath.Join(root, "src", "main.go")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func fileLinkApp(t *testing.T, width, height int) (*App, string) {
 	}
 	app.appendActiveMessage(conversation.ChatMessage{InternalID: "files", Role: conversation.RoleAssistant,
 		Content: "Open `src/main.go:2:4`.\n\nسلام دنیا، این متن فارسی است.\n\nשלום עולם, mixed English 123."})
-	app.Input.SetInput(fileLinkDraft)
+	app.composer.input.SetInput(fileLinkDraft)
 	app.setFocusInput()
 	return app, path
 }
@@ -49,8 +49,8 @@ func paintedFileLink(app *App) (int, int, bool) { return findPaintedLink(app, "s
 func findPaintedLink(app *App, target string) (x, y int, ok bool) {
 	app.paintShellFrame()
 	buf := app.mainSurf.Buffer()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
-		for x := app.chatRect.X; x < app.chatRect.X+app.chatRect.W; x++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
+		for x := app.chat.rect.X; x < app.chat.rect.X+app.chat.rect.W; x++ {
 			if link := buf.Get(x, y).Link; link.File() && link.Target() == target {
 				return x, y, true
 			}
@@ -64,7 +64,7 @@ func verifyFileLinkLanding(app *App, path string) error {
 	if ed == nil || ed.FilePath() != path || ed.Value() != fileLinkSource || ed.CursorLine() != 1 || ed.CursorCol() != 7 {
 		return fmt.Errorf("file link did not land on the original source at 2:4")
 	}
-	if app.Input.Value() != fileLinkDraft {
+	if app.composer.input.Value() != fileLinkDraft {
 		return fmt.Errorf("file navigation changed the composer draft")
 	}
 	return nil
@@ -235,8 +235,8 @@ func captureChatLinkState(app *App) chatLinkState {
 	if app.EditorState != nil && app.EditorState.Editor != nil {
 		state.text = app.EditorState.Editor.Value()
 	}
-	if app.chatScreen != nil {
-		state.scroll = app.chatScreen.ScrollModel().Offset()
+	if app.chat.screen != nil {
+		state.scroll = app.chat.screen.ScrollModel().Offset()
 	}
 	return state
 }
@@ -338,7 +338,7 @@ func TestChatFileAmbiguousReferenceOpensGoToFileWithoutChangingTheWorkspace(t *t
 	if ed == nil || filepath.ToSlash(ed.FilePath()) != filepath.ToSlash(filepath.Join(root, choices[1].RelativePath)) || ed.CursorLine() != 2 {
 		t.Fatal("the chosen file did not open at the cited line")
 	}
-	if app.Input.Value() != fileLinkDraft {
+	if app.composer.input.Value() != fileLinkDraft {
 		t.Fatal("choosing a file changed the composer draft")
 	}
 }
@@ -387,8 +387,8 @@ func TestChatWebLinkAsksBeforeOpening(t *testing.T) {
 	app.paintShellFrame()
 	buf := app.mainSurf.Buffer()
 	x, y, found := 0, 0, false
-	for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H && !found; row++ {
-		for col := app.chatRect.X; col < app.chatRect.X+app.chatRect.W; col++ {
+	for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H && !found; row++ {
+		for col := app.chat.rect.X; col < app.chat.rect.X+app.chat.rect.W; col++ {
 			if link := buf.Get(col, row).Link; link != nil && !link.File() && link.Target() == target {
 				x, y, found = col, row, true
 				break
@@ -409,7 +409,7 @@ func TestChatWebLinkAsksBeforeOpening(t *testing.T) {
 	if app.webLink != nil || app.overlayHost.IsOpen(webLinkOverlay) {
 		t.Fatal("Escape did not dismiss the link prompt")
 	}
-	if app.Input.Value() != fileLinkDraft {
+	if app.composer.input.Value() != fileLinkDraft {
 		t.Fatal("the link prompt changed the composer draft")
 	}
 }

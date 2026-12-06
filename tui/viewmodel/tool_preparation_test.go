@@ -33,7 +33,7 @@ func TestParallelPreparationKeepsPlacementWhileArgumentsStream(t *testing.T) {
 				paint := func() string {
 					app.paintShellFrame()
 					var rows []string
-					for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H-2; y++ {
+					for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H-2; y++ {
 						rows = append(rows, shellBufferRow(app, y))
 					}
 					return strings.Join(rows, "\n")
@@ -68,7 +68,7 @@ func TestParallelPreparationKeepsPlacementWhileArgumentsStream(t *testing.T) {
 					}
 					app.handleAgentEvent(AgentEventMsg{AgentID: state.ID, Type: "tool_call_streaming", Data: data})
 					painted := paint()
-					rows, _, _ := app.activeMessageList().ExportMessageRows(app.chatReflowInnerW)
+					rows, _, _ := app.activeMessageList().ExportMessageRows(app.chat.reflowInnerW)
 					wantRows, wantLeaves := 0, step.children
 					if prior {
 						wantLeaves += 2
@@ -103,7 +103,7 @@ func TestParallelPreparationKeepsPlacementWhileArgumentsStream(t *testing.T) {
 					event.AgentID = state.ID
 					app.handleAgentEvent(event)
 					paint()
-					rows, _, _ := app.activeMessageList().ExportMessageRows(app.chatReflowInnerW)
+					rows, _, _ := app.activeMessageList().ExportMessageRows(app.chat.reflowInnerW)
 					if len(rows) != 1 || rows[0].ID != groupID {
 						t.Fatalf("%s reparented the prepared children: %+v", event.Type, rows)
 					}
@@ -113,13 +113,13 @@ func TestParallelPreparationKeepsPlacementWhileArgumentsStream(t *testing.T) {
 				}
 				app.syncAgentMessages(state.ID, false)
 				paint()
-				live, _, _ := app.activeMessageList().ExportMessageRows(app.chatReflowInnerW)
+				live, _, _ := app.activeMessageList().ExportMessageRows(app.chat.reflowInnerW)
 				snapshots, _ := chatMessagesFromConversation(state.Messages)
 				recovered := chatprojection.NewRenderer(app.Theme)
-				recovered.SetSize(app.chatReflowInnerW, 32)
-				recovered.SetChatAreaBounds(0, app.chatRect.H-2)
+				recovered.SetSize(app.chat.reflowInnerW, 32)
+				recovered.SetChatAreaBounds(0, app.chat.rect.H-2)
 				recovered.SyncMessages(snapshots, 1, 0)
-				resumed, _, _ := recovered.ExportMessageRows(app.chatReflowInnerW)
+				resumed, _, _ := recovered.ExportMessageRows(app.chat.reflowInnerW)
 				if len(live) != 1 || len(resumed) != 1 {
 					t.Fatalf("live/recovered batch rows=%d/%d", len(live), len(resumed))
 				}

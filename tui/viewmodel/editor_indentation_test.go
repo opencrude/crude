@@ -227,9 +227,9 @@ func TestEditorIndentationCancelledReadRetiresBeforeRetry(t *testing.T) {
 	defer func() { app.ws = original }()
 	port := &indentationBlockingPort{Workspace: original, path: path, start: make(chan struct{}), release: make(chan struct{})}
 	app.ws = port
-	app.cancelEditorConfiguration()
+	app.editor.cancelConfiguration()
 	cmd := app.editorConfigurationCommand(ed)
-	app.invalidateEditorConfiguration()
+	app.editor.invalidateConfiguration()
 	if next := app.editorConfigurationCommand(ed); next != nil {
 		t.Fatal("cancelled queued read was replaced before retirement")
 	}
@@ -241,7 +241,7 @@ func TestEditorIndentationCancelledReadRetiresBeforeRetry(t *testing.T) {
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
 	<-port.start
-	app.invalidateEditorConfiguration()
+	app.editor.invalidateConfiguration()
 	result := (<-done).(editorConfigResult)
 	app.applyEditorConfiguration(result)
 	if ed.TabWidth() == 12 || app.editor.configRequests[ed] != nil {
@@ -298,7 +298,7 @@ func TestEditorIndentationPreparedOpenAndProjectFailure(t *testing.T) {
 	if err := os.WriteFile(config, []byte("root=true\n[*]\nindent_size=nope\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	app.invalidateEditorConfiguration()
+	app.editor.invalidateConfiguration()
 	runAppCommand(t, app, app.editorConfigurationCommand(ed))
 	if r := app.editor.configRequests[ed.Primary()]; r == nil || r.err == nil || ed.TabWidth() != 8 {
 		t.Fatal("invalid policy silently replaced the last valid geometry")
@@ -311,7 +311,7 @@ func TestEditorIndentationPreparedOpenAndProjectFailure(t *testing.T) {
 	if err := os.Remove(config); err != nil {
 		t.Fatal(err)
 	}
-	app.invalidateEditorConfiguration()
+	app.editor.invalidateConfiguration()
 	runAppCommand(t, app, app.editorConfigurationCommand(ed))
 	if ed.TabWidth() != 4 {
 		t.Fatal("removing project config failed to restore inheritance")

@@ -58,7 +58,7 @@ func (m *App) showWorkspaceTrustPrompt(undecided bool) {
 
 func (m *App) maybeOpenWorkspaceTrustPrompt() {
 	state := &m.onboarding.trust
-	if m.canOpenWorkspaceTrustPrompt() && len(m.pendingOperationIssues) == 0 &&
+	if m.canOpenWorkspaceTrustPrompt() && len(m.issues.pending) == 0 &&
 		(state.askedOwner != m.ws || state.askedGen != m.workspaces.switchGen.Load()) &&
 		m.ws.AnalysisSettings().DecisionNeeded() {
 		m.showWorkspaceTrustPrompt(true)

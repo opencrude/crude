@@ -81,10 +81,10 @@ func (m *App) automaticSignatureActive(ed *editor.Editor) bool {
 			previous.DocumentID == source.DocumentID && previous.Lifetime == source.Lifetime &&
 			previous.Path == source.Path
 	}
-	if intent := m.signatureHelpIntent; intent != nil {
+	if intent := m.lsp.signatureIntent; intent != nil {
 		return sameSource(intent.editor, intent.generation, intent.source)
 	}
-	state := m.signatureHelp
+	state := m.lsp.signature
 	return state != nil && state.automatic && sameSource(state.editor, state.generation, state.source)
 }
 
@@ -100,11 +100,11 @@ func (m *App) refreshAutomaticSignaturePosition(msg tea.Msg) {
 		return
 	}
 	line, col := ed.LSPCursorPosition()
-	if intent := m.signatureHelpIntent; intent != nil {
+	if intent := m.lsp.signatureIntent; intent != nil {
 		if ed.Revision() == intent.revision && (line != intent.line || col != intent.col) {
 			m.queueAutomaticSignatureHelp(ed, "")
 		}
-	} else if state := m.signatureHelp; ed.Revision() == state.revision && (line != state.line || col != state.col) {
+	} else if state := m.lsp.signature; ed.Revision() == state.revision && (line != state.line || col != state.col) {
 		m.queueAutomaticSignatureHelp(ed, "")
 	}
 }
@@ -121,10 +121,10 @@ func (m *App) queueAutomaticSignatureHelp(ed *editor.Editor, character string) {
 	trigger := insight.LSPSignatureContext{Producer: caps.Producer, TriggerKind: insight.LSPSignatureInvoked}
 	if m.automaticSignatureActive(ed) {
 		trigger.TriggerKind = insight.LSPSignatureContentChange
-		if intent := m.signatureHelpIntent; intent != nil && intent.trigger.Producer == caps.Producer {
+		if intent := m.lsp.signatureIntent; intent != nil && intent.trigger.Producer == caps.Producer {
 			trigger.IsRetrigger = intent.trigger.IsRetrigger
 			trigger.ActiveSignatureHelp = bytes.Clone(intent.trigger.ActiveSignatureHelp)
-		} else if state := m.signatureHelp; state != nil && state.trigger.Producer == caps.Producer {
+		} else if state := m.lsp.signature; state != nil && state.trigger.Producer == caps.Producer {
 			// An unanswered refresh still belongs to the last shown signature.
 			// More typing replaces the request, not that original server context.
 			trigger.IsRetrigger = state.trigger.IsRetrigger
@@ -147,14 +147,14 @@ func (m *App) queueAutomaticSignatureHelp(ed *editor.Editor, character string) {
 		return
 	}
 	line, col := ed.LSPCursorPosition()
-	m.signatureHelpIntent = &signatureHelpIntent{editor: ed, source: source, revision: ed.Revision(),
+	m.lsp.signatureIntent = &signatureHelpIntent{editor: ed, source: source, revision: ed.Revision(),
 		generation: m.workspaces.switchGen.Load(), trigger: trigger, line: line, col: col, deadline: time.Now().Add(5 * time.Second)}
 }
 
 // Called only by Update, after document results/queued native input reconcile.
 // A normal publication or idle tick drains it; no recursive Update or UI I/O.
 func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
-	intent := m.signatureHelpIntent
+	intent := m.lsp.signatureIntent
 	if intent == nil {
 		return nil
 	}
@@ -165,12 +165,12 @@ func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
 		line != intent.line || col != intent.col || time.Now().After(intent.deadline) ||
 		source.WorkspaceGeneration != intent.source.WorkspaceGeneration || source.DocumentID != intent.source.DocumentID ||
 		source.Lifetime != intent.source.Lifetime || m.ws.LSPMgr() == nil {
-		m.signatureHelpIntent = nil
+		m.lsp.signatureIntent = nil
 		return nil
 	}
 	caps := m.ws.LSPMgr().AssistanceCapabilities(ed.FilePath())
 	if !caps.SignatureHelp || caps.Producer != intent.trigger.Producer {
-		m.signatureHelpIntent = nil
+		m.lsp.signatureIntent = nil
 		return nil
 	}
 	if !current {
@@ -183,7 +183,7 @@ func (m *App) drainAutomaticSignatureHelp() tea.Cmd {
 		// semantic answer. Bind the then-current context at actual admission.
 		return nil
 	}
-	m.signatureHelpIntent = nil
+	m.lsp.signatureIntent = nil
 	return m.requestSignatureHelp(true, intent.trigger)
 }
 
@@ -281,7 +281,7 @@ func (m *App) editorPositionHelpBoundsAvoiding(ed *editor.Editor, position edito
 }
 
 func (m *App) signatureHelpAvoidance(ed *editor.Editor) ui.Rect {
-	if m.completion != nil && m.completion.editor == ed && m.overlayHost != nil {
+	if m.lsp.completion != nil && m.lsp.completion.editor == ed && m.overlayHost != nil {
 		if window := m.overlayHost.Window(ui.OverlayCompletion); window != nil {
 			x, y := window.Position()
 			w, h := window.Size()

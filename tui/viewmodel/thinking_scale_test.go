@@ -44,13 +44,13 @@ func markdownThinking(n int) string {
 // the right edge of the chat.
 func paneScrollbarRows(app *App, paneID string) (rows, painted int) {
 	buf := app.mainSurf.Buffer()
-	for y, info := range app.chatScreen.ViewportPaneLineMap() {
+	for y, info := range app.chat.screen.ViewportPaneLineMap() {
 		if info.PaneID != paneID || info.LineIdx < 0 {
 			continue
 		}
 		rows++
-		for x := app.chatRect.X + app.chatRect.W - 6; x < app.chatRect.X+app.chatRect.W; x++ {
-			if ch := buf.Get(x, app.chatRect.Y+y).Char; ch == '│' || ch == '┃' || ch == '█' {
+		for x := app.chat.rect.X + app.chat.rect.W - 6; x < app.chat.rect.X+app.chat.rect.W; x++ {
+			if ch := buf.Get(x, app.chat.rect.Y+y).Char; ch == '│' || ch == '┃' || ch == '█' {
 				painted++
 				break
 			}
@@ -148,13 +148,13 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	if paneID == "" {
 		t.Fatal("the expanded thought did not open as a pane")
 	}
-	app.chatScreen.ScrollModel().SetAutoScroll(false)
+	app.chat.screen.ScrollModel().SetAutoScroll(false)
 	headerVisible := func() bool {
-		return slices.ContainsFunc(app.chatScreen.ViewportPaneLineMap(), func(info chatprojection.PaneLineInfo) bool { return info.PaneID == paneID && info.LineIdx < 0 })
+		return slices.ContainsFunc(app.chat.screen.ViewportPaneLineMap(), func(info chatprojection.PaneLineInfo) bool { return info.PaneID == paneID && info.LineIdx < 0 })
 	}
 	// Scroll the transcript up until the pane's header shows, as a reader does.
 	for frame := 0; frame < 2000 && !headerVisible(); frame++ {
-		app.chatScreen.ScrollModel().ScrollBy(-1)
+		app.chat.screen.ScrollModel().ScrollBy(-1)
 		app.paintShellFrame()
 	}
 	if !headerVisible() {

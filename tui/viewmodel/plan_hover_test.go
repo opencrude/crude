@@ -35,7 +35,7 @@ func hoverPlanFixture(goal string, count int) *activity.Plan {
 func paintHoverFixture(app *App, plans map[string]*activity.Plan) {
 	app.configureShell()
 	for id, p := range plans {
-		if view := app.mainPanes.agentViews[id]; view != nil {
+		if view := app.panes.layout.agentViews[id]; view != nil {
 			activity := app.ws.AgentActivity(id)
 			activity.Plan = p
 			view.chat.SetActivity(activity, app.SpinFrame)
@@ -72,10 +72,10 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 	right := app.Win.SplitGroup(left, ui.Horizontal, false)
 	app.Win.MoveTabToGroup(tab, right, 0)
 	app.focusMainGroup(right)
-	app.Input.SetInput("retained draft")
+	app.composer.input.SetInput("retained draft")
 	plans := map[string]*activity.Plan{"left": hoverPlanFixture("Left owner goal", 4), "right": hoverPlanFixture("Right owner goal", 18)}
 	paintHoverFixture(app, plans)
-	screen := app.mainPanes.agentViews["left"].chat
+	screen := app.panes.layout.agentViews["left"].chat
 	anchor := app.planActivityRect(screen)
 	focus, group, agent := app.rootHost.Focused(), app.Win.ActiveGroup(), app.AgentView.ActiveID()
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
@@ -99,11 +99,11 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 		t.Fatal("moving into popover dismissed it")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if app.plans.hover != nil || app.Input.Value() != "retained draftx" {
-		t.Fatalf("passive hover stole typing: %q", app.Input.Value())
+	if app.plans.hover != nil || app.composer.input.Value() != "retained draftx" {
+		t.Fatalf("passive hover stole typing: %q", app.composer.input.Value())
 	}
 	paintHoverFixture(app, plans)
-	anchor = app.planActivityRect(app.mainPanes.agentViews["right"].chat)
+	anchor = app.planActivityRect(app.panes.layout.agentViews["right"].chat)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
 	fw = app.overlayHost.Window(ui.OverlayPlanHover)
 	if fw == nil {
@@ -117,7 +117,7 @@ func TestPlanHoverOwnsExactPaneAndDoesNotTakeDraftFocus(t *testing.T) {
 		t.Fatalf("long plan's last step inaccessible: %q", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.plans.hover != nil || app.Input.Value() != "retained draftx" {
+	if app.plans.hover != nil || app.composer.input.Value() != "retained draftx" {
 		t.Fatal("Escape changed draft or left popover open")
 	}
 }
@@ -129,7 +129,7 @@ func TestPlanHoverRetiresOnCompletionUnmountAndModal(t *testing.T) {
 			app.AddOrchestrator("owner")
 			plans := map[string]*activity.Plan{"owner": hoverPlanFixture("Current goal", 3)}
 			paintHoverFixture(app, plans)
-			anchor := app.planActivityRect(app.chatScreen)
+			anchor := app.planActivityRect(app.chat.screen)
 			app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
 			if app.plans.hover == nil {
 				t.Fatal("fixture failed to open")
@@ -165,7 +165,7 @@ func TestPlanHoverScrollbarKeepsCaptureOutside(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("owner")
 	paintHoverFixture(app, map[string]*activity.Plan{"owner": hoverPlanFixture("Scrollable goal", 25)})
-	anchor := app.planActivityRect(app.chatScreen)
+	anchor := app.planActivityRect(app.chat.screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
 	h := app.plans.hover
 	if h == nil {
@@ -200,7 +200,7 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("owner")
 	paintHoverFixture(app, nil)
-	anchor := app.planActivityRect(app.chatScreen)
+	anchor := app.planActivityRect(app.chat.screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
 	if app.plans.hover != nil {
 		t.Fatal("hover invented a plan")
@@ -227,8 +227,8 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 	}
 	// Captured transcript selection must never summon a hover surface.
 	app.clearPlanHover()
-	app.rootHost.CapturePointer(app.chatScreen.ID(), tea.MouseLeft)
-	anchor = app.planActivityRect(app.chatScreen)
+	app.rootHost.CapturePointer(app.chat.screen.ID(), tea.MouseLeft)
+	anchor = app.planActivityRect(app.chat.screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y, Button: tea.MouseLeft})
 	if app.plans.hover != nil {
 		t.Fatal("selection drag summoned a plan")
@@ -238,10 +238,10 @@ func TestPlanHoverRefreshResizeAndAbsentPlan(t *testing.T) {
 
 func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	plan := hoverPlanFixture("Pending question plan", 4)
 	paintHoverFixture(app, map[string]*activity.Plan{"agent": plan})
-	anchor := app.planActivityRect(app.chatScreen)
+	anchor := app.planActivityRect(app.chat.screen)
 	if anchor.Empty() {
 		t.Fatal("pending question hid the plan activity anchor")
 	}
@@ -256,7 +256,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 	projection.decisionAgentID = "agent"
 	projection.deck.Open(sessionDecisionPanel(projection.decision, "YOLO"))
 	paintHoverFixture(app, map[string]*activity.Plan{"agent": plan})
-	anchor = app.planActivityRect(app.chatScreen)
+	anchor = app.planActivityRect(app.chat.screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
 	if app.plans.hover == nil || !strings.Contains(hoverPopoverText(app), "Pending question plan") {
 		t.Fatal("a docked session decision blocked reading the plan")
@@ -267,7 +267,7 @@ func TestPlanHoverReadableWhileQuestionWaitsButNotUnderModalWindow(t *testing.T)
 	questionDockPaint(app)
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
-	if app.DirtyPromptPath != path || !app.overlayHost.IsOpen(ui.OverlayDirtyClose) {
+	if app.editor.dirtyPromptPath != path || !app.overlayHost.IsOpen(ui.OverlayDirtyClose) {
 		t.Fatal("dirty editor did not open its safe close decision")
 	}
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 3, Y: anchor.Y})
@@ -284,9 +284,9 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	app.Tree.Visible = false
 	app.width, app.height = 160, 40
 	app.AddOrchestrator("solo")
-	app.Input.SetInput("retained draft")
+	app.composer.input.SetInput("retained draft")
 	paintHoverFixture(app, map[string]*activity.Plan{"solo": hoverPlanFixture("Selectable goal", 4)})
-	screen := app.mainPanes.agentViews["solo"].chat
+	screen := app.panes.layout.agentViews["solo"].chat
 	anchor := app.planActivityRect(screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
 	fw := app.overlayHost.Window(ui.OverlayPlanHover)
@@ -308,8 +308,8 @@ func TestPlanHoverTextIsSelectableAndCopiable(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("releasing a drag over the plan did not copy it")
 	}
-	if app.plans.hover == nil || app.Input.Value() != "retained draft" {
-		t.Fatalf("selection closed the popover or changed the draft: %q", app.Input.Value())
+	if app.plans.hover == nil || app.composer.input.Value() != "retained draft" {
+		t.Fatalf("selection closed the popover or changed the draft: %q", app.composer.input.Value())
 	}
 }
 
@@ -328,7 +328,7 @@ func TestPlanHoverSelectionSurvivesFreshPlanCopiesEachFrame(t *testing.T) {
 		paintHoverFixture(app, map[string]*activity.Plan{"solo": &copied})
 	}
 	frame()
-	screen := app.mainPanes.agentViews["solo"].chat
+	screen := app.panes.layout.agentViews["solo"].chat
 	anchor := app.planActivityRect(screen)
 	app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X + 5, Y: anchor.Y})
 	frame()

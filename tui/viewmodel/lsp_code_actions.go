@@ -88,7 +88,7 @@ func (s *codeActionState) retainedSet() livedoc.CodeActionSet {
 }
 
 func (m *App) codeActionsVisible(s *codeActionState) bool {
-	if s == nil || m.codeActions != s || m.ws != s.workspace || m.overlayHost == nil ||
+	if s == nil || m.lsp.codeActions != s || m.ws != s.workspace || m.overlayHost == nil ||
 		m.asyncIOStopped.Load() || !m.acceptsLSPGeneration(s.generation) {
 		return false
 	}
@@ -104,8 +104,8 @@ func (m *App) closeCodeActions() {
 	if m.overlayHost != nil && m.overlayHost.IsOpen(codeActionsOverlay) {
 		m.overlayHost.Close(codeActionsOverlay)
 	}
-	if s := m.codeActions; s != nil {
-		m.codeActions = nil
+	if s := m.lsp.codeActions; s != nil {
+		m.lsp.codeActions = nil
 		s.cancel()
 		m.runDetachedAsyncCmd(releaseCodeActionSet(s, s.retainedSet()))
 	}
@@ -133,7 +133,7 @@ func (m *App) requestCodeActionsCmd() tea.Cmd {
 	port, supported := m.ws.(shellport.CodeActions)
 	reviews, recoverable := m.ws.(shellport.ReviewedEdits)
 	if ed == nil || !ed.IsOpen() || !supported || !recoverable || !m.manualLSPAvailable() {
-		m.Feedback.NotifyInfo("The language server is not running for this file. Open Language servers to start it.")
+		m.Feedback.NotifyInfo("No language server runs for this file. Open Language Tools in Settings to set one up.")
 		return nil
 	}
 	source, current := ed.CurrentInsightSource()
@@ -160,7 +160,7 @@ func (m *App) requestCodeActionsCmd() tea.Cmd {
 		start: start, end: end, port: port, reviews: reviews,
 		screen: codeactions.New(m.Theme), ctx: ctx, cancel: cancel, deadline: time.Now().Add(langserver.ManualRequestTimeout + 5*time.Second),
 	}
-	m.codeActions = s
+	m.lsp.codeActions = s
 	w, h := min(104, max(1, m.width-4)), min(28, max(1, m.height-4))
 	frame, fw := m.newEditorPopover(codeActionsOverlay, "Code actions", s.screen, s.screen.DefaultFocus(), ui.Rect{W: w, H: h})
 	if !m.placeEditorPicker(fw, frame, ed) {
@@ -168,8 +168,8 @@ func (m *App) requestCodeActionsCmd() tea.Cmd {
 		return nil
 	}
 	m.overlayHost.Open(codeActionsOverlay, fw, ui.PopoverPolicy(true), func() {
-		if m.codeActions == s {
-			m.codeActions = nil
+		if m.lsp.codeActions == s {
+			m.lsp.codeActions = nil
 			s.cancel()
 			m.runDetachedAsyncCmd(releaseCodeActionSet(s, s.retainedSet()))
 		}
@@ -226,7 +226,7 @@ func (m *App) handleCodeActionListResult(msg codeActionListResultMsg) tea.Cmd {
 }
 
 func (m *App) syncCodeActions() {
-	s := m.codeActions
+	s := m.lsp.codeActions
 	if s == nil {
 		return
 	}
@@ -276,7 +276,7 @@ func (m *App) syncCodeActions() {
 
 func (m *App) prepareCodeAction(msg codeactions.PrepareMsg) tea.Cmd {
 	m.syncCodeActions()
-	s := m.codeActions
+	s := m.lsp.codeActions
 	if !m.codeActionsVisible(s) || msg.Target != s.screen || s.set.ID == "" ||
 		s.preparing || s.ctx.Err() != nil || msg.Index < 0 || msg.Index >= len(s.set.Items) || !s.set.Items[msg.Index].CanReview {
 		return nil
@@ -318,7 +318,7 @@ func (m *App) handleCodeActionPrepared(msg codeActionPreparedMsg) tea.Cmd {
 			m.markCodeActionsDirty(s)
 			return nil
 		}
-		m.codeActions = nil
+		m.lsp.codeActions = nil
 		s.cancel()
 		m.overlayHost.Close(codeActionsOverlay)
 		if message != "" && m.Feedback != nil {
@@ -349,7 +349,7 @@ func (m *App) handleCodeActionPrepared(msg codeActionPreparedMsg) tea.Cmd {
 	}
 	// Transfer the original list's lifetime to the one shared mutation dialog.
 	// Closing the chooser alone would revoke its review's Apply capability.
-	m.codeActions = nil
+	m.lsp.codeActions = nil
 	s.cancel()
 	m.overlayHost.Close(codeActionsOverlay)
 	m.showReviewedEditDialog(r)
@@ -357,10 +357,10 @@ func (m *App) handleCodeActionPrepared(msg codeActionPreparedMsg) tea.Cmd {
 }
 
 func (m *App) closeCodeActionScreen(msg codeactions.CloseMsg) tea.Cmd {
-	if s := m.codeActions; m.codeActionsVisible(s) && msg.Target == s.screen {
+	if s := m.lsp.codeActions; m.codeActionsVisible(s) && msg.Target == s.screen {
 		// Explicit Close awaits this original release for its semantic receipt;
 		// the picker may retire itself, but cannot acknowledge unknown cleanup.
-		m.codeActions = nil
+		m.lsp.codeActions = nil
 		s.cancel()
 		m.overlayHost.Close(codeActionsOverlay)
 		return releaseCodeActionSet(s, s.retainedSet())

@@ -68,10 +68,10 @@ func TestClipboardEditorCopyThenComposerPaste(t *testing.T) {
 				}
 				// The next key may be handled before Bubble Tea starts the copy
 				// command. Admission must already know what text was copied.
-				app.Input.SetInput("")
+				app.composer.input.SetInput("")
 				_, pasteCmd := app.dispatchChatKey(pasteKey, nil)
 				runAppCommand(t, app, pasteCmd)
-				if got := app.Input.Value(); got != source.text {
+				if got := app.composer.input.Value(); got != source.text {
 					t.Fatalf("composer pasted %q; want %q from the selected file", got, source.text)
 				}
 				runAppCommand(t, app, copyCmd)
@@ -169,7 +169,7 @@ func TestWaylandPasteWithoutHelperUsesTerminalSelection(t *testing.T) {
 		app.Update(tea.ClipboardMsg(event))
 	}
 	answer("c", "unsolicited")
-	if app.Input.Value() != "" {
+	if app.composer.input.Value() != "" {
 		t.Fatal("accepted unsolicited paste")
 	}
 	start := func() clipboardAsyncResultMsg {
@@ -190,14 +190,14 @@ func TestWaylandPasteWithoutHelperUsesTerminalSelection(t *testing.T) {
 	answer("p", "old primary selection")
 	answer("c", "new\r\nselection")
 	runAppCommand(t, app, app.clipboardAsyncCommand(query.request))
-	if got := app.Input.Value(); got != "new\nselection" {
+	if got := app.composer.input.Value(); got != "new\nselection" {
 		t.Fatalf("wrong clipboard text: %q", got)
 	}
 	query = start()
 	app.workspaces.switchGen.Add(1)
 	answer("c", "wrong workspace")
 	runAppCommand(t, app, app.clipboardAsyncCommand(query.request))
-	if strings.Contains(app.Input.Value(), "wrong workspace") {
+	if strings.Contains(app.composer.input.Value(), "wrong workspace") {
 		t.Fatal("late reply reached a different workspace")
 	}
 }

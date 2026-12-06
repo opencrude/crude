@@ -58,4 +58,5 @@ type gitFeature struct {
 	remoteSeq    uint64
 	remoteCancel context.CancelFunc
 	merge        *gitMergeDialog
+	timeout      time.Duration
 }

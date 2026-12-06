@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/screens/shelleditor"
 	"crude/tui/ui"
@@ -17,22 +18,35 @@ import (
 // saves, configuration reads, Git gutter refresh, snippets and suggestions.
 // EditorState keeps the open editors themselves.
 type editorFeature struct {
-	clipboard        editor.LineClipboard
-	settings         setting.Editor
-	saves            map[string]*editorSaveState
-	changes          *editorChangesView
-	reload           *editorReloadPrompt
-	commands         []tea.Cmd
-	syntaxJobs       map[<-chan struct{}]*editor.Editor
-	configRequests   map[*editor.Editor]*editorConfigRequest
-	configGeneration uint64
-	rect             ui.Rect
-	screen           *shelleditor.Screen
-	gitGen           atomic.Uint64
-	gitStale         atomic.Bool
-	gitEditAt        time.Time // most recent text change awaiting projection refresh
-	gitSince         time.Time // start of the current unrefreshed burst (hold cap)
-	gitCancel        context.CancelFunc
-	snippet          *editorSnippetState
-	ghost            *editorGhostView
+	clipboard         editor.LineClipboard
+	settings          setting.Editor
+	saves             map[string]*editorSaveState
+	changes           *editorChangesView
+	reload            *editorReloadPrompt
+	commands          []tea.Cmd
+	syntaxJobs        map[<-chan struct{}]*editor.Editor
+	configRequests    map[*editor.Editor]*editorConfigRequest
+	configGeneration  uint64
+	rect              ui.Rect
+	screen            *shelleditor.Screen
+	gitGen            atomic.Uint64
+	gitStale          atomic.Bool
+	gitEditAt         time.Time // most recent text change awaiting projection refresh
+	gitSince          time.Time // start of the current unrefreshed burst (hold cap)
+	gitCancel         context.CancelFunc
+	snippet           *editorSnippetState
+	ghost             *editorGhostView
+	buffers           *editor.BufferManager
+	dirtyPromptPath   string
+	dirtyPromptChoice int
+	untitledSave      *untitledSaveOwner
+	diskConflict      *diskConflictPrompt
+	// diskNotices is the policy state of disk-change notices.
+	diskNotices       diskNotices
+	liveConflict      *liveConflictPrompt
+	live              map[*editor.Editor]*liveEditorState
+	openRefs          *liveDocumentRefs
+	selectionFormat   *selectionFormatState
+	pendingTopics     map[string]shellport.LiveDocumentsChangedMsg
+	projectFormatting bool
 }

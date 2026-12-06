@@ -8,7 +8,7 @@ package viewmodel
 // chatHostVisible matches the shellChatSlot condition: mounted chat rect,
 // no editor/launcher takeover, and an active message list.
 func (m *App) chatHostVisible() bool {
-	if m.chatRect.Empty() || m.chatScreen == nil {
+	if m.chat.rect.Empty() || m.chat.screen == nil {
 		return false
 	}
 	if m.isEditorActive() {
@@ -33,10 +33,10 @@ func (m *App) sidebarContentVisible() bool {
 	if m.Tree == nil || !m.Tree.Visible {
 		return false
 	}
-	if m.activityView == activityFiles {
-		return m.Tree.Model != nil && m.sidebarScreen != nil
+	if m.activity.view == activityFiles {
+		return m.Tree.Model != nil && m.tree.screen != nil
 	}
-	return m.activityList != nil
+	return m.activity.list != nil
 }
 
 // launcherHostVisible matches the shellLauncherSlot condition including
@@ -59,7 +59,7 @@ func (m *App) launcherHostVisible() bool {
 		}
 	}
 	layout := m.computeLayout()
-	return layout.InnerW >= 20 && m.ChatAreaHeight >= 3
+	return layout.InnerW >= 20 && m.chat.areaHeight >= 3
 }
 
 // clearChatPointerState cancels root-host pointer capture and clears
@@ -68,7 +68,7 @@ func (m *App) clearChatPointerState() {
 	if m.rootHost != nil && m.rootHost.HasPointerCapture() {
 		m.rootHost.CancelPointerCapture()
 	}
-	if m.chatScreen != nil {
-		m.chatScreen.ClearSelection()
+	if m.chat.screen != nil {
+		m.chat.screen.ClearSelection()
 	}
 }

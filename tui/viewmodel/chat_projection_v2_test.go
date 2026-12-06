@@ -280,9 +280,9 @@ func TestV2ResetRepaintsMountedAppAndFilteredThinking(t *testing.T) {
 	resetThinking("FIRST THOUGHT SOURCE")
 	app.syncAgentMessages(state.ID, false)
 	pane := app.Get(app.thinkingPaneID(state))
-	app.syncLocalThinking(app.subPaneProjections, pane)
+	app.thinking.syncLocal(app.subPaneProjections, pane)
 	resetThinking("SECOND THOUGHT SOURCE")
-	app.syncLocalThinking(app.subPaneProjections, pane)
+	app.thinking.syncLocal(app.subPaneProjections, pane)
 	projection := app.subPaneProjections.Existing(pane.ID)
 	if got := projection.renderer.Messages(); len(got) != 1 || got[0].Content != "SECOND THOUGHT SOURCE" {
 		t.Fatalf("filtered thought retained reset source: %+v", got)

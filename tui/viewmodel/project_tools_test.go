@@ -181,7 +181,7 @@ func TestProjectToolsNativeJourneySafeDefaultAndHumanOnlyConsent(t *testing.T) {
 			if len(port.roles) != 1 || port.roles[0] != "errand" {
 				t.Fatal("Set up with Errand did not open the workspace's Errand", port.roles)
 			}
-			pending := app.pendingFirstInputs["errand-agent"][0]
+			pending := app.composer.firstInputs["errand-agent"][0]
 			order := pending.Text
 			for _, want := range []string{"<set_up>", `package="fixture-server"`, "<leave_alone/>", "lsp.languages.&lt;id&gt;.command"} {
 				if !strings.Contains(order, want) {
@@ -366,7 +366,7 @@ func TestProjectToolsMixedSelectionMountedJourney(t *testing.T) {
 			if len(port.choices) != 1 || len(port.choices[0]) != 0 || len(port.roles) != 1 {
 				t.Fatalf("Set up with Errand did not hand the work to Errand: choices=%v roles=%v", port.choices, port.roles)
 			}
-			order := app.pendingFirstInputs["errand-agent"][0].Text
+			order := app.composer.firstInputs["errand-agent"][0].Text
 			setUp, leaveAlone, ok := strings.Cut(order, "<leave_alone>")
 			if !ok || !strings.Contains(setUp, `package="fixture-server"`) || !strings.Contains(setUp, `package="missing-server"`) ||
 				strings.Contains(setUp, `package="second-server"`) || !strings.Contains(leaveAlone, `package="second-server"`) {

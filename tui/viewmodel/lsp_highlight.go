@@ -44,18 +44,18 @@ type occurrenceResultMsg struct {
 	err    error
 }
 
-func (m *App) retireOccurrences() {
-	if r := m.occurrence; r != nil {
-		m.occurrence = nil
+func (l *lspFeature) retireOccurrences() {
+	if r := l.occurrence; r != nil {
+		l.occurrence = nil
 		r.cancel()
 	}
 }
 
-func (m *App) resetOccurrences() {
-	if r := m.occurrence; r != nil {
+func (l *lspFeature) resetOccurrences() {
+	if r := l.occurrence; r != nil {
 		r.editor.ClearOccurrences()
 	}
-	m.retireOccurrences()
+	l.retireOccurrences()
 }
 
 // syncOccurrences reconciles the focused view with its exact source, producer
@@ -64,33 +64,33 @@ func (m *App) resetOccurrences() {
 func (m *App) syncOccurrences() tea.Cmd {
 	ed := m.logicalEditorFocus()
 	if m.ws == nil || m.asyncIOStopped.Load() || ed == nil {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		return nil
 	}
 	port, connected := m.ws.(shellport.Highlights)
 	if !connected {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		return nil
 	}
 	service := m.ws.LSPMgr()
 	if service == nil || !service.ReferencesEnabled() || ed.HasMultipleCarets() {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		return nil
 	}
 	producer := service.FileProducer(ed.FilePath())
 	source, current := ed.CurrentInsightSource()
 	contextOwner, contextGeneration := service.ContextCursor(source.Path)
 	if producer.InstanceID == "" || !current || contextOwner == "" || contextOwner != source.WorkspaceGeneration {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		return nil
 	}
 	caret := editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}
-	r := m.occurrence
+	r := m.lsp.occurrence
 	if r != nil && (r.editor != ed || r.workspace != m.ws || !m.acceptsLSPGeneration(r.generation) ||
 		r.source != source || r.revision != ed.Revision() || r.producer != producer ||
 		r.contextOwner != contextOwner || contextGeneration > r.contextGeneration ||
 		(r.caret != caret && (!r.installed || !ed.OccurrencesCoverCaret()))) {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		r = nil
 	}
 	if r == nil {
@@ -104,7 +104,7 @@ func (m *App) syncOccurrences() tea.Cmd {
 		r = &occurrenceRequest{editor: ed, workspace: m.ws, port: port, generation: generation, source: source,
 			producer: producer, contextOwner: contextOwner, contextGeneration: contextGeneration,
 			revision: ed.Revision(), caret: caret, line: line, col: col, ctx: ctx, cancel: cancel}
-		m.occurrence = r
+		m.lsp.occurrence = r
 		return tea.Tick(occurrenceDelay, func(time.Time) tea.Msg { return occurrenceDueMsg{r} })
 	}
 	if r.result != nil && !r.installed && contextGeneration == r.result.Boundary.Context.Generation {
@@ -117,7 +117,7 @@ func (m *App) syncOccurrences() tea.Cmd {
 }
 
 func (m *App) occurrenceCurrent(r *occurrenceRequest) bool {
-	if r == nil || m.occurrence != r || r.ctx.Err() != nil || r.workspace != m.ws || m.asyncIOStopped.Load() ||
+	if r == nil || m.lsp.occurrence != r || r.ctx.Err() != nil || r.workspace != m.ws || m.asyncIOStopped.Load() ||
 		!m.acceptsLSPGeneration(r.generation) || m.logicalEditorFocus() != r.editor || !r.editor.IsOpen() ||
 		r.editor.HasMultipleCarets() || r.editor.Revision() != r.revision ||
 		r.editor.CursorLine() != r.caret.Line || r.editor.CursorCol() != r.caret.Col ||
@@ -135,7 +135,7 @@ func (m *App) startOccurrenceRequest(msg occurrenceDueMsg) tea.Cmd {
 		return nil
 	}
 	if !m.ws.LSPMgr().FileSynchronized(r.source, r.contextGeneration) {
-		m.resetOccurrences()
+		m.lsp.resetOccurrences()
 		return nil
 	}
 	r.started = true

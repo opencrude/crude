@@ -638,7 +638,7 @@ func TestSubAgentMediaUsesChildModelCapabilities(t *testing.T) {
 		"_media_standard":   "openai",
 		"_media_modalities": []string{provider.ModalityImage},
 	}
-	result, err := sess.buildToolFn(false, sess.provider, nil)(nil, "read_file", params)
+	result, err := sess.buildToolFn(sess.provider, nil)(nil, "read_file", params)
 	if err != nil || len(result.Attachments) != 1 {
 		t.Fatalf("child vision read = %#v, err=%v", result, err)
 	}

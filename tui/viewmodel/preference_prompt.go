@@ -58,7 +58,7 @@ func (m *App) applyRememberedChoice(msg rememberedChoiceSavedMsg) tea.Cmd {
 }
 
 func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail, verb string) tea.Cmd {
-	if m.preferencePrompt != nil || m.overlayHost == nil || m.windowManager == nil || m.asyncIOStopped.Load() {
+	if m.settings.preferencePrompt != nil || m.overlayHost == nil || m.windowManager == nil || m.asyncIOStopped.Load() {
 		return nil
 	}
 	for _, entry := range m.overlayHost.All() {
@@ -75,12 +75,12 @@ func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail,
 		wm.WithMovable(true), wm.WithResizable(false), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.rootHost.CancelPointerCapture()
-	m.preferencePrompt = p
+	m.settings.preferencePrompt = p
 	policy := ui.ModalDialogPolicy()
 	policy.Movable = true
 	m.overlayHost.Open(ui.OverlayPreferenceConfirm, fw, policy, func() {
-		if m.preferencePrompt == p {
-			m.preferencePrompt = nil
+		if m.settings.preferencePrompt == p {
+			m.settings.preferencePrompt = nil
 		}
 	})
 	m.forceFrame()
@@ -89,12 +89,12 @@ func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail,
 
 func (m *App) currentPreferencePrompt(p *preferencePrompt) bool {
 	top := m.overlayHost.Top()
-	return p != nil && m.preferencePrompt == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
+	return p != nil && m.settings.preferencePrompt == p && p.owner == m.ws && p.generation == m.workspaces.switchGen.Load() &&
 		top != nil && top.ID == ui.OverlayPreferenceConfirm && !m.asyncIOStopped.Load()
 }
 
 func (m *App) resolvePreferencePrompt(approve bool) tea.Cmd {
-	p := m.preferencePrompt
+	p := m.settings.preferencePrompt
 	if p == nil || p.saving {
 		return nil
 	}
@@ -111,7 +111,7 @@ func (m *App) resolvePreferencePrompt(approve bool) tea.Cmd {
 	if p.option.Checked() {
 		p.saving = true
 		return m.saveRememberedChoice(p.preference, json.RawMessage("true"), func() bool {
-			return m.preferencePrompt == p && p.saving
+			return m.settings.preferencePrompt == p && p.saving
 		}, func() tea.Cmd {
 			p.saving = false
 			if !m.currentPreferencePrompt(p) {
@@ -134,7 +134,7 @@ func (m *App) finishPreferencePrompt(p *preferencePrompt) tea.Cmd {
 }
 
 func (m *App) togglePreferenceOption() {
-	p := m.preferencePrompt
+	p := m.settings.preferencePrompt
 	if !m.currentPreferencePrompt(p) || p.saving {
 		return
 	}
@@ -146,12 +146,12 @@ func (m *App) togglePreferenceOption() {
 }
 
 func (m *App) handlePreferencePromptInput(msg tea.Msg) (bool, tea.Cmd) {
-	if m.preferencePrompt == nil {
+	if m.settings.preferencePrompt == nil {
 		return false, nil
 	}
 	fw := m.overlayHost.Window(ui.OverlayPreferenceConfirm)
 	if fw == nil {
-		m.preferencePrompt = nil
+		m.settings.preferencePrompt = nil
 		return false, nil
 	}
 	if top := m.overlayHost.Top(); top == nil || top.Window != fw {
@@ -165,7 +165,7 @@ func (m *App) handlePreferencePromptInput(msg tea.Msg) (bool, tea.Cmd) {
 	}
 	switch event := msg.(type) {
 	case tea.KeyPressMsg:
-		if m.preferencePrompt.saving {
+		if m.settings.preferencePrompt.saving {
 			return true, nil
 		}
 		cw, ok := fw.Content.(*ui.ComponentWidget)

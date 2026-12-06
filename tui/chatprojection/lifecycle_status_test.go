@@ -355,7 +355,7 @@ func TestCompactAgentWaitKeepsNameAndIdentityWithoutJSON(t *testing.T) {
 	if !strings.Contains(text.String(), "Lily sub Dawn") || strings.Contains(text.String(), `"agent_id"`) {
 		t.Fatalf("compact agent wait label: %q", text.String())
 	}
-	expanded := renderToolMessageLines(*msg, theme.DefaultDark(), 42, 42, 42, 0, 24, conversation.ToolPreviewDone, DisclosureExpanded)
+	expanded := renderToolMessageLines(*msg, theme.DefaultDark(), 42, 42, 0, 24, conversation.ToolPreviewDone, DisclosureExpanded)
 	text.Reset()
 	for _, line := range expanded.native {
 		text.WriteString(line.PlainText())

@@ -34,7 +34,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
 
 	send := func(text string) {
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		one.app.setFocusInput()
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, one.app, cmd)
@@ -54,10 +54,10 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	runAppCommand(t, one.app, one.app.terminateAgent(id))
 	noIssue := func() {
 		for index, shell := range shells {
-			if shell.app.operationIssue != nil {
-				t.Fatalf("shell %d showed an error after Terminate: %+v", index, shell.app.operationIssue.screen.Issue())
+			if shell.app.issues.owner != nil {
+				t.Fatalf("shell %d showed an error after Terminate: %+v", index, shell.app.issues.owner.screen.Issue())
 			}
-			for _, issue := range shell.app.pendingOperationIssues {
+			for _, issue := range shell.app.issues.pending {
 				t.Fatalf("shell %d queued an error after Terminate: %+v", index, issue)
 			}
 		}
@@ -98,7 +98,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 		app := shell.app
 		app.showPreviousAgents()
 		rows := agentsPanel(t, app)
-		item, ok := app.activityList.SelectedItem()
+		item, ok := app.activity.list.SelectedItem()
 		if !ok || item.ID != sidebarItemPreviousPrefix+sessionID || !strings.Contains(item.Tooltip, "Keep this prompt") ||
 			panelRow(rows, item.Label) <= panelRow(rows, "Previous agents") {
 			t.Fatalf("shell %d lost the terminated conversation: selected=%+v\n%s", index, item, strings.Join(rows, "\n"))

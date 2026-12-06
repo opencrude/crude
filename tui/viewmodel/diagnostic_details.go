@@ -31,7 +31,7 @@ func (m *App) closeDiagnosticDetail() {
 	if m.overlayHost != nil {
 		m.overlayHost.Close(ui.OverlayDiagContext)
 	}
-	m.diagnosticDetail = nil
+	m.problems.detail = nil
 }
 
 func (m *App) showDiagnosticAt(ed *editor.Editor, factID string, line, col int) {
@@ -45,7 +45,7 @@ func (m *App) showDiagnosticAt(ed *editor.Editor, factID string, line, col int) 
 	}
 	m.clearDiagHoverPopup()
 	m.closeDiagnosticDetail()
-	m.diagnosticDetail = m.openDiagnosticPopover(ui.OverlayDiagContext, ed, id, line, col)
+	m.problems.detail = m.openDiagnosticPopover(ui.OverlayDiagContext, ed, id, line, col)
 }
 
 func (m *App) updateDiagHoverPopup() {
@@ -59,11 +59,11 @@ func (m *App) updateDiagHoverPopup() {
 		m.clearDiagHoverPopup()
 		return
 	}
-	if old := m.diagnosticHover; old != nil && old.editor == ed && old.factID == id && old.line == state.Line && old.col == state.Col {
+	if old := m.problems.hover; old != nil && old.editor == ed && old.factID == id && old.line == state.Line && old.col == state.Col {
 		return
 	}
 	m.clearDiagHoverPopup()
-	m.diagnosticHover = m.openDiagnosticPopover(ui.OverlayDiagHover, ed, id, state.Line, state.Col)
+	m.problems.hover = m.openDiagnosticPopover(ui.OverlayDiagHover, ed, id, state.Line, state.Col)
 }
 
 func (m *App) updateDiagHoverPopupFromCursor() { m.updateDiagHoverPopup() }
@@ -72,7 +72,7 @@ func (m *App) clearDiagHoverPopup() {
 	if m.overlayHost != nil {
 		m.overlayHost.Close(ui.OverlayDiagHover)
 	}
-	m.diagnosticHover = nil
+	m.problems.hover = nil
 }
 
 func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID string, line, col int) *diagnosticPopover {
@@ -119,11 +119,11 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = !explicit
 	m.overlayHost.Open(id, fw, policy, func() {
-		if id == ui.OverlayDiagContext && m.diagnosticDetail == s {
-			m.diagnosticDetail = nil
+		if id == ui.OverlayDiagContext && m.problems.detail == s {
+			m.problems.detail = nil
 		}
-		if id == ui.OverlayDiagHover && m.diagnosticHover == s {
-			m.diagnosticHover = nil
+		if id == ui.OverlayDiagHover && m.problems.hover == s {
+			m.problems.hover = nil
 		}
 	})
 	return s
@@ -199,9 +199,9 @@ func diagnosticSeverityLabel(severity int) string {
 // cursor, never clones all diagnostics or reconstructs the reader each tick.
 func (m *App) syncDiagnosticPopups() {
 	for _, id := range []ui.OverlayID{ui.OverlayDiagContext, ui.OverlayDiagHover} {
-		s := m.diagnosticDetail
+		s := m.problems.detail
 		if id == ui.OverlayDiagHover {
-			s = m.diagnosticHover
+			s = m.problems.hover
 		}
 		if s == nil {
 			continue
@@ -232,9 +232,9 @@ func (m *App) syncDiagnosticPopups() {
 // The source point uses the editor's one tab/grapheme/inlay/scroll projection.
 func (m *App) positionDiagnosticPopups() {
 	for _, id := range []ui.OverlayID{ui.OverlayDiagContext, ui.OverlayDiagHover} {
-		s := m.diagnosticDetail
+		s := m.problems.detail
 		if id == ui.OverlayDiagHover {
-			s = m.diagnosticHover
+			s = m.problems.hover
 		}
 		if s == nil {
 			continue

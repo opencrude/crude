@@ -534,9 +534,9 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 			// followed as it grows.
 			p.scroll.SetAutoScroll(false)
 		}
-		if !m.syncLocalThinking(reg, sp) {
+		if !m.thinking.syncLocal(reg, sp) {
 			reg.SyncFromWorkspace(paneID, sp.Messages, false)
-			m.presentThinking(p.renderer, sp.Messages)
+			m.thinking.present(p.renderer, sp.Messages)
 		}
 		p.renderer.SetSubPaneContentFn(m.subPaneContentForRegistry(reg))
 		if n := m.ws.AgentMgr().Node(paneID); n != nil && n.State != nil {

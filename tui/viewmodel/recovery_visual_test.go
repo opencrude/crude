@@ -42,7 +42,7 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Time: time.Now(), Content: "Complete the refactor and verify it, keeping the accepted edits."})
 	state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Time: time.Now(), Content: "The refactor is saved. Verification is still pending; recovery will continue from these exact results."})
 	app.maybeHydrateComposerDraft()
-	app.Input.SetInput("My next instruction is still a draft. Recovery must not consume it.")
+	app.composer.input.SetInput("My next instruction is still a draft. Recovery must not consume it.")
 	if os.Getenv("CRUDE_VISUAL_RECOVERY_MEDIA") == "1" {
 		var media bytes.Buffer
 		if err := png.Encode(&media, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
@@ -57,9 +57,9 @@ func TestRunRecoveryVisualAcceptance(t *testing.T) {
 			{Start: 16, End: 23, Reference: sessiondb.Reference{ID: "image", Label: "[image]", Kind: sessiondb.KindPastedImage, Title: "Retained screenshot", Mime: "image/png", FilePath: path}},
 			{Start: 29, End: 36, Reference: sessiondb.Reference{ID: "notes", Label: "[notes]", Kind: sessiondb.KindPastedText, Content: "Exact recalled notes", Title: "Notes"}},
 		}}
-		cmd := app.recallPrompt(app.Input.RecallPrompt(entry))
+		cmd := app.recallPrompt(app.composer.input.RecallPrompt(entry))
 		app.applyPromptHistory(cmd().(promptHistoryRestoredMsg))
-		if len(app.Input.PromptReferences()) != 2 {
+		if len(app.composer.input.PromptReferences()) != 2 {
 			t.Fatal("visual fixture failed to restore mixed attachments")
 		}
 	}
@@ -186,9 +186,9 @@ func (model *runRecoveryVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd
 			}})
 			return model, nil
 		case tea.KeyF12:
-			width := max(1, model.inputRect.W-2*model.Theme.Spacing.PadLR)
-			model.Input.SetInput(strings.Repeat("a", width) + " x")
-			model.Input.SetCursorFlat(width)
+			width := max(1, model.composer.rect.W-2*model.Theme.Spacing.PadLR)
+			model.composer.input.SetInput(strings.Repeat("a", width) + " x")
+			model.composer.input.SetCursorFlat(width)
 			return model, nil
 		}
 	}

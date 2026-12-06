@@ -67,8 +67,8 @@ type paneNavigation struct {
 }
 
 func (m *App) closeNavigation() {
-	if s := m.navigation; s != nil {
-		m.navigation = nil
+	if s := m.lsp.navigation; s != nil {
+		m.lsp.navigation = nil
 		s.cancel()
 	}
 	if m.overlayHost != nil {
@@ -127,7 +127,7 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 	ed := m.EditorState.Editor
 	port, ok := m.ws.(shellport.Navigation)
 	if !ok || ed == nil || !ed.IsOpen() || !m.manualLSPAvailable() {
-		m.Feedback.NotifyInfo("The language server is not running for this file. Open Language Servers to start it.")
+		m.Feedback.NotifyInfo("No language server runs for this file. Open Language Tools in Settings to set one up.")
 		return nil
 	}
 	source, current := ed.CurrentInsightSource()
@@ -149,7 +149,7 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 		s.focus = m.FocusStack.Top()
 	}
 	s.screen.SetLoading(kind)
-	m.navigation = s
+	m.lsp.navigation = s
 	if !direct {
 		m.openNavigationPopup(s)
 	}
@@ -172,8 +172,8 @@ func (m *App) openNavigationPopup(s *navigationState) {
 		return
 	}
 	m.overlayHost.Open(navigationOverlay, fw, ui.PopoverPolicy(true), func() {
-		if m.navigation == s && !s.landing {
-			m.navigation = nil
+		if m.lsp.navigation == s && !s.landing {
+			m.lsp.navigation = nil
 			s.cancel()
 		}
 	})
@@ -193,7 +193,7 @@ func (m *App) failNavigation(s *navigationState, text string) {
 }
 
 func (m *App) navigationCurrent(s *navigationState) bool {
-	if s == nil || m.navigation != s || m.ws != s.workspace || m.asyncIOStopped.Load() ||
+	if s == nil || m.lsp.navigation != s || m.ws != s.workspace || m.asyncIOStopped.Load() ||
 		!m.acceptsLSPDocument(s.generation, s.path, s.editor, s.revision) ||
 		!s.editor.MatchesInsightSource(s.source) || currentCodeActionSelection(s.editor) != s.selection ||
 		m.ws.LSPMgr() == nil {
@@ -244,7 +244,7 @@ func (m *App) navigationCurrent(s *navigationState) bool {
 }
 
 func (m *App) markNavigationDirty(s *navigationState) {
-	if m.navigation != s || m.overlayHost == nil {
+	if m.lsp.navigation != s || m.overlayHost == nil {
 		return
 	}
 	if fw := m.overlayHost.Window(navigationOverlay); fw != nil {
@@ -284,7 +284,7 @@ func (m *App) handleNavigationResult(msg navigationResultMsg) {
 }
 
 func (m *App) syncNavigation() {
-	s := m.navigation
+	s := m.lsp.navigation
 	if s == nil {
 		return
 	}
@@ -373,7 +373,7 @@ func navigationEmptyText(kind string) string {
 }
 
 func (m *App) openNavigationTarget(msg navigation.OpenMsg) tea.Cmd {
-	s := m.navigation
+	s := m.lsp.navigation
 	if !m.navigationCurrent(s) || s.ctx.Err() != nil || !s.shown || s.result == nil || s.reading ||
 		msg.Target != s.screen || msg.Index < 0 || msg.Index >= len(s.result.Targets) {
 		return nil
@@ -466,7 +466,7 @@ func (m *App) navigationLandingMatches(msg paneFilesOpenedMsg) bool {
 		if !tab.Editor.MatchesInsightSource(source) {
 			return false
 		}
-		if state := m.liveEditors[tab.Editor.Primary()]; state != nil && state.refs != nil {
+		if state := m.editor.live[tab.Editor.Primary()]; state != nil && state.refs != nil {
 			return true // An already installed, settled private view wins.
 		}
 	}

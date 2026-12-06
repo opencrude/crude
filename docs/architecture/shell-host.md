@@ -90,7 +90,7 @@ rootHost
     ├── footer     shellfooter.Screen   — always; rect (0, H-2, W, 2)
     ├── sidebar    shelltree.Screen     — active when Tree.Visible
     ├── termDock   retained workspace bottom panel
-    └── mainPanes  recursive Window-owned tab groups + SplitDividers
+    └── panes.layout  recursive Window-owned tab groups + SplitDividers
         └── group  own shelltabs strip + selected retained view
             ├── editor / chat / git review / empty pane / workspace home
             ├── input  exact session-family composer (one mounted owner)

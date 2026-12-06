@@ -33,7 +33,7 @@ func productRequest(t *testing.T, m *App, id, resource, session string, input an
 	r := control.Request{ID: "product-test", CommandID: id, Caller: control.Caller{Kind: control.ExternalCaller, ClientID: "test"}, Target: p.ControlIdentity(), Input: raw, Preconditions: control.Preconditions{Revision: &s.Revision, OpenEpoch: &s.OpenEpoch}}
 	r.Target.ResourceID, r.Target.SessionID = resource, session
 	if strings.HasPrefix(id, "composer.") || id == "capability.picker" {
-		rev, epoch := m.Input.DraftRevision(), m.Input.DraftEpoch()
+		rev, epoch := m.composer.input.DraftRevision(), m.composer.input.DraftEpoch()
 		r.Preconditions = control.Preconditions{Revision: &rev, OpenEpoch: &epoch}
 	}
 	if adjust != nil {
@@ -60,8 +60,8 @@ func productRequest(t *testing.T, m *App, id, resource, session string, input an
 			if !ok {
 				t.Fatal("unexpected completion")
 			}
-			if m.shellControlPending > 0 {
-				m.shellControlPending--
+			if m.control.pending > 0 {
+				m.control.pending--
 			}
 			run(next)
 		default:
@@ -87,7 +87,7 @@ func TestProductTabMoveConnectedShellIsolation(t *testing.T) {
 		t.Fatal(result)
 	}
 	m.View()
-	if m.mainPanes.groups[group] == nil {
+	if m.panes.layout.groups[group] == nil {
 		t.Fatal("moved group not rendered")
 	}
 	result = productRequest(t, m, "tab.move", fmt.Sprint(b), "", map[string]any{"tab_id": b, "group_id": group, "before_tab_id": a}, func(r *control.Request) { zero := uint64(0); r.Preconditions.Revision = &zero })

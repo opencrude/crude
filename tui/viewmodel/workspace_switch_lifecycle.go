@@ -67,13 +67,13 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.fenceLiveDocumentTopics()
 	m.setWheelHost(nil)
 	comparisonReflow := m.comparison.reflow || m.comparison.reflowCancel != nil
-	m.cancelLocalDiffs()
-	m.cancelGitPreparation()
+	m.comparison.cancelLocalDiffs()
+	m.git.cancelPreparation()
 	m.git.cancelExplorerReview()
 	m.git.lineHistory.cancelRead()
-	m.resetGitRepositoryCatalog()
-	m.cancelGitLog()
-	m.cancelComparisonGeometry()
+	m.git.resetRepositoryCatalog()
+	m.git.cancelLog()
+	m.comparison.cancelGeometry()
 	m.cancelComparisonSearch()
 	m.overlayHost.Close(ui.OverlayCapabilityPicker)
 	m.overlayHost.Close(ui.OverlayWorkspaceDelete)
@@ -94,9 +94,9 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 		state.tree = m.Tree.Model
 	}
 	m.workspaces.switchGen.Add(1)
-	m.cancelWorkspaceActivity()
-	m.cancelAttachmentOpen()
-	m.cancelImageLoad()
+	m.workspaces.cancelActivity()
+	m.composer.cancelAttachmentOpen()
+	m.images.cancelLoad()
 	m.cancelClientIOOperations()
 	m.resetLSPRequestContext()
 	m.git.refreshGen.Add(1)
@@ -104,7 +104,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	// their results settle without occupying a slot for the new project.
 	m.git.readsInFlight = 0
 	m.git.readsBoundary = m.git.refreshGen.Load()
-	m.cancelGitRemote()
+	m.git.cancelRemote()
 	m.editor.gitGen.Add(1)
 	if m.editor.gitCancel != nil {
 		m.editor.gitCancel()
@@ -170,9 +170,9 @@ func (m *App) finishWorkspaceSwitch() {
 	m.AgentView = agentnav.New(m.ws.AgentMgr())
 	m.thinking.presentations = nil
 	m.resetImageResidency()
-	m.closeMarkdownViews()
-	m.mainPanes = nil
-	m.paneFilePicker = nil
+	m.panes.closeMarkdownViews()
+	m.panes.layout = nil
+	m.panes.filePicker = nil
 	if m.sessions.projections != nil {
 		m.sessions.projections.items = nil
 	}
@@ -183,25 +183,25 @@ func (m *App) finishWorkspaceSwitch() {
 	m.subPaneProjections = newSubPaneProjectionRegistry(m.Theme)
 	m.subPaneProjections.SetProjectRoot(m.ws.RootPath())
 
-	if m.chatScreen != nil {
-		m.chatScreen.CancelPointerCapture()
-		m.chatScreen.SetMessages(nil, shellchat.PaintParams{})
-		scroll := m.chatScreen.ScrollModel()
+	if m.chat.screen != nil {
+		m.chat.screen.CancelPointerCapture()
+		m.chat.screen.SetMessages(nil, shellchat.PaintParams{})
+		scroll := m.chat.screen.ScrollModel()
 		scroll.SetAutoScroll(true)
 		scroll.ScrollTo(0)
 	}
-	m.Input.SetReferenceStore(nil)
-	m.Input.ClearInput()
+	m.composer.input.SetReferenceStore(nil)
+	m.composer.input.ClearInput()
 	m.composer.hydratedFor = nil
 	m.composer.draftOwners = nil
 	m.workspaces.resumeID = ""
 	m.composer.draftEpoch++
 
-	m.BufferMgr = editor.NewBufferManager()
+	m.editor.buffers = editor.NewBufferManager()
 	m.EditorState = NewEditorState()
 	m.EditorState.Editor = editor.New(m.Theme)
 	m.bindEditorClipboard(m.EditorState.Editor)
-	m.Input.PromptClipboard().Clear()
+	m.composer.input.PromptClipboard().Clear()
 	if m.editor.screen != nil {
 		m.editor.screen.Bind(m.EditorState.Editor)
 	}
@@ -212,8 +212,8 @@ func (m *App) finishWorkspaceSwitch() {
 	m.tree.hiddenSetting = m.ws.LoadAppSettings().UI.ShowHiddenFilesOrDefault()
 	treeModel := newClientFileTree(m)
 	m.Tree = NewTreeState(treeModel, m.Theme.Tree.Config.DefaultWidth)
-	if m.sidebarScreen != nil {
-		m.sidebarScreen.SetModel(treeModel)
+	if m.tree.screen != nil {
+		m.tree.screen.SetModel(treeModel)
 	}
 	m.beginWorkspaceTreeLoad(m.ws.RootPath())
 
@@ -233,30 +233,30 @@ func (m *App) finishWorkspaceSwitch() {
 	m.git.commitWriteSequence++
 	m.git.evidenceSequence++
 	m.git.reviews = nil
-	m.localDiffs = nil
+	m.comparison.localDiffs = nil
 	m.boardBrowser = nil
-	m.pendingOperationIssues = nil
+	m.issues.pending = nil
 	m.capabilities.snapshot = captypes.Snapshot{}
 	m.hub.heights = nil
 	m.resetWorkspaceNavigation()
 	// This client's own choices for the destination; a switch without a
 	// prepared arrival (a local project switch) starts from the default view.
-	arrival := m.incomingViewMemory
-	m.incomingViewMemory = nil
+	arrival := m.savedViews.incoming
+	m.savedViews.incoming = nil
 	if arrival == nil {
 		arrival = &viewMemoryArrival{}
 	}
 	m.savedViews.store, m.savedViews.loadErr = arrival.store, arrival.err
-	m.openingEntry = nil
+	m.workspaces.openingEntry = nil
 	m.SetLaunchFile("", false)
 	m.installViewMemory(arrival.memory)
 	m.showEntryFolderNotice()
 	// Surfaces moved out of the dock belong to the old project's layout.
-	for id := range m.panelPlacements {
+	for id := range m.panes.placements {
 		m.releasePlacement(id)
 	}
-	if m.activityBar != nil {
-		m.activityBar.SetBadge(activityAgents, 0)
+	if m.activity.bar != nil {
+		m.activity.bar.SetBadge(activityAgents, 0)
 	}
 	m.refreshActivityList()
 
@@ -319,8 +319,8 @@ func (m *App) applyWorkspaceTreeReady(msg workspaceTreeReadyMsg) {
 		m.Tree.Model.StopWatcher()
 	}
 	m.Tree = NewTreeState(msg.model, m.Theme.Tree.Config.DefaultWidth)
-	if m.sidebarScreen != nil {
-		m.sidebarScreen.SetModel(msg.model)
+	if m.tree.screen != nil {
+		m.tree.screen.SetModel(msg.model)
 	}
 	m.wireAndStartWorkspaceTreeWatcherAsync(msg.model, msg.generation)
 	m.syncFileTreeDiagnosticsFromLSP()
@@ -458,7 +458,7 @@ func (m *App) closeWorkspaceBoundOverlays() {
 	m.find.inFiles = nil
 	m.find.inFilesRequest = 0
 	m.find.inFilesGen = 0
-	m.projectSearchDraft = projectSearchDraft{}
+	m.find.searchDraft = projectSearchDraft{}
 
 	m.find.replace = nil
 	m.LastContextMenu = nil
@@ -467,11 +467,11 @@ func (m *App) closeWorkspaceBoundOverlays() {
 	m.tree.deletePending = ""
 	m.tree.deleteChoice = 0
 	m.git.discardPending = nil
-	m.DirtyPromptPath = ""
-	m.DirtyPromptChoice = 0
-	m.pendingTabClose = nil
-	m.diagnosticDetail = nil
-	m.diagnosticHover = nil
+	m.editor.dirtyPromptPath = ""
+	m.editor.dirtyPromptChoice = 0
+	m.panes.tabClose = nil
+	m.problems.detail = nil
+	m.problems.hover = nil
 	m.memoryBrowser = nil
 	m.lsp.popup = NewLSPPopupState()
 	m.OverlayState = NewOverlayState()

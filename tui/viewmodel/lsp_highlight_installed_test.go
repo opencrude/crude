@@ -16,7 +16,7 @@ func TestInstalledProviderPaintsOccurrencesOfTheSymbolAtTheCaret(t *testing.T) {
 	f := newInstalledSemanticFixture(t)
 	shell, ed, source := f.shell, f.editor, installedSemanticSource
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("private occurrence draft")
+	shell.app.composer.input.SetInput("private occurrence draft")
 	declaration := strings.Index(source, "name string") - strings.Index(source, "func")
 	use := strings.LastIndex(source, "name") - strings.Index(source, "func")
 	ed.SetCursorPosition(2, declaration+1)
@@ -35,7 +35,7 @@ func TestInstalledProviderPaintsOccurrencesOfTheSymbolAtTheCaret(t *testing.T) {
 		filled := at.BG.Equal(tokens.OccurrenceFill(false)) || at.BG.Equal(tokens.OccurrenceFill(true))
 		return at.Char == 'n' && filled && !plain.BG.Equal(at.BG)
 	})
-	if ed.Value() != source || ed.Modified() || ed.HasSelection() || shell.app.Input.Value() != "private occurrence draft" {
+	if ed.Value() != source || ed.Modified() || ed.HasSelection() || shell.app.composer.input.Value() != "private occurrence draft" {
 		t.Fatal("occurrences altered source, selection or the private draft")
 	}
 	if data, err := os.ReadFile(f.path); err != nil || string(data) != source {

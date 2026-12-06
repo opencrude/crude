@@ -21,7 +21,7 @@ func TestRecoveryJourneyPreservesDraftAndCanonicalHydration(t *testing.T) {
 	app.AddOrchestrator("recovery-owner")
 	app.maybeHydrateComposerDraft()
 	const draft = "Keep this exact draft.\nIncluding the next instruction."
-	app.Input.SetInput(draft)
+	app.composer.input.SetInput(draft)
 	status := recovery.Status{
 		ID: "incident", AgentID: "recovery-owner", Generation: 1, Attempt: 1,
 		StartedAt: time.Unix(1000, 0), UpdatedAt: time.Unix(1001, 0),
@@ -32,7 +32,7 @@ func TestRecoveryJourneyPreservesDraftAndCanonicalHydration(t *testing.T) {
 		status.State = state
 		status.UpdatedAt = status.UpdatedAt.Add(time.Second)
 		_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: status.AgentID, Data: status})
-		if app.Input.Value() != draft {
+		if app.composer.input.Value() != draft {
 			t.Fatalf("state %s consumed the composer draft", state)
 		}
 		node := app.ws.AgentMgr().Node(status.AgentID)
@@ -56,13 +56,13 @@ func TestSendingWhilePassivelyInterruptedKeepsExactComposerDraft(t *testing.T) {
 	app.AddOrchestrator("owner")
 	app.maybeHydrateComposerDraft()
 	const draft = "My exact new instruction.\nKeep it until the pending run is resolved."
-	app.Input.SetInput(draft)
-	app.Input.SetCursorFlat(7)
+	app.composer.input.SetInput(draft)
+	app.composer.input.SetCursorFlat(7)
 	_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "owner", Data: recovery.Status{
 		ID: "pending", AgentID: "owner", Generation: 1, State: recovery.Interrupted,
 	}})
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.Input.Value() != draft || app.Input.CursorFlat() != 7 {
+	if app.composer.input.Value() != draft || app.composer.input.CursorFlat() != 7 {
 		t.Fatal("rejected pending-run submission consumed or reset the draft")
 	}
 	if got := app.ws.AgentMgr().Node("owner").State.Messages.Messages(); len(got) != 1 || got[0].Recovery == nil {

@@ -24,7 +24,7 @@ import (
 func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = noopLogger{}
-	app.Input.SetInput("keep my draft")
+	app.composer.input.SetInput("keep my draft")
 	app.capabilities.snapshot = captypes.Snapshot{Generation: 1, Settings: captypes.Settings{
 		Skills:      map[string]captypes.SkillConfig{"guide": {ID: "guide", Name: "Guide"}},
 		Connections: map[string]captypes.ConnectionConfig{"docs": {ID: "docs", Name: "Documentation"}},
@@ -43,7 +43,7 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 				t.Fatal("removed capability UI remains", removed)
 			}
 		}
-		if app.Input.Value() != "keep my draft" {
+		if app.composer.input.Value() != "keep my draft" {
 			t.Fatal("opening modal changed the draft")
 		}
 		_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -59,7 +59,7 @@ func TestCapabilitySlashCommandsOpenSimpleModalWithoutChangingDraft(t *testing.T
 	}
 	app.executeSlashCommand("/skill guide")
 	app.executeSlashCommand("/mcp")
-	if app.capabilities.picker != nil || app.Input.Value() != "keep my draft" {
+	if app.capabilities.picker != nil || app.composer.input.Value() != "keep my draft" {
 		t.Fatal("removed command invoked a skill or mutated the draft")
 	}
 }
@@ -112,7 +112,7 @@ func TestConnectedCapabilityModalTogglesSessionGateOnly(t *testing.T) {
 	owner := one.app.ws.SessionForAgent(first)
 	other := one.app.ws.SessionForAgent(remoteJourneyCreate(t, one))
 	one.app.switchToAgentView(first)
-	one.app.Input.SetInput("untouched draft")
+	one.app.composer.input.SetInput("untouched draft")
 	gate := func(app *App, id string) []string {
 		session := app.ws.SessionsByID()[id]
 		if session == nil || session.Settings == nil {
@@ -150,7 +150,7 @@ func TestConnectedCapabilityModalTogglesSessionGateOnly(t *testing.T) {
 			if caps.Skills["local:guide"].Disabled || caps.Connections["docs"].Disabled {
 				t.Fatal("session switch rewrote the registration")
 			}
-			if paint := ansi.Strip(one.app.View().RenderContent()); strings.Contains(paint, "Could not save") || one.app.Input.Value() != "untouched draft" {
+			if paint := ansi.Strip(one.app.View().RenderContent()); strings.Contains(paint, "Could not save") || one.app.composer.input.Value() != "untouched draft" {
 				t.Fatal("toggle did not settle cleanly", paint)
 			}
 		}

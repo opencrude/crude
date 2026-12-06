@@ -69,7 +69,7 @@ func NewConnection(th *theme.Theme, c remoteconn.Connection, open bool) *Connect
 		add("code", "Pairing code", "", "Enter the host's one-time code, then use Test & save to pair this device.", ui.FieldPassword)
 		s.Model.AddField(ui.BoolFieldState("fallback", "Credential file", false, "Allow a private 0600 credential file only if the system keychain is unavailable."))
 	} else {
-		add("root", "Workspace path", "", "Enter the full workspace path on the destination backend, not this client.", ui.FieldText)
+		add("root", "Workspace path", "", "Enter the full workspace path on the remote computer.", ui.FieldText)
 	}
 	s.Form = ui.NewForm(FormID, s.Model, "", "", tokens)
 	s.Form.SetFieldGap(1)
@@ -237,7 +237,7 @@ func (s *ConnectionEditor) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Paint
 	x, y := ox+r.X, oy+r.Y
 	title, subtitle := "Connection details", "Save tests this exact connection before storing it on this client."
 	if s.open {
-		title, subtitle = "Workspace destination", "Open a workspace on the selected backend."
+		title, subtitle = "Workspace destination", "Open a workspace on the selected computer."
 	}
 	if s.remove {
 		title, subtitle = "Remove connection", "The host and its workspaces are not deleted."

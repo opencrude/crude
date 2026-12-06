@@ -17,11 +17,11 @@ func TestSoleVisibleCompletionAcceptsTabWithoutChoosing(t *testing.T) {
 	row.Insertion.TextEdit.NewText = "renderValue()" // not a literal inline continuation
 	app, port := automaticCompletionAfterTyping(t, row)
 	ed := app.EditorState.Editor
-	if app.completion.screen == nil || app.completion.screen.SelectedID() != "" || !strings.Contains(completionPaintedText(app), "printValue") {
+	if app.lsp.completion.screen == nil || app.lsp.completion.screen.SelectedID() != "" || !strings.Contains(completionPaintedText(app), "printValue") {
 		t.Fatal("sole result must be visible and passive")
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
-	if ed.Value() != "renderValue()" || app.completion != nil || len(port.reads()) != 1 || port.reads()[0].resolve || port.reads()[0].item != "sole" {
+	if ed.Value() != "renderValue()" || app.lsp.completion != nil || len(port.reads()) != 1 || port.reads()[0].resolve || port.reads()[0].item != "sole" {
 		t.Fatal("Tab did not accept the exact sole visible row", ed.Value(), port.reads())
 	}
 }
@@ -50,15 +50,15 @@ func TestSoleCompletionSnippetsImportsAuthorUndoAndSave(t *testing.T) {
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 	remoteJourneyUntil(t, shells, func() bool {
 		runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-		return app.completion != nil && app.completion.screen != nil
+		return app.lsp.completion != nil && app.lsp.completion.screen != nil
 	})
-	if app.completion.screen.SelectedID() != "" || app.completion.screen.SoleID() == "" {
+	if app.lsp.completion.screen.SelectedID() != "" || app.lsp.completion.screen.SoleID() == "" {
 		t.Fatal("automatic sole row must remain passive")
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	want := "package p\nimport \"fmt\"\n\nfmt.Println(value)"
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == want && eds[1].Value() == want })
-	if !eds[0].SnippetActive() || eds[0].SelectedText() != "value" || eds[1].SnippetActive() || app.Input.Value() != "private draft" {
+	if !eds[0].SnippetActive() || eds[0].SelectedText() != "value" || eds[1].SnippetActive() || app.composer.input.Value() != "private draft" {
 		t.Fatal("sole acceptance lost snippet/private ownership")
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
@@ -89,7 +89,7 @@ func TestSoleCompletionEnterAndStaleResultsNeverAccept(t *testing.T) {
 			}
 			app, port := automaticCompletionAfterTyping(t, rows...)
 			if mode == "stale" {
-				app.completion.stale = true
+				app.lsp.completion.stale = true
 			}
 			key := tea.KeyTab
 			if mode == "enter" {

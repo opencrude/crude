@@ -180,7 +180,7 @@ func (m *App) offerCompletionGhost(s *completionState, rows []insight.LSPComplet
 // from. Inline text the user types through stays and still accepts with Tab:
 // the editor checked that it continues exactly the typed text.
 func (m *App) keepCompletionWhileTyping(ed *editor.Editor) bool {
-	s := m.completion
+	s := m.lsp.completion
 	if s == nil || s.editor != ed || s.screen == nil && ed.GhostOwner() != completionGhostOwner {
 		return false
 	}
@@ -202,7 +202,7 @@ func (m *App) keepCompletionWhileTyping(ed *editor.Editor) bool {
 		}
 		m.retireCompletion(s)
 	}
-	m.cancelCompletionIntent()
+	m.lsp.cancelCompletionIntent()
 	return true
 }
 

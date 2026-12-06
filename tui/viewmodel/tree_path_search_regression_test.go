@@ -23,8 +23,8 @@ func TestTreePathSearchFindsRootFileThroughRealAsyncPath(t *testing.T) {
 	app := newFullTestApp(t)
 	model := filetree.NewFileTreeModel(root)
 	app.Tree.Model = model
-	app.sidebarScreen.SetModel(model)
-	app.sidebarScreen.SetPathSearchHandler(app.beginTreePathSearch)
+	app.tree.screen.SetModel(model)
+	app.tree.screen.SetPathSearchHandler(app.beginTreePathSearch)
 	cmd := app.beginTreePathSearch("README.md")
 	if cmd == nil {
 		t.Fatal("search did not start")
@@ -34,7 +34,7 @@ func TestTreePathSearchFindsRootFileThroughRealAsyncPath(t *testing.T) {
 		t.Fatalf("result type=%T", cmd())
 	}
 	app.applyTreePathSearchResult(result)
-	buf := app.sidebarScreen.PaintTestBuffer(40, 12)
+	buf := app.tree.screen.PaintTestBuffer(40, 12)
 	var painted strings.Builder
 	for row := range 12 {
 		painted.WriteString(shelltree.PlainRow(buf, row, 40))
@@ -65,7 +65,7 @@ func TestTreePreferenceUpdatesWithoutOverridingLocalToggle(t *testing.T) {
 		t.Fatal("turning the preference Off did not update the mounted tree")
 	}
 
-	runAppCommand(t, app, app.sidebarScreen.SetShowHidden(true))
+	runAppCommand(t, app, app.tree.screen.SetShowHidden(true))
 	_, cmd = app.Update(shellport.SettingsChangedMsg{})
 	runAppCommand(t, app, cmd)
 	if !app.Tree.Model.ShowHidden() {
@@ -98,7 +98,7 @@ func TestConnectedTreeShowsHiddenFilesAndSearchHonorsToggle(t *testing.T) {
 
 	runAppCommand(t, app, app.beginTreePathSearch("secret"))
 	painted := func() string {
-		buf := app.sidebarScreen.PaintTestBuffer(40, 12)
+		buf := app.tree.screen.PaintTestBuffer(40, 12)
 		var text strings.Builder
 		for row := range 12 {
 			text.WriteString(shelltree.PlainRow(buf, row, 40))
@@ -131,31 +131,31 @@ func TestTreePathSearchClearsFinalLetterAndRejectsLateResult(t *testing.T) {
 	model := filetree.NewFileTreeModel(root)
 	app.Tree.Model = model
 	app.Tree.Visible = true
-	app.activityView = activityFiles
-	app.sidebarScreen.SetModel(model)
-	app.sidebarScreen.SetPathSearchHandler(app.beginTreePathSearch)
+	app.activity.view = activityFiles
+	app.tree.screen.SetModel(model)
+	app.tree.screen.SetPathSearchHandler(app.beginTreePathSearch)
 	app.paintShellFrame()
 	app.rootHost.Focus(shelltree.TreeID)
 	app.dispatchTreeKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	state := asyncIOStateFor(app).treePathSearch
-	generation := state.latest[app.sidebarScreen]
-	if state.query[app.sidebarScreen] != "a" || generation == 0 || model.Filter() != "" {
-		t.Fatalf("first keystroke created conflicting search owners: query=%q generation=%d model=%q", state.query[app.sidebarScreen], generation, model.Filter())
+	generation := state.latest[app.tree.screen]
+	if state.query[app.tree.screen] != "a" || generation == 0 || model.Filter() != "" {
+		t.Fatalf("first keystroke created conflicting search owners: query=%q generation=%d model=%q", state.query[app.tree.screen], generation, model.Filter())
 	}
 	app.dispatchTreeKey(tea.KeyPressMsg{Code: 'b', Text: "b"})
-	if state.query[app.sidebarScreen] != "ab" {
-		t.Fatalf("paced typing lost the latest draft while the initial scan was active: %q", state.query[app.sidebarScreen])
+	if state.query[app.tree.screen] != "ab" {
+		t.Fatalf("paced typing lost the latest draft while the initial scan was active: %q", state.query[app.tree.screen])
 	}
 	app.dispatchTreeKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if state.query[app.sidebarScreen] != "a" {
-		t.Fatalf("first Backspace did not settle on the latest draft: %q", state.query[app.sidebarScreen])
+	if state.query[app.tree.screen] != "a" {
+		t.Fatalf("first Backspace did not settle on the latest draft: %q", state.query[app.tree.screen])
 	}
 	app.dispatchTreeKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if state.query[app.sidebarScreen] != "" || model.Filter() != "" {
-		t.Fatalf("last letter survived Backspace: state=%q model=%q", state.query[app.sidebarScreen], model.Filter())
+	if state.query[app.tree.screen] != "" || model.Filter() != "" {
+		t.Fatalf("last letter survived Backspace: state=%q model=%q", state.query[app.tree.screen], model.Filter())
 	}
-	app.applyTreePathSearchResult(treePathSearchResultMsg{target: app.sidebarScreen, generation: generation, query: "a"})
-	buf := app.sidebarScreen.PaintTestBuffer(40, 12)
+	app.applyTreePathSearchResult(treePathSearchResultMsg{target: app.tree.screen, generation: generation, query: "a"})
+	buf := app.tree.screen.PaintTestBuffer(40, 12)
 	if text := shelltree.PlainRow(buf, 0, 40); strings.Contains(text, "a⌕") || !strings.Contains(text, "Search") {
 		t.Fatalf("stale async search restored deleted text: %q", text)
 	}
@@ -169,8 +169,8 @@ func TestTreePathSearchDenseWorkspacePublishesLatestQuery(t *testing.T) {
 	app := newFullTestApp(t)
 	model := filetree.NewFileTreeModel(root)
 	app.Tree.Model = model
-	app.sidebarScreen.SetModel(model)
-	app.sidebarScreen.SetPathSearchHandler(app.beginTreePathSearch)
+	app.tree.screen.SetModel(model)
+	app.tree.screen.SetPathSearchHandler(app.beginTreePathSearch)
 	start := time.Now()
 	cmd := app.beginTreePathSearch("README.md")
 	result := cmd().(treePathSearchResultMsg)
@@ -179,7 +179,7 @@ func TestTreePathSearchDenseWorkspacePublishesLatestQuery(t *testing.T) {
 		t.Fatal("exact root filename had no ranked matches")
 	}
 	app.applyTreePathSearchResult(result)
-	buf := app.sidebarScreen.PaintTestBuffer(40, 12)
+	buf := app.tree.screen.PaintTestBuffer(40, 12)
 	var painted strings.Builder
 	for row := range 12 {
 		painted.WriteString(shelltree.PlainRow(buf, row, 40))

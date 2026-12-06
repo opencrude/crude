@@ -135,17 +135,17 @@ func (m *App) cancelTreeReveal() {
 
 func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 	m.cancelTreeReveal()
-	if m.Tree == nil || m.Tree.Model == nil || m.sidebarScreen == nil || !owner.valid(m) {
+	if m.Tree == nil || m.Tree.Model == nil || m.tree.screen == nil || !owner.valid(m) {
 		return nil
 	}
-	traversal, err := newTreeRevealTraversal(m.Tree.Model, m.sidebarScreen, []string{path})
+	traversal, err := newTreeRevealTraversal(m.Tree.Model, m.tree.screen, []string{path})
 	if err != nil {
 		m.Feedback.NotifyError("Cannot show this file in the tree. Open its workspace folder and try again.")
 		return nil
 	}
 	m.setActivity(activityFiles, true)
-	m.pauseTreePathSearch(m.sidebarScreen)
-	m.sidebarScreen.ClearPathSearch()
+	m.pauseTreePathSearch(m.tree.screen)
+	m.tree.screen.ClearPathSearch()
 	m.setFocusTree()
 	m.configureShell()
 	if m.rootHost != nil {
@@ -169,7 +169,7 @@ func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 // A deliberate tree interaction supersedes an outstanding reveal. Pointer
 // motion and unrelated editor input do not cancel it.
 func (m *App) cancelTreeRevealOnInput(msg tea.Msg) {
-	if m.tree.reveal == nil && m.shellControlPending == 0 {
+	if m.tree.reveal == nil && m.control.pending == 0 {
 		return
 	}
 	switch input := msg.(type) {
@@ -189,10 +189,10 @@ func (m *App) cancelTreeRevealOnInput(msg tea.Msg) {
 }
 
 func (m *App) revealTreeContains(x, y int) bool {
-	if m.rootHost == nil || m.Tree == nil || !m.Tree.Visible || m.sidebarScreen == nil || m.activityView != activityFiles {
+	if m.rootHost == nil || m.Tree == nil || !m.Tree.Visible || m.tree.screen == nil || m.activity.view != activityFiles {
 		return false
 	}
-	rect, ok := m.rootHost.ScreenRect(m.sidebarScreen.ID())
+	rect, ok := m.rootHost.ScreenRect(m.tree.screen.ID())
 	return ok && rect.Contains(x, y)
 }
 
@@ -200,7 +200,7 @@ func (m *App) treeRevealCurrent(intent *treeRevealIntent) bool {
 	if intent == nil || m.tree.reveal != intent || intent.ctx.Err() != nil || m.asyncIOStopped.Load() ||
 		m.ws != intent.workspace || m.workspaces.switchGen.Load() != intent.generation ||
 		m.Tree == nil || !m.Tree.Visible || m.Tree.Model != intent.model ||
-		m.activityView != activityFiles || m.sidebarScreen != intent.screen || !intent.owner.valid(m) {
+		m.activity.view != activityFiles || m.tree.screen != intent.screen || !intent.owner.valid(m) {
 		return false
 	}
 	tab := m.Win.TabByID(intent.owner.tab)

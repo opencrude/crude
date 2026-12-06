@@ -66,7 +66,7 @@ func TestPerformanceFooterToggleWithoutSession(t *testing.T) {
 			wsOf(app).Logger = stubLogger{}
 			app.width, app.height = size[0], size[1]
 			app.ActiveSession = nil
-			app.Input.SetInput("keep this draft")
+			app.composer.input.SetInput("keep this draft")
 			app.paintShellFrame()
 			if app.perf.screen != nil {
 				t.Fatal("painting an idle footer eagerly created the dashboard")
@@ -105,7 +105,7 @@ func TestPerformanceFooterToggleWithoutSession(t *testing.T) {
 			if !strings.Contains(rowText(app, app.height-1), "Performance") {
 				t.Fatal("hidden dashboard lost its permanent bottom-bar entry")
 			}
-			if app.ActiveSession != nil || app.AgentView.ActiveID() != "" || app.Input.Value() != "keep this draft" {
+			if app.ActiveSession != nil || app.AgentView.ActiveID() != "" || app.composer.input.Value() != "keep this draft" {
 				t.Fatal("application utility created a session or consumed the composer draft")
 			}
 		})

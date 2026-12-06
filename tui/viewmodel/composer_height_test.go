@@ -23,17 +23,17 @@ func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
 			})
 			app.syncAgentMessages("owner", false)
 			draft := strings.Repeat("A draft line with substantial detail.\n", 60) + "EXACT-DRAFT-END"
-			app.Input.SetInput(draft)
+			app.composer.input.SetInput(draft)
 			for range 2 {
 				app.paintShellFrame()
-				if app.inputRect.H > 7 || app.inputRect.H > (app.height-app.chromeTopRow()-app.chromeBottomRows())/3 {
-					t.Fatalf("composer swallowed the conversation: input=%+v chat=%+v", app.inputRect, app.chatRect)
+				if app.composer.rect.H > 7 || app.composer.rect.H > (app.height-app.chromeTopRow()-app.chromeBottomRows())/3 {
+					t.Fatalf("composer swallowed the conversation: input=%+v chat=%+v", app.composer.rect, app.chat.rect)
 				}
 				painted := bufferPlain(app.mainSurf.Buffer())
-				if app.chatRect.H < 5 || !strings.Contains(painted, "transcript") || !strings.Contains(painted, "drafting.") {
+				if app.chat.rect.H < 5 || !strings.Contains(painted, "transcript") || !strings.Contains(painted, "drafting.") {
 					t.Fatal("growing draft hid the readable transcript")
 				}
-				if app.inputRect.Y+app.inputRect.H > app.height-app.chromeBottomRows() || app.Input.Value() != draft {
+				if app.composer.rect.Y+app.composer.rect.H > app.height-app.chromeBottomRows() || app.composer.input.Value() != draft {
 					t.Fatal("composer overflowed footer or changed draft")
 				}
 				if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "EXACT-DRAFT-END") {
@@ -42,7 +42,7 @@ func TestComposerTallDraftPreservesChatAndBounds(t *testing.T) {
 			}
 			_, _ = app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 			app.paintShellFrame()
-			if app.Input.Value() != draft+"x" || app.inputRect.H > 7 {
+			if app.composer.input.Value() != draft+"x" || app.composer.rect.H > 7 {
 				t.Fatal("typing in clipped draft changed content or regrew the shell")
 			}
 		})

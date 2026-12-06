@@ -32,7 +32,7 @@ func TestFileEntryCreatesNamedFileOnlyOnSave(t *testing.T) {
 	attachViewMemoryProfile(t, store, shell, "file-entry")
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.EditorState.ActiveView == path && app.liveEditors[app.EditorState.Editor].topicReady
+		return app.EditorState.ActiveView == path && app.editor.live[app.EditorState.Editor].topicReady
 	})
 	if app.Tree.Visible || app.captureViewMemory().SidebarHidden {
 		t.Fatal("launch did not close just this shell's folder tree")
@@ -106,12 +106,12 @@ func TestFileEntryOpenFolderPreservesLiveWork(t *testing.T) {
 	app.installViewMemory(viewstate.Memory{})
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.EditorState.ActiveView == path && app.liveEditors[app.EditorState.Editor].topicReady
+		return app.EditorState.ActiveView == path && app.editor.live[app.EditorState.Editor].topicReady
 	})
 	ed := app.EditorState.Editor
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	runAppCommand(t, app, cmd)
-	app.Input.SetInput("keep this draft")
+	app.composer.input.SetInput("keep this draft")
 	work := ed.LineText(0)
 	if !ed.Modified() || app.ws.LoadAppSettings().LSP.Enabled {
 		t.Fatal("file mode precondition failed")
@@ -123,7 +123,7 @@ func TestFileEntryOpenFolderPreservesLiveWork(t *testing.T) {
 	}
 	runAppCommand(t, app, app.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: statusoverview.Item{Owner: n.Owner}, Action: n.Actions[i].ID}))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.ws.LoadAppSettings().LSP.Enabled })
-	if app.EditorState.Editor != ed || !ed.Modified() || ed.LineText(0) != work || app.Input.Value() != "keep this draft" {
+	if app.EditorState.Editor != ed || !ed.Modified() || ed.LineText(0) != work || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("opening the same folder lost the editor or composer")
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "package original\n" {

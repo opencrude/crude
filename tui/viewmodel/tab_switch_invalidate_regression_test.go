@@ -72,7 +72,7 @@ func TestTabSwitchAwayAndBackKeepsRenderCache(t *testing.T) {
 	app := newFullTestApp(t)
 	app.EditorState = NewEditorState()
 	app.EditorState.Editor = editor.New(app.Theme)
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	app.AddOrchestrator("root")
 	const body = "transition cached body"
 	app.appendActiveMessage(conversation.ChatMessage{

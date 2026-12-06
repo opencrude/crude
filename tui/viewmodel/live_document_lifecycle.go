@@ -11,14 +11,14 @@ func (m *App) fenceLiveDocumentTopics() {
 	if epoch, ok := m.ws.(shellport.LiveDocumentEpoch); ok {
 		epoch.FenceDocumentTopics()
 	}
-	clear(m.pendingInsights)
-	for id, msg := range m.pendingDocumentTopics {
+	clear(m.lsp.pendingInsights)
+	for id, msg := range m.editor.pendingTopics {
 		if msg.Done != nil {
 			msg.Done(document.ErrOwner)
 		}
-		delete(m.pendingDocumentTopics, id)
+		delete(m.editor.pendingTopics, id)
 	}
-	for _, state := range m.liveEditors {
+	for _, state := range m.editor.live {
 		if state.topic != nil && state.topic.Done != nil {
 			state.topic.Done(document.ErrOwner)
 		}

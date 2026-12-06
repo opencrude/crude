@@ -69,7 +69,7 @@ func (m *App) syncGitLog() tea.Cmd {
 		query := state.query
 		if state.owner.workspace != owner.workspace || state.owner.root != owner.root || state.owner.source != owner.source {
 			query = gitrepo.LogQuery{}
-			m.cancelGitLogPreview()
+			m.git.cancelLogPreview()
 		}
 		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query}
 		m.git.panel.SetHistorySearch(query.Search, gitLogFilterCount(query))
@@ -77,7 +77,7 @@ func (m *App) syncGitLog() tea.Cmd {
 		m.git.panel.SetLogStatus(false, false, nil)
 	}
 	if !m.gitLogVisible() {
-		m.cancelGitLog()
+		m.git.cancelLog()
 		return nil
 	}
 	if state.started || state.waiting {
@@ -86,8 +86,8 @@ func (m *App) syncGitLog() tea.Cmd {
 	return m.readGitLog(false)
 }
 
-func (m *App) cancelGitLog() {
-	state := &m.git.log
+func (g *gitFeature) cancelLog() {
+	state := &g.log
 	if state.cancel == nil {
 		return
 	}
@@ -95,8 +95,8 @@ func (m *App) cancelGitLog() {
 	state.cancel = nil
 	state.sequence++
 	state.started = state.offset != 0
-	if m.git.panel != nil {
-		m.git.panel.SetLogStatus(false, state.hasMore, nil)
+	if g.panel != nil {
+		g.panel.SetLogStatus(false, state.hasMore, nil)
 	}
 }
 
@@ -110,12 +110,12 @@ func (m *App) refreshGitLog() tea.Cmd {
 	return m.readGitLog(false)
 }
 
-func (m *App) cancelGitLogPreview() {
-	if cancel := m.git.evidenceCancel[0]; cancel != nil {
+func (g *gitFeature) cancelLogPreview() {
+	if cancel := g.evidenceCancel[0]; cancel != nil {
 		cancel()
-		delete(m.git.evidenceCancel, 0)
+		delete(g.evidenceCancel, 0)
 	}
-	m.git.previewSequence = 0
+	g.previewSequence = 0
 }
 
 func (m *App) readGitLog(more bool) tea.Cmd {
@@ -132,7 +132,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 	}
 	if !more {
 		state.entries, state.offset, state.hasMore = nil, 0, false
-		m.cancelGitLogPreview()
+		m.git.cancelLogPreview()
 		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
 	}
 	state.waiting = false
@@ -148,7 +148,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 		query.Ref = state.owner.head
 	}
 	base := gitLogResultMsg{owner: state.owner, sequence: state.sequence, offset: query.Offset}
-	timeout := m.sourceControlTimeout
+	timeout := m.git.timeout
 	if timeout <= 0 {
 		timeout = defaultSourceControlTimeout
 	}
@@ -256,8 +256,8 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 
 func (m *App) editGitLogSearch(text string) tea.Cmd {
 	state := &m.git.log
-	m.cancelGitLog()
-	m.cancelGitLogPreview()
+	m.git.cancelLog()
+	m.git.cancelLogPreview()
 	state.query.Search = text
 	state.waiting = strings.TrimSpace(text) != ""
 	state.entries, state.offset, state.started, state.hasMore = nil, 0, false, false

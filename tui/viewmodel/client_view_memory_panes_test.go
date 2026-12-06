@@ -34,7 +34,7 @@ func TestExplicitFileOpensBeyondSavedPanePathLimit(t *testing.T) {
 	buf := editor.NewBufferManager().CreateScratch()
 	buf.Path, buf.Title = target, "selected.txt"
 	buf.ReplaceContents("text from the selected host")
-	app.BufferMgr.InstallPrepared(buf)
+	app.editor.buffers.InstallPrepared(buf)
 	app.SetLaunchFile(target, false)
 	app.installViewMemory(viewstate.Memory{Panes: []viewstate.Pane{{Files: []string{other}, Active: other}}, PaneLayout: &viewstate.PaneNode{}})
 	runAppCommand(t, app, app.drainLiveEditorCommands())

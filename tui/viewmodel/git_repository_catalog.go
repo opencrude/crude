@@ -91,7 +91,7 @@ func (m *App) tickGitRepositoryStates(now time.Time) tea.Cmd {
 	var roots []string
 	if all {
 		if !s.nextSweep.IsZero() && !now.Before(s.nextSweep) {
-			m.queueGitAllChanges(true)
+			m.git.queueAllChanges(true)
 		}
 		delete(s.pending, current) // the active snapshot has its own refresh owner
 		for _, priority := range []bool{true, false} {
@@ -205,17 +205,17 @@ func (m *App) applyGitRepositoryStates(msg gitRepositoryStatesMsg) {
 	}
 }
 
-// expireGitRepositoryState maps filesystem events to the deepest worktree or
+// expireRepositoryState maps filesystem events to the deepest worktree or
 // its separate metadata directory. It only invalidates that repository.
-func (m *App) expireGitRepositoryState(filename string) {
-	s := &m.git.repositoryCatalog
+func (g *gitFeature) expireRepositoryState(filename string) {
+	s := &g.repositoryCatalog
 	if filename == "" || len(s.paths) == 0 {
 		return
 	}
 	for dir := gitRepositoryPathKey(filename); ; dir = path.Dir(dir) {
 		if root, known := s.paths[dir]; known {
 			if root != "" {
-				m.invalidateGitRepositoryState(root)
+				g.invalidateRepositoryState(root)
 			}
 			return
 		}
@@ -225,8 +225,8 @@ func (m *App) expireGitRepositoryState(filename string) {
 	}
 }
 
-func (m *App) invalidateGitRepositoryState(root string) {
-	s := &m.git.repositoryCatalog
+func (g *gitFeature) invalidateRepositoryState(root string) {
+	s := &g.repositoryCatalog
 	if entry, ok := s.states[root]; ok {
 		entry.at = time.Time{}
 		s.states[root] = entry
@@ -267,7 +267,7 @@ func (m *App) requestGitRepositoryRefresh(now time.Time) {
 // and use only HEAD metadata, not one full status snapshot per repository.
 func (m *App) tickGitRepositoryCatalog(now time.Time) tea.Cmd {
 	if !m.gitPanelOpen() || m.workspaces.attachPending || m.asyncIOStopped.Load() {
-		m.hideGitRepositoryCatalog()
+		m.git.hideRepositoryCatalog()
 		return nil
 	}
 	if cmd := m.openGitRepositoryOfActiveFile(); cmd != nil {
@@ -313,7 +313,7 @@ func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
 		return
 	}
 	if msg.request.owner != m.workspaces.switchGen.Load() || !m.gitPanelOpen() || m.workspaces.attachPending {
-		m.hideGitRepositoryCatalog()
+		m.git.hideRepositoryCatalog()
 		return
 	}
 	s.request.cancel()
@@ -391,13 +391,13 @@ func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
 	s.indexPaths()
 	m.projectGitRepositoryCatalog()
 	if m.showingGitAllChanges() {
-		m.queueGitAllChanges(false)
+		m.git.queueAllChanges(false)
 		m.projectGitAllChanges(true)
 	}
 }
 
-func (m *App) hideGitRepositoryCatalog() {
-	s := &m.git.repositoryCatalog
+func (g *gitFeature) hideRepositoryCatalog() {
+	s := &g.repositoryCatalog
 	if s.request != nil {
 		s.request.cancel()
 		s.request = nil
@@ -445,13 +445,13 @@ func gitRepositoryForFile(rows []gitrepo.RepositorySummary, path string) string 
 	return best
 }
 
-func (m *App) resetGitRepositoryCatalog() {
-	m.hideGitRepositoryCatalog()
-	m.git.repositoryCatalog = gitRepositoryCatalog{}
-	if m.git.panel != nil {
-		m.git.panel.SetRepositories(nil, "")
-		m.git.panel.SetAllRepositoryChanges(false)
-		m.git.panel.SetAllChanges(nil, "", true)
+func (g *gitFeature) resetRepositoryCatalog() {
+	g.hideRepositoryCatalog()
+	g.repositoryCatalog = gitRepositoryCatalog{}
+	if g.panel != nil {
+		g.panel.SetRepositories(nil, "")
+		g.panel.SetAllRepositoryChanges(false)
+		g.panel.SetAllChanges(nil, "", true)
 	}
 }
 
@@ -484,8 +484,8 @@ func (m *App) projectGitRepositoryStates() {
 		states[root] = entry.state
 	}
 	m.git.panel.SetRepositoryStates(states)
-	if tab := m.panelTab(termdock.PanelGit); tab != nil && m.mainPanes != nil {
-		if window := m.mainPanes.windows[tab.Group]; window != nil {
+	if tab := m.panelTab(termdock.PanelGit); tab != nil && m.panes.layout != nil {
+		if window := m.panes.layout.windows[tab.Group]; window != nil {
 			window.frame.Host().MarkLayout()
 			window.fw.MarkContentDirty()
 			return

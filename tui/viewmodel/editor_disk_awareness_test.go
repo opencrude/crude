@@ -217,7 +217,7 @@ func TestDiskComparisonClosesWhenTheConflictIsSettledElsewhere(t *testing.T) {
 	// The user discards in the editor instead, through its menu path.
 	runAppCommand(t, app, app.discardEditorChanges(ed))
 	settleLive(t, app)
-	liveTestPump(t, []*App{app}, func() bool { return app.localDiffs[view.tab] == nil })
+	liveTestPump(t, []*App{app}, func() bool { return app.comparison.localDiffs[view.tab] == nil })
 	if app.Win.IndexOf(view.tab) >= 0 {
 		t.Fatal("the settled comparison must close its tab")
 	}

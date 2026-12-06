@@ -13,23 +13,23 @@ func (m *App) captureToolView() {
 	if m.Tree == nil {
 		return
 	}
-	if m.toolLayout.Views == nil {
-		m.toolLayout.Views = make(map[string]viewstate.ToolViewState)
+	if m.activity.toolLayout.Views == nil {
+		m.activity.toolLayout.Views = make(map[string]viewstate.ToolViewState)
 	}
 	state := viewstate.ToolViewState{Width: m.Tree.Width}
-	if m.activityList != nil && m.activityView != activityFiles {
-		list := m.activityList.ViewState()
+	if m.activity.list != nil && m.activity.view != activityFiles {
+		list := m.activity.list.ViewState()
 		state.Filter, state.Selection, state.Offset = list.Filter, list.Selection, list.Offset
 	}
-	m.toolLayout.Views[m.activityView.ID()] = state
+	m.activity.toolLayout.Views[m.activity.view.ID()] = state
 }
 
 func (m *App) navigationActions(view activitybar.View) ui.ContextMenuSection {
 	if view == activityWorkspaces || view == activityRemotes {
 		return ui.ContextMenuSection{SectionLabel: "Navigation", Items: []ui.ContextMenuItem{{Label: "Reset navigation", Action: m.resetToolLayout}}}
 	}
-	pinned := slices.Contains(m.toolLayout.Rail, view.ID())
-	if m.toolLayout.Rail == nil {
+	pinned := slices.Contains(m.activity.toolLayout.Rail, view.ID())
+	if m.activity.toolLayout.Rail == nil {
 		pinned = true
 	}
 	label := "Unpin shortcut"
@@ -45,30 +45,30 @@ func (m *App) navigationActions(view activitybar.View) ui.ContextMenuSection {
 }
 
 func (m *App) changeNavigation(view activitybar.View, direction int) {
-	if m.toolLayout.Rail == nil {
-		m.toolLayout.Rail = viewstate.DefaultToolLayout().Rail
+	if m.activity.toolLayout.Rail == nil {
+		m.activity.toolLayout.Rail = viewstate.DefaultToolLayout().Rail
 	}
-	index := slices.Index(m.toolLayout.Rail, view.ID())
+	index := slices.Index(m.activity.toolLayout.Rail, view.ID())
 	if direction == 0 {
 		if index < 0 {
-			m.toolLayout.Rail = append(m.toolLayout.Rail, view.ID())
+			m.activity.toolLayout.Rail = append(m.activity.toolLayout.Rail, view.ID())
 		} else {
-			m.toolLayout.Rail = slices.Delete(m.toolLayout.Rail, index, index+1)
+			m.activity.toolLayout.Rail = slices.Delete(m.activity.toolLayout.Rail, index, index+1)
 		}
 	} else if index >= 0 {
-		next := min(len(m.toolLayout.Rail)-1, max(0, index+direction))
-		m.toolLayout.Rail[index], m.toolLayout.Rail[next] = m.toolLayout.Rail[next], m.toolLayout.Rail[index]
+		next := min(len(m.activity.toolLayout.Rail)-1, max(0, index+direction))
+		m.activity.toolLayout.Rail[index], m.activity.toolLayout.Rail[next] = m.activity.toolLayout.Rail[next], m.activity.toolLayout.Rail[index]
 	}
-	m.activityBar.SetOrder(m.toolLayout.Rail)
+	m.activity.bar.SetOrder(m.activity.toolLayout.Rail)
 	m.savedViews.version++
 	m.startSourceControlMutation(m.queueViewMemorySave())
 }
 
 func (m *App) resetToolLayout() {
-	m.toolLayout = viewstate.DefaultToolLayout()
+	m.activity.toolLayout = viewstate.DefaultToolLayout()
 	m.hub.heights = make(map[string]int)
 	m.terminals.dockHeight = defaultTermDockHeight
-	m.activityBar.SetOrder(m.toolLayout.Rail)
+	m.activity.bar.SetOrder(m.activity.toolLayout.Rail)
 	m.savedViews.version++
 	m.startSourceControlMutation(m.queueViewMemorySave())
 }

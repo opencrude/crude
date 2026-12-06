@@ -47,8 +47,8 @@ func (m *App) openChatFile(target string) tea.Cmd {
 }
 
 func (m *App) newChatLookup(ref filelink.Reference) chatFileResolvedMsg {
-	m.chatFileSeq++
-	msg := chatFileResolvedMsg{seq: m.chatFileSeq, paneSeq: m.paneFileOpenSeq, generation: m.workspaces.switchGen.Load(), owner: m.ws, ref: ref, group: m.Win.ActiveGroup()}
+	m.chat.fileSeq++
+	msg := chatFileResolvedMsg{seq: m.chat.fileSeq, paneSeq: m.panes.fileOpenSeq, generation: m.workspaces.switchGen.Load(), owner: m.ws, ref: ref, group: m.Win.ActiveGroup()}
 	if t := m.Win.ActiveTab(); t != nil {
 		msg.tab = t.ID
 	}
@@ -102,7 +102,7 @@ func (m *App) tryChatFile(msg chatFileResolvedMsg, target string) tea.Cmd {
 	if command == nil {
 		return nil
 	}
-	msg.paneSeq = m.paneFileOpenSeq
+	msg.paneSeq = m.panes.fileOpenSeq
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		opened := command().(paneFilesOpenedMsg)
 		if len(opened.files) != 1 || !errors.Is(opened.files[0].err, os.ErrNotExist) {
@@ -170,7 +170,7 @@ func uniqueChatFile(c pathbrowse.Catalog, ref string) (string, string) {
 }
 
 func (m *App) chatLookupCurrent(msg chatFileResolvedMsg) bool {
-	if msg.seq != m.chatFileSeq || msg.generation != m.workspaces.switchGen.Load() || msg.owner != m.ws || m.Win == nil || msg.group != m.Win.ActiveGroup() || msg.paneSeq != m.paneFileOpenSeq {
+	if msg.seq != m.chat.fileSeq || msg.generation != m.workspaces.switchGen.Load() || msg.owner != m.ws || m.Win == nil || msg.group != m.Win.ActiveGroup() || msg.paneSeq != m.panes.fileOpenSeq {
 		return false
 	}
 	if t := m.Win.ActiveTab(); t != nil && t.ID != msg.tab || t == nil && msg.tab != 0 {
@@ -190,7 +190,7 @@ func (m *App) applyChatFileResolved(msg chatFileResolvedMsg) tea.Cmd {
 		msg.query = chatFileQuery(msg.ref.Path)
 	}
 	cmd := m.openGoToFile(msg.query, msg.ref.Line, msg.ref.Column)
-	m.goToFileLanding.catalog, m.goToFileLanding.external = msg.catalog, msg.executionID != ""
+	m.find.fileLanding.catalog, m.find.fileLanding.external = msg.catalog, msg.executionID != ""
 	if msg.incomplete {
 		m.Feedback.NotifyInfo("Crude could not check every file. Choose a match or refine the search.")
 	}

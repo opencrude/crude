@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"crude/tui/placenav"
 	"crude/tui/viewstate"
 
 	"crude/workspace/eventbus"
@@ -18,8 +17,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
-	"crude/agent/provider"
-	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	"crude/internal/buildinfo"
@@ -36,7 +33,6 @@ import (
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/memorybrowser"
-	"crude/tui/screens/problems"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelleditor"
@@ -53,9 +49,7 @@ import (
 	"crude/tui/ui/popup"
 	"crude/tui/window"
 	"crude/tui/wm"
-	"crude/types/inspect"
 	"crude/types/setting"
-	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -67,8 +61,7 @@ const (
 
 type App struct {
 	// Feature state. Each feature keeps its own fields in <name>_feature.go.
-	// The fields after this block are shell-wide, or still wait for their
-	// feature struct (docs/plans/shell-feature-ownership.md).
+	// Do not add a field here that belongs to one feature.
 
 	// workspaces holds the workspace switch state.
 	workspaces workspacesFeature
@@ -108,21 +101,50 @@ type App struct {
 	launcher launcherFeature
 	// savedViews holds the saved view memory and its save state.
 	savedViews savedViewsFeature
+	// chat holds the chat view's screen, geometry and file reference requests.
+	chat chatFeature
+	// panes holds the main pane layout, tab closes and pane placements.
+	panes panesFeature
+	// activity holds the activity bar, its tool list and the tool layout.
+	activity activityFeature
+	// problems holds the Problems pane and its diagnostic popovers.
+	problems problemsFeature
+	// ask holds Ask Crude requests that wait for their chat or file.
+	ask askFeature
+	// images holds inline image placements and their residency.
+	images imagesFeature
+	// control holds the shell's self-control revision and diagnostic reads.
+	control controlFeature
+	// issues holds the open operation issue and the queued ones.
+	issues issuesFeature
+	// places holds Go Back and Go Forward history.
+	places placesFeature
+	// settings holds the Settings prompts, save generation and surface commands.
+	settings settingsFeature
 
-	launchFile              string
-	launchFileMissing       bool
-	commandExampleContext   string
-	openingEntry            shellport.Workspace
-	rememberedSidebarHidden *bool // A launch collapse does not replace this client's explicit choice.
-	ws                      shellport.Workspace
-	hostBidi                hostBidi // host terminal BiDi mode (text_direction.go)
-	tuiBuildID              string
-	tuiStartedAt            time.Time
-	shellControlRevision    uint64
-	shellControlStamp       [32]byte
-	shellControlPending     int
-	diagnosticReads         inspect.Store
+	// Single-field features: each owns one state value.
+	connectionHover     *connectionHoverState
+	updateUI            updateUIState
+	remotes             *remoteManagerState
+	desktop             desktopNotices
+	webLink             *webLinkPrompt
+	onboarding          onboardingState
+	projectTools        projectToolsState
+	commandPaletteModel *commandPaletteModel
+	commandOutputs      map[string]*commandOutputWindow
+	memoryBrowser       *memorybrowser.Screen
+	boardBrowser        *boardbrowser.Screen
+	perf                perfState
+	coreRestart         *coreRestartController
+	// diagnosticsReport saves a diagnostics report; the application installs it.
+	diagnosticsReport func(context.Context) (string, error)
 
+	// Shell-wide state: workspace routing, identity, focus and selection.
+	ws           shellport.Workspace
+	eventBus     *eventbus.Bus
+	hostBidi     hostBidi // host terminal BiDi mode (text_direction.go)
+	tuiBuildID   string
+	tuiStartedAt time.Time
 	// Focus belongs to this shell, never to the workspace runtime. A second
 	// shell must not observe or reset another shell's navigation stack.
 	FocusStack *FocusStack
@@ -130,206 +152,64 @@ type App struct {
 	// ActiveSession selects this client's composer/settings owner. Core commands
 	// receive an explicit session or agent identity instead of reading it.
 	ActiveSession *workspace.Session
-	ModelName     string
 
-	// TUI-owned presentation state. Workspace retains only domain data and
+	// Shell-wide presentation state. Workspace retains only domain data and
 	// services; these controls and render projections are owned by the host.
-	Theme    *theme.Theme
-	Input    input.Model
-	Feedback *feedbackSink
-	// settingsLSPHealth is the language-server snapshot last given to Settings.
-	settingsLSPHealth         []statuscenter.LSPServerHealth
-	Win                       *window.Window
-	BufferMgr                 *editor.BufferManager
-	Tree                      *TreeState
-	LastContextMenu           *ui.ContextMenuState
-	ContextMenuOpenedAt       time.Time
-	TextPrompt                *ui.TextPromptState
-	FilePicker                *filepickerscreen.Screen
-	diagnosticDetail          *diagnosticPopover
-	diagnosticHover           *diagnosticPopover
-	connectionHover           *connectionHoverState
-	updateUI                  updateUIState
-	preferencesSaveGeneration uint64
-	// diagnosticsReport saves a diagnostics report; the application installs it.
-	diagnosticsReport func(context.Context) (string, error)
-	remotes           *remoteManagerState
-	remoteUICommands  []tea.Cmd
+	Theme               *theme.Theme
+	Feedback            *feedbackSink
+	Win                 *window.Window
+	Tree                *TreeState
+	EditorState         *EditorState
+	OverlayState        *OverlayState
+	LastContextMenu     *ui.ContextMenuState
+	ContextMenuOpenedAt time.Time
+	TextPrompt          *ui.TextPromptState
+	FilePicker          *filepickerscreen.Screen
+	LastInteractionTime time.Time
+	SpinFrame           int
+	headerScreen        *shellheader.Screen
+	footerScreen        *shellfooter.Screen
+	tooltip             pointerTooltip        // the one hover tooltip of the shell
+	reveals             map[string]revealAnim // in-flight popup reveal animations (overlay ID → anim)
+	oneShotConfirms     map[ui.OverlayID]func(int) tea.Cmd
+	subPaneProjections  *subPaneProjectionRegistry
 
+	// The frame: window size, compositing engine and the root component tree.
+	width             int
+	height            int
+	compositor        *compositor.Compositor
+	windowManager     *wm.WindowManager
+	renderCtx         *wm.RenderContext
+	framePresented    bool // the compositor holds a complete reusable cell frame
+	frameGate         frameGate
+	headerClockSecond int64 // wall-clock source generation, not presented-frame state
 	// dragGhostPainted reports that the last frame carried a drag ghost, so
 	// the next frame is composed again to remove it.
-	dragGhostPainted     bool
-	pendingOrchestrators map[string]bool
-	// pendingFirstInputs are first messages for new sessions whose tab is
-	// still pending; each is sent once its session reaches this shell.
-	pendingFirstInputs map[string][]provider.UserInput
-	// askArrivals are Ask Crude requests whose new chat has not reached this
-	// shell; askChips wait for their session's draft to finish loading.
-	askArrivals map[string]*askRequest
-	askChips    map[*workspace.Session][]sessiondb.Reference
-	// askSends are prepared Ask Crude prompts waiting for their file's save.
-	askSends               []askPendingSend
-	preferencePrompt       *preferencePrompt
-	pendingInputAdmissions map[*session.InputAdmissionIntent]struct{}
-	referenceOverlay       *referenceOverlayState
-	attachmentOpen         *attachmentOpenState
-	pixelMotion            pixelMotionState
-	imageResidency         imageResidency
-	imagePlacements        []tea.ImagePlacement
-	pastedTextRequests     []pastedTextStoredMsg
-	// fileAttachTarget is the draft that opened Attach files.
-	fileAttachTarget       composerTarget
-	DirtyPromptPath        string
-	DirtyPromptChoice      int
-	operationIssue         *operationIssueOwner
-	pendingOperationIssues []operationIssuePrompt
-	settingsPrompt         *settingsPromptState
-	// pendingTabClose owns the remaining closes while a file awaits a
-	// Save/Discard/Cancel decision or its writer.
-	pendingTabClose *paneTabClose
-	// lastFocusedAgent and lastFocusedEditorPath remember the agent and the
-	// file the user focused most recently, for Split with Agent / with File.
-	lastFocusedAgent      string
-	lastFocusedEditorPath string
-	// navHistory is Go Back / Go Forward (navigation_history.go).
-	navHistory              placenav.History
-	restoringNavigation     bool
-	ChatAreaHeight          int
-	LastInteractionTime     time.Time
-	SpinFrame               int
-	Prompts                 *prompthistory.Store
-	promptHistoryPath       string
-	promptHistoryGeneration uint64
-	LastSettings            setting.Settings
-
-	// Display state (owned by viewmodel; tracks what's visible/active)
-	EditorState  *EditorState
-	OverlayState *OverlayState
-
-	eventBus *eventbus.Bus
-	width    int
-	height   int
-
-	// Compositing engine
-	compositor         *compositor.Compositor
-	windowManager      *wm.WindowManager
-	renderCtx          *wm.RenderContext
-	framePresented     bool // the compositor holds a complete reusable cell frame
-	frameGate          frameGate
-	headerClockSecond  int64 // wall-clock source generation, not presented-frame state
-	chatReflowContentW int
-	chatReflowInnerW   int
-
-	// Root component tree (Phase 13.9): ONE ui.Host mounts the whole shell
-	// (header/status/tabs/sidebar/chat/input/editor/launcher/deckMount/termDock)
-	// and paints into ONE full-screen surface. Per-screen Hosts and layer
-	// surfaces are deleted; the per-session PanelDeck Hosts survive inside
-	// shellRoot's deckMount adapter. Terminals use a workspace termDock slot,
-	// not the session PanelDeck.
-	mainSurf       *surface.Surface // full-screen shell surface (replaces all layer surfaces)
+	dragGhostPainted bool
+	// One ui.Host mounts the whole shell (header, status, tabs, sidebar, chat,
+	// input, editor, launcher, decks and the terminal dock) and paints into
+	// one full-screen surface. Session decks keep their own PanelDeck Hosts
+	// inside shellRoot's deckMount adapter.
+	mainSurf       *surface.Surface
 	shell          *shellRoot
 	rootHost       *ui.Host
-	desktop        desktopNotices
-	mainPanes      *mainPaneLayout
-	paneFilePicker *paneFilePickerOwner
-	untitledSave   *untitledSaveOwner
-	webLink        *webLinkPrompt
-	diskConflict   *diskConflictPrompt
-	// diskNotices is the policy state of disk-change notices.
-	diskNotices     diskNotices
-	liveConflict    *liveConflictPrompt
-	paneFileOpenSeq uint64
-	// paneRestoreCeiling accepts the pane opens queued by one layout
-	// restoration. A later deliberate open raises paneFileOpenSeq above it
-	// and cancels the rest.
-	paneRestoreCeiling uint64
-	// problemsScreen is the Problems pane; syncWorkspacePanels feeds it.
-	problemsScreen      *problems.Screen
-	liveEditors         map[*editor.Editor]*liveEditorState
-	liveOpenRefs        *liveDocumentRefs
-	selectionFormatting *selectionFormatState
-	inputRect           ui.Rect
-	chatRect            ui.Rect
-
+	wheelHost      *ui.Host
+	overlayHost    *ui.OverlayHost
+	actionRegistry *ui.ActionRegistry
 	// frameOverlay holds unsaved shell-frame paddings from the live settings
 	// preview (FramePreviewMsg). It sits on top of the persisted theme frame
 	// so the inset tracks each keystroke; CancelMsg clears it back to the
 	// saved values. Nil = no live override for that side.
 	frameOverlay *theme.Insets
 
-	actionRegistry     *ui.ActionRegistry
-	overlayHost        *ui.OverlayHost
-	subPaneProjections *subPaneProjectionRegistry
-
-	previousAgents previousAgentRows
-
-	// App-scoped fields (not on workspace.Workspace)
-	headerScreen        *shellheader.Screen
-	footerScreen        *shellfooter.Screen
-	tabScreen           *shelltabs.Screen
-	sidebarScreen       *shelltree.Screen
-	activityBar         *activitybar.Screen
-	activityList        *activitylist.Screen
-	tooltip             pointerTooltip // the one hover tooltip of the shell
-	activityView        activitybar.View
-	commandOutputs      map[string]*commandOutputWindow
-	wheelHost           *ui.Host
-	inputScreen         *shellinput.Screen
-	chatScreen          *shellchat.Screen
-	onboarding          onboardingState
-	projectTools        projectToolsState
-	commandPaletteModel *commandPaletteModel
-	projectSearchDraft  projectSearchDraft
-	filePreview         *fileSearchPreview
-	goToFileLanding     goToFileLanding // cited position of a chat reference
-	chatFileSeq         uint64          // latest chat file reference request
-	projectReplace      *projectReplaceReview
-	memoryBrowser       *memorybrowser.Screen
-	boardBrowser        *boardbrowser.Screen
-	perf                perfState
-	localDiffs          map[window.TabID]*localDiffView
-	toolLayout          viewstate.ToolLayout
-	incomingViewMemory  *viewMemoryArrival
-	rememberedAgent     string // agent this client last had selected here
-	providerPresets     []setting.ProviderPreset
-	asyncIO             atomic.Pointer[appAsyncIOState]
-	asyncIOStopped      atomic.Bool
-	asyncIOStopOnce     sync.Once
-	coreRestart         *coreRestartController
-	oneShotConfirms     map[ui.OverlayID]func(int) tea.Cmd
-
-	sourceControlTimeout time.Duration
-	// panelPlacements records surfaces shown as a tab or window instead of
-	// in the dock (panel_placement.go).
-	panelPlacements map[string]panelPlacement
-	// paneFocusSeen is Window's focused group at the last window-focus sync.
-	paneFocusSeen         window.GroupID
-	pendingDocumentTopics map[string]shellport.LiveDocumentsChangedMsg
-	pendingInsights       map[string]shellport.DocumentInsightMsg
-	signatureHelp         *signatureHelpState
-	signatureHelpIntent   *signatureHelpIntent
-	codeActions           *codeActionState
-	projectFormatting     bool
-	navigation            *navigationState
-	completion            *completionState
-	completionIntent      *completionIntent
-	// suggest owns Errand's editor suggestions in this shell.
-	suggest                      suggestionState
-	completionSequence           uint64
-	inlayViews                   map[*editor.Editor]*inlayViewState
-	inlayViewSequence            uint64
-	semanticViews                map[*editor.Editor]*semanticViewState
-	semanticViewSequence         uint64
-	occurrence                   *occurrenceRequest
-	inlayInspector               *inlayInspectorState
-	listedErrors, listedWarnings int
-	reveals                      map[string]revealAnim // in-flight popup reveal animations (overlay ID → anim)
-
-	OnQuit        func()
-	OnExitMessage func()
-
-	Quit           bool
-	lastCancelTime time.Time
+	// Off-Update I/O lifecycle and shutdown.
+	asyncIO         atomic.Pointer[appAsyncIOState]
+	asyncIOStopped  atomic.Bool
+	asyncIOStopOnce sync.Once
+	OnQuit          func()
+	OnExitMessage   func()
+	Quit            bool
+	lastCancelTime  time.Time
 }
 
 // NewApp builds the shell app around a workspace port and its provider presets.
@@ -409,29 +289,17 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 		tuiStartedAt:       time.Now(),
 		AgentView:          agentnav.New(ws.AgentMgr()),
 		FocusStack:         NewFocusStack(),
-		ModelName:          ws.InitialModelName(),
 		Theme:              th,
-		Input:              im,
 		Win:                window.New(th),
-		BufferMgr:          bufferMgr,
 		Tree:               tree,
 		FilePicker:         filepickerscreen.New(th),
-		LastSettings:       ws.InitialSettings(),
 		EditorState:        edState,
 		OverlayState:       NewOverlayState(),
-		toolLayout:         viewstate.DefaultToolLayout(),
 		headerScreen:       headerScreen,
 		footerScreen:       footerScreen,
-		tabScreen:          tabScreen,
-		sidebarScreen:      sidebarScreen,
-		activityBar:        activityBar,
-		activityList:       activityList,
-		inputScreen:        inputScreen,
-		chatScreen:         chatScreen,
 		shell:              shell,
 		rootHost:           rootHost,
 		mainSurf:           mainSurf,
-		providerPresets:    presets,
 		compositor:         comp,
 		windowManager:      wmgr,
 		eventBus:           eb,
@@ -440,6 +308,34 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 		actionRegistry:     registry,
 		overlayHost:        overlay,
 		subPaneProjections: subPaneProjections,
+		settings: settingsFeature{
+			providerPresets: presets,
+		},
+		chat: chatFeature{
+			screen: chatScreen,
+		},
+		tree: treeFeature{
+			screen: sidebarScreen,
+		},
+		panes: panesFeature{
+			tabs: tabScreen,
+		},
+		activity: activityFeature{
+			toolLayout: viewstate.DefaultToolLayout(),
+			bar:        activityBar,
+			list:       activityList,
+		},
+		editor: editorFeature{
+			buffers: bufferMgr,
+		},
+		composer: composerFeature{
+			input:  im,
+			screen: inputScreen,
+		},
+		sessions: sessionsFeature{
+			modelName: ws.InitialModelName(),
+			settings:  ws.InitialSettings(),
+		},
 	}
 	app.launcher.screen = launcherScreen
 	app.lsp.popup = NewLSPPopupState()
@@ -457,12 +353,12 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	app.sessions.projections = newSessionProjectionRegistry(th, app.clipboardCopyCommand)
 	if _, connected := ws.(shellport.ClientFiles); connected {
 		app.Tree.Model = newClientFileTree(app)
-		app.sidebarScreen.SetModel(app.Tree.Model)
+		app.tree.screen.SetModel(app.Tree.Model)
 	}
 	app.initWorkspacePanels()
 	app.terminals.dock.SetTooltipFunc(app.terminalTooltip)
-	if app.sidebarScreen != nil {
-		app.sidebarScreen.SetPathSearchHandler(app.beginTreePathSearch)
+	if app.tree.screen != nil {
+		app.tree.screen.SetPathSearchHandler(app.beginTreePathSearch)
 	}
 
 	app.registerOverlayHandlers()
@@ -520,9 +416,9 @@ func (m *App) SetPromptHistory(store *prompthistory.Store) {
 	if store == nil {
 		store = prompthistory.New()
 	}
-	m.Prompts = store
-	m.promptHistoryPath = prompthistory.DefaultPath()
-	m.syncPromptRecall()
+	m.composer.history = store
+	m.composer.historyPath = prompthistory.DefaultPath()
+	m.composer.syncPromptRecall()
 }
 
 // recordPrompt folds a submitted prompt into the global history and returns a
@@ -553,7 +449,7 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 	if cmd, handled := m.recordRemoteSessionPrompt(sessionID, text, refs); handled {
 		return cmd
 	}
-	if m.Prompts == nil || strings.TrimSpace(text) == "" {
+	if m.composer.history == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
 	text = strings.TrimSpace(text)
@@ -566,18 +462,18 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 			}
 		}
 	}
-	m.Prompts.Record(text, time.Now(), attachments...)
-	m.syncPromptRecall()
-	path := m.promptHistoryPath
-	store := m.Prompts
+	m.composer.history.Record(text, time.Now(), attachments...)
+	m.composer.syncPromptRecall()
+	path := m.composer.historyPath
+	store := m.composer.history
 	return func() tea.Msg {
 		return promptHistorySavedMsg{store: store, err: store.Save(path)}
 	}
 }
 
 // syncPromptRecall refreshes the composer's recall slice from the store.
-func (m *App) syncPromptRecall() {
-	m.Input.SetHistory(m.Prompts.Entries())
+func (c *composerFeature) syncPromptRecall() {
+	c.input.SetHistory(c.history.Entries())
 }
 
 func modeName(m workspace.Mode) string {
@@ -591,7 +487,7 @@ func (m *App) SetReferences(refs []sessiondb.Reference) {
 	for _, ref := range refs {
 		m.RefStore().AddExisting(ref)
 	}
-	m.Input.SetReferenceStore(m.RefStore())
+	m.composer.input.SetReferenceStore(m.RefStore())
 }
 
 func (m *App) SetProgram(p *tea.Program) {
@@ -710,10 +606,10 @@ func (m *App) openTextOverlayWindow() {
 	)
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayTextOverlay, win, ui.DefaultOverlayPolicy(), func() {
-		if m.referenceOverlay != nil && m.referenceOverlay.cancel != nil {
-			m.referenceOverlay.cancel()
+		if m.composer.referenceOverlay != nil && m.composer.referenceOverlay.cancel != nil {
+			m.composer.referenceOverlay.cancel()
 		}
-		m.referenceOverlay = nil
+		m.composer.referenceOverlay = nil
 		p.textOverlay.Close()
 		m.setMode(ModeChat)
 	})
@@ -771,8 +667,8 @@ func (m *App) openFilePickerWindow() {
 	)
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayFilePicker, win, ui.ModalDialogPolicy(), func() {
-		m.paneFilePicker = nil
-		if owner := m.untitledSave; owner != nil {
+		m.panes.filePicker = nil
+		if owner := m.editor.untitledSave; owner != nil {
 			m.overlayHost.Close(untitledOverwriteOverlay)
 			if p := owner.review; p != nil {
 				if p.cancel != nil {
@@ -783,7 +679,7 @@ func (m *App) openFilePickerWindow() {
 			if intent := m.workspaces.switchIntent; intent != nil && intent.prompt == owner.editor {
 				intent.saving = false
 			}
-			m.untitledSave = nil
+			m.editor.untitledSave = nil
 		}
 		m.invalidatePathSearch(m.FilePicker)
 		m.invalidateDirectoryAsyncLoad(m.FilePicker)
@@ -854,7 +750,7 @@ func (m *App) openSettingsTo(scope setting.Scope, accounts bool) {
 		working = effective
 		title = "Workspace Settings"
 	}
-	wsWidget := popup.NewWorkspaceSettingsScoped(m.Theme, working, m.providerPresets, scope, appDefaults, overrides)
+	wsWidget := popup.NewWorkspaceSettingsScoped(m.Theme, working, m.settings.providerPresets, scope, appDefaults, overrides)
 	if body, ok := wsWidget.Component().(*settingsui.WorkspaceSettingsSurface); ok {
 		body.Model().SetCapabilitySnapshot(m.capabilities.snapshot)
 		m.bindRemoteSettings(body)
@@ -891,7 +787,7 @@ func (m *App) openSettingsTo(scope setting.Scope, accounts bool) {
 			body.CancelRemoteAccess()
 			body.CancelCodeTools()
 		}
-		if m.settingsPrompt != nil && m.settingsPrompt.parent == win {
+		if m.settings.prompt != nil && m.settings.prompt.parent == win {
 			m.overlayHost.Close(ui.OverlaySettingsPrompt)
 		}
 		// A tool confirmation that sent the user here to turn on Auto Review
@@ -933,7 +829,7 @@ func (m *App) switchSettingsScope(msg settingsui.ScopeMsg) {
 	if msg.Scope == setting.ScopeWorkspace {
 		working = effective
 	}
-	next := settingsui.NewScoped(m.Theme, working, m.providerPresets, msg.Scope, application, overrides)
+	next := settingsui.NewScoped(m.Theme, working, m.settings.providerPresets, msg.Scope, application, overrides)
 	next.SetCapabilitySnapshot(m.capabilities.snapshot)
 	body.SetScopeModel(next)
 	m.bindRemoteSettings(body)

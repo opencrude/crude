@@ -19,7 +19,7 @@ func setupLauncherRoutingApp(t *testing.T, workspaces []projectstore.Info) (*App
 	app := newTestAppWithLauncher(t)
 	app.width = 100
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = NewTreeState(filetree.NewFileTreeModel(t.TempDir()), 30)
 	app.Tree.Visible = true
 	if app.FocusStack == nil {
@@ -122,7 +122,7 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 		app, screen := setupLauncherRoutingApp(t, []projectstore.Info{
 			{ProjectName: "alpha", ProjectDir: "/projects/alpha"},
 		})
-		app.ChatAreaHeight = 2 // below renderLauncher minimum of 3
+		app.chat.areaHeight = 2 // below renderLauncher minimum of 3
 		if app.focusTarget() == FocusLauncher {
 			t.Fatal("hidden launcher must not own focusTarget")
 		}

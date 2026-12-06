@@ -44,7 +44,7 @@ func TestProblemsPaneJourney(t *testing.T) {
 		t.Fatalf("opening Problems focused %q, want its list", app.rootHost.Focused())
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift})
-	if text := app.problemsScreen.SelectionText(); strings.Count(text, main+":") != 2 {
+	if text := app.problems.screen.SelectionText(); strings.Count(text, main+":") != 2 {
 		t.Fatalf("Shift+Down through the shell did not select rows: %q", text)
 	}
 	if _, cmd := app.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); cmd == nil {

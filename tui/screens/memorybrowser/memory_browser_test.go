@@ -311,7 +311,7 @@ func TestBrowserNarrowDeleteCancelAndConfirmation(t *testing.T) {
 func TestBrowserEmptyState(t *testing.T) {
 	_, host := browserHost(t, nil)
 	text := bufferText(paintHost(host, 78, 14))
-	if !strings.Contains(text, "No knowledge yet") {
+	if !strings.Contains(text, "No saved knowledge yet") {
 		t.Fatalf("empty state missing:\n%s", text)
 	}
 }

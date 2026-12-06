@@ -390,7 +390,7 @@ func (r *SubAgentRunner) bindLaunchOwner(ctx context.Context, requireDelegation 
 	if err != nil {
 		return false, fmt.Errorf("sub-agent parent provider: %w", err)
 	}
-	r.SetParentToolFn(r.session.buildToolFn(false, parentProvider, cat.ModelModalities))
+	r.SetParentToolFn(r.session.buildToolFn(parentProvider, cat.ModelModalities))
 	return false, nil
 }
 
@@ -1257,7 +1257,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		}
 	}
 	restoreChildReportArtifact(handle, recoveryState.archive)
-	r.SetParentToolFn(r.session.buildToolFn(false, p, spec.ModelModalities))
+	r.SetParentToolFn(r.session.buildToolFn(p, spec.ModelModalities))
 	live.ToolFn = r.buildProxiedToolFn(spec, handle)
 	live.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
 		return tools.ForModel(turnloop.FilterToolsForModel(tools.AgentTools, spec.AllowedTools, spec.DeniedTools, spec.Category, true, live.Model), live.Model), nil
@@ -1660,8 +1660,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	steeringCtx, stopSteering := context.WithCancel(context.WithoutCancel(ctx))
 	runtimeMessages, runtimeMessagesDone, flushRuntime := r.session.humanSteeringMessages(
 		steeringCtx, handle.DB, handle.SessionID, string(handle.Spec.ID), runID,
-		handle.RuntimeEpoch, func() uint64 { return contextGeneration },
-		handle.Spec.Model, r.sender,
+		handle.RuntimeEpoch, handle.Spec.Model, r.sender,
 	)
 	defer func() { stopSteering(); <-runtimeMessagesDone }()
 	handle.Agent.FlushRuntimeMessages = flushRuntime

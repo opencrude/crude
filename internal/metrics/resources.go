@@ -175,8 +175,6 @@ func (m *contextMutex) LockContext(ctx context.Context) error {
 func (m *contextMutex) Lock()   { _ = m.LockContext(context.Background()) }
 func (m *contextMutex) Unlock() { m.token <- struct{}{} }
 
-func takeResources() *Resources { return takeResourcesContext(context.Background(), false) }
-
 func takeResourcesContext(parent context.Context, all bool) *Resources {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()

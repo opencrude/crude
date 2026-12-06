@@ -30,7 +30,7 @@ func TestWebSearchOutageHintOpensSearchMethods(t *testing.T) {
 		!strings.Contains(got, "[ Add method ]") || strings.Contains(got, "fallback") {
 		t.Fatalf("opened the wrong Settings page:\n%s", got)
 	}
-	if app.Input.Value() != "KEEP MY COMPOSER DRAFT" {
+	if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("opening search methods changed the user's draft")
 	}
 }

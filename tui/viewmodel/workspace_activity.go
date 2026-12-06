@@ -41,8 +41,8 @@ type workspaceActivityResultMsg struct {
 	failed bool
 }
 
-func (m *App) cancelWorkspaceActivity() {
-	s := &m.workspaces.activity
+func (w *workspacesFeature) cancelActivity() {
+	s := &w.activity
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -57,7 +57,7 @@ func (m *App) workspaceSwitcherVisible() bool {
 }
 
 func (m *App) workspaceActivityVisible() bool {
-	return m.activityView == activityWorkspaces && m.sidebarHostVisible() ||
+	return m.activity.view == activityWorkspaces && m.sidebarHostVisible() ||
 		m.launcherHostVisible() || m.workspaceSwitcherVisible()
 }
 
@@ -65,7 +65,7 @@ func (m *App) workspaceActivityCmd(now time.Time) tea.Cmd {
 	s := &m.workspaces.activity
 	reader, supported := m.ws.(workspaceActivityReader)
 	if !supported || len(m.workspaces.infos) == 0 || !m.workspaceActivityVisible() || m.asyncIOStopped.Load() {
-		m.cancelWorkspaceActivity()
+		m.workspaces.cancelActivity()
 		if len(s.counts) > 0 {
 			m.installWorkspaceActivity(nil)
 		}
@@ -118,9 +118,9 @@ func (m *App) installWorkspaceActivity(counts map[string]projectstore.Activity) 
 		m.rootHost.MarkComponentPaint(launcher.WorkspaceListID)
 		changed = true
 	}
-	if m.activityView == activityWorkspaces && m.sidebarHostVisible() {
+	if m.activity.view == activityWorkspaces && m.sidebarHostVisible() {
 		m.refreshActivityList()
-		m.rootHost.MarkComponentPaint(m.activityList.ID())
+		m.rootHost.MarkComponentPaint(m.activity.list.ID())
 		changed = true
 	}
 	if m.refreshWorkspaceSwitcher() {

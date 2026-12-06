@@ -23,7 +23,7 @@ func newInputContractEditorApp(t *testing.T, names ...string) (*App, []string) {
 	wsOf(app).Logger = stubLogger{}
 	restrictSyntheticFixture(t, app, dir)
 	app.launcher.screen = nil
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 
 	paths := make([]string, 0, len(names))
 	for _, name := range names {
@@ -67,10 +67,10 @@ func TestInputContractsFocusChatTypesIntoInputWithEditorOpen(t *testing.T) {
 	if app.focusTarget() != FocusInput {
 		t.Fatalf("focusTarget=%v want FocusInput", app.focusTarget())
 	}
-	app.Input.ClearInput()
+	app.composer.input.ClearInput()
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
 
-	if got := app.Input.Value(); got != "x" {
+	if got := app.composer.input.Value(); got != "x" {
 		t.Fatalf("explicit Focus Chat typing reached input=%q want x", got)
 	}
 	if got := ed.Value(); got != beforeEditor {
@@ -85,8 +85,8 @@ func TestInputContractsCtrlWUsesDirtySafeEditorClose(t *testing.T) {
 		if _, ok := app.EditorState.Tabs[paths[0]]; ok {
 			t.Fatal("Ctrl+W left the clean editor tab open")
 		}
-		if app.DirtyPromptPath != "" {
-			t.Fatalf("clean close opened dirty prompt for %q", app.DirtyPromptPath)
+		if app.editor.dirtyPromptPath != "" {
+			t.Fatalf("clean close opened dirty prompt for %q", app.editor.dirtyPromptPath)
 		}
 	})
 
@@ -101,8 +101,8 @@ func TestInputContractsCtrlWUsesDirtySafeEditorClose(t *testing.T) {
 		if _, ok := app.EditorState.Tabs[paths[0]]; !ok {
 			t.Fatal("Ctrl+W destroyed a dirty tab before confirmation")
 		}
-		if app.DirtyPromptPath != paths[0] {
-			t.Fatalf("dirty prompt path=%q want %q", app.DirtyPromptPath, paths[0])
+		if app.editor.dirtyPromptPath != paths[0] {
+			t.Fatalf("dirty prompt path=%q want %q", app.editor.dirtyPromptPath, paths[0])
 		}
 		if app.overlayHost.Window(ui.OverlayDirtyClose) == nil {
 			t.Fatal("Ctrl+W did not open the dirty-close prompt")
@@ -145,7 +145,7 @@ func TestInternationalSymbolShortcutPrefersLogicalBinding(t *testing.T) {
 func TestInputContractsPasteStaysWithFocusedRootControl(t *testing.T) {
 	t.Run("launcher search", func(t *testing.T) {
 		app, screen := setupLauncherRoutingApp(t, nil)
-		app.Input.SetInput("chat-sentinel")
+		app.composer.input.SetInput("chat-sentinel")
 		_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: '/', Text: "/"})
 		if !screen.FilterActive() {
 			t.Fatal("precondition: launcher filter is not active")
@@ -155,14 +155,14 @@ func TestInputContractsPasteStaysWithFocusedRootControl(t *testing.T) {
 		if got := screen.Query(); got != "workspace" {
 			t.Fatalf("launcher query=%q want workspace", got)
 		}
-		if got := app.Input.Value(); got != "chat-sentinel" {
+		if got := app.composer.input.Value(); got != "chat-sentinel" {
 			t.Fatalf("launcher paste leaked into chat input: %q", got)
 		}
 	})
 
 	t.Run("tree filter", func(t *testing.T) {
 		app, model, _ := setupTreeRoutingApp(t)
-		app.Input.SetInput("chat-sentinel")
+		app.composer.input.SetInput("chat-sentinel")
 		app.FocusStack.Clear()
 		app.FocusStack.Push(FocusTree)
 		_ = model.EnterFilterMode()
@@ -173,7 +173,7 @@ func TestInputContractsPasteStaysWithFocusedRootControl(t *testing.T) {
 		if got := model.Filter(); got != "main" {
 			t.Fatalf("tree filter=%q want main", got)
 		}
-		if got := app.Input.Value(); got != "chat-sentinel" {
+		if got := app.composer.input.Value(); got != "chat-sentinel" {
 			t.Fatalf("tree paste leaked into chat input: %q", got)
 		}
 	})
@@ -216,8 +216,8 @@ func TestInputContractsCtrlCCopiesActiveChatSelection(t *testing.T) {
 		ID: "m1", Lines: []string{"hello world"},
 	}})
 	host.Handle(tea.MouseMotionMsg{
-		X:      app.chatRect.X + localX + 5,
-		Y:      app.chatRect.Y,
+		X:      app.chat.rect.X + localX + 5,
+		Y:      app.chat.rect.Y,
 		Button: tea.MouseLeft,
 	})
 	if !screen.HasActiveSelection() || screen.SelectedText() == "" {
@@ -258,7 +258,7 @@ func TestInputContractsShortcutMetadataAndHelpStayConsistent(t *testing.T) {
 
 	app, _ := newInputContractEditorApp(t, "menu.go")
 	app.paintShellFrame()
-	closeLocalX := app.tabScreen.TabsControl().CloseLocalX(0)
+	closeLocalX := app.panes.tabs.TabsControl().CloseLocalX(0)
 	if closeLocalX < 0 {
 		t.Fatal("could not resolve tab geometry")
 	}

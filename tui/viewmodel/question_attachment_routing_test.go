@@ -26,7 +26,7 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	beta.RefStore = promptrefs.New(beta.SessionID, t.TempDir(), nil)
 	alpha.Settings = &workspace.SessionSettingsState{Effective: setting.Settings{SessionMainAgent: "errand"}}
 	app.switchToAgentView("beta")
-	app.Input.SetInput("keep the other session draft")
+	app.composer.input.SetInput("keep the other session draft")
 	app.MinimizeAgent("alpha")
 	app.syncAgentWindowTabs()
 	app.openSettings(setting.ScopeApplication)
@@ -61,8 +61,8 @@ func TestBackgroundRequestAttachmentsStayWithTheAskingSession(t *testing.T) {
 	if refs := beta.RefStore.ListReferences(); len(refs) != 0 {
 		t.Fatalf("the active session received %d attachments of another session's request", len(refs))
 	}
-	if app.Input.Value() != "keep the other session draft" || len(app.Input.ReferencedIDs()) != 0 {
-		t.Fatalf("the active composer changed: %q", app.Input.Value())
+	if app.composer.input.Value() != "keep the other session draft" || len(app.composer.input.ReferencedIDs()) != 0 {
+		t.Fatalf("the active composer changed: %q", app.composer.input.Value())
 	}
 
 	clickPresentedPromptText(t, app, "Inspect agent")

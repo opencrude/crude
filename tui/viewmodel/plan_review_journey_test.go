@@ -41,7 +41,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 	id := remoteJourneyCreate(t, shell)
 	until := func(condition func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, condition) }
 
-	app.Input.SetInput("/plan Propose a plan to add addition.")
+	app.composer.input.SetInput("/plan Propose a plan to add addition.")
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
@@ -252,7 +252,7 @@ func TestPlanNewSessionConnectedJourney(t *testing.T) {
 	id := remoteJourneyCreate(t, shell)
 	until := func(condition func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, condition) }
 
-	app.Input.SetInput("/plan Propose a plan to add addition.")
+	app.composer.input.SetInput("/plan Propose a plan to add addition.")
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)

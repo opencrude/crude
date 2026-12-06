@@ -68,8 +68,8 @@ func activateMenuItem(t *testing.T, st *ui.ContextMenuState, label string) {
 // release).
 func TestComposerDragReleaseThroughHostKeepsSelection(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("hello world")
-	rect, ok := app.rootHost.ScreenRect(app.inputScreen.ID())
+	app.composer.input.SetInput("hello world")
+	rect, ok := app.rootHost.ScreenRect(app.composer.screen.ID())
 	if !ok || rect.Empty() {
 		t.Fatalf("input screen not mounted: ok=%v rect=%+v", ok, rect)
 	}
@@ -81,16 +81,16 @@ func TestComposerDragReleaseThroughHostKeepsSelection(t *testing.T) {
 		t.Fatal("click did not capture the pointer through the Host")
 	}
 	_, _ = app.dispatchMouseMotion(tea.MouseMotionMsg{X: rect.X + padLR + 5, Y: y, Button: tea.MouseLeft})
-	selected := app.Input.SelectedText()
+	selected := app.composer.input.SelectedText()
 	if selected == "" {
 		t.Fatal("drag produced no live selection")
 	}
 
 	_, _ = app.dispatchMouseRelease(tea.MouseReleaseMsg{X: rect.X + padLR + 5, Y: y, Button: tea.MouseLeft})
-	if got := app.Input.SelectedText(); got != selected {
+	if got := app.composer.input.SelectedText(); got != selected {
 		t.Fatalf("release selection %q, want the dragged %q kept", got, selected)
 	}
-	if app.Input.InputDragging() {
+	if app.composer.input.InputDragging() {
 		t.Fatal("composer still claims the pointer after release")
 	}
 	if app.rootHost.HasPointerCapture() {
@@ -99,7 +99,7 @@ func TestComposerDragReleaseThroughHostKeepsSelection(t *testing.T) {
 
 	// Hovering afterwards must not extend the kept selection.
 	_, _ = app.dispatchMouseMotion(tea.MouseMotionMsg{X: rect.X + padLR + 9, Y: y})
-	if got := app.Input.SelectedText(); got != selected {
+	if got := app.composer.input.SelectedText(); got != selected {
 		t.Fatalf("hover changed the kept selection to %q", got)
 	}
 }
@@ -111,10 +111,10 @@ func TestInputContextMenuOffersWholeDraftCopyCut(t *testing.T) {
 	t.Cleanup(func() { resetAsyncIOStateForTest(app) })
 	nextWrite := recordingClipboard(t, app)
 	app.AddOrchestrator("agent")
-	app.Input.SetInput("hello draft")
+	app.composer.input.SetInput("hello draft")
 	app.paintShellFrame()
 
-	mouse := tea.Mouse{X: app.inputRect.X + 3, Y: app.inputRect.Y + 1}
+	mouse := tea.Mouse{X: app.composer.rect.X + 3, Y: app.composer.rect.Y + 1}
 	st := app.buildInputContextMenu(mouse)
 	if st == nil {
 		t.Fatal("input context menu was not built")
@@ -129,15 +129,15 @@ func TestInputContextMenuOffersWholeDraftCopyCut(t *testing.T) {
 	if got := nextWrite(); got != "hello draft" {
 		t.Fatalf("Copy wrote %q want the whole draft", got)
 	}
-	if app.Input.Value() != "hello draft" {
-		t.Fatalf("Copy changed the draft: %q", app.Input.Value())
+	if app.composer.input.Value() != "hello draft" {
+		t.Fatalf("Copy changed the draft: %q", app.composer.input.Value())
 	}
 
 	activateMenuItem(t, st, "Cut")
 	if got := nextWrite(); got != "hello draft" {
 		t.Fatalf("Cut wrote %q want the whole draft", got)
 	}
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("Cut left draft=%q want empty", got)
 	}
 
@@ -156,11 +156,11 @@ func TestRightClickOnInputOpensWholeDraftMenu(t *testing.T) {
 	app := newFullTestApp(t)
 	t.Cleanup(func() { resetAsyncIOStateForTest(app) })
 	app.AddOrchestrator("agent")
-	app.Input.SetInput("draft")
+	app.composer.input.SetInput("draft")
 	app.paintShellFrame()
 
 	_, _ = app.dispatchMouseRightClick(tea.MouseClickMsg{
-		X: app.inputRect.X + 3, Y: app.inputRect.Y + 1, Button: tea.MouseRight,
+		X: app.composer.rect.X + 3, Y: app.composer.rect.Y + 1, Button: tea.MouseRight,
 	})
 	st := app.LastContextMenu
 	if st == nil {
@@ -178,7 +178,7 @@ func TestRightClickOnInputOpensWholeDraftMenu(t *testing.T) {
 // then does it cancel the running turn.
 func TestEscLadderSelectionDraftThenTurn(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("hello world")
+	app.composer.input.SetInput("hello world")
 	node := app.ws.AgentMgr().Node("agent")
 	if node == nil || node.State == nil {
 		t.Fatal("test setup: no agent state")
@@ -187,14 +187,14 @@ func TestEscLadderSelectionDraftThenTurn(t *testing.T) {
 
 	// 1) An active selection is dropped first; the draft and the turn survive.
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"})
-	if !app.Input.HasInputSelection() {
+	if !app.composer.input.HasInputSelection() {
 		t.Fatal("setup: shift+home should select the draft prefix")
 	}
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.Input.HasInputSelection() {
+	if app.composer.input.HasInputSelection() {
 		t.Fatal("esc must drop the selection before anything else")
 	}
-	if got := app.Input.Value(); got != "hello world" {
+	if got := app.composer.input.Value(); got != "hello world" {
 		t.Fatalf("esc cleared the draft while a selection existed: %q", got)
 	}
 	if node.State.Cancelling {
@@ -203,7 +203,7 @@ func TestEscLadderSelectionDraftThenTurn(t *testing.T) {
 
 	// 2) The draft is cleared next; the turn still survives.
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("esc=%q want the draft cleared", got)
 	}
 	if node.State.Cancelling {
@@ -226,18 +226,18 @@ func TestEscClosesVisibleCommandListBeforeTheDraft(t *testing.T) {
 		_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	app.paintShellFrame()
-	if !app.Input.SlashActive() || len(app.Input.SlashFiltered()) == 0 || app.Input.SlashFiltered()[0].Name != "settings" {
-		t.Fatalf("/model after prose did not offer settings: active=%v %+v", app.Input.SlashActive(), app.Input.SlashFiltered())
+	if !app.composer.input.SlashActive() || len(app.composer.input.SlashFiltered()) == 0 || app.composer.input.SlashFiltered()[0].Name != "settings" {
+		t.Fatalf("/model after prose did not offer settings: active=%v %+v", app.composer.input.SlashActive(), app.composer.input.SlashFiltered())
 	}
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.Input.SlashActive() {
+	if app.composer.input.SlashActive() {
 		t.Fatal("esc did not close the visible command list")
 	}
-	if got := app.Input.Value(); got != "review this /model" {
+	if got := app.composer.input.Value(); got != "review this /model" {
 		t.Fatalf("esc on the command list changed the draft: %q", got)
 	}
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("second esc=%q, want the draft cleared", got)
 	}
 }
@@ -246,7 +246,7 @@ func TestEscClosesVisibleCommandListBeforeTheDraft(t *testing.T) {
 // selected it clears the draft (no clipboard write).
 func TestChatKeyCtrlCCopiesOrClearsRatherThanShadowingTheComponent(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("hello world")
+	app.composer.input.SetInput("hello world")
 
 	// Selection: the component copies, the viewmodel keeps its hands off.
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"})
@@ -254,17 +254,17 @@ func TestChatKeyCtrlCCopiesOrClearsRatherThanShadowingTheComponent(t *testing.T)
 	if cmd == nil {
 		t.Fatal("ctrl+c with a selection returned no clipboard command")
 	}
-	if got := app.Input.Value(); got != "hello world" {
+	if got := app.composer.input.Value(); got != "hello world" {
 		t.Fatalf("ctrl+c with a selection changed the draft: %q", got)
 	}
-	app.Input.ClearInputSelection()
+	app.composer.input.ClearInputSelection()
 
 	// No selection: the draft clears instead of copying.
 	_, cmd = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if cmd != nil {
 		t.Fatal("ctrl+c without a selection must not emit a clipboard command")
 	}
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("ctrl+c=%q want the draft cleared", got)
 	}
 }
@@ -273,18 +273,18 @@ func TestChatKeyCtrlCCopiesOrClearsRatherThanShadowingTheComponent(t *testing.T)
 // clears the draft, so users coming from terminal copy chords get a pure copy.
 func TestChatKeyCtrlShiftCIsPureCopy(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("hello world")
+	app.composer.input.SetInput("hello world")
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"})
 	_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModShift})
 	if cmd == nil {
 		t.Fatal("ctrl+shift+c with a selection returned no clipboard command")
 	}
-	app.Input.ClearInputSelection()
+	app.composer.input.ClearInputSelection()
 	_, cmd = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModShift})
 	if cmd != nil {
 		t.Fatal("ctrl+shift+c without a selection must not write the clipboard")
 	}
-	if got := app.Input.Value(); got != "hello world" {
+	if got := app.composer.input.Value(); got != "hello world" {
 		t.Fatalf("ctrl+shift+c cleared the draft: %q", got)
 	}
 }

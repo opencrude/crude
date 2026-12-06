@@ -106,9 +106,9 @@ func (m *App) treeRel(path string) string {
 }
 
 func (m *App) dropTreeEntry(drop shelltree.TreeDrop) tea.Cmd {
-	proposed := m.treeFileDrop(drop.Source)
-	if m.mainPanes != nil {
-		m.mainPanes.drop = nil
+	proposed := m.panes.treeFileDrop(drop.Source)
+	if m.panes.layout != nil {
+		m.panes.layout.drop = nil
 	}
 	if !drop.InTree {
 		// A file released over a pane opens exactly where the preview showed.

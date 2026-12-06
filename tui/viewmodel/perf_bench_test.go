@@ -47,7 +47,7 @@ func BenchmarkPointerMotionCoalesced(b *testing.B) {
 	model := filetree.NewFileTreeModel(b.TempDir())
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	_ = app.View()
 	dividerX := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: dividerX, Y: 8, Button: tea.MouseLeft})
@@ -111,7 +111,7 @@ func BenchmarkSidebarResizePresentedFrame_500Msgs(b *testing.B) {
 	tree := filetree.NewFileTreeModel(b.TempDir())
 	app.Tree = NewTreeState(tree, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(tree)
+	app.tree.screen.SetModel(tree)
 	_ = app.View()
 	divider := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: divider, Y: 8, Button: tea.MouseLeft})
@@ -139,7 +139,7 @@ func BenchmarkSidebarResizeMutation_500Msgs(b *testing.B) {
 	tree := filetree.NewFileTreeModel(b.TempDir())
 	app.Tree = NewTreeState(tree, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(tree)
+	app.tree.screen.SetModel(tree)
 	_ = app.View()
 	divider := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: divider, Y: 8, Button: tea.MouseLeft})
@@ -155,7 +155,7 @@ func BenchmarkSidebarResizePresentedFrame_EmptyChat(b *testing.B) {
 	tree := filetree.NewFileTreeModel(b.TempDir())
 	app.Tree = NewTreeState(tree, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(tree)
+	app.tree.screen.SetModel(tree)
 	_ = app.View()
 	divider := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: divider, Y: 8, Button: tea.MouseLeft})
@@ -205,7 +205,7 @@ func BenchmarkDenseChatWidthCommit_500HeavyMsgs(b *testing.B) {
 	tree := filetree.NewFileTreeModel(b.TempDir())
 	app.Tree = NewTreeState(tree, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(tree)
+	app.tree.screen.SetModel(tree)
 	_ = app.View()
 	direction := 1
 	b.ReportAllocs()

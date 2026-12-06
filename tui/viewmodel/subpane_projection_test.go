@@ -256,10 +256,10 @@ func TestThinkingPanePromotionRoundTrip(t *testing.T) {
 	app.syncAgentMessages("promote-agent", false)
 	paneID := app.thinkingPaneID(agent)
 	sp := app.Get(paneID)
-	app.syncLocalThinking(app.subPaneProjections, sp)
+	app.thinking.syncLocal(app.subPaneProjections, sp)
 
 	// Render the thinking pane; it should produce content.
-	app.syncLocalThinking(app.subPaneProjections, sp)
+	app.thinking.syncLocal(app.subPaneProjections, sp)
 	lines := app.subPaneProjections.Render(paneID, sp, 40, 5, 0, true)
 	if len(lines) == 0 {
 		t.Fatal("thinking pane rendered zero lines")

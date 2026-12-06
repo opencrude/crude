@@ -75,11 +75,11 @@ func TestInlayEveryAnswerWaitsForTheOriginalContextCursor(t *testing.T) {
 			service := &inlayCursorService{LSPService: original.LSPMgr(), cursor: 7}
 			app.ws = &inlayCursorWorkspace{Workspace: original, service: service}
 			t.Cleanup(func() { app.resetInlayHints(); app.ws = original })
-			app.Input.SetInput("barrier private draft")
+			app.composer.input.SetInput("barrier private draft")
 			app.setFocusEditor()
 			app.paintShellFrame()
 			app.openInlayInspectorCmd() // admits a debounce, but dispatch is not run
-			s := app.inlayInspector
+			s := app.lsp.inlayInspector
 			if s == nil || s.request == nil || s.shown || ed.HasInlayProjection() {
 				t.Fatal("original view did not enter read-only loading")
 			}
@@ -116,12 +116,12 @@ func TestInlayEveryAnswerWaitsForTheOriginalContextCursor(t *testing.T) {
 			}
 			service.cursor = 9
 			app.syncInlayHints()
-			if app.inlayInspector != nil || ed.HasInlayProjection() || r.ctx.Err() == nil ||
-				app.inlayViews[ed].request == r {
+			if app.lsp.inlayInspector != nil || ed.HasInlayProjection() || r.ctx.Err() == nil ||
+				app.lsp.inlays[ed].request == r {
 				t.Fatal("newer context retained old rendered/inspectable evidence", answer)
 			}
 			if ed.Value() != "abc\n" || ed.Modified() || ed.DocumentSnapshot().Revision != 1 ||
-				app.Input.Value() != "barrier private draft" {
+				app.composer.input.Value() != "barrier private draft" {
 				t.Fatal("publication barrier modified source or private draft")
 			}
 		})
@@ -132,7 +132,7 @@ func TestInlayWaitsForSynchronizedFileAndRetiresReplacedProducer(t *testing.T) {
 	app, ed, port := inlayRetryFixture(t, nil)
 	port.service.unsynchronized = true
 	app.syncInlayHints()
-	view := app.inlayViews[ed]
+	view := app.lsp.inlays[ed]
 	if view == nil || view.request != nil || port.calls.Load() != 0 {
 		t.Fatal("unsynchronized file admitted an inlay request")
 	}
@@ -171,7 +171,7 @@ func TestInlayWaitsForSynchronizedFileAndRetiresReplacedProducer(t *testing.T) {
 func TestInlayProjectionFailureExplainsRetryWithoutInternalData(t *testing.T) {
 	app, ed, _ := inlayRetryFixture(t, nil)
 	app.openInlayInspectorCmd()
-	s := app.inlayInspector
+	s := app.lsp.inlayInspector
 	if s == nil || s.request == nil {
 		t.Fatal("inlay inspector did not open")
 	}

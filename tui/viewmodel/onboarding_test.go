@@ -139,12 +139,12 @@ func TestOnboardingReminderDefersAndRejectsStaleReads(t *testing.T) {
 		t.Fatal("reminder opened before shell geometry")
 	}
 	m.width = 100
-	m.pendingOperationIssues = []operationIssuePrompt{{OperationIssue: statuscenter.OperationIssue{Title: "Startup repair"}}}
+	m.issues.pending = []operationIssuePrompt{{OperationIssue: statuscenter.OperationIssue{Title: "Startup repair"}}}
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {
 		t.Fatal("reminder displaced startup repair")
 	}
-	m.pendingOperationIssues = nil
+	m.issues.pending = nil
 	m.sessions.lifecyclePending = true
 	m.maybeShowAISetupReminder()
 	if m.onboarding.shown {

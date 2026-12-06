@@ -4,6 +4,12 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"crude/agent/prompthistory"
+	"crude/agent/provider"
+	"crude/agent/session"
+	"crude/tui/input"
+	"crude/tui/screens/shellinput"
+	"crude/tui/ui"
 	"crude/workspace"
 )
 
@@ -21,4 +27,19 @@ type composerFeature struct {
 	draftOwners   map[string]*composerDraftOwner
 	draftWrites   sync.WaitGroup
 	draftStopping atomic.Bool
+	input         input.Model
+	// firstInputs are first messages for new sessions whose tab is
+	// still pending; each is sent once its session reaches this shell.
+	firstInputs      map[string][]provider.UserInput
+	admissions       map[*session.InputAdmissionIntent]struct{}
+	referenceOverlay *referenceOverlayState
+	attachmentOpen   *attachmentOpenState
+	pastedText       []pastedTextStoredMsg
+	// attachTarget is the draft that opened Attach files.
+	attachTarget      composerTarget
+	history           *prompthistory.Store
+	historyPath       string
+	historyGeneration uint64
+	rect              ui.Rect
+	screen            *shellinput.Screen
 }

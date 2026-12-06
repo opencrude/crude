@@ -22,7 +22,7 @@ func TestPlainToolBodyWordWrapsAtWordBoundaries(t *testing.T) {
 		ToolPreviewPhase: "done",
 		Content:          long + "\n" + runless,
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 56, 56, 56, 0, 20, "done", DisclosureExpanded)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 56, 56, 0, 20, "done", DisclosureExpanded)
 	band := 56 - toolBodyGutterWidth
 	for i, pl := range ml.native[1:] { // skip the title row
 		for si, span := range pl.Spans {
@@ -59,7 +59,7 @@ func TestCollapsedToolPreviewWrapsInsideBand(t *testing.T) {
 		Role: "tool", ToolName: "grep_files", ToolStatus: "success",
 		ToolPreviewPhase: "done", Content: content,
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 56, 56, 56, 0, 20, "done", DisclosureCollapsed)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 56, 56, 0, 20, "done", DisclosureCollapsed)
 	plain := strings.Join(ml.lines, "\n")
 	if len(ml.lines) != 1 || strings.Contains(plain, "tailone") || strings.Contains(plain, "final line") {
 		t.Fatalf("collapsed compact evidence leaked body:\n%s", plain)

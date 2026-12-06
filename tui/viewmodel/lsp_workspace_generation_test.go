@@ -18,7 +18,7 @@ func TestLSPResultsFromOldWorkspaceGenerationAreIgnored(t *testing.T) {
 	_, cmd := app.Update(result)
 	runAppCommand(t, app, cmd)
 	if app.EditorState.Editor != current || app.EditorState.ActiveView != f.engine.main ||
-		app.EditorState.Tabs[f.engine.target] != nil || app.navigation != nil {
+		app.EditorState.Tabs[f.engine.target] != nil || app.lsp.navigation != nil {
 		t.Fatal("qualified stale result opened an old-workspace file or revived its reader")
 	}
 

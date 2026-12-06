@@ -156,7 +156,7 @@ func TestActivationOutcomeInterruptsBothWaitsWithoutConsumingDelivery(t *testing
 	waitCtx := context.WithValue(ctx, tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: owner.ID})
 	timed, eventWait := make(chan string, 1), make(chan bool, 1)
 	go func() {
-		result, _ := s.buildToolFn(false, nil, nil)(waitCtx, "wait", map[string]any{"seconds": 20.0})
+		result, _ := s.buildToolFn(nil, nil)(waitCtx, "wait", map[string]any{"seconds": 20.0})
 		timed <- result.Content
 	}()
 	go func() {

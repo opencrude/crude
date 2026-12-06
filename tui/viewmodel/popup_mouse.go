@@ -85,7 +85,7 @@ func (m *App) handlePopupContentHover(fw *wm.FloatingWindow, screenX, screenY in
 // Settings close requests return a pure command; CancelMsg later restores
 // live previews, while PromptMsg keeps the original window mounted.
 func (m *App) closePopupWindowByID(id string) tea.Cmd {
-	if id == string(projectReplaceOverlay) && m.projectReplace != nil && m.projectReplace.busy {
+	if id == string(projectReplaceOverlay) && m.find.replaceReview != nil && m.find.replaceReview.busy {
 		return nil
 	}
 	if id == string(reviewedEditOverlay) && m.lsp.popup.EditPreview != nil && m.lsp.popup.EditPreview.busy {
@@ -326,7 +326,7 @@ func (m *App) clickFindReplace(localX, localY int, msg tea.Msg) tea.Cmd {
 	// confirm dialogs): no row/column arithmetic, clicks track the painted
 	// geometry of the ui.Button components.
 	if act := m.findReplaceButtonAt(localX, localY); act != "" {
-		return m.activateFindReplaceButton(act)
+		return m.find.activateFindReplaceButton(act)
 	}
 
 	// Input fields: resolve the clicked TextField through the Host so the
@@ -392,8 +392,8 @@ func (m *App) findReplaceButtonAt(localX, localY int) string {
 // activateFindReplaceButton fires a find/replace action-row button: match
 // navigation or single/all replacement. Mirrors the keyboard paths
 // (handleFindReplaceKey) so mouse and keys stay one behavior.
-func (m *App) activateFindReplaceButton(action string) tea.Cmd {
-	fr := m.find.replace
+func (f *findFeature) activateFindReplaceButton(action string) tea.Cmd {
+	fr := f.replace
 	if fr == nil {
 		return nil
 	}
@@ -487,7 +487,7 @@ func (m *App) hoverFindReplace(localX, localY int) {
 // =============================================================================
 
 func (m *App) clickDirtyPrompt(localX, localY int) tea.Cmd {
-	if m.DirtyPromptPath == "" {
+	if m.editor.dirtyPromptPath == "" {
 		return nil
 	}
 	fw := m.windowManager.Window("dirty-close-prompt")
@@ -498,15 +498,15 @@ func (m *App) clickDirtyPrompt(localX, localY int) tea.Cmd {
 	if choice < 0 {
 		return nil
 	}
-	m.DirtyPromptChoice = choice
+	m.editor.dirtyPromptChoice = choice
 	return m.activateDirtyPromptButton(choice)
 }
 
 func (m *App) activateDirtyPromptButton(choice int) tea.Cmd {
-	if m.DirtyPromptPath == "" {
+	if m.editor.dirtyPromptPath == "" {
 		return nil
 	}
-	m.DirtyPromptChoice = choice
+	m.editor.dirtyPromptChoice = choice
 	switch choice {
 	case 0:
 		return m.dirtyPromptSave()
@@ -527,8 +527,8 @@ func (m *App) hoverDirtyPrompt(localX, localY int) {
 	if choice < 0 {
 		return
 	}
-	if m.DirtyPromptChoice != choice {
-		m.DirtyPromptChoice = choice
+	if m.editor.dirtyPromptChoice != choice {
+		m.editor.dirtyPromptChoice = choice
 		if cw, ok := fw.Content.(*ui.ComponentWidget); ok {
 			ui.SetConfirmHover(cw, choice)
 		}

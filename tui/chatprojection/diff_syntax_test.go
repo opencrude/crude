@@ -85,7 +85,7 @@ func TestPendingDiffRowRepaintsWhenColorsArrive(t *testing.T) {
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "apply_patch", ToolArgs: "pending.go", ToolStatus: "success", ToolPreviewPhase: "done",
 		Content: "Success. Updated the following files:\nM pending.go\n" + largeGoPatch("Pending", 140)}
 	render := func() messageLines {
-		return renderToolMessageLines(msg, theme.DefaultDark(), 100, 104, 104, 0, 40, msg.ToolPreviewPhase, DisclosureExpanded)
+		return renderToolMessageLines(msg, theme.DefaultDark(), 100, 104, 0, 40, msg.ToolPreviewPhase, DisclosureExpanded)
 	}
 	first := render()
 	if !first.frameSensitive {

@@ -401,7 +401,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Certificates", Group: "Network", Description: "System trust, custom certificate authorities, exact-host certificate exceptions, and mTLS identity.", Form: m.buildNetworkCertificatesForm(current.Network)},
 		{Name: "Remote access", Group: "Network", Description: "Opt in to direct QUIC/UDP and TLS connections, pair devices, and retain disconnected sessions.", Form: m.buildRemoteAccessForm(current.Network)},
 		{Name: "Command Safety", Group: "Security", Description: "Command severity, confirmation, and dangerous-action attention.", Form: m.buildSafetyForm(current.Safety)},
-		{Name: "Auto Review Policy", Group: "Security", Description: "Synchronized view of Auto Review Agent's bounded runtime policy.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
+		{Name: "Auto Review Policy", Group: "Security", Description: "The current limits of the Auto Review Agent.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
 		{Name: "Appearance", Group: "IDE", Description: "Theme palette and surface colors.", Form: formModel(appearanceFields...)},
 		{Name: "Editor", Group: "IDE", Description: "Editing, wrapping, syntax, and save behavior.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
@@ -595,7 +595,7 @@ func (m *Model) buildHistoryForm(settings setting.LocalHistory) *ui.FormModel {
 		ui.NumberFieldState(fieldHistoryMaxSnaps, "Keep at most", settings.RetentionMaxSnapshots, "snapshots", "Upper bound after protected message and restore snapshots."),
 		ui.NumberFieldState(fieldHistoryBudget, "Storage budget", settings.StorageBudgetMB, "MB", "Unprotected history is pruned once storage passes this size."),
 		ui.SeparatorFieldState("history-restore", "Restore safety"),
-		&ui.FieldState{ID: fieldHistorySafety, Label: "Safety snapshot", Type: ui.FieldText, Value: ui.StringValue("Always on"), ReadOnly: true, Description: "Every restore captures current state first; this safety invariant cannot be disabled."},
+		&ui.FieldState{ID: fieldHistorySafety, Label: "Safety snapshot", Type: ui.FieldText, Value: ui.StringValue("Always on"), ReadOnly: true, Description: "Crude saves the current files before every restore. You cannot turn this off."},
 	)
 }
 
@@ -1554,7 +1554,7 @@ func (m *Model) buildMemoryForm(mem setting.Memory) *ui.FormModel {
 		ui.NumberFieldState("recall-budget", "Recall budget", mem.RecallBudgetOrDefault(setting.DefaultMemoryRecallBudget), "tokens", "The most context the recalled memory block may use."),
 		ui.NumberFieldState("recall-limit", "Memories per turn", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The most memories added to a single turn."),
 		ui.SeparatorFieldState("memory-background", "Learning"),
-		ui.BoolFieldState("auto-extract", "Learn in background", mem.AutoExtractEnabled(), "Extract durable memories and summaries from finished turns in a background job."),
+		ui.BoolFieldState("auto-extract", "Learn in background", mem.AutoExtractEnabled(), "Save memories and summaries from finished turns in the background."),
 		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "How often background learning runs."),
 		ui.BoolFieldState("consolidation", "Tidy memories", mem.ConsolidationEnabled(), "Merge duplicates, resolve contradictions and let stale memories fade. Its model is set in Agents › Memory Agent."),
 	)
@@ -1659,7 +1659,7 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 		ui.SeparatorFieldState("auto-permission-section-outcomes", "Review outcomes"),
 		confidence,
 		ui.SegmentedFieldState(fieldAutoPermDenyMode, "When it denies", askDeny, auto.DenyMode,
-			"Ask you or reject a denied call. Never creates a permanent grant."),
+			"Ask you, or deny the call. It never makes a permanent grant."),
 		unresolved,
 		thinking,
 		format,

@@ -369,11 +369,11 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 		var set livedoc.CodeActionSet
 		displayRows := map[int]int{}
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.codeActions == nil || v.codeActions.set.ID == "" {
+			if v.lsp.codeActions == nil || v.lsp.codeActions.set.ID == "" {
 				return fmt.Errorf("real code-action chooser not mounted:\n%s", ansi.Strip(v.View().RenderContent()))
 			}
-			set = v.codeActions.set
-			for _, child := range v.codeActions.screen.Children() {
+			set = v.lsp.codeActions.set
+			for _, child := range v.lsp.codeActions.screen.Children() {
 				if list, ok := child.(*ui.List); ok {
 					for at, item := range list.Items() {
 						if original, ok := item.Payload.(int); ok {
@@ -423,7 +423,7 @@ func (m *codeActionVisualModel) observeCodeAction(phase int) error {
 	}
 	if phase == 2 || phase == 5 {
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.codeActions != nil || v.lsp.popup.EditPreview != nil {
+			if v.lsp.codeActions != nil || v.lsp.popup.EditPreview != nil {
 				return fmt.Errorf("default %s left an action overlay open", map[int]string{2: "Close", 5: "Cancel"}[phase])
 			}
 			return featureVisualPaint(v, `import "fmt"`)

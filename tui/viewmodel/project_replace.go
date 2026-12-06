@@ -209,13 +209,13 @@ func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
 	frame.Focus(p.bar.ID())
 	fw := wm.NewFloatingWindow(string(projectReplaceOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(fw, m.width, m.height)
-	m.projectReplace = p
+	m.find.replaceReview = p
 	m.overlayHost.Open(projectReplaceOverlay, fw, ui.ModalDialogPolicy(), func() {
 		if p.cancel != nil {
 			p.cancel()
 		}
-		if m.projectReplace == p {
-			m.projectReplace = nil
+		if m.find.replaceReview == p {
+			m.find.replaceReview = nil
 		}
 	})
 	return nil
@@ -273,7 +273,7 @@ func (m *App) validateProjectReplacement(edits []fileio.ProjectFileReplacement) 
 
 func (m *App) handleProjectReplaceAction(msg projectReplaceActionMsg) tea.Cmd {
 	p := msg.review
-	if p == nil || m.projectReplace != p || p.busy || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
+	if p == nil || m.find.replaceReview != p || p.busy || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
 	if msg.action == "cancel" {
@@ -355,7 +355,7 @@ func (m *App) handleProjectReplaceApplied(msg projectReplaceAppliedMsg) tea.Cmd 
 	if p == nil || p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}
-	if m.projectReplace != p {
+	if m.find.replaceReview != p {
 		return nil
 	}
 	p.busy = false

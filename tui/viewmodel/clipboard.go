@@ -57,7 +57,7 @@ func (m *App) FilterTerminalClipboard(_ tea.Model, msg tea.Msg) tea.Msg {
 // writer. The composer and the editor keep their own paste metadata; a copy
 // from any other surface clears both.
 func (m *App) bindClipboardOwners() {
-	m.Input.SetClipboardCopy(m.composerCopyCommand)
+	m.composer.input.SetClipboardCopy(m.composerCopyCommand)
 	if m.EditorState.Editor != nil {
 		m.bindEditorClipboard(m.EditorState.Editor)
 	}
@@ -66,7 +66,7 @@ func (m *App) bindClipboardOwners() {
 
 func (m *App) bindEditorClipboard(ed *editor.Editor) {
 	ed.SetClipboard(&m.editor.clipboard, func(text string) tea.Cmd {
-		m.Input.PromptClipboard().Clear()
+		m.composer.input.PromptClipboard().Clear()
 		return m.writeClipboardCommand(text)
 	})
 }
@@ -120,7 +120,7 @@ func (m *App) clipboardCopyCommand(text string) tea.Cmd {
 
 func (m *App) clearClipboardMetadata() {
 	m.editor.clipboard.Clear()
-	m.Input.PromptClipboard().Clear()
+	m.composer.input.PromptClipboard().Clear()
 }
 
 func (m *App) writeClipboardCommand(text string) tea.Cmd {

@@ -64,7 +64,7 @@ func TestInspectPromptMovesTheExactRetainedRequest(t *testing.T) {
 						}
 					}
 					app.switchToAgentView("beta")
-					app.Input.SetInput("keep the other session draft")
+					app.composer.input.SetInput("keep the other session draft")
 					app.MinimizeAgent(target)
 					app.syncAgentWindowTabs()
 					req := agentPromptRequest{agentID: target, blockID: "inspect-this-request", kind: agentPromptConfirmation,
@@ -114,7 +114,7 @@ func TestInspectPromptMovesTheExactRetainedRequest(t *testing.T) {
 					}
 					app.switchToAgentView("beta")
 					questionDockPaint(app)
-					if app.Input.Value() != "keep the other session draft" {
+					if app.composer.input.Value() != "keep the other session draft" {
 						t.Fatal("inspection consumed the previous session's composer")
 					}
 					app.switchToAgentView(target)

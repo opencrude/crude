@@ -156,8 +156,8 @@ func newInlayConnectedFixture(t *testing.T, enabled bool, answer string) inlayCo
 	two.app.setFocusEditor()
 	a.SetCursorPosition(2, 4)
 	b.SetCursorPosition(0, 7)
-	one.app.Input.SetInput("private first inlay draft")
-	two.app.Input.SetInput("private second inlay draft")
+	one.app.composer.input.SetInput("private first inlay draft")
+	two.app.composer.input.SetInput("private second inlay draft")
 	for _, shell := range f.shells {
 		shell.app.View().RenderContent()
 		// Drive a finite normal layout event. Feeding the recurring clock to
@@ -188,7 +188,7 @@ func (f inlayConnectedFixture) unchanged(t *testing.T) {
 		f.main.Modified() || f.peer.Modified() || f.main.DocumentSnapshot().Revision != 1 || f.peer.DocumentSnapshot().Revision != 1 {
 		t.Fatal("read-only inlay operation changed source/disk/revision/savepoint", string(raw), err)
 	}
-	if f.shells[0].app.Input.Value() != "private first inlay draft" || f.shells[1].app.Input.Value() != "private second inlay draft" {
+	if f.shells[0].app.composer.input.Value() != "private first inlay draft" || f.shells[1].app.composer.input.Value() != "private second inlay draft" {
 		t.Fatal("inlay workflow consumed a private composer draft")
 	}
 }
@@ -210,10 +210,10 @@ func (f inlayConnectedFixture) open(t *testing.T) *inlayInspectorState {
 	t.Helper()
 	renameConnectedKey(t, f.shells[0], tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		s := f.shells[0].app.inlayInspector
+		s := f.shells[0].app.lsp.inlayInspector
 		return s != nil && s.shown && s.screen.InList()
 	})
-	s := f.shells[0].app.inlayInspector
+	s := f.shells[0].app.lsp.inlayInspector
 	if paint := ansi.Strip(f.shells[0].app.View().RenderContent()); !strings.Contains(paint, "Inlay hints") || !strings.Contains(paint, ": int") {
 		t.Fatalf("Alt+J did not paint real inlay rows:\n%s", paint)
 	}
@@ -294,7 +294,7 @@ func TestConnectedInlayNativeInspectorResolveBackCloseAndSemanticReceipt(t *test
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
 	remoteJourneyUntil(t, f.shells, func() bool { return s.screen.InList() && !s.reading })
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if one.app.inlayInspector != nil || !f.main.HasInlayProjection() || f.shells[1].app.inlayInspector != nil {
+	if one.app.lsp.inlayInspector != nil || !f.main.HasInlayProjection() || f.shells[1].app.lsp.inlayInspector != nil {
 		t.Fatal("Close did not dismiss only this read-only inspector")
 	}
 	f.unchanged(t)
@@ -351,7 +351,7 @@ func TestConnectedInlayBackCancelsTooltipReaderAndCannotReopenDetail(t *testing.
 func TestConnectedInlaySettingsEpochRevokesAndNoRestartForViewGate(t *testing.T) {
 	f := newInlayConnectedFixture(t, true, inlayConnectedAnswer)
 	one := f.shells[0]
-	old := *one.app.inlayViews[f.main].request.result
+	old := *one.app.lsp.inlays[f.main].request.result
 	settings := f.ws.AppDefaults()
 	before := old.Boundary.Producer
 	settings.LSP.InlayHints = false
@@ -366,10 +366,10 @@ func TestConnectedInlaySettingsEpochRevokesAndNoRestartForViewGate(t *testing.T)
 		t.Fatal("disable/re-enable restored old original-object authority")
 	}
 	remoteJourneyUntil(t, f.shells, func() bool {
-		r := one.app.inlayViews[f.main].request
+		r := one.app.lsp.inlays[f.main].request
 		return r != nil && r.result != nil && r.installed && r.result.ID != old.ID
 	})
-	after := one.app.inlayViews[f.main].request.result.Boundary.Producer
+	after := one.app.lsp.inlays[f.main].request.result.Boundary.Producer
 	if before.InstanceID == "" || before != after {
 		t.Fatal("view-only inlay feature toggles restarted the language service", before, after)
 	}
@@ -386,11 +386,11 @@ func TestConnectedInlayErrorGuidesRefreshAndRecovers(t *testing.T) {
 	f.engine.mu.Unlock()
 	f.palette(t, "Refresh Inlay Hints")
 	remoteJourneyUntil(t, f.shells, func() bool {
-		v := one.app.inlayViews[f.main]
+		v := one.app.lsp.inlays[f.main]
 		return v != nil && v.request != nil && v.request.err != nil
 	})
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt})
-	s := one.app.inlayInspector
+	s := one.app.lsp.inlayInspector
 	if s == nil || !s.shown {
 		t.Fatal("failed request has no readable error")
 	}
@@ -405,7 +405,7 @@ func TestConnectedInlayErrorGuidesRefreshAndRecovers(t *testing.T) {
 	f.palette(t, "Refresh Inlay Hints")
 	f.waitPainted(t)
 	f.open(t)
-	if got := f.main.Value(); got != inlayConnectedSource || one.app.Input.Value() != "private first inlay draft" {
+	if got := f.main.Value(); got != inlayConnectedSource || one.app.composer.input.Value() != "private first inlay draft" {
 		t.Fatal("refresh changed source or draft", got)
 	}
 	f.unchanged(t)

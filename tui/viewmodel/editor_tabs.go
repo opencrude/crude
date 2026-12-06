@@ -60,7 +60,7 @@ func (m *App) openEditorTab(path string) (tea.Cmd, error) {
 		m.activateEditorTab(path)
 		return nil, nil
 	}
-	buf, err := m.BufferMgr.OpenFile(path)
+	buf, err := m.editor.buffers.OpenFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (m *App) closeEditorTab() {
 // a close-with-unsaved-changes prompt.
 func (m *App) closeEditorTabForce(path string) {
 	if tab := m.EditorState.Tabs[path]; tab != nil {
-		if state := m.liveEditors[tab.Editor.Primary()]; state != nil {
+		if state := m.editor.live[tab.Editor.Primary()]; state != nil {
 			ds := tab.Editor.DocumentState()
 			if state.busy || state.uncertain != nil || state.err != nil || ds.PendingEdits > 0 || ds.InFlight || ds.UndoPending || ds.HistoryQueued || state.undo != nil || ds.Conflict != nil {
 				state.closeView = true
@@ -332,8 +332,8 @@ func (m *App) closeEditorTabForce(path string) {
 	for _, v := range m.documentViews(path) {
 		m.Win.CloseTabByID(v.Tab)
 		delete(m.EditorState.Views, v.Tab)
-		m.forgetPlanEditor(v.Editor)
-		delete(m.inlayViews, v.Editor)
+		m.plans.forgetEditor(v.Editor)
+		delete(m.lsp.inlays, v.Editor)
 		if tab := m.EditorState.Tabs[path]; tab == nil || v.Editor != tab.Editor {
 			v.Editor.Close()
 		}
@@ -343,8 +343,8 @@ func (m *App) closeEditorTabForce(path string) {
 	if ok {
 		if live, shared := m.ws.(shellport.LiveDocuments); shared {
 			id := tab.Editor.DocumentState().DocumentID
-			state := m.liveEditors[tab.Editor.Primary()]
-			delete(m.liveEditors, tab.Editor)
+			state := m.editor.live[tab.Editor.Primary()]
+			delete(m.editor.live, tab.Editor)
 			if state != nil && state.refs != nil {
 				m.editor.commands = append(m.editor.commands, state.refs.releaseCmd(id))
 			} else {
@@ -353,8 +353,8 @@ func (m *App) closeEditorTabForce(path string) {
 		}
 		tab.Editor.Close()
 		delete(m.EditorState.Tabs, path)
-		if m.BufferMgr != nil {
-			m.BufferMgr.Close(path)
+		if m.editor.buffers != nil {
+			m.editor.buffers.Close(path)
 		}
 	}
 
@@ -372,7 +372,7 @@ func (m *App) closeEditorTabForce(path string) {
 // A writer can settle after the user moves the waiting tab or opens another
 // view of its document. The pending close may not destroy that other view.
 func (m *App) finishScopedEditorClose(path string) bool {
-	batch := m.pendingTabClose
+	batch := m.panes.tabClose
 	doc := m.EditorState.Tabs[path]
 	if batch == nil || batch.waiting == nil || doc == nil || doc.Editor != batch.waiting.Editor.Primary() {
 		return false
@@ -382,11 +382,11 @@ func (m *App) finishScopedEditorClose(path string) bool {
 	if owned && len(m.documentViews(path)) == 1 {
 		return false // it is still the last view; close the document normally
 	}
-	if state := m.liveEditors[doc.Editor]; state != nil {
+	if state := m.editor.live[doc.Editor]; state != nil {
 		state.closeAfter, state.closeView = false, false
 	}
 	if !owned {
-		m.abortPendingTabClose()
+		m.panes.abortTabClose()
 		m.rearmAfterDelayAutosave(path)
 		return true
 	}
@@ -444,7 +444,7 @@ func (m *App) syncEditorTabPresentation() {
 		if ed.Modified() {
 			state = window.TabModified
 		}
-		if conflict, _ := m.editorDiskState(ed); conflict {
+		if conflict, _ := m.editor.diskState(ed); conflict {
 			// The file needs a decision: the tab says so even when hidden.
 			state = window.TabError
 		}

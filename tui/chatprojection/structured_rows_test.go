@@ -14,8 +14,8 @@ func TestStructuredResultsStayClosedAndFullDisclosureRetainsLongUnicodeText(t *t
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "recall_memory", ToolStatus: "success", ToolPreviewPhase: "done",
 		Content: `{"results":[{"id":"m1","revision":7,"title":"Evidence","content":"` + body + `"}]}`}
 	for _, width := range []int{12, 32, 80, 160} {
-		compact := renderToolMessageLines(msg, theme.DefaultDark(), width, width, width, 0, 24, "done", DisclosureCollapsed)
-		full := renderToolMessageLines(msg, theme.DefaultDark(), width, width, width, 0, 24, "done", DisclosureExpanded)
+		compact := renderToolMessageLines(msg, theme.DefaultDark(), width, width, 0, 24, "done", DisclosureCollapsed)
+		full := renderToolMessageLines(msg, theme.DefaultDark(), width, width, 0, 24, "done", DisclosureExpanded)
 		text := strings.Join(compact.lines, "\n")
 		if strings.Contains(text, "Retained evidence") || strings.Contains(text, "final-evidence-token") || !strings.Contains(text, "▸") {
 			t.Fatalf("closed result exposed its body or lost disclosure at %d: %s", width, text)
@@ -36,13 +36,13 @@ func TestStructuredResultsStayClosedAndFullDisclosureRetainsLongUnicodeText(t *t
 func TestStructuredCancelledAndMalformedEvidenceIsReadableWithoutSuccess(t *testing.T) {
 	for _, name := range []string{"agent_send", "board_read", "remember", "capability_search", "mcp__docs__write"} {
 		msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: name, ToolStatus: conversation.ToolStatusCancelled, Content: `{"message":"Interrupted before receiving exact result"}`}
-		full := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 80, 0, 20, "done", DisclosureExpanded)
+		full := renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 0, 20, "done", DisclosureExpanded)
 		text := strings.Join(full.lines, "\n")
 		if !strings.Contains(text, "Interrupted before") || strings.Contains(text, `{"`) || strings.Contains(text, "●") {
 			t.Fatalf("stopped result lost honest evidence: %s", text)
 		}
 		msg.ToolStatus, msg.Content = conversation.ToolStatusError, `{"private":"unfinished`
-		full = renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 80, 0, 20, "error", DisclosureExpanded)
+		full = renderToolMessageLines(msg, theme.DefaultDark(), 80, 80, 0, 20, "error", DisclosureExpanded)
 		text = strings.Join(full.lines, "\n")
 		if strings.Contains(text, "private") || !strings.Contains(text, "invalid JSON") {
 			t.Fatalf("malformed transport envelope leaked: %s", text)

@@ -19,8 +19,8 @@ import (
 func TestDockReceivesPointerMotionOverLauncher(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 110, 34
-	app.ChatAreaHeight = 20
-	app.BufferMgr = editor.NewBufferManager()
+	app.chat.areaHeight = 20
+	app.editor.buffers = editor.NewBufferManager()
 	app.EditorState = NewEditorState()
 	wsOf(app).AgentMgr = agentstate.NewManager()
 	app.AgentView = agentnav.New(app.ws.AgentMgr())

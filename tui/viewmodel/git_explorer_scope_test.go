@@ -113,7 +113,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 	check(parent, root, "src/file.txt", "parent", 1)
 	check(file, nested, "src/file.txt", "nested", 1)
 	check(folder, nested, "src", "nested", 1)
-	if app.git.panel.Snapshot().RepositoryRoot != root || parent.tab == file.tab || app.gitReviewFollowsPanel(file) {
+	if app.git.panel.Snapshot().RepositoryRoot != root || parent.tab == file.tab || app.git.reviewFollowsPanel(file) {
 		t.Fatal("Explorer retargeted the panel or aliased the two repositories")
 	}
 	app.paintShellFrame()
@@ -184,7 +184,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 	if app.git.panel.Snapshot().RepositoryRoot != nested || app.git.reviews[parent.tab] != parent || app.git.reviews[file.tab] != file {
 		t.Fatal("Changing the panel repository closed or replaced a working review")
 	}
-	if app.gitReviewFollowsPanel(parent) || !app.gitReviewFollowsPanel(file) {
+	if app.git.reviewFollowsPanel(parent) || !app.git.reviewFollowsPanel(file) {
 		t.Fatal("Working reviews did not follow only their own repository")
 	}
 }

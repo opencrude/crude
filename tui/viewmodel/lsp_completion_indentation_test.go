@@ -25,15 +25,15 @@ func TestConnectedAdjustedCompletionUsesFileIndentAndOneUndo(t *testing.T) {
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 	remoteJourneyUntil(t, shells, func() bool {
 		runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-		return app.completion != nil && app.completion.screen != nil
+		return app.lsp.completion != nil && app.lsp.completion.screen != nil
 	})
-	if app.completion.screen.SoleID() == "" || app.completion.screen.SelectedID() != "" {
+	if app.lsp.completion.screen.SoleID() == "" || app.lsp.completion.screen.SelectedID() != "" {
 		t.Fatal("adjusted suggestion was not visible and passive")
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	want := "package p\r\nimport \"fmt\"\r\n\r\n\tif (界) {\r\n\t\tuse(界);\r\n\t}\r\nend\r\n"
 	remoteJourneyUntil(t, shells, func() bool { return ed.Value() == want && eds[1].Value() == want })
-	if !ed.SnippetActive() || ed.SelectedText() != "界" || app.Input.Value() != "private draft" {
+	if !ed.SnippetActive() || ed.SelectedText() != "界" || app.composer.input.Value() != "private draft" {
 		t.Fatal("adjusted insertion lost the active field or draft")
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'Z', Text: "Z"})
@@ -64,10 +64,10 @@ func TestAdjustedCompletionCancelledOrChangedSourceCannotApplyLate(t *testing.T)
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 			remoteJourneyUntil(t, shells, func() bool {
 				runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-				return app.completion != nil && app.completion.screen != nil
+				return app.lsp.completion != nil && app.lsp.completion.screen != nil
 			})
 			_, pending := app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-			if pending == nil || app.completion == nil || app.completion.pending == nil {
+			if pending == nil || app.lsp.completion == nil || app.lsp.completion.pending == nil {
 				t.Fatal("acceptance did not remain pending")
 			}
 			want := "package p\n\n  pri\n"
@@ -89,7 +89,7 @@ func TestAdjustedCompletionCancelledOrChangedSourceCannotApplyLate(t *testing.T)
 			remoteJourneyUntil(t, shells, func() bool { return ed.Value() == want && eds[1].Value() == want })
 			runAppCommand(t, app, pending)
 			remoteJourneyUntil(t, shells, func() bool { return ed.Value() == want && eds[1].Value() == want })
-			if ed.Value() != want || app.Input.Value() != "private draft" {
+			if ed.Value() != want || app.composer.input.Value() != "private draft" {
 				t.Fatal("stale completion changed source or draft", ed.Value())
 			}
 			if data, err := os.ReadFile(path); err != nil || string(data) != initial {

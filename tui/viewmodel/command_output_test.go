@@ -145,7 +145,7 @@ func commandOutputJourney(t *testing.T, logs ...string) (remoteJourneyShell, net
 	app := shell.app
 	app.Tree.Visible = false
 	app.ws.SetYoloForAgent(id, true)
-	app.Input.SetInput("Start the build.")
+	app.composer.input.SetInput("Start the build.")
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)

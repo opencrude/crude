@@ -103,7 +103,7 @@ func TestLocalDiffSavedSnapshotRefreshAndAsyncOwnership(t *testing.T) {
 	}
 	app.closeLocalDiff(view.tab)
 	_, _ = app.Update(latest)
-	if len(app.localDiffs) != 0 || app.Win.ActiveTab().ID != selected {
+	if len(app.comparison.localDiffs) != 0 || app.Win.ActiveTab().ID != selected {
 		t.Fatal("closed comparison resurrected from late completion")
 	}
 	cmd := app.openLocalDiff(ed, localDiffSaved)
@@ -139,10 +139,10 @@ func TestLocalDiffActionsTargetExactScreenAndCloseWithTheirFile(t *testing.T) {
 	// dead controls, so it closes with the file. Another file's stays.
 	app.closeEditorTabForce(paths[0])
 	app.syncLocalDiffFreshness()
-	if app.localDiffs[first.tab] != nil || app.Win.IndexOf(first.tab) >= 0 {
+	if app.comparison.localDiffs[first.tab] != nil || app.Win.IndexOf(first.tab) >= 0 {
 		t.Fatal("the comparison of a closed file must close with it")
 	}
-	if app.localDiffs[second.tab] != second {
+	if app.comparison.localDiffs[second.tab] != second {
 		t.Fatal("closing one file closed another file's comparison")
 	}
 	app.Win.SwitchTo(app.Win.IndexOf(second.tab))
@@ -151,7 +151,7 @@ func TestLocalDiffActionsTargetExactScreenAndCloseWithTheirFile(t *testing.T) {
 		t.Fatal("a closed comparison started a new read")
 	}
 	app.handleHostAction(&ui.Action{ID: localdiff.ActionClose, Payload: first.screen})
-	if app.Win.ActiveTab().ID != second.tab || app.localDiffs[second.tab] != second {
+	if app.Win.ActiveTab().ID != second.tab || app.comparison.localDiffs[second.tab] != second {
 		t.Fatal("a late action of a closed comparison touched another one")
 	}
 }
@@ -196,7 +196,7 @@ func TestComparisonTabPlusHoverUsesTheSharedHitTarget(t *testing.T) {
 	command := app.openLocalDiff(app.EditorState.Editor, localDiffSaved)
 	_, _ = app.Update(command())
 	_ = app.View()
-	group := app.mainPanes.groups[app.Win.ActiveGroup()]
+	group := app.panes.layout.groups[app.Win.ActiveGroup()]
 	strip, ok := app.rootHost.ScreenRect(group.tabs.ID())
 	if !ok {
 		t.Fatal("missing strip")

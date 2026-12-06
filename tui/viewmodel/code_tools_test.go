@@ -69,7 +69,7 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 			if host.reads != 0 {
 				t.Fatal("opening settings did blocking I/O")
 			}
-			runAppCommand(t, app, app.drainRemoteUICommands())
+			runAppCommand(t, app, app.settings.drainSurfaceCommands())
 			body.FocusForm()
 			for _, r := range "fixture" {
 				app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
@@ -105,7 +105,7 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 				t.Fatalf("menu should only preview %q; previews=%d removals=%d targets=%v", host.tool.ID, host.previews, host.removes, host.targets)
 			}
 			runAppCommand(t, app, body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.code-tools.remove"}).Cmd)
-			if app.settingsPrompt == nil {
+			if app.settings.prompt == nil {
 				t.Fatal("native confirmation not mounted")
 			}
 			_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

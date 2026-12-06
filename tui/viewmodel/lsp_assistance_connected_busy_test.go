@@ -86,7 +86,7 @@ func TestConnectedCompletionBusyRecoveryAcceptsAndUndoes(t *testing.T) {
 	if retry == nil {
 		t.Fatal("definite busy did not schedule retry")
 	}
-	if ed.Value() != "pr" || ed.Modified() || app.Input.Value() != "private draft" {
+	if ed.Value() != "pr" || ed.Modified() || app.composer.input.Value() != "private draft" {
 		t.Fatal("capacity refusal changed source or draft")
 	}
 	unblock()
@@ -95,14 +95,14 @@ func TestConnectedCompletionBusyRecoveryAcceptsAndUndoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	runAppCommand(t, app, retry)
-	if app.completion == nil || app.completion.screen == nil || !app.completion.shown {
+	if app.lsp.completion == nil || app.lsp.completion.screen == nil || !app.lsp.completion.shown {
 		t.Fatal("completion did not recover without a new edit")
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	remoteJourneyUntil(t, shells, func() bool { return ed.Value() != "pr" && eds[1].Value() == ed.Value() })
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool { return ed.Value() == "pr" && eds[1].Value() == "pr" })
-	if data, err := os.ReadFile(path); err != nil || string(data) != "pr" || app.Input.Value() != "private draft" {
+	if data, err := os.ReadFile(path); err != nil || string(data) != "pr" || app.composer.input.Value() != "private draft" {
 		t.Fatal("completion retry wrote disk or consumed draft", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestConnectedInlayBusyRecoveryPaintsAndPreservesUndo(t *testing.T) {
 	}
 	app.setInlayViewHidden(false)
 	app.syncInlayHints()
-	view := app.inlayViews[ed]
+	view := app.lsp.inlays[ed]
 	if view == nil || view.request == nil {
 		t.Fatal("visible inlay did not prepare")
 	}
@@ -151,7 +151,7 @@ func TestConnectedInlayBusyRecoveryPaintsAndPreservesUndo(t *testing.T) {
 	if retry == nil {
 		t.Fatal("definite busy did not schedule retry")
 	}
-	if ed.Value() != inlayConnectedSource || ed.Modified() || app.Input.Value() != "private first inlay draft" {
+	if ed.Value() != inlayConnectedSource || ed.Modified() || app.composer.input.Value() != "private first inlay draft" {
 		t.Fatal("capacity refusal changed source or draft")
 	}
 	unblock()
@@ -168,7 +168,7 @@ func TestConnectedInlayBusyRecoveryPaintsAndPreservesUndo(t *testing.T) {
 	remoteJourneyUntil(t, f.shells, func() bool { return f.peer.Value() == ed.Value() && ed.Value() != inlayConnectedSource })
 	renameConnectedKey(t, f.shells[0], tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, f.shells, func() bool { return ed.Value() == inlayConnectedSource && f.peer.Value() == inlayConnectedSource })
-	if data, err := os.ReadFile(f.engine.main); err != nil || string(data) != inlayConnectedSource || app.Input.Value() != "private first inlay draft" {
+	if data, err := os.ReadFile(f.engine.main); err != nil || string(data) != inlayConnectedSource || app.composer.input.Value() != "private first inlay draft" {
 		t.Fatal("inlay retry wrote disk or consumed draft", err)
 	}
 }

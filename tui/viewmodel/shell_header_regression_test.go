@@ -8,7 +8,7 @@ import (
 
 func TestGlobalHeaderRemainsAboveActivitySidebar(t *testing.T) {
 	app := newFullTestApp(t)
-	app.ModelName = "main-model"
+	app.sessions.modelName = "main-model"
 	wsOf(app).StartTime = time.Now().Add(-2 * time.Minute)
 	app.paintShellFrame()
 

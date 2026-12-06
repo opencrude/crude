@@ -17,7 +17,7 @@ func newAttachmentTestApp(t *testing.T) (*App, sessiondb.Reference) {
 	t.Helper()
 	app := newFullTestApp(t)
 	app.ActiveSession = workspace.NewSession("attach-session", t.TempDir(), nil, stubLogger{})
-	app.Input.SetReferenceStore(app.ActiveSession.RefStore)
+	app.composer.input.SetReferenceStore(app.ActiveSession.RefStore)
 	ref, err := app.ActiveSession.RefStore.CreateReference(sessiondb.CreateRequest{
 		Kind:     sessiondb.KindSelectedFile,
 		Title:    "notes.txt",
@@ -34,9 +34,9 @@ func newAttachmentTestApp(t *testing.T) (*App, sessiondb.Reference) {
 // attachments. Plain-draft clicks keep the clipboard menu.
 func TestBuildAttachmentContextMenu(t *testing.T) {
 	app, ref := newAttachmentTestApp(t)
-	app.Input.SetInput("see " + ref.DisplayName() + " now")
+	app.composer.input.SetInput("see " + ref.DisplayName() + " now")
 
-	ranges := app.Input.RefRanges()
+	ranges := app.composer.input.RefRanges()
 	if len(ranges) != 1 {
 		t.Fatalf("ranges = %+v, want exactly the chip", ranges)
 	}
@@ -57,7 +57,7 @@ func TestBuildAttachmentContextMenu(t *testing.T) {
 	}
 
 	// A click away from any chip must NOT produce the attachment menu.
-	app.inputRect = rectForInputMenu()
+	app.composer.rect = rectForInputMenu()
 	if _, ok := app.refRangeAtMouse(tea.Mouse{X: 90, Y: 1}); ok {
 		t.Fatal("plain draft position resolved to a chip")
 	}
@@ -66,21 +66,21 @@ func TestBuildAttachmentContextMenu(t *testing.T) {
 // Detaching must not break references already owned by sent messages.
 func TestRemoveAttachmentStripsTokenAndPreservesRef(t *testing.T) {
 	app, ref := newAttachmentTestApp(t)
-	app.Input.SetInput("keep " + ref.DisplayName() + " tail")
-	ranges := app.Input.RefRanges()
+	app.composer.input.SetInput("keep " + ref.DisplayName() + " tail")
+	ranges := app.composer.input.RefRanges()
 	if len(ranges) != 1 {
 		t.Fatalf("ranges = %+v", ranges)
 	}
 
 	app.removeAttachment(ranges[0])
-	if got := app.Input.Value(); got != "keep  tail" {
+	if got := app.composer.input.Value(); got != "keep  tail" {
 		t.Fatalf("draft after removal = %q", got)
 	}
 	deleted, ok := app.ActiveSession.RefStore.Reference(ref.ID)
 	if !ok || !deleted.Active() {
 		t.Fatal("draft removal deleted a retained reference")
 	}
-	if ids := app.Input.ReferencedIDs(); len(ids) != 0 {
+	if ids := app.composer.input.ReferencedIDs(); len(ids) != 0 {
 		t.Fatalf("stale referenced IDs after removal: %v", ids)
 	}
 }
@@ -90,12 +90,12 @@ func TestRemoveAttachmentStripsTokenAndPreservesRef(t *testing.T) {
 // label and still resolves to the same reference ID.
 func TestReplaceRefSpansRelabelsDraft(t *testing.T) {
 	app, ref := newAttachmentTestApp(t)
-	app.Input.SetInput(ref.DisplayName() + " plus " + ref.DisplayName())
-	if got := app.Input.Value(); got != "[File1] plus [File1]" {
+	app.composer.input.SetInput(ref.DisplayName() + " plus " + ref.DisplayName())
+	if got := app.composer.input.Value(); got != "[File1] plus [File1]" {
 		t.Fatalf("unexpected seed draft %q", got)
 	}
 
-	spans := app.refRangesFor(ref.ID)
+	spans := app.composer.refRangesFor(ref.ID)
 	if len(spans) != 2 {
 		t.Fatalf("captured spans = %+v, want both occurrences", spans)
 	}
@@ -103,12 +103,12 @@ func TestReplaceRefSpansRelabelsDraft(t *testing.T) {
 	if _, ok := app.ActiveSession.RefStore.RenameReference(ref.ID, final); !ok {
 		t.Fatal("store rename failed")
 	}
-	app.replaceRefSpans(spans, final)
+	app.composer.replaceRefSpans(spans, final)
 	want := final + " plus " + final
-	if got := app.Input.Value(); got != want {
+	if got := app.composer.input.Value(); got != want {
 		t.Fatalf("draft after rename = %q, want %q", got, want)
 	}
-	ids := app.Input.ReferencedIDs()
+	ids := app.composer.input.ReferencedIDs()
 	if len(ids) != 1 || ids[0] != ref.ID {
 		t.Fatalf("renamed chips must resolve to the same reference: %v", ids)
 	}

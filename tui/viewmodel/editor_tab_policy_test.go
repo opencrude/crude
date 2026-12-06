@@ -41,7 +41,7 @@ func TestEditorTabPolicySharedCompletionUndoAndSave(t *testing.T) {
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
 	remoteJourneyUntil(t, shells, func() bool {
 		runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-		return app.completion != nil && app.completion.screen != nil
+		return app.lsp.completion != nil && app.lsp.completion.screen != nil
 	})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	accepted := "package p\nimport \"fmt\"\n\n\tfmt.Println(value)"
@@ -65,7 +65,7 @@ func TestEditorTabPolicySharedCompletionUndoAndSave(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != accepted || eds[0].Modified() {
 		t.Fatal("geometry entered saved source", err)
 	}
-	if app.Input.Value() != "private draft" {
+	if app.composer.input.Value() != "private draft" {
 		t.Fatal("geometry changed the composer")
 	}
 }

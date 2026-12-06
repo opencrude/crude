@@ -194,7 +194,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "Inspect change", Disabled: !hasHunk, Action: func() { m.inspectEditorChange(ed, line) }},
 			{Label: "Compare with disk", Action: func() { m.startSourceControlMutation(m.compareEditorWithDisk(ed)) }},
 			{Label: "Compare with saved version", Action: func() { m.runDetachedAsyncCmd(m.openLocalDiff(ed, localDiffSaved)) }},
-			{Label: "Show changes not applied", Disabled: !m.liveEditorNeedsDecision(ed), Action: func() { m.startSourceControlMutation(m.OpenLiveEditorConflict(ed)) }},
+			{Label: "Show changes not applied", Disabled: !m.editor.liveEditorNeedsDecision(ed), Action: func() { m.startSourceControlMutation(m.OpenLiveEditorConflict(ed)) }},
 			{Label: "Next change", Disabled: len(ed.GitHunks()) == 0, Action: func() { m.jumpEditorChange(1) }},
 			{Label: "Previous change", Disabled: len(ed.GitHunks()) == 0, Action: func() { m.jumpEditorChange(-1) }},
 			{Label: "Copy blame commit", Disabled: !hasBlame || blameHash == "" || blame.Uncommitted, Action: func() {
@@ -228,7 +228,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			}},
 		},
 	}
-	if view := m.inlayViews[ed]; view != nil && view.hidden {
+	if view := m.lsp.inlays[ed]; view != nil && view.hidden {
 		viewSection.Items = append(viewSection.Items, ui.ContextMenuItem{Label: "Show inlay hints", Action: func() {
 			m.setInlayViewHidden(false)
 			m.runDetachedAsyncCmd(m.syncInlayHints())
@@ -255,13 +255,13 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 		if activitybar.SettingsAt(mouse.Y-rect.Y, rect.H) {
 			return m.buildActivitySettingsContextMenu()
 		}
-		view := m.activityView
-		if hit, hitOK := m.activityBar.ViewAt(mouse.Y - rect.Y); hitOK {
+		view := m.activity.view
+		if hit, hitOK := m.activity.bar.ViewAt(mouse.Y - rect.Y); hitOK {
 			view = hit
 		}
 		return m.buildActivityRailContextMenu(view)
 	}
-	switch m.activityView {
+	switch m.activity.view {
 	case activityAgents:
 		return m.buildAgentSidebarContextMenu(mouse)
 	case activityWorkspaces:
@@ -269,7 +269,7 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 	case activityRemotes:
 		return m.buildRemoteSidebarContextMenu(mouse)
 	case activitySkills, activityMCP:
-		return m.buildActivityRailContextMenu(m.activityView)
+		return m.buildActivityRailContextMenu(m.activity.view)
 	default:
 		return m.buildSidebarContextMenu(mouse)
 	}
@@ -278,7 +278,7 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMenuState {
 	title := view.Glyph() + " " + view.Label()
 	visible := m.Tree != nil && m.Tree.Visible
-	active := m.activityView == view
+	active := m.activity.view == view
 	showLabel := "Show " + view.Label()
 	if active && visible {
 		showLabel = "Hide " + view.Label()
@@ -376,7 +376,7 @@ func activityShortcut(view activitybar.View) string {
 }
 
 func (m *App) activityItemAtMouse(mouse tea.Mouse) (ui.ListItem, bool) {
-	if m.activityList == nil || m.rootHost == nil {
+	if m.activity.list == nil || m.rootHost == nil {
 		return ui.ListItem{}, false
 	}
 	rect, ok := m.rootHost.ScreenRect(activitylist.ListID)
@@ -387,7 +387,7 @@ func (m *App) activityItemAtMouse(mouse tea.Mouse) (ui.ListItem, bool) {
 	if !ok {
 		return ui.ListItem{}, false
 	}
-	return m.activityList.ItemAtLocalY(mouse.Y - pane.Y)
+	return m.activity.list.ItemAtLocalY(mouse.Y - pane.Y)
 }
 
 // buildLauncherContextMenu creates the menu for a right-click on a launcher
@@ -640,7 +640,7 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			}},
 			{Label: "Collapse folders", Action: m.Tree.Model.CollapseAll},
 			{Label: hiddenLabel, Detail: "Ctrl+.", Action: func() {
-				m.runDetachedAsyncCmd(m.sidebarScreen.SetShowHidden(!m.Tree.Model.ShowHidden()))
+				m.runDetachedAsyncCmd(m.tree.screen.SetShowHidden(!m.Tree.Model.ShowHidden()))
 			}},
 		},
 	})
@@ -746,7 +746,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
-	if view := m.localDiffs[tab.ID]; view != nil && tab.Resource.Kind == window.ResourceLocalDiff {
+	if view := m.comparison.localDiffs[tab.ID]; view != nil && tab.Resource.Kind == window.ResourceLocalDiff {
 		// The comparison's rare choices live here, not in its content: the
 		// page keeps only the versions and the decisions between them.
 		presentation := "Show unified"
@@ -805,17 +805,17 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
 			// Both keep the draft's attachments for a later paste.
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: m.Input.Value() == "", Action: func() {
-				m.Input.RememberFragment(0, len([]rune(m.Input.Value())))
-				m.runDetachedAsyncCmd(m.composerCopyCommand(m.Input.Value()))
+			{Label: "Copy", Detail: "Ctrl+C", Disabled: m.composer.input.Value() == "", Action: func() {
+				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
+				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 			}},
-			{Label: "Cut", Detail: "Ctrl+X", Disabled: m.Input.Value() == "", Action: func() {
-				m.Input.RememberFragment(0, len([]rune(m.Input.Value())))
-				m.runDetachedAsyncCmd(m.composerCopyCommand(m.Input.Value()))
-				m.Input.ClearDraft()
+			{Label: "Cut", Detail: "Ctrl+X", Disabled: m.composer.input.Value() == "", Action: func() {
+				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
+				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
+				m.composer.input.ClearDraft()
 			}},
 			{Label: "Clear input", Action: func() {
-				m.Input.ClearDraft()
+				m.composer.input.ClearDraft()
 			}},
 		},
 	})
@@ -825,25 +825,25 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 // refRangeAtMouse maps a screen-space mouse point into the composer's flat
 // rune coordinates and reports the reference-chip range under it, if any.
 func (m *App) refRangeAtMouse(mouse tea.Mouse) (input.RefRange, bool) {
-	if m.inputRect.Empty() || m.ActiveSession == nil {
+	if m.composer.rect.Empty() || m.ActiveSession == nil {
 		return input.RefRange{}, false
 	}
-	localX := mouse.X - m.inputRect.X
-	localY := mouse.Y - m.inputRect.Y
-	for _, chip := range m.Input.ReferenceChips(m.inputRect.W) {
+	localX := mouse.X - m.composer.rect.X
+	localY := mouse.Y - m.composer.rect.Y
+	for _, chip := range m.composer.input.ReferenceChips(m.composer.rect.W) {
 		if chip.ID != "" && (chip.Body.Contains(localX, localY) || chip.Remove.Contains(localX, localY)) {
-			for _, rr := range m.Input.RefRanges() {
+			for _, rr := range m.composer.input.RefRanges() {
 				if rr.ID == chip.ID {
 					return rr, true
 				}
 			}
 		}
 	}
-	pos, ok := m.Input.MouseToInputPos(localX, localY)
+	pos, ok := m.composer.input.MouseToInputPos(localX, localY)
 	if !ok {
 		return input.RefRange{}, false
 	}
-	for _, rr := range m.Input.RefRanges() {
+	for _, rr := range m.composer.input.RefRanges() {
 		if pos >= rr.Start && pos < rr.End {
 			return rr, true
 		}
@@ -901,7 +901,7 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 
 // Removal detaches the draft, not references retained by sent messages.
 func (m *App) removeAttachment(rr input.RefRange) {
-	m.replaceRefSpans(m.refRangesFor(rr.ID), "")
+	m.composer.replaceRefSpans(m.composer.refRangesFor(rr.ID), "")
 	m.persistComposerDraftIfChanged()
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Attachment removed")
@@ -915,14 +915,14 @@ func (m *App) startAttachmentRename(refID, current string) {
 	if m.RefStore() == nil {
 		return
 	}
-	spans := m.refRangesFor(refID)
+	spans := m.composer.refRangesFor(refID)
 	m.openTextPrompt(ui.TextPromptRename, "Rename attachment",
 		"label", current, func(value string) error {
 			final, ok := m.RefStore().RenameReference(refID, value)
 			if !ok {
 				return fmt.Errorf("cannot rename this attachment")
 			}
-			m.replaceRefSpans(spans, final)
+			m.composer.replaceRefSpans(spans, final)
 			if m.Feedback != nil {
 				m.Feedback.NotifyInfo("Renamed to " + strings.TrimSuffix(strings.TrimPrefix(final, "["), "]"))
 			}
@@ -930,14 +930,14 @@ func (m *App) startAttachmentRename(refID, current string) {
 		})
 }
 
-func (m *App) refRangesFor(refID string) []input.RefRange {
-	return m.Input.ReferenceSpans(refID)
+func (c *composerFeature) refRangesFor(refID string) []input.RefRange {
+	return c.input.ReferenceSpans(refID)
 }
 
 // replaceRefSpans swaps every captured chip span of the session composer for
 // newLabel through the composer's own span editor.
-func (m *App) replaceRefSpans(spans []input.RefRange, newLabel string) {
-	m.Input.ReplaceReferenceSpans(spans, newLabel)
+func (c *composerFeature) replaceRefSpans(spans []input.RefRange, newLabel string) {
+	c.input.ReplaceReferenceSpans(spans, newLabel)
 }
 
 // buildChatContextMenu creates the menu for right-click in the
@@ -959,8 +959,8 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
 			{Label: "Copy selection", Action: func() {
-				if m.chatScreen != nil {
-					text := m.chatScreen.SelectedText()
+				if m.chat.screen != nil {
+					text := m.chat.screen.SelectedText()
 					if text != "" {
 						m.copyToClipboard(text)
 					}
@@ -990,9 +990,9 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			}},
 		},
 	})
-	if m.chatScreen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
-		if rect, ok := m.screenRectOf(m.chatScreen.VirtualList().ID()); ok {
-			if row, ok := m.chatScreen.MessageAtLocalY(mouse.Y - rect.Y); ok {
+	if m.chat.screen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
+		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
+			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
 				role := ""
 				var canonical conversation.Message
 				canonicalFound := false

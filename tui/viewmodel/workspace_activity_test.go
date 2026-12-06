@@ -72,7 +72,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	app.setFocusTree()
 	app.paintShellFrame()
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
-	browse := app.activityList.ViewState()
+	browse := app.activity.list.ViewState()
 
 	now := time.Now()
 	read := app.workspaceActivityCmd(now)
@@ -84,7 +84,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	}
 	app.Update(read())
 	app.paintShellFrame()
-	if after := app.activityList.ViewState(); after != browse {
+	if after := app.activity.list.ViewState(); after != browse {
 		t.Fatalf("activity moved the list cursor or viewport: %+v -> %+v", browse, after)
 	}
 	side, _ := app.rootHost.ScreenRect(activitylist.ListID)

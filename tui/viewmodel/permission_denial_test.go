@@ -19,10 +19,10 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 			t.Run(fmt.Sprintf("%dx%d/%s", size.w, size.h, route), func(t *testing.T) {
 				app.width, app.height = size.w, size.h
 				app.switchToAgentView(alpha)
-				app.Input.SetInput(draft)
+				app.composer.input.SetInput(draft)
 				if route == "modal-key" {
 					app.switchToAgentView(beta)
-					app.Input.SetInput(draft)
+					app.composer.input.SetInput(draft)
 				}
 				emitTestPermission(app, "child-a", "denied-block")
 				app.paintShellFrame()
@@ -82,7 +82,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 					if status.NeedsAction || status.Phase == statuscenter.AgentApproval {
 						t.Errorf("Deny resurfaced approval: %+v", status)
 					}
-					if strip := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1); strings.Contains(strip, "Needs approval") {
+					if strip := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1); strings.Contains(strip, "Needs approval") {
 						t.Errorf("painted stale approval: %q", strip)
 					}
 				}
@@ -93,8 +93,8 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				if route == "modal-key" {
 					app.switchToAgentView(beta)
 				}
-				if app.Input.Value() != draft {
-					t.Errorf("Deny changed the draft: %q", app.Input.Value())
+				if app.composer.input.Value() != draft {
+					t.Errorf("Deny changed the draft: %q", app.composer.input.Value())
 				}
 				emitTestPermission(app, "child-a", "new-block")
 				app.handleAgentEvent(AgentEventMsg{AgentID: "child-a", Type: "blocking_complete", Data: map[string]string{"block_id": "denied-block"}})

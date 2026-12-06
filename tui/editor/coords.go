@@ -201,14 +201,6 @@ func UTF16ColToVisualCol(line string, utf16Col, tabW int) int {
 	return visCol
 }
 
-// lineDisplayGeometry expands tabs and collapses grapheme clusters into
-// one display cell each (first rune + grapheme width). This is the
-// canonical geometry used by rendering and cursor motion.
-func lineDisplayGeometry(rawLine string, tabW int) (runes []rune, widths []int, totalW int) {
-	_, runes, widths, totalW = lineDisplayGeometryWithClusters(rawLine, tabW)
-	return runes, widths, totalW
-}
-
 func lineDisplayGeometryWithClusters(rawLine string, tabW int) (clusters []string, runes []rune, widths []int, totalW int) {
 	expanded := ExpandTabs(rawLine, tabW)
 	rest := expanded

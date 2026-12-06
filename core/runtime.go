@@ -1241,24 +1241,6 @@ func (a *actor) unsubscribe(c *Connection) {
 	case <-a.stop:
 	}
 }
-func (a *actor) call(ctx context.Context, c *Connection, request coreprotocol.Request) coreprotocol.Response {
-	ch := make(chan coreprotocol.Response, 1)
-	select {
-	case a.commands <- actorCommand{request: &request, client: c, result: ch}:
-	case <-ctx.Done():
-		return rpccall.Fault(request, "cancelled", ctx.Err().Error())
-	case <-a.stop:
-		return rpccall.Fault(request, "closed", "workspace closed")
-	}
-	select {
-	case result := <-ch:
-		return result
-	case <-ctx.Done():
-		return rpccall.Fault(request, "outcome_pending", "request was admitted; inspect its receipt before retrying")
-	case <-a.stop:
-		return rpccall.Fault(request, "outcome_uncertain", "core closed; inspect its receipt before retrying")
-	}
-}
 func (a *actor) close() {
 	a.once.Do(func() {
 		a.diagnosticMu.Lock()

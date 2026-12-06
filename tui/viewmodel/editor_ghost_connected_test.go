@@ -44,8 +44,8 @@ func newConnectedGhostJourney(t *testing.T) *connectedGhostJourney {
 	j.a, j.b = liveTestOpen(t, j.one.app, j.path), liveTestOpen(t, j.two.app, j.path)
 	j.one.app.setFocusEditor()
 	j.two.app.setFocusEditor()
-	j.one.app.Input.SetInput("private ghost one")
-	j.two.app.Input.SetInput("private ghost two")
+	j.one.app.composer.input.SetInput("private ghost one")
+	j.two.app.composer.input.SetInput("private ghost two")
 	j.b.SetCursorPosition(0, 0)
 	j.settle(t, "base")
 	return j
@@ -63,9 +63,9 @@ func (j *connectedGhostJourney) settle(t *testing.T, want string) {
 		s := ed.DocumentState()
 		if ed.Value() != want || string(ed.DocumentSnapshot().Text) != want ||
 			s.PendingEdits != 0 || s.InFlight || s.UndoPending || s.HistoryQueued || s.Conflict != nil ||
-			app.liveEditors[ed].err != nil || app.liveEditors[ed].sync {
+			app.editor.live[ed].err != nil || app.editor.live[ed].sync {
 			t.Fatalf("canonical text did not settle to %q: value=%q canonical=%q state=%+v live=%+v",
-				want, ed.Value(), ed.DocumentSnapshot().Text, s, app.liveEditors[ed])
+				want, ed.Value(), ed.DocumentSnapshot().Text, s, app.editor.live[ed])
 		}
 		if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, want) {
 			t.Fatalf("settled canonical text %q missing from actual shell paint:\n%s", want, paint)
@@ -74,7 +74,7 @@ func (j *connectedGhostJourney) settle(t *testing.T, want string) {
 	if _, rest, present := j.b.GhostText(); present {
 		t.Fatalf("peer acquired private prediction %q", rest)
 	}
-	if j.one.app.Input.Value() != "private ghost one" || j.two.app.Input.Value() != "private ghost two" {
+	if j.one.app.composer.input.Value() != "private ghost one" || j.two.app.composer.input.Value() != "private ghost two" {
 		t.Fatal("connected editor interaction consumed a private composer draft")
 	}
 }

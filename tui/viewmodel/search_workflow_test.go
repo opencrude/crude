@@ -63,7 +63,7 @@ func testLiveUndoWaitsForPriorEditPublication(t *testing.T, heldTopic bool) {
 	// Decode/apply the real command receipt without consuming the independently
 	// queued topic. This ordering is legal even on a healthy local connection.
 	runWithoutTopics(shell.app.drainLiveEditorCommands())
-	state := shell.app.liveEditors[ed]
+	state := shell.app.editor.live[ed]
 	if !state.sync || state.pushedRevision != 1 || ed.DocumentState().Revision != 2 {
 		t.Fatalf("fixture did not separate receipt/publication clocks: %+v %+v", state, ed.DocumentState())
 	}
@@ -218,7 +218,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	s.ApplySearchResults(s.Generation(), hits, nil, 0)
 	request := findinfiles.ReplaceMsg{Screen: s, Generation: s.Generation(), All: true, Query: s.Query(), Replacement: s.Replacement(), Options: s.Options()}
 	runAppCommand(t, one.app, one.app.applyProjectReplace(request))
-	p := one.app.projectReplace
+	p := one.app.find.replaceReview
 	if p == nil || !strings.Contains(p.area.Value(), "4 exact replacements") {
 		t.Fatal("exact immutable review missing")
 	}
@@ -234,22 +234,22 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	frame.Focus(p.area.ID())
 	_, escape := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, one.app, escape)
-	if one.app.projectReplace != nil {
+	if one.app.find.replaceReview != nil {
 		t.Fatal("read-only review reader swallowed Escape")
 	}
 	runAppCommand(t, one.app, one.app.applyProjectReplace(request))
-	p = one.app.projectReplace
+	p = one.app.find.replaceReview
 	if p == nil {
 		t.Fatal("review did not reopen after reader Escape")
 	}
 	// Enter lands on Cancel, including through the actual dispatch chain.
 	_, cancel := one.app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cancel)
-	if one.app.projectReplace != nil {
+	if one.app.find.replaceReview != nil {
 		t.Fatal("default Enter did not cancel")
 	}
 	runAppCommand(t, one.app, one.app.applyProjectReplace(request))
-	p = one.app.projectReplace
+	p = one.app.find.replaceReview
 	if p == nil {
 		t.Fatal("review did not reopen")
 	}
@@ -258,7 +258,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	b.InsertRune('X')
 	runAppCommand(t, two.app, two.app.drainLiveEditorCommands())
 	runAppCommand(t, one.app, one.app.handleProjectReplaceAction(projectReplaceActionMsg{p, "apply"}))
-	if one.app.projectReplace == nil || !strings.Contains(p.area.Value(), "Crude could not finish replacing text") ||
+	if one.app.find.replaceReview == nil || !strings.Contains(p.area.Value(), "Crude could not finish replacing text") ||
 		!strings.Contains(p.area.Value(), "Check the files and Local History") {
 		t.Fatal("peer conflict not shown")
 	}
@@ -275,7 +275,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	runAppCommand(t, two.app, two.app.drainLiveEditorCommands())
 	liveTestSync(t, one.app)
 	runAppCommand(t, one.app, one.app.applyProjectReplace(request))
-	p = one.app.projectReplace
+	p = one.app.find.replaceReview
 	if p == nil {
 		t.Fatal("clean review did not reopen")
 	}

@@ -62,16 +62,16 @@ func (m *App) inlayView(ed *editor.Editor) *inlayViewState {
 	if ed == nil || !ed.IsOpen() {
 		return nil
 	}
-	if state := m.inlayViews[ed]; state != nil {
+	if state := m.lsp.inlays[ed]; state != nil {
 		return state
 	}
-	m.inlayViewSequence++
+	m.lsp.inlaySequence++
 	state := &inlayViewState{editor: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(),
-		id: fmt.Sprintf("editor-inlays-%d-%d", m.workspaces.switchGen.Load(), m.inlayViewSequence)}
-	if m.inlayViews == nil {
-		m.inlayViews = make(map[*editor.Editor]*inlayViewState)
+		id: fmt.Sprintf("editor-inlays-%d-%d", m.workspaces.switchGen.Load(), m.lsp.inlaySequence)}
+	if m.lsp.inlays == nil {
+		m.lsp.inlays = make(map[*editor.Editor]*inlayViewState)
 	}
-	m.inlayViews[ed] = state
+	m.lsp.inlays[ed] = state
 	return state
 }
 
@@ -83,7 +83,7 @@ func (m *App) retireInlayRequest(view *inlayViewState) {
 	view.request = nil
 	request.cancel()
 	view.editor.ClearInlayHints()
-	if s := m.inlayInspector; s != nil && s.request == request {
+	if s := m.lsp.inlayInspector; s != nil && s.request == request {
 		m.closeInlayInspector()
 	}
 	m.runDetachedAsyncCmd(func() tea.Msg {
@@ -95,11 +95,11 @@ func (m *App) retireInlayRequest(view *inlayViewState) {
 
 func (m *App) resetInlayHints() {
 	m.closeInlayInspector()
-	for _, view := range m.inlayViews {
+	for _, view := range m.lsp.inlays {
 		m.retireInlayRequest(view)
 		view.editor.ClearInlayHints()
 	}
-	m.inlayViews = nil
+	m.lsp.inlays = nil
 }
 
 // syncInlayHints observes only constant-size source/geometry/cursor metadata per
@@ -108,15 +108,15 @@ func (m *App) resetInlayHints() {
 // ever delaying canonical text mutation or presentation.
 func (m *App) syncInlayHints() tea.Cmd {
 	var commands []tea.Cmd
-	for ed, view := range m.inlayViews {
+	for ed, view := range m.lsp.inlays {
 		view.visible = false
 		if !ed.IsOpen() || view.workspace != m.ws || !m.acceptsLSPGeneration(view.generation) {
 			m.retireInlayRequest(view)
-			delete(m.inlayViews, ed)
+			delete(m.lsp.inlays, ed)
 		}
 	}
 	if m.ws == nil || m.ws.LSPMgr() == nil || m.asyncIOStopped.Load() {
-		for _, view := range m.inlayViews {
+		for _, view := range m.lsp.inlays {
 			m.retireInlayRequest(view)
 		}
 		return nil
@@ -133,7 +133,7 @@ func (m *App) syncInlayHints() tea.Cmd {
 		if ed == nil || !ed.IsOpen() {
 			return
 		}
-		state := m.inlayViews[ed]
+		state := m.lsp.inlays[ed]
 		if state == nil && enabled && connected && service.FileProducer(ed.FilePath()).InstanceID != "" {
 			state = m.inlayView(ed)
 		}
@@ -141,10 +141,10 @@ func (m *App) syncInlayHints() tea.Cmd {
 			state.visible = true
 		}
 	}
-	if m.mainPanes != nil {
-		for id, group := range m.mainPanes.groups {
-			_, docked := m.mainPanes.placements[id]
-			floating := m.mainPanes.windows[id] != nil && m.overlayHost != nil && m.overlayHost.IsOpen(paneWindowID(id))
+	if m.panes.layout != nil {
+		for id, group := range m.panes.layout.groups {
+			_, docked := m.panes.layout.placements[id]
+			floating := m.panes.layout.windows[id] != nil && m.overlayHost != nil && m.overlayHost.IsOpen(paneWindowID(id))
 			if (docked || floating) && group.view != nil && group.view.editor != nil && !group.editor.Empty() {
 				mark(group.view.editor.SyntaxEditor())
 			}
@@ -153,7 +153,7 @@ func (m *App) syncInlayHints() tea.Cmd {
 	if m.EditorState != nil && m.EditorState.ActiveView != "" {
 		mark(m.EditorState.Editor)
 	}
-	for _, view := range m.inlayViews {
+	for _, view := range m.lsp.inlays {
 		source, acknowledged := view.editor.CurrentInsightSource()
 		first, last, painted := view.editor.VisibleSourceLines()
 		contextOwner, contextGeneration := service.ContextCursor(view.editor.FilePath())
@@ -223,7 +223,7 @@ func (m *App) syncInlayHints() tea.Cmd {
 }
 
 func (m *App) inlayRequestCurrent(r *inlayRequest) bool {
-	if r == nil || r.view == nil || m.inlayViews[r.view.editor] != r.view || r.view.request != r ||
+	if r == nil || r.view == nil || m.lsp.inlays[r.view.editor] != r.view || r.view.request != r ||
 		r.view.hidden || !r.view.visible || r.view.workspace != m.ws || m.asyncIOStopped.Load() ||
 		!m.acceptsLSPGeneration(r.view.generation) || r.ctx.Err() != nil ||
 		!r.view.editor.IsOpen() || r.view.editor.Revision() != r.revision || !r.view.editor.MatchesInsightSource(r.source) ||

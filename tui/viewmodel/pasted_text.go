@@ -45,7 +45,7 @@ func (m *App) storePastedText(target composerTarget, event input.PasteAttachment
 		kind = sessiondb.KindPastedTextFile
 	}
 	result := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: event}
-	m.pastedTextRequests = append(m.pastedTextRequests, result)
+	m.composer.pastedText = append(m.composer.pastedText, result)
 	m.Feedback.NotifyInfo("Attaching pasted text…")
 	return func() tea.Msg {
 		result.ref, result.err = store.CreateReference(sessiondb.CreateRequest{
@@ -58,26 +58,26 @@ func (m *App) storePastedText(target composerTarget, event input.PasteAttachment
 }
 
 func (m *App) applyPastedText(msg pastedTextStoredMsg) {
-	for index, request := range m.pastedTextRequests {
+	for index, request := range m.composer.pastedText {
 		if request.target.model == msg.target.model && request.target.session == msg.target.session &&
 			request.event.ID == msg.event.ID && request.event.Epoch == msg.event.Epoch {
-			m.pastedTextRequests[index] = msg
+			m.composer.pastedText[index] = msg
 			break
 		}
 	}
 	// Storage can complete out of order. Keep accepted paste gestures in input
 	// order while allowing typing; discard invalidated draft owners immediately.
-	for len(m.pastedTextRequests) > 0 {
-		request := m.pastedTextRequests[0]
+	for len(m.composer.pastedText) > 0 {
+		request := m.composer.pastedText[0]
 		sameOwner := request.generation == m.workspaces.switchGen.Load() && m.composerLive(request.target) && request.store == request.target.store()
 		current := sameOwner && m.composerCurrent(request.target) && request.target.model.PasteCurrent(request.event)
 		if current && !request.done {
 			break
 		}
-		m.pastedTextRequests[0] = pastedTextStoredMsg{}
-		m.pastedTextRequests = m.pastedTextRequests[1:]
-		if len(m.pastedTextRequests) == 0 {
-			m.pastedTextRequests = nil
+		m.composer.pastedText[0] = pastedTextStoredMsg{}
+		m.composer.pastedText = m.composer.pastedText[1:]
+		if len(m.composer.pastedText) == 0 {
+			m.composer.pastedText = nil
 		}
 		if !current {
 			// Root/child tabs may share the same draft, but another session's

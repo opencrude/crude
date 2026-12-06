@@ -63,23 +63,23 @@ func (m *App) installEditorRecovery(ed *editor.Editor, record clientstate.Editor
 		return err
 	}
 	if recovery.HistorySync {
-		if live := m.liveEditors[ed.Primary()]; live != nil {
+		if live := m.editor.live[ed.Primary()]; live != nil {
 			live.sync = true
 		}
 	}
 	if recovery.InFlight != nil {
-		if live := m.liveEditors[ed.Primary()]; live != nil {
+		if live := m.editor.live[ed.Primary()]; live != nil {
 			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: "edit", requestID: recovery.InFlight.RequestID}
 		}
 	}
 	if recovery.CommandRequestID != "" && (recovery.CommandKind == "save" || recovery.CommandKind == "save-untitled" || recovery.CommandKind == "format") {
-		if live := m.liveEditors[ed.Primary()]; live != nil {
+		if live := m.editor.live[ed.Primary()]; live != nil {
 			live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: recovery.CommandKind, requestID: recovery.CommandRequestID}
 		}
 	}
 	if recovery.CommandRequestID != "" && recovery.CommandKind == "undo" {
 		if intent, ok := ed.PendingDocumentUndoIntent(recovery.CommandRedo); ok {
-			if live := m.liveEditors[ed.Primary()]; live != nil {
+			if live := m.editor.live[ed.Primary()]; live != nil {
 				live.uncertain = &liveEditorResult{owner: m.ws, generation: m.workspaces.switchGen.Load(), ed: ed, state: live, kind: "undo", requestID: recovery.CommandRequestID, undo: &intent}
 			}
 		}
@@ -155,7 +155,7 @@ func (m *App) retainEditorRecovery(flushErr error) map[*editor.Editor]bool {
 	c := m.composer.draftClient
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for ed, live := range m.liveEditors {
+	for ed, live := range m.editor.live {
 		recovery, unresolved := ed.ExportDocumentRecovery()
 		if live.uncertain != nil {
 			recovery.CommandKind, recovery.CommandRequestID = live.uncertain.kind, live.uncertain.requestID

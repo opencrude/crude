@@ -77,7 +77,7 @@ func connectedClipboardJourney(t *testing.T, size int, native bool, gesture tea.
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	remoteJourneyCreate(t, shell)
 	app := shell.app
-	app.Input.SetInput("inspect screenshot ")
+	app.composer.input.SetInput("inspect screenshot ")
 	app.setFocusInput()
 	restore := installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
 		read: func(format clipboard.Format) []byte {
@@ -106,7 +106,7 @@ func connectedClipboardJourney(t *testing.T, size int, native bool, gesture tea.
 	if _, err := png.Decode(bytes.NewReader(stored)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(app.Input.Value(), refs[0].Label) {
+	if !strings.Contains(app.composer.input.Value(), refs[0].Label) {
 		t.Fatal("missing composer chip")
 	}
 	sendStart := time.Now()

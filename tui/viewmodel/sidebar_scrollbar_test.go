@@ -18,7 +18,7 @@ func TestSidebarScrollbarDrag(t *testing.T) {
 	app.width, app.height = 100, 30
 	app.renderShellToSurface()
 
-	sb := app.sidebarScreen
+	sb := app.tree.screen
 	if sb == nil {
 		t.Fatal("sidebar screen missing")
 	}
@@ -31,7 +31,7 @@ func TestSidebarScrollbarDrag(t *testing.T) {
 	}
 	model := filetree.NewFileTreeModel(base)
 	app.Tree = NewTreeState(model, 20)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	tree := sb.TreeControl()
 	if tree == nil {
 		t.Fatal("tree control missing")

@@ -19,7 +19,7 @@ import (
 
 func paneTabPoint(t *testing.T, app *App, tab window.TabID) (int, int) {
 	t.Helper()
-	g := app.mainPanes.groups[app.Win.GroupOf(tab)]
+	g := app.panes.layout.groups[app.Win.GroupOf(tab)]
 	r, ok := app.screenRectOf(g.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("tab not mounted")
@@ -161,7 +161,7 @@ func TestPaneContextResourceJourney(t *testing.T) {
 			lower := app.Win.SplitGroup(right, ui.Vertical, false)
 			tab := paneResourceFixture(t, app, kind)
 			if kind == window.ResourceLocalDiff {
-				view := app.localDiffs[tab]
+				view := app.comparison.localDiffs[tab]
 				app.Win.MoveTabToGroup(view.returnTab, left, 0)
 			}
 			resource := app.Win.Tabs()[app.Win.IndexOf(tab)].Resource
@@ -227,7 +227,7 @@ func TestPaneContextResourceJourney(t *testing.T) {
 			if kind == window.ResourceAgent && (ws.AgentMgr.Node("pane-target-agent") == nil || !app.AgentView.IsHidden("pane-target-agent")) {
 				t.Fatal("close terminated instead of minimizing agent")
 			}
-			if kind == window.ResourcePanel && app.placementOf(termdock.PanelNotices) != placeDock {
+			if kind == window.ResourcePanel && app.panes.placementOf(termdock.PanelNotices) != placeDock {
 				t.Fatal("surface close did not return to dock")
 			}
 		})
@@ -317,11 +317,11 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 			_ = app.View()
 			paneOpenTabMenu(t, app, clicked)
 			paneChooseMenu(t, app, label, true)
-			if app.DirtyPromptPath != paths[2] || !dirty.Modified() || app.EditorState.Tabs[paths[3]] == nil {
+			if app.editor.dirtyPromptPath != paths[2] || !dirty.Modified() || app.EditorState.Tabs[paths[3]] == nil {
 				t.Fatal("bulk close bypassed dirty decision or continued past it")
 			}
 			paneJourneyKey(app, tea.KeyEsc, 0)
-			if app.DirtyPromptPath != "" || app.EditorState.Tabs[paths[2]] == nil || app.EditorState.Tabs[paths[3]] == nil || app.EditorState.Tabs[paths[4]] == nil {
+			if app.editor.dirtyPromptPath != "" || app.EditorState.Tabs[paths[2]] == nil || app.EditorState.Tabs[paths[3]] == nil || app.EditorState.Tabs[paths[4]] == nil {
 				t.Fatal("cancel lost dirty/later/neighbor tab")
 			}
 			if label == "Close tabs to the right" {
@@ -373,7 +373,7 @@ func TestPaneContextCloseLeftSavedAndAll(t *testing.T) {
 			_ = app.View()
 			paneOpenTabMenu(t, app, clicked)
 			paneChooseMenu(t, app, tc.label, true)
-			if got := app.DirtyPromptPath == paths[2]; got != tc.prompt {
+			if got := app.editor.dirtyPromptPath == paths[2]; got != tc.prompt {
 				t.Fatalf("dirty prompt = %v, want %v", got, tc.prompt)
 			}
 			got := want{app.EditorState.Tabs[paths[0]] != nil, app.EditorState.Tabs[paths[1]] != nil, app.EditorState.Tabs[paths[2]] != nil, app.EditorState.Tabs[paths[3]] != nil}
@@ -404,7 +404,7 @@ func TestPaneContextLargeScopeMenuScrollAndCompactRestore(t *testing.T) {
 	app.focusMainGroup(app.Win.GroupOf(source))
 	paneJourneySize(app, 60, 20)
 	topology, tabs := paneTopology(app.Win.PaneRoot()), app.Win.Tabs()
-	if !app.mainPanes.compact {
+	if !app.panes.layout.compact {
 		t.Fatal("large topology did not compact")
 	}
 	paneOpenTabMenu(t, app, source)
@@ -429,8 +429,8 @@ func TestPaneContextLargeScopeMenuScrollAndCompactRestore(t *testing.T) {
 	// The deliberately deep tree fits only a very large grid; resolve checks
 	// restoration without allocating an enormous screen surface.
 	w, h := paneMinimum(app.Win.PaneRoot())
-	app.mainPanes.resolve(ui.Rect{X: 3, Y: 4, W: w + 100, H: h + 10})
-	if app.mainPanes.compact || len(app.mainPanes.placements) != 25 || !slices.Equal(topology, paneTopology(app.Win.PaneRoot())) {
+	app.panes.layout.resolve(ui.Rect{X: 3, Y: 4, W: w + 100, H: h + 10})
+	if app.panes.layout.compact || len(app.panes.layout.placements) != 25 || !slices.Equal(topology, paneTopology(app.Win.PaneRoot())) {
 		t.Fatal("enlargement failed to restore all exact leaves")
 	}
 }
@@ -453,9 +453,9 @@ func TestPaneContextTopFloatingHitAuthority(t *testing.T) {
 	_ = app.View()
 	// Put both floating strips exactly over the docked strip, then raise the
 	// older-created front window. Creation-order or group-map hit tests fail.
-	dockStrip, _ := app.screenRectOf(app.mainPanes.groups[app.Win.DockedGroup()].tabs.ID())
+	dockStrip, _ := app.screenRectOf(app.panes.layout.groups[app.Win.DockedGroup()].tabs.ID())
 	for _, group := range []window.GroupID{front, back} {
-		pw := app.mainPanes.windows[group]
+		pw := app.panes.layout.windows[group]
 		pw.fw.SetPosition(dockStrip.X-1, dockStrip.Y-1)
 	}
 	app.focusMainGroup(front)
@@ -466,9 +466,9 @@ func TestPaneContextTopFloatingHitAuthority(t *testing.T) {
 		t.Fatal("underlying strip won floating hit")
 	}
 	// Resize-edge hover must likewise belong only to the raised window.
-	fx, fy := app.mainPanes.windows[front].fw.Position()
+	fx, fy := app.panes.layout.windows[front].fw.Position()
 	_, _ = app.Update(tea.MouseMotionMsg{X: fx, Y: fy + 5, Button: tea.MouseNone})
-	if app.mainPanes.windows[front].fw.HoverEdge() == 0 || app.mainPanes.windows[back].fw.HoverEdge() != 0 {
+	if app.panes.layout.windows[front].fw.HoverEdge() == 0 || app.panes.layout.windows[back].fw.HoverEdge() != 0 {
 		t.Fatal("floating hover used creation order instead of top-window authority")
 	}
 	_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
@@ -493,10 +493,10 @@ func TestPaneDragStaleFences(t *testing.T) {
 			app.Win.MoveTabToGroup(targetTab, right, 0)
 			app.focusMainGroup(left)
 			_ = app.View()
-			r := app.mainPanes.groups[right].body
+			r := app.panes.layout.groups[right].body
 			x, y := r.X+r.W/2, r.Y+r.H/2
 			paneJourneyDrag(t, app, source, x, y)
-			if app.mainPanes.drop == nil {
+			if app.panes.layout.drop == nil {
 				t.Fatal("drag not armed")
 			}
 			switch change {
@@ -509,7 +509,7 @@ func TestPaneDragStaleFences(t *testing.T) {
 			case "resize":
 				paneJourneySize(app, 164, 44)
 			case "release-retarget":
-				x = app.mainPanes.groups[left].body.X + 2
+				x = app.panes.layout.groups[left].body.X + 2
 			}
 			before, tree := app.Win.Tabs(), paneTopology(app.Win.PaneRoot())
 			_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -533,18 +533,18 @@ func TestPaneFloatingDragEscapeCancelsWindowHost(t *testing.T) {
 	app.Win.MoveTabToGroup(keep, group, 0)
 	_ = app.View()
 	x, y := paneTabPoint(t, app, tab)
-	target := app.mainPanes.groups[app.Win.DockedGroup()].body
+	target := app.panes.layout.groups[app.Win.DockedGroup()].body
 	tx, ty := target.X+2, target.Y+4
 	_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseMotionMsg{X: tx, Y: ty, Button: tea.MouseLeft})
 	_ = app.View()
-	if !app.mainPaneDragActive() {
+	if !app.panes.dragActive() {
 		t.Fatal("window drag not active")
 	}
 	paneJourneyKey(app, tea.KeyEsc, 0)
 	_, _ = app.Update(tea.MouseReleaseMsg{X: tx, Y: ty, Button: tea.MouseLeft})
 	_ = app.View()
-	if app.Win.GroupOf(tab) != group || app.mainPaneDragActive() || app.paneWindowHost(group).HasPointerCapture() || app.mainPanes.drop != nil {
+	if app.Win.GroupOf(tab) != group || app.panes.dragActive() || app.paneWindowHost(group).HasPointerCapture() || app.panes.layout.drop != nil {
 		t.Fatal("Esc left floating drag/capture alive or committed it")
 	}
 }
@@ -647,7 +647,7 @@ func TestPaneAncestorDragPreviewAllEdges(t *testing.T) {
 			app.Win.MoveTabToGroup(app.Win.TabByTitle(app.editorTabTitle(paths[3])).ID, lower, 0)
 			app.focusMainGroup(left)
 			_ = app.View()
-			r := app.mainPanes.Bounds()
+			r := app.panes.layout.Bounds()
 			x, y := r.X+r.W/2+2, r.Y+r.H/3
 			switch edge {
 			case "left":
@@ -661,7 +661,7 @@ func TestPaneAncestorDragPreviewAllEdges(t *testing.T) {
 			}
 			tabs, topology := app.Win.Tabs(), paneTestShape(app.Win.PaneRoot())
 			paneJourneyDrag(t, app, source, x, y)
-			drop := app.mainPanes.drop
+			drop := app.panes.layout.drop
 			if drop == nil || drop.node != app.Win.PaneRoot().ID || drop.edge != edge || !strings.Contains(frameText(app), "Split "+edge+" · Entire layout") {
 				t.Fatal("outer rim did not preview exact entire-layout edge")
 			}
@@ -687,7 +687,7 @@ func TestPaneAncestorDragPreviewAllEdges(t *testing.T) {
 			}
 			_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 			_ = app.View()
-			g := app.mainPanes.groups[app.Win.GroupOf(source)]
+			g := app.panes.layout.groups[app.Win.GroupOf(source)]
 			actual := g.screen(ui.Rect{W: g.Bounds().W, H: g.Bounds().H})
 			if actual != preview {
 				t.Fatalf("preview %+v disagrees with commit %+v", preview, actual)
@@ -711,7 +711,7 @@ func TestPaneAgentMinimizeLeavesDirtyFileAndTranscript(t *testing.T) {
 	bytes := ed.Value()
 	paneOpenTabMenu(t, app, agent)
 	paneChooseMenu(t, app, "Minimize", true)
-	if app.EditorState.Tabs[paths[0]].Editor != ed || ed.Value() != bytes || !ed.Modified() || app.DirtyPromptPath != "" || ws.AgentMgr.Node("pane-target-agent") == nil {
+	if app.EditorState.Tabs[paths[0]].Editor != ed || ed.Value() != bytes || !ed.Modified() || app.editor.dirtyPromptPath != "" || ws.AgentMgr.Node("pane-target-agent") == nil {
 		t.Fatal("agent minimize consumed dirty file or terminated agent")
 	}
 	app.restoreAgent("pane-target-agent")

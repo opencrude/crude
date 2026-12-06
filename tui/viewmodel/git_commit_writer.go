@@ -40,7 +40,7 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 	if m.git.panel == nil || m.git.panel.Writing() || m.ws == nil {
 		return nil
 	}
-	m.cancelGitChangesPreparation()
+	m.git.cancelChangesPreparation()
 	var writer shellport.CommitMessageWriter
 	var err error
 	if m.git.repository != "" {

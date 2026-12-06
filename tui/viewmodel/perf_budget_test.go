@@ -348,7 +348,7 @@ func TestSidebarResizeDefersChatReflowUntilRelease(t *testing.T) {
 	tree := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(tree, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(tree)
+	app.tree.screen.SetModel(tree)
 	_ = app.View()
 	divider := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: divider, Y: 8, Button: tea.MouseLeft})
@@ -357,20 +357,20 @@ func TestSidebarResizeDefersChatReflowUntilRelease(t *testing.T) {
 	}
 	app.forceFrame()
 	_ = app.View()
-	initialSnapshot := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
+	initialSnapshot := app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW)
 	base := perf.Snapshot()
 	for i := range 20 {
-		before := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
+		before := app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW)
 		_, _ = app.dispatchMouseMotion(tea.MouseMotionMsg{X: divider + (i % 10), Y: 8, Button: tea.MouseLeft})
 		app.forceFrame()
 		_ = app.View()
-		after := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
+		after := app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW)
 		if after.Generation != before.Generation {
 			t.Fatalf("presented frame %d changed projection generation %d -> %d\n%s", i, before.Generation, after.Generation, perf.ProbeDump())
 		}
 	}
 	during := perf.Snapshot().Sub(base)
-	finalSnapshot := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW)
+	finalSnapshot := app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW)
 	if finalSnapshot.Generation != initialSnapshot.Generation {
 		t.Fatalf("resize changed projection generation %d -> %d", initialSnapshot.Generation, finalSnapshot.Generation)
 	}
@@ -410,7 +410,7 @@ func TestEditorAgentSwitchWorkBounded(t *testing.T) {
 	}
 	app.EditorState = NewEditorState()
 	app.EditorState.Editor = editor.New(app.Theme)
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	if _, err := app.openEditorTab(main); err != nil {
 		t.Fatal(err)
 	}

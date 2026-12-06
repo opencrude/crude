@@ -121,14 +121,14 @@ func (j *askOrderJourney) begin(t *testing.T, kind askKind, laterKey tea.KeyPres
 			return false
 		}
 		if kind == askAttach {
-			return len(app.Input.ReferencedIDs()) != 0
+			return len(app.composer.input.ReferencedIDs()) != 0
 		}
 		// Wait until the prepared prompt has reached the admission boundary.
 		// A regression can cross it early: do not wait only for a held send.
-		return len(app.askSends) > 0 || len(app.pendingInputAdmissions) > 0 ||
+		return len(app.ask.sends) > 0 || len(app.composer.admissions) > 0 ||
 			len(j.userMessages(agentID)) > 0 || j.hasErrorNotice()
 	})
-	if messages := j.userMessages(agentID); len(messages) != 0 || j.calls.Load() != 0 || len(app.pendingInputAdmissions) != 0 {
+	if messages := j.userMessages(agentID); len(messages) != 0 || j.calls.Load() != 0 || len(app.composer.admissions) != 0 {
 		t.Fatalf("Ask submitted before save settled: saved=%q messages=%v model calls=%d",
 			j.ed.DocumentSnapshot().Saved, messages, j.calls.Load())
 	}
@@ -242,7 +242,7 @@ func TestAskPreparedPromptDoesNotSendOnFailedSaveConflictOrRevert(t *testing.T) 
 				t.Fatalf("failure/revert left modified=%t, want %t, text=%q", j.ed.Modified(), want, j.ed.Value())
 			}
 			j.checkDisk(t, tc.wantDisk)
-			if messages := j.userMessages(agentID); len(messages) != 0 || j.calls.Load() != 0 || len(app.pendingInputAdmissions) != 0 {
+			if messages := j.userMessages(agentID); len(messages) != 0 || j.calls.Load() != 0 || len(app.composer.admissions) != 0 {
 				t.Fatalf("Ask submitted after %s: messages=%v, model calls=%d", tc.name, messages, j.calls.Load())
 			}
 			if !j.hasErrorNotice() {

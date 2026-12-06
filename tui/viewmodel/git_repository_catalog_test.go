@@ -75,7 +75,7 @@ func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
 	}
 	late := scan()
 	app.toggleGitPanel()
-	app.resetGitRepositoryCatalog()
+	app.git.resetRepositoryCatalog()
 	app.Update(late)
 	if len(app.git.repositoryCatalog.rows) != 0 || app.tickGitRepositoryCatalog(time.Now()) != nil {
 		t.Fatal("a hidden panel accepted or started a catalog read")

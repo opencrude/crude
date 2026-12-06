@@ -155,7 +155,7 @@ func (m *App) refreshRemotes() tea.Cmd {
 	}
 	s.loading = true
 	s.loadError = ""
-	if m.activityView == activityRemotes {
+	if m.activity.view == activityRemotes {
 		m.refreshActivityList()
 	}
 	manager := s.manager
@@ -436,7 +436,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		if r.Action == "open" {
 			root, id := p.Root(), s.editorID
 			if strings.TrimSpace(root) == "" {
-				p.SetStatus("Enter the workspace path on the destination backend.")
+				p.SetStatus("Enter the workspace path on the remote computer.")
 				m.dirtyRemoteEditor()
 				return true, nil
 			}
@@ -454,7 +454,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		id, manager := s.editorID, s.manager
 		if r.Action == "remove" {
 			if id == s.current {
-				p.SetStatus("Switch to another backend before removing the current connection.")
+				p.SetStatus("Switch to another connection before you remove this one.")
 				m.dirtyRemoteEditor()
 				return true, nil
 			}
@@ -576,7 +576,7 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 	if id == s.current {
 		return m.attachRemoteWorkspace(root, "")
 	}
-	m.pruneRemoteWorkspacePreparations()
+	m.workspaces.pruneRemotePreparations()
 	if m.workspaces.switchIntent != nil || m.workspaces.attachPending {
 		return nil
 	}
@@ -584,7 +584,7 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 		m.showOperationFailure("Backend could not be opened", "Open a workspace before you connect to another computer.")
 		return nil
 	}
-	if m.DirtyPromptPath != "" {
+	if m.editor.dirtyPromptPath != "" {
 		m.showOperationFailure("Could not switch connections", "Finish the open editor prompt first.")
 		return nil
 	}
@@ -609,9 +609,9 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 
 // Remote UI commands are drained once by App.Update. Opening a retained surface
 // never starts I/O or sends synchronously through the workspace event bus.
-func (m *App) drainRemoteUICommands() tea.Cmd {
-	cmds := m.remoteUICommands
-	m.remoteUICommands = nil
+func (s *settingsFeature) drainSurfaceCommands() tea.Cmd {
+	cmds := s.surfaceCommands
+	s.surfaceCommands = nil
 	return tea.Batch(cmds...)
 }
 func (m *App) bindRemoteSettings(body *settingsui.WorkspaceSettingsSurface) {
@@ -620,7 +620,7 @@ func (m *App) bindRemoteSettings(body *settingsui.WorkspaceSettingsSurface) {
 	authority, ok := m.ws.(shellport.LocalHostAuthority)
 	local := ok && authority.LocalHost()
 	if cmd := body.SetRemoteAccessAdmin(admin, local); cmd != nil {
-		m.remoteUICommands = append(m.remoteUICommands, cmd)
+		m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 	}
 }
 func (m *App) cancelRemoteSettings() {

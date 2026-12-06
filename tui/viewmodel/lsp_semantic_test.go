@@ -61,7 +61,7 @@ func TestSemanticAnswerWaitsForExactContextAndRetiresAfterChange(t *testing.T) {
 			app.setFocusEditor()
 			app.View()
 			app.syncSemanticTokens()
-			v := app.semanticViews[ed]
+			v := app.lsp.semantics[ed]
 			if v == nil || v.request == nil {
 				t.Fatal("semantic request not admitted")
 			}
@@ -103,7 +103,7 @@ func TestSemanticAnswerWaitsForExactContextAndRetiresAfterChange(t *testing.T) {
 func TestSemanticProducerReplacementRetiresOldRequest(t *testing.T) {
 	app, ed, port := semanticBusyFixture(t)
 	app.syncSemanticTokens()
-	view := app.semanticViews[ed]
+	view := app.lsp.semantics[ed]
 	if view == nil || view.request == nil {
 		t.Fatal("semantic view not prepared")
 	}
@@ -132,7 +132,7 @@ func TestSemanticWaitsForFileSynchronizationBeforeRequest(t *testing.T) {
 	app, ed, port := semanticBusyFixture(t)
 	port.service.unsynchronized = true
 	app.syncSemanticTokens()
-	view := app.semanticViews[ed]
+	view := app.lsp.semantics[ed]
 	if view == nil || view.request != nil || port.calls.Load() != 0 {
 		t.Fatal("unsynchronized file admitted a semantic request")
 	}

@@ -19,7 +19,7 @@ func TestProseToolBodyNeverRendersAsPatch(t *testing.T) {
 		ToolPreviewPhase: conversation.ToolPreviewDone, ToolArgs: "tui/tools/diff.go",
 		Content: "Replaced 1 occurrence in tui/tools/diff.go\n",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 60, 62, 64, 0, 20, "done", DisclosureExpanded)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 60, 62, 0, 20, "done", DisclosureExpanded)
 	body := false
 	for _, line := range ml.lines {
 		if strings.HasPrefix(line, "│ 1 ") {
@@ -42,7 +42,7 @@ func TestNoChangeEditFailureRendersOneRedRow(t *testing.T) {
 		ToolPreviewPhase: conversation.ToolPreviewError, ToolArgs: "tools/dispatcher.go",
 		Content: "Error: no changes to make: old_string and new_string are exactly the same",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 96, 98, 100, 0, 20, "error", DisclosureCollapsed)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 96, 98, 0, 20, "error", DisclosureCollapsed)
 	if len(ml.lines) > 2 {
 		t.Fatalf("failure header should only wrap to terminal width, got %#v", ml.lines)
 	}
@@ -56,7 +56,7 @@ func TestNoChangeEditFailureRendersOneRedRow(t *testing.T) {
 	}
 
 	// With room to spare the whole reason rides the title, unabbreviated.
-	wide := renderToolMessageLines(msg, theme.DefaultDark(), 200, 200, 200, 0, 20, "error", DisclosureCollapsed)
+	wide := renderToolMessageLines(msg, theme.DefaultDark(), 200, 200, 0, 20, "error", DisclosureCollapsed)
 	if want := "│ × Edit File failed tools/dispatcher.go — no changes to make: old_string and new_string are exactly the same ▸"; wide.lines[0] != want {
 		t.Fatalf("wide failure row = %q, want %q", wide.lines[0], want)
 	}
@@ -72,7 +72,7 @@ func TestLiteralHintTextInEvidenceRemainsReadable(t *testing.T) {
 		Content: "Error: read raw tui/ui/window_frame_widget.go: file does not exist\n\nHint: literal evidence from the source",
 	}
 	for _, disclosure := range []DisclosureState{DisclosureCollapsed, DisclosureExpanded} {
-		ml := renderToolMessageLines(msg, theme.DefaultDark(), 140, 140, 140, 0, 20, "error", disclosure)
+		ml := renderToolMessageLines(msg, theme.DefaultDark(), 140, 140, 0, 20, "error", disclosure)
 		joined := strings.Join(ml.lines, "\n")
 		if strings.Contains(joined, "Hint: literal evidence") != (disclosure == DisclosureExpanded) {
 			t.Fatalf("literal evidence was lost or exposed before expansion:\n%s", joined)
@@ -91,7 +91,7 @@ func TestRealPatchBodyStillRendersDiffRows(t *testing.T) {
 		ToolPreviewPhase: conversation.ToolPreviewDone, ToolArgs: "x.go",
 		Content: "Replaced 1 occurrence in x.go\n\n```diff\n--- a/x.go\n+++ b/x.go\n@@ -1,1 +1,2 @@\n a\n+b\n```\n",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 60, 62, 64, 0, 20, "done", DisclosureExpanded)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 60, 62, 0, 20, "done", DisclosureExpanded)
 	added := false
 	for _, line := range ml.lines {
 		if strings.HasPrefix(line, "│ 2 + b") {
@@ -128,7 +128,7 @@ func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
 			ToolProgressLabel: "tui/viewmodel/projection_parity_test.go line 22-66",
 			Content:           content,
 		}
-		collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 104, 0, 20, "done", DisclosureCollapsed)
+		collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", DisclosureCollapsed)
 		if len(collapsed.lines) != 1 {
 			t.Fatalf("%s compact form must stay one line, got %#v", c.tool, collapsed.lines)
 		}
@@ -136,14 +136,14 @@ func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
 			t.Fatalf("%s compact row = %q, want prefix %q", c.tool, collapsed.lines[0], c.title)
 		}
 		for _, disclosure := range []DisclosureState{DisclosureCollapsed, DisclosureExpanded} {
-			ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 104, 0, 20, "done", disclosure)
+			ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", disclosure)
 			for i, line := range ml.lines {
 				if patchGutterRow(line) {
 					t.Fatalf("%s fabricated a patch row at %d: %q", c.tool, i, line)
 				}
 			}
 		}
-		expanded := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 104, 0, 20, "done", DisclosureExpanded)
+		expanded := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", DisclosureExpanded)
 		body := false
 		for _, line := range expanded.lines[1:] {
 			if strings.Contains(line, "Lines 22–66 of") {

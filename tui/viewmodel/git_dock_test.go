@@ -29,7 +29,7 @@ func gitDockSnapshot(root string, changes ...gitrepo.Change) gitrepo.Snapshot {
 func TestGitIsADockDestinationNotARailView(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
-	for _, view := range app.toolLayout.Rail {
+	for _, view := range app.activity.toolLayout.Rail {
 		if view == "git" {
 			t.Fatal("Git still has a rail destination")
 		}

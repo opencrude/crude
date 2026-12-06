@@ -66,10 +66,10 @@ type treePathSearchResultMsg struct {
 }
 
 func (m *App) beginTreePathSearch(query string) tea.Cmd {
-	if m == nil || m.sidebarScreen == nil || m.Tree == nil || m.Tree.Model == nil {
+	if m == nil || m.tree.screen == nil || m.Tree == nil || m.Tree.Model == nil {
 		return nil
 	}
-	target := m.sidebarScreen
+	target := m.tree.screen
 	if strings.TrimSpace(query) == "" {
 		m.pauseTreePathSearch(target)
 		target.ClearPathSearch()
@@ -164,7 +164,7 @@ func (m *App) applyTreePathSearchResult(result treePathSearchResultMsg) tea.Cmd 
 	if result.query != query {
 		return rankTreeCatalogCmd(result.target, result.generation, query, result.catalog)
 	}
-	if result.target != m.sidebarScreen || !result.target.Visible() {
+	if result.target != m.tree.screen || !result.target.Visible() {
 		return nil
 	}
 	result.target.ApplyPathSearch(query, result.matches)
@@ -193,22 +193,22 @@ func (m *App) pauseTreePathSearch(target *shelltree.Screen) {
 }
 
 func (m *App) invalidateTreePathSearch() {
-	if m == nil || m.sidebarScreen == nil {
+	if m == nil || m.tree.screen == nil {
 		return
 	}
 	stateParent := asyncIOStateFor(m)
 	stateParent.mu.Lock()
 	state := stateParent.treePathSearch
 	state.next++
-	if cancel := state.cancel[m.sidebarScreen]; cancel != nil {
+	if cancel := state.cancel[m.tree.screen]; cancel != nil {
 		cancel()
 	}
-	delete(state.latest, m.sidebarScreen)
-	delete(state.cancel, m.sidebarScreen)
-	delete(state.root, m.sidebarScreen)
-	delete(state.hidden, m.sidebarScreen)
-	delete(state.running, m.sidebarScreen)
-	delete(state.query, m.sidebarScreen)
-	delete(state.catalog, m.sidebarScreen)
+	delete(state.latest, m.tree.screen)
+	delete(state.cancel, m.tree.screen)
+	delete(state.root, m.tree.screen)
+	delete(state.hidden, m.tree.screen)
+	delete(state.running, m.tree.screen)
+	delete(state.query, m.tree.screen)
+	delete(state.catalog, m.tree.screen)
 	stateParent.mu.Unlock()
 }

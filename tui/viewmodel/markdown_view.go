@@ -85,7 +85,7 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 		ed.SetDiagnosticsVisible(lsp.ShowDiagnosticsInEditor())
 		ed.SetDiagnostics(facts)
 	}
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil {
 		return
 	}
@@ -110,9 +110,9 @@ func (m *App) followFileType(path string, ed *editor.Editor) {
 	}
 }
 
-func (m *App) closeMarkdownViews() {
-	if m.mainPanes != nil {
-		for _, view := range m.mainPanes.views {
+func (p *panesFeature) closeMarkdownViews() {
+	if p.layout != nil {
+		for _, view := range p.layout.views {
 			if view.markdown != nil {
 				view.markdown.Close()
 			}
@@ -140,10 +140,10 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 // applyMarkdownRendered installs a finished rendering in the tab that asked
 // for it. A closed tab's rendering finds no owner and is dropped.
 func (m *App) applyMarkdownRendered(msg markdownview.RenderedMsg) {
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return
 	}
-	for _, v := range m.mainPanes.views {
+	for _, v := range m.panes.layout.views {
 		if v.markdown != nil && v.markdown.Apply(msg) {
 			if m.rootHost != nil {
 				m.rootHost.MarkComponentPaint(v.markdown.ID())
@@ -156,14 +156,14 @@ func (m *App) applyMarkdownRendered(msg markdownview.RenderedMsg) {
 
 // activeMarkdown returns the Markdown screen of the focused editor tab.
 func (m *App) activeMarkdown() *markdownview.Screen {
-	if m.mainPanes == nil || m.Win == nil || m.EditorState == nil || m.EditorState.Editor == nil {
+	if m.panes.layout == nil || m.Win == nil || m.EditorState == nil || m.EditorState.Editor == nil {
 		return nil
 	}
 	tab := m.Win.ActiveTab()
 	if tab == nil || !m.isEditorTabTitle(tab.Title) {
 		return nil
 	}
-	if v := m.mainPanes.views[tab.ID]; v != nil {
+	if v := m.panes.layout.views[tab.ID]; v != nil {
 		return v.markdown
 	}
 	return nil
@@ -281,10 +281,10 @@ func (m *App) openPreviewFind(md *markdownview.Screen) {
 // mainScreenRect converts a rect in the focused group's coordinates to the
 // screen.
 func (m *App) mainScreenRect(r ui.Rect) ui.Rect {
-	if m.mainPanes == nil || m.Win == nil {
+	if m.panes.layout == nil || m.Win == nil {
 		return r
 	}
-	if g := m.mainPanes.groups[m.Win.ActiveGroup()]; g != nil {
+	if g := m.panes.layout.groups[m.Win.ActiveGroup()]; g != nil {
 		return g.screen(r)
 	}
 	return r

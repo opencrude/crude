@@ -62,7 +62,7 @@ func newWorkspaceDeletePrompt(th *theme.Theme, screen *launcher.Screen, generati
 	p.detail = ui.NewTextArea("workspace-delete/detail", ui.NewTokenSet(th), true)
 	p.detail.SetReadOnly(true)
 	p.actions.SetCancelAction("cancel")
-	p.set("Checking workspace use…", "Releasing unused core resources and preparing a safe preview.", "Your project files will not be deleted.")
+	p.set("Checking workspace use…", "Preparing a preview.", "Your project files will not be deleted.")
 	p.buttons(ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	return p
 }
@@ -156,7 +156,7 @@ func (m *App) prepareWorkspaceDelete(p *workspaceDeletePrompt) {
 	owner := m.ws
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	p.cancel = cancel
-	p.set("Checking workspace use…", "Releasing unused core resources and preparing a safe preview.", "Your project files will not be deleted.")
+	p.set("Checking workspace use…", "Preparing a preview.", "Your project files will not be deleted.")
 	p.buttons(ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	m.runDetachedAsyncCmd(func() tea.Msg {
 		defer cancel()
@@ -295,7 +295,7 @@ func (m *App) applyWorkspaceDeleteResult(msg workspaceDeleteResultMsg) {
 		var fault *coreprotocol.Fault
 		unknown := errors.As(msg.err, &uncertain) || errors.As(msg.err, &fault) && strings.HasPrefix(fault.Code, "outcome_")
 		if unknown {
-			p.set("Workspace result is not confirmed", msg.err.Error(), "Do not repeat the operation until its original receipt is checked.", "Project files were not changed.")
+			p.set("Crude cannot confirm the result", "Project files were not changed.", "Do not repeat the removal. Choose Check result first.", "", "Details: "+msg.err.Error())
 			if uncertain != nil {
 				p.receiptID, p.receiptRestore, p.deleted = uncertain.RequestID, msg.restored, msg.deleted
 			}

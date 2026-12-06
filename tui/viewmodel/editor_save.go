@@ -76,7 +76,7 @@ func (m *App) requestActiveEditorFormat() tea.Cmd {
 		}
 		return nil
 	}
-	if state := m.liveEditors[ed.Primary()]; state != nil {
+	if state := m.editor.live[ed.Primary()]; state != nil {
 		if state.busy || state.save || state.formatOnly || state.reload || state.closeView {
 			if m.Feedback != nil {
 				m.Feedback.NotifyInfo("Wait for the current file operation to finish.")
@@ -122,13 +122,13 @@ func (m *App) requestProjectFormat() tea.Cmd {
 		}
 		return nil
 	}
-	if m.projectFormatting {
+	if m.editor.projectFormatting {
 		if m.Feedback != nil {
 			m.Feedback.NotifyInfo("Project formatting is already running.")
 		}
 		return nil
 	}
-	m.projectFormatting = true
+	m.editor.projectFormatting = true
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Formatting project…")
 	}
@@ -142,7 +142,7 @@ func (m *App) requestProjectFormat() tea.Cmd {
 }
 
 func (m *App) handleProjectFormatResult(msg projectFormatResultMsg) {
-	m.projectFormatting = false
+	m.editor.projectFormatting = false
 	if msg.generation != m.workspaces.switchGen.Load() || m.Feedback == nil {
 		return
 	}
@@ -297,19 +297,19 @@ func (m *App) onEditorContentChanged(ed *editor.Editor, filePath string) {
 		m.find.replace.MatchCount, m.find.replace.CurrentIdx, m.find.replace.Error = len(state.Matches), state.CurrentIdx, state.Error
 		m.refreshFindReplacePopup()
 	}
-	if state := m.liveEditors[ed.Primary()]; state != nil {
+	if state := m.editor.live[ed.Primary()]; state != nil {
 		if ed.FilePath() != "" {
 			state.due = time.Now().Add(time.Duration(m.editor.settings.AutoSaveDelay) * time.Millisecond)
 		} else {
 			state.due = time.Time{}
 		}
-		m.markEditorGitDirty(time.Now())
+		m.editor.markGitDirty(time.Now())
 		return
 	}
 	if m.editor.changes != nil && m.editor.changes.source == ed {
 		m.overlayHost.Close(editorChangesOverlay)
 	}
-	m.markEditorGitDirty(time.Now())
+	m.editor.markGitDirty(time.Now())
 	if m.ws == nil || m.ws.Documents() == nil || ed == nil {
 		return
 	}
@@ -320,7 +320,7 @@ func (m *App) onEditorContentChanged(ed *editor.Editor, filePath string) {
 		m.ws.Documents().Cancel(ed.BufferID())
 		return
 	}
-	if filePath != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && ed.Modified() && m.DirtyPromptPath != filePath {
+	if filePath != "" && m.editor.settings.AutoSave == setting.AutoSaveAfterDelay && ed.Modified() && m.editor.dirtyPromptPath != filePath {
 		delay := time.Duration(m.editor.settings.AutoSaveDelay) * time.Millisecond
 		m.ws.Documents().Schedule(ed.BufferID(), filePath, ed.Revision(), delay)
 	}
@@ -350,7 +350,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		}
 		return nil
 	}
-	if state := m.liveEditors[ed.Primary()]; state != nil {
+	if state := m.editor.live[ed.Primary()]; state != nil {
 		if reason != docsave.Manual && (state.reload || m.editor.reload != nil && m.editor.reload.editor.Primary() == ed.Primary()) {
 			return nil
 		}
@@ -379,7 +379,7 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 	snapshot := ed.BufferSnapshot()
 	if snapshot.ID == "" || snapshot.Path == "" {
 		if m.Feedback != nil && reason == docsave.Manual {
-			m.Feedback.NotifyError("Save failed: file has no path")
+			m.Feedback.NotifyError("This file has no name yet. Use Save File to choose one.")
 		}
 		return nil
 	}

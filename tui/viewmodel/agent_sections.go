@@ -63,7 +63,7 @@ var openSessionSeed = maphash.MakeSeed()
 func (m *App) syncAgentSections() *agentSectionState {
 	state := &m.agents.accordion
 	if generation := m.workspaces.switchGen.Load(); state.owner != m.ws || state.generation != generation {
-		m.previousAgents = previousAgentRows{}
+		m.agents.previousRows = previousAgentRows{}
 		*state = agentSectionState{owner: m.ws, generation: generation, current: true, previous: true}
 	}
 	if !state.engaged && m.userAgentWorking() {
@@ -139,17 +139,17 @@ func (m *App) toggleSavedFamily(id string) {
 // keyboard on its first row: the palette's and Ctrl+Alt+S's way back to
 // earlier work.
 func (m *App) showPreviousAgents() {
-	if m.activityList == nil {
+	if m.activity.list == nil {
 		return
 	}
 	m.setActivity(activityAgents, true)
 	m.syncAgentSections().previous = true
 	m.refreshActivityList()
-	m.activityList.RevealSection(agentSectionPrevious)
+	m.activity.list.RevealSection(agentSectionPrevious)
 	m.setFocusTree()
 	if m.rootHost != nil {
 		m.rootHost.Focus(activitylist.ListID)
-		m.rootHost.MarkComponentPaint(m.activityList.ID())
+		m.rootHost.MarkComponentPaint(m.activity.list.ID())
 	}
 }
 
@@ -157,7 +157,7 @@ func (m *App) showPreviousAgents() {
 // newest first, and the text Previous agents shows when there are none. An
 // agent that never received a prompt has nothing to reopen and is left out.
 func (m *App) previousAgentItems() ([]ui.ListItem, string) {
-	rows := &m.previousAgents
+	rows := &m.agents.previousRows
 	if !m.sidebarContentVisible() {
 		return rows.items, previousAgentsEmpty
 	}
@@ -167,7 +167,7 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 		return nil, "Could not load previous agents. Reopen the workspace to retry."
 	}
 	now := time.Now()
-	searching := m.searchingAgents()
+	searching := m.activity.searchingAgents()
 	open := m.ws.SessionsByID()
 	signature := uint64(len(open))
 	for id := range open {
@@ -179,7 +179,7 @@ func (m *App) previousAgentItems() ([]ui.ListItem, string) {
 	items := make([]ui.ListItem, 0, len(cache.sessions))
 	for _, meta := range cache.sessions {
 		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != "") {
-			items = m.appendPreviousFamily(items, meta, now, searching)
+			items = m.agents.appendPreviousFamily(items, meta, now, searching)
 		}
 	}
 	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: m.agents.accordion.treeRevision, searching: searching, minute: now.Unix() / 60, items: items}
@@ -243,10 +243,10 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time) ui.ListItem {
 
 // appendPreviousFamily projects only the saved registry. Opening a root moves
 // its family to the live inventory; merely browsing does not hydrate any logs.
-func (m *App) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching bool) []ui.ListItem {
+func (a *agentsFeature) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMeta, now time.Time, searching bool) []ui.ListItem {
 	root := previousAgentItem(meta, now)
 	root.Foldable = len(meta.HistoryChildren) > 0 && !searching
-	root.Folded = root.Foldable && !m.agents.accordion.expandedFamilies[root.ID]
+	root.Folded = root.Foldable && !a.accordion.expandedFamilies[root.ID]
 	if count := len(meta.HistoryChildren); count > 0 {
 		root.Trailing = ui.RowBadges{fmt.Sprintf("+%d", count)}
 	}
@@ -265,7 +265,7 @@ func (m *App) appendPreviousFamily(items []ui.ListItem, meta sessiondb.SessionMe
 			item := previousChildItem(meta.ID, child, now)
 			item.Depth, item.TreeLast = depth, i == len(children)-1
 			item.Foldable = len(byParent[child.ID]) > 0 && !searching
-			item.Folded = item.Foldable && !m.agents.accordion.expandedFamilies[item.ID]
+			item.Folded = item.Foldable && !a.accordion.expandedFamilies[item.ID]
 			items = append(items, item)
 			if !item.Folded {
 				appendBranch(child.ID, depth+1)

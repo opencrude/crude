@@ -39,7 +39,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	if x < m.sidebarHitWidth() {
 		return regionSidebar
 	}
-	if g := m.paneAt(x, y); g != nil {
+	if g := m.panes.paneAt(x, y); g != nil {
 		if y < g.body.Y {
 			return regionTabBar
 		}
@@ -74,7 +74,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	}
 
 	if m.isEditorActive() {
-		if y >= layout.ChatAreaTop && y < layout.ChatAreaTop+m.ChatAreaHeight {
+		if y >= layout.ChatAreaTop && y < layout.ChatAreaTop+m.chat.areaHeight {
 			return regionEditor
 		}
 	}
@@ -87,7 +87,7 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	// The file tree (sidebar) is already handled above (regionSidebar
 	// check), so the launcher never interferes with it.
 	if m.AgentView.VisibleCount() == 0 && m.EditorState.ActiveView == "" && m.launcher.screen != nil {
-		if y >= layout.ChatAreaTop && y < layout.ChatAreaTop+m.ChatAreaHeight {
+		if y >= layout.ChatAreaTop && y < layout.ChatAreaTop+m.chat.areaHeight {
 			return regionLauncher
 		}
 		// Fall through: clicks below the chat area go to the input
@@ -99,10 +99,10 @@ func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
 	}
 
 	if m.OverlayState.IsChat() {
-		if !m.inputRect.Empty() && y >= m.inputRect.Y {
+		if !m.composer.rect.Empty() && y >= m.composer.rect.Y {
 			return regionInput
 		}
-		inputStartLine := m.ChatAreaHeight + m.chromeTopRow() + m.sessions.deckRect.H
+		inputStartLine := m.chat.areaHeight + m.chromeTopRow() + m.sessions.deckRect.H
 		if y >= inputStartLine {
 			return regionInput
 		}
@@ -158,8 +158,8 @@ func (m *App) routeInputMouse(msg tea.Msg) []tea.Cmd {
 	if n := m.AgentView.ActiveNode(); n != nil && n.State != nil {
 		canType = !n.State.Completed && n.State.IsActive()
 	}
-	updated, cmd, evt := m.Input.Update(m.inputLocalMouse(msg), canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
-	m.Input = updated
+	updated, cmd, evt := m.composer.input.Update(m.inputLocalMouse(msg), canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
+	m.composer.input = updated
 	if cmd != nil {
 		cmds = append(cmds, cmd)
 	}
@@ -174,7 +174,7 @@ func (m *App) inputLocalMouse(msg tea.Msg) tea.Msg {
 	if m.rootHost == nil {
 		return msg
 	}
-	r, ok := m.screenRectOf(m.inputScreen.ID())
+	r, ok := m.screenRectOf(m.composer.screen.ID())
 	if !ok || r.Empty() {
 		return msg
 	}
@@ -288,7 +288,7 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		// Click-away dismisses the current draft's range, not a different
 		// session's saved range just restored by activating its pane.
 		if m.ActiveSession == previousSession {
-			m.Input.ClearInputSelection()
+			m.composer.input.ClearInputSelection()
 		}
 		m.unfocus()
 	case regionInput:
@@ -439,16 +439,16 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 		// Hover uses the same z-order authority as click and wheel; creation
 		// order can differ after a user raises an older pane window.
 		if fw := m.windowManager.WindowAt(mouse.X, mouse.Y); fw != nil {
-			if m.chatScreen != nil {
-				m.chatScreen.ClearPaneGutterHover()
+			if m.chat.screen != nil {
+				m.chat.screen.ClearPaneGutterHover()
 			}
 			m.handlePopupContentHover(fw, mouse.X, mouse.Y, mouse.Button)
 			return m, tea.Batch(cmds...)
 		}
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, true)
-	if region != regionChat && m.chatScreen != nil {
-		m.chatScreen.ClearPaneGutterHover()
+	if region != regionChat && m.chat.screen != nil {
+		m.chat.screen.ClearPaneGutterHover()
 	}
 
 	// The root Host is the one hover authority for every shell region (dock,
@@ -462,7 +462,7 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case regionInput, regionChat:
-		if m.Input.InputDragging() {
+		if m.composer.input.InputDragging() {
 			return m, tea.Batch(m.routeInputMouse(msg)...)
 		}
 	case regionLauncher:
@@ -570,7 +570,7 @@ func (m *App) dispatchMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 		return m, tea.Batch(cmds...)
 
 	case regionInput:
-		if m.Input.InputDragging() {
+		if m.composer.input.InputDragging() {
 			cmds = append(cmds, m.routeInputMouse(msg)...)
 			return m, tea.Batch(cmds...)
 		}
@@ -583,7 +583,7 @@ func (m *App) dispatchMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 		return m, tea.Batch(cmds...)
 
 	case regionChat:
-		if m.Input.InputDragging() {
+		if m.composer.input.InputDragging() {
 			cmds = append(cmds, m.routeInputMouse(msg)...)
 			return m, tea.Batch(cmds...)
 		}
@@ -669,7 +669,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState
-	if g := m.paneAt(mouse.X, mouse.Y); g != nil && m.Win.GroupActiveTab(g.id) == nil && !m.launcherHostVisible() {
+	if g := m.panes.paneAt(mouse.X, mouse.Y); g != nil && m.Win.GroupActiveTab(g.id) == nil && !m.launcherHostVisible() {
 		return m, m.openContextMenuState(mouse, m.emptyPaneMenu())
 	}
 	switch region {
@@ -701,7 +701,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		st.Sections = append(st.Sections, m.textClipboardMenuSection(hit))
 	}
 	open := m.openContextMenuState(mouse, st)
-	if region == regionSidebar && m.activityView == activityFiles && st != nil && st == m.LastContextMenu {
+	if region == regionSidebar && m.activity.view == activityFiles && st != nil && st == m.LastContextMenu {
 		path := m.pathUnderMouse(mouse)
 		if path != "" && !m.Tree.Model.IsDir(path) {
 			return m, tea.Batch(open, m.readLFSMenu(st, path))

@@ -53,12 +53,12 @@ func TestChildRawReasoningStaysInItsPaneWhileParentHasCompactThinking(t *testing
 	}
 	app.switchToAgentView("child")
 	app.paintShellFrame()
-	if line := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1); strings.Contains(line, "Raw child investigation") || strings.Contains(line, "Parent summary") {
+	if line := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1); strings.Contains(line, "Raw child investigation") || strings.Contains(line, "Parent summary") {
 		t.Fatalf("child raw trace or parent summary leaked into child strip: %q", line)
 	}
 	app.switchToAgentView("parent")
 	app.paintShellFrame()
-	if line := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1); !strings.Contains(line, "Parent summary") || strings.Contains(line, "Raw child investigation") {
+	if line := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1); !strings.Contains(line, "Parent summary") || strings.Contains(line, "Raw child investigation") {
 		t.Fatalf("parent strip lost its own reasoning: %q", line)
 	}
 }
@@ -130,15 +130,15 @@ func TestResponsesVerboseSummaryPromotesForRootAndChildWithoutReclassification(t
 						t.Fatal("promoted summary has no scrolling body")
 					}
 					painted := false
-					for row, info := range app.chatScreen.ViewportPaneLineMap() {
-						if info.PaneID == paneID && strings.Contains(shellBufferRow(app, app.chatRect.Y+row), "MORE-EVIDENCE") {
+					for row, info := range app.chat.screen.ViewportPaneLineMap() {
+						if info.PaneID == paneID && strings.Contains(shellBufferRow(app, app.chat.rect.Y+row), "MORE-EVIDENCE") {
 							painted = true
 						}
 					}
 					if !painted {
 						t.Fatal("latest streamed content is not painted in the thinking pane")
 					}
-					if strings.Contains(shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1), "MORE-EVIDENCE") {
+					if strings.Contains(shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1), "MORE-EVIDENCE") {
 						t.Fatal("promoted body duplicated in activity strip")
 					}
 					if child && app.thinkingPaneID(app.ws.AgentMgr().Node("parent").State) != "" {

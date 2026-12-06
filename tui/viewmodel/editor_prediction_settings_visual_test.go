@@ -221,7 +221,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	if m.calls.Load() != 0 {
 		return false, fmt.Errorf("preferences caused forbidden provider HTTP calls: %d", m.calls.Load())
 	}
-	if m.Input.Value() != predictionSettingsPrivateDraft {
+	if m.composer.input.Value() != predictionSettingsPrivateDraft {
 		return false, fmt.Errorf("native settings input consumed the private composer")
 	}
 	draft, saved := model.AppSettings(), m.ws.LoadAppSettings()
@@ -393,7 +393,7 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 		t.Fatal("fixture could not mount Workspace Settings")
 	}
 	selectSettingsCategory(t, body, "Code Intelligence")
-	shell.app.Input.SetInput(predictionSettingsPrivateDraft)
+	shell.app.composer.input.SetInput(predictionSettingsPrivateDraft)
 	m := &predictionSettingsVisualModel{
 		App: shell.app, calls: &calls, rootIdentity: rootIdentity, connectionIdentity: connectionIdentity,
 		settled: make(chan int, len(predictionSettingsVisualPhases)),

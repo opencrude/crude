@@ -107,7 +107,7 @@ func TestSessionDeckReservesNativeRegionBelowMessages(t *testing.T) {
 	if app.sessions.deckRect.Empty() {
 		t.Fatal("layout did not reserve a native session deck region")
 	}
-	if got, want := app.sessions.deckRect.Y, app.ChatAreaHeight+app.chromeTopRow(); got != want {
+	if got, want := app.sessions.deckRect.Y, app.chat.areaHeight+app.chromeTopRow(); got != want {
 		t.Fatalf("deck Y=%d, want directly below messages at %d", got, want)
 	}
 	if region := app.classifyShellRegion(app.sessions.deckRect.X, app.sessions.deckRect.Y, false); region != regionSessionDeck {

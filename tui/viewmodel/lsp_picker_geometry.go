@@ -35,21 +35,21 @@ func (m *App) positionEditorPickers() {
 	if m.overlayHost == nil {
 		return
 	}
-	if state := m.navigation; state != nil && !state.landing {
+	if state := m.lsp.navigation; state != nil && !state.landing {
 		if window := m.overlayHost.Window(navigationOverlay); window != nil {
 			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
 				m.placeEditorPicker(window, frame, state.editor)
 			}
 		}
 	}
-	if state := m.codeActions; state != nil {
+	if state := m.lsp.codeActions; state != nil {
 		if window := m.overlayHost.Window(codeActionsOverlay); window != nil {
 			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
 				m.placeEditorPicker(window, frame, state.editor)
 			}
 		}
 	}
-	if state := m.inlayInspector; state != nil {
+	if state := m.lsp.inlayInspector; state != nil {
 		if window := m.overlayHost.Window(ui.OverlayInlayHints); window != nil {
 			if frame, ok := window.Content.(*ui.WindowFrameWidget); ok {
 				m.placeEditorPickerHeight(window, frame, state.request.view.editor, 18)

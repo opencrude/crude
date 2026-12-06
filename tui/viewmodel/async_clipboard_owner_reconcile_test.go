@@ -216,7 +216,7 @@ func TestEditorCtrlVAsyncResultKeepsInitiatingEditor(t *testing.T) {
 	if got := second.Value(); got != "" {
 		t.Fatalf("newly focused editor was mutated: %q", got)
 	}
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("chat input was mutated: %q", got)
 	}
 }

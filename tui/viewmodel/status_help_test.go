@@ -20,7 +20,7 @@ func TestEditorHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package sample\n\nfunc handle() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +34,8 @@ func TestEditorHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 	_ = app.computeContentLayout()
 	// The real editor tab reserves its strip, but contextual help reserves
 	// no additional separator or content row.
-	if want := 30 - app.chromeBottomRows() - app.chromeTopRow(); app.ChatAreaHeight != want {
-		t.Fatalf("editor should reclaim help separator and row: height=%d, want %d", app.ChatAreaHeight, want)
+	if want := 30 - app.chromeBottomRows() - app.chromeTopRow(); app.chat.areaHeight != want {
+		t.Fatalf("editor should reclaim help separator and row: height=%d, want %d", app.chat.areaHeight, want)
 	}
 }
 
@@ -56,10 +56,10 @@ func TestInlineModeHelpMovesToStatusWithoutReservingRows(t *testing.T) {
 		t.Fatalf("status help should use compact status-bar chrome: %q", help)
 	}
 
-	inputLines := app.Input.ShellHeight(app.width)
+	inputLines := app.composer.input.ShellHeight(app.width)
 	wantHeight := max(app.height-app.chromeBottomRows()-app.chromeTopRow()-app.sessions.deckRect.H-inputLines, 1)
-	if app.ChatAreaHeight != wantHeight {
-		t.Fatalf("inline mode should reclaim help separator and row: height=%d, want %d", app.ChatAreaHeight, wantHeight)
+	if app.chat.areaHeight != wantHeight {
+		t.Fatalf("inline mode should reclaim help separator and row: height=%d, want %d", app.chat.areaHeight, wantHeight)
 	}
 }
 
@@ -80,12 +80,12 @@ func TestComposerHelpMovesToStatusWithoutRenderingInInput(t *testing.T) {
 	if !strings.Contains(help, "Enter send") || !strings.Contains(help, "Ctrl+O attach file") {
 		t.Fatalf("composer guidance should appear in status context: %q", help)
 	}
-	inputLines := app.Input.ShellHeight(100)
+	inputLines := app.composer.input.ShellHeight(100)
 	if inputLines > 2 {
 		t.Fatalf("composer guidance must not reserve an input row: shell=%d rows", inputLines)
 	}
 
-	app.Input.DismissHint()
+	app.composer.input.DismissHint()
 	if got := app.contextualHelpView(); got != "" {
 		t.Fatalf("dismissed composer guidance should leave status context, got %q", got)
 	}
@@ -101,7 +101,7 @@ func TestEditorContextHelpDerivesShortcutsFromRegistry(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestEditorContextHelpFallsBackEmptyRegistry(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
 	}

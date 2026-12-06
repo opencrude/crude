@@ -160,7 +160,7 @@ func completionTestApp(t *testing.T, width, height int, text string) (*App, *com
 	app.ws = port
 	t.Cleanup(func() { app.closeCompletionPopup(); app.ws = original })
 	app.Update(tea.WindowSizeMsg{Width: width, Height: height})
-	app.Input.SetInput("keep completion private draft")
+	app.composer.input.SetInput("keep completion private draft")
 	app.setFocusEditor()
 	app.paintShellFrame()
 	return app, port
@@ -211,7 +211,7 @@ func TestCompletionNativeSelectionPaintsOnlyOriginalSelectedDocumentation(t *tes
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			app, port := completionTestApp(t, size[0], size[1], "pr")
 			completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-			if app.completion == nil || app.completion.screen == nil || app.completion.screen.SelectedID() != "original:0" {
+			if app.lsp.completion == nil || app.lsp.completion.screen == nil || app.lsp.completion.screen.SelectedID() != "original:0" {
 				t.Fatal("registry Ctrl+Space did not mount the native first row")
 			}
 			completionRequireText(t, app, []string{"FIRST_SELECTED_DOC"}, []string{"SECOND_SELECTED_DOC", "Completions ·"})
@@ -220,7 +220,7 @@ func TestCompletionNativeSelectionPaintsOnlyOriginalSelectedDocumentation(t *tes
 				t.Fatal("the native chooser List is not mounted")
 			}
 			completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
-			if app.completion.screen.SelectedID() != "original:1" {
+			if app.lsp.completion.screen.SelectedID() != "original:1" {
 				t.Fatal("duplicate labels hid the actual native identity change")
 			}
 			completionRequireText(t, app, []string{"**SECOND_SELECTED_DOC**"}, []string{"FIRST_SELECTED_DOC"})
@@ -237,8 +237,8 @@ func TestCompletionNativeSelectionPaintsOnlyOriginalSelectedDocumentation(t *tes
 				t.Fatalf("registry did not preserve exact invocation operands: %+v", requests)
 			}
 			completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
-			if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) || !app.EditorState.Editor.IsOpen() ||
-				app.EditorState.Editor.Value() != "pr" || app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) || !app.EditorState.Editor.IsOpen() ||
+				app.EditorState.Editor.Value() != "pr" || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("completion-only navigation/close changed source, editor lifetime or composer")
 			}
 			select {
@@ -299,7 +299,7 @@ func TestCompletionResolveUsesOriginalIdentityAndAcceptsOnlyInitialSnippet(t *te
 				completionTestKey(t, app, tea.KeyPressMsg{Code: key})
 				ed := app.EditorState.Editor
 				if ed.Value() != "print(value, value)" || !ed.SnippetActive() || ed.SelectedText() != "value" ||
-					app.completion != nil || app.editor.snippet == nil {
+					app.lsp.completion != nil || app.editor.snippet == nil {
 					t.Fatalf("acceptance did not retain initial insertion/first snippet field: %q selected=%q", ed.Value(), ed.SelectedText())
 				}
 				reads := port.reads()
@@ -315,7 +315,7 @@ func TestCompletionResolveUsesOriginalIdentityAndAcceptsOnlyInitialSnippet(t *te
 						t.Fatalf("read %d not original exact object: got %+v want %+v", i, reads[i], want)
 					}
 				}
-				if app.Input.Value() != "keep completion private draft" {
+				if app.composer.input.Value() != "keep completion private draft" {
 					t.Fatal("acceptance consumed composer")
 				}
 			})
@@ -328,7 +328,7 @@ func TestCompletionMountedNativeSemanticSelectionAndActivationUseOriginalRow(t *
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			app, port := completionTestApp(t, size[0], size[1], "pr")
 			completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-			s := app.completion
+			s := app.lsp.completion
 			if s == nil || s.screen == nil {
 				t.Fatal("chooser not mounted")
 			}
@@ -358,8 +358,8 @@ func TestCompletionMountedNativeSemanticSelectionAndActivationUseOriginalRow(t *
 			}
 			completionRequireText(t, app, []string{"SECOND_SELECTED_DOC"}, []string{"FIRST_SELECTED_DOC"})
 			operate("activate", "original:1")
-			if app.completion != nil || app.EditorState.Editor.Value() != "second" ||
-				app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.EditorState.Editor.Value() != "second" ||
+				app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("semantic activation did not use the selected original insertion")
 			}
 			reads := port.reads()
@@ -377,9 +377,9 @@ func TestCompletionPassiveDocsScrollSelectAndForwardTypingExactlyOnce(t *testing
 			port.set.Entries[0].Documentation.Value = "SCROLL_TOP\n" + strings.Repeat("Independent documentation line\n", 60) + "SCROLL_BOTTOM"
 			completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 			completionRequireText(t, app, []string{"SCROLL_TOP"}, []string{"SCROLL_BOTTOM", "SECOND_SELECTED_DOC"})
-			s := app.completion
+			s := app.lsp.completion
 			completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyPgDown, Mod: tea.ModCtrl})
-			if app.completion != s || s.screen.SelectedID() != "original:0" {
+			if app.lsp.completion != s || s.screen.SelectedID() != "original:0" {
 				t.Fatal("documentation paging changed completion selection")
 			}
 			completionRequireText(t, app, []string{"Independent documentation"}, []string{"SCROLL_TOP", "SECOND_SELECTED_DOC"})
@@ -414,11 +414,11 @@ func TestCompletionPassiveDocsScrollSelectAndForwardTypingExactlyOnce(t *testing
 			if !selected {
 				t.Fatal("mounted read-only documentation did not support native selection")
 			}
-			if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.Input.Value() != "keep completion private draft" {
+			if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("selecting read-only documentation changed source/composer")
 			}
 			completionTestKey(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
-			if app.completion != nil || app.EditorState.Editor.Value() != "prx" || app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.EditorState.Editor.Value() != "prx" || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatalf("passive documentation did not close and forward typing exactly once: %q", app.EditorState.Editor.Value())
 			}
 		})
@@ -484,7 +484,7 @@ func TestCompletionLateInitialResolveAndAcceptanceRepliesCannotReviveInvalidated
 				var late tea.Msg
 				if stage == "initial" {
 					_, cmd := app.dispatchEditorKey(tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-					if cmd == nil || app.completion == nil {
+					if cmd == nil || app.lsp.completion == nil {
 						t.Fatal("initial invocation not admitted")
 					}
 					late = cmd()
@@ -504,12 +504,12 @@ func TestCompletionLateInitialResolveAndAcceptanceRepliesCannotReviveInvalidated
 					if stage == "accept" {
 						_, read = app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 					}
-					if read == nil || app.completion == nil || app.completion.pending == nil {
+					if read == nil || app.lsp.completion == nil || app.lsp.completion.pending == nil {
 						t.Fatal("read was not admitted")
 					}
 					// Read directly through the authoritative current read token, not
 					// a BatchMsg envelope returned by App.Update.
-					pending := app.completion.pending
+					pending := app.lsp.completion.pending
 					result, err := port.InspectLSPCompletion(context.Background(), "original-set", strings.Repeat("d", 64), "original:0", stage == "resolve")
 					late = completionReadMsg{read: pending, result: result, err: err}
 				}
@@ -517,14 +517,14 @@ func TestCompletionLateInitialResolveAndAcceptanceRepliesCannotReviveInvalidated
 				app.syncCompletion()
 				_, cmd := app.Update(late)
 				runAppCommand(t, app, cmd)
-				if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) || completionPaintedText(app) != "" {
+				if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) || completionPaintedText(app) != "" {
 					t.Fatal("late result painted or reopened invalidated completion")
 				}
 				want := "pr"
 				if change == "source" {
 					want = "prx"
 				}
-				if originalEditor.Value() != want || app.Input.Value() != "keep completion private draft" {
+				if originalEditor.Value() != want || app.composer.input.Value() != "keep completion private draft" {
 					t.Fatal("late result mutated original source/private draft")
 				}
 				if change == "escape" && !originalEditor.IsOpen() {
@@ -564,7 +564,7 @@ func TestCompletionAllAnswersUseOriginalContextBarrierAndQuietAutomaticResults(t
 				}
 				_, next := app.Update(cmd())
 				runAppCommand(t, app, next)
-				if app.completion == nil || app.completion.screen != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
+				if app.lsp.completion == nil || app.lsp.completion.screen != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 					t.Fatal("answer escaped its original context publication barrier")
 				}
 				for _, summary := range []string{"Could not get completions.", "No suggestions at this position.", "This language server does not support completion."} {
@@ -584,7 +584,7 @@ func TestCompletionAllAnswersUseOriginalContextBarrierAndQuietAutomaticResults(t
 				} else if answer == "items" {
 					completionRequireText(t, app, []string{"FIRST_SELECTED_DOC"}, []string{"SECOND_SELECTED_DOC"})
 				} else {
-					if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
+					if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 						t.Fatal("negative answer did not settle after exact publication")
 					}
 					notice := map[string]string{"empty": "No suggestions at this position.", "null": "No suggestions at this position.",
@@ -593,7 +593,7 @@ func TestCompletionAllAnswersUseOriginalContextBarrierAndQuietAutomaticResults(t
 						t.Fatalf("explicit/automatic feedback distinction lost: %q automatic=%t", notice, automatic)
 					}
 				}
-				if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.Input.Value() != "keep completion private draft" {
+				if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.composer.input.Value() != "keep completion private draft" {
 					t.Fatal("context barrier changed source/private draft")
 				}
 			})
@@ -614,10 +614,10 @@ func TestCompletionOldSelectedResolveCannotReplaceCurrentDuplicateLabelDocs(t *t
 	}
 	app.handleCompletionResult(msg)
 	firstResolve := app.syncCompletion()
-	if firstResolve == nil || app.completion == nil || app.completion.pending == nil {
+	if firstResolve == nil || app.lsp.completion == nil || app.lsp.completion.pending == nil {
 		t.Fatal("initial resolve was not admitted")
 	}
-	old := app.completion.pending
+	old := app.lsp.completion.pending
 	late := firstResolve()
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
 	if old.owner.screen.SelectedID() != "original:1" {
@@ -626,7 +626,7 @@ func TestCompletionOldSelectedResolveCannotReplaceCurrentDuplicateLabelDocs(t *t
 	_, cmd := app.Update(late)
 	runAppCommand(t, app, cmd)
 	completionRequireText(t, app, []string{"SECOND_RESOLVED_DOC"}, []string{"FIRST_RESOLVED_DOC", "FIRST_SELECTED_DOC"})
-	if app.completion != old.owner || app.completion.screen.SelectedID() != "original:1" {
+	if app.lsp.completion != old.owner || app.lsp.completion.screen.SelectedID() != "original:1" {
 		t.Fatal("late old-row read dismissed or replaced the current invocation")
 	}
 }
@@ -661,8 +661,8 @@ func TestCompletionRejectsUnqualifiedInitialAndInspectionEvidence(t *testing.T) 
 			}
 			_, next := app.Update(msg)
 			runAppCommand(t, app, next)
-			if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) ||
-				app.EditorState.Editor.Value() != "pr" || app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) ||
+				app.EditorState.Editor.Value() != "pr" || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("unqualified initial result painted or mutated source/private draft")
 			}
 		})
@@ -672,10 +672,10 @@ func TestCompletionRejectsUnqualifiedInitialAndInspectionEvidence(t *testing.T) 
 			app, port := completionTestApp(t, 160, 40, "pr")
 			completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			if cmd == nil || app.completion == nil || app.completion.pending == nil {
+			if cmd == nil || app.lsp.completion == nil || app.lsp.completion.pending == nil {
 				t.Fatal("acceptance read not admitted")
 			}
-			pending := app.completion.pending
+			pending := app.lsp.completion.pending
 			result, err := port.InspectLSPCompletion(context.Background(), "original-set", strings.Repeat("d", 64), "original:0", false)
 			if err != nil {
 				t.Fatal(err)
@@ -700,8 +700,8 @@ func TestCompletionRejectsUnqualifiedInitialAndInspectionEvidence(t *testing.T) 
 			}
 			_, next := app.Update(completionReadMsg{read: pending, result: result})
 			runAppCommand(t, app, next)
-			if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) ||
-				app.EditorState.Editor.Value() != "pr" || app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) ||
+				app.EditorState.Editor.Value() != "pr" || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("unqualified original-object inspection authorized an insertion")
 			}
 		})
@@ -713,17 +713,17 @@ func TestCompletionInspectionErrorRemainsInertAndPendingEscapeDoesNotCloseEditor
 		t.Run(fmt.Sprintf("pending-escape/automatic=%t", automatic), func(t *testing.T) {
 			app, _ := completionTestApp(t, 80, 24, "pr")
 			cmd := app.requestCompletion(automatic, insight.LSPCompletionContext{})
-			s := app.completion
+			s := app.lsp.completion
 			if cmd == nil || s == nil {
 				t.Fatal("pending request not admitted")
 			}
 			completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
-			if app.completion != nil || s.ctx.Err() == nil || !s.released || !s.editor.IsOpen() || s.editor.Value() != "pr" {
+			if app.lsp.completion != nil || s.ctx.Err() == nil || !s.released || !s.editor.IsOpen() || s.editor.Value() != "pr" {
 				t.Fatal("pending Esc did not cancel only the completion invocation")
 			}
 			_, next := app.Update(cmd())
 			runAppCommand(t, app, next)
-			if app.completion != nil || !s.editor.IsOpen() || s.editor.Value() != "pr" {
+			if app.lsp.completion != nil || !s.editor.IsOpen() || s.editor.Value() != "pr" {
 				t.Fatal("cancelled request revived UI or closed editor")
 			}
 		})
@@ -743,7 +743,7 @@ func TestCompletionInspectionErrorRemainsInertAndPendingEscapeDoesNotCloseEditor
 			}
 			completionRequireText(t, app, []string{status, "FIRST_SELECTED_DOC"}, []string{"FIRST_RESOLVED_DOC", "SECOND_SELECTED_DOC"})
 			if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() ||
-				app.Input.Value() != "keep completion private draft" {
+				app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("failed inspection inserted or consumed source/draft")
 			}
 		})

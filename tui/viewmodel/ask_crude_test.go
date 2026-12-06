@@ -57,9 +57,9 @@ func askChat(t *testing.T, app *App) *window.Tab {
 
 func askComposerRef(t *testing.T, app *App) sessiondb.Reference {
 	t.Helper()
-	ids := app.Input.ReferencedIDs()
+	ids := app.composer.input.ReferencedIDs()
 	if len(ids) != 1 {
-		t.Fatalf("composer references = %v, want one; draft %q", ids, app.Input.Value())
+		t.Fatalf("composer references = %v, want one; draft %q", ids, app.composer.input.Value())
 	}
 	ref, ok := app.RefStore().Reference(ids[0])
 	if !ok {
@@ -95,8 +95,8 @@ func TestAskCrudeSplitsBesideTheCodeAndAttachesTheSelection(t *testing.T) {
 	if ref.Content != "package store\n\nfunc A() {}" || !strings.HasSuffix(ref.FilePath, "store.go") {
 		t.Fatalf("captured %q from %q", ref.Content, ref.FilePath)
 	}
-	if !strings.HasPrefix(app.Input.Value(), "[store.go:1-3] ") {
-		t.Fatalf("draft %q does not start with the chip and a space", app.Input.Value())
+	if !strings.HasPrefix(app.composer.input.Value(), "[store.go:1-3] ") {
+		t.Fatalf("draft %q does not start with the chip and a space", app.composer.input.Value())
 	}
 }
 
@@ -125,7 +125,7 @@ func TestAskCrudeReusesAVisibleChatAndKeepsItsDraft(t *testing.T) {
 	openEditorTabs(t, app, "code.go")
 	pressAskCrude(t, app)
 	first := askChat(t, app)
-	app.Input.SetInput(app.Input.Value() + "why")
+	app.composer.input.SetInput(app.composer.input.Value() + "why")
 	editorGroup := app.Win.GroupIDs()[0]
 	app.focusMainGroup(editorGroup)
 	app.setFocusEditor()
@@ -135,7 +135,7 @@ func TestAskCrudeReusesAVisibleChatAndKeepsItsDraft(t *testing.T) {
 	if second := askChat(t, app); second.ID != first.ID {
 		t.Fatal("a second Ask opened another chat while one was visible")
 	}
-	if got := app.Input.Value(); got != "[code.go:1] why [code.go:1] " || len(app.Input.ReferencedIDs()) != 1 {
+	if got := app.composer.input.Value(); got != "[code.go:1] why [code.go:1] " || len(app.composer.input.ReferencedIDs()) != 1 {
 		t.Fatalf("draft = %q", got)
 	}
 }
@@ -192,8 +192,8 @@ func TestAskCrudeExplainSendsThePreparedPromptToANewChat(t *testing.T) {
 	if len(messages) == 0 || !strings.Contains(messages[0].Content, "Explain [explain.go:1].") {
 		t.Fatalf("first message = %+v", messages)
 	}
-	if app.Input.Value() != "" {
-		t.Fatalf("a sent prompt left a draft: %q", app.Input.Value())
+	if app.composer.input.Value() != "" {
+		t.Fatalf("a sent prompt left a draft: %q", app.composer.input.Value())
 	}
 }
 

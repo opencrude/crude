@@ -26,18 +26,18 @@ func gitRepositoryPathKey(name string) string {
 	return path.Clean(name)
 }
 
-func (m *App) queueGitAllChanges(force bool) {
-	s := &m.git.repositoryCatalog
+func (g *gitFeature) queueAllChanges(force bool) {
+	s := &g.repositoryCatalog
 	if s.pending == nil {
 		s.pending = make(map[string]bool, len(s.rows))
 	}
-	current := m.git.panel.Snapshot().RepositoryRoot
+	current := g.panel.Snapshot().RepositoryRoot
 	for _, row := range s.rows {
 		if row.Root == current {
 			continue
 		}
 		if force {
-			m.invalidateGitRepositoryState(row.Root)
+			g.invalidateRepositoryState(row.Root)
 		} else if s.states[row.Root].at.IsZero() {
 			if _, ok := s.pending[row.Root]; !ok {
 				s.pending[row.Root] = false
@@ -107,7 +107,7 @@ func (m *App) toggleGitChangesScope() tea.Cmd {
 	if !all {
 		return m.prepareGitChangesIfVisible()
 	}
-	m.queueGitAllChanges(false)
+	m.git.queueAllChanges(false)
 	m.projectGitAllChanges(true)
 	return m.tickGitRepositoryStates(time.Now())
 }

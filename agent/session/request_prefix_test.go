@@ -86,7 +86,7 @@ func testChildPrefixReopen(t *testing.T, standard, category string) {
 	store := attachDelegationTestCollaboration(t, s)
 	runner := NewSubAgentRunner(s, 1)
 	s.subAgentSup = runner
-	runner.SetParentToolFn(s.newToolFn(false))
+	runner.SetParentToolFn(s.newToolFn())
 	task, err := runner.StartAgent(t.Context(), map[string]any{
 		"category": category, "description": "Keep the exact child assignment.\n" + strings.Repeat("Retained evidence.\n", 600), "isolation": "shared",
 	})

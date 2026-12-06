@@ -47,14 +47,14 @@ func (m *App) syncNavigationHistory() {
 	if !ok {
 		return
 	}
-	m.navHistory.Observe(loc)
+	m.places.history.Observe(loc)
 }
 
 // noteLeavingPlace runs before every tab switch is applied: the focused file
 // view is the place being left, with its caret as it is now. A switch made
 // outside an update (an open from a menu callback) is then still recorded.
 func (m *App) noteLeavingPlace() {
-	if m.restoringNavigation || m.EditorState == nil {
+	if m.places.restoring || m.EditorState == nil {
 		return
 	}
 
@@ -64,14 +64,14 @@ func (m *App) noteLeavingPlace() {
 	}
 	loc := placenav.Location{Tab: v.Tab, Group: m.Win.GroupOf(v.Tab), Path: v.Path}
 	loc.Caret, loc.ScrollY = v.Editor.Caret()
-	m.navHistory.BeforeLeaving(loc, func(tab window.TabID) bool { return m.Win.IndexOf(tab) >= 0 })
+	m.places.history.BeforeLeaving(loc, func(tab window.TabID) bool { return m.Win.IndexOf(tab) >= 0 })
 }
 
 // recordNavigationOrigin keeps the current place before an explicit jump, even
 // a short one inside the same file.
 func (m *App) recordNavigationOrigin() {
 	if loc, ok := m.currentNavLocation(); ok {
-		m.navHistory.RecordOrigin(loc)
+		m.places.history.RecordOrigin(loc)
 	}
 }
 
@@ -79,12 +79,12 @@ func (m *App) recordNavigationOrigin() {
 // one, so the next jump records it.
 func (m *App) recordNavigationLanding() {
 	if loc, ok := m.currentNavLocation(); ok {
-		m.navHistory.Arrive(loc)
+		m.places.history.Arrive(loc)
 	}
 }
 
 func (m *App) canNavigate(back bool) bool {
-	return m.navHistory.CanMove(back, m.navLocationReachable)
+	return m.places.history.CanMove(back, m.navLocationReachable)
 }
 
 func (m *App) navLocationReachable(loc placenav.Location) bool {
@@ -96,7 +96,7 @@ func (m *App) navLocationReachable(loc placenav.Location) bool {
 func (m *App) navigateHistory(back bool) tea.Cmd {
 	m.syncNavigationHistory()
 	current, observed := m.currentNavLocation()
-	if loc, ok := m.navHistory.Move(back, current, observed, m.navLocationReachable); ok {
+	if loc, ok := m.places.history.Move(back, current, observed, m.navLocationReachable); ok {
 		return m.restoreNavLocation(loc)
 	}
 	return nil
@@ -104,8 +104,8 @@ func (m *App) navigateHistory(back bool) tea.Cmd {
 
 func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 	m.closeNavigation()
-	m.restoringNavigation = true
-	defer func() { m.restoringNavigation = false }()
+	m.places.restoring = true
+	defer func() { m.places.restoring = false }()
 	if index := m.Win.IndexOf(loc.Tab); index >= 0 {
 		if index != m.Win.ActiveIndex() || m.Win.ActiveGroup() != loc.Group {
 			m.Win.SwitchTo(index)
@@ -128,7 +128,7 @@ func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 		m.handleTabSwitch()
 		v.Editor.RestoreCaret(loc.Caret, loc.ScrollY)
 		loc.Tab, loc.Group = v.Tab, group
-		m.navHistory.Arrive(loc)
+		m.places.history.Arrive(loc)
 		return nil
 	}
 	cmd := m.openPaneFiles([]string{loc.Path}, group)
@@ -137,7 +137,7 @@ func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 	}
 	restore := loc
 	loc.Tab = 0 // adopted by the view that opens
-	m.navHistory.Arrive(loc)
+	m.places.history.Arrive(loc)
 	return func() tea.Msg {
 		msg, ok := cmd().(paneFilesOpenedMsg)
 		if ok {

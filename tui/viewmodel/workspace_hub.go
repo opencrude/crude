@@ -142,8 +142,8 @@ func (m *App) hostOf(id ui.ComponentID) *ui.Host {
 	if host := m.mainHost(); host != nil && host.Component(id) != nil {
 		return host
 	}
-	if m.mainPanes != nil {
-		for _, pw := range m.mainPanes.windows {
+	if m.panes.layout != nil {
+		for _, pw := range m.panes.layout.windows {
 			if host := pw.frame.Host(); host.Component(id) != nil {
 				return host
 			}

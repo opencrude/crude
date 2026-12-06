@@ -58,7 +58,7 @@ func TestConnectedAutomaticCompletionWithRealPyright(t *testing.T) {
 			t.Cleanup(func() {
 				if t.Failed() {
 					source, ready := ed.CurrentInsightSource()
-					t.Logf("completion evidence: source=%+v acknowledged=%t caret=%d:%d caps=%+v intent=%+v request=%+v health=%+v", source, ready, ed.CursorLine(), ed.CursorCol(), shell.app.ws.LSPMgr().AssistanceCapabilities(path), shell.app.completionIntent, shell.app.completion, owned.LSPMgr.ServerHealthSnapshots())
+					t.Logf("completion evidence: source=%+v acknowledged=%t caret=%d:%d caps=%+v intent=%+v request=%+v health=%+v", source, ready, ed.CursorLine(), ed.CursorCol(), shell.app.ws.LSPMgr().AssistanceCapabilities(path), shell.app.lsp.completionIntent, shell.app.lsp.completion, owned.LSPMgr.ServerHealthSnapshots())
 				}
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -75,13 +75,13 @@ func TestConnectedAutomaticCompletionWithRealPyright(t *testing.T) {
 			shell.app.setFocusEditor()
 			renameConnectedKey(t, shell, tea.KeyPressMsg{Code: []rune(tc.typed)[0], Text: tc.typed})
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-				return shell.app.completion != nil && shell.app.completion.screen != nil
+				return shell.app.lsp.completion != nil && shell.app.lsp.completion.screen != nil
 			})
 			completionRequireText(t, shell.app, tc.suggestions, nil)
 			wantLabel := strings.TrimPrefix(tc.wanted, "device.")
 			// Navigate the real chooser, not a synthetic acceptance call.
-			for n := 0; n < len(shell.app.completion.set.Entries); n++ {
-				s := shell.app.completion
+			for n := 0; n < len(shell.app.lsp.completion.set.Entries); n++ {
+				s := shell.app.lsp.completion
 				selected := s.screen.SelectedID()
 				found := false
 				for _, row := range s.set.Entries {

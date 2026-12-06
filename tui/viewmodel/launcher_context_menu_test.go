@@ -17,7 +17,7 @@ func TestLauncherContextMenuOpensOnWorkspaceRow(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.width = 120
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = &TreeState{}
 	app.paintShellFrame()
 

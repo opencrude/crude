@@ -27,7 +27,7 @@ func (m *App) productComposerOwner(r control.Request) error {
 	if r.Caller.Kind == control.AgentCaller && r.Caller.AgentID != id {
 		return errors.New("another agent's private composer is denied")
 	}
-	if owner := m.draftOwner(m.ActiveSession); owner.loading {
+	if owner := m.composer.draftOwner(m.ActiveSession); owner.loading {
 		return errors.New("composer draft is loading")
 	}
 	return nil
@@ -44,7 +44,7 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 		if err := decodeShellInput(r.Input, &struct{}{}); err != nil {
 			return fail(control.Invalid, err.Error())
 		}
-		if len(m.Input.Value()) > control.MaxValueBytes/2 {
+		if len(m.composer.input.Value()) > control.MaxValueBytes/2 {
 			return fail(control.Unavailable, "draft exceeds bounded inspection; retained unchanged")
 		}
 		result.Output, _ = json.Marshal(struct {
@@ -53,7 +53,7 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 			Revision      uint64   `json:"revision"`
 			Epoch         uint64   `json:"open_epoch"`
 			PendingPastes bool     `json:"pending_pastes"`
-		}{m.Input.Value(), m.Input.SnapshotReferenceIDs(), m.Input.DraftRevision(), m.Input.DraftEpoch(), m.Input.HasPendingPastes()})
+		}{m.composer.input.Value(), m.composer.input.SnapshotReferenceIDs(), m.composer.input.DraftRevision(), m.composer.input.DraftEpoch(), m.composer.input.HasPendingPastes()})
 	case "composer.set":
 		var in struct {
 			Text *string `json:"text"`
@@ -64,7 +64,7 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 		if in.Text == nil || len(*in.Text) > 32768 {
 			return fail(control.Invalid, "text required within 32768 bytes")
 		}
-		m.Input.SetValuePreserveReferences(*in.Text)
+		m.composer.input.SetValuePreserveReferences(*in.Text)
 		m.persistComposerDraftIfChanged()
 	case "composer.reference":
 		var in struct {
@@ -81,7 +81,7 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 		if !ok {
 			return fail(control.Unavailable, "reference not owned by this session")
 		}
-		m.Input.InsertReference(ref)
+		m.composer.input.InsertReference(ref)
 		m.persistComposerDraftIfChanged()
 	case "capability.picker":
 		if err := decodeShellInput(r.Input, &struct{}{}); err != nil {
@@ -92,10 +92,10 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 		if err := decodeShellInput(r.Input, &struct{}{}); err != nil {
 			return fail(control.Invalid, err.Error())
 		}
-		if m.Input.HasPendingPastes() {
+		if m.composer.input.HasPendingPastes() {
 			return fail(control.Unavailable, "attachment persistence pending; draft retained")
 		}
-		if strings.TrimSpace(m.Input.Value()) == "" {
+		if strings.TrimSpace(m.composer.input.Value()) == "" {
 			return fail(control.Invalid, "empty draft")
 		}
 		cmd := m.submitControlComposer(r)
@@ -112,18 +112,18 @@ func (m *App) handleComposerProduct(msg shellport.ControlRequestMsg) (tea.Cmd, b
 
 func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 	service, ok := m.ws.(shellport.ControlInput)
-	if !ok || m.shellControlPending >= 16 {
+	if !ok || m.control.pending >= 16 {
 		return nil
 	}
 	owner, frontend := m.ws, m.ActiveSession
-	epoch, revision, generation := m.Input.DraftEpoch(), m.Input.DraftRevision(), m.workspaces.switchGen.Load()
+	epoch, revision, generation := m.composer.input.DraftEpoch(), m.composer.input.DraftRevision(), m.workspaces.switchGen.Load()
 	request := coreprotocol.ControlInputRequest{ControlRequestID: r.ID, SessionID: frontend.SessionID, AgentID: r.Target.ResourceID,
-		DraftEpoch: epoch, DraftRevision: revision, Text: m.Input.Value(), ReferenceIDs: m.Input.SnapshotReferenceIDs()}
+		DraftEpoch: epoch, DraftRevision: revision, Text: m.composer.input.Value(), ReferenceIDs: m.composer.input.SnapshotReferenceIDs()}
 	intent := &session.InputAdmissionIntent{SessionID: frontend.SessionID, AgentID: request.AgentID, DraftRevision: revision}
-	if m.pendingInputAdmissions == nil {
-		m.pendingInputAdmissions = make(map[*session.InputAdmissionIntent]struct{})
+	if m.composer.admissions == nil {
+		m.composer.admissions = make(map[*session.InputAdmissionIntent]struct{})
 	}
-	m.pendingInputAdmissions[intent] = struct{}{}
+	m.composer.admissions[intent] = struct{}{}
 	value := provider.InputFromControl(request.Text, request.ReferenceIDs, provider.ControlInputProvenance{ControlRequestID: r.ID, Caller: r.Caller})
 	return func() tea.Msg {
 		out, err := service.SubmitControlInput(context.Background(), request)
@@ -142,13 +142,13 @@ func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 
 func (m *App) finishComposerProduct(done shellControlDoneMsg, admission inputAdmissionMsg) tea.Cmd {
 	if admission.workspace != m.ws || admission.workspaceGen != m.workspaces.switchGen.Load() || admission.session == nil || m.ws.SessionsByAgent()[admission.agentID] != admission.session {
-		delete(m.pendingInputAdmissions, admission.intent)
+		delete(m.composer.admissions, admission.intent)
 		return m.failShellControl(done.request, control.Stale, "input receipt owner changed; original outcome must be inspected, never replayed")
 	}
 	r := admission.result.Receipt
 	queued := admission.result.Status == workspace.InputAdmissionQueued
 	if admission.intent == nil || r.SessionID != admission.session.SessionID || r.AgentID != admission.agentID || r.InputID != admission.intent.InputID || r.OwnerEpoch != admission.intent.OwnerEpoch || r.DraftRevision != admission.draftRevision || r.AcceptedAt.IsZero() || (!queued && (r.ContextRevision == 0 || !admission.intent.MatchesTurnGeneration(r.TurnGeneration))) {
-		delete(m.pendingInputAdmissions, admission.intent)
+		delete(m.composer.admissions, admission.intent)
 		return m.failShellControl(done.request, control.OperationFailed, "input not acknowledged; draft retained; inspect original control receipt before any new effect, never replay")
 	}
 	switch admission.result.Status {
@@ -164,7 +164,7 @@ func (m *App) finishComposerProduct(done shellControlDoneMsg, admission inputAdm
 		m.forceFrame()
 		return m.replyShellControl(done.request, result)
 	default:
-		delete(m.pendingInputAdmissions, admission.intent)
+		delete(m.composer.admissions, admission.intent)
 		return m.failShellControl(done.request, control.OperationFailed, "input rejected; draft retained")
 	}
 }

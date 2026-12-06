@@ -11,8 +11,10 @@ type agentsFeature struct {
 	prompts []*agentPromptState
 	// The Agents view's open sections for this attachment, its section specs
 	// published every frame, and the cached Previous agents rows.
-	accordion    agentSectionState
-	sectionSpecs [2]activitylist.Section
-	folded       map[string]bool // agent IDs whose children the Agents sidebar hides
-	foldRevision uint64
+	accordion            agentSectionState
+	sectionSpecs         [2]activitylist.Section
+	folded               map[string]bool // agent IDs whose children the Agents sidebar hides
+	foldRevision         uint64
+	pendingOrchestrators map[string]bool
+	previousRows         previousAgentRows
 }

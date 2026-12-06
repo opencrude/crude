@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"crude/agent/sessiondb"
 	"crude/types/setting"
@@ -38,11 +37,11 @@ func (s *Session) beginSettingsOperation() error {
 // beginSessionControlOperation owns the settings lock and session lifetime,
 // without invalidating goal handover before a caller can validate its action.
 func (s *Session) beginSessionControlOperation() error {
-	if s == nil || atomic.LoadInt32(&s.closing) != 0 {
+	if s == nil || s.closing.Load() != 0 {
 		return ErrSettingsSessionClosing
 	}
 	s.settingsOperationMu.Lock()
-	if atomic.LoadInt32(&s.closing) != 0 {
+	if s.closing.Load() != 0 {
 		s.settingsOperationMu.Unlock()
 		return ErrSettingsSessionClosing
 	}

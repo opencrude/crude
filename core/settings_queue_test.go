@@ -168,7 +168,7 @@ func TestQueuedSettingsSaveIsLoggedAndWithdrawnOnCancel(t *testing.T) {
 	}
 	select {
 	case result := <-saved:
-		if result.Error == nil || result.Error.Code != "cancelled" || !strings.Contains(result.Error.Message, "Nothing was changed: an account change is still running") {
+		if result.Error == nil || result.Error.Code != "cancelled" || !strings.Contains(result.Error.Message, "Nothing changed because an account change is still running.") {
 			t.Fatalf("withdrawn save must say nothing changed and why: %+v", result.Error)
 		}
 	case <-time.After(5 * time.Second):

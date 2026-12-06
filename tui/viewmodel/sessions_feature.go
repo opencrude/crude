@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 // sessionsFeature is the shell state of sessions: lifecycle requests, the
@@ -26,4 +27,6 @@ type sessionsFeature struct {
 	// for editor/divider/status and focus-stack updates).
 	deckRect    ui.Rect
 	projections *sessionProjectionRegistry
+	modelName   string
+	settings    setting.Settings
 }

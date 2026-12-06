@@ -199,7 +199,7 @@ func TestCompletedPaneAndActivityShareOneSpacer(t *testing.T) {
 		app.width = width
 		app.paintShellFrame()
 		childY, activityY := -1, -1
-		for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
+		for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
 			row := shellBufferRow(app, y)
 			if strings.Contains(row, "Finished child") {
 				childY = y

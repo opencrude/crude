@@ -35,10 +35,10 @@ func TestCompletionKnownBusyRecoversWithoutAnotherEdit(t *testing.T) {
 	port := &retryCompletionPort{completionTestPort: base, first: &coreprotocol.Fault{Code: "busy", Message: "capacity occupied"}}
 	app.ws = port
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-	if port.calls.Load() != 2 || app.completion == nil || !app.completion.shown || app.completion.screen == nil {
+	if port.calls.Load() != 2 || app.lsp.completion == nil || !app.lsp.completion.shown || app.lsp.completion.screen == nil {
 		t.Fatal("busy completion did not recover for the same source", port.calls.Load())
 	}
-	if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.Input.Value() != "keep completion private draft" {
+	if app.EditorState.Editor.Value() != "pr" || app.EditorState.Editor.Modified() || app.composer.input.Value() != "keep completion private draft" {
 		t.Fatal("completion retry changed source or draft")
 	}
 }
@@ -87,7 +87,7 @@ func inlayRetryFixture(t *testing.T, first error) (*App, *editor.Editor, *retryI
 	port := &retryInlayPort{inlayCursorWorkspace: &inlayCursorWorkspace{Workspace: original, service: service}, first: first}
 	app.ws = port
 	t.Cleanup(func() { app.resetInlayHints(); app.ws = original })
-	app.Input.SetInput("inlay retry draft")
+	app.composer.input.SetInput("inlay retry draft")
 	app.setFocusEditor()
 	app.View()
 	return app, ed, port
@@ -98,7 +98,7 @@ func TestInlayKnownBusyRecoversWithoutAnotherEdit(t *testing.T) {
 	if port.calls.Load() != 2 || !ed.HasInlayProjection() {
 		t.Fatal("busy inlay did not recover for the same source", port.calls.Load())
 	}
-	if ed.Value() != "abc\n" || ed.Modified() || app.Input.Value() != "inlay retry draft" {
+	if ed.Value() != "abc\n" || ed.Modified() || app.composer.input.Value() != "inlay retry draft" {
 		t.Fatal("inlay retry changed source or draft")
 	}
 }
@@ -151,7 +151,7 @@ func TestCompletionBusyRetryRetiresWithItsOwner(t *testing.T) {
 			if next := app.startCompletionRequest(due.owner); next != nil || port.calls.Load() != 1 {
 				t.Fatal("obsolete completion retry reached provider", change)
 			}
-			if app.Input.Value() != "keep completion private draft" {
+			if app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("retry consumed the draft")
 			}
 		})
@@ -162,7 +162,7 @@ func TestInlayBusyRetryRetiresWithItsOwner(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			app, ed, port := inlayRetryFixture(t, &coreprotocol.Fault{Code: "busy"})
 			app.syncInlayHints()
-			view := app.inlayViews[ed]
+			view := app.lsp.inlays[ed]
 			if view == nil || view.request == nil {
 				t.Fatal("inlay was not admitted")
 			}
@@ -196,7 +196,7 @@ func TestInlayBusyRetryRetiresWithItsOwner(t *testing.T) {
 			if next := app.startInlayRequest(due); next != nil || port.calls.Load() != 1 {
 				t.Fatal("obsolete inlay retry reached provider", change)
 			}
-			if app.Input.Value() != "inlay retry draft" {
+			if app.composer.input.Value() != "inlay retry draft" {
 				t.Fatal("retry consumed the draft")
 			}
 		})

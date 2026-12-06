@@ -44,7 +44,7 @@ func newThinkingSelectionApp(t *testing.T, kind reasoning.Kind) *thinkingSelecti
 	fixture.projection = app.subPaneProjections.ForOwner("agent").Get(paneID, subpane.PaneThinking)
 	// Rendering budget is not the subject of these interaction tests.
 	fixture.projection.renderer.MaterializeClock = func() time.Time { return time.Unix(0, 0) }
-	app.chatScreen.SetClipboardCopy(func(text string) tea.Cmd { fixture.copied = text; return nil })
+	app.chat.screen.SetClipboardCopy(func(text string) tea.Cmd { fixture.copied = text; return nil })
 	return fixture
 }
 
@@ -82,7 +82,7 @@ func TestThinkingPaneSelectionSurvivesStreaming(t *testing.T) {
 			}
 			app.rootHost.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			app.rootHost.Handle(tea.MouseMotionMsg{X: x + len("selectable tokens"), Y: y, Button: tea.MouseLeft})
-			if got := app.chatScreen.SelectedText(); got != "selectable tokens" {
+			if got := app.chat.screen.SelectedText(); got != "selectable tokens" {
 				t.Fatalf("initial drag = %q", got)
 			}
 			if projection.scroll.AutoScroll() {
@@ -90,17 +90,17 @@ func TestThinkingPaneSelectionSurvivesStreaming(t *testing.T) {
 			}
 			f.stream(" and more text\n\n" + strings.Repeat("New evidence.\n\n", 12))
 			app.paintShellFrame()
-			if !app.chatScreen.IsSelecting() || !app.rootHost.HasPointerCapture() {
+			if !app.chat.screen.IsSelecting() || !app.rootHost.HasPointerCapture() {
 				t.Fatal("streaming cancelled the captured text drag")
 			}
-			if got := app.chatScreen.SelectedText(); got != "selectable tokens" {
+			if got := app.chat.screen.SelectedText(); got != "selectable tokens" {
 				t.Fatalf("streaming moved the selection: %q", got)
 			}
 			if nx, ny, found := presentedTextAt(app, "selectable tokens"); !found || nx != x || ny != y {
 				t.Fatalf("pressed text moved from %d,%d to %d,%d (visible=%t)", x, y, nx, ny, found)
 			}
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: x + len("selectable tokens"), Y: y, Button: tea.MouseLeft})
-			if f.copied != "selectable tokens" || app.rootHost.HasPointerCapture() || app.chatScreen.IsSelecting() {
+			if f.copied != "selectable tokens" || app.rootHost.HasPointerCapture() || app.chat.screen.IsSelecting() {
 				t.Fatalf("release copied %q or retained the drag", f.copied)
 			}
 			if !projection.scroll.AutoScroll() {
@@ -158,12 +158,12 @@ func TestThinkingPaneScrollsUnderAHeldDrag(t *testing.T) {
 			if _, _, shown := presentedTextAt(app, "Paragraph 38"); shown {
 				t.Fatal("setup: the pressed paragraph is still in the pane window")
 			}
-			if !app.chatScreen.IsSelecting() || !app.rootHost.HasPointerCapture() {
+			if !app.chat.screen.IsSelecting() || !app.rootHost.HasPointerCapture() {
 				t.Fatal("scrolling the pane cancelled the drag")
 			}
 			// The drag follows the text the wheel moved under the pointer,
 			// and keeps the pressed character it no longer shows.
-			if got := app.chatScreen.SelectedText(); !strings.HasSuffix(got, "evidence.\n\nP") || len(got) <= len("Parag") {
+			if got := app.chat.screen.SelectedText(); !strings.HasSuffix(got, "evidence.\n\nP") || len(got) <= len("Parag") {
 				t.Fatalf("selection after the wheel = %q", got)
 			}
 			under, ux, uy := -1, 0, 0
@@ -178,7 +178,7 @@ func TestThinkingPaneScrollsUnderAHeldDrag(t *testing.T) {
 			}
 			app.rootHost.Handle(tea.MouseMotionMsg{X: ux + 5, Y: uy, Button: tea.MouseLeft})
 			want := f.trace[f.at(under)+5 : f.at(38)+1]
-			if got := app.chatScreen.SelectedText(); got != want {
+			if got := app.chat.screen.SelectedText(); got != want {
 				t.Fatalf("selection after the wheel = %q, want %q", got, want)
 			}
 			app.rootHost.Handle(tea.MouseReleaseMsg{X: ux + 5, Y: uy, Button: tea.MouseLeft})
@@ -241,7 +241,7 @@ func TestChatDragThatScrollsKeepsTheView(t *testing.T) {
 	}
 	app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "stream_token", Data: answer.String()})
 	app.paintShellFrame()
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	if !scroll.AutoScroll() || scroll.MaxOffset() == 0 {
 		t.Fatal("setup: the answer does not overflow a following chat")
 	}
@@ -252,8 +252,8 @@ func TestChatDragThatScrollsKeepsTheView(t *testing.T) {
 			break
 		}
 	}
-	top := app.chatScreen.Bounds().Y
-	app.chatScreen.SetClipboardCopy(func(string) tea.Cmd { return nil })
+	top := app.chat.screen.Bounds().Y
+	app.chat.screen.SetClipboardCopy(func(string) tea.Cmd { return nil })
 	app.rootHost.Handle(tea.MouseClickMsg{X: x + 4, Y: y, Button: tea.MouseLeft})
 	app.rootHost.Handle(tea.MouseMotionMsg{X: x, Y: top - 1, Button: tea.MouseLeft})
 	for range 5 {

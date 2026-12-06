@@ -376,10 +376,10 @@ func (m *lspVisualModel) journeyLSP(key, phase int) error {
 		m.action(func(app *App) tea.Cmd { _, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc}); return cmd })
 		position(2, 14, tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
 		err = m.await(func(v *controlVisualModel) error {
-			if v.navigation == nil || !v.navigation.shown || v.navigation.result == nil {
+			if v.lsp.navigation == nil || !v.lsp.navigation.shown || v.lsp.navigation.result == nil {
 				return fmt.Errorf("qualified references not mounted")
 			}
-			rows := v.navigation.result.Targets
+			rows := v.lsp.navigation.result.Targets
 			if len(rows) != 2 {
 				return fmt.Errorf("want declaration and call, got %+v", rows)
 			}
@@ -396,7 +396,7 @@ func (m *lspVisualModel) journeyLSP(key, phase int) error {
 	case 5:
 		m.action(func(app *App) tea.Cmd { _, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc}); return cmd })
 		if err = m.await(func(v *controlVisualModel) error {
-			if v.navigation != nil || v.overlayHost.IsOpen(navigationOverlay) {
+			if v.lsp.navigation != nil || v.overlayHost.IsOpen(navigationOverlay) {
 				return fmt.Errorf("references Close has not yet settled")
 			}
 			return nil
@@ -408,9 +408,9 @@ func (m *lspVisualModel) journeyLSP(key, phase int) error {
 			ed := v.EditorState.Editor
 			if filepath.Base(ed.FilePath()) != "lib.go" || ed.Value() != lspVisualLib || ed.CursorLine() != 3 || ed.CursorCol() != 5 {
 				return fmt.Errorf("definition did not navigate to literal source lib.go:4:6; path=%s cursor=%d:%d navigation=%+v\n%s",
-					ed.FilePath(), ed.CursorLine(), ed.CursorCol(), v.navigation, ansi.Strip(v.View().RenderContent()))
+					ed.FilePath(), ed.CursorLine(), ed.CursorCol(), v.lsp.navigation, ansi.Strip(v.View().RenderContent()))
 			}
-			if v.navigation != nil || v.overlayHost.IsOpen(ui.OverlayID("lsp-hover")) {
+			if v.lsp.navigation != nil || v.overlayHost.IsOpen(ui.OverlayID("lsp-hover")) {
 				return fmt.Errorf("previous popup remained mounted")
 			}
 			return paint(v, "lib.go", "func Answer() int", "return 42")
@@ -422,16 +422,16 @@ func (m *lspVisualModel) journeyLSP(key, phase int) error {
 		}
 		position(2, 16, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 		err = m.await(func(v *controlVisualModel) error {
-			if v.completion == nil || v.completion.screen == nil || v.completion.set == nil {
+			if v.lsp.completion == nil || v.lsp.completion.screen == nil || v.lsp.completion.set == nil {
 				return fmt.Errorf("Ctrl+Space completion not mounted")
 			}
-			for _, entry := range v.completion.set.Entries {
+			for _, entry := range v.lsp.completion.set.Entries {
 				item := entry.Insertion
 				if strings.HasPrefix(item.Label, "Answer") && strings.Contains(item.Detail, "int") {
 					return paint(v, "Answer", "func() int")
 				}
 			}
-			return fmt.Errorf("actual completion missing Answer() int: %+v", v.completion.set.Entries)
+			return fmt.Errorf("actual completion missing Answer() int: %+v", v.lsp.completion.set.Entries)
 		})
 		label = "Ctrl+Space actual Answer completion and int signature; no insertion or disk mutation"
 	case 7:
@@ -452,11 +452,11 @@ func (m *lspVisualModel) journeyLSP(key, phase int) error {
 		}
 		position(5, 33, tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt})
 		err = m.await(func(v *controlVisualModel) error {
-			if !v.overlayHost.IsOpen(signatureHelpID) || v.signatureHelp == nil || !v.signatureHelp.shown {
+			if !v.overlayHost.IsOpen(signatureHelpID) || v.lsp.signature == nil || !v.lsp.signature.shown {
 				return fmt.Errorf("Alt+I parameter information not mounted")
 			}
 			source, current := v.EditorState.Editor.CurrentInsightSource()
-			if !current || v.signatureHelp.result.help.Boundary.Source != source || v.EditorState.Editor.Value() != lspVisualParameters {
+			if !current || v.lsp.signature.result.help.Boundary.Source != source || v.EditorState.Editor.Value() != lspVisualParameters {
 				return fmt.Errorf("parameter information/source provenance differs")
 			}
 			if signatureHasNotice(v.App, "Requesting parameter information") {
@@ -532,10 +532,10 @@ func (m *lspVisualModel) journeyLSPNumericSnippet(phase int, do func(string, any
 		}
 		position(2, 25, tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.completion == nil || v.completion.screen == nil || v.completion.set == nil {
+			if v.lsp.completion == nil || v.lsp.completion.screen == nil || v.lsp.completion.set == nil {
 				return fmt.Errorf("gopls completion is not mounted")
 			}
-			for _, entry := range v.completion.set.Entries {
+			for _, entry := range v.lsp.completion.set.Entries {
 				item := entry.Insertion
 				if strings.HasPrefix(item.Label, "Repeat") && item.Snippet != nil {
 					if item.InsertText != "Repeat(prefix string, count int)" {
@@ -549,16 +549,16 @@ func (m *lspVisualModel) journeyLSPNumericSnippet(phase int, do func(string, any
 			return err
 		}
 		m.action(func(app *App) tea.Cmd {
-			if app.completion == nil || app.completion.screen == nil || app.completion.set == nil {
+			if app.lsp.completion == nil || app.lsp.completion.screen == nil || app.lsp.completion.set == nil {
 				return nil
 			}
-			for index, entry := range app.completion.set.Entries {
+			for index, entry := range app.lsp.completion.set.Entries {
 				item := entry.Insertion
 				if strings.HasPrefix(item.Label, "Repeat") && item.Snippet != nil {
 					for range index {
 						app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 					}
-					if app.completion.screen.SelectedID() != entry.ID {
+					if app.lsp.completion.screen.SelectedID() != entry.ID {
 						return nil // observer reports failure; never patch native selection
 					}
 					_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyTab})

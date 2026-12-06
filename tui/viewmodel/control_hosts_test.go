@@ -53,7 +53,7 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	root := t.TempDir()
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	two.app.Input.SetInput("peer private draft")
+	two.app.composer.input.SetInput("peer private draft")
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "workspace"}, nil)
 	invoke := func(suffix string, op ui.ControlOperation) control.Result {
 		t.Helper()
@@ -134,7 +134,7 @@ func TestConnectedSettingsControlEditSaveAndClose(t *testing.T) {
 	if strings.Join(settings.LocalHistory.ExtraIgnorePatterns, "|") != "build/**|cache/**" {
 		t.Fatal("textarea not persisted", settings.LocalHistory)
 	}
-	if two.app.Input.Value() != "peer private draft" || two.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+	if two.app.composer.input.Value() != "peer private draft" || two.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
 		t.Fatal("peer state changed")
 	}
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "application"}, nil)

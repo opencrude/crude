@@ -34,8 +34,8 @@ func TestConnectedRootAgentControlsOnlySubmittingShell(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.YoloForAgent(id) })
 	one.app.ws.(shellport.ShellControl).StartShellControl()
 	two.app.ws.(shellport.ShellControl).StartShellControl()
-	one.app.Input.SetInput("hide the tree in this shell")
-	command := one.app.submitInput(id, one.app.Input.Value(), nil)
+	one.app.composer.input.SetInput("hide the tree in this shell")
+	command := one.app.submitInput(id, one.app.composer.input.Value(), nil)
 	if command == nil {
 		t.Fatal("composer did not submit input")
 	}

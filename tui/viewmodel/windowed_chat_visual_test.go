@@ -93,7 +93,7 @@ func (model *windowedChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, resized := msg.(tea.WindowSizeMsg); resized {
 		// The fixture creates its window before the native terminal reports
 		// its size. Bound that initial test window to the captured grid.
-		for _, pane := range model.mainPanes.windows {
+		for _, pane := range model.panes.layout.windows {
 			w, h := pane.fw.Size()
 			pane.fw.SetSize(min(w, model.width-4), min(h, model.height-4))
 			wm.CenterOnScreen(pane.fw, model.width, model.height)

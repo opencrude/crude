@@ -47,7 +47,7 @@ func TestQuestionFlowVisualAcceptance(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
-	shell.app.Input.SetInput("Private composer draft stays intact")
+	shell.app.composer.input.SetInput("Private composer draft stays intact")
 	model := &questionFlowVisualModel{App: shell.app, t: t, agentID: id, continuations: &continuations}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	model.SetProgram(program)
@@ -89,8 +89,8 @@ func (m *questionFlowVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.submitInput(m.agentID, goal, nil)
 		case tea.KeyF9:
 			text := "QUESTION_VISUAL_SUCCESS"
-			if m.continuations.Load() != 1 || len(m.agents.prompts) != 0 || m.Input.Value() != "Private composer draft stays intact" {
-				m.t.Errorf("question flow incomplete: continuations=%d pending=%d draft=%q", m.continuations.Load(), len(m.agents.prompts), m.Input.Value())
+			if m.continuations.Load() != 1 || len(m.agents.prompts) != 0 || m.composer.input.Value() != "Private composer draft stays intact" {
+				m.t.Errorf("question flow incomplete: continuations=%d pending=%d draft=%q", m.continuations.Load(), len(m.agents.prompts), m.composer.input.Value())
 				text = "QUESTION_VISUAL_FAILED"
 			}
 			if path := os.Getenv("CRUDE_QUESTION_VISUAL_PROOF"); path != "" {
@@ -106,7 +106,7 @@ func (m *questionFlowVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Seed an unrelated unsubmitted draft after the fixture input's real
 		// admission consumed its initial composer. Question lifecycle must not
 		// own or rewrite this new draft.
-		m.Input.SetInput("Private composer draft stays intact")
+		m.composer.input.SetInput("Private composer draft stays intact")
 		m.seededDraft = true
 	}
 	return m, command

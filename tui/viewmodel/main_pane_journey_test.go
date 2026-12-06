@@ -48,7 +48,7 @@ func paneJourneyText(app *App, rect ui.Rect) string {
 
 func paneJourneyRequireText(t *testing.T, app *App, group window.GroupID, want string) {
 	t.Helper()
-	g := app.mainPanes.groups[group]
+	g := app.panes.layout.groups[group]
 	if g == nil || !strings.Contains(paneJourneyText(app, g.body), want) {
 		t.Fatalf("pane %d does not paint %q in its body", group, want)
 	}
@@ -56,7 +56,7 @@ func paneJourneyRequireText(t *testing.T, app *App, group window.GroupID, want s
 
 func paneJourneyDrag(t *testing.T, app *App, tab window.TabID, x, y int) {
 	t.Helper()
-	g := app.mainPanes.groups[app.Win.GroupOf(tab)]
+	g := app.panes.layout.groups[app.Win.GroupOf(tab)]
 	r, ok := app.rootHost.ScreenRect(g.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("source tab control is not mounted")
@@ -91,7 +91,7 @@ func TestMainPaneJourneyEditorDragPreviewCancelAndCommit(t *testing.T) {
 	_ = app.View()
 	original := app.Win.ActiveGroup()
 	tab := app.Win.TabByTitle(app.editorTabTitle(paths[1])).ID
-	body := app.mainPanes.groups[original].body
+	body := app.panes.layout.groups[original].body
 	x, y := body.X+body.W-2, body.Y+body.H/2
 	before := app.Win.GroupTabs(original)
 	paneJourneyDrag(t, app, tab, x, y)
@@ -120,7 +120,7 @@ func TestMainPaneJourneyEditorDragPreviewCancelAndCommit(t *testing.T) {
 	}
 	paneJourneyRequireText(t, app, ids[0], "package left_marker.go")
 	paneJourneyRequireText(t, app, ids[1], "package right_marker.go")
-	if strings.Contains(paneJourneyText(app, app.mainPanes.groups[ids[0]].body), "package right_marker.go") {
+	if strings.Contains(paneJourneyText(app, app.panes.layout.groups[ids[0]].body), "package right_marker.go") {
 		t.Fatal("right editor leaked into left pane")
 	}
 }
@@ -213,7 +213,7 @@ func TestMainPaneJourneyNestedDividersAndCompactKeyboard(t *testing.T) {
 		t.Fatal("nested side-by-side and stacked topology was lost")
 	}
 	for _, node := range []*window.PaneNode{root, root.Second} {
-		r, ok := app.rootHost.ScreenRect(app.mainPanes.dividers[node.ID].ID())
+		r, ok := app.rootHost.ScreenRect(app.panes.layout.dividers[node.ID].ID())
 		if !ok {
 			t.Fatal("nested divider is not mounted")
 		}
@@ -222,7 +222,7 @@ func TestMainPaneJourneyNestedDividersAndCompactKeyboard(t *testing.T) {
 		_, _ = app.Update(tea.MouseReleaseMsg{X: 1000, Y: 1000, Button: tea.MouseLeft})
 		_ = app.View()
 		for _, id := range app.Win.GroupIDs() {
-			placement := app.mainPanes.placements[id]
+			placement := app.panes.layout.placements[id]
 			if placement.W < 24 || placement.H < 7 {
 				t.Fatalf("divider dragged pane below usable bounds: %+v", placement)
 			}
@@ -230,7 +230,7 @@ func TestMainPaneJourneyNestedDividersAndCompactKeyboard(t *testing.T) {
 	}
 	ids := app.Win.GroupIDs()
 	paneJourneySize(app, 42, 18)
-	if !reflect.DeepEqual(app.Win.GroupIDs(), ids) || !app.mainPanes.compact {
+	if !reflect.DeepEqual(app.Win.GroupIDs(), ids) || !app.panes.layout.compact {
 		t.Fatal("narrow resize destroyed topology instead of compacting")
 	}
 	for range len(ids) {
@@ -292,7 +292,7 @@ func TestMainPaneJourneyOverflowKeepsNewSessionReachable(t *testing.T) {
 		app.AddOrchestrator(fmt.Sprintf("overflow-agent-%d", i))
 	}
 	_ = app.View()
-	g := app.mainPanes.groups[app.Win.ActiveGroup()]
+	g := app.panes.layout.groups[app.Win.ActiveGroup()]
 	r, ok := app.rootHost.ScreenRect(g.tabs.ID())
 	if !ok {
 		t.Fatal("overflowing strip is not mounted")
@@ -328,22 +328,22 @@ func TestMainPaneJourneyPreviewMatchesSourceCollapse(t *testing.T) {
 			app.Win.MoveTabToGroup(tab, right, 0)
 			app.focusMainGroup(right)
 			_ = app.View()
-			body := app.mainPanes.groups[left].body
+			body := app.panes.layout.groups[left].body
 			x, y := body.X+body.W/2, body.Y+body.H/2
 			if edge == "bottom" {
 				y = body.Y + body.H - 2
 			}
 			paneJourneyDrag(t, app, tab, x, y)
-			if app.mainPanes.drop == nil {
+			if app.panes.layout.drop == nil {
 				t.Fatal("expected drop preview")
 			}
-			preview := app.mainPanes.drop.rect
+			preview := app.panes.layout.drop.rect
 			if len(app.Win.GroupIDs()) != 2 {
 				t.Fatal("preview mutated topology")
 			}
 			_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 			_ = app.View()
-			g := app.mainPanes.groups[app.Win.GroupOf(tab)]
+			g := app.panes.layout.groups[app.Win.GroupOf(tab)]
 			actual := g.screen(ui.Rect{W: g.Bounds().W, H: g.Bounds().H})
 			if actual != preview {
 				t.Fatalf("preview=%+v actual=%+v after source collapse", preview, actual)
@@ -395,7 +395,7 @@ func TestMainPaneJourneyKeyboardReorderAndMergeReleaseControls(t *testing.T) {
 		app.executePaletteCommand("pane.merge-all")
 		app.forceFrame()
 		_ = app.View()
-		if len(app.mainPanes.dividers) != 0 || app.Win.TabByTitle(app.editorTabTitle(paths[0])) == nil {
+		if len(app.panes.layout.dividers) != 0 || app.Win.TabByTitle(app.editorTabTitle(paths[0])) == nil {
 			t.Fatal("merge retained obsolete dividers or removed document")
 		}
 	}
@@ -421,7 +421,7 @@ func TestMainPaneJourneyTabDragReordersBeforeSplitting(t *testing.T) {
 	first := app.Win.TabByTitle(app.editorTabTitle(paths[0])).ID
 	second := app.Win.TabByTitle(app.editorTabTitle(paths[1])).ID
 	third := app.Win.TabByTitle(app.editorTabTitle(paths[2])).ID
-	g := app.mainPanes.groups[group]
+	g := app.panes.layout.groups[group]
 	strip, ok := app.rootHost.ScreenRect(g.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("tab strip is not mounted")
@@ -452,7 +452,7 @@ func TestMainPaneJourneyTabDragReordersBeforeSplitting(t *testing.T) {
 	// second tab's center but not the third's.
 	thirdX := strip.X + start(second) - 2
 	paneJourneyDrag(t, app, first, thirdX, strip.Y)
-	if app.mainPanes.drop != nil || strings.Contains(frameText(app), "Move tab here") || strings.Contains(frameText(app), "Split ") {
+	if app.panes.layout.drop != nil || strings.Contains(frameText(app), "Move tab here") || strings.Contains(frameText(app), "Split ") {
 		t.Fatal("dragging inside the strip showed a pane placement preview")
 	}
 	if !app.wantsFastTick() {
@@ -466,7 +466,7 @@ func TestMainPaneJourneyTabDragReordersBeforeSplitting(t *testing.T) {
 	}
 
 	// Leaving the strip downward starts pane placement.
-	body := app.mainPanes.groups[group].body
+	body := app.panes.layout.groups[group].body
 	x, y := body.X+body.W-2, body.Y+body.H/2
 	paneJourneyDrag(t, app, first, x, y)
 	if !strings.Contains(frameText(app), "Split right") {

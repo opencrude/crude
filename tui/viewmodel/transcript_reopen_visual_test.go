@@ -122,11 +122,11 @@ func (v *transcriptVisual) View() tea.View {
 	}
 	v.observed = transcriptFrame(frame)
 	if v.live && !v.ready && v.ActiveSession != nil && v.composer.hydratedFor == v.ActiveSession &&
-		!v.draftOwner(v.ActiveSession).loading && v.focusTarget() == FocusInput && v.width > 0 && v.height > 0 {
+		!v.composer.draftOwner(v.ActiveSession).loading && v.focusTarget() == FocusInput && v.width > 0 && v.height > 0 {
 		v.ready = true
 		v.markers <- "composer-ready"
 	}
-	if v.ready && !v.typed && v.Input.Value() == orderingPrompt {
+	if v.ready && !v.typed && v.composer.input.Value() == orderingPrompt {
 		v.typed = true
 		v.markers <- "first-prompt-typed"
 	}

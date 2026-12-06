@@ -27,7 +27,7 @@ type composerTarget struct {
 
 // sessionDraft is the active session's composer as an attachment target.
 func (m *App) sessionDraft() composerTarget {
-	return composerTarget{model: &m.Input, session: m.ActiveSession, agentID: m.AgentView.ActiveID()}
+	return composerTarget{model: &m.composer.input, session: m.ActiveSession, agentID: m.AgentView.ActiveID()}
 }
 
 // answerComposer is one question write-in of a retained request.
@@ -81,10 +81,10 @@ func (m *App) composerLive(t composerTarget) bool {
 		return false
 	}
 	if t.prompt == nil {
-		return t.model == &m.Input && t.session == m.ActiveSession
+		return t.model == &m.composer.input && t.session == m.ActiveSession
 	}
 	question := t.prompt.question
-	return question != nil && m.promptForScreen(question) == t.prompt && question.OwnsComposer(t.model) &&
+	return question != nil && m.agents.promptForScreen(question) == t.prompt && question.OwnsComposer(t.model) &&
 		m.ws.SessionForAgent(t.prompt.request.agentID) == t.session
 }
 
@@ -135,7 +135,7 @@ func (m *App) handleComposerEvent(target composerTarget, evt input.Event) []tea.
 // questionComposerAction completes a question write-in's request with the
 // same handlers as the session composer.
 func (m *App) questionComposerAction(request question.ComposerRequest) tea.Cmd {
-	state := m.promptForScreen(request.Screen)
+	state := m.agents.promptForScreen(request.Screen)
 	if state == nil || request.Composer == nil || !request.Screen.OwnsComposer(request.Composer) {
 		return nil
 	}

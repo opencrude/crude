@@ -77,7 +77,7 @@ func TestDiagnosticDetailNativeMenuAnchorsAtItsMountedSource(t *testing.T) {
 			if x > cx || x+w <= cx || (y != cy+1 && y+h != cy) || x < 0 || y < 0 || x+w > grid[0] || y+h > grid[1] {
 				t.Fatalf("native diagnostic details centered or covered the actual source instead of anchoring: caret=%d:%d popup=%d:%d %dx%d grid=%v", cx, cy, x, y, w, h, grid)
 			}
-			if ed.Value() != "\t界🙂 problem" || app.Input.Value() != "keep the private draft" || app.focusedPopup() != fw {
+			if ed.Value() != "\t界🙂 problem" || app.composer.input.Value() != "keep the private draft" || app.focusedPopup() != fw {
 				t.Fatal("diagnostic inspection mutated source/draft or lost explicit reader focus")
 			}
 		})

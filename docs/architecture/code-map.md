@@ -222,7 +222,8 @@ Do not drop a `go.mod` replace without reading the owning reference.
 
 | File | Role |
 |---|---|
-| `app.go` | App struct and construction |
+| `app.go` | App struct and construction. App holds one field per feature plus shell-wide routing, focus, presentation and frame state |
+| `<feature>_feature.go` | One struct per feature (for example `gitFeature`, `panesFeature`, `problemsFeature`) that owns the feature's shell state. A method whose only state is that struct is its method. Do not add an App field that belongs to one feature |
 | `update.go` | `tea.Model.Update` and message dispatch |
 | `reviewed_edit_dialog.go`, `lsp_code_actions.go` | One shared immutable rename/action review and receipt owner, composed with an invocation-bound native manual action chooser |
 | `lsp_navigation.go` | One qualified location invocation/chooser and strict selected-target async landing, shared by the editor's definition/type/implementation/reference actions |

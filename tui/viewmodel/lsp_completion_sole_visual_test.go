@@ -192,16 +192,16 @@ func (m *soleCompletionVisualModel) observeSole(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("phase %d source/history not settled: %q %+v", phase, ed.Value(), state)
 		}
-		if v.Input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
+		if v.composer.input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
 			return fmt.Errorf("editor/draft/choice ownership changed")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 1 {
-			s := v.completion
+			s := v.lsp.completion
 			if s == nil || s.screen == nil || !s.automatic || s.screen.SelectedID() != "" || s.screen.SoleID() == "" || !strings.Contains(frame, "printValue") {
 				return fmt.Errorf("sole passive row not painted")
 			}
-		} else if v.completion != nil {
+		} else if v.lsp.completion != nil {
 			return fmt.Errorf("completion retained after input")
 		}
 		if phase == 2 {

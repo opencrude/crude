@@ -60,7 +60,7 @@ func TestAppDeferredFrameReusesDirectSurface(t *testing.T) {
 	firstText := first.RenderContent()
 	presented := app.frameGate.presented
 	app.frameGate.deferred, app.frameGate.due = true, false
-	app.Input.SetInput("not presented until deadline")
+	app.composer.input.SetInput("not presented until deadline")
 	deferred := app.View()
 	if deferred.Surface == nil || deferred.Content != "" || deferred.RenderContent() != firstText || app.frameGate.presented != presented {
 		t.Fatal("deferred presentation did not reuse last complete cell frame")

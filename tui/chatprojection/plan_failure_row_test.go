@@ -22,7 +22,7 @@ func TestPlanToolFailureShowsRedDotAndReasonNotPayload(t *testing.T) {
 			ToolStatus: conversation.ToolStatusError, ToolPreviewPhase: phase,
 			ToolArgs: "normalize-weird-filenames", Content: payload, ToolDuration: time.Second,
 		}
-		ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 100, 0, 20, "done", DisclosureCollapsed)
+		ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 0, 20, "done", DisclosureCollapsed)
 		if len(ml.native) == 0 || len(ml.native[0].Spans) < 2 {
 			t.Fatalf("phase %s title row = %#v", phase, ml.native)
 		}
@@ -54,7 +54,7 @@ func TestPlanToolPlainFailureKeepsMessage(t *testing.T) {
 		ToolStatus: conversation.ToolStatusError, ToolPreviewPhase: conversation.ToolPreviewError,
 		Content: "Error: update_plan: 'plan_id' is required",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 100, 0, 20, "done", DisclosureCollapsed)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 0, 20, "done", DisclosureCollapsed)
 	plain := strings.Join(ml.lines, "\n")
 	if !strings.Contains(plain, "'plan_id' is required") {
 		t.Fatalf("plain failure message lost:\n%s", plain)

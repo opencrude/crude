@@ -63,14 +63,14 @@ func setupCapturedChatSelection(t *testing.T, app *App, viewportH int, rows []ch
 
 	padLR := app.Theme.Spacing.PadLR
 	localX := padLR + 1
-	res := app.rootHost.Handle(tea.MouseClickMsg{X: app.chatRect.X + localX, Y: app.chatRect.Y, Button: tea.MouseLeft})
+	res := app.rootHost.Handle(tea.MouseClickMsg{X: app.chat.rect.X + localX, Y: app.chat.rect.Y, Button: tea.MouseLeft})
 	if !res.Handled || !app.rootHost.HasPointerCapture() {
 		t.Fatal("chat click should handle and capture pointer on the root host")
 	}
-	if !app.chatScreen.IsSelecting() {
-		t.Fatalf("expected in-progress text selection: slot=%+v viewport=%d appH=%d", app.chatRect, app.chatScreen.ScrollModel().Viewport(), app.height)
+	if !app.chat.screen.IsSelecting() {
+		t.Fatalf("expected in-progress text selection: slot=%+v viewport=%d appH=%d", app.chat.rect, app.chat.screen.ScrollModel().Viewport(), app.height)
 	}
-	return app.chatScreen, app.rootHost, localX
+	return app.chat.screen, app.rootHost, localX
 }
 
 func TestDispatchMouseRelease_RoutesCapturedChatOutsideRegion(t *testing.T) {
@@ -79,7 +79,7 @@ func TestDispatchMouseRelease_RoutesCapturedChatOutsideRegion(t *testing.T) {
 		{ID: "m1", Lines: []string{"capture routing hello"}},
 	})
 
-	releaseX := app.chatRect.X + app.Theme.Spacing.PadLR + 8
+	releaseX := app.chat.rect.X + app.Theme.Spacing.PadLR + 8
 	releaseY := app.height - 1
 	_, _ = app.dispatchMouseRelease(tea.MouseReleaseMsg{
 		X: releaseX, Y: releaseY, Button: tea.MouseLeft,
@@ -98,7 +98,7 @@ func TestDispatchMouseRelease_CapturedChatOverSidebar(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Tree = NewTreeState(treeModel, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(treeModel)
+	app.tree.screen.SetModel(treeModel)
 
 	screen, host, _ := setupCapturedChatSelection(t, app, 1, []chatprojection.MessageRow{
 		{ID: "m1", Lines: []string{"sidebar release test"}},
@@ -211,9 +211,9 @@ func TestDispatchMouseMotion_CapturedSelectionAutoScrollOutsideViewport(t *testi
 	scroll := screen.ScrollModel()
 	beforeOffset := scroll.Offset()
 
-	belowY := app.chatRect.Y + app.chatRect.H
+	belowY := app.chat.rect.Y + app.chat.rect.H
 	_, cmd := app.dispatchMouseMotion(tea.MouseMotionMsg{
-		X: app.chatRect.X + localX, Y: belowY, Button: tea.MouseLeft,
+		X: app.chat.rect.X + localX, Y: belowY, Button: tea.MouseLeft,
 	})
 
 	if !host.HasPointerCapture() || !screen.IsSelecting() {
@@ -237,7 +237,7 @@ func TestDispatchMouseMotion_CapturedSelectionAutoScrollOutsideViewport(t *testi
 	_ = tickCmd
 
 	_, _ = app.dispatchMouseRelease(tea.MouseReleaseMsg{
-		X: app.chatRect.X + localX, Y: belowY, Button: tea.MouseLeft,
+		X: app.chat.rect.X + localX, Y: belowY, Button: tea.MouseLeft,
 	})
 	if host.HasPointerCapture() {
 		t.Fatal("matching release should clear capture after auto-scroll drag")
@@ -252,7 +252,7 @@ func TestDispatchMouseMotion_CapturedChatDoesNotDuplicateSidebar(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Tree = NewTreeState(treeModel, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(treeModel)
+	app.tree.screen.SetModel(treeModel)
 
 	screen, host, _ := setupCapturedChatSelection(t, app, 1, []chatprojection.MessageRow{
 		{ID: "m1", Lines: []string{"no duplicate sidebar routing"}},
@@ -287,7 +287,7 @@ func setupScrollableSidebarCapture(t *testing.T, app *App) (*ui.Host, *filetree.
 	app.width = 80
 	app.height = 24
 	app.launcher.screen = nil
-	app.sidebarScreen.SetModel(treeModel)
+	app.tree.screen.SetModel(treeModel)
 	app.AddOrchestrator(
 		"agent")
 
@@ -327,20 +327,20 @@ func setupCapturedChatScrollbar(t *testing.T, app *App, viewportH int, rows []ch
 
 	app.paintShellFrame()
 
-	if app.chatScreen.ScrollModel().MaxOffset() <= 0 {
+	if app.chat.screen.ScrollModel().MaxOffset() <= 0 {
 		t.Fatal("expected scrollable chat content for scrollbar capture")
 	}
 	padLR := app.Theme.Spacing.PadLR
-	sbX := app.chatRect.W - padLR - 1
-	thumbTop, _ := app.chatScreen.ScrollModel().ThumbBounds(app.chatScreen.ScrollModel().Viewport())
-	res := app.rootHost.Handle(tea.MouseClickMsg{X: app.chatRect.X + sbX, Y: app.chatRect.Y + thumbTop, Button: tea.MouseLeft})
+	sbX := app.chat.rect.W - padLR - 1
+	thumbTop, _ := app.chat.screen.ScrollModel().ThumbBounds(app.chat.screen.ScrollModel().Viewport())
+	res := app.rootHost.Handle(tea.MouseClickMsg{X: app.chat.rect.X + sbX, Y: app.chat.rect.Y + thumbTop, Button: tea.MouseLeft})
 	if !res.Handled || !app.rootHost.HasPointerCapture() {
 		t.Fatal("chat scrollbar click should handle and capture pointer")
 	}
-	if !app.chatScreen.IsScrollbarDragging() {
+	if !app.chat.screen.IsScrollbarDragging() {
 		t.Fatal("expected in-progress scrollbar drag")
 	}
-	return app.chatScreen, app.rootHost
+	return app.chat.screen, app.rootHost
 }
 
 func TestDispatchMouseMotion_CapturedSidebarCrossesMainContent(t *testing.T) {
@@ -395,7 +395,7 @@ func TestDispatchMouseRelease_CapturedLauncherOutsideRegion(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.width = 100
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = NewTreeState(nil, 30)
 	app.Tree.Visible = false
 

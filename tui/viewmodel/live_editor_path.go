@@ -22,8 +22,8 @@ func (m *App) retargetLiveEditor(ed *editor.Editor) error {
 	if tab == nil || tab.Editor != ed {
 		return errors.New("shared editor path owner changed")
 	}
-	if m.BufferMgr != nil {
-		if err := m.BufferMgr.Retarget(old, next); err != nil {
+	if m.editor.buffers != nil {
+		if err := m.editor.buffers.Retarget(old, next); err != nil {
 			return err
 		}
 	}
@@ -37,7 +37,7 @@ func (m *App) retargetLiveEditor(ed *editor.Editor) error {
 		m.EditorState.ActiveView = next
 	}
 	m.retitleEditorWindowTab(old, next, ed)
-	m.markEditorGitStaleNow()
+	m.editor.markGitStaleNow()
 	return nil
 }
 
@@ -59,11 +59,11 @@ func (m *App) preflightLiveEditorPath(ed *editor.Editor, next string) error {
 	if tab := m.EditorState.Tabs[next]; tab != nil && tab.Editor != ed {
 		return errors.New("destination editor already open; shared path retained for review")
 	}
-	if m.BufferMgr != nil {
-		if m.BufferMgr.Get(old) != ed.DocumentBuffer() {
+	if m.editor.buffers != nil {
+		if m.editor.buffers.Get(old) != ed.DocumentBuffer() {
 			return errors.New("shared buffer path owner changed")
 		}
-		if buffer := m.BufferMgr.Get(next); buffer != nil && buffer != ed.DocumentBuffer() {
+		if buffer := m.editor.buffers.Get(next); buffer != nil && buffer != ed.DocumentBuffer() {
 			return errors.New("destination buffer already open")
 		}
 	}

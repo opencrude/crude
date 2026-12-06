@@ -31,7 +31,7 @@ func TestWorkspaceRailAvailableDuringNestedWorkflow(t *testing.T) {
 	app.Update(tea.MouseClickMsg{X: r.X + 3, Y: r.Y + 2*activitybar.RowStride + 1, Button: tea.MouseLeft})
 	app.Update(launcherWorkspacesMsg{Gen: app.launcher.loadGen.Load(), Infos: app.workspaces.infos})
 	app.paintShellFrame()
-	if app.activityView != activityWorkspaces || app.focusTarget() != FocusTree {
+	if app.activity.view != activityWorkspaces || app.focusTarget() != FocusTree {
 		t.Fatal("rail did not reach workspace navigation during nested flow")
 	}
 	paint := bufferPlain(app.mainSurf.Buffer())
@@ -90,14 +90,14 @@ func TestWorkspaceNavigationPreservesIndependentSearchAndDivider(t *testing.T) {
 	app.rootHost.Focus(activitylist.FilterID)
 	app.Update(tea.PasteMsg{Content: "beta"})
 	app.paintShellFrame()
-	if app.activityList.Query() != "beta" {
+	if app.activity.list.Query() != "beta" {
 		t.Fatal("search paste escaped workspace owner")
 	}
 	app.setActivity(activityAgents, true)
 	app.paintShellFrame()
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
-	if app.activityList.Query() != "beta" {
+	if app.activity.list.Query() != "beta" {
 		t.Fatal("sidebar switch lost workspace search")
 	}
 	r, _ := app.rootHost.ScreenRect(activitylist.DividerID)
@@ -145,13 +145,13 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 	list, _ := app.rootHost.ScreenRect(activitylist.ListID)
 	pane, _ := app.rootHost.ScreenRect(activitylist.ScreenID)
 	for row, label := range []string{"New workspace", "crude", "crude", "ox", "ox"} {
-		item, ok := app.activityList.ItemAtLocalY(list.Y - pane.Y + row)
+		item, ok := app.activity.list.ItemAtLocalY(list.Y - pane.Y + row)
 		if !ok || item.Label != label {
 			t.Fatalf("row %d has a spacer/duplicate instead of %q: %+v", row, label, item)
 		}
 	}
 	for row, path := range map[int]string{2: root, 4: other} {
-		item, _ := app.activityList.ItemAtLocalY(list.Y - pane.Y + row)
+		item, _ := app.activity.list.ItemAtLocalY(list.Y - pane.Y + row)
 		if item.Subtitle != path {
 			t.Fatal("workspace row discarded its path")
 		}
@@ -159,7 +159,7 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 			t.Fatal("rendered path did not use theme-adaptable muted text")
 		}
 	}
-	if item, _ := app.activityList.SelectedItem(); item.ID != sidebarItemNewWorkspace {
+	if item, _ := app.activity.list.SelectedItem(); item.ID != sidebarItemNewWorkspace {
 		t.Fatal("command cursor did not match other sidebars")
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd}) // Browse ox without opening it.

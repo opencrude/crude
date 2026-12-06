@@ -149,7 +149,7 @@ func (m *App) configureFooterScreen() {
 		left = []shellfooter.Segment{{Text: label, Role: ui.ColorAccent}}
 		progress = true
 	}
-	if status := m.remoteWorkspaceSwitchStatus(); status != "" {
+	if status := m.workspaces.remoteSwitchStatus(); status != "" {
 		left = []shellfooter.Segment{{Text: status, Role: ui.ColorWarning}}
 		// Switching temporarily owns input. Do not spend the whole constrained
 		// footer on inactive dock controls while hiding its cancel instruction.
@@ -216,7 +216,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			if name := m.ws.AccountName(identity.AccountID); name != "" {
 				segments = append(segments, shellheader.Segment{Text: name, Role: ui.ColorMuted, Action: "tabs", TargetID: target, Priority: 4})
 			}
-			if model := firstNonempty(identity.ModelID, m.ModelName); model != "" {
+			if model := firstNonempty(identity.ModelID, m.sessions.modelName); model != "" {
 				if speed := m.speedForAgent(node.ID); speed.Tier != "" && speed.State == setting.SpeedSupported {
 					model += " " + speed.Tier
 				}
@@ -445,17 +445,17 @@ func (m *App) terminalHeaderContext(id string) (context, metrics, target string)
 func (m *App) footerStatusSegments() []shellfooter.Segment {
 	insights := m.ws.LSPMgr().ProjectInsights()
 	problemText := "Problems"
-	if m.listedErrors > 0 || m.listedWarnings > 0 {
+	if m.problems.errors > 0 || m.problems.warnings > 0 {
 		parts := make([]string, 0, 2)
-		if m.listedErrors > 0 {
-			parts = append(parts, fmt.Sprintf("%d✕", m.listedErrors))
+		if m.problems.errors > 0 {
+			parts = append(parts, fmt.Sprintf("%d✕", m.problems.errors))
 		}
-		if m.listedWarnings > 0 {
-			parts = append(parts, fmt.Sprintf("%d⚠", m.listedWarnings))
+		if m.problems.warnings > 0 {
+			parts = append(parts, fmt.Sprintf("%d⚠", m.problems.warnings))
 		}
 		problemText = strings.Join(parts, "") + " Problems"
 	}
-	problemRole := diagnosticRole(m.listedErrors, m.listedWarnings)
+	problemRole := diagnosticRole(m.problems.errors, m.problems.warnings)
 	switch insights.Language.State {
 	case insight.LanguageRestricted, insight.LanguageOff:
 		problemText += ": off"
@@ -570,7 +570,7 @@ func (m *App) backgroundAgentCounts() (working, needsAction int) {
 }
 
 func (m *App) compactContextHelpSegments() []ui.HintSegment {
-	if m.LastSettings.UI.ContextHelp == "off" {
+	if m.sessions.settings.UI.ContextHelp == "off" {
 		return nil
 	}
 	if m.windowManager != nil {
@@ -582,7 +582,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 			}
 		}
 	}
-	if m.LastSettings.UI.ContextHelp == "expanded" {
+	if m.sessions.settings.UI.ContextHelp == "expanded" {
 		_, hints := m.contextualHelpSegments()
 		return hints
 	}
@@ -641,7 +641,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	case FocusTabBar:
 		return []ui.HintSegment{ui.ActionSeg("tabbar.previous"), ui.ActionSeg("tabbar.next"), ui.ActionSeg("tabbar.select")}
 	}
-	hints := m.Input.ContextHelpSegments()
+	hints := m.composer.input.ContextHelpSegments()
 	if len(hints) > 0 && hints[0].Kind == ui.HintKindText && strings.Contains(hints[0].Label, "note") {
 		return []ui.HintSegment{ui.ChordSeg("Enter", "send note"), ui.ChordSeg("Esc", "cancel")}
 	}
@@ -1047,11 +1047,11 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case strings.HasPrefix(action, "prompt:attachment:"):
 		return m.openHistoricalAttachment(strings.TrimPrefix(action, "prompt:attachment:"))
 	case strings.HasPrefix(action, "prompt:restore:"):
-		if m.Prompts != nil {
-			for _, entry := range m.Prompts.Entries() {
+		if m.composer.history != nil {
+			for _, entry := range m.composer.history.Entries() {
 				if entry.ID == strings.TrimPrefix(action, "prompt:restore:") {
 					m.overlayHost.Close(ui.OverlayPromptHistory)
-					return m.recallPrompt(m.Input.RecallPrompt(entry))
+					return m.recallPrompt(m.composer.input.RecallPrompt(entry))
 				}
 			}
 		}
@@ -1553,8 +1553,8 @@ func (m *App) mountedRowRect(component ui.Component) (ui.Rect, bool) {
 	if m.rootHost != nil && m.rootHost.Component(id) == component {
 		return m.rootHost.ScreenRect(id)
 	}
-	if m.mainPanes != nil {
-		for _, window := range m.mainPanes.windows {
+	if m.panes.layout != nil {
+		for _, window := range m.panes.layout.windows {
 			host := window.frame.Host()
 			if host.Component(id) != component {
 				continue

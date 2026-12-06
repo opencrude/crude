@@ -153,7 +153,7 @@ func (m *App) historySafetyRead(v *historySafetyView, kind, key string) tea.Cmd 
 	sequence := v.sequence
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	v.cancel = cancel
-	v.screen.SetLoading("Reading original review safety evidence…")
+	v.screen.SetLoading("Reading the review…")
 	m.markHistorySafetyDirty()
 	// All owners/options are captured before leaving Update. The existing
 	// client-I/O owner cancels and joins reads at workspace switch/shutdown.

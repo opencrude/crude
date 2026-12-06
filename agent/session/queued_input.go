@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"crude/agent/provider"
@@ -138,7 +137,7 @@ func (s *Session) AdmitQueuedInputs(agentID string) {
 	}
 	s.queueAdmitMu.Lock()
 	defer s.queueAdmitMu.Unlock()
-	if atomic.LoadInt32(&s.closing) != 0 || s.compactionActive(agentID) {
+	if s.closing.Load() != 0 || s.compactionActive(agentID) {
 		return
 	}
 	s.queueMu.Lock()

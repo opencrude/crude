@@ -645,7 +645,7 @@ func (s *Session) StartMemoryMaintenance() {
 			return
 		case <-timer.C:
 		}
-		if atomic.LoadInt32(&s.closing) == 1 {
+		if s.closing.Load() == 1 {
 			return
 		}
 		s.runMemoryMaintenance(ctx)

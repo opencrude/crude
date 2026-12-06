@@ -65,21 +65,21 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	shells := []remoteJourneyShell{one, peer}
 	remoteJourneyUntil(t, shells, func() bool {
 		return peer.app.AgentView.ActiveID() == id && peer.app.ActiveSession != nil &&
-			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.draftOwner(peer.app.ActiveSession).loading &&
-			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.draftOwner(one.app.ActiveSession).loading
+			peer.app.composer.hydratedFor == peer.app.ActiveSession && !peer.app.composer.draftOwner(peer.app.ActiveSession).loading &&
+			one.app.composer.hydratedFor == one.app.ActiveSession && !one.app.composer.draftOwner(one.app.ActiveSession).loading
 	})
 	one.app.ws.(shellport.ShellControl).StartShellControl()
 	peer.app.ws.(shellport.ShellControl).StartShellControl()
 	_, cmd := one.app.toggleMemoryBrowser()
 	runAppCommand(t, one.app, cmd)
-	peer.app.Input.SetInput("peer private work")
+	peer.app.composer.input.SetInput("peer private work")
 	one.app.View()
 	if one.app.ws.YoloForAgent(id) {
 		t.Fatal("read regression must not use YOLO approval")
 	}
 	before := one.app.memoryBrowser.ControlEditGeneration()
-	one.app.Input.SetInput("refresh the open Memory browser")
-	cmd = one.app.submitInput(id, one.app.Input.Value(), nil)
+	one.app.composer.input.SetInput("refresh the open Memory browser")
+	cmd = one.app.submitInput(id, one.app.composer.input.Value(), nil)
 	if cmd == nil {
 		t.Fatal("real composer did not admit input")
 	}
@@ -106,8 +106,8 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	if !applied || one.app.memoryBrowser.ControlEditGeneration() <= before || one.app.memoryBrowser.SearchError() != nil {
 		t.Fatal("unapproved generic Read did not complete through the actual core gateway", applied)
 	}
-	if !one.app.memoryBrowserVisible() || peer.app.memoryBrowserVisible() || peer.app.Input.Value() != "peer private work" {
-		t.Fatalf("read retargeted the shell or consumed peer work: submitting_memory=%v peer_memory=%v peer_draft=%q", one.app.memoryBrowserVisible(), peer.app.memoryBrowserVisible(), peer.app.Input.Value())
+	if !one.app.memoryBrowserVisible() || peer.app.memoryBrowserVisible() || peer.app.composer.input.Value() != "peer private work" {
+		t.Fatalf("read retargeted the shell or consumed peer work: submitting_memory=%v peer_memory=%v peer_draft=%q", one.app.memoryBrowserVisible(), peer.app.memoryBrowserVisible(), peer.app.composer.input.Value())
 	}
 	if one.app.terminals.dock.ActivePanel() != termdock.PanelMemory {
 		t.Fatal("read changed original panel")
@@ -192,7 +192,7 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 		t.Fatal("external read scope invoked Delete", out)
 	}
 	bytes, err := os.ReadFile(path)
-	if err != nil || string(bytes) != "keep exact bytes" || !one.app.memoryBrowserVisible() || peer.app.Input.Value() != "peer private work" {
+	if err != nil || string(bytes) != "keep exact bytes" || !one.app.memoryBrowserVisible() || peer.app.composer.input.Value() != "peer private work" {
 		t.Fatal("denied effects changed actual work", err)
 	}
 }

@@ -96,7 +96,7 @@ func (m *App) applyLoopActionResult(msg loopActionResultMsg) {
 
 func loopDetails(loops []conversation.Loop, planMode, goalActive bool) string {
 	if len(loops) == 0 {
-		return "No scheduled loops.\n\n" + loopUsage + "\n\nLoops run in the retained core, respect session permissions, and expire after seven days."
+		return "No scheduled loops.\n\n" + loopUsage + "\n\nLoops keep running when you close this window. They use the session's permissions and stop after seven days."
 	}
 	var text strings.Builder
 	text.WriteString("Snapshot · reopen /loop to refresh\n\n")

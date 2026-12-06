@@ -68,7 +68,7 @@ func openHistorySafetyKeys(t *testing.T, f renameConnectedFixture) {
 		return one.app.history.safety != nil && len(one.app.history.safety.page.Records) != 0
 	})
 	paint := ansi.Strip(one.app.View().RenderContent())
-	if !strings.Contains(paint, "retained") || !strings.Contains(paint, "Review safety") {
+	if !strings.Contains(paint, "Protected") || !strings.Contains(paint, "Protected reviews") {
 		t.Fatal("native safety list not rendered", paint)
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -111,7 +111,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 				t.Fatal("rendered detail lost original binding", detail)
 			}
 			paint := ansi.Strip(one.app.View().RenderContent())
-			for _, want := range []string{"Review safety reference", "Release protection", "Restore preview", "Back"} {
+			for _, want := range []string{"Protected review", "Release protection", "Restore preview", "Back"} {
 				if !strings.Contains(paint, want) {
 					t.Fatalf("missing %q in real connected paint:\n%s", want, paint)
 				}
@@ -139,7 +139,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 			runAppCommand(t, one.app, cmd)
 			_, cmd = one.app.Update(tea.PasteMsg{Content: "must not enter composer"})
 			runAppCommand(t, one.app, cmd)
-			if v.confirm == nil || one.app.Input.Value() != "private first shell draft" {
+			if v.confirm == nil || one.app.composer.input.Value() != "private first shell draft" {
 				t.Fatal("outside click or paste escaped protection confirmation")
 			}
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -179,7 +179,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 				t.Fatal("re-protection failed to retain original provenance", reprotected)
 			}
 			f.assertBytes(t, "package journey\n\nvar new = 1\n", "package journey\n\nvar use = new\n")
-			if one.app.Input.Value() != "private first shell draft" || two.app.Input.Value() != "private second shell draft" ||
+			if one.app.composer.input.Value() != "private first shell draft" || two.app.composer.input.Value() != "private second shell draft" ||
 				f.main.CursorLine() != 2 || f.main.CursorCol() != 4 || f.peer.CursorLine() != 0 || f.peer.CursorCol() != 7 {
 				t.Fatal("protection administration touched private editor/composer state")
 			}

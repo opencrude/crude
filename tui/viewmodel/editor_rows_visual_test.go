@@ -230,7 +230,7 @@ func (m *rowsVisualModel) observeRows(phase int) error {
 			line := strings.Split(expected, "\n")[3]
 			expected = strings.Replace(expected, line+"\n", line+"\n"+line+"\n", 1)
 		}
-		if ed.Value() != expected || v.Input.Value() != "Private row draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != expected || v.composer.input.Value() != "Private row draft." || v.focusTarget() != FocusEditor {
 			return fmt.Errorf("native input changed wrong source or focus")
 		}
 		if phase == 0 {

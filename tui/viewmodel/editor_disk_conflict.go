@@ -38,7 +38,7 @@ func (m *App) openDiskConflict(ed *editor.Editor, closeAfter bool) {
 		return
 	}
 	ed = ed.Primary()
-	if p := m.diskConflict; p != nil && p.editor == ed && m.overlayHost.Window(diskConflictOverlay) != nil {
+	if p := m.editor.diskConflict; p != nil && p.editor == ed && m.overlayHost.Window(diskConflictOverlay) != nil {
 		p.closeAfter = p.closeAfter || closeAfter
 		return
 	}
@@ -49,33 +49,33 @@ func (m *App) openDiskConflict(ed *editor.Editor, closeAfter bool) {
 		m.cancelRemoteWorkspaceSwitch(false)
 		m.Feedback.NotifyInfo("Workspace switch stopped. Choose which version of " + ed.BaseTitle() + " to keep.")
 	}
-	if m.DirtyPromptPath != "" {
+	if m.editor.dirtyPromptPath != "" {
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 	}
 	p := &diskConflictPrompt{editor: ed, owner: m.ws, generation: m.workspaces.switchGen.Load(), closeAfter: closeAfter}
-	m.diskConflict = p
+	m.editor.diskConflict = p
 	m.openConfirmModal(diskConflictOverlay, ui.BuildDiskConflictFrame(m.Theme, ed.BaseTitle(), ui.DiskConflictCancel),
 		func(index int) tea.Cmd { return m.resolveDiskConflict(p, index) },
 		func() {
-			if m.diskConflict != p {
+			if m.editor.diskConflict != p {
 				return
 			}
 			// Esc or Cancel: nothing changes, and a waiting close stops.
-			m.diskConflict = nil
+			m.editor.diskConflict = nil
 			m.cancelEditorClose(p.editor)
 		})
 }
 
 // resolveDiskConflict carries out the chosen button.
 func (m *App) resolveDiskConflict(p *diskConflictPrompt, choice int) tea.Cmd {
-	if choice < 0 || m.diskConflict != p {
+	if choice < 0 || m.editor.diskConflict != p {
 		return nil
 	}
 	if choice == ui.DiskConflictCancel {
 		m.overlayHost.Close(diskConflictOverlay)
 		return nil
 	}
-	m.diskConflict = nil
+	m.editor.diskConflict = nil
 	m.overlayHost.Close(diskConflictOverlay)
 	if p.owner != m.ws || p.generation != m.workspaces.switchGen.Load() {
 		return nil
@@ -93,7 +93,7 @@ func (m *App) applyDiskChoice(ed *editor.Editor, choice int, closeAfter bool) te
 	ed = ed.Primary()
 	switch choice {
 	case ui.DiskConflictOverwrite:
-		if m.resolveLiveDisk(ed, &document.Resolution{}, 0, closeAfter) {
+		if m.editor.resolveLiveDisk(ed, &document.Resolution{}, 0, closeAfter) {
 			return nil
 		}
 		return m.resolveLocalDisk(ed, true, closeAfter)
@@ -122,7 +122,7 @@ const (
 // the file while the state lasts and goes as soon as the state ends, whoever
 // settled it. It returns nil when the file needs no decision.
 func (m *App) editorDiskBar(v *mainPaneView, tab window.TabID, ed *editor.Editor) *ui.NoticeBar {
-	conflict, removed := m.editorDiskState(ed)
+	conflict, removed := m.editor.diskState(ed)
 	if v == nil || !conflict {
 		return nil
 	}
@@ -166,7 +166,7 @@ func (m *App) handleEditorDiskAction(action ui.Action) (tea.Cmd, bool) {
 	if ed == nil || !ed.IsOpen() {
 		return nil, true
 	}
-	if conflict, _ := m.editorDiskState(ed); !conflict {
+	if conflict, _ := m.editor.diskState(ed); !conflict {
 		return nil, true // settled meanwhile; the bar is already gone
 	}
 	if choice >= 0 {
@@ -199,8 +199,8 @@ func (m *App) discardEditorChanges(ed *editor.Editor) tea.Cmd {
 
 // liveEditorNeedsDecision reports edits that did not reach the shared
 // document, which only the changes-not-applied dialog settles.
-func (m *App) liveEditorNeedsDecision(ed *editor.Editor) bool {
-	state := m.liveEditors[ed.Primary()]
+func (e *editorFeature) liveEditorNeedsDecision(ed *editor.Editor) bool {
+	state := e.live[ed.Primary()]
 	return state != nil && (state.err != nil || state.uncertain != nil || ed.DocumentState().Conflict != nil)
 }
 
@@ -209,20 +209,20 @@ func (m *App) cancelEditorClose(ed *editor.Editor) {
 	if ed == nil {
 		return
 	}
-	if state := m.liveEditors[ed.Primary()]; state != nil {
+	if state := m.editor.live[ed.Primary()]; state != nil {
 		state.closeAfter, state.closeView = false, false
 	}
 	if state := m.editor.saves[ed.BufferID()]; state != nil {
 		state.closeAfter = false
 	}
-	m.abortPendingTabClose()
+	m.panes.abortTabClose()
 }
 
 // discardLiveEditor returns a connected document to its saved file: the core
 // reloads it as one undoable change, which also settles a disk conflict.
 // closeView then closes the view. It reports false for a local editor.
 func (m *App) discardLiveEditor(ed *editor.Editor, closeView bool) bool {
-	state := m.liveEditors[ed.Primary()]
+	state := m.editor.live[ed.Primary()]
 	if state == nil {
 		return false
 	}
@@ -250,14 +250,14 @@ func (m *App) discardLiveEditor(ed *editor.Editor, closeView bool) bool {
 // resolveLiveDisk makes the current file the save baseline with the resolved
 // text, then saves. revision, when nonzero, is the editor revision the
 // resolution was made against; a newer edit refuses it.
-func (m *App) resolveLiveDisk(ed *editor.Editor, resolve *document.Resolution, revision uint64, closeAfter bool) bool {
-	state := m.liveEditors[ed.Primary()]
+func (e *editorFeature) resolveLiveDisk(ed *editor.Editor, resolve *document.Resolution, revision uint64, closeAfter bool) bool {
+	state := e.live[ed.Primary()]
 	if state == nil {
 		return false
 	}
 	state.reload, state.resolve, state.resolveRevision = true, resolve, revision
 	state.save, state.reason = true, docsave.Manual
-	state.format = m.editor.settings.FormatOnSave
+	state.format = e.settings.FormatOnSave
 	state.closeAfter, state.closeView, state.due = closeAfter, false, time.Time{}
 	if state.uncertain == nil {
 		state.err = nil

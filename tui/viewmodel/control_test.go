@@ -103,7 +103,7 @@ func TestConnectedShellControlExactOwnerAndPaint(t *testing.T) {
 	root := t.TempDir()
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	one.app.Input.SetInput("private composer should never escape")
+	one.app.composer.input.SetInput("private composer should never escape")
 	before := one.app.inspectShell()
 	if before.Revision != one.app.inspectShell().Revision {
 		t.Fatal("unchanged inspection advanced revision")
@@ -169,7 +169,7 @@ func TestConnectedShellControlFileMountAndDirtyDecision(t *testing.T) {
 	}
 	tab := one.app.Win.ActiveTab()
 	result = requestShellForTest(t, runtime, shells, one, "tab.close", map[string]any{"tab_id": tab.ID}, nil)
-	if result.State != control.PendingDecision || one.app.DirtyPromptPath == "" || one.app.Win.IndexOf(tab.ID) < 0 {
+	if result.State != control.PendingDecision || one.app.editor.dirtyPromptPath == "" || one.app.Win.IndexOf(tab.ID) < 0 {
 		t.Fatal("dirty close falsely succeeded", result)
 	}
 }

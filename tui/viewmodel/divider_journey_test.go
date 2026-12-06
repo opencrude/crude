@@ -186,7 +186,7 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 			model.Expand(filepath.Join(root, "internal"))
 			app.Tree = NewTreeState(model, 43)
 			app.Tree.Visible = true
-			app.sidebarScreen.SetModel(model)
+			app.tree.screen.SetModel(model)
 			app.View()
 			model.SetScrollOffset(1)
 			app.rootHost.MarkLayout()

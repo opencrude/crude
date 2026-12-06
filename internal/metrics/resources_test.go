@@ -140,3 +140,5 @@ func TestResourcesRetainEveryDescendantAndCountDiskSourceOmissions(t *testing.T)
 		t.Fatalf("dashboard totals lost omitted children %+v", dashboard)
 	}
 }
+
+func takeResources() *Resources { return takeResourcesContext(context.Background(), false) }

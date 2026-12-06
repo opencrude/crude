@@ -162,7 +162,7 @@ func (j *suggestionJourney) until(what string, condition func() bool) {
 		}
 		select {
 		case <-deadline.C:
-			j.t.Fatalf("%s: not reached; value=%q suggest=%+v paint:\n%s", what, j.ed.Value(), j.app.suggest, ansi.Strip(j.app.View().RenderContent()))
+			j.t.Fatalf("%s: not reached; value=%q suggest=%+v paint:\n%s", what, j.ed.Value(), j.app.errand.suggest, ansi.Strip(j.app.View().RenderContent()))
 		case <-tick.C:
 		}
 	}
@@ -172,8 +172,8 @@ func (j *suggestionJourney) until(what string, condition func() bool) {
 func (j *suggestionJourney) turnOn(mode setting.EditorPredictionMode) {
 	j.t.Helper()
 	j.app.chooseSuggestionMode(mode)
-	if j.app.suggest.consent == nil || !j.app.overlayHost.IsOpen(suggestionConsentOverlay) {
-		j.t.Fatalf("turning suggestions on did not ask for consent in the shared confirm frame: mode=%q consent=%v open=%v", j.app.suggest.mode, j.app.suggest.consent != nil, j.app.overlayHost.IsOpen(suggestionConsentOverlay))
+	if j.app.errand.suggest.consent == nil || !j.app.overlayHost.IsOpen(suggestionConsentOverlay) {
+		j.t.Fatalf("turning suggestions on did not ask for consent in the shared confirm frame: mode=%q consent=%v open=%v", j.app.errand.suggest.mode, j.app.errand.suggest.consent != nil, j.app.overlayHost.IsOpen(suggestionConsentOverlay))
 	}
 	paint := ansi.Strip(j.app.View().RenderContent())
 	if !strings.Contains(paint, "Turn on suggestions in this workspace?") || !strings.Contains(paint, "Turn on") {
@@ -183,7 +183,7 @@ func (j *suggestionJourney) turnOn(mode setting.EditorPredictionMode) {
 	j.key(tea.KeyPressMsg{Code: tea.KeyRight})
 	j.key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	j.until("suggestions ready", func() bool {
-		return j.app.suggest.mode == mode && j.app.suggest.status.Ready && j.app.suggest.status.Mode == mode
+		return j.app.errand.suggest.mode == mode && j.app.errand.suggest.status.Ready && j.app.errand.suggest.status.Mode == mode
 	})
 	j.app.setFocusEditor()
 	j.update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -263,17 +263,17 @@ func TestConnectedSuggestionAskTabFollowAndDismiss(t *testing.T) {
 	}
 
 	j.key(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if _, ok := j.shown(); ok || j.app.suggest.shown != nil || j.app.suggest.dismissed == "" {
-		t.Fatalf("Esc did not dismiss and remember the change: %+v", j.app.suggest)
+	if _, ok := j.shown(); ok || j.app.errand.suggest.shown != nil || j.app.errand.suggest.dismissed == "" {
+		t.Fatalf("Esc did not dismiss and remember the change: %+v", j.app.errand.suggest)
 	}
 	if j.ed.Value() != "total := load()\nlog(total)\nsave(count)\nend()\n" || !j.ed.IsOpen() {
 		t.Fatal("Esc on a suggestion changed the code or closed the tab")
 	}
-	j.until("core view released", func() bool { return !j.app.suggest.live && j.status().InFlight == 0 })
+	j.until("core view released", func() bool { return !j.app.errand.suggest.live && j.status().InFlight == 0 })
 	// The released view no longer holds the follow-up: a follow request
 	// returns nothing and sends nothing.
 	j.app.scheduleSuggestion(j.ed, 0, false, true)
-	j.until("follow request answered", func() bool { return j.app.suggest.intent == nil && j.app.suggest.request == nil })
+	j.until("follow request answered", func() bool { return j.app.errand.suggest.intent == nil && j.app.errand.suggest.request == nil })
 	if _, ok := j.shown(); ok || len(j.model.sim.Requests()) != 1 {
 		t.Fatalf("a dismissed answer came back after release: calls=%d", len(j.model.sim.Requests()))
 	}
@@ -311,7 +311,7 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 			return false
 		}
 	})
-	j.until("core idle", func() bool { return j.app.suggest.request == nil && j.status().InFlight == 0 })
+	j.until("core idle", func() bool { return j.app.errand.suggest.request == nil && j.status().InFlight == 0 })
 	if _, ok := j.shown(); ok {
 		t.Fatal("a cancelled request showed a suggestion")
 	}
@@ -341,10 +341,10 @@ func TestConnectedSuggestionFocusLossAndDismissalMemory(t *testing.T) {
 
 	j.app.setFocusInput()
 	j.update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	if _, ok := j.shown(); ok || j.app.suggest.shown != nil {
+	if _, ok := j.shown(); ok || j.app.errand.suggest.shown != nil {
 		t.Fatal("the suggestion stayed after the editor lost the keys")
 	}
-	j.until("released on focus loss", func() bool { return !j.app.suggest.live })
+	j.until("released on focus loss", func() bool { return !j.app.errand.suggest.live })
 	j.app.setFocusEditor()
 	j.update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	j.key(tea.KeyPressMsg{Code: tea.KeyTab})
@@ -368,7 +368,7 @@ func TestConnectedSuggestionFocusLossAndDismissalMemory(t *testing.T) {
 	j.key(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	j.settleEdits()
 	j.until("automatic request answered", func() bool {
-		return j.app.suggest.intent == nil && j.app.suggest.request == nil
+		return j.app.errand.suggest.intent == nil && j.app.errand.suggest.request == nil
 	})
 	if _, ok := j.shown(); ok {
 		t.Fatal("a dismissed suggestion came back while the code near it was the same")

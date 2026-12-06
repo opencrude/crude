@@ -75,7 +75,7 @@ func TestLSPInteractionNativeCapture(t *testing.T) {
 		ed.SetCursorPosition(2, 6)
 	}
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("keep this private draft")
+	shell.app.composer.input.SetInput("keep this private draft")
 	model := &nativeLSPCapture{App: shell.app, kind: kind}
 	if path := os.Getenv("CRUDE_CAPTURE_LSP_RESULT"); path != "" {
 		t.Cleanup(func() {
@@ -109,7 +109,7 @@ func TestLSPInteractionNativeCapture(t *testing.T) {
 	if kind == "actions" {
 		want = 3
 	}
-	if model.phase != want || shell.app.Input.Value() != "keep this private draft" {
+	if model.phase != want || shell.app.composer.input.Value() != "keep this private draft" {
 		t.Fatalf("capture did not complete its real interaction: phase=%d want=%d", model.phase, want)
 	}
 	disk, err := os.ReadFile(filepath.Join(root, "main.go"))
@@ -151,13 +151,13 @@ func (m *nativeLSPCapture) observe() error {
 	fmt.Fprintf(&m.frames, "PHASE %d\n%s\n", m.phase, paint)
 	if m.phase == 0 {
 		if m.kind == "references" {
-			s := m.navigation
+			s := m.lsp.navigation
 			if s == nil || !s.shown || s.result == nil || len(s.result.Targets) != 2 || !s.screen.InList() {
 				return fmt.Errorf("real references list was not shown")
 			}
 			m.target = s.result.Targets[len(s.result.Targets)-1]
 		} else {
-			s := m.codeActions
+			s := m.lsp.codeActions
 			if s == nil || len(s.set.Items) == 0 || s.set.Items[0].Kind != "source.organizeImports" || !s.set.Items[0].CanReview {
 				return fmt.Errorf("real organize-imports action was not offered first")
 			}
@@ -172,7 +172,7 @@ func (m *nativeLSPCapture) observe() error {
 	if m.kind == "references" {
 		ed := m.EditorState.Editor
 		line, col := ed.LSPCursorPosition()
-		if m.navigation != nil || ed.FilePath() != m.target.Path || line != m.target.Selection.Start.Line ||
+		if m.lsp.navigation != nil || ed.FilePath() != m.target.Path || line != m.target.Selection.Start.Line ||
 			col != m.target.Selection.Start.Character || m.focusTarget() != FocusEditor {
 			return fmt.Errorf("choosing the reference did not land directly in the code")
 		}
@@ -181,7 +181,7 @@ func (m *nativeLSPCapture) observe() error {
 	if m.phase == 1 {
 		p := m.lsp.popup.EditPreview
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte("package journey\n\nvar value = 42\n")))
-		if m.codeActions != nil || p == nil || len(p.request.preview.Files) != 1 ||
+		if m.lsp.codeActions != nil || p == nil || len(p.request.preview.Files) != 1 ||
 			p.request.preview.Files[0].AfterSHA256 != want || !strings.Contains(paint, "Apply changes") ||
 			!strings.Contains(paint, "- import \"fmt\"") {
 			return fmt.Errorf("choosing the action did not show the actual import-removal review")
@@ -193,7 +193,7 @@ func (m *nativeLSPCapture) observe() error {
 		}
 		return nil
 	}
-	if m.lsp.popup.EditPreview != nil || m.codeActions != nil {
+	if m.lsp.popup.EditPreview != nil || m.lsp.codeActions != nil {
 		return fmt.Errorf("Cancel did not close the action review")
 	}
 	return nil

@@ -36,7 +36,7 @@ func (m *App) applyWorkspaceListing(msg launcherWorkspacesMsg) {
 		m.launcher.screen.FinishLoad(msg.Cwd, msg.Infos, msg.Err)
 		m.launcher.screen.SetWorkspaceActivity(m.workspaces.activity.counts)
 	}
-	if m.activityView == activityWorkspaces {
+	if m.activity.view == activityWorkspaces {
 		m.refreshActivityList()
 	}
 }
@@ -100,7 +100,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 }
 
 func (m *App) workspaceSidebarPath(id string) (string, bool) {
-	if m.activityView != activityWorkspaces || !m.sidebarHostVisible() {
+	if m.activity.view != activityWorkspaces || !m.sidebarHostVisible() {
 		return "", false
 	}
 	for _, info := range m.workspaces.infos {
@@ -232,12 +232,12 @@ func (m *App) resetWorkspaceNavigation() {
 		m.workspaces.listCancel()
 		m.workspaces.listCancel = nil
 	}
-	m.cancelWorkspaceActivity()
+	m.workspaces.cancelActivity()
 	s := &m.workspaces.activity
 	s.switcher = nil
 	m.bindWorkspaceCatalogOwner()
 	m.installWorkspaceActivity(nil)
-	if m.activityView == activityWorkspaces {
+	if m.activity.view == activityWorkspaces {
 		m.refreshActivityList()
 	}
 }

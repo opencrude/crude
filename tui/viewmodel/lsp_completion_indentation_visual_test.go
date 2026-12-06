@@ -198,16 +198,16 @@ func (m *completionIndentVisualModel) observeIndentCompletion(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("source or history not settled: %q", ed.Value())
 		}
-		if v.Input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
+		if v.composer.input.Value() != "private draft" || v.focusTarget() != FocusEditor || m.choices != 0 {
 			return fmt.Errorf("editor, draft or choice ownership changed")
 		}
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 1 {
-			s := v.completion
+			s := v.lsp.completion
 			if s == nil || s.screen == nil || !s.automatic || s.screen.SelectedID() != "" || s.screen.SoleID() == "" || !strings.Contains(frame, "print block") {
 				return fmt.Errorf("adjusted suggestion not visible and passive")
 			}
-		} else if v.completion != nil {
+		} else if v.lsp.completion != nil {
 			return fmt.Errorf("completion stayed open after input")
 		}
 		if phase == 2 && (!ed.SnippetActive() || ed.SelectedText() != "界" || !strings.Contains(frame, "use(") || !strings.Contains(frame, "import")) {

@@ -50,7 +50,7 @@ func TestNewBufferSavedAsMarkdownShowsPreviewWithoutReopening(t *testing.T) {
 	paneJourneySize(app, 140, 32)
 	runAppCommand(t, app, app.createPaneUntitled(app.Win.ActiveGroup()))
 	ed := app.EditorState.Editor
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	typeInto(t, app, "# Notes\n\nFirst **draft**.")
 	_ = app.View()
 	if app.activeMarkdown() != nil {
@@ -200,7 +200,7 @@ func TestFileEntryNewMarkdownFileOpensReadyToType(t *testing.T) {
 	attachViewMemoryProfile(t, store, shell, "file-entry-markdown")
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return app.EditorState.ActiveView == path && app.liveEditors[app.EditorState.Editor].topicReady
+		return app.EditorState.ActiveView == path && app.editor.live[app.EditorState.Editor].topicReady
 	})
 	paneJourneySize(app, 140, 32)
 	ed := app.EditorState.Editor

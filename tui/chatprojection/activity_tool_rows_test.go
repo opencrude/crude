@@ -45,7 +45,7 @@ func TestActivityExpansionKeepsTreeAndFullOperands(t *testing.T) {
 
 func TestNativeCommandOutputIsReadableAndNotAllRed(t *testing.T) {
 	msg := conversation.ChatMessage{Role: "tool", ToolName: "exec_command", ToolCommand: "go test ./...", ToolStatus: "error", ToolPreviewPhase: "error", Content: `{"wall_time_seconds":0.2,"exit_code":1,"output":"FAIL package/example\n    expected true\nactual false"}`}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 80, 95, 100, 0, 25, "error", DisclosureExpanded)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 80, 95, 0, 25, "error", DisclosureExpanded)
 	text := strings.Join(ml.lines, "\n")
 	if strings.Contains(text, "wall_time_seconds") || strings.Contains(text, `\n`) || !strings.Contains(text, "expected true") {
 		t.Fatalf("native envelope painted as output: %s", text)
@@ -61,7 +61,7 @@ func TestNativeCommandOutputIsReadableAndNotAllRed(t *testing.T) {
 
 func TestPatchFailureColorsOnlyActionAndIndicator(t *testing.T) {
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "apply_patch", ToolArgs: "source.go", ToolStatus: conversation.ToolStatusError, ToolPreviewPhase: conversation.ToolPreviewError, Content: "Error: one hunk failed\n```diff\n--- a/source.go\n+++ b/source.go\n@@ -1 +1 @@\n-old\n+new\n```"}
-	lines := renderToolMessageLines(msg, theme.DefaultDark(), 80, 90, 100, 0, 30, conversation.ToolPreviewError, DisclosureExpanded)
+	lines := renderToolMessageLines(msg, theme.DefaultDark(), 80, 90, 0, 30, conversation.ToolPreviewError, DisclosureExpanded)
 	if !strings.Contains(lines.lines[0], "×") || lines.native[0].Spans[2].Role != ui.ColorError {
 		t.Fatal("failure action/indicator missing")
 	}
