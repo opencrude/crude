@@ -59,6 +59,12 @@ completed plan item.
 
 ## Current checkpoint
 
+Let agents read the originating shell's Problems panel without opening it,
+starting a language server, or changing the user's filter. Return bounded
+pages of its retained rows and check status. Distinguish stale or provisional
+evidence from current results, and panel visibility from workspace coverage.
+Keep the existing workspace diagnostics read for agents without a shell.
+
 Make ordinary language-tool actions accessible from the Language Tools list.
 Keep per-language preferences in the current Settings draft, and keep removal
 behind the exact managed-store review. Link from the list to the server limit.
