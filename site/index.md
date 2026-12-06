@@ -156,5 +156,4 @@ Not yet. Crude uses your model accounts today. v1 adds native Agent Client Proto
 - Documentation: https://github.com/opencrude/crude/blob/master/docs/README.md
 - Releases: https://github.com/opencrude/crude/releases
 - Report a bug: https://github.com/opencrude/crude/issues
-- Code signing policy: https://github.com/opencrude/crude#code-signing-policy
 - Privacy: https://github.com/opencrude/crude#privacy
