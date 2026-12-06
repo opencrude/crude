@@ -49,6 +49,73 @@ function Get-CrudeReason([Exception] $Exception) {
     return $Exception.Message
 }
 
+function Get-CrudeSmartAppControl {
+    # 'On', 'Evaluation' or 'Off'. Only cmdlets and property reads, so the
+    # answer also works where Windows limits PowerShell to Constrained
+    # Language mode.
+    $policy = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState' -ErrorAction SilentlyContinue
+    if ($null -eq $policy) { return 'Off' }
+    switch ($policy.VerifiedAndReputablePolicyState) {
+        1 { return 'On' }
+        2 { return 'Evaluation' }
+        default { return 'Off' }
+    }
+}
+
+function Get-CrudeBlockedText {
+    # The cause and the next step when Windows does not let crude.exe run.
+    if ((Get-CrudeSmartAppControl) -eq 'On') {
+        return "Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. To install Crude, turn it off in Windows Security > App & browser control > Smart App Control settings. Then run the install command again."
+    }
+    return 'An App Control policy limits programs and PowerShell on this computer. Ask the administrator of this computer to allow Crude, then run the install command again.'
+}
+
+function Get-CrudeStartFailure([Exception] $Exception) {
+    # Smart App Control, App Control policies and antivirus stop a program
+    # before it runs. Windows names each with its own error code.
+    $reason = Get-CrudeReason $Exception
+    $inner = $Exception
+    while ($inner -and $inner -isnot [ComponentModel.Win32Exception]) { $inner = $inner.InnerException }
+    $code = if ($inner) { $inner.NativeErrorCode } else { 0 }
+    if ($code -eq 1260 -or ($code -ge 4550 -and $code -le 4599)) {
+        return "Windows did not let the new crude.exe start ($reason). $(Get-CrudeBlockedText)"
+    }
+    if ($code -eq 225 -or $code -eq 226) {
+        return "Windows did not let the new crude.exe start ($reason). Your antivirus stopped it. Check its protection history, then run the install command again."
+    }
+    return "Windows did not let the new crude.exe start ($reason). The download may be damaged. Run the install command again."
+}
+
+function Write-CrudeFailureLog($Record) {
+    # A script error that Crude did not expect (for example a missing value)
+    # needs the installer's own position to be fixed. Keep it in a file for a
+    # bug report; the person installing sees one plain sentence.
+    try {
+        $path = Join-Path ([IO.Path]::GetTempPath()) 'crude-install-error.log'
+        $lines = @(
+            "Time: $([DateTime]::UtcNow.ToString('o'))",
+            "PowerShell: $($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)",
+            "Language mode: $($ExecutionContext.SessionState.LanguageMode)",
+            "Smart App Control: $(Get-CrudeSmartAppControl)",
+            "Location: $((Get-Location).Path)",
+            "Error: $($Record.Exception.GetType().FullName): $($Record.Exception.Message)",
+            "Error ID: $($Record.FullyQualifiedErrorId)",
+            "Position: $($Record.InvocationInfo.PositionMessage)",
+            'Stack:',
+            [string] $Record.ScriptStackTrace
+        )
+        [IO.File]::WriteAllText($path, ($lines -join [Environment]::NewLine))
+        return $path
+    } catch { return $null }
+}
+
+function Test-CrudeUnexpectedError($Record) {
+    # A sentence the installer throws on purpose is the message itself. Any
+    # other PowerShell runtime error is a defect in the installer.
+    $exception = $Record.Exception
+    return ($exception -is [Management.Automation.RuntimeException]) -and -not $exception.WasThrownFromThrowStatement
+}
+
 function Test-CrudeInteractive {
     try {
         if (-not [Environment]::UserInteractive -or $Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
@@ -81,8 +148,14 @@ function Confirm-CrudeQuestion([string] $Question, [bool] $DefaultYes = $false) 
 }
 
 function Get-CrudeArchitecture {
+    # The runtime answer is right under emulation. A PowerShell that resolves
+    # the type without this property gives no answer, so the environment
+    # decides, and a missing answer never stops the install with a null error.
     $runtimeInfo = 'System.Runtime.InteropServices.RuntimeInformation' -as [type]
-    if ($runtimeInfo) { return $runtimeInfo::OSArchitecture.ToString() }
+    if ($runtimeInfo) {
+        $architecture = try { [string] $runtimeInfo::OSArchitecture } catch { '' }
+        if ($architecture) { return $architecture }
+    }
     $architecture = [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', [EnvironmentVariableTarget]::Machine)
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITEW6432 }
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
@@ -362,7 +435,10 @@ function Get-CrudeCandidateVersion([string] $Executable) {
     $process = New-Object Diagnostics.Process
     $process.StartInfo = $start
     try {
-        if (-not $process.Start()) { throw 'Could not start the release candidate for --version verification.' }
+        try { $started = $process.Start() } catch {
+            throw (Get-CrudeStartFailure $_.Exception)
+        }
+        if (-not $started) { throw 'Could not start the release candidate for --version verification.' }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(10000)) {
@@ -1331,6 +1407,10 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
         $cleanupWork = $true
     } catch {
         $failure = Get-CrudeReason $_.Exception
+        if (Test-CrudeUnexpectedError $_) {
+            $log = Write-CrudeFailureLog $_
+            if ($log) { $failure = "$failure The installer stopped on an unexpected error. Details for a bug report are in '$log'." }
+        }
         $rollbackFailures = New-Object 'System.Collections.Generic.List[string]'
         if ($path) { try { Undo-CrudePath $path } catch { $rollbackFailures.Add((Get-CrudeReason $_.Exception)) } }
         if ($files) { try { Undo-CrudeFiles $files } catch { $rollbackFailures.Add((Get-CrudeReason $_.Exception)) } }
@@ -1356,6 +1436,16 @@ function Install-Crude([string] $Version, [string] $Repository = 'opencrude/crud
     }
 }
 
+if ($MyInvocation.InvocationName -ne '.' -and $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    # Windows runs this PowerShell in Constrained Language mode, because Smart
+    # App Control or an App Control policy is on. The installer needs .NET
+    # calls that this mode blocks, and an unsigned crude.exe would not start.
+    Write-Information "Crude cannot be installed from this PowerShell window. $(Get-CrudeBlockedText)" -InformationAction Continue
+    $global:LASTEXITCODE = 1
+    if ($PSCommandPath) { exit 1 }
+    return
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         Install-Crude -Version $Version -Repository $Repository -InstallDir $InstallDir -NoPath:$NoPath -Yes:$Yes -Gui:$Gui -NoGui:$NoGui -Stop:$Stop -NoStop:$NoStop -From $From
@@ -1364,7 +1454,12 @@ if ($MyInvocation.InvocationName -ne '.') {
     } catch {
         # Show the cause and the next step as plain text. A PowerShell error
         # record adds the installer's own source line, which does not help.
-        $Host.UI.WriteErrorLine("Crude installation failed: $(Get-CrudeReason $_.Exception)")
+        $message = "Crude installation failed: $(Get-CrudeReason $_.Exception)"
+        if (Test-CrudeUnexpectedError $_) {
+            $log = Write-CrudeFailureLog $_
+            if ($log) { $message = "$message The installer stopped on an unexpected error. Details for a bug report are in '$log'." }
+        }
+        try { $Host.UI.WriteErrorLine($message) } catch { Write-Information $message -InformationAction Continue }
         # A piped run (irm ... | iex) has no script file of its own. There,
         # exit would close the PowerShell window before the message is read,
         # so the run only sets the exit code and the window stays open.

@@ -6,6 +6,20 @@
 # https://github.com/opencrude/crude/releases/latest/download/install.ps1
 #
 & {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        # Smart App Control or an App Control policy runs this window in
+        # Constrained Language mode. The download below would fail with a
+        # misleading network message, so say what is in the way instead.
+        # Only cmdlets and property reads work in this mode.
+        $policy = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState' -ErrorAction SilentlyContinue
+        if ($null -ne $policy -and $policy.VerifiedAndReputablePolicyState -eq 1) {
+            Write-Information 'Crude cannot be installed from this PowerShell window. Smart App Control is on. It blocks programs that are not signed by a known publisher, and Crude is not signed yet. To install Crude, turn it off in Windows Security > App & browser control > Smart App Control settings. Then run the install command again.' -InformationAction Continue
+        } else {
+            Write-Information 'Crude cannot be installed from this PowerShell window. An App Control policy limits programs and PowerShell on this computer. Ask the administrator of this computer to allow Crude, then run the install command again.' -InformationAction Continue
+        }
+        $global:LASTEXITCODE = 1
+        return
+    }
     $url = 'https://github.com/opencrude/crude/releases/latest/download/install.ps1'
     $installer = ''
     $ProgressPreference = 'SilentlyContinue'
