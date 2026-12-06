@@ -390,6 +390,13 @@ func TestPassiveRootResumeReconcilesSemanticArchiveByID(t *testing.T) {
 				}
 			}
 		}
+		// The next turn seeds its checkpoint from the in-memory transcript.
+		// It must match the restored archive, including display fields, or
+		// publishing that turn will rewrite all the unchanged archive rows.
+		if !reflect.DeepEqual(resumed.msgs, resumed.pendingRecoveries["old-root"].Archive) {
+			resumed.Close()
+			t.Fatalf("restart %d left different transcript and recovery archive contents", restart)
+		}
 		unknown := current.Messages[6]
 		if unknown.InternalID == "" || unknown.ToolCallID != "never-replay" || !unknown.ToolError {
 			resumed.Close()

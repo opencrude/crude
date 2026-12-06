@@ -1,6 +1,7 @@
 package safety
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -24,6 +25,9 @@ type CommandPolicy struct {
 	// checker parses bash; other syntaxes add the checks that bash parsing
 	// cannot see. Empty is POSIX.
 	Syntax command.Syntax
+	// depth counts the launchers around a script that is checked as its own
+	// line, such as the text of `bash -c` or `powershell -Command`.
+	depth int
 }
 
 func DefaultCommandPolicy() CommandPolicy {
@@ -115,6 +119,7 @@ func CheckCommandSafetyWithPolicy(cmd string, lg *logger.Logger, policy CommandP
 	if result.Unreadable && riskRank(result.Risk) < riskRank(RiskUnknown) {
 		result.Risk = RiskUnknown
 		result.MatchedRule = ""
+		result.Reason = "Crude could not read the whole command, so it cannot check what it does."
 	}
 	result.ConfirmationRequired = result.Unreadable || riskRank(result.Risk) >= riskRank(policy.ConfirmAt) && result.Risk != RiskSafe
 	return result
@@ -127,13 +132,18 @@ func (policy CommandPolicy) rateUnit(unit *CommandUnit, pipedToShell bool) {
 	if unit.Risk.IsAlwaysBlocked() {
 		return
 	}
-	if unit.Risk == RiskUnknown {
+	script := unit.runsCode || unit.Risk == RiskUnknown && isScriptName(unit.Name, pipedToShell)
+	if unit.Risk == RiskUnknown && !script {
 		unit.Risk = policy.UnknownCommandRisk
-		unit.Reason = "Unknown command policy: " + unit.Risk.String()
+		if unit.Reason == "" {
+			unit.Reason = unknownProgramReason(unit.Name)
+		}
 	}
-	if isScriptName(unit.Name, pipedToShell) {
+	if script {
 		unit.Risk = policy.ScriptExecutionRisk
-		unit.Reason = "Local script execution policy: " + unit.Risk.String()
+		if unit.Reason == "" || !unit.runsCode {
+			unit.Reason = scriptReason(unit.Name)
+		}
 	}
 	for _, candidate := range []string{strings.TrimSpace(unit.Name), strings.TrimSpace(unit.Text)} {
 		if rule, ok := policy.matchRule(candidate); ok {
@@ -194,5 +204,23 @@ func isScriptName(name string, pipedToShell bool) bool {
 		return !pipedToShell
 	default:
 		return false
+	}
+}
+
+// unknownProgramReason says that Crude cannot rate a program.
+func unknownProgramReason(name string) string {
+	if strings.ContainsAny(name, `/\\`) {
+		return fmt.Sprintf("Runs %s. Crude cannot check what it does.", name)
+	}
+	return fmt.Sprintf("Crude does not know what %s does.", name)
+}
+
+// scriptReason says that a command runs a script Crude cannot read.
+func scriptReason(name string) string {
+	switch base := filepath.Base(strings.TrimSpace(name)); base {
+	case ".", "source", "sh", "bash", "zsh", "dash", "fish":
+		return "Runs a shell script. Crude cannot check what it does."
+	default:
+		return fmt.Sprintf("Runs the script %s. Crude cannot check what it does.", strings.TrimSpace(name))
 	}
 }

@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -69,8 +68,8 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	if !found && s.contextRevision != 0 {
 		return &sessiondb.ContextRevisionConflictError{SessionID: s.sessionID, AgentID: s.sessionID, Expected: s.contextRevision, Actual: 0}
 	}
-	// Reuse exact stored row metadata. PublishContext separately validates the
-	// full identity and the messages table's persisted projection in its transaction.
+	// Reuse exact stored row metadata. Verify both the immutable identity
+	// and the messages table's projection before publishing.
 	rows, err := s.db.Query(`SELECT internal_id,turn_number,created_at,COALESCE(agent_id,''),display_meta FROM messages ORDER BY sequence_num`)
 	if err != nil {
 		return err
@@ -107,28 +106,8 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	rows, err = s.db.Query(`SELECT internal_id,message_json FROM immutable_message_identities WHERE session_id=? AND agent_id=?`, s.sessionID, s.sessionID)
+	identities, err := sessiondb.LoadMessageIdentities(s.db, s.sessionID, s.sessionID)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	identities := make(map[string]map[string]json.RawMessage)
-	for rows.Next() {
-		var id string
-		var raw []byte
-		if err := rows.Scan(&id, &raw); err != nil {
-			return err
-		}
-		var identity map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &identity); err != nil {
-			return err
-		}
-		identities[id] = identity
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	archive := recoveryArchiveMessages(checkpoint.Archive)
@@ -162,8 +141,8 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 		if position <= lastMatched || current.Revision <= checkpoint.ContextRevision {
 			return fmt.Errorf("recovery archive omits committed transcript identity %q", id)
 		}
-		var message provider.ChatMessage
-		if err := json.Unmarshal(identities[id]["message"], &message); err != nil {
+		message, err := identities.Message(id)
+		if err != nil {
 			return fmt.Errorf("load immutable transcript identity %q: %w", id, err)
 		}
 		archive = append(archive, message)
@@ -185,53 +164,42 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	if when.IsZero() {
 		when = time.Now()
 	}
-	var deltas []sessiondb.ContextMessageDelta
+	var deltas, verified []sessiondb.ContextMessageDelta
 	var metas []sessiondb.DisplayMeta
 	var turns []int
 	var times []int64
+	anonymous := make([]bool, len(archive))
+	canonicals := make([]provider.ChatMessage, len(archive))
 	for i := range archive {
-		message := archive[i]
-		anonymous := message.InternalID == ""
-		if message.InternalID == "" {
-			message.InternalID = newMessageID()
-			archive[i].InternalID = message.InternalID
+		if archive[i].InternalID == "" {
+			anonymous[i] = true
+			archive[i].InternalID = newMessageID()
 		}
-		canonical := canonicalContextMessage(message)
-		identity, exists := identities[message.InternalID]
+		canonicals[i] = canonicalContextMessage(archive[i])
+	}
+	// Compare the complete stored identity, including nil-shape facts omitted
+	// by ChatMessage JSON, independently of transcript projection.
+	registered, err := identities.Verify(canonicals, "recovery immutable identity")
+	if err != nil {
+		return err
+	}
+	for i := range archive {
+		message, canonical, exists := archive[i], canonicals[i], registered[i]
 		partial, capturedInFlight := inFlightIDs[message.InternalID]
 		capturedInFlight = capturedInFlight && reflect.DeepEqual(partial, canonical)
-		if !exists && found && !anonymous && !capturedInFlight {
+		if !exists && found && !anonymous[i] && !capturedInFlight {
 			return &sessiondb.ContextMessageConflictError{InternalID: message.InternalID, Location: "missing recovery immutable identity"}
 		}
-		if exists {
-			encoded, err := json.Marshal(canonical)
-			if err != nil {
-				return err
-			}
-			// Compare the complete stored identity, including nil-shape facts
-			// omitted by ChatMessage JSON, independently of transcript projection.
-			flags := map[string]bool{
-				"nil_reference_labels":  canonical.ReferenceLabels == nil,
-				"nil_tool_calls":        canonical.ToolCalls == nil,
-				"nil_reasoning_details": canonical.ReasoningDetails == nil,
-				"nil_provider_items":    canonical.ProviderItems == nil,
-			}
-			if !bytes.Equal(identity["message"], encoded) {
-				return &sessiondb.ContextMessageConflictError{InternalID: message.InternalID, Location: "recovery immutable identity"}
-			}
-			for key, flag := range flags {
-				encoded, err := json.Marshal(flag)
-				if err != nil {
-					return err
-				}
-				if !bytes.Equal(identity[key], encoded) {
-					return &sessiondb.ContextMessageConflictError{InternalID: message.InternalID, Location: "recovery immutable identity"}
-				}
-			}
-		}
-		if delta, exists := stored[message.InternalID]; exists {
+		if delta, inTranscript := stored[message.InternalID]; inTranscript {
 			delta.Message = canonical
-			deltas = append(deltas, delta)
+			if exists {
+				// Its row is checked below in one read of the transcript.
+				// Republishing it repeated the identity check and that read
+				// row by row: on a long session that was most of a resume.
+				verified = append(verified, delta)
+			} else {
+				deltas = append(deltas, delta)
+			}
 			metas = append(metas, delta.Meta)
 			turns = append(turns, delta.Turn)
 			times = append(times, delta.CreatedAt)
@@ -306,8 +274,20 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 			anonymousIDs[string(encoded)] = ids[1:]
 		}
 	}
+	if err := sessiondb.VerifyTranscriptMessages(s.db, verified); err != nil {
+		return err
+	}
+	// The transcript in memory has the form a reload gives it: the immutable
+	// message with its row's display fields. The archive is stored in that
+	// form too, because the next turn's checkpoint starts from it. When the
+	// two differed, the first message after a revive rewrote the whole
+	// archive (13,000 rows of a long session, 2.2 s).
+	shown := make([]provider.ChatMessage, len(archive))
+	for i := range canonicals {
+		shown[i] = sessiondb.DisplayedMessage(canonicals[i], metas[i])
+	}
 	durable := *checkpoint
-	durable.Archive, durable.ActiveContext = archive, active
+	durable.Archive, durable.ActiveContext = shown, active
 	state, err := s.publishRootContext(sessiondb.ContextPublication{
 		ExpectedRevision: current.Revision,
 		TranscriptAppend: deltas,
@@ -319,14 +299,9 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	if err != nil {
 		return err
 	}
-	s.msgs = append([]provider.ChatMessage(nil), archive...)
-	for i := range s.msgs {
-		s.msgs[i].DisplayContent = metas[i].DisplayContent
-		s.msgs[i].ReferenceLabels = append([]string(nil), metas[i].ReferenceLabels...)
-		s.msgs[i].Attachments = slices.Clone(metas[i].Attachments)
-	}
+	s.msgs = append([]provider.ChatMessage(nil), shown...)
 	s.msgTurns, s.displayMetas, s.createdAts = turns, metas, times
-	checkpoint.Archive, checkpoint.ActiveContext = archive, append([]provider.ChatMessage(nil), state.Messages...)
+	checkpoint.Archive, checkpoint.ActiveContext = shown, append([]provider.ChatMessage(nil), state.Messages...)
 	checkpoint.ContextRevision, checkpoint.ContextGeneration, checkpoint.ContextReason = state.Revision, state.Generation, state.Reason
 	return nil
 }

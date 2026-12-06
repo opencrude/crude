@@ -385,6 +385,67 @@ func loadPersistedMessageByInternalID(q interface {
 	return values[0], true, nil
 }
 
+// VerifyTranscriptMessages checks every delta against the transcript row of
+// its message with one read of the transcript, comparing exactly as a
+// transcript append does. A resume uses it instead of republishing a long
+// history row by row.
+func VerifyTranscriptMessages(db *sql.DB, deltas []ContextMessageDelta) error {
+	if len(deltas) == 0 {
+		return nil
+	}
+	wanted := make(map[string]int, len(deltas))
+	for i, delta := range deltas {
+		wanted[delta.Message.InternalID] = i
+	}
+	rows, err := db.Query(`SELECT role,origin,visibility,internal_id,collaboration_json,content,content_type,reasoning_content,reasoning,tool_calls,tool_name,tool_result,tool_call_id,tool_error,provider_items,cache_control,token_count,sequence_num,turn_number,agent_id,created_at,display_meta FROM messages`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := make([]MessageRow, len(deltas))
+	stored := make([]bool, len(deltas))
+	for rows.Next() {
+		var row MessageRow
+		if err := rows.Scan(&row.Role, &row.Origin, &row.Visibility, &row.InternalID, &row.Collaboration, &row.Content, &row.ContentType, &row.ReasoningContent, &row.Reasoning, &row.ToolCalls, &row.ToolName, &row.ToolResult, &row.ToolCallID, &row.ToolError, &row.ProviderItems, &row.CacheControl, &row.TokenCount, &row.SequenceNum, &row.TurnNumber, &row.AgentID, &row.CreatedAt, &row.DisplayMeta); err != nil {
+			return err
+		}
+		i, ok := wanted[row.InternalID.String]
+		if !ok {
+			continue
+		}
+		if stored[i] {
+			return fmt.Errorf("sessiondb: duplicate immutable transcript id %q", row.InternalID.String)
+		}
+		found[i], stored[i] = row, true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	failures := make([]error, len(deltas))
+	decodeParallel(len(deltas), func(i int) {
+		if !stored[i] {
+			failures[i] = &ContextMessageConflictError{deltas[i].Message.InternalID, "missing transcript row"}
+			return
+		}
+		existing, err := decodePersistedMessage(found[i])
+		found[i] = MessageRow{}
+		if err != nil {
+			failures[i] = err
+			return
+		}
+		desired := canonicalPersistedMessage(persistedMessage(deltas[i]))
+		if !persistedMessageEqual(existing, transcriptPersistedProjection(desired)) {
+			failures[i] = &ContextMessageConflictError{deltas[i].Message.InternalID, "transcript"}
+		}
+	})
+	for _, err := range failures {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func decodePersistedMessage(r MessageRow) (persistedMessage, error) {
 	m := provider.ChatMessage{InternalID: r.InternalID.String, Role: r.Role, Origin: provider.MessageOrigin(r.Origin), Visibility: provider.MessageVisibility(r.Visibility)}
 	if r.Collaboration.Valid && r.Collaboration.String != "" {
@@ -624,15 +685,12 @@ func messageWithMetaFromRow(r *MessageRow) MessageWithMeta {
 			meta = DisplayMeta{}
 		}
 	}
-	m.DisplayContent = meta.DisplayContent
 	if m.Role == "tool" && len(meta.Snapshots) == 1 {
 		if outcome := meta.Snapshots[0].ToolOutcome; outcome.State != "" {
 			m.ToolOutcome = &outcome
 		}
-		m.DisplayContent = meta.Snapshots[0].Content
 	}
-	m.ReferenceLabels = append([]string(nil), meta.ReferenceLabels...)
-	m.Attachments = append([]attachment.Target(nil), meta.Attachments...)
+	m = DisplayedMessage(m, meta)
 
 	turn := r.TurnNumber
 	if meta.DisplayRole == "" {
@@ -646,6 +704,20 @@ func messageWithMetaFromRow(r *MessageRow) MessageWithMeta {
 		CreatedAt:       r.CreatedAt,
 		FirstAcceptedAt: r.FirstAcceptedAt,
 	}
+}
+
+// DisplayedMessage gives message the display fields of its transcript row:
+// the display text, which for a tool row with one snapshot is the snapshot's
+// text, the reference labels and attachments. Resume gives every transcript message
+// this form, so a restored and a reloaded transcript are the same bytes.
+func DisplayedMessage(message provider.ChatMessage, meta DisplayMeta) provider.ChatMessage {
+	message.DisplayContent = meta.DisplayContent
+	if message.Role == "tool" && len(meta.Snapshots) == 1 {
+		message.DisplayContent = meta.Snapshots[0].Content
+	}
+	message.ReferenceLabels = append([]string(nil), meta.ReferenceLabels...)
+	message.Attachments = append([]attachment.Target(nil), meta.Attachments...)
+	return message
 }
 
 func nullString(s string) sql.NullString {

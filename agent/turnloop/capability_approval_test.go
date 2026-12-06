@@ -20,7 +20,8 @@ func TestTypedApprovalUsesLiveAutonomyAndExactEvidence(t *testing.T) {
 			a.Yolo = mode == "yolo"
 			request := &captypes.LaunchApprovalRequired{Preview: captypes.LaunchPreview{Token: "exact-token", Connection: captypes.ConnectionConfig{ID: "local", Transport: "stdio", Command: "test-helper", Environment: map[string]string{"TOKEN": "do-not-leak"}}}}
 			reviews, blocks, calls := 0, 0, 0
-			a.PermissionReviewer = func(_ context.Context, call provider.ToolCall, evidence map[string]any, risk safety.CommandRisk, _ func(AgentEvent)) PermissionReview {
+			a.PermissionReviewer = func(_ context.Context, request PermissionRequest, _ func(AgentEvent)) PermissionReview {
+				call, evidence, risk := request.Call, request.Params, request.Risk
 				reviews++
 				if mode != "reviewer" {
 					t.Fatal("unexpected reviewer")

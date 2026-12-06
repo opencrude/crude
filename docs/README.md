@@ -165,6 +165,8 @@ documents to read before changing each area.
 
 ### Plans (active work only)
 
+- [Command review friction](plans/command-review-friction.md) — fewer routine
+  interruptions without changing execution isolation.
 - [User message audit](plans/user-message-audit.md) — producers, surfaces, and
   recovery checks for user-facing copy.
 - [Phone-size presentation](plans/phone-presentation.md) — next work: Crude on a

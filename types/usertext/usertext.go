@@ -19,8 +19,11 @@ type Texter interface {
 	UserText() string
 }
 
-// InputError tells the user how to correct a rejected value.
+// InputError tells the user how to correct a rejected value. It is used as
+// a value, often a constant, never as a pointer.
 type InputError string
+
+var _ error = InputError("")
 
 // Error returns the validation instruction.
 func (e InputError) Error() string { return string(e) }
