@@ -708,6 +708,7 @@ type actor struct {
 	cancel          context.CancelFunc
 	jobs            chan actorJobResult
 	inFlight        int
+	inputJobs       int // admitted SubmitInput jobs, counted in inFlight too
 	lifecycle       bool
 	settingsBusy    bool
 	settingsHolder  settingsHolder // what holds the settings lane while settingsBusy
@@ -1554,6 +1555,10 @@ func (a *actor) bindInputExecution(input *provider.UserInput, agentID string) {
 	}
 }
 
+// Bound prompt admission separately from general workspace operations. A
+// burst across independent session databases must not exhaust the general lane.
+const maxInputJobs = coreprotocol.SessionRetainedPrompts
+
 func (a *actor) startJob(command actorCommand) bool {
 	request := *command.request
 	if a.clearingSession {
@@ -1567,6 +1572,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		return true
 	}
 	lifecycle := request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
+	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareResource(request)
 	if resourceKnown {
@@ -1611,7 +1617,7 @@ func (a *actor) startJob(command actorCommand) bool {
 	if !lifecycle && !historyRestore && !clearMethod && request.Method != coreprotocol.SubmitInput && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
 		return false
 	}
-	if a.inFlight >= 16 || lifecycle && a.lifecycle {
+	if input && a.inputJobs >= maxInputJobs || !input && a.inFlight-a.inputJobs >= 16 || lifecycle && a.lifecycle {
 		command.result <- rpccall.Fault(request, "busy", "bounded workspace operation capacity is occupied; retry with a new request identity")
 		return true
 	}
@@ -1809,6 +1815,9 @@ func (a *actor) startJob(command actorCommand) bool {
 		}
 	}
 	a.inFlight++
+	if input {
+		a.inputJobs++
+	}
 	settingsExclusive := settingsKnown && serializedSettings(request.Method)
 	if settingsExclusive {
 		a.holdSettings(request.Method)
@@ -1873,6 +1882,9 @@ func (a *actor) finishJob(job actorJobResult) {
 	job.command.result <- result
 	if job.admitted {
 		a.inFlight--
+		if job.command.request != nil && job.command.request.Method == coreprotocol.SubmitInput {
+			a.inputJobs--
+		}
 	}
 	if job.settings {
 		a.settingsBusy = false

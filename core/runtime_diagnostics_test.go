@@ -84,7 +84,7 @@ func TestRuntimeDiagnosticsRequestsCapacityAndPrivacy(t *testing.T) {
 	r := transportRuntime(t)
 	c, _ := r.Connect("mine")
 	other, _ := r.Connect("other")
-	c.commands = map[string]*command{}
+	c.commandMu.Lock()
 	for i := range sessionCommandLimit {
 		done := make(chan struct{})
 		if i%2 == 0 {
@@ -92,9 +92,10 @@ func TestRuntimeDiagnosticsRequestsCapacityAndPrivacy(t *testing.T) {
 		}
 		id := fmt.Sprintf("own-%02d", i)
 		cmd := &command{request: coreprotocol.Request{ID: id, Method: coreprotocol.Snapshot, Payload: []byte("NEVER-PAYLOAD")}, done: done, admitted: time.Now().Add(-time.Second)}
-		c.commands[commandKey(cmd.request)] = cmd
+		c.retainLocked(cmd)
 	}
-	other.commands = map[string]*command{"foreign": {request: coreprotocol.Request{ID: "NEVER-FOREIGN-REQUEST", Payload: []byte("NEVER-RESULT")}, done: make(chan struct{})}}
+	c.commandMu.Unlock()
+	other.retainLocked(&command{request: coreprotocol.Request{ID: "NEVER-FOREIGN-REQUEST", Payload: []byte("NEVER-RESULT")}, done: make(chan struct{})})
 	if _, err := c.admit(t.Context(), coreprotocol.Request{ID: "overflow", Method: coreprotocol.Snapshot}); err != errCommandCapacity {
 		t.Fatalf("capacity %v", err)
 	}
@@ -108,7 +109,7 @@ func TestRuntimeDiagnosticsRequestsCapacityAndPrivacy(t *testing.T) {
 			}
 		}
 	}
-	if mine.Commands != 16 || mine.Executing != 8 || mine.AwaitingFinalACK != 8 || mine.CommandCapacity != 16 {
+	if mine.Commands != 16 || mine.Executing != 8 || mine.AwaitingFinalACK != 8 || mine.CommandCapacity != 16 || mine.PromptCapacity != 128 {
 		t.Fatalf("wrong capacity %+v", mine)
 	}
 	p = diagnosticRead(t, r, c, store, "", "requests")

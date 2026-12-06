@@ -491,10 +491,10 @@ func TestCallCancellableBypassesFullClientWindow(t *testing.T) {
 	go func() { result <- c.CallCancellable(ctx, "workspace", "read", &coreprotocol.Empty{}, nil) }()
 	<-opened
 	for range coreprotocol.SessionRetainedCommands - 1 {
-		if err := c.window.acquire(t.Context(), c.done, 1); err != nil {
+		if err := c.window.acquire(t.Context(), c.done, "read", 1); err != nil {
 			t.Fatal(err)
 		}
-		defer c.window.release(1)
+		defer c.window.release("read", 1)
 	}
 	cancel()
 	err := cancellableResult(t, result)

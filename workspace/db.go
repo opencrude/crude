@@ -13,6 +13,7 @@ import (
 
 	"crude/workspace/projectstore"
 
+	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/agent/sessiondb"
 )
@@ -28,7 +29,9 @@ import (
 // The workspace DB is separate from session DBs to keep the data model
 // clean: a workspace contains many sessions, each with their own DB.
 type DB struct {
-	DB         *sql.DB
+	DB *sql.DB
+	// reader runs collaboration reads independently of the single writer.
+	reader     *sql.DB
 	Path       string
 	Dir        string
 	ProjectDir string
@@ -104,15 +107,22 @@ func openWorkspaceDBAt(dbPath string) (*DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate memory schema: %w", err)
 	}
+	reader, err := sessiondb.OpenReader(dbPath, workspaceReaders)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("open workspace db reader: %w", err)
+	}
 
 	wdb := &DB{
 		DB:     db,
+		reader: reader,
 		Path:   dbPath,
 		Dir:    dir,
 		Memory: memStore,
 	}
 	var settings string
 	if err := db.QueryRow(`SELECT value FROM workspace_metadata WHERE key = ?`, workspaceSettingsKey).Scan(&settings); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		_ = reader.Close()
 		_ = db.Close()
 		return nil, fmt.Errorf("load workspace settings: %w", err)
 	}
@@ -431,11 +441,29 @@ func (wdb *DB) syncSessionMetaFromDB(sdb *sql.DB, sessionID string) error {
 
 // Close shuts down the workspace database, flushing any pending writes.
 func (wdb *DB) Close() error {
-	if wdb.DB != nil {
-		return wdb.DB.Close()
+	var readerErr error
+	if wdb.reader != nil {
+		readerErr = wdb.reader.Close()
 	}
-	return nil
+	if wdb.DB != nil {
+		return errors.Join(wdb.DB.Close(), readerErr)
+	}
+	return readerErr
 }
+
+// AttachCollaboration opens the collaboration store on this database. Its
+// read transactions use the reader pool.
+func (wdb *DB) AttachCollaboration(workspaceID, lockDir string) (*collaboration.Store, error) {
+	store, err := collaboration.Attach(wdb.DB, workspaceID, lockDir)
+	if err == nil {
+		store.UseReader(wdb.reader)
+	}
+	return store, err
+}
+
+// workspaceReaders bounds the read connections of one workspace database.
+// Reads are short; a few connections let concurrent agents read in parallel.
+const workspaceReaders = 8
 
 // SetAgentName stores the display name of an agent in a session.
 func (wdb *DB) SetAgentName(sessionID, name string) error {

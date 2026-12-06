@@ -28,11 +28,11 @@ func TestCommandWindowHonorsCancellationAndCloseBeforeAdmission(t *testing.T) {
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := window.acquire(ctx, done, 1); !errors.Is(err, context.Canceled) {
+	if err := window.acquire(ctx, done, "read", 1); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled caller reserved a slot:", err)
 	}
 	close(done)
-	if err := window.acquire(t.Context(), done, 1); !errors.Is(err, errWindowClosed) {
+	if err := window.acquire(t.Context(), done, "read", 1); !errors.Is(err, errWindowClosed) {
 		t.Fatal("closed client reserved a slot:", err)
 	}
 	if window.count != 0 || window.bytes != 0 {
@@ -50,21 +50,21 @@ func TestCommandWindowWakesOnActualCapacityRelease(t *testing.T) {
 			}
 			done := make(chan struct{})
 			for range count {
-				if err := window.acquire(t.Context(), done, size); err != nil {
+				if err := window.acquire(t.Context(), done, "read", size); err != nil {
 					t.Fatal(err)
 				}
 			}
 			ctx := &observedWaitContext{Context: t.Context(), waiting: make(chan struct{})}
 			result := make(chan error, 1)
-			go func() { result <- window.acquire(ctx, done, 1) }()
+			go func() { result <- window.acquire(ctx, done, "read", 1) }()
 			<-ctx.waiting
-			window.release(size)
+			window.release("read", size)
 			if err := <-result; err != nil {
 				t.Fatal("released capacity did not admit the queued call:", err)
 			}
-			window.release(1)
+			window.release("read", 1)
 			for range count - 1 {
-				window.release(size)
+				window.release("read", size)
 			}
 			if window.count != 0 || window.bytes != 0 {
 				t.Fatal("completed calls leaked capacity", window.count, window.bytes)
@@ -136,5 +136,34 @@ func TestLaterCallWaitsForInFlightReleaseOfItsIdentity(t *testing.T) {
 	defer mu.Unlock()
 	if calls != 2 {
 		t.Fatal("call was replayed during release:", calls)
+	}
+}
+
+func TestPromptWindowDoesNotShareGeneralSlots(t *testing.T) {
+	var window commandWindow
+	done := make(chan struct{})
+	for range coreprotocol.SessionRetainedCommands {
+		if err := window.acquire(t.Context(), done, "read", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for range coreprotocol.SessionRetainedPrompts {
+		observed := &observedWaitContext{Context: ctx, waiting: make(chan struct{})}
+		result := make(chan error, 1)
+		go func() { result <- window.acquire(observed, done, coreprotocol.SubmitInput, 1) }()
+		select {
+		case <-observed.waiting:
+			t.Fatal("prompt waited for a general slot")
+		case err := <-result:
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	window.release(coreprotocol.SubmitInput, 1)
+	if window.count != coreprotocol.SessionRetainedCommands || window.prompts != coreprotocol.SessionRetainedPrompts-1 {
+		t.Fatal("prompt release changed the general window")
 	}
 }

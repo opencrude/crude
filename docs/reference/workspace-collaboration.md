@@ -463,6 +463,10 @@ general task-quality, token, latency, or cost improvement.
   compaction and normal turns share one authoritative active context. Resume
   admits old evidence passively with zero provider/tool/child replay; genuinely
   new peer input may wake the attached idle root.
+- Collaboration reads can use the workspace's read-only connection pool.
+  They see committed snapshots without occupying the single write connection.
+  Reservation mutations still recheck the owner, epoch and pending rows in
+  their own write transaction.
 
 ### Compact result projection
 

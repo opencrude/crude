@@ -61,6 +61,26 @@ func (s *Session) CollaborationStore() *collaboration.Store {
 	return s.collaborationStore
 }
 
+// SteeringPossible reports whether agentID has a live turn that steering can
+// reach. It reads runtime state only; PublishHumanSteering refuses every agent
+// this rejects, so a caller can skip the durable run lookups for it.
+func (s *Session) SteeringPossible(agentID string) bool {
+	s.orchMu.Lock()
+	orchestrator := s.orchestrators[agentID]
+	s.orchMu.Unlock()
+	if orchestrator != nil {
+		orchestrator.turnMu.Lock()
+		defer orchestrator.turnMu.Unlock()
+		return !orchestrator.closing.Load() && orchestrator.turnCancel != nil && !orchestrator.turnCancelling && !orchestrator.turnSealed
+	}
+	runner := s.SubAgentRunner()
+	if runner == nil {
+		return false
+	}
+	_, ok := runner.Manager().Active(turnloop.AgentID(agentID))
+	return ok
+}
+
 // PublishHumanSteering shares the execution owner's cancellation fence. The
 // journal's run record can still be running while an explicitly stopped turn
 // settles persistence; it must not accept new input on that turn's behalf.
