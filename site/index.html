@@ -11,7 +11,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="author" content="opencrude">
 <meta name="application-name" content="Crude">
-<meta name="keywords" content="agentic development environment, ADE, agentic coding, agentic engineering, agentic IDE, terminal AI coding agent, AI-native development environment, context engineering, harness, subagents, multi-agent coding, AI coding agent, LSP editor, TUI IDE, open source IDE, cross-platform terminal IDE, terminal IDE, open-source models, local models, BYO model, MCP, agent skills, right-to-left IDE, RTL terminal editor, Arabic IDE, Hebrew IDE, bidi text editor, agent client protocol, ACP, agent sandbox">
+<meta name="keywords" content="agentic development environment, ADE, agentic coding, agentic engineering, agentic IDE, terminal AI coding agent, AI-native development environment, context engineering, harness, subagents, multi-agent coding, AI coding agent, LSP editor, TUI IDE, open source IDE, cross-platform terminal IDE, terminal IDE, open-source models, local models, BYO model, MCP, agent skills, right-to-left IDE, RTL terminal editor, bidi text editor, agent client protocol, ACP, agent sandbox">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Crude">
@@ -89,7 +89,7 @@
         "Plan mode, goals with an independent verifier and session fork",
         "Agent Skills and MCP servers with exact install previews",
         "Any open-source or closed model, hosted or local",
-        "Right-to-left text arranged by Crude, not by the terminal: Arabic, Persian and Hebrew in every pane",
+        "Right-to-left text arranged by Crude, not by the terminal: RTL languages in every pane",
         "Entry modes: a project workspace, one file with the full IDE, several workspaces, a remote machine over SSH, or another program over MCP"
       ]
     },
@@ -97,14 +97,14 @@
       "@type": "FAQPage",
       "@id": "https://opencrude.github.io/#faq",
       "mainEntity": [
-        {"@type": "Question", "name": "Is Crude free and open source?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Crude is free and open source under the Apache 2.0 or MIT license, at your choice. You bring your own model accounts."}},
+        {"@type": "Question", "name": "Is Crude free and open source?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Crude is free and open source under the Apache 2.0 license. You bring your own model accounts."}},
         {"@type": "Question", "name": "Which systems does Crude support?", "acceptedAnswer": {"@type": "Answer", "text": "Linux x86-64 with glibc 2.35 or later, and Windows x64 with PowerShell 5.1 or later. There is no macOS release yet; macOS users can build Crude from source."}},
         {"@type": "Question", "name": "Which AI models can Crude use?", "acceptedAnswer": {"@type": "Answer", "text": "Any model you like: open-source or closed, from a hosted provider or running on your own machine. You choose a model for each agent role."}},
         {"@type": "Question", "name": "Do agents run commands without asking?", "acceptedAnswer": {"@type": "Answer", "text": "No. Risky commands wait for your approval. If you turn on YOLO mode, hard blocks and restore safeguards still apply, and Local History keeps a snapshot before agent edits."}},
         {"@type": "Question", "name": "What happens when I close the window?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing stops. A per-user core keeps sessions, agents and terminals running. Open Crude again to attach, locally or over SSH."}},
         {"@type": "Question", "name": "Is Crude a sandbox?", "acceptedAnswer": {"@type": "Answer", "text": "No. Crude is beta software and agent commands run with your user permissions. Commit your work, keep backups and review agent actions. A trampoline sandbox, where risky work runs in a disposable microVM and the host core audits the traffic, is a v1 gate."}},
         {"@type": "Question", "name": "In which ways can I use Crude?", "acceptedAnswer": {"@type": "Answer", "text": "Open a project workspace with crude. Open one file with the full IDE with crude path/to/file. Keep several workspaces or sessions in one window. Run the core on a remote machine with crude --ssh HOST --workspace PATH. Or let another program drive a running Crude with crude --mcp."}},
-        {"@type": "Question", "name": "Does Crude support right-to-left languages?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Crude arranges Arabic, Persian and Hebrew itself with UAX #9 and Arabic joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order."}},
+        {"@type": "Question", "name": "Does Crude support right-to-left languages?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Crude arranges right-to-left languages itself with UAX #9 and letter joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order."}},
         {"@type": "Question", "name": "Can I keep using a subscription I already pay for?", "acceptedAnswer": {"@type": "Answer", "text": "Not yet. Crude uses your model accounts today. v1 adds native Agent Client Protocol support, so Crude can start a vendor agent under your own login without copying or sharing your credentials."}}
       ]
     }
@@ -121,7 +121,7 @@
 <script type="text/llms.txt">
 # Crude — notes for AI agents
 
-Crude is a free, open-source (Apache-2.0 OR MIT) cross-platform agentic development environment (ADE): editor + language servers + embedded terminals + Git review + multi-agent AI with workspace memory. A per-user core keeps sessions, agents and terminals alive after the window closes. It arranges right-to-left text itself, so Arabic, Persian and Hebrew work in every pane.
+Crude is a free, open-source (Apache-2.0) cross-platform agentic development environment (ADE): editor + language servers + embedded terminals + Git review + multi-agent AI with workspace memory. A per-user core keeps sessions, agents and terminals alive after the window closes. It arranges right-to-left text itself, so RTL languages work in every pane.
 
 ## Install (ask the person first; the installer shows a beta warning)
 - Linux x86-64 (glibc 2.35+): curl -fsSL https://opencrude.github.io/linux.sh | sh
@@ -134,7 +134,7 @@ Crude is a free, open-source (Apache-2.0 OR MIT) cross-platform agentic developm
 2. Tools → Settings → Accounts: add a provider account.
 3. Agents: select a model. Type a task and press Enter.
 Ctrl+Alt+P shows every command and its shortcut.
-Right-to-left text: Crude arranges Arabic, Persian and Hebrew itself, so it works in terminals that show these languages reversed.
+Right-to-left text: Crude arranges RTL languages itself, so it works in terminals that show these languages reversed.
 
 ## Links
 - Source: https://github.com/opencrude/crude
@@ -646,21 +646,21 @@ Right-to-left text: Crude arranges Arabic, Persian and Hebrew itself, so it work
   <!-- ───────────── FAQ ───────────── -->
   <section class="faq" id="faq" aria-labelledby="h-faq">
     <h2 id="h-faq" class="faq-h">Questions</h2>
-    <details><summary>Is Crude free and open source?</summary><p>Yes. Crude is free and open source under the Apache 2.0 or MIT license, at your choice. You bring your own model accounts.</p></details>
+    <details><summary>Is Crude free and open source?</summary><p>Yes. Crude is free and open source under the Apache 2.0 license. You bring your own model accounts.</p></details>
     <details><summary>Which systems does Crude support?</summary><p>Linux x86-64 with glibc 2.35 or later, and Windows x64 with PowerShell 5.1 or later. There is no macOS release yet. On macOS, build Crude from source.</p></details>
     <details><summary>Which AI models can Crude use?</summary><p>Any model you like: open-source or closed, from a hosted provider or running on your own machine. You choose a model for each agent role.</p></details>
     <details><summary>Do agents run commands without asking?</summary><p>No. Risky commands wait for your approval. If you turn on YOLO mode, hard blocks and restore safeguards still apply, and Local History keeps a snapshot before agent edits.</p></details>
     <details><summary>What happens when I close the window?</summary><p>Nothing stops. A per-user core keeps sessions, agents and terminals running. Open Crude again to attach, locally or over SSH.</p></details>
     <details><summary>Is Crude a sandbox?</summary><p>No. Crude is beta software and agent commands run with your user permissions. Commit your work, keep backups and review agent actions. A trampoline sandbox, where risky work runs in a disposable microVM and the host core audits the traffic, is a v1 gate.</p></details>
     <details><summary>In which ways can I use Crude?</summary><p>Open a project workspace with <code>crude</code>. Open one file with the full IDE with <code>crude path/to/file</code>. Keep several workspaces or sessions in one window. Run the core on a remote machine with <code>crude --ssh HOST --workspace PATH</code>. Or let another program drive a running Crude with <code>crude --mcp</code>.</p></details>
-    <details><summary>Does Crude support right-to-left languages?</summary><p>Yes. Crude arranges Arabic, Persian and Hebrew itself with UAX #9 and Arabic joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order.</p></details>
+    <details><summary>Does Crude support right-to-left languages?</summary><p>Yes. Crude arranges right-to-left languages itself with UAX #9 and letter joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order.</p></details>
     <details><summary>Can I keep using a subscription I already pay for?</summary><p>Not yet. Crude uses your model accounts today. v1 adds native Agent Client Protocol support, so Crude can start a vendor agent under your own login without copying or sharing your credentials.</p></details>
   </section>
 
 </main>
 
 <footer class="foot">
-  <span class="foot-l mut">© 2026 opencrude · Apache-2.0 or MIT</span>
+  <span class="foot-l mut">© 2026 opencrude · Apache-2.0</span>
   <nav class="foot-chips" aria-label="Project">
     <a class="chip chip-board" href="https://github.com/opencrude/crude">GitHub</a>
     <a class="chip chip-git" href="https://github.com/opencrude/crude/blob/master/docs/README.md">Docs</a>
@@ -668,6 +668,8 @@ Right-to-left text: Crude arranges Arabic, Persian and Hebrew itself, so it work
     <a class="chip chip-notices" href="https://github.com/opencrude/crude/issues">Issues</a>
     <a class="chip chip-memory" href="llms.txt">llms.txt</a>
     <a class="chip chip-ws" href="#install">Install</a>
+    <a class="chip chip-terms" href="https://github.com/opencrude/crude#code-signing-policy">Code signing policy</a>
+    <a class="chip chip-terms" href="https://github.com/opencrude/crude#privacy">Privacy</a>
   </nav>
 </footer>
 </body>

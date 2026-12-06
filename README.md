@@ -15,7 +15,7 @@
   <a href="https://github.com/opencrude/crude/actions/workflows/conventions.yml"><img alt="Checks" src="https://img.shields.io/github/actions/workflow/status/opencrude/crude/conventions.yml?branch=master&amp;label=checks&amp;style=flat-square"></a>
   <a href="LICENSE-APACHE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
   <a href="#install"><img alt="Cross-platform: Linux, Windows and macOS" src="https://img.shields.io/badge/cross--platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey?style=flat-square"></a>
-  <a href="#right-to-left-text"><img alt="Right-to-left: Arabic, Persian and Hebrew" src="https://img.shields.io/badge/RTL-Arabic%20%7C%20Persian%20%7C%20Hebrew-2ea44f?style=flat-square"></a>
+  <a href="#right-to-left-text"><img alt="Right-to-left languages" src="https://img.shields.io/badge/RTL-languages-2ea44f?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -51,6 +51,13 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 | macOS | No release yet. [Build from source](#build-from-source). |
 
 Run the same command again to update. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation. Release files are on the [releases page](https://github.com/opencrude/crude/releases/latest).
+
+### Uninstall
+
+Close Crude first. Your sessions and settings are in `~/.crude`. Delete that folder only if you want to remove them as well.
+
+- **Windows:** delete `%LOCALAPPDATA%\Crude`, the Start menu entry `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Crude.lnk` and the Windows Terminal profile folder `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Crude`. Then remove `%LOCALAPPDATA%\Crude\bin` from your user `Path` in Settings > System > About > Advanced system settings > Environment Variables. The fonts JetBrainsMono Nerd Font and Crude RTL stay installed; remove them in Settings > Personalization > Fonts if no other program uses them.
+- **Linux:** delete `~/.local/bin/crude`, `~/.local/bin/crude-window`, `~/.local/bin/.crude-licenses`, `~/.local/share/crude`, `~/.local/share/applications/io.github.opencrude.Crude.desktop`, `~/.local/share/fonts/CrudeRTL` and `~/.local/share/fonts/JetBrainsMonoNerdFont`. Then remove the `export PATH=` line that names `~/.local/bin` from `~/.profile` and your shell rc file, if the installer added it.
 
 ## Get started
 
@@ -88,18 +95,18 @@ For a remote machine, use the same Crude build on both computers, set up key-bas
 | **Context and memory** | Compaction keeps the whole history. Workspace memory keeps decisions, conventions and lessons, and you can search past sessions. |
 | **Models** | Hosted or local, open or closed. Choose a model for each agent role. |
 | **Skills and MCP** | Search for Agent Skills and MCP servers and install them from Settings. |
-| **Right-to-left text** | Arabic, Persian and Hebrew in every pane. [See below](#right-to-left-text). |
+| **Right-to-left text** | RTL languages in every pane. [See below](#right-to-left-text). |
 
 ## Right-to-left text
 
-Crude has full support for Arabic, Persian and Hebrew in every pane: the editor, the chat, the terminals and every dialog.
+Crude has full support for right-to-left (RTL) languages in every pane: the editor, the chat, the terminals and every dialog.
 
 Most terminal programs leave right-to-left text to the terminal, and many terminals show it reversed or with unjoined letters. Crude arranges the text itself and sends finished cells, so the text reads correctly in Windows Terminal and on Linux.
 
-- **Correct order and shape.** Crude applies the Unicode Bidirectional Algorithm (UAX #9) and Arabic letter joining.
+- **Correct order and shape.** Crude applies the Unicode Bidirectional Algorithm (UAX #9) and joins letters that connect.
 - **Logical editing.** The caret, selections, search matches, diagnostics and copied text follow the source order, not the screen order.
 - **Readable mixed text.** Code tokens keep their own direction inside right-to-left sentences.
-- **A font with the glyphs.** The Windows installer and the Linux GUI install add Crude RTL, a monospace font for Arabic and Hebrew script.
+- **A font with the glyphs.** The Windows installer and the Linux GUI install add Crude RTL, a monospace font for right-to-left scripts.
 
 Right-to-left support is a v1 gate: it must not regress. See the [bidi reference](docs/reference/bidi.md).
 
@@ -113,7 +120,7 @@ Crude is beta and ships often; see the [releases](https://github.com/opencrude/c
 | **2. Trampoline sandbox** | Two Crude cores. The workspace runs in a throwaway [microsandbox](https://github.com/superradcompany/microsandbox) microVM. The master core on the host hides host details and audits every message in and out. | Open |
 | **3. History import** | Browse, search and import sessions from widely used coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more) in a visual browser like [agent-dump](https://github.com/xingkaixin/agent-dump). | Open |
 | **4. Native ACP** | Run vendor agents over the [Agent Client Protocol](https://agentclientprotocol.com/) under your own login and subscription, within the vendor's terms. Crude does not copy, store or proxy your credentials. | Open |
-| **5. Bidirectional text** | Arabic, Persian and Hebrew ship today. They must not regress. | Shipped |
+| **5. Bidirectional text** | RTL languages ship today. They must not regress. | Shipped |
 | **6. Plugins** | A plugin platform in Lua or WebAssembly that gives plugins Crude's own TUI components, a registry with a browser in the product, and three complete plugins: an HTTP client in the class of the JetBrains HTTP Client and Postman, a database browser, and a notebook in the style of NotebookLM. Each core has its own plugins, and switching between local and remote cores never breaks the TUI. | Open |
 
 ## Build from source
@@ -183,6 +190,29 @@ If Crude is useful to you, star the repository. It helps other developers find i
 - [AlirezaByteLabs](https://github.com/AlirezaByteLabs) fixed a crash in the Files panel ([#10](https://github.com/opencrude/crude/pull/10)).
 
 See [all contributors](https://github.com/opencrude/crude/graphs/contributors).
+
+## Code signing policy
+
+Windows releases are not signed yet, so Smart App Control blocks them and SmartScreen warns about an unknown publisher. Crude is applying to SignPath Foundation for free code signing. After approval, Windows releases carry this statement:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **What is signed:** `crude.exe` and `install.ps1` from each Windows release on [GitHub Releases](https://github.com/opencrude/crude/releases). Files from other projects are not signed with this certificate.
+- **How:** GitHub Actions builds every release from this public repository ([release workflow](.github/workflows/release.yml)). Only those builds go to signing. SignPath keeps the private key in a hardware security module.
+- **Committers and reviewers:** [members of the opencrude organization](https://github.com/orgs/opencrude/people). A pull request needs an approving review before it merges.
+- **Approvers:** [organization owners](https://github.com/orgs/opencrude/people?query=role%3Aowner). An approver approves each signing request by hand.
+
+## Privacy
+
+Crude sends no telemetry, analytics or usage data. It connects only to these systems:
+
+- The model providers you configure. They receive your prompts and what agents send them, such as file content and command output.
+- GitHub, to check for and download Crude updates. Turn this off in Settings > General > Updates.
+- Search engines and web pages, when you or an agent use the web tools.
+- Servers you add: Git remotes, MCP servers and remote hosts over SSH.
+- Package sources, when Crude installs a language server, skill or MCP server under your install settings.
+
+The install commands download Crude from GitHub. On Windows they also download the Git shell and the window font from GitHub when the computer does not have them.
 
 ## License
 

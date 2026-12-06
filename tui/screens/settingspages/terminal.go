@@ -56,7 +56,7 @@ func (m *Model) buildTerminalForm(current setting.Terminal) *ui.FormModel {
 			{ID: setting.TerminalRightToLeftShell, Label: "Shell output"},
 			{ID: setting.TerminalRightToLeftAll, Label: "All output"},
 			{ID: setting.TerminalRightToLeftOff, Label: "As written"},
-		}, current.RightToLeftOrDefault(), "Where Crude puts Arabic, Persian and Hebrew text in reading order. Shell output skips full-screen programs, which can arrange this text themselves."),
+		}, current.RightToLeftOrDefault(), "Where Crude puts right-to-left text in reading order. Shell output skips full-screen programs, which can arrange this text themselves."),
 	)
 	m.syncTerminalCommand(form)
 	return form
