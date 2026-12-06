@@ -36,6 +36,7 @@ type recoveryRunState struct {
 	planningCycle      *string
 	inputAdmitted      bool
 	archive            []provider.ChatMessage
+	archivePrefix      *sessiondb.ArchiveHead
 	active             []provider.ChatMessage
 	contextOwnerID     string
 	contextRevision    uint64
@@ -59,6 +60,7 @@ func newRecoveryRunState(input provider.UserInput, checkpoint *sessiondb.Recover
 	state.planningCycle = checkpoint.PlanningCycle
 	state.inputAdmitted = checkpoint.InputAdmitted
 	state.archive = append([]provider.ChatMessage(nil), checkpoint.Archive...)
+	state.archivePrefix = checkpoint.ArchivePrefix
 	state.active = append([]provider.ChatMessage(nil), checkpoint.ActiveContext...)
 	state.contextOwnerID = checkpoint.ContextOwnerID
 	state.contextRevision = checkpoint.ContextRevision
@@ -211,6 +213,7 @@ func (s *recoveryRunState) checkpointLocked(status recoverytypes.Status) session
 		Status: status, PendingInput: cloneUserInput(s.pending), InputAdmitted: s.inputAdmitted,
 		PlanningCycle:  s.planningCycle,
 		Archive:        append([]provider.ChatMessage(nil), s.archive...),
+		ArchivePrefix:  s.archivePrefix,
 		ActiveContext:  append([]provider.ChatMessage(nil), s.active...),
 		ContextOwnerID: s.contextOwnerID, ContextRevision: s.contextRevision, ContextGeneration: s.contextGeneration,
 		ContextReason: s.contextReason, OwnerData: append([]byte(nil), s.ownerData...),

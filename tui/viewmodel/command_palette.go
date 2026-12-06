@@ -6,7 +6,6 @@ import (
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
-	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -609,24 +608,7 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		cmds = append(cmds, m.cycleNextThemePreset())
 
 	case "app.copyLastAssistant":
-		ml := m.activeMsgList()
-		if ml == nil {
-			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("No active chat to copy from")
-			}
-			break
-		}
-		text := ml.LastAssistantText()
-		if text == "" {
-			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("No assistant message yet")
-			}
-			break
-		}
-		m.copyToClipboard(text)
-		if m.Feedback != nil {
-			m.Feedback.NotifyInfo(fmt.Sprintf("Copied %d chars", len(text)))
-		}
+		return m.copyLastChatText(false)
 
 	case "app.quit":
 		// Route through the hierarchical quit ladder so it closes the

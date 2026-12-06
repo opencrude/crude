@@ -399,7 +399,7 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 	canonical := r.sync.Messages
 	from := 0
 	if changedIDs != nil && r.activityCanon != nil {
-		from = r.firstActivityChange(canonical, changedIDs)
+		from = r.firstActivityChange(canonical, changedIDs, changed)
 	}
 	if r.activityBatches == nil {
 		r.activityBatches = make(map[string][]*conversation.ChatMessage)
@@ -667,13 +667,32 @@ func (r *Renderer) activityGroupPresent(id string) bool {
 // differ from the retained build: an identity moved or a changed row. Pointer
 // comparison is a few nanoseconds per row and never decodes message bodies;
 // changed rows are searched from the tail, where live updates land.
-func (r *Renderer) firstActivityChange(canonical []*conversation.ChatMessage, changedIDs []string) int {
+func (r *Renderer) firstActivityChange(canonical []*conversation.ChatMessage, changedIDs []string, changed map[string]bool) int {
 	first := min(len(canonical), len(r.activityCanon))
 	for i := range first {
 		if canonical[i] != r.activityCanon[i] {
 			first = i
 			break
 		}
+	}
+	if first == 0 {
+		return 0
+	}
+	if len(changedIDs) > 8 {
+		// Prepending or joining an archive can change thousands of IDs.
+		// Check the retained prefix once instead of walking history for
+		// every ID. A changed leaf invalidates its canonical batch.
+		for i, message := range canonical[:first] {
+			if changed[message.InternalID] || changed[message.ToolID] {
+				return i
+			}
+			for _, child := range r.activityBatches[message.InternalID] {
+				if changed[child.InternalID] {
+					return i
+				}
+			}
+		}
+		return first
 	}
 	for _, id := range changedIDs {
 		if msg := r.sync.MsgByID[id]; msg != nil {

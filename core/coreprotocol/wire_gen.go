@@ -3473,6 +3473,189 @@ func (z *Change) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *ChatHistoryPage) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	if z.Messages == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Messages)))
+		for za0001 := range z.Messages {
+			o, err = z.Messages[za0001].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Messages", za0001)
+				return
+			}
+		}
+	}
+	if z.Before == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Before.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Before")
+			return
+		}
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *ChatHistoryPage) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Messages = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Messages")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Messages != nil && cap(z.Messages) >= int(zb0002) {
+			z.Messages = (z.Messages)[:zb0002]
+		} else {
+			z.Messages = make([]conversation.Message, zb0002)
+		}
+		for za0001 := range z.Messages {
+			bts, err = z.Messages[za0001].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Messages", za0001)
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Before = nil
+	} else {
+		if z.Before == nil {
+			z.Before = new(sessiondb.TranscriptCursor)
+		}
+		bts, err = z.Before.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Before")
+			return
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *ChatHistoryPage) Msgsize() (s int) {
+	s = 1 + msgp.ArrayHeaderSize
+	for za0001 := range z.Messages {
+		s += z.Messages[za0001].Msgsize()
+	}
+	if z.Before == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Before.Msgsize()
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *ChatHistoryRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendString(o, z.AgentID)
+	if z.Before == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Before.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Before")
+			return
+		}
+	}
+	o = msgp.AppendInt(o, z.Limit)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *ChatHistoryRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.AgentID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "AgentID")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Before = nil
+	} else {
+		if z.Before == nil {
+			z.Before = new(sessiondb.TranscriptCursor)
+		}
+		bts, err = z.Before.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Before")
+			return
+		}
+	}
+	z.Limit, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Limit")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *ChatHistoryRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.AgentID)
+	if z.Before == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Before.Msgsize()
+	}
+	s += msgp.IntSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z ClientDirectoryEntries) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	o = msgp.AppendArrayHeader(o, uint32(len(z)))
@@ -23235,8 +23418,8 @@ func (z *SessionSettingsResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *SessionSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.AgentID)
 	o = msgp.AppendTime(o, z.CreatedAt)
@@ -23267,6 +23450,15 @@ func (z *SessionSnapshot) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendString(o, z.ConnectionIssue)
+	if z.HistoryBefore == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.HistoryBefore.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "HistoryBefore")
+			return
+		}
+	}
 	return
 }
 
@@ -23282,8 +23474,8 @@ func (z *SessionSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -23354,6 +23546,22 @@ func (z *SessionSnapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ConnectionIssue")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.HistoryBefore = nil
+	} else {
+		if z.HistoryBefore == nil {
+			z.HistoryBefore = new(sessiondb.TranscriptCursor)
+		}
+		bts, err = z.HistoryBefore.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "HistoryBefore")
+			return
+		}
+	}
 	o = bts
 	return
 }
@@ -23370,6 +23578,11 @@ func (z *SessionSnapshot) Msgsize() (s int) {
 		s += z.Full.Msgsize()
 	}
 	s += msgp.StringPrefixSize + len(z.ConnectionIssue)
+	if z.HistoryBefore == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.HistoryBefore.Msgsize()
+	}
 	return
 }
 

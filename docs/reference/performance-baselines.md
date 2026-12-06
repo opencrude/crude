@@ -218,6 +218,27 @@ allocated about 111 MB and 497,000 allocations per reopen; the new path
 allocated about 92 MB and 293,000 allocations on Windows at `GOMAXPROCS=2`.
 The allocation gate allows 102 MB and 350,000 allocations per reopen.
 
+The indexed root path holds the active context and unfinished suffix fixed.
+`BenchmarkColdResumeArchivedHistory` compares 32 and 2,000 sealed messages:
+9–11 ms and at most 101 KB for settled opens; 11–13 ms and at most 135 KB
+for interrupted opens (Windows, 5 iterations, 3 samples, `GOMAXPROCS=2`).
+Before indexing, 2,000 archived rows allocated 44 MB settled and 98 MB
+interrupted. The gate uses the same ceiling for both archive sizes: 125,000
+bytes and 1,200 allocations settled, 170,000 bytes and 1,800 allocations
+interrupted. Large active provider requests still have their own cost.
+
+The restored workspace opened copies of Tomasz with 14,437–14,502 sealed
+messages in 129–185 ms (three cold samples per copy, excluding process
+startup and the one-time database upgrade). The upgrade of those copies
+took 8–11 s. Root chat starts from up to 128 stored rows before expansion
+into display rows; the archived payload stays in SQLite until requested.
+Windows terminal captures showed no UI stall on open. The first prompt
+reached a loopback provider in 109–232 ms after Enter, and later prompts in
+38–156 ms across settled and interrupted runs. This measures upload start,
+not provider latency. All six saved request prefixes matched byte-for-byte.
+Find still reads and searches archived painted text; projecting the complete
+history off Update removed a 176–317 ms UI stall from that explicit read.
+
 ## Opening dense sessions and the Workspace panel (2026-11-28)
 
 The dashboard showed "UI froze 1× (worst 48ms) — longest in frame paint after

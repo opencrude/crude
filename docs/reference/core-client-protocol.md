@@ -746,6 +746,13 @@ exact generation/context receipt. All consume only the submitting shell's
 unchanged draft. Unknown storage/transport results never fall through to another
 send, and explicitly stopped/unfinished work is never silently resumed.
 
+An indexed root's initial `SessionSnapshot` carries the oldest boundary of
+its current transcript page when older rows exist. `session.history_page`
+seeks strictly before that boundary and returns the next page in display
+order. It is an attachment-private read, not a publication: it does not
+change the live conversation version, another shell's scrollback, or the
+provider context.
+
 The wire retains up to 128 awaited prompts separately from its 16 general
 commands. Both share the request byte limit and the same cancellation, result
 acknowledgment and receipt rules. A workspace actor admits up to 128 prompt
