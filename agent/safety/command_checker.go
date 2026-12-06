@@ -90,6 +90,9 @@ type CommandSafetyResult struct {
 	// context lists the units that change where or how the other units run:
 	// cd, pushd, popd, declarations and bare assignments.
 	context []string
+	// runsCode reports a command that runs code Crude cannot read: an
+	// interpreter, a script, a build tool or a local program.
+	runsCode bool
 }
 
 // CommandUnit is one simple command as the shell runs it.
@@ -103,6 +106,7 @@ type CommandUnit struct {
 	Reason      string
 	Suggestion  string
 	MatchedRule string
+	runsCode    bool
 }
 
 func (r *CommandSafetyResult) NeedsConfirmation() bool {
@@ -251,22 +255,24 @@ func isStreamDevicePath(path string) bool {
 	return strings.HasPrefix(filepath.ToSlash(path), "/dev/fd/")
 }
 
+// isBlockDevicePath reports a disk or partition. Git Bash maps the same
+// /dev names to the Windows disks, so the names are checked on every host.
 func isBlockDevicePath(path string) bool {
-	cleaned := filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		lower := strings.ToLower(cleaned)
-		if strings.HasPrefix(lower, `\\.\physicaldrive`) ||
-			strings.HasPrefix(lower, `\\.\cdrom`) {
-			return true
-		}
-		if strings.HasPrefix(cleaned, "\\dev\\") {
+	slashed := strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
+	for _, prefix := range []string{"//./physicaldrive", "//./cdrom", "//./harddisk", "/dev/sd", "/dev/hd",
+		"/dev/nvme", "/dev/mmcblk", "/dev/loop", "/dev/xvd", "/dev/vd", "/dev/disk", "/dev/rdisk", "/dev/dm-", "/dev/mapper/"} {
+		if strings.HasPrefix(slashed, prefix) {
 			return true
 		}
 	}
-	return strings.HasPrefix(cleaned, "/dev/sd") ||
-		strings.HasPrefix(cleaned, "/dev/nvme") ||
-		strings.HasPrefix(cleaned, "/dev/mmcblk") ||
-		strings.HasPrefix(cleaned, "/dev/loop")
+	return false
+}
+
+// isNetworkDevicePath reports bash's /dev/tcp and /dev/udp paths, which
+// open a network connection instead of a file.
+func isNetworkDevicePath(path string) bool {
+	slashed := filepath.ToSlash(path)
+	return strings.HasPrefix(slashed, "/dev/tcp/") || strings.HasPrefix(slashed, "/dev/udp/")
 }
 
 var configFilePatterns = []string{
@@ -448,55 +454,90 @@ func isObfuscatedWord(w *syntax.Word) bool {
 	return false
 }
 
-// extractCmds walks a parsed command and reports the commands it would run.
+// parsedLine is what the syntax tree of a line runs.
 //
 // pipedToShell is true only when an interpreter consumes a pipe (`fetch | sh`).
 // A shell that merely appears inside an && list, or whose output is piped
 // somewhere else, is not a sink, so ordinary tooling wrappers such as
 // `cd x && bash -c '...' | tail` are never mistaken for remote code execution.
 //
-// texts holds, for each entry of stmts, the canonical source of the statement
-// that runs it, including its redirects and here-document bodies. context
-// holds the statements that change where or how other commands run.
-func extractCmds(prog *syntax.File) (calls []string, pipedToShell bool, redirectTargets []string, stmts []*syntax.CallExpr, texts []string, context []string, obfuscated bool) {
+// texts holds, for each call, the canonical source of the statement that runs
+// it, including its redirects and here-document bodies. stdins holds the text
+// a here-document or here-string feeds it. context holds the statements that
+// change where or how other commands run.
+type parsedLine struct {
+	calls, texts, stdins, context []string
+	redirectTargets               []string
+	stmts                         []*syntax.CallExpr
+	// names are the program names of stmts: a variable that the line set
+	// earlier (`gf=.../gofmt.exe; "$gf" -l .`) is read through.
+	names        []string
+	pipedToShell bool
+	obfuscated   bool
+	// functions are the shell functions the line defines. Their bodies are
+	// checked where they are written, so a call to one adds nothing.
+	functions map[string]bool
+}
+
+func extractCmds(prog *syntax.File) parsedLine {
+	var line parsedLine
 	owners := make(map[*syntax.CallExpr]*syntax.Stmt)
+	assigned := make(map[string]*syntax.Word)
+	line.functions = make(map[string]bool)
 	syntax.Walk(prog, func(node syntax.Node) bool {
 		switch n := node.(type) {
+		case *syntax.FuncDecl:
+			if n.Name != nil {
+				line.functions[n.Name.Value] = true
+			}
 		case *syntax.Stmt:
 			switch cmd := n.Cmd.(type) {
 			case *syntax.CallExpr:
 				if len(cmd.Args) == 0 {
-					context = append(context, printNode(n))
+					line.context = append(line.context, printNode(n))
+					for _, assign := range cmd.Assigns {
+						if assign.Name != nil && assign.Value != nil {
+							assigned[assign.Name.Value] = assign.Value
+						}
+					}
 				} else {
 					owners[cmd] = n
 				}
 			case *syntax.DeclClause:
-				context = append(context, printNode(n))
+				line.context = append(line.context, printNode(n))
+				for _, assign := range cmd.Args {
+					if assign.Name != nil && assign.Value != nil {
+						assigned[assign.Name.Value] = assign.Value
+					}
+				}
 			}
 		case *syntax.BinaryCmd:
 			if n.Op == syntax.Pipe || n.Op == syntax.PipeAll {
 				if isShellSink(callExpr(n.Y)) {
-					pipedToShell = true
+					line.pipedToShell = true
 				}
 			}
 		case *syntax.CallExpr:
 			if len(n.Args) == 0 {
 				return true
 			}
-			name := resolveWord(n.Args[0])
-			calls = append(calls, name)
-			stmts = append(stmts, n)
-			text := printNode(n)
+			name, obfuscated := programName(n.Args[0], assigned)
+			line.calls = append(line.calls, name)
+			line.names = append(line.names, name)
+			line.stmts = append(line.stmts, n)
+			text, stdin := printNode(n), ""
 			if owner := owners[n]; owner != nil {
 				text = printNode(owner)
+				stdin = hereDocument(owner)
 			}
-			texts = append(texts, text)
+			line.texts = append(line.texts, text)
+			line.stdins = append(line.stdins, stdin)
 			switch strings.ToLower(filepath.Base(name)) {
 			case "cd", "pushd", "popd":
-				context = append(context, text)
+				line.context = append(line.context, text)
 			}
-			if isObfuscatedWord(n.Args[0]) {
-				obfuscated = true
+			if obfuscated {
+				line.obfuscated = true
 			}
 		case *syntax.Redirect:
 			if !writesFile(n.Op) {
@@ -504,12 +545,95 @@ func extractCmds(prog *syntax.File) (calls []string, pipedToShell bool, redirect
 			}
 			target := resolveWord(n.Word)
 			if target != "" {
-				redirectTargets = append(redirectTargets, target)
+				line.redirectTargets = append(line.redirectTargets, target)
 			}
 		}
 		return true
 	})
-	return
+	return line
+}
+
+// programName resolves the word that names a program. A name built from a
+// variable the line assigned is read through that assignment, and a path
+// whose last element is literal (`$TOOLS/goimports.exe`) names that program.
+// A name Crude cannot see, such as `$(echo rm)` or an unknown `$X`, is
+// obfuscated.
+func programName(w *syntax.Word, assigned map[string]*syntax.Word) (string, bool) {
+	if param := loneParam(w); param != "" {
+		if value := assigned[param]; value != nil {
+			if lit := value.Lit(); lit != "" {
+				return lit, false
+			}
+			if name, ok := literalProgramPath(value); ok {
+				return name, false
+			}
+		}
+	}
+	if name, ok := literalProgramPath(w); ok {
+		return name, false
+	}
+	if !isObfuscatedWord(w) {
+		return resolveWord(w), false
+	}
+	return resolveWord(w), true
+}
+
+// loneParam returns the variable a word consists of: $x, ${x} or "$x".
+func loneParam(w *syntax.Word) string {
+	parts := w.Parts
+	if len(parts) == 1 {
+		if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) != 1 {
+		return ""
+	}
+	param, ok := parts[0].(*syntax.ParamExp)
+	if !ok || param.Param == nil || param.Exp != nil || param.Repl != nil || param.Slice != nil || param.Index != nil || param.Length || param.Excl {
+		return ""
+	}
+	return param.Param.Value
+}
+
+// literalProgramPath reads a word whose last part is literal text holding a
+// path separator, such as "$(go env GOROOT)/bin/gofmt.exe". The program it
+// names is that literal file name.
+func literalProgramPath(w *syntax.Word) (string, bool) {
+	parts := w.Parts
+	if len(parts) == 1 {
+		if quoted, ok := parts[0].(*syntax.DblQuoted); ok {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) < 2 {
+		return "", false
+	}
+	last, ok := parts[len(parts)-1].(*syntax.Lit)
+	if !ok {
+		return "", false
+	}
+	i := strings.LastIndexAny(last.Value, `/\`)
+	if i < 0 || i == len(last.Value)-1 {
+		return "", false
+	}
+	return strings.Trim(printNode(w), `"`), true
+}
+
+// hereDocument returns the text a here-document or here-string gives a
+// statement on its standard input.
+func hereDocument(stmt *syntax.Stmt) string {
+	for _, redirect := range stmt.Redirs {
+		switch redirect.Op {
+		case syntax.Hdoc, syntax.DashHdoc:
+			if redirect.Hdoc != nil {
+				return wordString(redirect.Hdoc)
+			}
+		case syntax.WordHdoc:
+			return resolveWord(redirect.Word)
+		}
+	}
+	return ""
 }
 
 // writesFile reports whether a redirect opens its target for writing. Input
@@ -598,20 +722,23 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	var shellCalls []shellCall
 	var texts, context []string
 	var prog *syntax.File
+	var functions map[string]bool
 
 	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
 	parsedProg, parseErr := parser.Parse(strings.NewReader(preprocessed), "")
 	if parseErr == nil {
-		var stmts []*syntax.CallExpr
-		var obfuscated bool
-		calls, pipedToShell, redirectTargets, stmts, texts, context, obfuscated = extractCmds(parsedProg)
-		res.Obfuscated = obfuscated
-		allArgs = collectAllArgs(stmts)
-		for _, stmt := range stmts {
-			call := shellCall{args: make([]string, len(stmt.Args))}
-			for i, w := range stmt.Args {
-				call.args[i] = resolveWord(w)
+		line := extractCmds(parsedProg)
+		calls, pipedToShell, redirectTargets, texts, context = line.calls, line.pipedToShell, line.redirectTargets, line.texts, line.context
+		res.Obfuscated = line.obfuscated
+		functions = line.functions
+		allArgs = collectAllArgs(line.stmts)
+		for i, stmt := range line.stmts {
+			call := shellCall{args: make([]string, len(stmt.Args)), stdin: line.stdins[i]}
+			for j, w := range stmt.Args {
+				call.args[j] = resolveWord(w)
 			}
+			call.args[0] = line.names[i]
+			call.local = functions[call.args[0]]
 			shellCalls = append(shellCalls, call)
 		}
 		prog = parsedProg
@@ -639,8 +766,13 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	res.PipedToShell = pipedToShell
 	res.RedirectTargets = redirectTargets
 
+	networkRedirect := false
 	for _, rt := range redirectTargets {
 		if isStreamDevicePath(rt) {
+			continue
+		}
+		if isNetworkDevicePath(rt) {
+			networkRedirect = true
 			continue
 		}
 		for _, sp := range systemPrefixes {
@@ -766,9 +898,13 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	// riskiest command: `cd x && rm -rf y` is a recursive delete, not a cd.
 	// Each command is rated under the configured policy on its own.
 	worst := -1
+	scope := callScope{policy: policy, depth: policy.depth}
 	for i, call := range shellCalls {
-		verdict := classifyCall(call)
-		unit := CommandUnit{Name: verdict.BaseCommand, Risk: verdict.Risk, Reason: verdict.Reason, Suggestion: verdict.Suggestion}
+		verdict := classifyCall(call, scope)
+		if verdict.Unreadable {
+			res.Unreadable = true
+		}
+		unit := CommandUnit{Name: verdict.BaseCommand, Risk: verdict.Risk, Reason: verdict.Reason, Suggestion: verdict.Suggestion, runsCode: verdict.runsCode}
 		if i < len(texts) {
 			unit.Text = texts[i]
 		}
@@ -788,6 +924,11 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	// Only bash syntax is read exactly. cmd and PowerShell lines are
 	// approximated with the bash parser, so their approvals keep the exact line.
 	res.decomposed = prog != nil && (policy.Syntax == "" || policy.Syntax == command.SyntaxPOSIX)
+	if networkRedirect && riskRank(res.Risk) < riskRank(RiskNetwork) {
+		res.Risk = RiskNetwork
+		res.Reason = "Opens a network connection."
+		res.decomposed = false
+	}
 	if res.ReadsCredentials && riskRank(res.Risk) < riskRank(RiskDestructive) {
 		res.Risk = RiskDestructive
 		res.Reason = "Command reads credentials or secrets"
@@ -804,7 +945,19 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 
 // classifyCall rates one simple command by what it runs, after unwrapping
 // launchers such as env, timeout and xargs.
-func classifyCall(call shellCall) *CommandSafetyResult {
+func classifyCall(call shellCall, scope callScope) *CommandSafetyResult {
+	if call.local {
+		// The function's body is checked where the line defines it.
+		return &CommandSafetyResult{BaseCommand: call.args[0], Risk: RiskSafe}
+	}
+	if commandName(call.args[0]) == "cmd" {
+		for i, a := range call.args[1:] {
+			if strings.EqualFold(a, "/c") || strings.EqualFold(a, "/k") {
+				res := &CommandSafetyResult{BaseCommand: call.args[0]}
+				return classifyScript(res, strings.Join(call.args[i+2:], " "), command.SyntaxCmd, scope)
+			}
+		}
+	}
 	args := unwrapCommand(call.args)
 	res := &CommandSafetyResult{BaseCommand: args[0]}
 	for _, a := range args[1:] {
@@ -819,7 +972,10 @@ func classifyCall(call shellCall) *CommandSafetyResult {
 			}
 		}
 	}
-	lowCmd := strings.ToLower(filepath.Base(args[0]))
+	lowCmd := commandName(args[0])
+	if verdict, ok := classifyLauncher(call, args, lowCmd, scope, res); ok {
+		return verdict
+	}
 
 	switch lowCmd {
 	case "ls", "cat", "grep", "egrep", "fgrep", "rg", "ripgrep",
@@ -865,7 +1021,7 @@ func classifyCall(call shellCall) *CommandSafetyResult {
 		return res
 
 	case "find":
-		return classifyFind(args, res)
+		return classifyFind(args, res, scope)
 
 	case "tee":
 		res.Risk = RiskProjectWrite
@@ -1045,7 +1201,17 @@ func classifyCall(call shellCall) *CommandSafetyResult {
 		res.Reason = "Container operation with potential system impact"
 		return res
 
-	case "eval", "source", ".":
+	case "source", ".":
+		for _, script := range args[1:] {
+			if script != "." && script != "source" && !strings.HasPrefix(script, "-") {
+				return runsCode(res, fmt.Sprintf("Runs the script %s in this shell. Crude cannot check what it does.", script))
+			}
+		}
+		res.Risk = RiskDestructive
+		res.Reason = "Shell code evaluation — can execute arbitrary code"
+		return res
+
+	case "eval":
 		res.Risk = RiskDestructive
 		res.Reason = "Shell code evaluation — can execute arbitrary code"
 		return res
@@ -1077,21 +1243,28 @@ func classifyCall(call shellCall) *CommandSafetyResult {
 		return res
 	}
 
+	if verdict, ok := classifyKnownProgram(args, lowCmd, scope, res); ok {
+		return verdict
+	}
+
 	if res.TargetsSystem {
 		res.Risk = RiskDestructive
 		res.Reason = fmt.Sprintf("Command targets system files: %s", strings.Join(res.AffectedPaths, ", "))
 		return res
 	}
 
+	if strings.ContainsAny(args[0], `/\`) && !filepath.IsAbs(args[0]) && !strings.HasPrefix(args[0], "/") {
+		return runsCode(res, fmt.Sprintf("Runs the program %s. Crude cannot check what it does.", args[0]))
+	}
 	res.Risk = RiskUnknown
-	res.Reason = "Unknown command — requires confirmation"
+	res.Reason = unknownProgramReason(args[0])
 	return res
 }
 
 func systemRedirectTargets(targets []string) []string {
 	var out []string
 	for _, rt := range targets {
-		if isStreamDevicePath(rt) {
+		if isStreamDevicePath(rt) || isNetworkDevicePath(rt) {
 			continue
 		}
 		for _, sp := range systemPrefixes {
@@ -1107,6 +1280,17 @@ func systemRedirectTargets(targets []string) []string {
 // shellCall is one simple command: args[0] is the command name.
 type shellCall struct {
 	args []string
+	// stdin is the text a here-document or here-string gives the command.
+	stdin string
+	// local reports a call to a function the line defines.
+	local bool
+}
+
+// callScope is what rating one command needs from its line: the policy and
+// how deeply launchers nest the line.
+type callScope struct {
+	policy CommandPolicy
+	depth  int
 }
 
 // launcherValueFlags lists, per launcher, the options that consume the next
@@ -1121,6 +1305,7 @@ var launcherValueFlags = map[string]map[string]bool{
 		"--max-lines": true, "-d": true, "--delimiter": true, "-s": true, "--max-chars": true,
 		"-a": true, "--arg-file": true, "-E": true},
 	"time": {}, "nohup": {}, "setsid": {}, "exec": {}, "command": {},
+	"sshpass": {"-p": true, "-f": true, "-d": true, "-P": true},
 	// cmd /c and /k run the rest of the line; cmd options start with "/".
 	"cmd": {}, "cmd.exe": {},
 }
@@ -1225,7 +1410,7 @@ func hasAnyArg(args []string, targets ...string) bool {
 
 // classifyFind treats find as a read unless it deletes, writes a listing to
 // a file, or runs commands; an -exec command is judged like any other.
-func classifyFind(args []string, res *CommandSafetyResult) *CommandSafetyResult {
+func classifyFind(args []string, res *CommandSafetyResult, scope callScope) *CommandSafetyResult {
 	worst := &CommandSafetyResult{BaseCommand: args[0], Risk: RiskSafe}
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
@@ -1241,7 +1426,7 @@ func classifyFind(args []string, res *CommandSafetyResult) *CommandSafetyResult 
 				end++
 			}
 			if end > i+1 {
-				verdict := classifyCall(shellCall{args: args[i+1 : end]})
+				verdict := classifyCall(shellCall{args: args[i+1 : end]}, scope)
 				if riskRank(verdict.Risk) > riskRank(worst.Risk) {
 					worst = verdict
 				}

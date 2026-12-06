@@ -991,20 +991,17 @@ agent reviews eligible operations only when
 a permission prompt would otherwise be required and YOLO is off. Children keep
 their existing capability policies; this setting does not loosen those policies.
 
-The reviewer sees only a fixed safety instruction, optional extra restrictions,
-and the exact tool arguments the agent's model wrote—not conversation history,
-environment variables, or file contents fetched behind the user's back. Every
-non-hard-blocked call can be reviewed, including unknown, network and
-destructive commands. Two requests stay on the human path without a review
-request: arguments larger than the input limit (an unseen tail is never
-truncated) and arguments that contain a credential Crude saved for an account
-(API key, OAuth token or connection header value of 8 or more bytes). Text
-that only names secrets, such as `os.environ`, `.env` or `lsp_environment.go`,
-is not a credential; a substring list of such names skipped review for
-ordinary work. Eligible arguments are sent to the chosen provider.
+The reviewer sees the exact action and arguments, the command checker's
+finding, the OS, shell and workspace path, and short excerpts from recent
+user requests and earlier tool calls. This helps it tell routine work from
+an action the user did not ask for. It does not get the full conversation,
+tool results, or a fresh read of files or environment variables. The chosen
+provider receives this input. Crude replaces saved account credentials in
+context excerpts and skips remote review if the action contains a saved
+credential. The exact action is never cut to fit the input limit.
 
 When Auto Review leaves a request to the user, the prompt says why in its
-**Auto Review** line: it was not sure (with its reason), it recommends Deny,
+**Auto Review** line: it was not sure (with its reason), it recommends not running the action,
 it did not give a valid answer, it has no model, or the request was outside the
 limits above. When the Auto Review settings change while requests wait—for
 example the user turns it on from the `Auto Review…` choice—each waiting
@@ -1012,10 +1009,10 @@ request is reviewed again; a request it decides closes without an answer from
 the user, and an answer the user gives first always wins. Other settings
 changes do not trigger a review.
 
-A decision model gets one choice question (allow, deny or ask) with the same
-fixed policy and restrictions. It approves only when it chooses allow with at
-least the configured **Min. confidence** (80% by default in its Review tab).
-A less certain allow follows **When unsure** and shows the measured probability.
+A decision model chooses whether to allow or block the action. Either choice
+needs the configured **Min. confidence** (80% by default in its Review tab).
+A less certain result follows the unresolved-review setting. Confident block
+recommendations follow the denial setting.
 Thinking effort, response format and token budgets apply only
 to chat models; timeout and retries apply to both.
 
@@ -1056,7 +1053,10 @@ escape, as bash does, while cmd and PowerShell read it as a path separator.
 A line the parser rejects always needs approval, whatever the confirmation
 threshold, because the shell may still run the lines before the error.
 Unknown-command, local-script and configured rules rate each command of a line;
-a rule may also name the whole line.
+a rule may also name the whole line. The checker reads the inner command in
+supported launcher forms, such as `bash -c` and `wsl --`. It distinguishes
+routine reads from known side effects and names the script or program when it
+cannot check what the code does. This check is not a sandbox.
 
 System-path classification protects the filesystem root itself and descendants
 of named system directories such as `/etc` and `/usr`. An absolute path under
@@ -1070,7 +1070,7 @@ attempt, 256 initial output tokens, three total attempts, 4x retry growth, a
 from 64 KiB to 1 MiB). Arguments are never truncated. Every exact non-hard-blocked
 operation remains eligible for the whole turn, including unknown, network,
 destructive and shell-composed commands; immutable hard blocks still run first,
-while secret-shaped and oversized payloads stay local and fail closed. Roots and
+while payloads with saved account credentials and oversized payloads stay local and fail closed. Roots and
 children have independent reviewer instances. YOLO
 bypasses review and confirmation for one owning session's complete agent tree;
 another root/session keeps its own policy.

@@ -65,7 +65,8 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 					wantRisk = safety.RiskDestructive
 				}
 				if mode == "reviewer" {
-					a.PermissionReviewer = func(_ context.Context, _ provider.ToolCall, evidence map[string]any, risk safety.CommandRisk, _ func(AgentEvent)) PermissionReview {
+					a.PermissionReviewer = func(_ context.Context, request PermissionRequest, _ func(AgentEvent)) PermissionReview {
+						evidence, risk := request.Params, request.Risk
 						if risk != wantRisk || evidence["effect"] != effect {
 							t.Errorf("wrong reviewer evidence: %v %v", evidence, risk)
 						}

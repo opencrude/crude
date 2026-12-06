@@ -3,6 +3,9 @@ package turnloop
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
@@ -20,7 +23,125 @@ type PermissionReview struct {
 	Decision string
 	Reason   string
 }
-type PermissionReviewer func(context.Context, provider.ToolCall, map[string]any, safety.CommandRisk, func(AgentEvent)) PermissionReview
+
+// PermissionRequest is one operation that Auto Review checks, with the
+// evidence it needs to judge whether the user would allow it.
+type PermissionRequest struct {
+	Call   provider.ToolCall
+	Params map[string]any
+	Risk   safety.CommandRisk
+	// Reason says what the operation does, from the command checker.
+	Reason string
+	// Shell is the language of the shell that runs a command.
+	Shell string
+	// Requests are the latest genuine requests of the user, oldest first.
+	// An agent assignment is not evidence that the user approved an action.
+	Requests []string
+	// Actions are the agent's latest earlier tool calls, oldest first.
+	Actions []string
+}
+
+// PermissionReviewer decides one PermissionRequest.
+type PermissionReviewer func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview
+
+// permissionEvidence is what Auto Review sees of the conversation: the
+// user's requests and the agent's own tool calls. Assistant text and tool
+// output stay out, so neither the agent nor a file it read can argue for an
+// action.
+type permissionEvidence struct {
+	requests []string
+	actions  []permissionAction
+}
+
+type permissionAction struct {
+	id, summary string
+}
+
+const (
+	reviewRequestCount = 3
+	reviewRequestBytes = 2000
+	reviewActionCount  = 8
+	reviewActionBytes  = 400
+)
+
+// newPermissionEvidence reads the latest requests and tool calls from the
+// conversation the agent is about to act on.
+func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
+	var evidence permissionEvidence
+	for _, message := range slices.Backward(messages) {
+		switch {
+		case message.Role == "user" && message.IsGenuineUserInput():
+			if len(evidence.requests) < reviewRequestCount {
+				if text := strings.TrimSpace(message.ContentString()); text != "" {
+					evidence.requests = append(evidence.requests, clipReviewText(text, reviewRequestBytes))
+				}
+			}
+		case message.Role == "assistant":
+			for j := len(message.ToolCalls) - 1; j >= 0 && len(evidence.actions) <= reviewActionCount; j-- {
+				call := message.ToolCalls[j]
+				evidence.actions = append(evidence.actions, permissionAction{id: call.ID, summary: reviewActionSummary(call)})
+			}
+		}
+		if len(evidence.requests) == reviewRequestCount && len(evidence.actions) > reviewActionCount {
+			break
+		}
+	}
+	slices.Reverse(evidence.requests)
+	slices.Reverse(evidence.actions)
+	return evidence
+}
+
+// reviewActionSummary names one earlier tool call: its command, or the
+// operand the tool row shows.
+func reviewActionSummary(call provider.ToolCall) string {
+	name := call.Function.Name
+	operand := ""
+	switch name {
+	case "execute_command", "async_execute_command":
+		operand = tools.ExtractArg(call.Function.Arguments, "command")
+	case "exec_command":
+		operand = tools.ExtractArg(call.Function.Arguments, "cmd")
+	default:
+		operand = tools.SummarizeArgs(name, call.Function.Arguments)
+	}
+	return clipReviewText(strings.TrimSpace(name+": "+operand), reviewActionBytes)
+}
+
+// clipReviewText keeps the start and the end of a long text.
+func clipReviewText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	head := limit * 3 / 4
+	tail := limit - head
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	start := len(text) - tail
+	for start < len(text) && !utf8.RuneStart(text[start]) {
+		start++
+	}
+	return text[:head] + " … " + text[start:]
+}
+
+// permissionRequest assembles what Auto Review sees of one call.
+func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string) PermissionRequest {
+	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: a.permissionEvidence.requests}
+	switch tc.Function.Name {
+	case "execute_command", "async_execute_command", "exec_command":
+		request.Shell = string(a.CommandPolicyFor(tc.Function.Name, params).Syntax)
+	}
+	for _, action := range a.permissionEvidence.actions {
+		if action.id != "" && action.id == tc.ID {
+			continue
+		}
+		request.Actions = append(request.Actions, action.summary)
+	}
+	if extra := len(request.Actions) - reviewActionCount; extra > 0 {
+		request.Actions = request.Actions[extra:]
+	}
+	return request
+}
 
 // CommandApprovals is the session store of "Always allow" command answers,
 // keyed by safety.CommandSafetyResult.ApprovalKeys.
@@ -32,11 +153,11 @@ type CommandApprovals interface {
 // reviewPermission asks Auto Review about one request. allowed reports that
 // it may run; denied is the tool result of a reviewer denial; note explains
 // to the user why Auto Review left the decision to them.
-func (a *Agent) reviewPermission(ctx context.Context, tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, emit func(AgentEvent)) (allowed bool, note string, denied *execResult) {
+func (a *Agent) reviewPermission(ctx context.Context, tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string, emit func(AgentEvent)) (allowed bool, note string, denied *execResult) {
 	if a.PermissionReviewer == nil || a.yoloEnabled() {
 		return false, "", nil
 	}
-	review := a.PermissionReviewer(ctx, tc, params, risk, emit)
+	review := a.PermissionReviewer(ctx, a.permissionRequest(tc, params, risk, reason), emit)
 	if ctx.Err() != nil {
 		return false, "", &execResult{id: tc.ID, name: tc.Function.Name, result: tools.ToolResult{Content: "Permission review interrupted because the active turn was cancelled.", Outcome: toolresult.Outcome{State: toolresult.Cancelled}}, toolError: true}
 	}

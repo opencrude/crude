@@ -11,6 +11,7 @@ import (
 	"crude/workspace/localhistory"
 
 	"crude/agent/collaboration"
+	"crude/agent/provider"
 	"crude/agent/safety"
 	"crude/agent/tools"
 	"crude/agent/turnloop"
@@ -108,12 +109,10 @@ func TestPatchAutoReviewSendsExactDeleteAndMoveForDecision(t *testing.T) {
 	root := t.TempDir()
 	for _, body := range []string{"*** Delete File: gone", "*** Update File: a\n*** Move to: b\n-a\n+b", "*** Add File: ../outside\n+x"} {
 		input := "*** Begin Patch\n" + body + "\n*** End Patch"
-		payload, reason := permissionReviewPayload(root, "apply_patch", map[string]any{"input": input}, safety.RiskProjectWrite, 4096, nil)
+		payload, reason := permissionReviewPayload(root, reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "apply_patch"}}, map[string]any{"input": input}, safety.RiskProjectWrite), 4096, nil)
 		ok := reason == ""
-		var envelope struct {
-			Arguments map[string]string `json:"arguments"`
-		}
-		if !ok || json.Unmarshal(payload, &envelope) != nil || envelope.Arguments["input"] != input {
+		var envelope permissionReviewInput
+		if !ok || json.Unmarshal(payload, &envelope) != nil || envelope.Action.Arguments["input"] != input {
 			t.Fatal("reviewer did not receive exact patch operation")
 		}
 	}

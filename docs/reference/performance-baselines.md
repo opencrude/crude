@@ -157,6 +157,23 @@ benchmarks do not establish that incident's cause. Native Git status on the
 10,330-file checkout measured 49–61 ms and warm snapshots 52–53 ms with the
 installed Git settings; the historical 4.2 s outlier remains unattributed.
 
+## Reviving an interrupted run (2026-12-06)
+
+On Windows, a copy of a 645 MB session with 13,215 transcript messages and
+an unfinished run took 7.7 s to reopen. Resume now checks the archive's
+immutable identities and verifies the stored transcript in bulk. It only
+publishes missing transcript rows. Reopen took about 3.6 s on the same
+copy; reading and decoding the large archive is still visible. The first
+checkpoint after settling the parked run took 2.2 s before the restored
+archive and in-memory transcript used the same display fields. It took
+about 27 ms afterward; this measures checkpoint publication, not model latency.
+
+`BenchmarkResumeWithUnfinishedRun` seeds 2,000 messages in a fresh session
+and checks that resume retains the transcript and parked run. The old path
+allocated about 111 MB and 497,000 allocations per reopen; the new path
+allocated about 92 MB and 293,000 allocations on Windows at `GOMAXPROCS=2`.
+The allocation gate allows 102 MB and 350,000 allocations per reopen.
+
 ## Opening dense sessions and the Workspace panel (2026-11-28)
 
 The dashboard showed "UI froze 1× (worst 48ms) — longest in frame paint after
@@ -208,16 +225,8 @@ What changed, each measured on the same copies:
 Still open, measured: a first view renders the visible Markdown with glamour
 (about half of its 16 ms) and the Update that installs a 4,255-row history
 takes up to 37 ms; both stay under the dashboard's freeze limits (33 ms paint,
-50 ms Update). The core's `session.open` is 0.25–0.3 s for a 3,300-message
-session with no unfinished run, but 1.6 s when a run was unfinished at
-shutdown: `restoreRecoveryTranscript` sends the whole archive to
-`PublishContext`, which checks each committed message against its immutable
-identity and its transcript row again (0.64 s), after the restore already
-compared every identity itself (0.4 s), and the open recovery list takes 0.2 s
-to load. Removing one of the two identity passes changes what the recovery path
-proves, so it needs its own change with the recovery tests. The first turn
-after a core restart still rewrites the archive (1.2 s for 34 MB), as described
-in the next section.
+50 ms Update). See [reviving an interrupted run](#reviving-an-interrupted-run-2026-12-06)
+for the separate core-open and first-submit measurements.
 
 The Workspace panel's Overview jumped to its top on every refresh: while the
 core read the totals, the page reported its loading height, and the scroll

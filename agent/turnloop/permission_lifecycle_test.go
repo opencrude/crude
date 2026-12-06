@@ -176,7 +176,7 @@ func TestLiveYoloPolicyAppliesToAlreadyConstructedAgent(t *testing.T) {
 	agent := newPermissionLifecycleAgent(t)
 	var yolo atomic.Bool
 	agent.YoloMode = yolo.Load
-	agent.PermissionReviewer = func(context.Context, provider.ToolCall, map[string]any, safety.CommandRisk, func(AgentEvent)) PermissionReview {
+	agent.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
 		t.Fatal("live YOLO called the permission reviewer")
 		return PermissionReview{}
 	}

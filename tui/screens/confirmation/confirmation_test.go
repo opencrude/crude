@@ -104,7 +104,7 @@ func TestConfirmationPaintsRiskMetadataAndMouseActions(t *testing.T) {
 	})
 	buf := surface.NewCellBuffer(100, 12)
 	host.Paint(buf)
-	for _, want := range []string{"Confirmation required", "DANGEROUS", "delete", "/project/out", "Review the target"} {
+	for _, want := range []string{"Confirmation required", "Can destroy data", "delete", "/project/out", "Review the target"} {
 		if !bufferContains(buf, want) {
 			t.Fatalf("confirmation paint missing %q:\n%s", want, bufferText(buf))
 		}

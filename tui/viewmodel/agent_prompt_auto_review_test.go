@@ -17,7 +17,7 @@ func TestWaitingConfirmationDropsAutoReviewChoiceOnceItIsOn(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 30
 	app.AddOrchestrator("root")
-	req := agentPromptRequest{kind: agentPromptConfirmation, agentID: "root", blockID: "b1", question: "Allow this unknown command?", risk: "unknown",
+	req := agentPromptRequest{kind: agentPromptConfirmation, agentID: "root", blockID: "b1", question: "Allow this command?", risk: "unknown",
 		autoReview: "Auto Review was not sure: it runs a script."}
 	app.enqueueAgentConfirmation(req)
 	state := app.agents.prompt

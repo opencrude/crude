@@ -78,3 +78,10 @@ insight/syntax/registry.go	Python	Static linked grammar binding and selection, n
 insight/syntax/registry.go	JavaScript	Static linked grammar binding and selection, not project language detection.
 insight/syntax/registry.go	TypeScript	Static linked grammar binding and selection, not project language detection.
 insight/syntax/registry.go	TSX	Static linked grammar binding and selection, not project language detection.
+agent/safety/command_knowledge.go	.cmd	Safety rule: Windows program suffixes are removed before a command is matched.
+agent/safety/command_knowledge.go	.bat	Safety rule: Windows program suffixes are removed before a command is matched.
+agent/safety/command_knowledge.go	julia	Safety rule: interpreters that run code written in the command.
+agent/safety/command_knowledge.go	buck2	Safety rule: build tools that run project code.
+agent/safety/command_knowledge.go	dart	Safety rule: build tools that run project code.
+agent/safety/command_knowledge.go	uv	Safety rule: package tools whose subcommands install or run code.
+agent/safety/command_knowledge.go	gopls	Safety rule: gopls subcommands that only read, or that change files with -w.

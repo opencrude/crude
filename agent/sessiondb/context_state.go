@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -517,9 +518,71 @@ func HydrateMessageIdentities(db *sql.DB, sessionID string, messages []MessageWi
 		identity := decoded[index]
 		identity.DisplayContent = row.DisplayContent
 		identity.ReferenceLabels = row.ReferenceLabels
+		identity.Attachments = row.Attachments
 		messages[i].Msg = identity
 	}
 	return nil
+}
+
+// MessageIdentities are the immutable identities one agent registered in a
+// session. They stay encoded until a caller asks for one message.
+type MessageIdentities struct {
+	payloads map[string][]byte
+}
+
+// LoadMessageIdentities reads the identities agentID registered in sessionID.
+func LoadMessageIdentities(db *sql.DB, sessionID, agentID string) (MessageIdentities, error) {
+	rows, err := db.Query(`SELECT internal_id,message_json FROM immutable_message_identities WHERE session_id=? AND agent_id=?`, sessionID, agentID)
+	if err != nil {
+		return MessageIdentities{}, err
+	}
+	defer rows.Close()
+	identities := MessageIdentities{payloads: make(map[string][]byte)}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return MessageIdentities{}, err
+		}
+		identities.payloads[id] = raw
+	}
+	return identities, rows.Err()
+}
+
+// Message decodes the registered message of id.
+func (m MessageIdentities) Message(id string) (provider.ChatMessage, error) {
+	var identity immutableMessageIdentity
+	if err := json.Unmarshal(m.payloads[id], &identity); err != nil {
+		return provider.ChatMessage{}, err
+	}
+	return identity.Message, nil
+}
+
+// Verify compares each message that has a registered identity with it, in
+// parallel, using the same encoding the registry stores. It reports which
+// messages are registered and fails on the first that differs.
+func (m MessageIdentities) Verify(messages []provider.ChatMessage, location string) ([]bool, error) {
+	registered := make([]bool, len(messages))
+	failures := make([]error, len(messages))
+	decodeParallel(len(messages), func(i int) {
+		stored, ok := m.payloads[messages[i].InternalID]
+		if messages[i].InternalID == "" || !ok {
+			return
+		}
+		registered[i] = true
+		payload, err := immutableMessagePayload(messages[i])
+		if err != nil {
+			failures[i] = err
+		} else if !bytes.Equal(payload, stored) {
+			failures[i] = &ContextMessageConflictError{messages[i].InternalID, location}
+		}
+	})
+	for _, err := range failures {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return registered, nil
 }
 
 func registerImmutableMessagesTx(tx *sql.Tx, sessionID, agentID string, messages []provider.ChatMessage, location string) error {

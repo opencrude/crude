@@ -108,6 +108,7 @@ BenchmarkTickHiddenNotices 560 18
 BenchmarkDenseNoticeFooterReads 0 0
 BenchmarkTickPreferenceReads 0 0
 BenchmarkDenseRecoverySnapshot 2120000 36
+BenchmarkResumeWithUnfinishedRun 102000000 350000
 BenchmarkTabRederive_80Msgs 14000 300
 BenchmarkPointerMotionCoalesced 12000 52
 BenchmarkAgentSwitchWarm_80Msgs 15000 315

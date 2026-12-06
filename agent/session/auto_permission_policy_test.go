@@ -32,7 +32,7 @@ func TestReviewerOptInScopeAndExistingGrantSpendNothing(t *testing.T) {
 			case "granted":
 				s.permStore.GrantAlways(safety.OpUpdate, "edit_file", "main.go")
 			}
-			got := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+			got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			if got.Decision != "ask" {
 				t.Fatalf("ineligible decision=%+v", got)
 			}
@@ -55,7 +55,7 @@ func TestReviewerUnresolvedDenyModeNeverRequiresHumanInput(t *testing.T) {
 	s.cfg.Safety.AutoPermission.UnresolvedMode = "deny"
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
-	if got := s.permissionReviewer(a)(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "unclear") {
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "unclear") {
 		t.Fatalf("model ask did not fail closed without a human: %+v", got)
 	}
 
@@ -63,13 +63,13 @@ func TestReviewerUnresolvedDenyModeNeverRequiresHumanInput(t *testing.T) {
 		calls.Add(1)
 		return providersim.Text("not json").WithoutUsage()
 	})
-	if got := s.permissionReviewer(a)(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "valid answer") {
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "valid answer") {
 		t.Fatalf("exhausted review did not fail closed without a human: %+v", got)
 	}
 
 	before := calls.Load()
 	command := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}}
-	if got := s.permissionReviewer(a)(t.Context(), command, map[string]any{"command": "curl https://example.com"}, safety.RiskNetwork, func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "valid answer") {
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(command, map[string]any{"command": "curl https://example.com"}, safety.RiskNetwork), func(turnloop.AgentEvent) {}); got.Decision != "deny" || !strings.Contains(got.Reason, "valid answer") {
 		t.Fatalf("failed unknown/network review did not fail closed: %+v", got)
 	}
 	if calls.Load() != before+1 {
@@ -88,7 +88,7 @@ func TestReviewerDenialModeHasNoConcurrentLifetimeCap(t *testing.T) {
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
 	s.cfg.Safety.AutoPermission.DenyMode = "ask"
-	if got := s.permissionReviewer(a)(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "ask" {
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "ask" {
 		t.Fatal("default denied review did not ask human")
 	}
 	s.cfg.Safety.AutoPermission.DenyMode = "deny"
@@ -98,7 +98,7 @@ func TestReviewerDenialModeHasNoConcurrentLifetimeCap(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
-			if got := review(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision == "deny" {
+			if got := review(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision == "deny" {
 				denials.Add(1)
 			}
 		})
@@ -123,20 +123,20 @@ func TestRootAndChildReviewersRemainIndependentWithoutLifetimeCaps(t *testing.T)
 	childReview := s.permissionReviewer(child)
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
-	if got := rootReview(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "allow" {
+	if got := rootReview(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "allow" {
 		t.Fatalf("root review=%+v", got)
 	}
-	if got := childReview(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "allow" {
+	if got := childReview(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "allow" {
 		t.Fatalf("child review=%+v", got)
 	}
-	if got := rootReview(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "allow" {
+	if got := rootReview(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "allow" {
 		t.Fatalf("second root review=%+v", got)
 	}
-	if got := childReview(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "allow" {
+	if got := childReview(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "allow" {
 		t.Fatalf("second child review=%+v", got)
 	}
 	child.TurnGeneration++
-	if got := childReview(t.Context(), call, params, safety.RiskProjectWrite, func(turnloop.AgentEvent) {}); got.Decision != "allow" {
+	if got := childReview(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "allow" {
 		t.Fatalf("new child turn did not receive a fresh budget: %+v", got)
 	}
 	if calls.Load() != 5 {

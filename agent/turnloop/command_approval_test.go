@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"crude/agent/provider"
 	"crude/agent/safety"
 	"crude/agent/tools"
 	"crude/types/command"
@@ -116,7 +115,7 @@ func TestAlwaysAllowDoesNotCrossCommandShells(t *testing.T) {
 // The prompt says why Auto Review left the request to the user.
 func TestPromptCarriesTheAutoReviewNote(t *testing.T) {
 	a := newPermissionLifecycleAgent(t)
-	a.PermissionReviewer = func(context.Context, provider.ToolCall, map[string]any, safety.CommandRisk, func(AgentEvent)) PermissionReview {
+	a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
 		return PermissionReview{Decision: "ask", Reason: "Auto Review was not sure: it deletes files."}
 	}
 	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
@@ -147,7 +146,7 @@ func TestWaitingRequestIsReviewedWhenThePolicyChanges(t *testing.T) {
 		t.Run(tc.decision, func(t *testing.T) {
 			a := newPermissionLifecycleAgent(t)
 			reviewOn := false
-			a.PermissionReviewer = func(context.Context, provider.ToolCall, map[string]any, safety.CommandRisk, func(AgentEvent)) PermissionReview {
+			a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
 				if !reviewOn {
 					return PermissionReview{Decision: "ask"}
 				}
@@ -185,7 +184,7 @@ func TestHumanAnswerWinsOverAReviewAfterAPolicyChange(t *testing.T) {
 	responses := make(chan conversation.BlockResponse, 1)
 	call := commandPermissionCall("rm -rf build")
 	reviewOn := false
-	a.PermissionReviewer = func(context.Context, provider.ToolCall, map[string]any, safety.CommandRisk, func(AgentEvent)) PermissionReview {
+	a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
 		if !reviewOn {
 			return PermissionReview{Decision: "ask"}
 		}

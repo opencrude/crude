@@ -1642,7 +1642,7 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 		"Hard output cap per attempt, including reasoning before the verdict.")
 	ceiling.Unit = "tokens"
 	confidence := autoPermissionIntField(fieldAutoPermConfidence, "Min. confidence", auto.MinAllowConfidence, 1, 100,
-		"Decision model approval floor. Below it, Crude uses When unsure.")
+		"Below this confidence, Crude uses the When unsure setting.")
 	confidence.Unit, confidence.Numeric = "%", true
 	unresolved := ui.SegmentedFieldState(fieldAutoPermUnresolved, "When unsure", askDeny, auto.UnresolvedMode,
 		"Ask me pauses. Deny rejects uncertainty or exhausted review without approving.")
