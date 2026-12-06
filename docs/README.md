@@ -167,9 +167,8 @@ documents to read before changing each area.
 
 - [User message audit](plans/user-message-audit.md) — producers, surfaces, and
   recovery checks for user-facing copy.
-- [Shell feature ownership](plans/shell-feature-ownership.md) — **blocking:**
-  give each shell feature its own state and code, then a phone layout. No other
-  development starts until it is complete.
+- [Phone-size presentation](plans/phone-presentation.md) — next work: Crude on a
+  phone screen, reached through a tunnel to the user's core.
 
 - [Stable v1](plans/stable-v1.md): the six gates that make v1 a promise
   (weak-machine smoothness, trampoline sandbox, history import, native ACP,
