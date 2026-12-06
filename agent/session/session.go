@@ -245,6 +245,7 @@ type Session struct {
 	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
+	archivePrime         archivePrime
 }
 
 type historyScope struct {
@@ -673,12 +674,14 @@ func (s *Session) finishClose() {
 	}
 
 	if s.db != nil {
+		s.stopArchivePrime()
 		if err := sessiondb.CloseSession(s.db, s.sessionID); err != nil {
 			s.logger.Error("SESSION", "close_session_error", "error", err.Error())
 		}
 		if err := s.db.Close(); err != nil {
 			s.logger.Error("SESSION", "db_close_error", "error", err.Error())
 		}
+		sessiondb.ForgetDatabase(s.db)
 	}
 	finishPhase("saved_session")
 
@@ -1154,6 +1157,7 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 			}
 			break
 		}
+		_, hasRecovery := s.pendingRecoveries[o.ID]
 		s.recoveryMu.Unlock()
 		if err := s.recoverChildCollaborators(context.Background(), o.ID); err != nil {
 			s.orchMu.Unlock()
@@ -1168,6 +1172,9 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 				return nil, fmt.Errorf("capture passive resume boundary: %w", err)
 			}
 			o.passiveThrough = page.Snapshot
+		}
+		if !hasRecovery {
+			s.primeRecoveryArchive(o.ID)
 		}
 	}
 	if s.orchestrators == nil {

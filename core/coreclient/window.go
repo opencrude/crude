@@ -18,13 +18,14 @@ var errWindowClosed = errors.New("core client closed while a command waited for 
 type commandWindow struct {
 	mu      sync.Mutex
 	count   int
+	prompts int
 	bytes   int
 	changed chan struct{} // closed and replaced whenever a slot is freed
 }
 
 // acquire waits for one slot of size bytes. An oversized request may run
 // alone; the core reports its own bound.
-func (w *commandWindow) acquire(ctx context.Context, done <-chan struct{}, size int) error {
+func (w *commandWindow) acquire(ctx context.Context, done <-chan struct{}, method string, size int) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -35,8 +36,9 @@ func (w *commandWindow) acquire(ctx context.Context, done <-chan struct{}, size 
 		default:
 		}
 		w.mu.Lock()
-		if w.count == 0 || w.count < coreprotocol.SessionRetainedCommands && w.bytes+size <= coreprotocol.SessionRetainedCommandBytes {
-			w.count++
+		count, limit := w.commandSlots(method)
+		if w.count+w.prompts == 0 || *count < limit && w.bytes+size <= coreprotocol.SessionRetainedCommandBytes {
+			(*count)++
 			w.bytes += size
 			w.mu.Unlock()
 			return nil
@@ -56,9 +58,18 @@ func (w *commandWindow) acquire(ctx context.Context, done <-chan struct{}, size 
 	}
 }
 
-func (w *commandWindow) release(size int) {
+// commandSlots returns the count and limit of the command's lane. Callers hold mu.
+func (w *commandWindow) commandSlots(method string) (*int, int) {
+	if method == coreprotocol.SubmitInput {
+		return &w.prompts, coreprotocol.SessionRetainedPrompts
+	}
+	return &w.count, coreprotocol.SessionRetainedCommands
+}
+
+func (w *commandWindow) release(method string, size int) {
 	w.mu.Lock()
-	w.count--
+	count, _ := w.commandSlots(method)
+	(*count)--
 	w.bytes -= size
 	if w.changed != nil {
 		close(w.changed)

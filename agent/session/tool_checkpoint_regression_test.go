@@ -156,7 +156,7 @@ func TestParallelCheckpointsRetainImmutableContextAcrossCompletion(t *testing.T)
 					restored := &Session{db: copyDB, sessionID: owner, contextRevision: copyState.Revision, contextGeneration: 1, contextReason: "test", activeContext: copyState.Messages}
 					checkpoint.Archive = reconcileInterruptedTools(checkpoint.Archive, checkpoint.InFlightTools...)
 					checkpoint.ActiveContext = reconcileInterruptedTools(checkpoint.ActiveContext, checkpoint.InFlightTools...)
-					if err := restored.restoreRecoveryTranscript(&checkpoint); err != nil {
+					if err := restored.restoreRecoveryTranscript(&checkpoint, nil); err != nil {
 						t.Fatalf("passive in-flight recovery: %v", err)
 					}
 					if effects.Load() != 2 || len(server.Requests()) != 1 {

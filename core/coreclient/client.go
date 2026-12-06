@@ -127,7 +127,7 @@ type commandRelease struct{ size int }
 func (c *Client) queueRelease(identity coreprotocol.CommandIdentity, size int) {
 	c.releaseMu.Lock()
 	if previous, queued := c.releases[identity]; queued {
-		c.window.release(previous.size)
+		c.window.release(identity.Method, previous.size)
 	}
 	if c.releases == nil {
 		c.releases = make(map[coreprotocol.CommandIdentity]*commandRelease)
@@ -201,7 +201,7 @@ func (c *Client) deliverReleases() {
 			for _, identity := range chunk {
 				if entry := c.releases[identity]; entry == pending[identity] {
 					delete(c.releases, identity)
-					c.window.release(entry.size)
+					c.window.release(identity.Method, entry.size)
 				}
 			}
 			if c.releaseChanged != nil {
@@ -739,7 +739,7 @@ func (c *Client) callWith(ctx context.Context, workspaceID, method string, in co
 		if err := c.awaitRelease(ctx, identity); err != nil {
 			return 0, err
 		}
-		if err := c.window.acquire(ctx, c.done, len(framed)); err != nil {
+		if err := c.window.acquire(ctx, c.done, method, len(framed)); err != nil {
 			if errors.Is(err, errWindowClosed) {
 				err = c.Err()
 			}
@@ -748,7 +748,7 @@ func (c *Client) callWith(ctx context.Context, workspaceID, method string, in co
 	}
 	defer func() {
 		if slot {
-			c.window.release(len(framed))
+			c.window.release(method, len(framed))
 		}
 	}()
 	sent := false

@@ -135,7 +135,7 @@ func TestRecoveryTranscriptRetainsExactSnapshotUntilCommit(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.restoreRecoveryTranscript(&checkpoint); err == nil {
+	if err := s.restoreRecoveryTranscript(&checkpoint, nil); err == nil {
 		t.Fatal("fault-injected flush unexpectedly succeeded")
 	}
 	if len(s.msgs) != 0 || s.contextRevision != 0 || checkpoint.Archive[0].ContentString() != message.ContentString() {
@@ -144,7 +144,7 @@ func TestRecoveryTranscriptRetainsExactSnapshotUntilCommit(t *testing.T) {
 	if _, err := db.Exec(`DROP TRIGGER reject_message_flush`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.restoreRecoveryTranscript(&checkpoint); err != nil {
+	if err := s.restoreRecoveryTranscript(&checkpoint, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.msgs) != 1 || s.contextRevision == 0 {

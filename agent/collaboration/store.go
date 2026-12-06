@@ -20,6 +20,7 @@ import (
 
 type Store struct {
 	db           *sql.DB
+	reader       *sql.DB
 	workspaceID  string
 	lockDir      string
 	lockMu       sync.Mutex
@@ -386,7 +387,18 @@ func (store *Store) readTransaction(ctx context.Context, operation func(*sql.Tx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if store.reader != nil {
+		return transact(ctx, store.reader, operation)
+	}
 	return transact(ctx, store.db, operation)
+}
+
+// UseReader sends read transactions to a read-only pool of the same database.
+// Set it before publishing the store to workers; the workspace owns the pool.
+func (store *Store) UseReader(reader *sql.DB) {
+	if store != nil {
+		store.reader = reader
+	}
 }
 
 func newID(prefix string) string {

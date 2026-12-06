@@ -814,7 +814,7 @@ func TestPublishContextImmutableIdentityUsesContextOwnerNotProducer(t *testing.T
 	}
 }
 
-func TestHydrateMessageIdentitiesRestoresProviderFactsAndEmptyShapes(t *testing.T) {
+func TestHydrateTranscriptRestoresProviderFactsAndEmptyShapes(t *testing.T) {
 	db := OpenAndMigrateAt(t.TempDir())
 	defer db.Close()
 	if err := CreateSessionRow(db, "session"); err != nil {
@@ -827,11 +827,12 @@ func TestHydrateMessageIdentitiesRestoresProviderFactsAndEmptyShapes(t *testing.
 	if _, err := PublishContext(db, ContextPublication{SessionID: "session", AgentID: "session", Mutation: ContextMutation{Append: []ContextMessageDelta{{Message: message, CreatedAt: 1, Meta: DisplayMeta{DisplayRole: "assistant", DisplayContent: "display remains independent"}}}}}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := LoadMessagesWithMeta(db)
+	stored, err := LoadTranscript(db, "session", TranscriptMessages)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := HydrateMessageIdentities(db, "session", rows); err != nil {
+	rows, err := HydrateTranscript(stored)
+	if err != nil {
 		t.Fatal(err)
 	}
 	message = canonicalPersistedMessage(persistedMessage{Message: message}).Message

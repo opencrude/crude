@@ -53,7 +53,7 @@ func TestPendingProgressPrecedesFinal(t *testing.T) {
 		close(cmd.enqueued)
 		cmd.progress <- "Deleting"
 		close(cmd.done)
-		c.commands = map[string]*command{commandKey(request): cmd}
+		c.retainLocked(cmd)
 		stream := &progressOrderStream{final: make(chan struct{})}
 		stream.ack.Reset(wire.Bytes())
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

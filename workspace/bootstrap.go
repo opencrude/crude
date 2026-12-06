@@ -556,6 +556,11 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 	if w == nil || w.Collaboration == nil || agentID == "" || input.InternalID == "" {
 		return session.InputAdmissionReceipt{}, false, nil
 	}
+	// Only a live turn takes steering. Ask the runtime first: an idle agent
+	// answers without the database, which many starting agents keep busy.
+	if owner := w.sessionForAgent(agentID); owner == nil || owner.backend == nil || !owner.backend.SteeringPossible(agentID) {
+		return session.InputAdmissionReceipt{}, false, nil
+	}
 	participant, err := w.Collaboration.Agent(context.Background(), agentID)
 	if err != nil {
 		if errors.Is(err, collaboration.ErrNotFound) {
