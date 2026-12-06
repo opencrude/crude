@@ -32,7 +32,7 @@ func TestLargePasteVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("paste-owner")
 	app.ActiveSession = workspace.NewSession("paste-owner", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()
-	app.Input.SetInput("Please investigate the attached diagnostic.")
+	app.composer.input.SetInput("Please investigate the attached diagnostic.")
 	content := strings.Repeat("A complete diagnostic line retained in the attachment, not the prompt body.\n", 900) + "EXACT-DIAGNOSTIC-TAIL"
 	restore := installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
 		read: func(format clipboard.Format) []byte {

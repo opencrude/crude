@@ -116,7 +116,7 @@ func (noopLSPClient) ResolveCompletion(context.Context, string, int, []byte) (in
 func clickLastTabClose(t *testing.T, app *App) {
 	t.Helper()
 	app.paintShellFrame()
-	tabs := app.tabScreen.TabsControl()
+	tabs := app.panes.tabs.TabsControl()
 	closeLocal := tabs.CloseLocalX(0)
 	if closeLocal < 0 {
 		t.Fatal("no close local X for the last tab")

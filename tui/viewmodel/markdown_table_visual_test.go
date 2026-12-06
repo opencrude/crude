@@ -94,7 +94,7 @@ func TestMixedTableLinkAndSelectionAfterResize(t *testing.T) {
 		if got := next(); got != "active loop closure" {
 			t.Fatalf("copy at %v = %q", sz, got)
 		}
-		app.chatScreen.ClearSelection()
+		app.chat.screen.ClearSelection()
 	}
 	p, _ := tableTargets(app)
 	for _, msg := range []tea.Msg{tea.MouseClickMsg{X: p.linkX, Y: p.linkY, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: p.linkX, Y: p.linkY, Button: tea.MouseLeft}} {

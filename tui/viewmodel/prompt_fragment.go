@@ -30,7 +30,7 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 		return nil
 	}
 	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: attachment, fragment: &event}
-	m.pastedTextRequests = append(m.pastedTextRequests, request)
+	m.composer.pastedText = append(m.composer.pastedText, request)
 	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
 	return func() tea.Msg {
 		request.text, request.refs, request.created, request.err = reproduceFragment(source, store, event.Fragment)

@@ -24,7 +24,7 @@ func TestModeCommandsShowPlanAndInspectableGoal(t *testing.T) {
 	app.setFocusInput()
 	send := func(text string) {
 		t.Helper()
-		app.Input.SetInput(text)
+		app.composer.input.SetInput(text)
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)
 	}
@@ -44,7 +44,7 @@ func TestModeCommandsShowPlanAndInspectableGoal(t *testing.T) {
 	}
 	objective := "Prove the entire objective, including " + strings.Repeat("the complete acceptance evidence ", 25) + "FINAL REQUIREMENT."
 	send("/goal " + objective)
-	app.Input.SetInput("a private unsent draft")
+	app.composer.input.SetInput("a private unsent draft")
 	app.goalCommand(id, "")
 	screen := app.sessionTextOverlay()
 	if screen == nil || !screen.ReadOnly() || !app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
@@ -54,12 +54,12 @@ func TestModeCommandsShowPlanAndInspectableGoal(t *testing.T) {
 		!strings.Contains(text, "/goal pause") {
 		t.Fatalf("goal reader omitted the objective, wait or controls: %q", text)
 	}
-	if app.Input.Value() != "a private unsent draft" {
+	if app.composer.input.Value() != "a private unsent draft" {
 		t.Fatal("inspecting a goal consumed the composer draft")
 	}
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, cmd)
-	if app.overlayHost.IsOpen(ui.OverlayTextOverlay) || app.Input.Value() != "a private unsent draft" {
+	if app.overlayHost.IsOpen(ui.OverlayTextOverlay) || app.composer.input.Value() != "a private unsent draft" {
 		t.Fatal("Esc did not close the goal reader without consuming the draft")
 	}
 	send("/goal pause")
@@ -88,7 +88,7 @@ func TestLoopConnectedShellsAndDetachedCore(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
 	send := func(shell remoteJourneyShell, text string) {
 		t.Helper()
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, shell.app, cmd)
@@ -109,13 +109,13 @@ func TestLoopConnectedShellsAndDetachedCore(t *testing.T) {
 	if header := rowText(two.app, 0); !strings.Contains(header, "Loop · 1 waiting") {
 		t.Fatalf("connected header omitted the loop's Plan-mode wait: %q", header)
 	}
-	two.app.Input.SetInput("peer draft")
+	two.app.composer.input.SetInput("peer draft")
 	two.app.loopCommand(id, "")
 	if text := two.app.sessionTextOverlay().Value(); !strings.Contains(text, loop.ID) ||
 		!strings.Contains(text, loop.Prompt) || !strings.Contains(text, "waiting for Plan mode") {
 		t.Fatalf("loop reader omitted authoritative schedule: %q", text)
 	}
-	if two.app.Input.Value() != "peer draft" {
+	if two.app.composer.input.Value() != "peer draft" {
 		t.Fatal("loop inspection consumed the peer draft")
 	}
 	_, closeCmd := two.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -184,7 +184,7 @@ func TestPlanProposalOfferConnectedJourney(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
-	shell.app.Input.SetInput("/plan Propose a plan to add addition.")
+	shell.app.composer.input.SetInput("/plan Propose a plan to add addition.")
 	shell.app.setFocusInput()
 	_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, shell.app, cmd)
@@ -216,7 +216,7 @@ func TestSessionInfoClosesWhenSwitchingOwners(t *testing.T) {
 	second := addBackendTestOrchestrator(t, app)
 	t.Cleanup(wsOf(app).CloseAllSessions)
 	app.switchToAgentView(first)
-	app.Input.SetInput("first session draft")
+	app.composer.input.SetInput("first session draft")
 	app.goalCommand(first, "")
 	if !app.overlayHost.IsOpen(ui.OverlayTextOverlay) {
 		t.Fatal("goal reader did not open")
@@ -226,7 +226,7 @@ func TestSessionInfoClosesWhenSwitchingOwners(t *testing.T) {
 		t.Fatal("session information stayed open over another owner")
 	}
 	app.switchToAgentView(first)
-	if app.Input.Value() != "first session draft" {
-		t.Fatalf("session switch lost the draft: %q", app.Input.Value())
+	if app.composer.input.Value() != "first session draft" {
+		t.Fatalf("session switch lost the draft: %q", app.composer.input.Value())
 	}
 }

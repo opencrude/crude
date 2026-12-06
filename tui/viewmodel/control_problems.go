@@ -34,7 +34,7 @@ type problemsPanelInspection struct {
 }
 
 func (m *App) captureProblemsPanel(target control.Target) problemsPanelInspection {
-	snapshot := m.problemsScreen.Inspect()
+	snapshot := m.problems.screen.Inspect()
 	return problemsPanelInspection{Inspection: snapshot, source: problemsPanelSource{
 		Shell: target.Shell, Visible: m.panelShown(termdock.PanelProblems), ModelAt: snapshot.ModelAt,
 		PanelFilter: snapshot.Filter, SomeChecksSeen: snapshot.Checked, CoverageReported: snapshot.Incomplete,

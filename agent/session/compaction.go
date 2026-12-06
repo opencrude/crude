@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	rand2 "math/rand/v2"
-	"sync/atomic"
 	"time"
 
 	rootprompt "crude/agent/prompt"
@@ -61,7 +60,7 @@ func newCompactionOperationID() string {
 
 // PrepareCompaction reserves idle work and returns a run that compacts the transcript.
 func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, conversation.CompactResultMsg) {
-	if s == nil || atomic.LoadInt32(&s.closing) != 0 {
+	if s == nil || s.closing.Load() != 0 {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Error: compactionClosingText}
 	}
 	release, ok := s.beginIdleWork()
@@ -139,7 +138,7 @@ func (s *Session) requestedCompactionResult(agentID, id, requested string) conve
 func (s *Session) registerCompaction(agentID, operationID, trigger string, admitQueued bool) (PreparedCompaction, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.compactionMu.Lock()
-	if atomic.LoadInt32(&s.closing) != 0 || s.compactionCancel != nil {
+	if s.closing.Load() != 0 || s.compactionCancel != nil {
 		s.compactionMu.Unlock()
 		cancel()
 		return PreparedCompaction{}, false

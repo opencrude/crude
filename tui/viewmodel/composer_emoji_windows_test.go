@@ -21,7 +21,7 @@ func TestWindowsComposerEmojiVisual(t *testing.T) {
 	app.Tree.Visible = false
 	app.AddOrchestrator("emoji-input")
 	app.setFocusInput()
-	app.Input.SetInput("prefix ")
+	app.composer.input.SetInput("prefix ")
 	model := &windowsComposerEmojiModel{App: app}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)
@@ -30,7 +30,7 @@ func TestWindowsComposerEmojiVisual(t *testing.T) {
 	}
 	app.StopAsyncIO()
 	const want = "prefix 😂😂e\u0301☀️👩‍💻x"
-	if got := app.Input.Value(); got != want {
+	if got := app.composer.input.Value(); got != want {
 		t.Fatalf("native composer draft %q; want %q", got, want)
 	}
 }

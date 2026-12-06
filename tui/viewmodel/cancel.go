@@ -12,15 +12,15 @@ import (
 // pane or with Stop current run. Esc with nothing to stop is a no-op: it
 // reports nothing and never re-enters a stopping boundary.
 func (m *App) handleCancel() tea.Cmd {
-	if m.Input.HasInputSelection() {
-		m.Input.ClearInputSelection()
+	if m.composer.input.HasInputSelection() {
+		m.composer.input.ClearInputSelection()
 		return nil
 	}
-	if m.Input.DismissSlashSuggestions() {
+	if m.composer.input.DismissSlashSuggestions() {
 		return nil
 	}
-	if m.Input.Value() != "" {
-		m.Input.ClearDraft()
+	if m.composer.input.Value() != "" {
+		m.composer.input.ClearDraft()
 		return nil
 	}
 	if n := m.AgentView.ActiveNode(); n != nil {

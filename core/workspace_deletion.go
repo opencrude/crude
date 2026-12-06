@@ -220,7 +220,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	current := c.attached[request.WorkspaceID]
 	c.mu.Unlock()
 	if current == nil || c.ctx.Err() != nil {
-		return rpccall.Fault(request, "not_attached", "The requesting workspace view is no longer attached.")
+		return rpccall.Fault(request, "not_attached", "This window is no longer connected to the workspace.")
 	}
 	r := c.runtime
 	var id, project string
@@ -245,7 +245,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.mu.Unlock()
 		if !ok || preview.owner != c.Owner || time.Now().After(preview.expires) {
-			return rpccall.Fault(request, "preview_expired", "This deletion preview expired or was already used. Review deletion again; no saved data was moved.")
+			return rpccall.Fault(request, "preview_expired", "This preview expired. No saved data was moved. Open the removal preview again.")
 		}
 		plan = preview.plan
 		id, project = plan.ID, plan.ProjectDir
@@ -263,7 +263,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	}
 	release, err := r.lockWorkspaceStorage(ctx, id)
 	if err != nil {
-		return rpccall.Fault(request, "workspace_busy", "Workspace storage could not be reserved: "+err.Error())
+		return rpccall.Fault(request, "workspace_busy", "The workspace data is in use. Try again when it is free: "+err.Error())
 	}
 	defer release()
 	if request.Method == coreprotocol.WorkspaceRestore {
@@ -279,14 +279,14 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.mu.Unlock()
 		if replacement {
-			return rpccall.Fault(request, "workspace_replaced", "A replacement workspace exists or is opening for this project. Undo will not overwrite or close it. Recovery data was preserved at "+deleted.RecoveryPath)
+			return rpccall.Fault(request, "workspace_replaced", "A new workspace for this project is open, so Crude did not restore the old one. The old data is kept at "+deleted.RecoveryPath)
 		}
 		err = projectstore.Restore(ctx, deleted)
 		return workspaceDeletionResponse(request, deleted, err)
 	}
 	issue, err := r.retireSavedWorkspace(ctx, id)
 	if err != nil {
-		return rpccall.Fault(request, "workspace_unavailable", "Workspace resources could not be released safely: "+err.Error())
+		return rpccall.Fault(request, "workspace_unavailable", "Crude could not close the workspace safely: "+err.Error())
 	}
 	if issue != nil {
 		if request.Method == coreprotocol.WorkspaceDeletePreview {
@@ -297,13 +297,13 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	if request.Method == coreprotocol.WorkspaceDeletePreview {
 		plan, err := projectstore.PreviewDeletion(ctx, id, project, current.ws.RootPath)
 		if err != nil {
-			return rpccall.Fault(request, "preview_failed", "Saved workspace could not be reviewed: "+err.Error())
+			return rpccall.Fault(request, "preview_failed", "Could not read the saved workspace data: "+err.Error())
 		}
 		plan.Token = NewClientID()
 		r.mu.Lock()
 		if ctx.Err() != nil || c.ctx.Err() != nil {
 			r.mu.Unlock()
-			return rpccall.Fault(request, "cancelled", "Deletion preview was cancelled; saved data is unchanged.")
+			return rpccall.Fault(request, "cancelled", "Preview cancelled. Saved data did not change.")
 		}
 		if r.deletionPreviews == nil {
 			r.deletionPreviews = make(map[string]workspaceDeletionPreview)
@@ -323,7 +323,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 
 func workspaceDeletionResponse(request coreprotocol.Request, deleted projectstore.Deleted, err error) coreprotocol.Response {
 	if err != nil && !fileio.WriteCommitted(err) {
-		return rpccall.Fault(request, "workspace_storage_failed", "Saved workspace operation did not complete. Project files were not changed.\n"+err.Error()+"\nIf another program holds the saved data open, close that program and review the operation again. Recovery data is preserved.")
+		return rpccall.Fault(request, "workspace_storage_failed", "Crude could not finish. Project files did not change, and Crude kept a copy of the saved data.\n"+err.Error()+"\nIf another program has the saved data open, close it and try again.")
 	}
 	out := coreprotocol.WorkspaceDeletionResult{Deleted: deleted}
 	if err != nil {

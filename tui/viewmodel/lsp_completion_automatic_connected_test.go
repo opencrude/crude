@@ -111,7 +111,7 @@ func newTypingCompletionFixtureWithRuntime(t *testing.T, initial string, engine 
 		return ready && shells[0].app.ws.LSPMgr().ServerReady()
 	})
 	shells[0].app.setFocusEditor()
-	shells[0].app.Input.SetInput("private draft")
+	shells[0].app.composer.input.SetInput("private draft")
 	eds[0].SetCursorPosition(0, editor.LineVisualWidth(initial, editor.DefaultTabWidth))
 	return shells, eds, owned, path
 }
@@ -127,7 +127,7 @@ func TestConnectedTypingOffersNamesAndMembersAndTabAccepts(t *testing.T) {
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: []rune(tc.typed)[0], Text: tc.typed})
 			remoteJourneyUntil(t, shells, func() bool {
 				runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-				return app.completion != nil && app.completion.screen != nil
+				return app.lsp.completion != nil && app.lsp.completion.screen != nil
 			})
 			engine.base.mu.Lock()
 			calls := append([]typingCompletionCall(nil), engine.calls...)
@@ -140,13 +140,13 @@ func TestConnectedTypingOffersNamesAndMembersAndTabAccepts(t *testing.T) {
 			}
 			// Two real choices: nothing is chosen or accepted until the user
 			// picks a row. Down chooses the first row; Tab accepts it.
-			if app.completion.screen.SelectedID() != "" {
+			if app.lsp.completion.screen.SelectedID() != "" {
 				t.Fatal("typing chose a suggestion by itself")
 			}
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyDown})
 			renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 			remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == tc.want && eds[1].Value() == tc.want })
-			if app.completion != nil || shells[1].app.completion != nil || app.Input.Value() != "private draft" {
+			if app.lsp.completion != nil || shells[1].app.lsp.completion != nil || app.composer.input.Value() != "private draft" {
 				t.Fatal("acceptance reopened suggestions or changed another input owner")
 			}
 			if data, err := os.ReadFile(path); err != nil || string(data) != tc.initial {
@@ -206,11 +206,11 @@ func TestConnectedCompletionSettingsApplyWithoutRestartAndPreserveManualRequest(
 	engine.base.mu.Lock()
 	requests, clients := len(engine.calls), len(engine.base.clients)
 	engine.base.mu.Unlock()
-	if requests != 0 || clients != 1 || app.completion != nil || app.completionIntent != nil {
+	if requests != 0 || clients != 1 || app.lsp.completion != nil || app.lsp.completionIntent != nil {
 		t.Fatal("saving Off still requested suggestions or restarted the language server", requests, clients)
 	}
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
-	remoteJourneyUntil(t, shells, func() bool { return app.completion != nil && app.completion.screen != nil })
+	remoteJourneyUntil(t, shells, func() bool { return app.lsp.completion != nil && app.lsp.completion.screen != nil })
 	completionRequireText(t, app, []string{"privateValue"}, []string{"Tab: accept"})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == "privateValue" && eds[1].Value() == "privateValue" })
@@ -264,7 +264,7 @@ func TestConnectedCompletionNarrowsAfterMoreTypingAndBackspace(t *testing.T) {
 			// One obvious suggestion is shown inline at the caret, without a list.
 			remoteJourneyUntil(t, shells, func() bool {
 				_, ghost, ok := eds[0].GhostText()
-				return app.completion != nil && app.completion.shown && !app.completion.stale && ok && ghost == "tValue"
+				return app.lsp.completion != nil && app.lsp.completion.shown && !app.lsp.completion.stale && ok && ghost == "tValue"
 			})
 			if app.overlayHost.IsOpen(ui.OverlayCompletion) {
 				t.Fatal("a single obvious suggestion opened a list")
@@ -272,7 +272,7 @@ func TestConnectedCompletionNarrowsAfterMoreTypingAndBackspace(t *testing.T) {
 			continue
 		}
 		remoteJourneyUntil(t, shells, func() bool {
-			return app.completion != nil && app.completion.shown && !app.completion.stale && app.completion.screen != nil
+			return app.lsp.completion != nil && app.lsp.completion.shown && !app.lsp.completion.stale && app.lsp.completion.screen != nil
 		})
 		completionRequireText(t, app, []string{"printValue", "privateValue"}, nil)
 	}
@@ -287,14 +287,14 @@ func TestConnectedCompletionPeerEditRetiresTheOldInsertion(t *testing.T) {
 	shells, eds, _, _, _ := newTypingCompletionFixture(t, "pr")
 	app := shells[0].app
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
-	remoteJourneyUntil(t, shells, func() bool { return app.completion != nil && app.completion.screen != nil })
+	remoteJourneyUntil(t, shells, func() bool { return app.lsp.completion != nil && app.lsp.completion.screen != nil })
 	shells[1].app.setFocusEditor()
 	eds[1].SetCursorPosition(0, 0)
 	renameConnectedKey(t, shells[1], tea.KeyPressMsg{Code: 'x', Text: "x"})
-	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == "xpri" && app.completion == nil })
+	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == "xpri" && app.lsp.completion == nil })
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: tea.KeyTab})
 	remoteJourneyUntil(t, shells, func() bool { return eds[0].Value() == "xpri    " && eds[1].Value() == "xpri    " })
-	if app.Input.Value() != "private draft" {
+	if app.composer.input.Value() != "private draft" {
 		t.Fatal("peer invalidation changed the private input draft")
 	}
 }
@@ -304,7 +304,7 @@ func TestConnectedAutomaticCompletionKeepsShortSuggestionsCompact(t *testing.T) 
 	app := shells[0].app
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'i', Text: "i"})
-	remoteJourneyUntil(t, shells, func() bool { return app.completion != nil && app.completion.screen != nil })
+	remoteJourneyUntil(t, shells, func() bool { return app.lsp.completion != nil && app.lsp.completion.screen != nil })
 
 	for _, size := range [][2]int{{160, 40}, {80, 24}, {160, 40}} {
 		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -321,7 +321,7 @@ func TestConnectedAutomaticCompletionKeepsShortSuggestionsCompact(t *testing.T) 
 		// No row is chosen while typing, so no empty documentation pane or
 		// key hints take space next to the suggestions.
 		completionRequireText(t, app, []string{"privateValue", "printValue"}, []string{"No documentation available.", "Tab"})
-		if eds[0].Value() != "pri" || app.Input.Value() != "private draft" {
+		if eds[0].Value() != "pri" || app.composer.input.Value() != "private draft" {
 			t.Fatal("showing or resizing suggestions changed the source or private draft")
 		}
 	}
@@ -349,7 +349,7 @@ func TestConnectedCompletionTriggerAndIncompleteContexts(t *testing.T) {
 		}
 		renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: []rune(key)[0], Text: key})
 		remoteJourneyUntil(t, shells, func() bool {
-			return app.completion != nil && app.completion.shown && !app.completion.stale && eds[1].Value() == eds[0].Value()
+			return app.lsp.completion != nil && app.lsp.completion.shown && !app.lsp.completion.stale && eds[1].Value() == eds[0].Value()
 		})
 		engine.base.mu.Lock()
 		calls := append([]typingCompletionCall(nil), engine.calls...)
@@ -368,7 +368,7 @@ func TestConnectedCompletionTriggerAndIncompleteContexts(t *testing.T) {
 		if call.trigger.TriggerKind != wantKind || call.trigger.TriggerCharacter != wantChar || call.text != eds[0].Value() || call.trigger.Producer.InstanceID == "" {
 			t.Fatalf("wrong current-source trigger after %q: %+v", key, call)
 		}
-		if shells[1].app.completion != nil || app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
+		if shells[1].app.lsp.completion != nil || app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
 			t.Fatal("suggestions took focus or leaked to the other shell")
 		}
 	}

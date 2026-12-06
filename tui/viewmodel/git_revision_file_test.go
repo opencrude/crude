@@ -81,7 +81,7 @@ func TestConnectedGitBranchFileReviewPinsBothTips(t *testing.T) {
 		if len(files) != 1 || !files[0].Historical || !strings.Contains(string(files[0].Comparison.Before), "30 days") || !strings.Contains(string(files[0].Comparison.After), "15 days") || strings.Contains(string(files[0].Comparison.Before), "Private draft") {
 			t.Fatalf("wrong versions in review: %+v", files)
 		}
-		if m.gitReviewFollowsPanel(v) {
+		if m.git.reviewFollowsPanel(v) {
 			t.Fatal("branch comparison gained working-tree write access")
 		}
 	}
@@ -125,7 +125,7 @@ func TestGitHistoryComparesSelectedCommitWithAnotherRevision(t *testing.T) {
 	item.Action()
 	deliver()
 	v := m.activeGitReview()
-	if v == nil || v.revisions == nil || v.revisions.Base != base.Hash || v.revisions.Target != branch.Tip || m.gitReviewFollowsPanel(v) {
+	if v == nil || v.revisions == nil || v.revisions.Base != base.Hash || v.revisions.Target != branch.Tip || m.git.reviewFollowsPanel(v) {
 		t.Fatal("the diff did not pin the two selected commits")
 	}
 	files := v.screen.Document().Files()

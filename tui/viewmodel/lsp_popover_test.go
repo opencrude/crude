@@ -35,7 +35,7 @@ func TestConnectedEditorPopoversAnchorResizeAndDismissOnOutsideClick(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			app, id := tc.open(t)
 			ed := app.EditorState.Editor
-			source, draft := ed.Value(), app.Input.Value()
+			source, draft := ed.Value(), app.composer.input.Value()
 			for _, size := range [][2]int{{160, 40}, {80, 24}} {
 				app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				app.View()
@@ -67,10 +67,10 @@ func TestConnectedEditorPopoversAnchorResizeAndDismissOnOutsideClick(t *testing.
 			if app.overlayHost.IsOpen(id) || app.focusedPopup() != nil || app.focusTarget() != FocusEditor {
 				t.Fatal("outside click did not dismiss the popup and return to the clicked editor")
 			}
-			if ed.Value() != source || app.Input.Value() != draft {
+			if ed.Value() != source || app.composer.input.Value() != draft {
 				t.Fatal("dismissing the popup changed source or the private draft")
 			}
-			if tc.name == "rename" && app.TextPrompt != nil || tc.name == "code actions" && app.codeActions != nil {
+			if tc.name == "rename" && app.TextPrompt != nil || tc.name == "code actions" && app.lsp.codeActions != nil {
 				t.Fatal("dismissal retained the cancelled operation")
 			}
 		})

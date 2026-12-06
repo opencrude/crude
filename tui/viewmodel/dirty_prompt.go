@@ -28,15 +28,15 @@ func (m *App) showDirtyClosePrompt(path string) {
 	if m.ws.Documents() != nil {
 		m.ws.Documents().Cancel(tab.Editor.BufferID())
 	}
-	m.DirtyPromptChoice = ui.DirtyCloseCancel
-	frame := ui.BuildDirtyCloseFrame(m.Theme, filename, m.DirtyPromptChoice)
+	m.editor.dirtyPromptChoice = ui.DirtyCloseCancel
+	frame := ui.BuildDirtyCloseFrame(m.Theme, filename, m.editor.dirtyPromptChoice)
 	if intent := m.workspaces.switchIntent; intent != nil && intent.owner == m.ws && intent.prompt == tab.Editor {
 		// Switching keeps this workspace running, so unsaved text can stay
 		// in it: the middle choice keeps it instead of discarding it.
 		frame = ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 			Title: "Switch workspace", Question: "Save the changes to " + filename + "?",
 			Detail:   "Keep unsaved leaves the changes in this workspace. They are there when you come back.",
-			Severity: ui.ConfirmPromptWarning, Width: 66, FocusedIndex: m.DirtyPromptChoice,
+			Severity: ui.ConfirmPromptWarning, Width: 66, FocusedIndex: m.editor.dirtyPromptChoice,
 			Buttons: []ui.ConfirmButtonSpec{{Label: "Save", ActionID: ui.ConfirmActionSave}, {Label: "Keep unsaved", ActionID: ui.ConfirmActionNo}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 		})
 	}
@@ -53,9 +53,9 @@ func (m *App) showDirtyClosePrompt(path string) {
 	)
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayDirtyClose, fw, ui.ModalDialogPolicy(), func() {
-		m.DirtyPromptPath = ""
+		m.editor.dirtyPromptPath = ""
 	})
-	m.DirtyPromptPath = path
+	m.editor.dirtyPromptPath = path
 }
 
 // dirtyPromptSave is called when the user picks "Save" in the
@@ -63,7 +63,7 @@ func (m *App) showDirtyClosePrompt(path string) {
 // closes the tab. If the file changed on disk, the disk conflict dialog
 // asks which version to keep.
 func (m *App) dirtyPromptSave() tea.Cmd {
-	path := m.DirtyPromptPath
+	path := m.editor.dirtyPromptPath
 	if path == "" {
 		return nil
 	}
@@ -94,7 +94,7 @@ func (m *App) dirtyPromptDiscard() {
 		m.editor.commands = append(m.editor.commands, m.continueRemoteWorkspaceSwitch())
 		return
 	}
-	path := m.DirtyPromptPath
+	path := m.editor.dirtyPromptPath
 	m.overlayHost.Close(ui.OverlayDirtyClose)
 	m.openNextAgentPrompt()
 	if tab := m.EditorState.Tabs[path]; tab != nil && tab.Editor != nil {
@@ -121,9 +121,9 @@ func (m *App) dirtyPromptCancel() {
 		m.openNextAgentPrompt()
 		return
 	}
-	path := m.DirtyPromptPath
+	path := m.editor.dirtyPromptPath
 	if tab := m.EditorState.Tabs[path]; tab != nil && tab.Editor != nil {
-		if state := m.liveEditors[tab.Editor.Primary()]; state != nil {
+		if state := m.editor.live[tab.Editor.Primary()]; state != nil {
 			state.closeAfter, state.closeView = false, false
 		}
 		if state := m.editor.saves[tab.Editor.BufferID()]; state != nil {
@@ -136,7 +136,7 @@ func (m *App) dirtyPromptCancel() {
 	// suspended has to come back: otherwise a dirty buffer would sit with no
 	// scheduled save until the next keystroke.
 	m.rearmAfterDelayAutosave(path)
-	m.abortPendingTabClose()
+	m.panes.abortTabClose()
 }
 
 // rearmAfterDelayAutosave restores the After Delay deadline for one dirty
@@ -149,7 +149,7 @@ func (m *App) rearmAfterDelayAutosave(path string) {
 	if tab == nil || tab.Editor == nil || tab.Editor.FilePath() == "" || !tab.Editor.Modified() {
 		return
 	}
-	if m.DirtyPromptPath == path {
+	if m.editor.dirtyPromptPath == path {
 		return
 	}
 	id := tab.Editor.BufferID()
@@ -167,7 +167,7 @@ const dirtyPromptCount = 3
 // Enter activates the focused button; S/D/C are direct shortcuts;
 // Esc cancels.
 func (m *App) handleDirtyPromptKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.DirtyPromptPath == "" {
+	if m.editor.dirtyPromptPath == "" {
 		return nil
 	}
 	fw := m.windowManager.Window("dirty-close-prompt")
@@ -181,7 +181,7 @@ func (m *App) handleDirtyPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.Code {
 	case tea.KeyLeft, tea.KeyUp:
 		if n := ui.MoveConfirmFocus(cw, -1, dirtyPromptCount); n >= 0 {
-			m.DirtyPromptChoice = n
+			m.editor.dirtyPromptChoice = n
 		}
 		return nil
 	case tea.KeyRight, tea.KeyDown, tea.KeyTab:
@@ -190,25 +190,25 @@ func (m *App) handleDirtyPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 			delta = -1
 		}
 		if n := ui.MoveConfirmFocus(cw, delta, dirtyPromptCount); n >= 0 {
-			m.DirtyPromptChoice = n
+			m.editor.dirtyPromptChoice = n
 		}
 		return nil
 	case tea.KeyEnter:
-		return m.activateDirtyPromptButton(m.DirtyPromptChoice)
+		return m.activateDirtyPromptButton(m.editor.dirtyPromptChoice)
 	case tea.KeyEsc:
 		m.dirtyPromptCancel()
 		return nil
 	}
 	switch msg.String() {
 	case "s", "S":
-		m.DirtyPromptChoice = ui.DirtyCloseSave
+		m.editor.dirtyPromptChoice = ui.DirtyCloseSave
 		return m.dirtyPromptSave()
 	case "d", "D":
-		m.DirtyPromptChoice = ui.DirtyCloseDiscard
+		m.editor.dirtyPromptChoice = ui.DirtyCloseDiscard
 		m.dirtyPromptDiscard()
 		return nil
 	case "c", "C":
-		m.DirtyPromptChoice = ui.DirtyCloseCancel
+		m.editor.dirtyPromptChoice = ui.DirtyCloseCancel
 		m.dirtyPromptCancel()
 		return nil
 	}

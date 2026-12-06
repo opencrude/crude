@@ -83,7 +83,7 @@ func TestLiveEditorShutdownReconcilesPendingTextWithoutTopicReadiness(t *testing
 				if ed.Value() != "Xbase" || ed.DocumentState().Revision != 2 || ed.DocumentState().PendingEdits != 0 {
 					t.Fatalf("shutdown lost its exact accepted projection: %q %+v", ed.Value(), ed.DocumentState())
 				}
-				if app.liveEditors[ed].topicReady {
+				if app.editor.live[ed].topicReady {
 					t.Fatal("shutdown read manufactured a topic-applied ACK")
 				}
 				ed.InsertRune('Y')

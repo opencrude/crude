@@ -74,7 +74,7 @@ func TestConnectedNamedAgentSpeedJourney(t *testing.T) {
 		}
 		return true
 	})
-	one.app.Input.SetInput("/settings")
+	one.app.composer.input.SetInput("/settings")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -128,7 +128,7 @@ func TestConnectedNamedAgentSpeedJourney(t *testing.T) {
 
 	send := func(text, wantTier string) {
 		t.Helper()
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		one.app.setFocusInput()
 		_, command := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, one.app, command)

@@ -29,7 +29,7 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 		app.ws.AgentMgr().Node(id).Label = id
 		app.ws.AgentMgr().Node(id).State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "This is " + id + ". Drag my tab to an edge to split, or to the middle to join a group. My conversation and draft stay mine.", Time: time.Now()})
 		app.syncAgentMessages(id, false)
-		app.Input.SetInput(id + " draft stays with this session")
+		app.composer.input.SetInput(id + " draft stays with this session")
 	}
 	for name, text := range map[string]string{
 		"main.go":  "package main\n\n// Drag tabs. The shaded target previews the exact landing pane.\nfunc main() {\n\tprintln(\"Independent editor, shared shell\")\n}\n",

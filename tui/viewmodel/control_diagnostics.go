@@ -106,16 +106,16 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 	if _, err := pageRequest.Normalize(); err != nil {
 		return fail(control.Invalid, err.Error())
 	}
-	if m.shellControlPending >= 16 {
+	if m.control.pending >= 16 {
 		return fail(control.Unavailable, "shell diagnostic capacity occupied")
 	}
 	if r.CommandID == "diagnostics.problems" && pageRequest.SnapshotID == "" {
-		if m.problemsScreen == nil || m.workspaces.attachPending {
+		if m.problems.screen == nil || m.workspaces.attachPending {
 			return fail(control.Unavailable, "Problems panel is not available in this shell")
 		}
 		problemsView = m.captureProblemsPanel(current)
 	}
-	m.shellControlPending++
+	m.control.pending++
 	generation := m.workspaces.switchGen.Load()
 	key := fmt.Sprintf("%s/%d/%s/%d/%s/%s/%s", current.Shell.ClientID, current.Shell.Epoch, current.WorkspaceID, generation, r.Caller.AgentID, r.Caller.RunID, r.CommandID)
 	if r.Caller.Kind == control.ExternalCaller {
@@ -133,14 +133,14 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 			var home string
 			home, err = buildinfo.Home()
 			if err == nil {
-				page, err = perfdata.InspectArchive(ctx, &m.diagnosticReads, key, perfdata.ArchivePath(home), "shell", archive)
+				page, err = perfdata.InspectArchive(ctx, &m.control.diagnosticReads, key, perfdata.ArchivePath(home), "shell", archive)
 			}
 		case "diagnostics.problems":
-			page, err = m.diagnosticReads.Read(ctx, key, *pageRequest, func(ctx context.Context) (inspect.Observation, error) {
+			page, err = m.control.diagnosticReads.Read(ctx, key, *pageRequest, func(ctx context.Context) (inspect.Observation, error) {
 				return problemsView.collect(ctx, *pageRequest)
 			})
 		default:
-			page, err = metrics.InspectWith(ctx, &m.diagnosticReads, key, metrics.InspectQuery{Page: in.Page, Seconds: in.Seconds, Points: in.Points}, func(s metrics.Snapshot) []inspect.Record { return perfdata.InspectionRecords(s, "shell") })
+			page, err = metrics.InspectWith(ctx, &m.control.diagnosticReads, key, metrics.InspectQuery{Page: in.Page, Seconds: in.Seconds, Points: in.Points}, func(s metrics.Snapshot) []inspect.Record { return perfdata.InspectionRecords(s, "shell") })
 		}
 		result := control.Result{State: control.Applied}
 		if err != nil {
@@ -155,8 +155,8 @@ func (m *App) handleDiagnosticControl(msg shellport.ControlRequestMsg) (tea.Cmd,
 }
 
 func (m *App) finishDiagnosticControl(msg diagnosticControlDoneMsg) tea.Cmd {
-	if m.shellControlPending > 0 {
-		m.shellControlPending--
+	if m.control.pending > 0 {
+		m.control.pending--
 	}
 	if msg.generation != m.workspaces.switchGen.Load() || m.asyncIOStopped.Load() {
 		return m.failShellControl(msg.request, control.Stale, "original diagnostic shell attachment changed")

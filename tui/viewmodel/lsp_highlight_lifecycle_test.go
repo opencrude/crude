@@ -65,7 +65,7 @@ func occurrenceCursorFixture(t *testing.T) (*App, *editor.Editor, *occurrenceCur
 	settings.Enabled, settings.References = true, true
 	service := &occurrenceCursorService{LSPService: original.LSPMgr(), cursor: 7, producer: insight.Producer{InstanceID: "provider"}, settings: settings}
 	app.ws = &occurrenceCursorWorkspace{Workspace: original, service: service}
-	t.Cleanup(func() { app.resetOccurrences(); app.ws = original })
+	t.Cleanup(func() { app.lsp.resetOccurrences(); app.ws = original })
 	app.setFocusEditor()
 	ed.SetCursorPosition(0, 1)
 	app.View()
@@ -85,7 +85,7 @@ func TestOccurrencesWaitForContextAndRetireOnChange(t *testing.T) {
 		t.Run(answer, func(t *testing.T) {
 			app, ed, service := occurrenceCursorFixture(t)
 			app.syncOccurrences()
-			r := app.occurrence
+			r := app.lsp.occurrence
 			if r == nil {
 				t.Fatal("resting caret did not schedule a request")
 			}
@@ -106,7 +106,7 @@ func TestOccurrencesWaitForContextAndRetireOnChange(t *testing.T) {
 			}
 			service.cursor = 9
 			app.syncOccurrences()
-			if app.occurrence == r || ed.OccurrencesCoverCaret() {
+			if app.lsp.occurrence == r || ed.OccurrencesCoverCaret() {
 				t.Fatal("a newer context retained the previous answer")
 			}
 			if ed.Value() != "abc abc\n" || ed.Modified() || ed.HasSelection() {
@@ -119,7 +119,7 @@ func TestOccurrencesWaitForContextAndRetireOnChange(t *testing.T) {
 func TestOccurrencesRetireWhenProviderOrPreferenceChanges(t *testing.T) {
 	app, ed, service := occurrenceCursorFixture(t)
 	app.syncOccurrences()
-	r := app.occurrence
+	r := app.lsp.occurrence
 	if r == nil {
 		t.Fatal("no initial request")
 	}
@@ -135,7 +135,7 @@ func TestOccurrencesRetireWhenProviderOrPreferenceChanges(t *testing.T) {
 	}
 	service.producer = insight.Producer{InstanceID: "replacement"}
 	app.syncOccurrences()
-	next := app.occurrence
+	next := app.lsp.occurrence
 	if ed.OccurrencesCoverCaret() || next == nil || next == r || next.producer != service.producer {
 		t.Fatal("provider replacement retained old marks or did not schedule fresh ones")
 	}
@@ -150,7 +150,7 @@ func TestOccurrencesRetireWhenProviderOrPreferenceChanges(t *testing.T) {
 	}
 	service.settings.References = false
 	app.syncOccurrences()
-	if ed.OccurrencesCoverCaret() || app.occurrence != nil {
+	if ed.OccurrencesCoverCaret() || app.lsp.occurrence != nil {
 		t.Fatal("turning off references left marks visible")
 	}
 }
@@ -159,17 +159,17 @@ func TestOccurrencesWaitForSynchronizedSource(t *testing.T) {
 	app, _, service := occurrenceCursorFixture(t)
 	service.unsynchronized = true
 	app.syncOccurrences()
-	if app.occurrence != nil {
+	if app.lsp.occurrence != nil {
 		t.Fatal("unsynchronized source scheduled a provider request")
 	}
 	service.unsynchronized = false
 	app.syncOccurrences()
-	r := app.occurrence
+	r := app.lsp.occurrence
 	if r == nil {
 		t.Fatal("synchronized source did not schedule a request")
 	}
 	service.unsynchronized = true
-	if cmd := app.startOccurrenceRequest(occurrenceDueMsg{owner: r}); cmd != nil || app.occurrence != nil {
+	if cmd := app.startOccurrenceRequest(occurrenceDueMsg{owner: r}); cmd != nil || app.lsp.occurrence != nil {
 		t.Fatal("a delayed request survived a synchronization change")
 	}
 }
@@ -179,12 +179,12 @@ func TestOccurrencesWaitForSynchronizedSource(t *testing.T) {
 func TestShutdownRetiresPendingOccurrences(t *testing.T) {
 	app, _, _ := occurrenceCursorFixture(t)
 	app.syncOccurrences()
-	r := app.occurrence
+	r := app.lsp.occurrence
 	if r == nil {
 		t.Fatal("no pending occurrence request")
 	}
 	app.StopAsyncIO()
-	if r.ctx.Err() == nil || app.occurrence != nil {
+	if r.ctx.Err() == nil || app.lsp.occurrence != nil {
 		t.Fatal("shutdown left the occurrence request alive")
 	}
 }
@@ -197,12 +197,12 @@ func TestOccurrencesSteadyStateDoesNotCopySettings(t *testing.T) {
 		t.Fatal("fixture needs configured languages")
 	}
 	app.syncOccurrences()
-	if app.occurrence == nil {
+	if app.lsp.occurrence == nil {
 		t.Fatal("no occurrence request")
 	}
-	request, reads := app.occurrence, service.settingsReads
+	request, reads := app.lsp.occurrence, service.settingsReads
 	for range 100 {
-		if cmd := app.syncOccurrences(); cmd != nil || app.occurrence != request {
+		if cmd := app.syncOccurrences(); cmd != nil || app.lsp.occurrence != request {
 			t.Fatal("a stable caret scheduled another occurrence request")
 		}
 	}

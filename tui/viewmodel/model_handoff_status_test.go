@@ -26,7 +26,7 @@ func TestModelHandoffShowsErrandPreparationAndSettledRow(t *testing.T) {
 	}
 	strip := func() string {
 		app.View()
-		return shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+		return shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 	}
 	send("context_compaction_started", data)
 	if got := strip(); !strings.Contains(got, "Preparing context with Errand") {
@@ -36,7 +36,7 @@ func TestModelHandoffShowsErrandPreparationAndSettledRow(t *testing.T) {
 	send("context_compacted", data)
 	app.View()
 	var transcript strings.Builder
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
 		transcript.WriteString(shellBufferRow(app, y))
 		transcript.WriteString("\n")
 	}

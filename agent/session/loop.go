@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -115,7 +114,7 @@ func (s *Session) CreateLoop(interval time.Duration, task string) (conversation.
 	s.loopOpMu.Lock()
 	defer s.loopOpMu.Unlock()
 	s.loopMu.Lock()
-	if atomic.LoadInt32(&s.closing) != 0 || len(s.loops) >= loopLimit {
+	if s.closing.Load() != 0 || len(s.loops) >= loopLimit {
 		s.loopMu.Unlock()
 		return conversation.Loop{}, errors.New("the session is closing or already has 10 loops")
 	}
@@ -223,7 +222,7 @@ func (s *Session) startLoopTurn(o *Orchestrator, now time.Time) bool {
 		return false
 	}
 	defer release()
-	if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || atomic.LoadInt32(&s.closing) != 0 {
+	if o.RuntimeEpoch == 0 || o.TurnActive() || o.closing.Load() || s.closing.Load() != 0 {
 		return false
 	}
 	s.loopOpMu.Lock()

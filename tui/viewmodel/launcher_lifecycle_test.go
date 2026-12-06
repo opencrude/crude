@@ -27,7 +27,7 @@ func TestLauncherShellPreservesSharedPaintedEdges(t *testing.T) {
 					app.Tree = NewTreeState(filetree.NewFileTreeModel(t.TempDir()), 30)
 				}
 				app.Tree.Visible = sidebar
-				app.sidebarScreen.SetModel(app.Tree.Model)
+				app.tree.screen.SetModel(app.Tree.Model)
 				app.launcher.screen.SetData("/projects/current", []projectstore.Info{{ProjectName: "alpha", ProjectDir: "/projects/alpha"}})
 				app.launcher.screen.SetCapabilities(captypes.Snapshot{})
 				app.paintShellFrame()

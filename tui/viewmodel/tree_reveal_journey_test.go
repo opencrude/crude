@@ -79,7 +79,7 @@ func TestConnectedTabRevealShowsClickedFileInTree(t *testing.T) {
 			app.Tree.Visible = false
 			paneOpenTabMenu(t, app, targetTab.ID)
 			paneChooseMenu(t, app, "Reveal in tree", size[0] == 80)
-			if !app.Tree.Visible || app.activityView != activityFiles {
+			if !app.Tree.Visible || app.activity.view != activityFiles {
 				t.Fatal("tab reveal did not show the file explorer")
 			}
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
@@ -104,12 +104,12 @@ func requireTreeRowHighlight(t *testing.T, app *App, path string) {
 	if app.focusTarget() != FocusTree || app.rootHost.Focused() != shelltree.TreeID {
 		t.Fatalf("revealed tree does not own focus: target=%v host=%s", app.focusTarget(), app.rootHost.Focused())
 	}
-	rect, ok := app.rootHost.ScreenRect(app.sidebarScreen.ID())
+	rect, ok := app.rootHost.ScreenRect(app.tree.screen.ID())
 	if !ok {
 		t.Fatal("file tree is not mounted")
 	}
 	for y := 0; y < rect.H; y++ {
-		if app.sidebarScreen.PathAtLocalY(y) != path {
+		if app.tree.screen.PathAtLocalY(y) != path {
 			continue
 		}
 		for x := rect.X; x < rect.X+rect.W; x++ {
@@ -137,7 +137,7 @@ func TestConnectedPaletteRevealShowsHiddenFile(t *testing.T) {
 	app.Tree.Model.SetShowHidden(false)
 	app.setActivity(activityAgents, true)
 	runAppCommand(t, app, app.executePaletteCommand("file.revealInTree"))
-	if !app.Tree.Visible || app.activityView != activityFiles || !app.Tree.Model.ShowHidden() {
+	if !app.Tree.Visible || app.activity.view != activityFiles || !app.Tree.Model.ShowHidden() {
 		t.Fatal("palette reveal did not show the explorer and hidden path")
 	}
 	if node := app.Tree.Model.SelectedNode(); node == nil || node.Path != target {
@@ -210,7 +210,7 @@ func TestTreeInteractionCancelsRevealRead(t *testing.T) {
 	app.ws = port
 	model := newClientFileTree(app)
 	app.Tree.Model = model
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	tab := app.Win.TabByTitle(app.editorTabTitle(path))
 	cmd := app.beginUserTreeReveal(path, app.paneOwner(tab.ID, tab.Group))
 	result := make(chan tea.Msg, 1)
@@ -271,7 +271,7 @@ func TestCancelledRevealKeepsDisplacedTreeRefresh(t *testing.T) {
 	app.ws = port
 	model := newClientFileTree(app)
 	app.Tree.Model = model
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	old := model.RequestRemoteDirectory(root)()
 	tab := app.Win.TabByTitle(app.editorTabTitle(target))
 	cmd := app.beginUserTreeReveal(target, app.paneOwner(tab.ID, tab.Group))

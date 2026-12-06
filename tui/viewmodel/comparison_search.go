@@ -21,7 +21,7 @@ func (m *App) visitComparisonSearch(visit func(comparisonSearchSurface)) {
 	for _, view := range m.git.reviews {
 		visit(view.screen.Document())
 	}
-	for _, view := range m.localDiffs {
+	for _, view := range m.comparison.localDiffs {
 		visit(view.screen.ComparisonReader())
 	}
 }

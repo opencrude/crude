@@ -19,14 +19,14 @@ import (
 
 // pathUnderMouse resolves a file tree path from a screen Y.
 func (m *App) pathUnderMouse(mouse tea.Mouse) string {
-	if m.Tree == nil || m.Tree.Model == nil || m.sidebarScreen == nil || m.rootHost == nil {
+	if m.Tree == nil || m.Tree.Model == nil || m.tree.screen == nil || m.rootHost == nil {
 		return ""
 	}
-	rect, ok := m.rootHost.ScreenRect(m.sidebarScreen.ID())
+	rect, ok := m.rootHost.ScreenRect(m.tree.screen.ID())
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return ""
 	}
-	return m.sidebarScreen.PathAtLocalY(mouse.Y - rect.Y)
+	return m.tree.screen.PathAtLocalY(mouse.Y - rect.Y)
 }
 
 // openFileFromTree opens a file in the editor when triggered from
@@ -153,8 +153,8 @@ func (m *App) relocateTreePath(path, newPath string) error {
 		if m.ws.Documents() != nil {
 			m.ws.Documents().Cancel(item.tab.Editor.BufferID())
 		}
-		if m.BufferMgr != nil {
-			if err := m.BufferMgr.Retarget(item.oldPath, item.newPath); err != nil {
+		if m.editor.buffers != nil {
+			if err := m.editor.buffers.Retarget(item.oldPath, item.newPath); err != nil {
 				return err
 			}
 		}
@@ -171,7 +171,7 @@ func (m *App) relocateTreePath(path, newPath string) error {
 	}
 	m.retargetImageTabs(path, newPath, msg.IsDir)
 	if len(retargets) > 0 {
-		m.markEditorGitStaleNow()
+		m.editor.markGitStaleNow()
 	}
 	return nil
 }

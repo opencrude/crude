@@ -434,3 +434,9 @@ func TestParentChosenChildNamesAreValidatedAndKeptDistinct(t *testing.T) {
 		}
 	}
 }
+
+// agentNameAt is the unshuffled catalog order.
+func agentNameAt(index *big.Int) string {
+	tier, offset, _ := agentNameTier(index)
+	return composeAgentName(tier, offset)
+}

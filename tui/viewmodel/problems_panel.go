@@ -220,14 +220,14 @@ func (m *App) openProblem(msg problems.OpenMsg) {
 // pointer. The row under the pointer joins the selection first, as in every
 // list.
 func (m *App) problemsMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	if m.problemsScreen == nil || m.rootHost == nil {
+	if m.problems.screen == nil || m.rootHost == nil {
 		return nil
 	}
-	rect, ok := m.mountedRowRect(m.problemsScreen)
+	rect, ok := m.mountedRowRect(m.problems.screen)
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
-	screen := m.problemsScreen
+	screen := m.problems.screen
 	if !screen.SelectAt(mouse.X-rect.X, mouse.Y-rect.Y) {
 		return nil
 	}

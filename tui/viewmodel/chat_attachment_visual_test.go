@@ -67,7 +67,7 @@ func TestChatAttachmentVisualAcceptance(t *testing.T) {
 	for _, view := range retainedAttachmentRows(t, historical, "Historical attachment: "+historical.Label) {
 		app.appendActiveMessage(chatMessageFromCanonical(view))
 	}
-	app.Input.SetInput("Composer draft retained underneath " + text.Label + " " + media.Label)
+	app.composer.input.SetInput("Composer draft retained underneath " + text.Label + " " + media.Label)
 	model := &attachmentVisualModel{App: app, t: t, text: text, image: media, historical: historical}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

@@ -98,13 +98,13 @@ func (m *App) readGitLineHistory(target gitLineHistoryTarget, expectedRoot strin
 	m.ws.EnsureGit()
 	m.git.lineHistory.cancelRead()
 	sequence := m.git.lineHistory.sequence
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.git.lineHistory.cancel = cancel
 	var text string
 	if target.query.Digest == "" {
 		text = target.editor.Value()
 	}
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		msg := gitLineHistoryLoadedMsg{sequence: sequence, target: target}
 		if msg.target.query.Digest == "" {

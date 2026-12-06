@@ -38,8 +38,8 @@ func TestFocusTarget_Launcher(t *testing.T) {
 	app.width = 80
 	app.height = 30
 	_ = app.computeContentLayout()
-	if app.ChatAreaHeight < 3 {
-		t.Fatalf("launcher visibility setup: ChatAreaHeight=%d", app.ChatAreaHeight)
+	if app.chat.areaHeight < 3 {
+		t.Fatalf("launcher visibility setup: ChatAreaHeight=%d", app.chat.areaHeight)
 	}
 
 	target := app.focusTarget()
@@ -501,27 +501,27 @@ func TestPreparedInputStopCommitsOnceWithoutClearingNewDraft(t *testing.T) {
 	app.width, app.height = 80, 24
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetInput("original input")
-	draftRevision := app.Input.DraftRevision()
+	app.composer.input.SetInput("original input")
+	draftRevision := app.composer.input.DraftRevision()
 
 	command := app.submitPreparedInput(agentID, provider.PlainInput("original input"), draftRevision)
 	if command == nil {
 		t.Fatal("prepare did not return an off-UI commit command")
 	}
 	app.ws.CancelAgent(agentID)
-	app.Input.SetReferenceStore(app.ActiveSession.RefStore)
-	app.Input.SetInput("newer draft\nline\nline\nline\nline\nline\nline\nline\nline\n")
+	app.composer.input.SetReferenceStore(app.ActiveSession.RefStore)
+	app.composer.input.SetInput("newer draft\nline\nline\nline\nline\nline\nline\nline\nline\n")
 	ref := sessiondb.Reference{ID: "new-draft-evidence", Kind: sessiondb.KindPastedText, Label: "[Pasted Text1]", Content: "new draft evidence"}
 	app.ActiveSession.RefStore.AddExisting(ref)
-	app.Input.InsertReference(ref)
-	undoText := app.Input.Value()
-	app.Input, _, _ = app.Input.Update(tea.KeyPressMsg{Code: '!', Text: "!"}, false, false)
-	app.Input.LayoutShell(80, 4)
-	app.Input.SetCursorFlat(3)
-	app.Input.SetSelection(2, 6)
-	app.Input.SetScrollOffset(1)
-	text, revision, cursor, scroll := app.Input.Value(), app.Input.DraftRevision(), app.Input.CursorFlat(), app.Input.ScrollOffset()
-	from, to := app.Input.InputSelectionRange()
+	app.composer.input.InsertReference(ref)
+	undoText := app.composer.input.Value()
+	app.composer.input, _, _ = app.composer.input.Update(tea.KeyPressMsg{Code: '!', Text: "!"}, false, false)
+	app.composer.input.LayoutShell(80, 4)
+	app.composer.input.SetCursorFlat(3)
+	app.composer.input.SetSelection(2, 6)
+	app.composer.input.SetScrollOffset(1)
+	text, revision, cursor, scroll := app.composer.input.Value(), app.composer.input.DraftRevision(), app.composer.input.CursorFlat(), app.composer.input.ScrollOffset()
+	from, to := app.composer.input.InputSelectionRange()
 	message, ok := command().(inputAdmissionMsg)
 	if !ok {
 		t.Fatalf("commit returned %T", command())
@@ -530,10 +530,10 @@ func TestPreparedInputStopCommitsOnceWithoutClearingNewDraft(t *testing.T) {
 		t.Fatalf("status=%q err=%v", message.result.Status, message.result.Err)
 	}
 	_ = app.applyInputAdmission(message)
-	afterFrom, afterTo := app.Input.InputSelectionRange()
-	if app.Input.Value() != text || app.Input.DraftRevision() != revision || app.Input.CursorFlat() != cursor ||
-		app.Input.ScrollOffset() != scroll || afterFrom != from || afterTo != to ||
-		len(app.Input.SnapshotReferenceIDs()) != 1 || app.Input.SnapshotReferenceIDs()[0] != ref.ID {
+	afterFrom, afterTo := app.composer.input.InputSelectionRange()
+	if app.composer.input.Value() != text || app.composer.input.DraftRevision() != revision || app.composer.input.CursorFlat() != cursor ||
+		app.composer.input.ScrollOffset() != scroll || afterFrom != from || afterTo != to ||
+		len(app.composer.input.SnapshotReferenceIDs()) != 1 || app.composer.input.SnapshotReferenceIDs()[0] != ref.ID {
 		t.Fatal("late receipt changed newer text, references, cursor, selection or scroll")
 	}
 	messages := app.ws.AgentMgr().Node(agentID).State.Messages.Messages()
@@ -561,8 +561,8 @@ func TestPreparedInputStopCommitsOnceWithoutClearingNewDraft(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("accepted input appears %d times in future context", count)
 	}
-	app.Input, _, _ = app.Input.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, false, false)
-	if app.Input.Value() != undoText {
+	app.composer.input, _, _ = app.composer.input.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, false, false)
+	if app.composer.input.Value() != undoText {
 		t.Fatal("Stop/receipt consumed the newer draft's undo history")
 	}
 }
@@ -573,8 +573,8 @@ func TestPreparedInputStopRejectsForeignOrStaleReceipt(t *testing.T) {
 			app := newFullTestApp(t)
 			agentID := addBackendTestOrchestrator(t, app)
 			app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-			app.Input.SetInput("exact submitted draft")
-			command := app.submitPreparedInput(agentID, provider.PlainInput(app.Input.Value()), app.Input.DraftRevision())
+			app.composer.input.SetInput("exact submitted draft")
+			command := app.submitPreparedInput(agentID, provider.PlainInput(app.composer.input.Value()), app.composer.input.DraftRevision())
 			if command == nil {
 				t.Fatal("prepare did not schedule commit")
 			}
@@ -600,7 +600,7 @@ func TestPreparedInputStopRejectsForeignOrStaleReceipt(t *testing.T) {
 				app.workspaces.switchGen.Add(1)
 			}
 			app.applyInputAdmission(message)
-			if app.Input.Value() != "exact submitted draft" || len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 0 {
+			if app.composer.input.Value() != "exact submitted draft" || len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 0 {
 				t.Fatal("foreign/stale receipt changed the composer or conversation")
 			}
 		})
@@ -611,8 +611,8 @@ func TestPreparedInputStopReceiptCannotClearSiblingAgentDraft(t *testing.T) {
 	app := newFullTestApp(t)
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetInput("submitted draft")
-	command := app.submitPreparedInput(agentID, provider.PlainInput(app.Input.Value()), app.Input.DraftRevision())
+	app.composer.input.SetInput("submitted draft")
+	command := app.submitPreparedInput(agentID, provider.PlainInput(app.composer.input.Value()), app.composer.input.DraftRevision())
 	if command == nil {
 		t.Fatal("prepare did not schedule commit")
 	}
@@ -622,7 +622,7 @@ func TestPreparedInputStopReceiptCannotClearSiblingAgentDraft(t *testing.T) {
 	app.AgentView.SetHidden("sibling", false)
 	app.AgentView.SetActive("sibling")
 	app.applyInputAdmission(message)
-	if app.Input.Value() != "submitted draft" {
+	if app.composer.input.Value() != "submitted draft" {
 		t.Fatal("receipt cleared a different agent's composer in the same session")
 	}
 	if len(app.ws.AgentMgr().Node(agentID).State.Messages.Messages()) != 1 || len(app.ws.AgentMgr().Node("sibling").State.Messages.Messages()) != 0 {
@@ -634,8 +634,8 @@ func TestPreparedInputStopLateAcceptedReceiptCannotReactivate(t *testing.T) {
 	app := newFullTestApp(t)
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetInput("submitted draft")
-	command := app.submitPreparedInput(agentID, provider.PlainInput(app.Input.Value()), app.Input.DraftRevision())
+	app.composer.input.SetInput("submitted draft")
+	command := app.submitPreparedInput(agentID, provider.PlainInput(app.composer.input.Value()), app.composer.input.DraftRevision())
 	if command == nil {
 		t.Fatal("prepare did not schedule commit")
 	}
@@ -661,18 +661,18 @@ func TestPreparedInputStopReceiptCannotClearRestoredDraftWithSameRevision(t *tes
 	app := newFullTestApp(t)
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-	app.Input.SetInput("submitted draft")
-	command := app.submitPreparedInput(agentID, provider.PlainInput(app.Input.Value()), app.Input.DraftRevision())
+	app.composer.input.SetInput("submitted draft")
+	command := app.submitPreparedInput(agentID, provider.PlainInput(app.composer.input.Value()), app.composer.input.DraftRevision())
 	if command == nil {
 		t.Fatal("prepare did not schedule commit")
 	}
 	app.ws.CancelAgent(agentID)
 	message := command().(inputAdmissionMsg)
-	app.Input.ClearInput()
-	app.Input.SetInput("restored unsubmitted draft")
-	app.Input.SetDraftRevision(message.draftRevision)
+	app.composer.input.ClearInput()
+	app.composer.input.SetInput("restored unsubmitted draft")
+	app.composer.input.SetDraftRevision(message.draftRevision)
 	app.applyInputAdmission(message)
-	if app.Input.Value() != "restored unsubmitted draft" {
+	if app.composer.input.Value() != "restored unsubmitted draft" {
 		t.Fatal("receipt consumed a different draft lifetime with a restored revision")
 	}
 	if rows := app.ws.AgentMgr().Node(agentID).State.Messages.Messages(); len(rows) != 1 || rows[0].Content != "submitted draft" {
@@ -685,8 +685,8 @@ func TestPreparedInputLostReplyDoesNotClaimMessageWasNotSent(t *testing.T) {
 	agentID := addBackendTestOrchestrator(t, app)
 	app.ActiveSession = app.ws.SessionsByAgent()[agentID]
 	const draft = "submitted draft"
-	app.Input.SetInput(draft)
-	command := app.submitPreparedInput(agentID, provider.PlainInput(draft), app.Input.DraftRevision())
+	app.composer.input.SetInput(draft)
+	command := app.submitPreparedInput(agentID, provider.PlainInput(draft), app.composer.input.DraftRevision())
 	if command == nil {
 		t.Fatal("send did not schedule an operation")
 	}
@@ -700,8 +700,8 @@ func TestPreparedInputLostReplyDoesNotClaimMessageWasNotSent(t *testing.T) {
 	message.result.Err = &coreclient.UncertainError{RequestID: "original-send", Cause: errors.New("transport fixture")}
 	_, _ = app.Update(message)
 	if got := notices(app); !strings.Contains(got, "Check the conversation before you send it again") ||
-		strings.Contains(got, "Could not send") || strings.Contains(got, "transport fixture") || app.Input.Value() != draft {
-		t.Fatalf("uncertain send was shown as a refusal or consumed the draft: %q, draft=%q", got, app.Input.Value())
+		strings.Contains(got, "Could not send") || strings.Contains(got, "transport fixture") || app.composer.input.Value() != draft {
+		t.Fatalf("uncertain send was shown as a refusal or consumed the draft: %q, draft=%q", got, app.composer.input.Value())
 	}
 }
 
@@ -711,7 +711,7 @@ func TestPreparedInputStopFloatingComposerKeepsSeparateAndNewerDrafts(t *testing
 			app := newFullTestApp(t)
 			agentID := addBackendTestOrchestrator(t, app)
 			app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-			app.Input.SetInput("separate shell draft")
+			app.composer.input.SetInput("separate shell draft")
 			_, _ = app.toggleComposer()
 			screen := app.sessionComposer()
 			screen.SetValue("submitted text\nline\nline\nline\nline\nline\nline\nline\n")
@@ -749,7 +749,7 @@ func TestPreparedInputStopFloatingComposerKeepsSeparateAndNewerDrafts(t *testing
 			before := editor.EditState()
 			text := screen.Value()
 			_ = app.applyInputAdmission(command().(inputAdmissionMsg))
-			if app.Input.Value() != "separate shell draft" {
+			if app.composer.input.Value() != "separate shell draft" {
 				t.Fatal("floating composer receipt consumed the separate shell draft")
 			}
 			if change == "unchanged" {
@@ -774,16 +774,16 @@ func TestSubmitSteering_NonexistentAgent(t *testing.T) {
 func TestRejectedSteeringKeepsDraftAndDoesNotFabricateHumanEvidence(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("unbound")
-	app.Input.SetInput("unsubmitted exact draft")
-	app.Input.SetCursorFlat(3)
-	app.Input.SetSelection(1, 5)
-	revision, cursor := app.Input.DraftRevision(), app.Input.CursorFlat()
-	if cmd := app.submitSteering("unbound", app.Input.Value(), nil); cmd != nil {
+	app.composer.input.SetInput("unsubmitted exact draft")
+	app.composer.input.SetCursorFlat(3)
+	app.composer.input.SetSelection(1, 5)
+	revision, cursor := app.composer.input.DraftRevision(), app.composer.input.CursorFlat()
+	if cmd := app.submitSteering("unbound", app.composer.input.Value(), nil); cmd != nil {
 		t.Fatal("rejected steering scheduled persistence")
 	}
-	from, to := app.Input.InputSelectionRange()
-	if app.Input.Value() != "unsubmitted exact draft" || app.Input.DraftRevision() != revision ||
-		app.Input.CursorFlat() != cursor || from != 1 || to != 5 {
+	from, to := app.composer.input.InputSelectionRange()
+	if app.composer.input.Value() != "unsubmitted exact draft" || app.composer.input.DraftRevision() != revision ||
+		app.composer.input.CursorFlat() != cursor || from != 1 || to != 5 {
 		t.Fatal("rejected steering changed the unsubmitted editor state")
 	}
 	if rows := app.ws.AgentMgr().Node("unbound").State.Messages.Messages(); len(rows) != 0 {
@@ -817,10 +817,10 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 	first := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "first note"})
 	second := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "second note"})
 	app.ws.AgentMgr().AddOrchestrator("agent", agentstate.New("agent", transcript, nil))
-	app.Input.SetInput("newer draft")
+	app.composer.input.SetInput("newer draft")
 	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": first}})
 	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": second}})
-	if got := app.Input.Value(); got != "newer draft" {
+	if got := app.composer.input.Value(); got != "newer draft" {
 		t.Fatalf("stopped delivery changed newer draft = %q", got)
 	}
 	if messages := transcript.Messages(); len(messages) != 2 || messages[0].Content != "first note" || messages[1].Content != "second note" || messages[0].PendingSteering || messages[1].PendingSteering {
@@ -829,14 +829,14 @@ func TestStoppedSteeringSettlesInChatWithoutTouchingNewDraft(t *testing.T) {
 
 	third := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "background note"})
 	app.ActiveSession = other
-	app.Input.SetInput("other session draft")
+	app.composer.input.SetInput("other session draft")
 	app.handleAgentDomainEvent(agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": third}})
-	if got := app.Input.Value(); got != "other session draft" {
+	if got := app.composer.input.Value(); got != "other session draft" {
 		t.Fatalf("failed note leaked into wrong session: %q", got)
 	}
 	app.ActiveSession = owner
 	app.maybeHydrateComposerDraft()
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("session switch restored submitted context into composer: %q", got)
 	}
 }
@@ -849,11 +849,11 @@ func TestCancelledPendingSteeringSettlesInPlaceAndIsIdempotent(t *testing.T) {
 	transcript := transcript.New()
 	id := transcript.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, Content: "cancel me"})
 	app.ws.AgentMgr().AddOrchestrator("agent", agentstate.New("agent", transcript, nil))
-	app.Input.SetInput("typed while waiting")
+	app.composer.input.SetInput("typed while waiting")
 	clear := agentstate.Event{Type: "collaboration_delivery_rejected", AgentID: "agent", Data: map[string]any{"history_message_id": id}}
 	app.handleAgentDomainEvent(clear)
 	app.handleAgentDomainEvent(clear)
-	if got := app.Input.Value(); got != "typed while waiting" {
+	if got := app.composer.input.Value(); got != "typed while waiting" {
 		t.Fatalf("cancel settlement changed draft: %q", got)
 	}
 	if got := transcript.PendingSteeringCount(); got != 0 {
@@ -960,7 +960,7 @@ func TestClassifyShellRegion_NoAgents_NoEditor_WithLauncher(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 80
 	app.height = 24
-	app.ChatAreaHeight = 17
+	app.chat.areaHeight = 17
 
 	region := app.classifyShellRegion(10, 10, false)
 	if region != regionLauncher {
@@ -1003,7 +1003,7 @@ func TestClassifyMouse_WithAgent(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 80
 	app.height = 24
-	app.ChatAreaHeight = 17 // set as computeContentLayout would
+	app.chat.areaHeight = 17 // set as computeContentLayout would
 
 	app.AddOrchestrator("ses_1_orch_1")
 
@@ -1017,7 +1017,7 @@ func TestClassifyMouse_InputArea(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width = 80
 	app.height = 24
-	app.ChatAreaHeight = 17
+	app.chat.areaHeight = 17
 
 	app.AddOrchestrator("ses_1_orch_1")
 
@@ -1061,22 +1061,22 @@ func TestHandleInputEvent_SteeringSubmit(t *testing.T) {
 	app.height = 24
 
 	app.AddOrchestrator("ses_1_orch_1")
-	app.Input.SetInput("keep this unsubmitted draft")
-	revision := app.Input.DraftRevision()
+	app.composer.input.SetInput("keep this unsubmitted draft")
+	revision := app.composer.input.DraftRevision()
 	historyCount := 0
-	if app.Prompts != nil {
-		historyCount = len(app.Prompts.Entries())
+	if app.composer.history != nil {
+		historyCount = len(app.composer.history.Entries())
 	}
 
 	cmds := app.handleInputEvent(input.SteeringSubmitEvent{Text: "btw text"})
 	if len(cmds) != 1 || cmds[0] != nil {
 		t.Fatalf("unbound steering must not schedule a history write, got %v", cmds)
 	}
-	if app.Input.Value() != "keep this unsubmitted draft" || app.Input.DraftRevision() != revision ||
+	if app.composer.input.Value() != "keep this unsubmitted draft" || app.composer.input.DraftRevision() != revision ||
 		len(app.ws.AgentMgr().Node("ses_1_orch_1").State.Messages.Messages()) != 0 {
 		t.Fatal("rejected steering consumed the draft or fabricated chat evidence")
 	}
-	if app.Prompts != nil && len(app.Prompts.Entries()) != historyCount {
+	if app.composer.history != nil && len(app.composer.history.Entries()) != historyCount {
 		t.Fatal("rejected steering was recorded as accepted prompt history")
 	}
 }

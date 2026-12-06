@@ -219,7 +219,7 @@ func (m *presentationVisualModel) observePresentation(phase int) error {
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
 		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != presentationVisualSource || ed.Modified() || v.Input.Value() != "Private display draft." {
+		if ed == nil || ed.Value() != presentationVisualSource || ed.Modified() || v.composer.input.Value() != "Private display draft." {
 			return fmt.Errorf("source or draft changed")
 		}
 		state, _ := ed.InsightStatus()

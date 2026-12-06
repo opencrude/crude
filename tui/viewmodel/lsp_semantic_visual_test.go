@@ -47,7 +47,7 @@ func runSemanticVisual(t *testing.T, headless bool, width, height int) {
 	t.Helper()
 	f := newInstalledSemanticFixture(t)
 	f.shell.app.setFocusEditor()
-	f.shell.app.Input.SetInput("Private semantic draft.")
+	f.shell.app.composer.input.SetInput("Private semantic draft.")
 	// Byte and display columns are equal for this ASCII source prefix. The user
 	// types after the declaration and then undoes that exact source edit.
 	f.editor.SetCursorPosition(2, 15)
@@ -192,10 +192,10 @@ func (m *semanticVisualModel) observeSemantic(phase int) error {
 		if ed.Value() != want || state.InFlight || state.PendingEdits != 0 || state.HistoryQueued || state.UndoPending || state.Conflict != nil {
 			return fmt.Errorf("source or Undo is not settled")
 		}
-		if v.Input.Value() != "Private semantic draft." || v.focusTarget() != FocusEditor {
+		if v.composer.input.Value() != "Private semantic draft." || v.focusTarget() != FocusEditor {
 			return fmt.Errorf("editor or private draft lost focus")
 		}
-		view := v.semanticViews[ed]
+		view := v.lsp.semantics[ed]
 		if view == nil || view.request == nil || !view.request.installed || view.request.result == nil {
 			return fmt.Errorf("semantic result not installed")
 		}

@@ -36,15 +36,15 @@ type untitledOverwriteResult struct {
 }
 
 func (m *App) currentUntitledReview(p *untitledOverwriteState) bool {
-	return p != nil && m.untitledSave == p.owner && p.owner.review == p &&
+	return p != nil && m.editor.untitledSave == p.owner && p.owner.review == p &&
 		p.owner.workspace == m.ws && p.owner.generation == m.workspaces.switchGen.Load()
 }
 
 func (m *App) showUntitledOverwrite() {
-	if m.untitledSave == nil || !m.currentUntitledReview(m.untitledSave.review) {
+	if m.editor.untitledSave == nil || !m.currentUntitledReview(m.editor.untitledSave.review) {
 		return
 	}
-	p := m.untitledSave.review
+	p := m.editor.untitledSave.review
 	if !p.attempted {
 		p.owner.picker.SetSavePending(true, "")
 	}
@@ -93,14 +93,14 @@ func (m *App) handleUntitledOverwriteInput(msg tea.Msg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	top := m.overlayHost.Top()
-	if top == nil || top.ID != untitledOverwriteOverlay || m.untitledSave == nil {
+	if top == nil || top.ID != untitledOverwriteOverlay || m.editor.untitledSave == nil {
 		return false, nil
 	}
 	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return false, nil
 	}
-	p := m.untitledSave.review
+	p := m.editor.untitledSave.review
 	if !m.currentUntitledReview(p) || p.busy {
 		return true, nil
 	}
@@ -141,7 +141,7 @@ func (m *App) chooseUntitledOverwrite(p *untitledOverwriteState, index int) tea.
 	if index == cancelIndex {
 		m.overlayHost.Close(untitledOverwriteOverlay)
 		if p.attempted {
-			if state := m.liveEditors[p.owner.editor]; state != nil {
+			if state := m.editor.live[p.owner.editor]; state != nil {
 				state.err = errors.New("file replacement outcome is unknown")
 			}
 			m.uncertainUntitledSave(p.owner.editor)
@@ -243,7 +243,7 @@ func (m *App) applyUntitledOverwriteResult(msg untitledOverwriteResult) tea.Cmd 
 	if msg.err == nil && exact && result.State == "committed" &&
 		result.SafetyReference == p.preview.ID && result.SafetySnapshotID != "" {
 		p.owner.review = nil
-		if state := m.liveEditors[p.owner.editor]; state != nil {
+		if state := m.editor.live[p.owner.editor]; state != nil {
 			state.firstSavePath = p.preview.Files[0].Path
 			if p.owner.editor.FilePath() == state.firstSavePath {
 				m.finishUntitledSave(p.owner.editor)
@@ -264,7 +264,7 @@ func (m *App) applyUntitledOverwriteResult(msg untitledOverwriteResult) tea.Cmd 
 
 func (m *App) restoreUntitledSave(owner *untitledSaveOwner) {
 	if owner == nil || owner.workspace != m.ws || owner.generation != m.workspaces.switchGen.Load() ||
-		!owner.editor.IsOpen() || owner.editor.FilePath() != "" || m.untitledSave != nil {
+		!owner.editor.IsOpen() || owner.editor.FilePath() != "" || m.editor.untitledSave != nil {
 		return
 	}
 	next := *owner

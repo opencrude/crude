@@ -122,7 +122,7 @@ func memoryMutationResult(name string, result, args memoryFields, content string
 	addMemoryEvidence(&section, args["evidence"])
 	section.Metadata = firstMemoryText(args, result, "kind")
 	if name == "forget_memory" {
-		section.Body = "Retired from active recall · revision history retained"
+		section.Body = "Forgotten. Earlier versions are kept."
 	}
 	summary := "revision " + result.number("revision")
 	if previous := result.number("previous_revision"); previous != "" {

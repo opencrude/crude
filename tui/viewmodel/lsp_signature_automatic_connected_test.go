@@ -156,8 +156,8 @@ func newAutomaticSignatureFixture(t *testing.T, mode string, blocked bool) autom
 	})
 	a.SetCursorPosition(2, 12)
 	b.SetCursorPosition(0, 0)
-	one.app.Input.SetInput("private first shell draft")
-	two.app.Input.SetInput("private second shell draft")
+	one.app.composer.input.SetInput("private first shell draft")
+	two.app.composer.input.SetInput("private second shell draft")
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
 	return f
@@ -198,8 +198,8 @@ func (f automaticSignatureFixture) assertPrivate(t *testing.T) {
 	t.Helper()
 	one, two := f.shells[0].app, f.shells[1].app
 	line, col := f.eds[1].CursorLine(), f.eds[1].CursorCol()
-	if line != 0 || col != 0 || two.signatureHelp != nil || two.overlayHost.IsOpen(signatureHelpID) ||
-		one.Input.Value() != "private first shell draft" || two.Input.Value() != "private second shell draft" {
+	if line != 0 || col != 0 || two.lsp.signature != nil || two.overlayHost.IsOpen(signatureHelpID) ||
+		one.composer.input.Value() != "private first shell draft" || two.composer.input.Value() != "private second shell draft" {
 		t.Fatal("parameter help changed a peer caret, private draft, or peer popup")
 	}
 	if data, err := os.ReadFile(f.path); err != nil || string(data) != automaticSignatureSource {
@@ -255,7 +255,7 @@ func TestConnectedAutomaticSignatureNativeTriggersStayPassiveAndShellPrivate(t *
 		t.Fatalf("comma did not paint the independently returned second parameter:\n%s", paint)
 	}
 	f.key(t, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) || !f.eds[0].IsOpen() ||
+	if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) || !f.eds[0].IsOpen() ||
 		f.eds[0].Value() != "package journey\n\nvar _ = join(x,)\n" {
 		t.Fatal("Escape consumed the editor/tab instead of just help")
 	}
@@ -296,7 +296,7 @@ func TestConnectedAutomaticSignatureAbsentAnswersStayQuietWhileTyping(t *testing
 			} else if len(f.engine.observed()) != 0 {
 				t.Fatal("missing provider received a semantic request")
 			}
-			if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+			if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 				t.Fatal("absent parameter information fabricated a card")
 			}
 			for _, notice := range app.ws.Status().Notifications(true) {
@@ -384,7 +384,7 @@ func TestConnectedAutomaticSignaturePendingReplyCannotReacquireInput(t *testing.
 			d.send(automaticSignatureRune('('))
 			d.until(t, func() bool { return len(f.engine.observed()) == 1 })
 			call := f.engine.observed()[0]
-			original := app.signatureHelp
+			original := app.lsp.signature
 			f.assertSource(t, 0, "package journey\n\nvar _ = join()\n", 13)
 			switch change {
 			case "terminal":
@@ -416,14 +416,14 @@ func TestConnectedAutomaticSignaturePendingReplyCannotReacquireInput(t *testing.
 				}()
 				app.StopAsyncIO()
 				<-released
-				if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+				if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 					t.Fatal("Stop did not retire the pending parameter invocation")
 				}
 				if f.eds[0].IsOpen() || !app.asyncIOStopped.Load() {
 					t.Fatal("Stop did not flush and close its editor projection")
 				}
 			}
-			d.until(t, func() bool { return app.signatureHelp != original && call.ctx.Err() != nil })
+			d.until(t, func() bool { return app.lsp.signature != original && call.ctx.Err() != nil })
 			f.engine.unblock()
 			d.until(t, func() bool { return d.pending == 0 })
 			if change == "stop" {
@@ -436,12 +436,12 @@ func TestConnectedAutomaticSignaturePendingReplyCannotReacquireInput(t *testing.
 			}
 			if change == "edit" {
 				source, current := f.eds[0].CurrentInsightSource()
-				if !current || app.signatureHelp == nil || app.signatureHelp == original || app.signatureHelp.result == nil ||
-					app.signatureHelp.result.help.Boundary.Source != source || !app.overlayHost.IsOpen(signatureHelpID) {
+				if !current || app.lsp.signature == nil || app.lsp.signature == original || app.lsp.signature.result == nil ||
+					app.lsp.signature.result.help.Boundary.Source != source || !app.overlayHost.IsOpen(signatureHelpID) {
 					t.Fatal("new native argument did not replace the retired request with exact current help")
 				}
 				f.assertSource(t, 1, "package journey\n\nvar _ = join(x)\n", 14)
-			} else if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+			} else if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 				t.Fatal("late positive provider reply revived retired help")
 			}
 			if change == "terminal" {

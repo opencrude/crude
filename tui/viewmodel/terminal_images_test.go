@@ -29,7 +29,7 @@ func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) 
 			t.Fatal(err)
 		}
 		command := app.beginReferencePreview(ref)
-		owner := app.referenceOverlay
+		owner := app.composer.referenceOverlay
 		if !loading {
 			runAppCommand(t, app, command)
 			if len(app.View().Images) != 1 {
@@ -37,7 +37,7 @@ func TestTerminalImageOwnerSwitchRemovesResourcesAndRejectsDecode(t *testing.T) 
 			}
 		}
 		app.focusMainGroup(right)
-		if app.ActiveSession != second || len(app.View().Images) != 0 || owner.screen.IsOpen() || app.referenceOverlay != nil {
+		if app.ActiveSession != second || len(app.View().Images) != 0 || owner.screen.IsOpen() || app.composer.referenceOverlay != nil {
 			t.Fatal("session/pane selection retained a foreign preview or image resource")
 		}
 		if loading {
@@ -163,12 +163,12 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 	_, closeCommand := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, closeCommand)
 	closed := app.View()
-	if len(closed.Images) != 0 || strings.ContainsRune(closed.RenderContent(), kitty.Placeholder) || app.Input.Value() != "KEEP MY COMPOSER DRAFT" {
+	if len(closed.Images) != 0 || strings.ContainsRune(closed.RenderContent(), kitty.Placeholder) || app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("closing image left image cells/resources or consumed the composer")
 	}
 	// A late async decode may not resurrect the preview after close.
 	command := app.beginReferencePreview(ref)
-	state := app.referenceOverlay
+	state := app.composer.referenceOverlay
 	app.overlayHost.Close(ui.OverlayTextOverlay)
 	runAppCommand(t, app, command)
 	app.applyReferenceContent(referenceContentLoadedMsg{owner: state, image: image.NewNRGBA(image.Rect(0, 0, 1, 1)), resource: resource})
@@ -226,7 +226,7 @@ func TestSixelTerminalAttachmentUsesNativeImages(t *testing.T) {
 	if len(app.View().Images) != 1 {
 		t.Fatal("Kitty timeout disabled Sixel images")
 	}
-	if app.Input.Value() != "KEEP MY COMPOSER DRAFT" {
+	if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("terminal capability responses changed the draft")
 	}
 }

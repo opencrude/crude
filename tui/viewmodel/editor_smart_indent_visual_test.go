@@ -243,7 +243,7 @@ func (m *smartIndentVisualModel) observeSmartIndent(phase int) error {
 		if syntax != insight.Current || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued {
 			return fmt.Errorf("source/analysis/history not settled")
 		}
-		if ed.Value() != wants[phase] || v.Input.Value() != "Private editor draft." || v.focusTarget() != FocusEditor {
+		if ed.Value() != wants[phase] || v.composer.input.Value() != "Private editor draft." || v.focusTarget() != FocusEditor {
 			return fmt.Errorf("native source/focus/draft differs: %q", ed.Value())
 		}
 		if ed.Indentation().Size != 2 {

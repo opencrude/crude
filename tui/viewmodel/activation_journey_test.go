@@ -105,7 +105,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	app.ws.SetYoloForAgent(id, true)
 	submit := func(text string) {
 		app.setFocusInput()
-		app.Input.SetInput(text)
+		app.composer.input.SetInput(text)
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)
 	}
@@ -221,7 +221,7 @@ func (m *activationCapture) motionReady() bool {
 	if phase == "" {
 		phase = "Connecting"
 	}
-	for _, g := range m.mainPanes.groups {
+	for _, g := range m.panes.layout.groups {
 		if g.view == nil || g.deck.Empty() || g.view.deck.surf == nil {
 			continue
 		}
@@ -262,8 +262,8 @@ func (m *activationCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	if !m.header && m.chatReflowInnerW > 0 {
-		for _, row := range m.activeMessageList().ExportMessageRowsSnapshot(m.chatReflowInnerW).Rows {
+	if !m.header && m.chat.reflowInnerW > 0 {
+		for _, row := range m.activeMessageList().ExportMessageRowsSnapshot(m.chat.reflowInnerW).Rows {
 			if len(row.Lines) >= 3 && strings.TrimSpace(row.Lines[2]) == "Keep the download visible." && len(row.Native) >= 3 {
 				m.header = row.Native[1].HeaderRule && strings.HasPrefix(row.Lines[1], "Tester ")
 				break

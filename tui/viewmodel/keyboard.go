@@ -37,10 +37,10 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if m.projectReplace != nil && m.overlayHost != nil && m.overlayHost.Window(projectReplaceOverlay) != nil {
+	if m.find.replaceReview != nil && m.overlayHost != nil && m.overlayHost.Window(projectReplaceOverlay) != nil {
 		// Review is a modal decision, including global shortcuts. While the
 		// accepted transaction runs, no second action may retarget or replay it.
-		if m.projectReplace.busy {
+		if m.find.replaceReview.busy {
 			return m, nil
 		}
 		if fw := m.overlayHost.Window(projectReplaceOverlay); fw != nil {
@@ -55,15 +55,15 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.sidebarScreen.Dragging() && msg.Code == tea.KeyEsc {
-		m.sidebarScreen.CancelDrag()
-		if m.mainPanes != nil {
-			m.mainPanes.drop = nil
+	if m.tree.screen.Dragging() && msg.Code == tea.KeyEsc {
+		m.tree.screen.CancelDrag()
+		if m.panes.layout != nil {
+			m.panes.layout.drop = nil
 		}
 		m.forceFrame()
 		return m, nil
 	}
-	if m.mainPaneDragActive() && msg.Code == tea.KeyEsc {
+	if m.panes.dragActive() && msg.Code == tea.KeyEsc {
 		m.cancelMainPaneDrag()
 		m.forceFrame()
 		return m, nil
@@ -187,20 +187,20 @@ func (m *App) dispatchKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// Read an active chat drag before revoking its capture. A retained or
 	// hidden chat selection cannot consume a key meant for another pane.
-	if m.chatScreen != nil && m.chatScreen.HasActiveSelection() && m.chatOwnsPointerSelection() &&
+	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() && m.chatOwnsPointerSelection() &&
 		(ui.IsCopyChord(msg) || msg.Code == tea.KeyEsc) {
 		var selected string
 		if ui.IsCopyChord(msg) {
-			selected = m.chatScreen.SelectedText()
+			selected = m.chat.screen.SelectedText()
 		}
-		m.hostFor(m.chatScreen.ID()).CancelPointerCapture()
+		m.hostFor(m.chat.screen.ID()).CancelPointerCapture()
 		return m, m.clipboardCopyCommand(selected)
 	}
 	if m.rootHost != nil && m.rootHost.HasPointerCapture() {
 		m.rootHost.CancelPointerCapture()
 	}
-	if m.chatScreen != nil && m.chatScreen.HasActiveSelection() {
-		m.chatScreen.ClearSelection()
+	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {
+		m.chat.screen.ClearSelection()
 	}
 	if m.sessionDeckCapturesInput() && m.focusedPopup() == nil {
 		return m, m.handleSessionDeckEvent(msg)
@@ -330,12 +330,12 @@ func (m *App) chatOwnsPointerSelection() bool {
 	if m.focusedPopup() != nil || m.sessionDeckCapturesInput() || m.termDockOwnsKeys() || m.focusTarget() != FocusInput {
 		return false
 	}
-	host := m.hostFor(m.chatScreen.ID())
+	host := m.hostFor(m.chat.screen.ID())
 	if host == nil {
 		return false
 	}
 	owner, _, captured := host.CapturedPointer()
-	return captured && owner == m.chatScreen.ID()
+	return captured && owner == m.chat.screen.ID()
 }
 
 func (m *App) dispatchLauncherKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -375,11 +375,11 @@ func (m *App) focusTreeHostControl() bool {
 	if m.rootHost == nil {
 		return false
 	}
-	if m.activityView == activityFiles {
+	if m.activity.view == activityFiles {
 		if m.rootHost.Focused() != shelltree.FilterID {
 			m.rootHost.Focus(shelltree.TreeID)
 		}
-	} else if m.activityList != nil {
+	} else if m.activity.list != nil {
 		if m.rootHost.Focused() != activitylist.FilterID {
 			m.rootHost.Focus(activitylist.ListID)
 		}
@@ -390,8 +390,8 @@ func (m *App) focusTreeHostControl() bool {
 // treeFilterBlocksEscPop reports whether Esc should clear the tree filter
 // (via sidebarHost/model) instead of popping FocusTree from the stack.
 func (m *App) treeFilterBlocksEscPop() bool {
-	if m.activityView != activityFiles && m.activityList != nil {
-		return m.activityList.Query() != ""
+	if m.activity.view != activityFiles && m.activity.list != nil {
+		return m.activity.list.Query() != ""
 	}
 	if m.Tree.Model == nil {
 		return false
@@ -486,7 +486,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if msg.Code == tea.KeyEsc {
-		if m.signatureHelp != nil || m.signatureHelpIntent != nil {
+		if m.lsp.signature != nil || m.lsp.signatureIntent != nil {
 			m.closeSignatureHelp()
 			return m, nil
 		}
@@ -495,7 +495,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.Feedback.NotifyInfo("Rename cancelled")
 			return m, nil
 		}
-		if m.completion != nil || m.completionIntent != nil {
+		if m.lsp.completion != nil || m.lsp.completionIntent != nil {
 			m.closeCompletionPopup()
 			return m, nil
 		}
@@ -533,7 +533,7 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// Typing continues with the suggestions on screen; the editor's typing
 	// hook decides whether they still apply. Other keys close them.
-	if m.completion != nil && !editorTypingKey(msg) {
+	if m.lsp.completion != nil && !editorTypingKey(msg) {
 		m.closeCompletionPopup()
 	}
 	// LSP keybinds (only when a file is open and the LSP is up).
@@ -725,10 +725,10 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 }
 
 func (m *App) dispatchTabBarKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.tabBarVisible() && m.tabScreen != nil && m.rootHost != nil {
+	if m.tabBarVisible() && m.panes.tabs != nil && m.rootHost != nil {
 		m.syncTabBarHost()
-		host := m.hostFor(m.tabScreen.TabsControl().ID())
-		host.Focus(m.tabScreen.TabsControl().ID())
+		host := m.hostFor(m.panes.tabs.TabsControl().ID())
+		host.Focus(m.panes.tabs.TabsControl().ID())
 		res := host.Handle(msg)
 		cmd := m.handleTabBarHostResult(res)
 		if msg.Code == tea.KeyEsc && m.FocusStack.Top() == FocusTabBar {
@@ -829,13 +829,13 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 				// Home/End go to the chat input when the input has content
 				// (the user is editing). Only route to the message list when
 				// the input is empty and a conversation is shown (scroll to top/bottom).
-				if m.Input.Value() != "" {
+				if m.composer.input.Value() != "" {
 					break // fall through to input.Update below
 				}
 			}
-			if m.chatScreen != nil && m.rootHost != nil {
-				host := m.hostFor(m.chatScreen.ID())
-				host.Focus(m.chatScreen.ID())
+			if m.chat.screen != nil && m.rootHost != nil {
+				host := m.hostFor(m.chat.screen.ID())
+				host.Focus(m.chat.screen.ID())
 				res := host.Handle(msg)
 				if res.Handled {
 					return m, nil
@@ -875,7 +875,7 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 	}
 	if msg.Code == tea.KeyEnter && !msg.Mod.Contains(tea.ModAlt) && !m.lsp.popup.RenameArmed {
 		if node := m.AgentView.ActiveNode(); node != nil && node.State != nil {
-			text := strings.TrimSpace(m.Input.Value())
+			text := strings.TrimSpace(m.composer.input.Value())
 			// A new message to a main agent continues past its parked failure;
 			// the session settles the exact incident at admission. A child's
 			// task belongs to its parent, so refuse before the draft is consumed.
@@ -892,8 +892,8 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 		// A parked run takes no notes: Enter sends a new message instead.
 		canType = !n.State.Completed && n.State.IsActive() && !parked
 	}
-	updated, cmd, evt := m.Input.Update(msg, canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
-	m.Input = updated
+	updated, cmd, evt := m.composer.input.Update(msg, canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
+	m.composer.input = updated
 	m.persistComposerDraftIfChanged()
 	if cmd != nil {
 		*cmds = append(*cmds, cmd)
@@ -918,13 +918,13 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		if agentID := m.activeAgentTabID(); agentID != "" {
 			cmds = append(cmds, m.submitPreparedInput(agentID, provider.InputWithRefs(e.Text, e.ReferenceIDs), e.DraftRevision))
 		} else if m.Feedback != nil {
-			m.Feedback.NotifyError("Message was not sent: no active agent tab")
+			m.Feedback.NotifyError("Message not sent. Open an agent tab first.")
 		}
 	case input.SteeringSubmitEvent:
 		if agentID := m.activeAgentTabID(); agentID != "" {
 			cmds = append(cmds, m.submitSteering(agentID, e.Text, e.ReferenceIDs))
 		} else if m.Feedback != nil {
-			m.Feedback.NotifyError("Note was not sent: no active agent tab")
+			m.Feedback.NotifyError("Note not sent. Open an agent tab first.")
 		}
 	case input.SlashCommandEvent:
 		cmds = append(cmds, m.executeSlashCommandWithRefs(e.Command, e.ReferenceIDs))
@@ -1005,10 +1005,10 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		if m.rootHost == nil {
 			return m, nil
 		}
-		if m.tabBarVisible() && m.tabScreen != nil {
+		if m.tabBarVisible() && m.panes.tabs != nil {
 			m.syncTabBarHost()
-			host := m.hostFor(m.tabScreen.TabsControl().ID())
-			host.Focus(m.tabScreen.TabsControl().ID())
+			host := m.hostFor(m.panes.tabs.TabsControl().ID())
+			host.Focus(m.panes.tabs.TabsControl().ID())
 			res := host.Handle(msg)
 			return m, m.handleTabBarHostResult(res)
 		}
@@ -1048,13 +1048,13 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if msg.Content == "" {
 		return m, m.beginInputClipboardPaste(m.sessionDraft(), clipboardAsyncPasteInputImage)
 	}
-	m.Input.SetReferenceStore(m.RefStore())
+	m.composer.input.SetReferenceStore(m.RefStore())
 	canType := false
 	if n := m.AgentView.ActiveNode(); n != nil && n.State != nil {
 		canType = !n.State.Completed && n.State.IsActive()
 	}
-	updated, cmd, evt := m.Input.Update(msg, canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
-	m.Input = updated
+	updated, cmd, evt := m.composer.input.Update(msg, canType && !m.OverlayState.IsBlocking(), m.OverlayState.IsBlocking())
+	m.composer.input = updated
 	m.persistComposerDraftIfChanged()
 	if cmd != nil {
 		cmds = append(cmds, cmd)
@@ -1131,7 +1131,7 @@ func (m *App) requestDocumentSymbolsCmd() tea.Cmd {
 	filePath := m.EditorState.Editor.FilePath()
 	conn, status, _ := m.ws.LSPMgr().Status()
 	if !conn || status != editor.LSPConnected {
-		m.Feedback.NotifyInfo("LSP not ready")
+		m.Feedback.NotifyInfo("The language server is not ready for this file.")
 		return nil
 	}
 	lspMgr := m.ws.LSPMgr()
@@ -1152,12 +1152,12 @@ func (m *App) startRenameCmd() tea.Cmd {
 	}
 	conn, status, _ := m.ws.LSPMgr().Status()
 	if !conn || status != editor.LSPConnected {
-		m.Feedback.NotifyInfo("LSP not ready")
+		m.Feedback.NotifyInfo("The language server is not ready for this file.")
 		return nil
 	}
 	owner, revision := m.EditorState.Editor, m.EditorState.Editor.Revision()
 	if _, ok := m.ws.(shellport.ReviewedEdits); !ok {
-		m.Feedback.NotifyInfo("Rename requires a connected shared document")
+		m.Feedback.NotifyInfo("Rename is not available in this window.")
 		return nil
 	}
 	for _, tab := range m.EditorState.Tabs {
@@ -1193,7 +1193,7 @@ func (m *App) submitRename(newName string) tea.Cmd {
 	source, current := m.EditorState.Editor.CurrentInsightSource()
 	state := m.EditorState.Editor.DocumentState()
 	if !ok || !current || source.Kind != "canonical" || state.PendingEdits != 0 || state.InFlight || state.Conflict != nil || m.EditorState.Editor.Modified() {
-		m.Feedback.NotifyInfo("Save and synchronize the shared document before requesting rename")
+		m.Feedback.NotifyInfo("Save the file, then rename the symbol.")
 		return nil
 	}
 	ctx, generation := m.lspRequestContext()
@@ -1231,7 +1231,7 @@ func (m *App) handleRenameResult(msg lspRenameResultMsg) tea.Cmd {
 		return releaseReviewedEditPreview(renameReviewRequest(msg))
 	}
 	if msg.preview.ID == "" {
-		m.Feedback.NotifyInfo("Rename: no changes")
+		m.Feedback.NotifyInfo("Rename found nothing to change.")
 		return nil
 	}
 	m.showRenameReview(msg)

@@ -24,7 +24,7 @@ func questionDockJourneyApp(t *testing.T) (*App, *agentPromptState) {
 	app, _ := newRealShellApp(t)
 	selectDeckSession(t, app, &workspace.Session{SessionID: "question-family"}, "agent")
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 160, Height: 50})
-	app.Input.SetInput("private composer draft\n  keep its whitespace")
+	app.composer.input.SetInput("private composer draft\n  keep its whitespace")
 	_, cmd := app.Update(AgentMsg(AgentEventMsg{AgentID: "agent", Type: "blocking", Data: map[string]any{
 		"block_id": "question-navigation", "operation": "questions", "tool": "question",
 		"questions_json": `[{"header":"Navigation","question":"Which release should we prepare?"}]`,
@@ -96,11 +96,11 @@ func questionDockClickInput(t *testing.T, app *App, prompt *agentPromptState) {
 
 func questionDockAssertRetained(t *testing.T, app *App, prompt *agentPromptState, answer, draft string) {
 	t.Helper()
-	if app.promptForScreen(prompt.question) != prompt || !prompt.projection.deck.IsOpen() || prompt.question.Answer(0) != answer {
+	if app.agents.promptForScreen(prompt.question) != prompt || !prompt.projection.deck.IsOpen() || prompt.question.Answer(0) != answer {
 		t.Fatal("shell navigation discarded the exact pending question or answer")
 	}
-	if app.Input.Value() != draft {
-		t.Fatalf("shell navigation changed the composer: %q", app.Input.Value())
+	if app.composer.input.Value() != draft {
+		t.Fatalf("shell navigation changed the composer: %q", app.composer.input.Value())
 	}
 	if node := app.ws.AgentMgr().Node("agent"); node == nil || node.State.PendingBlockID != "question-navigation" {
 		t.Fatal("navigation answered, denied, or stopped the pending agent")
@@ -109,7 +109,7 @@ func questionDockAssertRetained(t *testing.T, app *App, prompt *agentPromptState
 
 func TestQuestionDockJourneyWorkspacePanelHideSwitchAndKeys(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	questionDockClickInput(t, app, prompt)
 	questionDockSend(t, app, tea.PasteMsg{Content: "release candidate"})
 	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "release candidate") {
@@ -171,20 +171,20 @@ func TestQuestionDockJourneyDeliberateComposerFocusKeepsDraftUnsubmitted(t *test
 	app, prompt := questionDockJourneyApp(t)
 	questionDockClickInput(t, app, prompt)
 	questionDockSend(t, app, tea.PasteMsg{Content: "answer remains separate"})
-	draft := app.Input.Value()
-	questionDockClickText(t, app, app.inputRect, "private composer draft")
+	draft := app.composer.input.Value()
+	questionDockClickText(t, app, app.composer.rect, "private composer draft")
 	if prompt.projection.deckFocused {
 		t.Fatal("deliberate composer press did not leave question focus")
 	}
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if app.Input.Value() != draft+"x" {
+	if app.composer.input.Value() != draft+"x" {
 		t.Fatal("deliberate composer focus did not edit the retained draft")
 	}
-	beforeRevision := app.Input.DraftRevision()
+	beforeRevision := app.composer.input.DraftRevision()
 	beforeMessages := app.ws.AgentMgr().Node("agent").State.Messages.Version()
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.Input.DraftRevision() != beforeRevision || app.ws.AgentMgr().Node("agent").State.Messages.Version() != beforeMessages {
+	if app.composer.input.DraftRevision() != beforeRevision || app.ws.AgentMgr().Node("agent").State.Messages.Version() != beforeMessages {
 		t.Fatal("Enter submitted or changed the composer while the question was pending")
 	}
 	questionDockAssertRetained(t, app, prompt, "answer remains separate", draft+"x")
@@ -194,7 +194,7 @@ func TestQuestionDockJourneyDeliberateComposerFocusKeepsDraftUnsubmitted(t *test
 
 func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	questionDockClickInput(t, app, prompt)
 	questionDockSend(t, app, tea.PasteMsg{Content: "kept answer"})
 	path := openMultiLineEditor(t, app, "package retained\n")
@@ -218,7 +218,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	}
 	questionDockAssertRetained(t, app, prompt, "kept answer", draft)
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl | tea.ModShift})
-	if !app.sidebarHostVisible() || app.activityView != activityAgents {
+	if !app.sidebarHostVisible() || app.activity.view != activityAgents {
 		t.Fatal("Agents sidebar shortcut was swallowed by the pending question")
 	}
 	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Node("agent")))
@@ -236,7 +236,7 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 
 func TestQuestionDockJourneyTerminalKeysAndInitialPromptFocus(t *testing.T) {
 	app, prompt := questionDockJourneyApp(t)
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	screen := app.ensureTermScreen("navigation-terminal", "Navigation PTY")
 	screen.SetControlled(true)
 	var sent []shellterm.Command
@@ -309,7 +309,7 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 		if app.terminals.dockHeight <= before || app.rootHost.HasPointerCapture() {
 			t.Fatal("pending question interrupted the divider's captured motion/release")
 		}
-		questionDockAssertRetained(t, app, prompt, "", app.Input.Value())
+		questionDockAssertRetained(t, app, prompt, "", app.composer.input.Value())
 	})
 	t.Run("dirty_close_popup_remains_modal", func(t *testing.T) {
 		app, prompt := questionDockJourneyApp(t)
@@ -317,16 +317,16 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 		questionDockPaint(app)
 		questionDockSend(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
 		questionDockSend(t, app, tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
-		if app.DirtyPromptPath != path || !app.overlayHost.IsOpen(ui.OverlayDirtyClose) {
+		if app.editor.dirtyPromptPath != path || !app.overlayHost.IsOpen(ui.OverlayDirtyClose) {
 			t.Fatal("dirty editor did not open its safe close decision")
 		}
 		footer, _ := app.rootHost.ScreenRect(app.footerScreen.ID())
 		questionDockClickText(t, app, footer, "Problems")
 		questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyF12, Mod: tea.ModAlt})
-		if app.termDockVisible() || app.DirtyPromptPath != path || app.windowManager.Focused() != app.overlayHost.Window(ui.OverlayDirtyClose) {
+		if app.termDockVisible() || app.editor.dirtyPromptPath != path || app.windowManager.Focused() != app.overlayHost.Window(ui.OverlayDirtyClose) {
 			t.Fatal("nonmodal prompt policy bypassed a true dirty-close modal")
 		}
-		questionDockAssertRetained(t, app, prompt, "", app.Input.Value())
+		questionDockAssertRetained(t, app, prompt, "", app.composer.input.Value())
 	})
 	// Session decisions (goal resume on open, plan implementation, YOLO) are
 	// docked offers, not shell modals: the bottom workspace dock stays fully

@@ -21,7 +21,7 @@ func detailText(detail DetailData) string {
 	writeRecord(&text, detail.Record)
 	text.WriteString("\nImmutable revision history\n")
 	if len(detail.Revisions) == 0 {
-		text.WriteString("Not loaded. Reload detail to inspect the durable history.\n")
+		text.WriteString("Not loaded. Choose Reload to see the history.\n")
 	}
 	for _, revision := range detail.Revisions {
 		fmt.Fprintf(&text, "\nRevision %d · %s · actor %s · session %s\n", revision.Revision, revision.Op, missing(revision.Actor), missing(revision.SessionID))
@@ -53,7 +53,7 @@ func writeRecord(text *strings.Builder, record memory.Record) {
 
 func evidenceText(evidence []memory.Evidence) string {
 	if len(evidence) == 0 {
-		return "No evidence recorded; do not infer verification."
+		return "No evidence recorded."
 	}
 	// One heading line per item; a link line only when one was recorded, so
 	// absent identities do not cost a row each.

@@ -359,7 +359,7 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.preferencePrompt != nil {
+	if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.settings.preferencePrompt != nil {
 		t.Fatal("Enter with no matches activated a workspace command")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -368,7 +368,7 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	if p := app.preferencePrompt; p == nil || p.root != app.workspaces.infos[42].ProjectDir {
+	if p := app.settings.preferencePrompt; p == nil || p.root != app.workspaces.infos[42].ProjectDir {
 		t.Fatalf("Enter did not preview the exact filtered workspace: %+v", p)
 	}
 }

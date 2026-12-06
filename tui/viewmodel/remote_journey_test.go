@@ -123,7 +123,7 @@ func remoteJourneyUntilWithin(t *testing.T, shells []remoteJourneyShell, timeout
 		select {
 		case <-deadline.C:
 			for _, shell := range shells {
-				t.Logf("active=%s draft=%q pending=%d", shell.app.AgentView.ActiveID(), shell.app.Input.Value(), len(shell.app.pendingInputAdmissions))
+				t.Logf("active=%s draft=%q pending=%d", shell.app.AgentView.ActiveID(), shell.app.composer.input.Value(), len(shell.app.composer.admissions))
 				for _, node := range shell.app.ws.AgentMgr().AllNodes() {
 					t.Logf("node=%s phase=%+v status=%s", node.ID, shell.app.ws.AgentActivity(node.ID), node.State.Status)
 					for _, message := range node.State.Messages.Messages() {
@@ -208,7 +208,7 @@ func remoteJourneyCreate(t *testing.T, shell remoteJourneyShell) string {
 		t.Fatal("command installed inventory outside Update")
 	}
 	shell.app.Update(msg)
-	if !shell.app.pendingOrchestrators[msg.result.OrchID] {
+	if !shell.app.agents.pendingOrchestrators[msg.result.OrchID] {
 		t.Fatal("early acknowledgement was not retained")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.AgentView.ActiveID() == msg.result.OrchID })
@@ -251,7 +251,7 @@ func TestRemoteAppJourneySharedStreamPrivateDraftsAndDetach(t *testing.T) {
 			t.Fatal(err)
 		}
 		runAppCommand(t, shell.app, shell.app.hydrateComposerDraftCmd())
-		shell.app.Input.SetInput(fmt.Sprintf("private draft %d", i))
+		shell.app.composer.input.SetInput(fmt.Sprintf("private draft %d", i))
 		shell.app.flushComposerDraft()
 		if shell.app.composer.draftErr != nil {
 			t.Fatal(shell.app.composer.draftErr)
@@ -261,14 +261,14 @@ func TestRemoteAppJourneySharedStreamPrivateDraftsAndDetach(t *testing.T) {
 	if one.app.ActiveSession.SessionID != two.app.ActiveSession.SessionID {
 		t.Fatal("same root has different sessions")
 	}
-	one.app.Input.SetInput("say retained answer")
+	one.app.composer.input.SetInput("say retained answer")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
 		return strings.Contains(ansi.Strip(two.app.View().RenderContent()), "shared prefix") && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "shared prefix")
 	})
-	if two.app.Input.Value() != "private draft 1" {
+	if two.app.composer.input.Value() != "private draft 1" {
 		t.Fatal("submission consumed the peer draft")
 	}
 	if err := one.app.CloseWorkspaceAttachment(); err != nil {
@@ -303,7 +303,7 @@ func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
 	owner := newRemoteJourneyShell(t, runtime, root)
 	id := remoteJourneyCreate(t, owner)
 	defer gate.Release()
-	owner.app.Input.SetInput("Inspect the reasoning presentation")
+	owner.app.composer.input.SetInput("Inspect the reasoning presentation")
 	owner.app.setFocusInput()
 	_, cmd := owner.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, owner.app, cmd)
@@ -332,14 +332,14 @@ func TestRemoteAppThinkingScrollbarAfterOpeningWarmInventory(t *testing.T) {
 	if paneID == "" {
 		t.Fatal("the live thought is not in a pane")
 	}
-	main := app.chatScreen.ScrollModel()
-	trackX := app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 2
+	main := app.chat.screen.ScrollModel()
+	trackX := app.chat.rect.X + app.chat.rect.W - app.computeContentLayout().PadLR - 2
 	if main.MaxOffset() > 0 {
 		trackX--
 	}
-	for y, row := range app.chatScreen.ViewportPaneLineMap() {
+	for y, row := range app.chat.screen.ViewportPaneLineMap() {
 		if row.PaneID == paneID && row.LineIdx >= 0 {
-			c := app.mainSurf.Buffer().Get(trackX, app.chatRect.Y+y).Char
+			c := app.mainSurf.Buffer().Get(trackX, app.chat.rect.Y+y).Char
 			if c == '┃' || c == '█' {
 				return
 			}
@@ -388,10 +388,10 @@ func TestRemoteAppJourneyPeerRootFocusAndWorkspaceSwitch(t *testing.T) {
 	next := t.TempDir()
 	preparedSwitch := confirmWorkspaceSwitchTest(t, one.app, next)
 	result := preparedSwitch().(remoteWorkspaceReadyMsg)
-	one.app.Input.SetInput("asynchronous newer draft")
+	one.app.composer.input.SetInput("asynchronous newer draft")
 	_, closePrepared := one.app.Update(result)
 	runAppCommand(t, one.app, closePrepared)
-	if one.app.ws != old || one.app.Input.Value() != "asynchronous newer draft" {
+	if one.app.ws != old || one.app.composer.input.Value() != "asynchronous newer draft" {
 		t.Fatal("late attach consumed newer draft")
 	}
 	one.app.closeWorkspaceBoundOverlays()
@@ -455,7 +455,7 @@ func TestRemoteAppJourneyQuestionResolvedFromPeerOnce(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.AgentView.ActiveID() == id })
-	one.app.Input.SetInput("Ask a fixture question")
+	one.app.composer.input.SetInput("Ask a fixture question")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -489,7 +489,7 @@ func TestRemoteAppJourneyPeerStopRetainsAcceptedContent(t *testing.T) {
 	id := remoteJourneyCreate(t, one)
 	two := newRemoteJourneyShell(t, runtime, root)
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool { return two.app.AgentView.ActiveID() == id })
-	one.app.Input.SetInput("Wait for peer stop")
+	one.app.composer.input.SetInput("Wait for peer stop")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -503,9 +503,9 @@ func TestRemoteAppJourneyPeerStopRetainsAcceptedContent(t *testing.T) {
 	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "ACCEPTED BEFORE PEER STOP") || calls.Load() != 1 {
 		t.Fatal("stop lost accepted output or repeated provider execution")
 	}
-	one.app.Input.SetInput("new draft must survive refused steering")
-	runAppCommand(t, one.app, one.app.submitSteering(id, one.app.Input.Value(), nil))
-	if one.app.Input.Value() != "new draft must survive refused steering" || calls.Load() != 1 {
+	one.app.composer.input.SetInput("new draft must survive refused steering")
+	runAppCommand(t, one.app, one.app.submitSteering(id, one.app.composer.input.Value(), nil))
+	if one.app.composer.input.Value() != "new draft must survive refused steering" || calls.Load() != 1 {
 		t.Fatal("refused steering consumed the draft or started another provider request")
 	}
 }

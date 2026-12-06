@@ -130,7 +130,7 @@ func TestTerminalControlsNativeSignalAndRawKeysDockAndFloat(t *testing.T) {
 				for _, code := range keys {
 					// An unfocused pane's stale drag/selection must not intercept
 					// any child key, even copy or flow-control chords.
-					chat := app.chatScreen
+					chat := app.chat.screen
 					chat.SetMessages([]chatprojection.MessageRow{{ID: "stale", Lines: []string{"unfocused selection"}}}, shellchat.PaintParams{Compose: shellchat.ComposeParams{InnerW: 40, Theme: app.Theme}})
 					chat.SyncScrollMetrics(1, 1)
 					chat.Layout(ui.LayoutContext{}, ui.Rect{W: 40, H: 1})

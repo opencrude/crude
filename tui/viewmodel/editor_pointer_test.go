@@ -63,7 +63,7 @@ func TestEditorPointerMountedJourney(t *testing.T) {
 				_ = paneWindowText(t, app, group)
 			}
 			ed := app.EditorState.Editor
-			rect := app.mainPanes.groups[group].editor
+			rect := app.panes.layout.groups[group].editor
 			x, y := rect.X+22, rect.Y+2
 			_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			_, cmd := app.Update(tea.MouseMotionMsg{X: x, Y: rect.Y + rect.H + 2, Button: tea.MouseLeft})
@@ -117,7 +117,7 @@ func TestEditorPointerBlurAndTabUnmountStopRepeating(t *testing.T) {
 			ed := app.EditorState.Editor
 			ed.ReplaceDocument(strings.Repeat("alpha beta gamma\n", 100))
 			app.paintShellFrame()
-			r := app.mainPanes.groups[app.Win.ActiveGroup()].editor
+			r := app.panes.layout.groups[app.Win.ActiveGroup()].editor
 			_, _ = app.Update(tea.MouseClickMsg{X: r.X + 20, Y: r.Y + 2, Button: tea.MouseLeft})
 			_, cmd := app.Update(tea.MouseMotionMsg{X: r.X + 20, Y: r.Y + r.H + 2, Button: tea.MouseLeft})
 			late := pointerScrollMessage(t, cmd)

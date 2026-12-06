@@ -277,7 +277,7 @@ func TestLauncherWheelOnlyScrollsWorkspacePane(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.width = 120
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = &TreeState{}
 	app.paintShellFrame()
 
@@ -321,8 +321,8 @@ func TestLauncherUsesMainPaneWithoutHelpStrip(t *testing.T) {
 	_ = app.computeContentLayout()
 	// Launcher reclaims the tab-bar rows; with the tab bar hidden the chat
 	// area spans from chromeTopRow down to the bottom chrome (30 - 2 - 3).
-	if want := 30 - app.chromeBottomRows() - app.chromeTopRow(); app.ChatAreaHeight != want {
-		t.Fatalf("launcher should receive reclaimed separator/help rows: height=%d, want %d", app.ChatAreaHeight, want)
+	if want := 30 - app.chromeBottomRows() - app.chromeTopRow(); app.chat.areaHeight != want {
+		t.Fatalf("launcher should receive reclaimed separator/help rows: height=%d, want %d", app.chat.areaHeight, want)
 	}
 }
 

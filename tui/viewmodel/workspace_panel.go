@@ -28,10 +28,10 @@ func (m *App) initWorkspacePanels() {
 	m.terminals.dock.SetPanel(termdock.PanelNotices, notices)
 	m.hub.screen = m.newWorkspaceHub()
 	m.terminals.dock.SetPanel(termdock.PanelWorkspace, m.hub.screen)
-	m.problemsScreen = problems.New(m.Theme)
-	m.problemsScreen.SetFocusHandler(focus)
-	m.problemsScreen.SetModel(m.problemsModel())
-	m.terminals.dock.SetPanel(termdock.PanelProblems, m.problemsScreen)
+	m.problems.screen = problems.New(m.Theme)
+	m.problems.screen.SetFocusHandler(focus)
+	m.problems.screen.SetModel(m.problemsModel())
+	m.terminals.dock.SetPanel(termdock.PanelProblems, m.problems.screen)
 }
 
 func (m *App) statusPanelProjection(view statusoverview.ViewID) statusoverview.Projection {
@@ -73,8 +73,8 @@ func (m *App) syncWorkspacePanels() {
 		m.refreshWorkspaceSessions(false)
 		m.syncStatusPanel(termdock.PanelNotices, statusoverview.ViewNotifications)
 	}
-	if visible.problems && m.problemsScreen != nil {
-		m.problemsScreen.SetModel(m.problemsModel())
+	if visible.problems && m.problems.screen != nil {
+		m.problems.screen.SetModel(m.problemsModel())
 	}
 }
 

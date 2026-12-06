@@ -111,7 +111,7 @@ func New(th *theme.Theme) *Screen {
 	s.prompts = newPromptTable(s, tokens)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
-	s.empty = ui.NewLabel(EmptyID, "No knowledge yet. Browsing remains available with extraction off.", th)
+	s.empty = ui.NewLabel(EmptyID, "No saved knowledge yet.", th)
 	s.empty.SetColorRole(ui.ColorMuted)
 	s.status = ui.NewLabel(StatusID, browseHint(ModeKnowledge), th)
 	s.status.SetColorRole(ui.ColorMuted)
@@ -346,7 +346,7 @@ func (s *Screen) syncStatus() {
 	s.status.SetText(text)
 	s.status.SetColorRole(role)
 	if s.searchError != nil {
-		s.empty.SetText("Search failed. Use Retry; this is not an empty result.")
+		s.empty.SetText("Search failed. Choose Retry to search again.")
 	} else if s.loading {
 		s.empty.SetText("Loading workspace memory…")
 	} else if strings.TrimSpace(s.Query()) != "" {
@@ -354,9 +354,9 @@ func (s *Screen) syncStatus() {
 	} else if s.mode == ModePrompts {
 		s.empty.SetText("No prompts in history.")
 	} else if s.mode == ModeEpisodes {
-		s.empty.SetText("No episodes yet. Failed, unmeasured and cancelled attempts remain distinct.")
+		s.empty.SetText("No episodes yet.")
 	} else {
-		s.empty.SetText("No knowledge yet. Browsing remains available with extraction off.")
+		s.empty.SetText("No saved knowledge yet.")
 	}
 }
 

@@ -36,7 +36,7 @@ func remoteSidebarPoint(t *testing.T, app *App, id string, subtitle bool) tea.Mo
 	list, _ := app.rootHost.ScreenRect(activitylist.ListID)
 	pane, _ := app.rootHost.ScreenRect(activitylist.ScreenID)
 	for y := list.Y; y < list.Y+list.H; y++ {
-		item, hit := app.activityList.ItemAtLocalY(y - pane.Y)
+		item, hit := app.activity.list.ItemAtLocalY(y - pane.Y)
 		if hit && item.ID == id {
 			if subtitle {
 				y++

@@ -190,7 +190,7 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 	if cancel := m.git.evidenceCancel[view.tab]; cancel != nil {
 		cancel()
 	}
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.git.evidenceCancel[view.tab] = cancel
 	view.screen.SetLoading(true)
 	m.git.evidenceSequence++
@@ -198,7 +198,7 @@ func (m *App) loadGitWorkingReview(view *gitReviewView, revealFile bool) tea.Cmd
 	service := view.service
 	request := gitReviewLoadedMsg{workspace: m.workspaces.switchGen.Load(), tab: view.tab, sequence: view.evidenceSequence,
 		widthGen: m.comparison.widthGen, root: view.root, scope: view.scope, revealFile: revealFile}
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		msg := request
 		snapshot, err := service.Snapshot(ctx)
@@ -267,19 +267,19 @@ func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
 	return nil
 }
 
-func (m *App) gitReviewFollowsPanel(view *gitReviewView) bool {
-	return view.revisions == nil && view.commit == "" && m.git.panel != nil && view.root == m.git.panel.Snapshot().RepositoryRoot
+func (g *gitFeature) reviewFollowsPanel(view *gitReviewView) bool {
+	return view.revisions == nil && view.commit == "" && g.panel != nil && view.root == g.panel.Snapshot().RepositoryRoot
 }
 
-func (m *App) syncGitReviewWriteAccess() {
-	for _, view := range m.git.reviews {
-		view.screen.Document().SetReadOnly(!m.gitReviewFollowsPanel(view))
+func (g *gitFeature) syncReviewWriteAccess() {
+	for _, view := range g.reviews {
+		view.screen.Document().SetReadOnly(!g.reviewFollowsPanel(view))
 	}
 }
 
 func (m *App) showGitReviewChanges(view *gitReviewView, files []gitdiff.File, branch string) {
 	view.screen.ShowChanges(files, branch)
-	view.screen.Document().SetReadOnly(!m.gitReviewFollowsPanel(view))
+	view.screen.Document().SetReadOnly(!m.git.reviewFollowsPanel(view))
 	if view.reveal != "" && view.screen.Reveal(view.reveal) {
 		view.reveal = ""
 	}
@@ -310,7 +310,7 @@ func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, c
 // showPreparedGitChanges hands the shared set to reviews of this repository.
 func (m *App) showPreparedGitChanges(files []gitdiff.File, branch string) {
 	for _, view := range m.git.reviews {
-		if !m.gitReviewFollowsPanel(view) {
+		if !m.git.reviewFollowsPanel(view) {
 			continue
 		}
 		m.git.cancelWorkingReviewRead(view)
@@ -334,7 +334,7 @@ func (m *App) gitChangeReviewOpen() bool {
 		return false
 	}
 	for _, view := range m.git.reviews {
-		if m.gitReviewFollowsPanel(view) && m.Win.IndexOf(view.tab) >= 0 {
+		if m.git.reviewFollowsPanel(view) && m.Win.IndexOf(view.tab) >= 0 {
 			return true
 		}
 	}
@@ -402,12 +402,12 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 	case gitreview.ActionReturn:
 		m.returnFromGitReview(view)
 	case gitreview.ActionOpenAll:
-		return m.openGitReviewAt(view.service, view.root, "", "", false, !m.gitReviewFollowsPanel(view)), true
+		return m.openGitReviewAt(view.service, view.root, "", "", false, !m.git.reviewFollowsPanel(view)), true
 	case gitreview.ActionRefresh:
 		if view.revisions != nil || view.commit != "" {
 			return m.inspectGitCommitInto(gitrepo.CommitSummary{Hash: view.commit, ShortHash: shortHash(view.commit)}, view), true
 		}
-		if m.gitReviewFollowsPanel(view) {
+		if m.git.reviewFollowsPanel(view) {
 			return m.refreshSourceControl(), true
 		}
 		return m.loadGitWorkingReview(view, false), true

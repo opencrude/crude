@@ -209,9 +209,9 @@ func (m *App) tabTooltip(id window.TabID) string {
 	case m.isAgentTabTitle(tab.Title):
 		return m.agentTooltip(m.agentIDFromTabTitle(tab.Title))
 	case tab.Resource.Kind == window.ResourceLocalDiff:
-		return m.localDiffTooltip(m.localDiffs[id])
+		return m.localDiffTooltip(m.comparison.localDiffs[id])
 	case tab.Resource.Kind == window.ResourceGitReview:
-		return m.gitReviewTooltip(tab)
+		return m.git.reviewTooltip(tab)
 	case tab.Resource.Kind == window.ResourcePanel:
 		if terminal, ok := terminalIDFromPanel(tab.Resource.ID); ok {
 			return m.terminalTooltip(terminal)
@@ -235,7 +235,7 @@ func (m *App) editorTabTooltip(id window.TabID, tab window.Tab) string {
 	if ed == nil {
 		return path
 	}
-	switch conflict, removed := m.editorDiskState(ed); {
+	switch conflict, removed := m.editor.diskState(ed); {
 	case removed:
 		lines = append(lines, "Deleted on disk")
 	case conflict:
@@ -270,14 +270,14 @@ func (m *App) localDiffTooltip(view *localDiffView) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *App) gitReviewTooltip(tab window.Tab) string {
-	view := m.git.reviews[tab.ID]
+func (g *gitFeature) reviewTooltip(tab window.Tab) string {
+	view := g.reviews[tab.ID]
 	if view == nil {
 		return ""
 	}
 	root := ""
-	if m.git.panel != nil {
-		root = m.git.panel.Snapshot().RepositoryRoot
+	if g.panel != nil {
+		root = g.panel.Snapshot().RepositoryRoot
 	}
 	if f := view.revisions; f != nil {
 		return gitRefStashSubject(f.Change.Path) + "\n" + view.root + "\n" + f.Base + " → " + f.Target + "\nRead-only"

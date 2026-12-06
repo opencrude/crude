@@ -17,7 +17,7 @@ import (
 // dumpChatRows prints every non-space cell with column indices for the chat rect.
 func dumpChatRows(app *App, t *testing.T) {
 	buf := app.mainSurf.Buffer()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H && y < buf.Height(); y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H && y < buf.Height(); y++ {
 		var b strings.Builder
 		for x := 0; x < app.width; x++ {
 			c := buf.Get(x, y)
@@ -80,10 +80,10 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	app.paintShellFrame()
 
 	lay := app.computeContentLayout()
-	t.Logf("chatRect=%+v padLR=%d innerW=%d", app.chatRect, lay.PadLR, lay.InnerW)
+	t.Logf("chatRect=%+v padLR=%d innerW=%d", app.chat.rect, lay.PadLR, lay.InnerW)
 	dumpChatRows(app, t)
 
-	tracks := trackColumns(app, app.chatRect.Y, app.chatRect.Y+app.chatRect.H)
+	tracks := trackColumns(app, app.chat.rect.Y, app.chat.rect.Y+app.chat.rect.H)
 	t.Logf("track columns (│/┃): %v", tracks)
 	// Sort columns
 	colList := make([]int, 0, len(tracks))
@@ -103,7 +103,7 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	if scroll == nil {
 		t.Fatal("pane scroll model missing")
 	}
-	mainBefore := app.chatScreen.ScrollModel().Offset()
+	mainBefore := app.chat.screen.ScrollModel().Offset()
 	paneBefore := scroll.Offset()
 
 	// Find an actual pane content row: the pane border '│' with thinking
@@ -112,8 +112,8 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	// found, not fixed.
 	paneRow := -1
 	buf := app.mainSurf.Buffer()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H && paneRow < 0; y++ {
-		for x := app.chatRect.X; x+4 < app.chatRect.X+app.chatRect.W; x++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H && paneRow < 0; y++ {
+		for x := app.chat.rect.X; x+4 < app.chat.rect.X+app.chat.rect.W; x++ {
 			if buf.Get(x, y).Char == '│' && buf.Get(x+4, y).Char == 'x' {
 				paneRow = y
 				break
@@ -128,27 +128,27 @@ func TestThinkingScrollbarGeometry(t *testing.T) {
 	// Wheel over pane CONTENT (middle of the x's).
 	app.rootHost.Handle(tea.MouseWheelMsg{X: 30, Y: paneRow, Button: tea.MouseWheelUp})
 	t.Logf("wheel up over pane CONTENT: paneOffset %d -> %d, mainOffset %d -> %d",
-		paneBefore, scroll.Offset(), mainBefore, app.chatScreen.ScrollModel().Offset())
+		paneBefore, scroll.Offset(), mainBefore, app.chat.screen.ScrollModel().Offset())
 	if scroll.Offset() == paneBefore {
 		t.Errorf("pane content wheel did not scroll the pane (offset still %d)", scroll.Offset())
 	}
-	if app.chatScreen.ScrollModel().Offset() != mainBefore {
-		t.Errorf("pane content wheel moved main chat: %d -> %d", mainBefore, app.chatScreen.ScrollModel().Offset())
+	if app.chat.screen.ScrollModel().Offset() != mainBefore {
+		t.Errorf("pane content wheel moved main chat: %d -> %d", mainBefore, app.chat.screen.ScrollModel().Offset())
 	}
 
 	// Wheel over the pane gutter: pane scrollbar, blank separator, main scrollbar.
 	paneBefore = scroll.Offset()
-	mainBefore = app.chatScreen.ScrollModel().Offset()
-	mainScrollbarX := app.chatRect.X + app.chatRect.W - lay.PadLR - 1
+	mainBefore = app.chat.screen.ScrollModel().Offset()
+	mainScrollbarX := app.chat.rect.X + app.chat.rect.W - lay.PadLR - 1
 	paneScrollbarX := mainScrollbarX - 2
 	app.rootHost.Handle(tea.MouseWheelMsg{X: paneScrollbarX, Y: paneRow, Button: tea.MouseWheelUp})
 	t.Logf("wheel up over pane GUTTER: paneOffset %d -> %d, mainOffset %d -> %d",
-		paneBefore, scroll.Offset(), mainBefore, app.chatScreen.ScrollModel().Offset())
+		paneBefore, scroll.Offset(), mainBefore, app.chat.screen.ScrollModel().Offset())
 	if scroll.Offset() == paneBefore {
 		t.Errorf("pane gutter wheel did not scroll the pane")
 	}
-	if app.chatScreen.ScrollModel().Offset() != mainBefore {
-		t.Errorf("pane gutter wheel moved main chat: %d -> %d", mainBefore, app.chatScreen.ScrollModel().Offset())
+	if app.chat.screen.ScrollModel().Offset() != mainBefore {
+		t.Errorf("pane gutter wheel moved main chat: %d -> %d", mainBefore, app.chat.screen.ScrollModel().Offset())
 	}
 }
 
@@ -237,7 +237,7 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	}
 	app.paintShellFrame()
 
-	scroll := app.chatScreen.ScrollModel()
+	scroll := app.chat.screen.ScrollModel()
 	if scroll == nil || scroll.MaxOffset() <= 0 {
 		t.Fatalf("expanded thought scroll = %+v", scroll)
 	}
@@ -246,7 +246,7 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	outer := app.subPaneProjections.ForOwner(state.ID)
 	var pane *ui.ScrollModel
 	paneY := -1
-	for y, info := range app.chatScreen.ViewportPaneLineMap() {
+	for y, info := range app.chat.screen.ViewportPaneLineMap() {
 		if info.LineIdx >= 0 && info.PaneID != "" {
 			pane, paneY = outer.ScrollModel(info.PaneID), y
 			break
@@ -259,8 +259,8 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	visibleText := func() string {
 		buf := app.mainSurf.Buffer()
 		var text strings.Builder
-		for screenY := app.chatRect.Y; screenY < app.chatRect.Y+app.chatRect.H; screenY++ {
-			for x := app.chatRect.X; x < app.chatRect.X+app.chatRect.W; x++ {
+		for screenY := app.chat.rect.Y; screenY < app.chat.rect.Y+app.chat.rect.H; screenY++ {
+			for x := app.chat.rect.X; x < app.chat.rect.X+app.chat.rect.W; x++ {
 				cell := buf.Get(x, screenY)
 				if cell.Char != 0 {
 					text.WriteRune(cell.Char)
@@ -272,8 +272,8 @@ func TestCompletedExpandedThoughtScrollsIndependently(t *testing.T) {
 	}
 	beforeText := visibleText()
 	_, _ = app.dispatchMouseWheel(tea.MouseWheelMsg{
-		X: app.chatRect.X + app.chatRect.W - app.computeContentLayout().PadLR - 3,
-		Y: app.chatRect.Y + paneY, Button: tea.MouseWheelDown,
+		X: app.chat.rect.X + app.chat.rect.W - app.computeContentLayout().PadLR - 3,
+		Y: app.chat.rect.Y + paneY, Button: tea.MouseWheelDown,
 	})
 	if scroll.Offset() != before || pane.Offset() <= paneBefore {
 		t.Fatalf("completed thought moved the wrong scroll owner: chat %d -> %d, pane %d -> %d", before, scroll.Offset(), paneBefore, pane.Offset())

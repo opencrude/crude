@@ -33,7 +33,7 @@ func TestCommandOutputVisualAcceptance(t *testing.T) {
 	}
 	app := newEditorPaintApp(t, root)
 	app.width, app.height = 160, 40
-	app.sidebarScreen.SetModel(filetree.NewFileTreeModel(root))
+	app.tree.screen.SetModel(filetree.NewFileTreeModel(root))
 	app.ApplyThemePreset("dark")
 	app.AddOrchestrator("command-audit")
 	state := app.ws.AgentMgr().Node("command-audit").State

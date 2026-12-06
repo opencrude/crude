@@ -15,8 +15,8 @@ import (
 // openMultiLineEditor mounts a multi-line document in the app's editor.
 func openMultiLineEditor(t *testing.T, app *App, content string) string {
 	t.Helper()
-	if app.BufferMgr == nil {
-		app.BufferMgr = editor.NewBufferManager()
+	if app.editor.buffers == nil {
+		app.editor.buffers = editor.NewBufferManager()
 	}
 	path := filepath.Join(t.TempDir(), "doc.go")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -43,7 +43,7 @@ func setupEditorMouseApp(t *testing.T, w, h int, sidebar bool) *App {
 		treeModel := filetree.NewFileTreeModel(t.TempDir())
 		app.Tree = NewTreeState(treeModel, 30)
 		app.Tree.Visible = true
-		app.sidebarScreen.SetModel(treeModel)
+		app.tree.screen.SetModel(treeModel)
 	} else {
 		app.Tree = NewTreeState(nil, 30)
 		app.Tree.Visible = false
@@ -63,7 +63,7 @@ func setupChatInputApp(t *testing.T, w, h int, sidebar bool) *App {
 		treeModel := filetree.NewFileTreeModel(t.TempDir())
 		app.Tree = NewTreeState(treeModel, 30)
 		app.Tree.Visible = true
-		app.sidebarScreen.SetModel(treeModel)
+		app.tree.screen.SetModel(treeModel)
 	} else {
 		app.Tree = NewTreeState(nil, 30)
 		app.Tree.Visible = false
@@ -322,9 +322,9 @@ func TestInputMouseClickUsesHostLocalCoords(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			app := setupChatInputApp(t, tc.w, tc.h, tc.sidebar)
-			app.Input.SetInput("hello world")
+			app.composer.input.SetInput("hello world")
 			app.paintShellFrame()
-			r, ok := app.rootHost.ScreenRect(app.inputScreen.ID())
+			r, ok := app.rootHost.ScreenRect(app.composer.screen.ID())
 			if !ok || r.Empty() {
 				t.Fatalf("input screen not mounted: ok=%v rect=%+v", ok, r)
 			}
@@ -333,7 +333,7 @@ func TestInputMouseClickUsesHostLocalCoords(t *testing.T) {
 			clickX := r.X + padLR + 5
 			clickY := r.Y + 1
 			app.routeInputMouse(tea.MouseClickMsg{X: clickX, Y: clickY, Button: tea.MouseLeft})
-			start, end := app.Input.InputSelectionRange()
+			start, end := app.composer.input.InputSelectionRange()
 			if start != 5 || end != 5 {
 				t.Fatalf("input selection = (%d,%d), want (5,5) (click=%d,%d rect=%+v)", start, end, clickX, clickY, r)
 			}
@@ -345,9 +345,9 @@ func TestInputMouseClickUsesHostLocalCoords(t *testing.T) {
 // drag maps start/end rows to flat rune indexes from Host-local coordinates.
 func TestInputMouseDragUsesHostLocalCoords(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("hello\nworld")
+	app.composer.input.SetInput("hello\nworld")
 	app.paintShellFrame()
-	r, ok := app.rootHost.ScreenRect(app.inputScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.composer.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatalf("input screen not mounted: ok=%v rect=%+v", ok, r)
 	}
@@ -355,17 +355,17 @@ func TestInputMouseDragUsesHostLocalCoords(t *testing.T) {
 	// Row 0 col 2 -> flat 2; row 1 col 3 -> flat 6+3 = 9.
 	app.routeInputMouse(tea.MouseClickMsg{X: r.X + padLR + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	app.routeInputMouse(tea.MouseMotionMsg{X: r.X + padLR + 3, Y: r.Y + 2, Button: tea.MouseLeft})
-	start, end := app.Input.InputSelectionRange()
+	start, end := app.composer.input.InputSelectionRange()
 	if start != 2 || end != 9 {
 		t.Fatalf("input selection = (%d,%d), want (2,9)", start, end)
 	}
 	app.routeInputMouse(tea.MouseReleaseMsg{X: r.X + padLR + 3, Y: r.Y + 2, Button: tea.MouseLeft})
 	// The draft is editable: release ends the drag and keeps the selection
 	// for typing over, Ctrl+X or Ctrl+C.
-	if start, end := app.Input.InputSelectionRange(); start != 2 || end != 9 {
+	if start, end := app.composer.input.InputSelectionRange(); start != 2 || end != 9 {
 		t.Fatalf("release must keep the drag selection (2,9): (%d,%d)", start, end)
 	}
-	if app.Input.InputDragging() {
+	if app.composer.input.InputDragging() {
 		t.Fatal("release left the composer dragging")
 	}
 }
@@ -375,19 +375,19 @@ func TestInputMouseDragUsesHostLocalCoords(t *testing.T) {
 // selection via the migrated routeInputMouse path.
 func TestInputMouseClickAwayClearsSelection(t *testing.T) {
 	app := setupChatInputApp(t, 80, 24, false)
-	app.Input.SetInput("select me")
+	app.composer.input.SetInput("select me")
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"})
-	if !app.Input.InputSelecting() {
+	if !app.composer.input.InputSelecting() {
 		t.Fatal("setup: shift+home should select the input prefix")
 	}
 
-	r, ok := app.rootHost.ScreenRect(app.inputScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.composer.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatalf("input screen not mounted: ok=%v rect=%+v", ok, r)
 	}
 	chatY := r.Y - 2 // above the input, inside the chat region
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: r.X + 10, Y: chatY, Button: tea.MouseLeft})
-	if app.Input.InputSelecting() {
+	if app.composer.input.InputSelecting() {
 		t.Fatal("click in the chat area should clear the input selection")
 	}
 }

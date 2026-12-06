@@ -28,7 +28,7 @@ func TestDumpThinkingPaneFullScreen(t *testing.T) {
 	app.paintShellFrame()
 
 	buf := app.mainSurf.Buffer()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
 		var line []rune
 		var cols []int
 		for x := 0; x < app.width; x++ {

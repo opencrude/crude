@@ -87,7 +87,7 @@ func TestFileTreeMarkersMatchProblemsPanel(t *testing.T) {
 	service.hideTree = false
 	app.drainLSPDiagnostics()
 	errors, warnings := problemRowCounts(app.problemsModel())
-	if errors != 1 || warnings != 1 || rootNode.DiagErrors != errors || app.listedErrors != errors || app.listedWarnings != warnings {
+	if errors != 1 || warnings != 1 || rootNode.DiagErrors != errors || app.problems.errors != errors || app.problems.warnings != warnings {
 		t.Fatal("a removed problem survived in a projection")
 	}
 

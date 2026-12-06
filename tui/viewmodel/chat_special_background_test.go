@@ -117,8 +117,8 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					app.paintShellFrame()
 					live := app.mainSurf.Buffer().Clone()
 					tokens := ui.NewTokenSet(app.Theme)
-					left := app.chatRect.X
-					right := left + app.chatScreen.VirtualList().Bounds().W - 1
+					left := app.chat.rect.X
+					right := left + app.chat.screen.VirtualList().Bounds().W - 1
 					for _, expected := range c.want {
 						assertSpecialChatRowEdges(t, app, expected, tokens.Color(ui.ColorSubPaneBg), left, right)
 					}
@@ -164,7 +164,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					}
 					recovered.paintShellFrame()
 					resumed := recovered.mainSurf.Buffer()
-					for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H-2; y++ {
+					for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H-2; y++ {
 						for x := left; x <= right; x++ {
 							if got, want := resumed.Get(x, y), live.Get(x, y); got != want {
 								t.Fatalf("resumed cell (%d,%d)=%+v, live=%+v", x, y, got, want)
@@ -179,7 +179,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 
 func assertSpecialChatRowEdges(t *testing.T, app *App, text string, bg cell.Color, left, right int) {
 	t.Helper()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
 		if !strings.Contains(shellBufferRow(app, y), text) {
 			continue
 		}
@@ -211,8 +211,8 @@ func TestLiveThinkingPaneBackgroundIncludesMargins(t *testing.T) {
 				t.Fatal("raw thinking did not open a pane")
 			}
 			bg := ui.NewTokenSet(app.Theme).Color(ui.ColorSubPaneBg)
-			left := app.chatRect.X
-			right := left + app.chatScreen.VirtualList().Bounds().W - 1
+			left := app.chat.rect.X
+			right := left + app.chat.screen.VirtualList().Bounds().W - 1
 			assertSpecialChatRowEdges(t, app, "Thinking", bg, left, right)
 			assertSpecialChatRowEdges(t, app, "Inspecting the current evidence", bg, left, right)
 		})

@@ -38,7 +38,7 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 	strip := func() ui.Rect {
 		t.Helper()
 		_ = app.View()
-		rect, ok := app.rootHost.ScreenRect(app.mainPanes.groups[group].tabs.TabsControl().ID())
+		rect, ok := app.rootHost.ScreenRect(app.panes.layout.groups[group].tabs.TabsControl().ID())
 		if !ok {
 			t.Fatal("tab strip is not mounted")
 		}
@@ -62,7 +62,7 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 	paneJourneySize(app, 80, 24)
 	rect := strip()
 	for x := rect.X; x < rect.X+rect.W; x++ {
-		index, closeHit := app.mainPanes.groups[group].tabs.TabsControl().HitTest(x - rect.X)
+		index, closeHit := app.panes.layout.groups[group].tabs.TabsControl().HitTest(x - rect.X)
 		if index == 0 && !closeHit {
 			_, _ = app.Update(tea.MouseClickMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
 			_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
@@ -85,7 +85,7 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 func paintedTabStrip(t *testing.T, app *App, width int) string {
 	t.Helper()
 	app.syncTabBarHost()
-	tabs := app.tabScreen.TabsControl()
+	tabs := app.panes.tabs.TabsControl()
 	tabs.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: width, H: ui.StripHeight})
 	buf := surface.NewCellBuffer(width, ui.StripHeight)
 	tabs.Paint(buf, 0, 0, ui.PaintContext{})

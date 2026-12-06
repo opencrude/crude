@@ -33,7 +33,7 @@ func (l *slashPointerLogger) Info(tag, message string, pairs ...any) {
 
 func renderedSlashPoint(t *testing.T, app *App, label string) (x, y int, found bool) {
 	t.Helper()
-	r, ok := app.rootHost.ScreenRect(app.inputScreen.ID())
+	r, ok := app.rootHost.ScreenRect(app.composer.screen.ID())
 	if !ok || r.Empty() {
 		t.Fatal("composer is not mounted in the rendered root Host")
 	}
@@ -50,7 +50,7 @@ func renderedSlashPoint(t *testing.T, app *App, label string) (x, y int, found b
 		line := row.String()
 		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == label {
 			x = r.X + strings.Index(line, label)
-			if hit := app.rootHost.HitTest(x, y); hit != app.inputScreen.ID() {
+			if hit := app.rootHost.HitTest(x, y); hit != app.composer.screen.ID() {
 				t.Fatalf("rendered suggestion hits %q, not the composer", hit)
 			}
 			return x, y, true
@@ -106,7 +106,7 @@ func TestSlashPointerThroughAppActivatesExactRenderedCommand(t *testing.T) {
 			if !found {
 				t.Fatalf("target %q was not rendered", test.label)
 			}
-			revision := app.Input.DraftRevision()
+			revision := app.composer.input.DraftRevision()
 			slashAppEvent(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			if !slices.Equal(logger.commands, []string{"/" + test.label}) {
 				t.Fatalf("click executed %v, want exactly /%s", logger.commands, test.label)
@@ -115,7 +115,7 @@ func TestSlashPointerThroughAppActivatesExactRenderedCommand(t *testing.T) {
 			if window == nil {
 				t.Fatalf("/%s did not open its product destination", test.label)
 			}
-			if app.Input.Value() != "" || app.Input.SlashActive() || app.Input.CursorFlat() != 0 || app.Input.InputSelecting() || app.Input.DraftRevision() <= revision {
+			if app.composer.input.Value() != "" || app.composer.input.SlashActive() || app.composer.input.CursorFlat() != 0 || app.composer.input.InputSelecting() || app.composer.input.DraftRevision() <= revision {
 				t.Fatal("pointer command did not consume and fence the slash draft")
 			}
 			app.forceFrame()
@@ -137,8 +137,8 @@ func TestSlashAppKeyboardPointerParity(t *testing.T) {
 			app.SetPromptHistory(prompthistory.New())
 			logger := &slashPointerLogger{}
 			wsOf(app).Logger = logger
-			app.Input.SetInput("/history")
-			app.Input.SetSelection(1, 3)
+			app.composer.input.SetInput("/history")
+			app.composer.input.SetSelection(1, 3)
 			app.paintShellFrame()
 			if path == "keyboard" {
 				slashAppEvent(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -152,7 +152,7 @@ func TestSlashAppKeyboardPointerParity(t *testing.T) {
 			if !slices.Equal(logger.commands, []string{"/history"}) || !app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 				t.Fatalf("%s did not execute /history once: %v", path, logger.commands)
 			}
-			if app.Input.Value() != "" || app.Input.SlashActive() || app.Input.InputSelecting() || app.Input.CursorFlat() != 0 {
+			if app.composer.input.Value() != "" || app.composer.input.SlashActive() || app.composer.input.InputSelecting() || app.composer.input.CursorFlat() != 0 {
 				t.Fatalf("%s retained the consumed slash draft", path)
 			}
 		})
@@ -169,7 +169,7 @@ func TestLoopSlashSuggestionOpensItsReaderByKeyboardAndPointer(t *testing.T) {
 			t.Cleanup(wsOf(app).CloseAllSessions)
 			app.switchToAgentView(id)
 			app.setFocusInput()
-			app.Input.SetInput("/lo")
+			app.composer.input.SetInput("/lo")
 			app.paintShellFrame()
 			if path == "keyboard" {
 				slashAppEvent(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -196,15 +196,15 @@ func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
 			app.SetPromptHistory(prompthistory.New())
 			logger := &slashPointerLogger{}
 			wsOf(app).Logger = logger
-			app.Input.SetInput("/hi")
-			app.Input.SetSelection(1, 2)
+			app.composer.input.SetInput("/hi")
+			app.composer.input.SetSelection(1, 2)
 			app.paintShellFrame()
 			x, y, found := renderedSlashPoint(t, app, "history")
 			if !found {
 				t.Fatal("history suggestion was not rendered")
 			}
 			button := tea.MouseLeft
-			r, _ := app.rootHost.ScreenRect(app.inputScreen.ID())
+			r, _ := app.rootHost.ScreenRect(app.composer.screen.ID())
 			switch point {
 			case "right click":
 				button = tea.MouseRight
@@ -213,13 +213,13 @@ func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
 			case "padding":
 				x = r.X
 			}
-			value, cursor, selection, revision := app.Input.Value(), app.Input.CursorFlat(), app.Input.SelectedText(), app.Input.DraftRevision()
+			value, cursor, selection, revision := app.composer.input.Value(), app.composer.input.CursorFlat(), app.composer.input.SelectedText(), app.composer.input.DraftRevision()
 			slashAppEvent(t, app, tea.MouseClickMsg{X: x, Y: y, Button: button})
 			slashAppEvent(t, app, tea.MouseReleaseMsg{X: x, Y: y, Button: button})
 			if len(logger.commands) != 0 || app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 				t.Fatal("nonactivation executed a slash command")
 			}
-			if app.Input.Value() != value || app.Input.CursorFlat() != cursor || app.Input.SelectedText() != selection || app.Input.DraftRevision() != revision || !app.Input.SlashActive() {
+			if app.composer.input.Value() != value || app.composer.input.CursorFlat() != cursor || app.composer.input.SelectedText() != selection || app.composer.input.DraftRevision() != revision || !app.composer.input.SlashActive() {
 				t.Fatal("nonactivation changed the composer draft")
 			}
 		})

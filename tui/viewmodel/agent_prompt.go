@@ -95,7 +95,7 @@ func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
 			store = owner.RefStore
 		}
 		state.question.SetComposerFactory(func() input.Model {
-			draft := m.Input.NewAnswerDraft()
+			draft := m.composer.input.NewAnswerDraft()
 			draft.SetReferenceStore(store)
 			return draft
 		})
@@ -214,7 +214,7 @@ func (m *App) agentPromptInlineEligible(agentID string) bool {
 		return false
 	}
 	for _, group := range m.Win.AllGroupIDs() {
-		if m.mainPanes != nil && m.mainPanes.compact && group != m.Win.ActiveGroup() && !m.Win.IsFloating(group) {
+		if m.panes.layout != nil && m.panes.layout.compact && group != m.Win.ActiveGroup() && !m.Win.IsFloating(group) {
 			continue
 		}
 		tab := m.Win.GroupActiveTab(group)
@@ -290,8 +290,8 @@ func (m *App) syncAgentPromptBlocking() {
 	}
 }
 
-func (m *App) promptForScreen(target any) *agentPromptState {
-	for _, state := range m.agents.prompts {
+func (a *agentsFeature) promptForScreen(target any) *agentPromptState {
+	for _, state := range a.prompts {
 		if state.confirmation != nil && target == state.confirmation || state.question != nil && target == state.question {
 			return state
 		}
@@ -415,7 +415,7 @@ func (m *App) promptOwnerLabel(agentID string) string {
 }
 
 func (m *App) resolvePromptConfirmation(target *confirmation.Screen, choice string) {
-	state := m.promptForScreen(target)
+	state := m.agents.promptForScreen(target)
 	if state == nil {
 		return
 	}
@@ -429,7 +429,7 @@ func (m *App) resolvePromptConfirmation(target *confirmation.Screen, choice stri
 }
 
 func (m *App) cancelPromptConfirmation(target *confirmation.Screen) {
-	state := m.promptForScreen(target)
+	state := m.agents.promptForScreen(target)
 	if state == nil {
 		return
 	}
@@ -460,7 +460,7 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 		go func() { bus.Send(cmd()) }()
 		return
 	}
-	state := m.promptForScreen(target)
+	state := m.agents.promptForScreen(target)
 	if state == nil {
 		return
 	}

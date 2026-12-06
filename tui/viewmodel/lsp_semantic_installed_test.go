@@ -73,20 +73,20 @@ func TestInstalledSemanticProviderPaintsActualTokens(t *testing.T) {
 	f := newInstalledSemanticFixture(t)
 	shell, ed, path, source := f.shell, f.editor, f.path, installedSemanticSource
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("private semantic draft")
+	shell.app.composer.input.SetInput("private semantic draft")
 	ed.SetCursorPosition(2, 0)
 	shell.app.View()
 	_, cmd := shell.app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runAppCommand(t, shell.app, cmd)
 	t.Cleanup(func() {
 		if t.Failed() {
-			if v := shell.app.semanticViews[ed]; v != nil && v.request != nil {
+			if v := shell.app.lsp.semantics[ed]; v != nil && v.request != nil {
 				t.Logf("semantic request: started=%v installed=%v err=%v result=%+v", v.request.started, v.request.installed, v.request.err, v.request.result)
 			}
 		}
 	})
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		v := shell.app.semanticViews[ed]
+		v := shell.app.lsp.semantics[ed]
 		if v == nil || v.request == nil || !v.request.installed || v.request.result == nil {
 			return false
 		}
@@ -108,7 +108,7 @@ func TestInstalledSemanticProviderPaintsActualTokens(t *testing.T) {
 		want := theme.SyntaxPalette(shell.app.Theme, shell.app.editor.settings.SyntaxTheme).Colors.Code.Property
 		return pixel.Char == 'n' && pixel.FG.Equal(rendering.ThemeColorToCell(want))
 	})
-	if ed.Value() != source || ed.Modified() || shell.app.Input.Value() != "private semantic draft" {
+	if ed.Value() != source || ed.Modified() || shell.app.composer.input.Value() != "private semantic draft" {
 		t.Fatal("semantic provider altered source or private draft")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != source {

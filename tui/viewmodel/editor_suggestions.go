@@ -118,9 +118,9 @@ type suggestionStatusMsg struct {
 // suggestionMode is the shell's suggestion mode. Anything other than When I
 // ask or As I type, including a shell that has not read its settings yet, is
 // Off.
-func (m *App) suggestionMode() setting.EditorPredictionMode {
-	if m.suggest.mode == setting.PredictionAsk || m.suggest.mode == setting.PredictionType {
-		return m.suggest.mode
+func (e *errandFeature) suggestionMode() setting.EditorPredictionMode {
+	if e.suggest.mode == setting.PredictionAsk || e.suggest.mode == setting.PredictionType {
+		return e.suggest.mode
 	}
 	return setting.PredictionOff
 }
@@ -130,15 +130,15 @@ func (m *App) applySuggestionSettings(settings setting.WorkspacePrediction) {
 	if settings.Mode != setting.PredictionAsk && settings.Mode != setting.PredictionType {
 		settings.Mode = setting.PredictionOff // an unset choice is Off
 	}
-	if m.suggestionMode() != settings.Mode {
+	if m.errand.suggestionMode() != settings.Mode {
 		m.cancelSuggestion()
-		m.suggest.problem = ""
+		m.errand.suggest.problem = ""
 	}
-	m.suggest.mode, m.suggest.limit = settings.Mode, settings.HourlyTokenLimit
+	m.errand.suggest.mode, m.errand.suggest.limit = settings.Mode, settings.HourlyTokenLimit
 	// The connection or consent may have changed with the settings.
-	m.suggest.statusStale = true
-	if m.suggest.pause == 0 {
-		m.suggest.pause = suggestionStartPause
+	m.errand.suggest.statusStale = true
+	if m.errand.suggest.pause == 0 {
+		m.errand.suggest.pause = suggestionStartPause
 	}
 }
 
@@ -151,12 +151,12 @@ func (m *App) suggestionPort() (shellport.Suggestions, bool) {
 // change, and tells the core to retire this view. It never touches another
 // producer's inline text.
 func (m *App) cancelSuggestion() {
-	m.cancelSuggestionIntent()
-	if request := m.suggest.request; request != nil {
+	m.errand.cancelSuggestionIntent()
+	if request := m.errand.suggest.request; request != nil {
 		request.cancel()
-		m.suggest.request = nil
+		m.errand.suggest.request = nil
 	}
-	m.suggest.jump, m.suggest.held, m.suggest.shown = nil, nil, nil
+	m.errand.suggest.jump, m.errand.suggest.held, m.errand.suggest.shown = nil, nil, nil
 	if m.EditorState != nil && m.EditorState.Editor != nil && m.EditorState.Editor.GhostOwner() == suggestionGhostOwner {
 		m.EditorState.Editor.DismissGhostText()
 	}
@@ -167,11 +167,11 @@ func (m *App) cancelSuggestion() {
 // running request stops and remaining follow-up changes are dropped.
 func (m *App) releaseSuggestion() tea.Cmd {
 	port, connected := m.suggestionPort()
-	if !m.suggest.live || !connected {
+	if !m.errand.suggest.live || !connected {
 		return nil
 	}
-	m.suggest.live = false
-	sequence := m.suggest.sequence
+	m.errand.suggest.live = false
+	sequence := m.errand.suggest.sequence
 	base, _ := m.lspRequestContext()
 	return m.clientIOCommand(base, func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
@@ -183,19 +183,19 @@ func (m *App) releaseSuggestion() tea.Cmd {
 
 // onSuggestionTyping schedules an automatic request after a short pause.
 func (m *App) onSuggestionTyping(ed *editor.Editor, key tea.KeyPressMsg) {
-	if m.suggest.request != nil && m.suggest.request.automatic {
-		m.suggest.replaced++
-		m.adaptSuggestionPause()
+	if m.errand.suggest.request != nil && m.errand.suggest.request.automatic {
+		m.errand.suggest.replaced++
+		m.errand.adaptSuggestionPause()
 	}
-	if request := m.suggest.request; request != nil {
+	if request := m.errand.suggest.request; request != nil {
 		request.cancel()
-		m.suggest.request = nil
+		m.errand.suggest.request = nil
 	}
-	m.suggest.jump, m.suggest.held = nil, nil
-	if m.suggestionMode() != setting.PredictionType || !editorTypingKey(key) && key.Code != tea.KeyEnter {
+	m.errand.suggest.jump, m.errand.suggest.held = nil, nil
+	if m.errand.suggestionMode() != setting.PredictionType || !editorTypingKey(key) && key.Code != tea.KeyEnter {
 		return
 	}
-	m.scheduleSuggestion(ed, m.suggest.pause, true, false)
+	m.scheduleSuggestion(ed, m.errand.suggest.pause, true, false)
 }
 
 // onSuggestionOutcome follows what the user did with Errand's shown change.
@@ -205,7 +205,7 @@ func (m *App) onSuggestionOutcome(ed *editor.Editor, owner string, outcome edito
 	if owner != suggestionGhostOwner {
 		return
 	}
-	shown := m.suggest.shown
+	shown := m.errand.suggest.shown
 	switch outcome {
 	case editor.GhostJumped:
 		return // the change at the next place shows there; it is the same suggestion
@@ -224,20 +224,20 @@ func (m *App) onSuggestionOutcome(ed *editor.Editor, owner string, outcome edito
 			recordSuggestionOutcome(suggestionTypedThrough, shown)
 		}
 	}
-	m.suggest.shown, m.suggest.jump = nil, nil
-	if m.suggestionMode() == setting.PredictionOff {
+	m.errand.suggest.shown, m.errand.suggest.jump = nil, nil
+	if m.errand.suggestionMode() == setting.PredictionOff {
 		return
 	}
-	m.scheduleSuggestion(ed, 0, m.suggestionMode() == setting.PredictionType, m.suggestionMode() != setting.PredictionType)
+	m.scheduleSuggestion(ed, 0, m.errand.suggestionMode() == setting.PredictionType, m.errand.suggestionMode() != setting.PredictionType)
 }
 
 func (m *App) scheduleSuggestion(ed *editor.Editor, pause time.Duration, automatic, follow bool) {
-	m.cancelSuggestionIntent()
+	m.errand.cancelSuggestionIntent()
 	base, generation := m.lspRequestContext()
 	ctx, cancel := context.WithCancel(base)
 	now := time.Now()
 	due := now.Add(pause)
-	m.suggest.intent = &suggestionIntent{caret: editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}, editor: ed, revision: ed.Revision(), generation: generation,
+	m.errand.suggest.intent = &suggestionIntent{caret: editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}, editor: ed, revision: ed.Revision(), generation: generation,
 		began: now, due: due, deadline: due.Add(5 * time.Second), automatic: automatic, follow: follow, cancel: cancel}
 	m.editor.commands = append(m.editor.commands, func() tea.Msg {
 		timer := time.NewTimer(max(time.Millisecond, time.Until(due)))
@@ -253,19 +253,19 @@ func (m *App) scheduleSuggestion(ed *editor.Editor, pause time.Duration, automat
 
 // adaptSuggestionPause waits longer when typing keeps replacing requests and
 // shorter when answers arrive in use. It never depends on connection speed.
-func (m *App) adaptSuggestionPause() {
-	total := m.suggest.replaced + m.suggest.answered
+func (e *errandFeature) adaptSuggestionPause() {
+	total := e.suggest.replaced + e.suggest.answered
 	if total < 8 {
 		return
 	}
-	share := float64(m.suggest.replaced) / float64(total)
+	share := float64(e.suggest.replaced) / float64(total)
 	switch {
 	case share > 0.6:
-		m.suggest.pause = min(suggestionMaxPause, m.suggest.pause+10*time.Millisecond)
+		e.suggest.pause = min(suggestionMaxPause, e.suggest.pause+10*time.Millisecond)
 	case share < 0.3:
-		m.suggest.pause = max(suggestionMinPause, m.suggest.pause-10*time.Millisecond)
+		e.suggest.pause = max(suggestionMinPause, e.suggest.pause-10*time.Millisecond)
 	}
-	m.suggest.replaced, m.suggest.answered = m.suggest.replaced/2, m.suggest.answered/2
+	e.suggest.replaced, e.suggest.answered = e.suggest.replaced/2, e.suggest.answered/2
 }
 
 // suggestionEditorOwnsInput reports whether ed may show a suggestion now.
@@ -282,33 +282,33 @@ func (m *App) suggestionEditorOwnsInput(ed *editor.Editor) bool {
 // arrives before the edit's acknowledgement does not lose it.
 func (m *App) syncSuggestion(now time.Time) tea.Cmd {
 	var cmds []tea.Cmd
-	if m.suggest.statusStale && m.suggestionMode() != setting.PredictionOff {
+	if m.errand.suggest.statusStale && m.errand.suggestionMode() != setting.PredictionOff {
 		if cmd := m.refreshSuggestionStatus(); cmd != nil {
-			m.suggest.statusStale = false
+			m.errand.suggest.statusStale = false
 			cmds = append(cmds, cmd)
 		}
 	}
-	if request := m.suggest.request; request != nil {
+	if request := m.errand.suggest.request; request != nil {
 		ed := request.editor
 		start, end, ok := ed.SourceByteRange()
 		if request.workspace != m.ws || !m.acceptsLSPGeneration(request.generation) {
 			request.cancel()
-			m.suggest.request, m.suggest.live = nil, false
+			m.errand.suggest.request, m.errand.suggest.live = nil, false
 		} else if !m.suggestionEditorOwnsInput(ed) || ed.Revision() != request.revision || !ok || start != end || start != request.caret {
 			request.cancel()
-			m.suggest.request = nil
+			m.errand.suggest.request = nil
 			cmds = append(cmds, m.releaseSuggestion())
 		}
 	}
 	m.showPendingJump()
-	if shown := m.suggest.shown; shown != nil && m.suggest.jump == nil && shown.editor.GhostOwner() != suggestionGhostOwner {
+	if shown := m.errand.suggest.shown; shown != nil && m.errand.suggest.jump == nil && shown.editor.GhostOwner() != suggestionGhostOwner {
 		// The change left the screen without Tab, typing or Esc: the caret
 		// moved, the code changed under it or the editor lost the keys.
-		m.suggest.shown = nil
+		m.errand.suggest.shown = nil
 		cmds = append(cmds, m.releaseSuggestion())
 	}
-	if held := m.suggest.held; held != nil && !m.completionHoldsSuggestion(held.owner.editor, held.result) {
-		m.suggest.held = nil
+	if held := m.errand.suggest.held; held != nil && !m.lsp.completionHoldsSuggestion(held.owner.editor, held.result) {
+		m.errand.suggest.held = nil
 		m.showSuggestion(held.owner, held.result)
 	}
 	if cmd := m.drainSuggestionIntent(now); cmd != nil {
@@ -318,14 +318,14 @@ func (m *App) syncSuggestion(now time.Time) tea.Cmd {
 }
 
 func (m *App) drainSuggestionIntent(now time.Time) tea.Cmd {
-	intent := m.suggest.intent
+	intent := m.errand.suggest.intent
 	if intent == nil {
 		return nil
 	}
 	ed := intent.editor
 	if !m.suggestionEditorOwnsInput(ed) || ed.Revision() != intent.revision || ed.CursorLine() != intent.caret.Line || ed.CursorCol() != intent.caret.Col ||
 		!m.acceptsLSPGeneration(intent.generation) || now.After(intent.deadline) {
-		m.cancelSuggestionIntent()
+		m.errand.cancelSuggestionIntent()
 		return nil
 	}
 	if now.Before(intent.due) {
@@ -334,14 +334,14 @@ func (m *App) drainSuggestionIntent(now time.Time) tea.Cmd {
 	if _, current := ed.CurrentInsightSource(); !current {
 		return nil // wait for the core to acknowledge the edit
 	}
-	m.cancelSuggestionIntent()
+	m.errand.cancelSuggestionIntent()
 	return m.startSuggestion(ed, intent.automatic, intent.follow, intent.began)
 }
 
-func (m *App) cancelSuggestionIntent() {
-	if intent := m.suggest.intent; intent != nil {
+func (e *errandFeature) cancelSuggestionIntent() {
+	if intent := e.suggest.intent; intent != nil {
 		intent.cancel()
-		m.suggest.intent = nil
+		e.suggest.intent = nil
 	}
 }
 
@@ -349,14 +349,14 @@ func (m *App) cancelSuggestionIntent() {
 func (m *App) requestSuggestionNow() tea.Cmd {
 	ed := m.EditorState.Editor
 	switch {
-	case m.suggestionMode() == setting.PredictionOff:
+	case m.errand.suggestionMode() == setting.PredictionOff:
 		m.Feedback.NotifyInfo("Errand suggestions are off. Use the Errand icon in the header to turn them on.")
 		return nil
 	case !m.suggestionEditorOwnsInput(ed):
 		m.Feedback.NotifyInfo("Put one caret in the code, without a selection, to ask for a suggestion.")
 		return nil
 	}
-	m.suggest.dismissed = ""
+	m.errand.suggest.dismissed = ""
 	if _, current := ed.CurrentInsightSource(); !current {
 		m.scheduleSuggestion(ed, 0, false, false)
 		return nil
@@ -377,18 +377,18 @@ func (m *App) startSuggestion(ed *editor.Editor, automatic, follow bool, began t
 	if !current || !ok || start != end || source.Kind != "canonical" {
 		return nil
 	}
-	if request := m.suggest.request; request != nil {
+	if request := m.errand.suggest.request; request != nil {
 		request.cancel()
 	}
 	base, generation := m.lspRequestContext()
 	ctx, cancel := context.WithCancel(base)
-	m.suggest.sequence++
+	m.errand.suggest.sequence++
 	request := &suggestionRequest{workspace: m.ws, editor: ed, source: source, revision: ed.Revision(),
-		generation: generation, sequence: m.suggest.sequence, caret: start, began: began,
+		generation: generation, sequence: m.errand.suggest.sequence, caret: start, began: began,
 		automatic: automatic, follow: follow, cancel: cancel}
-	m.suggest.request, m.suggest.live = request, true
+	m.errand.suggest.request, m.errand.suggest.live = request, true
 	wire := insight.EditorPredictionRequest{Source: source, ViewID: suggestionViewID, Sequence: request.sequence,
-		Caret: start, Automatic: automatic, Follow: follow, Completions: m.visibleCompletionLabels(ed)}
+		Caret: start, Automatic: automatic, Follow: follow, Completions: m.lsp.visibleCompletionLabels(ed)}
 	return m.clientIOCommand(ctx, func(parent context.Context) tea.Msg {
 		call, stop := context.WithTimeout(parent, 70*time.Second)
 		defer stop()
@@ -402,8 +402,8 @@ func (m *App) startSuggestion(ed *editor.Editor, automatic, follow bool, began t
 
 // visibleCompletionLabels steers the model with the completion list the user
 // sees, the chosen row first. It is a hint, not a source of truth.
-func (m *App) visibleCompletionLabels(ed *editor.Editor) []string {
-	s := m.completion
+func (l *lspFeature) visibleCompletionLabels(ed *editor.Editor) []string {
+	s := l.completion
 	if s == nil || s.editor != ed || s.set == nil || !s.shown || s.stale {
 		return nil
 	}
@@ -434,29 +434,29 @@ func (m *App) visibleCompletionLabels(ed *editor.Editor) []string {
 // editor, revision and caret that asked.
 func (m *App) applySuggestionResult(msg suggestionResultMsg) {
 	request := msg.owner
-	if request == nil || m.suggest.request != request {
+	if request == nil || m.errand.suggest.request != request {
 		return
 	}
-	m.suggest.request = nil
+	m.errand.suggest.request = nil
 	request.cancel()
 	if request.workspace != m.ws || !m.acceptsLSPGeneration(request.generation) {
 		return
 	}
-	m.suggest.answered++
+	m.errand.suggest.answered++
 	if msg.err != nil {
 		if errors.Is(msg.err, context.Canceled) || errors.Is(msg.err, context.DeadlineExceeded) ||
 			strings.Contains(msg.err.Error(), "newer suggestion request") {
 			return
 		}
-		m.suggest.problem = suggestionProblemText(msg.err)
+		m.errand.suggest.problem = suggestionProblemText(msg.err)
 		if !request.automatic && !request.follow {
-			m.Feedback.NotifyInfo(m.suggest.problem)
+			m.Feedback.NotifyInfo(m.errand.suggest.problem)
 		}
 		m.forceFrame()
 		return
 	}
-	m.suggest.problem = ""
-	m.suggest.status = msg.result.Status
+	m.errand.suggest.problem = ""
+	m.errand.suggest.status = msg.result.Status
 	if !m.suggestionStillAsked(request, msg.result) {
 		return
 	}
@@ -466,11 +466,11 @@ func (m *App) applySuggestionResult(msg suggestionResultMsg) {
 		}
 		return
 	}
-	if (request.automatic || request.follow) && suggestionKey(request.editor, msg.result) == m.suggest.dismissed {
+	if (request.automatic || request.follow) && suggestionKey(request.editor, msg.result) == m.errand.suggest.dismissed {
 		return
 	}
-	if m.completionHoldsSuggestion(request.editor, msg.result) {
-		m.suggest.held = &msg // shown when the completion list closes
+	if m.lsp.completionHoldsSuggestion(request.editor, msg.result) {
+		m.errand.suggest.held = &msg // shown when the completion list closes
 		return
 	}
 	m.showSuggestion(request, msg.result)
@@ -488,11 +488,11 @@ func (m *App) suggestionStillAsked(request *suggestionRequest, result insight.Ed
 // completionHoldsSuggestion reports that the completion list owns Tab: a
 // row is chosen, its own inline text shows, or the suggestion does not
 // continue the single row. The suggestion then waits for the list to close.
-func (m *App) completionHoldsSuggestion(ed *editor.Editor, result insight.EditorPredictionResult) bool {
+func (l *lspFeature) completionHoldsSuggestion(ed *editor.Editor, result insight.EditorPredictionResult) bool {
 	if owner := ed.GhostOwner(); owner != "" && owner != suggestionGhostOwner {
 		return true
 	}
-	s := m.completion
+	s := l.completion
 	if s == nil || s.editor != ed || s.set == nil || !s.shown || s.stale {
 		return false
 	}
@@ -526,37 +526,37 @@ func (m *App) showSuggestion(request *suggestionRequest, result insight.EditorPr
 		err = ed.SetSuggestion(suggestionGhostOwner, request.revision, editor.Suggestion{Start: lineEnd, End: lineEnd,
 			Marker: fmt.Sprintf("  ⇥ line %d", line+1), JumpTo: result.Start})
 		if err == nil {
-			m.suggest.jump = &suggestionJump{editor: ed, revision: request.revision, start: result.Start, end: result.End, text: result.Text}
+			m.errand.suggest.jump = &suggestionJump{editor: ed, revision: request.revision, start: result.Start, end: result.End, text: result.Text}
 		}
 	default:
 		return
 	}
 	if err != nil {
-		m.suggest.jump = nil
+		m.errand.suggest.jump = nil
 		return
 	}
-	m.suggest.shown = &suggestionShown{editor: ed, sources: result.Sources, at: time.Now()}
-	recordSuggestionShown(request.began, m.suggest.shown)
+	m.errand.suggest.shown = &suggestionShown{editor: ed, sources: result.Sources, at: time.Now()}
+	recordSuggestionShown(request.began, m.errand.suggest.shown)
 	m.forceFrame()
 }
 
 // showPendingJump shows the change at the next place once the first Tab has
 // moved the caret there.
 func (m *App) showPendingJump() {
-	jump := m.suggest.jump
+	jump := m.errand.suggest.jump
 	if jump == nil {
 		return
 	}
 	ed := jump.editor
 	if ed != m.EditorState.Editor || ed.Revision() != jump.revision {
-		m.suggest.jump = nil
+		m.errand.suggest.jump = nil
 		return
 	}
 	if _, shown := ed.GhostSuggestion(); shown {
 		return // the marker is still on screen
 	}
 	start, end, ok := ed.SourceByteRange()
-	m.suggest.jump = nil
+	m.errand.suggest.jump = nil
 	if !ok || start != end || start != jump.start || !m.suggestionEditorOwnsInput(ed) {
 		return
 	}
@@ -584,16 +584,16 @@ func (m *App) noteSuggestionDismissed(ed *editor.Editor) {
 		return
 	}
 	if s.Marker != "" {
-		if jump := m.suggest.jump; jump != nil {
-			m.suggest.dismissed = suggestionKey(ed, insight.EditorPredictionResult{Start: jump.start, End: jump.end, Text: jump.text})
+		if jump := m.errand.suggest.jump; jump != nil {
+			m.errand.suggest.dismissed = suggestionKey(ed, insight.EditorPredictionResult{Start: jump.start, End: jump.end, Text: jump.text})
 		}
 	} else {
-		m.suggest.dismissed = suggestionKey(ed, insight.EditorPredictionResult{Start: s.Start, End: s.End, Text: s.Text})
+		m.errand.suggest.dismissed = suggestionKey(ed, insight.EditorPredictionResult{Start: s.Start, End: s.End, Text: s.Text})
 	}
-	if shown := m.suggest.shown; shown != nil {
+	if shown := m.errand.suggest.shown; shown != nil {
 		recordSuggestionOutcome(suggestionDismissed, shown)
 	}
-	m.suggest.shown, m.suggest.jump = nil, nil
+	m.errand.suggest.shown, m.errand.suggest.jump = nil, nil
 	m.runDetachedAsyncCmd(m.releaseSuggestion())
 }
 
@@ -629,11 +629,11 @@ func (m *App) applySuggestionStatus(msg suggestionStatusMsg) {
 	if msg.workspace != m.ws || msg.err != nil {
 		return
 	}
-	m.suggest.status = msg.status
+	m.errand.suggest.status = msg.status
 	if msg.status.Mode != setting.PredictionOff && !msg.status.Ready {
-		m.suggest.problem = msg.status.Reason
+		m.errand.suggest.problem = msg.status.Reason
 	} else if msg.status.Ready {
-		m.suggest.problem = ""
+		m.errand.suggest.problem = ""
 	}
 	m.forceFrame()
 }
@@ -641,7 +641,7 @@ func (m *App) applySuggestionStatus(msg suggestionStatusMsg) {
 // suggestionMenuSections extends the workspace Errand menu while an editor
 // is visible. The normal input owner still controls 'Suggest now'.
 func (m *App) suggestionMenuSections() []ui.ContextMenuSection {
-	mode := m.suggestionMode()
+	mode := m.errand.suggestionMode()
 	canSuggest := m.EditorState != nil && m.suggestionEditorOwnsInput(m.EditorState.Editor)
 	choice := func(label string, value setting.EditorPredictionMode, detail string) ui.ContextMenuItem {
 		mark := "  "
@@ -656,10 +656,10 @@ func (m *App) suggestionMenuSections() []ui.ContextMenuSection {
 		choice("As I type", setting.PredictionType, ""),
 	}}
 	var info []ui.ContextMenuItem
-	if m.suggest.problem != "" {
-		info = append(info, ui.ContextMenuItem{Label: m.suggest.problem, Disabled: true})
+	if m.errand.suggest.problem != "" {
+		info = append(info, ui.ContextMenuItem{Label: m.errand.suggest.problem, Disabled: true})
 	}
-	status := m.suggest.status
+	status := m.errand.suggest.status
 	if status.MeasuredLatencyMS > 0 {
 		info = append(info, ui.ContextMenuItem{Label: fmt.Sprintf("Speed: about %d ms", status.MeasuredLatencyMS), Disabled: true})
 	}
@@ -695,7 +695,7 @@ func groupDigits(n int64) string {
 // chooseSuggestionMode turns suggestions on after asking once, the first time
 // in a workspace, where the code goes. Off needs no question.
 func (m *App) chooseSuggestionMode(mode setting.EditorPredictionMode) {
-	if mode == m.suggestionMode() {
+	if mode == m.errand.suggestionMode() {
 		return
 	}
 	edits := []setting.Edit{{Path: []string{"prediction", "mode"}, After: []byte(`"` + string(mode) + `"`)}}
@@ -703,7 +703,7 @@ func (m *App) chooseSuggestionMode(mode setting.EditorPredictionMode) {
 		m.runDetachedAsyncCmd(m.saveSettingsShortcut(setting.ScopeWorkspace, edits, "Errand suggestions are off.", nil, 0))
 		return
 	}
-	limit := m.suggest.limit
+	limit := m.errand.suggest.limit
 	if limit <= 0 {
 		limit = setting.DefaultPredictionHourlyTokens
 	}
@@ -715,16 +715,16 @@ func (m *App) chooseSuggestionMode(mode setting.EditorPredictionMode) {
 	save := func() tea.Cmd {
 		return tea.Batch(m.saveSettingsShortcut(setting.ScopeWorkspace, edits, label, nil, 0), m.refreshSuggestionStatus())
 	}
-	if m.suggestionMode() != setting.PredictionOff {
+	if m.errand.suggestionMode() != setting.PredictionOff {
 		m.runDetachedAsyncCmd(save())
 		return
 	}
 	// The first time in a workspace, ask once where the code goes.
 	consent := &suggestionConsent{owner: m.ws, generation: m.workspaces.switchGen.Load(), save: save}
-	m.suggest.consent = consent
+	m.errand.suggest.consent = consent
 	m.openConfirmModal(suggestionConsentOverlay, m.suggestionConsentFrame(), m.activateSuggestionConsent, func() {
-		if m.suggest.consent == consent {
-			m.suggest.consent = nil
+		if m.errand.suggest.consent == consent {
+			m.errand.suggest.consent = nil
 		}
 	})
 }
@@ -751,7 +751,7 @@ func (m *App) suggestionConsentFrame() *ui.ComponentWidget {
 }
 
 func (m *App) activateSuggestionConsent(choice int) tea.Cmd {
-	consent := m.suggest.consent
+	consent := m.errand.suggest.consent
 	if consent == nil || choice < 0 || choice > 1 {
 		return nil
 	}
@@ -764,7 +764,7 @@ func (m *App) activateSuggestionConsent(choice int) tea.Cmd {
 
 // suggestionConsentInput routes keys to the open consent question.
 func (m *App) suggestionConsentInput(key tea.KeyPressMsg) (bool, tea.Cmd) {
-	if m.suggest.consent == nil {
+	if m.errand.suggest.consent == nil {
 		return false, nil
 	}
 	return m.confirmModalInput(suggestionConsentOverlay, key, false, m.activateSuggestionConsent)

@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 )
 
 // ExecutionService is the workspace-owned execution and integration authority.
@@ -87,7 +86,7 @@ func (s *Session) SelectExecution(ctx context.Context, id string, revision uint6
 	if err := s.ValidateHistoryAdmission(); err != nil {
 		return ExecutionSelection{}, err
 	}
-	if ctx.Err() != nil || atomic.LoadInt32(&s.closing) != 0 {
+	if ctx.Err() != nil || s.closing.Load() != 0 {
 		return ExecutionSelection{}, errors.New("session execution selection is cancelled or closing")
 	}
 	if id != "" {

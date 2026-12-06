@@ -51,9 +51,9 @@ func TestComposerPrivateClientsSameSession(t *testing.T) {
 		app.ActiveSession = sess
 		cmd := app.hydrateComposerDraftCmd()
 		app.applyComposerDraft(cmd().(composerDraftLoadedMsg))
-		app.Input.SetInput(id + " private draft")
-		app.Input.UseReferenceIDs([]string{id + "-ref"})
-		app.Input.SetCursorFlat(len(id))
+		app.composer.input.SetInput(id + " private draft")
+		app.composer.input.UseReferenceIDs([]string{id + "-ref"})
+		app.composer.input.SetCursorFlat(len(id))
 		app.flushComposerDraft()
 		if app.composer.draftErr != nil {
 			t.Fatal(app.composer.draftErr)
@@ -107,7 +107,7 @@ func TestComposerDraftSwitchFlushAfterSessionIsPublishedAgain(t *testing.T) {
 	before := workspace.NewSession("restarted", dir, nil, nil)
 	app.ActiveSession = before
 	app.applyComposerDraft(app.hydrateComposerDraftCmd()().(composerDraftLoadedMsg))
-	app.Input.SetInput("typed before the restart")
+	app.composer.input.SetInput("typed before the restart")
 	app.flushComposerDraft()
 	if err := app.composer.draftErr; err != nil {
 		t.Fatal(err)
@@ -118,10 +118,10 @@ func TestComposerDraftSwitchFlushAfterSessionIsPublishedAgain(t *testing.T) {
 	if cmd := app.hydrateComposerDraftCmd(); cmd != nil {
 		app.applyComposerDraft(cmd().(composerDraftLoadedMsg))
 	}
-	if got := app.Input.Value(); got != "typed before the restart" {
+	if got := app.composer.input.Value(); got != "typed before the restart" {
 		t.Fatalf("composer after the restart = %q", got)
 	}
-	app.Input.SetInput("typed after the restart")
+	app.composer.input.SetInput("typed after the restart")
 	app.flushComposerDraft()
 	if err := app.composer.draftErr; err != nil {
 		t.Fatalf("draft flush after the restart: %v", err)
@@ -149,7 +149,7 @@ func TestComposerDraftSaveForOtherSessionKeepsItsOwnText(t *testing.T) {
 	other := workspace.NewSession("other", t.TempDir(), nil, nil)
 	app.ActiveSession = active
 	app.applyComposerDraft(app.hydrateComposerDraftCmd()().(composerDraftLoadedMsg))
-	app.Input.SetInput("text for the active session")
+	app.composer.input.SetInput("text for the active session")
 	app.persistComposerDraftFor(other)
 	app.composer.draftWrites.Wait()
 	c := app.composer.draftClient
@@ -170,15 +170,15 @@ func TestComposerPrivateBindingRejectsOldLoadAndEpoch(t *testing.T) {
 	cmd := app.hydrateComposerDraftCmd()
 	old := cmd().(composerDraftLoadedMsg)
 	app.applyComposerDraft(old)
-	app.Input.SetInput("old workspace")
+	app.composer.input.SetInput("old workspace")
 	if err := app.ChangeComposerDraftWorkspace("new-workspace"); err != nil {
 		t.Fatal(err)
 	}
 	cmd = app.hydrateComposerDraftCmd()
 	app.applyComposerDraft(cmd().(composerDraftLoadedMsg))
-	app.Input.SetInput("new workspace")
+	app.composer.input.SetInput("new workspace")
 	app.applyComposerDraft(old)
-	if app.Input.Value() != "new workspace" {
+	if app.composer.input.Value() != "new workspace" {
 		t.Fatal("old namespace load overwrote new draft")
 	}
 	c := app.composer.draftClient

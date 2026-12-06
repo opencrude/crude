@@ -85,7 +85,7 @@ func signatureTestApp(t *testing.T, width int) (*App, *signatureTestService) {
 	app.ws = &signatureTestWorkspace{Workspace: original, service: service}
 	t.Cleanup(func() { app.closeSignatureHelp(); app.ws = original })
 	app.width, app.height = width, 32
-	app.Input.SetInput("keep the private draft")
+	app.composer.input.SetInput("keep the private draft")
 	app.setFocusEditor()
 	app.paintShellFrame()
 	return app, service
@@ -113,7 +113,7 @@ func TestSignatureEditorEntryPaintAndEscapePreserveText(t *testing.T) {
 		app, service := signatureTestApp(t, width)
 		before := app.EditorState.Editor.Value()
 		_, cmd := app.dispatchEditorKey(tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt})
-		if cmd == nil || app.signatureHelp == nil {
+		if cmd == nil || app.lsp.signature == nil {
 			t.Fatal("registry-backed Alt+I did not request parameter information")
 		}
 		app.Update(cmd())
@@ -152,7 +152,7 @@ func TestSignatureEditorEntryPaintAndEscapePreserveText(t *testing.T) {
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 		if app.overlayHost.IsOpen(signatureHelpID) || !app.EditorState.Editor.IsOpen() ||
-			app.EditorState.Editor.Value() != before || app.Input.Value() != "keep the private draft" {
+			app.EditorState.Editor.Value() != before || app.composer.input.Value() != "keep the private draft" {
 			t.Fatal("Escape dismissed source/draft instead of the parameter reader")
 		}
 	}
@@ -182,11 +182,11 @@ func TestSignatureRepliesCannotFollowAnInvalidatedInvocation(t *testing.T) {
 			case "escape":
 				app.dispatchEditorKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 			case "timeout":
-				app.signatureHelp.deadline = time.Now().Add(-time.Second)
+				app.lsp.signature.deadline = time.Now().Add(-time.Second)
 			}
 			app.syncSignatureHelp()
 			app.Update(command())
-			if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+			if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 				t.Fatal("late semantic reply reopened a retired parameter reader")
 			}
 			if change == "timeout" && !signatureHasNotice(app, "Could not load parameter information. Try again.") {
@@ -201,7 +201,7 @@ func TestSignatureContextPublicationBarrierAndRetirement(t *testing.T) {
 	service.context = 6 // current replica precedes the result's context 7
 	cmd := app.requestSignatureHelpCmd()
 	app.Update(cmd())
-	if app.signatureHelp == nil || app.signatureHelp.shown || app.overlayHost.IsOpen(signatureHelpID) {
+	if app.lsp.signature == nil || app.lsp.signature.shown || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("result painted against an older replica context")
 	}
 	service.context = 7
@@ -211,7 +211,7 @@ func TestSignatureContextPublicationBarrierAndRetirement(t *testing.T) {
 	}
 	service.context = 8
 	app.syncSignatureHelp()
-	if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+	if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("parameter reader survived changed build/provider context")
 	}
 }
@@ -219,10 +219,10 @@ func TestSignatureContextPublicationBarrierAndRetirement(t *testing.T) {
 func TestSignatureSupersedingRequestCannotReuseOldToken(t *testing.T) {
 	app, _ := signatureTestApp(t, 100)
 	first := app.requestSignatureHelpCmd()
-	old := app.signatureHelp
+	old := app.lsp.signature
 	second := app.requestSignatureHelpCmd()
 	app.Update(first())
-	if app.signatureHelp == old || app.overlayHost.IsOpen(signatureHelpID) {
+	if app.lsp.signature == old || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("old invocation overwrote a newer one at identical source/caret")
 	}
 	app.Update(second())
@@ -249,7 +249,7 @@ func TestSignaturePendingSourceUnsupportedAndEmptyStayDistinct(t *testing.T) {
 			}
 			cmd := app.requestSignatureHelpCmd()
 			app.Update(cmd())
-			if app.overlayHost.IsOpen(signatureHelpID) || app.signatureHelp != nil {
+			if app.overlayHost.IsOpen(signatureHelpID) || app.lsp.signature != nil {
 				t.Fatal("absent/unsupported information fabricated a semantic reader")
 			}
 			want := "No parameter information at this position"
@@ -291,7 +291,7 @@ func TestSignatureEmptyEvidenceUsesTheSameSourceContextFence(t *testing.T) {
 			app.Update(cmd())
 			const empty = "No parameter information at this position"
 			if change == "exact" {
-				if !signatureHasNotice(app, empty) || app.signatureHelp != nil {
+				if !signatureHasNotice(app, empty) || app.lsp.signature != nil {
 					t.Fatal("exact supported empty result lost its distinct status")
 				}
 				return
@@ -300,15 +300,15 @@ func TestSignatureEmptyEvidenceUsesTheSameSourceContextFence(t *testing.T) {
 				t.Fatal("stale/unobserved empty answer became visible negative semantic evidence")
 			}
 			if change == "replica-behind" {
-				if app.signatureHelp == nil {
+				if app.lsp.signature == nil {
 					t.Fatal("future-context empty result did not wait for its publication")
 				}
 				service.context = 7
 				app.syncSignatureHelp()
-				if !signatureHasNotice(app, empty) || app.signatureHelp != nil {
+				if !signatureHasNotice(app, empty) || app.lsp.signature != nil {
 					t.Fatal("exact published context did not release eligible empty evidence")
 				}
-			} else if app.signatureHelp != nil {
+			} else if app.lsp.signature != nil {
 				t.Fatal("stale empty result remained current")
 			}
 		})
@@ -332,7 +332,7 @@ func TestSignaturePendingReaderRetiresOnRenderedDockFocus(t *testing.T) {
 	}
 	app.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
-	if !app.terminalDockOwnsKeys() || app.signatureHelp != nil {
+	if !app.terminalDockOwnsKeys() || app.lsp.signature != nil {
 		t.Fatal("rendered dock focus retained the pending editor invocation")
 	}
 	app.Update(cmd()) // a backend that ignores cancellation must not steal focus
@@ -372,7 +372,7 @@ func TestSignaturePendingReaderRetiresOnNonmodalSessionPanel(t *testing.T) {
 	}
 	app.Update(tea.MouseClickMsg{X: target.X + target.W/2, Y: target.Y + 2, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: target.X + target.W/2, Y: target.Y + 2, Button: tea.MouseLeft})
-	if !app.sessionDeckFocused() || app.signatureHelp != nil {
+	if !app.sessionDeckFocused() || app.lsp.signature != nil {
 		t.Fatal("session panel focus retained the editor invocation")
 	}
 	app.Update(cmd())
@@ -393,7 +393,7 @@ func TestSignatureLoadingNoticeIsExactAndClearsOnRetirement(t *testing.T) {
 	}
 	app.ws.(*signatureTestWorkspace).service = nil
 	if cmd := app.requestSignatureHelpCmd(); cmd != nil ||
-		!signatureHasNotice(app, "No language server is running. Open Problems to start it.") {
+		!signatureHasNotice(app, "No language server runs for this file. Open Language Tools in Settings to set one up.") {
 		t.Fatal("no-server state did not give its distinct refusal")
 	}
 }

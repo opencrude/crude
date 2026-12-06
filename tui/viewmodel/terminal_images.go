@@ -147,23 +147,23 @@ func (m *App) configureReferenceGraphics(screen *textoverlay.Screen) {
 }
 
 func (m *App) refreshReferenceGraphics() {
-	if m.referenceOverlay != nil {
-		m.configureReferenceGraphics(m.referenceOverlay.screen)
+	if m.composer.referenceOverlay != nil {
+		m.configureReferenceGraphics(m.composer.referenceOverlay.screen)
 	}
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return
 	}
 	changed := false
-	for _, view := range m.mainPanes.views {
+	for _, view := range m.panes.layout.views {
 		if view.image != nil && m.configureImageGraphics(view.image) {
 			changed = true
 		}
 	}
 	if changed {
 		if m.rootHost != nil {
-			m.rootHost.MarkComponentPaint(m.mainPanes.ID())
+			m.rootHost.MarkComponentPaint(m.panes.layout.ID())
 		}
-		for _, pane := range m.mainPanes.windows {
+		for _, pane := range m.panes.layout.windows {
 			pane.fw.MarkContentDirty()
 		}
 	}

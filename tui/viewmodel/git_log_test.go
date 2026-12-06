@@ -127,7 +127,7 @@ func TestGitLogPagesRejectOldResults(t *testing.T) {
 	if len(app.git.log.entries) != 0 {
 		t.Fatal("an old workspace refreshed the displayed history")
 	}
-	app.cancelGitLog()
+	app.git.cancelLog()
 }
 
 func TestGitLogFilterValidatesPathAndDates(t *testing.T) {

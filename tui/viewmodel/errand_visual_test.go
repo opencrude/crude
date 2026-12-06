@@ -49,7 +49,7 @@ func TestErrandAndTabTooltipVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.activateAgentWindowTab(main)
-	app.Input.SetInput("Main session draft stays here.")
+	app.composer.input.SetInput("Main session draft stays here.")
 	runAppCommand(t, app, app.taskWorkspaceErrand("<tool_setup_task>Set up YAML</tool_setup_task>", "Set up 1 code intelligence tool: yaml-language-server."))
 	model := &errandVisualModel{App: app, release: gate.Release, file: file}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
@@ -110,7 +110,7 @@ func (m *errandVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF4:
 			ok := false
-			draft := m.Input.Value() == "Main session draft stays here."
+			draft := m.composer.input.Value() == "Main session draft stays here."
 			// Errand never takes the user's tab: it stays minimized and its
 			// tab is not selected.
 			errand := m.workspaceErrandAgent()
@@ -130,7 +130,7 @@ func (m *errandVisualModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if !ok {
 				m.failure = fmt.Errorf("phase %d: required state was not reached (prompt=%v prompts=%d active=%q kept=%v draft=%q)",
-					m.phase, m.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.agents.prompts), m.AgentView.ActiveID(), kept, m.Input.Value())
+					m.phase, m.overlayHost.IsOpen(ui.OverlayAgentPrompt), len(m.agents.prompts), m.AgentView.ActiveID(), kept, m.composer.input.Value())
 			} else {
 				m.phase++
 			}

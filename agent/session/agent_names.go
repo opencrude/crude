@@ -136,12 +136,6 @@ func composeAgentName(tier int, offset *big.Int) string {
 	return strings.Join(words, " ")
 }
 
-// agentNameAt is the unshuffled catalog order.
-func agentNameAt(index *big.Int) string {
-	tier, offset, _ := agentNameTier(index)
-	return composeAgentName(tier, offset)
-}
-
 // shuffledAgentName maps index through a keyed bijection of its own tier.
 func shuffledAgentName(index *big.Int, key []byte) string {
 	tier, offset, size := agentNameTier(index)

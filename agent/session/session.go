@@ -17,7 +17,6 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/agent/plan"
-	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
 	"crude/agent/sessiondb"
@@ -164,12 +163,12 @@ type Session struct {
 	db         *sql.DB
 	dbPath     string
 	turnNumber int
-	closing    int32
+	closing    atomic.Int32
 	// pruned records that Close found nothing durable to keep and removed the
 	// session's storage; the workspace registry must then forget the session.
 	pruned        atomic.Bool
 	retained      atomic.Bool // a workspace service owns this identity even before its first input
-	hardCancelled int32
+	hardCancelled atomic.Int32
 	activeTurns   atomic.Int32
 	turnGate      turnGate
 	compactionMu  sync.Mutex
@@ -548,7 +547,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 }
 
 func (s *Session) Close() {
-	if !atomic.CompareAndSwapInt32(&s.closing, 0, 1) {
+	if !s.closing.CompareAndSwap(0, 1) {
 		return
 	}
 	s.finishClose()
@@ -561,7 +560,7 @@ func (s *Session) CloseIdle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !atomic.CompareAndSwapInt32(&s.closing, 0, 1) {
+	if !s.closing.CompareAndSwap(0, 1) {
 		release()
 		return errors.New("the session is already closing")
 	}
@@ -791,26 +790,6 @@ func (s *Session) ModelIdentity() conversation.TurnIdentity {
 	return conversation.TurnIdentity{ModelID: main.Model, AccountID: main.AccountID, ProviderID: s.cfg.Accounts[main.AccountID].ProviderID}
 }
 
-func (s *Session) systemPrompt(multiAgent bool) string {
-	model := ""
-	if s != nil && s.cfg != nil {
-		model = s.ModelName()
-	}
-	return s.systemPromptForModel(multiAgent, model)
-}
-
-func (s *Session) systemPromptForModel(multiAgent bool, model string) string {
-	var cfg *Config
-	if s != nil {
-		s.mu.Lock()
-		if s.cfg != nil {
-			cfg = copyConfig(s.cfg)
-		}
-		s.mu.Unlock()
-	}
-	return rootprompt.BuildRoot(s.rootOptions(cfg, multiAgent, false, model, s.WorkDir()))
-}
-
 func (s *Session) SessionID() string {
 	return s.sessionID
 }
@@ -864,7 +843,7 @@ func (s *Session) initSubAgentRunnerFor(runtime bool) bool {
 	defer s.orchMu.Unlock()
 	s.subAgentMu.Lock()
 	defer s.subAgentMu.Unlock()
-	if atomic.LoadInt32(&s.closing) != 0 {
+	if s.closing.Load() != 0 {
 		return false
 	}
 	if s.subAgentSup != nil {
@@ -989,7 +968,7 @@ func loadSubAgentSnapshotDB(dbPath, agentID string) (sessiondb.SessionMeta, []se
 }
 
 func (s *Session) HardCancel() {
-	atomic.StoreInt32(&s.hardCancelled, 1)
+	s.hardCancelled.Store(1)
 	s.CancelCompaction("")
 	s.orchMu.Lock()
 	orchestrators := make([]*Orchestrator, 0, len(s.orchestrators))
@@ -1064,7 +1043,7 @@ func (s *Session) ResolveBlock(id string, response conversation.BlockResponse) b
 }
 
 func (s *Session) isHardCancelled() bool {
-	return atomic.LoadInt32(&s.hardCancelled) == 1
+	return s.hardCancelled.Load() == 1
 }
 
 // IsTurnActive reports whether this session currently owns a provider/tool
@@ -1097,7 +1076,7 @@ func (s *Session) IsTurnActive() bool {
 }
 
 func (s *Session) clearHardCancel() {
-	atomic.StoreInt32(&s.hardCancelled, 0)
+	s.hardCancelled.Store(0)
 }
 
 func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
@@ -1120,7 +1099,7 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 		rootCategory = CategoryDefault
 	}
 	s.orchMu.Lock()
-	if atomic.LoadInt32(&s.closing) == 1 {
+	if s.closing.Load() == 1 {
 		s.orchMu.Unlock()
 		return nil, fmt.Errorf("session is closing")
 	}
@@ -1144,7 +1123,7 @@ func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 		runner.SetOrchestratorID(o.ID)
 	}
 
-	if atomic.LoadInt32(&s.closing) == 1 {
+	if s.closing.Load() == 1 {
 		s.orchMu.Unlock()
 		s.runtimeProfile.RemoveOverride(o.ID)
 		return nil, fmt.Errorf("session is closing")

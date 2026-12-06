@@ -39,7 +39,7 @@ func TestAutomaticCompletionVisualAcceptance(t *testing.T) {
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if !model.suggestionsSeen || eds[0].Value() != "privateValue" || model.Input.Value() != "private draft" {
+	if !model.suggestionsSeen || eds[0].Value() != "privateValue" || model.composer.input.Value() != "private draft" {
 		t.Fatal("native typing did not show and accept suggestions without changing the private draft")
 	}
 }
@@ -55,7 +55,7 @@ func (m *automaticCompletionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd
 		return m, tea.Quit
 	}
 	_, cmd := m.App.Update(msg)
-	m.suggestionsSeen = m.suggestionsSeen || m.completion != nil && m.completion.screen != nil
+	m.suggestionsSeen = m.suggestionsSeen || m.lsp.completion != nil && m.lsp.completion.screen != nil
 	return m, cmd
 }
 
@@ -92,10 +92,10 @@ func TestCompletionSettingsVisualAcceptance(t *testing.T) {
 		edits = len(body.Model().Edits())
 	}
 	passed := edits == 0 && !settings.AutoComplete && settings.CompletionDelay() == 0 &&
-		settings.CompletionAcceptance() == "enter" && model.Input.Value() == "private draft"
+		settings.CompletionAcceptance() == "enter" && model.composer.input.Value() == "private draft"
 	result := fmt.Sprintf("COMPLETION_SETTINGS_VISUAL passed=%t auto=%t delay=%d accept=%s edits=%d draftPreserved=%t\n",
 		passed, settings.AutoComplete, settings.CompletionDelay(), settings.CompletionAcceptance(), edits,
-		model.Input.Value() == "private draft")
+		model.composer.input.Value() == "private draft")
 	if path := os.Getenv("CRUDE_COMPLETION_SETTINGS_VISUAL_RESULT"); path != "" {
 		if err := os.WriteFile(path, []byte(result), 0600); err != nil {
 			t.Fatal(err)

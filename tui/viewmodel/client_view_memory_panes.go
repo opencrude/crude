@@ -120,12 +120,12 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		}
 	}
 	// The launch target was admitted by the core, not read from the saved profile.
-	if m.launchFile != "" && memory.ActivePane >= 0 && memory.ActivePane < len(panes) {
+	if m.savedViews.launchFile != "" && memory.ActivePane >= 0 && memory.ActivePane < len(panes) {
 		p := &panes[memory.ActivePane]
-		if !slices.Contains(p.Files, m.launchFile) {
-			p.Files = append(p.Files, m.launchFile)
+		if !slices.Contains(p.Files, m.savedViews.launchFile) {
+			p.Files = append(p.Files, m.savedViews.launchFile)
 		}
-		p.Active = m.launchFile
+		p.Active = m.savedViews.launchFile
 	}
 	restored := make([]window.GroupID, len(panes))
 	if !m.buildRememberedPaneTree(memory.PaneLayout, groups[0], restored) {
@@ -145,8 +145,8 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		restoreForeground := restored[i] == active
 		entryFile, newFile := "", ""
 		if restoreForeground {
-			entryFile = m.launchFile
-			if m.launchFileMissing {
+			entryFile = m.savedViews.launchFile
+			if m.savedViews.launchFileMissing {
 				newFile = entryFile
 			}
 		}
@@ -170,7 +170,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		})
 	}
 	if queued {
-		m.paneRestoreCeiling = m.paneFileOpenSeq
+		m.panes.restoreCeiling = m.panes.fileOpenSeq
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 )
 
 // historyAdmissions supplements the session admission owner without extending
@@ -35,7 +34,7 @@ func (s *Session) BeginHistoryRestoreLease(ctx context.Context) (func(), error) 
 	}
 	s.admissionMu.Lock()
 	defer s.admissionMu.Unlock()
-	if atomic.LoadInt32(&s.closing) != 0 || len(s.pendingAdmissions) != 0 || s.HasActiveTurns() {
+	if s.closing.Load() != 0 || len(s.pendingAdmissions) != 0 || s.HasActiveTurns() {
 		return nil, errors.New("stop active or pending agent turns before restoring history")
 	}
 	if _, loaded := historyAdmissions.LoadOrStore(s, struct{}{}); loaded {

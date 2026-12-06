@@ -142,11 +142,11 @@ func (m *App) inspectShell() shellInspection {
 	}
 	raw, _ := json.Marshal(s)
 	stamp := sha256.Sum256(raw)
-	if m.shellControlRevision == 0 || stamp != m.shellControlStamp {
-		m.shellControlRevision++
-		m.shellControlStamp = stamp
+	if m.control.revision == 0 || stamp != m.control.stamp {
+		m.control.revision++
+		m.control.stamp = stamp
 	}
-	s.Revision = m.shellControlRevision
+	s.Revision = m.control.revision
 	return s
 }
 
@@ -273,7 +273,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			Node       control.Node       `json:"node"`
 		}{resolved, node})
 	case "shell.control":
-		if m.shellControlPending >= 16 {
+		if m.control.pending >= 16 {
 			return m.failShellControl(msg, control.Unavailable, "shell operation capacity exceeded before effect")
 		}
 		owner, localID, err := m.resolveControlHost(generic.ComponentID, port.ControlIdentity())
@@ -317,7 +317,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		} else if _, ordinaryQuestion := owner.body.(*question.Screen); ordinaryQuestion && res.Cmd == nil && actionCmd == nil {
 			// Editing an ordinary question is a local draft mutation, not a
 			// permission decision merely because its deck blocks input.
-		} else if m.DirtyPromptPath != "" || m.sessionDeckBlocking() || owner.host != m.rootHost && m.sessionDecisionPending() {
+		} else if m.editor.dirtyPromptPath != "" || m.sessionDeckBlocking() || owner.host != m.rootHost && m.sessionDecisionPending() {
 			// A docked session decision leaves the root surfaces usable, so
 			// only actions inside the deck or a floating owner are pending it.
 			result.State = control.PendingDecision
@@ -450,7 +450,7 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			m.releaseTabBarFocus()
 		} else {
 			cmd := m.handleAgentTabClose(index)
-			if m.DirtyPromptPath != "" {
+			if m.editor.dirtyPromptPath != "" {
 				result.State = control.PendingDecision
 			} else if m.Win.IndexOf(in.Tab) >= 0 {
 				return m.failShellControl(msg, control.Unavailable, "tab cannot be closed")
@@ -722,16 +722,16 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 						done.reviewOwner = p
 					}
 				}
-				if s := m.codeActions; m.codeActionsVisible(s) && owner.window == m.overlayHost.Window(codeActionsOverlay) {
+				if s := m.lsp.codeActions; m.codeActionsVisible(s) && owner.window == m.overlayHost.Window(codeActionsOverlay) {
 					done.actionOwner = s
 				}
-				if s := m.navigation; m.navigationCurrent(s) && owner.window == m.overlayHost.Window(navigationOverlay) {
+				if s := m.lsp.navigation; m.navigationCurrent(s) && owner.window == m.overlayHost.Window(navigationOverlay) {
 					done.navOwner = s
 				}
-				if s := m.inlayInspector; m.inlayInspectorCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayInlayHints) {
+				if s := m.lsp.inlayInspector; m.inlayInspectorCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayInlayHints) {
 					done.inlayOwner = s
 				}
-				if s := m.completion; m.completionCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayCompletion) {
+				if s := m.lsp.completion; m.completionCurrent(s) && owner.window == m.overlayHost.Window(ui.OverlayCompletion) {
 					done.completionOwner = s
 				}
 				if v := m.history.safety; m.historySafetyVisible(v) && owner.window == m.overlayHost.Window(ui.OverlayLocalHistory) {
@@ -744,10 +744,10 @@ func (m *App) captureShellControl(msg shellport.ControlRequestMsg) shellControlD
 }
 
 func (m *App) awaitCapturedShellControl(done shellControlDoneMsg, cmd tea.Cmd, transform func(tea.Msg) tea.Msg) tea.Cmd {
-	if m.shellControlPending >= 16 {
+	if m.control.pending >= 16 {
 		return m.failShellControl(done.request, control.Unavailable, "shell operation capacity exceeded")
 	}
-	m.shellControlPending++
+	m.control.pending++
 	return func() tea.Msg {
 		done.completion = cmd()
 		if transform != nil {
@@ -758,8 +758,8 @@ func (m *App) awaitCapturedShellControl(done shellControlDoneMsg, cmd tea.Cmd, t
 }
 
 func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
-	if m.shellControlPending > 0 {
-		m.shellControlPending--
+	if m.control.pending > 0 {
+		m.control.pending--
 	}
 	msg := done.request
 	valid := m.shellControlStillOwned(msg, done.generation)
@@ -1241,7 +1241,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 		if completion.result.Err != nil {
 			return m.failShellControl(msg, control.OperationFailed, completion.result.Err.Error())
 		}
-		if !valid || completion.generation != done.generation || completion.owner != m.ActiveSession || completion.agentID != m.activeAgentTabID() || completion.draft != m.Input.Value() {
+		if !valid || completion.generation != done.generation || completion.owner != m.ActiveSession || completion.agentID != m.activeAgentTabID() || completion.draft != m.composer.input.Value() {
 			result.State, result.Fault = control.Partial, &control.Fault{Code: control.Stale, Message: "capability reference created; changed composer was not overwritten"}
 			if completion.reference.ID != "" {
 				result.ResourceIDs = []string{completion.reference.ID}
@@ -1261,7 +1261,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 	case treeControlCompletion:
 		return m.finishTreeControl(done, completion, valid)
 	case paneFilesOpenedMsg:
-		valid = valid && completion.seq == m.paneFileOpenSeq && completion.manager == m.BufferMgr && completion.win == m.Win && m.Win.HasGroup(completion.group)
+		valid = valid && completion.seq == m.panes.fileOpenSeq && completion.manager == m.editor.buffers && completion.win == m.Win && m.Win.HasGroup(completion.group)
 		if completion.navigation != nil {
 			valid = valid && done.navOwner == completion.navigation.owner && m.navigationLandingMatches(completion)
 		}
@@ -1344,7 +1344,7 @@ type questionReplyMsg struct {
 }
 
 func (m *App) prepareQuestionReply(target *question.Screen, result question.Result, cancelled bool, controlID string) (tea.Cmd, error) {
-	state := m.promptForScreen(target)
+	state := m.agents.promptForScreen(target)
 	if state == nil {
 		return nil, errors.New("question prompt unavailable")
 	}
@@ -1382,7 +1382,7 @@ func (m *App) applyQuestionReply(msg questionReplyMsg) {
 	if msg.workspace != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
-	state := m.promptForScreen(msg.target)
+	state := m.agents.promptForScreen(msg.target)
 	if state == nil || state.request.agentID != msg.agentID || state.request.blockID != msg.blockID {
 		return
 	}

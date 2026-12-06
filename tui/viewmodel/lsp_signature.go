@@ -44,9 +44,9 @@ type signatureHelpResultMsg struct {
 }
 
 func (m *App) closeSignatureHelp() {
-	m.signatureHelpIntent = nil
-	if state := m.signatureHelp; state != nil {
-		m.signatureHelp = nil
+	m.lsp.signatureIntent = nil
+	if state := m.lsp.signature; state != nil {
+		m.lsp.signature = nil
 		state.cancel()
 		state.finishPendingNotice()
 	}
@@ -72,7 +72,7 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	service := m.ws.LSPMgr()
 	if ed == nil || !ed.IsOpen() || service == nil || automatic && !service.AssistanceCapabilities(ed.FilePath()).SignatureHelp {
 		if !automatic {
-			m.Feedback.NotifyInfo("No language server is running. Open Problems to start it.")
+			m.Feedback.NotifyInfo("No language server runs for this file. Open Language Tools in Settings to set one up.")
 		}
 		return nil
 	}
@@ -88,7 +88,7 @@ func (m *App) requestSignatureHelp(automatic bool, trigger insight.LSPSignatureC
 	line, col := ed.LSPCursorPosition()
 	state := &signatureHelpState{editor: ed, path: ed.FilePath(), revision: ed.Revision(), generation: generation, source: source,
 		line: line, col: col, deadline: time.Now().Add(5 * time.Second), cancel: cancel, automatic: automatic, trigger: trigger}
-	m.signatureHelp = state
+	m.lsp.signature = state
 	state.status = m.ws.Status()
 	if state.status != nil && !automatic {
 		state.notice = state.status.Notify(statuscenter.NotificationRecord{
@@ -136,7 +136,7 @@ func signatureHelpText(help insight.LSPSignatureHelp) string {
 
 func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
 	m.syncSignatureHelp()
-	if m.signatureHelp != msg.owner {
+	if m.lsp.signature != msg.owner {
 		return
 	}
 	if msg.err != nil {
@@ -150,7 +150,7 @@ func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
 		}
 		return
 	}
-	m.signatureHelp.result = &msg
+	m.lsp.signature.result = &msg
 	m.syncSignatureHelp()
 }
 
@@ -158,7 +158,7 @@ func (m *App) handleSignatureHelpResult(msg signatureHelpResultMsg) {
 // its replica's context publication; retain one bounded result until that exact
 // cursor arrives, never paint it against an older or replacement context.
 func (m *App) syncSignatureHelp() {
-	state := m.signatureHelp
+	state := m.lsp.signature
 	if state == nil {
 		return
 	}
@@ -237,8 +237,8 @@ func (m *App) syncSignatureHelp() {
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = state.automatic
 	m.overlayHost.Open(signatureHelpID, fw, policy, func() {
-		if m.signatureHelp == state {
-			m.signatureHelp = nil
+		if m.lsp.signature == state {
+			m.lsp.signature = nil
 			state.cancel()
 			state.finishPendingNotice()
 		}

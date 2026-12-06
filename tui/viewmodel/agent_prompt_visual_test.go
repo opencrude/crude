@@ -26,7 +26,7 @@ func TestAgentPromptFamilyVisualAcceptance(t *testing.T) {
 	}
 	app, alpha, beta, _ := newBackendPromptFamilyApp(t)
 	app.maybeHydrateComposerDraft()
-	app.Input.SetInput("Unfinished prompt: keep this text, cursor and undo history intact.\n  This second line must survive every permission outcome.")
+	app.composer.input.SetInput("Unfinished prompt: keep this text, cursor and undo history intact.\n  This second line must survive every permission outcome.")
 	model := &promptFamilyVisualModel{App: app, t: t, alpha: alpha, beta: beta}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

@@ -196,7 +196,7 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 		if ed.Value() != want || state.PendingEdits != 0 || state.InFlight || state.UndoPending || state.HistoryQueued || state.Conflict != nil || syntax != insight.Current {
 			return fmt.Errorf("source not settled: %q %+v; %s", ed.Value(), state, m.lastInput)
 		}
-		if v.Input.Value() != "Private editor draft stays unsent." {
+		if v.composer.input.Value() != "Private editor draft stays unsent." {
 			return fmt.Errorf("private draft changed")
 		}
 		selected := ""

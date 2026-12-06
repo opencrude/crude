@@ -68,13 +68,13 @@ func (m *App) View() tea.View {
 	m.paintPaneDropPreview()
 	// Preview ink is transient and drawn after Host paint. Leave its owning
 	// region damaged so moving/cancelling it restores the retained content.
-	if m.mainPanes != nil && m.mainPanes.drop != nil {
-		m.rootHost.MarkComponentPaint(m.mainPanes.ID())
+	if m.panes.layout != nil && m.panes.layout.drop != nil {
+		m.rootHost.MarkComponentPaint(m.panes.layout.ID())
 	}
 	m.syncPlanHover()
 	m.syncConnectionHover()
 	m.positionCompletion()
-	if state := m.signatureHelp; state != nil && state.shown {
+	if state := m.lsp.signature; state != nil && state.shown {
 		m.positionAutomaticSignatureHelp(state)
 	}
 	m.positionEditorPickers()
@@ -97,7 +97,7 @@ func (m *App) View() tea.View {
 func (m *App) newSurfaceTerminalView() tea.View {
 	v := m.newTerminalView("")
 	v.Surface = m.compositor.CurrentSurface()
-	v.Images = m.imagePlacements
+	v.Images = m.images.placements
 	return v
 }
 
@@ -105,31 +105,31 @@ func (m *App) newSurfaceTerminalView() tea.View {
 // A coalesced View must retain the resources referenced by its retained cells
 // until a newly painted frame removes/replaces both together.
 func (m *App) captureTerminalImages() {
-	clear(m.imagePlacements)
-	m.imagePlacements = m.imagePlacements[:0]
-	if m.mainPanes != nil && m.Win != nil {
-		for group, g := range m.mainPanes.groups {
-			if _, visible := m.mainPanes.placements[group]; !visible && m.mainPanes.windows[group] == nil {
+	clear(m.images.placements)
+	m.images.placements = m.images.placements[:0]
+	if m.panes.layout != nil && m.Win != nil {
+		for group, g := range m.panes.layout.groups {
+			if _, visible := m.panes.layout.placements[group]; !visible && m.panes.layout.windows[group] == nil {
 				continue
 			}
 			if g == nil || g.view == nil || g.view.image == nil || g.body.Empty() {
 				continue
 			}
 			if placement := g.view.image.ImagePlacement(); placement.Image != nil {
-				m.imagePlacements = append(m.imagePlacements, placement)
+				m.images.placements = append(m.images.placements, placement)
 			}
 		}
 	}
 	if m.overlayHost.IsOpen(ui.OverlayTextOverlay) {
 		if screen := m.sessionTextOverlay(); screen != nil {
 			if placement := screen.ImagePlacement(); placement.Image != nil {
-				m.imagePlacements = append(m.imagePlacements, placement)
+				m.images.placements = append(m.images.placements, placement)
 			}
 		}
 	}
 	// Map iteration order must not turn an unchanged set into a new terminal
 	// publication. Sort by immutable resource ID without exporting pane lists.
-	slices.SortFunc(m.imagePlacements, func(a, b tea.ImagePlacement) int {
+	slices.SortFunc(m.images.placements, func(a, b tea.ImagePlacement) int {
 		return cmp.Compare(a.Image.ID(), b.Image.ID())
 	})
 }
@@ -216,8 +216,8 @@ func (m *App) computeContentLayout() contentLayout {
 		lay.InputLineCount = g.input.H
 		lay.ShowMainInput = !g.input.Empty()
 	}
-	m.chatRect, m.inputRect, m.editor.rect, m.sessions.deckRect = lay.ChatRect, lay.InputRect, lay.EditorRect, lay.DeckRect
-	m.ChatAreaHeight = lay.ChatH
+	m.chat.rect, m.composer.rect, m.editor.rect, m.sessions.deckRect = lay.ChatRect, lay.InputRect, lay.EditorRect, lay.DeckRect
+	m.chat.areaHeight = lay.ChatH
 	return lay
 }
 
@@ -226,14 +226,14 @@ func (m *App) computeContentLayout() contentLayout {
 func (m *App) configureShell() {
 	// Lazy history materialization changes projected rows during configure,
 	// independently of the message that caused this presentation opportunity.
-	if m.mainPanes != nil && m.subPaneProjections.AnyMaterializing() {
-		m.rootHost.MarkComponentPaint(m.mainPanes.ID())
+	if m.panes.layout != nil && m.subPaneProjections.AnyMaterializing() {
+		m.rootHost.MarkComponentPaint(m.panes.layout.ID())
 	}
 	m.syncPaneWindowFocus()
 	m.syncEditorTabPresentation()
 	m.syncPaneWindows()
 	lay := m.computeContentLayout()
-	m.mainPanes.configureMessages()
+	m.panes.layout.configureMessages()
 	frame := m.frameInsets()
 
 	// Persistent top chrome is inset by the shell frame; frame rows/columns
@@ -261,14 +261,14 @@ func (m *App) configureShell() {
 	m.shell.setSlot(shellSidebarSlot, sidebarActive, ui.Rect{
 		X: frame.Left + activityW, Y: m.shellTopRow(), W: sidebarW, H: sidebarH,
 	})
-	if m.activityView != activityFiles && m.activityList != nil {
-		m.shell.SetScreen(shellSidebarSlot, m.activityList)
-	} else if m.sidebarScreen != nil {
-		m.shell.SetScreen(shellSidebarSlot, m.sidebarScreen)
+	if m.activity.view != activityFiles && m.activity.list != nil {
+		m.shell.SetScreen(shellSidebarSlot, m.activity.list)
+	} else if m.tree.screen != nil {
+		m.shell.SetScreen(shellSidebarSlot, m.tree.screen)
 	}
 
-	m.shell.SetScreen(shellMainPanesSlot, m.mainPanes)
-	m.shell.setSlot(shellMainPanesSlot, true, m.mainPanes.Bounds())
+	m.shell.SetScreen(shellMainPanesSlot, m.panes.layout)
+	m.shell.setSlot(shellMainPanesSlot, true, m.panes.layout.Bounds())
 	m.shell.setSlot(shellTermDockSlot, !lay.TermDockRect.Empty(), lay.TermDockRect)
 	if m.terminals.dock != nil && !lay.TermDockRect.Empty() {
 		m.terminals.dock.SetFocused(m.terminals.dockFocused)
@@ -341,15 +341,15 @@ func (m *App) syncRootFocus() {
 		return
 	}
 	var id ui.ComponentID
-	if m.focusedPopup() == nil && m.sessionDeckCapturesInput() && m.mainPanes != nil && m.Win != nil {
-		if group := m.mainPanes.groups[m.Win.ActiveGroup()]; group != nil && group.view != nil && !group.deck.Empty() {
+	if m.focusedPopup() == nil && m.sessionDeckCapturesInput() && m.panes.layout != nil && m.Win != nil {
+		if group := m.panes.layout.groups[m.Win.ActiveGroup()]; group != nil && group.view != nil && !group.deck.Empty() {
 			id = group.view.deck.ID()
 		}
 	}
 	if id == ui.RootID {
 		switch m.focusTarget() {
 		case FocusTree:
-			switch m.activityView {
+			switch m.activity.view {
 			case activityFiles:
 				id = shelltree.TreeID
 				if current := m.rootHost.Focused(); current == shelltree.FilterID || current == shelltree.TreeID {
@@ -362,7 +362,7 @@ func (m *App) syncRootFocus() {
 				}
 			}
 		case FocusTabBar:
-			id = m.tabScreen.TabsControl().ID()
+			id = m.panes.tabs.TabsControl().ID()
 		case FocusEditor:
 			id = m.editor.screen.ID()
 			if md := m.activeMarkdown(); md != nil && md.PreviewOwnsKeys() {
@@ -405,10 +405,10 @@ func (m *App) syncRootFocus() {
 					id = current
 				}
 			} else {
-				id = m.inputScreen.ID()
+				id = m.composer.screen.ID()
 			}
 		default:
-			id = m.chatScreen.ID()
+			id = m.chat.screen.ID()
 		}
 	}
 	// The focused group may be mounted in a window: focus lives in exactly
@@ -525,7 +525,7 @@ func (m *App) configureHeaderScreen() {
 		right = append(right, errand)
 	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
-		ModelName: m.ModelName,
+		ModelName: m.sessions.modelName,
 		StartTime: m.ws.StartTime(),
 		// No ViewLabel: the active agent already has its own window tab, so
 		// the header stays on app + model only.
@@ -541,13 +541,13 @@ func (m *App) configureHeaderScreen() {
 }
 
 func (m *App) configureSidebarScreen() {
-	if m.sidebarScreen != nil {
+	if m.tree.screen != nil {
 		maxW := max(m.width/2, 12)
-		m.sidebarScreen.SetSplitMaxFirst(maxW)
+		m.tree.screen.SetSplitMaxFirst(maxW)
 	}
-	if m.activityList != nil {
+	if m.activity.list != nil {
 		maxW := max(m.width/2, 12)
-		m.activityList.SetSplitMaxFirst(maxW)
+		m.activity.list.SetSplitMaxFirst(maxW)
 	}
 }
 
@@ -556,7 +556,7 @@ func (m *App) configureSidebarScreen() {
 // rect. Production frames call configureChatScreenWithLayout with the exact
 // computeContentLayout result.
 func (m *App) configureChatScreen() {
-	contentW := max(0, m.chatRect.W)
+	contentW := max(0, m.chat.rect.W)
 	padLR, innerW := ui.ContentInset(contentW, m.Theme.Spacing.PadLR)
 	m.configureChatScreenWithLayout(contentLayout{
 		ContentW: contentW,
@@ -568,7 +568,7 @@ func (m *App) configureChatScreen() {
 func (m *App) configureChatScreenWithLayout(_ contentLayout) {
 	m.bindMainPaneFocus()
 	if tab := m.Win.ActiveTab(); tab != nil {
-		m.configurePaneChat(m.AgentView.ActiveID(), m.mainPanes.view(tab), m.chatRect)
+		m.configurePaneChat(m.AgentView.ActiveID(), m.panes.layout.view(tab), m.chat.rect)
 	}
 }
 
@@ -609,10 +609,10 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		view.reflowContentW, view.reflowInnerW = renderContentW, renderInnerW
 	}
 	if agentID == m.AgentView.ActiveID() {
-		m.chatReflowContentW, m.chatReflowInnerW = renderContentW, renderInnerW
+		m.chat.reflowContentW, m.chat.reflowInnerW = renderContentW, renderInnerW
 	}
 	activity := m.ws.AgentActivity(agentID)
-	if !activity.Active && m.inputAdmissionPending(agentID) {
+	if !activity.Active && m.composer.inputAdmissionPending(agentID) {
 		// The submitted draft awaits the core's receipt. The chat status strip
 		// owns that state; the composer only dims the exact pending draft.
 		activity.Active = true
@@ -803,7 +803,7 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	switch m.focusTarget() {
 	case FocusTree:
-		if m.activityView == activityAgents {
+		if m.activity.view == activityAgents {
 			prefix := "agents"
 			if node := m.AgentView.ActiveNode(); node != nil && node.State != nil && node.State.Completed {
 				prefix = "read-only agent review"
@@ -893,7 +893,7 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 			ui.ActionSeg("view.focus.sidebar"),
 		}
 	}
-	return "", m.Input.ContextHelpSegments()
+	return "", m.composer.input.ContextHelpSegments()
 }
 
 // contextualHelpView returns flattened status help for tests.

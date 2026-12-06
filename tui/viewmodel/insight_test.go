@@ -38,7 +38,7 @@ func TestInsightThreeRenderedShellsEditAuthorUndoAndSave(t *testing.T) {
 	shared := func(want string) bool {
 		for i, ed := range editors {
 			state, _ := ed.InsightStatus()
-			if ed.Value() != want || state != insight.Current || shells[i].app.liveEditors[ed].sync {
+			if ed.Value() != want || state != insight.Current || shells[i].app.editor.live[ed].sync {
 				return false
 			}
 		}
@@ -116,12 +116,12 @@ func TestInsightPreMountAckAndStaleWorkspaceFence(t *testing.T) {
 	}
 	_, cmd := app.Update(message)
 	runAppCommand(t, app, cmd)
-	if acknowledged != 1 || len(app.pendingInsights) != 1 {
+	if acknowledged != 1 || len(app.lsp.pendingInsights) != 1 {
 		t.Fatal("pre-mount insight stalled the independent push stream")
 	}
 	valid = false
 	runAppCommand(t, app, app.drainLiveEditorCommands())
-	if len(app.pendingInsights) != 0 {
+	if len(app.lsp.pendingInsights) != 0 {
 		t.Fatal("expired open token retained a deferred insight")
 	}
 	message.Owner = nil
@@ -131,7 +131,7 @@ func TestInsightPreMountAckAndStaleWorkspaceFence(t *testing.T) {
 		}
 	}
 	app.Update(message)
-	if len(app.pendingInsights) != 0 {
+	if len(app.lsp.pendingInsights) != 0 {
 		t.Fatal("foreign workspace cached an analysis result")
 	}
 }

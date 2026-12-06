@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/screens/shelltree"
 	"sync"
 	"time"
 )
@@ -21,4 +22,5 @@ type treeFeature struct {
 	watcherLifeMu sync.Mutex // fences startup admission against UI shutdown
 	watcherStarts sync.WaitGroup
 	gitRefreshAt  time.Time
+	screen        *shelltree.Screen
 }

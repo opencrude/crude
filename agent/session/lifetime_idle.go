@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"crude/types/conversation"
 )
@@ -23,7 +22,7 @@ type idleAdmission struct {
 func (s *Session) beginIdleWork() (func(), bool) {
 	s.idle.mu.Lock()
 	defer s.idle.mu.Unlock()
-	if s.idle.fenced || atomic.LoadInt32(&s.closing) != 0 {
+	if s.idle.fenced || s.closing.Load() != 0 {
 		return nil, false
 	}
 	s.idle.active++

@@ -33,7 +33,7 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 				app.AddOrchestrator("owner")
 				app.maybeHydrateComposerDraft()
 				const draft = "Keep this next instruction."
-				app.Input.SetInput(draft)
+				app.composer.input.SetInput(draft)
 				emit := func(typ string, data any) {
 					_, _ = app.Update(AgentMsg{Type: typ, AgentID: "owner", Data: data})
 				}
@@ -89,12 +89,12 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 						if snapshot.Phase != event.phase || activity.Status.Phase != event.phase || snapshot.NeedsAction {
 							t.Fatalf("%s frame %d: resumed phase overwritten: snapshot=%+v activity=%+v", event.typ, frame, snapshot, activity.Status)
 						}
-						line := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+						line := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 						if !strings.Contains(line, event.text) || strings.Contains(line, "Recovering") || strings.Contains(line, "/retry") {
 							t.Fatalf("%s frame %d: stale recovery strip: %q", event.typ, frame, line)
 						}
 						var transcript strings.Builder
-						for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H-1; row++ {
+						for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 							transcript.WriteString(rowText(app, row))
 						}
 						if strings.Contains(transcript.String(), "Recovering") || strings.Contains(transcript.String(), "(Retry now)") || !strings.Contains(transcript.String(), "Run resumed") {
@@ -110,7 +110,7 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 						t.Fatalf("acknowledged retry left a live needs-attention issue: %+v", issue)
 					}
 				}
-				if app.Input.Value() != draft {
+				if app.composer.input.Value() != draft {
 					t.Fatal("recovery consumed the draft")
 				}
 				status.State, status.UpdatedAt = recovery.Recovered, time.Now()
@@ -153,7 +153,7 @@ func TestRecoveryActivityHonorsExplicitStopWhileIncidentIsPending(t *testing.T) 
 	if view.Status.Phase != statuscenter.AgentCancelling || view.Active {
 		t.Fatalf("pending incident hid Stop: %+v", view)
 	}
-	if got := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1); !strings.Contains(got, "Stopping") || strings.Contains(got, "Recovering") {
+	if got := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1); !strings.Contains(got, "Stopping") || strings.Contains(got, "Recovering") {
 		t.Fatalf("Stop still painted recovery: %q", got)
 	}
 }
@@ -224,14 +224,14 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 			defer app.ws.CloseAgent(orch.ID)
 			app.AddOrchestrator(orch.ID)
 			app.maybeHydrateComposerDraft()
-			app.Input.SetInput("Continue this exact task once the connection is restored.")
+			app.composer.input.SetInput("Continue this exact task once the connection is restored.")
 			_, submit := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			if submit == nil {
 				t.Fatal("Enter did not schedule durable admission")
 			}
 			const draft = "A different instruction that must stay unsent."
-			app.Input.SetInput(draft)
-			app.Input.SetCursorFlat(7)
+			app.composer.input.SetInput(draft)
+			app.composer.input.SetCursorFlat(7)
 			runAppCommand(t, app, submit)
 			waitFor := func(typ string) AgentMsg {
 				t.Helper()
@@ -275,7 +275,7 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 				_, _ = app.Update(TickMsg(time.Now()))
 				app.paintShellFrame()
 				var transcript strings.Builder
-				for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H; row++ {
+				for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H; row++ {
 					transcript.WriteString(rowText(app, row))
 					transcript.WriteString("\n")
 				}
@@ -284,15 +284,15 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 					strings.Contains(painted, "401") || strings.Contains(painted, "Retry now") || strings.Contains(painted, "/retry") {
 					t.Fatalf("failed turn was not reported plainly:\n%s", painted)
 				}
-				if app.canRetryAgentRecovery(orch.ID) || app.Input.Value() != draft || app.Input.CursorFlat() != 7 || requests.Load() != 1 {
-					t.Fatalf("failed turn retried or consumed the draft: retry=%v draft=%q requests=%d", app.canRetryAgentRecovery(orch.ID), app.Input.Value(), requests.Load())
+				if app.canRetryAgentRecovery(orch.ID) || app.composer.input.Value() != draft || app.composer.input.CursorFlat() != 7 || requests.Load() != 1 {
+					t.Fatalf("failed turn retried or consumed the draft: retry=%v draft=%q requests=%d", app.canRetryAgentRecovery(orch.ID), app.composer.input.Value(), requests.Load())
 				}
 				return
 			} else if incident.State != recovery.Recovering || incident.RetryAt.IsZero() {
 				t.Fatalf("transport exhaustion has no automatic cooldown: %+v", incident)
 			} else {
 				var transcript strings.Builder
-				for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H-1; row++ {
+				for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 					transcript.WriteString(rowText(app, row))
 				}
 				if !strings.Contains(transcript.String(), "retry in ") || !strings.Contains(transcript.String(), "(Retry now)") || strings.Contains(transcript.String(), "Needs attention") {
@@ -304,12 +304,12 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 			app.paintShellFrame()
 			snapshot, _ := app.ws.Status().Agent(orch.ID)
 			view := app.ws.AgentActivity(orch.ID)
-			line := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+			line := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 			if snapshot.Phase != statuscenter.AgentResponding || view.Status.Phase != statuscenter.AgentResponding || !strings.Contains(line, "Receiving response") {
 				t.Fatalf("real resumed output still shows recovery: snapshot=%+v activity=%+v strip=%q", snapshot, view.Status, line)
 			}
 			resumed := false
-			for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H-1; row++ {
+			for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 				text := rowText(app, row)
 				resumed = resumed || strings.Contains(text, "Run resumed")
 				if strings.Contains(text, "Recovering") || strings.Contains(text, "(Retry now)") {
@@ -319,8 +319,8 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 			if !resumed {
 				t.Fatal("real retry lost its retained resumed boundary")
 			}
-			if app.canRetryAgentRecovery(orch.ID) || app.Input.Value() != draft || app.Input.CursorFlat() != 7 || requests.Load() != 2 {
-				t.Fatalf("retry duplicated work or consumed draft: retry=%v draft=%q requests=%d", app.canRetryAgentRecovery(orch.ID), app.Input.Value(), requests.Load())
+			if app.canRetryAgentRecovery(orch.ID) || app.composer.input.Value() != draft || app.composer.input.CursorFlat() != 7 || requests.Load() != 2 {
+				t.Fatalf("retry duplicated work or consumed draft: retry=%v draft=%q requests=%d", app.canRetryAgentRecovery(orch.ID), app.composer.input.Value(), requests.Load())
 			}
 			gate.Release()
 			waitFor("done")
@@ -330,7 +330,7 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 				t.Fatalf("real completion did not settle recovery: %+v", view)
 			}
 			var transcript strings.Builder
-			for row := app.chatRect.Y; row < app.chatRect.Y+app.chatRect.H; row++ {
+			for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H; row++ {
 				transcript.WriteString(rowText(app, row))
 				transcript.WriteByte('\n')
 			}
@@ -371,11 +371,11 @@ func TestParkedRecoveryEnterSendsNewMessage(t *testing.T) {
 			_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "owner", Data: recovery.Status{
 				ID: "incident", AgentID: "owner", Generation: 1, State: state, UpdatedAt: time.Now(),
 			}})
-			app.Input.SetInput("please go on")
+			app.composer.input.SetInput("please go on")
 			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			got := notices(app)
 			if !strings.Contains(got, "Could not send the message. Open the session before you send a message.") ||
-				strings.Contains(got, "Retry now") || strings.Contains(got, "send the note") || app.Input.Value() != "please go on" {
+				strings.Contains(got, "Retry now") || strings.Contains(got, "send the note") || app.composer.input.Value() != "please go on" {
 				t.Fatalf("Enter did not go to message admission: %q", got)
 			}
 		})
@@ -388,10 +388,10 @@ func TestParkedRecoveryEnterSendsNewMessage(t *testing.T) {
 		_ = app.handleAgentEvent(AgentEventMsg{Type: "recovery", AgentID: "child", Data: recovery.Status{
 			ID: "incident", AgentID: "child", Generation: 1, State: recovery.Interrupted, UpdatedAt: time.Now(),
 		}})
-		app.Input.SetInput("child draft")
+		app.composer.input.SetInput("child draft")
 		_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if app.Input.Value() != "child draft" || !strings.Contains(notices(app), "Retry now or Stop") {
-			t.Fatalf("child send was not refused with its draft kept: draft=%q notices=%q", app.Input.Value(), notices(app))
+		if app.composer.input.Value() != "child draft" || !strings.Contains(notices(app), "Retry now or Stop") {
+			t.Fatalf("child send was not refused with its draft kept: draft=%q notices=%q", app.composer.input.Value(), notices(app))
 		}
 	})
 }

@@ -111,8 +111,8 @@ func newActionConnectedFixture(t *testing.T, raw string) (renameConnectedFixture
 	})
 	a.SetCursorPosition(2, 4)
 	b.SetCursorPosition(0, 7)
-	one.app.Input.SetInput("private action first draft")
-	two.app.Input.SetInput("private action second draft")
+	one.app.composer.input.SetInput("private action first draft")
+	two.app.composer.input.SetInput("private action second draft")
 	one.app.setFocusEditor()
 	two.app.setFocusEditor()
 	return f, engine
@@ -123,9 +123,9 @@ func actionConnectedOpen(t *testing.T, f renameConnectedFixture) *codeActionStat
 	one := f.shells[0]
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.codeActions != nil && one.app.codeActions.set.ID != ""
+		return one.app.lsp.codeActions != nil && one.app.lsp.codeActions.set.ID != ""
 	})
-	s := one.app.codeActions
+	s := one.app.lsp.codeActions
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Code actions") {
 		t.Fatalf("Alt+Enter did not paint the actual chooser:\n%s", paint)
 	}
@@ -209,7 +209,7 @@ func TestConnectedCodeActionKeysDefaultCancelAndExactSharedApplyReceipt(t *testi
 			if f.main.CursorLine() != 2 || f.main.CursorCol() != 4 || f.peer.CursorLine() != 0 || f.peer.CursorCol() != 7 {
 				t.Fatal("shared action reset private cursors")
 			}
-			if one.app.Input.Value() != "private action first draft" || two.app.Input.Value() != "private action second draft" {
+			if one.app.composer.input.Value() != "private action first draft" || two.app.composer.input.Value() != "private action second draft" {
 				t.Fatal("code actions consumed private composer drafts")
 			}
 			retained, err := f.ws.LocalHistory.LoadRetainedSnapshot(t.Context(), plan.ID)
@@ -283,7 +283,7 @@ func TestConnectedCodeActionPrepareControlWaitsForReviewAndCloseRevokesSet(t *te
 	}
 	actionConnectedOpen(t, f)
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if one.app.codeActions != nil {
+	if one.app.lsp.codeActions != nil {
 		t.Fatal("Escape did not retire the action list")
 	}
 	actionConnectedBytes(t, f, renameConnectedMain)
@@ -341,12 +341,12 @@ func TestConnectedCodeActionLateListAndPeerEditCannotReviveChooser(t *testing.T)
 	current := actionConnectedOpen(t, f)
 	_, cmd := one.app.Update(codeActionListResultMsg{owner: old, set: old.set})
 	runAppCommand(t, one.app, cmd)
-	if one.app.codeActions != current || current.set.ID == old.set.ID {
+	if one.app.lsp.codeActions != current || current.set.ID == old.set.ID {
 		t.Fatal("late old list replaced a fresh identical-source invocation")
 	}
 	renameConnectedKey(t, two, tea.KeyPressMsg{Code: 'X', Text: "X"})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.codeActions == nil && f.main.Value() == "packageX journey\n\nvar old = 1\n"
+		return one.app.lsp.codeActions == nil && f.main.Value() == "packageX journey\n\nvar old = 1\n"
 	})
 	if paint := ansi.Strip(one.app.View().RenderContent()); strings.Contains(paint, "Preview changes") || strings.Contains(paint, "Replace old with new") {
 		t.Fatal("peer canonical edit retained actionable old evidence")
@@ -380,7 +380,7 @@ func TestConnectedCodeActionCtrlEnterUsesTheDisplayedTerminalChord(t *testing.T)
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.codeActions != nil && one.app.codeActions.set.ID != ""
+		return one.app.lsp.codeActions != nil && one.app.lsp.codeActions.set.ID != ""
 	})
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Replace old with new") {
 		t.Fatalf("displayed Ctrl+Enter did not open the same native chooser:\n%s", paint)

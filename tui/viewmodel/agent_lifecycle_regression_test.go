@@ -384,8 +384,8 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 		t.Fatal("completed child review tab was not reopened")
 	}
 	app.paintShellFrame()
-	if !app.inputRect.Empty() {
-		t.Fatalf("completed review mounted a live composer: %+v", app.inputRect)
+	if !app.composer.rect.Empty() {
+		t.Fatalf("completed review mounted a live composer: %+v", app.composer.rect)
 	}
 	help := app.contextualHelpView()
 	if strings.Contains(help, "Enter send") || !strings.Contains(help, "read-only agent review") {

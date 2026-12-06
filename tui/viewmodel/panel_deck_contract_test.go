@@ -39,9 +39,9 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if !app.sessionDeckCapturesInput() || !projection.deckFocused {
 			t.Fatal("interactive settings panel should capture deck input")
 		}
-		app.Input.SetInput("leak-test")
+		app.composer.input.SetInput("leak-test")
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
-		if app.Input.Value() != "leak-test" {
+		if app.composer.input.Value() != "leak-test" {
 			t.Fatal("keys must not leak to chat input while settings focused")
 		}
 
@@ -65,13 +65,13 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if !app.sessionDeckBlocking() || !app.sessionDeckCapturesInput() {
 			t.Fatal("confirmation must be blocking and capture input")
 		}
-		app.Input.SetInput("should-not-reach")
+		app.composer.input.SetInput("should-not-reach")
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: 'a', Text: "a"})
-		if app.Input.Value() != "should-not-reach" {
+		if app.composer.input.Value() != "should-not-reach" {
 			t.Fatal("blocking confirmation leaked key to chat input")
 		}
 		app.paintShellFrame()
-		if region := app.classifyShellRegion(app.chatRect.X+2, app.chatRect.Y, false); region != regionChat {
+		if region := app.classifyShellRegion(app.chat.rect.X+2, app.chat.rect.Y, false); region != regionChat {
 			t.Fatalf("transcript click classified as %v, want chat", region)
 		}
 	})
@@ -89,15 +89,15 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Proceed?", tool: "bash"})
 		app.paintShellFrame()
 
-		if app.chatRect.Empty() || app.sessions.deckRect.Empty() {
-			t.Fatalf("invalid shell geometry: chat=%+v deck=%+v", app.chatRect, app.sessions.deckRect)
+		if app.chat.rect.Empty() || app.sessions.deckRect.Empty() {
+			t.Fatalf("invalid shell geometry: chat=%+v deck=%+v", app.chat.rect, app.sessions.deckRect)
 		}
-		scroll := app.chatScreen.ScrollModel()
+		scroll := app.chat.screen.ScrollModel()
 		if scroll.MaxOffset() <= 0 {
 			t.Fatal("test requires scrollable content behind the blocking panel")
 		}
 		beforeOffset := scroll.Offset()
-		x, y := app.chatRect.X+app.Theme.Spacing.PadLR+2, app.chatRect.Y+1
+		x, y := app.chat.rect.X+app.Theme.Spacing.PadLR+2, app.chat.rect.Y+1
 
 		_, _ = app.dispatchMouseWheel(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp})
 		if got := scroll.Offset(); got >= beforeOffset {
@@ -126,7 +126,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if projection.deckHost.Focused() != confirmation.ActionsID {
 			t.Fatalf("confirmation focus=%q want %q", projection.deckHost.Focused(), confirmation.ActionsID)
 		}
-		app.Input.SetInput("must-not-leak")
+		app.composer.input.SetInput("must-not-leak")
 		_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: 'y', Text: "y"})
 		if cmd != nil {
 			if msg := cmd(); msg != nil {
@@ -136,11 +136,11 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if projection.deck.IsOpen() {
 			t.Fatal("resolved confirmation should close deck panel")
 		}
-		if app.Input.Value() != "must-not-leak" {
+		if app.composer.input.Value() != "must-not-leak" {
 			t.Fatal("confirmation y leaked key to chat input")
 		}
 		app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "blocking_complete"})
-		if got := app.Input.Value(); got != "must-not-leak" {
+		if got := app.composer.input.Value(); got != "must-not-leak" {
 			t.Fatalf("confirmation completion discarded the composer draft: %q", got)
 		}
 	})
@@ -155,7 +155,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		projection.deckHost.Resize(100, 12)
 		projection.deckHost.Layout()
 		app.focusSessionDeckAfterLayout(projection)
-		app.Input.SetInput("blocked")
+		app.composer.input.SetInput("blocked")
 		// First Esc: the answer pane hands focus back to the question rail
 		// without denying anything.
 		_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -179,13 +179,13 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		}
 		// This backend-less fixture cannot acknowledge cancellation. Retain the
 		// exact question and its rail focus until an accepted owner reply arrives.
-		if !projection.deck.IsOpen() || app.promptForScreen(questionOwner) != prompt || prompt.question != questionOwner || !app.sessionDeckBlocking() || !app.sessionDeckCapturesInput() {
+		if !projection.deck.IsOpen() || app.agents.promptForScreen(questionOwner) != prompt || prompt.question != questionOwner || !app.sessionDeckBlocking() || !app.sessionDeckCapturesInput() {
 			t.Fatal("failed question acknowledgement consumed its panel or input ownership")
 		}
 		if projection.deckHost.Focused() != question.RailID {
 			t.Fatalf("failed reply changed rail focus to %q", projection.deckHost.Focused())
 		}
-		if app.Input.Value() != "blocked" {
+		if app.composer.input.Value() != "blocked" {
 			t.Fatal("question cancel leaked key to chat input")
 		}
 	})
@@ -200,7 +200,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if projection.deckHost.Focused() != decision.ActionsID {
 			t.Fatalf("YOLO focus=%q want %q", projection.deckHost.Focused(), decision.ActionsID)
 		}
-		app.Input.SetInput("must-not-leak")
+		app.composer.input.SetInput("must-not-leak")
 		_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
 		if cmd != nil {
 			if msg := cmd(); msg != nil {
@@ -213,7 +213,7 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if app.OverlayState.IsYolo() {
 			t.Fatal("YOLO Esc must resolve disabled")
 		}
-		if app.Input.Value() != "must-not-leak" {
+		if app.composer.input.Value() != "must-not-leak" {
 			t.Fatal("YOLO Esc leaked key to chat input")
 		}
 	})
@@ -240,10 +240,10 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if projection.deck.IsOpen() || app.sessionDeckCapturesInput() {
 			t.Fatal("closing last panel should leave deck empty and release capture")
 		}
-		app.Input.ClearInput()
+		app.composer.input.ClearInput()
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: 'h', Text: "h"})
-		if app.Input.Value() != "h" {
-			t.Fatalf("input should accept keys after deck close, got %q", app.Input.Value())
+		if app.composer.input.Value() != "h" {
+			t.Fatalf("input should accept keys after deck close, got %q", app.composer.input.Value())
 		}
 	})
 
@@ -272,13 +272,13 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		openMultiLineEditor(t, app, "package main\n")
 		ed := app.EditorState.Editor
 		before := ed.Value()
-		app.Input.SetInput("must-not-leak")
+		app.composer.input.SetInput("must-not-leak")
 		app.enqueueAgentConfirmation(agentPromptRequest{agentID: "agent", blockID: "editor-block", question: "Proceed?"})
 		if app.agents.prompt == nil || app.agents.prompt.inline || app.focusTarget() != FocusFloatingWindow {
 			t.Fatal("blocking request must capture over the selected editor in its modal")
 		}
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
-		if ed.Value() != before || app.Input.Value() != "must-not-leak" {
+		if ed.Value() != before || app.composer.input.Value() != "must-not-leak" {
 			t.Fatal("blocking request leaked a key to editor or composer")
 		}
 	})

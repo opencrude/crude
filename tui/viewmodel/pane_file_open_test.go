@@ -27,7 +27,7 @@ func TestPaneFilesOpenPreparesOffUIAndInstallsInTarget(t *testing.T) {
 	paths := []string{path}
 	cmd := m.openPaneFiles(paths, target)
 	paths[0] = "changed caller slice"
-	if m.BufferMgr.Get(path) != nil || len(m.EditorState.Tabs) != 0 {
+	if m.editor.buffers.Get(path) != nil || len(m.EditorState.Tabs) != 0 {
 		t.Fatal("request performed an eager file open")
 	}
 	// This change after request capture proves the command owns the read.
@@ -35,7 +35,7 @@ func TestPaneFilesOpenPreparesOffUIAndInstallsInTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := cmd().(paneFilesOpenedMsg)
-	if m.BufferMgr.Get(path) != nil || len(m.EditorState.Tabs) != 0 {
+	if m.editor.buffers.Get(path) != nil || len(m.EditorState.Tabs) != 0 {
 		t.Fatal("preparation published live state before Update")
 	}
 	m.applyPaneFilesOpened(msg)
@@ -57,14 +57,14 @@ func TestPaneFilesOpenRejectsStaleOwners(t *testing.T) {
 			case "workspace":
 				m.workspaces.switchGen.Add(1)
 			case "manager":
-				m.BufferMgr = editor.NewBufferManager()
+				m.editor.buffers = editor.NewBufferManager()
 			case "group":
 				m.Win.RemoveEmptyGroup(target)
 			case "newer request":
 				m.openPaneFiles([]string{path}, target)
 			}
 			m.applyPaneFilesOpened(msg)
-			if m.BufferMgr.Get(path) != nil || m.Win.TabByTitle(m.editorTabTitle(path)) != nil || m.EditorState.Tabs[path] != nil {
+			if m.editor.buffers.Get(path) != nil || m.Win.TabByTitle(m.editorTabTitle(path)) != nil || m.EditorState.Tabs[path] != nil {
 				t.Fatal("stale completion registered a buffer or tab")
 			}
 		})
@@ -83,7 +83,7 @@ func TestPaneFilesOpenPreservesNewerEditorAndAddsAView(t *testing.T) {
 		t.Fatal(err)
 	}
 	ed := m.EditorState.Tabs[path].Editor
-	m.BufferMgr.Get(path).ReplaceContents("unsaved newer text")
+	m.editor.buffers.Get(path).ReplaceContents("unsaved newer text")
 	ed.SetCursorPosition(0, 4)
 	id := m.Win.TabByTitle(m.editorTabTitle(path)).ID
 	m.Win.FocusGroup(target)
@@ -149,7 +149,7 @@ func TestPaneFilesOpenExistingSkipsDiskAndHonorsClose(t *testing.T) {
 	}
 	m.closeEditorTabForce(path)
 	m.applyPaneFilesOpened(msg)
-	if m.EditorState.Tabs[path] != nil || m.BufferMgr.Get(path) != nil {
+	if m.EditorState.Tabs[path] != nil || m.editor.buffers.Get(path) != nil {
 		t.Fatal("completion resurrected an explicitly closed editor")
 	}
 }

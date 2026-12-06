@@ -18,7 +18,7 @@ func TestNativePatchPaintsBothFilesAndPartialFailure(t *testing.T) {
 				msg.ToolPreviewPhase = "error"
 				msg.Content = "Error: later hunk failed\nEarlier operations committed and remain undoable:\n" + body
 			}
-			rows := renderToolMessageLines(msg, theme.DefaultDark(), width, width, width, 0, 40, msg.ToolPreviewPhase, DisclosureExpanded)
+			rows := renderToolMessageLines(msg, theme.DefaultDark(), width, width, 0, 40, msg.ToolPreviewPhase, DisclosureExpanded)
 			painted := strings.Join(rows.lines, "\n")
 			for _, want := range []string{"first.go", "second.go", "new", "second"} {
 				if !strings.Contains(painted, want) {

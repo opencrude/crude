@@ -105,7 +105,7 @@ func TestLiveEditorHistoryLogicalGroupsSurvivePacedAndBurstDispatch(t *testing.T
 					t.Fatalf("redo boundary: got %q want %q", ed.Value(), want)
 				}
 			}
-			if state := shell.app.liveEditors[ed]; state.err != nil {
+			if state := shell.app.editor.live[ed]; state.err != nil {
 				t.Fatal(state.err)
 			}
 		})
@@ -174,7 +174,7 @@ func TestLiveEditorHistoryDelayedAcknowledgementPreservesGesturesAndTyping(t *te
 	if ed.Value() != "x\nqbase" || ed.CursorLine() != 1 || ed.CursorCol() != 1 {
 		t.Fatalf("ordered undo/redo/typing: %q cursor=%d:%d state=%+v", ed.Value(), ed.CursorLine(), ed.CursorCol(), ed.DocumentState())
 	}
-	state := shell.app.liveEditors[ed]
+	state := shell.app.editor.live[ed]
 	if state.err != nil || ed.DocumentState().HistoryQueued || ed.DocumentState().UndoPending {
 		t.Fatalf("history did not settle: %+v %v", ed.DocumentState(), state.err)
 	}

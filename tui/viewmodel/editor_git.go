@@ -33,39 +33,39 @@ const (
 	editorGitHoldLimit = 2 * time.Second
 )
 
-// markEditorGitDirty records one text change and coalesces the recompute: the
+// markGitDirty records one text change and coalesces the recompute: the
 // whole burst collapses into a single refresh once typing pauses (or once the
 // burst has held the projection stale for editorGitHoldLimit).
-func (m *App) markEditorGitDirty(now time.Time) {
-	m.editor.gitGen.Add(1)
-	m.editor.gitEditAt = now
-	m.editor.gitStale.Store(true)
-	if m.editor.gitSince.IsZero() {
-		m.editor.gitSince = now
+func (e *editorFeature) markGitDirty(now time.Time) {
+	e.gitGen.Add(1)
+	e.gitEditAt = now
+	e.gitStale.Store(true)
+	if e.gitSince.IsZero() {
+		e.gitSince = now
 	}
 }
 
-// markEditorGitStaleNow requests a recompute that must not wait for a typing
+// markGitStaleNow requests a recompute that must not wait for a typing
 // pause: saves, renames, source-control operations, tab switches, and disk
 // changes are facts the user did not type.
-func (m *App) markEditorGitStaleNow() {
-	m.editor.gitStale.Store(true)
-	m.editor.gitEditAt = time.Time{}
-	m.editor.gitSince = time.Time{}
+func (e *editorFeature) markGitStaleNow() {
+	e.gitStale.Store(true)
+	e.gitEditAt = time.Time{}
+	e.gitSince = time.Time{}
 }
 
-// editorGitDue reports whether the due-at-now projection refresh should start.
-func (m *App) editorGitDue(now time.Time) bool {
-	if !m.editor.gitStale.Load() {
+// gitDue reports whether the due-at-now projection refresh should start.
+func (e *editorFeature) gitDue(now time.Time) bool {
+	if !e.gitStale.Load() {
 		return false
 	}
-	if m.editor.gitEditAt.IsZero() {
+	if e.gitEditAt.IsZero() {
 		return true
 	}
-	if now.Sub(m.editor.gitEditAt) >= editorGitIdleDelay {
+	if now.Sub(e.gitEditAt) >= editorGitIdleDelay {
 		return true
 	}
-	return !m.editor.gitSince.IsZero() && now.Sub(m.editor.gitSince) >= editorGitHoldLimit
+	return !e.gitSince.IsZero() && now.Sub(e.gitSince) >= editorGitHoldLimit
 }
 
 func (m *App) refreshEditorGitCmd() tea.Cmd {
@@ -85,7 +85,7 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 	if m.editor.gitCancel != nil {
 		m.editor.gitCancel()
 	}
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.editor.gitCancel = cancel
 	m.editor.gitStale.Store(false)
 	m.editor.gitEditAt = time.Time{}

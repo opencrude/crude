@@ -131,7 +131,7 @@ func (m *App) askSendAfterSave(req *askRequest, send func() tea.Cmd) tea.Cmd {
 	if req.saving == nil {
 		return send()
 	}
-	m.askSends = append(m.askSends, askPendingSend{request: req, send: send})
+	m.ask.sends = append(m.ask.sends, askPendingSend{request: req, send: send})
 	return m.syncAskSends()
 }
 
@@ -139,12 +139,12 @@ func (m *App) askSendAfterSave(req *askRequest, send func() tea.Cmd) tea.Cmd {
 // save that failed, met a conflict or did not finish in time sends nothing:
 // the agent would read an older file than the user asked about.
 func (m *App) syncAskSends() tea.Cmd {
-	if len(m.askSends) == 0 {
+	if len(m.ask.sends) == 0 {
 		return nil
 	}
 	var cmds []tea.Cmd
-	kept := m.askSends[:0]
-	for _, pending := range m.askSends {
+	kept := m.ask.sends[:0]
+	for _, pending := range m.ask.sends {
 		req, ed := pending.request, pending.request.saving
 		if req.generation != m.workspaces.switchGen.Load() {
 			continue
@@ -158,8 +158,8 @@ func (m *App) syncAskSends() tea.Cmd {
 			kept = append(kept, pending)
 		}
 	}
-	clear(m.askSends[len(kept):])
-	m.askSends = kept
+	clear(m.ask.sends[len(kept):])
+	m.ask.sends = kept
 	return tea.Batch(cmds...)
 }
 
@@ -182,7 +182,7 @@ func (m *App) askSaveState(ed *editor.Editor, req *askRequest) askSaveOutcome {
 	if saved := string(ed.DocumentSnapshot().Saved); saved == req.want || saved != req.before {
 		return askSaveDone
 	}
-	state := m.liveEditors[ed.Primary()]
+	state := m.editor.live[ed.Primary()]
 	doc := ed.DocumentState()
 	saving := doc.PendingEdits > 0 || doc.InFlight
 	if state != nil {
@@ -326,7 +326,7 @@ func (m *App) askVisibleChat(source window.GroupID, idle bool) (window.GroupID, 
 		return 0, ""
 	}
 	for _, id := range groups {
-		if agentID := m.askChatAgent(id, idle); agentID == m.lastFocusedAgent {
+		if agentID := m.askChatAgent(id, idle); agentID == m.panes.lastAgent {
 			return id, agentID
 		}
 	}
@@ -358,19 +358,19 @@ func (m *App) askNewChat(req *askRequest) tea.Cmd {
 // finishAskChat places a new Ask Crude chat once its agent and tab exist in
 // this shell (at once on a local core, later on a connected one).
 func (m *App) finishAskChat(agentID string) tea.Cmd {
-	req := m.askArrivals[agentID]
+	req := m.ask.arrivals[agentID]
 	if req == nil {
 		return nil
 	}
 	if req.generation != m.workspaces.switchGen.Load() {
-		delete(m.askArrivals, agentID)
+		delete(m.ask.arrivals, agentID)
 		return nil
 	}
 	tab := m.Win.TabByTitle(m.agentTabTitle(agentID))
 	if m.ws.AgentMgr().Node(agentID) == nil || tab == nil {
 		return nil
 	}
-	delete(m.askArrivals, agentID)
+	delete(m.ask.arrivals, agentID)
 	m.focusMainGroup(m.placeAskChat(tab.ID, req.group))
 	m.setFocusInput()
 	return m.askAttachTo(agentID, req)
@@ -525,10 +525,10 @@ func (m *App) applyAskReference(msg askReferenceMsg) tea.Cmd {
 		agentID := msg.agentID
 		return m.askSendAfterSave(msg.request, func() tea.Cmd { return m.submitFirstInput(agentID, input) })
 	}
-	if m.askChips == nil {
-		m.askChips = make(map[*workspace.Session][]sessiondb.Reference)
+	if m.ask.chips == nil {
+		m.ask.chips = make(map[*workspace.Session][]sessiondb.Reference)
 	}
-	m.askChips[msg.session] = append(m.askChips[msg.session], msg.ref)
+	m.ask.chips[msg.session] = append(m.ask.chips[msg.session], msg.ref)
 	m.flushAskChips(msg.session, false)
 	return nil
 }
@@ -538,7 +538,7 @@ func (m *App) applyAskReference(msg askReferenceMsg) tea.Cmd {
 // it changed first, so the chips wait for applyComposerDraft. force inserts
 // after a failed load, when there is nothing left to wait for.
 func (m *App) flushAskChips(sess *workspace.Session, force bool) {
-	chips := m.askChips[sess]
+	chips := m.ask.chips[sess]
 	if sess == nil || len(chips) == 0 {
 		return
 	}
@@ -549,7 +549,7 @@ func (m *App) flushAskChips(sess *workspace.Session, force bool) {
 	if owner := m.composer.draftOwners[sess.SessionID]; owner != nil && owner.loading && !force {
 		return
 	}
-	delete(m.askChips, sess)
+	delete(m.ask.chips, sess)
 	for _, ref := range chips {
 		composer.AttachReference(ref)
 	}

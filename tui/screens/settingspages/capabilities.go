@@ -173,7 +173,7 @@ func (m *Model) buildAcquisitionForm() *ui.FormModel {
 	selection := ui.SegmentedFieldState("capability-automatic-selection", "Use installed", []ui.FormOption{{ID: "on", Label: "When relevant"}, {ID: "off", Label: "Only when asked"}}, settings.AutomaticSelection,
 		"Use relevant installed capabilities; never installs or grants new access.")
 	mode := ui.SegmentedFieldState("capability-acquisition-mode", "Install new", []ui.FormOption{{ID: "manual", Label: "Never"}, {ID: "ask", Label: "Ask first"}, {ID: "automatic", Label: "Within approved sources"}}, settings.Mode,
-		"Agent installs only; manual installs still work. No execution access granted.")
+		"Agent installs only. Manual installs still work. No new access is granted.")
 	return formModel(
 		ui.SeparatorFieldState("capability-selection", "Selection and approval"), selection, mode,
 		&ui.FieldState{ID: "capability-sources", Label: "Sources and trust", Type: ui.FieldNav, Target: "settings.capability.sources", Columns: []string{"Registries and repositories"}, Description: "Where Skills and MCP search, and which sources are trusted."},

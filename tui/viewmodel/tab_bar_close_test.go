@@ -30,7 +30,7 @@ func TestTabBarCloseClickAtProductionGeometry(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 40
 	app.Theme = theme.DefaultDark()
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	app.Win = window.New(app.Theme)
 	app.FocusStack.Clear()
 	app.launcher.screen = nil
@@ -38,7 +38,7 @@ func TestTabBarCloseClickAtProductionGeometry(t *testing.T) {
 	model := filetree.NewFileTreeModel(dir)
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 
 	app.AddOrchestrator(
 		"agent")
@@ -56,7 +56,7 @@ func TestTabBarCloseClickAtProductionGeometry(t *testing.T) {
 
 	app.syncTabBarHost()
 	app.paintShellFrame()
-	tabs := app.tabScreen.TabsControl()
+	tabs := app.panes.tabs.TabsControl()
 	closeLocal := tabs.CloseLocalX(0)
 	if closeLocal < 0 {
 		t.Fatal("could not resolve close local X for tab 0")

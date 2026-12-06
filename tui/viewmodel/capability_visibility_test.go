@@ -41,7 +41,7 @@ func TestRuntimeCapabilityObservationUpdatesRetainedSettingsAndSidebar(t *testin
 			if !strings.Contains(painted, "Live review") {
 				t.Fatalf("live workspace registration was absent from retained Settings at %dx%d:\n%s", size.width, size.height, painted)
 			}
-			items := app.capabilitySidebarItems(activitybar.ViewSkills)
+			items := app.capabilities.sidebarItems(activitybar.ViewSkills)
 			if len(items) != 2 || items[1].ID != "capability:agent:live-review" || items[1].Label != "Live review" {
 				t.Fatalf("sidebar did not receive the same runtime snapshot: %+v", items)
 			}
@@ -118,7 +118,7 @@ func TestRuntimeCapabilityObservationWithActiveAgentAndNoLauncherScreen(t *testi
 	if !strings.Contains(painted, "agent-review") {
 		t.Fatalf("real workspace registration did not reach retained Settings:\n%s", painted)
 	}
-	items := app.capabilitySidebarItems(activitybar.ViewSkills)
+	items := app.capabilities.sidebarItems(activitybar.ViewSkills)
 	if len(items) != 2 || items[1].ID != "capability:local:agent-review" {
 		t.Fatalf("real workspace registration did not reach the sidebar: %+v", items)
 	}
@@ -147,7 +147,7 @@ func TestRuntimeCapabilityObservationRejectsForeignWorkspaceWithoutReplacingSett
 	if !strings.Contains(painted, "Kept skill") || strings.Contains(painted, "Foreign late skill") {
 		t.Fatalf("foreign workspace result changed retained Settings:\n%s", painted)
 	}
-	items := app.capabilitySidebarItems(activitybar.ViewSkills)
+	items := app.capabilities.sidebarItems(activitybar.ViewSkills)
 	if len(items) != 2 || items[1].ID != "capability:local:kept" {
 		t.Fatalf("foreign workspace result changed the sidebar: %+v", items)
 	}

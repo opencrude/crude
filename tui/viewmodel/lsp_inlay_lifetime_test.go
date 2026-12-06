@@ -33,7 +33,7 @@ func TestInlayPeerFocusKeepsTheOtherFileHintsAndEditing(t *testing.T) {
 	remoteJourneyUntil(t, f.shells, func() bool {
 		return f.main.Value() == inlayConnectedSource && f.peer.Value() == inlayConnectedSource && f.main.HasInlayProjection()
 	})
-	if f.shells[0].app.Input.Value() != "private first inlay draft" || f.shells[1].app.EditorState.Editor.Value() != "no provider here\n" {
+	if f.shells[0].app.composer.input.Value() != "private first inlay draft" || f.shells[1].app.EditorState.Editor.Value() != "no provider here\n" {
 		t.Fatal("peer focus altered another draft or file")
 	}
 	if disk, err := os.ReadFile(f.engine.main); err != nil || string(disk) != inlayConnectedSource {
@@ -66,7 +66,7 @@ func TestInlayCloseAndReopenWhilePeerKeepsFile(t *testing.T) {
 	remoteJourneyUntil(t, f.shells, func() bool {
 		return reopened.Value() == inlayConnectedSource && f.peer.Value() == inlayConnectedSource && reopened.HasInlayProjection()
 	})
-	if one.app.Input.Value() != "private first inlay draft" || f.shells[1].app.Input.Value() != "private second inlay draft" {
+	if one.app.composer.input.Value() != "private first inlay draft" || f.shells[1].app.composer.input.Value() != "private second inlay draft" {
 		t.Fatal("close/reopen consumed a private draft")
 	}
 	if disk, err := os.ReadFile(f.engine.main); err != nil || string(disk) != inlayConnectedSource {
@@ -85,8 +85,8 @@ func TestInlayOpenReaderReportsReprojectionFailure(t *testing.T) {
 			f := newInlayConnectedFixture(t, true, `[{"position":{"line":2,"character":9},"label":"☰","kind":1}]`)
 			one := f.shells[0]
 			renameConnectedKey(t, one, tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt})
-			remoteJourneyUntil(t, f.shells, func() bool { return one.app.inlayInspector != nil && one.app.inlayInspector.screen.InList() })
-			s := one.app.inlayInspector
+			remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.inlayInspector != nil && one.app.lsp.inlayInspector.screen.InList() })
+			s := one.app.lsp.inlayInspector
 			var gate, cancelled chan struct{}
 			if state == "reading" {
 				renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -118,11 +118,11 @@ func TestInlayOpenReaderReportsReprojectionFailure(t *testing.T) {
 			ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"☰": 0}})
 			_, cmd := one.app.Update(tea.TerminalWidthProfileMsg{Measured: 1, Changed: true})
 			runAppCommand(t, one.app, cmd)
-			r := one.app.inlayViews[f.main].request
+			r := one.app.lsp.inlays[f.main].request
 			if r == nil || r.err == nil || f.main.HasInlayProjection() {
 				t.Fatal("fixture did not reproduce failed reprojection")
 			}
-			if one.app.inlayInspector != s || s.screen.InList() || s.screen.InDetail() || !strings.Contains(inlayVisualReader(s), "Could not load inlay hints") {
+			if one.app.lsp.inlayInspector != s || s.screen.InList() || s.screen.InDetail() || !strings.Contains(inlayVisualReader(s), "Could not load inlay hints") {
 				t.Fatalf("open reader still shows success after failed reprojection: list=%t text=%q", s.screen.InList(), inlayVisualReader(s))
 			}
 			if state == "reading" {
@@ -136,7 +136,7 @@ func TestInlayOpenReaderReportsReprojectionFailure(t *testing.T) {
 					t.Fatal("failed reprojection retained the selected reader")
 				}
 			}
-			if f.main.Value() != inlayConnectedSource || one.app.Input.Value() != "private first inlay draft" {
+			if f.main.Value() != inlayConnectedSource || one.app.composer.input.Value() != "private first inlay draft" {
 				t.Fatal("reprojection changed source or draft")
 			}
 		})
@@ -149,7 +149,7 @@ func TestInlayOpenReaderReportsReprojectionFailure(t *testing.T) {
 func TestInlayTimedOutRequestKeepsActionableReader(t *testing.T) {
 	app, ed, _ := inlayRetryFixture(t, nil)
 	app.openInlayInspectorCmd()
-	s := app.inlayInspector
+	s := app.lsp.inlayInspector
 	if s == nil || s.request == nil {
 		t.Fatal("reader not opened")
 	}
@@ -158,7 +158,7 @@ func TestInlayTimedOutRequestKeepsActionableReader(t *testing.T) {
 	r.deadline = time.Now().Add(-time.Second)
 	app.syncInlayHints()
 	text := inlayVisualReader(s)
-	if app.inlayInspector != s || !s.shown || !strings.Contains(text, "Refresh Inlay Hints") {
+	if app.lsp.inlayInspector != s || !s.shown || !strings.Contains(text, "Refresh Inlay Hints") {
 		t.Fatal("timed-out request discarded its recovery reader", text)
 	}
 	if r.ctx.Err() == nil || ed.Value() != "abc\n" || ed.Modified() {

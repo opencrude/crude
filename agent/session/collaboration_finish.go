@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sync/atomic"
 
 	"crude/agent/collaboration"
 	"crude/agent/sessiondb"
@@ -108,7 +107,7 @@ func terminalIntent(checkpoint sessiondb.RecoveryCheckpoint) (*terminalSettlemen
 
 func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoint) bool {
 	intent, err := terminalIntent(checkpoint)
-	if err != nil || intent == nil || atomic.LoadInt32(&s.closing) != 0 {
+	if err != nil || intent == nil || s.closing.Load() != 0 {
 		return false
 	}
 	db := s.db

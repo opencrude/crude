@@ -36,7 +36,7 @@ func TestSessionClearConnectedComposerJourney(t *testing.T) {
 	agent := remoteJourneyCreate(t, shell)
 	id := app.ActiveSession.SessionID
 	app.setFocusInput()
-	app.Input.SetInput("disposable prompt")
+	app.composer.input.SetInput("disposable prompt")
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
@@ -44,7 +44,7 @@ func TestSessionClearConnectedComposerJourney(t *testing.T) {
 	})
 	arm := func() {
 		app.setFocusInput()
-		app.Input.SetInput("/clear")
+		app.composer.input.SetInput("/clear")
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd, func(msg tea.Msg) {
 			if preview, ok := msg.(sessionClearPreviewMsg); ok && preview.err != nil {
@@ -87,7 +87,7 @@ func TestPromptHistoryMenuTargetsClickedRowNotSelection(t *testing.T) {
 	app.applyMemoryBrowserSearch(memoryBrowserCommandMessage[memoryBrowserSearchResultMsg](t, app.handleMemoryBrowserSearch(request)))
 	store := prompthistory.New()
 	app.SetPromptHistory(store)
-	app.promptHistoryPath = filepath.Join(t.TempDir(), "history.json")
+	app.composer.historyPath = filepath.Join(t.TempDir(), "history.json")
 	store.RecordForSession("first-project", "first", "first prompt to remove", time.Now())
 	store.RecordForSession("second-project", "second", "second prompt to keep", time.Now())
 	x, y, ok := presentedTextAt(app, "Prompts")
@@ -113,7 +113,7 @@ func TestPromptHistoryMenuTargetsClickedRowNotSelection(t *testing.T) {
 	app.overlayHost.Close(ui.OverlayContextMenu)
 	result := app.memoryBrowser.HandleAction(ui.EventContext{}, ui.Action{ID: "memorybrowser.confirm-delete"})
 	runAppCommand(t, app, result.Cmd)
-	got, err := prompthistory.LoadFile(app.promptHistoryPath)
+	got, err := prompthistory.LoadFile(app.composer.historyPath)
 	if err != nil {
 		t.Fatal(err)
 	}

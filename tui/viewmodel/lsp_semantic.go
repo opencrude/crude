@@ -55,15 +55,15 @@ func (m *App) semanticView(ed *editor.Editor) *semanticViewState {
 	if ed == nil || !ed.IsOpen() {
 		return nil
 	}
-	if view := m.semanticViews[ed]; view != nil {
+	if view := m.lsp.semantics[ed]; view != nil {
 		return view
 	}
-	m.semanticViewSequence++
-	view := &semanticViewState{editor: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), id: fmt.Sprintf("editor-semantic-%d-%d", m.workspaces.switchGen.Load(), m.semanticViewSequence)}
-	if m.semanticViews == nil {
-		m.semanticViews = make(map[*editor.Editor]*semanticViewState)
+	m.lsp.semanticSequence++
+	view := &semanticViewState{editor: ed, workspace: m.ws, generation: m.workspaces.switchGen.Load(), id: fmt.Sprintf("editor-semantic-%d-%d", m.workspaces.switchGen.Load(), m.lsp.semanticSequence)}
+	if m.lsp.semantics == nil {
+		m.lsp.semantics = make(map[*editor.Editor]*semanticViewState)
 	}
-	m.semanticViews[ed] = view
+	m.lsp.semantics[ed] = view
 	return view
 }
 
@@ -92,25 +92,25 @@ func (m *App) forgetSemantic(view *semanticViewState) {
 }
 
 func (m *App) resetSemanticTokens() {
-	for _, view := range m.semanticViews {
+	for _, view := range m.lsp.semantics {
 		m.retireSemantic(view, true)
 		view.editor.ClearSemanticTokens()
 	}
-	m.semanticViews = nil
+	m.lsp.semantics = nil
 }
 
 // syncSemanticTokens reads only constant-size view metadata on Update. Core
 // resolves the end-of-line UTF-16 coordinate and parses source off this thread.
 func (m *App) syncSemanticTokens() tea.Cmd {
-	for ed, view := range m.semanticViews {
+	for ed, view := range m.lsp.semantics {
 		view.visible = false
 		if !ed.IsOpen() || view.workspace != m.ws || !m.acceptsLSPGeneration(view.generation) {
 			m.forgetSemantic(view)
-			delete(m.semanticViews, ed)
+			delete(m.lsp.semantics, ed)
 		}
 	}
 	if m.ws == nil || m.ws.LSPMgr() == nil || m.asyncIOStopped.Load() {
-		for _, view := range m.semanticViews {
+		for _, view := range m.lsp.semantics {
 			m.forgetSemantic(view)
 		}
 		return nil
@@ -124,7 +124,7 @@ func (m *App) syncSemanticTokens() tea.Cmd {
 		if ed == nil || !ed.IsOpen() {
 			return
 		}
-		view := m.semanticViews[ed]
+		view := m.lsp.semantics[ed]
 		if view == nil && connected && service.FileProducer(ed.FilePath()).InstanceID != "" {
 			view = m.semanticView(ed)
 		}
@@ -132,10 +132,10 @@ func (m *App) syncSemanticTokens() tea.Cmd {
 			view.visible = true
 		}
 	}
-	if m.mainPanes != nil {
-		for id, group := range m.mainPanes.groups {
-			_, docked := m.mainPanes.placements[id]
-			floating := m.mainPanes.windows[id] != nil && m.overlayHost != nil && m.overlayHost.IsOpen(paneWindowID(id))
+	if m.panes.layout != nil {
+		for id, group := range m.panes.layout.groups {
+			_, docked := m.panes.layout.placements[id]
+			floating := m.panes.layout.windows[id] != nil && m.overlayHost != nil && m.overlayHost.IsOpen(paneWindowID(id))
 			if (docked || floating) && group.view != nil && group.view.editor != nil && !group.editor.Empty() {
 				mark(group.view.editor.SyntaxEditor())
 			}
@@ -145,7 +145,7 @@ func (m *App) syncSemanticTokens() tea.Cmd {
 		mark(m.EditorState.Editor)
 	}
 	var commands []tea.Cmd
-	for _, view := range m.semanticViews {
+	for _, view := range m.lsp.semantics {
 		source, ready := view.editor.CurrentInsightSource()
 		first, last, painted := view.editor.VisibleSourceLines()
 		contextOwner, contextGeneration := service.ContextCursor(view.editor.FilePath())
@@ -204,7 +204,7 @@ func (m *App) syncSemanticTokens() tea.Cmd {
 	return tea.Batch(commands...)
 }
 func (m *App) semanticCurrent(r *semanticRequest) bool {
-	if r == nil || r.view == nil || m.semanticViews[r.view.editor] != r.view || r.view.request != r || !r.view.visible || r.view.workspace != m.ws || m.asyncIOStopped.Load() || !m.acceptsLSPGeneration(r.view.generation) || r.ctx.Err() != nil || !r.view.editor.IsOpen() || r.view.editor.Revision() != r.revision || !r.view.editor.MatchesInsightSource(r.source) || m.ws.LSPMgr() == nil || m.ws.LSPMgr().FileProducer(r.source.Path) != r.producer {
+	if r == nil || r.view == nil || m.lsp.semantics[r.view.editor] != r.view || r.view.request != r || !r.view.visible || r.view.workspace != m.ws || m.asyncIOStopped.Load() || !m.acceptsLSPGeneration(r.view.generation) || r.ctx.Err() != nil || !r.view.editor.IsOpen() || r.view.editor.Revision() != r.revision || !r.view.editor.MatchesInsightSource(r.source) || m.ws.LSPMgr() == nil || m.ws.LSPMgr().FileProducer(r.source.Path) != r.producer {
 		return false
 	}
 	owner, generation := m.ws.LSPMgr().ContextCursor(r.source.Path)

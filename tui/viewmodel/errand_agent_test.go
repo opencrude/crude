@@ -144,13 +144,13 @@ func TestErrandQuestionIsAModalPrompt(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, server.BaseURL(providersim.Chat)), t.TempDir())
 	app := shell.app
 	main := remoteJourneyCreate(t, shell)
-	app.Input.SetInput("MAIN DRAFT STAYS")
+	app.composer.input.SetInput("MAIN DRAFT STAYS")
 	runAppCommand(t, app, app.taskWorkspaceErrand("<tool_setup_task>Ask a question</tool_setup_task>", "Set up the fixture tool."))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.agents.prompts) == 1 })
 	if !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.agents.prompts[0].inline {
 		t.Fatal("Errand's question is not shown as a modal prompt")
 	}
-	if app.AgentView.ActiveID() != main || app.Input.Value() != "MAIN DRAFT STAYS" {
+	if app.AgentView.ActiveID() != main || app.composer.input.Value() != "MAIN DRAFT STAYS" {
 		t.Fatal("Errand's question changed the user's tab or draft")
 	}
 	if fw := app.overlayHost.Window(ui.OverlayAgentPrompt); fw == nil || !strings.Contains(fw.Title, "Questions") {

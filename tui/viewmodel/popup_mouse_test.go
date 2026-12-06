@@ -246,8 +246,8 @@ func TestHoverContextMenu_MovesCursor(t *testing.T) {
 
 func TestClickDirtyPrompt_CancelButtonCancels(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
-	app.DirtyPromptPath = "/tmp/foo.go"
-	app.DirtyPromptChoice = 2
+	app.editor.dirtyPromptPath = "/tmp/foo.go"
+	app.editor.dirtyPromptChoice = 2
 
 	frame := ui.BuildDirtyCloseFrame(app.Theme, "foo.go", 2)
 	w, h := frame.Measure(80, 40)
@@ -257,7 +257,7 @@ func TestClickDirtyPrompt_CancelButtonCancels(t *testing.T) {
 	)
 	fw.SetPosition(0, 0)
 	app.overlayHost.Open(ui.OverlayDirtyClose, fw, ui.ModalDialogPolicy(), func() {
-		app.DirtyPromptPath = ""
+		app.editor.dirtyPromptPath = ""
 	})
 
 	// Hit-test Cancel button via Host geometry.
@@ -281,7 +281,7 @@ func TestClickDirtyPrompt_CancelButtonCancels(t *testing.T) {
 		t.Fatal("could not find Cancel button hit region")
 	}
 
-	if app.DirtyPromptPath != "" {
+	if app.editor.dirtyPromptPath != "" {
 		t.Fatal("dirtyPromptPath should be cleared after Cancel click")
 	}
 }
@@ -293,8 +293,8 @@ func TestClickDirtyPrompt_CancelButtonCancels(t *testing.T) {
 func TestDirtyPromptKey_CancelBreaksEscLoop(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
 	app.EditorState.ActiveView = "/tmp/foo.go"
-	app.DirtyPromptPath = "/tmp/foo.go"
-	app.DirtyPromptChoice = 2 // start focused on Cancel
+	app.editor.dirtyPromptPath = "/tmp/foo.go"
+	app.editor.dirtyPromptChoice = 2 // start focused on Cancel
 	frame := ui.BuildDirtyCloseFrame(app.Theme, "foo.go", 2)
 	w, h := frame.Measure(80, 40)
 	fw := wm.NewFloatingWindow(string(ui.OverlayDirtyClose), "", frame, w, h,
@@ -302,13 +302,13 @@ func TestDirtyPromptKey_CancelBreaksEscLoop(t *testing.T) {
 		wm.WithFocusable(true),
 	)
 	app.overlayHost.Open(ui.OverlayDirtyClose, fw, ui.ModalDialogPolicy(), func() {
-		app.DirtyPromptPath = ""
+		app.editor.dirtyPromptPath = ""
 	})
 
 	// Hit Esc: must call dirtyPromptCancel, clearing the path.
 	_ = app.handleDirtyPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})
 
-	if app.DirtyPromptPath != "" {
+	if app.editor.dirtyPromptPath != "" {
 		t.Fatal("Esc on dirty-prompt should clear the path (Cancel)")
 	}
 	if app.windowManager.Window("dirty-close-prompt") != nil {

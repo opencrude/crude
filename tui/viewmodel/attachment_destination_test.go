@@ -67,13 +67,13 @@ func TestPastedAttachmentChipAndPreviewUseTheSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			draft := "Keep this draft " + ref.Label
-			app.Input.SetInput(draft)
+			app.composer.input.SetInput(draft)
 			app.paintShellFrame()
-			chips := app.Input.ReferenceChips(app.inputRect.W)
+			chips := app.composer.input.ReferenceChips(app.composer.rect.W)
 			if len(chips) != 1 || chips[0].ID != ref.ID {
 				t.Fatalf("missing clipboard chip: %+v", chips)
 			}
-			x, y := app.inputRect.X+chips[0].Body.X+1, app.inputRect.Y+chips[0].Body.Y
+			x, y := app.composer.rect.X+chips[0].Body.X+1, app.composer.rect.Y+chips[0].Body.Y
 			_, command := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			runAppCommand(t, app, command)
 			window := app.overlayHost.Window(ui.OverlayTextOverlay)
@@ -91,7 +91,7 @@ func TestPastedAttachmentChipAndPreviewUseTheSameName(t *testing.T) {
 					t.Fatal("editor did not open the attached file")
 				}
 			}
-			if app.Input.Value() != draft {
+			if app.composer.input.Value() != draft {
 				t.Fatal("preview changed the composer draft")
 			}
 		})
@@ -112,13 +112,13 @@ func TestAttachmentDestinationAllEntryPoints(t *testing.T) {
 				}
 				switch entry {
 				case "chip":
-					app.Input.SetInput("KEEP MY COMPOSER DRAFT " + ref.Label)
+					app.composer.input.SetInput("KEEP MY COMPOSER DRAFT " + ref.Label)
 					app.paintShellFrame()
-					chips := app.Input.ReferenceChips(app.inputRect.W)
+					chips := app.composer.input.ReferenceChips(app.composer.rect.W)
 					if len(chips) != 1 {
 						t.Fatal("image chip is absent")
 					}
-					x, y := app.inputRect.X+chips[0].Body.X+1, app.inputRect.Y+chips[0].Body.Y
+					x, y := app.composer.rect.X+chips[0].Body.X+1, app.composer.rect.Y+chips[0].Body.Y
 					_, command := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 					runAppCommand(t, app, command)
 				case "action":
@@ -133,9 +133,9 @@ func TestAttachmentDestinationAllEntryPoints(t *testing.T) {
 					clickTranscriptAttachment(t, app, ref.Label)
 				case "prompt-history":
 					app.SetPromptHistory(prompthistory.New())
-					app.Prompts.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
+					app.composer.history.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
 					app.renderPromptHistory()
-					runAppCommand(t, app, app.openHistoricalAttachment(app.Prompts.Entries()[0].ID+":0"))
+					runAppCommand(t, app, app.openHistoricalAttachment(app.composer.history.Entries()[0].ID+":0"))
 				}
 				if destination == "crude" {
 					if !app.overlayHost.IsOpen(ui.OverlayTextOverlay) || !strings.Contains(app.View().RenderContent(), "▀") {
@@ -159,7 +159,7 @@ func TestAttachmentDestinationAllEntryPoints(t *testing.T) {
 					}
 				}
 				data, err := os.ReadFile(ref.FilePath)
-				if err != nil || !bytes.Equal(data, original) || !strings.HasPrefix(app.Input.Value(), "KEEP MY COMPOSER DRAFT") {
+				if err != nil || !bytes.Equal(data, original) || !strings.HasPrefix(app.composer.input.Value(), "KEEP MY COMPOSER DRAFT") {
 					t.Fatal("opening changed the canonical image bytes or consumed the draft")
 				}
 			})
@@ -325,8 +325,8 @@ func TestAttachmentContextMenuDestinationsIgnorePreference(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			app.Input.SetInput(ref.Label)
-			menu := app.buildAttachmentContextMenu(app.Input.RefRanges()[0])
+			app.composer.input.SetInput(ref.Label)
+			menu := app.buildAttachmentContextMenu(app.composer.input.RefRanges()[0])
 			messages := make(chan tea.Msg, 2)
 			restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })
 			defer restore()

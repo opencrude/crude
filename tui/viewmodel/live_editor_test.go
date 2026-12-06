@@ -35,18 +35,18 @@ func TestLiveDocumentTopicTwoEditorsPendingPeerUndoSave(t *testing.T) {
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
 	a, b := liveTestOpen(t, one.app, path), liveTestOpen(t, two.app, path)
-	remoteJourneyUntil(t, shells, func() bool { return one.app.liveEditors[a].topicReady && two.app.liveEditors[b].topicReady })
+	remoteJourneyUntil(t, shells, func() bool { return one.app.editor.live[a].topicReady && two.app.editor.live[b].topicReady })
 	buffer := b.DocumentBuffer()
 	b.SetCursorPosition(0, 3)
 	b.InsertRune('B') // private, not submitted
 	a.InsertRune('A')
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
-	remoteJourneyUntil(t, shells, func() bool { return b.Value() == "AabcB" && !one.app.liveEditors[a].sync })
+	remoteJourneyUntil(t, shells, func() bool { return b.Value() == "AabcB" && !one.app.editor.live[a].sync })
 	if b.DocumentBuffer() != buffer || b.Value() != "AabcB" {
 		t.Fatal("peer push replaced private projection/controller")
 	}
 	runAppCommand(t, two.app, two.app.drainLiveEditorCommands())
-	remoteJourneyUntil(t, shells, func() bool { return a.Value() == "AabcB" && !two.app.liveEditors[b].sync })
+	remoteJourneyUntil(t, shells, func() bool { return a.Value() == "AabcB" && !two.app.editor.live[b].sync })
 	a.Undo()
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	remoteJourneyUntil(t, shells, func() bool { return a.Value() == "abcB" && b.Value() == "abcB" && !a.DocumentState().HistoryQueued })
@@ -68,7 +68,7 @@ func TestLiveDocumentTopicMalformedBatchAndColdResetPreserveDraft(t *testing.T) 
 	}
 	shell := newRemoteJourneyShell(t, runtime, root)
 	ed := liveTestOpen(t, shell.app, path)
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.editor.live[ed].topicReady })
 	snapshot := ed.DocumentSnapshot()
 	metadata := snapshot
 	metadata.Text, metadata.Saved = nil, nil
@@ -103,7 +103,7 @@ func liveTestOpen(t *testing.T, app *App, path string) *editor.Editor {
 	if tab == nil {
 		t.Fatal("live open did not install a tab")
 	}
-	liveTestPump(t, []*App{app}, func() bool { return app.liveEditors[tab.Editor].topicReady || app.liveEditors[tab.Editor].err != nil })
+	liveTestPump(t, []*App{app}, func() bool { return app.editor.live[tab.Editor].topicReady || app.editor.live[tab.Editor].err != nil })
 	app.View() // settle actual Host geometry after initial asynchronous publications
 	return tab.Editor
 }
@@ -155,7 +155,7 @@ func liveTestPump(t *testing.T, apps []*App, condition func() bool) {
 					draining = false
 				}
 			}
-			for ed, state := range app.liveEditors {
+			for ed, state := range app.editor.live {
 				if state.uncertain != nil {
 					state.recoverDue = time.Time{}
 					runAppCommand(t, app, app.drainLiveEditorCommands())
@@ -177,7 +177,7 @@ func liveTestPump(t *testing.T, apps []*App, condition func() bool) {
 		select {
 		case <-deadline.C:
 			for _, app := range apps {
-				for ed, state := range app.liveEditors {
+				for ed, state := range app.editor.live {
 					t.Logf("live %s: state=%+v document=%+v", ed.FilePath(), state, ed.DocumentState())
 				}
 			}
@@ -403,7 +403,7 @@ func TestLiveEditorAsyncNavigationAndStaleOpenOwnership(t *testing.T) {
 	runAppCommand(t, shell.app, shell.app.applyPaneFilesOpened(old))
 	a.InsertRune('Z')
 	runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
-	if state := shell.app.liveEditors[a]; state.err != nil {
+	if state := shell.app.editor.live[a]; state.err != nil {
 		t.Fatalf("stale open closed newer document ref: %v", state.err)
 	}
 	// A user selection after preparation wins; no position may leak to it.
@@ -466,7 +466,7 @@ func TestLiveEditorOverlapRetainsEditableDraftAndRejectsClose(t *testing.T) {
 	b.InsertRune('Y')
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	liveTestSync(t, two.app)
-	if b.Value() != "Yabc" || two.app.liveEditors[b].err == nil {
+	if b.Value() != "Yabc" || two.app.editor.live[b].err == nil {
 		t.Fatal("overlap silently overwrote optimistic text")
 	}
 	b.InsertRune('Z')
@@ -550,7 +550,7 @@ func TestLiveEditorLostSnapshotResponsesReattachWithoutReplay(t *testing.T) {
 			shell.app.editor.settings.FormatOnSave = true
 			shell.app.requestEditorSaveWithFormat(ed, docsave.Manual, false, kind == "format")
 			runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
-			state := shell.app.liveEditors[ed]
+			state := shell.app.editor.live[ed]
 			if state.uncertain == nil || shell.app.overlayHost.Window(liveConflictOverlay) != nil {
 				t.Fatal("a lost snapshot was not retained quietly")
 			}
@@ -616,8 +616,8 @@ func TestLiveEditorActualPipeReconnectReopensViewAndPreservesAuthorUndo(t *testi
 	ed.InsertRune('Y')
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	liveTestSync(t, app)
-	if app.liveEditors[ed].err != nil {
-		t.Fatal(app.liveEditors[ed].err)
+	if app.editor.live[ed].err != nil {
+		t.Fatal(app.editor.live[ed].err)
 	}
 	ed.Undo()
 	runAppCommand(t, app, app.drainLiveEditorCommands())
@@ -647,7 +647,7 @@ func TestLiveDocumentTopicRejectedEditAlreadyPushedDoesNotWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := shell.app.liveEditors[ed]
+	state := shell.app.editor.live[ed]
 	shell.app.applyLiveEditorResult(liveEditorResult{owner: shell.app.ws, generation: shell.app.workspaces.switchGen.Load(), ed: ed, state: state, kind: "edit", receipt: document.Receipt{DocumentID: change.DocumentID, RequestID: change.RequestID, Before: 1, Revision: 1, Error: document.ErrRevision.Error()}})
 	if state.sync || ed.DocumentState().InFlight || ed.DocumentState().PendingEdits != 1 {
 		t.Fatalf("rejection parked retained edit: %+v %+v", state, ed.DocumentState())
@@ -697,7 +697,7 @@ func TestLiveDocumentTopicInitialUndoAndClosedViewFence(t *testing.T) {
 	shell.app.closeEditorTabForce(path)
 	runAppCommand(t, shell.app, shell.app.drainLiveEditorCommands())
 	shell.app.applyDocumentTopic(held)
-	if len(shell.app.pendingDocumentTopics) != 0 || held.Valid() {
+	if len(shell.app.editor.pendingTopics) != 0 || held.Valid() {
 		t.Fatal("closed editor retained stale queued topic")
 	}
 }

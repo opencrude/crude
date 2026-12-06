@@ -23,7 +23,7 @@ const (
 
 // chatFindChord reports whether msg opens find in the active chat.
 func (m *App) chatFindChord(msg tea.KeyPressMsg) bool {
-	if m.actionRegistry == nil || m.chatScreen == nil || m.rootHost == nil || m.chatRect.Empty() || m.AgentView.ActiveNode() == nil {
+	if m.actionRegistry == nil || m.chat.screen == nil || m.rootHost == nil || m.chat.rect.Empty() || m.AgentView.ActiveNode() == nil {
 		return false
 	}
 	match := m.actionRegistry.MatchContext("chat", msg)
@@ -33,7 +33,7 @@ func (m *App) chatFindChord(msg tea.KeyPressMsg) bool {
 // openChatFind shows the find window over the active chat's transcript, at the
 // same top-right anchor the editor's window uses over its buffer.
 func (m *App) openChatFind() {
-	m.openTranscriptFind(m.chatScreen, m.chatRect, "")
+	m.openTranscriptFind(m.chat.screen, m.chat.rect, "")
 }
 
 // openTranscriptFind searches any row screen: a conversation, or a rendered
@@ -226,6 +226,6 @@ func (m *App) closeChatFind() {
 
 // chatFindPending reports whether a visible chat still counts matches, so the
 // shell keeps frames coming until the count is final.
-func (m *App) chatFindPending() bool {
-	return m.find.chat != nil && m.find.chat.FindPending()
+func (f *findFeature) chatFindPending() bool {
+	return f.chat != nil && f.chat.FindPending()
 }

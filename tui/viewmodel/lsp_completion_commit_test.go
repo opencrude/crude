@@ -52,7 +52,7 @@ func TestCommitCharacterAcceptsChosenRowThenTypesIt(t *testing.T) {
 	if len(reads) != 1 || reads[0].item != "print" || reads[0].resolve {
 		t.Fatal("commit character did not accept the exact chosen row", reads)
 	}
-	if ed.Value() != "print" || app.completion != nil || !ed.HoldsDocumentInput() {
+	if ed.Value() != "print" || app.lsp.completion != nil || !ed.HoldsDocumentInput() {
 		t.Fatal("the character was typed before the insertion committed", ed.Value())
 	}
 	completionAcknowledge(t, app)
@@ -64,7 +64,7 @@ func TestCommitCharacterAcceptsChosenRowThenTypesIt(t *testing.T) {
 func TestCommitCharacterAcceptsSoleVisibleRow(t *testing.T) {
 	app, port := automaticCompletionAfterTyping(t, renderRow(".", ";"))
 	ed := app.EditorState.Editor
-	if app.completion.screen == nil || app.completion.screen.SelectedID() != "" {
+	if app.lsp.completion.screen == nil || app.lsp.completion.screen.SelectedID() != "" {
 		t.Fatal("sole row must be visible and passive")
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ';', Text: ";"})
@@ -126,7 +126,7 @@ func TestTypingAfterTabWaitsForTheAcceptedSuggestion(t *testing.T) {
 	for _, r := range "x;" {
 		app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
-	if ed.Value() != "pri" || app.completion == nil {
+	if ed.Value() != "pri" || app.lsp.completion == nil {
 		t.Fatal("typing overtook or cancelled the acceptance", ed.Value())
 	}
 	runAppCommand(t, app, read)

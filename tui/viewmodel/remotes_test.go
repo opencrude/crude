@@ -143,14 +143,14 @@ func TestRemotesBackendDirtyCancelNeverAttaches(t *testing.T) {
 	old := app.ws
 	path := switchTestFile(t, old.RootPath(), "dirty.txt", "original")
 	ed := liveTestOpen(t, app, path)
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	ed.InsertRune('X')
 	manager := &fakeRemoteManager{}
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.switchRemoteBackend("other", t.TempDir()))
 	runAppCommand(t, app, app.drainLiveEditorCommands())
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.DirtyPromptPath != "" || app.workspaces.switchIntent == nil })
-	if app.DirtyPromptPath != path || manager.attaches != 0 {
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.dirtyPromptPath != "" || app.workspaces.switchIntent == nil })
+	if app.editor.dirtyPromptPath != path || manager.attaches != 0 {
 		t.Fatal("dirty decision bypassed")
 	}
 	switchTestKey(t, app, tea.KeyEsc)

@@ -71,7 +71,7 @@ func TestStopLifecycleVisualAcceptance(t *testing.T) {
 	shell.app.Tree.Visible = false
 	runAppCommand(t, shell.app, shell.app.submitPreparedInput(id, provider.UserInput{
 		Text: "Review the original evidence.\n" + strings.Repeat("accepted source evidence\n", 4_000), DisplayText: "Review the saved source evidence and preserve all completed work.",
-	}, shell.app.Input.DraftRevision()))
+	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	model := &stopLifecycleVisualModel{App: shell.app, t: t, id: id, normal: &normal, extraction: &extraction, holdExtraction: &holdExtraction, release: func() { held.Swap(providersim.NewGate()).Release() }}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
@@ -103,8 +103,8 @@ func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF9:
 			state := m.ws.AgentMgr().Node(m.id).State
 			paint := ansi.Strip(m.View().RenderContent())
-			if m.normal.Load() < 6 || m.extraction.Load() < 1 || m.Input.Value() != "Private draft remains" || state.Cancelling || state.RecoveryStatus().CanRetry() || state.ActiveCompaction.Phase != "" || strings.Contains(paint, "<turn_context>") || strings.Contains(paint, "<workspace_event") {
-				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.Input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
+			if m.normal.Load() < 6 || m.extraction.Load() < 1 || m.composer.input.Value() != "Private draft remains" || state.Cancelling || state.RecoveryStatus().CanRetry() || state.ActiveCompaction.Phase != "" || strings.Contains(paint, "<turn_context>") || strings.Contains(paint, "<workspace_event") {
+				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.composer.input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
 			}
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
 				if err := os.WriteFile(path, fmt.Appendf(nil, "stop/steering/compaction visual acceptance; failed=%v normal=%d extraction=%d\n", m.t.Failed(), m.normal.Load(), m.extraction.Load()), 0600); err != nil {

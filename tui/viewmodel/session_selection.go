@@ -19,16 +19,16 @@ func (m *App) ActivateSessionByAgent(agentID string) {
 				m.overlayHost.Close(ui.OverlayTextOverlay)
 			}
 		}
-		if m.referenceOverlay != nil && (owner != m.referenceOverlay.session || agentID != m.referenceOverlay.agentID) {
+		if m.composer.referenceOverlay != nil && (owner != m.composer.referenceOverlay.session || agentID != m.composer.referenceOverlay.agentID) {
 			m.overlayHost.Close(ui.OverlayTextOverlay)
 		}
-		if m.attachmentOpen != nil && (owner != m.attachmentOpen.session || agentID != m.attachmentOpen.agentID) {
-			m.cancelAttachmentOpen()
+		if m.composer.attachmentOpen != nil && (owner != m.composer.attachmentOpen.session || agentID != m.composer.attachmentOpen.agentID) {
+			m.composer.cancelAttachmentOpen()
 		}
 		m.ActiveSession = owner
 		if owner.Settings != nil {
-			m.ModelName = owner.Settings.Effective.Model
-			m.LastSettings = owner.Settings.Effective
+			m.sessions.modelName = owner.Settings.Effective.Model
+			m.sessions.settings = owner.Settings.Effective
 		}
 	}
 }
@@ -70,8 +70,8 @@ func (m *App) applySelectedSessionSettings(result selectedSessionSettingsResult)
 	}
 	m.refreshSessionSettingsProjection(result.owner)
 	if m.ActiveSession == result.owner {
-		m.ModelName = result.result.Snapshot.Effective.Model
-		m.LastSettings = result.result.Snapshot.Effective
+		m.sessions.modelName = result.result.Snapshot.Effective.Model
+		m.sessions.settings = result.result.Snapshot.Effective
 	} else {
 		// A completed save belongs to its captured session, not the tab that
 		// happened to become active while the operation was in flight.
@@ -79,7 +79,7 @@ func (m *App) applySelectedSessionSettings(result selectedSessionSettingsResult)
 	}
 	label := result.label
 	if label == "" {
-		label = "settings saved"
+		label = "Session settings saved"
 	}
 	m.Feedback.NotifyInfo(label)
 }

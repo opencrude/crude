@@ -52,7 +52,7 @@ func newTransitionApp(t *testing.T) *App {
 
 func chatAreaText(app *App) string {
 	buf := app.mainSurf.Buffer()
-	r := app.chatRect
+	r := app.chat.rect
 	var b strings.Builder
 	for y := r.Y; y < r.Y+r.H && y < buf.Height(); y++ {
 		for x := r.X; x < r.X+r.W && x < buf.Width(); x++ {

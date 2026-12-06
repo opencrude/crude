@@ -40,7 +40,7 @@ func TestEditorPopoverVisualAcceptance(t *testing.T) {
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if !model.renameSeen || !model.actionsSeen || shell.app.TextPrompt != nil || shell.app.codeActions != nil {
+	if !model.renameSeen || !model.actionsSeen || shell.app.TextPrompt != nil || shell.app.lsp.codeActions != nil {
 		t.Fatal("native input did not open and dismiss both editor popovers")
 	}
 	fixture.assertBytes(t, renameConnectedMain, renameConnectedPeer)

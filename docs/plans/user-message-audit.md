@@ -42,12 +42,35 @@ core, need tracing beyond the entries. Regenerate the list after changes.
 | Git and Local History | Git service and file history, diff preparation, merge, review, restore and recovery through panels and dialogs | Open. The connected protection test lost a reply, checked the original result without another write, and checked that Notices kept the diagnostic. Review other results before and after a confirmed write. |
 | Settings, language tools and capabilities | Validation, setup, account verification, language server status, approval and configuration save through fields, panels and dialogs | Open. `/settings` explicitly distinguishes Auto from an inherited compaction policy. Tests exercised an active turn, two connected shells, the next request, and reopening the session. Continue with other settings, account usage and tool errors. |
 | Job output and terminals | Process state, terminal creation, attach/detach, input, and job control through terminals, job windows and chat | Open. One-scroll job output was verified separately. Check the surrounding messages and actions. |
-| CLI, installer, updater and website entry points | `main.go`, `app`, `install.ps1`, `install.sh`, `site/windows.ps1`, `site/linux.sh`, website copy feedback, upgrade and relaunch | Open. The Windows installer passed the 50-case offline suite. The Linux website download failure ran in Git Bash, not a native install. CLI session refusals have focused tests. Native Windows checks showed the updater's lost-connection view at 132 and 62 columns. Browser checks at 1,440 and 390 pixels verified denied copy and a subsequent successful copy with the exact command unchanged. |
+| CLI, installer, updater and website entry points | `main.go`, `app`, `install.ps1`, `install.sh`, `site/windows.ps1`, `site/linux.sh`, website copy feedback, upgrade and relaunch | Open. The Windows installer passed the 54-case offline suite in Windows PowerShell 5.1 and PowerShell 7, including a Constrained Language window, a crude.exe that Windows refuses to start, an unexpected error with its log, and architecture detection without a runtime answer. An elevated run from `C:\Windows\System32` installed v0.9.10 and the current installer. The Linux website download failure ran in Git Bash, not a native install. CLI session refusals have focused tests. Native Windows checks showed the updater's lost-connection view at 132 and 62 columns. Browser checks at 1,440 and 390 pixels verified denied copy and a subsequent successful copy with the exact command unchanged. |
 
 Third-party code, test fixtures, development commands, and generated files
 are not text authorities. If Crude shows their output, review the product
 boundary that labels and presents it. Keep exact command output and
 diagnostic records intact.
+
+## Inventory pass (2026-12-06)
+
+A second pass read every `text`, `computed` and sentence-length `display`
+entry from `textgate -list`, the command palette descriptions, the chat
+projection captions and the workspace status producers. It rewrote the
+entries that used internal words, raw errors in headlines, semicolons or
+stock filler:
+
+- Editor and language features: rename, completion, signature help, code
+  actions and navigation now name one next step. Language-server text uses
+  **Language Tools in Settings**. Save and reload failures keep the reason in
+  Details.
+- Recovery and Local History: **Recover Editor Drafts** and the protected
+  review page use plain words. Technical evidence stays below the summary.
+  Undo and snapshot notices name the action.
+- Git, workspace removal, remote install and connection forms: no
+  "backend", "receipt", "matching build" or lower-case error text.
+- Settings and status: session settings, settings queue, provider storage,
+  context summary and memory browser text.
+
+Focused tests were updated where they assert the text. These rows stay open
+until each surface is checked in the running product.
 
 ## Next paths to check
 

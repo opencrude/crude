@@ -60,7 +60,7 @@ func TestConnectedPromptAppearsWhenContinuingParkedRun(t *testing.T) {
 	}
 	send := func(text string) {
 		t.Helper()
-		sender.app.Input.SetInput(text)
+		sender.app.composer.input.SetInput(text)
 		sender.app.setFocusInput()
 		_, cmd := sender.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, sender.app, cmd)
@@ -74,9 +74,9 @@ func TestConnectedPromptAppearsWhenContinuingParkedRun(t *testing.T) {
 	if requests.Load() != 0 {
 		t.Fatal("the first run was not parked before its provider request")
 	}
-	observer.app.Input.SetInput("Private draft on the second shell.")
+	observer.app.composer.input.SetInput("Private draft on the second shell.")
 	send(prompt)
-	if sender.app.Input.Value() != "" {
+	if sender.app.composer.input.Value() != "" {
 		t.Fatal("new input did not receive an admission receipt")
 	}
 	remoteJourneyUntil(t, shells, func() bool {
@@ -91,7 +91,7 @@ func TestConnectedPromptAppearsWhenContinuingParkedRun(t *testing.T) {
 		}
 		return requests.Load() == 1
 	})
-	if observer.app.Input.Value() != "Private draft on the second shell." {
+	if observer.app.composer.input.Value() != "Private draft on the second shell." {
 		t.Fatal("another shell's prompt consumed the observer's draft")
 	}
 	gate.Release()
@@ -184,15 +184,15 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
 	send := func(shell remoteJourneyShell, text string) {
 		t.Helper()
-		if shell.app.operationIssue != nil {
-			t.Fatalf("connected journey rejected a publication before Send: %+v", shell.app.operationIssue.screen.Issue())
+		if shell.app.issues.owner != nil {
+			t.Fatalf("connected journey rejected a publication before Send: %+v", shell.app.issues.owner.screen.Issue())
 		}
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, shell.app, cmd)
-		if shell.app.Input.Value() != "" {
-			t.Fatalf("connected Send did not accept %q; draft retained, pending admissions=%d", strings.Split(text, "\n")[0], len(shell.app.pendingInputAdmissions))
+		if shell.app.composer.input.Value() != "" {
+			t.Fatalf("connected Send did not accept %q; draft retained, pending admissions=%d", strings.Split(text, "\n")[0], len(shell.app.composer.admissions))
 		}
 	}
 	send(one, "FOLLOW seed evidence\n"+strings.Repeat("retained source evidence\n", 4_000))
@@ -212,7 +212,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		before := normal.Load()
 		send(owner, text)
 		remoteJourneyUntil(t, shells, func() bool { return normal.Load() > before && owner.app.ws.AgentMgr().Node(id).State.Streaming })
-		peer.app.Input.SetInput("peer draft remains")
+		peer.app.composer.input.SetInput("peer draft remains")
 		stopRevision := owner.app.ws.AgentMgr().Node(id).State.Messages.Version()
 		if !owner.app.cancelAgentTurn(id) {
 			t.Fatal("active turn could not be stopped")
@@ -224,8 +224,8 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 		owner.app.cancelAgentTurn(id)
 		remoteJourneyUntil(t, shells, func() bool {
 			for _, shell := range shells {
-				if shell.app.operationIssue != nil {
-					t.Fatalf("Stop rejected a connected publication: %+v", shell.app.operationIssue.screen.Issue())
+				if shell.app.issues.owner != nil {
+					t.Fatalf("Stop rejected a connected publication: %+v", shell.app.issues.owner.screen.Issue())
 				}
 				state := shell.app.ws.AgentMgr().Node(id).State
 				if shell.app.ws.AgentTurnActive(id) || state.Cancelling || state.RecoveryStatus().CanRetry() || !strings.Contains(ansi.Strip(shell.app.View().RenderContent()), "Stopped") {
@@ -234,7 +234,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 			}
 			return true
 		})
-		if peer.app.Input.Value() != "peer draft remains" {
+		if peer.app.composer.input.Value() != "peer draft remains" {
 			t.Fatal("Stop consumed another shell's draft")
 		}
 		send(owner, fmt.Sprintf("FOLLOW %d", cycle))
@@ -278,7 +278,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 	if normal.Load() != 14 {
 		t.Fatalf("steering was lost or replayed: %d", normal.Load())
 	}
-	two.app.Input.SetInput("private draft during failure")
+	two.app.composer.input.SetInput("private draft during failure")
 	send(one, "FAIL AUTH")
 	// A permanent provider verdict ends the turn with its reason in every
 	// shell; nobody has to Stop or Retry before the next message.
@@ -296,7 +296,7 @@ func TestRemoteAppJourneyRepeatedStopSteeringCompactionAndResume(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		return normal.Load() == 16 && one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
-	if normal.Load() != 16 || two.app.Input.Value() != "private draft during failure" {
+	if normal.Load() != 16 || two.app.composer.input.Value() != "private draft during failure" {
 		t.Fatal("provider failure/Stop lost draft or duplicated follow-up")
 	}
 	sessionID := one.app.ActiveSession.SessionID
@@ -383,19 +383,19 @@ func TestRemoteAppJourneyStaleRunningShellSendsAfterPeerCompletion(t *testing.T)
 	t.Cleanup(gate.Release)
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
-	one.app.Input.SetInput("Start the first turn")
+	one.app.composer.input.SetInput("Start the first turn")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id).State.Streaming })
-	one.app.Input.SetInput("private peer draft")
+	one.app.composer.input.SetInput("private peer draft")
 	gate.Release()
 	// Freeze two's replica while one observes actual terminal completion.
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	if !two.app.ws.AgentMgr().Node(id).State.IsActive() {
 		t.Fatal("fixture did not retain the stale running view")
 	}
-	two.app.Input.SetInput("Send new work after the peer finished")
+	two.app.composer.input.SetInput("Send new work after the peer finished")
 	two.app.setFocusInput()
 	_, cmd = two.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, two.app, cmd)
@@ -403,7 +403,7 @@ func TestRemoteAppJourneyStaleRunningShellSendsAfterPeerCompletion(t *testing.T)
 		return calls.Load() == 2 && strings.Contains(ansi.Strip(two.app.View().RenderContent()), "STALE SHELL FOLLOW-UP COMPLETED") &&
 			one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted && two.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
-	if two.app.Input.Value() != "" || one.app.Input.Value() != "private peer draft" {
+	if two.app.composer.input.Value() != "" || one.app.composer.input.Value() != "private peer draft" {
 		t.Fatal("completion fallback consumed the wrong draft")
 	}
 	count := 0
@@ -443,7 +443,7 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 	t.Cleanup(gate.Release)
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.AgentView.ActiveID() == id })
-	one.app.Input.SetInput("Start peer work")
+	one.app.composer.input.SetInput("Start peer work")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -456,12 +456,12 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := "Correction from stale idle shell: " + ref.DisplayName()
-	two.app.Input.SetInput(text)
-	two.app.Input.UseReferenceIDs([]string{ref.ID})
+	two.app.composer.input.SetInput(text)
+	two.app.composer.input.UseReferenceIDs([]string{ref.ID})
 	two.app.setFocusInput()
 	_, cmd = two.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, two.app, cmd)
-	if two.app.Input.Value() != "" {
+	if two.app.composer.input.Value() != "" {
 		t.Fatal("authoritative live admission refused a stale idle shell")
 	}
 	prompt := func(shell remoteJourneyShell) (conversation.Message, bool) {
@@ -480,7 +480,7 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 	readRow := func(shell remoteJourneyShell, message conversation.Message) []chatprojection.PaintLine {
 		t.Helper()
 		_ = shell.app.View()
-		rows := shell.app.activeMessageList().ExportMessageRowsSnapshot(shell.app.chatReflowInnerW).Rows
+		rows := shell.app.activeMessageList().ExportMessageRowsSnapshot(shell.app.chat.reflowInnerW).Rows
 		for _, row := range rows {
 			if row.ID != message.InternalID {
 				continue

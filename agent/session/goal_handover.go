@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"crude/agent/collaboration"
@@ -215,7 +214,7 @@ func (s *Session) ReserveGoalHandover(r handover.Reservation) (handover.State, e
 	if source.target.WorkspaceID == "" || source.target.SessionID != s.sessionID || source.target.Shell == nil || *source.target.Shell != r.SourceShell {
 		return handover.State{}, errors.New("handover must retain the actual submitting shell")
 	}
-	if atomic.LoadInt32(&s.closing) != 0 || !s.goal.present || s.goal.record.Goal.ID != r.GoalID || !s.handoverGoalEligibleLocked(false) {
+	if s.closing.Load() != 0 || !s.goal.present || s.goal.record.Goal.ID != r.GoalID || !s.handoverGoalEligibleLocked(false) {
 		return handover.State{}, errors.New("handover requires the unchanged active nonwaiting goal")
 	}
 	if s.goalHandover.State.OperationID == r.OperationID {
@@ -474,19 +473,19 @@ func (s *Session) ContinueGoalHandover(operationID, token, successorCohort, succ
 	if s.goalHandover.State.Phase == handover.Ready && maintenanceBusy &&
 		activity.Turns+activity.Children+activity.AsyncCommands+activity.Compaction == 0 &&
 		len(s.pendingAdmissions) == 0 && len(s.QueuedInputs()) == 0 && !s.handoverHasRecovery() &&
-		!s.handoverHasLoops() && !s.PlanMode() && atomic.LoadInt32(&s.closing) == 0 &&
+		!s.handoverHasLoops() && !s.PlanMode() && s.closing.Load() == 0 &&
 		s.handoverGoalEligibleLocked(true) && sessiondb.GoalControl(s.goal.record) == record.GoalControl &&
 		fingerprint == record.SettingsFingerprint && revision == record.State.ReadyContextRevision {
 		state := s.goalHandover.State
 		s.goalMu.Unlock()
 		return state, handover.ErrMaintenancePending
 	}
-	if s.goalHandover.State.Phase != handover.Ready || busy || atomic.LoadInt32(&s.closing) != 0 ||
+	if s.goalHandover.State.Phase != handover.Ready || busy || s.closing.Load() != 0 ||
 		!s.handoverGoalEligibleLocked(true) || sessiondb.GoalControl(s.goal.record) != record.GoalControl ||
 		fingerprint != record.SettingsFingerprint || revision != record.State.ReadyContextRevision {
 		state := s.goalHandover.State
 		reason := fmt.Sprintf("goal handover not ready: phase=%s, work_busy=%t, closing=%t, eligible_goal=%t, unchanged_goal=%t, unchanged_settings=%t, context_revision=%d (expected %d)",
-			state.Phase, busy, atomic.LoadInt32(&s.closing) != 0, s.handoverGoalEligibleLocked(true),
+			state.Phase, busy, s.closing.Load() != 0, s.handoverGoalEligibleLocked(true),
 			sessiondb.GoalControl(s.goal.record) == record.GoalControl, fingerprint == record.SettingsFingerprint,
 			revision, record.State.ReadyContextRevision)
 		s.goalMu.Unlock()

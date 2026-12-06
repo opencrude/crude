@@ -34,7 +34,7 @@ func TestManualCompactionShowsOperationStatusInsteadOfIdlePlan(t *testing.T) {
 	t.Cleanup(func() { app.ws = port })
 	paint := func() string {
 		app.View()
-		return shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+		return shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 	}
 	send := func(kind string, data any) {
 		_, command := app.Update(AgentMsg{AgentID: id, Type: kind, Data: data})
@@ -108,15 +108,15 @@ func TestResumedManualCompactionBoundaryShowsReadyStatus(t *testing.T) {
 	app.configureShell()
 	view := app.ws.AgentActivity(id)
 	view.Plan = planView
-	app.chatScreen.SetActivity(view, app.SpinFrame)
+	app.chat.screen.SetActivity(view, app.SpinFrame)
 	app.renderShellToSurface()
-	got := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
+	got := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1)
 	if !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "3/4 done") {
 		t.Fatalf("resumed boundary strip=%q", got)
 	}
 	app.appendAgentMessage(id, conversation.ChatMessage{Role: conversation.RoleUser, Content: "continue", Time: time.Now()})
 	app.paintShellFrame()
-	if got := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1); strings.Contains(got, "Context compacted") {
+	if got := shellBufferRow(app, app.chat.rect.Y+app.chat.rect.H-1); strings.Contains(got, "Context compacted") {
 		t.Fatalf("new input still showed old compaction: %q", got)
 	}
 }

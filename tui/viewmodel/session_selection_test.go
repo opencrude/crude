@@ -24,7 +24,7 @@ func TestShellSessionSelectionDoesNotChangeAnotherShell(t *testing.T) {
 	right.ActivateSessionByAgent("second")
 	left.FocusStack.Push(FocusTree)
 	right.FocusStack.Push(FocusInput)
-	if left.ActiveSession != one || right.ActiveSession != two || left.ModelName != "model-one" || right.ModelName != "model-two" {
+	if left.ActiveSession != one || right.ActiveSession != two || left.sessions.modelName != "model-one" || right.sessions.modelName != "model-two" {
 		t.Fatal("one shell's session/model selection changed the other")
 	}
 	left.ActivateSessionByAgent("unknown")
@@ -44,8 +44,8 @@ func TestSelectedSettingsResultCannotOverwriteAnotherSession(t *testing.T) {
 	secondID := addBackendTestOrchestrator(t, app)
 	second := app.ws.SessionsByAgent()[secondID]
 	app.ActiveSession = second
-	app.ModelName = "second-model"
-	app.LastSettings = setting.Settings{Model: "second-model"}
+	app.sessions.modelName = "second-model"
+	app.sessions.settings = setting.Settings{Model: "second-model"}
 	operation, err := app.ws.PrepareMultiAgentToggle(first.SessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestSelectedSettingsResultCannotOverwriteAnotherSession(t *testing.T) {
 	result := selectedSessionSettingsResult{workspace: app.ws, owner: first,
 		generation: app.workspaces.switchGen.Load(), result: operation.Run()}
 	app.applySelectedSessionSettings(result)
-	if app.ModelName != "second-model" || app.LastSettings.Model != "second-model" || app.ActiveSession != second {
+	if app.sessions.modelName != "second-model" || app.sessions.settings.Model != "second-model" || app.ActiveSession != second {
 		t.Fatal("background settings result replaced selected session telemetry")
 	}
 	if notices := app.ws.Status().Notifications(false); len(notices) != 0 {
@@ -62,7 +62,7 @@ func TestSelectedSettingsResultCannotOverwriteAnotherSession(t *testing.T) {
 	app.workspaces.switchGen.Add(1)
 	app.ActiveSession = first
 	app.applySelectedSessionSettings(result)
-	if app.ModelName != "second-model" {
+	if app.sessions.modelName != "second-model" {
 		t.Fatal("old workspace generation applied settings")
 	}
 }

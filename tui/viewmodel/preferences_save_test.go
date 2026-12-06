@@ -147,7 +147,7 @@ func TestOldSaveProgressDoesNotReplaceTheNewSave(t *testing.T) {
 	if !body.Model().BeginSave() {
 		t.Fatal("could not begin save")
 	}
-	app.preferencesSaveGeneration = 2
+	app.settings.saveGeneration = 2
 	app.applyPreferencesSaveProgress(shellport.PreferencesSaveProgressMsg{Owner: app.ws, SaveID: 1, Text: "obsolete operation"})
 	if body.Model().SaveProgress() != "" {
 		t.Fatal("old save progress reached a new save")

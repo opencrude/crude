@@ -214,7 +214,7 @@ func TestWorkspaceSwitchAppliesTargetThemeAndClearsProjectDraft(t *testing.T) {
 	newRoot := t.TempDir()
 	app := newWorkspaceSwitchLifecycleApp(t, oldRoot)
 	app.ApplyThemePreset("dark")
-	app.Input.SetValuePreserveReferences("old project secret")
+	app.composer.input.SetValuePreserveReferences("old project secret")
 	app.FocusStack.Push(FocusTree)
 	app.ActiveSession = &workspace.Session{SessionID: "old-selected-session"}
 
@@ -234,7 +234,7 @@ func TestWorkspaceSwitchAppliesTargetThemeAndClearsProjectDraft(t *testing.T) {
 	if got := theme.PresetName(app.Theme); got != "light" {
 		t.Fatalf("target workspace theme=%q, want light", got)
 	}
-	if got := app.Input.Value(); got != "" {
+	if got := app.composer.input.Value(); got != "" {
 		t.Fatalf("old workspace draft survived switch: %q", got)
 	}
 	if app.FocusStack.Top() != FocusNone || app.ActiveSession != nil {
@@ -380,7 +380,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 	}
 	app.EditorState.Editor = orphan // distinct active projection outside Tabs
 	oldEditorState := app.EditorState
-	oldBufferMgr := app.BufferMgr
+	oldBufferMgr := app.editor.buffers
 
 	oldSessionRegistry := app.sessions.projections
 	oldSession := &workspace.Session{
@@ -422,7 +422,7 @@ func TestWorkspaceSwitchClosesEditorsAndClearsProjectProjections(t *testing.T) {
 			t.Errorf("%s retained its file watcher signal", name)
 		}
 	}
-	if app.EditorState == oldEditorState || app.BufferMgr == oldBufferMgr {
+	if app.EditorState == oldEditorState || app.editor.buffers == oldBufferMgr {
 		t.Fatal("editor state and buffer manager were not replaced")
 	}
 	if len(app.EditorState.Tabs) != 0 || app.EditorState.Editor == nil || app.EditorState.Editor.IsOpen() {

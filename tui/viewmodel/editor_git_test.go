@@ -140,17 +140,17 @@ func TestGutterRefreshWaitsForTypingToPause(t *testing.T) {
 	app := newFullTestApp(t)
 	base := time.Now()
 
-	app.markEditorGitDirty(base)
-	app.markEditorGitDirty(base.Add(100 * time.Millisecond))
-	app.markEditorGitDirty(base.Add(200 * time.Millisecond))
+	app.editor.markGitDirty(base)
+	app.editor.markGitDirty(base.Add(100 * time.Millisecond))
+	app.editor.markGitDirty(base.Add(200 * time.Millisecond))
 
-	if app.editorGitDue(base.Add(300 * time.Millisecond)) {
+	if app.editor.gitDue(base.Add(300 * time.Millisecond)) {
 		t.Fatal("gutter refreshed while the user was still typing")
 	}
-	if app.editorGitDue(base.Add(500 * time.Millisecond)) {
+	if app.editor.gitDue(base.Add(500 * time.Millisecond)) {
 		t.Fatal("gutter refreshed 300ms after the last keystroke, want the idle delay")
 	}
-	if !app.editorGitDue(base.Add(700 * time.Millisecond)) {
+	if !app.editor.gitDue(base.Add(700 * time.Millisecond)) {
 		t.Fatal("gutter never refreshed after typing paused")
 	}
 }
@@ -161,12 +161,12 @@ func TestGutterRefreshHoldsBoundedDuringContinuousTyping(t *testing.T) {
 	app := newFullTestApp(t)
 	base := time.Now()
 	for i := range 40 {
-		app.markEditorGitDirty(base.Add(time.Duration(i) * 100 * time.Millisecond))
+		app.editor.markGitDirty(base.Add(time.Duration(i) * 100 * time.Millisecond))
 	}
-	if app.editorGitDue(base.Add(1 * time.Second)) {
+	if app.editor.gitDue(base.Add(1 * time.Second)) {
 		t.Fatal("hold cap fired earlier than the configured limit")
 	}
-	if !app.editorGitDue(base.Add(3 * time.Second)) {
+	if !app.editor.gitDue(base.Add(3 * time.Second)) {
 		t.Fatal("continuous typing held the gutter stale past the hold limit")
 	}
 }
@@ -175,8 +175,8 @@ func TestGutterRefreshHoldsBoundedDuringContinuousTyping(t *testing.T) {
 // still refresh immediately instead of waiting for a typing pause.
 func TestGutterRefreshForNonTypingFactsIsImmediate(t *testing.T) {
 	app := newFullTestApp(t)
-	app.markEditorGitStaleNow()
-	if !app.editorGitDue(time.Now()) {
+	app.editor.markGitStaleNow()
+	if !app.editor.gitDue(time.Now()) {
 		t.Fatal("forced gutter refresh waited for an idle typing period")
 	}
 }
@@ -185,12 +185,12 @@ func TestGutterRefreshForNonTypingFactsIsImmediate(t *testing.T) {
 // window instead of inheriting the previous one.
 func TestGutterRefreshResetsTheTypingBurst(t *testing.T) {
 	app, _ := newInputContractEditorApp(t, "burst.go")
-	app.markEditorGitDirty(time.Now())
+	app.editor.markGitDirty(time.Now())
 	if cmd := app.refreshEditorGitCmd(); cmd == nil {
 		t.Fatal("refresh command missing")
 	}
-	app.markEditorGitDirty(time.Now().Add(10 * time.Millisecond))
-	if app.editorGitDue(time.Now().Add(100 * time.Millisecond)) {
+	app.editor.markGitDirty(time.Now().Add(10 * time.Millisecond))
+	if app.editor.gitDue(time.Now().Add(100 * time.Millisecond)) {
 		t.Fatal("stale burst timestamps survived a dispatched refresh")
 	}
 }
@@ -206,7 +206,7 @@ func TestBackgroundTabSyncDoesNotRestartEditorServices(t *testing.T) {
 	for range 64 {
 		app.syncAgentWindowTabs()
 		app.Update(TickMsg(time.Now()))
-		if app.editor.gitGen.Load() != generation || app.editorGitDue(time.Now()) {
+		if app.editor.gitGen.Load() != generation || app.editor.gitDue(time.Now()) {
 			t.Fatal("unchanged editor selection restarted Git work during background synchronization")
 		}
 	}
@@ -221,7 +221,7 @@ func TestBackgroundTabSyncDoesNotRestartEditorServices(t *testing.T) {
 	app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	for range 32 {
 		app.syncAgentWindowTabs()
-		if app.editorGitDue(time.Now()) {
+		if app.editor.gitDue(time.Now()) {
 			t.Fatal("background synchronization bypassed the typing debounce")
 		}
 	}
@@ -230,7 +230,7 @@ func TestBackgroundTabSyncDoesNotRestartEditorServices(t *testing.T) {
 	if ed.Value() != "x"+before || !strings.Contains(painted, "xpackage main") {
 		t.Fatalf("typed content was not retained and painted: text=%q, frame=%s", ed.Value(), painted)
 	}
-	if !app.editorGitDue(time.Now().Add(editorGitIdleDelay)) {
+	if !app.editor.gitDue(time.Now().Add(editorGitIdleDelay)) {
 		t.Fatal("real edits no longer schedule a bounded annotation refresh")
 	}
 }
@@ -283,7 +283,7 @@ func TestFirstKeystrokePaintsTheGutterWithoutDispatchingGit(t *testing.T) {
 	if !app.editor.gitStale.Load() {
 		t.Fatal("typing did not schedule the authoritative refresh")
 	}
-	if app.editorGitDue(time.Now()) {
+	if app.editor.gitDue(time.Now()) {
 		t.Fatal("keystroke dispatched a Git refresh instead of answering locally")
 	}
 }
@@ -343,7 +343,7 @@ func TestTypingBurstKeepsThePaintedMarkerAndDefersTheRefresh(t *testing.T) {
 	if !app.editor.gitStale.Load() {
 		t.Fatal("typing did not request a gutter refresh")
 	}
-	if app.editorGitDue(time.Now()) {
+	if app.editor.gitDue(time.Now()) {
 		t.Fatal("keystroke dispatched an immediate refresh instead of coalescing")
 	}
 	if got := ed.Value(); !strings.HasPrefix(got, "xxxxxx") {

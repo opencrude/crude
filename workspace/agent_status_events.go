@@ -68,17 +68,17 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 			}
 			snapshot.CheckpointRequestID = id
 			snapshot.Checkpoint = "preparing"
-			snapshot.CheckpointDetail = "Preparing a context summary in the background; agent work is not blocked."
+			snapshot.CheckpointDetail = "Preparing a context summary. Agents keep working."
 		case "progress":
 			if snapshot.Checkpoint != "preparing" {
 				return
 			}
 			if stage := agentstate.EventString(evt.Data, "stage_label"); stage != "" {
-				snapshot.CheckpointDetail = "Preparing a context summary in the background: " + stage + ". Agent work is not blocked."
+				snapshot.CheckpointDetail = "Preparing a context summary: " + stage + ". Agents keep working."
 			}
 		case "ready":
 			snapshot.Checkpoint = "ready"
-			snapshot.CheckpointDetail = "Context summary ready; it will be used when compaction is needed. Agent work is not blocked."
+			snapshot.CheckpointDetail = "Context summary ready for the next compaction."
 		case "failed", "cancelled", "discarded":
 			snapshot.Checkpoint = ""
 			snapshot.CheckpointDetail = ""

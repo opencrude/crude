@@ -84,10 +84,6 @@ func (e *Editor) insertTab() {
 	e.insertText(style.padding(e.cursor.Col, e.cursor.Col+style.size-e.cursor.Col%style.size))
 }
 
-func (e *Editor) deleteBackward() {
-	e.applySingleCaretEdit(e.backwardCaretEdit(e.buf.snapPosition(e.cursor), false))
-}
-
 func (e *Editor) deleteForward() {
 	e.beginUndoGroup()
 	defer e.endUndoGroup()

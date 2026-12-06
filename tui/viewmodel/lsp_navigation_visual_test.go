@@ -275,7 +275,7 @@ func (m *navigationVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.App.Update(msg)
 	// Observe the original pushed-context barrier while it is still current,
 	// before target opening can legitimately advance the manager context.
-	if s := m.navigation; s != nil && s.shown && s.result != nil && !s.landing {
+	if s := m.lsp.navigation; s != nil && s.shown && s.result != nil && !s.landing {
 		owner, generation := m.ws.LSPMgr().ContextCursor("")
 		if s.result.Boundary.Source.WorkspaceGeneration == owner && s.result.Boundary.Context.Generation == generation {
 			m.barrierBoundary = s.result.Boundary
@@ -348,8 +348,8 @@ func (m *navigationVisualModel) recordNavigation(line string) error {
 
 func (m *navigationVisualModel) navigationUnchanged() error {
 	if err := m.check(func(v *controlVisualModel) error {
-		if v.Input.Value() != navigationVisualDraft {
-			return fmt.Errorf("navigation changed private draft: %q", v.Input.Value())
+		if v.composer.input.Value() != navigationVisualDraft {
+			return fmt.Errorf("navigation changed private draft: %q", v.composer.input.Value())
 		}
 		for path, tab := range v.EditorState.Tabs {
 			ed := tab.Editor
@@ -378,11 +378,11 @@ func (m *navigationVisualModel) navigationLanding(name string, line, col int) er
 		if ed == nil {
 			return fmt.Errorf("strict nonediting %s landing has no active editor", name)
 		}
-		if v.navigation != nil || v.overlayHost.IsOpen(navigationOverlay) ||
+		if v.lsp.navigation != nil || v.overlayHost.IsOpen(navigationOverlay) ||
 			ed.FilePath() != filepath.Join(m.root, name) || ed.CursorLine() != line || ed.CursorCol() != col ||
 			ed.HasSelection() || ed.Value() != navigationVisualSources[name] || v.focusTarget() != FocusEditor {
 			return fmt.Errorf("strict nonediting %s landing not visible: navigation=%t path=%s caret=%d:%d selected=%q\n%s",
-				name, v.navigation != nil, ed.FilePath(), ed.CursorLine(), ed.CursorCol(), ed.SelectedText(), ansi.Strip(v.View().RenderContent()))
+				name, v.lsp.navigation != nil, ed.FilePath(), ed.CursorLine(), ed.CursorCol(), ed.SelectedText(), ansi.Strip(v.View().RenderContent()))
 		}
 		if _, current := ed.CurrentInsightSource(); !current {
 			return fmt.Errorf("landing not canonically synchronized")
@@ -408,7 +408,7 @@ func (m *navigationVisualModel) navigationQualification(kind, sourceName string,
 			b.Source != m.invocation || b.Source.Kind != "canonical" || b.Source.DocumentID == "" || b.Source.Lifetime == "" ||
 			b.Source.Path != filepath.Join(m.root, sourceName) || b.Source.WorkspaceGeneration != owner ||
 			b.Context.Root != m.root || b.Context.ID == "" || b.Context.Generation > generation ||
-			!reflect.DeepEqual(b, m.barrierBoundary) || v.navigation != nil && b.Context.Generation != generation ||
+			!reflect.DeepEqual(b, m.barrierBoundary) || v.lsp.navigation != nil && b.Context.Generation != generation ||
 			b.Producer.Provider != m.executable || b.Producer.InstanceID == "" || b.Producer.ToolIdentity != "launch-config:"+b.Context.ID ||
 			len(b.Context.UnknownInputs) == 0 {
 			return fmt.Errorf("actual navigation lost exact source/provider/context/root: result=%+v invocation=%+v cursor=%s/%d error=%v",
@@ -543,8 +543,8 @@ func (m *navigationVisualModel) observeNavigation(phase int) error {
 		// No editor/composer fields are patched by this acceptance harness.
 		m.program.Send(tea.KeyPressMsg{Code: 'P', Text: navigationVisualDraft})
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.Input.Value() != navigationVisualDraft {
-				return fmt.Errorf("fixture ordinary typing did not seed private draft: %q", v.Input.Value())
+			if v.composer.input.Value() != navigationVisualDraft {
+				return fmt.Errorf("fixture ordinary typing did not seed private draft: %q", v.composer.input.Value())
 			}
 			return nil
 		}); err != nil {
@@ -604,7 +604,7 @@ func (m *navigationVisualModel) observeNavigation(phase int) error {
 		}
 		label = strings.ToUpper(kind) + "_LIST"
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.navigation
+			s := v.lsp.navigation
 			if s == nil || !s.shown || s.result == nil || !s.screen.InList() || !v.overlayHost.IsOpen(navigationOverlay) {
 				return fmt.Errorf("native %s chooser not visible: state=%+v result=%+v error=%v invocation=%+v status=%q\n%s",
 					kind, s, m.lastResult, m.lastResultErr, m.invocation, testStatusText(v.App), ansi.Strip(v.View().RenderContent()))

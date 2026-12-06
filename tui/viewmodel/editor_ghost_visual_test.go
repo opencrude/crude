@@ -52,7 +52,7 @@ func TestGhostVisualObservationWaitsForAppliedDocumentTopic(t *testing.T) {
 	ed := liveTestOpen(t, shell.app, path)
 	ed.SetCursorPosition(0, 8)
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("private ghost visual draft")
+	shell.app.composer.input.SetInput("private ghost visual draft")
 	if err := ed.SetGhostText(ed.Revision(), 8, "value + next"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestGhostVisualObservationWaitsForAppliedDocumentTopic(t *testing.T) {
 	m := &ghostVisualModel{App: shell.app, ed: ed, phase: 1, settled: make(chan int, 1)}
 	_, cmd = m.Update(receipt)
 	runAppCommand(t, shell.app, cmd)
-	state := shell.app.liveEditors[ed]
+	state := shell.app.editor.live[ed]
 	if _, current := ed.CurrentInsightSource(); !current || !state.sync {
 		t.Fatalf("fixture did not hold the receipt-before-publication boundary: current=%v live=%+v", current, state)
 	}
@@ -151,7 +151,7 @@ func (m *ghostVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.checkPending {
 		// Observation waits for actual ordered document installation. It neither
 		// fabricates an ACK nor repairs source, caret or candidate state.
-		state := m.liveEditors[m.ed]
+		state := m.editor.live[m.ed]
 		_, current := m.ed.CurrentInsightSource()
 		if state != nil && current && state.topicReady && !state.busy && !state.sync {
 			if err := m.observe(); err != nil {
@@ -184,9 +184,9 @@ func (m *ghostVisualModel) observe() error {
 		return fmt.Errorf("phase %d: source=%q ghost=(%d,%q,%t), want source=%q ghost=(%d,%q), popup=%q",
 			m.phase, m.ed.Value(), anchor, rest, offered, want.source, want.anchor, want.rest, popupID)
 	}
-	if m.Input.Value() != "private ghost visual draft" || m.focusTarget() != FocusEditor || popupID != "" {
+	if m.composer.input.Value() != "private ghost visual draft" || m.focusTarget() != FocusEditor || popupID != "" {
 		return fmt.Errorf("phase %d consumed private input or changed native editor focus: draft=%q focus=%v popup=%q",
-			m.phase, m.Input.Value(), m.focusTarget(), popupID)
+			m.phase, m.composer.input.Value(), m.focusTarget(), popupID)
 	}
 	if paint := ansi.Strip(m.App.View().RenderContent()); !strings.Contains(paint, want.painted) {
 		return fmt.Errorf("phase %d: literal source/candidate was not painted: %q", m.phase, want.painted)
@@ -242,7 +242,7 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	ed := liveTestOpen(t, shell.app, path)
 	ed.SetCursorPosition(0, 8)
 	shell.app.setFocusEditor()
-	shell.app.Input.SetInput("private ghost visual draft")
+	shell.app.composer.input.SetInput("private ghost visual draft")
 	m := &ghostVisualModel{App: shell.app, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {

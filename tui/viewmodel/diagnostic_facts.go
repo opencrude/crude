@@ -37,8 +37,8 @@ func (m *App) projectTreeDiagnostic(path string, facts insight.Diagnostics) {
 		counts = listedDiagnostics(facts)
 	}
 	m.Tree.Model.SetDiagnostics(path, counts.Errors, counts.Warnings, counts.Hints)
-	if m.sidebarScreen != nil {
-		m.sidebarScreen.RefreshStatus()
+	if m.tree.screen != nil {
+		m.tree.screen.RefreshStatus()
 	}
 }
 

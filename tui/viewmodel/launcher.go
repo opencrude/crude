@@ -226,7 +226,7 @@ func (m *App) refreshLauncherAsync(cwd string) {
 	if screen != nil {
 		screen.BeginLoad(cwd)
 	}
-	if m.activityView == activityWorkspaces {
+	if m.activity.view == activityWorkspaces {
 		m.refreshActivityList()
 	}
 	if m.eventBus == nil {

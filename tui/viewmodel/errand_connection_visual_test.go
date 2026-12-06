@@ -38,7 +38,7 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 	seedNamedErrandPanel(t, app)
 	app.ws = &connectionHealthWorkspace{Workspace: app.ws, status: shellport.RemoteStatus{
 		State: "connected", Carrier: "local", CoreBuildID: "c0dec0dec0dec0de"}}
-	app.Input.SetInput("This draft stays with the main agent.")
+	app.composer.input.SetInput("This draft stays with the main agent.")
 	app.setActivity(activityAgents, true)
 	model := &errandPanelVisual{App: app}
 	p := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
@@ -48,13 +48,13 @@ func TestErrandPanelAndBuildsVisualAcceptance(t *testing.T) {
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
-	proof := fmt.Sprintf("ERRAND_PANEL placement=%v underlined=%v opened=%v builds=%v draft=%v\n", model.placed, model.underlined, model.opened, model.builds, app.Input.Value() == "This draft stays with the main agent.")
+	proof := fmt.Sprintf("ERRAND_PANEL placement=%v underlined=%v opened=%v builds=%v draft=%v\n", model.placed, model.underlined, model.opened, model.builds, app.composer.input.Value() == "This draft stays with the main agent.")
 	if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
 		if err := os.WriteFile(path, []byte(proof), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !model.placed || !model.underlined || !model.opened || !model.builds || app.Input.Value() != "This draft stays with the main agent." {
+	if !model.placed || !model.underlined || !model.opened || !model.builds || app.composer.input.Value() != "This draft stays with the main agent." {
 		t.Fatal(proof)
 	}
 }

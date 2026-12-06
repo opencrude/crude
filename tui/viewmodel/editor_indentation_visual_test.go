@@ -238,7 +238,7 @@ func (m *indentationVisualModel) observeIndentation(phase int) error {
 		if phase >= 3 && phase < 6 {
 			size = 4
 		}
-		if ed.TabWidth() != 8 || ed.Indentation().Size != size || v.Input.Value() != "Private indentation draft." {
+		if ed.TabWidth() != 8 || ed.Indentation().Size != size || v.composer.input.Value() != "Private indentation draft." {
 			return fmt.Errorf("wrong policy or draft: %+v", ed.Indentation())
 		}
 		if phase == 0 {

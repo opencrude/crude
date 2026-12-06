@@ -20,4 +20,6 @@ type errandFeature struct {
 	orders          []provider.UserInput // work waiting until the workspace Errand is open
 	ensureError     string               // the last open failure, shown when the user opens Errand
 	openRequested   bool                 // the user opened Errand before the core returned it
+	// suggest owns Errand's editor suggestions in this shell.
+	suggest suggestionState
 }

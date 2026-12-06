@@ -333,10 +333,6 @@ func coreProfileEnv(home, generation string) []string {
 	return append(env, buildinfo.HomeEnv+"="+home, expectedCoreOwnerEnv+"="+generation)
 }
 
-func handoverCore(ctx context.Context, home string) error {
-	return handoverCoreWaiting(ctx, home, nil)
-}
-
 func handoverCoreWaiting(ctx context.Context, home string, waiting func()) error {
 	owner, err := readCoreOwner(home)
 	if err != nil {

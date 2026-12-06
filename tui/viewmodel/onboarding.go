@@ -161,7 +161,7 @@ func (m *App) canShowAISetupReminder() bool {
 	state := &m.onboarding
 	if !state.loaded || state.owner != m.ws || state.generation != m.workspaces.switchGen.Load() || state.shown || state.settings.Onboarding.AISetupReminderHidden || len(state.settings.Accounts) != 0 ||
 		m.ws == nil || m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.overlayHost.All()) != 0 ||
-		len(m.pendingOperationIssues) != 0 || m.sessions.lifecyclePending || m.workspaces.attachPending || m.ActiveSession != nil {
+		len(m.issues.pending) != 0 || m.sessions.lifecyclePending || m.workspaces.attachPending || m.ActiveSession != nil {
 		return false
 	}
 	// A newer replica/account commit must also suppress an obsolete read.

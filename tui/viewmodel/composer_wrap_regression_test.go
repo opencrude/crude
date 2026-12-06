@@ -20,27 +20,27 @@ func TestComposerTypingSpaceInWrappedGapKeepsDraftAndPaintedCursor(t *testing.T)
 			app.maybeHydrateComposerDraft()
 			app.paintShellFrame()
 			pad := app.Theme.Spacing.PadLR
-			textWidth := app.inputRect.W - 2*pad
+			textWidth := app.composer.rect.W - 2*pad
 			original := strings.Repeat("a", textWidth) + " x"
-			app.Input.SetInput(original)
-			app.Input.SetCursorFlat(textWidth)
+			app.composer.input.SetInput(original)
+			app.composer.input.SetCursorFlat(textWidth)
 			app.paintShellFrame()
 
 			// The user's exact path: App.Update -> dispatchChatKey ->
 			// input.Model.Update -> TextArea.Update -> EnsureCursorVisible.
 			_, _ = app.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
 			app.paintShellFrame()
-			if app.Input.Value() != strings.Repeat("a", textWidth)+"  x" || app.Input.CursorFlat() != textWidth+1 {
-				t.Fatalf("typing changed the draft/cursor: %q at %d", app.Input.Value(), app.Input.CursorFlat())
+			if app.composer.input.Value() != strings.Repeat("a", textWidth)+"  x" || app.composer.input.CursorFlat() != textWidth+1 {
+				t.Fatalf("typing changed the draft/cursor: %q at %d", app.composer.input.Value(), app.composer.input.CursorFlat())
 			}
-			cursor := app.mainSurf.Buffer().Get(app.inputRect.X+pad, app.inputRect.Y+2)
+			cursor := app.mainSurf.Buffer().Get(app.composer.rect.X+pad, app.composer.rect.Y+2)
 			if cursor.Char != 'x' || !cursor.Attr.Has(cell.AttrReverse) {
 				t.Fatalf("wrapped gap lost its visible reverse-block cursor: %+v", cursor)
 			}
 			_, _ = app.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 			app.paintShellFrame()
-			if app.Input.Value() != original || app.Input.CursorFlat() != textWidth {
-				t.Fatalf("typing fix broke composer undo: %q at %d", app.Input.Value(), app.Input.CursorFlat())
+			if app.composer.input.Value() != original || app.composer.input.CursorFlat() != textWidth {
+				t.Fatalf("typing fix broke composer undo: %q at %d", app.composer.input.Value(), app.composer.input.CursorFlat())
 			}
 		})
 	}

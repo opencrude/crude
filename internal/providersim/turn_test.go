@@ -359,3 +359,6 @@ func TestFaultMessageChangesOnlyWording(t *testing.T) {
 		}
 	}
 }
+
+// chatResponseSchema names the OpenAI Chat response object in the published schema.
+const chatResponseSchema = "CreateChatCompletionResponse"

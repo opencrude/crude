@@ -111,13 +111,13 @@ func (m *App) stopRemoteWorkspaceSwitch() {
 	}
 }
 
-func (m *App) pruneRemoteWorkspacePreparations() {
-	for preparation := range m.workspaces.switchPreparations {
+func (w *workspacesFeature) pruneRemotePreparations() {
+	for preparation := range w.switchPreparations {
 		select {
 		case <-preparation.done:
 			select {
 			case <-preparation.released:
-				delete(m.workspaces.switchPreparations, preparation)
+				delete(w.switchPreparations, preparation)
 			default:
 			}
 		default:
@@ -140,8 +140,8 @@ func switchEditorSeal(ed *editor.Editor) workspaceSwitchEditorSeal {
 	return workspaceSwitchEditorSeal{path: ed.FilePath(), bufferID: ed.BufferID(), revision: ed.Revision(), canonical: ed.DocumentState().Revision, disk: ed.DiskGeneration(), modified: ed.Modified()}
 }
 
-func (m *App) remoteWorkspaceSwitchStatus() string {
-	intent := m.workspaces.switchIntent
+func (w *workspacesFeature) remoteSwitchStatus() string {
+	intent := w.switchIntent
 	if intent == nil {
 		return ""
 	}
@@ -161,7 +161,7 @@ func (m *App) handleWorkspaceSwitchInput(msg tea.Msg) (bool, tea.Cmd) {
 	}
 	// Only the switch's own decision dialog may consume input while preparing.
 	// An unrelated dirty-close dialog is never adopted or cancelled by a switch.
-	if intent.prompt != nil && m.DirtyPromptPath == editorDocumentKey(intent.prompt) {
+	if intent.prompt != nil && m.editor.dirtyPromptPath == editorDocumentKey(intent.prompt) {
 		return false, nil
 	}
 	switch event := msg.(type) {
@@ -186,8 +186,8 @@ func (m *App) cancelRemoteWorkspaceSwitch(notify bool) {
 	m.workspaces.attachSequence++
 	m.workspaces.attachCancel, m.workspaces.attachPending = nil, false
 	m.workspaces.switchIntent = nil
-	if intent != nil && intent.prompt != nil && m.DirtyPromptPath == editorDocumentKey(intent.prompt) {
-		path := m.DirtyPromptPath
+	if intent != nil && intent.prompt != nil && m.editor.dirtyPromptPath == editorDocumentKey(intent.prompt) {
+		path := m.editor.dirtyPromptPath
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 		m.rearmAfterDelayAutosave(path)
 	}
@@ -211,14 +211,14 @@ func (m *App) workspaceSwitchEditorPending(ed *editor.Editor) (bool, error) {
 	if ds.Conflict != nil && !errors.Is(ds.Conflict, editor.ErrDocumentPending) {
 		return false, ds.Conflict
 	}
-	if state := m.liveEditors[ed.Primary()]; state != nil {
+	if state := m.editor.live[ed.Primary()]; state != nil {
 		if state.uncertain != nil {
 			return false, errors.New("a shared document outcome is uncertain; resolve it before switching")
 		}
 		if state.err != nil {
 			return false, state.err
 		}
-		if save := m.untitledSave; save != nil && save.workspace == m.ws &&
+		if save := m.editor.untitledSave; save != nil && save.workspace == m.ws &&
 			save.generation == m.workspaces.switchGen.Load() && save.editor == ed.Primary() {
 			// The save decision is not settled until the picker is cancelled
 			// or its exact first-save result has been installed.
@@ -291,7 +291,7 @@ func (m *App) workspaceDraftText(record *composerDraftRecord) string {
 // editor commands publish local edits and settle saves/history; this method
 // observes their results and never runs an I/O barrier on the UI goroutine.
 func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
-	m.pruneRemoteWorkspacePreparations()
+	m.workspaces.pruneRemotePreparations()
 	intent := m.workspaces.switchIntent
 	if intent == nil || intent.attaching {
 		return nil
@@ -339,7 +339,7 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 			if seal, approved := intent.keepShared[ed]; approved && seal == switchEditorSeal(ed) {
 				continue
 			}
-			if m.DirtyPromptPath != "" {
+			if m.editor.dirtyPromptPath != "" {
 				return nil
 			}
 			intent.prompt = ed
@@ -352,21 +352,21 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		m.failRemoteWorkspaceSwitch("The file changed while Crude was waiting for your choice. Start the switch again.")
 		return nil
 	}
-	if len(m.pendingInputAdmissions) == 0 && m.sessions.lifecyclePending && m.errand.ensureInFlight {
+	if len(m.composer.admissions) == 0 && m.sessions.lifecyclePending && m.errand.ensureInFlight {
 		// The automatic Errand open is background work: the switch continues
 		// on the Update that applies its reply instead of failing.
 		return nil
 	}
-	if len(m.pendingInputAdmissions) != 0 || m.sessions.lifecyclePending {
+	if len(m.composer.admissions) != 0 || m.sessions.lifecyclePending {
 		m.failRemoteWorkspaceSwitch("Wait for the session to open or the message to send before you switch.")
 		return nil
 	}
-	if m.ActiveSession == nil && switchComposerHasWork(m.Input) {
+	if m.ActiveSession == nil && switchComposerHasWork(m.composer.input) {
 		m.failRemoteWorkspaceSwitch("This draft has no session. Open a session for it before you switch.")
 		return nil
 	}
 	if m.composer.draftClient == nil {
-		unsupported := switchComposerHasWork(m.Input)
+		unsupported := switchComposerHasWork(m.composer.input)
 		for _, owner := range m.composer.draftOwners {
 			unsupported = unsupported || owner.input != nil && switchComposerHasWork(*owner.input)
 		}
@@ -399,7 +399,7 @@ func (m *App) workspaceSwitchPrompt() (*remoteWorkspaceSwitchIntent, *editor.Edi
 	if intent == nil || intent.owner != m.ws || intent.sequence != m.workspaces.attachSequence || intent.prompt == nil {
 		return nil, nil
 	}
-	if tab := m.EditorState.Tabs[m.DirtyPromptPath]; tab != nil && tab.Editor == intent.prompt {
+	if tab := m.EditorState.Tabs[m.editor.dirtyPromptPath]; tab != nil && tab.Editor == intent.prompt {
 		return intent, tab.Editor
 	}
 	return nil, nil
@@ -433,5 +433,5 @@ func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent
 			return false
 		}
 	}
-	return count == len(intent.editors) && len(m.pendingInputAdmissions) == 0 && !m.sessions.lifecyclePending
+	return count == len(intent.editors) && len(m.composer.admissions) == 0 && !m.sessions.lifecyclePending
 }

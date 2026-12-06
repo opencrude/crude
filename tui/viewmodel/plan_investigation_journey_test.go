@@ -118,7 +118,7 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 	f := newInvestigationFixture(t)
 	app, id, shells, root, path := f.app, f.id, f.shells, f.root, investigationTestPath
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	app.Input.SetInput(investigationPrompt)
+	app.composer.input.SetInput(investigationPrompt)
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)

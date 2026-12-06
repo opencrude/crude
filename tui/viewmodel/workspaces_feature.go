@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"crude/core/shellport"
 	"crude/workspace/projectstore"
 )
 
@@ -26,4 +27,5 @@ type workspacesFeature struct {
 	listError          string
 	listCancel         context.CancelFunc
 	switchGen          atomic.Uint64 // invalidates project-bound async callbacks
+	openingEntry       shellport.Workspace
 }

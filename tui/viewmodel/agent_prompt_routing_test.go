@@ -194,7 +194,7 @@ func emitTestPermission(app *App, owner, block string) {
 func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testing.T) {
 	app := newPromptFamilyApp(t)
 	wsOf(app).Logger = stubLogger{}
-	app.Input.SetInput("family-private draft")
+	app.composer.input.SetInput("family-private draft")
 	emit := func(owner, block, payload string) *agentPromptState {
 		app.handleAgentEvent(AgentEventMsg{AgentID: owner, Type: "blocking", Data: map[string]any{
 			"block_id": block, "operation": "questions", "tool": "question", "questions_json": payload,
@@ -228,14 +228,14 @@ func TestQuestionReviewRetainedAcrossFamilySwitchAndConcurrentRequests(t *testin
 	if !first.question.Reviewing() || !second.question.Reviewing() || !strings.Contains(text, "FIRST_OWNER_QUESTION") || !strings.Contains(text, "FIRST_ANSWER") || strings.Contains(text, "SECOND_OWNER_QUESTION") {
 		t.Fatal("returning did not repaint the exact owner's retained review")
 	}
-	if app.Input.Value() != "family-private draft" || len(app.agents.prompts) != 2 {
+	if app.composer.input.Value() != "family-private draft" || len(app.agents.prompts) != 2 {
 		t.Fatal("family navigation consumed a draft or resolved a question")
 	}
 }
 
 func TestFamilyPermissionTabsRetainExactOwnersAndResolveIndependently(t *testing.T) {
 	app := newPromptFamilyApp(t)
-	app.Input.SetInput("unfinished prompt with exact whitespace\n  keep this")
+	app.composer.input.SetInput("unfinished prompt with exact whitespace\n  keep this")
 	emitTestPermission(app, "child-a", "a")
 	first := app.agents.prompts[0]
 	projection := first.projection
@@ -279,7 +279,7 @@ func TestFamilyPermissionTabsRetainExactOwnersAndResolveIndependently(t *testing
 	if projection.deck.IsOpen() || len(app.agents.prompts) != 0 || app.OverlayState.IsBlocking() {
 		t.Fatal("last resolved request left stale deck/blocking state")
 	}
-	if got := app.Input.Value(); got != "unfinished prompt with exact whitespace\n  keep this" {
+	if got := app.composer.input.Value(); got != "unfinished prompt with exact whitespace\n  keep this" {
 		t.Fatalf("family resolution discarded the composer: %q", got)
 	}
 }
@@ -409,7 +409,7 @@ func TestActiveAgentConfirmationUsesModalOverEditorAndPreservesDraft(t *testing.
 	app.ActiveSession = session
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": session}
 	app.switchToAgentView("root")
-	app.Input.SetInput("unfinished user prompt")
+	app.composer.input.SetInput("unfinished user prompt")
 	openTestEditor(t, app)
 	app.paintShellFrame()
 
@@ -418,7 +418,7 @@ func TestActiveAgentConfirmationUsesModalOverEditorAndPreservesDraft(t *testing.
 		t.Fatalf("editor-owned confirmation did not use modal routing: %+v", app.agents.prompt)
 	}
 	app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "blocking_complete"})
-	if got := app.Input.Value(); got != "unfinished user prompt" {
+	if got := app.composer.input.Value(); got != "unfinished user prompt" {
 		t.Fatalf("modal confirmation completion discarded composer draft: %q", got)
 	}
 }

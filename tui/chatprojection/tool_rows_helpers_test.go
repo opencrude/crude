@@ -15,6 +15,6 @@ func buildToolTitleLines(msg conversation.ChatMessage, phase string, frame, widt
 	return buildProjectToolTitleLines(msg, phase, frame, width, disclosure, nil)
 }
 
-func renderToolMessageLines(msg conversation.ChatMessage, th *theme.Theme, contentWidth, innerW, width, spinFrame, height int, phase string, disclosure DisclosureState) messageLines {
+func renderToolMessageLines(msg conversation.ChatMessage, th *theme.Theme, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState) messageLines {
 	return renderProjectToolMessageLines(msg, th, contentWidth, innerW, spinFrame, height, phase, disclosure, nil)
 }

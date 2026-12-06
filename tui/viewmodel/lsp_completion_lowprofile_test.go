@@ -40,7 +40,7 @@ func automaticCompletionAfterTyping(t *testing.T, entries ...insight.LSPCompleti
 	_, cmd := app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
 	app.View()
-	if app.completion == nil || !app.completion.shown {
+	if app.lsp.completion == nil || !app.lsp.completion.shown {
 		t.Fatal("automatic suggestions were not presented")
 	}
 	return app, port
@@ -53,7 +53,7 @@ func TestAutomaticCompletionIsLowProfileWithInlineSuggestion(t *testing.T) {
 	app, port := automaticCompletionAfterTyping(t,
 		lowProfileEntry("print", "print", "a"), lowProfileEntry("println", "println", "b"),
 		lowProfileEntry("typed", "pri", "c"))
-	s, ed := app.completion, app.EditorState.Editor
+	s, ed := app.lsp.completion, app.EditorState.Editor
 	if s.screen == nil || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatal("two real choices need the list")
 	}
@@ -85,7 +85,7 @@ func TestAutomaticCompletionIsLowProfileWithInlineSuggestion(t *testing.T) {
 		}
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
-	if ed.Value() != "print" || app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
+	if ed.Value() != "print" || app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatalf("Tab did not accept the inline suggestion: %q", ed.Value())
 	}
 }
@@ -95,7 +95,7 @@ func TestAutomaticCompletionAcceptsOnlyAChosenRowWithEnter(t *testing.T) {
 	app, _ := automaticCompletionAfterTyping(t, lowProfileEntry("print", "print", "a"), lowProfileEntry("println", "println", "b"))
 	ed := app.EditorState.Editor
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
-	if app.completion == nil || app.completion.screen.SelectedID() != "print" {
+	if app.lsp.completion == nil || app.lsp.completion.screen.SelectedID() != "print" {
 		t.Fatal("Down did not choose the first row")
 	}
 	if _, _, ok := ed.GhostText(); ok {
@@ -103,14 +103,14 @@ func TestAutomaticCompletionAcceptsOnlyAChosenRowWithEnter(t *testing.T) {
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyDown})
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if ed.Value() != "println" || app.completion != nil {
+	if ed.Value() != "println" || app.lsp.completion != nil {
 		t.Fatalf("Enter did not accept the chosen row: %q", ed.Value())
 	}
 
 	app, _ = automaticCompletionAfterTyping(t, lowProfileEntry("print", "print", "a"), lowProfileEntry("println", "println", "b"))
 	ed = app.EditorState.Editor
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.completion != nil || ed.Value() == "print" || ed.Value() == "println" || ed.LineCount() != 2 {
+	if app.lsp.completion != nil || ed.Value() == "print" || ed.Value() == "println" || ed.LineCount() != 2 {
 		t.Fatalf("Enter without a choice did not start a new line: %q", ed.Value())
 	}
 }
@@ -119,14 +119,14 @@ func TestAutomaticCompletionAcceptsOnlyAChosenRowWithEnter(t *testing.T) {
 func TestSingleObviousCompletionIsInlineOnly(t *testing.T) {
 	app, _ := automaticCompletionAfterTyping(t, lowProfileEntry("print", "print", "a"))
 	ed := app.EditorState.Editor
-	if app.completion.screen != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
+	if app.lsp.completion.screen != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatal("a single obvious suggestion opened a list")
 	}
 	if _, text, ok := ed.GhostText(); !ok || text != "nt" {
 		t.Fatalf("single suggestion is not inline: %q", text)
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if _, _, ok := ed.GhostText(); ok || ed.Value() != "pri" || app.completion != nil {
+	if _, _, ok := ed.GhostText(); ok || ed.Value() != "pri" || app.lsp.completion != nil {
 		t.Fatal("Esc did not dismiss the inline suggestion")
 	}
 }
@@ -136,7 +136,7 @@ func TestSingleObviousCompletionIsInlineOnly(t *testing.T) {
 func TestTypingKeepsSuggestionsOnScreen(t *testing.T) {
 	app, port := automaticCompletionAfterTyping(t, lowProfileEntry("print", "print", "a"), lowProfileEntry("println", "println", "b"))
 	completionTestKey(t, app, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	if app.completion == nil || !app.completion.stale || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
+	if app.lsp.completion == nil || !app.lsp.completion.stale || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatal("typing the same word closed the suggestions")
 	}
 	if app.EditorState.Editor.Value() != "prin" {
@@ -154,7 +154,7 @@ func TestTypingKeepsSuggestionsOnScreen(t *testing.T) {
 	}
 	port.service.context = 8
 	_, cmd := app.Update(struct{}{})
-	if app.completion == nil || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
+	if app.lsp.completion == nil || !app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatal("the acknowledged edit closed the suggestions before the next result")
 	}
 	source, _ := ed.CurrentInsightSource()
@@ -168,7 +168,7 @@ func TestTypingKeepsSuggestionsOnScreen(t *testing.T) {
 		t.Fatalf("the next result did not replace the list with the obvious inline suggestion: %q %v", ghost, ok)
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: ' ', Text: " "})
-	if app.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
+	if app.lsp.completion != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 		t.Fatal("leaving the word kept old suggestions")
 	}
 }
@@ -228,7 +228,7 @@ func TestAutomaticCompletionDoesNotGuessBetweenImportSources(t *testing.T) {
 	if _, _, ok := app.EditorState.Editor.GhostText(); ok {
 		t.Fatal("inline text guessed an import source with the same completion name")
 	}
-	if app.completion.screen == nil || app.completion.screen.SelectedID() != "" {
+	if app.lsp.completion.screen == nil || app.lsp.completion.screen.SelectedID() != "" {
 		t.Fatal("different import sources are not offered as an explicit choice")
 	}
 }
@@ -239,7 +239,7 @@ func TestInlineSuggestionOnlyForObviousCandidate(t *testing.T) {
 	if _, _, ok := app.EditorState.Editor.GhostText(); ok {
 		t.Fatal("inline text guessed between different suggestions")
 	}
-	if app.completion.screen == nil || app.completion.screen.SelectedID() != "" {
+	if app.lsp.completion.screen == nil || app.lsp.completion.screen.SelectedID() != "" {
 		t.Fatal("the choice is not offered as an unchosen list")
 	}
 }
@@ -269,7 +269,7 @@ func TestInlinePreviewOfSnippetAcceptsTheSuggestion(t *testing.T) {
 	if _, ghost, ok := ed.GhostText(); !ok || ghost != "nt(value, value)" {
 		t.Fatalf("snippet suggestion is not previewed inline: %q %v", ghost, ok)
 	}
-	if app.completion.screen == nil {
+	if app.lsp.completion.screen == nil {
 		t.Fatal("a snippet suggestion lost the list that accepts it")
 	}
 	completionTestKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})

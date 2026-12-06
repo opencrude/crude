@@ -31,7 +31,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 			if status != nil {
 				status.Notify(statuscenter.NotificationRecord{
 					Owner: resource, Severity: statuscenter.SeverityWarning,
-					Source: "background-command", Summary: fmt.Sprintf("Command %q was not terminated", job.Handle), Detail: err.Error(),
+					Source: "background-command", Summary: fmt.Sprintf("Could not stop command %q", job.Handle), Detail: err.Error(),
 				})
 			}
 		}

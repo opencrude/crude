@@ -56,14 +56,14 @@ func TestConnectedSessionDeckThinkingSaveReceipt(t *testing.T) {
 	two := newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
-	one.app.Input.SetInput("owner draft")
-	two.app.Input.SetInput("peer draft")
+	one.app.composer.input.SetInput("owner draft")
+	two.app.composer.input.SetInput("peer draft")
 	// A distinct session on the peer does not authorize addressing this deck
 	// with its session ID, even though both sessions belong to one workspace.
 	otherID := remoteJourneyCreate(t, two)
 	remoteJourneyUntil(t, shells, func() bool { return one.app.ws.AgentMgr().Node(otherID) != nil })
 	foreignSession := two.app.ActiveSession.SessionID
-	two.app.Input.SetInput("peer draft")
+	two.app.composer.input.SetInput("peer draft")
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "session"}, nil)
 	in, d, node := invokeDeckControl(t, one, "session-settings/form/default", ui.ControlOperation{Verb: "activate"})
 	negative := func(sessionID string, epoch uint64) control.Result {
@@ -111,7 +111,7 @@ func TestConnectedSessionDeckThinkingSaveReceipt(t *testing.T) {
 	if s.ThinkingEffort != "high" {
 		t.Fatalf("receipt not persisted: %s", s.ThinkingEffort)
 	}
-	if one.app.Input.Value() != "owner draft" || two.app.Input.Value() != "peer draft" {
+	if one.app.composer.input.Value() != "owner draft" || two.app.composer.input.Value() != "peer draft" {
 		t.Fatal("save consumed a composer")
 	}
 	// The contextual form's delegation switch cannot become an ordinary write.
@@ -128,7 +128,7 @@ func TestConnectedSessionDeckThinkingSaveReceipt(t *testing.T) {
 	if got := one.app.sessionSettings().ToSettings(); len(got.SessionOverrides) != 0 || len(got.SessionEdits) != 0 || got.SessionMultiAgent != nil {
 		t.Fatalf("Reset repinned the effective view or reopened a dirty draft: %+v", got.SessionOverrides)
 	}
-	if one.app.Input.Value() != "owner draft" || two.app.Input.Value() != "peer draft" {
+	if one.app.composer.input.Value() != "owner draft" || two.app.composer.input.Value() != "peer draft" {
 		t.Fatal("reset consumed a composer")
 	}
 }
@@ -185,8 +185,8 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool { return two.app.ws.AgentMgr().Node(id) != nil })
 	runAppCommand(t, one.app, one.app.submitInput(id, "Ask fixture", nil))
 	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
-	one.app.Input.SetInput("preserved composer")
-	two.app.Input.SetInput("peer composer")
+	one.app.composer.input.SetInput("preserved composer")
+	two.app.composer.input.SetInput("peer composer")
 	invoke := func(suffix string, op ui.ControlOperation) control.Result {
 		in, d, node := invokeDeckControl(t, one, suffix, op)
 		return requestShellForTest(t, runtime, shells, one, "shell.control", in, func(e *coreprotocol.ControlEnvelope) {
@@ -200,7 +200,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	// Typed RPC without its admitted shell receipt must not consume the prompt.
 	state := one.app.agents.prompts[0]
 	one.app.applyQuestionReply(questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaces.switchGen.Load(), agentID: id, blockID: state.request.blockID, receipt: coreprotocol.QuestionControlResult{Accepted: false, BlockID: state.request.blockID}})
-	if one.app.promptForScreen(state.question) == nil || !one.app.sessionDeckBlocking() {
+	if one.app.agents.promptForScreen(state.question) == nil || !one.app.sessionDeckBlocking() {
 		t.Fatal("failed acknowledgment consumed question prompt")
 	}
 	if got := notices(one.app); !strings.Contains(got, "Crude did not accept your answer.") ||
@@ -211,7 +211,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 		agentID: id, blockID: state.request.blockID, err: &coreclient.UncertainError{RequestID: "original-answer", Cause: errors.New("test reply lost")}}
 	one.app.applyQuestionReply(lost)
 	if got := notices(one.app); !strings.Contains(got, "Check the conversation before you send it again") ||
-		strings.Contains(got, "original-answer") || one.app.promptForScreen(state.question) == nil {
+		strings.Contains(got, "original-answer") || one.app.agents.promptForScreen(state.question) == nil {
 		t.Fatalf("a lost reply exposed diagnostics or consumed the question: %q", got)
 	}
 	port := one.app.ws.(shellport.QuestionControl)
@@ -234,7 +234,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	remoteJourneyUntil(t, shells, func() bool {
 		return len(one.app.agents.prompts) == 0 && len(two.app.agents.prompts) == 0 && strings.Contains(one.app.View().RenderContent(), "QUESTION RECEIPT ACCEPTED")
 	})
-	if one.app.Input.Value() != "preserved composer" || two.app.Input.Value() != "peer composer" {
+	if one.app.composer.input.Value() != "preserved composer" || two.app.composer.input.Value() != "peer composer" {
 		t.Fatal("question consumed composer")
 	}
 	select {

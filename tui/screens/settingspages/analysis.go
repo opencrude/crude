@@ -14,7 +14,7 @@ func (m *Model) analysisTrustField(settings setting.WorkspaceAnalysis) *ui.Field
 		return &ui.FieldState{
 			ID: fieldAnalysisTrust, Label: "Trust", Type: ui.FieldText, ReadOnly: true,
 			Value:       ui.StringValue("Workspace only"),
-			Description: "Choose Trust in Workspace settings; application settings cannot grant it.",
+			Description: "Trust a folder in its Workspace settings.",
 		}
 	}
 	field := ui.SegmentedFieldState(fieldAnalysisTrust, "Trust", []ui.FormOption{

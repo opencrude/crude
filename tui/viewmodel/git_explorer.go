@@ -102,9 +102,9 @@ func (m *App) explorerGitAction(path string, isDir bool, expectedRoot string, ch
 	m.ws.EnsureGit()
 	m.git.cancelExplorerReview()
 	owner, sequence := m.workspaces.switchGen.Load(), m.git.explorerReviewGen
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.git.explorerReviewCancel = cancel
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		root, scope, err := resolveExplorerGit(ctx, resolver, path)
 		msg := gitReviewLoadedMsg{workspace: owner, sequence: sequence, root: root, scope: scope, revealFile: !isDir, err: err, expectedRoot: expectedRoot, write: write}

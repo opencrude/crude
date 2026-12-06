@@ -193,8 +193,8 @@ func claimPaneImageWork(ctx context.Context, lane chan struct{}) error {
 }
 
 func (m *App) syncImageResidency() tea.Cmd {
-	r := &m.imageResidency
-	if (r.openTabs == 0 && len(r.visible) == 0) || m.Win == nil || m.mainPanes == nil || m.asyncIOStopped.Load() {
+	r := &m.images.residency
+	if (r.openTabs == 0 && len(r.visible) == 0) || m.Win == nil || m.panes.layout == nil || m.asyncIOStopped.Load() {
 		return nil
 	}
 	r.next = m.selectedImageViews(r.next[:0])
@@ -220,7 +220,7 @@ func (m *App) syncImageResidency() tea.Cmd {
 	r.next = r.next[:0]
 	if r.flight != nil {
 		if !slices.Contains(r.visible, r.flight.view) {
-			m.cancelImageLoad()
+			m.images.cancelLoad()
 		}
 		return nil // Keep the slot until the actual reader/decoder returns.
 	}
@@ -235,7 +235,7 @@ func (m *App) syncImageResidency() tea.Cmd {
 func (m *App) selectedImageViews(dst []*mainPaneView) []*mainPaneView {
 	add := func(group window.GroupID) {
 		if tab := m.Win.GroupActiveTab(group); tab != nil {
-			if view := m.mainPanes.views[tab.ID]; view != nil && view.imageState.snapshot != nil {
+			if view := m.panes.layout.views[tab.ID]; view != nil && view.imageState.snapshot != nil {
 				dst = append(dst, view)
 			}
 		}
@@ -294,7 +294,7 @@ func (r *imageResidency) cache(v *mainPaneView) {
 }
 
 func (m *App) loadPaneImage(v *mainPaneView) tea.Cmd {
-	r := &m.imageResidency
+	r := &m.images.residency
 	ctx, cancel := context.WithCancel(context.Background())
 	load := &paneImageLoad{view: v, snapshot: v.imageState.snapshot, win: m.Win,
 		generation: m.workspaces.switchGen.Load(), ctx: ctx, cancel: cancel}
@@ -325,18 +325,18 @@ func (m *App) loadPaneImage(v *mainPaneView) tea.Cmd {
 }
 
 func (m *App) applyPaneImageLoaded(msg paneImageLoadedMsg) {
-	load, r := msg.owner, &m.imageResidency
+	load, r := msg.owner, &m.images.residency
 	if load == nil || r.flight != load {
 		return
 	}
 	r.flight = nil
 	defer load.cancel()
 	if load.ctx.Err() != nil || m.asyncIOStopped.Load() || load.win != m.Win ||
-		load.generation != m.workspaces.switchGen.Load() || m.mainPanes == nil {
+		load.generation != m.workspaces.switchGen.Load() || m.panes.layout == nil {
 		return
 	}
 	v := load.view
-	if m.mainPanes.views[v.imageState.tab] != v || v.imageState.snapshot != load.snapshot ||
+	if m.panes.layout.views[v.imageState.tab] != v || v.imageState.snapshot != load.snapshot ||
 		!slices.Contains(r.visible, v) || errors.Is(msg.err, context.Canceled) {
 		return
 	}
@@ -367,34 +367,34 @@ func (m *App) discardPaneImageSnapshot(s *paneImageSnapshot) {
 }
 
 func (m *App) releaseImageTab(id window.TabID) {
-	if m.mainPanes == nil {
+	if m.panes.layout == nil {
 		return
 	}
-	v := m.mainPanes.views[id]
+	v := m.panes.layout.views[id]
 	if v == nil || v.imageState.snapshot == nil {
 		return
 	}
-	r, state := &m.imageResidency, &v.imageState
+	r, state := &m.images.residency, &v.imageState
 	if r.flight != nil && r.flight.view == v {
-		m.cancelImageLoad()
+		m.images.cancelLoad()
 	}
 	r.removeWarm(v)
 	r.openTabs--
 	v.image.SetImageResidency(nil, nil, "")
 	m.discardPaneImageSnapshot(state.snapshot)
 	*state = paneImageViewState{}
-	delete(m.mainPanes.views, id)
+	delete(m.panes.layout.views, id)
 }
 
-func (m *App) cancelImageLoad() {
-	if load := m.imageResidency.flight; load != nil {
+func (i *imagesFeature) cancelLoad() {
+	if load := i.residency.flight; load != nil {
 		load.cancel()
 	}
 }
 
-func (m *App) detachImageResidency() *paneImageStore {
-	r := &m.imageResidency
-	m.cancelImageLoad()
+func (i *imagesFeature) detachResidency() *paneImageStore {
+	r := &i.residency
+	i.cancelLoad()
 	for _, v := range r.visible {
 		v.image.SetImageResidency(nil, nil, "")
 		v.imageState.decoded = imagepreview.Decoded{}
@@ -413,7 +413,7 @@ func (m *App) detachImageResidency() *paneImageStore {
 }
 
 func (m *App) resetImageResidency() {
-	if store := m.detachImageResidency(); store != nil {
+	if store := m.images.detachResidency(); store != nil {
 		m.runDetachedAsyncCmd(func() tea.Msg {
 			store.close()
 			return nil
@@ -422,11 +422,11 @@ func (m *App) resetImageResidency() {
 }
 
 // Stop runs after both the client I/O and detached command bodies have joined.
-func (m *App) stopImageResidency() {
-	if store := m.detachImageResidency(); store != nil {
+func (i *imagesFeature) stopResidency() {
+	if store := i.detachResidency(); store != nil {
 		store.close()
 	}
-	m.imageResidency.flight = nil
-	clear(m.imagePlacements)
-	m.imagePlacements = nil
+	i.residency.flight = nil
+	clear(i.placements)
+	i.placements = nil
 }

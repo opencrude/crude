@@ -29,7 +29,7 @@ func TestConnectedCacheUsageDistinguishesMissFromNoReport(t *testing.T) {
 
 	submit := func(call int) {
 		t.Helper()
-		app.Input.SetInput(fmt.Sprintf("Check cache %d", call))
+		app.composer.input.SetInput(fmt.Sprintf("Check cache %d", call))
 		app.setFocusInput()
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, app, cmd)

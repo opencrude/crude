@@ -230,7 +230,7 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 
 	app, _ = newUpdateApp(t, restart)
 	app.ConfigureUpdateRelaunch(true)
-	app.shellControlPending = 1
+	app.control.pending = 1
 	cmd := app.syncUpdate()
 	if cmd == nil || app.Quit {
 		t.Fatal("a window with unfinished work closed or stopped checking")
@@ -238,7 +238,7 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 	if notice := newestNotice(t, app); !strings.Contains(notice.Summary, "It waits for this window: a terminal, Git or search operation in this window is still running.") {
 		t.Fatalf("waiting notice = %q", notice.Summary)
 	}
-	app.shellControlPending = 0
+	app.control.pending = 0
 	_, cmd = app.Update(updateRestartRecheckMsg{id: "r1"})
 	if cmd == nil || !app.Quit {
 		t.Fatal("the window did not close when its work ended")
@@ -260,14 +260,14 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 // says so.
 func TestRestartToUpdateSaysWhatItWaitsFor(t *testing.T) {
 	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0"})
-	app.shellControlPending = 1
+	app.control.pending = 1
 	if cmd := app.executePaletteCommand("update.restart"); cmd != nil {
 		t.Fatal("the restart was sent while this window had unfinished work")
 	}
 	if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: a terminal, Git or search operation in this window is still running." {
 		t.Fatalf("notice = %q", notice.Summary)
 	}
-	app.shellControlPending = 0
+	app.control.pending = 0
 	cmd := app.executePaletteCommand("update.restart")
 	if cmd == nil {
 		t.Fatal("Restart to Update did nothing")

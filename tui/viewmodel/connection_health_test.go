@@ -81,7 +81,7 @@ func newConnectionHealthApp(t *testing.T) (*App, *connectionHealthWorkspace) {
 	w := &connectionHealthWorkspace{Workspace: original, status: shellport.RemoteStatus{State: "connected", Carrier: "quic", RTT: 38 * time.Millisecond}}
 	app.ws = w
 	app.width, app.height = 120, 36
-	app.Input.SetInput("retained draft")
+	app.composer.input.SetInput("retained draft")
 	app.paintShellFrame()
 	return app, w
 }
@@ -157,7 +157,7 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 		t.Fatalf("reconnecting details dishonest: %s", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if app.connectionHover != nil || app.Input.Value() != "retained draftx" {
+	if app.connectionHover != nil || app.composer.input.Value() != "retained draftx" {
 		t.Fatal("passive reader took typing or consumed the draft")
 	}
 }
@@ -233,14 +233,14 @@ func TestConnectionHealthDismissalAndLifetimeBoundaries(t *testing.T) {
 				app.workspaces.switchGen.Add(1)
 				app.syncConnectionHover()
 			case "capture":
-				app.rootHost.CapturePointer(app.chatScreen.ID(), tea.MouseLeft)
+				app.rootHost.CapturePointer(app.chat.screen.ID(), tea.MouseLeft)
 				app.dispatchMouseMotion(tea.MouseMotionMsg{X: anchor.X, Y: anchor.Y, Button: tea.MouseLeft})
 				app.rootHost.CancelPointerCapture()
 			case "tiny":
 				app.width, app.height = 18, 8
 				app.syncConnectionHover()
 			}
-			if app.connectionHover != nil || app.overlayHost.IsOpen(ui.OverlayConnectionHealth) || app.Input.Value() != "retained draft" {
+			if app.connectionHover != nil || app.overlayHost.IsOpen(ui.OverlayConnectionHealth) || app.composer.input.Value() != "retained draft" {
 				t.Fatal("popover outlived its owner/gesture or consumed the draft")
 			}
 			if cmd := app.handleConnectionHealthAction(connectionpopover.ActionMsg{Screen: old.body, Action: "connections"}); cmd != nil {
@@ -274,7 +274,7 @@ func TestConnectionHealthClickAndKeyboardAccess(t *testing.T) {
 		t.Fatal("Tab did not reach native actions")
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.connectionHover != nil || app.Input.Value() != "retained draft" {
+	if app.connectionHover != nil || app.composer.input.Value() != "retained draft" {
 		t.Fatal("Escape failed to dismiss keyboard details")
 	}
 	// The wordmark uses painted hit geometry, not a second viewmodel width.
@@ -330,7 +330,7 @@ func TestConnectionHealthSelectionKeepsOwnershipAndCopies(t *testing.T) {
 	// outside the popover; it must not become a composer or chat gesture.
 	_, cmd := app.dispatchMouseRelease(tea.MouseReleaseMsg{X: app.width - 2, Y: app.height - 2, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
-	if !strings.Contains(copied, "Connection") || app.Input.Value() != "retained draft" || h.widget.Host().HasPointerCapture() {
+	if !strings.Contains(copied, "Connection") || app.composer.input.Value() != "retained draft" || h.widget.Host().HasPointerCapture() {
 		t.Fatalf("selection did not copy/settle: %q", copied)
 	}
 	app.syncConnectionHover()

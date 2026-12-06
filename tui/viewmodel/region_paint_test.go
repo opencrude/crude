@@ -39,7 +39,7 @@ func regionTerminalFixture(t testing.TB, messages int) (*App, *streamTestService
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	for _, msg := range seedBudgetSession(messages, 0) {
 		app.appendActiveMessage(msg)
 	}
@@ -321,7 +321,7 @@ func TestRegionEditorSelectionFullEquivalence(t *testing.T) {
 	openEditorTabs(t, app, "region.txt")
 	app.forceFrame()
 	app.View()
-	r := app.mainPanes.groups[app.Win.ActiveGroup()].editor
+	r := app.panes.layout.groups[app.Win.ActiveGroup()].editor
 	for _, msg := range []tea.Msg{
 		tea.MouseClickMsg{X: r.X + 12, Y: r.Y + 2, Button: tea.MouseLeft},
 		tea.MouseMotionMsg{X: r.X + 20, Y: r.Y + 4, Button: tea.MouseLeft},

@@ -40,19 +40,19 @@ func movablePanel(id string) bool {
 	return ok
 }
 
-func (m *App) placementOf(id string) panelPlacement {
-	return m.panelPlacements[id]
+func (p *panesFeature) placementOf(id string) panelPlacement {
+	return p.placements[id]
 }
 
-func (m *App) setPlacement(id string, place panelPlacement) {
-	if m.panelPlacements == nil {
-		m.panelPlacements = make(map[string]panelPlacement)
+func (p *panesFeature) setPlacement(id string, place panelPlacement) {
+	if p.placements == nil {
+		p.placements = make(map[string]panelPlacement)
 	}
 	if place == placeDock {
-		delete(m.panelPlacements, id)
+		delete(p.placements, id)
 		return
 	}
-	m.panelPlacements[id] = place
+	p.placements[id] = place
 }
 
 func panelResource(id string) window.Resource {
@@ -75,7 +75,7 @@ func (m *App) panelTab(id string) *window.Tab {
 
 // panelShown reports whether the surface is visible in any placement.
 func (m *App) panelShown(id string) bool {
-	if m.placementOf(id) == placeTab {
+	if m.panes.placementOf(id) == placeTab {
 		if tab := m.panelTab(id); tab != nil {
 			for _, group := range m.Win.AllGroupIDs() {
 				if active := m.Win.GroupActiveTab(group); active != nil && active.ID == tab.ID {
@@ -99,12 +99,12 @@ func preferredFocus(content ui.Component) ui.ComponentID {
 // window) to the front. It reports false for a docked surface, which the
 // dock toggles.
 func (m *App) revealPlacedPanel(id string) bool {
-	if m.placementOf(id) != placeTab {
+	if m.panes.placementOf(id) != placeTab {
 		return false
 	}
 	tab := m.panelTab(id)
 	if tab == nil {
-		m.setPlacement(id, placeDock)
+		m.panes.setPlacement(id, placeDock)
 		return false
 	}
 	m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
@@ -129,9 +129,9 @@ func (m *App) focusPanelContent(id string) {
 // releasePlacement takes the surface out of its current place without
 // showing it anywhere else.
 func (m *App) releasePlacement(id string) {
-	switch m.placementOf(id) {
+	switch m.panes.placementOf(id) {
 	case placeTab:
-		m.setPlacement(id, placeDock)
+		m.panes.setPlacement(id, placeDock)
 		if tab := m.panelTab(id); tab != nil {
 			m.Win.CloseTabByID(tab.ID)
 			m.handleTabSwitch()
@@ -153,11 +153,11 @@ func (m *App) openPanelAsTab(id string) {
 	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
 		return
 	}
-	if m.placementOf(id) == placeTab && m.revealPlacedPanel(id) {
+	if m.panes.placementOf(id) == placeTab && m.revealPlacedPanel(id) {
 		return
 	}
 	m.releasePlacement(id)
-	m.setPlacement(id, placeTab)
+	m.panes.setPlacement(id, placeTab)
 	title := panelTitles[id]
 	if terminal, ok := terminalIDFromPanel(id); ok {
 		title = m.terminals.screens[terminal].Title()
@@ -194,7 +194,7 @@ func (m *App) dockPanel(id string) {
 		m.dockTerminal(terminal)
 		return
 	}
-	if m.placementOf(id) == placeDock {
+	if m.panes.placementOf(id) == placeDock {
 		return
 	}
 	m.releasePlacement(id)
@@ -229,7 +229,7 @@ func (m *App) activePanelTabContent() ui.Component {
 		return nil
 	}
 	tab := m.Win.ActiveTab()
-	if tab == nil || tab.Resource.Kind != window.ResourcePanel || m.placementOf(tab.Resource.ID) != placeTab {
+	if tab == nil || tab.Resource.Kind != window.ResourcePanel || m.panes.placementOf(tab.Resource.ID) != placeTab {
 		return nil
 	}
 	return m.terminals.dock.Panel(tab.Resource.ID)

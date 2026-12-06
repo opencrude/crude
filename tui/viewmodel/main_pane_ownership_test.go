@@ -47,42 +47,42 @@ func TestMainPaneOwnershipSessionDraftsPointerAndKeyboard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.Input.InsertReference(ref)
+	app.composer.input.InsertReference(ref)
 	_, _ = app.Update(tea.PasteMsg{Content: " FIRST_DRAFT_MARKER"})
-	text := app.Input.Value()
+	text := app.composer.input.Value()
 	// Caret and selection sit in the prose after the chip; the chip itself
 	// is one unit that a caret or selection edge cannot enter.
 	chipEnd := len([]rune(ref.DisplayName()))
-	app.Input.SetCursorFlat(chipEnd + 3)
-	app.Input.SetSelection(chipEnd+1, chipEnd+3)
+	app.composer.input.SetCursorFlat(chipEnd + 3)
+	app.composer.input.SetSelection(chipEnd+1, chipEnd+3)
 	paneJourneyKey(app, ']', tea.ModAlt)
-	if app.ActiveSession != second || app.Input.Value() != "" {
+	if app.ActiveSession != second || app.composer.input.Value() != "" {
 		t.Fatal("second pane inherited first draft")
 	}
 	_, _ = app.Update(tea.PasteMsg{Content: "SECOND_DRAFT_MARKER"})
 	app.forceFrame()
 	_ = app.View()
-	firstPaint := paneJourneyText(app, app.mainPanes.groups[left].input)
+	firstPaint := paneJourneyText(app, app.panes.layout.groups[left].input)
 	if !strings.Contains(firstPaint, "FIRST_DRAFT_MARKER") || strings.Contains(firstPaint, "SECOND_DRAFT_MARKER") {
 		t.Fatalf("inactive first composer paints wrong owner's draft: %q", firstPaint)
 	}
 	// Click transcript, not the text control: focus must not reposition its caret.
-	r := app.mainPanes.groups[left].chat
+	r := app.panes.layout.groups[left].chat
 	_, _ = app.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	app.forceFrame()
 	_ = app.View()
-	a, b := app.Input.InputSelectionRange()
-	if app.ActiveSession != first || app.Win.ActiveGroup() != left || app.Input.Value() != text || app.Input.CursorFlat() != chipEnd+3 || a != chipEnd+1 || b != chipEnd+3 || !slices.Equal(app.Input.ReferencedIDs(), []string{ref.ID}) {
-		t.Fatalf("pointer activation lost exact first draft: text=%q cursor=%d selection=%d:%d refs=%v", app.Input.Value(), app.Input.CursorFlat(), a, b, app.Input.ReferencedIDs())
+	a, b := app.composer.input.InputSelectionRange()
+	if app.ActiveSession != first || app.Win.ActiveGroup() != left || app.composer.input.Value() != text || app.composer.input.CursorFlat() != chipEnd+3 || a != chipEnd+1 || b != chipEnd+3 || !slices.Equal(app.composer.input.ReferencedIDs(), []string{ref.ID}) {
+		t.Fatalf("pointer activation lost exact first draft: text=%q cursor=%d selection=%d:%d refs=%v", app.composer.input.Value(), app.composer.input.CursorFlat(), a, b, app.composer.input.ReferencedIDs())
 	}
-	app.Input.ClearInputSelection()
+	app.composer.input.ClearInputSelection()
 	paneJourneyKey(app, 'z', tea.ModCtrl)
-	if app.Input.Value() != ref.DisplayName() {
-		t.Fatalf("retained undo lost: %q", app.Input.Value())
+	if app.composer.input.Value() != ref.DisplayName() {
+		t.Fatalf("retained undo lost: %q", app.composer.input.Value())
 	}
 	paneJourneyKey(app, ']', tea.ModAlt)
-	if app.Win.ActiveGroup() != right || app.ActiveSession != second || app.Input.Value() != "SECOND_DRAFT_MARKER" || len(app.Input.ReferencedIDs()) != 0 {
+	if app.Win.ActiveGroup() != right || app.ActiveSession != second || app.composer.input.Value() != "SECOND_DRAFT_MARKER" || len(app.composer.input.ReferencedIDs()) != 0 {
 		t.Fatal("second draft/ref ownership changed")
 	}
 }
@@ -90,7 +90,7 @@ func TestMainPaneOwnershipSessionDraftsPointerAndKeyboard(t *testing.T) {
 func TestMainPaneOwnershipCompletedChildKeepsSingleFamilyChrome(t *testing.T) {
 	app, first, _, left, right := paneOwnershipSessions(t)
 	app.switchToAgentView("first")
-	app.Input.SetInput("ROOT_DRAFT_MARKER")
+	app.composer.input.SetInput("ROOT_DRAFT_MARKER")
 	child := app.ws.AgentMgr().AddSubAgent("completed-child", "first", "Completed", "model", "crafter", agentstate.New("completed-child", nil, nil))
 	child.State.Completed = true
 	app.AgentView.SetHidden(child.ID, false) // opened for review
@@ -105,16 +105,16 @@ func TestMainPaneOwnershipCompletedChildKeepsSingleFamilyChrome(t *testing.T) {
 		if app.ActiveSession != first || app.AgentView.ActiveID() != child.ID || app.Win.ActiveGroup() != right {
 			t.Fatal("paint changed active family/member")
 		}
-		if app.mainPanes.groups[left].input.Empty() || !app.mainPanes.groups[right].input.Empty() {
+		if app.panes.layout.groups[left].input.Empty() || !app.panes.layout.groups[right].input.Empty() {
 			t.Fatal("completed child displaced the unfinished root composer")
 		}
 		count := 0
-		for _, g := range app.mainPanes.groups {
+		for _, g := range app.panes.layout.groups {
 			if !g.deck.Empty() {
 				count++
 			}
 		}
-		if count != 1 || !strings.Contains(paneJourneyText(app, app.mainPanes.groups[left].input), "ROOT_DRAFT_MARKER") {
+		if count != 1 || !strings.Contains(paneJourneyText(app, app.panes.layout.groups[left].input), "ROOT_DRAFT_MARKER") {
 			t.Fatal("family deck/composer is absent or duplicated")
 		}
 	}
@@ -128,7 +128,7 @@ func TestMainPaneOwnershipMinimizeMoveRestoresScroll(t *testing.T) {
 	app.focusMainGroup(left)
 	app.forceFrame()
 	_ = app.View()
-	v := app.mainPanes.groups[left].view
+	v := app.panes.layout.groups[left].view
 	v.chat.ScrollModel().SetAutoScroll(false)
 	v.chat.ScrollModel().ScrollTo(17)
 	app.forceFrame()
@@ -138,7 +138,7 @@ func TestMainPaneOwnershipMinimizeMoveRestoresScroll(t *testing.T) {
 	app.focusMainGroup(right)
 	app.forceFrame()
 	_ = app.View()
-	before := paneJourneyText(app, app.mainPanes.groups[right].chat)
+	before := paneJourneyText(app, app.panes.layout.groups[right].chat)
 	// Width-only virtualized offscreen heights can refine the thumb without
 	// moving the transcript. Compare content and exact offset, not thumb size.
 	withoutTrack := func(text string) string { return strings.ReplaceAll(text, "┃", "│") }
@@ -150,8 +150,8 @@ func TestMainPaneOwnershipMinimizeMoveRestoresScroll(t *testing.T) {
 	app.restoreAgent("first")
 	app.forceFrame()
 	_ = app.View()
-	restored := app.mainPanes.groups[app.Win.ActiveGroup()].view
-	if restored != v || restored.chat.ScrollModel().Offset() != wantOffset || withoutTrack(paneJourneyText(app, app.mainPanes.groups[app.Win.ActiveGroup()].chat)) != withoutTrack(before) {
+	restored := app.panes.layout.groups[app.Win.ActiveGroup()].view
+	if restored != v || restored.chat.ScrollModel().Offset() != wantOffset || withoutTrack(paneJourneyText(app, app.panes.layout.groups[app.Win.ActiveGroup()].chat)) != withoutTrack(before) {
 		t.Fatalf("move/minimize/restore lost scroll or transcript: same=%v offset=%d want=%d", restored == v, restored.chat.ScrollModel().Offset(), wantOffset)
 	}
 }
@@ -161,7 +161,7 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 	app.Tree.Visible = false
 	paneJourneySize(app, 180, 45)
 	app.switchToAgentView(alpha)
-	app.Input.SetInput("PERMISSION_DRAFT_MARKER")
+	app.composer.input.SetInput("PERMISSION_DRAFT_MARKER")
 	left := app.Win.ActiveGroup()
 	paths := openEditorTabs(t, app, "permission-editor.go")
 	doc := app.Win.TabByTitle(app.editorTabTitle(paths[0])).ID
@@ -173,15 +173,15 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 	_, _ = app.Update(AgentMsg{AgentID: "child-a", Type: "blocking", Data: map[string]string{"block_id": "background-exact", "tool": "apply_patch", "question": "Allow background exact owner?"}})
 	app.forceFrame()
 	_ = app.View()
-	if app.Win.ActiveTab().ID != doc || app.focusTarget() != FocusEditor || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.mainPanes.groups[left].deck.Empty() || app.Input.Value() != "PERMISSION_DRAFT_MARKER" {
-		t.Fatalf("background request: active=%v doc=%v focus=%v modal=%v deck=%v draft=%q family=%v", app.Win.ActiveTab().ID, doc, app.focusTarget(), app.overlayHost.IsOpen(ui.OverlayAgentPrompt), app.mainPanes.groups[left].deck, app.Input.Value(), app.Win.GroupActiveTab(left))
+	if app.Win.ActiveTab().ID != doc || app.focusTarget() != FocusEditor || app.overlayHost.IsOpen(ui.OverlayAgentPrompt) || app.panes.layout.groups[left].deck.Empty() || app.composer.input.Value() != "PERMISSION_DRAFT_MARKER" {
+		t.Fatalf("background request: active=%v doc=%v focus=%v modal=%v deck=%v draft=%q family=%v", app.Win.ActiveTab().ID, doc, app.focusTarget(), app.overlayHost.IsOpen(ui.OverlayAgentPrompt), app.panes.layout.groups[left].deck, app.composer.input.Value(), app.Win.GroupActiveTab(left))
 	}
-	r := app.mainPanes.groups[left].chat
+	r := app.panes.layout.groups[left].chat
 	_, _ = app.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
 	app.forceFrame()
 	_ = app.View()
-	if app.mainPanes.groups[left].view.chat.HasActiveSelection() {
+	if app.panes.layout.groups[left].view.chat.HasActiveSelection() {
 		t.Fatal("plain transcript click created a retained selection")
 	}
 	// Agent prompts are no longer global modals. Deliberately focusing the
@@ -191,7 +191,7 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 	if len(channels["child-a"]) != 0 {
 		t.Fatal("transcript focus left the permission shortcut armed")
 	}
-	draftBeforeDecision := app.Input.Value()
+	draftBeforeDecision := app.composer.input.Value()
 	projection := app.activeSessionDeck()
 	actions, ok := projection.deckHost.ScreenRect(confirmation.ActionsID)
 	if !ok || actions.Empty() {
@@ -213,7 +213,7 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 			t.Fatalf("decision leaked to %s", owner)
 		}
 	}
-	if app.Input.Value() != draftBeforeDecision || !strings.Contains(app.Input.Value(), "PERMISSION_DRAFT_MARKER") {
+	if app.composer.input.Value() != draftBeforeDecision || !strings.Contains(app.composer.input.Value(), "PERMISSION_DRAFT_MARKER") {
 		t.Fatal("permission consumed draft")
 	}
 }
@@ -275,13 +275,13 @@ func TestMainPaneOwnershipEmptyPickerKeyboardAsyncAndCancel(t *testing.T) {
 	_, _ = app.Update(prepared)
 	app.forceFrame()
 	_ = app.View()
-	if app.Win.ActiveGroup() != target || app.Win.ActiveTab().Group != target || app.EditorState.Editor.Value() != "package main\n" || len(app.Input.ReferencedIDs()) != 0 {
+	if app.Win.ActiveGroup() != target || app.Win.ActiveTab().Group != target || app.EditorState.Editor.Value() != "package main\n" || len(app.composer.input.ReferencedIDs()) != 0 {
 		t.Fatal("picker did not open exact pane, or attached instead")
 	}
 	// Replay the old real picker selection after close: no attachment/tab effect.
 	count := app.Win.TabCount()
 	_, cmd = app.Update(selected)
-	if cmd != nil || app.Win.TabCount() != count || len(app.Input.ReferencedIDs()) != 0 {
+	if cmd != nil || app.Win.TabCount() != count || len(app.composer.input.ReferencedIDs()) != 0 {
 		t.Fatal("stale picker selection became an attachment")
 	}
 }
@@ -303,7 +303,7 @@ func paneOwnershipDense(tb testing.TB) *App {
 	right := app.Win.SplitGroup(left, ui.Horizontal, false)
 	app.Win.MoveTabToGroup(app.Win.TabByTitle(app.agentTabTitle("dense-second")).ID, right, 0)
 	app.focusMainGroup(right)
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	path := filepath.Join(tb.TempDir(), "dense-editor.txt")
 	if err := os.WriteFile(path, []byte(strings.Repeat("editor dense retained line\n", 300)), 0600); err != nil {
 		tb.Fatal(err)
@@ -324,7 +324,7 @@ func TestMainPaneOwnershipDenseIdlePreviewAndDividerWork(t *testing.T) {
 	t.Cleanup(perf.DisableProbe)
 	app := paneOwnershipDense(t)
 	left := app.Win.GroupIDs()[0]
-	v := app.mainPanes.groups[left].view
+	v := app.panes.layout.groups[left].view
 	renderer := app.subPaneProjections.Existing("dense-first").renderer
 	generation := renderer.ExportMessageRowsSnapshot(v.reflowInnerW).Generation
 	base := perf.Snapshot()
@@ -337,7 +337,7 @@ func TestMainPaneOwnershipDenseIdlePreviewAndDividerWork(t *testing.T) {
 		t.Fatal("idle changed retained message generation")
 	}
 	root := app.Win.PaneRoot()
-	r, ok := app.rootHost.ScreenRect(app.mainPanes.dividers[root.ID].ID())
+	r, ok := app.rootHost.ScreenRect(app.panes.layout.dividers[root.ID].ID())
 	if !ok {
 		t.Fatal("divider not mounted")
 	}
@@ -354,10 +354,10 @@ func TestMainPaneOwnershipDenseIdlePreviewAndDividerWork(t *testing.T) {
 	_, _ = app.Update(tea.MouseReleaseMsg{X: r.X + 11, Y: r.Y + 3, Button: tea.MouseLeft})
 	app.forceFrame()
 	_ = app.View()
-	if app.mainPanes.placements[left].W != r.X+11-app.mainPanes.Bounds().X {
-		t.Fatalf("release did not commit exact geometry: %+v", app.mainPanes.placements[left])
+	if app.panes.layout.placements[left].W != r.X+11-app.panes.layout.Bounds().X {
+		t.Fatalf("release did not commit exact geometry: %+v", app.panes.layout.placements[left])
 	}
-	if v.reflowContentW != app.mainPanes.groups[left].chat.W {
+	if v.reflowContentW != app.panes.layout.groups[left].chat.W {
 		t.Fatal("release retained stale chat width")
 	}
 }
@@ -372,7 +372,7 @@ func BenchmarkMainPane(b *testing.B) {
 				_ = app.View()
 				settleHistory(b, app)
 			}
-			r, _ := app.rootHost.ScreenRect(app.mainPanes.dividers[app.Win.PaneRoot().ID].ID())
+			r, _ := app.rootHost.ScreenRect(app.panes.layout.dividers[app.Win.PaneRoot().ID].ID())
 			_, _ = app.Update(tea.MouseClickMsg{X: r.X, Y: r.Y + 3, Button: tea.MouseLeft})
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -410,7 +410,7 @@ func TestMainPaneOwnershipKeyboardNewSessionAndCancelledPicker(t *testing.T) {
 	paneJourneyKey(app, tea.KeyEsc, 0)
 	before := app.Win.TabCount()
 	_, cmd = app.Update(selection)
-	if cmd != nil || app.Win.TabCount() != before || len(app.Input.ReferencedIDs()) != 0 {
+	if cmd != nil || app.Win.TabCount() != before || len(app.composer.input.ReferencedIDs()) != 0 {
 		t.Fatal("cancelled picker replay opened or attached a file")
 	}
 }
@@ -419,12 +419,12 @@ func TestMainPaneOwnershipPreviewKeepsDenseRowsWarm(t *testing.T) {
 	app := paneOwnershipDense(t)
 	left := app.Win.GroupIDs()[0]
 	renderer := app.subPaneProjections.Existing("dense-first").renderer
-	v := app.mainPanes.groups[left].view
+	v := app.panes.layout.groups[left].view
 	generation := renderer.ExportMessageRowsSnapshot(v.reflowInnerW).Generation
-	body := app.mainPanes.groups[left].body
+	body := app.panes.layout.groups[left].body
 	tab := app.Win.ActiveTab().ID
 	paneJourneyDrag(t, app, tab, body.X+1, body.Y+body.H/2)
-	if app.mainPanes.drop == nil || app.dragGhost().Intent != "Split left" {
+	if app.panes.layout.drop == nil || app.dragGhost().Intent != "Split left" {
 		t.Fatal("missing actual drag preview")
 	}
 	if renderer.ExportMessageRowsSnapshot(v.reflowInnerW).Generation != generation {
@@ -444,7 +444,7 @@ func TestMainPaneEmptyButtonsHaveVisibleInk(t *testing.T) {
 			app.ApplyThemePreset(preset)
 			app.forceFrame()
 			_ = app.View()
-			g := app.mainPanes.groups[app.Win.ActiveGroup()]
+			g := app.panes.layout.groups[app.Win.ActiveGroup()]
 			for _, b := range g.empty.buttons {
 				r := b.Bounds()
 				found := false
@@ -476,7 +476,7 @@ func TestMainPaneThemeIncludesHiddenEditorsBeforeMove(t *testing.T) {
 	if app.EditorState.Editor.Theme() != app.Theme {
 		t.Fatal("hidden editor retained previous theme")
 	}
-	r := app.mainPanes.groups[target].editor
+	r := app.panes.layout.groups[target].editor
 	painted := app.mainSurf.Buffer().Get(r.X+r.W/2, r.Y+r.H-3)
 	if painted.BG != app.rootHost.Tokens().Color(ui.ColorBg) {
 		t.Fatal("reopened editor paints stale background")

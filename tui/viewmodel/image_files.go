@@ -25,11 +25,11 @@ func isImageTab(tab *window.Tab) bool {
 		strings.HasPrefix(tab.Title, "image:")
 }
 
-func (m *App) imageView(id window.TabID) *imageviewer.Screen {
-	if m.mainPanes == nil {
+func (p *panesFeature) imageView(id window.TabID) *imageviewer.Screen {
+	if p.layout == nil {
 		return nil
 	}
-	if view := m.mainPanes.views[id]; view != nil {
+	if view := p.layout.views[id]; view != nil {
 		return view.image
 	}
 	return nil
@@ -39,7 +39,7 @@ func (m *App) activeImageView() *imageviewer.Screen {
 	if m.Win == nil || !isImageTab(m.Win.ActiveTab()) {
 		return nil
 	}
-	return m.imageView(m.Win.ActiveTab().ID)
+	return m.panes.imageView(m.Win.ActiveTab().ID)
 }
 
 // preparePaneImage snapshots bytes but never decodes a dormant file. Connected
@@ -143,7 +143,7 @@ func (m *App) showPaneImage(path string, group window.GroupID, activate bool, sn
 		}
 		return true
 	}
-	if snapshot == nil || snapshot.store != m.imageResidency.store || !snapshot.take() {
+	if snapshot == nil || snapshot.store != m.images.residency.store || !snapshot.take() {
 		return false
 	}
 	tab := m.Win.AddTab(group, window.Resource{Kind: window.ResourceDocument, ID: path}, imageTabTitle(path), activate)
@@ -157,7 +157,7 @@ func (m *App) showPaneImage(path string, group window.GroupID, activate bool, sn
 	screen.SetImageResidency(nil, nil, paneImageLoading)
 	m.configureImageGraphics(screen)
 	p.views[tab.ID] = &mainPaneView{image: screen, imageState: paneImageViewState{tab: tab.ID, snapshot: snapshot}}
-	m.imageResidency.openTabs++
+	m.images.residency.openTabs++
 	if activate {
 		m.unfocus()
 		m.handleTabSwitch()

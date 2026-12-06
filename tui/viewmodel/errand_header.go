@@ -14,7 +14,7 @@ const errandHeaderAction = "workspace-errand"
 // that paint the shell. A retained editor behind another selected tab, a
 // compacted split, or a preview with no editable source does not qualify.
 func (m *App) visibleSuggestionEditor() bool {
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil || m.Win == nil {
 		return false
 	}
@@ -57,7 +57,7 @@ func (m *App) errandHeaderSegment() (shellheader.Segment, bool) {
 			segment.Activity, segment.Tooltip = glyphs.ErrandWorking, "Workspace Errand is working."
 		}
 	}
-	if segment.Activity == "" && m.suggest.request != nil && m.visibleSuggestionEditor() {
+	if segment.Activity == "" && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
 		segment.Activity, segment.Tooltip = glyphs.ErrandWorking, "Errand is making a suggestion."
 	}
 	return segment, true

@@ -22,7 +22,7 @@ func activatePasteSession(app *App, sess *workspace.Session) {
 	app.ws.SessionsByAgent()[sess.SessionID] = sess
 	app.ActiveSession = sess
 	app.AddOrchestrator(sess.SessionID)
-	app.Input.SetReferenceStore(sess.RefStore)
+	app.composer.input.SetReferenceStore(sess.RefStore)
 }
 
 // TestComposerCtrlVPastesFromSystemClipboard guards the composer paste fix:
@@ -33,7 +33,7 @@ func TestComposerCtrlVPastesFromSystemClipboard(t *testing.T) {
 	app := newFullTestApp(t)
 	app.ActiveSession = workspace.NewSession("paste-session", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
-	app.Input.SetReferenceStore(app.ActiveSession.RefStore)
+	app.composer.input.SetReferenceStore(app.ActiveSession.RefStore)
 
 	for _, key := range []string{"ctrl+v", "ctrl+shift+v"} {
 		var mods tea.KeyMod
@@ -67,8 +67,8 @@ func TestComposerEmptyTerminalPasteAttachesClipboardImage(t *testing.T) {
 	app.launcher.screen = nil
 	app.ActiveSession = workspace.NewSession("terminal-image", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
-	app.Input.SetReferenceStore(app.ActiveSession.RefStore)
-	app.Input.SetInput("keep my draft ")
+	app.composer.input.SetReferenceStore(app.ActiveSession.RefStore)
+	app.composer.input.SetInput("keep my draft ")
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestComposerEmptyTerminalPasteAttachesClipboardImage(t *testing.T) {
 	if len(refs) != 1 || refs[0].Kind != sessiondb.KindPastedImage || refs[0].Mime != "image/png" {
 		t.Fatalf("references=%+v, want exactly one pasted PNG", refs)
 	}
-	if got := app.Input.Value(); !strings.HasPrefix(got, "keep my draft ") || !strings.Contains(got, refs[0].Label) {
+	if got := app.composer.input.Value(); !strings.HasPrefix(got, "keep my draft ") || !strings.Contains(got, refs[0].Label) {
 		t.Fatalf("draft=%q, want preserved text and the image reference", got)
 	}
 	app.paintShellFrame()
@@ -116,7 +116,7 @@ func TestComposerEmptyTerminalPasteWithoutImageIsSilent(t *testing.T) {
 	app.launcher.screen = nil
 	app.ActiveSession = workspace.NewSession("empty-paste", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
-	app.Input.SetInput("unchanged draft")
+	app.composer.input.SetInput("unchanged draft")
 	restore := installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
 		read: func(format clipboard.Format) []byte {
 			if format != clipboard.FmtImage {
@@ -137,7 +137,7 @@ func TestComposerEmptyTerminalPasteWithoutImageIsSilent(t *testing.T) {
 		t.Fatalf("missing clipboard image produced a spurious error: %v", read.operationErr)
 	}
 	_, persist := app.Update(result)
-	if persist != nil || app.Input.Value() != "unchanged draft" || len(app.ActiveSession.RefStore.ListReferences()) != 0 {
+	if persist != nil || app.composer.input.Value() != "unchanged draft" || len(app.ActiveSession.RefStore.ListReferences()) != 0 {
 		t.Fatal("empty terminal paste without an image must not mutate the draft or persist a reference")
 	}
 }
@@ -158,7 +158,7 @@ func TestTerminalPasteOnlyComposerCanReadClipboardImage(t *testing.T) {
 			if owner != "launcher" {
 				activatePasteSession(app, app.ActiveSession)
 			}
-			app.Input.SetInput("unchanged draft")
+			app.composer.input.SetInput("unchanged draft")
 			message := tea.PasteMsg{}
 			if owner != "launcher" {
 				app.launcher.screen = nil
@@ -191,7 +191,7 @@ func TestTerminalPasteOnlyComposerCanReadClipboardImage(t *testing.T) {
 			if owner == "text paste" {
 				want += "terminal text"
 			}
-			if got := app.Input.Value(); got != want {
+			if got := app.composer.input.Value(); got != want {
 				t.Fatalf("draft=%q want %q", got, want)
 			}
 		})
@@ -216,7 +216,7 @@ func TestComposerEmptyTerminalPasteKeepsInitiatingSession(t *testing.T) {
 	result := cmd()
 	app.ActiveSession = second
 	_, persist := app.Update(result)
-	if persist != nil || len(first.RefStore.ListReferences()) != 0 || len(second.RefStore.ListReferences()) != 0 || app.Input.Value() != "" {
+	if persist != nil || len(first.RefStore.ListReferences()) != 0 || len(second.RefStore.ListReferences()) != 0 || app.composer.input.Value() != "" {
 		t.Fatal("late image paste crossed the session-switch boundary")
 	}
 }
@@ -226,7 +226,7 @@ func TestBlockingDeckOwnsEmptyTerminalPaste(t *testing.T) {
 	app.ActiveSession = workspace.NewSession("blocked-paste", t.TempDir(), nil, stubLogger{})
 	activatePasteSession(app, app.ActiveSession)
 	app.launcher.screen = nil
-	app.Input.SetInput("unchanged draft")
+	app.composer.input.SetInput("unchanged draft")
 	projection := app.sessions.projections.Get(app.ActiveSession)
 	openTestAgentPrompt(t, app, projection, agentPromptRequest{
 		kind: agentPromptQuestions, questionsJSON: `[{"question":"Pick one","options":["yes","no"]}]`,
@@ -237,7 +237,7 @@ func TestBlockingDeckOwnsEmptyTerminalPaste(t *testing.T) {
 	state.mu.Lock()
 	requests := state.nextClipboard
 	state.mu.Unlock()
-	if requests != 0 || app.Input.Value() != "unchanged draft" {
+	if requests != 0 || app.composer.input.Value() != "unchanged draft" {
 		t.Fatal("empty terminal paste escaped the blocking deck into the composer")
 	}
 	// Retained focus remains inside the deck, not the underlying composer.

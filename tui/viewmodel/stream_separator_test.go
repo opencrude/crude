@@ -90,7 +90,7 @@ func TestThinkingPaneKeepsTranscriptWidth(t *testing.T) {
 	app.paintShellFrame()
 	renderer := app.subPaneProjections.Existing(state.ID).renderer
 	transcript := func() string {
-		rows, _, _ := renderer.ExportMessageRows(app.chatReflowInnerW)
+		rows, _, _ := renderer.ExportMessageRows(app.chat.reflowInnerW)
 		var lines []string
 		for _, row := range rows {
 			if strings.HasPrefix(row.ID, "msg-") && row.SubPaneID == "" && len(row.Lines) > 1 && strings.Contains(row.Lines[1], "Earlier reply") {

@@ -40,7 +40,7 @@ func setupChatRoutingApp(t *testing.T, viewportH int, rows []chatprojection.Mess
 		contentH = viewportH + 5
 	}
 
-	app.chatScreen = screen
+	app.chat.screen = screen
 
 	app.AddOrchestrator(
 		"agent")
@@ -58,21 +58,21 @@ func setupChatRoutingApp(t *testing.T, viewportH int, rows []chatprojection.Mess
 		})
 	}
 	app.paintShellFrame()
-	screen.SyncScrollMetrics(app.chatRect.H, contentH)
+	screen.SyncScrollMetrics(app.chat.rect.H, contentH)
 	return app, screen
 }
 
 func TestComposerEscapeClearCanUndoThroughShell(t *testing.T) {
 	app, _ := setupChatRoutingApp(t, 5, nil)
 	app.setFocusInput()
-	app.Input.SetInput("keep this exact draft\né😀")
-	app.Input.SetCursorFlat(4)
+	app.composer.input.SetInput("keep this exact draft\né😀")
+	app.composer.input.SetCursorFlat(4)
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if app.Input.Value() != "" {
+	if app.composer.input.Value() != "" {
 		t.Fatal("Escape did not clear the draft")
 	}
 	_, _ = app.dispatchKeyPress(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if app.Input.Value() != "keep this exact draft\né😀" || app.Input.CursorFlat() != 4 {
+	if app.composer.input.Value() != "keep this exact draft\né😀" || app.composer.input.CursorFlat() != 4 {
 		t.Fatal("shell Undo did not restore the cleared draft and cursor")
 	}
 }
@@ -93,7 +93,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 			t.Fatalf("setup not scrollable: max=%d content=%d viewport=%d", scroll.MaxOffset(), scroll.Content(), scroll.Viewport())
 		}
 		scroll.StickToBottom()
-		app.Input.ClearInput()
+		app.composer.input.ClearInput()
 
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyPgUp})
 		if scroll.AutoScroll() {
@@ -116,7 +116,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		app, screen := setupChatRoutingApp(t, 5, rows)
 		scroll := screen.ScrollModel()
 		scroll.StickToBottom()
-		app.Input.ClearInput()
+		app.composer.input.ClearInput()
 
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome})
 		if scroll.Offset() != 0 || scroll.AutoScroll() {
@@ -133,7 +133,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		app, screen := setupChatRoutingApp(t, 5, rows)
 		scroll := screen.ScrollModel()
 		scroll.StickToBottom()
-		app.Input.SetInput("editing")
+		app.composer.input.SetInput("editing")
 		before := scroll.Offset()
 
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyHome})
@@ -144,10 +144,10 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 
 	t.Run("ctrl_c_copy_input_selection", func(t *testing.T) {
 		app, _ := setupChatRoutingApp(t, 3, []chatprojection.MessageRow{{ID: "m1", Lines: []string{"x"}}})
-		app.Input.SetInput("copy me")
-		updated, _, _ := app.Input.Update(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"}, true, false)
-		app.Input = updated
-		if !app.Input.InputSelecting() {
+		app.composer.input.SetInput("copy me")
+		updated, _, _ := app.composer.input.Update(tea.KeyPressMsg{Code: tea.KeyHome, Mod: tea.ModShift, Text: "shift+home"}, true, false)
+		app.composer.input = updated
+		if !app.composer.input.InputSelecting() {
 			t.Fatal("setup: shift+home should select input prefix")
 		}
 		_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Text: "ctrl+c", Mod: tea.ModCtrl, Code: 'c'})
@@ -165,10 +165,10 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		if sp := app.ws.PaneMgr().Get("agent"); sp != nil {
 			sp.Done = true
 		}
-		app.Input.SetInput("draft")
+		app.composer.input.SetInput("draft")
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
-		if app.Input.Value() != "" {
-			t.Fatalf("Esc should clear input when agent/pane idle, got %q", app.Input.Value())
+		if app.composer.input.Value() != "" {
+			t.Fatalf("Esc should clear input when agent/pane idle, got %q", app.composer.input.Value())
 		}
 	})
 
@@ -179,8 +179,8 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		if host.HasPointerCapture() || screen.IsSelecting() {
 			t.Fatal("typing should cancel chat capture and selection")
 		}
-		if app.Input.Value() != "a" {
-			t.Fatalf("key should reach input, got %q", app.Input.Value())
+		if app.composer.input.Value() != "a" {
+			t.Fatalf("key should reach input, got %q", app.composer.input.Value())
 		}
 	})
 
@@ -203,7 +203,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		scroll.StickToBottom()
 
 		app.rootHandleFocus(shellchat.ScreenID, tea.MouseWheelMsg{
-			X: app.chatRect.X + app.Theme.Spacing.PadLR + 2, Y: app.chatRect.Y, Button: tea.MouseWheelUp,
+			X: app.chat.rect.X + app.Theme.Spacing.PadLR + 2, Y: app.chat.rect.Y, Button: tea.MouseWheelUp,
 		})
 		if scroll.AutoScroll() {
 			t.Fatal("wheel up should disarm auto-scroll")
@@ -227,7 +227,7 @@ func TestChatViewmodelKeyboardContractTable(t *testing.T) {
 		scroll := screen.ScrollModel()
 		scroll.StickToBottom()
 		app.rootHandleFocus(shellchat.ScreenID, tea.MouseWheelMsg{
-			X: app.chatRect.X + app.Theme.Spacing.PadLR + 2, Y: app.chatRect.Y, Button: tea.MouseWheelUp,
+			X: app.chat.rect.X + app.Theme.Spacing.PadLR + 2, Y: app.chat.rect.Y, Button: tea.MouseWheelUp,
 		})
 		if scroll.AutoScroll() {
 			t.Fatal("wheel up should disarm auto-scroll")
@@ -265,8 +265,8 @@ func TestChatSelectionCopyContract(t *testing.T) {
 	screen, host, localX := setupCapturedChatSelection(t, app, 2, []chatprojection.MessageRow{
 		{ID: "m1", Lines: []string{"hello world"}},
 	})
-	motionX := app.chatRect.X + localX + 5
-	motionY := app.chatRect.Y
+	motionX := app.chat.rect.X + localX + 5
+	motionY := app.chat.rect.Y
 	host.Handle(tea.MouseMotionMsg{X: motionX, Y: motionY, Button: tea.MouseLeft})
 	res := host.Handle(tea.MouseReleaseMsg{X: motionX, Y: motionY, Button: tea.MouseLeft})
 	if res.Cmd == nil {

@@ -14,7 +14,7 @@ func TestAutomaticCompletionWaitsPastDelayForAcknowledgement(t *testing.T) {
 	ed := app.EditorState.Editor
 	_, cmd := app.Update(tea.KeyPressMsg{Code: 'i', Text: "i"})
 	runAppCommand(t, app, cmd) // the debounce expires before the withheld receipt
-	if app.completionIntent == nil || app.completion != nil || len(port.requests) != 0 {
+	if app.lsp.completionIntent == nil || app.lsp.completion != nil || len(port.requests) != 0 {
 		t.Fatal("typing intent was dropped or unacknowledged source was queried")
 	}
 	change, err := ed.CaptureDocumentEdits(document.Owner{ClientID: "typing-test", Epoch: 1}, "typed", "")
@@ -34,7 +34,7 @@ func TestAutomaticCompletionWaitsPastDelayForAcknowledgement(t *testing.T) {
 	}
 	_, cmd = app.Update(struct{}{})
 	runAppCommand(t, app, cmd)
-	if app.completion == nil || app.completion.screen == nil || len(port.requests) != 1 ||
+	if app.lsp.completion == nil || app.lsp.completion.screen == nil || len(port.requests) != 1 ||
 		port.requests[0].source != source || port.requests[0].col != 3 {
 		t.Fatal("acknowledgement did not open suggestions over the typed source")
 	}
@@ -47,7 +47,7 @@ func TestAutomaticCompletionIntentRetiresWithInputOwner(t *testing.T) {
 			ed := app.EditorState.Editor
 			_, cmd := app.Update(tea.KeyPressMsg{Code: 'i', Text: "i"})
 			runAppCommand(t, app, cmd)
-			if app.completionIntent == nil {
+			if app.lsp.completionIntent == nil {
 				t.Fatal("native typing did not retain its pending intent")
 			}
 			switch mode {
@@ -69,7 +69,7 @@ func TestAutomaticCompletionIntentRetiresWithInputOwner(t *testing.T) {
 				app.workspaces.switchGen.Add(1)
 			}
 			runAppCommand(t, app, app.autoCompletionCmd(time.Now()))
-			if app.completionIntent != nil || app.completion != nil || len(port.requests) != 0 || !ed.IsOpen() {
+			if app.lsp.completionIntent != nil || app.lsp.completion != nil || len(port.requests) != 0 || !ed.IsOpen() {
 				t.Fatal("retired input queried, reopened a chooser or closed the editor")
 			}
 		})
@@ -97,7 +97,7 @@ func TestCompletionAcceptancePreferenceLeavesOtherKeyAsEditing(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("%s key did not follow acceptance preference: %q, want %q", tc.mode, got, tc.want)
 			}
-			if app.completion != nil || app.Input.Value() != "keep completion private draft" {
+			if app.lsp.completion != nil || app.composer.input.Value() != "keep completion private draft" {
 				t.Fatal("completion key leaked to another input owner")
 			}
 		})
@@ -134,7 +134,7 @@ func TestManualCompletionSurvivesPendingEditWithoutAutomaticSuggestions(t *testi
 			if len(port.requests) != 0 {
 				t.Fatal("cancelled shortcut revived")
 			}
-		} else if len(port.requests) != 1 || app.completion == nil || app.completion.automatic || app.completion.screen == nil {
+		} else if len(port.requests) != 1 || app.lsp.completion == nil || app.lsp.completion.automatic || app.lsp.completion.screen == nil {
 			t.Fatal("acknowledgement did not show the manual list")
 		}
 	}

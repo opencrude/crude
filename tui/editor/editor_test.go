@@ -683,3 +683,25 @@ func TestLineVisualWidthFromRunes_CJK(t *testing.T) {
 		})
 	}
 }
+
+func (e *Editor) deleteBackward() {
+	e.applySingleCaretEdit(e.backwardCaretEdit(e.buf.snapPosition(e.cursor), false))
+}
+
+func runeVisualWidth(tabW int, r rune) int {
+	if r == '\t' {
+		// Lone-tab width at column 0; mid-line tabs go through ExpandTabs /
+		// TabStopAdvance in the coords module.
+		return TabStopAdvance(0, tabW)
+	}
+	return rendering.VisibleWidth(string(r))
+}
+
+func lineVisualWidthFromRunes(tabW int, runes []rune) int {
+	return LineVisualWidth(string(runes), tabW)
+}
+
+func colToRuneIdx(tabW int, runes []rune, col int) int {
+	text := string(runes)
+	return len([]rune(text[:VisualColToByteOffset(text, col, tabW)]))
+}

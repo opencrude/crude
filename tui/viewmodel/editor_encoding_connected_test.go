@@ -23,7 +23,7 @@ func TestConnectedEncodingMenuSaveReloadAndUndo(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root)
 	app := shell.app
 	ed := liveTestOpen(t, app, path)
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.liveEditors[ed].topicReady })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
 	runAppCommand(t, app, app.openEncodingMenu(ed))
 	key := func(k tea.KeyPressMsg) {
 		t.Helper()
@@ -33,7 +33,7 @@ func TestConnectedEncodingMenuSaveReloadAndUndo(t *testing.T) {
 	key(tea.KeyPressMsg{Code: tea.KeyDown})
 	key(tea.KeyPressMsg{Code: tea.KeyDown})
 	key(tea.KeyPressMsg{Code: tea.KeyEnter})
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.DocumentState().Encoding == textencoding.UTF16LE && !app.liveEditors[ed].busy })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.DocumentState().Encoding == textencoding.UTF16LE && !app.editor.live[ed].busy })
 	want, _ := textencoding.EncodeText([]byte(text), textencoding.UTF16LE)
 	actual, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(actual, want) || ed.Value() != text || ed.Modified() {
@@ -49,17 +49,17 @@ func TestConnectedEncodingMenuSaveReloadAndUndo(t *testing.T) {
 	_, cmd := app.Update(tea.PasteMsg{Content: "draft "})
 	runAppCommand(t, app, cmd)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return ed.DocumentState().PendingEdits == 0 && !app.liveEditors[ed].busy && !app.liveEditors[ed].sync
+		return ed.DocumentState().PendingEdits == 0 && !app.editor.live[ed].busy && !app.editor.live[ed].sync
 	})
 	draft := ed.Value()
 	app.applyEditorSettings(setting.Editor{AutoSave: setting.AutoSaveAfterDelay, AutoSaveDelay: 100000})
-	app.liveEditors[ed].due = time.Now().Add(-time.Second)
+	app.editor.live[ed].due = time.Now().Add(-time.Second)
 	app.confirmEditorReload(ed)
 	if app.editor.reload == nil {
 		t.Fatal("reload did not ask before replacing unsaved text")
 	}
 	runAppCommand(t, app, app.drainLiveEditorCommands())
-	if app.liveEditors[ed].save || app.liveEditors[ed].busy {
+	if app.editor.live[ed].save || app.editor.live[ed].busy {
 		t.Fatal("autosave wrote the draft while the reload decision was open")
 	}
 	key(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -70,7 +70,7 @@ func TestConnectedEncodingMenuSaveReloadAndUndo(t *testing.T) {
 		t.Fatal("reload wrote disk bytes")
 	}
 	key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.Value() == draft && !app.liveEditors[ed].busy })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.Value() == draft && !app.editor.live[ed].busy })
 	if !ed.Modified() || ed.DocumentState().Encoding != textencoding.UTF16LE {
 		t.Fatal("reload lost the undoable draft or disk encoding")
 	}

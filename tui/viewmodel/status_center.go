@@ -53,13 +53,13 @@ func (m *App) syncSettingsLanguageServers(snapshots []statuscenter.LSPServerHeal
 	}
 	body := m.settingsSurface(m.overlayHost.Window(ui.OverlayWorkspaceSettings))
 	if body == nil || body.Model() == nil {
-		m.settingsLSPHealth = nil
+		m.settings.lspHealth = nil
 		return
 	}
-	if reflect.DeepEqual(m.settingsLSPHealth, snapshots) {
+	if reflect.DeepEqual(m.settings.lspHealth, snapshots) {
 		return
 	}
-	m.settingsLSPHealth = snapshots
+	m.settings.lspHealth = snapshots
 	m.applyRemoteSettingsMessage(body.Model(), settingsui.LanguageServerHealthMsg{Target: body.Model(), Servers: snapshots})
 }
 
@@ -84,6 +84,6 @@ func (m *App) controlLanguageServers(msg settingsui.LanguageServerControlMsg) {
 			}
 		}
 	}
-	m.settingsLSPHealth = nil
+	m.settings.lspHealth = nil
 	m.syncLanguageServerSettings()
 }

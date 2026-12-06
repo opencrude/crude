@@ -193,7 +193,7 @@ func (m *App) handleMemoryBrowserSearch(msg memorybrowser.SearchMsg) tea.Cmd {
 		service = memoryBrowserWorkspace(owner)
 	}
 	history, _ := owner.(shellport.PromptHistory)
-	prompts := m.Prompts
+	prompts := m.composer.history
 	return func() tea.Msg {
 		defer cancel()
 		result := memoryBrowserSearchResultMsg{Request: msg, Owner: owner, WorkspaceGeneration: generation}
@@ -287,7 +287,7 @@ func (m *App) handleMemoryBrowserMutation(msg memorybrowser.MutationMsg) tea.Cmd
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	service := memoryBrowserWorkspace(owner)
 	history, _ := owner.(shellport.PromptHistoryRemoval)
-	prompts, path := m.Prompts, m.promptHistoryPath
+	prompts, path := m.composer.history, m.composer.historyPath
 	_, connected := owner.(shellport.Connection)
 	return func() tea.Msg {
 		defer cancel()

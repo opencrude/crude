@@ -72,7 +72,7 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 	manager := <-authority
 	id := remoteJourneyCreate(t, one)
 	shells := []remoteJourneyShell{one}
-	one.app.Input.SetInput("preserve private composer")
+	one.app.composer.input.SetInput("preserve private composer")
 	requestShellForTest(t, runtime, shells, one, "settings.open", map[string]any{"scope": "session"}, nil)
 	gateway := analysisControlGateway(t, runtime, one, root, []control.Effect{control.Read, control.Write})
 	for _, step := range []struct {
@@ -136,11 +136,11 @@ func TestConnectedAnalysisStaticOnlyKeepsEditingAndRejectsSessionProbe(t *testin
 	}
 	one.app.hideWorkspacePanel()
 	one.app.switchToAgentView(id)
-	if one.app.Input.Value() != "preserve private composer" {
+	if one.app.composer.input.Value() != "preserve private composer" {
 		t.Fatal("static-only navigation or settings consumed the composer")
 	}
-	one.app.Input.SetInput("ask for source diagnostics")
-	runAppCommand(t, one.app, one.app.submitInput(id, one.app.Input.Value(), nil))
+	one.app.composer.input.SetInput("ask for source diagnostics")
+	runAppCommand(t, one.app, one.app.submitInput(id, one.app.composer.input.Value(), nil))
 	var observed diagnosticResults
 	remoteJourneyUntil(t, shells, func() bool {
 		select {

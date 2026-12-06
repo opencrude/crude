@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"crude/agent/provider"
@@ -116,7 +115,7 @@ func (s *Session) prepareInputAdmission(orchestratorID string, input provider.Us
 	}
 	s.admissionMu.Lock()
 	defer s.admissionMu.Unlock()
-	if atomic.LoadInt32(&s.closing) != 0 {
+	if s.closing.Load() != 0 {
 		return nil, errors.New("session is closing")
 	}
 	if err := s.ValidateHistoryAdmission(); err != nil {
@@ -152,7 +151,7 @@ func (s *Session) prepareInputAdmission(orchestratorID string, input provider.Us
 		s.orchMu.Lock()
 		orchestrator := s.orchestrators[orchestratorID]
 		s.orchMu.Unlock()
-		if orchestrator == nil || orchestrator.closing.Load() || atomic.LoadInt32(&s.closing) != 0 {
+		if orchestrator == nil || orchestrator.closing.Load() || s.closing.Load() != 0 {
 			return nil, errQueueOwnerUnavailable
 		}
 		if forceQueue && (orchestrator.TurnActive() || s.shouldQueueInput(orchestratorID)) {
@@ -182,7 +181,7 @@ func (s *Session) prepareReservedAdmission(orchestratorID string, input provider
 }
 
 func (s *Session) prepareReservedAdmissionLocked(orchestratorID string, input provider.UserInput, draftRevision uint64) (*InputAdmissionIntent, error) {
-	if atomic.LoadInt32(&s.closing) != 0 {
+	if s.closing.Load() != 0 {
 		return nil, errors.New("session is closing")
 	}
 	if err := s.ValidateHistoryAdmission(); err != nil {

@@ -74,12 +74,12 @@ func TestImageWorkingSetManyTabs(t *testing.T) {
 	resident, mounted := 0, 0
 	var dormantBytes int64
 	for _, id := range tabs {
-		if screen := app.imageView(id); screen == nil {
+		if screen := app.panes.imageView(id); screen == nil {
 			t.Fatalf("tab %d lost its retained view", id)
 		} else if screen.ImagePlacement().Image != nil {
 			mounted++
 		}
-		if view := app.mainPanes.views[id]; view.imageState.decoded.Pixels != nil {
+		if view := app.panes.layout.views[id]; view.imageState.decoded.Pixels != nil {
 			resident++
 			if id != tabs[count-1] {
 				dormantBytes += view.imageState.decoded.Bytes
@@ -93,7 +93,7 @@ func TestImageWorkingSetManyTabs(t *testing.T) {
 	if mounted != 1 || resident < 2 || resident > 9 || dormantBytes > 64<<20 {
 		t.Fatalf("one visible pane: %d placements, %d resident images, %d dormant bytes", mounted, resident, dormantBytes)
 	}
-	first := app.mainPanes.views[tabs[0]]
+	first := app.panes.layout.views[tabs[0]]
 	if first.imageState.decoded.Pixels != nil {
 		t.Fatal("the oldest view should be cold before reopening it")
 	}
@@ -129,7 +129,7 @@ func TestImageWorkingSetManyTabs(t *testing.T) {
 
 func imageWorkingSetViewOrigin(t *testing.T, app *App) string {
 	t.Helper()
-	body := app.mainPanes.groups[app.Win.ActiveGroup()].body
+	body := app.panes.layout.groups[app.Win.ActiveGroup()].body
 	for y := body.Y; y < body.Y+body.H; y++ {
 		for x := body.X; x < body.X+body.W; x++ {
 			c := app.mainSurf.Buffer().Get(x, y)
@@ -164,7 +164,7 @@ func TestImageWorkingSetBatchDefersDormantPixelErrors(t *testing.T) {
 		t.Fatal("could not build a PNG with a valid header and truncated pixels")
 	}
 	runAppCommand(t, app, app.openPaneFiles([]string{first, last}, app.Win.ActiveGroup()))
-	if app.Win.ActiveTab().Resource.ID != last || app.Win.TabByTitle(imageTabTitle(first)) == nil || app.imageResidency.warm.Len() != 0 {
+	if app.Win.ActiveTab().Resource.ID != last || app.Win.TabByTitle(imageTabTitle(first)) == nil || app.images.residency.warm.Len() != 0 {
 		t.Fatal("the pane did not keep the dormant tab or loaded more than the selected image")
 	}
 	writeImageFixture(t, ws.RootPath, filepath.Base(first)) // The project file is now valid; the snapshot is not.
@@ -173,7 +173,7 @@ func TestImageWorkingSetBatchDefersDormantPixelErrors(t *testing.T) {
 	app.presentImmediateFrame()
 	frame := app.View()
 	if app.Win.ActiveTab().Resource.ID != first || !strings.Contains(frame.RenderContent(), "Could not load image. Reopen it.") ||
-		len(frame.Images) != 0 || app.BufferMgr.Get(first) != nil {
+		len(frame.Images) != 0 || app.editor.buffers.Get(first) != nil {
 		t.Fatal("the selected tab did not report the error in the original snapshot")
 	}
 }
@@ -198,12 +198,12 @@ func TestImageWorkingSetCloseAndWorkspaceRejectLateResults(t *testing.T) {
 	requireImageSnapshotRemoved(t, source.path)
 	openImageFromTree(t, app, path)
 	replacement := app.Win.ActiveTab().ID
-	if replacement == oldTab || app.mainPanes.views[replacement].imageState.decoded.Pixels != nil {
+	if replacement == oldTab || app.panes.layout.views[replacement].imageState.decoded.Pixels != nil {
 		t.Fatal("the replacement used the still-undelivered load")
 	}
 	_, cmd = app.Update(ready)
 	runAppCommand(t, app, cmd)
-	replacementView := app.mainPanes.views[replacement]
+	replacementView := app.panes.layout.views[replacement]
 	if replacementView.imageState.decoded.Pixels == nil || replacementView.imageState.snapshot == source {
 		t.Fatal("a closed tab's result occupied the replacement instead of its own snapshot")
 	}

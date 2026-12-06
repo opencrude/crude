@@ -50,7 +50,7 @@ func (m *App) openBoardBrowser() tea.Cmd {
 }
 
 func (m *App) toggleBoardBrowser() tea.Cmd {
-	if m.terminals.dock != nil && m.placementOf(termdock.PanelBoard) == placeDock && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
+	if m.terminals.dock != nil && m.panes.placementOf(termdock.PanelBoard) == placeDock && m.terminals.dock.IsOpen() && m.terminals.dock.ActivePanel() == termdock.PanelBoard {
 		m.hideWorkspacePanel()
 		return nil
 	}

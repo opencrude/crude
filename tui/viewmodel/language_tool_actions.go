@@ -51,7 +51,7 @@ func (m *App) languageToolActions(win *wm.FloatingWindow, frame *ui.WindowFrameW
 		frame.Host().MarkLayout()
 		win.MarkContentDirty()
 		if result.Cmd != nil {
-			m.remoteUICommands = append(m.remoteUICommands, result.Cmd)
+			m.settings.surfaceCommands = append(m.settings.surfaceCommands, result.Cmd)
 		}
 	})
 }

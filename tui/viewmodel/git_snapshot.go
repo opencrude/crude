@@ -77,7 +77,7 @@ func (m *App) startGitSnapshotRead() tea.Cmd {
 	gen := m.git.refreshGen.Add(1)
 	m.git.readsInFlight++
 	return func() tea.Msg {
-		ctx, cancel := m.sourceControlContext()
+		ctx, cancel := m.git.sourceControlContext()
 		defer cancel()
 		snapshot, err := service.Snapshot(ctx)
 		return sourceControlResultMsg{gen: gen, snapshot: snapshot, err: err, silent: true}

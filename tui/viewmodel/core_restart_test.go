@@ -125,8 +125,8 @@ func restartInput() shellport.CoreRestartInput {
 
 func restartPendingPaste(m *App) func() {
 	var event input.Event
-	m.Input, _, event = m.Input.Update(tea.PasteMsg{Content: strings.Repeat("paste", 1000)}, false, false)
-	return func() { m.Input.CompletePaste(event.(input.PasteAttachmentEvent)) }
+	m.composer.input, _, event = m.composer.input.Update(tea.PasteMsg{Content: strings.Repeat("paste", 1000)}, false, false)
+	return func() { m.composer.input.CompletePaste(event.(input.PasteAttachmentEvent)) }
 }
 
 func restartEditor(t *testing.T, m *App) *editor.Editor {
@@ -218,10 +218,10 @@ func restartPoll(t *testing.T, m *App) coreRestartResultMsg {
 
 func TestCoreRestartScheduleAcknowledgesBeforeNaturalReadyExit(t *testing.T) {
 	m, h, _, _ := restartTestApp(t)
-	m.Input.SetInput("retain composer draft")
+	m.composer.input.SetInput("retain composer draft")
 	restartSchedule(t, m, h)
 	_, next := m.Update(restartPoll(t, m))
-	if next == nil || h.readies != 0 || m.CoreRestartOperationID() != "" || m.Input.Value() != "retain composer draft" {
+	if next == nil || h.readies != 0 || m.CoreRestartOperationID() != "" || m.composer.input.Value() != "retain composer draft" {
 		t.Fatal("reserved/running operation quit or consumed the draft")
 	}
 	h.state.Phase, h.readyErr = handover.Ready, shellport.ErrCoreRestartPending
@@ -234,7 +234,7 @@ func TestCoreRestartScheduleAcknowledgesBeforeNaturalReadyExit(t *testing.T) {
 	if _, ok := restartCommandMessage(t, quit).(tea.QuitMsg); !ok || m.CoreRestartOperationID() != "exact-operation" {
 		t.Fatal("ready exact operation did not quit safely")
 	}
-	if m.Input.Value() != "retain composer draft" {
+	if m.composer.input.Value() != "retain composer draft" {
 		t.Fatal("restart discarded draft")
 	}
 }
@@ -320,7 +320,7 @@ func TestCoreRestartRejectsUnsafeAdmissionBeforeHostIO(t *testing.T) {
 			case "modal":
 				m.openApplicationSettings()
 			case "draft_loading":
-				m.draftOwner(m.ActiveSession).loading = true
+				m.composer.draftOwner(m.ActiveSession).loading = true
 			case "session_io":
 				m.sessions.lifecyclePending = true
 			case "async_io":

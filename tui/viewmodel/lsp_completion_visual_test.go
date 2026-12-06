@@ -278,7 +278,7 @@ func (m *completionVisualModel) driveCompletionVisual(ctx context.Context) {
 	send(' ', tea.ModCtrl)
 	// Passive mount wait substitutes only for the outer driver's pacing.
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.completion == nil || v.completion.screen == nil || v.completion.pending != nil {
+		if v.lsp.completion == nil || v.lsp.completion.screen == nil || v.lsp.completion.pending != nil {
 			return fmt.Errorf("second native invocation not settled")
 		}
 		return nil
@@ -314,7 +314,7 @@ func (m *completionVisualModel) setupCompletion() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: completionVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.Input.Value() != completionVisualDraft {
+		if v.composer.input.Value() != completionVisualDraft {
 			return fmt.Errorf("ordinary private composer input not retained")
 		}
 		return nil
@@ -333,7 +333,7 @@ func (m *completionVisualModel) setupCompletion() error {
 		if !ready || !v.ws.LSPMgr().ServerReady() || v.focusTarget() != FocusEditor ||
 			ed.Value() != completionVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || source.Kind != "canonical" || source.DocumentID == "" ||
-			source.Lifetime == "" || source.WorkspaceGeneration == "" || v.completion != nil {
+			source.Lifetime == "" || source.WorkspaceGeneration == "" || v.lsp.completion != nil {
 			return fmt.Errorf("setup source/provider/focus not ready")
 		}
 		m.initial, m.last = source, source
@@ -375,7 +375,7 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 			current.WorkspaceGeneration != m.initial.WorkspaceGeneration || ed.Value() != want ||
 			ed.SelectedText() != selected || ed.SnippetActive() != (phase == 6 || phase == 7) ||
 			ed.Modified() != (phase == 6 || phase == 7) || ds.Conflict != nil || ds.InFlight ||
-			ds.PendingEdits != 0 || ds.UndoPending || ds.HistoryQueued || v.Input.Value() != completionVisualDraft ||
+			ds.PendingEdits != 0 || ds.UndoPending || ds.HistoryQueued || v.composer.input.Value() != completionVisualDraft ||
 			len(v.EditorState.Tabs) != 1 || !reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) ||
 			!reflect.DeepEqual(m.retained.LoadAppSettings().Analysis, m.trust) {
 			return fmt.Errorf("literal source/field/canonical/draft/settings mismatch: source=%+v text=%q selected=%q snippet=%t state=%+v",
@@ -387,7 +387,7 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 		paint = ansi.Strip(v.View().RenderContent())
 		shown := phase >= 2 && phase <= 4
 		if !shown {
-			if v.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) || v.focusedPopup() != nil ||
+			if v.lsp.completion != nil || v.overlayHost.IsOpen(ui.OverlayCompletion) || v.focusedPopup() != nil ||
 				v.focusTarget() != FocusEditor || strings.Contains(paint, "Completions ·") {
 				return fmt.Errorf("completion chooser retained or editor focus lost:\n%s", paint)
 			}
@@ -401,7 +401,7 @@ func (m *completionVisualModel) observeCompletion(phase int) error {
 				return fmt.Errorf("literal edited source absent from frame:\n%s", paint)
 			}
 		} else {
-			s := v.completion
+			s := v.lsp.completion
 			if phase == 2 && m.firstSet == nil && s != nil && s.set != nil {
 				m.firstSet = s.set
 				for _, original := range s.set.Entries {

@@ -48,10 +48,10 @@ func TestTerminalFocusKeepsChatActivityAnimating(t *testing.T) {
 	app.SpinFrame = 0
 	app.forceFrame()
 	app.View()
-	group := app.mainPanes.groups[app.Win.ActiveGroup()]
+	group := app.panes.layout.groups[app.Win.ActiveGroup()]
 	rect := ui.Rect{X: group.chat.X, Y: group.chat.Y + group.chat.H - 1, W: group.chat.W, H: 1}
 	before := clockRegion(app, rect)
-	generation := app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW).Generation
+	generation := app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW).Generation
 	app.SpinFrame = 700
 	app.subPaneProjections.TickAll(app.SpinFrame)
 	app.invalidateMessageRegions(TickMsg(time.UnixMilli(700)))
@@ -60,7 +60,7 @@ func TestTerminalFocusKeepsChatActivityAnimating(t *testing.T) {
 	if !app.terminalOwnsKeys() || reflect.DeepEqual(before, clockRegion(app, rect)) {
 		t.Fatal("terminal focus stopped the neighbouring chat activity animation")
 	}
-	if app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW).Generation != generation {
+	if app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW).Generation != generation {
 		t.Fatal("paint-only activity animation invalidated dense transcript content")
 	}
 	assertRegionFrame(t, app, view)

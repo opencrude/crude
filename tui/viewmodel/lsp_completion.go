@@ -112,9 +112,9 @@ func (m *App) retireCompletion(s *completionState) {
 }
 
 func (m *App) closeCompletionPopup() {
-	m.cancelCompletionIntent()
-	s := m.completion
-	m.completion = nil
+	m.lsp.cancelCompletionIntent()
+	s := m.lsp.completion
+	m.lsp.completion = nil
 	m.retireCompletion(s)
 	if s != nil {
 		dismissCompletionGhost(s.editor)
@@ -134,7 +134,7 @@ func (m *App) requestCompletionCmd() tea.Cmd {
 func (m *App) requestCompletion(automatic bool, trigger insight.LSPCompletionContext) tea.Cmd {
 	// A list kept on screen while typing stays until this request's result
 	// replaces it, so the list does not blink on every key.
-	old := m.completion
+	old := m.lsp.completion
 	ed := m.EditorState.Editor
 	carry := automatic && old != nil && old.stale && old.editor == ed &&
 		(old.screen == nil || m.overlayHost != nil && m.overlayHost.IsOpen(ui.OverlayCompletion))
@@ -154,7 +154,7 @@ func (m *App) requestCompletion(automatic bool, trigger insight.LSPCompletionCon
 	port, connected := m.ws.(shellport.Completions)
 	if ed == nil || !ed.IsOpen() || !connected || m.ws.LSPMgr() == nil || automatic && !m.ws.LSPMgr().AssistanceCapabilities(ed.FilePath()).Completion {
 		if !automatic {
-			m.Feedback.NotifyInfo("Completion needs a connected shared document and language server")
+			m.Feedback.NotifyInfo("Completions are not available for this file.")
 		}
 		m.closeCompletionPopup()
 		return nil
@@ -181,18 +181,18 @@ func (m *App) requestCompletion(automatic bool, trigger insight.LSPCompletionCon
 		return nil
 	}
 	if carry {
-		m.completion = nil
+		m.lsp.completion = nil
 		m.retireCompletion(old)
 	}
-	if state := m.signatureHelp; state != nil && !state.automatic {
+	if state := m.lsp.signature; state != nil && !state.automatic {
 		m.closeSignatureHelp()
 	}
 	base, generation := m.lspRequestContext()
 	ctx, cancel := context.WithCancel(base)
 	line, col := ed.LSPCursorPosition()
-	m.completionSequence++
+	m.lsp.completionSequence++
 	s := &completionState{workspace: m.ws, editor: ed, source: source, selection: currentCodeActionSelection(ed),
-		revision: ed.Revision(), generation: generation, feature: feature, sequence: m.completionSequence,
+		revision: ed.Revision(), generation: generation, feature: feature, sequence: m.lsp.completionSequence,
 		line: line, col: col, automatic: automatic, trigger: trigger, port: port, ctx: ctx, cancel: cancel,
 		deadline: time.Now().Add(10 * time.Second), observed: make(map[string]bool)}
 	if m.FocusStack != nil {
@@ -208,7 +208,7 @@ func (m *App) requestCompletion(automatic bool, trigger insight.LSPCompletionCon
 	if automatic {
 		s.typed = editorTypedWord(ed)
 	}
-	m.completion = s
+	m.lsp.completion = s
 	return m.startCompletionRequest(s)
 }
 
@@ -242,11 +242,11 @@ func (m *App) completionCurrent(s *completionState) bool {
 	}
 	if s != nil && s.stale {
 		// Kept on screen only while the typing intent that will replace it lives.
-		intent := m.completionIntent
-		return m.completion == s && m.ws == s.workspace && intent != nil && intent.editor == s.editor &&
+		intent := m.lsp.completionIntent
+		return m.lsp.completion == s && m.ws == s.workspace && intent != nil && intent.editor == s.editor &&
 			m.EditorState != nil && m.EditorState.Editor == s.editor && m.focusTarget() == FocusEditor && m.focusedPopup() == nil
 	}
-	if s == nil || m.completion != s || s.released || s.ctx.Err() != nil || m.ws != s.workspace ||
+	if s == nil || m.lsp.completion != s || s.released || s.ctx.Err() != nil || m.ws != s.workspace ||
 		m.asyncIOStopped.Load() || !m.acceptsLSPDocument(s.generation, s.source.Path, s.editor, s.revision) ||
 		!s.editor.MatchesInsightSource(s.source) || currentCodeActionSelection(s.editor) != s.selection ||
 		m.ws.LSPMgr() == nil || s.automatic && !m.ws.LSPMgr().AssistanceCapabilities(s.source.Path).Completion ||
@@ -313,7 +313,7 @@ func (m *App) handleCompletionResult(msg completionResultMsg) tea.Cmd {
 // Only memory clocks and mounted identities are observed on Update. Publication
 // must reach the original context before even a negative answer is presented.
 func (m *App) syncCompletion() tea.Cmd {
-	s := m.completion
+	s := m.lsp.completion
 	if s == nil {
 		return nil
 	}
@@ -328,7 +328,7 @@ func (m *App) syncCompletion() tea.Cmd {
 	}
 	if !s.deadline.IsZero() && time.Now().After(s.deadline) {
 		if !s.automatic {
-			m.Feedback.NotifyInfo("Completion timed out or its original context was not observed")
+			m.Feedback.NotifyInfo("Completions took too long. Ask again.")
 		}
 		m.closeCompletionPopup()
 		return nil
@@ -445,8 +445,8 @@ func (m *App) syncCompletion() tea.Cmd {
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true // the editor keeps the caret and the keys
 	m.overlayHost.Open(ui.OverlayCompletion, fw, policy, func() {
-		if c := m.completion; c != nil && c.screen == screen {
-			m.completion = nil
+		if c := m.lsp.completion; c != nil && c.screen == screen {
+			m.lsp.completion = nil
 			m.retireCompletion(c)
 			dismissCompletionGhost(c.editor)
 		}
@@ -465,7 +465,7 @@ func (m *App) completionBounds(s *completionState, frame *ui.WindowFrameWidget) 
 }
 
 func (m *App) positionCompletion() {
-	s := m.completion
+	s := m.lsp.completion
 	if s == nil || s.screen == nil || m.overlayHost == nil {
 		return
 	}
@@ -492,7 +492,7 @@ func (m *App) positionCompletion() {
 }
 
 func (m *App) markCompletionDirty(s *completionState) {
-	if s == nil || m.completion != s {
+	if s == nil || m.lsp.completion != s {
 		return
 	}
 	if fw := m.overlayHost.Window(ui.OverlayCompletion); fw != nil {
@@ -621,7 +621,7 @@ func (m *App) handleCompletionAction(action *ui.Action) (tea.Cmd, bool) {
 		return nil, false
 	}
 	payload, ok := action.Payload.(completion.Action)
-	s := m.completion
+	s := m.lsp.completion
 	if action.ID == completion.ActionClose && s != nil && s.screen != nil {
 		m.closeCompletionPopup()
 		return nil, true
@@ -648,7 +648,7 @@ func (m *App) routeCompletionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if cmd, held := m.routeHeldEditorKey(msg); held {
 		return cmd, true
 	}
-	s := m.completion
+	s := m.lsp.completion
 	if s == nil || m.EditorState == nil || m.EditorState.Editor != s.editor {
 		return nil, false
 	}
@@ -751,7 +751,7 @@ func (m *App) routeHeldEditorKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 // the sole visible supported row when Tab could accept it and the typed word is
 // not itself a suggestion. Otherwise the key is ordinary typing.
 func (m *App) commitCompletion(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	s := m.completion
+	s := m.lsp.completion
 	if s == nil || !s.shown || s.stale || s.screen == nil || s.set == nil || s.pending != nil && s.pending.accept ||
 		msg.Mod&^tea.ModShift != 0 || utf8.RuneCountInString(msg.Text) != 1 || !m.completionCurrent(s) {
 		return nil, false

@@ -22,7 +22,7 @@ func TestCommandPreviewPreservesIndentationAndTail(t *testing.T) {
 		Role: "tool", ToolName: "execute_command", ToolStatus: "success",
 		ToolPreviewPhase: "done", Content: strings.Join(lines, "\n"),
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 50, 60, 60, 0, 9, "done", DisclosureExpanded)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 50, 60, 0, 9, "done", DisclosureExpanded)
 	plain := strings.Join(ml.lines, "\n")
 	for _, want := range []string{"line-00", "    indented detail", "line-19"} {
 		if !strings.Contains(plain, want) {
@@ -36,7 +36,7 @@ func TestToolPreviewDoesNotSynthesizeNarrowWidth(t *testing.T) {
 		Role: "tool", ToolName: "execute_command", ToolStatus: "success",
 		ToolPreviewPhase: "done", Content: "abcdefghijk",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 3, 3, 3, 0, 6, "done", DisclosureCollapsed)
+	ml := renderToolMessageLines(msg, theme.DefaultDark(), 3, 3, 0, 6, "done", DisclosureCollapsed)
 	for _, line := range ml.native[1:] {
 		if line.VisibleWidth() > 5 { // 4-column tool gutter + one content cell.
 			t.Fatalf("narrow tool row width = %d, row=%q", line.VisibleWidth(), line.PlainText())
@@ -72,12 +72,12 @@ func TestToolContextShowsFullCommandAndGrepPattern(t *testing.T) {
 		Role: "tool", ToolName: "execute_command", ToolStatus: "success",
 		ToolPreviewPhase: "done", ToolCommand: command, Content: "(command completed with no output)",
 	}
-	ml := renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 40, 0, 12, "done", DisclosureCollapsed)
+	ml := renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureCollapsed)
 	commandRows := strings.Join(ml.lines, "\n")
 	if !strings.Contains(commandRows, "very-long-old-expression") {
 		t.Fatalf("collapsed command hid operand: %#v", ml.lines)
 	}
-	ml = renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 40, 0, 12, "done", DisclosureExpanded)
+	ml = renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureExpanded)
 	commandRows = strings.Join(ml.lines, "\n")
 	// Word wrapping may break an unspaced shell operand at the band edge;
 	// joining the command-only rows restores the exact command bytes.
@@ -97,7 +97,7 @@ func TestToolContextShowsFullCommandAndGrepPattern(t *testing.T) {
 		Role: "tool", ToolName: "grep_files", ToolStatus: "success", ToolPreviewPhase: "done",
 		ToolInput: "func (f *FilterField) type FilterField", ToolScope: "tui/ui", Content: "1 match\ntui/ui/filter.go:1: match",
 	}
-	ml = renderToolMessageLines(grep, theme.DefaultDark(), 35, 40, 40, 0, 12, "done", DisclosureExpanded)
+	ml = renderToolMessageLines(grep, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureExpanded)
 	plain := strings.Join(ml.lines, "\n")
 	if !strings.Contains(plain, "func (f *FilterField)") || !strings.Contains(plain, "type ") || !strings.Contains(plain, "in tui/ui") {
 		t.Fatalf("grep context missing:\n%s", plain)

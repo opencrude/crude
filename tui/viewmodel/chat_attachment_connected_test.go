@@ -65,8 +65,8 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.Input.SetInput("Inspect " + text.DisplayName() + " and " + media.DisplayName())
-	app.Input.UseReferenceIDs([]string{text.ID, media.ID})
+	app.composer.input.SetInput("Inspect " + text.DisplayName() + " and " + media.DisplayName())
+	app.composer.input.UseReferenceIDs([]string{text.ID, media.ID})
 	app.setFocusInput()
 	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, command)
@@ -79,7 +79,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{first, second}, func() bool {
 		return second.app.AgentView.ActiveID() == agentID && strings.Contains(second.app.View().RenderContent(), "connected attachments accepted")
 	})
-	second.app.Input.SetInput("PEER DRAFT MUST SURVIVE PREVIEWS")
+	second.app.composer.input.SetInput("PEER DRAFT MUST SURVIVE PREVIEWS")
 	clickTranscriptAttachment(t, second.app, text.DisplayName())
 	if screen := second.app.sessionTextOverlay(); !screen.ReadOnly() || screen.Value() != content || screen.RefID() != text.ID {
 		t.Fatalf("reattached transcript preview: id=%q want=%q readonly=%v content=%q", screen.RefID(), text.ID, screen.ReadOnly(), screen.Value())
@@ -111,7 +111,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	}
 	_, command = second.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, second.app, command)
-	if second.app.Input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" || calls.Load() != 1 {
+	if second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" || calls.Load() != 1 {
 		t.Fatal("attachment preview consumed a draft or replayed model work")
 	}
 	reader := second.app.RefStore().(*coreclient.References)
@@ -161,17 +161,17 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	})
 	clickTranscriptAttachment(t, third.app, media.DisplayName())
 	desktopAttachmentFile(t, thirdCalls, false)
-	if third.app.overlayHost.IsOpen(ui.OverlayTextOverlay) || calls.Load() != 1 || second.app.Input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" {
+	if third.app.overlayHost.IsOpen(ui.OverlayTextOverlay) || calls.Load() != 1 || second.app.composer.input.Value() != "PEER DRAFT MUST SURVIVE PREVIEWS" {
 		t.Fatal("saved OS destination did not survive reattach or replayed inference/consumed draft")
 	}
 
 	// History media belongs to the global immutable snapshot, not to this new
 	// session's reference namespace. Import/open only the selected image.
 	remoteJourneyCreate(t, third)
-	third.app.Input.SetInput("NEW SESSION DRAFT")
+	third.app.composer.input.SetInput("NEW SESSION DRAFT")
 	runAppCommand(t, third.app, third.app.loadRemotePromptHistory())
 	key := ""
-	for _, entry := range third.app.Prompts.Entries() {
+	for _, entry := range third.app.composer.history.Entries() {
 		for index, selected := range entry.Attachments {
 			if selected.Reference.ID == media.ID {
 				key = entry.ID + ":" + strconv.Itoa(index)
@@ -186,7 +186,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	path = desktopAttachmentFile(t, thirdCalls, false)
 	copy, err = os.ReadFile(path)
 	imported := third.app.RefStore().ListReferences()
-	if err != nil || !bytes.Equal(copy, encoded.Bytes()) || len(imported) != 1 || imported[0].ID == media.ID || third.app.Input.Value() != "NEW SESSION DRAFT" || calls.Load() != 1 || third.app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
+	if err != nil || !bytes.Equal(copy, encoded.Bytes()) || len(imported) != 1 || imported[0].ID == media.ID || third.app.composer.input.Value() != "NEW SESSION DRAFT" || calls.Load() != 1 || third.app.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		t.Fatalf("connected history did not open just the exact immutable image without changing the draft: refs=%+v err=%v", imported, err)
 	}
 }
@@ -211,7 +211,7 @@ func TestConnectedComposerPastesOpenAndSaveAsDocuments(t *testing.T) {
 				t.Fatal(err)
 			}
 			draft := "review " + ref.Label
-			app.Input.SetInput(draft)
+			app.composer.input.SetInput(draft)
 			runAppCommand(t, app, app.openAttachment(ref.ID, false))
 			ed := app.EditorState.Editor
 			current, _ := store.Reference(ref.ID)
@@ -222,8 +222,8 @@ func TestConnectedComposerPastesOpenAndSaveAsDocuments(t *testing.T) {
 			renameConnectedKey(t, shell, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return !ed.Modified() && ed.DocumentState().PendingEdits == 0 })
 			got, _, err := store.ReadReferenceContent(ref.ID)
-			if err != nil || got != "!original\r\n😀tail" || app.Input.Value() != draft {
-				t.Fatalf("saved attachment=%q, draft=%q err=%v", got, app.Input.Value(), err)
+			if err != nil || got != "!original\r\n😀tail" || app.composer.input.Value() != draft {
+				t.Fatalf("saved attachment=%q, draft=%q err=%v", got, app.composer.input.Value(), err)
 			}
 		})
 	}

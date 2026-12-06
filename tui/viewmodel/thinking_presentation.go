@@ -91,9 +91,9 @@ func (m *App) restoreThinkingRows(reg *subPaneProjectionRegistry, paneID string)
 		m.restoreThinkingRows(child, paneID)
 	}
 }
-func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *transcript.Conversation) {
+func (t *thinkingFeature) present(renderer *chatprojection.Renderer, conversation *transcript.Conversation) {
 	var panes map[string]string
-	for key, pane := range m.thinking.presentations {
+	for key, pane := range t.presentations {
 		if key.agent.Messages == conversation {
 			if panes == nil {
 				panes = make(map[string]string)
@@ -103,8 +103,8 @@ func (m *App) presentThinking(renderer *chatprojection.Renderer, conversation *t
 	}
 	renderer.SetThinkingPanes(panes)
 }
-func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
-	for key, local := range m.thinking.presentations {
+func (t *thinkingFeature) syncLocal(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
+	for key, local := range t.presentations {
 		if local != pane {
 			continue
 		}
@@ -169,7 +169,7 @@ func (m *App) reconcileThinkingPresentation(agent *agentstate.State, renderer *c
 			}
 		}
 	}
-	m.presentThinking(renderer, agent.Messages)
+	m.thinking.present(renderer, agent.Messages)
 }
 
 func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversation.Message) {
@@ -192,13 +192,13 @@ func (m *App) installThinkingPane(key thinkingPresentationKey, thought conversat
 // background child otherwise uses its parent's embedding width, not the
 // selected split's width. Raw thinking does not need geometry at all.
 func (m *App) thinkingPreviewWidth(id string) int {
-	if m.mainPanes != nil {
+	if m.panes.layout != nil {
 		for node := m.ws.AgentMgr().Node(id); node != nil; node = node.Parent {
-			view := m.mainPanes.agentViews[node.ID]
+			view := m.panes.layout.agentViews[node.ID]
 			if view == nil {
 				continue
 			}
-			for _, group := range m.mainPanes.groups {
+			for _, group := range m.panes.layout.groups {
 				if group.view == view && group.chat.W > 0 {
 					_, width := ui.ContentInset(group.chat.W, m.Theme.Spacing.PadLR)
 					return width
@@ -208,7 +208,7 @@ func (m *App) thinkingPreviewWidth(id string) int {
 				return view.reflowInnerW
 			}
 		}
-		if len(m.mainPanes.groups) > 1 {
+		if len(m.panes.layout.groups) > 1 {
 			return 0
 		}
 	}

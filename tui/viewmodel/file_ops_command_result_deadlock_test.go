@@ -89,8 +89,8 @@ func TestProjectReplaceFileOperationDoesNotReenterEventBus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(data); got != "alpha\n" || app.projectReplace == nil {
-		t.Fatalf("planning must show review without writing; disk=%q review=%v", got, app.projectReplace != nil)
+	if got := string(data); got != "alpha\n" || app.find.replaceReview == nil {
+		t.Fatalf("planning must show review without writing; disk=%q review=%v", got, app.find.replaceReview != nil)
 	}
 	if events := bus.RecentEvents(1); len(events) != 0 {
 		t.Fatalf("file operation result unexpectedly reached EventBus: %v", events)
@@ -156,7 +156,7 @@ func TestTreeMutationsDoNotReenterEventBus(t *testing.T) {
 		if app.EditorState.ActiveView != newPath || app.EditorState.Editor.FilePath() != newPath {
 			t.Fatalf("editor was not retargeted: active=%q file=%q", app.EditorState.ActiveView, app.EditorState.Editor.FilePath())
 		}
-		if app.BufferMgr.Get(oldPath) != nil || app.BufferMgr.Get(newPath) == nil {
+		if app.editor.buffers.Get(oldPath) != nil || app.editor.buffers.Get(newPath) == nil {
 			t.Fatal("buffer manager retained stale rename path")
 		}
 		finishSaveCommand(t, app, app.requestEditorSave(app.EditorState.Editor, docsave.Manual, false))
@@ -198,11 +198,11 @@ func newUndrainedTreeMutationApp(t *testing.T, root string) (*App, *eventbus.Bus
 	wsOf(app).FileOps = fileops.New(root, nil)
 	app.ws.SetEventBus(bus)
 	app.eventBus = bus
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 
 	model := filetree.NewFileTreeModel(root)
 	app.Tree = NewTreeState(model, 30)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	model.SetOnFileChanged(func(filePath string, changeType int) {
 		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
 	})

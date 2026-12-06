@@ -78,7 +78,7 @@ func TestSubAgentToolPreservesMessageScopeAndReplacesActor(t *testing.T) {
 		return nil
 	})
 	runner := NewSubAgentRunner(sess, 2)
-	runner.SetParentToolFn(sess.newToolFn(true))
+	runner.SetParentToolFn(sess.newToolFn())
 	policy := safety.DefaultPolicy()
 	policy.AllowedCapabilities[safety.CanUpdate] = true
 	spec := turnloop.SubAgentSpec{ID: "child-agent", Name: "child", PolicyName: "workspace-write", Policy: policy}

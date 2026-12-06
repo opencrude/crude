@@ -53,7 +53,7 @@ func TestAutomaticSignatureTypingWaitsForExactSourceWithoutStealingEditor(t *tes
 			// the now-current source. No parameter-information shortcut is sent.
 			_, command := app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 			runAppCommand(t, app, command)
-			if service.calls.Load() != 1 || app.signatureHelp == nil {
+			if service.calls.Load() != 1 || app.lsp.signature == nil {
 				t.Fatal("typing a call delimiter did not request source-qualified parameter help after acknowledgement")
 			}
 			if text := signaturePaintedText(app); !strings.Contains(text, "join(first string,") {
@@ -62,7 +62,7 @@ func TestAutomaticSignatureTypingWaitsForExactSourceWithoutStealingEditor(t *tes
 			if app.focusTarget() != FocusEditor || app.focusedPopup() != nil {
 				t.Fatal("automatic parameter help stole typing focus from the editor")
 			}
-			if ed.Value() != tc.after || app.Input.Value() != "keep the private draft" {
+			if ed.Value() != tc.after || app.composer.input.Value() != "keep the private draft" {
 				t.Fatal("automatic parameter help changed source or the private composer")
 			}
 		})
@@ -82,7 +82,7 @@ func automaticSignaturePending(t *testing.T) (*App, *signatureTestService, docum
 	app.paintShellFrame()
 	_, cmd := app.dispatchEditorKey(tea.KeyPressMsg{Code: '(', Text: "("})
 	runAppCommand(t, app, cmd)
-	if app.signatureHelpIntent == nil || app.signatureHelp != nil || service.calls.Load() != 0 {
+	if app.lsp.signatureIntent == nil || app.lsp.signature != nil || service.calls.Load() != 0 {
 		t.Fatal("native intent queried before canonical acknowledgement")
 	}
 	change, err := ed.CaptureDocumentEdits(document.Owner{ClientID: "automatic-signature-fixture", Epoch: 1}, "pending-delimiter", "")
@@ -129,7 +129,7 @@ func TestAutomaticSignatureAcknowledgementCannotReviveDepartedInput(t *testing.T
 					t.Fatal("Escape closed editor before retiring queued help")
 				}
 			case "timeout":
-				app.signatureHelpIntent.deadline = time.Now().Add(-time.Second)
+				app.lsp.signatureIntent.deadline = time.Now().Add(-time.Second)
 			case "provider":
 				service.notReady = true
 			case "blur":
@@ -139,7 +139,7 @@ func TestAutomaticSignatureAcknowledgementCannotReviveDepartedInput(t *testing.T
 			service.answer.Boundary.Source, _ = ed.CurrentInsightSource()
 			_, cmd := app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 			runAppCommand(t, app, cmd)
-			if service.calls.Load() != 0 || app.signatureHelpIntent != nil || app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+			if service.calls.Load() != 0 || app.lsp.signatureIntent != nil || app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 				t.Fatal("canonical acknowledgement revived help after input departure", boundary)
 			}
 		})
@@ -153,7 +153,7 @@ func TestAutomaticSignatureWaitsForInitialContextWithoutDroppingNativeIntent(t *
 	service.context = 0
 	_, cmd := app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 	runAppCommand(t, app, cmd)
-	if service.calls.Load() != 0 || app.signatureHelpIntent == nil || app.signatureHelp != nil {
+	if service.calls.Load() != 0 || app.lsp.signatureIntent == nil || app.lsp.signature != nil {
 		t.Fatal("ready provider without published initial context consumed the native help intent")
 	}
 	service.context, service.answer.Boundary.Context.Generation = 9, 9
@@ -173,7 +173,7 @@ func TestAutomaticSignatureUsesOriginalContextPublicationBarrier(t *testing.T) {
 	service.answer.Boundary.Context.Generation = 8
 	_, cmd := app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 	runAppCommand(t, app, cmd)
-	if service.calls.Load() != 1 || app.signatureHelp == nil || app.overlayHost.IsOpen(signatureHelpID) {
+	if service.calls.Load() != 1 || app.lsp.signature == nil || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("automatic help bypassed its result's original context cursor")
 	}
 	service.context = 8
@@ -185,7 +185,7 @@ func TestAutomaticSignatureUsesOriginalContextPublicationBarrier(t *testing.T) {
 	service.context = 9
 	_, cmd = app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 	runAppCommand(t, app, cmd)
-	if app.signatureHelp != nil || app.overlayHost.IsOpen(signatureHelpID) {
+	if app.lsp.signature != nil || app.overlayHost.IsOpen(signatureHelpID) {
 		t.Fatal("automatic result survived replacement context")
 	}
 }

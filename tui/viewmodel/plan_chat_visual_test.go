@@ -35,7 +35,7 @@ func TestPlanChatVisualAcceptance(t *testing.T) {
 		state.Messages.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: fmt.Sprintf("### Accepted result %d\n\nChecked state ownership and retained completed work. The draft stays untouched while browsing the plan and older messages.", i+1), Time: time.Now()})
 	}
 	app.syncAgentMessages("visual-plan", false)
-	app.Input.SetInput("Draft stays here")
+	app.composer.input.SetInput("Draft stays here")
 	names := []string{"Trace current behavior", "Refine plan updates", "Simplify chat navigation", "Verify recovery and UI"}
 	if mode == "parallel" {
 		names = append(names, "Check narrow layouts", "Review the changes")
@@ -110,14 +110,14 @@ func (m *planChatVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF8:
 			if path := os.Getenv("CRUDE_VISUAL_PROOF"); path != "" {
-				s := m.chatScreen.ScrollModel()
-				if err := os.WriteFile(path+".state", fmt.Appendf(nil, "scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.chatScreen.Bounds(), paneJourneyText(m.App, m.chatRect)), 0600); err != nil {
+				s := m.chat.screen.ScrollModel()
+				if err := os.WriteFile(path+".state", fmt.Appendf(nil, "scroll offset=%d max=%d content=%d viewport=%d auto=%v bounds=%+v\n%s", s.Offset(), s.MaxOffset(), s.Content(), s.Viewport(), s.AutoScroll(), m.chat.screen.Bounds(), paneJourneyText(m.App, m.chat.rect)), 0600); err != nil {
 					m.t.Error(err)
 				}
 			}
 			return m, nil
 		case tea.KeyF9:
-			if m.Input.Value() != "Draft stays here" || m.rootHost.HasPointerCapture() {
+			if m.composer.input.Value() != "Draft stays here" || m.rootHost.HasPointerCapture() {
 				m.t.Error("visual journey lost draft or left pointer captured")
 			}
 			if text := chatAreaText(m.App); strings.Contains(text, "Stopped by you") || strings.Contains(text, "Recovery stopped") {

@@ -571,7 +571,7 @@ notice.
 Changing model/account/protocol or context starts a new chain rather than
 guessing that another server context is equivalent.
 
-Responses protocol options also expose **Inline image replay recovery**. It is
+Responses protocol options also expose **Retry rejected images**. It is
 On by default and configurable on each account. Crude first uses the documented
 stored-response delta. If the endpoint returns an exact pre-output invalid
 Base64 `image_url` rejection while Crude's inherited local image is valid, the
@@ -1132,7 +1132,7 @@ object and workspace generation. Connected saves additionally use typed core req
 the local snapshot revision alone is not a remote receipt.
 
 The palette's Multi Agent toggle is a single-field operation on the captured
-session's current delegation policy. It does not replay `LastSettings`, role
+session's current delegation policy. It does not replay the last session settings, role
 overrides, root choice, model/account pins or tool restrictions. Repeating the
 same prepared operation returns its prior result instead of toggling again;
 late/out-of-order completions cannot replace another owner or newer projection.

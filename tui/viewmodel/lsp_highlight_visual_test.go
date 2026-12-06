@@ -50,7 +50,7 @@ func runOccurrencesVisual(t *testing.T, headless bool, width, height int) {
 		settled:            make(chan struct{}, 1), resultPath: os.Getenv("CRUDE_OCCURRENCE_VISUAL_RESULT"),
 	}
 	f.shell.app.setFocusEditor()
-	f.shell.app.Input.SetInput("private occurrence draft")
+	f.shell.app.composer.input.SetInput("private occurrence draft")
 	f.editor.SetCursorPosition(2, m.declaration+1)
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	if headless {
@@ -139,7 +139,7 @@ func (m *occurrenceVisualModel) observe() error {
 	var frame string
 	err := m.await(func(v *controlVisualModel) error {
 		ed := v.EditorState.Editor
-		if ed == nil || ed.Value() != installedSemanticSource || ed.Modified() || ed.HasSelection() || v.Input.Value() != "private occurrence draft" {
+		if ed == nil || ed.Value() != installedSemanticSource || ed.Modified() || ed.HasSelection() || v.composer.input.Value() != "private occurrence draft" {
 			return fmt.Errorf("occurrences changed source, selection or draft")
 		}
 		if ed.CursorLine() != 2 || ed.CursorCol() != m.declaration+1 {

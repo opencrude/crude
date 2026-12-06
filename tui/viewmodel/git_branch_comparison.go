@@ -127,8 +127,8 @@ func (m *App) gitLogRangeItem(label string, owner, seq uint64, root, include, ex
 		if !m.gitPushCurrent(owner, root) || seq != m.git.repositoryGen || !m.gitPanelOpen() {
 			return
 		}
-		m.cancelGitLog()
-		m.cancelGitLogPreview()
+		m.git.cancelLog()
+		m.git.cancelLogPreview()
 		m.git.panel.SetMode(gitpanel.ModeHistory)
 		m.git.panel.TakePendingFocus()
 		m.focusGitPanelControl(m.git.panel.PreferredFocus())

@@ -400,7 +400,7 @@ func (m *diagnosticDetailsVisualModel) setupDiagnosticDetails() error {
 	}
 	m.program.Send(tea.KeyPressMsg{Code: 'P', Text: diagnosticVisualDraft})
 	if err := m.await(func(v *controlVisualModel) error {
-		if v.Input.Value() != diagnosticVisualDraft {
+		if v.composer.input.Value() != diagnosticVisualDraft {
 			return fmt.Errorf("ordinary private composer input not retained")
 		}
 		return nil
@@ -529,11 +529,11 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 		if !ready || current != m.initial || ed.Value() != diagnosticVisualSource ||
 			ed.Modified() || ed.HasSelection() || line != 2 || col != 25 || !ed.IsOpen() ||
 			ds.PendingEdits != 0 || ds.InFlight || ds.Conflict != nil || ds.UndoPending || ds.HistoryQueued ||
-			v.Input.Value() != diagnosticVisualDraft || len(v.EditorState.Tabs) != 1 ||
+			v.composer.input.Value() != diagnosticVisualDraft || len(v.EditorState.Tabs) != 1 ||
 			!reflect.DeepEqual(ed.DiagnosticFacts(), m.facts) ||
 			!reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) {
 			return fmt.Errorf("read-only source/caret/draft/fact/settings changed: source=%+v caret=%d:%d state=%+v text=%q draft=%q",
-				current, line, col, ds, ed.Value(), v.Input.Value())
+				current, line, col, ds, ed.Value(), v.composer.input.Value())
 		}
 		frame := v.View()
 		paint = ansi.Strip(frame.RenderContent())

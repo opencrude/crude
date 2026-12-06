@@ -185,7 +185,7 @@ func TestAgentServiceNoticeExactEventsPreserveUserState(t *testing.T) {
 		{NoticeAttachmentExcluded, map[string]any{"reason": "Attachment could not be read"}, "Attachment could not be read", false},
 		{NoticeMemorySaved, map[string]any{"count": 2, "titles": []string{"Saved fact"}}, `Memory: saved "Saved fact" +1 more`, true},
 		{NoticeResponseContinuationUnavailable, map[string]any{"reason": "response_not_stored"},
-			"Responses delta unavailable: the endpoint declined server storage; full uploads continue", true},
+			"The provider does not keep earlier requests. Crude sends the full context with each request.", true},
 	} {
 		t.Run(test.kind, func(t *testing.T) {
 			center := workstatus.New(nil, nil)

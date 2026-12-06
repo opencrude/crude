@@ -30,41 +30,41 @@ type fileSearchPreviewResult struct {
 	notice string
 }
 
-func (m *App) retireFileSearchPreview() {
-	if p := m.filePreview; p != nil {
+func (f *findFeature) retireFileSearchPreview() {
+	if p := f.preview; p != nil {
 		p.cancel()
-		m.filePreview = nil
+		f.preview = nil
 	}
 }
 func (m *App) syncFileSearchPreview() tea.Cmd {
 	s := m.find.inFiles
 	if s == nil || s.SelectedFilePath() == "" {
-		m.retireFileSearchPreview()
+		m.find.retireFileSearchPreview()
 		return nil
 	}
 	path := s.SelectedFilePath()
 	full := m.chatFilePath(path)
 	var buf *editor.Buffer
 	var revision uint64
-	if m.BufferMgr != nil {
-		buf = m.BufferMgr.Get(full)
+	if m.editor.buffers != nil {
+		buf = m.editor.buffers.Get(full)
 		if buf == nil {
-			buf = m.BufferMgr.Get(strings.ReplaceAll(full, "/", `\`))
+			buf = m.editor.buffers.Get(strings.ReplaceAll(full, "/", `\`))
 		}
 		if buf != nil {
 			revision = buf.Revision()
 		}
 	}
-	if p := m.filePreview; p != nil && p.screen == s && p.generation == s.Generation() && p.path == path && p.buffer == buf && p.revision == revision {
+	if p := m.find.preview; p != nil && p.screen == s && p.generation == s.Generation() && p.path == path && p.buffer == buf && p.revision == revision {
 		return nil
 	}
-	m.retireFileSearchPreview()
+	m.find.retireFileSearchPreview()
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &fileSearchPreview{s, s.Generation(), path, buf, revision, cancel}
-	m.filePreview = p
+	m.find.preview = p
 	s.ClearFilePreview()
 	files, remote := m.ws.(shellport.ClientFiles)
-	external := m.goToFileLanding.external || s.LiteralFilePath() != ""
+	external := m.find.fileLanding.external || s.LiteralFilePath() != ""
 	var prepare func(context.Context) (*editor.PreviewDocument, error)
 	if buf != nil {
 		prepare = buf.CapturePreview(path)
@@ -113,9 +113,9 @@ func (m *App) syncFileSearchPreview() tea.Cmd {
 }
 func (m *App) applyFileSearchPreview(r fileSearchPreviewResult) {
 	p := r.owner
-	if p == nil || p != m.filePreview || p.screen != m.find.inFiles || p.generation != p.screen.Generation() || p.path != p.screen.SelectedFilePath() || p.buffer != nil && p.buffer.Revision() != p.revision {
+	if p == nil || p != m.find.preview || p.screen != m.find.inFiles || p.generation != p.screen.Generation() || p.path != p.screen.SelectedFilePath() || p.buffer != nil && p.buffer.Revision() != p.revision {
 		return
 	}
-	p.screen.SetFilePreview(r.file, m.goToFileLanding.line, m.goToFileLanding.column, r.notice)
+	p.screen.SetFilePreview(r.file, m.find.fileLanding.line, m.find.fileLanding.column, r.notice)
 	m.markProjectSearchDirty()
 }

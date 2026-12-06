@@ -50,7 +50,7 @@ func TestDiskConflictDialogOverwriteDiscardAndCompare(t *testing.T) {
 			liveTestPump(t, []*App{app}, ed.DiskConflict)
 			runAppCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 			settleLive(t, app)
-			prompt := app.diskConflict
+			prompt := app.editor.diskConflict
 			if prompt == nil || app.overlayHost.Window(diskConflictOverlay) == nil {
 				t.Fatal("Save must ask which version to keep")
 			}
@@ -64,7 +64,7 @@ func TestDiskConflictDialogOverwriteDiscardAndCompare(t *testing.T) {
 			if focused := ui.ConfirmButtonIndexFromID(frame.Host().Focused()); focused != ui.DiskConflictCancel {
 				t.Fatalf("default focus must be Cancel, got button %d", focused)
 			}
-			if state := app.liveEditors[ed]; state.err != nil {
+			if state := app.editor.live[ed]; state.err != nil {
 				t.Fatal("a disk conflict must not block the editor")
 			}
 			want := ""
@@ -99,7 +99,7 @@ func TestDiskConflictDialogOverwriteDiscardAndCompare(t *testing.T) {
 			if data, err := os.ReadFile(path); err != nil || string(data) != want {
 				t.Fatalf("file = %q %v, want %q", data, err, want)
 			}
-			if app.diskConflict != nil || app.overlayHost.Window(diskConflictOverlay) != nil {
+			if app.editor.diskConflict != nil || app.overlayHost.Window(diskConflictOverlay) != nil {
 				t.Fatal("the dialog must close after a choice")
 			}
 		})

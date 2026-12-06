@@ -48,7 +48,7 @@ func TestRemoteRecoveredStreamCompletionMatchesColdResume(t *testing.T) {
 		shell.app.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
 		shell.app.Tree.Visible = false
 	}
-	one.app.Input.SetInput("Report the exact streaming result.")
+	one.app.composer.input.SetInput("Report the exact streaming result.")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -87,7 +87,7 @@ func TestRemoteRecoveredStreamCompletionMatchesColdResume(t *testing.T) {
 		}
 		app.forceFrame()
 		app.View()
-		assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chatReflowInnerW), streamParityAnswer)
+		assertStreamParityRows(t, app.activeMessageList().ExportMessageRowsSnapshot(app.chat.reflowInnerW), streamParityAnswer)
 		if strings.Count(chatAreaText(app), "What changed") != 1 || strings.Count(chatAreaText(app), "ECHO") != 1 {
 			t.Fatalf("mounted chat repeats or drops the response: %q", chatAreaText(app))
 		}

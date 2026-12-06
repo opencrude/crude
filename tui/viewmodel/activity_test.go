@@ -31,12 +31,12 @@ func TestToggleActivityShowsListAndFocusesSidebar(t *testing.T) {
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 
 	app.toggleActivity(activitySkills)
 	app.paintShellFrame()
-	if app.activityView != activitySkills {
-		t.Fatalf("activityView=%v want skills", app.activityView)
+	if app.activity.view != activitySkills {
+		t.Fatalf("activityView=%v want skills", app.activity.view)
 	}
 	if !app.Tree.Visible {
 		t.Fatal("toggleActivity should reveal sidebar content")
@@ -53,7 +53,7 @@ func TestToggleActivitySameViewHidesContent(t *testing.T) {
 	app := newFullTestApp(t)
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.toggleActivity(activityAgents)
 	if !app.Tree.Visible {
 		t.Fatal("first toggle should show the agents list")
@@ -68,7 +68,7 @@ func TestActivityBarClickSelectsView(t *testing.T) {
 	app := newFullTestApp(t)
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	res := app.rootHost.Handle(tea.MouseClickMsg{
@@ -82,8 +82,8 @@ func TestActivityBarClickSelectsView(t *testing.T) {
 		t.Fatalf("payload=%v want agents", res.Action.Payload)
 	}
 	_ = app.handleHostAction(res.Action)
-	if app.activityView != activityAgents {
-		t.Fatalf("activityView=%v want agents", app.activityView)
+	if app.activity.view != activityAgents {
+		t.Fatalf("activityView=%v want agents", app.activity.view)
 	}
 }
 
@@ -167,10 +167,10 @@ func TestActivityPanelsShareConfiguredSidebarWidth(t *testing.T) {
 	app.width = 120
 	app.Tree = NewTreeState(filetree.NewFileTreeModel(t.TempDir()), 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(app.Tree.Model)
-	app.activityView = activityFiles
+	app.tree.screen.SetModel(app.Tree.Model)
+	app.activity.view = activityFiles
 	fileWidth := app.sidebarPanelWidth()
-	app.activityView = activityAgents
+	app.activity.view = activityAgents
 	agentWidth := app.sidebarPanelWidth()
 	if fileWidth != 30 || agentWidth != fileWidth || app.Tree.Width != 30 {
 		t.Fatalf("file=%d agents=%d stored=%d", fileWidth, agentWidth, app.Tree.Width)
@@ -187,7 +187,7 @@ func TestRailClickTogglesSidebarForEveryView(t *testing.T) {
 			app.width, app.height = 120, 40
 			model := filetree.NewFileTreeModel(t.TempDir())
 			app.Tree = NewTreeState(model, 24)
-			app.sidebarScreen.SetModel(model)
+			app.tree.screen.SetModel(model)
 			// Start collapsed so the sequence reads the same for the
 			// default view (Explorer) as for the others.
 			app.Tree.Visible = false
@@ -213,9 +213,9 @@ func TestRailClickTogglesSidebarForEveryView(t *testing.T) {
 			}
 
 			click(railY(view))
-			if !app.sidebarContentVisible() || app.activityView != view {
+			if !app.sidebarContentVisible() || app.activity.view != view {
 				t.Fatalf("first click should open %s: visible=%v view=%v",
-					view.Label(), app.sidebarContentVisible(), app.activityView)
+					view.Label(), app.sidebarContentVisible(), app.activity.view)
 			}
 			click(railY(view))
 			if app.sidebarContentVisible() {
@@ -236,15 +236,15 @@ func TestRailMarkerFollowsSidebarVisibility(t *testing.T) {
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 
 	app.refreshActivityList()
-	if !app.activityBar.PanelOpen() {
+	if !app.activity.bar.PanelOpen() {
 		t.Fatal("an open sidebar must mark its rail entry active")
 	}
 	app.ToggleSidebar()
 	app.refreshActivityList()
-	if app.activityBar.PanelOpen() {
+	if app.activity.bar.PanelOpen() {
 		t.Fatal("Ctrl+B collapse must clear the rail's active marker")
 	}
 }
@@ -254,12 +254,12 @@ func TestTerminalPickerDoesNotChangeSidebar(t *testing.T) {
 	app.width, app.height = 120, 40
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.setActivity(activitySkills, true)
 	app.paintShellFrame()
 
 	app.openTerminalPicker()
-	if app.activityView != activitySkills || !app.Tree.Visible {
+	if app.activity.view != activitySkills || !app.Tree.Visible {
 		t.Fatal("terminal picker replaced the selected sidebar")
 	}
 	if app.overlayHost.Window(ui.OverlayContextMenu) == nil {
@@ -272,7 +272,7 @@ func TestNewAgentRowActivatesOnSingleClick(t *testing.T) {
 	app.width, app.height = 120, 40
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.setActivity(activityAgents, true)
 	app.paintShellFrame()
 
@@ -282,7 +282,7 @@ func TestNewAgentRowActivatesOnSingleClick(t *testing.T) {
 	}
 	row := -1
 	for y := 0; y < rect.H; y++ {
-		if item, hit := app.activityList.ItemAtLocalY(y); hit && item.ID == sidebarItemNewAgent {
+		if item, hit := app.activity.list.ItemAtLocalY(y); hit && item.ID == sidebarItemNewAgent {
 			row = rect.Y + y
 			break
 		}
@@ -323,7 +323,7 @@ func TestActivityBarGearOpensApplicationSettings(t *testing.T) {
 	app.width, app.height = 120, 40
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 24)
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	app.paintShellFrame()
 
 	rect, ok := app.rootHost.ScreenRect(activitybar.ScreenID)

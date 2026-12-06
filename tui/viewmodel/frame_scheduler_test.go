@@ -60,7 +60,7 @@ func TestPointerBurstCoalescesPresentationWithoutBufferingGeometry(t *testing.T)
 	model := filetree.NewFileTreeModel(t.TempDir())
 	app.Tree = NewTreeState(model, 30)
 	app.Tree.Visible = true
-	app.sidebarScreen.SetModel(model)
+	app.tree.screen.SetModel(model)
 	_ = app.View()
 	dividerX := app.activityChromeWidth() + app.Tree.Width
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: dividerX, Y: 8, Button: tea.MouseLeft})

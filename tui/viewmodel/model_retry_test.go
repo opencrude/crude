@@ -30,7 +30,7 @@ func TestConnectedSessionSettingsReplacePendingProviderRetry(t *testing.T) {
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, shell)
 	app := shell.app
-	app.Input.SetInput(question)
+	app.composer.input.SetInput(question)
 	app.setFocusInput()
 	_, submit := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, submit)
@@ -83,7 +83,7 @@ func TestConnectedSessionSettingsApplyAutoWhileATurnIsRunning(t *testing.T) {
 	shells := []remoteJourneyShell{one, two}
 
 	app := one.app
-	app.Input.SetInput("Check the plan.")
+	app.composer.input.SetInput("Check the plan.")
 	app.setFocusInput()
 	_, submit := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, submit)

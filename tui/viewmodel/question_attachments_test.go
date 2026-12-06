@@ -52,7 +52,7 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	shells := []remoteJourneyShell{shell}
 	id := remoteJourneyCreate(t, shell)
 	app.width, app.height = 140, 40
-	app.Input.SetInput("Ask me")
+	app.composer.input.SetInput("Ask me")
 	app.setFocusInput()
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
@@ -122,8 +122,8 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	if len(first.ReferencedIDs()) != 1 {
 		t.Fatal("question 1 lost its own attachment")
 	}
-	if app.Input.Value() != "" || len(app.Input.ReferencedIDs()) != 0 {
-		t.Fatalf("answer attachments leaked into the session composer: %q", app.Input.Value())
+	if app.composer.input.Value() != "" || len(app.composer.input.ReferencedIDs()) != 0 {
+		t.Fatalf("answer attachments leaked into the session composer: %q", app.composer.input.Value())
 	}
 
 	if app.agents.prompt != nil || len(app.agents.prompts) != 1 || !app.sessionDeckCapturesInput() {

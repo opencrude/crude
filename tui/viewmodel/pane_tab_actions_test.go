@@ -31,7 +31,7 @@ func TestEmptySplitCloseButton(t *testing.T) {
 			if empty == home {
 				t.Fatal("split shortcut did not select an empty pane")
 			}
-			body := app.mainPanes.groups[empty].body
+			body := app.panes.layout.groups[empty].body
 			painted := strings.Split(paneJourneyText(app, body), "\n")
 			px, py := -1, -1
 			for row, text := range painted {
@@ -66,7 +66,7 @@ func TestEmptySplitCloseButton(t *testing.T) {
 				app.Win.ActiveGroup() != home || !app.launcherHostVisible() {
 				t.Fatal("closing an empty pane did not return to the remaining workspace home")
 			}
-			if strings.Contains(paneJourneyText(app, app.mainPanes.groups[home].body), "[ Close Pane ]") {
+			if strings.Contains(paneJourneyText(app, app.panes.layout.groups[home].body), "[ Close Pane ]") {
 				t.Fatal("unsplit workspace home offers a Close Pane button")
 			}
 			paneJourneyKey(app, 'w', tea.ModCtrl)
@@ -108,11 +108,11 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 	}
 	checkTabsSection(t, app, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
 	paneChooseMenu(t, app, "Close tabs to the right", true)
-	if app.DirtyPromptPath != dirtyPath || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
+	if app.editor.dirtyPromptPath != dirtyPath || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
 		t.Fatal("batch did not stop at the dirty tab before closing later tabs")
 	}
 	paneJourneyKey(app, tea.KeyEsc, 0)
-	if app.DirtyPromptPath != "" || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
+	if app.editor.dirtyPromptPath != "" || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
 		t.Fatal("Cancel did not preserve the dirty tab and the rest of the batch")
 	}
 	paneOpenTabMenu(t, app, clicked)
@@ -193,7 +193,7 @@ func TestPaneTabsMenuResumedBatchSkipsTabMovedToSibling(t *testing.T) {
 	app.focusMainGroup(group)
 	paneOpenTabMenu(t, app, anchor)
 	paneChooseMenu(t, app, "Close tabs to the right", false)
-	if app.DirtyPromptPath != dirtyPath {
+	if app.editor.dirtyPromptPath != dirtyPath {
 		t.Fatal("batch did not open the dirty decision")
 	}
 	// Model a placement change while the dirty decision is open.

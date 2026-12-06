@@ -58,7 +58,7 @@ func TestBackgroundAgentEventsPreserveSelectedTabAndPromptOwner(t *testing.T) {
 
 	path := openEditorTabs(t, app, "main.go")[0]
 	assertSelectedTab(t, app, app.editorTabTitle(path))
-	app.Input.SetInput("retain background question draft")
+	app.composer.input.SetInput("retain background question draft")
 	ed := app.EditorState.Editor
 	editorText := ed.Value()
 	app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "blocking", Data: map[string]any{
@@ -80,7 +80,7 @@ func TestBackgroundAgentEventsPreserveSelectedTabAndPromptOwner(t *testing.T) {
 	if app.agents.prompt != prompt || app.agents.prompt.question != owner || !app.overlayHost.IsOpen(ui.OverlayAgentPrompt) {
 		t.Fatal("question disappeared without backend acknowledgement")
 	}
-	if app.focusTarget() != focus || app.Input.Value() != "retain background question draft" || app.EditorState.Editor != ed || ed.Value() != editorText {
+	if app.focusTarget() != focus || app.composer.input.Value() != "retain background question draft" || app.EditorState.Editor != ed || ed.Value() != editorText {
 		t.Fatal("failed question acknowledgement changed focus, composer, or editor")
 	}
 	// Explicitly dismiss the fixture prompt before testing later navigation.

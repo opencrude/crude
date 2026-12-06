@@ -59,7 +59,7 @@ func openImageFromTree(t *testing.T, app *App, path string) {
 func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	path := writeImageFixture(t, ws.RootPath, "picture.png")
-	app.Input.SetInput("keep this draft")
+	app.composer.input.SetInput("keep this draft")
 	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 
 	openImageFromTree(t, app, path)
@@ -67,7 +67,7 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 	if !isImageTab(tab) || tab.Resource.ID != path || app.activeImageView() == nil {
 		t.Fatalf("tree did not open a real image tab: %+v", tab)
 	}
-	if app.EditorState.ActiveView != "" || app.BufferMgr.Get(path) != nil || app.EditorState.Tabs[path] != nil {
+	if app.EditorState.ActiveView != "" || app.editor.buffers.Get(path) != nil || app.EditorState.Tabs[path] != nil {
 		t.Fatal("image was opened as a writable text document")
 	}
 	hints := app.compactContextHelpSegments()
@@ -110,7 +110,7 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 	_, command = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, command)
 	app.presentImmediateFrame()
-	if app.Win.TabByTitle(imageTabTitle(path)) != nil || len(app.View().Images) != 0 || app.Input.Value() != "keep this draft" {
+	if app.Win.TabByTitle(imageTabTitle(path)) != nil || len(app.View().Images) != 0 || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("closing the image left graphics or changed the composer")
 	}
 }
@@ -127,7 +127,7 @@ func TestImageFileControlTooltipInDockedAndFloatingPanes(t *testing.T) {
 			app.openTabInWindow(tab)
 		}
 		app.paintShellFrame()
-		screen := app.imageView(tab)
+		screen := app.panes.imageView(tab)
 		if screen == nil {
 			t.Fatal("image pane was not mounted")
 		}
@@ -175,7 +175,7 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	if len(view.Images) != 2 || view.Images[0].Image == view.Images[1].Image {
 		t.Fatalf("split images need independent virtual placements: %+v", view.Images)
 	}
-	if app.imageView(first) == nil || app.activeImageView() == nil {
+	if app.panes.imageView(first) == nil || app.activeImageView() == nil {
 		t.Fatal("split lost a pane's image view")
 	}
 	app.terminals.images.supported = false
@@ -220,7 +220,7 @@ func TestImageFileWheelZoomThroughShell(t *testing.T) {
 		}
 		app.presentImmediateFrame()
 		before := app.View().Images[0]
-		screen := app.imageView(tab)
+		screen := app.panes.imageView(tab)
 		bounds, ok := app.screenRectOf(screen.ID())
 		if !ok {
 			t.Fatal("image screen is not mounted")
@@ -257,13 +257,13 @@ func TestImagePlacementPublicationIsStableAndAllocationFree(t *testing.T) {
 	app.presentImmediateFrame()
 	app.View()
 	app.captureTerminalImages()
-	if len(app.imagePlacements) != 2 {
-		t.Fatalf("split published %d images, want 2", len(app.imagePlacements))
+	if len(app.images.placements) != 2 {
+		t.Fatalf("split published %d images, want 2", len(app.images.placements))
 	}
-	first, second := app.imagePlacements[0], app.imagePlacements[1]
+	first, second := app.images.placements[0], app.images.placements[1]
 	for range 100 {
 		app.captureTerminalImages()
-		if len(app.imagePlacements) != 2 || app.imagePlacements[0] != first || app.imagePlacements[1] != second {
+		if len(app.images.placements) != 2 || app.images.placements[0] != first || app.images.placements[1] != second {
 			t.Fatal("unchanged split images changed publication order")
 		}
 	}
@@ -333,7 +333,7 @@ func TestImageFileConnectedCoreReadsProjectBytes(t *testing.T) {
 	if !isImageTab(app.Win.ActiveTab()) || len(view.Images) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
 		t.Fatal("connected file tree did not render the image")
 	}
-	if app.EditorState.Tabs[path] != nil || app.BufferMgr.Get(path) != nil {
+	if app.EditorState.Tabs[path] != nil || app.editor.buffers.Get(path) != nil {
 		t.Fatal("connected image was sent through the text document service")
 	}
 }
@@ -417,7 +417,7 @@ func TestImageFileRestoresPaneAndFollowsRename(t *testing.T) {
 	for _, command := range commands {
 		restored.applyPaneFilesOpened(command().(paneFilesOpenedMsg))
 	}
-	if tab := restored.Win.ActiveTab(); !isImageTab(tab) || tab.Resource.ID != renamed || restored.imageView(tab.ID) == nil {
+	if tab := restored.Win.ActiveTab(); !isImageTab(tab) || tab.Resource.ID != renamed || restored.panes.imageView(tab.ID) == nil {
 		t.Fatalf("image tab was not restored: %+v", tab)
 	}
 }
@@ -428,10 +428,10 @@ func TestImageFileCorruptDataNeverOpensAnEditor(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not an image"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.Input.SetInput("keep this draft")
+	app.composer.input.SetInput("keep this draft")
 	openImageFromTree(t, app, path)
 	if app.Win.TabByTitle(imageTabTitle(path)) != nil || app.EditorState.Tabs[path] != nil ||
-		app.BufferMgr.Get(path) != nil || app.Input.Value() != "keep this draft" {
+		app.editor.buffers.Get(path) != nil || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("invalid image opened as a tab or changed the composer")
 	}
 }
@@ -475,11 +475,11 @@ func TestSixelAttachmentVisualAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft := app.Input.Value()
+	draft := app.composer.input.Value()
 	if os.Getenv("CRUDE_VISUAL_ATTACHMENT_CHIP") == "1" {
 		setAttachmentDestination(t, app, "crude")
 		draft = ref.Label + " " + draft
-		app.Input.SetInput(draft)
+		app.composer.input.SetInput(draft)
 	}
 	runImageVisualAcceptance(t, &imageFileVisualModel{App: app, reference: &ref, draft: draft})
 }
@@ -563,16 +563,16 @@ func (m *imageFileVisualModel) Init() tea.Cmd {
 }
 
 func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	for _, placement := range m.imagePlacements {
+	for _, placement := range m.images.placements {
 		if placement.Protocol == tea.ImageSixel {
 			m.sawSixel = true
-			m.sawSettled = m.sawSettled || m.sawMotion && len(m.pixelMotion.active) == 0
+			m.sawSettled = m.sawSettled || m.sawMotion && len(m.images.motion.active) == 0
 		}
 	}
 	if m.reference != nil && !m.sawCaption {
 		if w := m.overlayHost.Window(ui.OverlayTextOverlay); w != nil {
 			frame := w.Content.(*ui.WindowFrameWidget).Frame()
-			for _, chip := range m.Input.ReferenceChips(m.inputRect.W) {
+			for _, chip := range m.composer.input.ReferenceChips(m.composer.rect.W) {
 				m.sawCaption = m.sawCaption || chip.ID == m.reference.ID && chip.Label == m.reference.Label && chip.Label == frame.Title()
 			}
 		}
@@ -594,11 +594,11 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.reference != nil {
 				wantOpen := os.Getenv("CRUDE_VISUAL_SIXEL_CLOSE") != "1"
-				if m.overlayHost.IsOpen(ui.OverlayTextOverlay) != wantOpen || m.Input.Value() != m.draft {
+				if m.overlayHost.IsOpen(ui.OverlayTextOverlay) != wantOpen || m.composer.input.Value() != m.draft {
 					m.errors = append(m.errors, "the attachment has the wrong frame state or lost the composer draft")
 				}
 			}
-			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.imagePlacements) == 0 {
+			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.images.placements) == 0 {
 				m.errors = append(m.errors, "native image graphics were not negotiated")
 			}
 			if os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && !m.sawSixel {
@@ -615,6 +615,6 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(msg)
 	markCaptureReady(m.t, m.App, &m.ready)
-	m.sawMotion = m.sawMotion || len(m.pixelMotion.active) > 0
+	m.sawMotion = m.sawMotion || len(m.images.motion.active) > 0
 	return m, cmd
 }

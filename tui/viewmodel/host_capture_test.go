@@ -20,8 +20,8 @@ func openTestEditor(t *testing.T, app *App) string {
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if app.BufferMgr == nil {
-		app.BufferMgr = editor.NewBufferManager()
+	if app.editor.buffers == nil {
+		app.editor.buffers = editor.NewBufferManager()
 	}
 	if _, err := app.openEditorTab(path); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestRootHostCapture_LauncherHiddenByAgent(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.width = 100
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = NewTreeState(nil, 30)
 	app.Tree.Visible = false
 	app.paintShellFrame()
@@ -124,7 +124,7 @@ func TestRootHostCapture_LauncherHiddenByMinSize(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.width = 100
 	app.height = 30
-	app.ChatAreaHeight = 20
+	app.chat.areaHeight = 20
 	app.Tree = NewTreeState(nil, 30)
 	app.paintShellFrame()
 
@@ -175,9 +175,9 @@ func TestKeyboardDismiss_CapturedSelectionClearsCaptureAndAutoScroll(t *testing.
 		{ID: "m1", Lines: lines},
 	})
 
-	belowY := app.chatRect.Y + app.chatRect.H
+	belowY := app.chat.rect.Y + app.chat.rect.H
 	_, cmd := app.dispatchMouseMotion(tea.MouseMotionMsg{
-		X: app.chatRect.X + localX, Y: belowY, Button: tea.MouseLeft,
+		X: app.chat.rect.X + localX, Y: belowY, Button: tea.MouseLeft,
 	})
 	if cmd == nil {
 		t.Fatal("expected selection auto-scroll cmd")
@@ -199,8 +199,8 @@ func TestKeyboardDismiss_CapturedSelectionClearsCaptureAndAutoScroll(t *testing.
 	if res.Handled && scroll.Offset() != beforeOffset {
 		t.Fatalf("selection auto-scroll should be disarmed, offset=%d before=%d", scroll.Offset(), beforeOffset)
 	}
-	if app.Input.Value() != "a" {
-		t.Fatalf("key should reach input after capture cancel, got %q", app.Input.Value())
+	if app.composer.input.Value() != "a" {
+		t.Fatalf("key should reach input after capture cancel, got %q", app.composer.input.Value())
 	}
 }
 
@@ -210,7 +210,7 @@ func TestKeyboardDismiss_InProgressNonEmptySelectionDoesNotSwallowKey(t *testing
 		{ID: "m1", Lines: []string{"hello world"}},
 	})
 	padLR := app.Theme.Spacing.PadLR
-	host.Handle(tea.MouseMotionMsg{X: app.chatRect.X + padLR + 6, Y: app.chatRect.Y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseMotionMsg{X: app.chat.rect.X + padLR + 6, Y: app.chat.rect.Y, Button: tea.MouseLeft})
 
 	if !screen.IsSelecting() || !screen.HasActiveSelection() {
 		t.Fatal("expected in-progress non-empty selection")
@@ -224,8 +224,8 @@ func TestKeyboardDismiss_InProgressNonEmptySelectionDoesNotSwallowKey(t *testing
 	if host.HasPointerCapture() || screen.IsSelecting() {
 		t.Fatal("keyboard should cancel capture and end selection")
 	}
-	if app.Input.Value() != "a" {
-		t.Fatalf("key should reach input during in-progress selection, got %q", app.Input.Value())
+	if app.composer.input.Value() != "a" {
+		t.Fatalf("key should reach input during in-progress selection, got %q", app.composer.input.Value())
 	}
 }
 

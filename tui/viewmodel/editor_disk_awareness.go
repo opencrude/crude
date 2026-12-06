@@ -51,17 +51,17 @@ type diskNotices struct {
 
 type diskNoticeFlushMsg struct{ generation uint64 }
 
-// editorDiskState is the one reader of a file's disk state for presentation:
+// diskState is the one reader of a file's disk state for presentation:
 // the core document for a connected editor, the local save state otherwise.
-func (m *App) editorDiskState(ed *editor.Editor) (conflict, removed bool) {
+func (e *editorFeature) diskState(ed *editor.Editor) (conflict, removed bool) {
 	if ed == nil || !ed.IsOpen() || ed.FilePath() == "" {
 		return false, false
 	}
 	ed = ed.Primary()
-	if m.liveEditors[ed] != nil {
+	if e.live[ed] != nil {
 		return ed.DiskConflict(), ed.DiskConflict() && ed.DiskRemoved()
 	}
-	if state := m.editor.saves[ed.BufferID()]; state != nil && errors.Is(state.err, docsave.ErrConflict) {
+	if state := e.saves[ed.BufferID()]; state != nil && errors.Is(state.err, docsave.ErrConflict) {
 		return true, state.removed
 	}
 	return false, false
@@ -75,34 +75,34 @@ func (m *App) observeDiskState(ed *editor.Editor, diskChange, wasConflict bool) 
 		return
 	}
 	ed = ed.Primary()
-	for known := range m.diskNotices.episodes {
+	for known := range m.editor.diskNotices.episodes {
 		if !known.IsOpen() {
-			delete(m.diskNotices.episodes, known)
+			delete(m.editor.diskNotices.episodes, known)
 		}
 	}
-	conflict, removed := m.editorDiskState(ed)
-	if p := m.diskConflict; !conflict && p != nil && p.editor == ed && m.overlayHost != nil {
+	conflict, removed := m.editor.diskState(ed)
+	if p := m.editor.diskConflict; !conflict && p != nil && p.editor == ed && m.overlayHost != nil {
 		// The conflict ended elsewhere (the file changed back, another
 		// window chose): its question has no answer left to give.
-		m.diskConflict = nil
+		m.editor.diskConflict = nil
 		m.overlayHost.Close(diskConflictOverlay)
 		m.cancelEditorClose(ed)
 	}
 	if !ed.Modified() && !conflict {
 		// Saved or discarded: the next change on disk may speak again.
-		delete(m.diskNotices.episodes, ed)
+		delete(m.editor.diskNotices.episodes, ed)
 		return
 	}
 	if !ed.Modified() {
 		return // nothing unsaved is at risk; the disk bar shows the state
 	}
-	if m.diskNotices.episodes == nil {
-		m.diskNotices.episodes = make(map[*editor.Editor]*diskEpisode)
+	if m.editor.diskNotices.episodes == nil {
+		m.editor.diskNotices.episodes = make(map[*editor.Editor]*diskEpisode)
 	}
-	episode := m.diskNotices.episodes[ed]
+	episode := m.editor.diskNotices.episodes[ed]
 	if episode == nil {
 		episode = &diskEpisode{}
-		m.diskNotices.episodes[ed] = episode
+		m.editor.diskNotices.episodes[ed] = episode
 	}
 	switch {
 	case conflict && !wasConflict && !episode.conflict:
@@ -119,7 +119,7 @@ func (m *App) observeDiskState(ed *editor.Editor, diskChange, wasConflict bool) 
 }
 
 func (m *App) queueDiskNotice(ed *editor.Editor, kind diskNoticeKind) {
-	n := &m.diskNotices
+	n := &m.editor.diskNotices
 	if n.queued == nil {
 		n.queued = make(map[*editor.Editor]diskNoticeKind)
 	}
@@ -140,7 +140,7 @@ func (m *App) queueDiskNotice(ed *editor.Editor, kind diskNoticeKind) {
 // flushDiskNotices says what is still true when the short batch ends: a
 // conflict the user resolved or opened in the meantime needs no notice.
 func (m *App) flushDiskNotices(msg diskNoticeFlushMsg) {
-	n := &m.diskNotices
+	n := &m.editor.diskNotices
 	queued, order := n.queued, n.order
 	n.queued, n.order, n.scheduled = nil, nil, false
 	if msg.generation != m.workspaces.switchGen.Load() {
@@ -152,7 +152,7 @@ func (m *App) flushDiskNotices(msg diskNoticeFlushMsg) {
 		if !ed.IsOpen() || !ed.Modified() {
 			continue
 		}
-		conflict, removed := m.editorDiskState(ed)
+		conflict, removed := m.editor.diskState(ed)
 		switch kind {
 		case diskNoticeMerged:
 			if conflict {
@@ -245,7 +245,7 @@ func (m *App) editorVisible(ed *editor.Editor) bool {
 	if m.Win == nil || ed == nil {
 		return false
 	}
-	compact := m.mainPanes != nil && m.mainPanes.compact
+	compact := m.panes.layout != nil && m.panes.layout.compact
 	for _, v := range m.documentViews(editorDocumentKey(ed)) {
 		tab := m.Win.TabByID(v.Tab)
 		if tab == nil {

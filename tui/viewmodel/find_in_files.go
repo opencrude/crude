@@ -63,7 +63,7 @@ func overlayForProjectSearch(mode findinfiles.Mode) ui.OverlayID {
 // toggleGoToFile is the Go to File command.
 func (m *App) toggleGoToFile() (tea.Model, tea.Cmd) {
 	model, cmd := m.toggleProjectSearch(findinfiles.ModeFiles)
-	m.goToFileLanding = goToFileLanding{}
+	m.find.fileLanding = goToFileLanding{}
 	return model, cmd
 }
 
@@ -79,7 +79,7 @@ func (m *App) toggleReplaceInFiles() (tea.Model, tea.Cmd) {
 // zero for none) places every opened result at the cited line and column.
 func (m *App) openGoToFile(query string, line, column int) tea.Cmd {
 	_, cmd := m.toggleProjectSearch(findinfiles.ModeFiles)
-	m.goToFileLanding = goToFileLanding{line: line, column: column, group: m.Win.ActiveGroup()}
+	m.find.fileLanding = goToFileLanding{line: line, column: column, group: m.Win.ActiveGroup()}
 	if m.find.inFiles == nil {
 		return cmd
 	}
@@ -120,12 +120,12 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	if search == nil {
 		search = findinfiles.New(m.Theme)
 		search.Open(root)
-		search.SetQuery(m.projectSearchDraft.query)
+		search.SetQuery(m.find.searchDraft.query)
 		if mode == findinfiles.ModeFiles {
 			search.SetQuery("")
 		}
-		search.SetReplacement(m.projectSearchDraft.replacement)
-		opts := m.projectSearchDraft.options
+		search.SetReplacement(m.find.searchDraft.replacement)
+		opts := m.find.searchDraft.options
 		search.SetOptions(opts.CaseSensitive, opts.WholeWord, opts.Regex)
 	}
 	seeded := false
@@ -188,10 +188,10 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 			return
 		}
 		if searchCopy.Mode() != findinfiles.ModeFiles {
-			m.projectSearchDraft = projectSearchDraft{query: searchCopy.Query(), replacement: searchCopy.Replacement(), options: searchCopy.Options()}
+			m.find.searchDraft = projectSearchDraft{query: searchCopy.Query(), replacement: searchCopy.Replacement(), options: searchCopy.Options()}
 		}
-		m.goToFileLanding = goToFileLanding{}
-		m.retireFileSearchPreview()
+		m.find.fileLanding = goToFileLanding{}
+		m.find.retireFileSearchPreview()
 		m.ws.CancelProjectSearch()
 		m.find.inFilesRequest = 0
 		m.find.inFilesGen = 0
@@ -235,7 +235,7 @@ func (m *App) markProjectSearchDirty() {
 func (m *App) openSearchLocation(match fileio.ProjectSearchMatch, position *editor.Position) tea.Cmd {
 	// Closing the window ends its landing; a chat reference's cited place
 	// applies to the file name results it offered.
-	landing := m.goToFileLanding
+	landing := m.find.fileLanding
 	m.closeFindInFiles()
 	match.Path = m.chatFilePath(match.Path)
 	group := m.Win.ActiveGroup()

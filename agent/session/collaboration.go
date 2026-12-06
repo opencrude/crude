@@ -310,7 +310,6 @@ func (s *Session) humanSteeringMessages(
 	db *sql.DB,
 	sessionID, agentID, runID string,
 	runtimeEpoch uint64,
-	generation func() uint64,
 	model string,
 	sender EventSender,
 ) (<-chan turnloop.RuntimeMessage, <-chan struct{}, func(context.Context) error) {

@@ -30,7 +30,7 @@ func TestResponsesContinuationFailureIsVisibleAndDeduplicated(t *testing.T) {
 	notifications := app.ws.Status().Notifications(true)
 	matched := 0
 	for _, notification := range notifications {
-		if strings.Contains(notification.Summary, "endpoint declined server storage") {
+		if strings.Contains(notification.Summary, "does not keep earlier requests") {
 			matched++
 		}
 	}

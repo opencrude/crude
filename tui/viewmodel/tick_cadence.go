@@ -14,8 +14,8 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 	if m.wantsFastTick() {
 		return 16 * time.Millisecond
 	}
-	if m.mainPanes != nil {
-		for _, group := range m.mainPanes.groups {
+	if m.panes.layout != nil {
+		for _, group := range m.panes.layout.groups {
 			if group.view == nil || group.deck.Empty() || group.view.deck == nil {
 				continue
 			}
@@ -42,19 +42,19 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // retain the conservative containing-region invalidation contract.
 func (m *App) invalidateClockContent() {
 	focused := m.rootHost.Focused()
-	if m.anyAgentAnimating() || m.mainPanes.tabsAnimating() || m.subPaneProjections.AnyMaterializing() || m.chatFindPending() {
+	if m.anyAgentAnimating() || m.panes.layout.tabsAnimating() || m.subPaneProjections.AnyMaterializing() || m.find.chatFindPending() {
 		// Active tab icons, loading and reveal progress can live outside chat.
 		m.rootHost.MarkComponentPaint(m.shell.mainPanes.ID())
 	}
-	if m.mainPanes != nil {
-		for _, group := range m.mainPanes.groups {
+	if m.panes.layout != nil {
+		for _, group := range m.panes.layout.groups {
 			if group.view != nil && !group.deck.Empty() {
 				// Decks can contain elapsed command clocks and nested controls.
 				// Their existing containing-region owner remains conservative.
 				m.rootHost.MarkComponentPaint(group.view.deck.ID())
 			}
 		}
-		for _, group := range m.mainPanes.groups {
+		for _, group := range m.panes.layout.groups {
 			view := group.view
 			if view == nil {
 				continue

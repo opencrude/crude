@@ -12,7 +12,12 @@ type savedViewsFeature struct {
 	savedVersion uint64
 	// viewMemory persists this client's own presentation choices for the
 	// current workspace; viewMemoryMarked is the last observation of them.
-	store   *viewstate.Store
-	marked  viewMemoryMarks
-	loadErr error
+	store             *viewstate.Store
+	marked            viewMemoryMarks
+	loadErr           error
+	launchFile        string
+	launchFileMissing bool
+	sidebarHidden     *bool // A launch collapse does not replace this client's explicit choice.
+	incoming          *viewMemoryArrival
+	agent             string // agent this client last had selected here
 }

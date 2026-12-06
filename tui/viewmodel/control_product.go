@@ -50,7 +50,7 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if err := m.productComposerOwner(r); err != nil {
 			return fail(control.Denied, err.Error())
 		}
-		revision, epoch := m.Input.DraftRevision(), m.Input.DraftEpoch()
+		revision, epoch := m.composer.input.DraftRevision(), m.composer.input.DraftEpoch()
 		current.Target.SessionID, current.Target.ResourceID = m.ActiveSession.SessionID, m.AgentView.ActiveID()
 		current.Preconditions = control.Preconditions{Revision: &revision, OpenEpoch: &epoch}
 	} else if d.Requires.Session {
@@ -266,10 +266,10 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 			return tea.Batch(cmd, m.replyShellControl(msg, result)), true
 		}
 	case "chat.follow", "chat.scroll":
-		if m.AgentView.ActiveID() != r.Target.ResourceID || m.mainPanes == nil {
+		if m.AgentView.ActiveID() != r.Target.ResourceID || m.panes.layout == nil {
 			return fail(control.Denied, "exact selected chat required")
 		}
-		view := m.mainPanes.agentViews[r.Target.ResourceID]
+		view := m.panes.layout.agentViews[r.Target.ResourceID]
 		if view == nil || view.chat == nil {
 			return fail(control.Unavailable, "chat not mounted")
 		}

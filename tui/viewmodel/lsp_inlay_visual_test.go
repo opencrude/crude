@@ -388,9 +388,9 @@ func (m *inlayVisualModel) unchangedInlay() error {
 		if !current || source != m.source || ed.Revision() != m.revision ||
 			ed.Value() != inlayVisualSource || ed.Modified() || ed.HasSelection() ||
 			ed.DocumentState().PendingEdits != 0 || ed.FilePath() != m.path ||
-			v.Input.Value() != inlayVisualDraft || len(v.EditorState.Tabs) != 1 {
+			v.composer.input.Value() != inlayVisualDraft || len(v.EditorState.Tabs) != 1 {
 			return fmt.Errorf("read-only hints changed source/revision/draft/open targets: source=%+v revision=%d modified=%t selected=%q pending=%d draft=%q tabs=%d",
-				source, ed.Revision(), ed.Modified(), ed.SelectedText(), ed.DocumentState().PendingEdits, v.Input.Value(), len(v.EditorState.Tabs))
+				source, ed.Revision(), ed.Modified(), ed.SelectedText(), ed.DocumentState().PendingEdits, v.composer.input.Value(), len(v.EditorState.Tabs))
 		}
 		if !reflect.DeepEqual(v.ws.LSPMgr().Settings(), m.settings) ||
 			!reflect.DeepEqual(m.retained.LoadAppSettings().Analysis, m.trust) {
@@ -410,7 +410,7 @@ func (m *inlayVisualModel) unchangedInlay() error {
 }
 
 func (m *inlayVisualModel) qualifiedInlay(v *controlVisualModel) (*insight.LSPInlaySet, error) {
-	view := v.inlayViews[v.EditorState.Editor]
+	view := v.lsp.inlays[v.EditorState.Editor]
 	if view == nil || view.hidden || view.request == nil {
 		return nil, fmt.Errorf("automatic visible-source request absent")
 	}
@@ -545,8 +545,8 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 		}
 		m.program.Send(tea.KeyPressMsg{Code: 'P', Text: inlayVisualDraft})
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.Input.Value() != inlayVisualDraft {
-				return fmt.Errorf("ordinary typing did not seed private draft: %q", v.Input.Value())
+			if v.composer.input.Value() != inlayVisualDraft {
+				return fmt.Errorf("ordinary typing did not seed private draft: %q", v.composer.input.Value())
 			}
 			return nil
 		}); err != nil {
@@ -601,7 +601,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 1, 4:
 		label = "NATIVE_LIST"
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.inlayInspector
+			s := v.lsp.inlayInspector
 			if s == nil || !s.shown || !s.screen.InList() || s.reading || !v.overlayHost.IsOpen(ui.OverlayInlayHints) ||
 				s.request.result == nil || !reflect.DeepEqual(*s.request.result, m.firstSet) {
 				return fmt.Errorf("actual Alt+j or detail Escape did not leave exact native list:\n%s", ansi.Strip(v.View().RenderContent()))
@@ -620,7 +620,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 			label = "EXPLICIT_RESOLVE_OR_UNSUPPORTED"
 		}
 		if err := m.await(func(v *controlVisualModel) error {
-			s := v.inlayInspector
+			s := v.lsp.inlayInspector
 			if s == nil || !s.screen.InDetail() || s.reading || m.inspectionErr != nil {
 				return fmt.Errorf("selected-row read-only detail not settled: err=%v", m.inspectionErr)
 			}
@@ -674,7 +674,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 5:
 		label = "ESCAPE_CLOSE"
 		if err := m.await(func(v *controlVisualModel) error {
-			if v.inlayInspector != nil || v.overlayHost.IsOpen(ui.OverlayInlayHints) ||
+			if v.lsp.inlayInspector != nil || v.overlayHost.IsOpen(ui.OverlayInlayHints) ||
 				m.selectedReader.ctx.Err() == nil || v.focusTarget() != FocusEditor {
 				return fmt.Errorf("second Escape did not close/cancel native inspector and restore editor")
 			}
@@ -685,7 +685,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 	case 6:
 		label = "PALETTE_HIDE_VIEW_LOCAL"
 		if err := m.await(func(v *controlVisualModel) error {
-			view := v.inlayViews[v.EditorState.Editor]
+			view := v.lsp.inlays[v.EditorState.Editor]
 			if view == nil || !view.hidden || view.request != nil || v.EditorState.Editor.HasInlayProjection() ||
 				v.overlayHost.IsOpen(ui.OverlayCommandPalette) {
 				return fmt.Errorf("ordinary palette Hide did not release just this view")
@@ -765,7 +765,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 				return fmt.Errorf("literal count label click cell does not identify actual paint: x=%d row=%q", countX, row)
 			}
 			hintIndex, hit := ed.InlayHintAt(ed.GutterWidth()+42, 5)
-			view := v.inlayViews[ed]
+			view := v.lsp.inlays[ed]
 			if !hit || view == nil || view.request == nil || view.request.result == nil ||
 				hintIndex < 0 || hintIndex >= len(view.request.result.Hints) ||
 				view.request.result.Hints[hintIndex].Label != "count:" {
@@ -793,7 +793,7 @@ func (m *inlayVisualModel) observeInlay(phase int) error {
 		var evidence any = m.firstSet
 		if phase == 2 || phase == 3 {
 			evidence = m.inspection
-		} else if view := v.inlayViews[v.EditorState.Editor]; view != nil && view.request != nil && view.request.result != nil {
+		} else if view := v.lsp.inlays[v.EditorState.Editor]; view != nil && view.request != nil && view.request.result != nil {
 			evidence = view.request.result
 		}
 		raw, err := json.Marshal(evidence)

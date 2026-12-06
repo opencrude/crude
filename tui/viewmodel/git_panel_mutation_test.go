@@ -16,7 +16,7 @@ import (
 
 func TestSourceControlMutationHasDeadline(t *testing.T) {
 	app := newFullTestApp(t)
-	app.sourceControlTimeout = 20 * time.Millisecond
+	app.git.timeout = 20 * time.Millisecond
 
 	started := time.Now()
 	cmd := app.sourceControlMutation(

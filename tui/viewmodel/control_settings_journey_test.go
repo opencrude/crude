@@ -126,7 +126,7 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 			root := t.TempDir()
 			one, peer := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 			shells := []remoteJourneyShell{one, peer}
-			peer.app.Input.SetInput("peer private instructions draft")
+			peer.app.composer.input.SetInput("peer private instructions draft")
 			invoke := func(id string, op ui.ControlOperation) {
 				t.Helper()
 				if result := journeySettingsControl(t, runtime, shells, one, id, op); result.State != control.Applied {
@@ -158,7 +158,7 @@ func TestConnectedAgentsInstructionsApplyStageAndSharedSave(t *testing.T) {
 			remoteJourneyUntil(t, shells, func() bool {
 				return peer.app.ws.LoadAppSettings().Agents.Categories[role].Instructions == text
 			})
-			if peer.app.Input.Value() != "peer private instructions draft" || peer.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
+			if peer.app.composer.input.Value() != "peer private instructions draft" || peer.app.overlayHost.Window(ui.OverlayWorkspaceSettings) != nil {
 				t.Fatal("shared settings changed peer private state")
 			}
 		})

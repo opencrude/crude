@@ -34,13 +34,13 @@ func (m *App) shellControlStillOwned(msg shellport.ControlRequestMsg, generation
 }
 
 func (m *App) beginTreeControl(msg shellport.ControlRequestMsg) tea.Cmd {
-	if m.Tree == nil || m.Tree.Model == nil || m.sidebarScreen == nil {
+	if m.Tree == nil || m.Tree.Model == nil || m.tree.screen == nil {
 		return m.failShellControl(msg, control.Unavailable, "tree owner unavailable")
 	}
 	if _, ok := m.ws.(shellport.ClientFiles); !ok {
 		return m.failShellControl(msg, control.Unavailable, "connected tree service required")
 	}
-	c := treeControlCompletion{model: m.Tree.Model, screen: m.sidebarScreen}
+	c := treeControlCompletion{model: m.Tree.Model, screen: m.tree.screen}
 	r := msg.Envelope.Request
 	if r.CommandID == "tree.filter" {
 		var in struct {
@@ -69,7 +69,7 @@ func (m *App) beginTreeControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		}
 		c.treeRevealTraversal = traversal
 	}
-	if m.shellControlPending >= 16 {
+	if m.control.pending >= 16 {
 		return m.failShellControl(msg, control.Unavailable, "shell operation capacity exceeded")
 	}
 	m.cancelTreeReveal()
@@ -132,7 +132,7 @@ func (m *App) finishTreeControl(done shellControlDoneMsg, c treeControlCompletio
 	state.mu.Lock()
 	latest := state.treeControlSequence
 	state.mu.Unlock()
-	if !valid || c.sequence != latest || m.Tree == nil || m.Tree.Model != c.model || m.sidebarScreen != c.screen {
+	if !valid || c.sequence != latest || m.Tree == nil || m.Tree.Model != c.model || m.tree.screen != c.screen {
 		// A stale reveal cannot select rows, but its completed directory page
 		// can still settle the current tree refresh under its own fences.
 		if result, ok := c.message.(clientTreeDirectoryMsg); ok {

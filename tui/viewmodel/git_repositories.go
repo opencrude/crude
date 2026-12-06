@@ -304,7 +304,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		return nil
 	}
 	if msg.snapshot.RepositoryRoot == "" {
-		m.git.panel.SetErrorText("no worktree found at this path")
+		m.git.panel.SetErrorText("This folder is not in a Git repository.")
 		return nil
 	}
 	msg.root = msg.snapshot.RepositoryRoot
@@ -314,21 +314,21 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	}
 	if msg.root != m.git.panel.Snapshot().RepositoryRoot {
 		if m.git.panel.Message() != "" {
-			m.git.panel.SetErrorText("commit message is not empty. Save or clear it before switching repositories")
+			m.git.panel.SetErrorText("Save or clear the commit message before you switch repositories.")
 			return nil
 		}
 		m.git.panel.SetPrepared(nil)
 		m.git.panel.SetRemoteError("")
 	}
-	m.cancelGitChangesPreparation()
-	m.cancelGitLogPreview()
+	m.git.cancelChangesPreparation()
+	m.git.cancelLogPreview()
 	m.git.repository, m.git.repositoryService = msg.root, msg.service
 	if msg.manual {
 		m.git.repositoryCatalog.manualRoot = msg.root
 	}
 	m.presentGitSnapshot(msg.snapshot)
 	m.projectGitRepositoryCatalog()
-	m.syncGitReviewWriteAccess()
+	m.git.syncReviewWriteAccess()
 	if msg.changeKey != "" {
 		return m.revealGitRepositoryChange(msg.changeKey)
 	}

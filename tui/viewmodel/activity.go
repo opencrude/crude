@@ -38,7 +38,7 @@ const (
 )
 
 func (m *App) activityChromeWidth() int {
-	if m == nil || m.activityBar == nil {
+	if m == nil || m.activity.bar == nil {
 		return 0
 	}
 	return activitybar.Width
@@ -64,33 +64,33 @@ func (m *App) sidebarPanelWidth() int {
 }
 
 func (m *App) setActivity(view activitybar.View, showContent bool) {
-	if view != m.activityView {
+	if view != m.activity.view {
 		m.captureToolView()
 	}
-	if m.activityBar != nil {
-		m.activityBar.SetActive(view)
+	if m.activity.bar != nil {
+		m.activity.bar.SetActive(view)
 	}
-	m.activityView = view
+	m.activity.view = view
 	if m.Tree != nil {
 		if showContent {
 			m.Tree.Visible = true
 		}
 	}
 	m.refreshActivityList()
-	if state, exists := m.toolLayout.Views[view.ID()]; exists {
+	if state, exists := m.activity.toolLayout.Views[view.ID()]; exists {
 		if state.Width > 0 {
 			m.Tree.Width = state.Width
 		}
-		if m.activityList != nil && view != activityFiles {
-			m.activityList.RestoreViewState(activitylist.ViewState{Filter: state.Filter, Selection: state.Selection, Offset: state.Offset})
+		if m.activity.list != nil && view != activityFiles {
+			m.activity.list.RestoreViewState(activitylist.ViewState{Filter: state.Filter, Selection: state.Selection, Offset: state.Offset})
 		}
-	} else if m.activityList != nil && view != activityFiles {
-		m.activityList.RestoreViewState(activitylist.ViewState{})
+	} else if m.activity.list != nil && view != activityFiles {
+		m.activity.list.RestoreViewState(activitylist.ViewState{})
 	}
 }
 
 func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
-	if m.activityView == view && m.Tree != nil && m.Tree.Visible && m.focusTarget() == FocusTree {
+	if m.activity.view == view && m.Tree != nil && m.Tree.Visible && m.focusTarget() == FocusTree {
 		m.Tree.Visible = false
 		if m.FocusStack != nil && m.FocusStack.Top() == FocusTree {
 			m.FocusStack.Pop()
@@ -115,7 +115,7 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 }
 
 func (m *App) activityListLoading() bool {
-	switch m.activityView {
+	switch m.activity.view {
 	case activityWorkspaces:
 		return m.workspaces.listLoading
 	case activityRemotes:
@@ -125,15 +125,15 @@ func (m *App) activityListLoading() bool {
 }
 
 func (m *App) refreshActivityList() {
-	if m.activityBar != nil {
+	if m.activity.bar != nil {
 		// The rail's accent marker tracks whether the panel is actually
 		// mounted, so a collapsed sidebar reads as collapsed.
-		m.activityBar.SetPanelOpen(m.sidebarContentVisible())
+		m.activity.bar.SetPanelOpen(m.sidebarContentVisible())
 	}
-	if m.activityList == nil {
+	if m.activity.list == nil {
 		return
 	}
-	if m.activityBar != nil {
+	if m.activity.bar != nil {
 		if m.ws.AgentMgr() != nil {
 			// Counts every agent the panel lists, minimized included:
 			// that badge is how a backgrounded agent stays discoverable.
@@ -142,48 +142,48 @@ func (m *App) refreshActivityList() {
 				descendants, _ := agentSubtreeSummary(errand)
 				count -= 1 + descendants
 			}
-			m.activityBar.SetBadge(activityAgents, count)
+			m.activity.bar.SetBadge(activityAgents, count)
 		}
 	}
 	nerd := panelchrome.NerdFont(m.Theme)
-	m.activityList.SetLoading(m.activityListLoading())
-	m.activityList.SetActivateOnClick(m.activityView == activityWorkspaces || m.activityView == activityRemotes)
-	switch m.activityView {
+	m.activity.list.SetLoading(m.activityListLoading())
+	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes)
+	switch m.activity.view {
 	case activityRemotes:
-		m.activityList.SetHeading("Remotes")
-		m.activityList.SetIcon(activityRemotes.Icon(nerd))
-		m.activityList.SetBadge("")
-		m.activityList.SetItems(m.remoteSidebarItems())
+		m.activity.list.SetHeading("Remotes")
+		m.activity.list.SetIcon(activityRemotes.Icon(nerd))
+		m.activity.list.SetBadge("")
+		m.activity.list.SetItems(m.remoteSidebarItems())
 	case activityWorkspaces:
-		m.activityList.SetHeading("Workspaces")
-		m.activityList.SetIcon(activityWorkspaces.Icon(nerd))
-		m.activityList.SetBadge(fmt.Sprint(len(m.workspaces.infos)))
-		m.activityList.SetItems(m.workspaceSidebarItems())
+		m.activity.list.SetHeading("Workspaces")
+		m.activity.list.SetIcon(activityWorkspaces.Icon(nerd))
+		m.activity.list.SetBadge(fmt.Sprint(len(m.workspaces.infos)))
+		m.activity.list.SetItems(m.workspaceSidebarItems())
 	case activityAgents:
-		m.activityList.SetHeading("Agents")
-		m.activityList.SetIcon(activitybar.ViewAgents.Icon(nerd))
+		m.activity.list.SetHeading("Agents")
+		m.activity.list.SetIcon(activitybar.ViewAgents.Icon(nerd))
 		sections := m.agentSections()
-		m.activityList.SetBadge(sidebarCountBadge(sections[0].Items))
+		m.activity.list.SetBadge(sidebarCountBadge(sections[0].Items))
 		// The projection owns its damage, as the header does: a row, count or
 		// section that changes repaints the panel in the same frame.
-		if m.activityList.SetSections(sections) && m.rootHost != nil {
-			m.rootHost.MarkComponentPaint(m.activityList.ID())
+		if m.activity.list.SetSections(sections) && m.rootHost != nil {
+			m.rootHost.MarkComponentPaint(m.activity.list.ID())
 		}
 	case activitySkills, activityMCP:
-		m.activityList.SetHeading(m.activityView.Label())
-		m.activityList.SetIcon(m.activityView.Icon(nerd))
-		items := m.capabilitySidebarItems(m.activityView)
-		m.activityList.SetBadge(sidebarCountBadge(items))
-		m.activityList.SetItems(items)
+		m.activity.list.SetHeading(m.activity.view.Label())
+		m.activity.list.SetIcon(m.activity.view.Icon(nerd))
+		items := m.capabilities.sidebarItems(m.activity.view)
+		m.activity.list.SetBadge(sidebarCountBadge(items))
+		m.activity.list.SetItems(items)
 	default:
-		m.activityList.SetHeading("Explorer")
-		m.activityList.SetIcon(activitybar.ViewFiles.Icon(nerd))
-		m.activityList.SetBadge("")
+		m.activity.list.SetHeading("Explorer")
+		m.activity.list.SetIcon(activitybar.ViewFiles.Icon(nerd))
+		m.activity.list.SetBadge("")
 	}
 }
 
-func (m *App) searchingAgents() bool {
-	return m.activityView == activityAgents && m.activityList != nil && m.activityList.Filtering()
+func (a *activityFeature) searchingAgents() bool {
+	return a.view == activityAgents && a.list != nil && a.list.Filtering()
 }
 
 func (m *App) agentSidebarItems() []ui.ListItem {
@@ -197,7 +197,7 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		return items
 	}
 	roots := m.ws.AgentMgr().Orchestrators()
-	searching := m.searchingAgents()
+	searching := m.activity.searchingAgents()
 	var appendTree func(*agentstate.Node, int, bool)
 	appendTree = func(n *agentstate.Node, depth int, last bool) {
 		if n == nil {
@@ -321,12 +321,12 @@ func sidebarCountBadge(items []ui.ListItem) string {
 }
 
 func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
-	if m.activityView == activityRemotes {
+	if m.activity.view == activityRemotes {
 		return m.handleRemoteSidebar(item)
 	}
 	switch {
 	case item.ID == sidebarItemNewWorkspace:
-		if m.activityView == activityWorkspaces && m.sidebarHostVisible() {
+		if m.activity.view == activityWorkspaces && m.sidebarHostVisible() {
 			m.openFolderPicker()
 		}
 		return nil
@@ -336,19 +336,19 @@ func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
 		}
 		return nil
 	case strings.HasPrefix(item.ID, "capability:"):
-		return m.openCapabilityManager(m.activityView, "", strings.TrimPrefix(item.ID, "capability:"))
+		return m.openCapabilityManager(m.activity.view, "", strings.TrimPrefix(item.ID, "capability:"))
 	case item.ID == "capability.manage":
-		return m.openCapabilityManager(m.activityView, "", "")
+		return m.openCapabilityManager(m.activity.view, "", "")
 	case item.ID == sidebarItemNewAgent:
 		return m.launcherNewSession()
 	case strings.HasPrefix(item.ID, "agent:"):
 		m.restoreAgent(strings.TrimPrefix(item.ID, "agent:"))
 		return nil
-	case m.activityView == activityAgents && strings.HasPrefix(item.ID, sidebarItemSavedChildPrefix):
+	case m.activity.view == activityAgents && strings.HasPrefix(item.ID, sidebarItemSavedChildPrefix):
 		if target, ok := item.Payload.(previousChildTarget); ok {
 			return m.openPreviousAgent(target.rootSession)
 		}
-	case m.activityView == activityAgents && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix):
+	case m.activity.view == activityAgents && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix):
 		return m.openPreviousAgent(strings.TrimPrefix(item.ID, sidebarItemPreviousPrefix))
 	}
 	return nil
@@ -396,7 +396,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	}
 	switch action.ID {
 	case question.InspectAgentAction, confirmation.InspectAgentAction:
-		m.inspectPromptAgent(m.promptForScreen(action.Payload))
+		m.inspectPromptAgent(m.agents.promptForScreen(action.Payload))
 		return nil
 	case question.ComposerAction:
 		if request, ok := action.Payload.(question.ComposerRequest); ok {
@@ -493,7 +493,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return m.openAttachment(id, false)
 	case "input.attachment.remove":
 		id, _ := action.Payload.(string)
-		for _, rr := range m.Input.RefRanges() {
+		for _, rr := range m.composer.input.RefRanges() {
 			if rr.ID == id {
 				m.removeAttachment(rr)
 				break
@@ -545,7 +545,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		return nil
 	case activitylist.ActionToggleSection:
-		if id, ok := action.Payload.(string); ok && m.activityView == activityAgents {
+		if id, ok := action.Payload.(string); ok && m.activity.view == activityAgents {
 			m.toggleAgentSection(id)
 		}
 		return nil

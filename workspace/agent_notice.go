@@ -107,9 +107,9 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) {
 		n.DedupKey = "attachment:" + notice.AgentID + ":" + notice.Reason
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "attachment", notice.Reason, notice.Reason
 	case NoticeResponseContinuationUnavailable:
-		n.Summary = "Responses delta unavailable: the endpoint returned no response ID; full uploads continue"
+		n.Summary = "The provider did not return a request ID. Crude sends the full context with each request."
 		if notice.Reason == "response_not_stored" {
-			n.Summary = "Responses delta unavailable: the endpoint declined server storage; full uploads continue"
+			n.Summary = "The provider does not keep earlier requests. Crude sends the full context with each request."
 		}
 		n.Source, n.Read, n.Transient = "feedback", true, true
 	case NoticeMemorySaved:

@@ -619,3 +619,7 @@ func TestCoreHandoverRunningHelperTimeoutPreservesDescriptor(t *testing.T) {
 		t.Fatalf("helper timeout mutated owner: %+v %v", current, err)
 	}
 }
+
+func handoverCore(ctx context.Context, home string) error {
+	return handoverCoreWaiting(ctx, home, nil)
+}

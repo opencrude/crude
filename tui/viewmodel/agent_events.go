@@ -48,10 +48,10 @@ func (m *App) memoryContextPaths() []string {
 }
 
 // SetCommandExampleContext sets shell-local context before the first frame.
-func (m *App) SetCommandExampleContext(text string) { m.commandExampleContext = text }
+func (m *App) SetCommandExampleContext(text string) { m.chat.commandExampleContext = text }
 
 func (m *App) submitInput(sessionID, text string, refIDs []string) tea.Cmd {
-	return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
+	return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.composer.input.DraftRevision())
 }
 
 type inputAdmissionMsg struct {
@@ -81,8 +81,8 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	if n == nil || n.State == nil {
 		return nil
 	}
-	if m.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {
-		input.ContextParts = append(append([]string(nil), input.ContextParts...), m.commandExampleContext)
+	if m.chat.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {
+		input.ContextParts = append(append([]string(nil), input.ContextParts...), m.chat.commandExampleContext)
 	}
 	input.ActivePaths = m.memoryContextPaths()
 	intent, err := owner.PrepareAgentInputAdmission(sessionID, input, draftRevision)
@@ -102,15 +102,15 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 			}
 		}
 	}
-	if m.pendingInputAdmissions == nil {
-		m.pendingInputAdmissions = make(map[*session.InputAdmissionIntent]struct{})
+	if m.composer.admissions == nil {
+		m.composer.admissions = make(map[*session.InputAdmissionIntent]struct{})
 	}
-	m.pendingInputAdmissions[intent] = struct{}{}
+	m.composer.admissions[intent] = struct{}{}
 	workspaceGen := m.workspaces.switchGen.Load()
-	draftEpoch := m.Input.DraftEpoch()
+	draftEpoch := m.composer.input.DraftEpoch()
 	submitted := time.Now()
 	if draftRevision != 0 {
-		m.Input.MarkSending(draftRevision)
+		m.composer.input.MarkSending(draftRevision)
 	}
 	return func() tea.Msg {
 		result := owner.CommitAgentInputAdmission(context.Background(), intent)
@@ -170,8 +170,8 @@ func (m *App) submitTextEditorInput(agentID string, input provider.UserInput, ed
 
 // inputAdmissionPending reports a submission from this shell that the core
 // has not yet acknowledged for agentID.
-func (m *App) inputAdmissionPending(agentID string) bool {
-	for intent := range m.pendingInputAdmissions {
+func (c *composerFeature) inputAdmissionPending(agentID string) bool {
+	for intent := range c.admissions {
 		if intent != nil && intent.AgentID == agentID {
 			return true
 		}
@@ -184,14 +184,14 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		promptAdmission.Since(msg.submitted)
 	}
 	if msg.composerWindow == nil && msg.draftRevision != 0 {
-		m.Input.ClearSending(msg.draftRevision)
+		m.composer.input.ClearSending(msg.draftRevision)
 	}
-	if _, pending := m.pendingInputAdmissions[msg.intent]; !pending || msg.intent == nil {
+	if _, pending := m.composer.admissions[msg.intent]; !pending || msg.intent == nil {
 		return nil
 	}
 	if msg.workspace == nil || msg.workspace != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() ||
 		msg.session == nil || m.ws.SessionsByAgent()[msg.agentID] != msg.session {
-		delete(m.pendingInputAdmissions, msg.intent)
+		delete(m.composer.admissions, msg.intent)
 		return nil
 	}
 	switch msg.result.Status {
@@ -207,13 +207,13 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 			!queued && !steered && (!msg.intent.MatchesTurnGeneration(receipt.TurnGeneration) || receipt.ContextRevision == 0) {
 			return nil
 		}
-		delete(m.pendingInputAdmissions, msg.intent)
+		delete(m.composer.admissions, msg.intent)
 		if !m.ws.ApplyAgentInputAdmission(msg.intent, msg.result, msg.input, msg.referenceLabels) {
 			return nil
 		}
 		m.syncAgentMessages(msg.agentID, true)
 		if msg.draftEditor == nil && msg.composerWindow == nil && m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
-			m.Input.DraftEpoch() == msg.draftEpoch && m.Input.ClearInputAtRevision(msg.draftRevision) {
+			m.composer.input.DraftEpoch() == msg.draftEpoch && m.composer.input.ClearInputAtRevision(msg.draftRevision) {
 			m.persistComposerDraftIfChanged()
 		}
 		if msg.draftEditor != nil && msg.draftEditor.EditState() == msg.draftState {
@@ -231,7 +231,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		}
 		return historyCmd
 	case workspace.InputAdmissionRejected:
-		delete(m.pendingInputAdmissions, msg.intent)
+		delete(m.composer.admissions, msg.intent)
 		if m.Feedback != nil {
 			if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.result.Err); uncertain {
 				m.Feedback.NotifyErrorDetail("Crude could not confirm that the message was sent. Check the conversation before you send it again.",
@@ -257,7 +257,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 			m.Feedback.NotifyError("Could not send the note. This turn no longer accepts notes.")
 			return nil
 		}
-		return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
+		return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.composer.input.DraftRevision())
 	}
 	input := provider.InputWithRefs(text, refIDs)
 	input.InternalID = fmt.Sprintf("steering-%016x", rand.Uint64())
@@ -268,7 +268,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 		// A manual compaction has no run to take notes: send it as ordinary
 		// input, which the owner queues durably until compaction finishes.
 		if m.agentCompacting(sessionID) {
-			return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
+			return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.composer.input.DraftRevision())
 		}
 		if m.Feedback != nil {
 			m.Feedback.NotifyError("Could not send the note. This turn no longer accepts notes.")
@@ -276,7 +276,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 		return nil
 	}
 
-	m.Input.ClearInputAtRevision(m.Input.DraftRevision())
+	m.composer.input.ClearInputAtRevision(m.composer.input.DraftRevision())
 	m.persistComposerDraftIfChanged()
 	m.syncAgentMessages(sessionID, true)
 	return m.recordPrompt(text, refIDs...)
@@ -518,5 +518,5 @@ func (m *App) agentCompacting(agentID string) bool {
 }
 
 var promptAdmission = metrics.NewLatency(metrics.Meta{Name: "ui.prompt", Group: metrics.GroupUI, Title: "Send to accepted",
-	Help: "Enter in the composer until the core durably accepted the prompt and the shell applied that receipt.",
+	Help: "From Enter in the composer until Crude saved the prompt and showed it.",
 	Warn: 150_000, Crit: 500_000})

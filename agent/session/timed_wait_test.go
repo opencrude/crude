@@ -17,7 +17,7 @@ func TestTimedWaitLeavesAddressedEventsForDelivery(t *testing.T) {
 			s, store, recipient, sender := collaborationContractFixture(t)
 			event := collaborationWaitCommunication(t, store, recipient, sender, kind)()
 			ctx := context.WithValue(t.Context(), tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: recipient.ID})
-			result, err := s.buildToolFn(false, nil, nil)(ctx, "wait", map[string]any{"seconds": 30.0})
+			result, err := s.buildToolFn(nil, nil)(ctx, "wait", map[string]any{"seconds": 30.0})
 			if err != nil || result.Content != "An event is ready." || result.AgentHint != prompt.HintWaitDirected ||
 				strings.Contains(result.Content, result.AgentHint) {
 				t.Fatalf("wait result = %q, %v", result.Content, err)
@@ -34,7 +34,7 @@ func TestTimedWaitTimeoutAndCancellation(t *testing.T) {
 	s, store, recipient, other := collaborationContractFixture(t)
 	collaborationWaitCommunication(t, store, other, recipient, "note")()
 	ctx := context.WithValue(t.Context(), tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: recipient.ID})
-	run := s.buildToolFn(false, nil, nil)
+	run := s.buildToolFn(nil, nil)
 	start := time.Now()
 	result, err := run(ctx, "wait", map[string]any{"seconds": 0.05})
 	if err != nil || result.Content != "Waited 0.1 seconds." || time.Since(start) < 40*time.Millisecond {
@@ -58,7 +58,7 @@ func TestTimedWaitWakesForNewCommandOutcome(t *testing.T) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		result, err := s.buildToolFn(false, nil, nil)(ctx, "wait", map[string]any{"seconds": 30.0})
+		result, err := s.buildToolFn(nil, nil)(ctx, "wait", map[string]any{"seconds": 30.0})
 		done <- answer{result, err}
 	}()
 	event := publish()

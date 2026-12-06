@@ -113,7 +113,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.syncMemoryBrowserLifecycle()
 	m.captureToolView()
-	previousView := m.toolLayout.Views[m.activityView.ID()]
+	previousView := m.activity.toolLayout.Views[m.activity.view.ID()]
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
@@ -123,7 +123,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.tree.reveal != nil && !m.treeRevealCurrent(m.tree.reveal) {
 		m.cancelTreeReveal()
 	}
-	command = tea.Batch(command, m.drainRemoteUICommands())
+	command = tea.Batch(command, m.settings.drainSurfaceCommands())
 	command = tea.Batch(command, m.drainTerminalCommands())
 	command = tea.Batch(command, m.continueRemoteWorkspaceSwitch())
 	command = tea.Batch(command, m.syncSelectionFormatting())
@@ -141,7 +141,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	command = tea.Batch(command, m.drainAutomaticSignatureHelp())
 	m.syncCodeActions()
 	m.syncNavigation()
-	if m.find.inFiles != nil || m.filePreview != nil {
+	if m.find.inFiles != nil || m.find.preview != nil {
 		command = tea.Batch(command, m.syncFileSearchPreview())
 	}
 	m.releaseAbsorbedViews()
@@ -160,7 +160,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.MouseReleaseMsg:
 		m.captureToolView()
-		if !reflect.DeepEqual(previousView, m.toolLayout.Views[m.activityView.ID()]) {
+		if !reflect.DeepEqual(previousView, m.activity.toolLayout.Views[m.activity.view.ID()]) {
 			m.savedViews.version++
 		}
 	}
@@ -168,7 +168,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.updateSettingsWindowTitle()
 	m.showNextOperationIssue()
 	if previousMode == setting.AutoSaveEditorFocusChange && m.editor.settings.AutoSave == previousMode && previousEditor != nil &&
-		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.DirtyPromptPath == "" {
+		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.editor.dirtyPromptPath == "" {
 		command = tea.Batch(command, m.requestEditorSave(previousEditor, docsave.FocusOut, false))
 	}
 	command = tea.Batch(command, m.finishCoreRestartUpdate(), m.syncImageResidency())
@@ -203,7 +203,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		if prompt := m.diskConflict; prompt != nil {
+		if prompt := m.editor.diskConflict; prompt != nil {
 			if handled, cmd := m.confirmModalInput(diskConflictOverlay, key, false, func(index int) tea.Cmd { return m.resolveDiskConflict(prompt, index) }); handled {
 				return m, cmd
 			}
@@ -211,7 +211,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if handled, cmd := m.suggestionConsentInput(key); handled {
 			return m, cmd
 		}
-		if prompt := m.liveConflict; prompt != nil {
+		if prompt := m.editor.liveConflict; prompt != nil {
 			if handled, cmd := m.confirmModalInput(liveConflictOverlay, key, false, func(index int) tea.Cmd { return m.activateLiveConflict(prompt, index) }); handled {
 				return m, cmd
 			}
@@ -287,8 +287,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case entryFolderOpenedMsg:
-		if msg.owner == m.ws && m.openingEntry == msg.owner {
-			m.openingEntry = nil
+		if msg.owner == m.ws && m.workspaces.openingEntry == msg.owner {
+			m.workspaces.openingEntry = nil
 			if msg.err != nil {
 				m.showOperationError("Could not open the folder", msg.err)
 			} else {
@@ -700,7 +700,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyLocalDiffRefresh(msg)
 	case tea.BlurMsg:
 		m.cancelPointerCaptures()
-		if m.editor.settings.AutoSave == setting.AutoSaveTerminalFocusLoss && m.DirtyPromptPath == "" {
+		if m.editor.settings.AutoSave == setting.AutoSaveTerminalFocusLoss && m.editor.dirtyPromptPath == "" {
 			var saves []tea.Cmd
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
@@ -788,9 +788,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.dispatchMouseRelease(msg)
 
 	case shellchat.SelectionTickMsg:
-		if m.chatScreen != nil && m.rootHost != nil {
-			host := m.hostFor(m.chatScreen.ID())
-			host.Focus(m.chatScreen.ID())
+		if m.chat.screen != nil && m.rootHost != nil {
+			host := m.hostFor(m.chat.screen.ID())
+			host.Focus(m.chat.screen.ID())
 			res := host.Handle(msg)
 			if res.Cmd != nil {
 				cmds = append(cmds, res.Cmd)
@@ -863,7 +863,7 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		mark(m.shell.termDock)
 		// Agent/workspace lists have clock-driven activity. The file tree has
 		// no clock presentation; its async refresh result invalidates normally.
-		if m.activityView != activityFiles {
+		if m.activity.view != activityFiles {
 			mark(m.shell.sidebar)
 		}
 	default:
@@ -878,7 +878,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.SpinFrame = spinFrame
 	m.noticeSlowSessionStart(now)
 	m.drainTreeDeleteProgress()
-	m.Input.SetSpinFrame(spinFrame)
+	m.composer.input.SetSpinFrame(spinFrame)
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
@@ -889,7 +889,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 		}
 	}
 	var gitCmd tea.Cmd
-	if m.editorGitDue(now) {
+	if m.editor.gitDue(now) {
 		gitCmd = m.refreshEditorGitCmd()
 	}
 	// Header Git identity: the file and repository-metadata watchers arm a
@@ -989,7 +989,7 @@ func (m *App) wantsFastTick() bool {
 		return true
 	}
 	// Dragged and settling tabs move at frame rate.
-	if m.mainPanes.tabsAnimating() {
+	if m.panes.layout.tabsAnimating() {
 		return true
 	}
 	// Long transcripts settle offscreen history a few milliseconds per frame.
@@ -997,7 +997,7 @@ func (m *App) wantsFastTick() bool {
 		return true
 	}
 	// Find counts a very long transcript a few milliseconds per frame.
-	if m.chatFindPending() {
+	if m.find.chatFindPending() {
 		return true
 	}
 	// Errand drafting a commit message animates its progress rule.
@@ -1119,8 +1119,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case attachmentOpenedMsg:
 		m.applyAttachmentOpened(msg)
 	case promptHistorySavedMsg:
-		if msg.store == m.Prompts {
-			m.syncPromptRecall()
+		if msg.store == m.composer.history {
+			m.composer.syncPromptRecall()
 			if msg.err != nil {
 				m.Feedback.NotifyFailure("Could not save the prompt history", msg.err)
 			}
@@ -1165,7 +1165,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if msg.ChangeType == 1 || msg.ChangeType == 3 { // LSP Created or Deleted
 			m.requestGitRepositoryRefresh(time.Now())
 		}
-		m.expireGitRepositoryState(msg.FilePath)
+		m.git.expireRepositoryState(msg.FilePath)
 		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -1179,7 +1179,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.requestGitSnapshot(time.Now())
 	case findinfiles.SearchRequestMsg:
 		if m.find.inFiles != nil && m.find.inFiles.AcceptsSearch(msg.Screen, msg.Generation) {
-			if c := m.goToFileLanding.catalog; c != nil && msg.Options.NamesOnly {
+			if c := m.find.fileLanding.catalog; c != nil && msg.Options.NamesOnly {
 				cmds = append(cmds, m.rankGoToFiles(msg, c))
 				break
 			}
@@ -1295,7 +1295,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case inlay.BackMsg:
 		m.backFromInlayInspection(msg)
 	case inlay.CloseMsg:
-		if s := m.inlayInspector; s != nil && s.screen == msg.Target {
+		if s := m.lsp.inlayInspector; s != nil && s.screen == msg.Target {
 			m.closeInlayInspector()
 		}
 	case inlayReleasedMsg:
@@ -1311,7 +1311,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case navigation.OpenMsg:
 		cmds = append(cmds, m.openNavigationTarget(msg))
 	case navigation.CloseMsg:
-		if s := m.navigation; s != nil && s.screen == msg.Target {
+		if s := m.lsp.navigation; s != nil && s.screen == msg.Target {
 			m.closeNavigation()
 		}
 	case codeActionListResultMsg:
@@ -1349,8 +1349,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.handleCompletionRead(msg)
 	case completionReleasedMsg:
 		if msg.err != nil && msg.owner != nil && msg.owner.workspace == m.ws &&
-			msg.owner.generation == m.workspaces.switchGen.Load() && msg.owner.sequence == m.completionSequence &&
-			m.completion == nil {
+			msg.owner.generation == m.workspaces.switchGen.Load() && msg.owner.sequence == m.lsp.completionSequence &&
+			m.lsp.completion == nil {
 			m.ws.Logger().Warn("LSP", "completion_release_unconfirmed", "error", msg.err.Error())
 		}
 	case ErrorMsg:
@@ -1359,7 +1359,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case slashBackendResultMsg:
 		m.handleSlashBackendResult(msg)
 	case UpdateModelMsg:
-		m.ModelName = string(msg)
+		m.sessions.modelName = string(msg)
 		m.ws.Logger().Debug("UI", "model_update", "model", string(msg))
 	case OpenSettingsMsg:
 		m.ws.Logger().Info("UI", "open_session_settings")
@@ -1426,8 +1426,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		m.invalidatePathSearch(msg.Target)
 		m.invalidateDirectoryAsyncLoad(msg.Target)
-		paneOwner := m.paneFilePicker
-		m.paneFilePicker = nil
+		paneOwner := m.panes.filePicker
+		m.panes.filePicker = nil
 		m.overlayHost.Close(ui.OverlayFilePicker)
 		if msg.Folder {
 			cmds = append(cmds, m.launcherOpenFolder(msg.Path))
@@ -1442,8 +1442,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				}
 				break
 			}
-			target := m.fileAttachTarget
-			m.fileAttachTarget = composerTarget{}
+			target := m.composer.attachTarget
+			m.composer.attachTarget = composerTarget{}
 			cmds = append(cmds, m.attachFiles(target, paths))
 		}
 	case fileAttachmentsStoredMsg:
@@ -1541,9 +1541,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 		}
 	case capabilityContextMsg:
-		accepted := msg.generation == m.workspaces.switchGen.Load() && msg.owner == m.ActiveSession && msg.agentID == m.activeAgentTabID() && msg.draft == m.Input.Value() && msg.result.Err == nil
+		accepted := msg.generation == m.workspaces.switchGen.Load() && msg.owner == m.ActiveSession && msg.agentID == m.activeAgentTabID() && msg.draft == m.composer.input.Value() && msg.result.Err == nil
 		if accepted {
-			m.Input.InsertReference(msg.reference)
+			m.composer.input.InsertReference(msg.reference)
 		} else if msg.result.Err == nil {
 			msg.result.Err = fmt.Errorf("composer ownership or draft changed; context was not attached")
 		}
@@ -1807,7 +1807,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case historyruntime.Status:
 		if msg.Error != "" {
 			m.ws.Logger().Error("HISTORY", "service_error", "error", msg.Error)
-			m.Feedback.NotifyError("Local History is not recording changes: " + msg.Error)
+			m.Feedback.NotifyErrorDetail("Local History is not recording changes", msg.Error)
 		}
 	case settingsui.ChatGPTSignInResultMsg, settingsui.ChatGPTSignOutMsg:
 		// The settings owner validates account identity and generation. Auth edits
@@ -1820,7 +1820,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case sessionsettings.SaveMsg:
 		m.ws.Logger().Info("CONFIG", "session_settings_save")
-		m.Feedback.NotifyInfo("saving...")
 		cmd, err := m.prepareSessionSettingsSave(msg)
 		if err != nil {
 			m.Feedback.NotifyFailure("Could not save the session settings", err)
@@ -1829,7 +1828,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, cmd)
 	case sessionsettings.SaveAsWorkspaceMsg:
 		if owner, _ := m.sessions.projections.projectionForSettings(msg.Target); owner == nil {
-			m.Feedback.NotifyError("Session settings owner is no longer available")
+			m.Feedback.NotifyError("This session is closed. Open it to change its settings.")
 			break
 		}
 		if msg.Settings.SessionMainAgent != "" {
@@ -1856,11 +1855,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				current = session.Settings.Effective
 			}
 			if msg.target == m.sessionSettings() {
-				m.ModelName = current.Model
-				m.LastSettings = current
+				m.sessions.modelName = current.Model
+				m.sessions.settings = current
 			}
 			m.closeProjectionPanel(projection, sessionSettingsPanelID)
-			m.Feedback.NotifyInfo("settings saved")
+			m.Feedback.NotifyInfo("Session settings saved")
 		}
 	case sessionsettings.CancelMsg:
 		m.ws.Logger().Info("CONFIG", "session_settings_cancel")
@@ -1872,7 +1871,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case sessionsettings.ResetMsg:
 		session, _ := m.sessions.projections.projectionForSettings(msg.Target)
 		if session == nil {
-			m.Feedback.NotifyError("Session settings owner is no longer available")
+			m.Feedback.NotifyError("This session is closed. Open it to change its settings.")
 		} else {
 			owner, generation := m.ws, m.workspaces.switchGen.Load()
 			op, err := owner.PrepareSessionSettingsReset(session.SessionID)
@@ -1932,7 +1931,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case questionReplyMsg:
 		m.applyQuestionReply(msg)
 	case confirmation.ResultMsg:
-		if state := m.promptForScreen(msg.Target); state != nil && state.request.operation == conversation.ModelSwitchOperation {
+		if state := m.agents.promptForScreen(msg.Target); state != nil && state.request.operation == conversation.ModelSwitchOperation {
 			cmds = append(cmds, m.resolveModelSwitch(state, msg.Choice, msg.Remember))
 		} else {
 			m.resolvePromptConfirmation(msg.Target, msg.Choice)
@@ -1987,8 +1986,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := msg.Model.Update(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-		if m.sidebarScreen != nil {
-			m.sidebarScreen.RefreshStatus()
+		if m.tree.screen != nil {
+			m.tree.screen.RefreshStatus()
 		}
 	}
 
@@ -2168,7 +2167,7 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 			return nil
 		}
 		// Closing a surface's tab returns it to the dock, hidden.
-		m.setPlacement(tab.Resource.ID, placeDock)
+		m.panes.setPlacement(tab.Resource.ID, placeDock)
 		m.Win.CloseTabByID(tab.ID)
 		m.handleTabSwitch()
 		m.forceFrame()
@@ -2250,11 +2249,11 @@ func (m *App) handleTabSwitch() {
 	defer m.syncNavigationHistory()
 	defer m.bindMainPaneFocus()
 	defer func() {
-		if m.referenceOverlay != nil && m.referenceOverlay.agentID != m.AgentView.ActiveID() {
+		if m.composer.referenceOverlay != nil && m.composer.referenceOverlay.agentID != m.AgentView.ActiveID() {
 			m.overlayHost.Close(ui.OverlayTextOverlay)
 		}
-		if m.attachmentOpen != nil && m.attachmentOpen.agentID != m.AgentView.ActiveID() {
-			m.cancelAttachmentOpen()
+		if m.composer.attachmentOpen != nil && m.composer.attachmentOpen.agentID != m.AgentView.ActiveID() {
+			m.composer.cancelAttachmentOpen()
 		}
 		if prevEditorPath != m.EditorState.ActiveView || prevEditor != m.EditorState.Editor {
 			if prevEditor != nil {
@@ -2306,7 +2305,7 @@ func (m *App) handleTabSwitch() {
 
 	if m.isAgentTabTitle(activeTab.Title) {
 		agentID := m.agentIDFromTabTitle(activeTab.Title)
-		m.lastFocusedAgent = agentID
+		m.panes.lastAgent = agentID
 		m.AgentView.SetActive(agentID)
 		m.ActivateSessionByAgent(agentID)
 		m.maybeHydrateComposerDraft()
@@ -2327,7 +2326,7 @@ func (m *App) handleTabSwitch() {
 			return
 		}
 		path := view.Path
-		m.lastFocusedEditorPath = path
+		m.panes.lastEditorPath = path
 		m.EditorState.ActiveView, m.EditorState.ActiveTab = path, view.Tab
 		m.EditorState.Editor = view.Editor
 		if prevEditor != view.Editor {
@@ -2336,7 +2335,7 @@ func (m *App) handleTabSwitch() {
 			m.closeFindReplaceForTab(prevEditorPath, path)
 		}
 		if prevEditorPath != path || prevEditor != view.Editor {
-			m.markEditorGitStaleNow()
+			m.editor.markGitStaleNow()
 		}
 		return
 	}
@@ -2354,12 +2353,12 @@ func (m *App) openFilePicker(target composerTarget) {
 		root, _ = m.workingDir()
 	}
 	m.openPicker(root, filepickerscreen.ModeFile)
-	m.fileAttachTarget = target
+	m.composer.attachTarget = target
 }
 
 func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
-	m.paneFilePicker = nil
-	m.fileAttachTarget = composerTarget{}
+	m.panes.filePicker = nil
+	m.composer.attachTarget = composerTarget{}
 	if m.FilePicker == nil {
 		m.FilePicker = filepickerscreen.New(m.Theme)
 	}

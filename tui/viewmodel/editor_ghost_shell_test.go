@@ -17,7 +17,7 @@ func ghostShellJourney(t *testing.T, width int) (*App, *editor.Editor) {
 	app, _, ed := lspJourneyEditor(t, "base")
 	app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 	app.setFocusEditor()
-	app.Input.SetInput("keep the private prediction draft")
+	app.composer.input.SetInput("keep the private prediction draft")
 	ed.SetCursorPosition(0, 4)
 	app.paintShellFrame()
 	if err := ed.SetGhostText(ed.Revision(), 4, "candidate"); err != nil {
@@ -45,7 +45,7 @@ func TestEditorGhostShellEscapeDoesNotCloseItsSourceTab(t *testing.T) {
 				t.Fatal("dismissed prediction is still painted")
 			}
 			app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-			if ed.Value() != "base    " || app.Input.Value() != "keep the private prediction draft" {
+			if ed.Value() != "base    " || app.composer.input.Value() != "keep the private prediction draft" {
 				t.Fatal("dismissal changed ordinary Tab indentation or consumed the private draft")
 			}
 		})
@@ -75,7 +75,7 @@ func TestEditorGhostShellOwnerDepartureCannotReviveTabAcceptance(t *testing.T) {
 			}
 			app.setFocusEditor()
 			app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-			if ed.Value() != "base    " || app.Input.Value() != "keep the private prediction draft" {
+			if ed.Value() != "base    " || app.composer.input.Value() != "keep the private prediction draft" {
 				t.Fatal("returning focus revived a retired prediction or consumed source/draft")
 			}
 		})
@@ -98,7 +98,7 @@ func TestEditorGhostShellNativeWordAndTypedPrefixRemainSourceEdits(t *testing.T)
 	if _, _, present := ed.GhostText(); present {
 		t.Fatal("fully accepted candidate remained available for another Tab")
 	}
-	if app.Input.Value() != "keep the private prediction draft" {
+	if app.composer.input.Value() != "keep the private prediction draft" {
 		t.Fatal("candidate acceptance consumed private composer input")
 	}
 }
@@ -127,7 +127,7 @@ func TestEditorGhostAutomaticCompletionCannotStealCandidateKeys(t *testing.T) {
 				}
 			} else {
 				app.Update(late)
-				if app.completion != nil {
+				if app.lsp.completion != nil {
 					t.Fatal("late automatic completion stole the candidate's native keys")
 				}
 			}

@@ -32,7 +32,7 @@ func tooltipText(app *App) string {
 func tabLabelPoint(t *testing.T, app *App, label string) (int, int) {
 	t.Helper()
 	app.paintShellFrame()
-	rect, ok := app.rootHost.ScreenRect(app.tabScreen.TabsControl().ID())
+	rect, ok := app.rootHost.ScreenRect(app.panes.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("the tab strip is not mounted")
 	}

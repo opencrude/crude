@@ -56,7 +56,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	runAppCommand(t, left.app, cmd)
 	left.app.minimizeAgent(minimized)
 	left.app.restoreAgent(kept)
-	left.app.sidebarScreen.SetShowHidden(false) // what the tree's Ctrl+. does
+	left.app.tree.screen.SetShowHidden(false) // what the tree's Ctrl+. does
 	_, cmd = left.app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runAppCommand(t, left.app, cmd)
 

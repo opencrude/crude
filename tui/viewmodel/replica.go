@@ -21,7 +21,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		return nil
 	}
 	applied := replica.ApplyReplicaChanges(msg)
-	m.planReviewChanged()
+	m.plans.reviewChanged()
 	var commands []tea.Cmd
 	focus := ""
 	if applied.Initial {
@@ -35,16 +35,16 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			// never replace the launcher or the user's selected tab.
 			activate = false
 		}
-		if m.pendingOrchestrators[id] {
+		if m.agents.pendingOrchestrators[id] {
 			activate = true
-			delete(m.pendingOrchestrators, id)
+			delete(m.agents.pendingOrchestrators, id)
 		}
 		m.addOrchestrator(id, activate)
 		commands = append(commands, m.takePendingFirstInput(id))
 	}
-	for id := range m.pendingOrchestrators {
+	for id := range m.agents.pendingOrchestrators {
 		if m.ws.AgentMgr().Node(id) != nil {
-			delete(m.pendingOrchestrators, id)
+			delete(m.agents.pendingOrchestrators, id)
 			m.addOrchestrator(id, true)
 			commands = append(commands, m.takePendingFirstInput(id))
 		}
@@ -115,7 +115,7 @@ func (m *App) initialAgentFocus(attached []string) string {
 	candidate := func(id string) bool {
 		return m.ws.AgentMgr().Node(id) != nil && !m.AgentView.IsHidden(id) && !workspace.SessionIsErrand(m.ws.SessionsByAgent()[id])
 	}
-	if remembered := m.rememberedAgent; remembered != "" && slices.Contains(attached, remembered) && candidate(remembered) {
+	if remembered := m.savedViews.agent; remembered != "" && slices.Contains(attached, remembered) && candidate(remembered) {
 		return remembered
 	}
 	for _, id := range attached {

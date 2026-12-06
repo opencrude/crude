@@ -19,13 +19,13 @@ import (
 func conflictPrompt(t *testing.T, m *App) *liveConflictPrompt {
 	t.Helper()
 	fw := m.overlayHost.Window(liveConflictOverlay)
-	if fw == nil || m.liveConflict == nil {
+	if fw == nil || m.editor.liveConflict == nil {
 		t.Fatal("no native conflict dialog")
 	}
 	if _, ok := fw.Content.(*ui.ComponentWidget); !ok {
 		t.Fatal("the conflict dialog must use the shared confirm frame")
 	}
-	return m.liveConflict
+	return m.editor.liveConflict
 }
 func TestLiveEditorConflictDefaultCompareAndFencedUseShared(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
@@ -82,7 +82,7 @@ func TestLiveEditorConflictDefaultCompareAndFencedUseShared(t *testing.T) {
 	runAppCommand(t, two.app, two.app.OpenLiveEditorConflict(y))
 	p = conflictPrompt(t, two.app)
 	runAppCommand(t, two.app, two.app.applyLiveConflict(liveConflictMsg{p: p, action: "use"}))
-	if y.Value() != "XabcZ" || y.DocumentState().PendingEdits != 0 || y.DocumentState().Conflict != nil || two.app.liveEditors[y].err != nil {
+	if y.Value() != "XabcZ" || y.DocumentState().PendingEdits != 0 || y.DocumentState().Conflict != nil || two.app.editor.live[y].err != nil {
 		t.Fatalf("explicit resolution failed: %q %+v", y.Value(), y.DocumentState())
 	}
 	files, err := store.LoadEditorRecovery(context.Background(), a, clientstate.EditorRecoveryKey{ClientID: a.ClientID, WorkspaceID: "workspace", Path: path})
@@ -142,7 +142,7 @@ func TestLiveEditorRecoveredResolutionClearsExactRecordAndRetainsBackup(t *testi
 		t.Fatalf("unsafe default focus: button %d", focused)
 	}
 	restored.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if restored.app.liveConflict != nil || r.Value() != "Xbase" {
+	if restored.app.editor.liveConflict != nil || r.Value() != "Xbase" {
 		t.Fatal("Enter must keep the changes and close the dialog")
 	}
 	runAppCommand(t, restored.app, restored.app.OpenLiveEditorConflict(r))

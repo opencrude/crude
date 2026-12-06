@@ -32,7 +32,7 @@ func newTranscriptAttachmentApp(t *testing.T) *App {
 	app.AddOrchestrator("attachment-owner")
 	app.ActiveSession = workspace.NewSession("attachment-owner", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()
-	app.Input.SetInput("KEEP MY COMPOSER DRAFT")
+	app.composer.input.SetInput("KEEP MY COMPOSER DRAFT")
 	return app
 }
 
@@ -108,7 +108,7 @@ func TestHistoricalAttachmentSQLiteReopenRenderedClickUsesRetainedID(t *testing.
 				t.Fatal("history preview mutated")
 			}
 			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-			if app.Input.Value() != "KEEP MY COMPOSER DRAFT" {
+			if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 				t.Fatal("preview changed composer")
 			}
 		})
@@ -252,8 +252,8 @@ func TestPromptHistoryInlineAttachmentUsesSameReadOnlyViewer(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	app.SetPromptHistory(prompthistory.New())
 	ref := sessiondb.Reference{ID: "actual-old-id", SessionID: "old-session", Kind: sessiondb.KindPastedText, Label: "[Pasted Text1]", Content: "history snapshot content"}
-	app.Prompts.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
-	entry := app.Prompts.Entries()[0]
+	app.composer.history.Record(ref.Label, time.Now(), prompthistory.Attachment{Start: 0, End: len(ref.Label), Reference: ref})
+	entry := app.composer.history.Entries()[0]
 	app.renderPromptHistory()
 	command := app.openHistoricalAttachment(entry.ID + ":0")
 	runAppCommand(t, app, command)
@@ -269,9 +269,9 @@ func attachmentTranscriptPoint(t *testing.T, app *App, label string) (int, int) 
 	t.Helper()
 	app.paintShellFrame()
 	buf := app.mainSurf.Buffer()
-	for y := app.chatRect.Y; y < app.chatRect.Y+app.chatRect.H; y++ {
+	for y := app.chat.rect.Y; y < app.chat.rect.Y+app.chat.rect.H; y++ {
 		var line strings.Builder
-		for x := app.chatRect.X; x < app.chatRect.X+app.chatRect.W; x++ {
+		for x := app.chat.rect.X; x < app.chat.rect.X+app.chat.rect.W; x++ {
 			ch := buf.Get(x, y).Char
 			if ch == 0 {
 				ch = ' '
@@ -279,10 +279,10 @@ func attachmentTranscriptPoint(t *testing.T, app *App, label string) (int, int) 
 			line.WriteRune(ch)
 		}
 		if at := strings.Index(line.String(), label); at >= 0 {
-			return app.chatRect.X + at + 1, y
+			return app.chat.rect.X + at + 1, y
 		}
 	}
-	t.Fatalf("attachment %q not painted in transcript %+v", label, app.chatRect)
+	t.Fatalf("attachment %q not painted in transcript %+v", label, app.chat.rect)
 	return 0, 0
 }
 

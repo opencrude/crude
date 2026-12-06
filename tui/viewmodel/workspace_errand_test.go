@@ -157,7 +157,7 @@ func TestWorkspaceErrandWorkWaitsThroughBusyAdmission(t *testing.T) {
 		t.Fatal("waiting work did not retry Errand")
 	}
 	runAppCommand(t, app, retry)
-	sent := app.pendingFirstInputs["errand-agent"][0]
+	sent := app.composer.firstInputs["errand-agent"][0]
 	if sent.Text != "<order/>" || sent.DisplayText != "Set up 1 code intelligence tool: marksman." || len(app.errand.orders) != 0 {
 		t.Fatalf("the waiting work was not delivered: sent=%+v orders=%v", sent, app.errand.orders)
 	}

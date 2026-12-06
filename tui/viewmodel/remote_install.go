@@ -62,14 +62,14 @@ func (m *App) offerRemoteInstall(r remoteManagerResult) bool {
 		return true
 	}
 	p.SetBusy(true)
-	p.SetStatus("Connection not saved. Review the matching-build installation request.")
+	p.SetStatus("Connection not saved. Choose whether to install Crude on the remote computer.")
 	m.dirtyRemoteEditor()
 	consent := &remoteInstallConsent{state: s, owner: m.ws, generation: m.workspaces.switchGen.Load(), editor: p, id: r.id, action: r.action, sequence: r.sequence, draft: draft, offer: offer}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Install matching remote core", Question: "Install the matching build on this host?",
-		Detail:   offer.RemoteInstallSummary() + "\nAfter installation only the connection is tested. Save and Open remain separate decisions.",
+		Title: "Install Crude on the remote computer", Question: "Install this version of Crude on the remote computer?",
+		Detail:   offer.RemoteInstallSummary() + "\nCrude then tests the connection. It does not save or open the connection.",
 		Severity: ui.ConfirmPromptQuestion, Width: min(76, max(36, m.width-4)), FocusedIndex: 1,
-		Buttons: []ui.ConfirmButtonSpec{{Label: "Install matching build", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
+		Buttons: []ui.ConfirmButtonSpec{{Label: "Install", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})
 	w, h := frame.Measure(m.width, m.height)
 	w, h = min(w, max(1, m.width)), min(h, max(1, m.height))
@@ -115,7 +115,7 @@ func (m *App) resolveRemoteInstall(approve bool) tea.Cmd {
 		return nil
 	}
 	c.editor.SetBusy(true)
-	c.editor.SetStatus("Installing the approved matching build…")
+	c.editor.SetStatus("Installing Crude on the remote computer…")
 	m.dirtyRemoteEditor()
 	return m.remoteJob("install", c.id, c.editor, func(ctx context.Context, r *remoteManagerResult) {
 		r.draft = c.draft
@@ -137,7 +137,7 @@ func (m *App) finishRemoteInstall(r remoteManagerResult) tea.Cmd {
 	}
 	if r.err != nil {
 		p.SetBusy(false)
-		p.SetStatus("Installation failed. " + remoteSafeError(r.err, r.draft))
+		p.SetStatus("Could not install Crude. " + remoteSafeError(r.err, r.draft))
 		m.dirtyRemoteEditor()
 		return nil
 	}

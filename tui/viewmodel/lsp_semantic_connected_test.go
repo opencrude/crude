@@ -96,7 +96,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 	}
 	for i, shell := range shells {
 		shell.app.setFocusEditor()
-		shell.app.Input.SetInput(fmt.Sprintf("private %d", i))
+		shell.app.composer.input.SetInput(fmt.Sprintf("private %d", i))
 		eds[i].SetCursorPosition(2, 9)
 		shell.app.View()
 		_, cmd := shell.app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -104,7 +104,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 	}
 	remoteJourneyUntil(t, shells, func() bool {
 		for i, shell := range shells {
-			v := shell.app.semanticViews[eds[i]]
+			v := shell.app.lsp.semantics[eds[i]]
 			if v == nil || v.request == nil || !v.request.installed {
 				return false
 			}
@@ -115,7 +115,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 		}
 		return true
 	})
-	if eds[0].Value() != semanticConnectedSource || eds[1].Value() != semanticConnectedSource || shells[0].app.Input.Value() != "private 0" {
+	if eds[0].Value() != semanticConnectedSource || eds[1].Value() != semanticConnectedSource || shells[0].app.composer.input.Value() != "private 0" {
 		t.Fatal("semantic colors changed source or draft")
 	}
 	engine.mu.Lock()
@@ -137,7 +137,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 			return false
 		}
 		for i, shell := range shells {
-			v := shell.app.semanticViews[eds[i]]
+			v := shell.app.lsp.semantics[eds[i]]
 			if v == nil || v.request == nil || !v.request.installed || v.request.source.Revision != eds[i].DocumentState().Revision {
 				return false
 			}
@@ -165,7 +165,7 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 	// A second shell can focus a file with no language server. That changes
 	// the workspace's active-file status, not this visible file's producer.
 	remoteJourneyUntil(t, shells, func() bool {
-		v := shells[0].app.semanticViews[eds[0]]
+		v := shells[0].app.lsp.semantics[eds[0]]
 		return v != nil && v.request != nil && v.request.installed && v.request.source.Revision == eds[0].DocumentState().Revision
 	})
 	originalInk := ink(0)
@@ -179,22 +179,22 @@ func TestConnectedSemanticColorsSurviveThemeSharedEditsAndPeerFocus(t *testing.T
 		return !lsp.ServerReady() && lsp.AssistanceCapabilities(path).Producer.InstanceID != ""
 	})
 	remoteJourneyUntil(t, shells, func() bool {
-		v := shells[0].app.semanticViews[eds[0]]
+		v := shells[0].app.lsp.semantics[eds[0]]
 		return v != nil && v.request != nil && v.request.installed &&
 			v.request.source.Revision == eds[0].DocumentState().Revision && ink(0).Equal(originalInk)
 	})
 	eds[0].SetCursorPosition(2, 9)
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'X', Text: "X"})
 	remoteJourneyUntil(t, shells, func() bool {
-		v := shells[0].app.semanticViews[eds[0]]
+		v := shells[0].app.lsp.semantics[eds[0]]
 		return !shells[0].app.ws.LSPMgr().ServerReady() && strings.Contains(eds[0].Value(), "valueX") && eds[1].Value() == eds[0].Value() && v != nil && v.request != nil && v.request.installed && v.request.source.Revision == eds[0].DocumentState().Revision && ink(0).Equal(originalInk)
 	})
 	renameConnectedKey(t, shells[0], tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool {
-		v := shells[0].app.semanticViews[eds[0]]
+		v := shells[0].app.lsp.semantics[eds[0]]
 		return !shells[0].app.ws.LSPMgr().ServerReady() && eds[0].Value() == semanticConnectedSource && eds[1].Value() == semanticConnectedSource && v != nil && v.request != nil && v.request.installed && v.request.source.Revision == eds[0].DocumentState().Revision && ink(0).Equal(originalInk)
 	})
-	if shells[0].app.Input.Value() != "private 0" || shells[1].app.EditorState.Editor.Value() != "no provider here\n" {
+	if shells[0].app.composer.input.Value() != "private 0" || shells[1].app.EditorState.Editor.Value() != "no provider here\n" {
 		t.Fatal("another shell's focus changed the source or private draft")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != semanticConnectedSource {

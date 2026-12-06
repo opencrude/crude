@@ -90,10 +90,10 @@ func TestWorkspaceSwitchOffersToCopyTheDraftThatDidNotSave(t *testing.T) {
 	}}))
 	dir := t.TempDir()
 	app.ActiveSession = workspace.NewSession("visible", dir, nil, nil)
-	app.Input.SetInput("visible draft")
+	app.composer.input.SetInput("visible draft")
 	other := workspace.NewSession("other", dir, nil, nil)
-	owner := app.draftOwner(other)
-	draft := app.Input.NewDraft()
+	owner := app.composer.draftOwner(other)
+	draft := app.composer.input.NewDraft()
 	draft.SetInput("unsent text from the other session")
 	owner.input = &draft
 	c := app.composer.draftClient
@@ -133,7 +133,7 @@ func TestWorkspaceSwitchOffersToCopyTheDraftThatDidNotSave(t *testing.T) {
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
-	if copied != draft.Value() || app.Input.Value() != "visible draft" || app.workspaces.attachPending {
+	if copied != draft.Value() || app.composer.input.Value() != "visible draft" || app.workspaces.attachPending {
 		t.Fatalf("copy recovered the wrong text or changed the workspace: %q", copied)
 	}
 	saved, err := c.store.Load(c.attachment.ClientID, c.attachment.Epoch, r.key)
@@ -151,7 +151,7 @@ func TestStartupIssuesWaitForSizeAndRemainActionable(t *testing.T) {
 	if strings.Contains(text, "5c7eb662d2f8abcca6eeeb1cf1acbc50") || !strings.Contains(text, "Add account") || !strings.Contains(text, "Details") {
 		t.Fatal(text)
 	}
-	app.Update(operationissue.ActionMsg{Screen: app.operationIssue.screen, Action: "repair"})
+	app.Update(operationissue.ActionMsg{Screen: app.issues.owner.screen, Action: "repair"})
 	if !app.overlayHost.IsOpen(ui.OverlayWorkspaceSettings) {
 		t.Fatal("startup account repair did not open Settings")
 	}
@@ -171,7 +171,7 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
 	text := paintedOperationIssue(t, app)
 	if !strings.Contains(text, "Session could not be resumed") || strings.Contains(text, "session database unavailable") ||
-		!strings.Contains(text, "Details") || !strings.Contains(app.operationIssue.screen.Issue().Detail, "missing-session") {
+		!strings.Contains(text, "Details") || !strings.Contains(app.issues.owner.screen.Issue().Detail, "missing-session") {
 		t.Fatal(text)
 	}
 	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
@@ -182,7 +182,7 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.presentOperationIssue(statuscenter.OperationIssue{Title: "Network needs repair", Summary: "Outbound requests blocked", Detail: "invalid policy", Target: statuscenter.RepairNetwork})
-	app.Update(operationissue.ActionMsg{Screen: app.operationIssue.screen, Action: "repair"})
+	app.Update(operationissue.ActionMsg{Screen: app.issues.owner.screen, Action: "repair"})
 	fw := app.overlayHost.Window(ui.OverlayWorkspaceSettings)
 	if fw == nil {
 		t.Fatal("repair did not open Settings")
@@ -198,14 +198,14 @@ func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 
 func TestConfigRepairLoadsOffUIAndPreservesOriginalBytes(t *testing.T) {
 	app := newTestAppWithLauncher(t)
-	app.BufferMgr = editor.NewBufferManager()
+	app.editor.buffers = editor.NewBufferManager()
 	path := filepath.Join(t.TempDir(), "config.json")
 	raw := []byte(`{"accounts":{`)
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	app.presentOperationIssue(statuscenter.OperationIssue{Title: "Configuration needs repair", Summary: "Saved configuration could not load.", Detail: "unexpected end of JSON input", Guidance: "Correct the syntax, save, then restart.", Target: statuscenter.RepairConfigFile, Path: path})
-	old := app.operationIssue.screen
+	old := app.issues.owner.screen
 	_, cmd := app.Update(operationissue.ActionMsg{Screen: old, Action: "repair"})
 	if app.EditorState.ActiveView != "" || cmd == nil {
 		t.Fatal("config load did not stay command-owned")
@@ -219,7 +219,7 @@ func TestConfigRepairLoadsOffUIAndPreservesOriginalBytes(t *testing.T) {
 	}
 	app.presentOperationIssue(statuscenter.OperationIssue{Title: "Later failure", Summary: "Current issue", Detail: "new reason", Target: statuscenter.RepairSettings})
 	app.Update(operationissue.ActionMsg{Screen: old, Action: "close"})
-	if app.operationIssue == nil || app.operationIssue.screen.Issue().Title != "Later failure" {
+	if app.issues.owner == nil || app.issues.owner.screen.Issue().Title != "Later failure" {
 		t.Fatal("stale action dismissed a newer recovery prompt")
 	}
 }

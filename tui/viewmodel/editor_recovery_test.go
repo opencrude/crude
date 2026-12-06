@@ -33,7 +33,7 @@ func TestEditorRecoveryShutdownAndReopen(t *testing.T) {
 	}
 	ed := liveTestOpen(t, one.app, path)
 	ed.InsertRune('X')
-	one.app.liveEditors[ed].err = errors.New("injected unresolved conflict")
+	one.app.editor.live[ed].err = errors.New("injected unresolved conflict")
 	one.app.StopAsyncIO()
 	key := clientstate.EditorRecoveryKey{ClientID: a.ClientID, WorkspaceID: "test-workspace", Path: path}
 	r, err := store.LoadEditorRecovery(context.Background(), a, key)

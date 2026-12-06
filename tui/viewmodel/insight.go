@@ -17,7 +17,7 @@ func (m *App) applyDocumentInsight(msg shellport.DocumentInsightMsg) {
 		return
 	}
 	found := false
-	for ed := range m.liveEditors {
+	for ed := range m.editor.live {
 		if ed.IsOpen() && ed.DocumentState().DocumentID == msg.View.DocumentID {
 			found = true
 			ed.InstallDocumentInsight(msg.View)
@@ -27,17 +27,17 @@ func (m *App) applyDocumentInsight(msg shellport.DocumentInsightMsg) {
 		// Open registration can publish before its asynchronous editor mounts.
 		// Cache one derived result per actual subscribed document, with the same
 		// exact-open token. ACKing it cannot mutate or acknowledge source.
-		if m.pendingInsights == nil {
-			m.pendingInsights = make(map[string]shellport.DocumentInsightMsg)
+		if m.lsp.pendingInsights == nil {
+			m.lsp.pendingInsights = make(map[string]shellport.DocumentInsightMsg)
 		}
 		cached := msg
 		cached.Done = nil
-		m.pendingInsights[msg.View.DocumentID] = cached
+		m.lsp.pendingInsights[msg.View.DocumentID] = cached
 	}
 	finish(nil)
 	if found && (msg.View.State == insight.Failed || msg.View.State == insight.Limited) {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Syntax highlighting is unavailable. The syntax service reported an error. Reopen the file and try again. " + msg.View.Detail)
+			m.Feedback.NotifyErrorDetail("Syntax highlighting is off for this file. Reopen the file to try again.", msg.View.Detail)
 		}
 	}
 }

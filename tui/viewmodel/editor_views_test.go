@@ -57,8 +57,8 @@ func TestSplitShowsTheSameFileInBothPanesInSync(t *testing.T) {
 	closing := app.Win.ActiveTab().ID
 	_ = app.handleAgentTabClose(app.Win.IndexOf(closing))
 	_ = app.View()
-	if app.DirtyPromptPath != "" || app.Win.IndexOf(closing) >= 0 {
-		t.Fatalf("closing one view prompted or failed: prompt=%q", app.DirtyPromptPath)
+	if app.editor.dirtyPromptPath != "" || app.Win.IndexOf(closing) >= 0 {
+		t.Fatalf("closing one view prompted or failed: prompt=%q", app.editor.dirtyPromptPath)
 	}
 	doc := app.EditorState.Tabs[paths[1]]
 	if doc == nil || !doc.Editor.IsOpen() || !strings.HasPrefix(doc.Editor.Value(), "Qpackage") || !doc.Editor.Modified() {
@@ -161,7 +161,7 @@ func TestLinkedPanePointerAndEditingJourney(t *testing.T) {
 	rv.Editor.ScrollToCursor()
 	_ = app.View()
 	rscroll := rv.Editor.ScrollY()
-	lrect := app.mainPanes.groups[left].editor
+	lrect := app.panes.layout.groups[left].editor
 	x, y := lrect.X+8, lrect.Y+3
 	_, _ = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})

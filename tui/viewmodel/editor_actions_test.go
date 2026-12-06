@@ -29,7 +29,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			peer := liveTestOpen(t, two.app, path)
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.setFocusEditor()
-			app.Input.SetInput("private draft")
+			app.composer.input.SetInput("private draft")
 			sync := func(want string) {
 				t.Helper()
 				runAppCommand(t, app, app.drainLiveEditorCommands())
@@ -99,7 +99,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			}
 			key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 			sync("one\ntwo")
-			if app.Input.Value() != "private draft" || app.focusTarget() != FocusEditor {
+			if app.composer.input.Value() != "private draft" || app.focusTarget() != FocusEditor {
 				t.Fatal("editor action changed composer or focus")
 			}
 			app.openEditorActions()

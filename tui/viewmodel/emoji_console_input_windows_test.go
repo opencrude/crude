@@ -142,7 +142,7 @@ func TestWindowsConsoleEmojiReachesEachFocusedControl(t *testing.T) {
 				app.AddOrchestrator("writer")
 				app.maybeHydrateComposerDraft()
 				app.setFocusInput()
-				want, value = text, app.Input.Value
+				want, value = text, app.composer.input.Value
 			case "find field":
 				app.View()
 				app.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})

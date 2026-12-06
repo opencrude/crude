@@ -207,9 +207,9 @@ func TestSixelSplitterPreservesAnUnchangedImage(t *testing.T) {
 	if len(before.Images) != 3 {
 		t.Fatalf("fixture did not mount three native placements: %d", len(before.Images))
 	}
-	stable := app.imageView(app.Win.GroupActiveTab(left).ID).ImagePlacement()
+	stable := app.panes.imageView(app.Win.GroupActiveTab(left).ID).ImagePlacement()
 	node := app.Win.PaneRoot().Second
-	rect, ok := app.rootHost.ScreenRect(app.mainPanes.dividers[node.ID].ID())
+	rect, ok := app.rootHost.ScreenRect(app.panes.layout.dividers[node.ID].ID())
 	if !ok {
 		t.Fatal("nested split divider was not mounted")
 	}
@@ -219,7 +219,7 @@ func TestSixelSplitterPreservesAnUnchangedImage(t *testing.T) {
 		app.Update(tea.MouseMotionMsg{X: x, Y: y + dy, Button: tea.MouseLeft})
 		app.presentImmediateFrame()
 		view := app.View()
-		actual, _ := app.rootHost.ScreenRect(app.mainPanes.dividers[node.ID].ID())
+		actual, _ := app.rootHost.ScreenRect(app.panes.layout.dividers[node.ID].ID())
 		if actual.Y != y+dy || len(view.Images) != 1 || view.Images[0] != stable ||
 			!strings.ContainsRune(view.RenderContent(), '▀') {
 			t.Fatalf("split did not follow the pointer with only affected previews: divider=%+v images=%d", actual, len(view.Images))
@@ -287,7 +287,7 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 	_, close := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, tea.Batch(wake, move, close))
 	if app.overlayHost.IsOpen(ui.OverlayTextOverlay) || len(app.View().Images) != 0 ||
-		app.Input.Value() != "KEEP MY COMPOSER DRAFT" {
+		app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("a pending motion wake resurrected the closed attachment or consumed the draft")
 	}
 }

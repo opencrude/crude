@@ -47,7 +47,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	// A request is in flight: the core has not answered yet.
 	app.sessions.lifecyclePending = true
 	app.sessions.lifecycleSequence++
-	app.noteSessionRequested()
+	app.sessions.noteSessionRequested()
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
 	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "enter \u21b5") && strings.Count(text, "enter \u21b5") > 1 {
@@ -98,7 +98,7 @@ func TestSlowSessionStartNoticeOutsideLauncher(t *testing.T) {
 	}
 	app.sessions.lifecyclePending = true
 	app.sessions.lifecycleSequence++
-	app.noteSessionRequested()
+	app.sessions.noteSessionRequested()
 	start := app.sessions.requestedAt
 	app.noticeSlowSessionStart(start.Add(500 * 1e6))
 	if strings.Contains(notices(app), "Starting the session") {
@@ -148,7 +148,7 @@ func TestSessionStartNativeCapture(t *testing.T) {
 	app.openLauncher()
 	app.sessions.lifecyclePending = true
 	app.sessions.lifecycleSequence++
-	app.noteSessionRequested()
+	app.sessions.noteSessionRequested()
 	v := &sessionStartCapture{App: app}
 	p := tea.NewProgram(v)
 	app.SetProgram(p)

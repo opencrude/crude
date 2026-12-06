@@ -50,7 +50,7 @@ func (m *App) beginReferencePreview(ref sessiondb.Reference) tea.Cmd {
 	if store == nil || screen == nil || m.ActiveSession == nil || !ref.Active() || ref.SessionID != m.ActiveSession.SessionID {
 		return nil
 	}
-	m.cancelAttachmentOpen()
+	m.composer.cancelAttachmentOpen()
 	// Close the old owner before opening new content; closing the old frame
 	// after Open would clear this same retained screen's new value.
 	m.overlayHost.Close(ui.OverlayTextOverlay)
@@ -58,7 +58,7 @@ func (m *App) beginReferencePreview(ref sessiondb.Reference) tea.Cmd {
 	m.setMode(ModeTextOverlay)
 	state := &referenceOverlayState{session: m.ActiveSession, store: store, screen: screen, ref: ref, generation: m.workspaces.switchGen.Load(), graphics: m.terminals.images.protocol(), agentID: m.activeAgentTabID(), epoch: screen.OpenEpoch()}
 	state.ctx, state.cancel = context.WithTimeout(context.Background(), 2*time.Minute)
-	m.referenceOverlay = state
+	m.composer.referenceOverlay = state
 	return m.clientIOCommand(state.ctx, func(ctx context.Context) tea.Msg {
 		loading := *state
 		loading.ctx = ctx
@@ -133,13 +133,13 @@ func (m *App) showUnavailableReference(target attachment.Target) {
 	m.overlayHost.Close(ui.OverlayTextOverlay)
 	screen.OpenReadOnly("unavailable-attachment", target.Label, "Attachment unavailable. The message does not retain an accessible reference identity. Reattach the original content to view it.")
 	m.setMode(ModeTextOverlay)
-	m.referenceOverlay = nil
+	m.composer.referenceOverlay = nil
 	m.markReferenceOverlay()
 	screen.FocusInput()
 }
 
 func (m *App) ownsReferenceOverlay(state *referenceOverlayState) bool {
-	return state != nil && m.referenceOverlay == state && state.session == m.ActiveSession &&
+	return state != nil && m.composer.referenceOverlay == state && state.session == m.ActiveSession &&
 		state.store == m.RefStore() && state.generation == m.workspaces.switchGen.Load() &&
 		state.screen == m.sessionTextOverlay() && state.agentID == m.activeAgentTabID() && state.epoch == state.screen.OpenEpoch() && m.overlayHost.IsOpen(ui.OverlayTextOverlay)
 }

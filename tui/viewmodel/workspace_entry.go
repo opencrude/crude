@@ -14,7 +14,7 @@ import (
 
 // SetLaunchFile selects the named file when this client restores its view.
 func (m *App) SetLaunchFile(path string, missing bool) {
-	m.launchFile, m.launchFileMissing = path, missing
+	m.savedViews.launchFile, m.savedViews.launchFileMissing = path, missing
 }
 
 const entryNoticeSource = "workspace-entry"
@@ -40,11 +40,11 @@ type entryFolderOpenedMsg struct {
 
 func (m *App) openEntryFolder() tea.Cmd {
 	port, ok := m.ws.(shellport.FolderEntry)
-	if !ok || !port.FileOnly() || m.workspaces.attachPending || m.openingEntry == m.ws {
+	if !ok || !port.FileOnly() || m.workspaces.attachPending || m.workspaces.openingEntry == m.ws {
 		return nil
 	}
 	owner := m.ws
-	m.openingEntry = owner
+	m.workspaces.openingEntry = owner
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		return entryFolderOpenedMsg{owner, port.OpenFolder(ctx)}
 	})
@@ -61,7 +61,7 @@ func (m *App) postEntryNotice(summary, detail string, file bool) {
 }
 
 func (m *App) showEntryFolderNotice() {
-	if m.launchFile != "" || m.ws.Status() == nil {
+	if m.savedViews.launchFile != "" || m.ws.Status() == nil {
 		return
 	}
 	s := m.ws.LoadAppSettings()

@@ -69,7 +69,7 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 	if ed.ScrollModel().Content() != 4 || other.ExportFolds() != nil || ed.Value() != other.Value() {
 		t.Fatal("folding did not stay private")
 	}
-	right.app.Input.SetInput("private draft")
+	right.app.composer.input.SetInput("private draft")
 	left.app.noteViewMemoryChange()
 	left.app.flushViewMemory()
 	right.app.noteViewMemoryChange()
@@ -115,7 +115,7 @@ func TestEditorRowsConnectedPrivateFoldsResumePeerEditAndUndo(t *testing.T) {
 	}
 	renameConnectedKey(t, right, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 	remoteJourneyUntil(t, shells, func() bool { return resumed.Value() == editorRowsSource() && other.Value() == editorRowsSource() })
-	if right.app.Input.Value() != "private draft" {
+	if right.app.composer.input.Value() != "private draft" {
 		t.Fatal("editor rows consumed composer draft")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != editorRowsSource() {

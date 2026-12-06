@@ -37,8 +37,8 @@ type inlayInspectionMsg struct {
 }
 
 func (m *App) closeInlayInspector() {
-	if s := m.inlayInspector; s != nil {
-		m.inlayInspector = nil
+	if s := m.lsp.inlayInspector; s != nil {
+		m.lsp.inlayInspector = nil
 		s.cancel()
 		if s.readCancel != nil {
 			s.readCancel()
@@ -62,7 +62,7 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 		return nil
 	}
 	work := m.syncInlayHints()
-	view := m.inlayViews[m.EditorState.Editor]
+	view := m.lsp.inlays[m.EditorState.Editor]
 	if view == nil || view.hidden || view.request == nil {
 		m.Feedback.NotifyInfo("Inlay hints are not ready. Show them in the editor, then try again.")
 		return work
@@ -74,7 +74,7 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 		s.focus = m.FocusStack.Top()
 	}
 	s.screen.SetLoading()
-	m.inlayInspector = s
+	m.lsp.inlayInspector = s
 	w, h := min(104, max(1, m.width-4)), min(28, max(1, m.height-4))
 	frame, fw := m.newEditorPopover(ui.OverlayInlayHints, "Inlay hints", s.screen, s.screen.DefaultFocus(), ui.Rect{W: w, H: h})
 	if !m.placeEditorPickerHeight(fw, frame, view.editor, 18) {
@@ -82,8 +82,8 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 		return work
 	}
 	m.overlayHost.Open(ui.OverlayInlayHints, fw, ui.PopoverPolicy(true), func() {
-		if m.inlayInspector == s {
-			m.inlayInspector = nil
+		if m.lsp.inlayInspector == s {
+			m.lsp.inlayInspector = nil
 			s.cancel()
 			if s.readCancel != nil {
 				s.readCancel()
@@ -95,12 +95,12 @@ func (m *App) openInlayInspectorCmd() tea.Cmd {
 }
 
 func (m *App) inlayInspectorCurrent(s *inlayInspectorState) bool {
-	if s == nil || m.inlayInspector != s || s.ctx.Err() != nil || m.overlayHost == nil ||
+	if s == nil || m.lsp.inlayInspector != s || s.ctx.Err() != nil || m.overlayHost == nil ||
 		m.asyncIOStopped.Load() || m.terminals.dockFocused || m.sessionDeckCapturesInput() {
 		return false
 	}
 	r := s.request
-	if r == nil || r.view == nil || m.inlayViews[r.view.editor] != r.view || r.view.request != r ||
+	if r == nil || r.view == nil || m.lsp.inlays[r.view.editor] != r.view || r.view.request != r ||
 		r.view.hidden || !r.view.visible || r.view.workspace != m.ws || !m.acceptsLSPGeneration(r.view.generation) ||
 		!r.view.editor.IsOpen() || r.view.editor.Revision() != r.revision || !r.view.editor.MatchesInsightSource(r.source) ||
 		m.ws.LSPMgr() == nil || m.ws.LSPMgr().FileProducer(r.source.Path) != r.producer {
@@ -121,7 +121,7 @@ func (m *App) inlayInspectorCurrent(s *inlayInspectorState) bool {
 }
 
 func (m *App) markInlayInspectorDirty(s *inlayInspectorState) {
-	if s == nil || m.inlayInspector != s || m.overlayHost == nil {
+	if s == nil || m.lsp.inlayInspector != s || m.overlayHost == nil {
 		return
 	}
 	if fw := m.overlayHost.Window(ui.OverlayInlayHints); fw != nil {
@@ -151,7 +151,7 @@ func (m *App) logInlayFailure(operation string, err error) {
 }
 
 func (m *App) updateInlayInspector(r *inlayRequest) {
-	s := m.inlayInspector
+	s := m.lsp.inlayInspector
 	if s == nil || s.request != r {
 		return
 	}
@@ -181,7 +181,7 @@ func (m *App) updateInlayInspector(r *inlayRequest) {
 }
 
 func (m *App) syncInlayInspector() {
-	s := m.inlayInspector
+	s := m.lsp.inlayInspector
 	if s == nil {
 		return
 	}
@@ -203,7 +203,7 @@ func (m *App) syncInlayInspector() {
 }
 
 func (m *App) inspectInlayHintCmd(msg inlay.InspectMsg) tea.Cmd {
-	s := m.inlayInspector
+	s := m.lsp.inlayInspector
 	if !m.inlayInspectorCurrent(s) || msg.Target != s.screen || !s.shown || s.reading ||
 		s.request.result == nil || !s.request.installed || s.request.ctx.Err() != nil ||
 		msg.Index < 0 || msg.Index >= len(s.request.result.Hints) ||
@@ -263,7 +263,7 @@ func (m *App) handleInlayInspection(msg inlayInspectionMsg) bool {
 }
 
 func (m *App) backFromInlayInspection(msg inlay.BackMsg) {
-	s := m.inlayInspector
+	s := m.lsp.inlayInspector
 	if !m.inlayInspectorCurrent(s) || msg.Target != s.screen || !s.screen.InList() {
 		return
 	}

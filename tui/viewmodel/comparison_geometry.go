@@ -20,7 +20,7 @@ func (m *App) drainComparisonGeometry() tea.Cmd {
 	if m.comparison.reflowCancel != nil {
 		m.comparison.reflowCancel()
 	}
-	ctx, cancel := m.sourceControlContext()
+	ctx, cancel := m.git.sourceControlContext()
 	m.comparison.reflowCancel = cancel
 	m.comparison.geometryGen++
 	msg := comparisonGeometryMsg{workspace: m.workspaces.switchGen.Load(), generation: m.comparison.geometryGen}
@@ -33,7 +33,7 @@ func (m *App) drainComparisonGeometry() tea.Cmd {
 	for _, view := range m.git.reviews {
 		view.screen.Document().BeginGeometryReflow()
 	}
-	for _, view := range m.localDiffs {
+	for _, view := range m.comparison.localDiffs {
 		view.screen.ComparisonReader().BeginGeometryReflow()
 	}
 	for source := range m.comparisonGeometrySources() {
@@ -41,7 +41,7 @@ func (m *App) drainComparisonGeometry() tea.Cmd {
 			commands = append(commands, cmd)
 		}
 	}
-	return m.comparisonCommand(cancel, func() tea.Msg {
+	return m.comparison.command(cancel, func() tea.Msg {
 		defer cancel()
 		for _, cmd := range commands {
 			msg.results = append(msg.results, cmd().(diffview.SourceGeometryReadyMsg))
@@ -75,7 +75,7 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 	for _, view := range m.git.reviews {
 		view.screen.InvalidateWidthProfile()
 	}
-	for _, view := range m.localDiffs {
+	for _, view := range m.comparison.localDiffs {
 		view.screen.InvalidateWidthProfile()
 	}
 	if m.rootHost != nil {
@@ -84,13 +84,13 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 	m.forceFrame()
 }
 
-func (m *App) cancelComparisonGeometry() {
-	if m.comparison.reflowCancel != nil {
-		m.comparison.reflowCancel()
-		m.comparison.reflowCancel = nil
+func (c *comparisonFeature) cancelGeometry() {
+	if c.reflowCancel != nil {
+		c.reflowCancel()
+		c.reflowCancel = nil
 	}
-	m.comparison.geometryGen++
-	m.comparison.reflow = false
+	c.geometryGen++
+	c.reflow = false
 }
 
 func (m *App) comparisonGeometrySources() map[diffview.SourceLines]bool {
@@ -111,7 +111,7 @@ func (m *App) comparisonGeometrySources() map[diffview.SourceLines]bool {
 	for _, view := range m.git.reviews {
 		add(view.screen.Document().SourceGeometry())
 	}
-	for _, view := range m.localDiffs {
+	for _, view := range m.comparison.localDiffs {
 		add(view.screen.ComparisonReader().SourceGeometry())
 	}
 	return retained

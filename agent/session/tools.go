@@ -23,16 +23,6 @@ import (
 // can ever be promoted.
 var asyncPromotionThreshold = 30 * time.Second
 
-// newToolFn builds the session tool closure shared by every agent this
-// session creates. multiAgent controls which agent tools are exposed.
-func (s *Session) newToolFn(multiAgent bool) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
-	modalities := []string(nil)
-	if s.cfg != nil {
-		modalities = s.cfg.ActiveDefaultCategory().ModelModalities
-	}
-	return s.buildToolFn(multiAgent, s.provider, modalities)
-}
-
 func (s *Session) newAgent(p *provider.Provider, multiAgent bool, modalities []string) *turnloop.Agent {
 	a := turnloop.NewAgent(p, p.Model, s.logger)
 	a.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(modalities)}
@@ -51,7 +41,7 @@ func (s *Session) newAgent(p *provider.Provider, multiAgent bool, modalities []s
 
 	a.Policy = safety.DefaultPolicy()
 
-	a.ToolFn = s.buildToolFn(multiAgent, p, slices.Clone(modalities))
+	a.ToolFn = s.buildToolFn(p, slices.Clone(modalities))
 	a.AnswerAttachments = s.answerAttachments
 	a.AnswerReferences = s.answerReferences
 	s.bindAgentPermissionPolicy(a)
@@ -85,8 +75,8 @@ func (s *Session) bindGuidanceCache(a *turnloop.Agent) {
 }
 
 // buildToolFn constructs the actual tool dispatch closure. It reads session
-// state (yolo, multiAgent) at call time so it stays correct across turns.
-func (s *Session) buildToolFn(multiAgent bool, turnProvider *provider.Provider, modalities []string) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
+// state (yolo, multi-agent mode) at call time so it stays correct across turns.
+func (s *Session) buildToolFn(turnProvider *provider.Provider, modalities []string) func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 	root := s.WorkDir()
 	return s.buildToolFnAtRoot(turnProvider, modalities, root)
 }

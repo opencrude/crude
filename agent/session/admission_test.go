@@ -30,7 +30,7 @@ func TestPrepareInputAdmissionRejectsClosingSession(t *testing.T) {
 	s := &Session{orchestrators: make(map[string]*Orchestrator)}
 	o := NewOrchestrator("root", s)
 	s.orchestrators[o.ID] = o
-	atomic.StoreInt32(&s.closing, 1)
+	s.closing.Store(1)
 	if _, err := s.PrepareInputAdmission(o.ID, provider.PlainInput("unsubmitted draft"), 1); err == nil || o.TurnActive() || len(s.pendingAdmissions) != 0 {
 		t.Fatal("closing session reserved or acknowledged new execution")
 	}

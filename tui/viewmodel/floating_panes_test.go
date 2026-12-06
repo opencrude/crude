@@ -19,7 +19,7 @@ import (
 // its visible text.
 func paneWindowText(t *testing.T, app *App, group window.GroupID) string {
 	t.Helper()
-	pw := app.mainPanes.windows[group]
+	pw := app.panes.layout.windows[group]
 	if pw == nil {
 		t.Fatalf("group %d has no window", group)
 	}
@@ -34,7 +34,7 @@ func paneWindowText(t *testing.T, app *App, group window.GroupID) string {
 
 func paneWindowContentPoint(t *testing.T, app *App, group window.GroupID) (int, int) {
 	t.Helper()
-	g := app.mainPanes.groups[group]
+	g := app.panes.layout.groups[group]
 	if g == nil || g.editor.Empty() {
 		t.Fatalf("window group %d mounts no editor", group)
 	}
@@ -73,7 +73,7 @@ func TestPaneWindowEditorJourney(t *testing.T) {
 	}
 
 	// Clicking the main area leaves the window; keys follow.
-	dockedBody := app.mainPanes.groups[docked].editor
+	dockedBody := app.panes.layout.groups[docked].editor
 	_, _ = app.Update(tea.MouseClickMsg{X: dockedBody.X + 4, Y: dockedBody.Y + 1, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: dockedBody.X + 4, Y: dockedBody.Y + 1, Button: tea.MouseLeft})
 	_ = app.View()
@@ -95,7 +95,7 @@ func TestPaneWindowEditorJourney(t *testing.T) {
 	}
 
 	// The title-bar Dock button returns the tab to the main area.
-	fw := app.mainPanes.windows[group].fw
+	fw := app.panes.layout.windows[group].fw
 	fx, fy := fw.Position()
 	fwW, _ := fw.Size()
 	_, _ = app.Update(tea.MouseClickMsg{X: fx + fwW - 5, Y: fy, Button: tea.MouseLeft})
@@ -132,7 +132,7 @@ func TestPaneWindowCloseClosesItsTabs(t *testing.T) {
 	group := app.Win.GroupOf(three)
 	app.closePopupWindowByID(string(paneWindowID(group)))
 	_ = app.View()
-	if app.Win.IndexOf(three) >= 0 || app.overlayHost.IsOpen(paneWindowID(group)) || len(app.mainPanes.windows) != 0 {
+	if app.Win.IndexOf(three) >= 0 || app.overlayHost.IsOpen(paneWindowID(group)) || len(app.panes.layout.windows) != 0 {
 		t.Fatal("✕ did not close the window and its clean tab")
 	}
 	if app.Win.IndexOf(tabFor("one.go")) < 0 {
@@ -146,7 +146,7 @@ func TestPaneWindowCloseClosesItsTabs(t *testing.T) {
 	app.EditorState.Tabs[paths[1]].Editor.InsertRune('x')
 	app.closePopupWindowByID(string(paneWindowID(group)))
 	_ = app.View()
-	if app.Win.IndexOf(two) < 0 || app.DirtyPromptPath == "" {
+	if app.Win.IndexOf(two) < 0 || app.editor.dirtyPromptPath == "" {
 		t.Fatal("✕ closed a file with unsaved edits without asking")
 	}
 }
@@ -181,7 +181,7 @@ func TestPaneWindowTabMenu(t *testing.T) {
 	}
 	floating.Items[0].Action()
 	_ = app.View()
-	if app.Win.IsFloating(app.Win.GroupOf(tab)) || len(app.mainPanes.windows) != 0 {
+	if app.Win.IsFloating(app.Win.GroupOf(tab)) || len(app.panes.layout.windows) != 0 {
 		t.Fatal("Move to Main Area did not dock the tab")
 	}
 }
@@ -212,13 +212,13 @@ func TestPaneWindowAgentComposer(t *testing.T) {
 	for _, r := range "WINDRAFT" {
 		paneJourneyKey(app, r, 0)
 	}
-	if !strings.Contains(app.Input.Value(), "WINDRAFT") {
-		t.Fatalf("composer draft = %q", app.Input.Value())
+	if !strings.Contains(app.composer.input.Value(), "WINDRAFT") {
+		t.Fatalf("composer draft = %q", app.composer.input.Value())
 	}
 	if text := paneWindowText(t, app, tab.Group); !strings.Contains(text, "WINDRAFT") {
 		t.Fatalf("window does not paint its composer:\n%s", text)
 	}
-	if g := app.mainPanes.groups[app.Win.DockedGroup()]; g == nil || strings.Contains(paneJourneyText(app, g.body), "WINDRAFT") {
+	if g := app.panes.layout.groups[app.Win.DockedGroup()]; g == nil || strings.Contains(paneJourneyText(app, g.body), "WINDRAFT") {
 		t.Fatal("the window's draft leaked into the docked agent")
 	}
 }
@@ -268,7 +268,7 @@ func TestPaneWindowTabDragOutDocks(t *testing.T) {
 		t.Fatal("could not add a second tab to the window")
 	}
 	_ = app.View()
-	g := app.mainPanes.groups[group]
+	g := app.panes.layout.groups[group]
 	strip, ok := app.screenRectOf(g.tabs.TabsControl().ID())
 	if !ok {
 		t.Fatal("window strip is not mounted")
@@ -292,9 +292,9 @@ func TestPaneWindowTabDragOutDocks(t *testing.T) {
 		t.Fatal("a drop inside the window moved the tab")
 	}
 	// Dragged onto the docked pane's tab strip, it joins that group.
-	target := app.mainPanes.groups[docked]
+	target := app.panes.layout.groups[docked]
 	tx, ty := target.body.X+2, target.body.Y-1
-	fw := app.mainPanes.windows[group].fw
+	fw := app.panes.layout.windows[group].fw
 	if fw.ContainsPoint(tx, ty) {
 		x, _ := fw.Position()
 		fw.SetPosition(x, 30)
@@ -306,7 +306,7 @@ func TestPaneWindowTabDragOutDocks(t *testing.T) {
 	_, _ = app.Update(tea.MouseMotionMsg{X: tx, Y: ty, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: tx, Y: ty, Button: tea.MouseLeft})
 	_ = app.View()
-	if app.Win.GroupOf(tab) != docked || app.Win.GroupOf(keep) != group || len(app.mainPanes.windows) != 1 {
+	if app.Win.GroupOf(tab) != docked || app.Win.GroupOf(keep) != group || len(app.panes.layout.windows) != 1 {
 		t.Fatalf("drag out did not dock the tab: group=%d floating=%v", app.Win.GroupOf(tab), app.Win.IsFloating(app.Win.GroupOf(tab)))
 	}
 }
@@ -353,8 +353,8 @@ func TestSeveralPaneWindowsAtOnce(t *testing.T) {
 	if group := app.Win.GroupOf(third); group == second || group == first || !app.overlayHost.IsOpen(paneWindowID(group)) {
 		t.Fatalf("third tab did not get its own window: group %d", group)
 	}
-	if len(app.mainPanes.windows) != 3 {
-		t.Fatalf("windows open = %d, want 3", len(app.mainPanes.windows))
+	if len(app.panes.layout.windows) != 3 {
+		t.Fatalf("windows open = %d, want 3", len(app.panes.layout.windows))
 	}
 	if section := (ui.ContextMenuSection{Items: paneMenuItems(app, tabs[0].ID)}); len(section.Items) != 1 {
 		t.Fatalf("a single-tab window offers a redundant new window: %+v", section.Items)
@@ -391,8 +391,8 @@ func TestLastTabInWindowLeavesTheLauncher(t *testing.T) {
 	}
 
 	// A main-area point the centered window does not cover.
-	wx, wy := app.mainPanes.windows[group].fw.Position()
-	ww, wh := app.mainPanes.windows[group].fw.Size()
+	wx, wy := app.panes.layout.windows[group].fw.Position()
+	ww, wh := app.panes.layout.windows[group].fw.Size()
 	px, py := app.width-3, app.height-5
 	if px >= wx && px < wx+ww && py >= wy && py < wy+wh {
 		t.Fatalf("probe point %d,%d is inside the window", px, py)
@@ -437,9 +437,9 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	app.openTabInWindow(tab)
 	_ = app.View()
 	group := app.Win.GroupOf(tab)
-	pw := app.mainPanes.windows[group]
-	if app.mainPanes.groups[group].tabs.TabsControl() != nil {
-		if _, mounted := app.screenRectOf(app.mainPanes.groups[group].tabs.TabsControl().ID()); mounted {
+	pw := app.panes.layout.windows[group]
+	if app.panes.layout.groups[group].tabs.TabsControl() != nil {
+		if _, mounted := app.screenRectOf(app.panes.layout.groups[group].tabs.TabsControl().ID()); mounted {
 			t.Fatal("a single-tab window mounted a tab strip")
 		}
 	}
@@ -489,7 +489,7 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 		t.Fatal("a file opened for the window did not land in it")
 	}
 	_ = app.View()
-	if _, mounted := app.screenRectOf(app.mainPanes.groups[group].tabs.TabsControl().ID()); !mounted {
+	if _, mounted := app.screenRectOf(app.panes.layout.groups[group].tabs.TabsControl().ID()); !mounted {
 		t.Fatal("a two-tab window shows no strip")
 	}
 }

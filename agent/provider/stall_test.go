@@ -342,3 +342,7 @@ func sseResponse(content string) *http.Response {
 		Body:       io.NopCloser(strings.NewReader(payload)),
 	}
 }
+
+func (w *progressWatch) progress(bytes int64) {
+	w.progressInPhase("", bytes)
+}

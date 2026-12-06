@@ -29,7 +29,7 @@ func TestFastCommandShowsFeedbackAndPersistentIndicators(t *testing.T) {
 
 	sendFast := func() {
 		t.Helper()
-		app.Input.SetInput("/fast")
+		app.composer.input.SetInput("/fast")
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if cmd == nil {
 			t.Fatal("/fast did not schedule a settings save")
@@ -89,7 +89,7 @@ func TestFastCommandConnectedShellsAndRequests(t *testing.T) {
 
 	send := func(shell remoteJourneyShell, text string) {
 		t.Helper()
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if cmd == nil {
@@ -165,7 +165,7 @@ func TestFastCommandUnsupportedConnectionIsNotPresentedAsFast(t *testing.T) {
 	})
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, one)
-	one.app.Input.SetInput("/fast")
+	one.app.composer.input.SetInput("/fast")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -259,7 +259,7 @@ func TestSpeedCommandsReplaceEachOtherAndReachTheRequest(t *testing.T) {
 	shells := []remoteJourneyShell{one}
 	send := func(text string) {
 		t.Helper()
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		one.app.setFocusInput()
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if cmd == nil {
@@ -373,7 +373,7 @@ func TestSpeedCommandsOnChatGPTAccountReachTheRequest(t *testing.T) {
 	shells := []remoteJourneyShell{one}
 	send := func(text string) {
 		t.Helper()
-		one.app.Input.SetInput(text)
+		one.app.composer.input.SetInput(text)
 		one.app.setFocusInput()
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if cmd == nil {

@@ -37,10 +37,10 @@ func TestRemotePromptHistoryRecordUsesCoreSnapshotWithoutLocalWriter(t *testing.
 	app.ws = f
 	app.ActiveSession = &workspace.Session{SessionID: "exact-session"}
 	app.SetPromptHistory(prompthistory.New())
-	app.promptHistoryPath = filepath.Join(t.TempDir(), "must-not-exist.json")
+	app.composer.historyPath = filepath.Join(t.TempDir(), "must-not-exist.json")
 	ref := sessiondb.Reference{ID: "exact-image", Label: "[Pasted IMG1]", SessionID: "exact-session", FilePath: "/ssh-server-only/image.png"}
 	cmd, handled := app.recordRemotePrompt(" send [Pasted IMG1] ", []sessiondb.Reference{ref})
-	if !handled || cmd == nil || f.recorded != 0 || app.Prompts.Len() != 0 {
+	if !handled || cmd == nil || f.recorded != 0 || app.composer.history.Len() != 0 {
 		t.Fatal("record ran on Update or mutated local history")
 	}
 	msg := cmd().(remotePromptHistoryMsg)
@@ -48,10 +48,10 @@ func TestRemotePromptHistoryRecordUsesCoreSnapshotWithoutLocalWriter(t *testing.
 		t.Fatalf("wrong immutable record: %#v", f)
 	}
 	app.applyRemotePromptHistory(msg)
-	if !reflect.DeepEqual(app.Prompts.Entries(), f.entries) || !reflect.DeepEqual(app.Input.History(), f.entries) {
+	if !reflect.DeepEqual(app.composer.history.Entries(), f.entries) || !reflect.DeepEqual(app.composer.input.History(), f.entries) {
 		t.Fatal("core identity/count/times did not reach recall")
 	}
-	if _, err := os.Stat(app.promptHistoryPath); !os.IsNotExist(err) {
+	if _, err := os.Stat(app.composer.historyPath); !os.IsNotExist(err) {
 		t.Fatalf("shell wrote history: %v", err)
 	}
 }
@@ -68,13 +68,13 @@ func TestRemotePromptHistoryLoadRejectsLateOwners(t *testing.T) {
 	msg := cmd().(remotePromptHistoryMsg)
 	app.ws = &promptHistoryRemoteFixture{Workspace: f.Workspace}
 	app.applyRemotePromptHistory(msg)
-	if app.Prompts.Len() != 0 {
+	if app.composer.history.Len() != 0 {
 		t.Fatal("late workspace result installed")
 	}
 	app.ws = f
 	app.workspaces.switchGen.Add(1)
 	app.applyRemotePromptHistory(msg)
-	if app.Prompts.Len() != 0 {
+	if app.composer.history.Len() != 0 {
 		t.Fatal("late generation result installed")
 	}
 	app.SetPromptHistory(prompthistory.New())
@@ -82,7 +82,7 @@ func TestRemotePromptHistoryLoadRejectsLateOwners(t *testing.T) {
 	msg = cmd().(remotePromptHistoryMsg)
 	app.SetPromptHistory(prompthistory.New())
 	app.applyRemotePromptHistory(msg)
-	if app.Prompts.Len() != 0 {
+	if app.composer.history.Len() != 0 {
 		t.Fatal("late store result installed")
 	}
 }

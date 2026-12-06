@@ -72,7 +72,7 @@ func TestConnectedLocalMemorySearchEditPinDelete(t *testing.T) {
 	root := t.TempDir()
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	two.app.Input.SetInput("peer memory draft")
+	two.app.composer.input.SetInput("peer memory draft")
 	// Populate the real durable store; both shells still read through typed RPC.
 	db, err := workspace.OpenWorkspaceDB(root)
 	if err != nil {
@@ -152,7 +152,7 @@ func TestConnectedLocalMemorySearchEditPinDelete(t *testing.T) {
 	if focused := one.app.rootHost.Focused(); focused != memorybrowser.ListID && focused != memorybrowser.SearchID {
 		t.Fatalf("focus after delete = %s; it must leave the confirmation", focused)
 	}
-	if two.app.Input.Value() != "peer memory draft" || two.app.memoryBrowserVisible() {
+	if two.app.composer.input.Value() != "peer memory draft" || two.app.memoryBrowserVisible() {
 		t.Fatal("peer changed")
 	}
 }
@@ -162,7 +162,7 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 	root := t.TempDir()
 	one, two := newRemoteJourneyShell(t, runtime, root), newRemoteJourneyShell(t, runtime, root)
 	shells := []remoteJourneyShell{one, two}
-	two.app.Input.SetInput("peer board draft")
+	two.app.composer.input.SetInput("peer board draft")
 	requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": termdock.PanelBoard}, nil)
 	// A narrow real layout uses More rather than a second dispatch engine.
 	one.app.width = 32
@@ -195,7 +195,7 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 	if _, _, err := one.app.resolveControlHost(old.ID, one.app.ws.(shellport.ShellControl).ControlIdentity()); err == nil {
 		t.Fatal("picker reopen reused lifetime")
 	}
-	if two.app.Input.Value() != "peer board draft" || two.app.terminals.dock.IsOpen() {
+	if two.app.composer.input.Value() != "peer board draft" || two.app.terminals.dock.IsOpen() {
 		t.Fatal("peer changed")
 	}
 }

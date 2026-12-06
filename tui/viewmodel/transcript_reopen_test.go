@@ -67,7 +67,7 @@ func runColdTranscriptOrder(t *testing.T, standard string, wire providersim.Wire
 	sessionID := shell.app.ActiveSession.SessionID
 	send := func(text string) {
 		t.Helper()
-		shell.app.Input.SetInput(text)
+		shell.app.composer.input.SetInput(text)
 		shell.app.setFocusInput()
 		_, cmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, shell.app, cmd)

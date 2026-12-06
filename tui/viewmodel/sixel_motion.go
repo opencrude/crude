@@ -76,7 +76,7 @@ type pixelMotionInput struct {
 // suppress the wrong image. Neither mutation nor the shell frame gate waits
 // for the native detail to return.
 func (m *App) updateWithPixelMotion(msg tea.Msg) (tea.Model, tea.Cmd) {
-	p := &m.pixelMotion
+	p := &m.images.motion
 	if settled, ok := msg.(sixelBurstSettledMsg); ok {
 		return m, m.settleSixelBurst(settled, time.Now())
 	}
@@ -87,7 +87,7 @@ func (m *App) updateWithPixelMotion(msg tea.Msg) (tea.Model, tea.Cmd) {
 	gen := m.workspaces.switchGen.Load()
 	discrete := isSixelStep(msg)
 	input := m.samplePixelMotionInput(msg)
-	if discrete && len(p.active) == 0 && m.mainPanes != nil && m.windowManager != nil {
+	if discrete && len(p.active) == 0 && m.panes.layout != nil && m.windowManager != nil {
 		m.samplePixelMotionFiles()
 		for _, fw := range m.windowManager.Windows() {
 			target := m.pixelMotionWindow(fw)
@@ -168,7 +168,7 @@ func isSixelStep(msg tea.Msg) bool {
 }
 
 func (m *App) noteSixelStep(target pixelMotionTarget, at time.Time) tea.Cmd {
-	b := &m.pixelMotion.burst
+	b := &m.images.motion.burst
 	if b.target != target || at.Sub(b.last) >= sixelBurstQuiet && !b.active {
 		m.endSixelBurst()
 		b.target = target
@@ -192,7 +192,7 @@ func sixelBurstTimer(generation uint64, delay time.Duration) tea.Cmd {
 }
 
 func (m *App) settleSixelBurst(msg sixelBurstSettledMsg, now time.Time) tea.Cmd {
-	b := &m.pixelMotion.burst
+	b := &m.images.motion.burst
 	if !b.active || msg.generation != b.generation {
 		return nil
 	}
@@ -204,7 +204,7 @@ func (m *App) settleSixelBurst(msg sixelBurstSettledMsg, now time.Time) tea.Cmd 
 }
 
 func (m *App) endSixelBurst() {
-	b := &m.pixelMotion.burst
+	b := &m.images.motion.burst
 	if b.active {
 		m.setPixelMotionPreview(b.target, false)
 		m.presentImmediateFrame()
@@ -219,7 +219,7 @@ func (m *App) pixelMotionCaptureHeld() bool {
 
 // Sample captured drags before input mutates the anchor or the pane geometry.
 func (m *App) samplePixelMotionInput(msg tea.Msg) pixelMotionInput {
-	p := &m.pixelMotion
+	p := &m.images.motion
 	if _, ok := msg.(tea.MouseMotionMsg); !ok || m.windowManager == nil || m.rootHost == nil {
 		return pixelMotionInput{}
 	}
@@ -264,7 +264,7 @@ func (m *App) samplePixelMotionInput(msg tea.Msg) pixelMotionInput {
 // samplePixelMotionFiles records the docked image views a root capture can
 // move. Floating windows are sampled through their own capture.
 func (m *App) samplePixelMotionFiles() {
-	p := m.mainPanes
+	p := m.panes.layout
 	if p == nil || m.Win == nil {
 		return
 	}
@@ -277,7 +277,7 @@ func (m *App) samplePixelMotionFiles() {
 		}
 		target := pixelMotionTarget{file: group.view.image, group: id}
 		if viewport, ok := target.file.SixelMotionGeometry(); ok && m.pixelMotionMounted(target) {
-			m.pixelMotion.probe = append(m.pixelMotion.probe, pixelMotionSample{target: target, viewport: viewport, body: group.body})
+			m.images.motion.probe = append(m.images.motion.probe, pixelMotionSample{target: target, viewport: viewport, body: group.body})
 		}
 	}
 }
@@ -285,7 +285,7 @@ func (m *App) samplePixelMotionFiles() {
 func (m *App) pixelMotionWindow(fw *wm.FloatingWindow) pixelMotionTarget {
 	if group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID)); ok && m.Win != nil {
 		if tab := m.Win.GroupActiveTab(group); tab != nil {
-			if file := m.imageView(tab.ID); file != nil {
+			if file := m.panes.imageView(tab.ID); file != nil {
 				if _, ready := file.SixelMotionGeometry(); ready {
 					return pixelMotionTarget{file: file, group: group, frame: fw}
 				}
@@ -306,15 +306,15 @@ func (m *App) pixelMotionMounted(target pixelMotionTarget) bool {
 	if target.ref != nil {
 		return target.ref == m.sessionTextOverlay() && target.ref.OpenEpoch() == target.epoch
 	}
-	if m.Win == nil || m.mainPanes == nil || m.Win.IsFloating(target.group) != (target.frame != nil) {
+	if m.Win == nil || m.panes.layout == nil || m.Win.IsFloating(target.group) != (target.frame != nil) {
 		return false
 	}
 	tab := m.Win.GroupActiveTab(target.group)
-	if tab == nil || m.imageView(tab.ID) != target.file {
+	if tab == nil || m.panes.imageView(tab.ID) != target.file {
 		return false
 	}
 	if target.frame == nil {
-		_, visible := m.mainPanes.placements[target.group]
+		_, visible := m.panes.layout.placements[target.group]
 		return visible
 	}
 	return true
@@ -328,8 +328,8 @@ func (m *App) sixelNativeMotion(target pixelMotionTarget) bool {
 	switch {
 	case target.frame != nil:
 		cells = pixelMotionFrameRect(target.frame)
-	case m.mainPanes != nil:
-		if group := m.mainPanes.groups[target.group]; group != nil {
+	case m.panes.layout != nil:
+		if group := m.panes.layout.groups[target.group]; group != nil {
 			cells = group.body
 		}
 	}
@@ -346,11 +346,11 @@ func pixelMotionFrameRect(fw *wm.FloatingWindow) ui.Rect {
 // Split captures can include nested panes whose body did not move or resize.
 // Only the existing shell layout can tell which image cells actually changed.
 func (m *App) applyPixelMotionLayout() {
-	p := &m.pixelMotion
+	p := &m.images.motion
 	m.finishPixelMotion(func(target pixelMotionTarget) bool { return !m.pixelMotionMounted(target) })
 	for _, sample := range p.split {
 		if m.pixelMotionMounted(sample.target) {
-			if group := m.mainPanes.groups[sample.target.group]; group != nil && group.body != sample.body {
+			if group := m.panes.layout.groups[sample.target.group]; group != nil && group.body != sample.body {
 				m.startPixelMotion(sample.target)
 			}
 		}
@@ -361,14 +361,14 @@ func (m *App) applyPixelMotionLayout() {
 
 func (m *App) startPixelMotion(target pixelMotionTarget) {
 	m.setPixelMotionPreview(target, true)
-	if slices.Contains(m.pixelMotion.active, target) {
+	if slices.Contains(m.images.motion.active, target) {
 		return
 	}
-	m.pixelMotion.active = append(m.pixelMotion.active, target)
+	m.images.motion.active = append(m.images.motion.active, target)
 }
 
 func (m *App) finishPixelMotion(finished func(pixelMotionTarget) bool) bool {
-	p := &m.pixelMotion
+	p := &m.images.motion
 	old := p.active
 	p.active = old[:0]
 	for _, target := range old {

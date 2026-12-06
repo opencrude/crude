@@ -23,7 +23,7 @@ func newClientFileTree(m *App) *filetree.Model {
 	files, ok := m.ws.(shellport.ClientFiles)
 	if !ok {
 		model := filetree.NewPlaceholderFileTreeModel(m.ws.RootPath())
-		model.SetShowHidden(m.treeShowHidden())
+		model.SetShowHidden(m.tree.showHidden())
 		return model
 	}
 	var model *filetree.Model
@@ -31,7 +31,7 @@ func newClientFileTree(m *App) *filetree.Model {
 	sequences := make(map[string]uint64)
 	generation := m.workspaces.switchGen.Load()
 	model = filetree.NewRemoteModel(m.ws.RootPath(), nil)
-	model.SetShowHidden(m.treeShowHidden())
+	model.SetShowHidden(m.tree.showHidden())
 	model.SetDirectoryLoader(func(parent context.Context, path string) tea.Cmd {
 		mu.Lock()
 		sequences[path]++
@@ -63,10 +63,10 @@ func (m *App) applyTreeHiddenSetting() tea.Cmd {
 	}
 	m.tree.hiddenSetting = show
 	m.tree.hiddenChoice = nil
-	if m.sidebarScreen == nil {
+	if m.tree.screen == nil {
 		return nil
 	}
-	return m.sidebarScreen.SetShowHidden(show)
+	return m.tree.screen.SetShowHidden(show)
 }
 
 type clientTreeDirectoryMsg struct {
@@ -100,8 +100,8 @@ func (m *App) projectTreeGitSnapshot(snapshot gitrepo.Snapshot) {
 		statuses[filepath.Clean(path)] = filetree.DominantGitStatus(statuses[filepath.Clean(path)], status)
 	}
 	m.Tree.Model.SetRemoteGitStatuses(statuses)
-	if m.sidebarScreen != nil {
-		m.sidebarScreen.RefreshStatus()
+	if m.tree.screen != nil {
+		m.tree.screen.RefreshStatus()
 	}
 }
 
@@ -121,13 +121,13 @@ func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 			m.requestGitRepositoryRefresh(now)
 		}
 		if change.Resync && m.showingGitAllChanges() {
-			m.queueGitAllChanges(true)
+			m.git.queueAllChanges(true)
 		}
-		m.expireGitRepositoryState(change.Path)
+		m.git.expireRepositoryState(change.Path)
 	}
 	for _, change := range changes {
 		if change.Resync || indentation.ProjectFile(change.Path) {
-			m.invalidateEditorConfiguration()
+			m.editor.invalidateConfiguration()
 			break
 		}
 	}

@@ -175,10 +175,10 @@ func TestPreviousAgentOpensFromTheAgentsView(t *testing.T) {
 				_, cmd := app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl | tea.ModAlt})
 				runAppCommand(t, app, cmd)
 				agentsPanel(t, app)
-				if app.activityView != activityAgents || app.rootHost.Focused() != activitylist.ListID {
-					t.Fatalf("Ctrl+Alt+S did not focus the Agents view: view=%v focus=%q", app.activityView, app.rootHost.Focused())
+				if app.activity.view != activityAgents || app.rootHost.Focused() != activitylist.ListID {
+					t.Fatalf("Ctrl+Alt+S did not focus the Agents view: view=%v focus=%q", app.activity.view, app.rootHost.Focused())
 				}
-				if item, ok := app.activityList.SelectedItem(); !ok || item.ID != sidebarItemPreviousPrefix+"saved-a" {
+				if item, ok := app.activity.list.SelectedItem(); !ok || item.ID != sidebarItemPreviousPrefix+"saved-a" {
 					t.Fatalf("keyboard is not on the saved agent: %+v", item)
 				}
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

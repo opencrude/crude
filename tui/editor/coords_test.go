@@ -138,3 +138,11 @@ func TestLineDisplayGeometry_Grapheme(t *testing.T) {
 		t.Fatalf("total=%d want 3", total)
 	}
 }
+
+// lineDisplayGeometry expands tabs and collapses grapheme clusters into
+// one display cell each (first rune + grapheme width). This is the
+// canonical geometry used by rendering and cursor motion.
+func lineDisplayGeometry(rawLine string, tabW int) (runes []rune, widths []int, totalW int) {
+	_, runes, widths, totalW = lineDisplayGeometryWithClusters(rawLine, tabW)
+	return runes, widths, totalW
+}

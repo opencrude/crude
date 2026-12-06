@@ -23,7 +23,7 @@ func TestRemoteWorkspacePanelResumeHandsKeyboardToComposer(t *testing.T) {
 	root := t.TempDir()
 	one := newRemoteJourneyShell(t, runtime, root)
 	id := remoteJourneyCreate(t, one)
-	one.app.Input.SetInput("hello")
+	one.app.composer.input.SetInput("hello")
 	one.app.setFocusInput()
 	_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, one.app, cmd)
@@ -55,7 +55,7 @@ func TestRemoteWorkspacePanelResumeHandsKeyboardToComposer(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	runAppCommand(t, app, cmd)
 	app.forceFrame()
-	if view := ansi.Strip(app.View().RenderContent()); app.Input.Value() != "/" || !strings.Contains(view, "Plan mode: investigate") {
-		t.Fatalf("typing / did not open the command list in the resumed composer (draft %q):\n%s", app.Input.Value(), view)
+	if view := ansi.Strip(app.View().RenderContent()); app.composer.input.Value() != "/" || !strings.Contains(view, "Plan mode: investigate") {
+		t.Fatalf("typing / did not open the command list in the resumed composer (draft %q):\n%s", app.composer.input.Value(), view)
 	}
 }
