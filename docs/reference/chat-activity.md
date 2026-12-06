@@ -1079,6 +1079,14 @@ implementation is copied or depended on.
   its history from the recovery archive, which holds them, and they painted as
   human messages.
 
+## Archived chat pages
+
+When an indexed root opens, chat starts with the latest page of its transcript.
+Scroll up at the start of the page to read earlier messages. Inserting a page
+keeps the first visible message in place. Pages preserve stored order, IDs,
+timestamps, and presentation evidence such as attachments and tool calls.
+Copy last response can read an older page without moving the chat.
+
 ## Find in chat
 
 Ctrl+F opens the find window over the focused chat's transcript
@@ -1088,6 +1096,8 @@ counter and `↑ ↓` buttons (`ui.BuildFindReplaceFrame`), anchored at the top
 right of the transcript and titled with the agent it searches. A chat is
 another search domain, not another kind of find bar.
 
+- Find reads earlier pages of an indexed chat on demand. The pages do not
+  change the live conversation or the provider's context.
 - **Searched text is painted text.** `chatFind` reads each exported
   `MessageRow` (`Native` spans, the text selection and copy read) and joins its
   lines with one space, so a phrase that wraps still matches; a blank line is a

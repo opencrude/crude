@@ -1,0 +1,51 @@
+package core
+
+import (
+	"context"
+
+	"crude/agent/sessiondb"
+	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
+	"crude/workspace"
+	"crude/workspace/projectstore"
+)
+
+func (a *actor) prepareChatHistory(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
+	var input coreprotocol.ChatHistoryRequest
+	if err := rpccall.DecodeRequest(request, &input); err != nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}, true
+	}
+	if input.Limit < 1 || input.Limit > 256 {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "invalid_request", "Choose a history page of 1 to 256 messages.")
+		}, true
+	}
+	owner := a.ws.SessionsByAgent[input.AgentID]
+	if owner == nil || owner.AgentID != input.AgentID || owner.DB == nil {
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Fault(request, "session_missing", "Open the session before reading its history.")
+		}, true
+	}
+	path, pathErr := projectstore.SessionDBPath(a.ws.RootPath, owner.SessionID)
+	id := owner.SessionID
+	return serviceCall(request, func(ctx context.Context, req coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error) {
+		if pathErr != nil {
+			return coreprotocol.ChatHistoryPage{}, pathErr
+		}
+		if err := ctx.Err(); err != nil {
+			return coreprotocol.ChatHistoryPage{}, err
+		}
+		reader, err := sessiondb.OpenReader(path, 1)
+		if err != nil {
+			return coreprotocol.ChatHistoryPage{}, err
+		}
+		defer reader.Close()
+		messages, before, err := workspace.ReadArchivedChat(reader, id, req.Before, req.Limit)
+		if err != nil {
+			return coreprotocol.ChatHistoryPage{}, err
+		}
+		return coreprotocol.ChatHistoryPage{Messages: messages, Before: before}, ctx.Err()
+	})
+}

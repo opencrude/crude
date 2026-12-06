@@ -12,6 +12,7 @@ import (
 	"crude/agent/memory"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
+	"crude/agent/sessiondb"
 	"crude/agent/tools"
 	"crude/types/setting"
 	"crude/types/toolresult"
@@ -211,14 +212,20 @@ func (s *Session) recallMemoryContext(
 	}
 	defer done()
 	limit, budget := settings.RecallLimitOrDefault(defaultRecallLimit), settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
-	records, err := store.Recall(ctx, memory.RecallQuery{
+	request := memory.RecallQuery{
 		Text:         query,
 		ActivePaths:  activePaths,
 		TouchedPaths: s.touchedFilesSnapshot(),
 		Limit:        limit,
 		BudgetTokens: budget,
 		Exclude:      shown,
-	})
+	}
+	if shown != nil && s.archive.tailOnly {
+		request.WasShown = func(ref memory.RevisionRef) (bool, error) {
+			return sessiondb.ArchiveSawMemory(s.db, s.sessionID, ref.ID, ref.Revision)
+		}
+	}
+	records, err := store.Recall(ctx, request)
 	if err != nil {
 		return "", fmt.Errorf("recall workspace memory: %w", err)
 	}

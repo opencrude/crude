@@ -115,6 +115,38 @@ func TestTranscriptRejectsEmptyIdentityPayload(t *testing.T) {
 	}
 }
 
+func TestTranscriptPagesKeepTiesAndExactBodies(t *testing.T) {
+	path, _ := longTranscript(t, 19)
+	db := openTranscript(t, path)
+	if _, err := db.Exec(`UPDATE messages SET sequence_num=sequence_num/3`); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := LoadTranscript(db, "session", TranscriptMessages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := HydrateTranscript(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before *TranscriptCursor
+	for remaining := len(all); remaining != 0; {
+		page, err := LoadTranscriptPage(db, "session", before, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := min(remaining, 5)
+		if len(page.Messages) != want || !reflect.DeepEqual(all[remaining-want:remaining], page.Messages) {
+			t.Fatalf("page before %v did not preserve the exact %d rows", before, want)
+		}
+		remaining -= want
+		before = page.Before
+		if (before == nil) != (remaining == 0) {
+			t.Fatalf("wrong continuation after page: %d rows remain", remaining)
+		}
+	}
+}
+
 // After a restart the first checkpoint extends the stored archive list. The
 // prime that learns it in the background must remember exactly the stored
 // rows, so the checkpoint neither compares the whole history nor writes it.

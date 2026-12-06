@@ -399,7 +399,7 @@ func (t *displayMetaTracker) get(toolID string) sessiondb.DisplayMeta {
 
 func (s *Session) HasMessages() bool {
 	s.msgsMu.Lock()
-	hasMessages := len(s.msgs) > 0 || len(s.activeContext) > 0
+	hasMessages := s.archive.head.Count > 0 || len(s.msgs) > 0 || len(s.activeContext) > 0
 	s.msgsMu.Unlock()
 	return hasMessages
 }
@@ -407,6 +407,20 @@ func (s *Session) HasMessages() bool {
 func (s *Session) MessagesWithMeta() []sessiondb.MessageWithMeta {
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
+	if s.archive.tailOnly {
+		rows, err := sessiondb.LoadTranscript(s.db, s.sessionID, sessiondb.TranscriptMessages)
+		if err == nil {
+			messages, hydrateErr := sessiondb.HydrateTranscript(rows)
+			if hydrateErr == nil {
+				return messages
+			}
+			err = hydrateErr
+		}
+		if s.logger != nil {
+			s.logger.Warn("SESSION", "read_transcript_failed", "error", err.Error())
+		}
+		return nil
+	}
 	if len(s.msgs) == 0 {
 		return nil
 	}

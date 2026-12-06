@@ -51,6 +51,7 @@ type Screen struct {
 	transcriptHover   transcriptTarget
 	rowsSourceID      uint64
 	rowsGeneration    uint64
+	historyAnchor     *historyAnchor
 	onPaneScroll      func(string)
 	onPaneScrollChain func([]string)
 	paneRows          func(string) ([]chatprojection.MessageRow, bool)

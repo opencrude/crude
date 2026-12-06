@@ -147,6 +147,7 @@ func (v *WorkspaceView) installSessions(snapshots []coreprotocol.SessionSnapshot
 			v.SessionsByID[s.ID] = owner
 		}
 		v.installSession(owner, s, v.InitialSettings)
+		owner.HistoryBefore = s.HistoryBefore
 		sessions = append(sessions, owner)
 	}
 	for id := range v.SessionsByID {

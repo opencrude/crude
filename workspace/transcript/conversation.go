@@ -118,6 +118,14 @@ func (c *Conversation) Messages() []conversation.Message {
 // Empty inspects presence without exporting the conversation.
 func (c *Conversation) Empty() bool { return c == nil || len(c.messages) == 0 }
 
+// Len returns the number of retained messages without exporting them.
+func (c *Conversation) Len() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.messages)
+}
+
 // TurnIdentity returns the attribution of the current provider turn.
 func (c *Conversation) TurnIdentity() conversation.TurnIdentity {
 	return c.turnIdentity

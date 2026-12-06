@@ -64,6 +64,13 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	}
 	board := ws.Collaboration
 	switch request.Method {
+	case coreprotocol.ReadChatHistory:
+		if root != ws.RootPath {
+			return func(context.Context) coreprotocol.Response {
+				return rpccall.Fault(request, "unavailable", "Chat history belongs to the attached workspace.")
+			}, true
+		}
+		return a.prepareChatHistory(request)
 	case coreprotocol.ReadCodeToolInventory:
 		// The workspace manager belongs to the logical root. An isolated
 		// execution must not expose that root's unmanaged executables as its own.

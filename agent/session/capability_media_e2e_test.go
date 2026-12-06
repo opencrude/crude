@@ -213,8 +213,8 @@ func TestMCPMediaActualRootRequestAndPassiveResume(t *testing.T) {
 	}
 	defer resumed.Close()
 	found := false
-	for _, message := range resumed.msgs {
-		for _, part := range message.Content.Parts() {
+	for _, entry := range resumed.MessagesWithMeta() {
+		for _, part := range entry.Msg.Content.Parts() {
 			if part.ImageURL != nil && part.ImageURL.URL == "data:image/png;base64,"+payload {
 				found = true
 			}

@@ -336,6 +336,10 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 		Archive:       append([]provider.ChatMessage(nil), s.msgs...),
 		ActiveContext: append([]provider.ChatMessage(nil), s.activeContext...),
 	}
+	if s.archive.tailOnly {
+		prefix := s.archive.head
+		checkpoint.ArchivePrefix = &prefix
+	}
 	for _, delta := range deltas {
 		checkpoint.Archive = append(checkpoint.Archive, delta.Message)
 		checkpoint.ActiveContext = append(checkpoint.ActiveContext, delta.Message)

@@ -28,13 +28,9 @@ func (c *Conversation) InstallDelta(delta Delta) error {
 	if !delta.Reset && delta.Revision == c.version {
 		return nil
 	}
-	upserts := make(map[string]conversation.Message, len(delta.Upserts))
-	for _, message := range delta.Upserts {
-		upserts[message.InternalID] = conversation.CloneMessage(message)
-	}
 	if delta.Reset {
 		c.sourceGeneration++
-		c.byID = make(map[string]*conversation.Message, len(upserts))
+		c.byID = make(map[string]*conversation.Message, len(delta.Upserts))
 		c.toolTimelines = make(map[*conversation.Message]*toolTimeline)
 		c.brief = ""
 		c.lastRecovery = recovery.Status{}
@@ -42,7 +38,9 @@ func (c *Conversation) InstallDelta(delta Delta) error {
 	for _, id := range delta.Removed {
 		delete(c.byID, id)
 	}
-	for id, value := range upserts {
+	for _, wireMessage := range delta.Upserts {
+		id := wireMessage.InternalID
+		value := conversation.CloneMessage(wireMessage)
 		if current := c.byID[id]; current != nil {
 			*current = value
 		} else {
@@ -115,7 +113,7 @@ func (c *Conversation) ValidateDelta(delta Delta) error {
 	if !delta.Reset && !duplicate && delta.Revision == c.version && (delta.Order != nil || len(delta.Upserts)+len(delta.Removed)+len(delta.Appends) != 0) {
 		return fmt.Errorf("conversation mutation must advance revision")
 	}
-	upserts := make(map[string]conversation.Message, len(delta.Upserts))
+	upserts := make(map[string]struct{}, len(delta.Upserts))
 	for _, message := range delta.Upserts {
 		if message.InternalID == "" {
 			return fmt.Errorf("conversation record has no identity")
@@ -123,7 +121,7 @@ func (c *Conversation) ValidateDelta(delta Delta) error {
 		if _, duplicate := upserts[message.InternalID]; duplicate {
 			return fmt.Errorf("duplicate conversation record %q", message.InternalID)
 		}
-		upserts[message.InternalID] = message
+		upserts[message.InternalID] = struct{}{}
 		if duplicate {
 			current := c.byID[message.InternalID]
 			if current == nil || !reflect.DeepEqual(*current, message) {

@@ -141,9 +141,12 @@ type Agent struct {
 	// learned from earlier runs.
 	PriorCheckpointTokens int
 	ContextArchive        []provider.ChatMessage
-	FrozenPrefix          []provider.ChatMessage
-	lastActiveContext     []provider.ChatMessage
-	FilteredTools         []tools.ToolDef
+	// ReviewArchive reads the sealed evidence that predates ContextArchive.
+	// It is not part of the provider request or the unsealed recovery suffix.
+	ReviewArchive     func(requests, callRows int) ([]provider.ChatMessage, error)
+	FrozenPrefix      []provider.ChatMessage
+	lastActiveContext []provider.ChatMessage
+	FilteredTools     []tools.ToolDef
 	// PrepareStep snapshots live tools and runtime notices between requests,
 	// never while a parallel tool batch is using the previous snapshot.
 	PrepareStep func() ([]tools.ToolDef, []provider.ChatMessage)

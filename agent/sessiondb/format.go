@@ -21,6 +21,7 @@ import (
 //     archived only for their age or for the size of the store.
 //   - Version 4 records who wrote each context checkpoint (writer): the
 //     provider's own compaction, Errand or the agent's model.
+//   - Version 5 adds an ordered index for finalized root archive prefixes.
 //
 // A workspace database holds this same session schema beside its workspace
 // and memory tables (workspace.openWorkspaceDBAt creates it with Migrate), so
@@ -28,13 +29,25 @@ import (
 // Steps are frozen: they use the tables of their own time, never current code.
 var Format = dataformat.Format{
 	Name:     "session",
-	Current:  4,
+	Current:  5,
 	Classify: classifyFormat,
 	Steps: []dataformat.Step{
 		{To: 2, Title: "Give the messages of unfinished runs to their agents", Apply: giveRecoveryListsToAgents},
 		{To: 3, Title: "Return hidden workspace memories to recall", Apply: returnArchivedMemories},
 		{To: 4, Title: "Record who wrote each context checkpoint", Apply: recordCheckpointWriters},
+		{To: 5, Title: "Index accepted root history", Apply: createArchiveHeads},
 	},
+}
+
+// createArchiveHeads adds the v5 index without converting an unfinished
+// archive or changing older accepted message payloads.
+func createArchiveHeads(ctx context.Context, u dataformat.Unit) error {
+	if _, err := u.Q.ExecContext(ctx, archiveHeadsV5); err != nil {
+		return err
+	}
+	err := indexLegacyArchiveV5(ctx, u.Q)
+	u.Progress(1)
+	return err
 }
 
 // recordCheckpointWriters adds the writer of each checkpoint. Checkpoints from

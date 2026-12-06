@@ -125,6 +125,13 @@ func (s *Session) PublishHumanSteering(ctx context.Context, agentID string, requ
 }
 
 func (s *Session) registerCollaborator(ctx context.Context, id, name, sessionID, parentID, category string, db *sql.DB) (collaboration.Agent, error) {
+	return s.registerCollaboratorWithCheckpoint(ctx, id, name, sessionID, parentID, category, db, nil)
+}
+
+// An initial root attachment can reuse the exact checkpoint validated by
+// ResumeSessionWithDir before the runtime could mutate it. Other attachments,
+// including child terminal recovery, still validate their own stored archive.
+func (s *Session) registerCollaboratorWithCheckpoint(ctx context.Context, id, name, sessionID, parentID, category string, db *sql.DB, validated *sessiondb.RecoveryCheckpoint) (collaboration.Agent, error) {
 	if s == nil {
 		return collaboration.Agent{}, fmt.Errorf("session is nil")
 	}
@@ -142,12 +149,20 @@ func (s *Session) registerCollaborator(ctx context.Context, id, name, sessionID,
 		return collaboration.Agent{}, err
 	}
 	var pendingTerminal *collaboration.FinishRunRequest
-	checkpoint, found, err := sessiondb.LoadRecoveryCheckpoint(db, sessionID, id)
-	if err != nil {
-		return collaboration.Agent{}, err
+	if validated != nil && (validated.Status.AgentID != id || validated.ContextOwnerID != sessionID || parentID != "" || db != s.db) {
+		return collaboration.Agent{}, errors.New("root recovery checkpoint belongs to a different owner")
 	}
-	if found {
-		intent, err := terminalIntent(checkpoint)
+	if validated == nil {
+		checkpoint, found, err := sessiondb.LoadRecoveryCheckpoint(db, sessionID, id)
+		if err != nil {
+			return collaboration.Agent{}, err
+		}
+		if found {
+			validated = &checkpoint
+		}
+	}
+	if validated != nil {
+		intent, err := terminalIntent(*validated)
 		if err != nil {
 			return collaboration.Agent{}, err
 		}

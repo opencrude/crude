@@ -56,6 +56,11 @@ type Sessions interface {
 	ApplySessionSettingsResult(result workspace.SessionSettingsResult) bool
 }
 
+// ChatHistory is the connected shell's read-only, on-demand archive source.
+type ChatHistory interface {
+	ReadEarlierChat(context.Context, coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error)
+}
+
 // SessionCleaner exposes the core's reviewed session removal operation.
 type SessionCleaner interface {
 	PreviewSessionClear(context.Context, string) (coreprotocol.SessionClearPlan, error)

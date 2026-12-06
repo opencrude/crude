@@ -117,6 +117,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
+	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
@@ -390,6 +391,14 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellport.ReplicaChangesMsg:
 		return m, m.applyReplicaChanges(msg)
+	case initialChatProjectionReadyMsg:
+		m.installInitialChatProjection(msg)
+		return m, nil
+	case earlierChatPageMsg:
+		return m, m.installEarlierChat(msg)
+	case lastChatTextMsg:
+		m.applyLastChatText(msg)
+		return m, nil
 	case sessionClearPreviewMsg:
 		m.showSessionClearPreview(msg)
 		return m, nil

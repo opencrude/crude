@@ -3,6 +3,7 @@ package sessiondb
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -19,8 +20,55 @@ import (
 // read with TranscriptMessages and its message has one.
 type TranscriptRow struct {
 	MessageRow
+	rowID      int64
 	identity   []byte
 	registered bool
+}
+
+// LoadRootMessageIdentity reads one immutable root message for a display
+// reference. It does not expose a range of provider context to the shell.
+func LoadRootMessageIdentity(db *sql.DB, sessionID, id string) (provider.ChatMessage, bool, error) {
+	var raw []byte
+	err := db.QueryRow(`SELECT message_json FROM immutable_message_identities WHERE internal_id=? AND session_id=? AND agent_id=?`,
+		id, sessionID, sessionID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return provider.ChatMessage{}, false, nil
+	}
+	if err != nil {
+		return provider.ChatMessage{}, false, err
+	}
+	message, err := decodeMessageIdentity(raw)
+	if err == nil && message.InternalID != id {
+		err = &ContextMessageConflictError{InternalID: id, Location: "display source"}
+	}
+	return message, err == nil, err
+}
+
+// TranscriptHasMessage reports whether the exact row is already retained.
+// Paged readers use it to distinguish a Board-only event from an older row.
+func TranscriptHasMessage(db *sql.DB, id string) (bool, error) {
+	var exists bool
+	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages WHERE internal_id=?)`, id).Scan(&exists)
+	return exists, err
+}
+
+// LoadTranscriptCallProducer finds the exact tool call in the same preserved
+// turn. A page may start at its result instead of the earlier assistant row.
+func LoadTranscriptCallProducer(db *sql.DB, turn int, callID string) (provider.ChatMessage, bool, error) {
+	var raw string
+	err := db.QueryRow(`SELECT m.tool_calls FROM messages m
+		WHERE m.turn_number=? AND m.role='assistant' AND json_valid(m.tool_calls)
+		AND EXISTS (SELECT 1 FROM json_each(m.tool_calls) j WHERE json_extract(j.value,'$.id')=? OR json_extract(j.value,'$.internal_id')=?)
+		ORDER BY m.sequence_num DESC LIMIT 1`, turn, callID, callID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return provider.ChatMessage{}, false, nil
+	}
+	if err != nil {
+		return provider.ChatMessage{}, false, err
+	}
+	message := provider.ChatMessage{Role: "assistant"}
+	err = json.Unmarshal([]byte(raw), &message.ToolCalls)
+	return message, err == nil, err
 }
 
 // TranscriptRead selects what LoadTranscript reads for each row.
@@ -47,7 +95,63 @@ var transcriptReplacedColumns = []string{
 // LoadTranscript reads the transcript in sequence order in one SQLite read.
 func LoadTranscript(db *sql.DB, sessionID string, read TranscriptRead) ([]TranscriptRow, error) {
 	query, args := transcriptQuery(sessionID, read)
-	return queryTranscript(db, query+` ORDER BY m.sequence_num`, args)
+	return queryTranscript(db, query+` ORDER BY m.sequence_num, m.id`, args)
+}
+
+// LoadUnsealedTranscript starts after the last visible row accepted by the
+// archive cut. Recovery checks only this suffix against its checkpoint.
+func LoadUnsealedTranscript(db *sql.DB, sessionID string, cut ArchiveHead, read TranscriptRead) ([]TranscriptRow, error) {
+	query, args := transcriptQuery(sessionID, read)
+	return queryTranscript(db, query+` WHERE m.id>? ORDER BY m.sequence_num, m.id`, append(args, cut.VisibleThrough))
+}
+
+// TranscriptCursor names an exclusive boundary in the stored transcript.
+// The row identity breaks ties when two records share a sequence number.
+type TranscriptCursor struct {
+	Sequence int
+	RowID    int64
+}
+
+// TranscriptPage is a bounded oldest-to-newest page. Before is nil if there
+// are no earlier stored rows. Message bodies, attribution and display fields
+// are read from their existing owners with the same decoder as resume.
+type TranscriptPage struct {
+	Messages []MessageWithMeta
+	Before   *TranscriptCursor
+}
+
+// LoadTranscriptPage seeks directly to the recent rows before a cursor. A nil
+// cursor reads the last page. One lookup cannot scan or decode the predecessor
+// pages, regardless of how much history lies before the boundary.
+func LoadTranscriptPage(db *sql.DB, sessionID string, before *TranscriptCursor, limit int) (TranscriptPage, error) {
+	const maxRows = 256
+	if limit <= 0 || limit > maxRows {
+		return TranscriptPage{}, fmt.Errorf("sessiondb: history page must contain 1 to %d rows", maxRows)
+	}
+	query, args := transcriptQuery(sessionID, TranscriptMessages)
+	if before != nil {
+		if before.RowID <= 0 {
+			return TranscriptPage{}, fmt.Errorf("sessiondb: invalid history cursor")
+		}
+		query += ` WHERE (m.sequence_num, m.id) < (?, ?)`
+		args = append(args, before.Sequence, before.RowID)
+	}
+	rows, err := queryTranscript(db, query+` ORDER BY m.sequence_num DESC, m.id DESC LIMIT ?`, append(args, limit+1))
+	if err != nil {
+		return TranscriptPage{}, err
+	}
+	var page TranscriptPage
+	if len(rows) > limit {
+		rows = rows[:limit]
+		oldest := rows[len(rows)-1]
+		page.Before = &TranscriptCursor{Sequence: oldest.SequenceNum, RowID: oldest.rowID}
+	}
+	slices.Reverse(rows)
+	page.Messages, err = HydrateTranscript(rows)
+	if err != nil {
+		return TranscriptPage{}, err
+	}
+	return page, nil
 }
 
 // transcriptQuery is the transcript select without a range or order.
@@ -73,7 +177,7 @@ func transcriptQuery(sessionID string, read TranscriptRead) (string, []any) {
 		column("reasoning") + `, ` + column("tool_calls") + `, ` + column("tool_name") + `, ` + column("tool_result") + `, ` +
 		column("tool_call_id") + `, ` + column("tool_error") + `, ` + column("provider_items") + `, ` + column("cache_control") + `, ` +
 		column("token_count") + `, ` + column("sequence_num") + `, ` + column("turn_number") + `, ` + column("agent_id") + `, ` +
-		column("created_at") + `, ` + column("display_meta") + `, COALESCE(i.created_at,0), ` + identity + `, ` + registered + `
+		column("created_at") + `, ` + column("display_meta") + `, COALESCE(i.created_at,0), ` + identity + `, ` + registered + `, m.id
 		FROM messages m LEFT JOIN immutable_message_identities i ON i.internal_id=m.internal_id`
 	return query, args
 }
@@ -83,6 +187,10 @@ func queryTranscript(db *sql.DB, query string, args []any) ([]TranscriptRow, err
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: load transcript: %w", err)
 	}
+	return scanTranscriptRows(rows)
+}
+
+func scanTranscriptRows(rows *sql.Rows) ([]TranscriptRow, error) {
 	defer rows.Close()
 	var result []TranscriptRow
 	for rows.Next() {
@@ -93,7 +201,7 @@ func queryTranscript(db *sql.DB, query string, args []any) ([]TranscriptRow, err
 			&r.Content, &r.ContentType, &r.ReasoningContent, &r.Reasoning,
 			&r.ToolCalls, &r.ToolName, &r.ToolResult, &r.ToolCallID,
 			&r.ToolError, &r.ProviderItems, &r.CacheControl, &r.TokenCount, &r.SequenceNum, &r.TurnNumber,
-			&r.AgentID, &r.CreatedAt, &r.DisplayMeta, &r.FirstAcceptedAt, &row.identity, &row.registered,
+			&r.AgentID, &r.CreatedAt, &r.DisplayMeta, &r.FirstAcceptedAt, &row.identity, &row.registered, &row.rowID,
 		); err != nil {
 			return nil, fmt.Errorf("sessiondb: load transcript scan: %w", err)
 		}

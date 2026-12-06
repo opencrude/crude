@@ -1485,7 +1485,7 @@ func (a *actor) snapshot() coreprotocol.WorkspaceSnapshot {
 func (a *actor) sessionSnapshots() []coreprotocol.SessionSnapshot {
 	var out []coreprotocol.SessionSnapshot
 	for _, owner := range a.ws.Sessions {
-		s := coreprotocol.SessionSnapshot{ID: owner.SessionID, AgentID: owner.AgentID, CreatedAt: owner.CreatedAt}
+		s := coreprotocol.SessionSnapshot{ID: owner.SessionID, AgentID: owner.AgentID, CreatedAt: owner.CreatedAt, HistoryBefore: owner.HistoryBefore}
 		if owner.Settings != nil {
 			effective := owner.Settings.Effective
 			s.Settings = coreprotocol.SessionSettings{MainAgent: effective.SessionMainAgent, Model: effective.Model, ProviderID: effective.ProviderID, AccountID: effective.AccountID, ThinkingEffort: effective.ThinkingEffort, MultiAgent: effective.SessionMultiAgent}

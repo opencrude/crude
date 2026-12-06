@@ -18,7 +18,7 @@ type archivePrime struct {
 // resume, so the first prompt extends it instead of comparing the whole
 // history with it. Close stops and joins it before the database closes.
 func (s *Session) primeRecoveryArchive(agentID string) {
-	if s.archivePrime.cancel != nil || s.dbPath == "" {
+	if s.archivePrime.cancel != nil || s.dbPath == "" || s.archive.tailOnly {
 		return
 	}
 	s.msgsMu.Lock()

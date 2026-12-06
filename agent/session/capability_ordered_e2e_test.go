@@ -161,7 +161,8 @@ func testMCPOrderedJourney(t *testing.T, child, enabled bool) {
 	}
 	defer resumed.Close()
 	found := false
-	for _, msg := range resumed.msgs {
+	for _, entry := range resumed.MessagesWithMeta() {
+		msg := entry.Msg
 		if msg.Role != "tool" || !strings.Contains(msg.ContentString(), "ORDER_A") {
 			continue
 		}

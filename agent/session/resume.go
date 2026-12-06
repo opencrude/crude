@@ -43,6 +43,11 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		db.Close()
 		return nil, fmt.Errorf("resume: get meta: %w", err)
 	}
+	archiveHead, _, err := sessiondb.LoadArchiveHead(db, meta.ID)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("resume accepted archive: %w", err)
+	}
 	if err := sessiondb.InterruptRunningTurns(db, meta.ID); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("resume: interrupt running turns: %w", err)
@@ -61,24 +66,22 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	// rebuilds the transcript from its archive, which is checked against the
 	// stored rows: then the rows are read for that check and not decoded as
 	// messages first.
-	openRecoveries, err := sessiondb.LoadOpenRecoveryCheckpoints(db, meta.ID)
+	var history sessiondb.ResumeHistory
+	var indexed bool
+	if archiveHead.Revision != 0 {
+		history, indexed, err = sessiondb.ReadIndexedResumeHistory(db, meta.ID, archiveHead)
+	}
+	if err == nil && !indexed {
+		history, err = sessiondb.ReadResumeHistory(context.Background(), db, dbPath, meta.ID, meta.MessageCount)
+	}
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("restore recoveries: %w", err)
-	}
-	read := sessiondb.TranscriptMessages
-	if slices.ContainsFunc(openRecoveries, func(checkpoint sessiondb.RecoveryCheckpoint) bool { return checkpoint.ContextOwnerID == meta.ID }) {
-		read = sessiondb.TranscriptColumns
-	}
-	transcript, err := sessiondb.LoadTranscript(db, meta.ID, read)
-	if err != nil {
-		db.Close()
-		return nil, fmt.Errorf("resume: %w", err)
+		return nil, fmt.Errorf("resume history: %w", err)
 	}
 	maxTurn := 0
 	var firstAcceptedAt map[string]int64
-	for i := range transcript {
-		row := &transcript[i]
+	for i := range history.Transcript {
+		row := &history.Transcript[i]
 		maxTurn = max(maxTurn, row.TurnNumber)
 		if row.FirstAcceptedAt != 0 && row.FirstAcceptedAt < row.CreatedAt && (row.Role == "assistant" || row.Role == "tool") {
 			if firstAcceptedAt == nil {
@@ -88,12 +91,12 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		}
 	}
 	var msgsWithMeta []sessiondb.MessageWithMeta
-	if read == sessiondb.TranscriptMessages {
-		if msgsWithMeta, err = sessiondb.HydrateTranscript(transcript); err != nil {
+	if !history.Verify {
+		if msgsWithMeta, err = sessiondb.HydrateTranscript(history.Transcript); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("resume: %w", err)
 		}
-		transcript = nil
+		history.Transcript = nil
 	}
 
 	var msgs []provider.ChatMessage
@@ -265,6 +268,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		displayMetas:         displayMetas,
 		createdAts:           createdAts,
 		firstAcceptedAt:      firstAcceptedAt,
+		archive:              acceptedArchive{head: archiveHead, tailOnly: indexed},
 		orchestrators:        make(map[string]*Orchestrator),
 		goalWake:             make(chan struct{}, 1),
 		recoverySlots:        make(map[string]*recoverySlot),
@@ -284,12 +288,17 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		contextReason:        contextReason,
 	}
 	asyncMgr.SetShell(sess.agentShell)
-	for _, checkpoint := range openRecoveries {
+	for _, checkpoint := range history.Recoveries {
 		if checkpoint.ContextOwnerID == meta.ID {
 			checkpoint.Archive = reconcileInterruptedTools(checkpoint.Archive, checkpoint.InFlightTools...)
 			checkpoint.ActiveContext = reconcileInterruptedTools(checkpoint.ActiveContext, checkpoint.InFlightTools...)
-			err := sess.restoreRecoveryTranscript(&checkpoint, transcript)
-			transcript = nil // a later restore reads the rows this one changed
+			var source *sessiondb.ResumeHistory
+			if history.Verify {
+				source = &history
+			}
+			err := sess.restoreRecoveryTranscript(&checkpoint, source)
+			// A later restore must read any rows this one changed.
+			history.Transcript, history.Identities, history.Verify = nil, sessiondb.MessageIdentities{}, false
 			if err != nil {
 				_ = lg.Close()
 				_ = db.Close()

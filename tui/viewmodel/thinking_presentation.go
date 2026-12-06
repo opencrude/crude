@@ -103,7 +103,8 @@ func (t *thinkingFeature) present(renderer *chatprojection.Renderer, conversatio
 	}
 	renderer.SetThinkingPanes(panes)
 }
-func (t *thinkingFeature) syncLocal(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
+func (m *App) syncLocalThinking(reg *subPaneProjectionRegistry, pane *subpane.SubPane) bool {
+	t := &m.thinking
 	for key, local := range t.presentations {
 		if local != pane {
 			continue
@@ -117,7 +118,7 @@ func (t *thinkingFeature) syncLocal(reg *subPaneProjectionRegistry, pane *subpan
 		var thought conversation.Message
 		found := false
 		if pane.Done {
-			thought, found = source.Message(key.thought)
+			thought, found = m.chatCanonicalMessage(key.agent, key.thought)
 		} else if active, ok := source.ActiveThinking(); ok && active.InternalID == key.thought {
 			thought, found = active, true
 		}
@@ -164,7 +165,7 @@ func (m *App) reconcileThinkingPresentation(agent *agentstate.State, renderer *c
 		key := owner
 		key.thought = id
 		if m.thinking.presentations[key] == nil {
-			if thought, ok := agent.Messages.Message(id); ok && thought.Role == conversation.RoleThinking && !thought.ThinkingActive {
+			if thought, ok := m.chatCanonicalMessage(agent, id); ok && thought.Role == conversation.RoleThinking && !thought.ThinkingActive {
 				m.installThinkingPane(key, thought)
 			}
 		}

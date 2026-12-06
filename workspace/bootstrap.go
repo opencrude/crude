@@ -113,8 +113,19 @@ func (w *Workspace) HydrateSession(sessionID string) {
 }
 
 func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Session, agentID string) []conversation.Message {
-	msgs := frontend.backend.MessagesWithMeta()
-	views := ConvertMessagesForDisplay(msgs)
+	var views []conversation.Message
+	paged := false
+	if frontend.backend.UsesIndexedArchive() {
+		page, before, err := ReadArchivedChat(frontend.DB, frontend.SessionID, nil, 128)
+		if err == nil {
+			views, frontend.HistoryBefore, paged = page, before, true
+		} else {
+			w.Logger.Warn("WORKSPACE", "history_page_failed", "error", err.Error())
+		}
+	}
+	if !paged {
+		views = ConvertMessagesForDisplay(frontend.backend.MessagesWithMeta())
+	}
 	views = w.hydrateRecoveryViews(views, frontend)
 	compactions := frontend.backend.CompactionRecords("")
 	frontend.restoreContextCheckpoints(agentID, compactions)
@@ -144,7 +155,11 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 			}
 		}
 	}
-	return orderRestoredTranscript(ctx, frontend.backend.CollaborationStore(), agentID, views, w.Logger)
+	var archived func(string) (bool, error)
+	if frontend.HistoryBefore != nil {
+		archived = func(id string) (bool, error) { return sessiondb.TranscriptHasMessage(frontend.DB, id) }
+	}
+	return orderRestoredTranscriptWithArchive(ctx, frontend.backend.CollaborationStore(), agentID, views, w.Logger, archived)
 }
 
 func (w *Workspace) installSessionHydration(frontend *Session, views []conversation.Message) {

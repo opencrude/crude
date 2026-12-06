@@ -75,6 +75,10 @@ func rewriteForkIdentity(db *sql.DB, identity ForkIdentity) error {
 		return fmt.Errorf("sessiondb: begin fork: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	head, sealed, err := readArchiveHead(tx, source)
+	if err != nil {
+		return fmt.Errorf("sessiondb: fork accepted archive: %w", err)
+	}
 	// Identity columns reference each other; check the keys once, at commit.
 	if _, err := tx.Exec(`PRAGMA defer_foreign_keys = ON`); err != nil {
 		return fmt.Errorf("sessiondb: fork foreign keys: %w", err)
@@ -108,6 +112,19 @@ func rewriteForkIdentity(db *sql.DB, identity ForkIdentity) error {
 			if _, err := tx.Exec(`UPDATE `+table+` SET `+column+` = ? WHERE `+column+` = ?`, identity.SessionID, from); err != nil {
 				return fmt.Errorf("sessiondb: fork %s.%s: %w", table, column, err)
 			}
+		}
+	}
+	if sealed {
+		// Changing root attribution above trips the transcript change guard.
+		// This transaction checked the source head before the exact rekey;
+		// message IDs, archive order and payload bytes did not change.
+		result, err := tx.Exec(`UPDATE root_archive_heads SET dirty=0 WHERE session_id=? AND count=? AND revision=? AND last_id=? AND visible_through=?`,
+			identity.SessionID, head.Count, head.Revision, head.LastID, head.VisibleThrough)
+		if err != nil {
+			return fmt.Errorf("sessiondb: rebind fork archive: %w", err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return fmt.Errorf("sessiondb: fork archive head changed")
 		}
 	}
 	if err := tx.Commit(); err != nil {

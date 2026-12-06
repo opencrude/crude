@@ -18,9 +18,12 @@ type RecoveryCheckpoint struct {
 	PendingInput provider.UserInput
 	// PlanningCycle is the policy captured when the root turn started.
 	// Nil means not yet captured; an empty string means ordinary execution.
-	PlanningCycle      *string
-	InputAdmitted      bool
-	Archive            []provider.ChatMessage
+	PlanningCycle *string
+	InputAdmitted bool
+	Archive       []provider.ChatMessage
+	// ArchivePrefix, when present, owns the accepted prefix of Archive. The
+	// stored Archive is the unsealed suffix, not a second copy of this prefix.
+	ArchivePrefix      *ArchiveHead
 	ActiveContext      []provider.ChatMessage
 	ContextOwnerID     string
 	ContextRevision    uint64
@@ -42,6 +45,7 @@ type recoveryInput struct {
 	TerminalSettlement json.RawMessage         `json:"terminal_settlement,omitempty"`
 	InFlightTools      []provider.ChatMessage  `json:"in_flight_tools,omitempty"`
 	DisplayTimes       map[string]DisplayTimes `json:"display_times,omitempty"`
+	ArchivePrefix      *ArchiveHead            `json:"archive_prefix,omitempty"`
 }
 
 // SaveRecoveryCheckpoint atomically persists the exact incident status,
@@ -96,10 +100,19 @@ func saveRecoveryCheckpointTx(tx *sql.Tx, db *sql.DB, sessionID string, checkpoi
 		return nil, err
 	}
 	rowExists := err == nil
+	if checkpoint.ArchivePrefix != nil {
+		if checkpoint.ContextOwnerID != sessionID {
+			return nil, errors.New("sessiondb: archive cut belongs to another context")
+		}
+		if err := verifyArchiveCut(tx, sessionID, *checkpoint.ArchivePrefix); err != nil {
+			return nil, err
+		}
+	}
 	pending, err := json.Marshal(recoveryInput{
 		UserInput: checkpoint.PendingInput, PlanningCycle: checkpoint.PlanningCycle,
 		TerminalSettlement: checkpoint.TerminalSettlement, InFlightTools: checkpoint.InFlightTools,
-		DisplayTimes: checkpoint.DisplayTimes,
+		DisplayTimes:  checkpoint.DisplayTimes,
+		ArchivePrefix: checkpoint.ArchivePrefix,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: encode recovery input: %w", err)
@@ -244,10 +257,14 @@ func LoadRecoveryIncident(db *sql.DB, sessionID, agentID, incidentID string) (Re
 // LoadOpenRecoveryCheckpoints returns every unfinished incident for passive
 // startup hydration. It never starts provider, tool, command, or child work.
 func LoadOpenRecoveryCheckpoints(db *sql.DB, sessionID string) ([]RecoveryCheckpoint, error) {
+	return loadOpenRecoveryCheckpoints(db, db, sessionID)
+}
+
+func loadOpenRecoveryCheckpoints(db, cacheOwner *sql.DB, sessionID string) ([]RecoveryCheckpoint, error) {
 	if db == nil || sessionID == "" {
 		return nil, nil
 	}
-	checkpoints, err := loadRecoveryCheckpoints(db, `SELECT `+recoveryCheckpointColumns+`
+	checkpoints, err := loadRecoveryCheckpointsWithOwner(db, cacheOwner, `SELECT `+recoveryCheckpointColumns+`
 		FROM agent_recoveries
 		WHERE session_id=? AND state NOT IN (?, ?, ?, ?)
 		ORDER BY updated_at, incident_id
@@ -298,6 +315,10 @@ func LoadOpenRecoveryExecutionOwners(db *sql.DB) ([]RecoveryExecutionOwner, erro
 // loadRecoveryCheckpoints reads checkpoints and their list tails in one
 // transaction, so no checkpoint mixes a base with another write's tail.
 func loadRecoveryCheckpoints(db *sql.DB, query string, args ...any) ([]RecoveryCheckpoint, error) {
+	return loadRecoveryCheckpointsWithOwner(db, db, query, args...)
+}
+
+func loadRecoveryCheckpointsWithOwner(db, cacheOwner *sql.DB, query string, args ...any) ([]RecoveryCheckpoint, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -329,14 +350,19 @@ func loadRecoveryCheckpoints(db *sql.DB, query string, args ...any) ([]RecoveryC
 	result := make([]RecoveryCheckpoint, 0, len(found))
 	for _, item := range found {
 		checkpoint := item.checkpoint
+		if checkpoint.ArchivePrefix != nil {
+			if err := verifyArchiveCut(tx, checkpoint.ContextOwnerID, *checkpoint.ArchivePrefix); err != nil {
+				return nil, err
+			}
+		}
 		refs, err := recoveryListRefsTx(tx, checkpoint.Status.ID)
 		if err != nil {
 			return nil, err
 		}
-		if checkpoint.Archive, err = loadRecoveryListTx(tx, db, refs[recoveryArchiveField], recoveryArchiveField, item.archive); err != nil {
+		if checkpoint.Archive, err = loadRecoveryListTx(tx, cacheOwner, refs[recoveryArchiveField], recoveryArchiveField, item.archive); err != nil {
 			return nil, err
 		}
-		if checkpoint.ActiveContext, err = loadRecoveryListTx(tx, db, refs[recoveryActiveField], recoveryActiveField, item.active); err != nil {
+		if checkpoint.ActiveContext, err = loadRecoveryListTx(tx, cacheOwner, refs[recoveryActiveField], recoveryActiveField, item.active); err != nil {
 			return nil, err
 		}
 		result = append(result, checkpoint)
@@ -509,7 +535,7 @@ func scanRecoveryCheckpoint(scanner recoveryScanner) (RecoveryCheckpoint, []byte
 	checkpoint.PendingInput, checkpoint.TerminalSettlement = input.UserInput, input.TerminalSettlement
 	checkpoint.PlanningCycle = input.PlanningCycle
 	checkpoint.InFlightTools = input.InFlightTools
-	checkpoint.DisplayTimes = input.DisplayTimes
+	checkpoint.DisplayTimes, checkpoint.ArchivePrefix = input.DisplayTimes, input.ArchivePrefix
 	return checkpoint, archive, active, nil
 }
 

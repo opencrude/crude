@@ -452,7 +452,7 @@ CREATE TABLE IF NOT EXISTS plan_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_plan_events_plan ON plan_events(plan_id, revision);
-`
+` + archiveHeadsV5
 
 func Open(dbPath string) (*sql.DB, error) {
 	abs, err := filepath.Abs(dbPath)

@@ -19,6 +19,8 @@ type ContextState struct {
 	Generation uint64
 	Reason     string
 	Messages   []provider.ChatMessage
+	// ArchiveHead is set only on the result of a publication advancing it.
+	ArchiveHead *ArchiveHead
 }
 
 type ContextReplacement struct {
@@ -51,6 +53,10 @@ type ContextPublication struct {
 	Admissions       []CollaborationAdmission
 	Compaction       *CompactionRecord
 	ArchivePrevious  bool
+	ArchiveAdvance   *ArchiveAdvance
+	// SealRecovery marks the supplied Recovery as a suffix of the archive
+	// advanced by this exact transaction.
+	SealRecovery bool
 	// RuntimeState commits owner state (such as dequeueing an input) in the same
 	// transaction as its context and recovery checkpoint, before execution.
 	RuntimeState *RuntimeStateUpdate
@@ -78,6 +84,12 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 	defer sessionWrites.Since("publish context", start)
 	if db == nil || p.SessionID == "" || p.AgentID == "" {
 		return ContextState{}, errors.New("sessiondb: invalid context publication")
+	}
+	if p.ArchiveAdvance != nil && p.AgentID != p.SessionID {
+		return ContextState{}, errors.New("sessiondb: only the root can advance its archive")
+	}
+	if p.SealRecovery && (p.ArchiveAdvance == nil || p.Recovery == nil) {
+		return ContextState{}, errors.New("sessiondb: sealing recovery requires both its checkpoint and archive advance")
 	}
 	if p.Mutation.Replace != nil && len(p.Mutation.Append) != 0 {
 		return ContextState{}, errors.New("sessiondb: context publication cannot append and replace together")
@@ -181,7 +193,7 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 		}
 	}
 	next.Revision = actual + 1
-	if !semanticChanged && !transcriptChanged && !p.ArchivePrevious && p.Recovery == nil && len(p.Admissions) == 0 && p.Compaction == nil && p.RuntimeState == nil {
+	if !semanticChanged && !transcriptChanged && !p.ArchivePrevious && p.Recovery == nil && len(p.Admissions) == 0 && p.Compaction == nil && p.RuntimeState == nil && p.ArchiveAdvance == nil {
 		current.Messages = append([]provider.ChatMessage(nil), current.Messages...)
 		return current, nil
 	}
@@ -214,12 +226,22 @@ func PublishContext(db *sql.DB, p ContextPublication) (ContextState, error) {
 	if err := writeContextTailTx(tx, cacheKey, stored, write); err != nil {
 		return ContextState{}, err
 	}
+	if p.ArchiveAdvance != nil {
+		head, err := advanceArchiveTx(tx, p.SessionID, next.Revision, p.ArchiveAdvance)
+		if err != nil {
+			return ContextState{}, err
+		}
+		next.ArchiveHead = &head
+	}
 	var recorded func()
 	if p.Recovery != nil {
 		checkpoint := *p.Recovery
 		checkpoint.ContextOwnerID, checkpoint.ContextRevision = p.AgentID, next.Revision
 		checkpoint.ContextGeneration, checkpoint.ContextReason = next.Generation, next.Reason
 		checkpoint.ActiveContext = slices.Clip(next.Messages)
+		if p.SealRecovery {
+			checkpoint.ArchivePrefix = next.ArchiveHead
+		}
 		archive := checkpoint.Archive
 		if len(archive) != 0 && len(archive) == len(next.Messages) &&
 			((p.Mutation.Replace != nil && sameMessageArray(archive, p.Mutation.Replace.Messages)) ||
@@ -463,6 +485,26 @@ func LoadMessageIdentities(db *sql.DB, sessionID, agentID string) (MessageIdenti
 		identities.payloads[id] = raw
 	}
 	return identities, rows.Err()
+}
+
+func loadSelectedMessageIdentities(db *sql.DB, sessionID string, ids []string) (MessageIdentities, error) {
+	identities := MessageIdentities{payloads: make(map[string][]byte, len(ids))}
+	for _, id := range ids {
+		if _, exists := identities.payloads[id]; exists {
+			continue
+		}
+		var raw []byte
+		err := db.QueryRow(`SELECT message_json FROM immutable_message_identities WHERE internal_id=? AND session_id=? AND agent_id=?`,
+			id, sessionID, sessionID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return MessageIdentities{}, err
+		}
+		identities.payloads[id] = raw
+	}
+	return identities, nil
 }
 
 // Message decodes the registered message of id.

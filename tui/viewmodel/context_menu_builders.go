@@ -15,7 +15,6 @@ import (
 
 	"crude/tui/editor"
 	"crude/tui/input"
-	"crude/tui/rendering"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/diffview"
@@ -967,53 +966,28 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				}
 			}},
 			{Label: "Copy last response", Action: func() {
-				ml := m.activeMsgList()
-				if ml != nil {
-					text := ml.LastAssistantText()
-					if text != "" {
-						m.copyToClipboard(text)
-					}
-				}
+				m.runDetachedAsyncCmd(m.copyLastChatText(false))
 			}},
 			{Label: "Copy last code block", Action: func() {
-				ml := m.activeMsgList()
-				if ml == nil {
-					return
-				}
-				raw := ml.LastAssistantText()
-				_, code, ok := rendering.ExtractLastCodeBlock(raw)
-				if !ok {
-					m.Feedback.NotifyInfo("No code block in last assistant message")
-					return
-				}
-				m.copyToClipboard(code)
+				m.runDetachedAsyncCmd(m.copyLastChatText(true))
 			}},
 		},
 	})
 	if m.chat.screen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
 		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
 			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
-				role := ""
 				var canonical conversation.Message
-				canonicalFound := false
-				if node := m.AgentView.ActiveNode(); node != nil && node.State != nil && node.State.Messages != nil {
-					for _, msg := range node.State.Messages.Messages() {
-						if msg.InternalID == row.ID {
-							role = msg.Role
-							canonical = msg
-							canonicalFound = true
-							break
-						}
-					}
+				if node := m.AgentView.ActiveNode(); node != nil {
+					canonical, _ = m.chatCanonicalMessage(node.State, row.ID)
 				}
-				if role == conversation.RoleStatus && canonicalFound && canonical.HistorySafetySnapshot != "" {
+				if canonical.Role == conversation.RoleStatus && canonical.HistorySafetySnapshot != "" {
 					snapshotID := canonical.HistorySafetySnapshot
 					st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Local history", Items: []ui.ContextMenuItem{
 						{Label: "Undo this restore", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistoryForSnapshot(snapshotID)) }},
 						{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
 					}})
 				}
-				if role == conversation.RoleUser {
+				if canonical.Role == conversation.RoleUser {
 					sessionID, messageID := m.ActiveSession.SessionID, row.ID
 					agentID := m.AgentView.ActiveID()
 					active := agentID != "" && m.ws.AgentTurnActive(agentID)

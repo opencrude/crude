@@ -680,6 +680,9 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		for _, a := range u.Snapshot.Agents {
 			ids = append(ids, a.ID)
 			snapshots[a.ID] = a
+			if len(a.Messages) != 0 {
+				applied.Conversations = addConversationSeed(applied.Conversations, a.ID, shellport.ConversationSeed{Messages: a.Messages})
+			}
 		}
 		applied.SessionsChanged = true
 		applied.Follow = append(applied.Follow, shellport.ClientFilesChangedMsg{Owner: w, Changes: []coreprotocol.FileChange{{Resync: true}}})
@@ -694,6 +697,18 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		}
 		for _, delta := range u.Changes.Agents {
 			snapshots[delta.State.ID] = delta.State
+			if delta.Conversation.Reset && len(delta.Conversation.Upserts) != 0 {
+				applied.Conversations = addConversationSeed(applied.Conversations, delta.State.ID, shellport.ConversationSeed{
+					Messages: delta.Conversation.Upserts, Order: delta.Conversation.Order,
+				})
+			}
+		}
+		for _, update := range u.Conversations {
+			if update.Delta.Reset && len(update.Delta.Upserts) != 0 {
+				applied.Conversations = addConversationSeed(applied.Conversations, update.AgentID, shellport.ConversationSeed{
+					Messages: update.Delta.Upserts, Order: update.Delta.Order,
+				})
+			}
 		}
 		applied.SessionsChanged = u.Sessions != nil
 	}
@@ -730,6 +745,14 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		applied.Follow = append(applied.Follow, effect)
 	}
 	return applied, nil
+}
+
+func addConversationSeed(seeds map[string]shellport.ConversationSeed, id string, seed shellport.ConversationSeed) map[string]shellport.ConversationSeed {
+	if seeds == nil {
+		seeds = make(map[string]shellport.ConversationSeed)
+	}
+	seeds[id] = seed
+	return seeds
 }
 
 func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied, error) {

@@ -334,7 +334,7 @@ func appendPersistedMessageTx(tx *sql.Tx, sessionID string, value persistedMessa
 			return err
 		}
 	}
-	result, err := tx.Exec(`UPDATE sessions SET message_count=(SELECT COUNT(*) FROM messages),turn_count=MAX(turn_count,?) WHERE id=?`, value.Turn, sessionID)
+	result, err := tx.Exec(`UPDATE sessions SET message_count=message_count+1,turn_count=MAX(turn_count,?) WHERE id=?`, value.Turn, sessionID)
 	if err != nil {
 		return err
 	}

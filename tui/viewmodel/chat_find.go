@@ -34,6 +34,8 @@ func (m *App) chatFindChord(msg tea.KeyPressMsg) bool {
 // same top-right anchor the editor's window uses over its buffer.
 func (m *App) openChatFind() {
 	m.openTranscriptFind(m.chat.screen, m.chat.rect, "")
+	m.runDetachedAsyncCmd(m.readEarlierChat(m.chat.screen, true))
+	m.syncChatFindCounter()
 }
 
 // openTranscriptFind searches any row screen: a conversation, or a rendered
@@ -119,6 +121,10 @@ func (m *App) syncChatFindCounter() {
 // still running.
 func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFrameSpec {
 	count, current := m.find.chat.FindCounts()
+	status := m.find.chat.FindStatusText()
+	if p := m.subPaneProjections.Existing(m.find.chat.AgentID()); p != nil && p.history.loading {
+		status = "Reading earlier messages."
+	}
 	title := "Chat"
 	if m.find.chatTitle != "" {
 		title = m.find.chatTitle
@@ -138,7 +144,7 @@ func (m *App) chatFindSpec(fr *popup.FindReplaceState, w int) ui.FindReplaceFram
 		MatchCount:    count,
 		CurrentIdx:    current,
 		Error:         m.find.chat.FindError(),
-		StatusText:    m.find.chat.FindStatusText(),
+		StatusText:    status,
 	}
 }
 

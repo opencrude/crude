@@ -78,6 +78,14 @@ func (w *Workspace) OpenAgentSession(sessionID string) *workspace.NewSessionResu
 	return w.lifecycle(coreprotocol.OpenSession, &coreprotocol.InvocationSessionRequest{SessionID: sessionID, Selection: w.invocation})
 }
 
+// ReadEarlierChat reads an exact earlier page without extending the live
+// subscription or mutating another shell's scrollback.
+func (w *Workspace) ReadEarlierChat(ctx context.Context, request coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error) {
+	var page coreprotocol.ChatHistoryPage
+	err := w.call(ctx, coreprotocol.ReadChatHistory, &request, &page)
+	return page, err
+}
+
 func (w *Workspace) ForkAgentSession(sessionID string) *workspace.NewSessionResult {
 	return w.lifecycle(coreprotocol.ForkSession, &coreprotocol.InvocationSessionRequest{SessionID: sessionID})
 }

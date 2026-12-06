@@ -89,7 +89,7 @@ func (a *Agent) Run(
 	defer func() { a.checkpointRoute = nil }()
 	a.lastActiveContext = append([]provider.ChatMessage(nil), sessionMessages...)
 	a.lastArchive = append([]provider.ChatMessage(nil), a.ContextArchive...)
-	if a.ContextArchive == nil {
+	if a.ContextArchive == nil && a.ReviewArchive == nil {
 		a.lastArchive = append([]provider.ChatMessage(nil), sessionMessages...)
 	}
 	if ctx.Err() != nil && runtimeCh != nil {
@@ -192,7 +192,7 @@ func (a *Agent) Run(
 	archiveMsgs := []provider.ChatMessage{msgs[0]}
 	if a.ContextArchive != nil {
 		archiveMsgs = append(archiveMsgs, a.ContextArchive...)
-	} else {
+	} else if a.ReviewArchive == nil {
 		archiveMsgs = append(archiveMsgs, sessionMessages...)
 	}
 	var checkpointErr error
@@ -1611,7 +1611,17 @@ steps:
 				}
 				requestEmit(event)
 			}
-			a.permissionEvidence = newPermissionEvidence(archiveMsgs)
+			evidence := archiveMsgs
+			if a.ReviewArchive != nil {
+				history, err := a.ReviewArchive(reviewRequestCount, reviewActionCount+1)
+				if err != nil {
+					a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
+					a.emitError(emit, fmt.Errorf("cannot read accepted review evidence: %w", err))
+					return returnMessages()
+				}
+				evidence = append(history, archiveMsgs...)
+			}
+			a.permissionEvidence = newPermissionEvidence(evidence)
 			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, &lastReply, step)
 			for received := 0; received < len(runCalls); {
 				var r execResult

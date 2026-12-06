@@ -55,9 +55,9 @@ func reconcileInterruptedTools(messages []provider.ChatMessage, evidence ...prov
 // a resumed session. Existing snapshots retain their identity and timestamps.
 // The recovery envelope is current-format state, not a legacy fallback reader.
 //
-// transcript holds the stored rows read with sessiondb.TranscriptColumns.
-// Resume passes the rows it already read; without them they are read here.
-func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckpoint, transcript []sessiondb.TranscriptRow) error {
+// Resume passes the transcript and identities it read in the cold snapshot.
+// Without a snapshot, read the current evidence before repairing its tail.
+func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckpoint, source *sessiondb.ResumeHistory) error {
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
 	current, found, err := sessiondb.LoadContextState(s.db, s.sessionID, s.sessionID)
@@ -72,8 +72,19 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	}
 	// Reuse exact stored row metadata. Verify both the immutable identity
 	// and the messages table's projection before publishing.
-	if transcript == nil {
+	var transcript []sessiondb.TranscriptRow
+	var identities sessiondb.MessageIdentities
+	if source != nil {
+		transcript, identities = source.Transcript, source.Identities
+	} else if s.archive.tailOnly && checkpoint.ArchivePrefix != nil {
+		if transcript, identities, err = sessiondb.ReadIndexedRecoverySuffix(s.db, s.sessionID, checkpoint); err != nil {
+			return err
+		}
+	} else {
 		if transcript, err = sessiondb.LoadTranscript(s.db, s.sessionID, sessiondb.TranscriptColumns); err != nil {
+			return err
+		}
+		if identities, err = sessiondb.LoadMessageIdentities(s.db, s.sessionID, s.sessionID); err != nil {
 			return err
 		}
 	}
@@ -94,10 +105,6 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 		stored[id] = entries[i]
 		positions[id] = len(transcriptIDs)
 		transcriptIDs = append(transcriptIDs, id)
-	}
-	identities, err := sessiondb.LoadMessageIdentities(s.db, s.sessionID, s.sessionID)
-	if err != nil {
-		return err
 	}
 	archive := recoveryArchiveMessages(checkpoint.Archive)
 	inFlightIDs := make(map[string]provider.ChatMessage, len(checkpoint.InFlightTools))
@@ -276,6 +283,26 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 		shown[i] = sessiondb.DisplayedMessage(canonicals[i], metas[i])
 	}
 	durable := *checkpoint
+	if s.archive.tailOnly && checkpoint.ArchivePrefix != nil && *checkpoint.ArchivePrefix != s.archive.head {
+		// The root may have finalized after a checkpoint but before its
+		// settlement completed. The old cut was verified on read. Exclude
+		// only identities already sealed by the newer publication.
+		kept := 0
+		for i, message := range shown {
+			sealed, err := sessiondb.ArchiveContains(s.db, s.sessionID, s.archive.head, message.InternalID)
+			if err != nil {
+				return err
+			}
+			if sealed {
+				continue
+			}
+			shown[kept], turns[kept], metas[kept], times[kept] = message, turns[i], metas[i], times[i]
+			kept++
+		}
+		shown, turns, metas, times = shown[:kept], turns[:kept], metas[:kept], times[:kept]
+		prefix := s.archive.head
+		durable.ArchivePrefix = &prefix
+	}
 	durable.Archive, durable.ActiveContext = shown, active
 	state, err := s.publishRootContext(sessiondb.ContextPublication{
 		ExpectedRevision: current.Revision,
@@ -291,6 +318,7 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	s.msgs = append([]provider.ChatMessage(nil), shown...)
 	s.msgTurns, s.displayMetas, s.createdAts = turns, metas, times
 	checkpoint.Archive, checkpoint.ActiveContext = shown, append([]provider.ChatMessage(nil), state.Messages...)
+	checkpoint.ArchivePrefix = durable.ArchivePrefix
 	checkpoint.ContextRevision, checkpoint.ContextGeneration, checkpoint.ContextReason = state.Revision, state.Generation, state.Reason
 	return nil
 }

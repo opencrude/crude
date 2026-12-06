@@ -38,6 +38,9 @@ type subPaneProjection struct {
 	expanded bool
 
 	source *transcript.Conversation
+	// initial owns a detached build while a dense, new transcript projects.
+	initial *initialChatProjection
+	history earlierChatProjection
 	// A local thought renderer is a filtered projection of a canonical agent
 	// conversation; generic embedded sync must not replace it with all messages.
 	localThinking bool
@@ -265,6 +268,9 @@ func (reg *subPaneProjectionRegistry) SyncFromWorkspace(paneID string, conversat
 	if conversation == nil {
 		return
 	}
+	if p.initial != nil {
+		return
+	}
 	if p.source == conversation && p.renderer.SourceVersion() == conversation.Version() && p.renderer.SourceGeneration() == conversation.SourceGeneration() {
 		return
 	}
@@ -276,13 +282,14 @@ func (reg *subPaneProjectionRegistry) SyncFromWorkspace(paneID string, conversat
 		p.scroll = ui.NewScrollModel()
 		p.scroll.SetAutoScroll(true)
 		p.renderer.BindPaneScroll(p.scroll)
+		p.history = earlierChatProjection{}
 	}
-	if p.source != conversation || !syncConversationChanges(p.renderer, conversation) {
+	if p.source != conversation || !syncConversationChangesWithHistory(p.renderer, conversation, p.history.rows) {
 		messages, version := chatMessagesFromConversation(conversation)
 		if p.source != conversation {
 			p.renderer.InvalidateSource()
 		}
-		p.renderer.SyncMessages(messages, version, conversation.SourceGeneration())
+		p.renderer.SyncMessages(chatWithEarlierRows(p.history.rows, messages), version, conversation.SourceGeneration())
 	}
 	p.source = conversation
 	if scroll {
@@ -534,7 +541,7 @@ func (m *App) subPaneContentForRegistry(reg *subPaneProjectionRegistry) chatproj
 			// followed as it grows.
 			p.scroll.SetAutoScroll(false)
 		}
-		if !m.thinking.syncLocal(reg, sp) {
+		if !m.syncLocalThinking(reg, sp) {
 			reg.SyncFromWorkspace(paneID, sp.Messages, false)
 			m.thinking.present(p.renderer, sp.Messages)
 		}
