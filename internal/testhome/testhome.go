@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Run points every profile root Crude resolves at one fresh directory, runs the
@@ -24,8 +25,26 @@ func Run(m *testing.M) int {
 	}
 	home := os.Getenv("HOME")
 	code := m.Run()
-	_ = os.RemoveAll(home)
+	remove(home)
 	return code
+}
+
+// remove deletes the test home. A process the tests started can hold a file
+// in it for a moment after the tests end, and on Windows a single removal then
+// leaves the directory behind, so the removal is retried for a short time.
+func remove(home string) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := os.RemoveAll(home)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			_, _ = fmt.Fprintln(os.Stderr, "testhome: the test home was not removed:", err)
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func isolate() error {

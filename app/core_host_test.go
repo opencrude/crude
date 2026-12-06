@@ -57,14 +57,34 @@ func coreTestHome(t *testing.T) string {
 	// profile it would select the development profile beside this one.
 	t.Setenv("CRUDE_HOME", home)
 	t.Setenv("CRUDE_APP_TEST_MAIN", "1")
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = StopCore(ctx, home, true)
-		waitCoreGone(t, home, 15*time.Second)
-		_ = os.RemoveAll(home)
-	})
+	t.Cleanup(func() { removeCoreHome(t, home) })
 	return home
+}
+
+// removeCoreHome stops the test's cores and deletes their home. A core keeps
+// its copied executable and databases open until its process exits, a moment
+// after it stops answering. A core that an autostart race launched late can
+// also start after the first one stopped, and it then waits a minute for
+// clients. On Windows a single stop and removal left about 100 MB behind on
+// every test run, so both repeat until the home is gone.
+func removeCoreHome(t *testing.T, home string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, _ = StopCore(ctx, home, true)
+		cancel()
+		waitCoreGone(t, home, 15*time.Second)
+		err := os.RemoveAll(home)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("the test core's home was not removed; a core process may still run: %v", err)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func waitCoreGone(t *testing.T, home string, limit time.Duration) bool {
