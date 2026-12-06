@@ -181,17 +181,6 @@ If Crude is useful to you, star the repository. It helps other developers find i
 
 See [all contributors](https://github.com/opencrude/crude/graphs/contributors).
 
-## Code signing policy
-
-Windows releases are not signed yet. Smart App Control blocks unsigned programs, and SmartScreen warns about an unknown publisher. Crude has applied to SignPath Foundation for free code signing. Signed releases will state:
-
-> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- **What is signed:** `crude.exe` and `install.ps1` in each Windows release on [GitHub Releases](https://github.com/opencrude/crude/releases). Files from other projects are not signed with this certificate.
-- **How:** GitHub Actions builds each release from this public repository ([release workflow](.github/workflows/release.yml)). Only those builds go to signing. SignPath keeps the private key in a hardware security module.
-- **Committers and reviewers:** [members of the opencrude organization](https://github.com/orgs/opencrude/people). Each pull request needs an approving review before it merges.
-- **Approvers:** [organization owners](https://github.com/orgs/opencrude/people?query=role%3Aowner). An approver approves each signing request by hand.
-
 ## Privacy
 
 Crude sends no telemetry, analytics or usage data. It connects only to:
