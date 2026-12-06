@@ -130,6 +130,7 @@ func New(root string, saves *docsave.Service, lsp *langserver.Manager, state ...
 	return s
 }
 
+// Open opens or attaches to a document for owner without requiring an existing file.
 func (s *Service) Open(owner document.Owner, path string) (document.Snapshot, error) {
 	return s.OpenPath(owner, path, false)
 }
@@ -336,6 +337,8 @@ func cloneDocument(s document.Snapshot) document.Snapshot {
 	s.Saved = bytes.Clone(s.Saved)
 	return s
 }
+
+// Snapshot returns a detached copy of the current accepted document.
 func (s *Service) Snapshot(id string) (document.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -474,6 +477,7 @@ func (s *Service) commit(d *liveDocument, c document.Change) (int, error) {
 	return len(d.journal) - 1, nil
 }
 
+// Apply applies a document change against its declared base revision and records a receipt.
 func (s *Service) Apply(c document.Change) (document.Receipt, error) {
 	s.mu.Lock()
 	defer func() { s.mu.Unlock(); s.changed(c.DocumentID) }()
@@ -522,9 +526,12 @@ func (s *Service) commitEditGroup(d *liveDocument, c document.Change) error {
 	return nil
 }
 
+// Undo undoes the last change available to owner at the expected document revision.
 func (s *Service) Undo(owner document.Owner, id, requestID string, expected uint64) (document.Receipt, error) {
 	return s.history(false, owner, id, requestID, expected)
 }
+
+// Redo reapplies the next change available to owner at the expected document revision.
 func (s *Service) Redo(owner document.Owner, id, requestID string, expected uint64) (document.Receipt, error) {
 	return s.history(true, owner, id, requestID, expected)
 }
@@ -769,6 +776,8 @@ func (s *Service) ReleaseDetached(owner document.Owner) {
 		s.closeLanguageView(d)
 	}
 }
+
+// Close stops document watching and retires retained document and insight state.
 func (s *Service) Close() {
 	s.watch.close()
 	s.mu.Lock()
@@ -933,6 +942,8 @@ func cloneChange(c document.Change) document.Change {
 	c.Edits = append([]document.Edit(nil), c.Edits...)
 	return c
 }
+
+// Sync returns the changes after a revision or a reset snapshot if a delta is unavailable.
 func (s *Service) Sync(owner document.Owner, id string, after uint64) (document.SyncResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -983,6 +994,7 @@ type DocumentChangedMsg struct{ ID string }
 func (s *Service) SetEventBus(bus *eventbus.Bus) { s.mu.Lock(); s.bus = bus; s.mu.Unlock() }
 func (s *Service) changed(id string)             { s.notifyDocument(id); s.watch.changed(id) }
 
+// Format formats the accepted revision and applies the result only if that revision is still current.
 func (s *Service) Format(ctx context.Context, owner document.Owner, id, requestID string, revision uint64) (document.Snapshot, error) {
 	s.mu.Lock()
 	d, err := s.owned(owner, id)
@@ -1020,6 +1032,8 @@ type OpenDocumentEvidence struct {
 	Conflict bool
 }
 
+// InspectOpenDocuments reads accepted open-document evidence without waiting
+// for the document lock. False reports unavailable evidence.
 func (s *Service) InspectOpenDocuments() ([]OpenDocumentEvidence, bool) {
 	// A slow save must not hide every other diagnostic for its duration.
 	if !s.mu.TryLock() {
@@ -1041,6 +1055,7 @@ func (s *Service) InspectOpenDocuments() ([]OpenDocumentEvidence, bool) {
 	return out, true
 }
 
+// WorkingSetBrief returns a bounded summary of named open documents for the logical workspace root.
 func (s *Service) WorkingSetBrief(workDir string) *insight.WorkingSetEvidence {
 	// An isolated run must not treat the logical workspace's files as its
 	// own open checkout. A headless logical run can see accepted named files.

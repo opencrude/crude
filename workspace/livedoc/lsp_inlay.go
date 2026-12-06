@@ -55,6 +55,7 @@ func (v *inlayView) retire() {
 	v.items, v.check, v.rawBytes = nil, nil, 0
 }
 
+// ValidView checks that a feature view has a bounded UTF-8 ID and a positive sequence.
 func ValidView(view string, sequence uint64) bool {
 	return view != "" && len(view) <= 128 && utf8.ValidString(view) &&
 		!strings.ContainsAny(view, "\x00\r\n") && sequence > 0

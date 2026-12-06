@@ -101,6 +101,7 @@ func (s *Screen) SetError(message string) {
 	s.rebuildActions()
 }
 
+// SetSet validates and displays the retained code-action set without applying any action.
 func (s *Screen) SetSet(set livedoc.CodeActionSet) {
 	total := 0
 	for i, row := range set.Items {

@@ -7,6 +7,7 @@ import (
 	"crude/types/conversation"
 )
 
+// BeginIdleLease fences new document work if no views are open and returns a function that releases the fence.
 func (s *Service) BeginIdleLease() (func(), error) {
 	if !s.mu.TryLock() {
 		return nil, conversation.IdleSettling("document operation is still running")
