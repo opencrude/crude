@@ -5,11 +5,15 @@ package statuscenter
 type RepairTarget string
 
 const (
-	// RepairSettings selects Settings as the repair target for an operation issue.
-	RepairSettings   RepairTarget = "settings"
-	RepairAccounts   RepairTarget = "accounts"
-	RepairMainAgent  RepairTarget = "main_agent"
-	RepairNetwork    RepairTarget = "network"
+	// RepairSettings opens application Settings when the user requests a repair.
+	RepairSettings RepairTarget = "settings"
+	// RepairAccounts opens account settings so the user can choose or add an account.
+	RepairAccounts RepairTarget = "accounts"
+	// RepairMainAgent opens Settings for the workspace's main agent role.
+	RepairMainAgent RepairTarget = "main_agent"
+	// RepairNetwork opens the network connection section of Settings.
+	RepairNetwork RepairTarget = "network"
+	// RepairConfigFile opens the affected configuration file in the editor.
 	RepairConfigFile RepairTarget = "config_file"
 )
 
