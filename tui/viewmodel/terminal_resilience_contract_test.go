@@ -23,7 +23,7 @@ func TestTerminalDockShortWindowMatrix(t *testing.T) {
 	app.width = 80
 	screen := app.ensureTermScreen("compact-matrix", "compact")
 	app.terminals.dock.Mount("compact-matrix", screen)
-	t.Cleanup(func() { app.dropTermScreen("compact-matrix") })
+	t.Cleanup(func() { app.terminals.dropScreen("compact-matrix") })
 
 	// The dock hides when the usable band (between the header and the status
 	// bar) cannot render a terminal. Derive the boundary from the current
@@ -84,10 +84,10 @@ func TestTerminalOutputMaterializesScreenBeforeExplicitRegistration(t *testing.T
 		t.Fatalf("Create: %v", err)
 	}
 	t.Cleanup(func() {
-		app.dropTermScreen(info.ID)
+		app.terminals.dropScreen(info.ID)
 		mgr.Close(info.ID)
 	})
-	app.dropTermScreen(info.ID)
+	app.terminals.dropScreen(info.ID)
 	if app.terminals.screens[info.ID] != nil {
 		t.Fatal("fixture unexpectedly registered a terminal screen")
 	}
@@ -164,14 +164,14 @@ func TestTerminalManagerErrorsReachFeedback(t *testing.T) {
 			run: func(app *App) {
 				runTerminalCommand(t, app, app.terminalCommand(shellterm.Command{ID: "missing", Kind: shellterm.CommandPaste, Paste: []byte("x")}))
 			},
-			want: "Terminal command failed",
+			want: "Could not send input to the terminal.",
 		},
 		{
 			name: "resize",
 			run: func(app *App) {
 				runTerminalCommand(t, app, app.terminalCommand(shellterm.Command{ID: "missing", Kind: shellterm.CommandResize, Cols: 1, Rows: 1}))
 			},
-			want: "Terminal command failed",
+			want: "Could not resize the terminal.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

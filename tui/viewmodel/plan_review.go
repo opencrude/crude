@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"hash/maphash"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreclient"
 	"crude/core/shellport"
 	"crude/text/anchor"
 	"crude/tui/editor"
@@ -20,6 +22,8 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/conversation"
+	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // Plan review: every plan a session proposes in Plan mode is a revision with
@@ -322,7 +326,7 @@ func (m *App) applyPlanRevisionOpened(msg planRevisionOpenedMsg) tea.Cmd {
 	}
 	m.planReviewChanged()
 	if msg.err != nil {
-		m.Feedback.NotifyError("The plan did not open. " + sentence(msg.err.Error()))
+		m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Could not open the plan."), usertext.Detail(msg.err))
 		return nil
 	}
 	if views := m.documentViews(msg.path); len(views) > 0 {
@@ -552,12 +556,38 @@ func (m *App) applyPlanCommentEdited(msg planCommentEditedMsg) tea.Cmd {
 		}
 		return nil
 	}
-	m.Feedback.NotifyError("The comment was not saved. " + sentence(msg.err.Error()))
-	// Keep the typed text: reopen the prompt with it.
-	if doc, ok := m.planDocumentOf(msg.editor); ok && msg.edit.Op != conversation.PlanCommentDelete && doc.revision.Open() {
-		op := msg.edit.Op
-		m.openPlanCommentPrompt(msg.editor, doc, msg.edit.Comment, op)
+	const failed = "Could not save the comment."
+	summary, diagnostic := usertext.ReasonOr(msg.err, failed), usertext.Detail(msg.err)
+	_, uncertain := errors.AsType[*coreclient.UncertainError](msg.err)
+	if uncertain {
+		summary = "Crude could not confirm the change. Check the comments in the plan."
 	}
+	body := msg.edit.Comment.Body
+	if msg.edit.Op == conversation.PlanCommentDelete || body == "" {
+		m.Feedback.NotifyErrorDetail(summary, diagnostic)
+		return nil
+	}
+	if !uncertain && m.EditorState.Editor == msg.editor && m.TextPrompt == nil {
+		if doc, ok := m.planDocumentOf(msg.editor); ok && doc.agentID == msg.agentID &&
+			doc.revision.Number == msg.edit.Revision && doc.latest == msg.edit.Revision && doc.revision.Open() {
+			m.Feedback.NotifyErrorDetail(summary, diagnostic)
+			m.openPlanCommentPrompt(msg.editor, doc, msg.edit.Comment, msg.edit.Op)
+			return nil
+		}
+	}
+	// A refused or uncertain save must not overwrite an open prompt or start
+	// another edit. Offer the exact text to copy without logging it.
+	title := "Could not save the comment"
+	if summary == failed {
+		summary = ""
+	}
+	if uncertain {
+		title = "Comment save not confirmed"
+	}
+	m.presentOperationIssuePrompt(operationIssuePrompt{
+		OperationIssue: statuscenter.OperationIssue{Title: title, Summary: summary},
+		action:         operationIssueAction{label: "Copy comment text", run: func() tea.Cmd { return m.clipboardCopyCommand(body) }},
+	}, diagnostic)
 	return nil
 }
 
@@ -593,19 +623,6 @@ func quotePreview(text string) string {
 		text = rendering.TruncateVisual(text, 40, "…")
 	}
 	return "\"" + text + "\""
-}
-
-// sentence makes an error message a sentence that ends with a period.
-func sentence(text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	text = strings.ToUpper(text[:1]) + text[1:]
-	if !strings.HasSuffix(text, ".") {
-		text += "."
-	}
-	return text
 }
 
 func countNoun(count int, noun string) string {
@@ -675,7 +692,11 @@ func (m *App) applyPlanSettled(msg planSettledMsg) tea.Cmd {
 	}
 	m.planReviewChanged()
 	if msg.err != nil {
-		m.Feedback.NotifyError(sentence(msg.err.Error()))
+		summary := usertext.ReasonOr(msg.err, "Could not finish the plan review.")
+		if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.err); uncertain {
+			summary = "Crude could not confirm the plan choice. Open the plan to see its current state."
+		}
+		m.Feedback.NotifyErrorDetail(summary, usertext.Detail(msg.err))
 		if msg.settle.Action == conversation.PlanReviewNewSession {
 			m.reofferPlanDecision(msg)
 		}

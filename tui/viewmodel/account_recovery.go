@@ -1,27 +1,36 @@
 package viewmodel
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"crude/types/statuscenter"
 )
 
-// showAccountRecovery preserves the exact failure along with a deliberate repair
-// action; it never chooses a replacement account or replays the failed operation.
-func (m *App) showAccountRecovery(resumed bool, detail string) {
-	issue := statuscenter.OperationIssue{Title: "Account required", Summary: "Main Agent needs an account", Detail: detail,
-		Guidance: "Add an account, select it for Main Agent, then create the session.", Target: statuscenter.RepairAccounts}
-	if !resumed && len(m.ws.AllAccounts()) > 0 {
-		issue.Target = statuscenter.RepairMainAgent
-		issue.Guidance = "Review Main Agent's selected account and model in Application Settings, then create the session."
-	}
-	if resumed {
-		issue.Summary = "This session needs an account"
-		issue.Guidance = "Your conversation is still available. Add an account, then select and Save it in Session Settings."
-		if m.ActiveSession != nil && len(m.ws.AllAccounts()) > 0 {
-			issue.Target = statuscenter.RepairSessionAccount
-			issue.Guidance = "Your conversation is still available. Choose an account and Save the session settings before sending another prompt."
-		} else if m.ActiveSession == nil {
-			issue.Guidance = "The session could not open. Review its saved accounts, then try resuming again."
+// showAccountRecovery offers repair for the affected session, never for a
+// different session that happens to be selected when a resume fails.
+func (m *App) showAccountRecovery(sessionID, detail string) {
+	active := m.ActiveSession
+	prompt := operationIssuePrompt{OperationIssue: statuscenter.OperationIssue{
+		Title:    "Could not open the session",
+		Summary:  "Crude could not use the session's account.",
+		Target:   statuscenter.RepairAccounts,
+		Guidance: "Check the account in Accounts, then open the session again.",
+		Detail:   detail,
+	}}
+	if active != nil && active.SessionID == sessionID && m.ws.SessionsByID()[sessionID] == active {
+		prompt.Title, prompt.Summary = "This session needs an account", ""
+		if len(m.ws.AllAccounts()) == 0 {
+			prompt.Guidance = "Add an account, then select it in Session Settings."
+		} else {
+			prompt.Target = ""
+			prompt.Guidance = "Choose an account in Session Settings, then select Save."
+			prompt.action = operationIssueAction{label: "Choose account", run: func() tea.Cmd {
+				if m.ActiveSession != active || m.ws.SessionsByID()[sessionID] != active || m.activeSessionDeck() == nil {
+					m.Feedback.NotifyInfo("Open the session before you change its account.")
+					return nil
+				}
+				return m.openSessionAccountPicker()
+			}}
 		}
 	}
-	m.presentOperationIssue(issue)
+	m.presentOperationIssuePrompt(prompt, "")
 }

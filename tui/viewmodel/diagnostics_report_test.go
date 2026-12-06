@@ -52,7 +52,8 @@ func TestDiagnosticsReportCommandTellsWhereTheReportIs(t *testing.T) {
 	if copyPath := app.applyDiagnosticsReportSaved(saved); copyPath == nil {
 		t.Fatal("the report path was not copied")
 	}
-	if notice := newestNotice(t, app); !strings.Contains(notice.Summary, path) || !strings.Contains(notice.Summary, "Read it before you share it") {
+	if notice := newestNotice(t, app); !strings.Contains(notice.Summary, path) ||
+		!strings.Contains(notice.Summary, "Read it before you share it") || strings.Contains(notice.Summary, "copied") {
 		t.Fatalf("saved notice = %q", notice.Summary)
 	}
 
@@ -61,7 +62,8 @@ func TestDiagnosticsReportCommandTellsWhereTheReportIs(t *testing.T) {
 	if app.applyDiagnosticsReportSaved(saved) != nil {
 		t.Fatal("a failed report copied a path")
 	}
-	if notice := newestNotice(t, app); notice.Severity != statuscenter.SeverityError || !strings.Contains(notice.Summary, "no space left on device") {
+	if notice := newestNotice(t, app); notice.Severity != statuscenter.SeverityError ||
+		notice.Summary != "Could not save the diagnostics report." || notice.Detail != result.Error() {
 		t.Fatalf("failure notice = %+v", notice)
 	}
 

@@ -6,7 +6,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -56,12 +55,12 @@ func TestLocalDiffExactOwnerActionsAndSnapshotStates(t *testing.T) {
 	if got := paintedText(buf); !strings.Contains(got, "Updating the comparison") || !strings.Contains(got, "changed") {
 		t.Fatal("loading erased old snapshot")
 	}
-	s.SetError(errors.New("source unavailable"))
+	s.SetErrorText("The source is unavailable. Open the file again.")
 	h.Paint(buf)
-	if got := paintedText(buf); !strings.Contains(got, "source unavailable") || !strings.Contains(got, "original") {
+	if got := paintedText(buf); !strings.Contains(got, "The source is unavailable. Open the file again.") || !strings.Contains(got, "original") {
 		t.Fatal("error erased evidence")
 	}
-	s.SetError(nil)
+	s.SetErrorText("")
 	s.SetNotice("Snapshot changed; refresh to compare current versions")
 	h.Paint(buf)
 	if !strings.Contains(paintedText(buf), "Snapshot changed") {

@@ -643,6 +643,14 @@ func CoreStatus(ctx context.Context, home string) (coreprotocol.CoreStatus, erro
 	return status, err
 }
 
+type coreStopOutcomeError struct{ cause error }
+
+func (e *coreStopOutcomeError) Error() string { return "core stop result unknown: " + e.cause.Error() }
+func (e *coreStopOutcomeError) Unwrap() error { return e.cause }
+func (*coreStopOutcomeError) UserText() string {
+	return "Crude could not confirm that it stopped. Run crude --core-status before you try again."
+}
+
 // StopCore asks the running core to shut down. Active work refuses the stop
 // unless force is set; the result names that work either way.
 func StopCore(ctx context.Context, home string, force bool) (coreprotocol.ShutdownResult, error) {
@@ -681,15 +689,18 @@ func StopCore(ctx context.Context, home string, force bool) (coreprotocol.Shutdo
 		return result, err
 	}
 	if err := corewire.WriteMessage(stream, body); err != nil {
-		return result, fmt.Errorf("core stop outcome unknown; inspect the original owner before retrying: %w", err)
+		return result, &coreStopOutcomeError{err}
 	}
 	body, err = corewire.NewReader(stream, coreprotocol.LifecycleMaxMessage).Next()
 	if err != nil {
-		return result, fmt.Errorf("core stop outcome unknown; inspect the original owner before retrying: %w", err)
+		return result, &coreStopOutcomeError{err}
 	}
 	result, err = coreprotocol.DecodeLifecycleResult(body)
 	_ = stream.CloseWrite()
-	return result, err
+	if err != nil {
+		return result, &coreStopOutcomeError{err}
+	}
+	return result, nil
 }
 
 // newWorkspace constructs a retained workspace exactly as an interactive start

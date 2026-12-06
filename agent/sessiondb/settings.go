@@ -54,7 +54,7 @@ func LoadAgentSettingOverrides(db *sql.DB, sessionID string) (map[string]AgentSe
 			APIStandard: standard.String, ThinkingEffort: thinking.String,
 			Inherit: inherit.String,
 		}
-		if compact.Valid {
+		if compact.Valid && setting.ValidCompactionChoice(int(compact.Int64)) {
 			value := int(compact.Int64)
 			override.ContextCompactionPercent = &value
 		}
@@ -74,9 +74,6 @@ func LoadAgentSettingOverrides(db *sql.DB, sessionID string) (map[string]AgentSe
 		}
 		if override.Inherit != "main" && override.Inherit != "workspace" {
 			override.Inherit = ""
-		}
-		if override.ContextCompactionPercent != nil && (*override.ContextCompactionPercent < 0 || *override.ContextCompactionPercent > 100) {
-			override.ContextCompactionPercent = nil
 		}
 		if override.ContextRetentionTokens != nil && (*override.ContextRetentionTokens < setting.MinContextRetentionTokens || *override.ContextRetentionTokens > setting.MaxContextRetentionTokens) {
 			override.ContextRetentionTokens = nil

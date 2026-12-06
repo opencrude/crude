@@ -1382,12 +1382,24 @@ func (m *App) applyQuestionReply(msg questionReplyMsg) {
 	if msg.workspace != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return
 	}
-	if msg.err != nil || !msg.receipt.Accepted || msg.receipt.BlockID != msg.blockID {
-		m.Feedback.NotifyError("Crude cannot confirm that your answer was sent. Your draft is kept.")
-		return
-	}
 	state := m.promptForScreen(msg.target)
 	if state == nil || state.request.agentID != msg.agentID || state.request.blockID != msg.blockID {
+		return
+	}
+	if msg.err != nil || msg.receipt.BlockID != msg.blockID {
+		if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.err); uncertain || msg.err == nil {
+			detail := "The reply did not identify this question."
+			if msg.err != nil {
+				detail = msg.err.Error()
+			}
+			m.Feedback.NotifyErrorDetail("Crude could not confirm your answer. Check the conversation before you send it again.", detail)
+		} else {
+			m.Feedback.NotifyFailure("Could not send your answer", msg.err)
+		}
+		return
+	}
+	if !msg.receipt.Accepted {
+		m.Feedback.NotifyError("Crude did not accept your answer.")
 		return
 	}
 	m.removeAgentPrompt(state)

@@ -5,12 +5,13 @@
 > and CLI messages.
 
 Crude writes for a user who does not know how Crude works inside. Text tells the
-user what is true, what changed and what to do next. It does not teach the
-implementation.
+user what is true, what changed and what to do next, when those facts matter.
+It does not teach the implementation.
 
 ## Style
 
-Text follows ASD-STE100 (Simplified Technical English):
+Text follows the writing rules in
+[ASD-STE100 (Simplified Technical English)](https://www.asd-ste100.org/):
 
 - Use short sentences. Procedural sentences have no more than 20 words.
   Descriptive sentences have no more than 25 words.
@@ -42,12 +43,12 @@ Text follows ASD-STE100 (Simplified Technical English):
 4. **Be honest without hedging words.** If Crude does not know, say "Not
    checked yet" or "No results yet", and say what makes results appear. Do not
    claim that a project is clean when no checker ran.
-5. **Errors have three parts when the cause is known.** What failed, the reason
-   the user can act on, and what to do: "Could not start gopls. The file `gopls` was not found.
-   Install gopls or set its path in Language Tools settings." Put technical
-   detail in an expandable detail or the log, not in the headline. If Crude
-   cannot identify the cause, name the failed action. Do not guess, add stock
-   instructions to retry or show a Settings button that cannot fix it.
+5. **Say what stopped, name what is at risk, give the next safe action.**
+   These are not three required sentences. Say only what the user needs to
+   decide what to do. Name the cause if Crude knows it and it changes that
+   decision. Put the technical evidence in Details or Notices. Do not guess,
+   add stock instructions to retry, or show a Settings button that cannot fix
+   the problem.
 6. **One line first, detail on demand.** A status line, pill or header segment
    has one short phrase. Longer explanations go in a tooltip, details row or
    dialog the user opens.
@@ -74,6 +75,15 @@ then report the result as an error.
   [workspace trust settings](settings.md#workspace-analysis-trust) describe
   the prompt and its choices.
 
+Distinguish work that the user can still see from work that will survive a
+restart. For example, for a failed workspace switch, write **Could not switch
+workspaces** and “Crude could not save a draft. Copy the draft before you
+close this Crude window.” Offer **Copy draft text** only if it can copy the affected
+draft. Do not state where the text is visible, or imply that it is saved.
+Keep the diagnostic reason in Notices without including the draft text.
+Error dialogs keep diagnostic text behind **Details**. Show the failed action
+and any safe recovery step before the user opens Details.
+
 ## One owner for each message
 
 The owner of a state derives its user-facing status once. The editor header,
@@ -87,8 +97,13 @@ what can safely be done. Use `NotifyErrorDetail` for a specific summary plus
 technical evidence. In an operation dialog, set a repair target only when the
 button goes to a control that can fix this problem.
 
-Run `go run ./tools/textgate -list` for the text written directly into known
-Go notice, panel, and dialog fields. `make design-audit` checks those fields
+Pass a panel message as text when the owner knows what to say. Do not wrap
+display text in a Go error just to pass it to the panel.
+
+Run `go run ./tools/textgate -list` for the known Go notice, panel, dialog,
+display, and console paths. A `computed` entry needs review at its source.
+A `display` entry needs human review to distinguish a message from content.
+`make design-audit` checks the literal text in the known message fields
 for direct error dumps, filler, selected internal terms and sentence length.
 It does not check text assembled elsewhere, developer logs, tool output, or
 user or model content. Review the rendered result as well as running the gate.
@@ -101,6 +116,23 @@ user or model content. Review the rendered result as well as running the gate.
 - Is the text no longer than needed? Remove words that do not change the
   meaning.
 - Is the same state shown with the same words on every surface?
+- Can someone who has not read the code tell what stopped and what to do next
+  from the first screen? Test the button, the safe default, and the message at
+  a narrow size. A passing text check is not a substitute for this review.
+
+For a delayed answer, distinguish **still working**, **did not change
+anything**, and **cannot confirm the result**. Do not offer another write
+while the first may have succeeded. Offer a check of the original result if
+Crude can perform it. A notice in history must not offer a control for a
+different, newer problem.
+
+Use the [Nielsen Norman Group error-message rubric](https://www.nngroup.com/articles/error-messages-scoring-rubric/)
+to check visibility, communication, and recovery. Use the
+[Windows writing guide](https://learn.microsoft.com/en-us/windows/apps/design/style/writing-style)
+for tone: lead with what matters, take responsibility, and use familiar words.
+Use the [GOV.UK service problem pattern](https://design-system.service.gov.uk/patterns/problem-with-the-service-pages/)
+to distinguish a failure in Crude from input the user can correct. Preserve
+the user's input and say whether it was saved if that affects their next step.
 
 ## Settled result words
 

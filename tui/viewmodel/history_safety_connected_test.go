@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
+	"crude/types/statuscenter"
 	"crude/workspace/livedoc"
 )
 
@@ -266,8 +268,17 @@ func TestConnectedHistorySafetyLostReplyChecksOriginalWithoutRepeating(t *testin
 		t.Fatal("lost reply did not retain exact unresolved original operation", op, lost.calls)
 	}
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Check original") ||
+		!strings.Contains(paint, "Crude could not confirm the change") ||
+		strings.Contains(paint, "injected lost final protection reply") || strings.Contains(paint, op.requestID) ||
 		strings.Contains(paint, "Release protection") || strings.Contains(paint, "Retry") {
 		t.Fatal("ambiguous effect offered a new mutation instead of original observation", paint)
+	}
+	records := one.app.ws.Status().Notifications(true)
+	if !slices.ContainsFunc(records, func(record statuscenter.NotificationRecord) bool {
+		return record.Summary == "Crude could not confirm a snapshot protection change." &&
+			strings.Contains(record.Detail, "injected lost final protection reply")
+	}) {
+		t.Fatal("technical evidence was not kept separately in Notices", records)
 	}
 	historySafetyClick(t, one, historyscreen.ActionSafetyCheck)
 	remoteJourneyUntil(t, f.shells, func() bool {

@@ -14,8 +14,10 @@ import (
 
 	"crude/agent/session"
 	"crude/agent/sessiondb"
+	"crude/types/insight"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/localhistory"
 )
 
 const (
@@ -81,15 +83,40 @@ func (f *Fault) UserText() string {
 		return "Crude cannot tell if it finished. Check the result before you try again."
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
+	case FaultPlanReviewRefused:
+		return f.Message // The plan review owner supplied user text, not a raw cause.
+	case FaultBackupUnavailable:
+		return localhistory.ErrBackupUnavailable.UserText()
+	case FaultSignatureHelpUnsupported:
+		return insight.ErrSignatureHelpUnsupported.UserText()
 	}
 	return ""
 }
 
 const FaultFileNotFound = "file_not_found"
 
-// Is preserves the distinction between an absent file and an unreadable file
-// for both document opens and verified file transfers.
-func (f *Fault) Is(target error) bool { return target == fs.ErrNotExist && f.Code == FaultFileNotFound }
+// FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
+const FaultPlanReviewRefused = "plan_review_refused"
+
+// FaultBackupUnavailable means Crude refused the operation before changing files.
+const FaultBackupUnavailable = "backup_unavailable"
+
+// FaultSignatureHelpUnsupported means the server does not offer parameter information.
+const FaultSignatureHelpUnsupported = "signature_help_unsupported"
+
+// Is preserves the domain reason for recognized faults across the connection.
+func (f *Fault) Is(target error) bool {
+	switch f.Code {
+	case FaultFileNotFound:
+		return target == fs.ErrNotExist
+	case FaultSignatureHelpUnsupported:
+		return target == insight.ErrSignatureHelpUnsupported
+	case FaultBackupUnavailable:
+		return target == localhistory.ErrBackupUnavailable
+	default:
+		return false
+	}
+}
 
 // FaultDocumentConflict reports that a document's file changed on disk while
 // its text was unsaved. The document stays unchanged; a reload resolves it.

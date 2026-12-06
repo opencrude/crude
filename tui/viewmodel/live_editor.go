@@ -12,6 +12,7 @@ import (
 	"crude/text/textencoding"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace/docsave"
 
 	"math/rand/v2"
@@ -571,7 +572,12 @@ func (m *App) liveEditorFailure(state *liveEditorState, err error) {
 			return
 		}
 	}
-	m.presentOperationIssue(statuscenter.OperationIssue{Title: "Changes not applied", Summary: "Your text stays in the editor.", Detail: err.Error(), Guidance: "Copy your text if you need it. Then close the file and open it again."})
+	title := "Could not apply the edits"
+	var fault *coreprotocol.Fault
+	if errors.As(err, &fault) && fault.Code == "outcome_uncertain" {
+		title = "Could not confirm the edits"
+	}
+	m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{Title: title, Summary: usertext.Reason(err)}, err.Error())
 }
 
 func (m *App) applyLiveEditorResult(msg liveEditorResult) {

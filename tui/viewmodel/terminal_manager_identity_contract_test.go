@@ -49,7 +49,7 @@ func TestStaleTerminalMessagesCannotTargetReplacementManagerSession(t *testing.T
 		t.Fatalf("create replacement terminal: %v", err)
 	}
 	t.Cleanup(func() {
-		app.dropTermScreen(newInfo.ID)
+		app.terminals.dropScreen(newInfo.ID)
 		newMgr.CloseAll()
 	})
 	if oldInfo.ID == newInfo.ID {

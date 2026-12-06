@@ -1474,10 +1474,9 @@ func (z AgentPlanEvidenceRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z AgentPlanEvidenceResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 1
+	o = append(o, 0x91)
 	o = msgp.AppendString(o, z.Text)
-	o = msgp.AppendString(o, z.Error)
 	return
 }
 
@@ -1493,18 +1492,13 @@ func (z *AgentPlanEvidenceResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
 		return
 	}
 	z.Text, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Text")
-		return
-	}
-	z.Error, bts, err = msgp.ReadStringBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "Error")
 		return
 	}
 	o = bts
@@ -1513,7 +1507,7 @@ func (z *AgentPlanEvidenceResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z AgentPlanEvidenceResult) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Text) + msgp.StringPrefixSize + len(z.Error)
+	s = 1 + msgp.StringPrefixSize + len(z.Text)
 	return
 }
 
@@ -1612,10 +1606,9 @@ func (z AgentPlanReviewOpenRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z AgentPlanReviewOpenResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 1
+	o = append(o, 0x91)
 	o = msgp.AppendString(o, z.Path)
-	o = msgp.AppendString(o, z.Error)
 	return
 }
 
@@ -1631,18 +1624,13 @@ func (z *AgentPlanReviewOpenResult) UnmarshalMsg(bts []byte) (o []byte, err erro
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Path")
-		return
-	}
-	z.Error, bts, err = msgp.ReadStringBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "Error")
 		return
 	}
 	o = bts
@@ -1651,7 +1639,7 @@ func (z *AgentPlanReviewOpenResult) UnmarshalMsg(bts []byte) (o []byte, err erro
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z AgentPlanReviewOpenResult) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Error)
+	s = 1 + msgp.StringPrefixSize + len(z.Path)
 	return
 }
 
@@ -1708,14 +1696,13 @@ func (z *AgentPlanSettleRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *AgentPlanSettleResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 1
+	o = append(o, 0x91)
 	o, err = z.Settlement.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Settlement")
 		return
 	}
-	o = msgp.AppendString(o, z.Error)
 	return
 }
 
@@ -1731,18 +1718,13 @@ func (z *AgentPlanSettleResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
 		return
 	}
 	bts, err = z.Settlement.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Settlement")
-		return
-	}
-	z.Error, bts, err = msgp.ReadStringBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "Error")
 		return
 	}
 	o = bts
@@ -1751,7 +1733,7 @@ func (z *AgentPlanSettleResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *AgentPlanSettleResult) Msgsize() (s int) {
-	s = 1 + z.Settlement.Msgsize() + msgp.StringPrefixSize + len(z.Error)
+	s = 1 + z.Settlement.Msgsize()
 	return
 }
 

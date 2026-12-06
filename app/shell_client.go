@@ -31,7 +31,6 @@ import (
 	"crude/tui/dataupdate"
 	"crude/tui/desktopnotify"
 	startuptui "crude/tui/startup"
-	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -395,11 +394,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	if err := navigation.Close(); err != nil {
 		// The detached navigation session owns no workspace resources. Its
 		// close receipt can be lost even when the new attachment is ready.
-		// Keep that attachment and report the unconfirmed cleanup separately.
-		startupIssues = append(startupIssues, statuscenter.OperationIssue{
-			Title:  "The core did not confirm that the startup connection closed.",
-			Detail: "Your workspace is open. The core will release the old connection when it expires.",
-		})
+		// The user has nothing to do. Keep the workspace open and log the
+		// unconfirmed cleanup for diagnosis.
+		lg.Warn("CORE", "startup_connection_close_unconfirmed", "error", err.Error())
 	}
 	ws.AddStartupIssues(startupIssues)
 	ws.ConfigureInvocation(invocationSelection(flags))

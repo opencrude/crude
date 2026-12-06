@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -244,7 +243,7 @@ func TestSignaturePendingSourceUnsupportedAndEmptyStayDistinct(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			app, service := signatureTestApp(t, 100)
 			if kind == "unsupported" {
-				service.err = errors.New("provider does not advertise signature help")
+				service.err = insight.ErrSignatureHelpUnsupported
 			} else {
 				service.answer.Signatures = nil
 			}
@@ -255,7 +254,7 @@ func TestSignaturePendingSourceUnsupportedAndEmptyStayDistinct(t *testing.T) {
 			}
 			want := "No parameter information at this position"
 			if kind == "unsupported" {
-				want = "Parameter information: provider does not advertise signature help"
+				want = "This language server does not show parameter information."
 			}
 			if !signatureHasNotice(app, want) || signatureHasNotice(app, "Requesting parameter information") {
 				t.Fatal("supported absence, refusal, or loading status lost its distinction", app.ws.Status().Notifications(false))

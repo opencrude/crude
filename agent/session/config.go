@@ -483,8 +483,8 @@ func (s *Session) permissionReviewSettingsLocked() setting.AutoPermission {
 }
 
 func (c *Config) resolveCategoryDefaults(cat *CategoryConfig) {
-	// Unset compaction and retention stay unset: Crude decides adaptively.
-	if cat.ContextCompactionPercent != nil {
+	// Inheritance and explicit Auto are distinct until the run resolves them.
+	if cat.ContextCompactionPercent != nil && *cat.ContextCompactionPercent != setting.AutomaticCompaction {
 		value := min(100, max(0, *cat.ContextCompactionPercent))
 		cat.ContextCompactionPercent = &value
 	}

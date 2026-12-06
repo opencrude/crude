@@ -84,7 +84,7 @@ func TestTerminalTitleOutputDoesNotDeadlockOrDuplicate(t *testing.T) {
 func TestTerminalClipboardOutputRequiresExplicitCopy(t *testing.T) {
 	app := newTestApp(t)
 	screen := app.ensureTermScreen("osc52", "cat")
-	app.terminals.leases = map[string]terminalruntime.Lease{"osc52": {TerminalID: "osc52", Owner: app.terminalController(), Generation: 1}}
+	app.terminals.leases = map[string]terminalruntime.Lease{"osc52": {TerminalID: "osc52", Owner: app.terminals.controller(), Generation: 1}}
 	writes := 0
 	screen.SetCopy(func(string) tea.Cmd { writes++; return func() tea.Msg { return nil } })
 	done := make(chan tea.Cmd, 1)

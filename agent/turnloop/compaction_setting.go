@@ -1,13 +1,15 @@
 package turnloop
 
+import "crude/types/setting"
+
 // CompactionOff disables automatic compaction for an agent.
 const CompactionOff = -1
 
 // CompactionPercentSetting maps the persisted setting to the agent's choice:
-// unset lets Crude decide, 0 turns automatic compaction off, and any other
-// value is an explicit percent of the context window.
+// unset or explicit Auto lets Crude decide, 0 turns automatic compaction off,
+// and a positive value sets a percent of the context window.
 func CompactionPercentSetting(value *int) int {
-	if value == nil {
+	if value == nil || *value == setting.AutomaticCompaction {
 		return 0
 	}
 	if *value <= 0 {

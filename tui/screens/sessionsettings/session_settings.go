@@ -467,15 +467,19 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.form.FocusFirst()
 		return focusFormResult(0)
 	case "session-settings.save":
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return SaveMsg{Target: s, Settings: s.ToSettings()} }, Invalidate: ui.InvalidatePaint}
+		msg := SaveMsg{Target: s, Settings: s.ToSettings()}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }, Invalidate: ui.InvalidatePaint}
 	case "session-settings.save-workspace":
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return SaveAsWorkspaceMsg{Target: s, Settings: s.ToSettings()} }, Invalidate: ui.InvalidatePaint}
+		msg := SaveAsWorkspaceMsg{Target: s, Settings: s.ToSettings()}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }, Invalidate: ui.InvalidatePaint}
 	case "session-settings.cancel":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "panel.close"}, Cmd: func() tea.Msg { return CancelMsg{Target: s} }, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "session-settings.reset":
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ResetMsg{Target: s} }, Invalidate: ui.InvalidatePaint}
 	case "session-settings.role.apply":
-		s.applyRoleForm()
+		if !s.stageRoleBeforePicker() {
+			return focusFormResult(0)
+		}
 		s.openRoot()
 		return focusFormResult(ui.InvalidateLayout)
 	case "session-settings.role.back":
@@ -708,23 +712,18 @@ func (s *Screen) openRole(role string) {
 		speed.InheritedFrom = "workspace"
 	}
 	model.AddField(speed)
-	compactionText := ""
-	if cfg.ContextCompactionPercent != nil {
-		compactionText = strconv.Itoa(*cfg.ContextCompactionPercent)
-	}
-	compactionField := ui.TextFieldState(fieldContextCompaction, "Compact context at", compactionText,
-		"Blank is Auto (cost and capacity aware). A percent compacts there; 0 is off.")
-	compactionField.Placeholder = "Auto"
-	compactionField.Validator = func(value ui.FieldValue) []string {
-		trimmed := strings.TrimSpace(value.String())
-		if trimmed == "" {
-			return nil
+	localCompaction := s.overrides[key].ContextCompactionPercent
+	compactionField := ui.CompactionFieldState(fieldContextCompaction, localCompaction,
+		"Enter Auto, a percent, or 0 for Off. Clear the field to inherit.")
+	if localCompaction == nil {
+		inherited := setting.FormatCompactionChoice(cfg.ContextCompactionPercent)
+		switch inherited {
+		case "":
+			inherited = "Auto"
+		case "0":
+			inherited = "Off"
 		}
-		parsed, err := strconv.Atoi(trimmed)
-		if err != nil || parsed < 0 || parsed > 100 {
-			return []string{"Leave blank for Auto, or enter 0–100."}
-		}
-		return nil
+		compactionField.Placeholder = "Inherit (" + inherited + ")"
 	}
 	model.AddField(compactionField)
 	retentionText := ""
@@ -1291,15 +1290,11 @@ func (s *Screen) applyRoleForm() {
 	}
 	cfg.Model = s.formModel.Field(fieldModel).Value.String()
 	cfg.ThinkingEffort = s.formModel.Field(fieldThinking).Value.String()
-	cfg.ContextCompactionPercent = nil
-	if text := strings.TrimSpace(s.formModel.Field(fieldContextCompaction).Value.String()); text != "" {
-		compaction, err := strconv.Atoi(text)
-		if err != nil {
-			return
-		}
-		compaction = min(100, max(0, compaction))
-		cfg.ContextCompactionPercent = &compaction
+	compaction, err := setting.ParseCompactionChoice(s.formModel.Field(fieldContextCompaction).Value.String())
+	if err != nil {
+		return
 	}
+	cfg.ContextCompactionPercent = compaction
 	cfg.ContextRetentionTokens = nil
 	if text := strings.TrimSpace(s.formModel.Field(fieldContextRetention).Value.String()); text != "" {
 		retention, err := strconv.Atoi(text)
@@ -1344,16 +1339,24 @@ func (s *Screen) applyRoleForm() {
 			s.selectMainAgent(s.role)
 		}
 	} else {
+		var parent setting.Category
+		switch {
+		case s.role == "default" && s.effective.SessionMainAgent != "":
+			parent = categoryFor(s.effective, s.base, s.effective.SessionMainAgent)
+		case override.Inherit == "main":
+			parent = categoryFor(s.effective, s.base, "default")
+		default:
+			parent = categoryFor(s.base, s.base, s.role)
+		}
 		cfg.ServiceTier = override.ServiceTier
 		if cfg.ServiceTier == "" {
-			switch {
-			case s.role == "default" && s.effective.SessionMainAgent != "":
-				cfg.ServiceTier = categoryFor(s.effective, s.base, s.effective.SessionMainAgent).ServiceTier
-			case override.Inherit == "main":
-				cfg.ServiceTier = categoryFor(s.effective, s.base, "default").ServiceTier
-			default:
-				cfg.ServiceTier = categoryFor(s.base, s.base, s.role).ServiceTier
-			}
+			cfg.ServiceTier = parent.ServiceTier
+		}
+		if override.ContextCompactionPercent == nil {
+			cfg.ContextCompactionPercent = cloneIntPtr(parent.ContextCompactionPercent)
+		}
+		if override.ContextRetentionTokens == nil {
+			cfg.ContextRetentionTokens = cloneIntPtr(parent.ContextRetentionTokens)
 		}
 		setCategory(&s.effective, s.role, cfg)
 	}

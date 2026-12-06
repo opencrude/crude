@@ -89,7 +89,7 @@ func (m *terminalUsabilityVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			service, generation, controller := m.terminalService(), m.workspaces.switchGen.Load(), m.terminalController()
+			service, generation, controller := m.terminalService(), m.workspaces.switchGen.Load(), m.terminals.controller()
 			return m, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 				info, err := service.Create(terminalruntime.CreateOptions{Command: m.command, Args: m.args, Cols: 80, Rows: 24})
 				if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {

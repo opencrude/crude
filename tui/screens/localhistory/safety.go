@@ -143,11 +143,20 @@ func (s *SafetyScreen) SetError(message string) {
 	s.actions.FocusLast()
 }
 
-func (s *SafetyScreen) SetPending(requestID, message string) {
-	s.view, s.busy, s.requestID = safetyPending, false, requestID
+// SetPending keeps the check tied to the original request, if one is known.
+func (s *SafetyScreen) SetPending(requestID string, busy bool) {
+	s.view, s.busy, s.requestID = safetyPending, busy, requestID
 	s.detail = livedoc.HistorySafetyDetail{}
-	s.setText("Protection change result not confirmed\n\nOriginal request ID: " + requestID +
-		"\n\n" + message + "\n\nCheck only the original result. Do not repeat the protection change.")
+	switch {
+	case busy && requestID == "":
+		s.setText("Changing snapshot protection…")
+	case busy:
+		s.setText("Checking the original result…")
+	case requestID == "":
+		s.setText("Crude could not confirm the change. Do not repeat this change.")
+	default:
+		s.setText("Crude could not confirm the change.\nUse Check original result before you make another change.")
+	}
 	s.rebuildActions()
 	s.actions.FocusLast()
 }

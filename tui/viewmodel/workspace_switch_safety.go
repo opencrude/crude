@@ -12,6 +12,7 @@ import (
 	"crude/tui/editor"
 	"crude/tui/input"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -237,7 +238,53 @@ func (m *App) workspaceSwitchEditorPending(ed *editor.Editor) (bool, error) {
 
 func (m *App) failRemoteWorkspaceSwitch(detail string) {
 	m.cancelRemoteWorkspaceSwitch(false)
-	m.showOperationFailure("Workspace switch was not applied", detail+" Your workspace and drafts are unchanged.")
+	m.showOperationFailure("Could not switch workspaces", detail)
+}
+
+// showWorkspaceSwitchError keeps the blocked switch and its recovery in one
+// prompt. An inactive draft can fail its save too, so never copy m.Input by
+// default or expose the draft text in Notices.
+func (m *App) showWorkspaceSwitchError(err error) {
+	var draftErr *composerDraftIOError
+	if !errors.As(err, &draftErr) {
+		m.showOperationError("Could not switch workspaces", err)
+		return
+	}
+	prompt := operationIssuePrompt{OperationIssue: statuscenter.OperationIssue{
+		Title: "Could not switch workspaces",
+	}}
+	if draftErr.reading {
+		prompt.Summary = "Crude could not read a saved draft."
+	} else {
+		prompt.Summary = "Crude could not save a draft."
+		prompt.Guidance = "Keep this Crude window open."
+		if m.workspaceDraftText(draftErr.record) != "" {
+			prompt.Guidance = "Copy the draft before you close this Crude window."
+			prompt.action = operationIssueAction{label: "Copy draft text", run: func() tea.Cmd {
+				text := m.workspaceDraftText(draftErr.record)
+				if text == "" {
+					m.Feedback.NotifyError("That draft is no longer available to copy.")
+					return nil
+				}
+				return m.clipboardCopyCommand(text)
+			}}
+		}
+	}
+	m.presentOperationIssuePrompt(prompt, err.Error())
+}
+
+func (m *App) workspaceDraftText(record *composerDraftRecord) string {
+	if record == nil {
+		return ""
+	}
+	id := record.key.SessionID
+	owner := m.composer.draftOwners[id]
+	if owner != nil && owner.record == record {
+		if draft := m.draftModel(id); draft != nil {
+			return draft.Value()
+		}
+	}
+	return ""
 }
 
 // continueRemoteWorkspaceSwitch runs only on Update. Existing asynchronous
@@ -266,7 +313,11 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		ed := tab.Editor
 		pending, err := m.workspaceSwitchEditorPending(ed)
 		if err != nil {
-			m.failRemoteWorkspaceSwitch(err.Error())
+			m.cancelRemoteWorkspaceSwitch(false)
+			m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{
+				Title:   "Could not switch workspaces",
+				Summary: "Crude could not check for unsaved changes in " + ed.BaseTitle() + ".",
+			}, err.Error())
 			return nil
 		}
 		if pending {
@@ -298,7 +349,7 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 	}
 	if intent.prompt != nil {
 		// A pending external close/retarget cannot authorize another editor.
-		m.failRemoteWorkspaceSwitch("The editor awaiting a decision changed.")
+		m.failRemoteWorkspaceSwitch("The file changed while Crude was waiting for your choice. Start the switch again.")
 		return nil
 	}
 	if len(m.pendingInputAdmissions) == 0 && m.sessions.lifecyclePending && m.errand.ensureInFlight {
@@ -307,11 +358,11 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 		return nil
 	}
 	if len(m.pendingInputAdmissions) != 0 || m.sessions.lifecyclePending {
-		m.failRemoteWorkspaceSwitch("Wait for the pending session or input acknowledgement before switching.")
+		m.failRemoteWorkspaceSwitch("Wait for the session to open or the message to send before you switch.")
 		return nil
 	}
 	if m.ActiveSession == nil && switchComposerHasWork(m.Input) {
-		m.failRemoteWorkspaceSwitch("The composer has no owning session. Select an agent or copy this draft before switching.")
+		m.failRemoteWorkspaceSwitch("This draft has no session. Open a session for it before you switch.")
 		return nil
 	}
 	if m.composer.draftClient == nil {
@@ -320,12 +371,13 @@ func (m *App) continueRemoteWorkspaceSwitch() tea.Cmd {
 			unsupported = unsupported || owner.input != nil && switchComposerHasWork(*owner.input)
 		}
 		if unsupported {
-			m.failRemoteWorkspaceSwitch("The private composer store is unavailable. Copy or save this draft before switching.")
+			m.failRemoteWorkspaceSwitch("Crude cannot save drafts in this window. Copy your unsent text before you close it.")
 			return nil
 		}
 	}
 	if m.composer.draftErr != nil {
-		m.failRemoteWorkspaceSwitch("The composer draft could not be saved: " + m.composer.draftErr.Error())
+		m.cancelRemoteWorkspaceSwitch(false)
+		m.showWorkspaceSwitchError(m.composer.draftErr)
 		return nil
 	}
 	for _, owner := range m.composer.draftOwners {

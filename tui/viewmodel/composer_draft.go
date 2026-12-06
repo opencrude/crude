@@ -19,6 +19,17 @@ const composerDraftIOTimeout = 2 * time.Second
 type composerDraftSnapshot = clientstate.Draft
 type composerDraftRefSpan = clientstate.RefSpan
 
+// composerDraftIOError identifies the draft affected by a read or a write.
+// The record is immutable identity, not permission to read storage on Update.
+type composerDraftIOError struct {
+	record  *composerDraftRecord
+	reading bool
+	err     error
+}
+
+func (e *composerDraftIOError) Error() string { return e.err.Error() }
+func (e *composerDraftIOError) Unwrap() error { return e.err }
+
 type composerDraftOwner struct {
 	record       *composerDraftRecord
 	epoch        uint64
@@ -194,9 +205,12 @@ func (m *App) applyComposerDraft(msg composerDraftLoadedMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.composer.draftErr = msg.err
+		m.composer.draftErr = &composerDraftIOError{record: owner.record, reading: true, err: msg.err}
 		m.flushAskChips(msg.session, true)
 		return
+	}
+	if prior, ok := m.composer.draftErr.(*composerDraftIOError); ok && prior.record == owner.record && prior.reading {
+		m.composer.draftErr = nil
 	}
 	owner.loading = false
 	defer m.flushAskChips(msg.session, false)
@@ -242,7 +256,7 @@ func (m *App) persistComposerDraftFor(sess *workspace.Session) {
 	}
 	snap, err := marshalComposerDraft(*model)
 	if err != nil {
-		m.composer.draftErr = err
+		m.composer.draftErr = &composerDraftIOError{record: owner.record, err: err}
 		return
 	}
 	if bytes.Equal(snap, owner.persisted) || bytes.Equal(snap, owner.inFlight) {
@@ -292,12 +306,16 @@ func (m *App) onComposerDraftSaved(msg composerDraftSavedMsg) {
 		return
 	}
 	owner.inFlight = nil
-	m.composer.draftErr = msg.err
 	if msg.err != nil {
+		m.composer.draftErr = &composerDraftIOError{record: owner.record, err: msg.err}
 		if len(owner.queued) == 0 {
 			owner.queued = append([]byte(nil), msg.raw...)
 		}
 		return
+	}
+	// A save for another session does not fix a failed read or write.
+	if prior, ok := m.composer.draftErr.(*composerDraftIOError); ok && prior.record == owner.record && !prior.reading {
+		m.composer.draftErr = nil
 	}
 	owner.persisted = append(owner.persisted[:0], msg.raw...)
 	next := owner.queued
@@ -323,7 +341,7 @@ func (m *App) flushComposerDraft() {
 		}
 		snap, err := marshalComposerDraft(*model)
 		if err != nil {
-			m.composer.draftErr = err
+			m.composer.draftErr = &composerDraftIOError{record: owner.record, err: err}
 			return
 		}
 		if bytes.Equal(snap, owner.persisted) {
@@ -331,7 +349,7 @@ func (m *App) flushComposerDraft() {
 		}
 		err = owner.record.save(m.composer.draftClient, snap)
 		if err != nil {
-			m.composer.draftErr = err
+			m.composer.draftErr = &composerDraftIOError{record: owner.record, err: err}
 			return
 		}
 		owner.persisted = append(owner.persisted[:0], snap...)

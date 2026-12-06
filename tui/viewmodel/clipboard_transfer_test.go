@@ -76,6 +76,9 @@ func TestClipboardEditorCopyThenComposerPaste(t *testing.T) {
 				}
 				runAppCommand(t, app, copyCmd)
 			}
+			if unavailable && !strings.Contains(notices(app), "Crude could not confirm the clipboard copy. Paste to check it.") {
+				t.Fatal("terminal fallback did not warn that the system copy was unconfirmed")
+			}
 		})
 	}
 }

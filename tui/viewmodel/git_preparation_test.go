@@ -34,7 +34,9 @@ func TestGitPreparationFailureSettlesEveryWorkingView(t *testing.T) {
 	pumpGit(t, app, app.openGitFileReview(change))
 	app.paintShellFrame()
 	text := bufferPlain(app.mainSurf.Buffer())
-	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "Reading changes") || !strings.Contains(text, "repository read failed") {
+	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "Reading changes") ||
+		strings.Contains(text, "repository read failed") || strings.Contains(text, "No changes under") ||
+		!strings.Contains(text, "Could not read the file changes.") {
 		t.Fatalf("failed preparation did not settle visibly:\n%s", text)
 	}
 }
@@ -138,12 +140,13 @@ func TestGitPreparationTimeoutRetryAndCleanTransition(t *testing.T) {
 	msg := app.prepareGitChanges()()
 	app.applyGitChangesPrepared(msg.(gitChangesPreparedMsg))
 	app.paintShellFrame()
-	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "deadline exceeded") || strings.Contains(text, "Preparing diff") {
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "timed out") ||
+		strings.Contains(text, "deadline exceeded") || strings.Contains(text, "Preparing diff") {
 		t.Fatalf("timeout not settled:\n%s", text)
 	}
 	app.applyGitChangesPrepared(app.prepareGitChanges()().(gitChangesPreparedMsg))
 	app.paintShellFrame()
-	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "fresh marker") || strings.Contains(text, "deadline exceeded") {
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "fresh marker") || strings.Contains(text, "timed out") {
 		t.Fatalf("retry not installed:\n%s", text)
 	}
 	app.git.panel.SetSnapshot(gitDockSnapshot(app.ws.RootPath()))

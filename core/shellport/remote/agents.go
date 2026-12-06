@@ -86,9 +86,6 @@ func (w *Workspace) ReadPlanEvidence(ctx context.Context, agentID string, revisi
 	if err := w.call(ctx, coreprotocol.AgentPlanEvidence, coreprotocol.AgentPlanEvidenceRequest{AgentID: agentID, Revision: revision, Digest: digest}, &out); err != nil {
 		return "", err
 	}
-	if out.Error != "" {
-		return "", errors.New(out.Error)
-	}
 	return out.Text, nil
 }
 
@@ -99,9 +96,6 @@ func (w *Workspace) OpenPlanRevision(agentID string, revision int) (string, erro
 	if err := w.call(ctx, coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanReviewOpenRequest{AgentID: agentID, Revision: revision}, &out); err != nil {
 		return "", err
 	}
-	if out.Error != "" {
-		return "", errors.New(out.Error)
-	}
 	return out.Path, nil
 }
 
@@ -109,14 +103,7 @@ func (w *Workspace) OpenPlanRevision(agentID string, revision int) (string, erro
 func (w *Workspace) EditPlanComment(agentID string, edit conversation.PlanCommentEdit) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
-	var out coreprotocol.BoolResult
-	if err := w.call(ctx, coreprotocol.AgentPlanComment, &coreprotocol.AgentPlanCommentRequest{AgentID: agentID, Edit: edit}, &out); err != nil {
-		return err
-	}
-	if out.Error != "" {
-		return errors.New(out.Error)
-	}
-	return nil
+	return w.call(ctx, coreprotocol.AgentPlanComment, &coreprotocol.AgentPlanCommentRequest{AgentID: agentID, Edit: edit}, &coreprotocol.Empty{})
 }
 
 // SettlePlanReview accepts or rejects a plan revision and returns the settlement.
@@ -126,9 +113,6 @@ func (w *Workspace) SettlePlanReview(agentID string, settle conversation.PlanRev
 	var out coreprotocol.AgentPlanSettleResult
 	if err := w.call(ctx, coreprotocol.AgentPlanSettle, &coreprotocol.AgentPlanSettleRequest{AgentID: agentID, Settle: settle}, &out); err != nil {
 		return conversation.PlanReviewSettlement{}, err
-	}
-	if out.Error != "" {
-		return conversation.PlanReviewSettlement{}, errors.New(out.Error)
 	}
 	return out.Settlement, nil
 }
@@ -530,7 +514,7 @@ func (w *Workspace) HydrateSubAgents(parentID string) []string {
 func (w *Workspace) PrepareAgentInputAdmission(agentID string, input provider.UserInput, draftRevision uint64) (*session.InputAdmissionIntent, error) {
 	owner := w.view.SessionForAgent(agentID)
 	if owner == nil || w.view.AgentMgr.Node(agentID) == nil {
-		return nil, errors.New("input owner is unavailable")
+		return nil, session.ErrInputSessionUnavailable
 	}
 	intent := &session.InputAdmissionIntent{SessionID: owner.SessionID, AgentID: agentID, DraftRevision: draftRevision}
 	w.admissionsMu.Lock()

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/langserver"
+	"crude/workspace/livedoc"
+	"crude/workspace/localhistory"
 )
 
 func TestLSPDiagnosticConsumersIndependentAndClears(t *testing.T) {
@@ -49,8 +52,23 @@ func TestLSPTypedRenameRequiresCoreReviewInsteadOfRawShellEdits(t *testing.T) {
 		t.Fatal("reviewed rename route missing")
 	}
 	out := run(context.Background())
-	if out.Error == nil || out.Error.Code != "review_failed" {
-		t.Fatal("missing canonical/history authority was accepted", out)
+	if out.Error == nil || out.Error.Code != "review_failed" || len(out.Payload) != 0 {
+		t.Fatal("missing document authority did not refuse the rename without a preview", out)
+	}
+
+	manager := langserver.New(nil)
+	t.Cleanup(manager.Close)
+	docs := livedoc.New(t.TempDir(), nil, manager)
+	t.Cleanup(docs.Close)
+	a.ws.LiveDocuments, a.ws.LSPMgr = docs, manager
+	run, ok = a.prepareLSP(coreprotocol.Request{Method: coreprotocol.LSPPrepareRename, Payload: raw})
+	if !ok {
+		t.Fatal("reviewed rename route missing with document authority")
+	}
+	out = run(context.Background())
+	if out.Error == nil || !errors.Is(out.Error, localhistory.ErrBackupUnavailable) ||
+		out.Error.UserText() != "Local History could not save a backup." || len(out.Payload) != 0 {
+		t.Fatal("missing backup authority did not refuse the rename with its own reason", out)
 	}
 }
 func TestLSPPrepareWorkerCaptureAndCancellation(t *testing.T) {

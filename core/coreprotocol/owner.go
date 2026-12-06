@@ -61,8 +61,7 @@ type AgentPlanReviewOpenRequest struct {
 }
 
 type AgentPlanReviewOpenResult struct {
-	Path  string
-	Error string
+	Path string
 }
 
 type AgentPlanEvidenceRequest struct {
@@ -72,8 +71,7 @@ type AgentPlanEvidenceRequest struct {
 }
 
 type AgentPlanEvidenceResult struct {
-	Text  string
-	Error string
+	Text string
 }
 
 type AgentPlanCommentRequest struct {
@@ -88,7 +86,6 @@ type AgentPlanSettleRequest struct {
 
 type AgentPlanSettleResult struct {
 	Settlement conversation.PlanReviewSettlement
-	Error      string
 }
 
 // AgentGoalRequest applies one user action (workspace.GoalSet, …) to the

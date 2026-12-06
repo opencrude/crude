@@ -42,7 +42,7 @@ func TestManualCompactionShowsOperationStatusInsteadOfIdlePlan(t *testing.T) {
 	}
 	send("context_compaction_started", data)
 	send("context_compaction_stage", data)
-	if got := paint(); !strings.Contains(got, "Compacting context") || strings.Contains(got, "Idle") || strings.Contains(got, "Plan 3/4") {
+	if got := paint(); !strings.Contains(got, "Compacting context") || strings.Contains(got, "Idle") || strings.Contains(got, "3/4 done") {
 		t.Fatalf("active compaction strip=%q", got)
 	}
 	status, _ := app.ws.Status().Agent(id)
@@ -53,7 +53,7 @@ func TestManualCompactionShowsOperationStatusInsteadOfIdlePlan(t *testing.T) {
 	data["after_tokens"] = 20500
 	send("context_compacted", data)
 	for range 3 {
-		if got := paint(); !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "Idle") || strings.Contains(got, "Plan 3/4") {
+		if got := paint(); !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "Idle") || strings.Contains(got, "3/4 done") {
 			t.Fatalf("settled compaction strip=%q", got)
 		}
 	}
@@ -65,12 +65,12 @@ func TestManualCompactionShowsOperationStatusInsteadOfIdlePlan(t *testing.T) {
 	// the transient status center has no event snapshot yet.
 	owner.Status.RemoveAgent(id)
 	app.Update(workspace.StatusCenterHydratedMsg{})
-	if got := paint(); !strings.Contains(got, "Context compacted") || strings.Contains(got, "Plan 3/4") {
+	if got := paint(); !strings.Contains(got, "Context compacted") || strings.Contains(got, "3/4 done") {
 		t.Fatalf("rehydrated boundary strip=%q", got)
 	}
 	send("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})
 	send("stream_token", "Ready")
-	if got := paint(); strings.Contains(got, "Context compacted") || !strings.Contains(got, "4/4 Run build") {
+	if got := paint(); strings.Contains(got, "Context compacted") || !strings.Contains(got, "3/4 done · Working on 4") {
 		t.Fatalf("new turn did not restore the compact current task: %q", got)
 	}
 }
@@ -111,7 +111,7 @@ func TestResumedManualCompactionBoundaryShowsReadyStatus(t *testing.T) {
 	app.chatScreen.SetActivity(view, app.SpinFrame)
 	app.renderShellToSurface()
 	got := shellBufferRow(app, app.chatRect.Y+app.chatRect.H-1)
-	if !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "Plan 3/4") {
+	if !strings.Contains(got, "Context compacted") || !strings.Contains(got, "Ready to continue") || strings.Contains(got, "3/4 done") {
 		t.Fatalf("resumed boundary strip=%q", got)
 	}
 	app.appendAgentMessage(id, conversation.ChatMessage{Role: conversation.RoleUser, Content: "continue", Time: time.Now()})

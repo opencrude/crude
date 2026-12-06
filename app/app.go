@@ -27,6 +27,7 @@ import (
 	captypes "crude/types/capability"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -341,7 +342,7 @@ func listCLISessions(home, projectDir string) ([]sessiondb.SessionMeta, error) {
 // `crude --list-sessions`.
 func ListSessions(home, projectDir string, limit, offset int) error {
 	if offset < 0 {
-		return fmt.Errorf("offset must not be negative")
+		return usertext.InputError("Use zero or a positive number with --offset.")
 	}
 	metas, err := listCLISessions(home, projectDir)
 	if err != nil {
@@ -390,7 +391,7 @@ func validCLISessionID(id string) bool {
 // DeleteSession deletes one closed session from the exact current workspace.
 func DeleteSession(home, projectDir, sessionID string) (resultErr error) {
 	if !validCLISessionID(sessionID) {
-		return fmt.Errorf("invalid session ID %q", sessionID)
+		return usertext.InputError("Use a session ID from crude --list-sessions.")
 	}
 	// Own the same exclusive endpoint as the core for the entire maintenance
 	// operation. A failed status probe is not proof that no live writer exists.
@@ -423,12 +424,12 @@ func DeleteSession(home, projectDir, sessionID string) (resultErr error) {
 	var closedAt int64
 	if err := tx.QueryRow(`SELECT closed_at FROM workspace_sessions WHERE session_id = ? AND db_missing = 0`, sessionID).Scan(&closedAt); err != nil {
 		if err == sql.ErrNoRows {
-			return fmt.Errorf("session %q is not registered in this workspace", sessionID)
+			return usertext.InputError("There is no session with that ID in this workspace. Run crude --list-sessions to check the ID.")
 		}
 		return err
 	}
 	if closedAt == 0 {
-		return fmt.Errorf("session %q is still active", sessionID)
+		return usertext.InputError("Close the session in Crude before you delete it.")
 	}
 	dbPath := filepath.Join(store.sessionsDir, sessionID+".db")
 	info, err := os.Lstat(dbPath)

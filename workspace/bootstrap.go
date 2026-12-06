@@ -519,11 +519,11 @@ const (
 // commit in a command before projecting or clearing the accepted draft.
 func (w *Workspace) PrepareAgentInputAdmission(agentID string, input provider.UserInput, draftRevision uint64) (*session.InputAdmissionIntent, error) {
 	if w == nil || agentID == "" {
-		return nil, fmt.Errorf("input owner is unavailable")
+		return nil, session.ErrInputSessionUnavailable
 	}
 	frontend := w.SessionsByAgent[agentID]
 	if frontend == nil || frontend.backend == nil {
-		return nil, fmt.Errorf("input owner is unavailable")
+		return nil, session.ErrInputSessionUnavailable
 	}
 	return frontend.backend.PrepareInputAdmission(agentID, input, draftRevision)
 }

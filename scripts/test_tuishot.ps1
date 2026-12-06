@@ -28,7 +28,7 @@ namespace CrudeShot {
     }
 }
 '@
-function Expect-Failure {
+function Assert-Failure {
     param([scriptblock]$Action, [string]$Message)
     $caught = $null
     try { & $Action } catch { $caught = $_.Exception.Message }
@@ -42,28 +42,28 @@ $previousEvidence = $env:CRUDE_CAPTURE_EVIDENCE
 try {
     $env:CRUDE_CAPTURE_EVIDENCE = Join-Path $root "evidence.txt"
     $Log = Join-Path $root "product.log"
-    $CaptureHwnd = [IntPtr]1
+    $capture = @{ WindowHandle = [IntPtr]1; LogPath = $Log }
     [IO.File]::WriteAllText($Log, "")
     Test-CaptureSteps @("key:F3", "await:READY phase=1", "quit:F9")
-    Expect-Failure { Test-CaptureSteps @("quit:F9", "key:F4") } "final capture step"
+    Assert-Failure { Test-CaptureSteps @("quit:F9", "key:F4") } "final capture step"
     [IO.File]::WriteAllText($env:CRUDE_CAPTURE_EVIDENCE, "READY phase=1`n")
-    Expect-Failure { Test-CaptureSteps @() } "empty or new"
-    Wait-CaptureBoundary -Marker "READY phase=1" -TimeoutMilliseconds 0
-    Expect-Failure { Wait-CaptureBoundary -Marker "READY" -TimeoutMilliseconds 0 } "did not publish"
-    Expect-Failure { Wait-CaptureBoundary -Marker "ready phase=1" -TimeoutMilliseconds 0 } "did not publish"
+    Assert-Failure { Test-CaptureSteps @() } "empty or new"
+    Wait-CaptureBoundary @capture -Marker "READY phase=1" -TimeoutMilliseconds 0
+    Assert-Failure { Wait-CaptureBoundary @capture -Marker "READY" -TimeoutMilliseconds 0 } "did not publish"
+    Assert-Failure { Wait-CaptureBoundary @capture -Marker "ready phase=1" -TimeoutMilliseconds 0 } "did not publish"
     [CrudeShot.Native]::Open = $false
-    Expect-Failure { Wait-CaptureBoundary -Marker "READY phase=1" -TimeoutMilliseconds 0 } "no longer exists"
+    Assert-Failure { Wait-CaptureBoundary @capture -Marker "READY phase=1" -TimeoutMilliseconds 0 } "no longer exists"
     [CrudeShot.Native]::Open = $true
     [IO.File]::WriteAllText($Log, "CRUDE-EXITED rc=0`n")
-    Expect-Failure { Wait-CaptureBoundary -Marker "READY phase=1" -TimeoutMilliseconds 0 } "exited before"
-    Wait-CaptureBoundary -Exit -TimeoutMilliseconds 0
+    Assert-Failure { Wait-CaptureBoundary @capture -Marker "READY phase=1" -TimeoutMilliseconds 0 } "exited before"
+    Wait-CaptureBoundary @capture -Exit -TimeoutMilliseconds 0
     [IO.File]::WriteAllText($Log, "CRUDE-EXITED rc=1`n")
-    Expect-Failure { Wait-CaptureBoundary -Exit -TimeoutMilliseconds 0 } "did not exit cleanly"
+    Assert-Failure { Wait-CaptureBoundary @capture -Exit -TimeoutMilliseconds 0 } "did not exit cleanly"
     [IO.File]::WriteAllText($Log, "")
-    Expect-Failure { Wait-CaptureBoundary -Exit -TimeoutMilliseconds 0 } "was not observed"
+    Assert-Failure { Wait-CaptureBoundary @capture -Exit -TimeoutMilliseconds 0 } "was not observed"
     $env:CRUDE_CAPTURE_EVIDENCE = ""
-    Expect-Failure { Test-CaptureSteps @("await:READY") } "requires CRUDE_CAPTURE_EVIDENCE"
-    Expect-Failure { Wait-CaptureBoundary -Marker "READY" -TimeoutMilliseconds 0 } "requires CRUDE_CAPTURE_EVIDENCE"
+    Assert-Failure { Test-CaptureSteps @("await:READY") } "requires CRUDE_CAPTURE_EVIDENCE"
+    Assert-Failure { Wait-CaptureBoundary @capture -Marker "READY" -TimeoutMilliseconds 0 } "requires CRUDE_CAPTURE_EVIDENCE"
     # Execute the actual launcher's exit-recording line in cmd.exe. A digit
     # immediately before >> is a handle redirect, not part of the exit value.
     $exitLine = @(Get-Content (Join-Path $PSScriptRoot "tuishot.ps1") | Where-Object {
@@ -82,11 +82,11 @@ try {
     function Get-CaptureGrid {
         [pscustomobject]@{ Left = -1888; Top = 9; CellWidth = 12.5; CellHeight = 21 }
     }
-    $Cols = 160; $Rows = 40
-    $point = Get-CellPoint 11 6
+    $dimensions = @{ Cols = 160; Rows = 40 }
+    $point = Get-CellPoint 11 6 @dimensions
     if ($point.X -ne -1745 -or $point.Y -ne 145) { throw "cell did not use measured grid geometry: $point" }
-    Expect-Failure { Get-CellPoint 160 0 } "outside"
-    Expect-Failure { Get-CellPoint 0 -1 } "outside"
+    Assert-Failure { Get-CellPoint 160 0 @dimensions } "outside"
+    Assert-Failure { Get-CellPoint 0 -1 @dimensions } "outside"
     Write-Host "WINDOWS_CAPTURE_DRIVER_TESTS_PASSED"
 } finally {
     $env:CRUDE_CAPTURE_EVIDENCE = $previousEvidence

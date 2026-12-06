@@ -17,6 +17,19 @@ import (
 type operationIssueOwner struct {
 	screen     *operationissue.Screen
 	generation uint64
+	action     operationIssueAction
+}
+
+// An optional recovery action over data local to this window. It does not get
+// published with the notice or accepted from a remote issue.
+type operationIssueAction struct {
+	label string
+	run   func() tea.Cmd
+}
+
+type operationIssuePrompt struct {
+	statuscenter.OperationIssue
+	action operationIssueAction
 }
 
 type repairConfigLoadedMsg struct {
@@ -51,6 +64,11 @@ func (m *App) presentOperationIssue(issue statuscenter.OperationIssue) {
 }
 
 func (m *App) presentOperationIssueWithEvidence(issue statuscenter.OperationIssue, evidence string) {
+	m.presentOperationIssuePrompt(operationIssuePrompt{OperationIssue: issue}, evidence)
+}
+
+func (m *App) presentOperationIssuePrompt(prompt operationIssuePrompt, evidence string) {
+	issue := prompt.OperationIssue
 	var parts []string
 	for _, part := range []string{issue.Summary, issue.Guidance, issue.Path, issue.Detail, evidence} {
 		if strings.TrimSpace(part) != "" {
@@ -58,7 +76,7 @@ func (m *App) presentOperationIssueWithEvidence(issue statuscenter.OperationIssu
 		}
 	}
 	m.notifyStatus(statuscenter.SeverityError, "operation", issue.Title, strings.Join(parts, "\n\n"), statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: m.ws.RootPath()})
-	m.pendingOperationIssues = append(m.pendingOperationIssues, issue)
+	m.pendingOperationIssues = append(m.pendingOperationIssues, prompt)
 	m.showNextOperationIssue()
 }
 
@@ -66,9 +84,11 @@ func (m *App) showNextOperationIssue() {
 	if m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.pendingOperationIssues) == 0 || len(m.overlayHost.All()) != 0 {
 		return
 	}
-	issue := m.pendingOperationIssues[0]
+	prompt := m.pendingOperationIssues[0]
+	m.pendingOperationIssues[0] = operationIssuePrompt{}
 	m.pendingOperationIssues = m.pendingOperationIssues[1:]
-	label := ""
+	issue := prompt.OperationIssue
+	label := prompt.action.label
 	switch issue.Target {
 	case statuscenter.RepairSettings:
 		label = "Open Settings"
@@ -79,19 +99,18 @@ func (m *App) showNextOperationIssue() {
 		}
 	case statuscenter.RepairMainAgent:
 		label = "Open Main Agent"
-	case statuscenter.RepairSessionAccount:
-		label = "Choose account"
 	case statuscenter.RepairNetwork:
 		label = "Network settings"
 	case statuscenter.RepairConfigFile:
 		label = "Edit config file"
 	}
 	screen := operationissue.New(m.Theme, issue, label)
-	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load()}
+	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load(), action: prompt.action}
 	m.operationIssue = owner
 	w := min(78, max(1, m.width-4))
 	h := min(max(1, m.height-4), min(18, max(8, screen.PreferredHeight(max(1, w-6)))))
 	frame := ui.NewWindowFrameWidget(m.Theme, "operation-issue/frame", ui.FrameDialog, issue.Title, screen, nil, false, w, h)
+	frame.Frame().SetIcon(ui.ConfirmPromptWarning.Icon())
 	frame.Frame().SetBorderAccent(ui.ColorWarning)
 	frame.Host().Focus(operationissue.ActionsID)
 	window := wm.NewFloatingWindow(string(ui.OverlayOperationIssue), "", frame, w, h,
@@ -117,16 +136,14 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 	if msg.Action != "repair" {
 		return nil
 	}
+	if owner.action.run != nil {
+		return owner.action.run()
+	}
 	switch issue.Target {
 	case statuscenter.RepairAccounts:
 		m.openApplicationAccounts()
 	case statuscenter.RepairMainAgent:
 		return m.openApplicationMainAgent()
-	case statuscenter.RepairSessionAccount:
-		if m.ActiveSession != nil && m.ws.BackendSession(m.ActiveSession.SessionID) != nil && len(m.ws.AllAccounts()) > 0 {
-			return m.openSessionAccountPicker()
-		}
-		m.openApplicationAccounts()
 	case statuscenter.RepairNetwork:
 		m.openApplicationSettings()
 		if fw := m.windowManager.Window(string(ui.OverlayWorkspaceSettings)); fw != nil {

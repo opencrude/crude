@@ -96,7 +96,10 @@ subprocess rather than a process-name search.
   await alone does not retire a core job; exact admitted-job cancellation and
   final-result acknowledgement release that read's repository ownership.
   The Git topic waits for the repository lane on the actor's context, then
-  bounds only the read. Each worker still conflates queued refreshes. A Git
+  bounds only the read. Branch enumeration skips temporary ref lockfiles in
+  both ordinary and linked checkouts. It cannot display a branch before Git
+  publishes it or hold the lockfile open while Git renames it. Each worker
+  still conflates queued refreshes. A Git
   or Board topic read fault keeps its last successful data and shows an inline
   warning in that panel. It does not open a dialog or report a failed mutation.
 

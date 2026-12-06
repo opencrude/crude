@@ -441,7 +441,7 @@ func (m *App) resolveAgentPromptConfirmation(req agentPromptRequest, choice stri
 	if m.ws.ResolveConfirmation(req.agentID, req.blockID, choice) {
 		m.syncAgentStatusInventory()
 	} else if m.Feedback != nil {
-		m.Feedback.NotifyError("Permission response was not sent: the request is no longer active")
+		m.Feedback.NotifyError("Could not send your permission choice.")
 	}
 }
 
@@ -467,7 +467,7 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 	req := state.request
 	if !m.ws.ResolveQuestion(req.agentID, req.blockID, result.Answers, result.Questions, result.References, cancelled) {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Question response was not sent: the request is no longer active")
+			m.Feedback.NotifyError("Crude did not accept your answer.")
 		}
 		return
 	}

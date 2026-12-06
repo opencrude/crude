@@ -302,6 +302,8 @@ focus when the plan arrives, and the buttons take it after a restore.
   the store cannot open or cannot keep the target, nothing is deleted. An
   unavailable store is not the same as turning History off. With Local History
   off, delete proceeds and the prompt does not promise a copy.
+  If the backup fails, the notice names the item and says that Local History
+  could not save a backup. The technical cause stays in the notice details.
   Delete safety uses a subtree-scoped manifest (`ScopeRoots`): it walks only
   the deleted file/folder, not the project or its ignore files. It captures
   ignored descendants and large files through the ordinary object store.
@@ -316,7 +318,7 @@ focus when the plan arrives, and the buttons take it after a restore.
 
 ## Reviewed-edit safety protection
 
-Local History exposes **Review safety references** above the snapshot timeline.
+Local History exposes **Kept for review** above the snapshot timeline.
 Its independent keyset traversal defaults to 100 rows and accepts at most 200 per
 page, so references are reachable beyond the ordinary 500-row timeline. Each
 page reports the active retained-reference count and whether more references
@@ -359,7 +361,8 @@ Re-protection verifies the same original snapshot while it remains available;
 it never reconstructs a pruned snapshot from present files.
 
 A lost disposition reply retains **Check original result**, not Retry or a new
-mutation. It observes the original core request receipt and, for an ambiguous
+mutation. The reader names the next action. Notices keep the diagnostic
+separate. The check observes the original core request receipt and, for an ambiguous
 Store acknowledgement, a matching immutable event as positive commitment
 evidence. Missing evidence never becomes a no-effect verdict. Closing the reader
 does not settle a pending mutation; workspace switch is refused while its

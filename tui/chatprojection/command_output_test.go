@@ -95,10 +95,10 @@ func BenchmarkCommandOutputDisclosure(b *testing.B) {
 
 func TestCommandDoesNotConfuseOmittedOutputWithEmptyCapture(t *testing.T) {
 	for _, tc := range []struct{ tool, content, want string }{
-		{"async_execute_command", `{"output":"","output_descriptor":{"handle":"job","status":"running","total_bytes":120}}`, "output retained"},
-		{"check_async_command", `{"output":"","output_descriptor":{"handle":"job","status":"completed","total_bytes":120}}`, "status only"},
-		{"read_async_output", `{"output":"","output_descriptor":{"handle":"job","status":"completed","total_bytes":120},"page":{"since_byte":120,"next_byte":120}}`, "no bytes in this output range"},
-		{"exec_command", `{"output":"\u001b[2K","output_descriptor":{"status":"completed","total_bytes":4}}`, "control sequences only"},
+		{"async_execute_command", `{"output":"","output_descriptor":{"handle":"job","status":"running","total_bytes":120}}`, "Output was captured but is not shown here."},
+		{"check_async_command", `{"output":"","output_descriptor":{"handle":"job","status":"completed","total_bytes":120}}`, "This check shows the command status, not its output."},
+		{"read_async_output", `{"output":"","output_descriptor":{"handle":"job","status":"completed","total_bytes":120},"page":{"since_byte":120,"next_byte":120}}`, "No output in this part of the log."},
+		{"exec_command", `{"output":"\u001b[2K","output_descriptor":{"status":"completed","total_bytes":4}}`, "The command sent terminal controls but no text."},
 	} {
 		msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: tc.tool, ToolStatus: conversation.ToolStatusSuccess, Content: tc.content}
 		rows := renderToolMessageLines(msg, theme.DefaultDark(), 100, 100, 104, 0, 20, "done", DisclosureExpanded)
@@ -157,8 +157,8 @@ func TestCommandCompactHidesAllOutputAndDisclosureRestoresEveryRow(t *testing.T)
 func TestCommandOutputBinaryEmptyAndLiteralJSON(t *testing.T) {
 	for _, tc := range []struct{ content, want string }{
 		{`{"output_encoding":"base64","output":"/wBB","output_descriptor":{"status":"completed","total_bytes":3}}`, "ff 00 41"},
-		{`{"output":"","exit_code":0,"output_descriptor":{"status":"completed","total_bytes":0}}`, "no output captured"},
-		{`{"output":"","session_id":4,"output_descriptor":{"status":"running","total_bytes":0}}`, "no output captured yet"},
+		{`{"output":"","exit_code":0,"output_descriptor":{"status":"completed","total_bytes":0}}`, "No output was captured."},
+		{`{"output":"","session_id":4,"output_descriptor":{"status":"running","total_bytes":0}}`, "No output yet. The command is running."},
 		{`{"output":"{\"answer\":42}","exit_code":0,"output_descriptor":{"status":"completed","total_bytes":13}}`, `{"answer":42}`},
 		{`{"output":"dGV4dA==","output_encoding":"base64","exit_code":0,"output_descriptor":{"status":"completed","total_bytes":4}}`, "text"},
 	} {

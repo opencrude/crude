@@ -567,7 +567,7 @@ func TestCompletionAllAnswersUseOriginalContextBarrierAndQuietAutomaticResults(t
 				if app.completion == nil || app.completion.screen != nil || app.overlayHost.IsOpen(ui.OverlayCompletion) {
 					t.Fatal("answer escaped its original context publication barrier")
 				}
-				for _, summary := range []string{"Completion: independent request failure", "No suggestions at this position.", "This language server does not support completion."} {
+				for _, summary := range []string{"Could not get completions.", "No suggestions at this position.", "This language server does not support completion."} {
 					if signatureHasNotice(app, summary) {
 						t.Fatal("unpublished answer already reported", summary)
 					}
@@ -588,7 +588,7 @@ func TestCompletionAllAnswersUseOriginalContextBarrierAndQuietAutomaticResults(t
 						t.Fatal("negative answer did not settle after exact publication")
 					}
 					notice := map[string]string{"empty": "No suggestions at this position.", "null": "No suggestions at this position.",
-						"unsupported": "This language server does not support completion.", "error": "Completion: independent request failure"}[answer]
+						"unsupported": "This language server does not support completion.", "error": "Could not get completions."}[answer]
 					if signatureHasNotice(app, notice) == automatic {
 						t.Fatalf("explicit/automatic feedback distinction lost: %q automatic=%t", notice, automatic)
 					}

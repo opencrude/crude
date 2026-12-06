@@ -280,7 +280,8 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 					transcript.WriteString("\n")
 				}
 				painted := transcript.String()
-				if !strings.Contains(painted, "Turn failed") || !strings.Contains(painted, "401") || strings.Contains(painted, "Retry now") || strings.Contains(painted, "/retry") {
+				if !strings.Contains(painted, "Turn failed") || !strings.Contains(painted, "Provider authentication failed") ||
+					strings.Contains(painted, "401") || strings.Contains(painted, "Retry now") || strings.Contains(painted, "/retry") {
 					t.Fatalf("failed turn was not reported plainly:\n%s", painted)
 				}
 				if app.canRetryAgentRecovery(orch.ID) || app.Input.Value() != draft || app.Input.CursorFlat() != 7 || requests.Load() != 1 {
@@ -373,7 +374,8 @@ func TestParkedRecoveryEnterSendsNewMessage(t *testing.T) {
 			app.Input.SetInput("please go on")
 			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			got := notices(app)
-			if !strings.Contains(got, "Message was not sent") || strings.Contains(got, "Retry now") || strings.Contains(got, "Note was not") {
+			if !strings.Contains(got, "Could not send the message. Open the session before you send a message.") ||
+				strings.Contains(got, "Retry now") || strings.Contains(got, "send the note") || app.Input.Value() != "please go on" {
 				t.Fatalf("Enter did not go to message admission: %q", got)
 			}
 		})

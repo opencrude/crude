@@ -2,7 +2,13 @@ package viewmodel
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
 	"crude/core"
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/core/wiretest"
@@ -11,9 +17,6 @@ import (
 	"crude/tui/screens/sessionsettings"
 	"crude/tui/ui"
 	"crude/types/control"
-	"encoding/json"
-	"strings"
-	"testing"
 )
 
 func invokeDeckControl(t *testing.T, one remoteJourneyShell, suffix string, op ui.ControlOperation) (shellControlIntent, control.Descriptor, control.Node) {
@@ -199,6 +202,17 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	one.app.applyQuestionReply(questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaces.switchGen.Load(), agentID: id, blockID: state.request.blockID, receipt: coreprotocol.QuestionControlResult{Accepted: false, BlockID: state.request.blockID}})
 	if one.app.promptForScreen(state.question) == nil || !one.app.sessionDeckBlocking() {
 		t.Fatal("failed acknowledgment consumed question prompt")
+	}
+	if got := notices(one.app); !strings.Contains(got, "Crude did not accept your answer.") ||
+		strings.Contains(got, "cannot confirm") || strings.Contains(got, "draft is kept") {
+		t.Fatalf("a refused answer was described as a lost reply: %q", got)
+	}
+	lost := questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaces.switchGen.Load(),
+		agentID: id, blockID: state.request.blockID, err: &coreclient.UncertainError{RequestID: "original-answer", Cause: errors.New("test reply lost")}}
+	one.app.applyQuestionReply(lost)
+	if got := notices(one.app); !strings.Contains(got, "Check the conversation before you send it again") ||
+		strings.Contains(got, "original-answer") || one.app.promptForScreen(state.question) == nil {
+		t.Fatalf("a lost reply exposed diagnostics or consumed the question: %q", got)
 	}
 	port := one.app.ws.(shellport.QuestionControl)
 	_, err := port.ResolveQuestionControl(context.Background(), coreprotocol.QuestionControlRequest{ControlRequestID: "forged", SessionID: one.app.ActiveSession.SessionID, AgentID: id, BlockID: state.request.blockID, Answers: map[string]string{"1": "No"}})

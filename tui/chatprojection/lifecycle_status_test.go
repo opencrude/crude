@@ -53,15 +53,25 @@ func TestHistoryRestoreUsesPermanentContextBoundaryTable(t *testing.T) {
 	msg := conversation.ChatMessage{InternalID: "history", Role: conversation.RoleStatus, LifecyclePhase: "history_restored", LifecycleOperationID: "plan-1234567890abcdef",
 		HistoryPathCount: 1, HistoryTargetSnapshot: "target-1234567890", HistorySafetySnapshot: "safety-1234567890", Time: time.Now()}
 	rendered := renderLifecycleMessage(msg, renderContext{innerW: 92, spinFrame: 0})
-	if rendered.frameSensitive || len(rendered.native) != 8 {
+	if rendered.frameSensitive || len(rendered.native) != 6 {
 		t.Fatalf("history boundary rows=%d frameSensitive=%v", len(rendered.native), rendered.frameSensitive)
 	}
 	joined := strings.Join(rendered.lines, "\n")
-	for _, want := range []string{"Workspace restored", "1 file restored", "agent-scoped", "Target target-12345", "Safety safety-12345", "Conversation retained", "context updated"} {
+	for _, want := range []string{"1 file restored", "Undo this restore", "Snapshot target-12345", "Backup safety-12345"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("history boundary missing %q:\n%s", want, joined)
 		}
 	}
+	for _, unwanted := range []string{"Workspace restored", "Conversation retained", "context updated"} {
+		if strings.Contains(joined, unwanted) {
+			t.Fatalf("restore boundary overstated or repeated the result: %q", joined)
+		}
+	}
+	msg.HistorySafetySnapshot = ""
+	if noBackup := strings.Join(renderLifecycleMessage(msg, renderContext{innerW: 92}).lines, "\n"); strings.Contains(noBackup, "Undo this restore") {
+		t.Fatal("restore without a backup promised undo")
+	}
+	msg.HistorySafetySnapshot = "safety-1234567890"
 	second := renderLifecycleMessage(msg, renderContext{innerW: 92, spinFrame: ui.ActivityBlinkPhaseMillis})
 	if strings.Join(second.lines, "\n") != joined {
 		t.Fatal("history boundary changed across animation phases")

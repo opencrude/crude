@@ -2,10 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 	"crude/workspace/document"
+	"crude/workspace/localhistory"
 )
 
 func reviewedLSPMethod(method string) bool {
@@ -37,6 +39,9 @@ func (a *actor) prepareReviewedLSP(request coreprotocol.Request) (func(context.C
 		return func(ctx context.Context) coreprotocol.Response {
 			preview, err := w.PrepareLSPRename(ctx, owner, in.Source, in.Line, in.Col, in.NewName)
 			if err != nil {
+				if errors.Is(err, localhistory.ErrBackupUnavailable) {
+					return rpccall.Fault(request, coreprotocol.FaultBackupUnavailable, err.Error())
+				}
 				return rpccall.Fault(request, "review_failed", err.Error())
 			}
 			return rpccall.Respond(request, coreprotocol.ReviewedEditReply{Preview: preview})

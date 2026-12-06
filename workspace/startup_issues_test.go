@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +30,7 @@ func TestWorkspaceStorageFailureStillConstructsShellWithIssue(t *testing.T) {
 	if w.AgentMgr == nil || w.Documents == nil || len(issues) == 0 {
 		t.Fatal("storage failure did not produce a usable shell with repair context")
 	}
-	if !strings.Contains(issues[0].Title, "storage") || issues[0].Detail == "" {
+	if issues[0].Title != "Could not open the saved workspace data" || issues[0].Detail == "" || issues[0].Target != "" {
 		t.Fatal("storage failure has no meaningful recovery context")
 	}
 	if len(w.TakeStartupIssues()) != 0 {
@@ -70,5 +72,27 @@ func TestLauncherRegistrationFailureCleansFailedSession(t *testing.T) {
 	}
 	if agents, err := w.Collaboration.ListAgents(t.Context(), collaboration.AgentQuery{}); err != nil || len(agents) != 0 {
 		t.Fatal("failed registration retained live agent ownership")
+	}
+}
+
+func TestStartupStorageIssuesNameTheUnavailableWork(t *testing.T) {
+	dir := t.TempDir()
+	w := &Workspace{
+		WorkspaceDir:    dir,
+		workspaceDBErr:  &fs.PathError{Op: "open", Path: dir, Err: fs.ErrPermission},
+		localHistoryErr: errors.New("unavailable history fixture"),
+	}
+	w.queuePersistenceStartupIssues()
+	issues := w.TakeStartupIssues()
+	if len(issues) != 2 || len(w.TakeStartupIssues()) != 0 {
+		t.Fatalf("want two startup issues transferred once: %+v", issues)
+	}
+	if issues[0].Target != "" || !strings.Contains(issues[0].Summary, "Saved sessions and settings are unavailable") ||
+		!strings.Contains(issues[0].Guidance, "does not have permission") || issues[0].Path != dir {
+		t.Fatalf("workspace issue did not name the real restriction: %+v", issues[0])
+	}
+	if issues[1].Target != "" || issues[1].Guidance != "" || issues[1].Detail != "unavailable history fixture" ||
+		!strings.Contains(issues[1].Summary, "cannot record file changes") {
+		t.Fatalf("history issue guessed a cause or offered an unrelated action: %+v", issues[1])
 	}
 }
