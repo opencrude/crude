@@ -81,16 +81,16 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 	}
 }
 
-func (m *App) stopCommitMessageWriter() {
-	if m.git.commitWriteCancel != nil {
-		m.git.commitWriteCancel()
-		m.git.commitWriteCancel = nil
+func (g *gitFeature) stopCommitMessageWriter() {
+	if g.commitWriteCancel != nil {
+		g.commitWriteCancel()
+		g.commitWriteCancel = nil
 	}
 }
 
-func (m *App) applyCommitMessageDelta(msg gitCommitDeltaMsg) {
-	if msg.sequence == m.git.commitWriteSequence && m.git.panel != nil {
-		m.git.panel.AppendWriting(msg.text)
+func (g *gitFeature) applyCommitMessageDelta(msg gitCommitDeltaMsg) {
+	if msg.sequence == g.commitWriteSequence && g.panel != nil {
+		g.panel.AppendWriting(msg.text)
 	}
 }
 
@@ -105,7 +105,7 @@ func (m *App) applyCommitMessageWritten(msg gitCommitWrittenMsg) tea.Cmd {
 	m.git.panel.FinishWriting(msg.message, msg.err)
 	if errors.Is(msg.err, workspace.ErrGitNoChanges) {
 		if msg.refreshErr != nil {
-			m.git.panel.SetError(errors.New("Could not read the Git changes. Refresh Git before you generate a message again."))
+			m.git.panel.SetErrorText("Could not read the Git changes. Refresh Git before you generate a message again.")
 			m.Feedback.NotifyFailure("Could not read the Git changes", msg.refreshErr)
 			return nil
 		}

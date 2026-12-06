@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"crude/internal/dataformat"
+	"crude/types/setting"
 )
 
 func TestCurrentSchemaReopenPreservesAgentSettings(t *testing.T) {
@@ -139,7 +140,9 @@ func TestAgentSettingOverridesRoundTripAndClear(t *testing.T) {
 			ContextCompactionPercent: &compact,
 			SkillModes:               map[string]string{"team:review": "manual"}, DeniedTools: []string{"mcp__fixture__write"},
 		},
-		"crafter": {Provider: "anthropic", AccountID: "personal", Model: "claude-sonnet-4", APIStandard: "anthropic"},
+		"crafter":    {Provider: "anthropic", AccountID: "personal", Model: "claude-sonnet-4", APIStandard: "anthropic"},
+		"researcher": {ContextCompactionPercent: new(setting.AutomaticCompaction)},
+		"errand":     {ContextCompactionPercent: new(0)},
 	}
 	if err := SaveAgentSettingOverrides(db, "session-1", want); err != nil {
 		t.Fatal(err)

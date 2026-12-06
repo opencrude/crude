@@ -134,7 +134,15 @@ func TestHumanSteeringPreparationRequestJourneys(t *testing.T) {
 								t.Fatalf("retry changed recovery ownership: before=%+v after=%+v", previous, status)
 							}
 							if status.State == recoverytypes.NeedsAttention && status.Attempt > previous.Attempt {
-								if status.Detail == "" || status.Action == "" {
+								action := "Restore " + media.name
+								switch outcome {
+								case "unsupported-model":
+									action = "Choose a model"
+								case "unsupported-protocol":
+									action = "Choose an account"
+								}
+								if status.Summary != "Crude could not prepare the message" || status.Detail == "" ||
+									!strings.Contains(status.Action, action) {
 									t.Fatalf("steering failure is not actionable: %+v", status)
 								}
 								return status

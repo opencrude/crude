@@ -80,6 +80,29 @@ func TestNewAccountPresetIsCopyNotInheritance(t *testing.T) {
 	}
 }
 
+func TestAccountEndpointExplainsWhatToChangeWithoutRepeatingCredentials(t *testing.T) {
+	m := New(theme.DefaultDark(), accountSettingsFixture(), nil)
+	s := NewSurface(theme.DefaultDark(), m)
+	m.SelectAccounts()
+	m.selectAccount("work")
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	before := m.accounts["work"].Connection.ProviderURL
+	for _, tt := range []struct{ endpoint, want string }{
+		{"example.test", "Enter a full URL that starts with https:// or http://."},
+		{"https://user:fixture-secret@example.test", "Remove the user name and password from the URL."},
+		{"https://example.test/#docs", "Remove the part of the URL that starts with #."},
+	} {
+		m.SetValueForTest(catAccounts, accountFieldEndpoint, tt.endpoint)
+		if result := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}); result.Cmd != nil {
+			t.Fatal("account editor sent a save with an invalid endpoint")
+		}
+		field := m.categories[catAccounts].Form.Field(accountFieldEndpoint)
+		if len(field.Errors) != 1 || field.Errors[0] != tt.want || m.accounts["work"].Connection.ProviderURL != before {
+			t.Fatalf("want safe instruction without changing the saved account: %v", field.Errors)
+		}
+	}
+}
+
 func TestAccountClonePreservesConnectionButNeverCredentials(t *testing.T) {
 	settings := accountSettingsFixture()
 	source := settings.Accounts["work"]

@@ -74,7 +74,9 @@ func TestLiveEditorConflictDefaultCompareAndFencedUseShared(t *testing.T) {
 	x.InsertRune('Z')
 	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
 	runAppCommand(t, two.app, discard)
-	if y.Value() != "Yabc" || !strings.Contains(p.detail, "file text changed") {
+	if y.Value() != "Yabc" || !strings.Contains(p.detail, "Could not discard the changes.") ||
+		!strings.Contains(p.detail, "The file changed after the review opened.") ||
+		!strings.Contains(p.detail, "Choose Keep to go back.") || strings.Contains(p.detail, "Your changes stay") {
 		t.Fatalf("changed shared preimage not refused: %q", p.detail)
 	}
 	runAppCommand(t, two.app, two.app.OpenLiveEditorConflict(y))

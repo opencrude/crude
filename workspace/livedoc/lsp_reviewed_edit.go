@@ -17,8 +17,11 @@ import (
 // actor supplies owner; expected identifies the invoking acknowledged source.
 // Provider JSON is normalized here, never decoded and rebuilt by the shell.
 func (s *Service) PrepareLSPRename(ctx context.Context, owner document.Owner, expected insight.Source, line, col int, name string, history *localhistory.Store) (ReviewedEditPreview, error) {
-	if s == nil || s.lsp == nil || history == nil {
-		return ReviewedEditPreview{}, errors.New("rename requires canonical source, language service and recoverable Local History")
+	if s == nil || s.lsp == nil {
+		return ReviewedEditPreview{}, errors.New("rename requires canonical source and a language server")
+	}
+	if history == nil {
+		return ReviewedEditPreview{}, localhistory.ErrBackupUnavailable
 	}
 	if name == "" || len(name) > 256 || !utf8.ValidString(name) || strings.ContainsAny(name, "\r\n\x00") {
 		return ReviewedEditPreview{}, errors.New("invalid or oversized rename label")

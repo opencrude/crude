@@ -80,7 +80,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	tokens := ui.NewTokenSet(th)
 	screen := &Screen{Base: ui.NewBase(id), th: th, tokens: tokens}
 	screen.document = gitdiff.New(ui.NewID(id, "document"), tokens)
-	screen.document.SetEmptyText("No changes · the working tree matches the index and HEAD")
+	screen.document.SetEmptyText("")
 	screen.navigator = newFileNavigator(screen)
 	screen.present = ui.NewButton(ui.NewID(id, "presentation"), "Split", actionPresentation)
 	screen.refresh = ui.NewButton(ui.NewID(id, "refresh"), "Refresh", ActionRefresh)
@@ -213,7 +213,18 @@ func (screen *Screen) apply() {
 			}
 		}
 	}
-	empty := "No changes · the working tree matches the index and HEAD"
+	screen.updateEmptyText()
+	screen.document.SetFiles(files)
+	screen.navigator.setFiles(files)
+	screen.syncLinks()
+}
+
+func (screen *Screen) updateEmptyText() {
+	if screen.loading || screen.errText != "" {
+		screen.document.SetEmptyText("")
+		return
+	}
+	empty := "No changes"
 	if screen.scope != "" {
 		empty = "No changes under " + screen.scope
 	}
@@ -224,9 +235,6 @@ func (screen *Screen) apply() {
 		empty = "No differences between these revisions"
 	}
 	screen.document.SetEmptyText(empty)
-	screen.document.SetFiles(files)
-	screen.navigator.setFiles(files)
-	screen.syncLinks()
 }
 
 // Reveal scrolls the document to the file with this key.
@@ -237,6 +245,7 @@ func (screen *Screen) SetLoading(loading bool) {
 	if loading {
 		screen.errText = ""
 	}
+	screen.updateEmptyText()
 }
 
 func (screen *Screen) SetError(err error) {
@@ -245,6 +254,7 @@ func (screen *Screen) SetError(err error) {
 	if err != nil {
 		screen.errText = err.Error()
 	}
+	screen.updateEmptyText()
 }
 
 func (screen *Screen) SetPresentation(presentation gitdiff.Presentation) {
@@ -373,10 +383,10 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 	}
 	countText := fmt.Sprintf("   %d %s  ", files, noun)
 	changesText := fmt.Sprintf("+%d −%d", added, removed)
-	if rendering.VisibleWidth(countText) <= end-col {
+	if files > 0 && rendering.VisibleWidth(countText) <= end-col {
 		write(countText, ui.ColorMuted, 0)
 	}
-	if rendering.VisibleWidth(changesText) <= end-col {
+	if files > 0 && rendering.VisibleWidth(changesText) <= end-col {
 		write(fmt.Sprintf("+%d", added), ui.ColorDiffAddition, 0)
 		write(fmt.Sprintf(" −%d", removed), ui.ColorDiffDeletion, 0)
 	}

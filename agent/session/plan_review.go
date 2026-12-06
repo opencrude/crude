@@ -48,6 +48,9 @@ type PlanReviewError string
 
 func (e PlanReviewError) Error() string { return string(e) }
 
+// UserText returns the plan review refusal that the user can act on.
+func (e PlanReviewError) UserText() string { return string(e) }
+
 const (
 	// ErrPlanReviewTooLong is also used when the disk source exceeds its read bound.
 	ErrPlanReviewTooLong  = PlanReviewError("This plan is too long. Shorten it and try again.")

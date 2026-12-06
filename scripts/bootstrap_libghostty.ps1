@@ -53,7 +53,7 @@ function Test-LibOk {
     (Test-Path (Join-Path $Prefix "include/ghostty/vt.h"))
 }
 
-function Ensure-Src {
+function Initialize-GhosttySource {
     $srcParent = Split-Path $Src
     if (-not (Test-Path $srcParent)) {
         New-Item -ItemType Directory -Force -Path $srcParent | Out-Null
@@ -85,7 +85,7 @@ if (Test-LibOk) {
 Test-Zig
 
 if (-not (Test-LibOk)) {
-    Ensure-Src
+    Initialize-GhosttySource
 
     if (-not (Test-Path $Prefix)) {
         New-Item -ItemType Directory -Force -Path $Prefix | Out-Null

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
@@ -90,6 +91,9 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 		}
 		result, err := runLSP(ctx, service, request.Method, in, root)
 		if err != nil {
+			if errors.Is(err, insight.ErrSignatureHelpUnsupported) {
+				return rpccall.Fault(request, coreprotocol.FaultSignatureHelpUnsupported, err.Error())
+			}
 			return rpccall.Fault(request, "lsp_failed", err.Error())
 		}
 		return rpccall.Respond(request, result)

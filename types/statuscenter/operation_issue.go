@@ -5,12 +5,11 @@ package statuscenter
 type RepairTarget string
 
 const (
-	RepairSettings       RepairTarget = "settings"
-	RepairAccounts       RepairTarget = "accounts"
-	RepairMainAgent      RepairTarget = "main_agent"
-	RepairSessionAccount RepairTarget = "session_account"
-	RepairNetwork        RepairTarget = "network"
-	RepairConfigFile     RepairTarget = "config_file"
+	RepairSettings   RepairTarget = "settings"
+	RepairAccounts   RepairTarget = "accounts"
+	RepairMainAgent  RepairTarget = "main_agent"
+	RepairNetwork    RepairTarget = "network"
+	RepairConfigFile RepairTarget = "config_file"
 )
 
 // OperationIssue is presentation-neutral recovery context. The shell stays

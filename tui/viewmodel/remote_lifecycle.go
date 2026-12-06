@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 
 	"crude/agent/provider"
 	"crude/core/shellport"
-	"crude/internal/clientstate"
 	"crude/tui/editor"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -227,6 +225,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				return m.openApplicationMainAgent()
 			}
 		}
+		if msg.sessionID != "" && msg.result != nil && msg.result.NeedsAccount {
+			m.showAccountRecovery(msg.sessionID, msg.result.Error)
+			return nil
+		}
 		issue := statuscenter.OperationIssue{Title: "Session could not be opened"}
 		if msg.result != nil {
 			issue.Detail = msg.result.Error
@@ -235,6 +237,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		return nil
 	}
 	m.AddOrchestrator(msg.result.OrchID)
+	if !msg.forked && msg.sessionID != "" && m.ActiveSession != nil && m.ActiveSession.SessionID == msg.sessionID {
+		if err := m.ActiveSessionConnectionIssue(); err != nil {
+			m.showAccountRecovery(msg.sessionID, err.Error())
+		}
+	}
 	if msg.ask != nil {
 		// The tab exists now, or appears when a connected core's agent
 		// reaches this shell; addOrchestrator then finishes the placement.
@@ -295,7 +302,7 @@ type remoteWorkspaceReadyMsg struct {
 // publication and each dirty decision without closing any existing views.
 func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 	if m.history.operation != nil || m.history.safetyOperation != nil {
-		m.showOperationFailure("Workspace could not be opened", "Finish the Local History operation or check its original result before switching.")
+		m.showOperationFailure("Could not switch workspaces", "Check the result in Local History before you switch.")
 		return nil
 	}
 	m.pruneRemoteWorkspacePreparations()
@@ -316,11 +323,11 @@ func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 		return nil
 	}
 	if m.DirtyPromptPath != "" {
-		m.showOperationFailure("Workspace could not be opened", "Finish the existing editor close decision before switching.")
+		m.showOperationFailure("Could not switch workspaces", "Choose what to do with the unsaved file first.")
 		return nil
 	}
 	if len(m.workspaces.switchPreparations) >= 4 {
-		m.showOperationFailure("Workspace could not be opened", "Previous cancelled attachments are still finishing. Wait for their cleanup before switching again.")
+		m.showOperationFailure("Could not switch workspaces", "Crude is still closing earlier connections. Try again in a moment.")
 		return nil
 	}
 	m.workspaces.attachSequence++
@@ -335,7 +342,8 @@ func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchIntent) tea.Cmd {
 	flush, err := m.prepareRemoteDraftFlush()
 	if err != nil {
-		m.failRemoteWorkspaceSwitch(err.Error())
+		m.cancelRemoteWorkspaceSwitch(false)
+		m.showWorkspaceSwitchError(err)
 		return nil
 	}
 	intent.editors = make(map[*editor.Editor]workspaceSwitchEditorSeal)
@@ -444,14 +452,14 @@ func (m *App) prepareRemoteDraftFlush() (func() error, error) {
 		}
 		raw, err := marshalComposerDraft(*model)
 		if err != nil {
-			return nil, err
+			return nil, &composerDraftIOError{record: owner.record, err: err}
 		}
 		writes = append(writes, write{record: owner.record, raw: raw})
 	}
 	return func() error {
 		for _, write := range writes {
 			if err := write.record.save(client, write.raw); err != nil {
-				return err
+				return &composerDraftIOError{record: write.record, err: err}
 			}
 		}
 		return nil
@@ -464,29 +472,21 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		m.cancelRemoteWorkspaceSwitch(false)
-		if errors.Is(msg.err, clientstate.ErrConflict) {
-			m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{
-				Title:    "Could not switch workspaces",
-				Summary:  "The saved draft changed. Your text stays in the composer.",
-				Guidance: "Copy the text before you close this window.",
-			}, msg.err.Error())
-		} else {
-			m.showOperationError("Could not switch workspaces", msg.err)
-		}
+		m.showWorkspaceSwitchError(msg.err)
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	if msg.draftRevision != m.Input.DraftRevision() || msg.draftEpoch != m.Input.DraftEpoch() || !m.remoteWorkspaceSwitchStillSafe(msg.intent) {
-		m.failRemoteWorkspaceSwitch("An editor, pending operation, or composer changed while the destination was opening. Try the switch again.")
+		m.failRemoteWorkspaceSwitch("Work changed while Crude was opening the other workspace. Switch again when you are ready.")
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	_, ok := msg.next.(shellport.Connection)
 	_, replica := msg.next.(shellport.Replica)
 	if !ok || !replica || msg.next == msg.owner {
-		m.failRemoteWorkspaceSwitch("Destination did not provide the requested independent attachment.")
+		m.failRemoteWorkspaceSwitch("Crude could not open the other workspace on this connection.")
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	if msg.intent.preparation == nil || !msg.intent.preparation.claim(msg.next) {
-		m.failRemoteWorkspaceSwitch("Destination preparation expired or was cancelled.")
+		m.failRemoteWorkspaceSwitch("Crude stopped opening the other workspace. You can try again.")
 		return m.closeRemoteWorkspaceReady(msg)
 	}
 	backendID := msg.intent.backendID

@@ -243,7 +243,7 @@ func (m *App) pollCoreRestart(msg coreRestartPollMsg) tea.Cmd {
 	}
 	if !op.state.ExpiresAt.IsZero() && !time.Now().Before(op.state.ExpiresAt) {
 		op.live = false
-		m.Feedback.NotifyError("The restart request expired. Your drafts are kept.")
+		m.Feedback.NotifyError("The restart request expired.")
 		return nil
 	}
 	allowReady := true
@@ -357,7 +357,7 @@ func (m *App) applyCoreRestartResult(msg coreRestartResultMsg) tea.Cmd {
 		result.Output, _ = json.Marshal(msg.state)
 		if msg.kind == "schedule" {
 			result.State = control.Committed
-			m.Feedback.NotifyInfo("Crude will restart when this agent finishes.")
+			m.Feedback.NotifyInfo("Restart after this turn")
 			reply := m.replyShellControl(*msg.request, result)
 			msg.kind, msg.request = "ack", nil
 			return func() tea.Msg {

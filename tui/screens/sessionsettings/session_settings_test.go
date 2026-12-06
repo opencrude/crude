@@ -65,6 +65,49 @@ func TestRoleFormPersistsExplicitCompactionDisable(t *testing.T) {
 	}
 }
 
+func TestSessionCompactionAutoAndInheritAreDistinctAndSaveCapturesTheChoice(t *testing.T) {
+	percent := 80
+	base := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Model: "model", ContextCompactionPercent: &percent},
+	}}}
+	s := New(theme.DefaultDark(), cloneSettings(base), base, nil)
+	open := func() *ui.FieldState {
+		s.openRole("default")
+		return s.formModel.Field(fieldContextCompaction)
+	}
+	apply := func(text string) {
+		s.formModel.SetValue(fieldContextCompaction, ui.StringValue(text))
+		s.HandleAction(ui.EventContext{}, ui.Action{ID: "session-settings.role.apply"})
+		if s.page != rootPage {
+			t.Fatalf("the form rejected %q", text)
+		}
+	}
+	if field := open(); field.Placeholder != "Inherit (80)" || field.Value.String() != "" {
+		t.Fatal("an inherited percentage was presented as a local override")
+	}
+	apply("Auto")
+	save := s.HandleAction(ui.EventContext{}, ui.Action{ID: "session-settings.save"})
+	if save.Cmd == nil {
+		t.Fatal("settings did not offer to save the Auto choice")
+	}
+	if field := open(); field.Value.String() != "Auto" {
+		t.Fatal("the Auto choice was lost when reopening the role")
+	}
+	apply("45")
+	got := save.Cmd().(SaveMsg).Settings.SessionOverrides["default"].ContextCompactionPercent
+	if got == nil || *got != setting.AutomaticCompaction {
+		t.Fatalf("a later edit changed the submitted choice: %v", got)
+	}
+	open()
+	apply("")
+	if got := s.ToSettings().SessionOverrides["default"].ContextCompactionPercent; got != nil {
+		t.Fatal("clearing the field did not remove the override")
+	}
+	if field := open(); field.Placeholder != "Inherit (80)" {
+		t.Fatalf("cleared choice did not show the inherited value: %q", field.Placeholder)
+	}
+}
+
 // The Skills and MCP views own per-session capability control, so Session
 // Settings must expose no Capabilities row or page of its own.
 func TestSessionSettingsHasNoCapabilitiesRow(t *testing.T) {
@@ -599,12 +642,11 @@ func TestRolePageTextEditorJoinsValueColumn(t *testing.T) {
 	if compaction == "" || provider == "" {
 		t.Fatalf("missing role rows:\n%s", plain)
 	}
-	value := "Auto"
+	value := "Inherit (Auto)"
 	if !strings.Contains(compaction, value) {
 		t.Fatalf("compaction row missing %q:\n%s", value, compaction)
 	}
-	// The "85" must share the nav rows' value column (Ollama-style nav value
-	// cell), never dangle at the label edge.
+	// The inheritance label starts in the same column as the Account value.
 	if colOf(compaction, value) != colOf(provider, "Work") {
 		t.Fatalf("compaction editor at col %d, want shared value column %d\n%s\n%s",
 			colOf(compaction, value), colOf(provider, "Work"), provider, compaction)

@@ -148,7 +148,7 @@ func TestSettingsPromptRejectsChangedSelectionOnAccept(t *testing.T) {
 	}
 	found := false
 	for _, notice := range app.ws.Status().Notifications(true) {
-		if notice.Summary == "Settings changed; review and retry" {
+		if notice.Summary == "The settings changed. Open the confirmation again." {
 			found = true
 		}
 	}

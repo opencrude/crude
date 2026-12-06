@@ -48,7 +48,7 @@ func TestTerminalSummonShortcutsRestoreLastUsedAcrossDockAndWindow(t *testing.T)
 			_, cmd = app.Update(key)
 			runTerminalCommand(t, app, cmd)
 			app.paintShellFrame()
-			if !app.terminalOwnsKeys() || app.lastTerminalID != first.ID {
+			if !app.terminalOwnsKeys() || app.terminals.lastUsedID != first.ID {
 				t.Fatal("summon selected newest-created instead of last-used PTY")
 			}
 			if len(app.termMgr().List()) != 2 {
@@ -74,7 +74,7 @@ func TestTerminalSummonCreatesOnceAndNeverBypassesModal(t *testing.T) {
 	if !app.terminalOwnsKeys() || len(app.termMgr().List()) != 1 {
 		t.Fatal("fast summon did not create/focus first terminal")
 	}
-	id := app.lastTerminalID
+	id := app.terminals.lastUsedID
 	t.Cleanup(func() { app.closeTerminal(id) })
 	hints := ""
 	for _, seg := range app.compactContextHelpSegments() {

@@ -1340,8 +1340,8 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 	}
 	fields = append(fields, modelSection...)
 	fields = append(fields, m.capabilityFields(cfg)...)
-	compactionField := optionalNumberField(fieldContextCompaction, "Compact context at", cfg.ContextCompactionPercent, "% full",
-		compactAtDescription(m.compactionHint(cfg.AccountID, cfg.Model)), 0, 100)
+	compactionField := ui.CompactionFieldState(fieldContextCompaction, cfg.ContextCompactionPercent,
+		compactAtDescription(m.compactionHint(cfg.AccountID, cfg.Model)))
 	retentionField := optionalNumberField(fieldContextRetention, "Keep older input", cfg.ContextRetentionTokens, "tokens",
 		"Blank is Auto: older requests kept up to the checkpoint's size.",
 		setting.MinContextRetentionTokens, setting.MaxContextRetentionTokens)
@@ -2914,7 +2914,7 @@ func (m *Model) agentCategoryFromForm(form *ui.FormModel, category setting.Categ
 	}
 	category.ModelTemperature = parseFloatPtr(value(fieldTemperature))
 	category.ModelTopP = parseFloatPtr(value(fieldTopP))
-	category.ContextCompactionPercent = parsePercentPtr(value(fieldContextCompaction))
+	category.ContextCompactionPercent, _ = setting.ParseCompactionChoice(value(fieldContextCompaction))
 	category.ContextRetentionTokens = parseIntPtr(value(fieldContextRetention))
 	category.ServiceTier = value(fieldServiceTier)
 	return category
@@ -2939,15 +2939,6 @@ func parseFloatPtr(value string) *float64 {
 	if err != nil {
 		return nil
 	}
-	return &parsed
-}
-
-func parsePercentPtr(value string) *int {
-	parsed, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil {
-		return nil
-	}
-	parsed = min(100, max(0, parsed))
 	return &parsed
 }
 

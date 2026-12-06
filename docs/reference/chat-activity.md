@@ -98,6 +98,10 @@ The rows derive from the canonical result text at layout and never change it;
 a result that is not the `Q1:`/`A1:` answer list (an answer supplied by an
 agent) keeps the ordinary rows. Durations read in compact units (`3m 54s`).
 
+The question stays open until Crude accepts the answer. A refusal says the
+answer was not accepted. If Crude cannot confirm receipt, it asks the user
+to check the conversation before sending again.
+
 A message that an agent sends to other agents reads like a message it receives.
 After a successful `agent_send`, `agent_respond` or `publish_report`, the row
 shows its title and then the delivered text (the event body or the report body)
@@ -623,10 +627,13 @@ not change table widths, wrapping, selection text, or the painted transcript.
 - The strip prioritizes upload bytes/percent, provider waiting, retry and required
   action over optional rotation. Tidal motion applies to every active strip
   state; provisional and summarized thinking get the compact preview. Do not
-  echo the user prompt there. Ordinary planned activity shows only the step
-  numbers and one task name (`2/4 Task name` or `1,3/6 Task name`);
-  no Goal/Next/progress-count pages or call-count suffix. Thinking can share or
-  rotate with that compact task. Stopping, cancelled, completed and idle strips
+  echo the user prompt there. The plan summary shows progress and every step
+  underway when space permits (`1/4 done · Working on 2, 4`). It never copies
+  a step name from the full plan. Leave out zero counts. Report blocked, failed,
+  skipped or cancelled steps when present. A next step is not underway.
+  At narrow sizes keep the working step numbers before the done count. Show the
+  number of working steps only when their full list does not fit.
+  Thinking can share or rotate with that summary. Stopping, cancelled, completed and idle strips
   are static; cancellation says only `Stopped`. Stopping never changes the
   persisted plan lifecycle.
   The session's one `plan.Store` publishes its committed immutable activity view;
@@ -644,7 +651,7 @@ not change table widths, wrapping, selection text, or the painted transcript.
   neither silently appends cancelled steps. Prompts require latest-intent review,
   updates at milestones and honest closure before the final response. Host-owned
   revision fences and transaction rollback preserve history and current activity.
-- The activity strip shows a plan step only while the plan is active. A plan
+- The activity strip shows the plan summary only while the plan is active. A plan
   paused at the end of a run (for example while it waits for the user) stays in
   the plan popover as paused, but it is not the activity of later runs; it used
   to pin "Plan paused" to every later run of the session.

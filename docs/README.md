@@ -165,6 +165,8 @@ documents to read before changing each area.
 
 ### Plans (active work only)
 
+- [User message audit](plans/user-message-audit.md) — producers, surfaces, and
+  recovery checks for user-facing copy.
 - [Shell feature ownership](plans/shell-feature-ownership.md) — **blocking:**
   give each shell feature its own state and code, then a phone layout. No other
   development starts until it is complete.

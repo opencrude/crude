@@ -30,27 +30,17 @@ func renderRecoveryMessage(message conversation.ChatMessage, ctx renderContext) 
 	if ctx.disclosure != DisclosureExpanded || ctx.innerW <= 0 {
 		return rows
 	}
-	body := strings.TrimSpace(status.Summary)
-	if body == title {
-		body = "" // The heading already says it.
+	summary := strings.TrimSpace(status.Summary)
+	if summary == title {
+		summary = ""
 	}
-	if detail := strings.TrimSpace(status.Detail); detail != "" && detail != body {
-		if body != "" {
-			body += "\n"
-		}
-		body += detail
+	detail := strings.TrimSpace(status.Detail)
+	if detail == summary {
+		detail = ""
 	}
-	guidance := strings.TrimSpace(status.Action)
-	if guidance == "" && status.State == recovery.Failed {
-		guidance = failedTurnGuidance
-	}
-	style.appendBody(&rows, ctx, body, guidance)
+	style.appendBody(&rows, ctx, summary, strings.TrimSpace(status.Action), detail)
 	return rows
 }
-
-// failedTurnGuidance is the next step after a turn ended on an error. The
-// incident is settled, so there is nothing to retry: the user sends again.
-const failedTurnGuidance = "Fix the cause, then send a message to continue."
 
 // recoveryStyle maps an incident state to its sign, color and heading.
 func recoveryStyle(status recovery.Status, ctx renderContext) (turnErrorStyle, string) {
@@ -86,13 +76,15 @@ func recoveryHeader(message conversation.ChatMessage, ctx renderContext) PaintLi
 	style, title := recoveryStyle(*status, ctx)
 	meta, metaRole := "", ui.ColorMuted
 	switch {
-	case status.State == recovery.Failed:
-		// The blocker is the turn's report; keep it readable without expanding.
-		meta, _, _ = strings.Cut(rendering.SanitizeForTerminal(strings.TrimSpace(status.Detail)), "\n")
-		metaRole = ui.ColorFg
 	case status.State == recovery.Recovering && !status.RetryAt.IsZero():
 		seconds := max(0, int(status.RetryAt.Sub(time.UnixMilli(int64(ctx.spinFrame))).Seconds()+0.999))
 		meta = fmt.Sprintf("retry in %ds", seconds)
+	case ctx.disclosure != DisclosureExpanded && (status.State == recovery.Failed || status.State == recovery.NeedsAttention || status.State == recovery.Interrupted):
+		meta, _, _ = strings.Cut(rendering.SanitizeForTerminal(strings.TrimSpace(status.Summary)), "\n")
+		if meta == title {
+			meta = ""
+		}
+		metaRole = ui.ColorFg
 	}
 	var action *RowSpan
 	if status.CanRetry() {
@@ -141,6 +133,11 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 	if space < 0 {
 		return PaintLine{Spans: []RowSpan{{Text: rendering.TruncateVisual(title+" "+chevron, max(0, ctx.innerW), ""), Role: ui.ColorMuted}}}
 	}
+	if s.band && meta != "" && rendering.VisibleWidth(title)+3+rendering.VisibleWidth(meta) > space {
+		// In the failed card, the reason is more useful than the generic
+		// heading. Give it the whole row before truncating it.
+		title, meta = meta, ""
+	}
 	line := PaintLine{}
 	if prefix != "" {
 		line.Spans = []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: s.marker + " ", Role: s.role, Attr: cell.AttrBold}}
@@ -160,9 +157,9 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 	return line
 }
 
-// appendBody wraps the diagnostic and the guidance at the real width, behind
-// the severity edge. Very narrow grids keep only the text, so no evidence is cut.
-func (s turnErrorStyle) appendBody(rows *messageLines, ctx renderContext, diagnostic, guidance string) {
+// appendBody shows the reason and the next step before the diagnostic.
+// Very narrow grids keep only the text, so no evidence is cut.
+func (s turnErrorStyle) appendBody(rows *messageLines, ctx renderContext, summary, guidance, diagnostic string) {
 	edge := ctx.tokens.Glyphs().FocusEdge
 	lead := []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: edge + " ", Role: s.role}}
 	leadW := 3 + rendering.VisibleWidth(edge)
@@ -182,10 +179,13 @@ func (s turnErrorStyle) appendBody(rows *messageLines, ctx renderContext, diagno
 			}
 		}
 	}
-	if diagnostic != "" {
-		add(diagnostic, ui.ColorFg)
+	if summary != "" {
+		add(summary, ui.ColorFg)
 	}
 	if guidance != "" {
-		add(guidance, ui.ColorMuted)
+		add(guidance, ui.ColorFg)
+	}
+	if diagnostic != "" {
+		add(diagnostic, ui.ColorMuted)
 	}
 }

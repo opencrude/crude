@@ -341,6 +341,37 @@ func (m *App) applyGitRepositoryMappings(excluded map[string]bool) {
 	}
 }
 
+func (s *gitRepositoryCatalog) indexPaths() {
+	paths := make(map[string]string, len(s.rows))
+	for _, row := range s.rows {
+		paths[gitRepositoryPathKey(row.Root)] = row.Root
+		if row.GitDir != "" {
+			paths[gitRepositoryPathKey(row.GitDir)] = row.Root
+		}
+	}
+	if len(s.excluded) > 0 {
+		for _, row := range s.discovered {
+			if s.isExcluded(row.Root) {
+				paths[gitRepositoryPathKey(row.Root)] = ""
+				if row.GitDir != "" {
+					paths[gitRepositoryPathKey(row.GitDir)] = ""
+				}
+			}
+		}
+	}
+	for root := range s.states {
+		if paths[gitRepositoryPathKey(root)] != root {
+			delete(s.states, root)
+		}
+	}
+	for root := range s.pending {
+		if paths[gitRepositoryPathKey(root)] != root {
+			delete(s.pending, root)
+		}
+	}
+	s.paths = paths
+}
+
 func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
 	s := &m.git.repositoryCatalog
 	if !maps.Equal(s.excluded, excluded) {
@@ -357,7 +388,7 @@ func (m *App) projectGitRepositoryMappings(excluded map[string]bool) {
 			}
 		}
 	}
-	m.indexGitRepositoryPaths()
+	s.indexPaths()
 	m.projectGitRepositoryCatalog()
 	if m.showingGitAllChanges() {
 		m.queueGitAllChanges(false)

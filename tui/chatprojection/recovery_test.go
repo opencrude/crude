@@ -229,14 +229,14 @@ func benchmarkExpandedRecoveryClock(b *testing.B, paragraphs int) {
 	}
 }
 
-// A turn that stopped on an error must stand apart from tool rows and
-// assistant text: before this card its heading painted in muted ink and its
-// expanded body repeated "Turn failed" with no next step.
+// The closed card says why the turn stopped when Crude knows. The open card
+// puts the repair before the technical evidence.
 func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 	failed := recovery.Status{
 		ID: "incident", AgentID: "owner", Generation: 2, State: recovery.Failed,
-		Summary: "Turn failed",
-		Detail:  "Provider quota or billing limit reached: API 429: insufficient_quota: The account has no remaining credit.",
+		Summary: "Provider quota or billing limit reached",
+		Detail:  "API 429: insufficient_quota: The account has no remaining credit.",
+		Action:  "Add credit or change the account.",
 	}
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		for _, message := range []conversation.ChatMessage{
@@ -252,15 +252,17 @@ func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 			want := []struct {
 				text string
 				role ui.SemanticColor
-			}{{"✕ ", ui.ColorError}, {"Turn failed", ui.ColorError}, {" · ", ui.ColorMuted}}
+			}{{"✕ ", ui.ColorError}, {"Turn failed", ui.ColorError}}
 			for i, w := range want {
 				span := header.Spans[i+1]
 				if span.Text != w.text || span.Role != w.role {
 					t.Fatalf("heading span %d = %+v, want %q", i, span, w.text)
 				}
 			}
-			if header.Spans[1].Attr != cell.AttrBold || header.Spans[2].Attr != cell.AttrBold || header.Spans[4].Role != ui.ColorFg ||
-				!strings.HasPrefix(header.Spans[4].Text, "Provider quota or billing limit reached") {
+			painted := header.PlainText()
+			if header.Spans[1].Attr != cell.AttrBold || header.Spans[2].Attr != cell.AttrBold ||
+				strings.Contains(painted, "API 429") ||
+				strings.Contains(painted, failed.Summary) != (message.Recovery != nil) {
 				t.Fatalf("heading is not a bold severity title with a readable reason: %+v", header.Spans)
 			}
 			for i, span := range header.Spans {
@@ -272,8 +274,11 @@ func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 			expanded := renderMessageContent(message, ctx, false)
 			body := expanded.native[1:]
 			text := strings.Join(expanded.lines, "\n")
-			if strings.Count(text, "Turn failed") != 1 || !strings.Contains(text, "remaining credit.") || !strings.Contains(text, failedTurnGuidance) {
-				t.Fatalf("expanded card repeats the heading, loses evidence or has no next step:\n%s", text)
+			evidence, action := strings.Index(text, failed.Detail), strings.Index(text, failed.Action)
+			if strings.Count(text, "Turn failed") != 1 || evidence < 0 ||
+				(message.Recovery != nil && (action < 0 || action > evidence)) ||
+				(message.Recovery == nil && action >= 0) {
+				t.Fatalf("expanded card lost the evidence or gave the wrong next step:\n%s", text)
 			}
 			for _, line := range body {
 				if len(line.Spans) < 3 || line.Spans[0].Text != "│ " || line.Spans[0].BgSet || line.Spans[1].Text != "▎ " || line.Spans[1].Role != ui.ColorError ||
@@ -283,10 +288,16 @@ func TestFailedTurnIsOneDistinctCard(t *testing.T) {
 			}
 		}
 	}
+	narrow := renderContext{th: theme.DefaultDark(), tokens: ui.NewTokenSet(theme.DefaultDark()), innerW: 48}
+	line := recoveryHeader(conversation.ChatMessage{Recovery: &failed}, narrow)
+	if paint := line.PlainText(); !strings.Contains(paint, failed.Summary) ||
+		strings.Contains(paint, "Turn failed") || line.VisibleWidth() != narrow.innerW {
+		t.Fatalf("the generic heading cut off a reason that fits on its own: %q", paint)
+	}
 	attention := failed
 	attention.State, attention.Summary, attention.Action = recovery.NeedsAttention, "Run needs attention", "Resolve the issue, then Continue"
 	ctx := renderContext{th: theme.DefaultDark(), tokens: ui.NewTokenSet(theme.DefaultDark()), innerW: 100}
-	line := recoveryHeader(conversation.ChatMessage{Recovery: &attention}, ctx)
+	line = recoveryHeader(conversation.ChatMessage{Recovery: &attention}, ctx)
 	if line.Spans[1].Text != "⚠ " || line.Spans[1].Role != ui.ColorWarning || line.Spans[2].Role != ui.ColorWarning || line.Spans[2].BgSet {
 		t.Fatalf("attention is a warning without the error band: %+v", line.Spans)
 	}

@@ -91,7 +91,7 @@ func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	if service == nil {
 		return nil
 	}
-	controller := m.terminalController()
+	controller := m.terminals.controller()
 	w, h := m.floatingTerminalSize()
 	cols, rows := m.commandOutputGridSize(w, h)
 	open, err := m.ws.PrepareOpenCommandView(job.OwnerID, commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}, controller, cols, rows)

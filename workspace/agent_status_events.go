@@ -250,19 +250,26 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 			center.ResolveIssue("agent:" + evt.AgentID)
 		}
 		if snapshot.NeedsAction {
-			actions := []statuscenter.Action{
-				{ID: "agent.retry", Label: "Continue run", Enabled: true},
-				{ID: "status.switch", Label: "Inspect agent", Enabled: true},
+			reason := status.Summary
+			if reason == "" {
+				reason = "Run interrupted"
+				if status.State == recovery.NeedsAttention {
+					reason = "Run paused"
+				}
 			}
+			summary := snapshot.Label + ": " + reason
+			inspect := statuscenter.Action{ID: "status.switch", Label: "Inspect agent", Enabled: true}
 			center.SetIssue(statuscenter.IssueSnapshot{
 				ID: "agent:" + evt.AgentID, Owner: snapshot.Ref, Severity: statuscenter.SeverityWarning,
-				Summary: snapshot.Label + " needs attention", Detail: status.Detail, Actions: actions,
+				Summary: summary, Detail: status.Action,
+				Actions: []statuscenter.Action{{ID: "agent.retry", Label: "Continue run", Enabled: true}, inspect},
 			})
 			center.Notify(statuscenter.NotificationRecord{
 				DedupKey: "agent-recovery:" + status.ID, Owner: snapshot.Ref,
 				Severity: statuscenter.SeverityWarning, Source: "recovery",
-				Summary: snapshot.Label + " needs attention", Detail: "Open the agent transcript for the reason and run controls.",
-				Actions: actions,
+				Summary: summary, Detail: status.Action,
+				// A historical notice cannot continue a newer incident.
+				Actions: []statuscenter.Action{inspect},
 			})
 		}
 	case "context_compaction_started", "context_compaction_stage", "context_compaction_retrying", "context_compaction_committing":

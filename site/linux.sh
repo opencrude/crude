@@ -12,12 +12,12 @@
 main() {
     url='https://github.com/opencrude/crude/releases/latest/download/install.sh'
     if ! command -v bash >/dev/null 2>&1; then
-        printf '\nCrude installer: bash is missing. Install bash, then try again.\nNothing was changed.\n' >&2
+        printf 'The Crude installer needs Bash. Install Bash, then run the install command again.\n' >&2
         return 1
     fi
     if ! installer=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
         --tlsv1.2 --retry 3 --connect-timeout 15 --max-time 120 "$url"); then
-        printf '\nCrude installer: cannot download %s. Check your network connection, then try again.\nNothing was changed.\n' "$url" >&2
+        printf 'Could not download the Crude installer. Check your connection to GitHub, then run the install command again.\n' >&2
         return 1
     fi
     # A piped script reads this file as its input. The installer reads the

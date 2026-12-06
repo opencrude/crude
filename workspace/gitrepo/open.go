@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-billy/v5"
@@ -29,10 +30,10 @@ func openGitRepository(path string) (*git.Repository, error) {
 	}
 	dot := storage.Filesystem()
 	raw, err := os.ReadFile(filepath.Join(dot.Root(), "commondir"))
-	if errors.Is(err, os.ErrNotExist) {
-		return plain, nil
-	}
 	closeGitRepository(plain)
+	if errors.Is(err, os.ErrNotExist) {
+		return openGitStorage(dot, nil, plain)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -61,5 +62,21 @@ func openGitStorage(dot, common billy.Filesystem, plain *git.Repository) (*git.R
 	if common != nil {
 		repository = dotgit.NewRepositoryFilesystem(dot, common)
 	}
-	return git.Open(filesystem.NewStorage(repository, cache.NewObjectLRUDefault()), worktree.Filesystem)
+	return git.Open(filesystem.NewStorage(referenceDirectoryFS{repository}, cache.NewObjectLRUDefault()), worktree.Filesystem)
+}
+
+// go-git walks every entry under refs. Git writes a loose ref to a .lock
+// file before publishing it; do not read it as a branch or hold it open
+// while the writer moves it into place on Windows.
+type referenceDirectoryFS struct{ billy.Filesystem }
+
+func (fs referenceDirectoryFS) ReadDir(path string) ([]os.FileInfo, error) {
+	entries, err := fs.Filesystem.ReadDir(path)
+	rel := filepath.ToSlash(filepath.Clean(path))
+	if err == nil && (rel == "refs" || strings.HasPrefix(rel, "refs/")) {
+		entries = slices.DeleteFunc(entries, func(entry os.FileInfo) bool {
+			return strings.HasSuffix(entry.Name(), ".lock")
+		})
+	}
+	return entries, err
 }

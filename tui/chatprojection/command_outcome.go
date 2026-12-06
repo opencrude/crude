@@ -17,7 +17,7 @@ func isCommandOutcome(msg *conversation.ChatMessage) bool {
 }
 
 func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messageLines {
-	title := tools.ToolTitle{Action: "Background command settled"}
+	title := tools.ToolTitle{Action: "Background command update"}
 	status := conversation.ToolStatusSuccess
 	info := msg.Collaboration.Command
 	if info != nil {
@@ -108,14 +108,29 @@ func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messa
 	out.appendPlainToolBody("execute_command", text, ctx.innerW, ctx.height, false, true)
 	if info.Output != nil {
 		out.appendPlainToolBody("execute_command", tools.CommandDetails(*info.Output), ctx.innerW, ctx.height, false, true)
-		out.appendPlainToolBody("execute_command", commandOutcomeOutput(*info.Output), ctx.innerW, ctx.height, false, true)
+		out.appendPlainToolBody("execute_command", commandOutputText("read_async_output", *info.Output), ctx.innerW, ctx.height, false, true)
 	}
 	return out
 }
 
-func commandOutcomeOutput(result command.Result) string {
-	if result.Output == "" {
-		return "(no output captured)"
+// commandOutputText distinguishes no captured text from output that exists
+// but was not included. Live calls and later command updates use the same copy.
+func commandOutputText(toolName string, result command.Result) string {
+	if output := rendering.CommandOutputText(tools.CommandOutput(result)); output != "" {
+		return output
 	}
-	return tools.CommandOutput(result)
+	switch {
+	case toolName == "check_async_command":
+		return "This check shows the command status, not its output."
+	case result.Page != nil:
+		return "No output in this part of the log."
+	case result.Output != "":
+		return "The command sent terminal controls but no text."
+	case result.OutputDescriptor.TotalBytes > 0:
+		return "Output was captured but is not shown here."
+	case result.OutputDescriptor.Status == "running":
+		return "No output yet. The command is running."
+	default:
+		return "No output was captured."
+	}
 }

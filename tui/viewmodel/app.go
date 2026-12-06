@@ -182,7 +182,7 @@ type App struct {
 	DirtyPromptPath        string
 	DirtyPromptChoice      int
 	operationIssue         *operationIssueOwner
-	pendingOperationIssues []statuscenter.OperationIssue
+	pendingOperationIssues []operationIssuePrompt
 	settingsPrompt         *settingsPromptState
 	// pendingTabClose owns the remaining closes while a file awaits a
 	// Save/Discard/Cancel decision or its writer.
@@ -273,9 +273,7 @@ type App struct {
 	tooltip             pointerTooltip // the one hover tooltip of the shell
 	activityView        activitybar.View
 	commandOutputs      map[string]*commandOutputWindow
-	lastTerminalID      string
 	wheelHost           *ui.Host
-	suppressTermClose   string
 	inputScreen         *shellinput.Screen
 	chatScreen          *shellchat.Screen
 	onboarding          onboardingState

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 )
 
 // StartupPreparation is the non-interactive portion of IDE startup. Operational
@@ -53,10 +54,12 @@ func configStartupIssue(path string, err error) statuscenter.OperationIssue {
 
 func selectionStartupIssue(err error, flags CLIFlags) statuscenter.OperationIssue {
 	target := statuscenter.RepairMainAgent
+	guidance := "Choose an account and model in Main Agent settings."
 	if flags.Account != "" || strings.Contains(err.Error(), "account") || strings.Contains(err.Error(), "credentials") {
 		target = statuscenter.RepairAccounts
+		guidance = "Check the connection in Accounts."
 	}
-	return statuscenter.OperationIssue{Title: "Account setup required", Summary: "The selected model connection is not available.", Detail: err.Error(), Guidance: "Choose an account and model in Main Agent settings.", Target: target}
+	return statuscenter.OperationIssue{Title: "Could not use the selected connection", Summary: usertext.Reason(err), Detail: err.Error(), Guidance: guidance, Target: target}
 }
 
 func networkStartupIssue(err error) statuscenter.OperationIssue {
@@ -68,5 +71,5 @@ func remoteListenerIssue(err error) statuscenter.OperationIssue {
 }
 
 func resumeStartupIssue(id string, err error) statuscenter.OperationIssue {
-	return statuscenter.OperationIssue{Title: "Session could not be resumed", Summary: fmt.Sprintf("Crude opened the workspace without resuming %q.", id), Detail: err.Error(), Guidance: "Choose an available session from the launcher or repair its saved account and session data.", Target: statuscenter.RepairSessionAccount}
+	return statuscenter.OperationIssue{Title: "Could not reopen the session", Guidance: "Choose a session in the launcher.", Detail: fmt.Sprintf("Requested session: %q\n%s", id, err)}
 }

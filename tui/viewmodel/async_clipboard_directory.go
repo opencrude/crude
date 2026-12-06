@@ -404,7 +404,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 	case clipboardAsyncWriteText:
 		if result.operationErr != nil {
 			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("Copied in Crude")
+				m.Feedback.NotifyErrorDetail("Crude could not confirm the clipboard copy. Paste to check it.", result.operationErr.Error())
 			}
 			return func() tea.Msg {
 				return clipboardTerminalWrite{generation: request.generation, text: request.text}
@@ -917,8 +917,8 @@ func (m *App) stopAsyncIO() {
 	m.cancelLocalDiffs()
 	m.cancelGitRemote()
 	m.cancelGitPreparation()
-	m.cancelExplorerGitReview()
-	m.cancelGitLineHistory()
+	m.git.cancelExplorerReview()
+	m.git.lineHistory.cancelRead()
 	m.hideGitRepositoryCatalog()
 	m.cancelGitLog()
 	m.cancelComparisonGeometry()

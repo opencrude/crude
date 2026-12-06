@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -152,15 +153,33 @@ func TestCompactionKeepsConfiguredReasoningForExtractionAndOrdinaryRequests(t *t
 
 func TestCompactionContextTruncationReplansInsteadOfRepeatingTheSameRequest(t *testing.T) {
 	var requests []int
+	rejected := make(map[string]bool)
 	server := providersim.New(t)
 	var observations sync.Mutex
+	finish := providersim.NewGate()
+	defer finish.Release()
+	sections := len(compactionStagesForTest)
 	server.Respond(func(r providersim.Request) providersim.Turn {
 		observations.Lock()
 		defer observations.Unlock()
 		body := canonicalChatRequest(t, r)
-		requests = append(requests, provider.EstimateMessagesTotal(body.Messages, body.Model))
-		if requests[len(requests)-1] > 10_000 {
-			return providersim.Text("UNSAFE_TRUNCATED_CHECKPOINT").WithFinish("model_context_window_exceeded")
+		input := provider.EstimateMessagesTotal(body.Messages, body.Model)
+		requests = append(requests, input)
+		if rejected[string(r.Raw)] {
+			t.Error("repeated the same truncated request")
+		}
+		if len(requests) == sections {
+			finish.Release()
+		}
+		if input > 10_000 {
+			rejected[string(r.Raw)] = true
+			turn := providersim.Text("UNSAFE_TRUNCATED_CHECKPOINT").WithFinish("model_context_window_exceeded")
+			if len(requests) <= sections {
+				// Admit all sections before any of them reports
+				// truncation. These are distinct requests, not retries.
+				turn = turn.WithGateAfter(2, finish)
+			}
+			return turn
 		}
 		return providersim.Text("- verified state and constraints preserved")
 	})
@@ -168,12 +187,24 @@ func TestCompactionContextTruncationReplansInsteadOfRepeatingTheSameRequest(t *t
 	connection.Model = "context-truncation-extractor"
 	connection.SetContextWindow(100_000)
 	agent := newTestAgent(t, connection, connection.Model)
-	result, err := agent.Compact(context.Background(), compactionTestHistory(provider.NewTextMessage("user", "retain this request")), "system", nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	result, err := agent.Compact(ctx, compactionTestHistory(provider.NewTextMessage("user", "retain this request")), "system", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(requests) <= len(compactionStagesForTest) || requests[1] >= requests[0] || strings.Contains(result.Messages[0].ContentString(), "UNSAFE_TRUNCATED_CHECKPOINT") {
-		t.Fatalf("truncated input was retried without reduction: request estimates=%v", requests)
+	observations.Lock()
+	defer observations.Unlock()
+	if len(requests) <= sections {
+		t.Fatalf("the truncated sections did not send smaller requests: %v", requests)
+	}
+	originalInput := slices.Min(requests[:sections])
+	if originalInput <= 10_000 || slices.Max(requests[sections:]) >= originalInput {
+		t.Fatalf("after the first wave, all requests must carry less input: %v", requests)
+	}
+	if len(result.Messages) == 0 || !strings.Contains(result.Messages[0].ContentString(), "verified state and constraints preserved") ||
+		strings.Contains(result.Messages[0].ContentString(), "UNSAFE_TRUNCATED_CHECKPOINT") {
+		t.Fatal("the checkpoint did not install only the verified extraction")
 	}
 }
 

@@ -65,11 +65,17 @@ func (s *Screen) SetLoading(b bool) {
 	s.syncState()
 }
 func (s *Screen) SetError(err error) {
-	s.loading = false
-	s.errText = ""
+	var message string
 	if err != nil {
-		s.errText = err.Error()
+		message = err.Error()
 	}
+	s.SetErrorText(message)
+}
+
+// SetErrorText shows an error message without replacing the comparison. Empty clears it.
+func (s *Screen) SetErrorText(message string) {
+	s.loading = false
+	s.errText = message
 	s.syncState()
 }
 func (s *Screen) SetNotice(n string)                 { s.notice = n; s.syncState() }

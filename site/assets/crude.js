@@ -44,8 +44,11 @@
   }
   async function copyCommand(button) {
     const ok = await copyText(button.dataset.copy);
-    button.textContent = ok ? "[ Copied ✓ ]" : "[ Select and copy ]";
+    const status = $("[data-copy-status]");
+    button.textContent = ok ? "[ Copied ✓ ]" : "[ Copy ]";
     button.classList.toggle("is-done", ok);
+    status.textContent = ok ? "Install command copied." : "Could not copy. Select the command and copy it.";
+    status.classList.toggle("copy-failed", !ok);
     clearTimeout(button._t);
     button._t = setTimeout(() => { button.textContent = "[ Copy ]"; button.classList.remove("is-done"); }, 1800);
   }

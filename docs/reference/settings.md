@@ -1313,9 +1313,12 @@ filterable picker page. Filter inputs use `FilterSurface`
 title + rule, one line per field, a shared value column — every
 second-column value (nav columns, cycle controls, and single-line
 editors such as `Compact context at Auto`) paints in that one column.
-**Compact context at** is blank (shown as Auto) by default: Crude decides from
-cost and capacity and prepares checkpoints in the background (see
+Enter **Auto** for **Compact context at** to let Crude decide from cost and
+capacity and prepare checkpoints in the background (see
 [adaptive context handling](adaptive-context.md#when-to-compact-adaptive-policy-and-background-preparation)).
+Clear the field to inherit the parent choice. If no layer sets it, Crude uses
+Auto. Enter `0` to turn automatic compaction off. A saved change applies before
+the next model request in the running turn. It does not start compaction by itself.
 An explicit percentage is a provider-context trigger, not a local JSON-size
 threshold. The effective trigger reserves the main model's response and safety
 headroom; the Errand model budgets each extraction request against its own

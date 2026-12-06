@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"crude/agent/provider"
+	"crude/types/usertext"
 )
 
 // MemoryRankerSettings is an optional second model connection, never inherited
@@ -48,19 +49,19 @@ func (r MemoryRanker) WithDefaults() MemoryRanker {
 func (r MemoryRanker) Validate() error {
 	r = r.WithDefaults()
 	if r.Enabled != "" && r.Enabled != "on" && r.Enabled != "off" {
-		return fmt.Errorf("choose On or Off for memory ranking")
+		return usertext.InputError("Choose On or Off for memory ranking.")
 	}
 	if r.Enabled == "on" && (r.AccountID == "" || strings.TrimSpace(r.Model) == "") {
-		return fmt.Errorf("choose an account and a model for memory ranking")
+		return usertext.InputError("Choose an account and a model for memory ranking.")
 	}
 	if r.EveryActions < 1 {
-		return fmt.Errorf("enter at least one action")
+		return usertext.InputError("Enter at least one action.")
 	}
 	if r.TopK < 1 || r.TopK > MaxRankedMemories {
-		return fmt.Errorf("choose between 1 and %d memories", MaxRankedMemories)
+		return usertext.InputError(fmt.Sprintf("Choose between 1 and %d memories.", MaxRankedMemories))
 	}
 	if !ValidModelType(r.ModelType) {
-		return fmt.Errorf("choose Automatic, Chat or Decision as the model type")
+		return usertext.InputError("Choose Automatic, Chat or Decision as the model type.")
 	}
 	return nil
 }

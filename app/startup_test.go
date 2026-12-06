@@ -71,7 +71,8 @@ func TestPrepareStartupMalformedConfigIsNonWritingRepair(t *testing.T) {
 func TestPrepareStartupUnavailableResumeOpensLauncherWithIssue(t *testing.T) {
 	defer setTestHome(t, t.TempDir())()
 	prepared := PrepareStartup(CLIFlags{Resume: "last"})
-	if prepared.ResumeID != "" || len(prepared.Issues) != 1 || prepared.Issues[0].Target != statuscenter.RepairSessionAccount {
+	if prepared.ResumeID != "" || len(prepared.Issues) != 1 || prepared.Issues[0].Target != "" ||
+		prepared.Issues[0].Guidance != "Choose a session in the launcher." {
 		t.Fatalf("resume preparation = %#v", prepared)
 	}
 }

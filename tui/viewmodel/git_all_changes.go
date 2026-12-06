@@ -26,38 +26,6 @@ func gitRepositoryPathKey(name string) string {
 	return path.Clean(name)
 }
 
-func (m *App) indexGitRepositoryPaths() {
-	s := &m.git.repositoryCatalog
-	paths := make(map[string]string, len(s.rows))
-	for _, row := range s.rows {
-		paths[gitRepositoryPathKey(row.Root)] = row.Root
-		if row.GitDir != "" {
-			paths[gitRepositoryPathKey(row.GitDir)] = row.Root
-		}
-	}
-	if len(s.excluded) > 0 {
-		for _, row := range s.discovered {
-			if s.isExcluded(row.Root) {
-				paths[gitRepositoryPathKey(row.Root)] = ""
-				if row.GitDir != "" {
-					paths[gitRepositoryPathKey(row.GitDir)] = ""
-				}
-			}
-		}
-	}
-	for root := range s.states {
-		if paths[gitRepositoryPathKey(root)] != root {
-			delete(s.states, root)
-		}
-	}
-	for root := range s.pending {
-		if paths[gitRepositoryPathKey(root)] != root {
-			delete(s.pending, root)
-		}
-	}
-	s.paths = paths
-}
-
 func (m *App) queueGitAllChanges(force bool) {
 	s := &m.git.repositoryCatalog
 	if s.pending == nil {

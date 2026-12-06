@@ -427,6 +427,8 @@ code { font-family: var(--mono); }
 .ins-copy { appearance: none; border: 0; background: none; color: var(--accent2); font: 700 13px/1 var(--mono); cursor: pointer; padding: 7px 6px; white-space: nowrap; border-radius: 4px; }
 .ins-copy:hover { background: rgba(165,214,255,.1); }
 .ins-copy.is-done { color: var(--success); }
+.ins-copy-status { margin: 0; min-height: 1.5em; color: var(--success); font-size: 13px; }
+.ins-copy-status.copy-failed { color: var(--warning); }
 
 .boot-caption {
   position: absolute; left: 50%; bottom: clamp(70px, 12vh, 120px); width: min(560px, calc(100vw - 48px)); z-index: 2;

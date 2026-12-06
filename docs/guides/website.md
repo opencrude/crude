@@ -111,8 +111,10 @@ command does not match the rule.
 Do not copy through another clipboard API or reshape the command to slip past
 the rule. The fix is an exception for `opencrude.github.io` in
 [uBlockOrigin/uAssets](https://github.com/uBlockOrigin/uAssets/issues), as
-brew.sh, astral.sh and deno.com have. Until a user's filter lists include it,
-the person can select the command and copy it with Ctrl+C.
+brew.sh, astral.sh and deno.com have. If the browser will not copy, the page
+says so below the install rows and asks the reader to select the command and
+copy it. The message stays until the next copy attempt. It does not replace
+the label of the Copy button.
 
 ## Local preview
 

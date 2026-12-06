@@ -199,8 +199,9 @@ func restartSchedule(t *testing.T, m *App, h *restartTestHost) {
 	if timer == nil || m.CoreRestartOperationID() != "" {
 		t.Fatal("ack did not arm bounded projection polling")
 	}
-	if !strings.Contains(ansi.Strip(m.View().RenderContent()), "Core restart scheduled") {
-		t.Fatal("scheduled feedback is not visible in the shared shell status")
+	if frame := ansi.Strip(m.View().RenderContent()); !strings.Contains(frame, "Restart after this turn") {
+		rows := strings.Split(frame, "\n")
+		t.Fatalf("the restart notice does not fit the shell footer: %q", rows[len(rows)-1])
 	}
 }
 

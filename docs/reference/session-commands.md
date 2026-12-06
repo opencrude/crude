@@ -242,6 +242,9 @@ the user's edits as a diff, and the plan as the user sees it.
   and says **The commented text changed.** Comments are stored in the core at
   once (`agent.plan_comment`, idempotent by a shell-made ID), so they survive
   Esc, restarts and other shells. Sent comments are read-only and muted.
+  If Crude cannot confirm a save, check the comments in the plan. To recover
+  the text without sending another edit, use **Copy comment text**. A confirmed
+  refusal can reopen the editor for the same comment on the same revision.
 - **Settling** (`agent.plan_review_settle`) acts only on the latest open
   revision, with the plan text the user sees (the open editor's text, else the
   core's live document, else the file); a changed plan is saved first.

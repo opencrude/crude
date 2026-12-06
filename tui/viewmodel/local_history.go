@@ -20,6 +20,8 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/setting"
+	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
 )
@@ -431,15 +433,19 @@ func (m *App) applyHistoryResult(msg historyApplyResultMsg) tea.Cmd {
 	switch {
 	case errors.As(msg.err, &uncertain):
 		state.RequestID = uncertain.RequestID
-		state.Error = "Crude did not get the restore result. Press Enter to check it before you restore again."
 	case msg.requestID != "":
 		state.RequestID = msg.requestID
-		state.Error = "Crude did not get the restore result. Press Enter to check it before you restore again."
 	case msg.err != nil && msg.result.SafetySnapshotID != "":
 		state.Warning = msg.err.Error()
 		state.Incomplete = !fileio.WriteCommitted(msg.err)
 	case msg.err != nil:
-		state.Error = msg.err.Error()
+		state.Error = usertext.Failure("Could not restore the files", msg.err)
+		m.notifyStatus(statuscenter.SeverityError, "history", state.Error, msg.err.Error(), statuscenter.ResourceRef{
+			Kind: statuscenter.ResourceHistory, ID: m.ws.RootPath(),
+		})
+	}
+	if state.RequestID != "" {
+		state.Error = "Crude could not confirm the restore. Select Check the result before you restore again."
 	}
 	operation.state, operation.requestID = state, state.RequestID
 	if state.RequestID == "" {
@@ -450,11 +456,13 @@ func (m *App) applyHistoryResult(msg historyApplyResultMsg) tea.Cmd {
 	}
 	// Closing a modal does not abandon a known effect or its safety evidence.
 	if state.RequestID != "" {
-		m.Feedback.NotifyError(state.Error)
+		m.Feedback.NotifyErrorDetail(
+			"Crude could not confirm the restore. Open a restore preview in Local History to check it.",
+			usertext.Detail(msg.err),
+		)
 		return nil
 	}
 	if state.Error != "" {
-		m.Feedback.NotifyError(state.Error)
 		return nil
 	}
 	return m.applyHistoryRefresh(state.Result)

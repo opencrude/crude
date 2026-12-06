@@ -202,6 +202,47 @@ func TestCoreStopRefusesAttachedShellsUnlessForced(t *testing.T) {
 	}
 }
 
+func TestCLICoreStopWithoutReplyReportsAnUnknownResult(t *testing.T) {
+	home := coreTestHome(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := DataDir(home)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := listenCore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	received := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			received <- err
+			return
+		}
+		carrier := corewire.NewMux(conn, corewire.CarrierLocal, false)
+		defer carrier.Close()
+		stream, err := carrier.AcceptStream(ctx)
+		if err == nil {
+			_, err = corewire.NewReader(stream, coreprotocol.LifecycleMaxMessage).Next()
+		}
+		received <- err
+		// The callback saw the command. Do not send a reply.
+	}()
+	var stderr bytes.Buffer
+	code, handled := handleCoreCommands(&stderr, CLIFlags{CoreStop: true})
+	if err := <-received; err != nil {
+		t.Fatalf("the stop request did not reach the core: %v", err)
+	}
+	first, detail, _ := strings.Cut(stderr.String(), "\n")
+	if !handled || code != 1 || first != "Crude could not confirm that it stopped. Run crude --core-status before you try again." ||
+		!strings.HasPrefix(detail, "Details: ") {
+		t.Fatalf("stop reported a refusal or a success without evidence: code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestIdleCoreExitsAfterGraceAndServerModeStays(t *testing.T) {
 	home := coreTestHome(t)
 	exe, err := os.Executable()

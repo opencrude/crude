@@ -46,10 +46,13 @@ without criticism.
    capabilities, launcher, agents, workspaces. App went from 357 to 186
    fields. Remaining single-feature fields (chat, panes, project, diagnostics
    and similar small groups) move in the same way before stage 2 ends.
-2. **Move feature-only methods** onto their feature struct. A method that reads
-   only its feature's state and its feature's services becomes a method of the
-   feature. Start with Git's repository path index, commit-message stream
-   updates, and cancel methods for file review and line history. Keep methods
+2. **Move feature-only methods** onto their feature struct (in progress).
+   Git's repository path index, commit-message stream updates, and review and
+   line-history cancellation now live on their state owners. The terminal
+   feature owns placement records, command queue updates, its controller ID
+   and view cleanup. App still routes window mounts and workspace detach.
+   A method that reads only its feature's state and services becomes a method
+   of that feature. Keep methods
    that publish across Git, editor projections and workspace generations on
    App. App keeps routing, focus, layout and the frame.
 3. **Feature sub-models.** Turn each self-contained feature into a Bubble Tea
@@ -73,8 +76,9 @@ without criticism.
 
 ## User-reported shell corrections
 
-The owner asked to fix workspace switching, simplify job output, and review
-Crude's messages while this refactor is open. Leave other development blocked.
+The owner asked to fix workspace switching, simplify job output, review
+Crude's messages, simplify the plan strip and fix live session settings
+while this refactor is open. Leave other development blocked.
 Workspace switching after restart passed the owner's check. The job output
 reader uses one terminal stream for the command and its output.
 
@@ -84,17 +88,12 @@ removed shared failure-dialog filler and checked direct notices, panel text,
 and dialog fields. It also checked the Settings save and connection paths,
 the startup chooser, installer release lookup, and selected Git,
 Local History, and editor messages.
-`textgate` runs in the design audit. It does not resolve messages passed
-through variables or assembled elsewhere.
+`textgate` runs in the design audit. Its inventory includes computed and
+display candidates, but only a review can confirm what they show.
 
-Continue the review at the message producers, not just the renderers. Check
-Settings validation and status, workspace and editor banners, agent-system
-messages in chat, and CLI and installer errors. In Settings, start with the
-account and language-server forms and the capability details pages. Start the
-status and chat pass at the workspace status and run recovery producers, since
-they feed more than one view. Use the actual failure or stopped operation on
-each surface to check the reason, the safe next step and the placement of
-technical details. Keep real diagnostic evidence.
+Continue with the [message audit](user-message-audit.md). Review producers as
+well as renderers. Some producers feed chat, the status area, and Notices
+from the same event. Keep real diagnostic evidence.
 
 ## Acceptance
 

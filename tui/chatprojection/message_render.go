@@ -449,18 +449,16 @@ func thinkingPreviewBody(content string, display reasoning.Display) string {
 	return content
 }
 
-// renderErrorMessage paints a turn error with the same card as a failed
-// recovery incident: the reason in the heading, all evidence when expanded.
+// renderErrorMessage keeps unclassified turn errors behind disclosure.
 func renderErrorMessage(msg conversation.ChatMessage, ctx renderContext) messageLines {
 	if ctx.innerW <= 0 {
 		return messageLines{}
 	}
 	content := strings.TrimSpace(msg.Content)
-	reason, _, _ := strings.Cut(content, "\n")
-	header := failedTurnStyle.header(ctx, "Turn failed", tools.CollapseLine(reason), ui.ColorFg, nil)
+	header := failedTurnStyle.header(ctx, "Turn failed", "", ui.ColorFg, nil)
 	out := messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
 	if ctx.disclosure == DisclosureExpanded {
-		failedTurnStyle.appendBody(&out, ctx, content, failedTurnGuidance)
+		failedTurnStyle.appendBody(&out, ctx, "", "", content)
 	}
 	return out
 }
@@ -586,20 +584,27 @@ func renderLifecycleMessage(msg conversation.ChatMessage, ctx renderContext) mes
 func renderHistoryRestoreMessage(msg conversation.ChatMessage, ctx renderContext) messageLines {
 	header := buildAssistantHeader("Local History", false, rendering.FormatTimeLabel(msg.Time), ctx.innerW, false)
 	count := msg.HistoryPathCount
-	files := fmt.Sprintf("%d files restored", count)
-	if count == 1 {
+	files := "Restore finished"
+	switch {
+	case count == 1:
 		files = "1 file restored"
+	case count > 1:
+		files = fmt.Sprintf("%d files restored", count)
+	}
+	undo := ""
+	if msg.HistorySafetySnapshot != "" {
+		undo = "Undo this restore (row menu)"
 	}
 	rows := []PaintLine{
 		{},
 		header,
-		lifecycleBoundaryLine(ctx.innerW, "✓ Workspace restored", "complete", ui.ColorSuccess),
-		lifecycleBoundaryLine(ctx.innerW, files, "agent-scoped", ui.ColorFg),
-		lifecycleBoundaryLine(ctx.innerW, "Target "+shortHistoryID(msg.HistoryTargetSnapshot), "operation "+shortHistoryID(msg.LifecycleOperationID), ui.ColorMuted),
-		lifecycleBoundaryLine(ctx.innerW, "Safety "+shortHistoryID(msg.HistorySafetySnapshot), "undo available", ui.ColorMuted),
-		lifecycleBoundaryLine(ctx.innerW, "Conversation retained", "context updated", ui.ColorMuted),
-		{},
+		lifecycleBoundaryLine(ctx.innerW, "✓ "+files, undo, ui.ColorSuccess),
+		lifecycleBoundaryLine(ctx.innerW, "Snapshot "+shortHistoryID(msg.HistoryTargetSnapshot), "Restore "+shortHistoryID(msg.LifecycleOperationID), ui.ColorMuted),
 	}
+	if msg.HistorySafetySnapshot != "" {
+		rows = append(rows, lifecycleBoundaryLine(ctx.innerW, "Backup "+shortHistoryID(msg.HistorySafetySnapshot), "", ui.ColorMuted))
+	}
+	rows = append(rows, PaintLine{})
 	lines := make([]string, len(rows))
 	for index := range rows {
 		lines[index] = rows[index].PlainText()

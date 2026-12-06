@@ -278,7 +278,11 @@ func TestSafetyBlockedEvidenceAndPendingNeverOfferNewEffect(t *testing.T) {
 	}
 	s := NewSafety(nil)
 	s.SetDetail(safetyFixture())
-	s.SetPending("original-request/opaque-exact", strings.Repeat("lost transport evidence\n", 50)+"final uncertain observation")
+	s.SetPending("", true)
+	if text := s.text.Value(); text != "Changing snapshot protection…" || s.actions.ActionEnabled(ActionSafetyCheck) {
+		t.Fatalf("in-flight change reads as an uncertain result: %q", text)
+	}
+	s.SetPending("original-request/opaque-exact", false)
 	host := safetyHost(s, 80, 24)
 	safetyWantAction(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}), ActionSafetyBack, nil)
 	if _, ok := s.SelectedDetail(); ok {
@@ -295,10 +299,8 @@ func TestSafetyBlockedEvidenceAndPendingNeverOfferNewEffect(t *testing.T) {
 			t.Fatalf("busy receipt check repeated: %+v", res.Action)
 		}
 	}
-	host.Focus(safetyTextID)
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
-	if !strings.Contains(s.text.Value(), "original-request/opaque-exact") || s.text.ScrollOffset() == 0 {
-		t.Fatal("pending exact request/message is not retained and scrollable")
+	if text := s.text.Value(); !strings.Contains(text, "Use Check original result") || strings.Contains(text, "opaque-exact") {
+		t.Fatalf("unresolved result did not name the control or showed an internal ID: %q", text)
 	}
 }
 

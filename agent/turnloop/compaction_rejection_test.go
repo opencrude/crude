@@ -200,14 +200,15 @@ func TestRequiredCompactionRateLimitParkReopenAndRetry(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("reopen parked run: found=%v err=%v", found, err)
 			}
-			wantCause, wantAction := "quota", "credit"
-			if cause == "veto" {
-				wantCause, wantAction = "not to retry", "request"
-			}
 			s := loaded.Status
+			wantCause, actionOK := "quota", strings.Contains(s.Action, "credit")
+			if cause == "veto" {
+				// A retry veto does not prove a credit problem or another repair.
+				wantCause, actionOK = "not to retry", s.Action == ""
+			}
 			if first.State != SupervisedRunParked || first.Failure.Kind != RecoveryFailureCompaction || !strings.Contains(s.Detail, "API 429") ||
 				s.State != recoverytypes.NeedsAttention || !s.CanRetry() || !s.RetryAt.IsZero() ||
-				!strings.Contains(s.Summary, wantCause) || !strings.Contains(s.Action, wantAction) || cause == "veto" && strings.Contains(s.Action, "billing") {
+				!strings.Contains(s.Summary, wantCause) || !actionOK {
 				t.Errorf("reopened %s incident has wrong summary or action: %q / %q", cause, s.Summary, s.Action)
 			}
 			before := len(sim.Requests())

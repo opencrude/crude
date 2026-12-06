@@ -253,9 +253,10 @@ toggle bring back every retained terminal as dock tabs and focus the last one
 used here, else the newest. Several windows may show the same terminal at once
 (`TestConnectedReattachedShellShowsRetainedTerminalBufferAndTypesAtOnce`,
 `TestConnectedReattachedShellRestoresEveryRetainedTerminal`,
-`TestConnectedPeerWindowsShareTerminalBufferAndHandOverControlExplicitly`). The local/test adapter admits
-key/paste/focus/resize commands on Update into a bounded 256-command FIFO, then
-executes service calls off Update. Resize geometry is acknowledged from the
+`TestConnectedPeerWindowsShareTerminalBufferAndHandOverControlExplicitly`).
+For the local/test adapter, the shell's terminal feature admits
+key/paste/focus/resize commands on Update into its bounded 256-command FIFO.
+Service calls run off Update. Resize geometry is acknowledged from the
 returned projection, not optimistically committed by Paint. Async results are
 fenced to the service and workspace-switch generation; stale reads cannot
 replace a newer page.
@@ -583,8 +584,9 @@ are in [bidi](bidi.md).
 
 ## Placement
 
-Dock/tab/floating placement and focus belong to each shell (`App.terminalPlacements`),
-not the PTY service. The service has one process/grid; a viewer does not acquire
+Each shell's terminal feature owns dock/tab/floating placement and records its
+last-used PTY. The shell still routes focus and mounts windows and tabs.
+The PTY service has one process/grid; a viewer does not acquire
 resize authority merely by laying out a screen. See the
 [core client protocol](core-client-protocol.md) for the implemented resource API
 and the outstanding native/performance acceptance gates.
@@ -618,8 +620,8 @@ and the outstanding native/performance acceptance gates.
   Closing this tab returns the terminal to the hidden dock; it does not kill it.
 - **Promote / Dock:** shared header controls and context-menu actions. The same retained
   `shellterm.Screen` and PTY move; the process is not restarted. Closing a
-  floating window kills the PTY unless the viewmodel is mid-promote
-  (`suppressTermClose`).
+  floating window kills the PTY unless the shell is moving or detaching that
+  terminal.
 - **Kill / Hide:** destructive PTY controls use the bin glyph, including the
   floating frame. Hide and tab close are presentation actions, never process kills.
 - **Context menu:** right-click anchors the shared menu at the pointer, with

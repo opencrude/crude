@@ -255,7 +255,7 @@ func (f renameConnectedFixture) preview(t *testing.T) livedoc.ReviewedEditPrevie
 	f.prompt(t)
 	one := f.shells[0]
 	remoteJourneyUntil(t, f.shells, func() bool {
-		return one.app.lsp.popup.EditPreview != nil || f.hasNotice("Rename failed")
+		return one.app.lsp.popup.EditPreview != nil || f.hasNotice("Could not rename the symbol")
 	})
 	if one.app.lsp.popup.EditPreview == nil {
 		t.Fatalf("rename unexpectedly failed: %+v", one.app.ws.Status().Notifications(true))
@@ -311,7 +311,7 @@ func (f renameConnectedFixture) assertFailurePaint(t *testing.T, text string) {
 	remoteJourneyUntil(t, f.shells, func() bool { return f.hasNotice(text) })
 	one := f.shells[0]
 	one.app.toggleWorkspacePanel(termdock.PanelNotices)
-	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Rename failed") {
+	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Could not rename the symbol") {
 		t.Fatalf("failure is absent from the rendered Notices panel:\n%s", paint)
 	}
 	one.app.hideWorkspacePanel()
@@ -423,7 +423,7 @@ func TestConnectedRenamePeerChangesInvalidateImmutableReview(t *testing.T) {
 func TestConnectedRenameMissingHistoryFailsClosed(t *testing.T) {
 	f := newRenameConnectedFixture(t, renameConnectedRaw, true)
 	f.prompt(t)
-	f.assertFailurePaint(t, "recoverable Local History")
+	f.assertFailurePaint(t, "Local History could not save a backup.")
 	if f.shells[0].app.lsp.popup.EditPreview != nil {
 		t.Fatal("absent history dependency offered an applicable preview")
 	}
@@ -444,7 +444,7 @@ func TestConnectedRenameRawProviderUnsupportedEditsFailClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newRenameConnectedFixture(t, raw, false)
 			f.prompt(t)
-			f.assertFailurePaint(t, "Rename failed")
+			f.assertFailurePaint(t, "Could not rename the symbol")
 			if f.shells[0].app.lsp.popup.EditPreview != nil {
 				t.Fatal("unsupported provider edit offered partial Apply")
 			}

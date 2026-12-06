@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"time"
@@ -12,11 +13,13 @@ import (
 	"crude/agent/session"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
+	"crude/core/coreclient"
 	"crude/core/shellport"
 	"crude/internal/metrics"
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 )
@@ -70,7 +73,11 @@ type inputAdmissionMsg struct {
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
-	n := m.ws.AgentMgr().Node(sessionID)
+	owner := m.ws
+	if owner == nil {
+		return nil
+	}
+	n := owner.AgentMgr().Node(sessionID)
 	if n == nil || n.State == nil {
 		return nil
 	}
@@ -78,17 +85,10 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 		input.ContextParts = append(append([]string(nil), input.ContextParts...), m.commandExampleContext)
 	}
 	input.ActivePaths = m.memoryContextPaths()
-	owner := m.ws
-	if owner == nil {
-		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
-		}
-		return nil
-	}
 	intent, err := owner.PrepareAgentInputAdmission(sessionID, input, draftRevision)
 	if err != nil {
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
+			m.Feedback.NotifyFailure("Could not send the message", err)
 		}
 		return nil
 	}
@@ -233,7 +233,12 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 	case workspace.InputAdmissionRejected:
 		delete(m.pendingInputAdmissions, msg.intent)
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Message not sent. Your draft is kept.")
+			if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.result.Err); uncertain {
+				m.Feedback.NotifyErrorDetail("Crude could not confirm that the message was sent. Check the conversation before you send it again.",
+					usertext.Detail(msg.result.Err))
+			} else {
+				m.Feedback.NotifyFailure("Could not send the message", msg.result.Err)
+			}
 		}
 	}
 	return nil
@@ -249,7 +254,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 		// gesture on a running replica uses the same admission as ordinary Send;
 		// only the core can decide whether that run is still accepting notes.
 		if (!n.State.IsActive() || n.State.Completed || n.State.Cancelling) && !m.agentCompacting(sessionID) {
-			m.Feedback.NotifyError("Note not sent. Your draft is kept.")
+			m.Feedback.NotifyError("Could not send the note. This turn no longer accepts notes.")
 			return nil
 		}
 		return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
@@ -266,7 +271,7 @@ func (m *App) submitSteering(sessionID, text string, refIDs []string) tea.Cmd {
 			return m.submitPreparedInput(sessionID, provider.InputWithRefs(text, refIDs), m.Input.DraftRevision())
 		}
 		if m.Feedback != nil {
-			m.Feedback.NotifyError("Your note was not sent: this turn is no longer accepting notes")
+			m.Feedback.NotifyError("Could not send the note. This turn no longer accepts notes.")
 		}
 		return nil
 	}
