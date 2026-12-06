@@ -7,7 +7,7 @@
 <p align="center">
   <strong>An open-source, cross-platform agentic development environment (ADE) for the terminal.</strong><br>
   AI agents, a language-server editor, persistent terminals and Git review in one workspace.<br>
-  Any model, hosted or local. Right-to-left text in every pane.
+  Any hosted or local model. Right-to-left languages in every pane.
 </p>
 
 <p align="center">
@@ -36,11 +36,10 @@ https://github.com/user-attachments/assets/2580511a-15e8-4625-96df-bd6d5df7a7e7
 
 Crude puts the whole development loop in one terminal window. You and the AI agents share one workspace: the same editor, terminals, Git and history.
 
-- **Edit by hand or hand off a task.** You do not have to choose. Agents work beside you with real tools, in the code you have open.
-- **Every change stays reviewable.** Agents report back with evidence. You review each diff, stage or discard hunks, and restore earlier versions from Local History.
-- **Your work keeps running.** A per-user core keeps sessions, agents and terminals alive when you close the window. Open Crude again, on the same computer or over SSH, and continue.
-- **The harness is yours.** Project guidance, prompts, tools, Skills and MCP servers stay editable. Choose a hosted or local model for each agent role.
-- **Context survives long work.** Compaction keeps the whole history, and workspace memory carries decisions and lessons into the next session.
+- **Edit by hand or hand off a task.** Agents work beside you with real tools, in the code you have open.
+- **Every change stays reviewable.** Agents report back with evidence. You review each diff and keep or discard it.
+- **Your work keeps running.** A per-user core keeps sessions, agents and terminals alive when you close the window. Open Crude again, here or over SSH, and continue.
+- **The harness is yours.** Project guidance, prompts, tools, Skills and MCP servers stay editable. Each agent role can use a different model.
 
 ## Install
 
@@ -50,78 +49,72 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 | Windows x64 (PowerShell 5.1+) | `irm https://opencrude.github.io/windows.ps1 \| iex` |
 | macOS | No release yet. [Build from source](#build-from-source). |
 
-Run the same command again to update. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation. Release files are on the [releases page](https://github.com/opencrude/crude/releases/latest).
+Crude updates itself. To update by hand, run the same command again. The [installation guide](https://opencrude.github.io/#install) covers the optional GUI window and manual installation.
 
 ### Uninstall
 
-Close Crude first. Your sessions and settings are in `~/.crude`. Delete that folder only if you want to remove them as well.
+Close Crude first. Delete `~/.crude` only if you also want to remove your sessions and settings.
 
-- **Windows:** delete `%LOCALAPPDATA%\Crude`, the Start menu entry `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Crude.lnk` and the Windows Terminal profile folder `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Crude`. Then remove `%LOCALAPPDATA%\Crude\bin` from your user `Path` in Settings > System > About > Advanced system settings > Environment Variables. The fonts JetBrainsMono Nerd Font and Crude RTL stay installed; remove them in Settings > Personalization > Fonts if no other program uses them.
-- **Linux:** delete `~/.local/bin/crude`, `~/.local/bin/crude-window`, `~/.local/bin/.crude-licenses`, `~/.local/share/crude`, `~/.local/share/applications/io.github.opencrude.Crude.desktop`, `~/.local/share/fonts/CrudeRTL` and `~/.local/share/fonts/JetBrainsMonoNerdFont`. Then remove the `export PATH=` line that names `~/.local/bin` from `~/.profile` and your shell rc file, if the installer added it.
+- **Windows:** delete `%LOCALAPPDATA%\Crude`, `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Crude.lnk` and `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Crude`. Remove `%LOCALAPPDATA%\Crude\bin` from your user `Path` in Settings > System > About > Advanced system settings > Environment Variables. If no other program uses the JetBrainsMono Nerd Font and Crude RTL fonts, remove them in Settings > Personalization > Fonts.
+- **Linux:** delete `~/.local/bin/crude`, `~/.local/bin/crude-window`, `~/.local/bin/.crude-licenses`, `~/.local/share/crude`, `~/.local/share/applications/io.github.opencrude.Crude.desktop`, `~/.local/share/fonts/CrudeRTL` and `~/.local/share/fonts/JetBrainsMonoNerdFont`. Remove the `export PATH=` line for `~/.local/bin` from `~/.profile` and your shell rc file.
 
 ## Get started
 
-Run `crude`. You do not need to learn any options first: Crude guides you from there.
+Run `crude` in your project folder. Crude guides you from there:
 
-1. **Choose a project.** Run `crude` in your project folder. On first use, Crude shows a short introduction and then a folder picker that starts at that folder. Confirm it or choose another folder.
-2. **Set up AI.** Crude asks for a provider account and two models: one for the main agent, and a fast, low-cost one for Errand, the agent that does background work such as checkpoints, memory and language-server checks.
+1. **Confirm the project.** On first use, Crude shows a short introduction and a folder picker that starts at that folder.
+2. **Set up AI.** Add a provider account and choose two models: one for the main agent, and a fast, low-cost one for Errand. Errand does background work such as checkpoints, memory and language-server checks.
 3. **Give a task.** Type what you want and press **Enter**.
 
-Press **Ctrl+Alt+P** at any time to see every command and its shortcut.
+Press **Ctrl+Alt+P** to see every command and its shortcut.
 
 ## Ways to use Crude
 
-Everything starts from `crude`. The table shows where each way of working lives.
-
 | Way of working | How |
 |---|---|
-| **A project workspace** | Run `crude` in the folder, or pick the folder in the project picker. The editor, terminals, Git and agents open for that project. |
-| **One file, fast** | Run `crude path/to/file`. The file opens in the full editor, with the folder tree closed and no project scan. Choose **Open folder as workspace** to get the whole project; your unsaved edits stay. |
+| **A project workspace** | Run `crude` in the folder, or pick the folder in the project picker. |
+| **One file, fast** | Run `crude path/to/file`. The file opens in the full editor without a project scan. **Open folder as workspace** opens the whole project and keeps your unsaved edits. |
 | **Several projects** | Open **Recent Workspaces** in the side rail, or **Switch Workspace** in the command palette. Work in the other projects keeps running. |
-| **Earlier sessions** | Open **Workspace** in the footer and choose **Sessions**. Previous sessions are listed by day. |
-| **A remote machine** | Open **Remotes** in the side rail, add an SSH connection and connect, or run `crude --ssh build-host --workspace /srv/project`. The window stays local. Agents, language servers and terminals run on the server, and SSH alone is enough. |
-| **Automation** | Run `crude --mcp` so that another agent or a script can control a running Crude as an MCP server. It is read-only unless you allow more with `--mcp-effects`. |
+| **Earlier sessions** | Open **Workspace** in the footer and choose **Sessions**. |
+| **A remote machine** | Open **Remotes** in the side rail and add an SSH connection, or run `crude --ssh build-host --workspace /srv/project`. The window stays local. Agents, language servers and terminals run on the server. |
+| **Automation** | Run `crude --mcp` to let another agent or a script control a running Crude as an MCP server. It is read-only unless you allow more with `--mcp-effects`. |
 
-For a remote machine, use the same Crude build on both computers, set up key-based SSH and verify the server's host key first. See [remote sessions](docs/guides/core-shell-workflows.md#ssh-and-invocation-selection).
+A remote machine needs the same Crude build, key-based SSH and a verified host key. See [remote sessions](docs/guides/core-shell-workflows.md#ssh-and-invocation-selection).
 
 ## Features
 
 | Area | What you get |
 |---|---|
-| **Agents** | Parallel agents and subagents, each with an optional isolated Git worktree. Plan mode, goals, session forks, and reports with evidence. The **Board** shows what agents send each other. |
+| **Agents** | Parallel agents and subagents, each with an optional isolated Git worktree. Plan mode, goals, session forks and reports with evidence. Risky commands wait for your approval. The **Board** shows what agents send each other. |
 | **Editor** | Completion, hover, rename, code actions, inlay hints, semantic highlighting and project-wide problems from language servers. |
-| **Terminals** | Embedded terminals built on the Ghostty terminal engine. They keep running when you close the window. |
-| **Git and review** | Stage or discard files and hunks, commit, and approve risky commands before they run. Restore earlier versions of files from Local History. |
+| **Terminals** | Embedded terminals built on the Ghostty terminal engine. |
+| **Git and history** | Stage or discard files and hunks, and commit. Restore earlier versions of files from Local History. |
 | **Context and memory** | Compaction keeps the whole history. Workspace memory keeps decisions, conventions and lessons, and you can search past sessions. |
-| **Models** | Hosted or local, open or closed. Choose a model for each agent role. |
-| **Skills and MCP** | Search for Agent Skills and MCP servers and install them from Settings. |
-| **Right-to-left text** | RTL languages in every pane. [See below](#right-to-left-text). |
+| **Models and tools** | Any hosted or local model for each agent role. Search for Agent Skills and MCP servers and install them from Settings. |
 
 ## Right-to-left text
 
-Crude has full support for right-to-left (RTL) languages in every pane: the editor, the chat, the terminals and every dialog.
+Many terminals show right-to-left text reversed or with unjoined letters. Crude arranges the text itself, so it reads correctly in every pane, in Windows Terminal and on Linux.
 
-Most terminal programs leave right-to-left text to the terminal, and many terminals show it reversed or with unjoined letters. Crude arranges the text itself and sends finished cells, so the text reads correctly in Windows Terminal and on Linux.
+- **Correct order and shape:** the Unicode Bidirectional Algorithm (UAX #9) and letter joining.
+- **Logical editing:** the caret, selections, search matches and copied text follow the source order.
+- **Mixed text:** code tokens keep their own direction inside right-to-left sentences.
+- **A font with the glyphs:** the installers add Crude RTL, a monospace font for right-to-left scripts.
 
-- **Correct order and shape.** Crude applies the Unicode Bidirectional Algorithm (UAX #9) and joins letters that connect.
-- **Logical editing.** The caret, selections, search matches, diagnostics and copied text follow the source order, not the screen order.
-- **Readable mixed text.** Code tokens keep their own direction inside right-to-left sentences.
-- **A font with the glyphs.** The Windows installer and the Linux GUI install add Crude RTL, a monospace font for right-to-left scripts.
-
-Right-to-left support is a v1 gate: it must not regress. See the [bidi reference](docs/reference/bidi.md).
+See the [bidi reference](docs/reference/bidi.md).
 
 ## The road to v1
 
-Crude is beta and ships often; see the [releases](https://github.com/opencrude/crude/releases). A version number alone does not make a release stable, so v1 has six gates. Each gate needs evidence on real hardware. The [stable v1 plan](docs/plans/stable-v1.md) holds the criteria, the order of work and what already ships.
+Crude is beta and ships often. Version 1 needs six gates, each proven on real hardware. The [stable v1 plan](docs/plans/stable-v1.md) has the criteria and the order of work.
 
 | Gate | What v1 requires | Status |
 |---|---|---|
-| **1. Weak-machine smoothness** | No visible slowdown on a ThinkPad T450-class laptop: dual-core CPU, 8 GiB RAM, SSD. Input-to-paint stays at 16 ms or less (p95), with no stall over 32 ms. | Open |
-| **2. Trampoline sandbox** | Two Crude cores. The workspace runs in a throwaway [microsandbox](https://github.com/superradcompany/microsandbox) microVM. The master core on the host hides host details and audits every message in and out. | Open |
-| **3. History import** | Browse, search and import sessions from widely used coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more) in a visual browser like [agent-dump](https://github.com/xingkaixin/agent-dump). | Open |
-| **4. Native ACP** | Run vendor agents over the [Agent Client Protocol](https://agentclientprotocol.com/) under your own login and subscription, within the vendor's terms. Crude does not copy, store or proxy your credentials. | Open |
-| **5. Bidirectional text** | RTL languages ship today. They must not regress. | Shipped |
-| **6. Plugins** | A plugin platform in Lua or WebAssembly that gives plugins Crude's own TUI components, a registry with a browser in the product, and three complete plugins: an HTTP client in the class of the JetBrains HTTP Client and Postman, a database browser, and a notebook in the style of NotebookLM. Each core has its own plugins, and switching between local and remote cores never breaks the TUI. | Open |
+| **1. Weak-machine smoothness** | No visible slowdown on a ThinkPad T450-class laptop (dual-core CPU, 8 GiB RAM, SSD): input-to-paint at most 16 ms at p95, and no stall over 32 ms. | Open |
+| **2. Trampoline sandbox** | The workspace runs in a throwaway [microsandbox](https://github.com/superradcompany/microsandbox) microVM. A second Crude core on the host hides host details and audits every message in and out. | Open |
+| **3. History import** | Browse, search and import sessions from other coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more) in a browser like [agent-dump](https://github.com/xingkaixin/agent-dump). | Open |
+| **4. Native ACP** | Run vendor agents over the [Agent Client Protocol](https://agentclientprotocol.com/) with your own login and subscription, within the vendor's terms. Crude does not copy, store or proxy your credentials. | Open |
+| **5. Bidirectional text** | Right-to-left languages in every pane. | Shipped |
+| **6. Plugins** | Lua or WebAssembly plugins that use Crude's own TUI components, a plugin registry in the product, and three plugins: an HTTP client, a database browser and a notebook. | Open |
 
 ## Build from source
 
@@ -151,7 +144,7 @@ make build
 ./crude
 ```
 
-This builds Crude and its embedded terminal library natively. You do not need the Ghostty app, full Xcode or a Metal device.
+You do not need the Ghostty app, full Xcode or a Metal device.
 
 </details>
 
@@ -172,48 +165,45 @@ Source builds use the `~/.crude-dev` profile, separate from the installed releas
 
 - [Documentation index](docs/README.md): architecture, feature contracts and guides.
 - [Code map](docs/architecture/code-map.md): which package owns what.
-- [Remote sessions](docs/guides/core-shell-workflows.md): the core, shells and SSH.
-- [Right-to-left text](docs/reference/bidi.md): how Crude arranges bidirectional text.
-- [Stable v1 plan](docs/plans/stable-v1.md): the six gates and the shipped baseline.
 
 ## Contributing
 
-[Report a problem or suggest an improvement](https://github.com/opencrude/crude/issues/new/choose). For a display bug, attach a screenshot. For an interaction or animation bug, show what happens before and after the input. Remove private content before posting.
+[Report a problem or suggest an improvement](https://github.com/opencrude/crude/issues/new/choose). For a display bug, attach a screenshot. For an interaction bug, show the screen before and after the input. Remove private content first.
 
-Pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it holds the rules for every change and a map to the detailed contracts. Run `make hooks` once per clone so that `git push` runs the same convention checks as CI. The [validation guide](docs/guides/validation.md) lists the other checks.
+Pull requests are welcome. Read [AGENTS.md](AGENTS.md) first: it has the rules for every change and a map to the detailed contracts. Run `make hooks` once per clone so that `git push` runs the same checks as CI.
 
 If Crude is useful to you, star the repository. It helps other developers find it.
 
-## Contributors
+### Contributors
 
-- [Mohsen Jadidi (@mnjadidi)](https://github.com/mnjadidi) contributed multi-repository Git workflows and repository navigation ([#8](https://github.com/opencrude/crude/pull/8), [#9](https://github.com/opencrude/crude/pull/9)).
-- [AlirezaByteLabs](https://github.com/AlirezaByteLabs) fixed a crash in the Files panel ([#10](https://github.com/opencrude/crude/pull/10)).
+- [Mohsen Jadidi (@mnjadidi)](https://github.com/mnjadidi): multi-repository Git workflows and repository navigation ([#8](https://github.com/opencrude/crude/pull/8), [#9](https://github.com/opencrude/crude/pull/9)).
+- [AlirezaByteLabs](https://github.com/AlirezaByteLabs): a crash fix in the Files panel ([#10](https://github.com/opencrude/crude/pull/10)).
 
 See [all contributors](https://github.com/opencrude/crude/graphs/contributors).
 
 ## Code signing policy
 
-Windows releases are not signed yet, so Smart App Control blocks them and SmartScreen warns about an unknown publisher. Crude is applying to SignPath Foundation for free code signing. After approval, Windows releases carry this statement:
+Windows releases are not signed yet. Smart App Control blocks unsigned programs, and SmartScreen warns about an unknown publisher. Crude has applied to SignPath Foundation for free code signing. Signed releases will state:
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- **What is signed:** `crude.exe` and `install.ps1` from each Windows release on [GitHub Releases](https://github.com/opencrude/crude/releases). Files from other projects are not signed with this certificate.
-- **How:** GitHub Actions builds every release from this public repository ([release workflow](.github/workflows/release.yml)). Only those builds go to signing. SignPath keeps the private key in a hardware security module.
-- **Committers and reviewers:** [members of the opencrude organization](https://github.com/orgs/opencrude/people). A pull request needs an approving review before it merges.
+- **What is signed:** `crude.exe` and `install.ps1` in each Windows release on [GitHub Releases](https://github.com/opencrude/crude/releases). Files from other projects are not signed with this certificate.
+- **How:** GitHub Actions builds each release from this public repository ([release workflow](.github/workflows/release.yml)). Only those builds go to signing. SignPath keeps the private key in a hardware security module.
+- **Committers and reviewers:** [members of the opencrude organization](https://github.com/orgs/opencrude/people). Each pull request needs an approving review before it merges.
 - **Approvers:** [organization owners](https://github.com/orgs/opencrude/people?query=role%3Aowner). An approver approves each signing request by hand.
 
 ## Privacy
 
-Crude sends no telemetry, analytics or usage data. It connects only to these systems:
+Crude sends no telemetry, analytics or usage data. It connects only to:
 
-- The model providers you configure. They receive your prompts and what agents send them, such as file content and command output.
+- The model providers you configure. They receive your prompts and what agents send, such as file content and command output.
 - GitHub, to check for and download Crude updates. Turn this off in Settings > General > Updates.
 - Search engines and web pages, when you or an agent use the web tools.
-- Servers you add: Git remotes, MCP servers and remote hosts over SSH.
-- Package sources, when Crude installs a language server, skill or MCP server under your install settings.
+- Servers you add: Git remotes, MCP servers and SSH hosts.
+- Package sources, when Crude installs a language server, Skill or MCP server under your install settings.
 
-The install commands download Crude from GitHub. On Windows they also download the Git shell and the window font from GitHub when the computer does not have them.
+The install commands download Crude from GitHub. On Windows, they also download the Git shell and the window font when the computer does not have them.
 
 ## License
 
-Crude's original code is licensed under [Apache-2.0](LICENSE-APACHE). This is not a dual license. Third-party code keeps its own license; see [NOTICE](NOTICE) and [Codex attribution](agent/codexio/NOTICE). [`LICENSE-MIT`](LICENSE-MIT) applies only to included third-party material.
+Crude's own code is licensed under [Apache-2.0](LICENSE-APACHE). [`LICENSE-MIT`](LICENSE-MIT) applies only to included third-party code. Third-party code keeps its own license: see [NOTICE](NOTICE) and the [Codex attribution](agent/codexio/NOTICE).
