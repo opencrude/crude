@@ -13,6 +13,8 @@ import (
 
 type carried struct{}
 
+var _ error = carried{}
+
 func (carried) Error() string    { return "store: revision conflict" }
 func (carried) UserText() string { return "This draft changed in another place." }
 

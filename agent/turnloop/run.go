@@ -1611,6 +1611,7 @@ steps:
 				}
 				requestEmit(event)
 			}
+			a.permissionEvidence = newPermissionEvidence(archiveMsgs)
 			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, &lastReply, step)
 			for received := 0; received < len(runCalls); {
 				var r execResult

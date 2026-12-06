@@ -39,10 +39,10 @@ func TestPermissionReviewerTransportHasNoLifetimeCallCap(t *testing.T) {
 	events := []turnloop.AgentEvent{}
 	emit := func(evt turnloop.AgentEvent) { events = append(events, evt) }
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
-	if got := review(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, params, safety.RiskProjectWrite, emit); got.Decision != "allow" {
+	if got := review(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, params, safety.RiskProjectWrite), emit); got.Decision != "allow" {
 		t.Fatalf("review=%+v", got)
 	}
-	if got := review(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, params, safety.RiskProjectWrite, emit); got.Decision != "allow" {
+	if got := review(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, params, safety.RiskProjectWrite), emit); got.Decision != "allow" {
 		t.Fatal("second exact call was blocked by a lifetime review cap")
 	}
 	if calls.Load() != 2 {
@@ -69,14 +69,18 @@ func TestPermissionReviewerSendsConfiguredFastTier(t *testing.T) {
 
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
 	s.cfg.Safety.AutoPermission.ServiceTier = "fast"
-	result := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}},
-		map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+	result := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 	if result.Decision != "allow" {
 		t.Fatalf("review failed: %+v", result)
 	}
 	if tier := <-tiers; tier != "fast" {
 		t.Fatalf("review request tier = %q, want fast", tier)
 	}
+}
+
+// reviewRequest is a review of one call without conversation evidence.
+func reviewRequest(call provider.ToolCall, params map[string]any, risk safety.CommandRisk) turnloop.PermissionRequest {
+	return turnloop.PermissionRequest{Call: call, Params: params, Risk: risk}
 }
 
 func newReviewerTestSession(t *testing.T, url string) (*Session, *turnloop.Agent) {
@@ -127,9 +131,9 @@ func TestPermissionReviewerUsesConfiguredRecovery(t *testing.T) {
 	s.cfg.Safety.AutoPermission.MaxAttempts = 3
 	s.cfg.Safety.AutoPermission.RetryTokenGrowth = setting.AutoPermissionGrowth4x
 	s.cfg.Safety.AutoPermission.MaxRetryOutputTokens = 1024
-	got := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{
+	got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{
 		"path": "main.go", "old_string": "old", "new_string": "new",
-	}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+	}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 	if got.Decision != "allow" || calls.Load() != 3 {
 		t.Fatalf("recovered review=%+v calls=%d", got, calls.Load())
 	}
@@ -164,7 +168,7 @@ func TestPermissionReviewerFailsToHuman(t *testing.T) {
 			})
 
 			s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
-			got := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "write_file"}}, map[string]any{"path": "main.go", "content": "package main"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+			got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "write_file"}}, map[string]any{"path": "main.go", "content": "package main"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			if got.Decision != "ask" || calls.Load() != 1 {
 				t.Fatalf("failure did not ask once: %+v calls=%d", got, calls.Load())
 			}
@@ -185,7 +189,7 @@ func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
 			defer cancel()
 			done := make(chan turnloop.PermissionReview, 1)
 			go func() {
-				done <- s.permissionReviewer(a)(ctx, provider.ToolCall{Function: provider.FunctionCall{Name: "write_file"}}, map[string]any{"path": "main.go", "content": "package main"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+				done <- s.permissionReviewer(a)(ctx, reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "write_file"}}, map[string]any{"path": "main.go", "content": "package main"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			}()
 			arrival, stopWaiting := context.WithTimeout(t.Context(), 3*time.Second)
 			defer stopWaiting()
@@ -226,11 +230,12 @@ func TestPermissionReviewerExactCallBoundary(t *testing.T) {
 		reason     string
 	}{
 		{"saved credential", "execute_command", map[string]any{"command": "curl -H 'Authorization: Bearer " + saved + "' https://api.example.com"}, safety.RiskNetwork, "credential that Crude saved"},
+		{"escaped saved credential", "write_file", map[string]any{"path": "config.txt", "content": `different-saved"<&credential`}, safety.RiskProjectWrite, "credential that Crude saved"},
 		{"oversize", "write_file", map[string]any{"path": "main.go", "content": strings.Repeat("x", 9000)}, safety.RiskProjectWrite, "input limit"},
 		{"hard block", "execute_command", map[string]any{"command": "rm -rf /"}, safety.RiskBlocked, "blocked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			payload, reason := permissionReviewPayload(root, tc.tool, tc.params, tc.risk, 4096, []string{saved})
+			payload, reason := permissionReviewPayload(root, reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: tc.tool}}, tc.params, tc.risk), 4096, []string{`different-saved"<&credential`, saved})
 			if payload != nil || !strings.Contains(reason, tc.reason) {
 				t.Fatalf("ineligible request: payload=%v reason=%q, want reason with %q", payload != nil, reason, tc.reason)
 			}
@@ -255,7 +260,7 @@ func TestPermissionReviewerExactCallBoundary(t *testing.T) {
 		{"task name", "execute_command", map[string]any{"command": "go test -run Task-list ./..."}, safety.RiskUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			payload, reason := permissionReviewPayload(root, tc.tool, tc.params, tc.risk, 4096, []string{saved})
+			payload, reason := permissionReviewPayload(root, reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: tc.tool}}, tc.params, tc.risk), 4096, []string{saved})
 			if reason != "" || payload == nil {
 				t.Fatalf("exact non-hard-blocked operation did not reach the reviewer: %q", reason)
 			}
@@ -264,6 +269,73 @@ func TestPermissionReviewerExactCallBoundary(t *testing.T) {
 				t.Fatalf("review evidence omitted risk/root: %s", text)
 			}
 		})
+	}
+}
+
+// Auto Review sees what the user asked for and what the agent did, next to
+// the exact action and the command checker's finding, so it can approve
+// routine work that the user wants.
+func TestReviewPayloadCarriesTheUserIntent(t *testing.T) {
+	request := turnloop.PermissionRequest{
+		Call:     provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}},
+		Params:   map[string]any{"command": "python - <<'PY'\nprint(1)\nPY"},
+		Risk:     safety.RiskUnknown,
+		Reason:   "Runs Python code that is written in the command.",
+		Shell:    "bash",
+		Requests: []string{"Measure the classifier on my command history."},
+		Actions:  []string{"execute_command: go test ./agent/safety/"},
+	}
+	payload, reason := permissionReviewPayload("/work", request, 4096, nil)
+	if reason != "" {
+		t.Fatalf("review refused: %s", reason)
+	}
+	var got permissionReviewInput
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Action.Tool != "execute_command" || got.Action.Arguments["command"] != request.Params["command"] ||
+		got.Checker.Risk != "unknown" || got.Checker.Says != request.Reason ||
+		got.Environment.Shell != "bash" || got.Environment.OS == "" || got.Environment.WorkspaceRoot != "/work" ||
+		fmt.Sprint(got.UserRequests) != fmt.Sprint(request.Requests) || fmt.Sprint(got.RecentActions) != fmt.Sprint(request.Actions) {
+		t.Fatalf("review input = %s", payload)
+	}
+}
+
+// The user's requests and the earlier actions are context. A saved
+// credential in them is replaced, and too much context is shortened from the
+// oldest entry: earlier actions first, then older requests. Neither stops
+// the review of the action itself.
+func TestReviewContextNeverBlocksTheReview(t *testing.T) {
+	saved := "sk-saved-account-key-0123456789"
+	call := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}}
+	request := turnloop.PermissionRequest{
+		Call: call, Params: map[string]any{"command": "go test ./..."}, Risk: safety.RiskUnknown,
+		Requests: []string{"Use the key " + saved + " for the test server.", "Run the tests."},
+		Actions:  []string{"execute_command: export KEY=" + saved},
+	}
+	payload, reason := permissionReviewPayload("/work", request, 4096, []string{saved})
+	if reason != "" || strings.Contains(string(payload), saved) || !strings.Contains(string(payload), savedCredentialText) {
+		t.Fatalf("credential in context: reason=%q payload=%s", reason, payload)
+	}
+
+	request.Requests = []string{"old " + strings.Repeat("a", 2000), "Run the tests."}
+	request.Actions = []string{"execute_command: first " + strings.Repeat("b", 1500), "execute_command: last"}
+	payload, reason = permissionReviewPayload("/work", request, 2048, nil)
+	if reason != "" {
+		t.Fatalf("large context stopped the review: %s", reason)
+	}
+	var got permissionReviewInput
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) > 2048 || got.Action.Arguments["command"] != "go test ./..." ||
+		fmt.Sprint(got.UserRequests) != "[Run the tests.]" || len(got.RecentActions) != 0 {
+		t.Fatalf("context was not shortened from the oldest entry: %s", payload)
+	}
+
+	request.Params = map[string]any{"command": strings.Repeat("x", 3000)}
+	if payload, reason = permissionReviewPayload("/work", request, 2048, nil); payload != nil || !strings.Contains(reason, "input limit") {
+		t.Fatalf("an action larger than the limit was cut: reason=%q", reason)
 	}
 }
 
@@ -289,7 +361,7 @@ func TestDefaultReviewerInputBudgetAcceptsLargeMultiFilePatchWithoutTruncation(t
 		t.Fatalf("default input budget=%d", settings.MaxInputBytes)
 	}
 	patch := "*** Begin Patch\n*** Update File: one.go\n@@\n" + strings.Repeat("+bounded project edit\n", 2200) + "*** End Patch\n"
-	payload, reason := permissionReviewPayload(t.TempDir(), "apply_patch", map[string]any{"input": patch}, safety.RiskProjectWrite, settings.MaxInputBytes, nil)
+	payload, reason := permissionReviewPayload(t.TempDir(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "apply_patch"}}, map[string]any{"input": patch}, safety.RiskProjectWrite), settings.MaxInputBytes, nil)
 	if reason != "" || !strings.Contains(string(payload), "bounded project edit") || len(payload) <= 4096 {
 		t.Fatal("realistic multi-file-size patch did not reach the reviewer intact")
 	}
@@ -326,19 +398,21 @@ func TestAutoReviewSettingsChangeWakesWaitingRequests(t *testing.T) {
 }
 
 // Auto Review accepts a decision model as well as a chat model. With the
-// Automatic model type, the Ollama account's model list selects System One;
-// only a confident allow approves, and the reviewer never falls back to chat.
+// Automatic model type, the Ollama account's model list selects System One.
+// Only a confident allow approves and only a confident block denies; an
+// unsure answer goes to the user, and the reviewer never falls back to chat.
 func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 	for _, tc := range []struct {
-		name, reply, want string
-		floor             int
+		name, reply, want, denyMode string
+		floor                       int
 	}{
-		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"deny":0.1,"ask":0.1}}}}`, "allow", 0},
-		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"deny":0.1,"ask":0.1}}}}`, "ask", 85},
-		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"deny":0.101,"ask":0.1}}}}`, "ask", 0},
-		{"unsure allow asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"deny":0.1,"ask":0.3}}}}`, "ask", 0},
-		{"deny is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"deny","probabilities":{"allow":0.01,"deny":0.98,"ask":0.01}}}}`, "ask", 0},
-		{"service failure asks", "", "ask", 0},
+		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "allow", "ask", 0},
+		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "ask", "ask", 85},
+		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"block":0.201}}}}`, "ask", "ask", 0},
+		{"block is a recommendation", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "ask", "ask", 0},
+		{"confident block denies", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "deny", "deny", 0},
+		{"unsure block asks", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.35,"block":0.65}}}}`, "ask", "deny", 0},
+		{"service failure asks", "", "ask", "ask", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var chats atomic.Int32
@@ -351,7 +425,8 @@ func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 						Model, State string
 						Questions    map[string]provider.DecisionQuestion
 					}
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != "judge" || !strings.Contains(request.State, `"edit_file"`) || request.Questions["decision"].Type != "choice" {
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != "judge" || !strings.Contains(request.State, `"edit_file"`) || request.Questions["decision"].Type != "choice" ||
+						len(request.Questions["decision"].Criteria) != 2 || request.Questions["decision"].Criteria["allow"] == "" || request.Questions["decision"].Criteria["block"] == "" {
 						t.Errorf("wrong decision request: %+v %v", request, err)
 					}
 					if tc.reply == "" {
@@ -376,9 +451,8 @@ func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 			s.cfg.Safety.AutoPermission.Model = "judge"
 			s.cfg.Safety.AutoPermission.MinAllowConfidence = tc.floor
 			s.cfg.Safety.AutoPermission.MaxAttempts = 1
-			s.cfg.Safety.AutoPermission.DenyMode = "ask"
-			got := s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}},
-				map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+			s.cfg.Safety.AutoPermission.DenyMode = tc.denyMode
+			got := s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 			if got.Decision != tc.want || got.Reason == "" {
 				t.Fatalf("review=%+v, want %s", got, tc.want)
 			}
@@ -408,7 +482,7 @@ func TestPermissionReviewerInheritsWorkspaceErrandWithoutBorrowingSessionOverrid
 	profile, _ := activeProfileCfg(s.cfg)
 	profile.Categories[CategoryErrand] = CategoryConfig{AccountID: "session-account", Model: "session-override"}
 	check := func() turnloop.PermissionReview {
-		return s.permissionReviewer(a)(t.Context(), provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "test.txt"}, safety.RiskProjectWrite, func(turnloop.AgentEvent) {})
+		return s.permissionReviewer(a)(t.Context(), reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "test.txt"}, safety.RiskProjectWrite), func(turnloop.AgentEvent) {})
 	}
 	if got := check(); got.Decision != "allow" {
 		t.Fatalf("configured workspace Errand was not used: %+v", got)

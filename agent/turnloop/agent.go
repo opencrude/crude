@@ -243,6 +243,9 @@ type Agent struct {
 	runFailureKind  RecoveryFailureKind
 	runRecoveryKind rootprompt.RecoveryKind
 	lastArchive     []provider.ChatMessage
+	// permissionEvidence is set before each step's tool calls start and only
+	// read while they run.
+	permissionEvidence permissionEvidence
 }
 
 // SeedContextUsage carries the latest provider-reported request baseline across

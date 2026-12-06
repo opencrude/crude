@@ -1,11 +1,13 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"time"
 
@@ -57,7 +59,7 @@ func (s *Session) publishPermissionPolicyLocked(before setting.AutoPermission) {
 // Every root and child owns an independent reviewer instance. There is no
 // lifetime call cap or result cache: each exact call receives a fresh review.
 func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionReviewer {
-	return func(ctx context.Context, tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, emit func(turnloop.AgentEvent)) turnloop.PermissionReview {
+	return func(ctx context.Context, request turnloop.PermissionRequest, emit func(turnloop.AgentEvent)) turnloop.PermissionReview {
 		ask := turnloop.PermissionReview{Decision: "ask"}
 		s.mu.Lock()
 		cfg := copyConfig(s.cfg)
@@ -79,10 +81,11 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 		// Existing human grants keep their normal path and incur no review
 		// request. Returning ask lets the authoritative permission store
 		// resolve the pending prompt, rather than inventing reviewer credit.
-		if s.permissionAlreadyGrantedAtRoot(a.WorkDir, tc.Function.Name, params) {
+		if s.permissionAlreadyGrantedAtRoot(a.WorkDir, request.Call.Function.Name, request.Params) {
 			return ask
 		}
-		payload, boundary := permissionReviewPayload(a.WorkDir, tc.Function.Name, params, risk, settings.MaxInputBytes, cfg.credentialValues())
+		credentials := cfg.credentialValues()
+		payload, boundary := permissionReviewPayload(a.WorkDir, request, settings.MaxInputBytes, credentials)
 		if boundary != "" {
 			return unresolved(boundary)
 		}
@@ -123,14 +126,14 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 		if !stillCurrent || ctx.Err() != nil {
 			return ask
 		}
-		// Revalidate filesystem scope after the remote wait; a path may have
-		// been replaced with a symlink while the reviewer was responding.
-		if _, boundary := permissionReviewPayload(a.WorkDir, tc.Function.Name, params, risk, settings.MaxInputBytes, cfg.credentialValues()); boundary != "" {
+		// The answer is for the exact bytes the reviewer saw. If the request
+		// that would run is no longer the same, the answer does not apply.
+		if again, boundary := permissionReviewPayload(a.WorkDir, request, settings.MaxInputBytes, credentials); boundary != "" || !bytes.Equal(again, payload) {
 			return unresolved("The request changed while Auto Review checked it.")
 		}
 		reason := strings.TrimSpace(review.Reason)
 		if review.Decision == "deny" && settings.DenyMode != "deny" {
-			return turnloop.PermissionReview{Decision: "ask", Reason: "Auto Review recommends Deny: " + reason}
+			return turnloop.PermissionReview{Decision: "ask", Reason: "Auto Review recommends not running this. " + reason}
 		}
 		if review.Decision == "ask" && settings.UnresolvedMode == "deny" {
 			if reason == "" {
@@ -243,17 +246,21 @@ func runPermissionDecisionAttempts(ctx context.Context, cfg *Config, settings se
 	return turnloop.PermissionReview{}, false
 }
 
+// permissionDecisionReview turns the decision model's answer into a review.
+// Both answers need the confidence floor: an unsure answer either way goes to
+// the user.
 func permissionDecisionReview(answer provider.DecisionAnswer, minConfidence int) turnloop.PermissionReview {
 	percent := func(label string) int { return int(answer.Probabilities[label]*100 + 0.5) }
+	floor := float64(minConfidence) / 100
 	switch {
 	case answer.Refused:
 		return turnloop.PermissionReview{Decision: "ask", Reason: "The decision model did not answer."}
-	case answer.Choice == "allow" && answer.Probabilities["allow"] >= float64(minConfidence)/100:
-		return turnloop.PermissionReview{Decision: "allow", Reason: fmt.Sprintf("The decision model is %d%% sure that this is safe.", percent("allow"))}
-	case answer.Choice == "deny":
-		return turnloop.PermissionReview{Decision: "deny", Reason: fmt.Sprintf("The decision model is %d%% sure that this is unsafe.", percent("deny"))}
+	case answer.Choice == rootprompt.PermissionDecisionAllow && answer.Probabilities[rootprompt.PermissionDecisionAllow] >= floor:
+		return turnloop.PermissionReview{Decision: "allow", Reason: fmt.Sprintf("The decision model is %d%% sure that this is safe.", percent(rootprompt.PermissionDecisionAllow))}
+	case answer.Choice == rootprompt.PermissionDecisionBlock && answer.Probabilities[rootprompt.PermissionDecisionBlock] >= floor:
+		return turnloop.PermissionReview{Decision: "deny", Reason: fmt.Sprintf("The decision model is %d%% sure that this can cause harm that you did not ask for.", percent(rootprompt.PermissionDecisionBlock))}
 	default:
-		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("Confidence is %d%%. Approval requires %d%%.", percent("allow"), minConfidence)}
+		return turnloop.PermissionReview{Decision: "ask", Reason: fmt.Sprintf("The model did not reach %d%% confidence for a decision.", minConfidence)}
 	}
 }
 
@@ -307,33 +314,88 @@ func permissionReviewFinished(reason string) bool {
 	}
 }
 
+// permissionReviewInput is the JSON that Auto Review judges: the exact
+// action, what the command checker found, where it runs, and the user's
+// requests and the agent's earlier actions, which show what the user wants.
+type permissionReviewInput struct {
+	Action struct {
+		Tool      string         `json:"tool"`
+		Arguments map[string]any `json:"arguments"`
+	} `json:"action"`
+	Checker struct {
+		Risk string `json:"risk"`
+		Says string `json:"says,omitempty"`
+	} `json:"checker"`
+	Environment struct {
+		OS            string `json:"os"`
+		Shell         string `json:"shell,omitempty"`
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+	} `json:"environment"`
+	UserRequests  []string `json:"user_requests,omitempty"`
+	RecentActions []string `json:"recent_actions,omitempty"`
+}
+
+// savedCredentialText replaces a saved credential in the requests and
+// earlier actions that Auto Review sees.
+const savedCredentialText = "[saved credential]"
+
 // Every exact, non-hard-blocked operation may be reviewed. The reviewer sees
-// the arguments exactly as the agent's model wrote them, so only credentials
-// that Crude itself stores stay local; oversized payloads also stay local, as
-// an unseen tail is never truncated. A refusal returns the reason shown to the
-// user, and an empty reason means the payload may be sent.
-func permissionReviewPayload(root, tool string, params map[string]any, risk safety.CommandRisk, limit int, credentials []string) ([]byte, string) {
-	if risk.IsAlwaysBlocked() {
+// the arguments exactly as the agent's model wrote them, so an action that
+// holds a credential Crude stores stays local, and an action larger than the
+// input limit stays local, as an unseen tail is never truncated. The user's
+// requests and the earlier actions are context: saved credentials in them are
+// replaced, and the oldest context is left out when the input is too large.
+// A refusal returns the reason shown to the user, and an empty reason means
+// the payload may be sent.
+func permissionReviewPayload(root string, request turnloop.PermissionRequest, limit int, credentials []string) ([]byte, string) {
+	if request.Risk.IsAlwaysBlocked() {
 		return nil, "Auto Review cannot approve a blocked request."
 	}
-	payload, err := json.Marshal(struct {
-		Tool          string         `json:"tool"`
-		Risk          string         `json:"risk"`
-		WorkspaceRoot string         `json:"workspace_root,omitempty"`
-		Args          map[string]any `json:"arguments"`
-	}{tool, risk.String(), root, params})
-	if err != nil {
-		return nil, "Auto Review did not check this request: Crude could not prepare it."
+	redact := func(texts []string) []string {
+		out := make([]string, 0, len(texts))
+		for _, text := range texts {
+			for _, credential := range credentials {
+				text = strings.ReplaceAll(text, credential, savedCredentialText)
+			}
+			out = append(out, text)
+		}
+		return out
 	}
-	if len(payload) > limit {
-		return nil, fmt.Sprintf("Auto Review did not check this request: it is larger than the %d KB input limit in Settings.", limit>>10)
-	}
-	for _, credential := range credentials {
-		if strings.Contains(string(payload), credential) {
-			return nil, "Auto Review did not check this request: it contains a credential that Crude saved for an account."
+	var input permissionReviewInput
+	input.Action.Tool = request.Call.Function.Name
+	input.Action.Arguments = request.Params
+	input.Checker.Risk = request.Risk.String()
+	input.Checker.Says = request.Reason
+	input.Environment.OS = runtime.GOOS
+	input.Environment.Shell = request.Shell
+	input.Environment.WorkspaceRoot = root
+	input.UserRequests = redact(request.Requests)
+	input.RecentActions = redact(request.Actions)
+	for {
+		payload, err := json.Marshal(input)
+		if err != nil {
+			return nil, "Auto Review did not check this request: Crude could not prepare it."
+		}
+		if len(payload) <= limit {
+			for _, credential := range credentials {
+				escaped, _ := json.Marshal(credential)
+				if bytes.Contains(payload, escaped[1:len(escaped)-1]) {
+					return nil, "Auto Review did not check this request: it contains a credential that Crude saved for an account."
+				}
+			}
+			return payload, ""
+		}
+		switch {
+		case len(input.RecentActions) > 0:
+			input.RecentActions = input.RecentActions[1:]
+		case len(input.UserRequests) > 1:
+			input.UserRequests = input.UserRequests[1:]
+		case len(input.UserRequests) == 1:
+			input.UserRequests = nil
+		default:
+			return nil, fmt.Sprintf("Auto Review did not check this request: it is larger than the %d KB input limit in Settings.", limit>>10)
 		}
 	}
-	return payload, ""
 }
 
 // minimumCredentialBytes ignores short placeholder values, which would match

@@ -422,15 +422,22 @@ func (s *Screen) ControlMetadata(_ ui.ComponentID, action string) (control.Effec
 	}
 	return control.Authority, true, nil
 }
+
+// riskLabel says in plain words what a request can do.
 func riskLabel(risk string) string {
-	if risk == "blocked" {
-		return "BLOCKED"
-	}
-	if risk == "destructive" {
-		return "DANGEROUS"
-	}
-	if risk == "project-write" {
-		return "WRITE"
+	switch risk {
+	case "blocked":
+		return "Blocked"
+	case "destructive":
+		return "Can destroy data"
+	case "project-write", "write":
+		return "Changes files"
+	case "network":
+		return "Uses the network"
+	case "unknown":
+		return "Not checked"
+	case "safe":
+		return "Read only"
 	}
 	return risk
 }

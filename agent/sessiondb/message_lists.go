@@ -83,12 +83,12 @@ func planListWrite(stored storedList, known bool, shared int, next []provider.Ch
 		}
 		shared = 0
 	}
-	for i := shared; i < len(next); i++ {
-		encoded, err := json.Marshal(&next[i])
-		if err != nil {
-			return listWrite{}, err
-		}
-		write.tail = append(write.tail, encoded)
+	tail, err := encodeMessages(next[shared:])
+	if err != nil {
+		return listWrite{}, err
+	}
+	if len(tail) != 0 {
+		write.tail = tail
 	}
 	return write, nil
 }
@@ -103,15 +103,27 @@ func decodeMessageList(base []byte, tail [][]byte) (storedList, error) {
 	if len(tail) != 0 && messages == nil {
 		return storedList{}, errors.New("sessiondb: message list tail extends a null base")
 	}
-	for _, raw := range tail {
-		var message provider.ChatMessage
-		if err := json.Unmarshal(raw, &message); err != nil {
-			return storedList{}, err
-		}
-		messages = append(messages, message)
+	decoded := make([]provider.ChatMessage, len(tail))
+	failures := make([]error, len(tail))
+	decodeParallel(len(tail), func(i int) {
+		failures[i] = json.Unmarshal(tail[i], &decoded[i])
+	})
+	if err := errors.Join(failures...); err != nil {
+		return storedList{}, err
 	}
-	list.messages = messages
+	list.messages = append(messages, decoded...)
 	return list, nil
+}
+
+// encodeMessages encodes each message as one list row, in parallel: the
+// first write after a restart encodes the whole history of a long session.
+func encodeMessages(messages []provider.ChatMessage) ([][]byte, error) {
+	encoded := make([][]byte, len(messages))
+	failures := make([]error, len(messages))
+	decodeParallel(len(messages), func(i int) {
+		encoded[i], failures[i] = json.Marshal(&messages[i])
+	})
+	return encoded, errors.Join(failures...)
 }
 
 // encodeMessageList is the whole list's encoding: base extended by tail.
@@ -365,11 +377,14 @@ func planStoredListWriteTx(tx *sql.Tx, target recoveryListTarget, next []provide
 	if err := tx.QueryRow(`SELECT count(*) FROM agent_message_list_rows WHERE list_id=?`, target.listID).Scan(&stored); err != nil {
 		return fail(err)
 	}
+	encoded, err := encodeMessages(next)
+	if err != nil {
+		return fail(err)
+	}
 	rows, err := tx.Query(`SELECT message_json FROM agent_message_list_rows WHERE list_id=? ORDER BY position`, target.listID)
 	if err != nil {
 		return fail(err)
 	}
-	encoded := make([][]byte, 0, len(next))
 	keep := 0
 	for keep < len(next) && rows.Next() {
 		var raw sql.RawBytes
@@ -377,13 +392,7 @@ func planStoredListWriteTx(tx *sql.Tx, target recoveryListTarget, next []provide
 			rows.Close()
 			return fail(err)
 		}
-		message, err := json.Marshal(&next[keep])
-		if err != nil {
-			rows.Close()
-			return fail(err)
-		}
-		encoded = append(encoded, message)
-		if !bytes.Equal(message, raw) {
+		if !bytes.Equal(encoded[keep], raw) {
 			break
 		}
 		keep++
@@ -394,13 +403,6 @@ func planStoredListWriteTx(tx *sql.Tx, target recoveryListTarget, next []provide
 	}
 	if err := rows.Close(); err != nil {
 		return fail(err)
-	}
-	for i := len(encoded); i < len(next); i++ {
-		message, err := json.Marshal(&next[i])
-		if err != nil {
-			return fail(err)
-		}
-		encoded = append(encoded, message)
 	}
 	write := listWrite{rewrite: true, base: emptyListBase, result: storedList{messages: next}}
 	if keep < stored-keep {

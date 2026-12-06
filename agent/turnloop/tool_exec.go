@@ -385,7 +385,8 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		if getStr(params, "sandbox_permissions") == "require_escalated" || (tc.Function.Name == "write_stdin" && cmd != "\x03") {
 			if !sr.Risk.IsAlwaysBlocked() {
 				sr.Risk = safety.RiskUnknown
-				sr.Reason = "Explicit execution permission or interactive input requires approval"
+				sr.ConfirmationRequired = true
+				sr.Reason = "This request needs approval to run with extra access or send input to a running command."
 			}
 		}
 		if a.CommandPolicy.NotifyDangerous && sr.Risk >= safety.RiskDestructive {
@@ -413,7 +414,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				emitPermissionDecision(emit, tc, "always")
 			} else {
 				var denied *execResult
-				autoAllowed, reviewNote, denied = a.reviewPermission(ctx, tc, params, sr.Risk, emit)
+				autoAllowed, reviewNote, denied = a.reviewPermission(ctx, tc, params, sr.Risk, sr.Reason, emit)
 				if denied != nil {
 					return *denied
 				}
@@ -423,10 +424,10 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			drainStaleBlockResponses(blockResolveCh)
 			emit(AgentEvent{Type: "blocking", Data: map[string]string{
 				"block_id":    blockID,
-				"operation":   sr.Risk.String(),
+				"operation":   "Run command",
 				"tool":        tc.Function.Name,
 				"target":      cmd,
-				"question":    fmt.Sprintf("Allow this %s command?", sr.Risk.String()),
+				"question":    "Allow this command?",
 				"risk":        sr.Risk.String(),
 				"reason":      sr.Reason,
 				"suggestion":  sr.Suggestion,
@@ -434,7 +435,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				"auto_review": reviewNote,
 			}})
 			wait := a.awaitPermission(ctx, blockResolveCh, blockID, func() (bool, *execResult) {
-				allowed, _, denied := a.reviewPermission(ctx, tc, params, sr.Risk, emit)
+				allowed, _, denied := a.reviewPermission(ctx, tc, params, sr.Risk, sr.Reason, emit)
 				return allowed, denied
 			})
 			emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
@@ -529,7 +530,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			autoAllowed = true
 			emitPermissionDecision(emit, tc, "always")
 		} else {
-			autoAllowed, reviewNote, denied = a.reviewPermission(ctx, tc, params, risk, emit)
+			autoAllowed, reviewNote, denied = a.reviewPermission(ctx, tc, params, risk, reason, emit)
 		}
 		if denied != nil {
 			return *denied
@@ -557,7 +558,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		}
 		emit(AgentEvent{Type: "blocking", Data: blockingData})
 		wait := a.awaitPermission(ctx, blockResolveCh, blockID, func() (bool, *execResult) {
-			allowed, _, denied := a.reviewPermission(ctx, tc, params, risk, emit)
+			allowed, _, denied := a.reviewPermission(ctx, tc, params, risk, reason, emit)
 			return allowed, denied
 		})
 		emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
@@ -733,7 +734,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				reviewCall := tc
 				reviewCall.Function.Arguments = string(encoded)
 				var denied *execResult
-				authorized, _, denied = a.reviewPermission(ctx, reviewCall, evidence, risk, emit)
+				authorized, _, denied = a.reviewPermission(ctx, reviewCall, evidence, risk, reason, emit)
 				if denied != nil {
 					return *denied
 				}
